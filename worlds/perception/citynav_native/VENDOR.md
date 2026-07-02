@@ -6,7 +6,10 @@ Paper: *CityNav: Language-Goal Aerial Navigation Dataset*, arXiv 2406.14240.
 The `observation_backend: citynav_native` path runs **upstream's own
 code**, not a copy: the upstream repo is a git submodule pinned at a
 known commit under `third_party/citynav` (see `.gitmodules`; the exact
-SHA is recorded in this repo's git tree). Upstream ships no Python
+SHA is recorded in this repo's git tree). The submodule URL points at
+the fork `FinleyHolt/citynav` — a full mirror of `water-cookie/citynav`
+kept as availability insurance so the pin resolves even if the
+upstream repo moves or disappears; the code is upstream's, unmodified. Upstream ships no Python
 packaging (no `pyproject.toml`, no `__init__.py`), so it cannot be
 pip-installed; `_upstream.py` puts the checkout on `sys.path` and its
 modules import as namespace packages. Override the checkout location
