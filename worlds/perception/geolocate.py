@@ -224,7 +224,7 @@ def project_mask_to_world_ortho(
     corner/yaw invariants were verified against the upstream warp.
 
     World z comes from depth: upstream stores ``depth = altitude − height``
-    (``_upstream_cropclient.py``: ``cropped = pose.z − raster``), so
+    (upstream ``cropclient.py``: ``cropped = pose.z − raster``), so
     ``world_z = altitude_m − depth`` recovers the raster height. Upstream
     ships depth at a different resolution than the RGB the mask lives in
     (224×224 RGB, 256×256 depth); both warp the same view square, so each

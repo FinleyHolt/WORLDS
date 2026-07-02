@@ -17,7 +17,8 @@ step 1 rasterizes point clouds with PDAL, which is conda-forge-only and
 lives in its own small env — see Data below):
 
 ```bash
-git clone git@github.com:FinleyHolt/WORLDS.git && cd WORLDS
+git clone --recursive git@github.com:FinleyHolt/WORLDS.git && cd WORLDS
+# (--recursive pulls the pinned upstream CityNav code, third_party/citynav)
 micromamba create -f environment.yml      # or: conda env create -f environment.yml
 micromamba activate worlds
 pip install -e . --no-deps                # installs the `worlds-bench` CLI
@@ -85,5 +86,6 @@ worlds/
   drone_utils/  CUDA device selection + fault attribution helpers
 serving/sam/    the SAM 3.1 HTTP service (own env; see serving/sam/README.md)
 scripts/        fetch_upstream.sh, bake_data.sh, serve_sam.sh
+third_party/citynav    upstream benchmark code, pinned submodule (observation + rasterizer)
 configs/citynav.yaml   the exact 45.28% run configuration
 ```

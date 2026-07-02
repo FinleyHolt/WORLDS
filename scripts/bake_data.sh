@@ -14,15 +14,21 @@ PY="${PY:-python3}"
 mkdir -p "$TILES_DIR"
 
 echo "Step 1/3: rasterize SensatUrban PLYs -> data/rgbd_upstream (upstream PDAL/GDAL, 0.1 m/px)"
-# Upstream's exact rasterizer (vendored). Needs a pdal+rasterio+pillow env
-# (pdal is conda-forge-only):
+# Runs upstream's exact rasterizer from the pinned third_party/citynav
+# submodule (git clone --recursive, or: git submodule update --init).
+# Needs a pdal+rasterio+pillow env (pdal is conda-forge-only):
 #   micromamba create -n rasterize -c conda-forge pdal python=3.10
 #   micromamba run -n rasterize pip install rasterio pillow
 # then point RASTERIZE_ENV at that env's python binary:
 #   RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
-RASTERIZE_PY="${RASTERIZE_PY:-$REPO_ROOT/scripts/_vendor_citynav_rasterize.py}"
+RASTERIZE_PY="${RASTERIZE_PY:-$REPO_ROOT/third_party/citynav/rasterize.py}"
+[ -f "$RASTERIZE_PY" ] || {
+  echo "ERROR: $RASTERIZE_PY missing — initialize the upstream submodule:" >&2
+  echo "  git submodule update --init" >&2
+  exit 1
+}
 TARGET_DIR="$CITYNAV_ROOT/data/rgbd_upstream"; mkdir -p "$TARGET_DIR"
-# The vendored script takes POSITIONAL args (ply_dir out_dir) and rglobs
+# The upstream script takes POSITIONAL args (ply_dir out_dir) and rglobs
 # ply_dir itself (covering raw_ply/{train,test}); it skips upstream's
 # corrupt-block blacklist internally.
 "${RASTERIZE_ENV:-$PY}" "$RASTERIZE_PY" "$CITYNAV_ROOT/raw_ply" "$TARGET_DIR"

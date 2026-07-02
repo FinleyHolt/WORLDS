@@ -57,9 +57,17 @@ def upstream_yaw_rad(yaw_deg: float) -> float:
 
 
 def _ensure_cache(rgbd_dir: Path) -> object:
-    """Lazy-import the vendored cropclient and prime its image cache once."""
+    """Lazy-import upstream's cropclient and prime its image cache once.
+
+    The cropclient comes straight from the pinned upstream checkout
+    (see ``_upstream.upstream_root``), so the observation is upstream's
+    own code, not a copy.
+    """
+    from ._upstream import upstream_root  # noqa: PLC0415
+
+    upstream_root()
     try:
-        from . import _upstream_cropclient as cc  # noqa: PLC0415
+        from gsamllavanav.observation import cropclient as cc  # noqa: PLC0415
     except ImportError as exc:  # rasterio / cv2 / tqdm missing
         raise ImportError(
             "observation_backend=citynav_native requires rasterio, "
@@ -97,7 +105,7 @@ def crop_citynav_native(
         )
 
     cc = _ensure_cache(Path(rgbd_dir))
-    from ._upstream_space import Pose4D, view_area_corners  # noqa: PLC0415
+    from gsamllavanav.space import Pose4D, view_area_corners  # noqa: PLC0415
 
     if map_name not in cc._raster_cache or map_name not in cc._rgb_cache:
         raise KeyError(
