@@ -2,8 +2,8 @@
 
 Splits the engine's turn output into two views:
 
-* ``info`` — the dashboard-facing summary the recorder writes into
-  ``step.compile``: parsed-instruction string, resolver clause lines,
+* ``info`` — the dashboard-facing summary of a compile turn:
+  parsed-instruction string, resolver clause lines,
   ensemble counts, timing, unresolved anchors. Stable shape, JSON-safe
   values.
 * ``raw`` — the full ``WorldsCompiler`` dict (alive_rids, broken_rids,

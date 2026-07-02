@@ -91,8 +91,6 @@ from worlds.search.llm.tools import (
 )
 from worlds.search.parse_compile.checkpoints import (
     CheckpointStore,
-    normalize_resume_from,
-    should_skip,
 )
 from worlds.search.parse_compile.concept_union import ConceptUnionResult
 from worlds.search.parse_compile.reasoner_loop import (
@@ -2072,24 +2070,11 @@ class WorldsCompiler:
         # than Stage 1.
         n = max(1, int(self.n_launch))
 
-        resume_from = normalize_resume_from(inp.resume_from)
         ckpt = CheckpointStore(self.workdir, int(inp.step_idx))
         # Greedy profile snapshot — same shape as result["timing_detail"], but
         # written to <workdir>/compile/turn_NNNN/profile.json after each phase
         # so a crash mid-compile leaves the completed phases on disk.
         timing_detail: dict[str, dict] = {}
-        if resume_from is not None:
-            skipped = [
-                p
-                for p in ("stage1", "segment", "ingest")
-                if should_skip(p, resume_from)
-            ]
-            log.info(
-                "[checkpoint] turn=%04d resuming from %s, skipped: %s",
-                ckpt.turn_id,
-                resume_from,
-                skipped,
-            )
 
         log.info(
             "Generating %d critic/reasoners on instruction %r (model=%s); "
@@ -2123,7 +2108,6 @@ class WorldsCompiler:
             # conversation under the new intel. ``reuse_plans`` carries
             # each reasoner's prior Stage-1 plan (target_noun, anchors,
             # sam_concepts) so the concept union + prebake snap are stable.
-            stage1_stubs = {}
             reasoners = []
             stage1_outputs: dict[int, Stage1Output] = {}
             stage1_plans = {}
@@ -2151,10 +2135,6 @@ class WorldsCompiler:
                 len(stage1_outputs),
                 sorted(stage1_outputs.keys()),
             )
-        elif should_skip("stage1", resume_from):
-            stage1_stubs, reasoners, stage1_records = ckpt.read_stage1()
-            stage1_outputs: dict[int, Stage1Output] = {}
-            stage1_plans = {rid: rec.plan for rid, rec in stage1_records.items()}
         else:
             tile_summary = _build_tile_summary(
                 scene=scene,
@@ -2172,7 +2152,6 @@ class WorldsCompiler:
                 seed_base=seed_base,
                 prior_bindings_block=prior_bindings_block,
             )
-            stage1_stubs = {}
             stage1_plans = {rid: s.plan for rid, s in stage1_outputs.items()}
             ckpt.write_stage1(stage1_outputs, reasoners)
         parse_phase_ms = (time.monotonic() - parse_phase_t0) * 1000
@@ -2205,26 +2184,18 @@ class WorldsCompiler:
         # pre-flight SAM segment) ----
         sam_phase_t0 = time.monotonic()
         segment_stats: dict[str, float] = {}
-        if should_skip("segment", resume_from):
-            union_result, pre_segmented = ckpt.read_segment()
-            union_concepts = list(union_result.union)
-            final_map_lower = {
-                raw.lower(): canonical.lower()
-                for raw, canonical in union_result.raw_to_canonical.items()
-            }
-        else:
-            union_result, pre_segmented = self._phase_segment(
-                parseable=parseable,
-                satellite_view=inp.satellite_view,
-                stats_out=segment_stats,
-            )
-            union_concepts = list(union_result.union)
-            final_map_lower = {
-                raw.lower(): canonical.lower()
-                for raw, canonical in union_result.raw_to_canonical.items()
-            }
-            ckpt.write_segment(union_result, pre_segmented)
-            self._write_union_masks(pre_segmented or {}, inp.satellite_view)
+        union_result, pre_segmented = self._phase_segment(
+            parseable=parseable,
+            satellite_view=inp.satellite_view,
+            stats_out=segment_stats,
+        )
+        union_concepts = list(union_result.union)
+        final_map_lower = {
+            raw.lower(): canonical.lower()
+            for raw, canonical in union_result.raw_to_canonical.items()
+        }
+        ckpt.write_segment(union_result, pre_segmented)
+        self._write_union_masks(pre_segmented or {}, inp.satellite_view)
 
         timing_detail["concept_union"] = {
             "wall_ms": round(float(segment_stats.get("concept_union_ms", 0.0)), 1),
@@ -2424,16 +2395,6 @@ class WorldsCompiler:
         resolve_phase_t0 = time.monotonic()
         stage23_ms_by_rid: dict[int, float] = {}
         if True:
-            # Resume paths that skipped through ingest enter here:
-            # stage1_stubs is populated and we rebuild fresh reasoner
-            # agents from the saved plans before running the tool
-            # loop. Live stage1_outputs take precedence when present
-            # (full or stage1+segment runs).
-            if not stage1_outputs and stage1_stubs:
-                stage1_outputs = self._rebuild_stage1_from_stubs(
-                    stubs=stage1_stubs,
-                    parseable=parseable,
-                )
             stream_prior_summary = None
             # Tour-preview metadata so each Stage 2/3 worker can drop a
             # greedy per-reasoner preview tile the moment it finishes.
@@ -3158,35 +3119,3 @@ class WorldsCompiler:
             culled_rids,
         )
         return {"alive_rids": alive_rids, "broken_rids": broken_rids}
-
-    def _rebuild_stage1_from_stubs(
-        self,
-        *,
-        stubs: dict[int, Stage1Stub],
-        parseable: list[dict],
-    ) -> dict[int, Stage1Output]:
-        """Materialise live agents from saved stubs for the resume path.
-
-        Used when ``--resume-from=stage3``: the saved Stage-1 plans drive
-        Stage 2/3, but the original reasoner/critic conversation history
-        was never serialized. Fresh agents start with system prompts only;
-        Stage 2's tools packet provides ``plan_summary`` explicitly so
-        the reasoner does not need a Stage-1 transcript to proceed.
-        """
-        out: dict[int, Stage1Output] = {}
-        for h in parseable:
-            rid = int(h["reasoner_id"])
-            stub = stubs.get(rid)
-            if stub is None:
-                continue
-            seed = h.get("seed")
-            seed_int = int(seed) if isinstance(seed, int) else None
-            out[rid] = stub.rebuild_for_stage2_3(
-                vllm_url=self.vllm_url,
-                model=self.model,
-                api_key=self.api_key,
-                seed=seed_int,
-                reasoner_index=rid,
-                sensor_description=self.sensor_description,
-            )
-        return out

@@ -3897,23 +3897,12 @@ def _run_sam_for_concept(ctx: ToolContext, concept: str) -> dict[str, Any]:
         if cached is not None:
             return {**cached, "cached": True}
 
-        try:
-            from worlds.perception.sam3_1_client import segment_via_server as _sam_segment_call
-        except Exception as e:  # pragma: no cover - import-time failure
-            err = {"error": f"sam3_1_client unavailable: {e}"}
-            ctx._sam_turn_cache[cache_key] = err
-            return err
-
-        try:
-            detections = _sam_segment_call(rgb, [concept])
-        except Exception as e:
-            err = {"error": f"sam3 segment failed: {e}"}
-            ctx._sam_turn_cache[cache_key] = err
-            return err
-
-        result = _ingest_sam_detections(ctx, view, concept, detections)
-        ctx._sam_turn_cache[cache_key] = result
-        return {**result, "cached": False}
+        # Unreachable in this release: ``ctx.satellite_view`` is always
+        # None (checked above) and the still-image SAM client is not
+        # shipped.
+        err = {"error": "pre-flight SAM is not available in this release"}
+        ctx._sam_turn_cache[cache_key] = err
+        return err
 
 
 def _runtime_class_for_concept(concept: str) -> str:

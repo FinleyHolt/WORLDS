@@ -13,13 +13,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 if TYPE_CHECKING:
     from worlds.sws.scene import LabelMask
-    from worlds.sws.store import FeatureStore
 
 # 8-cardinal compass wedges used by ObjectGraph.proximity. Mirrors the table
 # the bake uses (builder/edge_ops emit edge directions through atan2(-dr, dc)
@@ -398,7 +397,6 @@ class WorldState:
     height_map: np.ndarray | None = None
     georef: GeoreferencingTransform | None = None  # g
     object_graph: ObjectGraph | None = None
-    feature_store: Optional["FeatureStore"] = None
     utility_prompt: str | None = None  # U_n
     step_index: int = 0  # n
     tau: float | None = None  # τ_n
@@ -409,16 +407,3 @@ class WorldState:
         if self.object_graph is None:
             return frozenset()
         return self.object_graph.classes
-
-    def as_world_dict(self) -> dict:
-        """Flatten to a dict for callers that want keyword-style access."""
-        return {
-            "scene": self.scene,
-            "height_map": self.height_map,
-            "georef": self.georef,
-            "object_graph": self.object_graph,
-            "feature_store": self.feature_store,
-            "utility_prompt": self.utility_prompt,
-            "step_index": self.step_index,
-            "tau": self.tau,
-        }

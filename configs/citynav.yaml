@@ -2,11 +2,12 @@
 #
 # End-to-end paper-comparable to the upstream CityNav benchmark
 # (water-cookie/citynav, package gsamllavanav, Lee et al.
-# arXiv 2406.14240, MIT). It pairs the vendored upstream cropclient
-# observation with the upstream eval math and protocol:
+# arXiv 2406.14240, MIT). It pairs upstream's own cropclient observation
+# (imported from the pinned third_party/citynav submodule) with the
+# upstream eval math and protocol:
 #
-#   - observation_backend: citynav_native — the vendored upstream
-#     cropclient (perception/citynav_native). Orthographic, yaw-rotated,
+#   - observation_backend: citynav_native — upstream's cropclient
+#     (via perception/citynav_native). Orthographic, yaw-rotated,
 #     altitude-dependent square warp; view-square side in world metres =
 #     2*(altitude - GROUND_LEVEL[map]); RGB 224x224, depth 256x256;
 #     bilinear, zero border. Reads the upstream-rasterized tiles under
@@ -57,7 +58,6 @@
 # loads (shell-set env vars win). Keys absent from this file keep their
 # in-code defaults.
 compliant_parallel: true
-examiner_max_concurrent: 32
 stop_round_deadline_s: 10800.0
 perception: sam3_1_video
 planner: tour
@@ -112,7 +112,6 @@ sensor: gimbal_1008_90
 flight_model:
   camera_hz: 5.0
 examiner_enabled: true
-examiner_overlay_style: outline_number
 examiner_jpeg_quality: 85
 examiner_detail: high
 examiner_timeout_s: 600.0

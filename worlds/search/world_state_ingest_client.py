@@ -13,10 +13,7 @@ Why a plain ``INGEST_SERVER_URL`` truthiness gate and NOT
 ``perception.service_locator.resolve_transport``: ``resolve_transport``
 returns ``inproc`` for a loopback URL, so on the laptop (where the
 server is ``127.0.0.1``) every worker would still run ingest in-process
-— exactly the failure this removes. The SAM image path has the same
-constraint and solves it the same way (``compiler``/``tools`` import
-``segment_via_server`` directly, gated only on ``SAM_SERVER_URL``
-presence). Loopback HTTP is what serializes across the runner's separate
+— exactly the failure this removes. Loopback HTTP is what serializes across the runner's separate
 worker PROCESSES.
 
 ``INGEST_SERVER_URL`` accepts a comma-separated replica list. A session

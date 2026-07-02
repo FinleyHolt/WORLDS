@@ -489,7 +489,7 @@ _REQUIRED = _Required()
 
 @dataclass
 class RunConfig:
-    perception: str = "none"  # "none" | "synthetic"
+    perception: str = "none"  # "none" | "sam3_1_video"
     # "tour" | "static". YAML-authoritative (see _REQUIRED).
     planner: str = _REQUIRED  # type: ignore[assignment]
     # Step budget per episode. Under the strict CityNav action space
@@ -535,7 +535,7 @@ class RunConfig:
     success_radius_m: float = 20.0
     # Observation backend. "flightsim" (default) = our 3D point-splat
     # perspective renderer (a disclosed, non-paper-comparable deviation).
-    # "citynav_native" = the vendored byte-faithful upstream CityNav
+    # "citynav_native" = the byte-faithful upstream CityNav
     # cropclient (orthographic, yaw-rotated, altitude-dependent square;
     # 224x224 RGB / 256x256 depth; reads the upstream rgbd rasters). The
     # citynav_native profile pairs this with the upstream eval math + the
@@ -568,18 +568,10 @@ class RunConfig:
     # compile, producing the tour the executor flies. ``None`` (default)
     # is the single-turn path.
     follow_on_text: str | None = None
-    # Per-turn run-checkpoint resume target for the reasoning engine. When
-    # set (one of ``segment``, ``ingest``, ``stage3``, ``paint``,
-    # ``grade``), each compile call reads prior phase outputs from
-    # ``<workdir>/compile/turn_<step>/`` and skips every earlier phase.
-    # Wired from ``--resume-from`` in ``main()``; default ``None`` runs
-    # the full pipeline. See ``parse_compile/checkpoints.py``.
-    belief_resume_from: str | None = None
     # Examiner knobs, exported to the ``SEARCH_EXAMINER*`` /
     # ``SEARCH_MLLM_*`` env vars ``SearchLoopConfig.from_env`` reads
     # (see ``_export_yaml_env``).
     examiner_enabled: bool = True
-    examiner_overlay_style: str = "outline_number"
     examiner_jpeg_quality: int = 85
     examiner_detail: str = "high"
     examiner_timeout_s: float = 120.0
@@ -612,14 +604,9 @@ class RunConfig:
     # submittable ``state.visited_xy`` / ``pred_xy`` so eval.py derives
     # fully CityNav-compliant OSR/SPL/NE. Requires ``planner == 'tour'``.
     compliant_parallel: bool = _REQUIRED  # type: ignore[assignment]
-    # Worker cap for the compliant-parallel MLLM examiner fan-out.
-    # Default 32 in-flight MLLM calls keeps a typical OpenAI-compatible
-    # endpoint saturated without exceeding common per-key sequence
-    # caps; lower it if the endpoint rate-limits.
     # ``stop_round_deadline_s`` is a 3 h whole-Phase-C ceiling so a
     # legitimately long run isn't truncated; the per-call MLLM timeout
     # is the inner-call gate.
-    examiner_max_concurrent: int = 32
     stop_round_deadline_s: float = 10800.0
     # Autocompact (LLM-summary context compaction). Per-stage budgets are
     # input-token caps; calls under budget pass through identity. ``enable``
@@ -667,7 +654,6 @@ _ENSEMBLE_YAML_TO_ENV: dict[str, str] = {
 # ``SearchLoopConfig.from_env``), mapped to those env names.
 _SCALAR_YAML_TO_ENV: dict[str, str] = {
     "examiner_enabled": "SEARCH_EXAMINER",
-    "examiner_overlay_style": "SEARCH_MLLM_OVERLAY_STYLE",
     "examiner_jpeg_quality": "SEARCH_MLLM_JPEG_QUALITY",
     "examiner_detail": "SEARCH_MLLM_DETAIL",
     "examiner_timeout_s": "SEARCH_EXAMINER_TIMEOUT_S",
@@ -1381,517 +1367,6 @@ def _make_perception(cfg: RunConfig, objects_for_map: list) -> PerceptionAdapter
 
 
 
-# Cursors we've already fired the examiner on this episode. Cleared by
-# the runner between episodes (run_citynav.py is single-shot per call).
-_VERIFIED_CURSORS: set[int] = set()
-
-
-def _maybe_build_prior_polys(
-    *,
-    rgb_shape: tuple[int, int],
-    assets,
-    view_corners_xy,
-    fids_to_render,
-    target_fid: str,
-    step_idx: int,
-) -> tuple[list[dict] | None, list[dict] | None]:
-    """Build the catalogue-prior polygon set for the MLLM examiner image.
-
-    Returns ``(prior_polys, cityref_table)``. ``prior_polys`` carries
-    per-feature masks for
-    :func:`perception.mllm_overlay.render_prior_overlay`; ``cityref_table``
-    mirrors the row shape the examiner text-table renderer expects. Both
-    are filtered to the same ``fids_to_render`` set (the union of every
-    leaf's ``objects_to_mask`` plus the anchor) so the visual and text
-    surfaces stay in lockstep. Rasterises the tile-grid footprints via
-    :func:`build_prior_polys_ortho` (the orthographic citynav_native
-    backend always supplies ``view_corners_xy``). Returns ``(None, None)``
-    when ``fids_to_render`` is empty or the inputs are unavailable.
-    """
-    if not fids_to_render:
-        return None, None
-    try:
-        if view_corners_xy is None or assets is None:
-            return None, None
-        from worlds.perception.viewpoint.overlay import (
-            TileBounds as _CRPriorBounds,
-            build_prior_polys_ortho,
-        )
-
-        cr_bounds = _CRPriorBounds(
-            x_min=float(assets.bounds.x_min),
-            y_min=float(assets.bounds.y_min),
-            cell_size_m=float(assets.cell_size_m),
-            grid_shape=tuple(assets.grid_shape),
-        )
-        return build_prior_polys_ortho(
-            rgb_shape=rgb_shape,
-            features=assets.base_features,
-            bounds=cr_bounds,
-            view_corners_xy=view_corners_xy,
-            fids_to_render=list(fids_to_render),
-            target_fid=target_fid or None,
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.warning(
-            "catalogue prior overlay build failed step=%d anchor=%s: %s",
-            step_idx,
-            target_fid or "?",
-            exc,
-        )
-        return None, None
-
-
-def _fire_leaf_examiner(
-    *,
-    search_loop,
-    feature_tour: FeatureTour,
-    tour_cursor: int | None = None,
-    anchor: dict,
-    stop_id: str,
-    obs_rgb,
-    view_corners_xy,
-    assets,
-    gimbal_pitch_deg: float,
-    gimbal_yaw_deg: float,
-    step_idx: int,
-    workdir_env: str | None,
-    obs=None,
-) -> None:
-    """Fire one MLLM examiner call PER LEAF at this (stop, anchor) frame.
-
-    Reads ``stop.leaves`` from the current tour.json and selects every
-    leaf whose ``referent_fid`` matches this anchor (one stop covers
-    multiple anchors; the runtime sweep fires this helper once per
-    anchor with its own captured frame). For each leaf:
-
-      - Builds a per-leaf catalogue-prior overlay from the leaf's own
-        ``objects_to_mask`` (no anchor-level union; divergent leaves
-        on the same anchor get distinct overlays).
-      - Dispatches ``score_leaf_mllm`` against the captured frame.
-      - Persists the observation via ``record_mllm_leaf_observation``
-        keyed by ``(stop_id, leaf_id)``.
-
-    Calls fan out across leaves in parallel via a small thread pool
-    since they share the captured frame and the vLLM endpoint
-    autoscales across concurrent requests.
-
-    SAM detections do not flow into the examiner. SAM still populates
-    the world-state ObjectGraph upstream of this fire (per-frame
-    ``/segment`` -> ``geolocate`` -> ``world_tracker`` -> upsert), and
-    the reasoner's tool calls read that enriched graph; the examiner
-    identifies dynamic objects from raw pixels using the catalogue
-    polygons as its anchor frame.
-    """
-    if obs_rgb is None:
-        log.info(
-            "mllm leaf fire skipped: no rgb frame (stop=%s anchor=%s)",
-            stop_id,
-            anchor.get("fid"),
-        )
-        return
-    anchor_fid = str(anchor.get("fid") or "")
-    if not anchor_fid:
-        return
-    cursor = int(feature_tour.cursor if tour_cursor is None else tour_cursor)
-    stop_leaves = _stop_leaves_from_tour(cursor=cursor)
-    leaves_for_anchor: list[dict] = [
-        lf
-        for lf in stop_leaves
-        if isinstance(lf, dict)
-        and str(lf.get("referent_fid") or "") == anchor_fid
-        and str(lf.get("leaf_id") or "").strip()
-    ]
-    if not leaves_for_anchor:
-        log.info(
-            "mllm leaf fire skipped: no leaves for stop=%s anchor=%s",
-            stop_id,
-            anchor_fid,
-        )
-        return
-    cfg = search_loop._cfg
-    try:
-        target_world_xy = (
-            float(anchor.get("x", 0.0) or 0.0),
-            float(anchor.get("y", 0.0) or 0.0),
-        )
-    except (TypeError, ValueError):
-        target_world_xy = (0.0, 0.0)
-    rgb_shape = (int(obs_rgb.shape[0]), int(obs_rgb.shape[1]))
-    from worlds.search.parse_compile.examiner import (
-        score_leaf_mllm,
-        observation_to_dict,
-    )
-
-    def _fire_one(leaf: dict) -> None:
-        leaf_id = str(leaf.get("leaf_id") or "").strip()
-        if not leaf_id:
-            return
-        # Per-leaf overlay: catalogue polygons the planner authored on
-        # this leaf's ``objects_to_mask`` plus the anchor. Divergent
-        # leaves on one anchor produce distinct overlays.
-        fids_to_render: set[str] = {anchor_fid}
-        for fid in leaf.get("objects_to_mask") or []:
-            fid_s = (fid or "").strip() if isinstance(fid, str) else ""
-            if (
-                fid_s.startswith("cityref_")
-                or fid_s.startswith("roads_")
-                or fid_s.startswith("buildings_")
-            ):
-                fids_to_render.add(fid_s)
-        prior_polys, cityref_table = _maybe_build_prior_polys(
-            rgb_shape=rgb_shape,
-            assets=assets,
-            view_corners_xy=view_corners_xy,
-            fids_to_render=fids_to_render,
-            target_fid=anchor_fid,
-            step_idx=int(step_idx),
-        )
-        observation = score_leaf_mllm(
-            rgb=obs_rgb,
-            leaf_id=leaf_id,
-            h_index=int(leaf.get("h_index", 0) or 0),
-            anchor_fid=anchor_fid,
-            target_world_xy=target_world_xy,
-            view_spec=dict(leaf.get("view_spec") or {}),
-            gimbal_pitch_deg=float(gimbal_pitch_deg),
-            gimbal_yaw_deg=float(gimbal_yaw_deg),
-            question_text=str(leaf.get("question_text") or ""),
-            attribute_axis=str(leaf.get("attribute_axis") or "other"),
-            stop_id=stop_id,
-            frame_idx=int(step_idx),
-            vllm_url=search_loop._compiler.vllm_url,
-            api_key=search_loop._compiler.api_key,
-            model=search_loop._compiler.model,
-            workdir=workdir_env,
-            cancel_event=search_loop.state._examiner_cancel,
-            jpeg_quality=int(getattr(cfg, "examiner_jpeg_quality", 85)),
-            timeout_s=float(getattr(cfg, "examiner_timeout_s", 120.0)),
-            detail=str(getattr(cfg, "examiner_detail", "high")),
-            prior_polys=prior_polys,
-            cityref_table=cityref_table,
-            max_steps=int(getattr(cfg, "max_steps", 200)),
-        )
-        search_loop.record_mllm_leaf_observation(
-            stop_id=stop_id,
-            leaf_id=leaf_id,
-            observation_dict=observation_to_dict(observation),
-        )
-
-    if len(leaves_for_anchor) == 1:
-        _fire_one(leaves_for_anchor[0])
-    else:
-        import concurrent.futures as _cf
-
-        max_workers = min(len(leaves_for_anchor), 8)
-        with _cf.ThreadPoolExecutor(
-            max_workers=max_workers,
-            thread_name_prefix="mllm-leaf",
-        ) as ex:
-            futures = [ex.submit(_fire_one, lf) for lf in leaves_for_anchor]
-            for fut in _cf.as_completed(futures):
-                try:
-                    fut.result()
-                except Exception as exc:  # noqa: BLE001
-                    log.warning(
-                        "mllm leaf fire raised for stop=%s anchor=%s: %s",
-                        stop_id,
-                        anchor_fid,
-                        exc,
-                    )
-
-    # Per-stop SAM <-> cityref linkage audit. Writes one record per MLLM
-    # call covering the prebake link map (track_id -> prebake fid) and the
-    # running PrebakeEvidence snapshot. The audit captures both:
-    #
-    #   - ``focused_prebake_evidence``: scoped to prebake fids the reasoner's
-    #     authored leaves grounded against (plus this stop's anchor).
-    #     Answers "what have we learned about the cityrefs we care
-    #     about?".
-    #   - ``global_prebake_summary``: every prebake fid the runtime has
-    #     ever folded a SAM observation onto, with observation count and
-    #     attribute totals. Answers "is upstream attribution working at
-    #     all?" without manual aggregation.
-    if workdir_env:
-        try:
-            referenced_prebakes = sorted(
-                {
-                    (lf.get("referent_fid") or "").strip()
-                    for lf in leaves_for_anchor
-                    if isinstance(lf, dict) and (lf.get("referent_fid") or "").strip()
-                }
-                | {anchor_fid}
-            )
-            # Snapshot the SAM-track-to-prebake link map for the audit so
-            # the cityref_links record still captures runtime attribution
-            # state (the examiner no longer reads this map, but reasoner
-            # tool calls do via the ObjectGraph).
-            track_to_prebake = search_loop.runtime_to_prebake_link_map()
-            node_index_all: dict[str, dict] = {}
-            for nodes in (search_loop.state.reasoner_questions or {}).values():
-                for node in nodes or []:
-                    if not isinstance(node, dict):
-                        continue
-                    nid = (node.get("id") or "").strip()
-                    if nid:
-                        node_index_all[nid] = node
-            leaf_chains: list[dict] = []
-            for leaf in leaves_for_anchor:
-                chain: list[dict] = []
-                cur_id = (leaf.get("leaf_id") or "").strip()
-                origin_id = cur_id
-                seen_chain: set[str] = set()
-                while cur_id and cur_id not in seen_chain:
-                    seen_chain.add(cur_id)
-                    node = node_index_all.get(cur_id) or {}
-                    chain.append(
-                        {
-                            "id": cur_id,
-                            "kind": node.get("kind"),
-                            "text": node.get("text"),
-                            "composition_rule": node.get("composition_rule"),
-                        }
-                    )
-                    parent = node.get("parent_id")
-                    cur_id = parent if isinstance(parent, str) else ""
-                leaf_chains.append({"leaf_id": origin_id, "chain_to_root": chain})
-            focused_snapshot = search_loop.prebake_evidence_snapshot(
-                prebake_fids=referenced_prebakes,
-            )
-            global_snapshot = search_loop.prebake_evidence_snapshot()
-            global_summary = sorted(
-                (
-                    {
-                        "prebake_fid": fid,
-                        "observation_count": int(ev.get("observation_count") or 0),
-                        "n_tracks": len(ev.get("track_ids") or []),
-                        "attribute_axes": sorted(
-                            list((ev.get("attributes") or {}).keys())
-                        ),
-                    }
-                    for fid, ev in global_snapshot.items()
-                ),
-                key=lambda r: -r["observation_count"],
-            )
-            global_totals = {
-                "n_prebakes_with_attribution": len(global_snapshot),
-                "total_observation_count": sum(
-                    int(ev.get("observation_count") or 0)
-                    for ev in global_snapshot.values()
-                ),
-            }
-            link_dir = Path(workdir_env) / "flight" / "cityref_links"
-            link_dir.mkdir(parents=True, exist_ok=True)
-            audit_path = link_dir / (
-                f"{stop_id.replace('/', '_')}__{anchor_fid.replace('/', '_')}__"
-                f"{int(step_idx):06d}.json"
-            )
-            audit_path.write_text(
-                json.dumps(
-                    {
-                        "stop_id": stop_id,
-                        "anchor_fid": anchor_fid,
-                        "frame_idx": int(step_idx),
-                        "track_to_prebake": track_to_prebake,
-                        "referenced_prebakes": referenced_prebakes,
-                        "focused_prebake_evidence": focused_snapshot,
-                        "global_totals": global_totals,
-                        "global_prebake_summary": global_summary,
-                        "leaves": leaves_for_anchor,
-                        "leaf_chains": leaf_chains,
-                    },
-                    indent=2,
-                )
-            )
-        except OSError as exc:
-            log.debug("cityref_links audit write failed: %s", exc)
-
-
-def _current_stops_from_tour_json(workdir_env: str | None) -> list[dict]:
-    """Read the latest ``compile/turn_NNNN/tour.json`` stops list."""
-    if not workdir_env:
-        return []
-    try:
-        compile_dir = Path(workdir_env) / "compile"
-        if not compile_dir.is_dir():
-            return []
-        for turn_dir in sorted(compile_dir.glob("turn_*"), reverse=True):
-            tour_path = turn_dir / "tour.json"
-            if not tour_path.is_file():
-                continue
-            payload = json.loads(tour_path.read_text())
-            stops = payload.get("stops") or []
-            return [s for s in stops if isinstance(s, dict)]
-    except Exception:
-        log.debug("tour.json read failed", exc_info=True)
-    return []
-
-
-def _append_extension_to_tour_json(
-    workdir_env: str | None, new_stops: list[dict]
-) -> None:
-    """Append judge-extension stops to the latest ``tour.json``.
-
-    Preserves the existing header (start_xy, bounds, cfg, etc.) and
-    extends the ``stops`` array with the new entries in order. Atomic
-    via temp + replace.
-    """
-    if not workdir_env or not new_stops:
-        return
-    try:
-        compile_dir = Path(workdir_env) / "compile"
-        for turn_dir in sorted(compile_dir.glob("turn_*"), reverse=True):
-            tour_path = turn_dir / "tour.json"
-            if not tour_path.is_file():
-                continue
-            payload = json.loads(tour_path.read_text())
-            existing = payload.get("stops") or []
-            payload["stops"] = list(existing) + list(new_stops)
-            tmp = tour_path.with_suffix(tour_path.suffix + ".tmp")
-            tmp.write_text(json.dumps(payload))
-            tmp.replace(tour_path)
-            return
-    except Exception:
-        log.exception("tour.json extension write failed; non-fatal")
-
-
-def _apply_judge_extension(
-    *,
-    search_loop,
-    feature_tour: FeatureTour,
-    viewpoints: list[dict],
-    workdir: str | None,
-) -> tuple[float, float] | None:
-    """Append free-form viewpoints to the tour via tour_synth.synthesize_extension.
-
-    Updates the in-memory ``feature_tour`` and the on-disk
-    ``tour.json`` so SPA panels + runner state agree on the extended
-    tour. Returns the first new viewpoint's xy so ``_pick_next_xy`` can
-    drive the drone there immediately.
-    """
-    if not viewpoints:
-        return None
-    try:
-        from worlds.search.parse_compile import tour_synth
-        from worlds.search.parse_compile.tour_synth import (
-            TourSynthesizerConfig,
-            _dict_to_stop,
-            _stop_to_dict,
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.exception("synthesize_extension imports failed: %s", exc)
-        return None
-
-    current_stops = _current_stops_from_tour_json(workdir)
-    if not current_stops:
-        return None
-    existing_objs = []
-    for d in current_stops:
-        if not isinstance(d, dict):
-            continue
-        try:
-            existing_objs.append(_dict_to_stop(d))
-        except Exception:  # noqa: BLE001
-            log.debug("_dict_to_stop failed for %r; skipping", d)
-
-    # Build the resolver context from engine state.
-    with search_loop._lock:
-        runtime_graph = search_loop.state.runtime_graph
-    cell_size_m = search_loop._cell_size_m
-    grid_domain = search_loop._world_state.grid_domain
-    grid_h = int(getattr(grid_domain, "height", 0))
-    grid_w = int(getattr(grid_domain, "width", 0))
-    tx, ty = search_loop._tile_origin_xy
-    bounds = (
-        float(tx),
-        float(ty),
-        float(tx + grid_w * cell_size_m),
-        float(ty + grid_h * cell_size_m),
-    )
-    cfg_synth = TourSynthesizerConfig(
-        voxel_picker_altitude_m=50.0,
-    )
-    sensor_config = getattr(search_loop._world_state, "sensor_config", None)
-    if sensor_config is None:
-        sensor_spec_for_ext = getattr(search_loop.state, "sensor_spec", None)
-        if sensor_spec_for_ext is not None:
-            sensor_config = getattr(sensor_spec_for_ext, "name", None)
-
-    # Match the pre-flight tour's backend so a citynav_native run routes
-    # the extension through the OrthographicPicker (no voxel raycast, no
-    # height prior) rather than the perspective default. Reuse the last
-    # walked stop's altitude as the in-band hint when available.
-    # Read the backend directly (not getattr-with-"flightsim"-default) so a
-    # rename fails loud here rather than silently routing a citynav_native
-    # extension through the perspective pose server.
-    ext_backend = str(search_loop._observation_backend)
-    ext_ground_z = getattr(search_loop, "_ortho_ground_z_m", None)
-    ext_start_alt = float(existing_objs[-1].pose[2]) if existing_objs else None
-    try:
-        extended = tour_synth.synthesize_extension(
-            existing_tour=existing_objs,
-            viewpoints_to_add=viewpoints,
-            runtime_graph=runtime_graph,
-            bounds=bounds,
-            cell_size_m=cell_size_m,
-            cfg=cfg_synth,
-            sensor_config=sensor_config,
-            observation_backend=ext_backend,
-            start_altitude_m=ext_start_alt,
-            ortho_ground_z_m=ext_ground_z,
-        )
-    except Exception as exc:
-        # An infra fault here (pose-resolution / ingest server down or OOM,
-        # or a transient transport fault) must PROPAGATE so the episode is
-        # re-queued, not swallowed and scored as a grounding miss (which
-        # would silently depress measured SR). Only a genuine, optional
-        # extension-synthesis error is ignorable.
-        if (
-            _exc_is_cuda_oom(exc)
-            or _exc_is_ingest_infra(exc)
-            or _exc_is_transient_infra(exc)
-        ):
-            raise
-        log.exception("tour_synth.synthesize_extension raised; ignoring extension")
-        return None
-
-    new_stops = extended[len(existing_objs) :]
-    if not new_stops:
-        return None
-
-    # Wire the new stops into FeatureTour + tour.json.
-    new_viewpoints: list[TourViewpoint] = []
-    for stop in new_stops:
-        x, y, alt_m, heading_deg = stop.pose
-        fid = stop.stop_id
-        for obs in stop.observations:
-            if obs.target_fid:
-                fid = obs.target_fid
-                break
-        new_viewpoints.append(
-            TourViewpoint(
-                fid=fid,
-                xy=(float(x), float(y)),
-                prob=0.5,
-                altitude_m=float(alt_m),
-                heading_deg=float(heading_deg),
-            )
-        )
-    feature_tour.viewpoints.extend(new_viewpoints)
-    _append_extension_to_tour_json(
-        workdir,
-        [_stop_to_dict(stop) for stop in new_stops],
-    )
-    log.info(
-        "judge extension applied: %d new viewpoints (tour now %d total)",
-        len(new_viewpoints),
-        len(feature_tour.viewpoints),
-    )
-    # Advance the cursor onto the first new stop so the executor flies
-    # toward it on the next tick.
-    return new_viewpoints[0].xy
-
-
 def _stop_observations_from_tour(*, cursor: int) -> list[dict]:
     """Read this stop's observations list from the latest tour.json.
 
@@ -1923,41 +1398,6 @@ def _stop_observations_from_tour(*, cursor: int) -> list[dict]:
             break
     except Exception:
         log.debug("tour.json observation lookup failed", exc_info=True)
-    return []
-
-
-def _stop_leaves_from_tour(*, cursor: int) -> list[dict]:
-    """Read this stop's authoritative leaves list from the latest tour.json.
-
-    Returns the list of leaf-entry dicts (see ``tour_synth.TourStop.leaves``)
-    for the cursor-th stop. Each entry carries ``leaf_id`` / ``h_index`` /
-    ``referent_fid`` / ``view_spec`` / ``question_text`` /
-    ``attribute_axis`` / ``objects_to_mask``. Empty list when absent.
-    """
-    workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
-    if not workdir_env:
-        return []
-    try:
-        from pathlib import Path as _Path
-
-        compile_dir = _Path(workdir_env) / "compile"
-        if not compile_dir.is_dir():
-            return []
-        turn_dirs = sorted(compile_dir.glob("turn_*"), reverse=True)
-        for turn_dir in turn_dirs:
-            tour_path = turn_dir / "tour.json"
-            if not tour_path.is_file():
-                continue
-            payload = json.loads(tour_path.read_text())
-            stops = payload.get("stops") or []
-            if 0 <= cursor < len(stops):
-                stop = stops[cursor]
-                if isinstance(stop, dict):
-                    leaves = stop.get("leaves") or []
-                    return [lf for lf in leaves if isinstance(lf, dict)]
-            break
-    except Exception:
-        log.debug("tour.json leaves lookup failed", exc_info=True)
     return []
 
 
@@ -2085,21 +1525,15 @@ def _compliant_parallel_sweep(
             triples.append(
                 {
                     "cursor": cursor,
-                    "anchor": None,
                     "pose_xy": new_xy,
                     "altitude_m": new_alt,
                     "yaw_deg": new_heading,
-                        # Nadir sensor, fixed straight down (90.0 / 0.0 —
-                    # the values main's DEFAULT_NADIR produced; frozen
-                    # in case the idle leaf examiner is ever re-armed).
-                    "gimbal_pitch_deg": 90.0,
-                    "gimbal_yaw_deg": 0.0,
                     "step_idx": frame_counter,
                 }
             )
             frame_counter += 1
 
-        # A2 render: the vendored cropclient is local cv2 (no render
+        # A2 render: upstream's cropclient is local cv2 (no render
         # server), one crop per stop frame. Falls back to per-frame
         # ``crop_observation`` on HTTPError for interface parity.
         t_render_start = time.perf_counter()
@@ -2282,27 +1716,13 @@ def _compliant_parallel_sweep(
                 )
                 state.belief_snapshot = search_loop.snapshot()
 
-            # The catalogue-prior overlay is built lazily inside
-            # ``_fire_leaf_examiner`` once the per-anchor
-            # ``question_pairs`` are resolved (so the polygon set =
-            # planner-authored ``objects_to_mask`` union); the captured
-            # frame just carries the geometry the build needs.
-            view_corners = (
-                tuple(obs.ortho_view_corners_xy)
-                if obs is not None and obs.ortho_view_corners_xy is not None
-                else None
-            )
+            # The captured frame drives Phase B/C bookkeeping only: the
+            # producer counts frames per cursor and the round log counts
+            # frames with detections.
             captured.append(
                 {
                     "cursor": triple["cursor"],
-                    "anchor": triple["anchor"],
-                    "obs_rgb": obs.rgb if obs is not None else None,
-                    "obs": obs,
                     "detections": list(detections),
-                    "view_corners_xy": view_corners,
-                    "gimbal_pitch_deg": triple["gimbal_pitch_deg"],
-                    "gimbal_yaw_deg": triple["gimbal_yaw_deg"],
-                    "step_idx": step_idx,
                 }
             )
 
@@ -2345,25 +1765,14 @@ def _compliant_parallel_sweep(
             import threading as _threading
 
             def _fire_one_mllm(frame: dict) -> None:
-                anchor = frame["anchor"]
-                if not isinstance(anchor, dict):
-                    return
-                stop_id = str(feature_tour.viewpoints[int(frame["cursor"])].fid)
-                _fire_leaf_examiner(
-                    search_loop=search_loop,
-                    feature_tour=feature_tour,
-                    tour_cursor=int(frame["cursor"]),
-                    anchor=anchor,
-                    stop_id=stop_id,
-                    obs_rgb=frame["obs_rgb"],
-                    view_corners_xy=frame.get("view_corners_xy"),
-                    assets=assets,
-                    gimbal_pitch_deg=float(frame["gimbal_pitch_deg"]),
-                    gimbal_yaw_deg=float(frame["gimbal_yaw_deg"]),
-                    step_idx=int(frame["step_idx"]),
-                    workdir_env=workdir_env,
-                    obs=frame.get("obs"),
-                )
+                # Deliberate no-op, kept for stop-feed-order parity: the
+                # producer feeds stops to the reasoners in the completion
+                # order of these per-frame futures (nondeterministic,
+                # exactly as on the benchmark run, where the per-leaf
+                # MLLM examiner these futures used to dispatch never
+                # fired — every frame carried anchor=None). Do not
+                # switch the producer to deterministic tour order.
+                del frame
 
             try:
                 alive_rids = sorted(search_loop.state.reasoner_alive_rids or set())
@@ -2468,7 +1877,8 @@ def _compliant_parallel_sweep(
                             results[(prep.stop_id, rid)] = (reply, packet)
                     i += 1
 
-            n_mllm = max(1, int(cfg.examiner_max_concurrent))
+            # Pool size is immaterial: every task is the no-op above.
+            n_mllm = 4
             ex_mllm = _cf.ThreadPoolExecutor(
                 max_workers=n_mllm, thread_name_prefix="quick-par-mllm"
             )
@@ -3133,7 +2543,6 @@ def _run_episode(
                 compiler=compiler,
                 sam_concept_setter=sam_concept_setter,
                 satellite_view=assets.satellite_view,
-                resume_from=cfg.belief_resume_from,
                 observation_backend=cfg.observation_backend,
                 ortho_ground_z_m=ortho_ground_z_m,
             )

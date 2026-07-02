@@ -7,7 +7,7 @@ target-evidence assembly, perception_update wiring, parse-compile call,
 and the per-turn artefact build (target spec, resolved features,
 reasoner threads, committed detected ids).
 
-Two-phase ``update`` so the recorder can write its early-step snapshot
+Two-phase ``update`` so the harness can read an early-step snapshot
 between perception and compile:
 
   1. ``update_perception(detections, ...)`` runs phases that do not need
@@ -130,14 +130,10 @@ class SearchLoopConfig:
     """Knobs that previously lived as ``BELIEF_*`` env vars in the runner."""
 
     # Per-leaf multimodal-LLM SUBAGENT. Fires ONE MLLM call per
-    # (leaf, pose) pair: each leaf in the stop's ``stop.leaves`` list
-    # gets its own image (camera crop + per-leaf catalogue overlay) and
-    # its own question, returning a 1-3 sentence prose answer. Per-leaf
-    # observations accumulate on
-    # ``_State.mllm_leaf_observations_archive`` and feed the end-of-tour
-    # judge as the dominant evidence surface.
+    # Examiner toggles for the Phase-C verify path (examiner_agent);
+    # the historical per-leaf image examiner is not part of this
+    # release.
     examiner_enabled: bool = True
-    examiner_overlay_style: str = "outline_number"
     examiner_jpeg_quality: int = 85
     examiner_detail: str = "high"
     examiner_timeout_s: float = 120.0
@@ -259,11 +255,6 @@ class SearchLoopConfig:
                 base.examiner_enabled,
                 _parse_bool,
             ),
-            examiner_overlay_style=_env_override(
-                "SEARCH_MLLM_OVERLAY_STYLE",
-                base.examiner_overlay_style,
-                str,
-            ),
             examiner_jpeg_quality=_env_override(
                 "SEARCH_MLLM_JPEG_QUALITY",
                 base.examiner_jpeg_quality,
@@ -307,7 +298,7 @@ class StopPrep:
 
 @dataclass(frozen=True)
 class SearchSnapshot:
-    """Read-only view consumed by the recorder, the planner, and tests.
+    """Read-only view consumed by the planner and tests.
 
     Fields that were once mutable lists / sets / dicts on ``EpisodeState``
     are returned as immutable tuples / frozensets to keep the snapshot
@@ -647,23 +638,6 @@ class _State:
     # populated the frame / mask cache. ``verify_arrival`` compares
     # against the examiner's ``frame_idx`` to drop stale crops.
     last_perception_step_idx: int | None = None
-    # Per-leaf MLLM SUBAGENT observations captured during the gimbal
-    # sweep at each tour stop. Keyed by ``(stop_id, leaf_id)`` and
-    # appended-to by ``record_mllm_leaf_observation``; drained as
-    # memory evidence in ``verify_arrival`` and cleared per-stop when
-    # ``advance_at_stop`` finishes. Each entry is the serialisable dict
-    # form produced by
-    # :func:`worlds.search.parse_compile.examiner.observation_to_dict`.
-    mllm_leaf_observations: dict[tuple[str, str], list[dict]] = field(
-        default_factory=dict
-    )
-    # Persistent archive of every per-leaf MLLM observation the
-    # episode has produced. ``mllm_leaf_observations`` above is
-    # drained per stop by ``verify_arrival``. This archive grows
-    # monotonically and is the source the tour-end judge reads.
-    # Each entry is the serialisable dict from
-    # ``worlds.search.parse_compile.examiner.observation_to_dict``.
-    mllm_leaf_observations_archive: list[dict] = field(default_factory=list)
     # Per-reasoner Question forest authored at Stage 2 and frozen
     # for the runtime. Keyed by ``reasoner_index -> list[Question]``.
     # Ids are reasoner-prefixed (``r{i}::``) so the runtime addresses
@@ -826,17 +800,11 @@ class SearchLoop:
         | None = None,  # accepted for backwards-compat; ignored
         sam_concept_setter: Callable[[list[str]], None] | None = None,
         satellite_view: object | None = None,
-        resume_from: str | None = None,
         observation_backend: str = "flightsim",
         ortho_ground_z_m: float | None = None,
     ):
         self._cfg = cfg
         self._world_state = world_state
-        # Run-checkpoint resume target. ``None`` runs the full pipeline
-        # every turn; otherwise the compiler reads the named phase's
-        # prior outputs from ``<workdir>/compile/turn_<step_idx>/`` and
-        # skips every earlier phase. See parse_compile/checkpoints.py.
-        self._resume_from = resume_from
         self._tile_origin_xy = (
             float(tile_origin_xy[0]),
             float(tile_origin_xy[1]),
@@ -1081,49 +1049,18 @@ class SearchLoop:
                     return fid, (float(xy[0]), float(xy[1]))
         return None
 
-    def _observed_detection_fids(self, archive: list[dict]) -> list[str]:
-        """``detected_*`` fids the MLLM cited as evidence in the archive.
-
-        Filtered to those ``world_xy_for_node`` resolves. These are
-        objects the drone physically observed and the examiner scored
-        at a tour stop. They must be committable even though no
-        reasoner pre-listed them as a Stage-2 binding: an examiner
-        that sees the operator's target but whose fid never entered a
-        binding would otherwise leave ``confirmed_target_xy`` pinned to
-        the compile-time anchor while the right object sat metres away
-        in frame.
-        """
-        out: set[str] = set()
-        for o in archive or []:
-            if not isinstance(o, dict):
-                continue
-            for ans in o.get("answers") or []:
-                if not isinstance(ans, dict):
-                    continue
-                for ev in ans.get("evidence_mask_fids") or []:
-                    if not isinstance(ev, str) or not ev.startswith("detected_"):
-                        continue
-                    if ev in out:
-                        continue
-                    if self.world_xy_for_node(ev) is not None:
-                        out.add(ev)
-        return sorted(out)
-
     def _groundable_valid_fids(
         self,
         reasoner_candidates_snapshot: dict[int, list[dict]],
-        archive: list[dict],
         runtime_examiner_verdicts: list[dict] | None = None,
     ) -> list[str]:
         """Sorted, deduped fids the runtime graph can ground.
 
         The closed universe the reasoned constrained commit may pick
-        from: every alive reasoner's ranked candidate ``target_fid``,
-        every distinct archive ``anchor_fid``, plus every ``detected_*``
-        fid the MLLM cited as evidence in the archive, plus every
-        candidate named by the runtime examiner, filtered to those
-        ``world_xy_for_node`` resolves. Pre-flight binding fids are
-        deliberately excluded; they enter only via the
+        from: every alive reasoner's ranked candidate ``target_fid``
+        plus every candidate named by the runtime examiner, filtered to
+        those ``world_xy_for_node`` resolves. Pre-flight binding fids
+        are deliberately excluded; they enter only via the
         literally-nothing-else last-resort grounder.
         """
         out: set[str] = set()
@@ -1134,13 +1071,6 @@ class SearchLoop:
                 fid = str(c.get("target_fid") or "").strip()
                 if fid and fid not in out and self.world_xy_for_node(fid) is not None:
                     out.add(fid)
-        for o in archive or []:
-            if not isinstance(o, dict):
-                continue
-            fid = str(o.get("anchor_fid") or "").strip()
-            if fid and fid not in out and self.world_xy_for_node(fid) is not None:
-                out.add(fid)
-        out.update(self._observed_detection_fids(archive))
         for fid in self._runtime_examiner_candidate_fids(
             runtime_examiner_verdicts or []
         ):
@@ -1169,7 +1099,6 @@ class SearchLoop:
     def _ground_walk_snapshot(
         self,
         reasoner_candidates_snapshot: dict[int, list[dict]],
-        archive: list[dict],
         runtime_examiner_verdicts: list[dict] | None = None,
     ) -> tuple[str, tuple[float, float]] | None:
         """Deterministic groundable pick: rank-0-across-reasoners first.
@@ -1177,9 +1106,8 @@ class SearchLoop:
         Walks the cross-reasoner ranked snapshot by ascending rank
         (every reasoner's rank 0, then every rank 1, ...), tie-broken
         by ascending rid then lexicographic fid, returning the first
-        fid the runtime graph grounds. Falls to a scan of archive
-        anchor fids, then runtime examiner fids, when no snapshot
-        candidate grounds. Mirrors the ``_rank0_consensus_fallback``
+        fid the runtime graph grounds. Falls to a scan of runtime
+        examiner fids when no snapshot candidate grounds. Mirrors the ``_rank0_consensus_fallback``
         tie discipline; introduces no numeric weights.
         """
         by_rank: dict[int, list[tuple[int, str]]] = {}
@@ -1197,17 +1125,6 @@ class SearchLoop:
                 xy = self.world_xy_for_node(fid)
                 if xy is not None:
                     return fid, (float(xy[0]), float(xy[1]))
-        seen: set[str] = set()
-        for o in archive or []:
-            if not isinstance(o, dict):
-                continue
-            fid = str(o.get("anchor_fid") or "").strip()
-            if not fid or fid in seen:
-                continue
-            seen.add(fid)
-            xy = self.world_xy_for_node(fid)
-            if xy is not None:
-                return fid, (float(xy[0]), float(xy[1]))
         for fid in self._runtime_examiner_candidate_fids(
             runtime_examiner_verdicts or []
         ):
@@ -1225,9 +1142,9 @@ class SearchLoop:
         """Cross-reasoner end-of-tour judge.
 
         Runs one LLM call that sees every alive reasoner's last
-        ``record_evidence`` payload, the full per-stop archive
-        (``mllm_leaf_observations_archive`` + cross-pollination records),
-        and the runtime ObjectGraph's neighbours block. Returns one of:
+        ``record_evidence`` payload, the cross-pollination records and
+        runtime examiner verdicts, and the runtime ObjectGraph's
+        neighbours block. Returns one of:
 
           * ``{"terminal": "submit_final_target", "target_fid": str,
               "rationale": str, ...}`` — the engine has set
@@ -1273,7 +1190,6 @@ class SearchLoop:
             if s.confirmed_target_xy is not None:
                 s.judge_last_extension = None
                 return {"terminal": "already_committed"}
-            archive = list(s.mllm_leaf_observations_archive or [])
             runtime_examiner_verdicts = [
                 dict(v)
                 for v in (s._examiner_verdict_archive or [])
@@ -1315,8 +1231,7 @@ class SearchLoop:
         # commit on the lowest-h_index pre-flight binding so the runner
         # still has a target.
         no_runtime_evidence = (
-            not archive
-            and not runtime_examiner_verdicts
+            not runtime_examiner_verdicts
             and not sweep_records
             and not any(reasoner_candidates_snapshot.values())
         )
@@ -1329,42 +1244,12 @@ class SearchLoop:
                 reason="empty_archive_and_no_candidates",
             )
 
-        # Build the distinct (anchor_fid, world_xy) list the neighbours
-        # renderer needs straight from the observations archive. The
-        # judge reads the per-anchor observation dicts directly;
-        # no per-predicate float roll-up runs.
+        # Build the distinct (fid, world_xy) list the neighbours
+        # renderer needs. Runtime examiner candidates are concrete
+        # objects the drone inspected — include them in the spatial
+        # context.
         seen_fids: set[str] = set()
         candidates_for_neighbours: list[tuple[str, tuple[float, float]]] = []
-        for o in archive:
-            if not isinstance(o, dict):
-                continue
-            fid = str(o.get("anchor_fid") or "")
-            if not fid or fid in seen_fids:
-                continue
-            seen_fids.add(fid)
-            xy = self.world_xy_for_node(fid)
-            if xy is None:
-                continue
-            candidates_for_neighbours.append((fid, (float(xy[0]), float(xy[1]))))
-
-        # Objects the drone physically observed and the examiner scored
-        # at a stop become first-class judge candidates: they enter
-        # the neighbours block (so "between a red car and a white van"
-        # has spatial grounding for what was actually seen) and the
-        # VALID_TARGET_FIDS gate below, even when no reasoner ever
-        # pre-listed them as a Stage-2 binding.
-        for ev_fid in self._observed_detection_fids(archive):
-            if ev_fid in seen_fids:
-                continue
-            xy = self.world_xy_for_node(ev_fid)
-            if xy is None:
-                continue
-            seen_fids.add(ev_fid)
-            candidates_for_neighbours.append((ev_fid, (float(xy[0]), float(xy[1]))))
-
-        # Runtime examiner candidates are concrete objects the drone
-        # inspected. Include them in the spatial context even when the
-        # legacy MLLM archive is empty.
         for vf_fid in self._runtime_examiner_candidate_fids(runtime_examiner_verdicts):
             if vf_fid in seen_fids:
                 continue
@@ -1386,7 +1271,7 @@ class SearchLoop:
             operator_intel=effective_intel,
             parser_decomposition=parser_decomp,
             alive_reasoner_candidates=reasoner_candidates_snapshot,
-            mllm_leaf_observations=archive,
+            mllm_leaf_observations=[],  # per-leaf MLLM examiner not shipped
             runtime_examiner_verdicts=runtime_examiner_verdicts,
             neighbours_block=neighbours_block,
         )
@@ -1429,7 +1314,6 @@ class SearchLoop:
                 return self._commit_reasoned_constrained_choice(
                     blocks=blocks,
                     reasoner_candidates_snapshot=reasoner_candidates_snapshot,
-                    archive=archive,
                     preflight_alive_rids=preflight_alive_rids,
                     preflight_finalized=preflight_finalized,
                     operator_intel=effective_intel,
@@ -1451,7 +1335,6 @@ class SearchLoop:
                 return self._commit_reasoned_constrained_choice(
                     blocks=blocks,
                     reasoner_candidates_snapshot=reasoner_candidates_snapshot,
-                    archive=archive,
                     preflight_alive_rids=preflight_alive_rids,
                     preflight_finalized=preflight_finalized,
                     operator_intel=effective_intel,
@@ -1474,7 +1357,6 @@ class SearchLoop:
                 return self._commit_reasoned_constrained_choice(
                     blocks=blocks,
                     reasoner_candidates_snapshot=reasoner_candidates_snapshot,
-                    archive=archive,
                     preflight_alive_rids=preflight_alive_rids,
                     preflight_finalized=preflight_finalized,
                     operator_intel=effective_intel,
@@ -1803,7 +1685,6 @@ class SearchLoop:
         *,
         blocks: Any,
         reasoner_candidates_snapshot: dict[int, list[dict]],
-        archive: list[dict],
         preflight_alive_rids: set[int],
         preflight_finalized: dict[int, dict],
         operator_intel: str,
@@ -1838,7 +1719,6 @@ class SearchLoop:
 
         groundable = self._groundable_valid_fids(
             reasoner_candidates_snapshot,
-            archive,
             getattr(blocks, "runtime_examiner_verdicts", []),
         )
         chosen_fid = ""
@@ -1875,7 +1755,6 @@ class SearchLoop:
         if not chosen_fid:
             gw = self._ground_walk_snapshot(
                 reasoner_candidates_snapshot,
-                archive,
                 getattr(blocks, "runtime_examiner_verdicts", []),
             )
             if gw is not None:
@@ -2140,8 +2019,8 @@ class SearchLoop:
     ) -> list[dict]:
         """Run phases 1–7 of the original step loop.
 
-        Returns the per-step detections record (the serialisable shape
-        the recorder expects).
+        Returns the per-step detections record (a serialisable
+        shape).
 
         ``sensor_frames_rgb`` is the per-wedge RGB frame list the engine
         stashes on ``_State`` for the VL examiner crop pipeline. Entries
@@ -2686,32 +2565,6 @@ class SearchLoop:
             }
         return snapshot
 
-    def record_mllm_leaf_observation(
-        self,
-        *,
-        stop_id: str,
-        leaf_id: str,
-        observation_dict: dict,
-    ) -> None:
-        """Stash a per-leaf MLLM observation for ``verify_arrival`` to read.
-
-        Called from the runtime once per leaf at each tour stop. The
-        observation dict is the serialisable form produced by
-        :func:`worlds.search.parse_compile.examiner.observation_to_dict`.
-        """
-        if not stop_id or not leaf_id or not isinstance(observation_dict, dict):
-            return
-        key = (str(stop_id), str(leaf_id))
-        with self._lock:
-            bucket = self.state.mllm_leaf_observations.setdefault(key, [])
-            entry = dict(observation_dict)
-            bucket.append(entry)
-            # Mirror into the monotonically-growing archive that the
-            # end-of-tour judge reads. Per-stop drain only clears
-            # the live bucket; the archive carries every observation
-            # forward to the tour-end judge.
-            self.state.mllm_leaf_observations_archive.append(entry)
-
     def _run_cross_pollination_sweep(
         self,
         *,
@@ -2747,21 +2600,10 @@ class SearchLoop:
                 ]
                 for h in alive_h
             }
-            # Build the prebake_link -> SAM-class map from the most
-            # recent MLLM examiner verdict's mark_table. The examiner
-            # fires once per anchor at the gimbal-settle moment, so
-            # taking the latest archived verdict for this stop gives
-            # the engine the same frame the reasoner would see.
+            # No mark-table source ships (the per-leaf MLLM examiner is
+            # not part of this release), so the prebake_link -> SAM-class
+            # bridge below always receives an empty table.
             mark_table_for_sweep: list[dict] = []
-            for entry in reversed(s.mllm_leaf_observations_archive or []):
-                if not isinstance(entry, dict):
-                    continue
-                if entry.get("stop_id") != stop_id:
-                    continue
-                mt = entry.get("mark_table") or []
-                if isinstance(mt, list) and mt:
-                    mark_table_for_sweep = list(mt)
-                    break
 
         if runtime_graph is None:
             return 0
@@ -2831,25 +2673,6 @@ class SearchLoop:
             self.state.cross_pollinate_records.extend(records)
         return len(records)
 
-    def _drain_mllm_leaf_observations_for_stop_locked(self, stop_id: str) -> list[dict]:
-        """Return (and remove) every MLLM leaf observation for ``stop_id``.
-
-        Caller MUST hold ``self._lock``. Returns one observation per
-        leaf (the most recent if a leaf fired multiple times) in
-        first-fired order so the rendered evidence block matches the
-        sweep sequence.
-        """
-        observations: list[dict] = []
-        keys_to_drop: list[tuple[str, str]] = []
-        for key, bucket in self.state.mllm_leaf_observations.items():
-            if key[0] != stop_id or not bucket:
-                continue
-            observations.append(bucket[-1])
-            keys_to_drop.append(key)
-        for key in keys_to_drop:
-            self.state.mllm_leaf_observations.pop(key, None)
-        return observations
-
     def verify_arrival(
         self,
         *,
@@ -2896,28 +2719,6 @@ class SearchLoop:
 
         cfg = self._cfg
         attrs_map = candidate_attributes_by_fid or {}
-
-        # Drain per-leaf MLLM SUBAGENT observations captured during the
-        # gimbal sweep over this stop. The observations ride into every
-        # bundle prefix as prose answers keyed by leaf_id.
-        with self._lock:
-            mllm_stop_observations = self._drain_mllm_leaf_observations_for_stop_locked(
-                stop_id
-            )
-        mllm_evidence_block = ""
-        if mllm_stop_observations:
-            try:
-                from worlds.search.parse_compile.examiner import (
-                    format_leaf_evidence_block,
-                )
-
-                mllm_evidence_block = format_leaf_evidence_block(mllm_stop_observations)
-            except Exception as exc:  # noqa: BLE001
-                log.warning(
-                    "mllm evidence block render failed (non-fatal): %s",
-                    exc,
-                )
-                mllm_evidence_block = ""
 
         # Build a global leaf index across all reasoner forests so
         # observation.question_ids can be resolved to leaf text /
@@ -2986,12 +2787,6 @@ class SearchLoop:
                 if target_fid and target_fid in attrs_map:
                     attrs = dict(attrs_map[target_fid])
                 cache_view = memory.cache_view(key)
-                if mllm_evidence_block:
-                    cache_view = (
-                        (cache_view + "\n\n" + mllm_evidence_block)
-                        if cache_view
-                        else mllm_evidence_block
-                    )
                 if target_fid:
                     crops = self._build_examiner_crops_locked(
                         target_fid=target_fid,
@@ -3274,8 +3069,8 @@ class SearchLoop:
           4. Persist per-reasoner evidence under
              ``compile/turn_<NNNN>/stop_<NNN>/`` for the SPA +
              post-mortem and mirror the rank-0 narrative into
-             ``flight/turns/turn_<NNNN>/h<rid>/evidence.json`` for the
-             live recorder.
+             ``flight/turns/turn_<NNNN>/h<rid>/evidence.json`` for
+             post-mortem reads.
 
         Returns ``None``: no per-stop commit fires. The runner calls
         :meth:`judge_tour_end` at tour exhaustion to commit a
@@ -3506,51 +3301,6 @@ class SearchLoop:
                 fid = obs.get("target_fid")
                 if isinstance(fid, str) and fid and fid not in candidate_fids:
                     candidate_fids.append(fid)
-            import re as _re
-
-            _detected_re = _re.compile(r"\bdetected_\d+\b")
-            for arch_entry in self.state.mllm_leaf_observations_archive or []:
-                if not isinstance(arch_entry, dict):
-                    continue
-                fid = arch_entry.get("anchor_fid")
-                if not isinstance(fid, str) or not fid:
-                    continue
-                _add_evidence_grounded(fid)
-                qid = (arch_entry.get("leaf_id") or "").strip()
-                if not qid:
-                    continue
-                # Only surface answers whose leaf belongs to this
-                # reasoner's forest; other reasoners' leaves live in
-                # their own prefixed namespace.
-                if qid not in valid_leaf_ids_for_h:
-                    continue
-                arch_stop = arch_entry.get("stop_id") or ""
-                spec = arch_entry.get("view_spec") or {}
-                prose = arch_entry.get("prose_answer") or ""
-                bucket = atomic_rollup_by_fid.setdefault(fid, {})
-                bucket.setdefault(qid, []).append(
-                    {
-                        "question_id": qid,
-                        "question_text": arch_entry.get("question_text") or "",
-                        "referent_fid": fid,
-                        "attribute_axis": arch_entry.get("attribute_axis") or "other",
-                        "prose_answer": prose,
-                        "stop_id": arch_stop,
-                        "view_band": str(spec.get("band", "any")),
-                        "view_face": str(spec.get("face", "any")),
-                        "source": "mllm",
-                    }
-                )
-                if isinstance(prose, str) and prose.strip():
-                    mllm_evidence_by_leaf[qid] = prose
-                # ``detected_*`` ids the MLLM mentioned in prose are
-                # valid grounding targets for ``record_evidence`` — a
-                # heuristic scan replaces the prior structured
-                # ``evidence_mask_fids`` citation channel. Catalogue
-                # ids stay gated by Stage 2 bindings (above).
-                if isinstance(prose, str) and prose:
-                    for det_fid in _detected_re.findall(prose):
-                        grounded.add(det_fid)
             for rec in self.state.cross_pollinate_records or []:
                 if not isinstance(rec, dict):
                     continue
@@ -3871,7 +3621,7 @@ class SearchLoop:
 
     def set_planned_rollout(self, rollout: list[tuple[float, float]]) -> None:
         """Stash the planner's most recent multi-hop rollout so the
-        snapshot exposes it for the recorder's planned_route overlay."""
+        snapshot exposes it (planned-route overlay for tooling)."""
         with self._lock:
             self.state.planned_rollout_xy = list(rollout)
 
@@ -4882,7 +4632,6 @@ class SearchLoop:
             sensor_config=compiler_sensor_config,
             satellite_view=self._satellite_view,
             step_idx=int(step_idx),
-            resume_from=self._resume_from,
             observation_backend=self._observation_backend,
             start_altitude_m=float(altitude_m),
             ortho_ground_z_m=self._ortho_ground_z_m,

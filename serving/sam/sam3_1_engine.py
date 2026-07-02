@@ -298,9 +298,8 @@ def segment(
 
     This is the in-process backend the server
     (``serving/sam/server.py``) drives for ``/segment``.
-    Application code does NOT call this directly; clients go through
-    ``perception.sam3_1_client.segment_via_server`` which POSTs to the
-    server. ``pixel_mask`` is the bbox crop; ``pixel_bbox_rcrc`` is the
+    Application code does NOT call this directly; clients POST to the
+    server (see ``worlds/perception/sam3_1_video_adapter.py``). ``pixel_mask`` is the bbox crop; ``pixel_bbox_rcrc`` is the
     absolute origin in tile-local coords.
     """
     if not concepts:

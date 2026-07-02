@@ -77,17 +77,9 @@ class CompilerInput:
     # ``None`` makes the contour overlay a no-op (the SPA falls back to
     # the grid-cell raster).
     step_idx: int = 0
-    # Flight-step index of this compile turn. Used by the compiler's
-    # run-checkpoint store to partition on-disk artefacts under
-    # ``<workdir>/compile/turn_<step_idx:04d>/`` so a re-run with
-    # ``--resume-from`` can skip earlier phases per-turn rather than
-    # only on the last turn of an episode.
-    resume_from: str | None = None
-    # When set, the compiler skips every phase strictly before the named
-    # one and reads its inputs from the per-turn checkpoint directory
-    # instead. Allowed: ``segment``, ``ingest``. ``None`` (or
-    # ``"stage1"``) runs the full pipeline. Raises FileNotFoundError if
-    # a required checkpoint is missing.
+    # Flight-step index of this compile turn. The compiler's checkpoint
+    # store partitions on-disk artefacts under
+    # ``<workdir>/compile/turn_<step_idx:04d>/``.
     observation_backend: str = field(kw_only=True)
     # Observation backend the runtime crops frames through at flight
     # time. Drives viewpoint-picker dispatch (perception.viewpoint):

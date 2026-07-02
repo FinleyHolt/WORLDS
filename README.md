@@ -39,10 +39,12 @@ cp .env.example .env     # then edit
   Reproducing 45.28% needs **Qwen3.6-35B-A3B** (vision-capable) as the model;
   default points at it via OpenRouter. Any OpenAI-compatible vision endpoint
   runs, but only this model reproduces the number.
-- `SAM_SERVER_URL` — a SAM 3.1 (`facebook/sam3.1`) HTTP endpoint. SAM needs a GPU, so
-  it runs as a small separate service: set it up once on a GPU box per
-  `serving/sam/README.md` (`scripts/serve_sam.sh`), then point this at it. A
-  CPU-only WORLDS host just needs the URL.
+- `SAM_SERVER_URL` / `SAM_VIDEO_SERVER_URL` — a SAM 3.1 (`facebook/sam3.1`)
+  HTTP endpoint (both usually point at the same server; the runtime
+  per-frame adapter reads `SAM_VIDEO_SERVER_URL`). SAM needs a GPU, so it
+  runs as a small separate service: set it up once on a GPU box per
+  `serving/sam/README.md` (`scripts/serve_sam.sh`), then point these at it.
+  A CPU-only WORLDS host just needs the URLs.
 - `CITYNAV_ROOT` — where the data lives (below).
 
 ## Data (one-time)

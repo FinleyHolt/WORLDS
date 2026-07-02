@@ -1,10 +1,10 @@
-"""Per-turn run-checkpointing for the parse-first reasoning engine.
+"""Per-turn compile artefacts for the parse-first reasoning engine.
 
-Every ``WorldsCompiler.compile()`` call partitions its on-disk state under
-``<workdir>/compile/turn_<step_idx:04d>/`` so a re-run with
-``--resume-from=<phase>`` can skip the expensive early phases and pick
-up at the named boundary, reading prior outputs from disk instead of
-re-running them.
+Every ``WorldsCompiler.compile()`` call writes its on-disk state under
+``<workdir>/compile/turn_<step_idx:04d>/`` — the per-turn artefact tree
+the runtime (tour build), the dashboard, and post-mortems read. Writes
+are atomic; this release ships no resume-from-checkpoint mode, so the
+store is write-only at runtime.
 
 Phase boundaries (in execution order) and the on-disk layout each one
 produces:
@@ -34,20 +34,8 @@ produces:
               transcript, error, timing_ms, elapsed_s, parse_tree,
               tour_plan_observations, questions, stage2_receipt)
 
-Resume rules implemented by ``CheckpointStore``:
-
-  --resume-from=stage1   no skip; full run; write all checkpoints
-  --resume-from=segment  read post-stage1, run segment+ingest+...
-  --resume-from=ingest   read post-stage1 + post-segment, run ingest+...
-
-Stage 2's reasoner LLM loop is non-deterministic across vLLM calls, so
-resume modes that re-run stage2 will not bit-match a prior run unless
-the LLM cache (record/replay) is in the loop.
-
 Live agents (``Reasoner``, ``ConceptUnionBuilder``, ``ScoutSession``)
-are never serialized. Resume paths skip the stages that own them; if a
-future phase needs a live agent, rebuild a fresh one from the saved
-plan + instruction.
+are never serialized.
 """
 
 from __future__ import annotations
@@ -62,23 +50,10 @@ from typing import Any
 
 import numpy as np
 
-from worlds.search.io.atomic import atomic_write_npz
 from worlds.search.parse_compile.concept_union import ConceptUnionResult
-from worlds.search.parse_compile.reasoner_loop import Stage1Output, Stage1Stub
+from worlds.search.parse_compile.reasoner_loop import Stage1Output
 
 log = logging.getLogger(__name__)
-
-
-# Phase tokens accepted by ``--resume-from``. The compiler's resume
-# orchestrator branches on PHASE_ORDER.index() so the order here matters:
-# every phase strictly before the requested one is skipped (its output is
-# read from disk), and every phase from the requested one onward runs
-# normally.
-PHASE_ORDER: tuple[str, ...] = (
-    "stage1",
-    "segment",
-    "ingest",
-)
 
 
 def _atomic_write_json_sorted(path: Path, payload: Any) -> None:
@@ -110,163 +85,9 @@ def _json_default(obj: Any) -> Any:
     return str(obj)
 
 
-def _read_json(path: Path, *, phase: str) -> Any:
-    if not path.is_file():
-        raise FileNotFoundError(
-            f"checkpoint missing: {path}; produced by phase {phase!r}"
-        )
-    with path.open("r", encoding="utf-8") as fh:
-        return json.load(fh)
-
-
-def _read_npz(path: Path, *, phase: str) -> dict[str, np.ndarray]:
-    if not path.is_file():
-        raise FileNotFoundError(
-            f"checkpoint missing: {path}; produced by phase {phase!r}"
-        )
-    # ``allow_pickle=True`` is required because we store concept / label
-    # strings as ``dtype=object`` arrays. The checkpoint files are
-    # produced by this same module and consumed only by it; the trust
-    # boundary is the workdir, not the file format.
-    with np.load(path, allow_pickle=True) as data:
-        return {k: data[k] for k in data.files}
-
-
-# ---------------------------------------------------------------------------
-# SamDetection pack / unpack
-# ---------------------------------------------------------------------------
-
-# Each detection contributes one row to the flat arrays; ``concepts``
-# and ``concept_offsets`` index back into
-# ``dict[concept, list[SamDetection]]``.
-
-
-def _pack_pre_segmented(
-    pre_segmented: dict[str, list],
-) -> dict[str, np.ndarray]:
-    """Flatten a ``{concept: [SamDetection, ...]}`` dict into NPZ-ready arrays.
-
-    Returned keys:
-      concepts          (object) per-concept canonical names, in order
-      concept_offsets   (int64) length = len(concepts) + 1; the slice
-                        ``[offsets[i]:offsets[i+1]]`` of every per-row
-                        array holds the detections for ``concepts[i]``
-      labels            (object) per-detection label string
-      scores            (float32)
-      object_ids        (int64)
-      bboxes            (int32) Nx4 of (r0, c0, r1, c1)
-      mask_lengths      (int64) length of each detection's packed mask
-      masks_packed      (uint8) concatenation of np.packbits of each
-                        detection's flattened pixel_mask
-      mask_shapes       (int32) Nx2 of (rows, cols) so we can reshape
-                        each unpacked mask back to its crop size
-    """
-    concepts: list[str] = list(pre_segmented.keys())
-    offsets: list[int] = [0]
-    labels: list[str] = []
-    scores: list[float] = []
-    object_ids: list[int] = []
-    bboxes: list[tuple[int, int, int, int]] = []
-    mask_blobs: list[np.ndarray] = []
-    mask_shapes: list[tuple[int, int]] = []
-
-    running = 0
-    for concept in concepts:
-        dets = pre_segmented.get(concept) or []
-        for det in dets:
-            label = str(getattr(det, "label", concept))
-            score = float(getattr(det, "score", 0.0))
-            object_id = int(getattr(det, "object_id", 0))
-            bbox = tuple(int(v) for v in getattr(det, "pixel_bbox_rcrc"))
-            mask = np.asarray(getattr(det, "pixel_mask"), dtype=bool)
-
-            labels.append(label)
-            scores.append(score)
-            object_ids.append(object_id)
-            bboxes.append(bbox)  # type: ignore[arg-type]
-            mask_shapes.append(tuple(mask.shape))  # type: ignore[arg-type]
-            mask_blobs.append(np.packbits(mask.ravel()))
-        running += len(dets)
-        offsets.append(running)
-
-    packed_masks = (
-        np.concatenate(mask_blobs) if mask_blobs else np.zeros((0,), dtype=np.uint8)
-    )
-    mask_lengths = np.array([len(b) for b in mask_blobs], dtype=np.int64)
-
-    return {
-        "concepts": np.array(concepts, dtype=object),
-        "concept_offsets": np.array(offsets, dtype=np.int64),
-        "labels": np.array(labels, dtype=object),
-        "scores": np.array(scores, dtype=np.float32),
-        "object_ids": np.array(object_ids, dtype=np.int64),
-        "bboxes": np.array(bboxes, dtype=np.int32).reshape(-1, 4),
-        "mask_lengths": mask_lengths,
-        "masks_packed": packed_masks,
-        "mask_shapes": np.array(mask_shapes, dtype=np.int32).reshape(-1, 2),
-    }
-
-
-def _unpack_pre_segmented(arrs: dict[str, np.ndarray]) -> dict[str, list]:
-    """Inverse of ``_pack_pre_segmented``. Imports SamDetection lazily so
-    the checkpoints module stays importable in environments where
-    ``perception`` is unavailable (e.g. unit tests for the JSON path).
-    """
-    from worlds.perception.sam3_1_client import SamDetection
-
-    concepts = [str(c) for c in arrs["concepts"].tolist()]
-    offsets = arrs["concept_offsets"].astype(int).tolist()
-    labels = [str(label) for label in arrs["labels"].tolist()]
-    scores = arrs["scores"].astype(float).tolist()
-    object_ids = arrs["object_ids"].astype(int).tolist()
-    bboxes = arrs["bboxes"].astype(int)
-    mask_lengths = arrs["mask_lengths"].astype(int).tolist()
-    mask_shapes = arrs["mask_shapes"].astype(int)
-    packed = arrs["masks_packed"].astype(np.uint8)
-
-    out: dict[str, list] = {}
-    cursor = 0
-    for ci, concept in enumerate(concepts):
-        start = offsets[ci]
-        end = offsets[ci + 1]
-        dets: list = []
-        for di in range(start, end):
-            mlen = mask_lengths[di]
-            blob = packed[cursor : cursor + mlen]
-            cursor += mlen
-            rows, cols = int(mask_shapes[di, 0]), int(mask_shapes[di, 1])
-            unpacked = np.unpackbits(blob)[: rows * cols].reshape(rows, cols)
-            mask = unpacked.astype(bool)
-            r0, c0, r1, c1 = (int(v) for v in bboxes[di])
-            dets.append(
-                SamDetection(
-                    label=labels[di],
-                    score=scores[di],
-                    pixel_mask=mask,
-                    pixel_bbox_rcrc=(r0, c0, r1, c1),
-                    object_id=object_ids[di],
-                )
-            )
-        out[concept] = dets
-    return out
-
-
 # ---------------------------------------------------------------------------
 # CheckpointStore
 # ---------------------------------------------------------------------------
-
-
-@dataclass
-class Stage1Record:
-    """One on-disk stage1 entry. Consumed by ``CheckpointStore.read_stage1``."""
-
-    reasoner_id: int
-    plan: dict
-    instruction: str
-    transcript: list[dict]
-    seed: int | None
-    parse_ms: float
-    error: str | None
 
 
 class CheckpointStore:
@@ -341,73 +162,6 @@ class CheckpointStore:
                 path,
             )
 
-    def read_stage1(
-        self,
-    ) -> tuple[dict[int, Stage1Stub], list[dict], dict[int, Stage1Record]]:
-        """Reconstruct ``(stage1_stubs_by_rid, reasoners_meta, raw_records)``.
-
-        ``stage1_stubs_by_rid`` carries per-rid plan/instruction/transcript
-        for reasoners that parsed cleanly; ``reasoners_meta`` mirrors
-        the in-memory ``reasoners: list[dict]`` shape that
-        ``_run_stage1_parallel`` would have returned (parseable + failed).
-        """
-        root = self.turn_root() / "stage1"
-        if not root.is_dir():
-            raise FileNotFoundError(
-                f"checkpoint missing: {root}; produced by phase 'stage1'"
-            )
-        files = sorted(root.glob("r*.json"))
-        if not files:
-            raise FileNotFoundError(
-                f"checkpoint missing: {root}/h*.json; produced by phase 'stage1'"
-            )
-        stubs: dict[int, Stage1Stub] = {}
-        meta: list[dict] = []
-        records: dict[int, Stage1Record] = {}
-        for f in files:
-            payload = _read_json(f, phase="stage1")
-            rid = int(payload["reasoner_id"])
-            seed = payload.get("seed")
-            parse_ms = float(payload.get("parse_ms") or 0.0)
-            error = payload.get("error")
-            plan = payload.get("plan")
-            instruction = str(payload.get("instruction") or "")
-            transcript = list(payload.get("transcript") or [])
-            parse_tree = payload.get("parse_tree")
-            meta.append(
-                {
-                    "reasoner_id": rid,
-                    "seed": seed,
-                    "parse_tree": parse_tree,
-                    "error": error,
-                    "parse_ms": parse_ms,
-                }
-            )
-            records[rid] = Stage1Record(
-                reasoner_id=rid,
-                plan=dict(plan or {}),
-                instruction=instruction,
-                transcript=transcript,
-                seed=seed if isinstance(seed, int) else None,
-                parse_ms=parse_ms,
-                error=error,
-            )
-            if plan and not error:
-                stubs[rid] = Stage1Stub.from_dict(
-                    {
-                        "plan": plan,
-                        "instruction": instruction,
-                        "transcript": transcript,
-                    }
-                )
-            log.info(
-                "[checkpoint] turn=%04d phase=stage1 read=%s",
-                self._turn_id,
-                f,
-            )
-        meta.sort(key=lambda h: int(h["reasoner_id"]))
-        return stubs, meta, records
-
     # ---- segment (union + pre_segmented) ----
 
     def _union_dir(self) -> Path:
@@ -427,34 +181,9 @@ class CheckpointStore:
             self._turn_id,
             result_path,
         )
-        if pre_segmented is None:
-            return
-        npz_path = self._union_dir() / "pre_segmented.npz"
-        atomic_write_npz(npz_path, **_pack_pre_segmented(pre_segmented))
-        log.info(
-            "[checkpoint] turn=%04d phase=segment wrote=%s",
-            self._turn_id,
-            npz_path,
-        )
-
-    def read_segment(self) -> tuple[ConceptUnionResult, dict[str, list]]:
-        result_path = self._union_dir() / "result.json"
-        npz_path = self._union_dir() / "pre_segmented.npz"
-        union_result = ConceptUnionResult.from_dict(
-            _read_json(result_path, phase="segment")
-        )
-        pre_segmented = _unpack_pre_segmented(_read_npz(npz_path, phase="segment"))
-        log.info(
-            "[checkpoint] turn=%04d phase=segment read=%s",
-            self._turn_id,
-            result_path,
-        )
-        log.info(
-            "[checkpoint] turn=%04d phase=segment read=%s",
-            self._turn_id,
-            npz_path,
-        )
-        return union_result, pre_segmented
+        # ``pre_segmented`` is accepted for signature stability but is
+        # always ``None`` on this release (no pre-flight SAM pass).
+        del pre_segmented
 
     # ---- specs (post-stage3) ----
 
@@ -585,36 +314,3 @@ class CheckpointStore:
         if not self.is_active:
             return
         _atomic_write_json_sorted(self._profile_path(), dict(timing_detail))
-
-
-def normalize_resume_from(value: str | None) -> str | None:
-    """Validate the ``--resume-from`` CLI value against ``PHASE_ORDER``.
-
-    Returns ``None`` (no resume) when the input is ``None`` or
-    ``"stage1"`` since both produce a full run. Raises ``ValueError``
-    on unknown phases.
-    """
-    if value is None:
-        return None
-    v = value.strip().lower()
-    if v in ("", "stage1", "none"):
-        return None
-    if v not in PHASE_ORDER:
-        raise ValueError(
-            f"invalid --resume-from {value!r}; allowed: {list(PHASE_ORDER)}"
-        )
-    return v
-
-
-def should_skip(phase: str, resume_from: str | None) -> bool:
-    """True when ``phase`` should be skipped under ``resume_from``.
-
-    A phase is skipped iff the resume target is strictly later in
-    ``PHASE_ORDER``. ``resume_from is None`` always returns False.
-    """
-    if resume_from is None:
-        return False
-    try:
-        return PHASE_ORDER.index(phase) < PHASE_ORDER.index(resume_from)
-    except ValueError as e:
-        raise ValueError(f"unknown phase {phase!r}") from e

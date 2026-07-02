@@ -1,6 +1,6 @@
 """Pixel -> world (x, y) projection for the citynav_native runtime.
 
-The vendored upstream crop is orthographic, so pixel -> world inverts
+The upstream crop is orthographic, so pixel -> world inverts
 the yaw-rotated view-square affine over
 ``Observation.ortho_view_corners_xy``:
 

@@ -514,41 +514,13 @@ def build_judge_user_message(
         )
     parts.append("")
 
+    # PROMPT-FROZEN: this header + empty-archive line are emitted
+    # verbatim on every episode of the benchmark run (the per-leaf MLLM
+    # examiner never produced observations, so the field is always
+    # empty and only this branch ever rendered). Do not edit.
     parts.append("MLLM EVIDENCE BY ANCHOR (per leaf, prose answers):")
     if not blocks.mllm_leaf_observations:
         parts.append("  (no MLLM observations archived this tour)")
-    # Group observations by anchor_fid in first-seen order; within each
-    # anchor list leaves in archive order so the most-recent visit per
-    # leaf comes last.
-    seen_order: list[str] = []
-    by_anchor: dict[str, list[dict[str, Any]]] = {}
-    for o in blocks.mllm_leaf_observations:
-        if not isinstance(o, dict):
-            continue
-        if o.get("skipped_reason"):
-            continue
-        fid = str(o.get("anchor_fid") or "")
-        if not fid:
-            continue
-        if fid not in by_anchor:
-            seen_order.append(fid)
-            by_anchor[fid] = []
-        by_anchor[fid].append(o)
-    for fid in seen_order:
-        leaves = by_anchor[fid]
-        parts.append(f"  anchor {fid}: {len(leaves)} leaf-observation(s)")
-        for o in leaves:
-            spec = o.get("view_spec") or {}
-            band = str(spec.get("band", "any"))
-            face = str(spec.get("face", "any"))
-            qid = str(o.get("leaf_id") or "?")
-            q_text = (o.get("question_text") or "").strip()
-            stop_label = str(o.get("stop_id") or "?")
-            prose = (o.get("prose_answer") or "").strip() or "(no prose)"
-            parts.append(f"    leaf {qid} @ stop {stop_label} view={band}/{face}")
-            if q_text:
-                parts.append(f"      Q: {q_text}")
-            parts.append(f"      A: {prose}")
     parts.append("")
 
     parts.append("RUNTIME VERIFIER VERDICTS (tour-stop candidate checks):")

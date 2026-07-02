@@ -6,9 +6,9 @@ caller to promote it into a spatial graph, wrap it as evidence, or dedup it
 across steps — none of which is perception's job.
 
 All adapters are callable via ``adapter.detect(obs, pose_xy, instruction_hint)``.
-The synthetic tier reads a ground-truth landmark list; the real tier
-(:class:`perception.sam3_1_video_adapter.Sam3_1VideoConceptsAdapter`) streams
-frames through SAM 3.1 Video and returns tracked masks with a stable
+The shipped adapter
+(:class:`perception.sam3_1_video_adapter.Sam3_1VideoConceptsAdapter`) posts
+frames to the SAM 3.1 service and returns masks with a stable
 ``metadata["track_id"]`` the graph upsert uses to re-identify objects.
 """
 

@@ -1,4 +1,4 @@
-"""Thin adapter over the vendored upstream CityNav cropclient.
+"""Thin adapter over upstream CityNav's cropclient (pinned submodule).
 
 Maps our world/pose convention (yaw 0 = North, CW-positive; world x = East,
 y = North) to the upstream ``Pose4D`` (``front = [cos yaw, sin yaw]`` in
@@ -9,7 +9,7 @@ altitude-dependent. The view square's side length in world metres is
 ``2·(altitude_m − GROUND_LEVEL[map])``; it is warped to ``(224, 224)`` RGB
 and ``(256, 256)`` depth by ``cv2.warpPerspective`` exactly as upstream.
 
-This module is robot-agnostic: it imports only the vendored upstream code
+This module is robot-agnostic: it imports only the pinned upstream code
 and (lazily) ``rasterio``/``cv2``. No ROS, no benchmark, no world_state.
 """
 

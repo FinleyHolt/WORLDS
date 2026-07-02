@@ -2,7 +2,7 @@
 
 The SAM engine and SAM client are imported lazily by their consumers so that
 ``import worlds.perception`` stays lightweight (no torch, no model load): the
-release talks to a SAM 3 endpoint over HTTP via ``sam3_1_client`` /
+release talks to a SAM 3.1 endpoint over HTTP via
 ``sam3_1_video_adapter``.
 """
 

@@ -1,7 +1,7 @@
 """Pose → cropped observation (citynav_native backend).
 
-``obs.rgb`` / ``obs.depth`` and the view geometry come from the vendored
-byte-faithful upstream CityNav cropclient; the orthographic raster
+``obs.rgb`` / ``obs.depth`` and the view geometry come from upstream
+CityNav's own cropclient (pinned submodule); the orthographic raster
 channels (semantic/height/alpha) are cropped from the prebuilt raster
 (semantic class-id PNG + optional height TIFF) over the view square's
 axis-aligned bbox, zero-padded out of bounds, and stay axis-aligned to
@@ -228,7 +228,7 @@ def crop_observation(
     """Crop the observation for one pose (citynav_native backend).
 
     ``obs.rgb`` / ``obs.depth`` and the view geometry come from the
-    vendored byte-faithful upstream CityNav cropclient (orthographic,
+    byte-faithful upstream CityNav cropclient (orthographic,
     yaw-rotated, altitude-dependent square; side =
     ``2·(altitude_m − GROUND_LEVEL[map])``, 224×224 RGB / 256×256
     depth). ``obs.sensor`` is ``None``; pixel→world goes through the
@@ -314,7 +314,7 @@ def crop_observation_batch(
 ) -> list[Observation]:
     """Batch sibling of :func:`crop_observation` for the Phase A sweep.
 
-    There is no batched upstream render (the vendored cropclient is
+    There is no batched upstream render (upstream's cropclient is
     cheap cv2); each spec is served by a per-spec
     :func:`crop_observation` call so callers keep one interface.
     ``pose_specs`` is a list of dicts, each carrying ``pose_xy``,

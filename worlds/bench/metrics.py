@@ -1,6 +1,6 @@
 """Aggregation + slicing of CityNav metrics for the stepwise runner.
 
-Wraps benchmark.citynav.eval so the runner only imports from one place,
+Wraps worlds.bench.eval so the runner only imports from one place,
 and adds the car-vs-building subset SR that is the headline ablation for
 the runtime-graph contribution.
 """
