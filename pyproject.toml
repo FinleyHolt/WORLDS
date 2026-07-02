@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "worlds"
+version = "0.1.0"
+description = "WORLDS: Structured World-State Reasoning for Agentic Robotic Search — CityNav benchmark"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "opencv-python-headless>=4.8",
+    "rasterio>=1.3",
+    "shapely>=2.0",
+    "tifffile>=2023.7",
+    "plyfile>=1.0",
+    "pillow>=10.0",
+    "matplotlib>=3.8",
+    "httpx>=0.27",
+    "requests>=2.31",
+    "urllib3>=2.0",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "ortools==9.11.4210",
+    "tqdm>=4.65",
+]
+
+[project.optional-dependencies]
+# Accurate transcript-compaction token counts. Without it, compaction is
+# skipped (identity passthrough) — a minor effect at CityNav transcript sizes.
+tokenizer = ["transformers>=4.38"]
+# GPU acceleration for the world-state mask ops. CPU numpy is the default
+# fallback, so this is optional even for the full runtime-perception run.
+gpu = ["cupy-cuda12x>=13.0"]
+
+[project.scripts]
+worlds-bench = "worlds.bench.run:main"
+
+[tool.setuptools.packages.find]
+include = ["worlds*"]

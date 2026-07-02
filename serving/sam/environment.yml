@@ -1,0 +1,23 @@
+# Environment for the SAM 3 serving box (GPU). Separate from the lean `worlds`
+# env so the WORLDS host stays CPU/torch-free. After creating this env, install
+# the FAIR SAM 3 package (see README.md) — it is not on conda/pip indexes.
+#
+#   micromamba create -f serving/sam/environment.yml
+#   micromamba activate worlds-sam
+name: worlds-sam
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pytorch>=2.3
+  - pytorch-cuda=12.1
+  - torchvision
+  - numpy
+  - pillow
+  - fastapi
+  - uvicorn
+  - pydantic>=2
+  - python-dotenv
+  - huggingface_hub
