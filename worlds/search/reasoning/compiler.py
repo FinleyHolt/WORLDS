@@ -1488,7 +1488,6 @@ class WorldsCompiler:
         stage1_plans: dict[int, dict] | None = None,
         instruction: str = "",
         evidence_log: list | None = None,
-        prior_belief_summary: str | None = None,
         seed_base: int = 0,
         tour_altitude_m: float = 50.0,
         sam_concept_union: list[str] | None = None,
@@ -2026,128 +2025,125 @@ class WorldsCompiler:
         # ---- Phase: Stage 2 (LLM tools + tour plan) ----
         resolve_phase_t0 = time.monotonic()
         stage23_ms_by_rid: dict[int, float] = {}
-        if True:
-            stream_prior_summary = None
-            # Tour geometry (tile bounds + altitude) each Stage 2/3
-            # worker's greedy pose pre-warm needs to resolve viewpoints.
-            preview_grid_h, preview_grid_w = (
-                (int(grid_shape[0]), int(grid_shape[1])) if grid_shape else (0, 0)
-            )
-            preview_tile_x0, preview_tile_y0 = (
-                (float(tile_origin_xy[0]), float(tile_origin_xy[1]))
-                if tile_origin_xy
-                else (0.0, 0.0)
-            )
-            preview_tile_bounds = (
-                preview_tile_x0,
-                preview_tile_y0,
-                preview_tile_x0 + preview_grid_w * float(cell_size_m),
-                preview_tile_y0 + preview_grid_h * float(cell_size_m),
-            )
-            # Tour altitude precedence: CompilerInput.start_altitude_m
-            # (set by the runner via SearchLoop.update_compile's
-            # altitude_m param) > sensor_config dict's altitude_m >
-            # hardcoded 50 m fallback. Without the start_altitude_m
-            # fallback, runners that pass a sensor_config string (not
-            # a dict — the canonical shape for the gcs_search and SITL
-            # co-sim paths) got the 50 m default regardless of the
-            # cruise altitude they requested, and the viewpoint picker
-            # ended up scoring poses at 50 m AGL even when 100 m+ was
-            # asked for. Mirrors the resolver context's altitude_hint_m
-            # precedence in tour_synth._build_viewpoint_request.
-            preview_tour_altitude_m = 50.0
-            start_alt = getattr(inp, "start_altitude_m", None)
-            if start_alt is not None:
-                try:
-                    preview_tour_altitude_m = float(start_alt)
-                except (TypeError, ValueError):
-                    pass
-            preview_sensor = getattr(inp, "sensor_config", None)
-            if preview_sensor is None:
-                preview_ws = getattr(inp, "world_state", None)
-                preview_sensor = (
-                    getattr(preview_ws, "sensor_config", None)
-                    if preview_ws is not None
-                    else None
-                )
-            if isinstance(preview_sensor, dict) and "altitude_m" in preview_sensor:
-                try:
-                    preview_tour_altitude_m = float(preview_sensor["altitude_m"])
-                except (TypeError, ValueError):
-                    pass
-
-            # Aggressive pose pre-warming: each reasoner's
-            # greedy-finalise hook fires pose resolution for its
-            # observations the moment Stage 2/3 emits a tour plan, in
-            # parallel with the cross-grader's LLM tool loop (which
-            # runs downstream and can take 30s-3min). Exact-tuple
-            # dedup is identical to the synthesiser's dedup so multiple
-            # reasoners agreeing on a tuple dispatch one compute.
+        # Tour geometry (tile bounds + altitude) each Stage 2/3
+        # worker's greedy pose pre-warm needs to resolve viewpoints.
+        preview_grid_h, preview_grid_w = (
+            (int(grid_shape[0]), int(grid_shape[1])) if grid_shape else (0, 0)
+        )
+        preview_tile_x0, preview_tile_y0 = (
+            (float(tile_origin_xy[0]), float(tile_origin_xy[1]))
+            if tile_origin_xy
+            else (0.0, 0.0)
+        )
+        preview_tile_bounds = (
+            preview_tile_x0,
+            preview_tile_y0,
+            preview_tile_x0 + preview_grid_w * float(cell_size_m),
+            preview_tile_y0 + preview_grid_h * float(cell_size_m),
+        )
+        # Tour altitude precedence: CompilerInput.start_altitude_m
+        # (set by the runner via SearchLoop.update_compile's
+        # altitude_m param) > sensor_config dict's altitude_m >
+        # hardcoded 50 m fallback. Without the start_altitude_m
+        # fallback, runners that pass a sensor_config string (not
+        # a dict — the canonical shape for the gcs_search and SITL
+        # co-sim paths) got the 50 m default regardless of the
+        # cruise altitude they requested, and the viewpoint picker
+        # ended up scoring poses at 50 m AGL even when 100 m+ was
+        # asked for. Mirrors the resolver context's altitude_hint_m
+        # precedence in tour_synth._build_viewpoint_request.
+        preview_tour_altitude_m = 50.0
+        start_alt = getattr(inp, "start_altitude_m", None)
+        if start_alt is not None:
             try:
-                from worlds.search.reasoning.tour_synth import (
-                    PoseCache,
-                    rasterise_height_map,
-                )
-
-                prewarm_pose_cache: "PoseCache | None" = PoseCache(max_workers=4)
-                try:
-                    prewarm_height_map = rasterise_height_map(
-                        inp.graph,
-                        (preview_grid_h, preview_grid_w),
-                    )
-                except Exception:
-                    log.debug(
-                        "pre-warm rasterise_height_map failed; pre-warm "
-                        "will run pure-geometry only",
-                        exc_info=True,
-                    )
-                    prewarm_height_map = None
-                self._compile_pose_cache = prewarm_pose_cache
-                self._compile_prewarm_height_map = prewarm_height_map
-                self._compile_prewarm_tile_bounds = preview_tile_bounds
-                self._compile_prewarm_tour_altitude_m = preview_tour_altitude_m
-            except Exception:
-                log.exception(
-                    "pose pre-warm setup failed; synthesiser will resolve "
-                    "poses serially after the grader"
-                )
-                prewarm_pose_cache = None
-                self._compile_pose_cache = None
-
-            finalized = self._run_stages_2_3_parallel(
-                observation_backend=inp.observation_backend,
-                stage1_outputs=stage1_outputs,
-                ctxs_by_rid=ctxs_by_rid,
-                parseable=parseable,
-                scene=scene,
-                grid_shape=grid_shape,
-                parse_phase_t0=parse_phase_t0,
-                robot_pose=inp.robot_pose,
-                tile_origin_xy=tile_origin_xy,
-                cell_size_m=cell_size_m,
-                sam_concept_union=list(union_concepts),
-                tile_georef=tile_georef,
-                workdir=workdir,
-                stage1_plans=stage1_plans,
-                pose_cache=prewarm_pose_cache,
-                prewarm_height_map=self._compile_prewarm_height_map,
-                prewarm_tile_bounds=preview_tile_bounds,
-                prewarm_sensor_config=preview_sensor,
-                instruction=instruction,
-                evidence_log=evidence_log,
-                prior_belief_summary=stream_prior_summary,
-                seed_base=seed_base,
-                tour_altitude_m=preview_tour_altitude_m,
-                delta_intel=delta_intel,
+                preview_tour_altitude_m = float(start_alt)
+            except (TypeError, ValueError):
+                pass
+        preview_sensor = getattr(inp, "sensor_config", None)
+        if preview_sensor is None:
+            preview_ws = getattr(inp, "world_state", None)
+            preview_sensor = (
+                getattr(preview_ws, "sensor_config", None)
+                if preview_ws is not None
+                else None
             )
-            # Drain profile-only fields. Per-reasoner finalized
-            # artefacts were already written greedily inside the
-            # thread pool (they filter underscore-prefixed keys), so
-            # there's no batch write here on the fresh-compile path.
-            stage23_ms_by_rid = {
-                int(f["reasoner_id"]): float(f.pop("_stage23_ms", 0.0))
-                for f in finalized
-            }
+        if isinstance(preview_sensor, dict) and "altitude_m" in preview_sensor:
+            try:
+                preview_tour_altitude_m = float(preview_sensor["altitude_m"])
+            except (TypeError, ValueError):
+                pass
+
+        # Aggressive pose pre-warming: each reasoner's
+        # greedy-finalise hook fires pose resolution for its
+        # observations the moment Stage 2/3 emits a tour plan, in
+        # parallel with the cross-grader's LLM tool loop (which
+        # runs downstream and can take 30s-3min). Exact-tuple
+        # dedup is identical to the synthesiser's dedup so multiple
+        # reasoners agreeing on a tuple dispatch one compute.
+        try:
+            from worlds.search.reasoning.tour_synth import (
+                PoseCache,
+                rasterise_height_map,
+            )
+
+            prewarm_pose_cache: "PoseCache | None" = PoseCache(max_workers=4)
+            try:
+                prewarm_height_map = rasterise_height_map(
+                    inp.graph,
+                    (preview_grid_h, preview_grid_w),
+                )
+            except Exception:
+                log.debug(
+                    "pre-warm rasterise_height_map failed; pre-warm "
+                    "will run pure-geometry only",
+                    exc_info=True,
+                )
+                prewarm_height_map = None
+            self._compile_pose_cache = prewarm_pose_cache
+            self._compile_prewarm_height_map = prewarm_height_map
+            self._compile_prewarm_tile_bounds = preview_tile_bounds
+            self._compile_prewarm_tour_altitude_m = preview_tour_altitude_m
+        except Exception:
+            log.exception(
+                "pose pre-warm setup failed; synthesiser will resolve "
+                "poses serially after the grader"
+            )
+            prewarm_pose_cache = None
+            self._compile_pose_cache = None
+
+        finalized = self._run_stages_2_3_parallel(
+            observation_backend=inp.observation_backend,
+            stage1_outputs=stage1_outputs,
+            ctxs_by_rid=ctxs_by_rid,
+            parseable=parseable,
+            scene=scene,
+            grid_shape=grid_shape,
+            parse_phase_t0=parse_phase_t0,
+            robot_pose=inp.robot_pose,
+            tile_origin_xy=tile_origin_xy,
+            cell_size_m=cell_size_m,
+            sam_concept_union=list(union_concepts),
+            tile_georef=tile_georef,
+            workdir=workdir,
+            stage1_plans=stage1_plans,
+            pose_cache=prewarm_pose_cache,
+            prewarm_height_map=self._compile_prewarm_height_map,
+            prewarm_tile_bounds=preview_tile_bounds,
+            prewarm_sensor_config=preview_sensor,
+            instruction=instruction,
+            evidence_log=evidence_log,
+            seed_base=seed_base,
+            tour_altitude_m=preview_tour_altitude_m,
+            delta_intel=delta_intel,
+        )
+        # Drain profile-only fields. Per-reasoner finalized
+        # artefacts were already written greedily inside the
+        # thread pool (they filter underscore-prefixed keys), so
+        # there's no batch write here on the fresh-compile path.
+        stage23_ms_by_rid = {
+            int(f["reasoner_id"]): float(f.pop("_stage23_ms", 0.0))
+            for f in finalized
+        }
         resolve_phase_ms = (time.monotonic() - resolve_phase_t0) * 1000
         log.info(
             "Stage 2: %d reasoners in %.0fms",

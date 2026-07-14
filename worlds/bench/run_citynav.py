@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Per-episode CityNav engine (the machinery behind ``worlds-bench``).
 
-This is NOT the CLI: ``run.py`` is the ``worlds-bench`` split loop and calls
+This is NOT the CLI: ``cli.py`` is the ``worlds-bench`` split loop and calls
 into here once per episode. Everything below is the single-episode pipeline.
 
 Per episode:

@@ -77,16 +77,6 @@ class TileFrame:
     grid_shape: tuple[int, int]  # (H, W)
 
 
-def world_xy_to_grid_rc(x: float, y: float, frame: TileFrame) -> tuple[int, int]:
-    """World (x, y) to tile (row, col). Row 0 = south edge (= y_min),
-    col 0 = west edge (= x_min). Matches the bake's grid convention,
-    verified end-to-end against CityRefer object positions.
-    """
-    col = int(round((x - frame.x_min) / frame.cell_size_m - 0.5))
-    row = int(round((y - frame.y_min) / frame.cell_size_m - 0.5))
-    return row, col
-
-
 # ---------------------------------------------------------------------------
 # Depth-aware projection (the runtime ingest path)
 # ---------------------------------------------------------------------------

@@ -35,7 +35,7 @@ tokenizer = ["transformers>=4.38"]
 gpu = ["cupy-cuda12x>=13.0"]
 
 [project.scripts]
-worlds-bench = "worlds.bench.run:main"
+worlds-bench = "worlds.bench.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["worlds*"]

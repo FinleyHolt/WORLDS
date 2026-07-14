@@ -19,6 +19,15 @@
 # upgrades torch / transformers and would regress the perception stack;
 # vendoring the parser keeps the environment slim.
 
+"""Non-streaming Qwen3-Coder tool-call parser (vendored from vLLM).
+
+Re-parses a single model-output string against a list of OpenAI-format
+``tools`` dicts and returns ``{"name", "arguments"}`` call dicts. Used by
+the Reasoner and Grader LLM loops to recover tool calls the server did not
+return in structured form. See the header comment for provenance and the
+trimming applied to the upstream file.
+"""
+
 from __future__ import annotations
 
 import ast

@@ -13,8 +13,9 @@ CityNav way. We reuse upstream's data and ortho renderer; the agent and scoring
 are ours.
 
 **Open first:**
-- `run.py` — the `worlds-bench` CLI: split loop, worker fan-out, aggregation.
-- `run_citynav.py` — the per-episode engine `run.py` drives (compile → tour
+- `cli.py` — the `worlds-bench` CLI: split loop, worker fan-out, aggregation.
+  (`run.py` is a thin back-compat re-export of this module's `main`.)
+- `run_citynav.py` — the per-episode engine `cli.py` drives (compile → tour
   sweep → compliant 6-action flight → commit). This is the pipeline, not the CLI.
 - `eval.py` — NE / SR / OSR / SPL scoring and the car-vs-building referent ablation.
 

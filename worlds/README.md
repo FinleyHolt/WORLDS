@@ -143,7 +143,7 @@ stop. The four phases, defined once here:
 * **Phase D — Judge.** At tour exhaustion the Judge (`judge.py`, entered via
   `SearchLoop.judge_tour_end`) reads every alive Reasoner's last ranked list,
   the Examiner verdict archive, and the runtime graph, and either
-  `SubmitFinalTarget` or `RequestSecondPass` (a free-form viewpoint extension,
+  `submit_final_target` or `request_second_pass` (a free-form viewpoint extension,
   at most 2 extensions; on failure it falls back to a deterministic ranking).
 
 The sweep is COMPUTE: it decides which candidate to commit but does not itself
@@ -185,15 +185,15 @@ Every row is verified against the tree.
 | Structured World State (SWS) graph G=(O,E) | `worlds/sws/graph/model.py` (`ObjectGraph`, `MapObject`, `SpatialEdge`) |
 | Node provenance: prior / prior-confirmed / runtime | `worlds/sws/graph/provenance.py` (`PRIOR`, `PRIOR_CONFIRMED`, `RUNTIME`) |
 | OSM-prior seeding + runtime detection merge | `worlds/sws/graph/runtime.py`, `worlds/sws/ingest/`, bake `worlds/bench/bake_citynav_features.py` |
-| Reasoner (actor), Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` + `reasoner_agent.py` |
+| Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` + `reasoner_agent.py` |
 | Stage 1 / 2 / 2b stage prompts | `worlds/search/reasoning/stage_prompts.py` (INTEL / TOOLS / TOUR PLAN packets) |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools.py` — `search_features` / `get_feature_context` |
 | Cross-reasoner concept union | `worlds/search/reasoning/concept_union.py` |
 | Question forest → validated interfaces | `worlds/search/reasoning/validators.py` |
 | Plan-quality Grader (pre-flight, 5-level ordinal) | `worlds/search/reasoning/grader_agent.py`, gated via `compiler._phase_grade` |
-| Examiner (verifier / leaf scorer) | `worlds/search/reasoning/examiner_agent.py`, invoked from `search_loop.py` via `score_one_candidate_vlm` (reuses the `GraderAgent` class as transport) |
+| Examiner | `worlds/search/reasoning/examiner_agent.py`, invoked from `search_loop.py` via `score_one_candidate_vlm` (reuses the `GraderAgent` class as transport) |
 | Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py` |
-| Judge (adjudicator) | `worlds/search/reasoning/judge.py`, entered via `SearchLoop.judge_tour_end` (`worlds/search/search_loop.py`) |
+| Judge | `worlds/search/reasoning/judge.py`, entered via `SearchLoop.judge_tour_end` (`worlds/search/search_loop.py`) |
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py` |
 | Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/` (`orthographic.py` for citynav_native, `dispatcher.py`) |
 | Open-path TSP stop ordering | `worlds/search/reasoning/tour_synth.py::shortest_hamiltonian_path` |
@@ -212,13 +212,11 @@ Every row is verified against the tree.
 The code and the paper use different vocabulary in places. This table bridges
 the code jargon a newcomer hits to the paper term.
 
-| Code term | Paper term | One line |
+| Code identifier | Paper term | One line |
 | --- | --- | --- |
-| Reasoner / `n_reasoners` / ensemble | actor / K | The K parallel agents that ground the instruction; K = `n_reasoners`. |
-| Examiner / verifier / leaf scorer / critic | verifier | Multimodal per-leaf (object, predicate) checker; *critic* is this verification role, not a separate agent. |
-| Grader / `plan_quality` / `_phase_grade` | plan-quality grader | Pre-flight 5-level ordinal (excellent/good/adequate/poor/broken) over each Reasoner's finished plan; gates the alive set (`grader_agent.py`). The Examiner reuses its `GraderAgent` class as an LLM tool-loop transport, but is a distinct component (§3). |
-| Judge | adjudicator | End-of-tour target commit or second-pass request. |
-| compile stage / Compactor (budget table) | pre-flight compile | The paper's budget-table "Compactor" is the deterministic pre-flight compile stage (§2a) — distinct from the code's `compactor.py`. |
+| `n_reasoners` / ensemble | Reasoner / K | The K parallel Reasoners that ground the instruction; K = `n_reasoners`. |
+| `grader_agent.py` / `plan_quality` / `_phase_grade` | plan-quality grade | Pre-flight 5-level ordinal (excellent/good/adequate/poor/broken) over each Reasoner's finished plan; gates the alive set. The Examiner reuses the `GraderAgent` class as its LLM tool-loop transport, but is a distinct component (§3). |
+| `compactor.py` (budget table) | pre-flight compile | The paper's budget-table "Compactor" is the deterministic pre-flight compile stage (§2a) — distinct from the code's `compactor.py`. |
 | Compactor (`compactor.py`) | transcript compaction | LLM-summary context compression when a prompt exceeds its token budget. |
 | receipt | grounded hypothesis | The Stage-2b structured commit binding referents to graph nodes. |
 | Stage 1 / 2a / 2b | Interpret-Ground-Ask | Stage 1 = interpret (plan), 2a = ground (tool queries), 2b = ask (question forest + receipt). |
@@ -328,7 +326,7 @@ A first pass through the code, in the order the pipeline runs:
 
 1. **`configs/citynav.yaml`** — the frozen 45.28% profile; every knob the run
    turns is here.
-2. **`worlds/bench/run.py`** + **`worlds/bench/run_citynav.py`** (module
+2. **`worlds/bench/cli.py`** + **`worlds/bench/run_citynav.py`** (module
    docstring) — the CLI entry point, then the three-stage per-episode loop.
 3. **`worlds/search/reasoning/__init__.py`** + **`compiler.py`** — the engine
    overview, then `WorldsCompiler.compile`: where pre-flight grounding orchestrates.
@@ -336,8 +334,8 @@ A first pass through the code, in the order the pipeline runs:
    loop and the exact INTEL / TOOLS / TOUR PLAN packets the Reasoner sees.
 5. **`tour_synth.py`** + **`perception/viewpoint/planner.py`** — question forest
    → sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
-6. **`examiner_agent.py`** + **`judge.py`** — the per-leaf multimodal verifier,
-   then the end-of-tour adjudicator that commits the target.
+6. **`examiner_agent.py`** + **`judge.py`** — the per-leaf multimodal Examiner,
+   then the end-of-tour Judge that commits the target.
 7. **`worlds/sws/graph/model.py`** + **`runtime.py`** — the SWS graph everything
    reasons over: the model, then prior-seeding + runtime-detection merge.
 8. **`worlds/bench/eval.py`** — how NE / SR / OSR and the Anderson SPL

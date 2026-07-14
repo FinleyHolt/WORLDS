@@ -1,11 +1,12 @@
-"""CityNav benchmark driver -- the ``worlds-bench`` entry point.
+"""CityNav benchmark CLI -- the ``worlds-bench`` entry point (``cli:main``).
 
 Runs the WORLDS pipeline over a CityNav split and reports SR / NE / OSR. Reuses
 the per-episode machinery in ``run_citynav`` (the byte-identical correctness
 oracle); this module is just the split loop + aggregation.
 
 ``--workers K`` fans episodes across K worker processes (each builds its own
-compiler; episodes are CPU + HTTP only, so there is no GPU contention), and
+compiler; an episode is orchestration plus HTTP calls with no in-process model,
+so the workers do not contend for a GPU), and
 ``--sample N`` selects N evenly-spaced episodes across the split for a
 representative subset. With ``--workers 1`` the loop is byte-identical to the
 serial path.

@@ -48,7 +48,7 @@ from worlds.search.unresolved import UnresolvedAnchor, UnresolvedAnchorQueue
 
 
 
-_ADJUDICATOR_DISCRIMINATOR_TERMS: tuple[str, ...] = (
+_JUDGE_DISCRIMINATOR_TERMS: tuple[str, ...] = (
     "red",
     "black",
     "white",
@@ -76,7 +76,7 @@ def _text_has_judge_discriminator(text: object) -> bool:
     haystack = str(text or "").lower()
     if not haystack:
         return False
-    for term in _ADJUDICATOR_DISCRIMINATOR_TERMS:
+    for term in _JUDGE_DISCRIMINATOR_TERMS:
         if " " in term:
             if term in haystack:
                 return True
@@ -2117,7 +2117,6 @@ class SearchLoop:
         altitude_m: float,
         heading_deg: float,
         instruction: str,
-        target_xy_for_log: tuple[float, float] | None = None,
         success_radius_m: float | None = None,
         delta: bool = False,
         synthesize: bool = True,

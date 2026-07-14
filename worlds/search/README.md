@@ -2,7 +2,7 @@
 
 This package turns operator natural language plus a Structured World State
 (SWS) graph into an ordered sensing tour over candidate observation points,
-then adjudicates a final target. It is the paper's contribution: the
+then commits a final target. It is the paper's contribution: the
 Interpret-Ground-Ask loop, the K Reasoners, the Find/Inspect tools, the
 Pass/Fail/Unknown Examiner, and the tour-end Judge. Neither project config
 nor the upstream CityNav submodule provides any of this — CityNav supplies

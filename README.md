@@ -166,7 +166,7 @@ Paper terms, reconciled with the code once here; the full terminology bridge is
 | Structured World State (SWS) | The object graph `G=(O,E)` — nodes seeded from OSM priors and added by runtime detection, edges `contains` / `overlaps` / `adjacent`. |
 | Reasoner | One of the K parallel agents that runs Interpret-Ground-Ask to ground the instruction against the SWS. |
 | Examiner | The multimodal per-leaf checker: verifies each (object, predicate) once → Pass / Fail / Unknown + confidence. |
-| Judge | Commits the final target at tour end (`SubmitFinalTarget`) or requests a second pass (≤ 2 extensions). |
+| Judge | Commits the final target at tour end (`submit_final_target`) or requests a second pass (≤ 2 extensions). |
 | Question forest | A Reasoner's committed hypothesis structure: leaf / And / Or / WeightedAnd nodes over (referent, predicate) leaves. |
 | Provenance | A node's origin tag: `prior` (OSM), `prior-confirmed`, or `runtime` (runtime SAM detection, named `detected_<N>`). |
 | Sensing tour | The ordered stop list synthesised pre-flight — set-cover selection, open-path TSP ordering. |
