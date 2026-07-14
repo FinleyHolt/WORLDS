@@ -563,9 +563,9 @@ class _State:
     # Per-reasoner observation list authored at Stage 2. Initialised
     # from each finalized's ``tour_plan_observations`` at compile
     # commit; read-only thereafter. The tour is immutable mid-flight:
-    # the tour-end judge may request second-pass viewpoints via
-    # :func:`tour_synth.synthesize_extension`, which appends new stops
-    # without mutating this dict.
+    # the tour-end judge may request second-pass viewpoints via the
+    # runner's :func:`run_citynav._apply_judge_extension`, which appends
+    # new stops without mutating this dict.
     reasoner_observations: dict[int, list[dict]] = field(default_factory=dict)
     # Per-reasoner CURRENT ranked candidate list. Overwritten per stop
     # by every ``record_evidence`` reply; carry-on leaves the prior list
@@ -1121,7 +1121,7 @@ class SearchLoop:
           * ``{"terminal": "request_second_pass",
               "viewpoints_to_revisit": [...], "reason": str, ...}`` —
               the runner is expected to project the requested viewpoints
-              via :func:`tour_synth.synthesize_extension` and append
+              via :func:`run_citynav._apply_judge_extension` and append
               them to the tour. The engine bumps
               ``_State.judge_extension_count`` so the next call
               counts down toward the forced-commit pass.

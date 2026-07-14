@@ -661,8 +661,8 @@ def _fuzzy_prepare_query(query: str) -> tuple:
 def _fuzzy_match_score_pre(q_data: tuple, candidate: str) -> float:
     """Score helper that takes pre-normalised query data.
 
-    Equivalent to ``_fuzzy_match_score(query, candidate)`` but skips the
-    repeat work of re-normalising the query each call. Hot path inside
+    Scores how well a query matches a candidate string in ``[0, 1]`` but
+    skips the repeat work of re-normalising the query each call. Hot path inside
     ``_fuzzy_search_features`` where we call this twice per feature
     against ~10k features.
     """
