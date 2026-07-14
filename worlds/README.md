@@ -5,8 +5,8 @@ You've read *Structured World-State Reasoning for Agentic Robotic Search*
 reference for that. It maps the paper's concepts onto the code, tells you what
 the code calls things, and shows how to trace one episode through the source.
 
-One model-naming reconciliation, so it never surprises you: the segmenter is
-*SAM 3* in the paper but every artifact in the tree — model id, weights repo,
+Two model-naming reconciliations, so they never surprise you. The segmenter is
+*SAM 3* in the paper, but every artifact in the tree — model id, weights repo,
 env var, engine file — is *SAM 3.1* / `facebook/sam3.1`. The reasoning LLM is
 *Qwen3.6-35B-A3B* in prose, `qwen/qwen3.6-35b-a3b` as the `LLM_MODEL` wire id,
 and `qwen36-35b-a3b` as the yaml `llm_model` / served-model-name;
@@ -38,9 +38,9 @@ endpoint. The CityNav observation warp runs upstream's own code from the pinned
 
 Wiring (`.env.example`): `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` is the
 reasoning endpoint (may be a comma-list; warmup primes each);
-`SAM_VIDEO_SERVER_URL` is the runtime per-frame adapter
-(`worlds/perception/sam3_1_video_adapter.py`), the only SAM URL read on the
-citynav path. `SAM_SERVER_URL` is reserved — the compiler's still-image SAM path
+`SAM_VIDEO_SERVER_URL` points at the runtime per-frame adapter
+(`worlds/perception/sam3_1_video_adapter.py`) — the only SAM URL read on the
+citynav path. `SAM_SERVER_URL` is reserved: the compiler's still-image SAM path
 is an unwired stub here. The SAM service is `serving/sam/server.py` wrapping the
 engine `serving/sam/sam3_1_engine.py`.
 

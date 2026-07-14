@@ -1,6 +1,6 @@
 # WORLDS
 
-**Structured World-State Reasoning for Agentic Robotic Search** &nbsp;·&nbsp; CoRL 2026 &nbsp;·&nbsp; MIT
+**Structured World-State Reasoning for Agentic Robotic Search** &nbsp;·&nbsp; CoRL 2026 &nbsp;·&nbsp; MIT License
 
 <p align="center">
   <img src="assets/hero.png" alt="WORLDS overview: an operator task and multimodal evidence ground a Structured World State; Reasoners compile hypotheses, questions, and viewpoints into one sensing tour; perception answers the questions; a Judge commits the target." width="100%">
@@ -15,10 +15,11 @@ and commit a hypothesis with the views that would confirm it; a deterministic
 stage compiles those into one sensing tour; a multimodal **Examiner** verifies
 each (object, predicate) per view; and a **Judge** commits the target. On CityNav
 `test_unseen` (all 5,311 episodes) WORLDS reaches **SR 45.28%** — a new state of
-the art, up from 36.11% — and **44.1%** from the OpenStreetMap prior alone.
+the art, up from the prior 36.11% best (the OpenStreetMap prior alone scores
+**44.1%**).
 
-This repository reproduces that result. The thorough walkthrough — pipeline,
-paper-concept → code map, configuration — lives in
+This repository reproduces that result. The full code map — pipeline,
+paper-concept → code, configuration — lives in
 [**`worlds/README.md`**](worlds/README.md).
 
 ## Installation
@@ -64,8 +65,8 @@ SR / NE / OSR. A run needs three things, wherever you host them:
   download manifest; `scripts/bake_data.sh` builds the tiles and SWS graphs.
 
 `configs/citynav.yaml` is the exact configuration behind the 45.28% number. See
-[`worlds/README.md`](worlds/README.md) for the full setup, the two-server layout,
-and the paper's frozen hyper-parameters.
+[`worlds/README.md`](worlds/README.md) for the full two-environment setup and
+the paper's frozen hyper-parameters.
 
 ## Repository layout
 
