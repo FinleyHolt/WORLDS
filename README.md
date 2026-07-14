@@ -38,6 +38,14 @@ worlds-bench --split test_unseen --limit 1     # one episode, end to end
 worlds-bench --split test_unseen --workers 8   # the full 5,311-episode split
 ```
 
+On a single GPU box, `scripts/run_local.sh` runs the whole thing with one
+command — it starts the SAM server, points the run at it, and stops it on exit.
+Same arguments:
+
+```bash
+scripts/run_local.sh --split test_unseen --limit 1
+```
+
 Each run writes `output/citynav/{predictions.jsonl,summary.json}` and prints
 SR / NE / OSR. A run needs three things, wherever you host them:
 
