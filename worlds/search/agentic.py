@@ -880,6 +880,9 @@ class SearchLoop:
         prebake_graph,
         runtime_graph,
     ) -> None:
+        """Begin an episode: install the frozen prebake graph and a fresh
+        mutable ``_State`` over ``runtime_graph``, with empty examiner
+        memory. Must be called before any ``update_*`` / ``snapshot``."""
         from worlds.search.reasoning.examiner_agent import ExaminerMemory
 
         self._graph = prebake_graph
@@ -1965,12 +1968,15 @@ class SearchLoop:
 
     @property
     def state(self) -> _State:
+        """The mutable per-episode ``_State``; raises if :meth:`start`
+        has not run yet."""
         if self._state is None:
             raise RuntimeError("SearchLoop.start must be called before update.")
         return self._state
 
     @property
     def runtime_graph(self):
+        """The live runtime ObjectGraph detections are upserted into."""
         return self.state.runtime_graph
 
     # ------------------------------------------------------------------ #
@@ -2448,6 +2454,8 @@ class SearchLoop:
     # ------------------------------------------------------------------ #
 
     def mark_terminated(self, step_idx: int, reason: dict | None = None) -> None:
+        """Record that the episode terminated at ``step_idx``, appending
+        ``reason`` to the termination-decision log when supplied."""
         with self._lock:
             s = self.state
             s.terminate_step = int(step_idx)
@@ -2455,6 +2463,8 @@ class SearchLoop:
                 s.termination_decisions.append(dict(reason))
 
     def predicted_target_xy(self) -> tuple[float, float] | None:
+        """Return the committed target world-XY, or ``None`` before the
+        judge (or lock path) has confirmed one."""
         with self._lock:
             return self.state.confirmed_target_xy
 
@@ -3553,6 +3563,13 @@ class SearchLoop:
         )
 
     def snapshot(self) -> SearchSnapshot:
+        """Return a read-only :class:`SearchSnapshot` of current episode
+        state for the planner and tests.
+
+        Taken under the state lock; mutable lists/sets/dicts are copied
+        into immutable tuples/frozensets so the returned view is safe to
+        share across callers.
+        """
         with self._lock:
             s = self.state
             return SearchSnapshot(

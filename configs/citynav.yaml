@@ -1,4 +1,5 @@
 # CityNav benchmark configuration — the exact 45.28% SR run.
+# Key semantics and the yaml->env export mechanism: docs/ARCHITECTURE.md
 #
 # End-to-end paper-comparable to the upstream CityNav benchmark
 # (water-cookie/citynav, package gsamllavanav, Lee et al.
@@ -17,8 +18,7 @@
 #   - 100-action budget: FAITHFUL to the original CityNav eval --
 #     eval_max_timestep=20 high-level steps x move_iteration=5 primitive
 #     moves = ~100 primitive actions (both defaults confirmed in
-#     upstream gsamllavanav/parser.py; HETT, arXiv 2512.14222, reuses
-#     the same protocol, "within 20 steps").
+#     upstream gsamllavanav/parser.py, "within 20 steps").
 #   - start altitude band 100-150 m (paper SS3.2), hard ceiling 200 m.
 #     Sampled per episode deterministically (seeded by episode_id).
 #   - success radius 20 m; NE/SR/OSR computed exactly as upstream

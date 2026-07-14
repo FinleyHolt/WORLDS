@@ -137,6 +137,8 @@ def grid_to_world_xy(
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
 ) -> tuple[float, float]:
+    """Convert a fractional grid ``(gr, gc)`` to its world-XY cell centre
+    (metres), given the tile ``bounds`` origin and ``cell_size_m``."""
     x_min, y_min, _, _ = bounds
     return (
         float(x_min + (gc + 0.5) * cell_size_m),
@@ -145,6 +147,8 @@ def grid_to_world_xy(
 
 
 def cells_to_mask(cells: list, grid_shape: tuple[int, int]) -> np.ndarray:
+    """Rasterise a list of ``[row, col]`` cells into a boolean
+    ``grid_shape`` mask, ignoring any cell outside the grid."""
     H, W = grid_shape
     mask = np.zeros((H, W), dtype=bool)
     for rc in cells:
@@ -220,6 +224,14 @@ def build_prior_records(
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
 ) -> list[dict]:
+    """Build catalogue records for the OSM/CityRefer prior tier.
+
+    ``priors_raw`` maps a raw class name to a list of prior items, each
+    carrying grid ``cells`` plus optional ``name`` / ``cityref_id`` /
+    ``object_type``. Each item's class is normalised to the prebake
+    vocabulary and rendered into one ``source_tier="osm_prebake"``
+    record; items with no in-grid cells are skipped.
+    """
     out: list[dict] = []
     for cls, items in priors_raw.items():
         canonical = _normalise_class(cls)
@@ -302,6 +314,17 @@ def build_sam_records(
     priors: list[dict],
     iou_threshold: float = 0.5,
 ) -> list[dict]:
+    """Build catalogue records for tiled SAM detections, deduped against
+    the prior tier.
+
+    Each detection's pixel mask is projected to the world grid and its
+    class normalised. The mask is matched to a same-class prior by grid
+    IoU (per-class threshold, with a centroid-distance fallback for
+    small classes like cars); a match stamps ``matched_prebake_id`` and
+    inherits the prior's ``name``. Returns one
+    ``source_tier="sam_prebake"`` record per detection with a non-empty
+    grid footprint.
+    """
     priors_by_class: dict[str, list[dict]] = {}
     for p in priors:
         priors_by_class.setdefault(p["class_name"], []).append(p)

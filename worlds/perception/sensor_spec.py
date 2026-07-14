@@ -23,6 +23,13 @@ import numpy as np
 
 @dataclass(frozen=True)
 class CameraIntrinsics:
+    """Pinhole camera intrinsics: field of view plus image dimensions.
+
+    The four properties derive the standard pinhole matrix entries
+    (focal lengths ``fx``/``fy`` in pixels, principal point ``cx``/``cy``)
+    from the FOV and image size.
+    """
+
     hfov_deg: float
     vfov_deg: float
     image_width: int
@@ -30,18 +37,22 @@ class CameraIntrinsics:
 
     @property
     def fx(self) -> float:
+        """Horizontal focal length in pixels, derived from HFOV and image width."""
         return self.image_width / (2.0 * np.tan(np.deg2rad(self.hfov_deg) / 2.0))
 
     @property
     def fy(self) -> float:
+        """Vertical focal length in pixels, derived from VFOV and image height."""
         return self.image_height / (2.0 * np.tan(np.deg2rad(self.vfov_deg) / 2.0))
 
     @property
     def cx(self) -> float:
+        """Principal-point x (image centre column, in pixels)."""
         return self.image_width / 2.0
 
     @property
     def cy(self) -> float:
+        """Principal-point y (image centre row, in pixels)."""
         return self.image_height / 2.0
 
 
@@ -49,9 +60,9 @@ class CameraIntrinsics:
 class SensorSpec:
     """Per-sensor geometry. Immutable.
 
-    ``mount_pitch_deg`` is positive-down in the body frame (+15 = D455
-    mount, +90 = nadir). Range fields default to the Intel RealSense D455
-    usable envelope; body offsets default to the fixed D455 mount pose.
+    ``mount_pitch_deg`` is positive-down in the body frame (+15 = forward
+    tilt, +90 = nadir). Range fields default to a short-range depth camera's
+    usable envelope; body offsets default to the fixed camera mount pose.
     """
 
     name: str

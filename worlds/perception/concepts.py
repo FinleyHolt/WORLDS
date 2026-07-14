@@ -23,9 +23,13 @@ log = logging.getLogger(__name__)
 
 
 class ConceptProvider(Protocol):
+    """Duck-typed source of the SAM 3.1 concept-prompt list for a frame."""
+
     def concepts_for(
         self, obs: Observation | None, instruction_hint: str | None = None
-    ) -> list[str]: ...
+    ) -> list[str]:
+        """Return the short noun-phrase concepts to segment on this frame."""
+        ...
 
 
 @dataclass
@@ -53,6 +57,11 @@ class ReasonerUnionConceptProvider:
     _frozen: bool = False
 
     def set_concepts(self, concepts: Iterable[str]) -> None:
+        """Replace the served concept union, deduped order-preserving.
+
+        No-op once :meth:`freeze` has run, so an in-flight compile turn
+        cannot disturb the pre-flight catalogue.
+        """
         # Wholesale replacement until frozen. The union builder already
         # produced the deduped, canonicalized set across every active
         # thread, so carrying stale entries from a prior call would
@@ -81,11 +90,17 @@ class ReasonerUnionConceptProvider:
 
     @property
     def frozen(self) -> bool:
+        """Whether the concept list is locked against further updates."""
         return self._frozen
 
     def concepts_for(
         self, obs: Observation | None = None, instruction_hint: str | None = None
     ) -> list[str]:
+        """Return the frozen concept union verbatim.
+
+        Ignores the per-frame ``obs`` and ``instruction_hint``: the union
+        is fixed pre-flight and served identically on every SAM call.
+        """
         del obs, instruction_hint
         return list(self._concepts)
 

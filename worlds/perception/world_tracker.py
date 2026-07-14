@@ -14,7 +14,7 @@ Distance cost rather than image-plane IoU. Our regime is an even
 stronger fit than UCMCTrack's:
 
 * World coordinates are *given* (depth projection from a known sim pose,
-  or D455 depth + MAVROS/EKF pose on hardware), so UCMCTrack's
+  or onboard depth + MAVROS/EKF pose on hardware), so UCMCTrack's
   homography + camera-motion
   compensation machinery is unnecessary and is dropped entirely — its
   own ablation showed per-frame CMC hurts when the plane is already

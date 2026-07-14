@@ -27,10 +27,14 @@ class UnresolvedAnchor:
     resolved_detected_id: str | None = None
 
     def bump(self, step_idx: int) -> None:
+        """Record another compile-turn mention: advance ``last_seen_step``
+        to ``step_idx`` and increment ``mention_count``."""
         self.last_seen_step = step_idx
         self.mention_count += 1
 
     def resolve(self, detected_id: str) -> None:
+        """Mark this anchor grounded to a runtime detection by stamping
+        ``resolved_detected_id``."""
         self.resolved_detected_id = detected_id
 
 
@@ -41,6 +45,13 @@ class UnresolvedAnchorQueue:
     entries: dict[str, UnresolvedAnchor] = field(default_factory=dict)
 
     def fold_in(self, compile_anchors: list[dict] | None, step_idx: int) -> None:
+        """Merge a compile turn's unresolved anchors into the registry.
+
+        Each entry is keyed by its lowercased ``anchor`` string: a new
+        key mints an :class:`UnresolvedAnchor` seeded at ``step_idx``, a
+        repeat key bumps the existing entry's mention count and
+        last-seen step. Empty or anchor-less input is a no-op.
+        """
         if not compile_anchors:
             return
         for a in compile_anchors:
@@ -60,6 +71,8 @@ class UnresolvedAnchorQueue:
                 existing.bump(step_idx)
 
     def outstanding(self) -> list[UnresolvedAnchor]:
+        """Return the anchors still awaiting a runtime detection (those
+        whose ``resolved_detected_id`` is unset)."""
         return [e for e in self.entries.values() if e.resolved_detected_id is None]
 
     def try_resolve_from_detection(

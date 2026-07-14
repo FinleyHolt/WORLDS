@@ -11,7 +11,7 @@ by the CityNav runner and ``flight_model.DiscreteFlightSimulator``.
 The decomposition is greedy and deterministic: rotate toward bearing,
 advance forward to the target XY, then step altitude to the target
 height. Altitude is the last phase so the drone never descends until
-it is over the target XY (the standard quadcopter waypoint pattern).
+it is over the target XY (the standard aerial waypoint pattern).
 The achieved pose may differ from the requested end pose when the
 discrete action set cannot reach it exactly or the sequence hits
 ``max_actions``; in that case the next hop re-plans from the achieved

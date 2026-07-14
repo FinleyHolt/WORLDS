@@ -882,6 +882,7 @@ class Stage1Stub:
 
     @classmethod
     def from_dict(cls, payload: dict) -> "Stage1Stub":
+        """Rebuild a stub from a checkpoint's ``to_checkpoint_dict`` view."""
         return cls(
             plan=dict(payload.get("plan") or {}),
             instruction=str(payload.get("instruction") or ""),
@@ -941,6 +942,15 @@ class _StageToolHistory:
     feature_lookup_meta: dict[str, dict] = field(default_factory=dict)
 
     def record(self, name: str, args: dict, result: object) -> None:
+        """Fold one graph/SAM tool call into the audit record.
+
+        Handles ``search_features`` (captures query args, returned ids,
+        and bounded per-id metadata) and ``get_feature_context``
+        (captures which relation buckets were requested plus a short
+        neighbour preview) so downstream panels can attribute receipt
+        bindings back to the calls that surfaced them. Other tool names
+        are ignored.
+        """
         # ``dispatch_tool`` serialises cacheable-tool results to a JSON
         # string before returning (so cache hits and live calls are
         # byte-identical). Decode here so the per-tool branches can
@@ -1191,6 +1201,8 @@ class _DispatchHistory:
     seen: dict[str, str] = field(default_factory=dict)
 
     def key(self, name: str, args: dict) -> str:
+        """SHA-1 over ``(name, sorted_args_json)`` so argument key-order
+        never causes a spurious cache miss."""
         try:
             args_blob = json.dumps(args, sort_keys=True, default=str)
         except (TypeError, ValueError):
@@ -1199,9 +1211,13 @@ class _DispatchHistory:
         return h
 
     def lookup(self, name: str, args: dict) -> str | None:
+        """Return the cached result payload for this call, or ``None`` on
+        a first sighting."""
         return self.seen.get(self.key(name, args))
 
     def remember(self, name: str, args: dict, result: object) -> None:
+        """Cache ``result`` (JSON-serialised) under this call's key so a
+        later identical call is flagged as a duplicate dispatch."""
         if isinstance(result, str):
             payload = result
         else:
@@ -1348,9 +1364,13 @@ class _DispatchTarget(Protocol):
 
     def append_tool_result(
         self, tool_call_id: str, name: str, result: _Any
-    ) -> None: ...
+    ) -> None:
+        """Append a tool result turn keyed to ``tool_call_id``."""
+        ...
 
-    def append_repair(self, message: str) -> None: ...
+    def append_repair(self, message: str) -> None:
+        """Append a ``[Repair]`` correction turn to the transcript."""
+        ...
 
 
 def _dispatch_reasoner_tool_calls(

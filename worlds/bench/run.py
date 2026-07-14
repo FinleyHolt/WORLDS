@@ -163,7 +163,9 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"\nWORLDS CityNav [{args.split}]  n={len(per_episode)}"
           f"{f' (+{excluded} infra-excluded)' if excluded else ''}  ({wall_s:.0f}s)")
-    for key in ("SR", "NE", "OSR", "SPL", "mean_SR", "mean_NE", "mean_OSR"):
+    # SPL is quarantined to null under the byte-faithful canonical key; the
+    # paper-comparable Anderson SPL is emitted under spl_pos (worlds/bench/eval.py).
+    for key in ("SR", "NE", "OSR", "spl_pos", "SR_pct", "OSR_pct", "spl_pos_pct"):
         if key in summary and isinstance(summary[key], (int, float)):
             print(f"  {key:10s} {summary[key]}")
     print(f"  predictions: {preds_path}")
