@@ -26,11 +26,21 @@ WORLDS_ENV="${WORLDS_ENV:-worlds}"
 SAM_ENV="${SAM_ENV:-worlds-sam}"
 SAM_PORT="${SAM_PORT:-8772}"
 SAM_STARTUP_TIMEOUT="${SAM_STARTUP_TIMEOUT:-300}"
-SAM_URL="http://127.0.0.1:${SAM_PORT}"
-
 # .env supplies the LLM endpoint and data root; the bench loads it too, but we
-# read it here for the pre-flight checks.
+# read it here for the pre-flight checks. Source it BEFORE deriving SAM_URL so a
+# SAM_VIDEO_SERVER_URL (or SAM_PORT) set only in .env — the documented home for
+# it — is honored. `set -a` lets .env populate vars that are unset in the shell,
+# while a shell-exported override still wins.
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
+
+# Honor a caller-supplied SAM_VIDEO_SERVER_URL (yours, or one on another box);
+# otherwise default to a local server on SAM_PORT. We only launch/tear down a
+# local server when SAM_URL is that localhost default — a remote URL is reused
+# as-is and never triggers a local GPU launch. Re-derive here (after .env) so
+# values supplied via .env are reflected.
+SAM_PORT="${SAM_PORT:-8772}"
+SAM_LOCAL_URL="http://127.0.0.1:${SAM_PORT}"
+SAM_URL="${SAM_VIDEO_SERVER_URL:-${SAM_LOCAL_URL}}"
 
 # --- Pre-flight: catch the failures that otherwise surface minutes in ----------
 if [ ! -f .env ]; then
@@ -66,6 +76,12 @@ trap cleanup EXIT INT TERM
 
 if sam_healthy; then
   echo "Reusing SAM server already healthy at ${SAM_URL}."
+elif [ "${SAM_URL}" != "${SAM_LOCAL_URL}" ]; then
+  # A remote SAM_VIDEO_SERVER_URL was supplied but is not answering. Do NOT fall
+  # back to a local GPU launch — that would defeat the multi-box split.
+  echo "ERROR: SAM server at ${SAM_URL} (from SAM_VIDEO_SERVER_URL) is not healthy." >&2
+  echo "       Start it there, or unset SAM_VIDEO_SERVER_URL to launch one locally." >&2
+  exit 1
 else
   SAM_LOG="$(mktemp -t worlds-sam.XXXXXX.log)"
   echo "Starting SAM 3.1 server in env '${SAM_ENV}' on ${SAM_URL} (log: ${SAM_LOG})."
