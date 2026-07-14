@@ -1,9 +1,10 @@
 # SAM 3.1 serving
 
 WORLDS runtime perception calls a SAM 3.1 HTTP endpoint (`/segment`). SAM 3.1
-needs a GPU, so it runs as a small separate service — the only model that runs
-locally (the reasoner / Examiner / Judge are an API). A CPU-only WORLDS host
-just points `SAM_VIDEO_SERVER_URL` at this box.
+needs a GPU, so it runs as a small separate service — the only model WORLDS runs
+itself (the Reasoner / Examiner / Judge are reached over an LLM API). The
+`worlds-bench` process points `SAM_VIDEO_SERVER_URL` at this box, wherever each
+runs.
 
 ## One-time setup (GPU box)
 
@@ -51,4 +52,5 @@ The client contract this serves is in
 `worlds/perception/sam3_1_video_adapter.py` (the runtime per-frame adapter that
 POSTs to `/segment`).
 
-See `docs/ARCHITECTURE.md` for how the WORLDS host consumes this endpoint.
+See [`worlds/README.md`](../../worlds/README.md) for how `worlds-bench` consumes
+this endpoint.

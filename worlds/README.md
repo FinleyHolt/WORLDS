@@ -31,17 +31,19 @@ A note on model naming, reconciled once so it never surprises you again:
 
 ---
 
-## 1. The two hosts
+## 1. Components and hosts
 
-WORLDS runs CPU-only. It talks to two remote endpoints: a GPU host serving
-SAM 3.1, and any OpenAI-compatible vision LLM endpoint. Nothing on the WORLDS
-host needs a GPU.
+WORLDS has three moving parts. The `worlds-bench` process orchestrates an
+episode by calling two servers over HTTP: a SAM 3.1 segmentation server and any
+OpenAI-compatible LLM endpoint. `worlds-bench` loads no model itself, so it is
+light on compute and runs anywhere — the same box as the SAM server, or a
+separate machine, CPU or GPU. Only the SAM server needs a GPU.
 
 ```
   ┌────────────────────────────┐        ┌──────────────────────────┐
-  │        WORLDS host         │  HTTP  │   SAM GPU host           │
-  │  (CPU-only)                │◄──────►│   serving/sam/           │
-  │                            │        │   facebook/sam3.1        │
+  │     worlds-bench process   │  HTTP  │   SAM 3.1 server (GPU)   │
+  │     (any host, no model    │◄──────►│   serving/sam/           │
+  │      loaded in-process)    │        │   facebook/sam3.1        │
   │  worlds/bench   (episode   │        │   (vision encoder +      │
   │    loop, eval, flight)     │        │    concept decoders)     │
   │  worlds/search  (K         │        └──────────────────────────┘

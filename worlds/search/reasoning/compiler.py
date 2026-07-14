@@ -2579,9 +2579,10 @@ class WorldsCompiler:
                     detail,
                 )
         except Exception as exc:
-            from worlds.drone_utils.cuda_device import is_cuda_oom
-
-            from worlds.search.reasoning.errors import CompileInfraError
+            from worlds.search.reasoning.errors import (
+                CompileInfraError,
+                is_cuda_oom,
+            )
 
             if is_cuda_oom(exc):
                 raise CompileInfraError(

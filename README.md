@@ -2,6 +2,11 @@
 
 **Structured World-State Reasoning for Agentic Robotic Search** (CoRL 2026).
 
+<p align="center">
+  <img src="assets/hero.png" alt="WORLDS overview: an operator task and multimodal evidence ground a Structured World State; Reasoners compile hypotheses, questions, and viewpoints into one sensing tour; perception answers the questions; a Judge commits the target." width="100%">
+</p>
+<p align="center"><em>An operator task and a multimodal evidence stream ground a Structured World State (prior OSM footprints plus runtime perception). Each turn, Reasoners compile these into grounded hypotheses, visual questions, and viewpoint requests; a planner merges them into one sensing tour, perception answers the questions, and a Judge commits the target — here, a maintenance building absent from the prior map.</em></p>
+
 WORLDS grounds a natural-language search instruction against a **Structured
 World State (SWS)** — an object graph seeded from OpenStreetMap priors and
 updated by SAM 3 runtime perception. **K parallel Reasoners** each interpret the
@@ -14,39 +19,44 @@ On CityNav `test_unseen` — **all 5,311 episodes** — WORLDS reaches **SR 45.2
 (prior best ViSA 36.11%); the OpenStreetMap prior alone, with no runtime
 perception, already reaches **44.1%**.
 
-The full system reference lives in
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the two-host split, the
-per-episode pipeline, the paper-concept → code map, the terminology bridge,
+The thorough system reference lives in [`worlds/README.md`](worlds/README.md)
+(rendered when you open the [`worlds/`](worlds/) package): the component layout,
+the per-episode pipeline, the paper-concept → code map, the terminology bridge,
 configuration, and the workdir handoff.
 
 ## Repository map
 
 | Directory | What it holds |
 | --- | --- |
-| `worlds/sws/` | The Structured World State: graph model, OSM-prior seeding, runtime detection merge, geometry and spatial ops. See [ARCHITECTURE §3](docs/ARCHITECTURE.md#3-paper-concept--code-map). |
-| `worlds/perception/` | SAM 3 runtime adapter, the citynav_native nadir crop, geolocation, and the viewpoint picker (contract κ). See [ARCHITECTURE §2b](docs/ARCHITECTURE.md#2b-compliant-parallel-sweep-phase-abcd). |
-| `worlds/search/` | The reasoning engine: compiler, K Reasoners, Examiner, Judge, tour synthesis, and the read-only Find/Inspect tools. See [ARCHITECTURE §2a](docs/ARCHITECTURE.md#2a-pre-flight-compile). |
+| `worlds/README.md` | The thorough architecture reference (component layout, pipeline, paper → code map, config). |
+| `worlds/sws/` | The Structured World State: graph model, OSM-prior seeding, runtime detection merge, geometry and spatial ops. See [architecture §3](worlds/README.md#3-paper-concept--code-map). |
+| `worlds/perception/` | SAM 3 runtime adapter, the citynav_native nadir crop, geolocation, and the viewpoint picker (contract κ). See [architecture §2b](worlds/README.md#2b-compliant-parallel-sweep-phase-abcd). |
+| `worlds/search/` | The reasoning engine: compiler, K Reasoners, Examiner, Judge, tour synthesis, and the read-only Find/Inspect tools. See [architecture §2a](worlds/README.md#2a-pre-flight-compile). |
 | `worlds/llm/` | OpenAI-compatible LLM client, vision helpers, and Qwen tokenisation. |
-| `worlds/bench/` | The CityNav adapter, per-episode runner, discrete-action flight model, metrics, and the `worlds-bench` CLI. See [ARCHITECTURE §2c](docs/ARCHITECTURE.md#2c-compliant-replay--scoring). |
-| `worlds/drone_utils/` | CUDA OOM classification that turns a mid-compile OOM into a clean episode abort. |
+| `worlds/bench/` | The CityNav adapter, per-episode runner, discrete-action flight model, metrics, and the `worlds-bench` CLI. See [architecture §2c](worlds/README.md#2c-compliant-replay--scoring). |
 | `serving/sam/` | The SAM 3.1 HTTP service (its own env; see `serving/sam/README.md`). |
 | `scripts/` | `fetch_upstream.sh`, `bake_data.sh`, `serve_sam.sh`. |
 | `configs/citynav.yaml` | The exact benchmark configuration behind the 45.28% number. |
-| `third_party/citynav` | Pinned CityNav submodule (observation + rasterizer). The submodule URL is a pin-availability fork of [`water-cookie/citynav`](https://github.com/water-cookie/citynav) carrying a small, enumerated set of path/rasterizer patches; the byte-faithful observation code (`cropclient.py`) is verified untouched. See [`VENDOR.md`](worlds/perception/citynav_native/VENDOR.md). |
+| `third_party/citynav` | The upstream **CityNav** benchmark (Lee et al., 2024), pinned as a git submodule. Its `gsamllavanav` package holds the dataset's observation renderer and map geometry; WORLDS imports only the byte-faithful nadir crop and ground-level tables from it so evaluation matches the official protocol. See [`third_party/README.md`](third_party/README.md) and the patch inventory in [`VENDOR.md`](worlds/perception/citynav_native/VENDOR.md). |
 
 ## Requirements
 
-WORLDS runs on **two hosts** (detailed in
-[ARCHITECTURE §1](docs/ARCHITECTURE.md#1-the-two-hosts)):
+Running the benchmark needs three things. Where each one runs is up to you — one
+machine or several (detailed in [architecture §1](worlds/README.md#1-components-and-hosts)):
 
-* **The WORLDS host is CPU-only.** The episode loop, the SWS graph, the
-  Reasoners, the Examiner, and the Judge are all CPU + HTTP. No model loads
-  locally. (The SWS mask ops fall back to numpy on CPU; `pip install -e '.[gpu]'`
-  adds optional cupy acceleration.)
-* **SAM serving REQUIRES a GPU.** Run the SAM service on a GPU box and point
+* **An LLM inference endpoint** driving the Reasoners, Examiner, and Judge — any
+  OpenAI-compatible API. Use a hosted provider with an API key, or self-serve the
+  weights with vLLM. This is the only piece you strictly need an account or a key
+  for.
+* **A SAM 3.1 segmentation server** for runtime perception. This is the one
+  component that wants a GPU; start it with `scripts/serve_sam.sh` and point
   `SAM_VIDEO_SERVER_URL` at it.
-* **Any OpenAI-compatible LLM endpoint** — a hosted provider or a self-served
-  vLLM deployment.
+* **The `worlds-bench` process** itself, which runs the episode loop, the SWS
+  graph, and the agent orchestration over those two endpoints. It loads no model
+  in-process, so it is light on compute and has no special host requirement — run
+  it wherever is convenient, including the same box as the SAM server. The SWS
+  mask ops use numpy by default; `pip install -e '.[gpu]'` adds optional cupy
+  acceleration when a GPU is present.
 
 ## Install
 
@@ -88,7 +98,7 @@ cp .env.example .env     # then edit
 
 `configs/citynav.yaml` is the exact benchmark config; many of its keys export to
 env vars at config load, so shell / `.env` overrides win. See
-[ARCHITECTURE §5](docs/ARCHITECTURE.md#5-configuration) for the full
+[architecture §5](worlds/README.md#5-configuration) for the full
 YAML → env var mapping and the frozen numbers.
 
 ## Data (one-time)
@@ -144,12 +154,12 @@ Each run writes `output/citynav/predictions.jsonl` and
 `output/citynav/summary.json`, and prints the split metrics (SR / NE / OSR, and
 the Anderson SPL under `spl_pos`). The canonical `SPL` key is `null` in every
 record — upstream ships no SPL — so it is not printed; the paper-comparable SPL
-value is `spl_pos` (see [ARCHITECTURE §2c](docs/ARCHITECTURE.md#2c-compliant-replay--scoring)).
+value is `spl_pos` (see [architecture §2c](worlds/README.md#2c-compliant-replay--scoring)).
 
 ## Glossary
 
 Paper terms, reconciled with the code once here; the full terminology bridge is
-[ARCHITECTURE §4](docs/ARCHITECTURE.md#4-terminology-bridge).
+[architecture §4](worlds/README.md#4-terminology-bridge).
 
 | Term | Meaning |
 | --- | --- |

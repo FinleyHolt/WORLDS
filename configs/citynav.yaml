@@ -1,5 +1,5 @@
 # CityNav benchmark configuration — the exact 45.28% SR run.
-# Key semantics and the yaml->env export mechanism: docs/ARCHITECTURE.md
+# Key semantics and the yaml->env export mechanism: worlds/README.md
 #
 # End-to-end paper-comparable to the upstream CityNav benchmark
 # (water-cookie/citynav, package gsamllavanav, Lee et al.

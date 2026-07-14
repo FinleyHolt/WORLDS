@@ -65,7 +65,7 @@ from worlds.search import (
     SearchSnapshot,
     CompileTurnResult,
 )
-from worlds.search.reasoning.errors import CompileInfraError
+from worlds.search.reasoning.errors import CompileInfraError, is_cuda_oom
 from worlds.bench.action_snap import Pose
 from worlds.bench.adapter import CityNavEpisode, build_features, load_scene, paint_scene_from_objects, parse_episode
 from worlds.bench.eval import WorldBounds
@@ -3231,34 +3231,6 @@ def _summarize_turn(
 # CLI
 # ---------------------------------------------------------------------------
 
-# Substrings that identify a CUDA/CuPy device-memory-exhaustion failure
-# anywhere in an exception chain, so a mid-flight contention OOM is a
-# recognised infra abort, not a silent completed-zero.
-_CUDA_OOM_MARKERS = (
-    "OutOfMemoryError",
-    "CUDA out of memory",
-    "CUDA error: out of memory",
-    "CUDA_ERROR_OUT_OF_MEMORY",
-    "CUBLAS_STATUS_ALLOC_FAILED",
-    "CUDNN_STATUS_ALLOC_FAILED",
-)
-
-
-def _exc_is_cuda_oom(exc: BaseException) -> bool:
-    """True if any link in the exception chain is a CUDA/CuPy OOM."""
-    seen: set[int] = set()
-    cur: BaseException | None = exc
-    while cur is not None and id(cur) not in seen:
-        seen.add(id(cur))
-        qualname = f"{type(cur).__module__}.{type(cur).__qualname__}"
-        if "OutOfMemoryError" in qualname or any(
-            m in str(cur) for m in _CUDA_OOM_MARKERS
-        ):
-            return True
-        cur = cur.__cause__ or cur.__context__
-    return False
-
-
 # Transient infrastructure faults that are NOT the algorithm's doing: a
 # shared server (vLLM / SAM / FlightSim render) momentarily unreachable,
 # 5xx, connection reset, or a read/connect timeout under contention. An
@@ -3375,7 +3347,7 @@ def _dispatch_one(
     except Exception as e:
         log.error("  fail row %d: %s", idx, e)
         traceback.print_exc(limit=30)
-        if _exc_is_cuda_oom(e):
+        if is_cuda_oom(e):
             # Deterministic, greppable token for the bench retry /
             # accounting layer: this episode died on a CUDA/CuPy
             # contention OOM before committing a prediction, so it is
