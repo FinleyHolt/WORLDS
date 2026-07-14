@@ -11,7 +11,8 @@ tour; a multimodal **Examiner** verifies each (object, predicate) per view; and
 a **Judge** commits the target.
 
 On CityNav `test_unseen` — **all 5,311 episodes** — WORLDS reaches **SR 45.28%**
-(prior best ViSA 36.11%), with **44.1%** from the OpenStreetMap prior alone.
+(prior best ViSA 36.11%); the OpenStreetMap prior alone, with no runtime
+perception, already reaches **44.1%**.
 
 The full system reference lives in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the two-host split, the

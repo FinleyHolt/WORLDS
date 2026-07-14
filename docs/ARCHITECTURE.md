@@ -317,3 +317,26 @@ write-only at runtime, `worlds/search/reasoning/workdir.py`); the tour executor
   reads it (`mask_id` → `prob`) when present to prioritise candidate targets;
   when absent the executor derives the candidate set from the anchors in
   `finalized/*.json`.
+
+---
+
+## 7. Reading order
+
+A first pass through the code, in the order the pipeline runs:
+
+1. **`configs/citynav.yaml`** — the frozen 45.28% profile; every knob the run
+   turns is here.
+2. **`worlds/bench/run.py`** + **`worlds/bench/run_citynav.py`** (module
+   docstring) — the CLI entry point, then the three-stage per-episode loop.
+3. **`worlds/search/reasoning/__init__.py`** + **`compiler.py`** — the engine
+   overview, then `WorldsCompiler.compile`: where pre-flight grounding orchestrates.
+4. **`reasoner_loop.py`** + **`stage_prompts.py`** — the Interpret-Ground-Ask
+   loop and the exact INTEL / TOOLS / TOUR PLAN packets the Reasoner sees.
+5. **`tour_synth.py`** + **`perception/viewpoint/planner.py`** — question forest
+   → sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
+6. **`examiner_agent.py`** + **`judge.py`** — the per-leaf multimodal verifier,
+   then the end-of-tour adjudicator that commits the target.
+7. **`worlds/sws/graph/model.py`** + **`runtime.py`** — the SWS graph everything
+   reasons over: the model, then prior-seeding + runtime-detection merge.
+8. **`worlds/bench/eval.py`** — how NE / SR / OSR and the Anderson SPL
+   (`spl_pos`) are scored; where the headline number comes from.
