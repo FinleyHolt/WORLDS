@@ -2131,8 +2131,8 @@ def build_tour_plan_packet(
     open_questions) with the observations + questions rubric. The
     reasoner reasons inside ``<think>...</think>`` and emits the schema-
     conformant JSON after ``</think>``. Hand-written examples are
-    intentionally omitted; the rubric stays abstract per
-    ``packages/robot_search/CLAUDE.md`` "never teach to the test".
+    intentionally omitted; the rubric stays abstract to avoid teaching
+    to the test.
 
     ``sam_concept_union`` is the canonical Stage-1.5 union of SAM
     class strings the runtime SAM 3.1 video adapter is told to
@@ -2247,9 +2247,8 @@ def _render_question_tree_block(
     ``view_face`` the call ran under. ``sweep_by_fid`` maps
     candidate_fid → list of sweep records, each carrying a
     ``question_id`` (the leaf the sweep evaluated).
-    ``scene_scout_by_fid`` is retained for backwards compatibility but
-    is no longer populated by the per-leaf examiner; the runtime
-    passes ``None`` / ``{}``.
+    ``scene_scout_by_fid`` is an optional parameter that the per-leaf
+    examiner leaves empty; the runtime passes ``None`` / ``{}``.
     """
     if not questions:
         return "  (no questions authored this round.)"
@@ -2496,8 +2495,8 @@ def _render_prior_extension_request_block(
     """Render the judge's prior ``request_second_pass`` payload, if any.
 
     Returns the empty string when no extension is in flight so round-0
-    packets stay byte-identical to the legacy single-pass output (and
-    keep their vLLM APC cache hits). Each viewpoint dict carries
+    packets carry no extension block and keep their vLLM APC cache
+    hits. Each viewpoint dict carries
     ``target_fid`` / ``view_intent`` / ``view_face`` / ``rationale``;
     missing fields fall back to ``"any"`` (matching the judge
     schema defaults) so the reasoner reads a stable shape.
@@ -2562,15 +2561,15 @@ def build_stop_decision_packet(
       3. (optional) Judge extension request block when the cross-
          reasoner judge emitted ``request_second_pass`` on the
          prior round. Omitted entirely on the first pass so round-0
-         packets stay byte-identical and the vLLM APC cache hits.
+         packets carry no extension block and the vLLM APC cache hits.
       4. One block per observation with the examiner's per-leaf
          verdicts (passed / failed / unknown), confidence, and
          one-line reasoning.
       5. The reasoner's Question forest with per-node atomic and
          sweep evidence, ready for ``submit_high_level_scores``.
 
-    Section 1's wording stays abstract per package CLAUDE.md ("never
-    teach to the test"); no episode-specific vocabulary.
+    Section 1's wording stays abstract to avoid teaching to the test;
+    no episode-specific vocabulary.
     """
     pose_repr = _format_xy(pose_xy)
     parts: list[str] = [_STOP_DECISION_HEADER]

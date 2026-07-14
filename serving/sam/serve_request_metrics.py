@@ -1,10 +1,10 @@
-"""Shared per-request wait-vs-service instrumentation for the serial
-GPU servers (SAM 3.1, world-state ingest, FlightSim).
+"""Per-request wait-vs-service instrumentation for the serial GPU
+server (SAM 3.1).
 
-Each of those servers runs one GPU forward / cupy op / splat render at
-a time behind a process-wide lock. The client-side per-call wall the
-bench logs (e.g. ``phase_a: sequential detect wall=``) conflates two
-things that imply opposite fixes:
+The server runs one GPU forward at a time behind a process-wide lock.
+The client-side per-call wall the bench logs (e.g. ``phase_a:
+sequential detect wall=``) conflates two things that imply opposite
+fixes:
 
 * **wait** — time a request sat QUEUED between arrival (admission, or
   handler entry where there is no admission gate) and acquiring the
@@ -13,11 +13,8 @@ things that imply opposite fixes:
 * **service** — time the lock was held doing the real work. More
   replicas only cut this if you also add GPUs.
 
-This module is the single implementation of that split, used
-identically by all three servers so the bench parser
-(``compute/bench/parse_serve_metrics.py``) and ``report.py`` treat
-them uniformly. It is pure measurement: it never changes inputs,
-outputs, or the lock's acquire/release pairing.
+It is pure measurement: it never changes inputs, outputs, or the
+lock's acquire/release pairing.
 
 Usage (server side)::
 
@@ -25,13 +22,13 @@ Usage (server side)::
         RequestMetrics, ReqTimer, register_metrics_route,
     )
 
-    _rm = RequestMetrics("sam", ("segment", "segment_batch", "detect"),
+    _rm = RequestMetrics("sam", ("segment", "segment_batch"),
                           max_inflight=_MAX_INFLIGHT)
     register_metrics_route(app, _rm)
 
-    # servers WITH a FastAPI admission dependency: begin in the
-    # dependency (so wait captures the admission-semaphore wait too),
-    # end in its finally (exception-safe in_server bookkeeping):
+    # With a FastAPI admission dependency: begin in the dependency (so
+    # wait captures the admission-semaphore wait too), end in its
+    # finally (exception-safe in_server bookkeeping):
     def _admission():
         t = _rm.begin()
         if not _sem.acquire(timeout=...):
@@ -48,14 +45,14 @@ Usage (server side)::
         with _rm.section(_t, "segment", _state_lock):
             ... GPU forward ...
 
-    # servers WITHOUT an admission dependency (FlightSim): begin at
-    # handler entry, end in a finally:
-    @app.post("/render")
-    def render(req):
+    # Without an admission dependency: begin at handler entry, end in a
+    # finally:
+    @app.post("/endpoint")
+    def endpoint(req):
         _t = _rm.begin()
         try:
-            with _rm.section(_t, "render", _render_lock):
-                ... sim.render ...
+            with _rm.section(_t, "endpoint", _lock):
+                ... GPU work ...
         finally:
             _rm.end()
 """

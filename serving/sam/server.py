@@ -1,7 +1,7 @@
 """SAM 3.1 image segmentation server.
 
 A thin HTTP wrapper around the production engine
-(``perception.sam3_1_engine``). Every request runs the SAM 3.1 batched
+(``serving.sam.sam3_1_engine``). Every request runs the SAM 3.1 batched
 ``model(batch)`` forward: the vision encoder runs once per image and
 every concept decoder for the request runs inside that single forward
 (the official ``examples/sam3_image_batched_inference.ipynb`` pattern).
@@ -49,7 +49,7 @@ A single ``threading.Lock`` serialises GPU access; the GPU runs one
 forward pass at a time, so requests queue there. A separate bounded
 admission semaphore (``SAM_MAX_INFLIGHT``, default 2) is acquired BEFORE
 the handler decodes its payload, so at most that many request frames are
-base64-decoded + H2D-resident at once on a GPU shared with FlightSim.
+base64-decoded + H2D-resident at once on the GPU.
 This is a memory/backpressure bound, not a throughput change (the GPU is
 serial regardless); waiting clients are unaffected since they already
 blocked on the GPU lock.
@@ -104,7 +104,7 @@ _DTYPE_STR = os.environ.get("SAM_DTYPE", "bfloat16")
 # ── GPU serialisation ──
 #
 # The GPU runs one SAM forward at a time; concurrent requests queue on
-# this lock. ``perception.sam3_1_engine`` keeps the resident model in a
+# this lock. ``serving.sam.sam3_1_engine`` keeps the resident model in a
 # module singleton, so the lock just bounds concurrent forwards.
 _state_lock = threading.Lock()
 
@@ -126,8 +126,8 @@ _inflight_sem = threading.BoundedSemaphore(max(1, _MAX_INFLIGHT))
 # ── Wait-vs-service instrumentation (shared helper) ──
 #
 # ``serve_request_metrics`` books wait (queued on the serial GPU) and
-# service (real SAM compute) identically across SAM / ingest /
-# FlightSim, and exposes them at ``GET /metrics``. ``t_arrive`` is
+# service (real SAM compute), and exposes them at ``GET /metrics``.
+# ``t_arrive`` is
 # stamped in ``_admission`` so wait_s captures the inflight-semaphore
 # wait + the base64/PIL decode that precedes ``_state_lock``; service_s
 # is the GPU forward only.
@@ -159,7 +159,7 @@ def _admission():
 
 
 def _detections_to_wire(dets: list) -> list[dict]:
-    """Pack a list of ``perception.sam3_1_engine.SamDetection`` into the
+    """Pack a list of ``serving.sam.sam3_1_engine.SamDetection`` into the
     JSON wire format consumed by the catalogue builder. Mask is
     bbox-cropped + bit-packed; bbox coords are absolute in the input
     image's pixel space."""
@@ -298,7 +298,7 @@ def segment(req: SegmentRequest, _t: ReqTimer = Depends(_admission)) -> dict:
     """Stateless image-mode segmentation.
 
     Thin HTTP wrapper around the production engine
-    (``perception.sam3_1_engine.segment``): one SAM 3.1 ``model(batch)``
+    (``serving.sam.sam3_1_engine.segment``): one SAM 3.1 ``model(batch)``
     forward, encoder once + every concept decoder in the same forward.
     """
     from serving.sam.sam3_1_engine import segment as _prod_segment
@@ -350,7 +350,7 @@ def segment(req: SegmentRequest, _t: ReqTimer = Depends(_admission)) -> dict:
 def segment_batch(req: SegmentBatchRequest, _t: ReqTimer = Depends(_admission)) -> dict:
     """Image-mode segmentation across a list of equally-sized tiles.
 
-    Delegates to ``perception.sam3_1_engine.segment_batch``, which runs
+    Delegates to ``serving.sam.sam3_1_engine.segment_batch``, which runs
     all tiles + concepts through one chunked ``model(batch)`` forward."""
     if not req.images_b64:
         return {"detections_per_tile": [], "image_shapes_hw": []}

@@ -451,9 +451,9 @@ class MaskCache:
         self._pack_into_buffers(start, end, md_unpacked_g=md_unpacked_g)
         del md_unpacked_g
         self._compute_cell_extents_into_gpu(start, end)
-        # Mirror the GPU bboxes back to the host buffer so legacy callers
-        # that read the host view (none today, but the tests touch it)
-        # see consistent values.
+        # Mirror the GPU bboxes back to the host buffer so host-side
+        # readers of the host view (the hot path uses none, but the tests
+        # touch it) see consistent values.
         self._cell_extent_buf[start:end] = cp.asnumpy(
             self._cell_extent_buf_g[start:end]
         )  # type: ignore[index]
@@ -929,10 +929,8 @@ def mask_from_node(
     sidecar) → ``node.cells`` (set by ``_detection_to_mapobject`` for
     detected nodes whose perception adapter stamped ``tile_cells``) →
     bbox fallback. The bbox path is a conservative convex-hull
-    approximation kept for legacy nodes that have only bbox and no
-    cells (notably prebake features baked before this refactor — those
-    must be re-baked to populate cells; the fallback prevents a hard
-    crash mid-flight).
+    approximation used when a node carries only a bbox and no cells;
+    it prevents a hard crash mid-flight when cell geometry is absent.
 
     Vectorised: cells become a single ``np.asarray`` + bounds mask +
     one fancy-indexed assignment.

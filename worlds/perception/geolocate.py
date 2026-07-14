@@ -42,8 +42,8 @@ class ProjectedMask:
     ``tile_cells`` is the projected mask rasterised onto the tile grid as
     an ``(N, 2) int32`` array of (row, col) positions; populated when the
     caller passes a ``tile`` (TileFrame) and ``None`` otherwise. The
-    downstream mask-IoU re-identification reads ``tile_cells``; AABB
-    envelopes are no longer carried because thin diagonal features have
+    downstream mask-IoU re-identification reads ``tile_cells``. AABB
+    envelopes are not carried because thin diagonal features have
     AABBs that swallow unrelated detections.
     """
 
@@ -113,7 +113,7 @@ def voxelize_world_cloud(
     the classmap fine grid). The world z is mapped via
     ``floor(z / voxel_length_m)`` so z_idx 0 == world z ∈ [0, 0.5);
     tile-grid row/col share the lattice with
-    :func:`world_state.graph.classmap.voxelize_prebake` so SAM voxels and
+    :func:`worlds.sws.graph.classmap.voxelize_prebake` so SAM voxels and
     prebake voxels can be intersected directly.
 
     The returned z-range is in world meters (not voxel indices) so the
@@ -315,7 +315,7 @@ def project_mask_to_world_ortho(
 
 
 # ---------------------------------------------------------------------------
-# Axis-aligned orthographic helpers (world_state mask-cache benchmark only)
+# Axis-aligned orthographic helpers (mask-cache benchmark only)
 # ---------------------------------------------------------------------------
 
 

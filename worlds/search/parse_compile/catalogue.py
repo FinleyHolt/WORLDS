@@ -3,9 +3,8 @@
 Merges a CityNav/OSM prior tier with tiled SAM detections into the
 production-shaped feature catalogue (LayerStore/PaintingExecutor format).
 The compiler calls ``assemble`` per reasoner with that reasoner's own
-SAM detections; the file-based ``benchmark.citynav.catalogue_builder.build_workdir``
-is a thin wrapper that loads SAM masks and prior features off disk and
-delegates the merge here.
+SAM detections, passing the masks and prior features in memory rather
+than loading them off disk.
 
 The IoU-dedup, class-thresholds, and record schema are owned here.
 ``LayerStore`` expects each catalogue entry to carry ``cells: [[row, col], ...]``
@@ -437,9 +436,8 @@ def assemble(
     """Merge the prior tier (raw class -> items dict) with tiled SAM
     detections into a production-shaped feature catalogue.
 
-    ``detections`` and ``pixel_masks`` come from
-    ``perception.sam_tile.segment_tiled`` (in-memory) or
-    ``benchmark.citynav.catalogue_builder.load_sam_masks`` (file-based).
+    ``detections`` and ``pixel_masks`` are the in-memory output of the
+    tiled SAM segmentation pass.
     ``priors_raw`` is the JSON CityNav OSM prior, keyed by class name;
     pass ``None`` for SAM-only catalogues.
     """

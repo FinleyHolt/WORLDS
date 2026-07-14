@@ -55,7 +55,7 @@ class Observation:
 
     pose_xy: tuple[float, float]
     altitude_m: float
-    yaw_deg: float  # body heading, 0=N, CW-positive; matches world_state.geometry
+    yaw_deg: float  # body heading, 0=N, CW-positive; matches worlds.sws.geometry
     semantic: np.ndarray  # (h, w) int
     height: np.ndarray | None  # (h, w) float (None if no height raster)
     fov_m: float
@@ -236,8 +236,8 @@ def crop_observation(
     channels are cropped from the raster over the upstream view
     square's axis-aligned bbox so they cover the same ground as the
     RGB; out-of-bounds regions are zero-padded. ``fov_m`` is unused by
-    this backend (the view square is altitude-driven) but kept for the
-    caller's positional interface. When ``rgb_upscale_px`` is set, the
+    this backend (the view square is altitude-driven); it stays in the
+    signature to satisfy the caller's positional interface. When ``rgb_upscale_px`` is set, the
     byte-faithful 224 crop is produced first (geometry-parity gate
     unaffected), then deterministically Lanczos-resampled to
     ``rgb_upscale_px`` square as model-input preprocessing -- the

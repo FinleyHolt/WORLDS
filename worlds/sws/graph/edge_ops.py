@@ -1,7 +1,7 @@
 """Shared edge construction primitives — one code path for bake and runtime.
 
-The tile bake in :mod:`world_state.graph.builder` and runtime upsert in
-:mod:`world_state.graph.runtime` both produce edges via the same rule
+The tile bake in :mod:`worlds.sws.graph.builder` and runtime upsert in
+:mod:`worlds.sws.graph.runtime` both produce edges via the same rule
 table: overlap + dilation counts classified into contains / overlaps /
 adjacent / None, cardinal bucketing from (dr, dc), AVS direction on
 adjacent+disjoint only, overlap_fraction on partial overlaps. This module
@@ -14,7 +14,7 @@ holds the single source of truth for:
   ``upsert_detected_batch``. Takes N0 existing rows + K new rows and
   emits edges for new-vs-existing and new-vs-new pairs in one call.
 * :func:`spatial_edge_from_column_row` — materialise a
-  :class:`~world_state.graph.model.SpatialEdge` from a packed column
+  :class:`~worlds.sws.graph.model.SpatialEdge` from a packed column
   row so the dict-of-lists ``graph.edges[fid]`` API stays consistent.
 
 CUDA + CuPy are required. There is no CPU *default* path: a 1M-pair
@@ -51,9 +51,9 @@ def _ensure_cupy_headers() -> None:
     """Prepend the active conda/micromamba env's CUDA headers onto CPATH
     so cupy's NVRTC JIT can find ``cuda_fp16.h``.
 
-    Mirrors what ``scripts/activate_cupy.sh`` does, but in-process so
-    callers don't need to remember to source the shell helper. Detection
-    walks up from ``sys.executable`` looking for the standard
+    Sets the header path in-process so callers don't need to source a
+    shell helper before importing this module. Detection walks up from
+    ``sys.executable`` looking for the standard
     ``targets/x86_64-linux/include/cuda_fp16.h`` layout the conda
     ``cuda-cudart-dev`` / ``cuda-nvrtc-dev`` packages drop.
     """
@@ -130,7 +130,7 @@ except Exception:  # noqa: BLE001 — GPU optional; CPU host falls back to numpy
 # env surfaces early. ADVISORY ONLY — importing this module must NEVER
 # allocate GPU memory fatally or hard-require a free device. A runner
 # whose world-state ingest is serverized does no in-process cupy, yet it
-# still imports this module (transitively, via world_state.graph); when
+# still imports this module (transitively, via worlds.sws.graph); when
 # that runner is co-resident with a full GPU (e.g. a vLLM node) the probe
 # would OOM on a 512-byte alloc and crash the whole process at import.
 # The real matmul paths below already degrade to CPU on OOM

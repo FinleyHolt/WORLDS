@@ -5,9 +5,9 @@ habitat, anchors, visual concepts, attributes). Downstream consumers —
 notably the conversational scout — read it as a ``TargetSpec`` so they
 can verify candidate detections against the operator's intent.
 
-This module owns ``TargetSpec`` only. The runtime no longer scores
-detections heuristically; verification happens via LLM tool calls in
-``worlds.search.parse_compile.scout_session``.
+This module owns ``TargetSpec`` only. Detection verification happens
+via LLM tool calls in ``worlds.search.parse_compile.scout_session``,
+not through heuristic scoring here.
 """
 
 from __future__ import annotations
@@ -88,8 +88,8 @@ class TargetSpec:
         """Build a TargetSpec.
 
         ``union_concepts``, when supplied, is the Stage-1.5 SAM concept
-        union (preferred shape: list of ``{class, roles}`` dicts; flat
-        list of strings also accepted for legacy callers). When set,
+        union (preferred shape: list of ``{class, roles}`` dicts; a flat
+        list of strings is also accepted). When set,
         the union becomes the canonical ``visual_concepts`` and
         ``visual_concept_specs`` instead of the per-clause / per-
         reasoner derivation; this keeps preflight and runtime SAM in

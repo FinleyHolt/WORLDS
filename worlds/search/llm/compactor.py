@@ -231,8 +231,9 @@ def _estimate_input_tokens(
             )
             return None
     if not isinstance(text, str):
-        # Older transformers versions can return a list of strings when
-        # multiple inputs are queued; we always pass one conversation.
+        # The chat-template render can return a list of strings when
+        # multiple inputs are queued; we always pass one conversation,
+        # so join back to a single string.
         text = "".join(text)
     ids = tok.encode(text, add_special_tokens=False)
     return len(ids)

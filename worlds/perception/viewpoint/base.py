@@ -53,9 +53,8 @@ class ViewpointRequest:
         altitude_hint_m: the per-episode in-band altitude the runtime
             will be flying at. Orthographic picker outputs this
             verbatim; perspective picker may use it as the initial
-            ``altitude_m`` for the multi-altitude lift loop (today
-            tour_synth still passes the legacy 80 m via
-            ``picker_knobs['altitude_m']``).
+            ``altitude_m`` for the multi-altitude lift loop (tour_synth
+            passes 80 m via ``picker_knobs['altitude_m']``).
         backend: observation backend string the runtime will use to
             crop frames at flight time. Dispatch key.
         picker_knobs: opaque per-backend tuning bag. Today this is

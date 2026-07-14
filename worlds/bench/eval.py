@@ -81,7 +81,8 @@ def spl_pos_from_path(
     otherwise so a degenerate single-pose record never fabricates SPL = SR.
 
     This is the single source of truth for SPL: the live native scorer calls it,
-    and offline analysis backfills SPL through it for runs that predate the key.
+    and offline analysis backfills SPL through it from any record that stores the
+    executed pos trajectory but not a precomputed SPL.
     """
     if not pos_trajectory or len(pos_trajectory) < 2:
         return None
@@ -125,7 +126,8 @@ def score_goal_prediction(
     if l_demo > 0 and l_agent > 0:
         spl = float(sr * l_demo / max(l_demo, l_agent))
     else:
-        # Canonical fallback (matches legacy runs): straight-line ratio.
+        # Fires when path lengths are unavailable (no demo or agent
+        # trajectory): fall back to the start->target straight-line ratio.
         d_opt = float(np.hypot(target_xy[0] - start_xy[0], target_xy[1] - start_xy[1]))
         d_travel = float(np.hypot(pred_xy[0] - start_xy[0], pred_xy[1] - start_xy[1]))
         spl = float(sr * d_opt / max(d_opt, d_travel, 1e-6)) if d_opt > 0 else float(sr)
@@ -145,7 +147,8 @@ def score_goal_prediction(
         closest = float(np.min(np.hypot(dx, dy)))
         osr = 1 if closest <= success_radius_m else 0
     else:
-        # Legacy fallback.
+        # Fires when no agent_trajectory is supplied: fall back to the
+        # start->pred segment-to-target distance.
         osr_dist = _segment_point_distance(start_xy, pred_xy, target_xy)
         osr = 1 if osr_dist <= success_radius_m else 0
 

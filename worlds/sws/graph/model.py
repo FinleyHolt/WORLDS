@@ -4,7 +4,7 @@ Core types:
   MapObject  — a spatial feature with geometry, metadata, and descriptors
   SpatialEdge  — a directed spatial relationship (contains, overlaps, adjacent)
   ObjectGraph — dict-backed spatial graph with per-class object sets O_n^{(c)}
-  GridDomain   — raster grid X = {1..H} × {1..W} per heater_notes.tex
+  GridDomain   — raster grid X = {1..H} × {1..W} in the object-tuple formalism
   GeoreferencingTransform — the function g : X → R² (pixel → world)
   WorldState   — W_n snapshot carrying (I, g, V_n, {M_n^c, O_n^c}_c) pieces
 """
@@ -86,7 +86,7 @@ class GeoreferencingTransform:
 class MapObject:
     """A feature in the spatial graph.
 
-    Formal object tuple o = (M_o, μ_o, A_o, c_o) per heater_notes.tex:
+    Formal object tuple o = (M_o, μ_o, A_o, c_o) in the object-tuple formalism:
       μ_o   — ``centroid`` (row, col)
       A_o   — ``area_m2`` (derived from cell_count × cell_size_m²)
       M_o   — materialized on demand from ``cells``/``boundary``
@@ -278,10 +278,9 @@ class ObjectGraph:
     ) -> list[dict]:
         """Return nodes whose centroid is within ``max_m`` metres of ``fid``.
 
-        Replaces the prior pattern of iterating ``relation=null`` proximity
-        edges in ``self.edges[fid]``. The bake no longer stores those edges
-        once Phase 2 lands; this method is the single supported way to ask
-        "what is near this feature?". Self is excluded from the result.
+        The bake stores no proximity edges; this method is the single
+        supported way to ask "what is near this feature?". Self is excluded
+        from the result.
 
         Builds a centroid kd-tree on first call and caches it on the graph.
         Subsequent calls reuse it until a mutation invalidates the cache.
@@ -387,9 +386,9 @@ class WorldState:
     """W_n snapshot assembling the formal pieces in a single object.
 
     ``scene`` is the tile's semantic raster layer: an unordered list of
-    ``LabelMask`` records (one mask per label). Consumers that still
-    need the legacy int-grid contract call
-    ``world_state.scene.scene_to_label_code_grid`` at the boundary.
+    ``LabelMask`` records (one mask per label). Consumers that need the
+    dense int-grid contract call
+    ``worlds.sws.scene.scene_to_label_code_grid`` at the boundary.
     """
 
     grid_domain: GridDomain

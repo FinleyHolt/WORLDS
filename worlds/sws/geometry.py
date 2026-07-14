@@ -1,4 +1,4 @@
-"""View-frame geometry helpers shared by belief and world_state.
+"""View-frame geometry helpers shared by belief and the spatial world state.
 
 Single home for converting world-frame offsets into the drone's body frame so
 view-relative reasoning ("left of X", "behind Y") has a consistent convention.
@@ -63,8 +63,9 @@ def compute_view_frames(
     CityRefer object positions). One matmul + a few comparisons per call;
     sub-millisecond for thousands of nodes.
 
-    ``grid_height`` is accepted for backward compatibility with callers that
-    still pass it; it is not used in the projection.
+    ``grid_height`` is a reserved keyword accepted for a symmetric call
+    signature across projection helpers; the forward affine here does not
+    need it, so it is not used in the projection.
     """
     arr = np.asarray(list(centroids_rowcol), dtype=np.float32)
     if arr.size == 0:

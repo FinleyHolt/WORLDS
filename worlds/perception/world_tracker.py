@@ -2,7 +2,7 @@
 
 Assigns a stable cross-frame ``track_id`` to per-frame
 ``DetectedObject``s so the belief engine's re-identification
-(``world_state.graph.runtime._find_track`` primary exact-id match)
+(``worlds.sws.graph.runtime._find_track`` primary exact-id match)
 becomes trivial instead of relying on world-bbox-IoU churn.
 
 Why this algorithm (literature-grounded, 2024-2026 SOTA review):

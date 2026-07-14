@@ -45,7 +45,7 @@ def snap_target_to_prebake(
     building. The world-state runtime graph already links each
     ``detected_<N>`` SAM mask to its matching prebake feature at
     ingest time via geometric bbox-IoU overlap, exposed as
-    ``MapObject.matched_prebake_id`` (see ``world_state.graph.runtime``).
+    ``MapObject.matched_prebake_id`` (see ``worlds.sws.graph.runtime``).
     ``_augment_index_with_detected`` surfaces it into
     ``feature_index[detected_<N>]["feature"]["matched_prebake_id"]``.
 

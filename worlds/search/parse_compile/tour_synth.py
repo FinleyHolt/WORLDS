@@ -103,8 +103,9 @@ class TourSynthesizerConfig:
     # ``altitude_lift_max_m`` so a fully occluded target returns None.
     voxel_picker_altitude_lift_step_m: float = 15.0
     voxel_picker_altitude_lift_max_m: float = 100.0
-    # Annular sampler inside the feasible mask. ``sample_n`` matches the
-    # legacy ring's 96-candidate budget so wall-time stays comparable.
+    # Annular sampler inside the feasible mask. ``sample_n`` draws 96
+    # candidate poses per target: enough to cover the ring densely
+    # while keeping per-target wall-time bounded.
     # ``annulus_fraction`` is the +/- fraction of the composition-optimal
     # slant range; widens automatically if the band underfills.
     voxel_picker_viewshed_sample_n: int = 96
@@ -1136,7 +1137,8 @@ def _leaves_to_synthetic_observations(
     The synthetic observations preserve the reasoner's candidate intent
     for examiner scoring and SPA / judge rendering. Prefer the owning
     observation's target_fid when present; fall back to the leaf
-    referent for legacy leaves and anchor-only observations.
+    referent for leaves that carry no target_fid and for anchor-only
+    observations.
     Each target at the stop becomes one Observation whose
     ``question_ids`` is the union of the leaves' ids on that target,
     whose ``view_intent`` / ``view_face`` / ``view_from_fid`` summarise
@@ -1685,7 +1687,7 @@ def _validate_cell_size(
     the mismatch at the synthesizer entry forces the caller to thread
     the tile's actual cell size through (instead of relying on the
     config dataclass default). Skips the check when ``height_map`` is
-    not supplied (offline / legacy callers that don't have a raster).
+    not supplied (offline callers that don't have a raster).
     """
     if height_map is None:
         return

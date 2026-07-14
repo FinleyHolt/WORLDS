@@ -219,10 +219,10 @@ def parse_episode(row: dict, row_index: int | None = None) -> CityNavEpisode:
     When ``row_index`` is supplied, append ``#<row_index>`` to the
     episode_id. CityNav reuses the same ``ann_ids[0]`` across many rows
     of the same block (each row carries one description on a shared
-    trajectory), so the legacy ``map::ann`` form collides for ~99% of
+    trajectory), so the bare ``map::ann`` form collides for ~99% of
     the corpus. The row-index suffix disambiguates those rows so every
     scenario is uniquely addressable. Callers that don't care about
-    per-row identity can still omit it and get the legacy id.
+    per-row identity omit it and get the bare ``map::ann`` id.
     """
     area = str(row["area"])
     block = str(row["block"])

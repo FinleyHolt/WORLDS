@@ -12,7 +12,7 @@ separates a runtime node from a prebake node is
 To avoid recomputing the N^2 bake each upsert, the mask stack from the
 bake is cached on ``ObjectGraph._mask_cache``. Each upsert extends the
 stack by K new rows and computes the K x N0 (plus K x K) matmul via
-:func:`world_state.graph.edge_ops.edges_for_new_rows`, reusing the
+:func:`worlds.sws.graph.edge_ops.edges_for_new_rows`, reusing the
 bake's streamed-matmul helper. Incremental edges append to a cached
 ``graph._edge_columns`` so a LazyEdgeDict still materialises them on
 demand — consumers iterate ``graph.edges[fid]`` without knowing whether
@@ -344,8 +344,8 @@ class _DedupClassBucket:
     O(log N) tree query instead of an O(N) ``np.linalg.norm`` scan.
     Within-batch fresh inserts (siblings appended via :meth:`add`
     during the upsert pass) accumulate in a small linear-scan list
-    that the matcher checks alongside the tree, preserving the
-    order-sensitive semantics of the legacy helper.
+    that the matcher checks alongside the tree, giving the matcher
+    order-sensitive semantics (earliest sibling wins on a tie).
     """
 
     def __init__(self, graph: ObjectGraph) -> None:
@@ -450,12 +450,12 @@ class _DedupClassBucket:
         Returns a mapping ``batch_index -> (earliest_j, d_cells)`` —
         for each node ``j`` whose centroid is within ``dedup_radius_m``
         of an earlier node ``i < j`` in this batch, the lowest such
-        ``i`` (the earliest-sibling-wins legacy semantics).
+        ``i`` (earliest-sibling-wins semantics).
 
-        Replaces the per-node O(N_fresh) ``np.linalg.norm`` rescan
-        previously done inside :meth:`match`. Saves ~1.4 s on the
-        cambridge 'building' workload (3478 detections, K^2 fresh
-        scans = ~12M ops -> one ``query_pairs`` per class).
+        One ``query_pairs`` per class replaces a per-node O(N_fresh)
+        ``np.linalg.norm`` rescan, saving ~1.4 s on the cambridge
+        'building' workload (3478 detections, K^2 fresh scans = ~12M ops
+        -> one ``query_pairs`` per class).
         """
         out: dict[int, tuple[int, float]] = {}
         radius_cells = float(dedup_radius_m) / self._cell_size_m
@@ -482,9 +482,8 @@ class _DedupClassBucket:
                 continue
             # ``query_pairs`` returns rows (i, j) with i < j (locally).
             # Map back to global batch indices and keep the earliest i
-            # per j — matches the legacy ``argmin`` over the
-            # ascending-order fresh bucket which would have returned the
-            # earliest insert at min distance.
+            # per j — an ``argmin`` over the ascending-order fresh
+            # bucket, returning the earliest insert at min distance.
             for row in pairs:
                 il, jl = int(row[0]), int(row[1])
                 ig = idxs[il]
@@ -582,9 +581,9 @@ class _DedupClassBucket:
         """Bookkeeping for the rare embedding-similarity fallback path
         and the IoU re-identification path. Within-batch centroid dedup
         is pre-baked at the start of the upsert via
-        :meth:`prepare_within_batch`, so the per-class ``_fresh_cents``
-        list is no longer maintained — that's what made the per-call
-        ``match`` O(N_fresh) and dominated the 'building' fold."""
+        :meth:`prepare_within_batch`, so this path does not maintain a
+        per-class ``_fresh_cents`` list — maintaining one would make each
+        ``match`` O(N_fresh) and dominate the 'building' fold."""
         if node.embedding is not None:
             cls = node.class_name
             self._embeds.setdefault(cls, []).append((fid, list(node.embedding)))
@@ -689,7 +688,7 @@ def _find_prebake_overlap_match_batch(
 
     # Pre-bucket prebake rows by cache index so the inner loop only
     # walks prebake candidates. Class strings are kept for audit logging
-    # but no longer gate attribution; geometric overlap above the
+    # but do not gate attribution; geometric overlap above the
     # IoU thresholds is the only evidence the matcher needs. The SAM
     # open-vocab labels ("gray roof", "red wall") describe what is
     # visible from the air; CityRefer prebake categories ("building",
@@ -1242,8 +1241,8 @@ def _upsert_detected_batch_locked(
             matched = dedup.match_by_iou(node, iou_threshold=iou_threshold, cache=cache)
         if matched is None:
             # Combine static-cache hit + within-batch earliest sibling;
-            # take whichever is closer (matches legacy ``argmin`` order
-            # over the merged static + fresh bucket).
+            # take whichever is closer (an ``argmin`` over the merged
+            # static + fresh bucket).
             static_fid: str | None = None
             static_d = float("inf")
             cached = dedup._static_match_cache.get(id(node))
@@ -1370,12 +1369,12 @@ def _upsert_detected_batch_locked(
     # buffer. The earlier list-of-2D copy loop is now redundant.
     fresh_masks_u8 = fresh_masks_bool.view(np.uint8)
     # Dilate directly on the GPU and keep the device stack — we feed it
-    # straight into ``cache.add_batch`` which packs from device. Saves
-    # ~800 MB of D2H + ~800 MB of H2D + a K-row Python copy compared to
-    # the legacy ``dilate_masks_batch`` host roundtrip.
+    # straight into ``cache.add_batch`` which packs from device. Keeping
+    # the stack on-device saves ~800 MB of D2H + ~800 MB of H2D + a K-row
+    # Python copy versus a host-side ``dilate_masks_batch`` roundtrip.
     fresh_dilated_g = dilate_masks_batch_g(fresh_masks_u8)
     # Materialise a host copy of the dilated stack into the cache's
-    # ``_Md_buf`` so the host view stays consistent for legacy readers
+    # ``_Md_buf`` so the host view stays consistent for host-side readers
     # (no consumer in the hot path needs it, but tests + IO do). One
     # contiguous D2H copy beats the per-row roundtrip.
     import cupy as cp  # local import — module already loads cupy
@@ -1816,8 +1815,9 @@ def upsert_tracked_detected(
             shrink_on_miss=shrink_on_miss,
         )
     else:
-        # Legacy 2D path: track-id exact match + mask-IoU fallback. No
-        # mask_belief produced — that field stays ``None`` on the node.
+        # 2D path for observations without 3D voxels: track-id exact
+        # match + mask-IoU fallback. No mask_belief produced — that field
+        # stays ``None`` on the node.
         existing_fid = _find_track(
             graph,
             track_id,
@@ -2106,9 +2106,9 @@ def upsert_tracked_detected(
 #   covers rule: this SAM mask covers most of the candidate
 #                — handles a wide SAM mask spanning several small prebakes
 #                  (row-of-townhomes case).
-# The 2D-era 2 % floor on inside_rule is gone. In 3D, class compat plus
-# the z gap gate already reject the "tiny SAM blob inside a giant
-# building" false-attribution case the floor used to guard against.
+# The 3D rules carry no minimum-fraction floor on inside_rule: class
+# compat plus the z gap gate already reject the "tiny SAM blob inside a
+# giant building" false-attribution case a floor would guard against.
 FRAC_IN_PREBAKE_MIN = 0.5  # inside rule (inter / |sam_voxels|)
 FRAC_OF_PREBAKE_MIN_COVERS = 0.5  # covers rule (inter / |prebake_voxels|)
 Z_GAP_MAX_M = (
@@ -2158,8 +2158,8 @@ def _get_classmap(graph: ObjectGraph) -> dict | None:
     """Return the per-class heightmap installed on the graph by the
     CityNav bootstrap (``agentic.py`` calls ``load_classmap`` once per
     episode and stashes it as ``graph.__dict__['_classmap']``). Returns
-    ``None`` when no classmap is attached, which routes callers back to
-    the 2D legacy match path."""
+    ``None`` when no classmap is attached, which routes callers to the
+    2D match path."""
     return graph.__dict__.get("_classmap")
 
 
@@ -2368,8 +2368,8 @@ def _find_prebake_match_3d(
     if best_fid is not None:
         cand_z = _voxel_set_z_range(best_voxels)
         info["fid"] = best_fid
-        # match_score is the inside-rule score for back-compat with audit
-        # tools; the full picture is in frac_in_sam + frac_of_prebake.
+        # match_score is the inside-rule score that audit tools read;
+        # the full picture is in frac_in_sam + frac_of_prebake.
         info["match_score"] = float(best_frac_in)
         info["frac_in_sam"] = float(best_frac_in)
         info["frac_of_prebake"] = float(best_frac_of)
@@ -2572,9 +2572,9 @@ def upsert_tracked_detected_batch(
     # second pass can reuse it without re-querying. The fresh-call pass
     # below mutates the graph (adds nodes, updates track_id /
     # world_bbox on existing rows), which can invalidate a subsequent
-    # ``_find_track`` lookup that returned non-None in this pass —
-    # the assertion that "the second-pass lookup matches the first-pass
-    # split" used to fire there.
+    # ``_find_track`` lookup that returned non-None in this pass — so a
+    # second-pass lookup is not guaranteed to reproduce the first-pass
+    # split, and we must not re-query.
     repeat_calls: list[dict] = []
     fresh_calls: list[dict] = []
     for r in replaces:
@@ -2620,10 +2620,10 @@ def upsert_tracked_detected_batch(
         classmap = _get_classmap(graph)
         # Per-detection routing: each fresh call routes through 3D when
         # it has a non-empty voxel_set AND the graph has a classmap;
-        # otherwise it falls back to legacy 2D. One bad-apple detection
-        # (no depth, empty voxel_set) used to force the entire batch to
-        # 2D and produced spurious class-loose attributions for every
-        # well-formed sibling detection in the same frame.
+        # otherwise it falls back to 2D. Routing is per-detection so a
+        # single bad-apple detection (no depth, empty voxel_set) cannot
+        # force the whole batch to 2D and produce spurious class-loose
+        # attributions for every well-formed sibling in the same frame.
         voxel_eligible = [
             classmap is not None
             and r.get("voxel_set") is not None
@@ -2647,7 +2647,7 @@ def upsert_tracked_detected_batch(
             )
             attributed_fids[k] = fid_3d
             attributed_infos[k] = info_3d
-        # 2D legacy fallback for the detections without voxel data
+        # 2D fallback for the detections without voxel data
         # (depth missing, mask too small). One batched matmul.
         legacy_indices = [k for k, ok in enumerate(voxel_eligible) if not ok]
         if legacy_indices:

@@ -8,8 +8,8 @@ Two on-disk formats are supported:
    per-node JSON carries the ``MapObject`` metadata. Writes are ~100x
    faster than JSON and files are 10–30x smaller for dense mosaics.
 
-2. ``{stem}_graph.json`` (legacy; nested dicts). Still loaded for
-   back-compat with existing baked per-block tiles.
+2. ``{stem}_graph.json`` (nested dicts). Loaded for baked per-block
+   tiles that ship in this format.
 
 Both formats deserialize into the same ``ObjectGraph`` shape the
 resolver queries, so downstream tool calls see byte-identical results.
@@ -30,12 +30,11 @@ from worlds.sws.graph.model import ObjectGraph, MapObject, SpatialEdge
 # Relation / cardinal encoding for the binary format
 # ---------------------------------------------------------------------------
 
-# Bumped from 1 to 2 when Phase 2 of the parse-first tool-surface fix
-# stopped emitting ``relation=null`` proximity edges. Tiles baked under
-# version 1 still contained those edges; on load we filter them out and
-# log a re-bake warning so we never let legacy proximity edges leak into
-# ``graph.edges`` (the resolver's tool surface is bounded against the
-# Phase 2 model and assumes proximity flows through ObjectGraph.proximity).
+# Version 2 emits no ``relation=null`` proximity edges. A tile baked at
+# version 1 can still carry them; on load we filter them out and log a
+# re-bake warning so no proximity edge leaks into ``graph.edges`` (the
+# resolver's tool surface assumes proximity flows through
+# ObjectGraph.proximity).
 GRAPH_SCHEMA_VERSION = 2
 
 _RELATION_TO_CODE: dict[str | None, int] = {
@@ -573,8 +572,9 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
     try:
         data = np.load(npz_path, allow_pickle=True, mmap_mode="r")
     except TypeError:
-        # Older numpy without mmap_mode for npz archives — fall back to
-        # eager load (tiny tiles work fine; citynav mosaics will be slow).
+        # Tolerate numpy builds whose ``np.load`` rejects ``mmap_mode`` for
+        # npz archives: fall back to an eager load (tiny tiles work fine;
+        # citynav mosaics will be slow).
         data = np.load(npz_path, allow_pickle=True)
     with open(nodes_path) as f:
         nodes_doc = _json.load(f)
@@ -583,14 +583,14 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
     nodes: dict[str, MapObject] = {fid: _dict_to_node(nodes_doc[fid]) for fid in fids}
 
     # Schema version is required and must match the current build. The
-    # bake on HPC is the canonical producer; every tile in tiles/citynav
-    # is rebaked when the schema bumps, and the loader refuses to invent
-    # legacy compat. ``./scripts/rebake_citynav.sh`` is the recipe.
+    # bake is the canonical producer; every tile in tiles/citynav is
+    # re-baked when the schema bumps, and the loader refuses to invent
+    # cross-version compatibility. ``scripts/bake_data.sh`` is the recipe.
     file_schema = int(data["schema_version"]) if "schema_version" in data.files else 0
     if file_schema != GRAPH_SCHEMA_VERSION:
         raise ValueError(
             f"{npz_path} is schema v{file_schema}, expected v{GRAPH_SCHEMA_VERSION}. "
-            "Re-bake the tile (scripts/rebake_citynav.sh) and re-pull."
+            "Re-bake the tile (scripts/bake_data.sh) and re-pull."
         )
 
     src = np.asarray(data["src"])
@@ -645,7 +645,7 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
     if "cell_size_m" not in data.files:
         raise ValueError(
             f"{npz_path} has no cell_size_m. Re-bake the tile via "
-            "scripts/rebake_citynav_local.sh."
+            "scripts/bake_data.sh."
         )
     cell_size_m_val = float(np.asarray(data["cell_size_m"]).item())
     graph = ObjectGraph(nodes=nodes, edges=edges, cell_size_m=cell_size_m_val)
@@ -830,10 +830,9 @@ def load_graph(path_stem: str) -> ObjectGraph:
         _load_prebake_evidence_sidecar(graph, path_stem)
         return graph
 
-    # Legacy sidecar: npz without nodes.json used to carry arrays only; we
-    # surface nodes from the per-tile features.json in that case, but that
-    # schema is handled by downstream callers (``bake_graphs.py``). Here
-    # we simply signal absence.
+    # An npz without a companion nodes.json is not a loadable graph here
+    # (node metadata surfaces from the per-tile features.json, which
+    # ``bake_graphs.py`` handles). This path simply signals absence.
     raise FileNotFoundError(
         f"No graph sidecar at {npz_path}, {nodes_path}, or {json_path}"
     )

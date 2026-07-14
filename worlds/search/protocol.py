@@ -83,10 +83,9 @@ class CompilerInput:
     observation_backend: str = field(kw_only=True)
     # Observation backend the runtime crops frames through at flight
     # time. Drives viewpoint-picker dispatch (perception.viewpoint):
-    # ``"flightsim"`` -> PerspectivePicker (voxel-grid standoff geometry,
-    # gimbal aim); ``"citynav_native"`` -> OrthographicPicker
-    # (target-centroid overhead, no gimbal). Defaults to ``"flightsim"``
-    # so existing callers that don't pass this get the perspective path.
+    # ``"citynav_native"`` -> OrthographicPicker (target-centroid
+    # overhead, no gimbal), the shipped backend. Required keyword; the
+    # caller passes the backend the run is configured for.
     start_altitude_m: float | None = None
     # Altitude hint for the orthographic picker (citynav_native).
     # Caller passes the current runtime altitude_m so the picker emits

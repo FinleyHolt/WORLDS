@@ -48,9 +48,9 @@ _SAM_INPUT_SIZE = 1008
 def _endpoints() -> list[str]:
     """``SAM_VIDEO_SERVER_URL`` as a list of replica base URLs.
 
-    Mirrors ``sam3_1_client``: a comma-separated value spreads the
-    stateless ``/segment`` calls across replicas; a single URL (no
-    comma) resolves to that one URL unchanged.
+    A comma-separated value spreads the stateless ``/segment`` calls
+    across replicas; a single URL (no comma) resolves to that one URL
+    unchanged.
     """
     raw = os.environ.get("SAM_VIDEO_SERVER_URL", DEFAULT_SAM_VIDEO_SERVER_URL)
     eps = [u.strip().rstrip("/") for u in raw.split(",") if u.strip()]
@@ -198,9 +198,8 @@ class Sam3_1VideoConceptsAdapter:
     def reset(self) -> None:
         """Episode-boundary hook.
 
-        Image mode is stateless (no server-side session to drop), so this
-        is a no-op kept for API compatibility with callers that reset the
-        adapter between episodes.
+        Image mode is stateless (no server-side session to drop); reset
+        is a no-op.
         """
 
     def detect(

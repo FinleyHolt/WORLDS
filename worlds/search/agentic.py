@@ -1,8 +1,8 @@
 """Per-episode belief state machine.
 
-Wraps ``WorldsCompiler`` with the surrounding orchestration that the
-benchmark previously did inline: graph upsert, scout subagent + target
-lock, per-frame lock refresh, paint-layer TTL + orchestrator subagent,
+Wraps ``WorldsCompiler`` with the surrounding orchestration: graph
+upsert, scout subagent + target lock, per-frame lock refresh,
+paint-layer TTL + orchestrator subagent,
 target-evidence assembly, perception_update wiring, parse-compile call,
 and the per-turn artefact build (target spec, resolved features,
 reasoner threads, committed detected ids).
@@ -96,8 +96,8 @@ def _judge_text_is_vacuous(text: object) -> bool:
 
 
 def _parse_bool(raw: str) -> bool:
-    """Truthy parsing matching the legacy ``=="1"`` checks but a bit
-    more forgiving so ``SEARCH_FOO=true`` works the way humans expect."""
+    """Truthy parsing that accepts the common forms so ``SEARCH_FOO=true``
+    works the way humans expect, not just ``=="1"``."""
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -127,12 +127,10 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class SearchLoopConfig:
-    """Knobs that previously lived as ``BELIEF_*`` env vars in the runner."""
+    """Tuning knobs, each overridable via a ``SEARCH_*`` env var."""
 
-    # Per-leaf multimodal-LLM SUBAGENT. Fires ONE MLLM call per
-    # Examiner toggles for the Phase-C verify path (examiner_agent);
-    # the historical per-leaf image examiner is not part of this
-    # release.
+    # Examiner toggles for the Phase-C verify path (examiner_agent).
+    # A per-leaf image examiner is not shipped.
     examiner_enabled: bool = True
     examiner_jpeg_quality: int = 85
     examiner_detail: str = "high"
@@ -154,7 +152,7 @@ class SearchLoopConfig:
     # results back into memory in observation order.
     runtime_examiner_max_concurrent: int = 3
     # Sensor footprint radius (m) used by belief geometry and reach
-    # queries. Replaces the legacy ``scout_radius_m`` knob.
+    # queries.
     perception_radius_m: float = 150.0
     # Camera mount angles for per-frame detection poses.
     # Defaults match the canonical fixed-nadir DJI O4 Air Pro mount used
@@ -197,7 +195,7 @@ class SearchLoopConfig:
 
     @classmethod
     def from_env(cls) -> "SearchLoopConfig":
-        """Build a config from ``BELIEF_*`` env overrides.
+        """Build a config from ``SEARCH_*`` env overrides.
 
         The dataclass field defaults above are the single source of
         truth for tuning knobs. ``from_env`` applies the matching env
@@ -357,7 +355,7 @@ _ATTRIBUTION_ALPHA: float = 0.7  # TODO(calibrate)
 class AttributionState:
     """One track's prebake-attribution lifecycle, owned by ``_State``.
 
-    The matcher in ``world_state.graph.runtime`` decides per-frame which
+    The matcher in ``worlds.sws.graph.runtime`` decides per-frame which
     prebake (or prebakes, under the covers rule) a SAM mask attributes
     to and folds geometric truth onto each. This dataclass records the
     soft commitment: which prebake the track is currently "stamped as"
@@ -378,8 +376,7 @@ class AttributionState:
 
 @dataclass
 class _State:
-    """Mutable internal state. Mirrors the autonomy fields that used to
-    live on ``EpisodeState``."""
+    """Mutable per-episode autonomy state owned by ``SearchLoop``."""
 
     runtime_graph: object  # ObjectGraph
     evidence_log: list[EvidenceItem] = field(default_factory=list)
@@ -456,8 +453,8 @@ class _State:
     _track_voxel_sets: dict[str, dict] = field(default_factory=dict)
     # Per-track prebake-attribution lifecycle. Populated by
     # ``_apply_attribution_lifecycle`` after each ``upsert_tracked_detected_batch``.
-    # Keyed by raw SAM track id (the same id world_state passes through
-    # the upsert path); the state carries the held attribution, the EMA
+    # Keyed by raw SAM track id (the same id the world-state layer passes
+    # through the upsert path); the state carries the held attribution, the EMA
     # score, the leading competitor's streak, and the prior frame's
     # folded-onto fids so revokes can be exact.
     _track_attribution: dict[str, AttributionState] = field(default_factory=dict)
@@ -470,10 +467,10 @@ class _State:
     # snapshots, dispatch count, in-flight pool keys) keys off
     # ``detected_<N>`` directly.
     _raw_to_detected: dict[str, str] = field(default_factory=dict)
-    # Legacy alias kept so the broad scattering of ``_sam_to_detected``
-    # reads through the engine continues to resolve cleanly. The canonical
-    # UUID layer is gone, so this map is now ``detected_<N>`` -> identity.
-    # Populated in ``_upsert_detections`` alongside ``_raw_to_detected``.
+    # Identity map from detection id to itself (``detected_<N>`` ->
+    # ``detected_<N>``); the broad scattering of ``_sam_to_detected``
+    # reads through the engine resolve through it. Populated in
+    # ``_upsert_detections`` alongside ``_raw_to_detected``.
     _sam_to_detected: dict[str, str] = field(default_factory=dict)
     # Latest world-XY of each SAM-track id, captured during
     # ``_build_sam_delta``. ``_apply_classify_verdicts`` reads this
@@ -499,7 +496,7 @@ class _State:
     # mask represents.
     _canonical_merged_labels: dict[str, set[str]] = field(default_factory=dict)
     # Latest parser-resolution receipt (target_noun + clauses dict). The
-    # legacy ``TargetSpec`` carries the digested view but drops fields
+    # ``TargetSpec`` carries the digested view but drops fields
     # the scout reads directly (per-clause anchor strings, the
     # painter source token used). Stash the receipt verbatim so
     # ``_init_scout_session`` can populate the bundle's PARSER
@@ -797,7 +794,7 @@ class SearchLoop:
         scout_callable: Callable | None = None,
         orchestrator_callable: Callable | None = None,
         perception_update_callable: Callable
-        | None = None,  # accepted for backwards-compat; ignored
+        | None = None,  # accepted for call-signature compatibility; ignored
         sam_concept_setter: Callable[[list[str]], None] | None = None,
         satellite_view: object | None = None,
         observation_backend: str = "flightsim",
@@ -828,8 +825,9 @@ class SearchLoop:
         # a stable cross-frame ``track_id`` to per-frame detections so
         # ``_find_track``'s primary exact-id match collapses duplicates,
         # replacing the fragile per-frame world-IoU re-id fallback. One
-        # instance per episode (SearchLoop is per-episode). ``None``
-        # (``SEARCH_WORLD_TRACKER=0``) restores the legacy IoU-collapse.
+        # instance per episode (SearchLoop is per-episode). When ``None``
+        # (``SEARCH_WORLD_TRACKER=0``), the engine falls back to
+        # per-frame world-IoU collapse instead.
         self._world_tracker: object | None = None
         if os.environ.get("SEARCH_WORLD_TRACKER", "1") != "0":
             from worlds.perception.world_tracker import (
@@ -902,18 +900,17 @@ class SearchLoop:
 
     @property
     def _cell_size_m(self) -> float:
-        """Tile-grid cell size in metres, sourced from ``world_state.grid_domain``.
+        """Tile-grid cell size in metres, sourced from the WorldState's ``grid_domain``.
 
         This is the single source of truth for the
         ``centroid_grid → world_xy`` conversion used by lock fire,
         tour synthesis, and tool-context construction. The WorldState
         the engine is constructed with always carries a populated
-        ``grid_domain`` (see ``benchmark.citynav.run_citynav``), so a
+        ``grid_domain`` (see ``worlds.bench.run_citynav``), so a
         missing ``grid_domain`` indicates a programming error rather
-        than a runtime state to silently absorb. The legacy
-        ``getattr(self._world_state, "cell_size_m", 5.0)`` form had
-        the silent fallback that produced 2.5× off ``confirmed_target_xy``
-        on the 2 m CityNav tiles.
+        than a runtime state to silently absorb, and this property raises
+        instead of substituting a default. A silent ``5.0`` fallback would
+        put ``confirmed_target_xy`` 2.5× off on the 2 m CityNav tiles.
         """
         gd = getattr(self._world_state, "grid_domain", None)
         if gd is None:
@@ -2314,11 +2311,8 @@ class SearchLoop:
                         phrase = entry
                     if isinstance(phrase, str) and phrase.strip():
                         discriminator_phrases.append(phrase.strip())
-                # ``discriminator_phrases`` was previously stashed on
-                # ``_State._scout_discriminators`` for the scout
-                # pool's apply-time citation gate; the scout is gone
-                # and nothing reads this. The list is collected here
-                # for downstream prompt construction only.
+                # ``discriminator_phrases`` is gathered from the receipt
+                # here but no downstream consumer reads it, so drop it.
                 del discriminator_phrases
 
                 # Pull detected_* ids the resolver committed across all alive
@@ -3867,8 +3861,8 @@ class SearchLoop:
         # object directly instead of relying on the per-frame world-IoU
         # fallback (which churns and folds thin diagonals together). Runs
         # on whatever detections arrive (image-mode SAM, video, or
-        # synthetic) — it is situation-agnostic. ``None`` keeps the
-        # legacy IoU-collapse behaviour.
+        # synthetic) — it is situation-agnostic. When ``None``, the
+        # engine falls back to per-frame world-IoU collapse.
         if self._world_tracker is not None:
             self._world_tracker.update(detections)
         # Reset per-frame raw-id -> detected_<N> map. With the world
@@ -4044,12 +4038,11 @@ class SearchLoop:
             raw_id = self._detection_id(det)
             if raw_id and isinstance(upserted_id, str):
                 s._raw_to_detected[raw_id] = upserted_id
-                # Identity entry so the legacy ``_sam_to_detected`` lookups
-                # (still scattered through ``_build_sam_delta`` /
+                # Identity entry so the ``_sam_to_detected`` lookups
+                # scattered through ``_build_sam_delta`` /
                 # ``_build_cached_verdict_refs`` / cached-verdict resolution
-                # paths) keep returning the same ``detected_<N>``. The
-                # canonical-UUID layer is gone, so these maps are now
-                # ``detected_<N>`` -> ``detected_<N>``.
+                # paths resolve to the same ``detected_<N>``. This map is a
+                # plain identity: ``detected_<N>`` -> ``detected_<N>``.
                 s._sam_to_detected[upserted_id] = upserted_id
             # Persist this detection's depth-projected world (x, y)
             # cloud onto the runtime graph keyed by ``detected_<N>`` so
@@ -4099,7 +4092,7 @@ class SearchLoop:
                         "source": "runtime_grounding",
                         "source_tier": det.source_tier,
                         "step": step,
-                        "provenance": "benchmark.citynav",
+                        "provenance": "worlds.bench.citynav",
                     },
                 )
                 s.evidence_log.append(grounding_ev)
@@ -4164,7 +4157,7 @@ class SearchLoop:
         Reads the matcher's top-3 candidates from the dedup sidecar for
         each track this frame, consults :attr:`_State._track_attribution`,
         and updates it. On ``switch`` and ``detach`` the lifecycle calls
-        :func:`world_state.graph.revoke_track_contribution` so the
+        :func:`worlds.sws.graph.revoke_track_contribution` so the
         previous frames' folds onto the now-abandoned prebake(s) are
         subtracted from the aggregate evidence ledger; on ``detach`` the
         detected node's ``matched_prebake_id`` stamp is cleared so the
@@ -4174,8 +4167,7 @@ class SearchLoop:
         this frame's geometric truth onto whichever prebake(s) the
         coverage rule selected. The lifecycle never undoes the current
         frame's fold; it only revokes prior frames' folds when the held
-        commitment is broken. See ``docs/matcher_lit_review.md`` §2 for
-        the precedent.
+        commitment is broken.
         """
         from worlds.sws.graph import revoke_track_contribution
 
@@ -4854,7 +4846,7 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m, now):
     # Prefer the perception adapter's rasterised tile cells when present —
     # they are the ground truth for mask-IoU re-identification. Falls
     # back to a 1x1 cell at the projected centroid when the adapter did
-    # not stamp cells (no-tile harnesses; legacy code).
+    # not stamp cells (no-tile harnesses).
     raw_cells = meta.get("tile_cells")
     cells: np.ndarray | None = None
     if raw_cells is not None:
@@ -4927,7 +4919,7 @@ def _detection_to_evidence(det, now: float) -> EvidenceItem:
         metadata={
             "source": det.source_tier,
             "stated_confidence": det.confidence,
-            "provenance": "benchmark.citynav",
+            "provenance": "worlds.bench.citynav",
         },
     )
 

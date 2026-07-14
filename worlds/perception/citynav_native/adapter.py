@@ -10,7 +10,7 @@ altitude-dependent. The view square's side length in world metres is
 and ``(256, 256)`` depth by ``cv2.warpPerspective`` exactly as upstream.
 
 This module is robot-agnostic: it imports only the pinned upstream code
-and (lazily) ``rasterio``/``cv2``. No ROS, no benchmark, no world_state.
+and (lazily) ``rasterio``/``cv2``. No ROS, no benchmark, no sws imports.
 """
 
 from __future__ import annotations

@@ -10,7 +10,7 @@ provenance is derived, not stored, from two fields that already exist on
                               (SAM, in flight).
   - ``matched_prebake_id``  — written on every detected-node upsert by the
                               geometry-only mask-overlap matcher in
-                              ``world_state.graph.runtime``. The link points
+                              ``worlds.sws.graph.runtime``. The link points
                               from a detection to the prebake footprint it
                               sits inside.
 
@@ -29,7 +29,7 @@ sitting inside), with the detection's perception evidence attached read-only,
 and suppresses the detected twin so the same physical object is one row.
 
 The matcher is geometry-only by audited decision (see
-``world_state/graph/runtime.py`` ``_find_prebake_overlap_match_batch``: SAM
+``worlds/sws/graph/runtime.py`` ``_find_prebake_overlap_match_batch``: SAM
 open-vocab labels and CityRefer categories describe the same physical object
 at different granularities, so a class-string gate produced false negatives).
 This module classifies on top of the matcher's stored output; it never adds

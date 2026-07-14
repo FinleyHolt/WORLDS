@@ -4,7 +4,7 @@ Carried on ``CompilerInput.robot_pose`` and threaded through to the
 ``ExtendedExecutor`` so view-relative transforms (left/right/front/behind)
 can resolve their direction at query time.
 
-Convention matches ``world_state.geometry``:
+Convention matches ``worlds.sws.geometry``:
 - World x is east-positive metres, y is north-positive metres, z is altitude.
 - ``yaw_deg`` 0 = facing north (+y), 90 = facing east (+x), increasing
   clockwise viewed from above.

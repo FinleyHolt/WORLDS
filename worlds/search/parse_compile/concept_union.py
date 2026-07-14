@@ -75,7 +75,7 @@ class ConceptUnionResult:
                 if isinstance(s, dict) and s.get("class")
             ]
         else:
-            # Legacy checkpoint without role tags — assume target.
+            # Payloads that omit role tags default to target.
             union_specs = [{"class": c, "roles": ["target"]} for c in union]
         return cls(
             union=union,
@@ -110,7 +110,7 @@ def _normalize_concept(raw: str) -> str:
 class ConceptUnionBuilder:
     """Deterministic canonicalizer for per-thread SAM concept proposals.
 
-    Accepts either flat string proposals (legacy) or role-tagged
+    Accepts either flat string proposals or role-tagged
     ``(class, role)`` tuples. The ``union`` returned to SAM is always
     flat class strings (SAM does not consume roles); ``union_specs``
     carries the same classes with their merged roles for downstream

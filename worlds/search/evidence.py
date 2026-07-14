@@ -1,4 +1,4 @@
-"""Evidence tuple e_i = (k_i, τ_i, y_i, m_i) per heater_notes.tex §"Dynamic Inputs".
+"""Evidence tuple e_i = (k_i, τ_i, y_i, m_i) in the object-tuple formalism's "Dynamic Inputs".
 
 Each evidence item carries its modality, the reference time it describes, its
 raw content, and a metadata dict (source identity, stated confidence, sensor
@@ -28,8 +28,8 @@ class EvidenceItem:
     ``kind`` values:
       - ``text``: operator intel / chat messages (y_i = string).
       - ``sensor_update``: per-step detection (y_i = detection payload).
-      - ``anchor_grounded``: a previously unresolved anchor from a prior
-        compile has been grounded to a runtime node this turn
+      - ``anchor_grounded``: an anchor a prior compile left unresolved
+        is grounded to a runtime node this turn
         (y_i = {anchor, resolved_to, confidence, ...}). The parser reads
         these on the next turn so the clause that queued the anchor can
         now cite the runtime node directly.

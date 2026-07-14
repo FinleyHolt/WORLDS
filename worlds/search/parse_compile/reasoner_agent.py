@@ -730,8 +730,8 @@ def format_to_schema_with_repair(
     """
     policy = RepairPolicy(
         # Eight attempts: the documented bug class is unescaped-quote +
-        # token-boundary mismatch from xgrammar; the existing cap has
-        # historically covered the failure mode.
+        # token-boundary mismatch from xgrammar, and eight retries are
+        # enough to clear that failure mode.
         site="format_to_schema",
         max_attempts=max_attempts,
         template="json-malformed",

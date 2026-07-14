@@ -185,7 +185,7 @@ def _vllm_warmup_grammar(
     guaranteed cache hit on the real call), the same thinking-sampling
     envelope, and the same fan-out width (so the relevant batched-decode
     graph shapes are captured), on a throwaway non-episode prompt
-    (worlds.search/CLAUDE.md: never warm on the tested instruction).
+    (never warm on the tested instruction).
     Best-effort: connectivity was already proven by the ping, so any
     failure here is logged and swallowed rather than aborting the run.
     """
@@ -493,12 +493,12 @@ class RunConfig:
     # "tour" | "static". YAML-authoritative (see _REQUIRED).
     planner: str = _REQUIRED  # type: ignore[assignment]
     # Step budget per episode. Under the strict CityNav action space
-    # (5m forward / 30deg turn / 2m altitude) an episode needs hundreds
-    # of discrete steps to walk to several tour stops and descend; 200
-    # matches the GeoNav (arXiv 2504.09587) / HETT / CityNavAgent
-    # community standard. YAML wins; this dataclass default is the
-    # fallback only when no config supplies the key.
-    max_steps: int = 200
+    # (5m forward / 30deg turn / 2m altitude) an episode needs many
+    # discrete steps to walk to several tour stops and descend. The
+    # shipped configs/citynav.yaml supplies 100 (the paper-comparable
+    # budget); this dataclass default mirrors that published value so a
+    # config that omits the key still runs at the shipped budget.
+    max_steps: int = 100
     fov_m: float = _REQUIRED  # type: ignore[assignment]  # YAML-authoritative
     altitude_m: float = 50.0
     # Feature-tour planner knob. ``tour_dedup_radius_m`` collapses any
@@ -533,18 +533,17 @@ class RunConfig:
     # the canonical bounds).
     tile_scope: Literal["per_block", "city"] = _REQUIRED  # type: ignore[assignment]
     success_radius_m: float = 20.0
-    # Observation backend. "flightsim" (default) = our 3D point-splat
-    # perspective renderer (a disclosed, non-paper-comparable deviation).
-    # "citynav_native" = the byte-faithful upstream CityNav
-    # cropclient (orthographic, yaw-rotated, altitude-dependent square;
-    # 224x224 RGB / 256x256 depth; reads the upstream rgbd rasters). The
-    # citynav_native profile pairs this with the upstream eval math + the
-    # ~100-action budget + the 100-150 m start band for a definitively
-    # paper-comparable run. YAML-authoritative (see _REQUIRED_SETUP_FIELDS).
+    # Observation backend. "citynav_native" is the byte-faithful upstream
+    # CityNav cropclient (orthographic, yaw-rotated, altitude-dependent
+    # square; 224x224 RGB / 256x256 depth; reads the upstream rgbd
+    # rasters). It pairs the upstream eval math + the ~100-action budget +
+    # the 100-150 m start band for a definitively paper-comparable run,
+    # and is the only backend this release ships (the validator rejects any
+    # other value). YAML-authoritative (see _REQUIRED_SETUP_FIELDS).
     observation_backend: str = _REQUIRED  # type: ignore[assignment]
     # Upstream start-altitude band [lo, hi] (paper SS3.2: random 100-150 m).
-    # Sampled per episode deterministically (seeded by episode_id) only on
-    # the citynav_native backend; ignored by flightsim (uses altitude_m).
+    # Sampled per episode deterministically (seeded by episode_id) on the
+    # citynav_native backend.
     start_altitude_band_m: tuple[float, float] = (100.0, 150.0)
     # Hard physical flight ceiling (paper caps at 200 m). The citynav_native
     # altitude executor clamps GO_UP / per-target altitude into
@@ -556,8 +555,7 @@ class RunConfig:
     # before SAM / overlays / VLM. The sensor stays 224 (no new ground
     # information; pixel→world keys off normalised coords + the local
     # depth crop, so geometry is untouched). ``None`` = no upscale
-    # (the historical 224 path). Ignored by flightsim (already renders
-    # at the sensor resolution).
+    # (the plain 224 crop).
     rgb_upscale_px: int | None = None
     # Kinematics for the discrete 6-action simulator that produces the
     # submittable trajectory. See worlds/bench/flight_model.py.
@@ -1291,7 +1289,7 @@ def _load_episode_graph(
     In per_block scope this is just ``load_graph(<block>)``. In city scope the
     monolithic city graph is preferred; setting
     ``SEARCH_CITYNAV_GRAPH_MODE=concat`` switches to merging the per-block
-    graphs at runtime via ``world_state.graph.io.concat_graphs`` (cheaper
+    graphs at runtime via ``worlds.sws.graph.io.concat_graphs`` (cheaper
     memory hit when the city bake is huge, e.g. cambridge_graph.npz).
     """
     if cfg.tile_scope == "per_block":
@@ -1769,9 +1767,9 @@ def _compliant_parallel_sweep(
                 # producer feeds stops to the reasoners in the completion
                 # order of these per-frame futures (nondeterministic,
                 # exactly as on the benchmark run, where the per-leaf
-                # MLLM examiner these futures used to dispatch never
-                # fired — every frame carried anchor=None). Do not
-                # switch the producer to deterministic tour order.
+                # MLLM examiner these futures gate never fires — every
+                # frame carries anchor=None). Do not switch the producer
+                # to deterministic tour order.
                 del frame
 
             try:
@@ -2100,8 +2098,8 @@ def _synthesize_compliant_trajectory(
     to force success on overrun.
 
     Final-leg altitude policy. The leg from the last tour stop to the
-    committed centroid (``descent_xy``; name retained for historical
-    reasons) flies AT cruise altitude by default -- ``cfg.descend_to_land``
+    committed centroid (``descent_xy``) flies AT cruise altitude by
+    default -- ``cfg.descend_to_land``
     defaults to ``False`` because the CityNav SR/NE protocol is 2D (xy
     only), so dropping altitude never changes ``pred_xy``'s xy and only
     burns 22-60 of the 100-action budget. The drone's final ``z`` is
@@ -2443,10 +2441,10 @@ def _run_episode(
             )
         except ValueError:
             log.warning("CITYNAV_START_XY=%r is not 'X,Y'; ignoring", raw_start)
-    # Start altitude. The flightsim profile cruises at the fixed
-    # ``cfg.altitude_m``. The byte-faithful citynav_native profile samples
-    # the upstream 100-150 m band (paper SS3.2) per episode, deterministic
-    # (seeded by episode_id) so a run is reproducible and parallel-safe.
+    # Start altitude. ``cfg.altitude_m`` is the pre-band default; the
+    # byte-faithful citynav_native profile below samples the upstream
+    # 100-150 m band (paper SS3.2) per episode, deterministic (seeded by
+    # episode_id) so a run is reproducible and parallel-safe.
     start_alt_m = float(cfg.altitude_m)
     # Per-block upstream ground datum, threaded to the orthographic
     # viewpoint picker so it sizes the view square from the same scalar
@@ -2491,7 +2489,7 @@ def _run_episode(
     )
     # Runtime observations accumulate in the SAME graph as prebaked nodes;
     # ``provenance`` is the only tag separating them. The belief engine
-    # mutates ``graph`` in place via world_state.graph.upsert_*; downstream
+    # mutates ``graph`` in place via worlds.sws.graph.upsert_*; downstream
     # consumers that filter by provenance get the right detected subset.
     state.record_visit()
 
@@ -2900,9 +2898,9 @@ def _run_episode(
     feature_tour: FeatureTour | None = None
     if cfg.planner == "tour":
         # tour.json is the canonical artefact written by the synthesizer;
-        # try it first. Legacy ``from_workdir`` (compile/turn_0000/candidates
-        # + finalized/h*.json) is the fallback while old workdirs without
-        # tour.json still exist on disk.
+        # try it first. ``from_workdir`` (compile/turn_0000/candidates
+        # + finalized/h*.json) is the fallback for a workdir that has no
+        # tour.json.
         workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
         feature_tour = FeatureTour.from_tour_json(workdir_env)
         if not feature_tour.viewpoints:
@@ -3308,7 +3306,7 @@ def _exc_is_ingest_infra(exc: BaseException) -> bool:
 # episode that dies on one of these never got a fair run, so — like the
 # OOM/ingest paths — it is excluded from the SR denominator and fully
 # re-queued, not recorded as a completed grounding zero. A genuine
-# algorithm bug (KeyError/assert/etc. in the packages) is deliberately
+# algorithm bug (KeyError/assert/etc. in the worlds packages) is deliberately
 # NOT matched here: that is the algorithm's failure and stays visible.
 # HTTP-client modules that ONLY talk to the shared inference services
 # (vLLM / SAM / FlightSim / ingest). An exception whose type lives in

@@ -2189,7 +2189,7 @@ def run_stages_2_3(
             "open_questions": tour_plan_payload.get("open_questions") or [],
         }
         # Collapse the split-arrays receipt (resolved_bindings +
-        # unresolved_bindings) into the legacy ``bindings`` list shape
+        # unresolved_bindings) into the single ``bindings`` list shape
         # downstream consumers (tour synthesizer, runtime per-stop
         # examiner, dashboard, SPA) expect.
         receipt_payload = combine_split_bindings(receipt_payload)
@@ -2218,7 +2218,8 @@ def run_stages_2_3(
             )
 
         # Back-fill ``evidence_kind`` for any binding the reasoner committed
-        # without it. The schema makes the field optional for back-compat;
+        # without it. The schema makes the field optional, so a binding
+        # can arrive without one;
         # downstream Stage-3 packet shaping needs every binding to carry
         # a kind, so we infer one from feature_index when missing. With
         # multi-candidate resolved bindings, we pick the agent's

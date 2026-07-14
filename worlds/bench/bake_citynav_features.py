@@ -2,12 +2,13 @@
 """Rebuild ``<block>_features.json`` from CityRefer ``objects.json``.
 
 Each block's ``_features.json`` is the canonical input to
-``world_state.ingest.bake_graphs``, which turns it into the
+``worlds.sws.ingest.bake_graphs`` (``python -m
+worlds.sws.ingest.bake_graphs``), which turns it into the
 ``_graph.npz`` / ``_nodes.json`` pair the runtime ObjectGraph reads.
 The feature dicts written here carry the dataset's stable
 ``cityref_id``, ``altitude_m``, and ``height_m`` so
 the baked graph nodes get ids of the form ``cityref_<id>`` (see
-``world_state.graph.builder.build_object_graph``) instead of the
+``worlds.sws.graph.builder.build_object_graph``) instead of the
 class-indexed ``<class>_<i>``. The dataset's per-object handle survives
 into the runtime graph.
 
@@ -104,7 +105,7 @@ def bake_city(
     meta_path = Path(f"{stem}_meta.json")
     if not meta_path.is_file():
         raise FileNotFoundError(
-            f"missing {meta_path}; rebake_citynav can't infer the city canvas"
+            f"missing {meta_path}; the feature bake can't infer the city canvas"
         )
     meta = json.loads(meta_path.read_text())
     bounds, grid_shape, cell_size_m = _bounds_from_meta(meta)
@@ -321,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         total_objects += bake_block(map_name, tiles_dir, args.cell_size_m)
 
-    # City aggregate rebake (always run unless the user opts out or
+    # City aggregate rebuild (always run unless the user opts out or
     # restricted to specific maps). The runtime's ``tile_scope=city``
     # reads ``<city>_features.json`` / ``<city>_nodes.json`` instead of
     # the per-block files, so this step is required for city-scope runs

@@ -216,8 +216,8 @@ def build_object_graph(
     Each carries ``centroid_distance_m``; ``overlaps`` adds
     ``overlap_fraction``; ``adjacent`` adds AVS direction + confidence.
 
-    Centroid-distance proximity queries (the prior ``relation=None`` edges)
-    go through :meth:`world_state.graph.model.ObjectGraph.proximity`, which
+    Centroid-distance proximity queries go through
+    :meth:`worlds.sws.graph.model.ObjectGraph.proximity`, which
     builds a lazy KD-tree over node centroids on first call. The model's
     ``get_feature_context(within_m=...)`` tool routes through that API per
     call, so the radius is chosen at query time.
@@ -284,8 +284,8 @@ def build_object_graph(
             cityref_id = feat.get("cityref_id")
             if cityref_id is not None:
                 # str form supports block-namespaced ids in the city-level
-                # aggregate (``birmingham_block_0_3``); int is the legacy
-                # per-block shape. Both pass through unchanged.
+                # aggregate (``birmingham_block_0_3``); int is the per-block
+                # shape. Both pass through unchanged.
                 if isinstance(cityref_id, str):
                     fid = f"cityref_{cityref_id}"
                 else:
@@ -495,7 +495,7 @@ def _build_edges_gpu_streamed(
     dilated_overlap_h = _streamed_matmul(Md_host, M_host)
     logging.info("  dilated matmul in %.2fs", _time.monotonic() - t0)
     del Md_host
-    M_host = None  # host mask stack no longer needed after matmuls
+    M_host = None  # free the host mask stack; the matmuls above are its last use
 
     # Centroid distance + direction (both in grid cells). Centroids are
     # tiny — compute these on CPU to avoid any further GPU allocations.

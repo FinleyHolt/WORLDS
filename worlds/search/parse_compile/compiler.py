@@ -1,4 +1,11 @@
-"""Parse-first reasoning engine with N critic/reasoners.
+"""Parse-first reasoning engine with N parallel reasoners.
+
+Each reasoner runs the three-stage homework loop independently. There is
+no LLM critic in the loop: Stage 1 is a one-shot structured-output call,
+Stage 2 iterates read-only tools until the reasoner signals done, and a
+deterministic gate validates every structured commit. A single grader
+agent scores the finished plans, and the examiner reuses that same grader
+agent to score per-leaf observations.
 
 Greedy dashboard writes (Layer 2 of the live-streaming work): when the
 constructor is given a ``workdir`` (or ``SEARCH_COMPILE_WORKDIR`` is
@@ -18,12 +25,13 @@ soon as they exist instead of buffering until end-of-turn.
 Pipeline:
 
   Stage 1 (INTEL)
-    For each of N reasoners spawn a (reasoner, critic) pair. The
-    reasoner receives the intel packet (operator instruction + tile
-    summary + abstract catalogue) and emits a rough plan + a list of
-    visual classes for SAM to segment. The critic critiques or
-    advances. Reasoners run in parallel; each pair has its own
-    persistent context.
+    Spawn N reasoners that run in parallel, each with its own
+    persistent context. Every reasoner receives the intel packet
+    (operator instruction + tile summary + abstract catalogue) and
+    emits a rough plan + a list of visual classes for SAM to segment
+    in one structured-output call. There is no critic: a deterministic
+    gate validates each commit and a single grader agent scores the
+    finished plans downstream.
 
   Stage 1.5 (cross-reasoner concept union, string-dedup only)
     Every reasoner's Stage-1 ``sam_concepts`` list is unioned across
@@ -118,8 +126,8 @@ def _preflight_sam_disabled() -> bool:
 
     Returns ``True`` when either ``SEARCH_PREFLIGHT_SAM_DISABLE=1``
     (scoped gate, leaves the runtime per-frame video adapter intact)
-    or ``SEARCH_SAM_DISABLE=1`` (legacy gate; also disabled all SAM
-    paths it touched) is set. CityNav defaults the scoped gate on per
+    or ``SEARCH_SAM_DISABLE=1`` (broad gate; disables every SAM
+    path it touches) is set. CityNav defaults the scoped gate on per
     paper-protocol fairness (the drone may not see the satellite tile
     before takeoff); other benchmarks leave it unset.
     """
@@ -308,8 +316,9 @@ def _extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
     Returns a list of ``(class_phrase, role)`` tuples. The class phrase is
     case-folded + whitespace-collapsed before being fed to SAM.
 
-    Tolerates the legacy ``list[str]`` shape (treated as ``role="target"``)
-    so on-disk checkpoints still load. Empty strings and placeholder
+    Also accepts a bare ``list[str]`` shape (each string treated as
+    ``role="target"``) so plans and on-disk checkpoints that carry only
+    class phrases still load. Empty strings and placeholder
     tokens ``"none"`` / ``"null"`` / ``"n/a"`` are dropped. Entries
     are deduplicated by ``(class, role)``; first-occurrence order is
     preserved.
@@ -635,8 +644,9 @@ def _ingest_union_into_shared_graph(
        detection's pixel mask to the belief grid and resolves the
        static-prebake IoU match. Reads only the SAM detections, the
        duck-typed ``view`` projectors, and the prebake-provenance nodes
-       of the world-state graph; does not mutate the graph. This is the
-       formerly lock-serialised hot loop (~70ms/detection of pure compute).
+       of the world-state graph; does not mutate the graph. Because this
+       hot loop (~70ms/detection of pure compute) only reads, it needs no
+       lock and runs one thread per concept.
     2. **Serial fold.** A single thread iterates concepts in deterministic
        key order and calls :func:`_apply_projected_concept` for each. That
        runs ``upsert_detected_batch`` (centroid-radius + embedding-similarity
@@ -1135,7 +1145,7 @@ def _empty_result(
 
 
 class WorldsCompiler:
-    """Parse-first compiler with N critic/reasoners + broken filter.
+    """Parse-first compiler with N parallel reasoners + broken filter.
 
     Each call to :meth:`compile` runs N reasoners in parallel through two
     staged homework packets (Stage 1 intel and Stage 2 tools + tour
@@ -1396,7 +1406,7 @@ class WorldsCompiler:
             log.warning("union masks write failed at %s: %s", root, exc)
 
     # ------------------------------------------------------------------
-    # Stage 1 — parallel (reasoner, critic) pairs through the intel packet
+    # Stage 1 — N reasoners in parallel through the intel packet
     # ------------------------------------------------------------------
 
     def _run_stage1_parallel(
@@ -1409,12 +1419,12 @@ class WorldsCompiler:
         seed_base: int,
         prior_bindings_block: str = "",
     ) -> tuple[dict[int, Stage1Output], list[dict]]:
-        """Run N Stage-1 pairs in parallel.
+        """Run N Stage-1 reasoners in parallel.
 
         Returns ``(stage1_outputs_by_rid, reasoners_meta)`` where
-        ``reasoners_meta`` is a list of dicts shaped like the legacy
-        parser-output entries so downstream code reads ``parse_tree`` and
-        ``parse_ms`` uniformly.
+        ``reasoners_meta`` is a list of dicts carrying ``parse_tree`` and
+        ``parse_ms`` per reasoner so downstream code reads those fields
+        uniformly.
         """
         outputs: dict[int, Stage1Output] = {}
         meta: list[dict] = [None] * n  # type: ignore[list-item]
@@ -2786,7 +2796,8 @@ class WorldsCompiler:
             # where one large target's coverage threshold exceeds what
             # the picker's chosen poses can hit (a stadium-sized target
             # at 100 m AGL), which would otherwise produce zero stops.
-            # Single-pose pick is the legacy fallback.
+            # With the collective planner off, the synthesizer falls back
+            # to single-pose pick (one best viewpoint per target).
             import os as _os
 
             _collective = (
@@ -2849,9 +2860,9 @@ class WorldsCompiler:
                 height_map_for_resolver = None
 
             # Prefer the reasoner's structured tour_plan_observations
-            # (submit_tour_plan output) when present. The legacy
-            # receipt-based adapter (plans_from_finalized) is the
-            # fallback for resumed runs that predate the cut-over.
+            # (submit_tour_plan output) when present. When no finalized
+            # reasoner carries that structured output, fall back to the
+            # receipt-based adapter (plans_from_finalized).
             has_tour_plan_observations = any(
                 isinstance(h.get("tour_plan_observations"), list)
                 and h.get("tour_plan_observations")
@@ -3014,20 +3025,18 @@ class WorldsCompiler:
         """Run the cross-reasoner concept unionizer.
 
         Returns ``(union_result, None)``. ``pre_segmented`` is always
-        ``None`` — the historical SAM 3.1 image-mode call against the
-        satellite tile has been removed for CityNav protocol fairness
-        (the drone must discover features in flight, not from a
-        privileged top-down peek). The concept-union string-dedup step
-        stays because it is cheap and the dashboard surfaces its chips.
-        ``satellite_view`` is accepted for signature compatibility and
-        ignored.
+        ``None`` because no SAM image-mode call runs against the
+        satellite tile: CityNav protocol fairness requires the drone to
+        discover features in flight, not from a privileged top-down peek.
+        The concept-union string-dedup step runs because it is cheap and
+        the dashboard surfaces its chips. ``satellite_view`` is accepted
+        for signature compatibility and ignored.
 
         Greedy-writes the dashboard-facing ``segment_summary.json`` so
         the union concept chips surface immediately. When ``stats_out``
         is provided, fills it with ``concept_union_ms`` for telemetry.
-        Other historical keys (``segment_ms``, ``tiles``, ``raw_dets``,
-        ``post_nms``) default to 0 on the caller side and are no
-        longer written here.
+        This phase writes no detection keys (``segment_ms``, ``tiles``,
+        ``raw_dets``, ``post_nms``); the caller defaults them to 0.
         """
         del satellite_view  # unused; see docstring
         per_reasoner_specs: dict[int, list[tuple[str, str]]] = {

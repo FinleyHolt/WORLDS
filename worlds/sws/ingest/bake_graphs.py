@@ -2,11 +2,12 @@
 """Prebake feature graphs and enrichments for existing tiles.
 
 Builds the ObjectGraph and enrichment (zones, places, corridors) for each
-tile and saves them as sidecar JSON files.  This avoids expensive O(n²) graph
-construction and enrichment computation at compile time.
+tile and saves them as a binary ``{stem}_graph.npz`` plus a companion
+``{stem}_nodes.json``.  This avoids expensive O(n²) graph construction and
+enrichment computation at compile time.
 
 Usage:
-    python -m world_state.ingest.bake_graphs --tiles-dir tiles/ao_2000m --workers 16
+    python -m worlds.sws.ingest.bake_graphs --tiles-dir tiles/ao_2000m --workers 16
 
 GPU placement: when multiple GPUs are visible the bake distributes worker
 processes round-robin across them by setting ``CUDA_VISIBLE_DEVICES`` per

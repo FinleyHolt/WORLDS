@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 
 # SensatUrban semantic class id -> features.json class name.
 # Source: raw PLY has a uint8 ``class`` per point; ids match the
-# SensatUrban paper. Spec: benchmark/visualize/prebake_overlay.py
+# SensatUrban paper's class taxonomy.
 _SENSATURBAN_CLASS_TO_NAME = {
     1: "vegetation",
     2: "building",
@@ -86,7 +86,6 @@ def _build_classmap_from_ply(
       - ``<class>_zmin_fine`` / ``<class>_zmax_fine``  (4H, 4W)
       - ``fine_scale``                                  int32, = 4
 
-    Spec: benchmark/visualize/prebake_overlay.py::_build_class_heightmap.
     """
     import plyfile  # type: ignore[import-untyped]
 
@@ -301,7 +300,7 @@ def voxels_to_keys(voxels: np.ndarray) -> np.ndarray:
     v = voxels.astype(np.int64, copy=False) + bias
     # Mask to 21 bits per field to keep extreme outliers from spilling
     # into a neighbouring field — they still hash to nonsense (no match),
-    # but they no longer false-collide with a real voxel.
+    # so they cannot false-collide with a real voxel.
     mask = (1 << 21) - 1
     return ((v[:, 0] & mask) << 42) | ((v[:, 1] & mask) << 21) | (v[:, 2] & mask)
 

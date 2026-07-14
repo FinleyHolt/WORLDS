@@ -83,7 +83,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # Default to the 2 m bake (``tiles/citynav_2m``) — finer grid resolution
 # concentrates belief on actual building footprints with less spillover
 # than the 5 m bake. Override with ``SEARCH_CITYNAV_TILES`` if you need
-# the legacy 5 m tiles (``tiles/citynav``) for an A/B.
+# the coarser 5 m tiles (``tiles/citynav``) for an A/B.
 TILES_DIR = (
     Path(
         os.environ.get(

@@ -127,7 +127,7 @@ class ToolContext:
     # The one world-state graph: prebake seed plus every in-flight detection.
     # Nodes carry ``provenance`` ("prebaked" / "detected"); the derived
     # PRIOR / PRIOR_CONFIRMED / RUNTIME state is computed via
-    # ``world_state.graph.provenance`` against ``_prebake_confirmed`` below.
+    # ``worlds.sws.graph.provenance`` against ``_prebake_confirmed`` below.
     _prebake_confirmed: set[str] = field(default_factory=set, repr=False)
     # Prebake ids that >= 1 detected node has matched (``matched_prebake_id``
     # inversion). Computed once in __post_init__; tools read it to tag each
@@ -137,7 +137,7 @@ class ToolContext:
     cell_size_m: float = 0.0  # required; caller passes the tile's true value
     view_frame_by_id: dict[str, ViewFrame] = field(default_factory=dict, repr=False)
     prebaked_resolver: dict | None = field(default=None, repr=False)
-    satellite_view: object | None = None  # benchmark.citynav.satellite_view
+    satellite_view: object | None = None  # SatelliteView from the worlds.bench tile loader
     # SatelliteView; opaque so this module stays CityNav-agnostic. When
     # not None and SEARCH_SAM_DISABLE != "1", the union pre-segment in
     # ``parse_compile.compiler`` runs SAM 3.1 against this RGB.
@@ -251,7 +251,7 @@ def _build_feature_index(features: dict) -> dict[str, dict]:
         already block-namespaced in the city aggregate; per-block
         bakes use the bare integer.
       * OSM-derived features (no ``cityref_id``) → ``{category}_{i}``
-        (legacy by-position fallback).
+        (by-position fallback naming).
 
     Without this matching, the graph carries cityref-id keys but the
     feature index uses by-position keys; the whitelist + searchable-text
@@ -1664,10 +1664,10 @@ def _proximity_candidates(
 ) -> list[dict[str, Any]]:
     """Find graph nodes whose centroid is within ``radius_m`` of ``anchor_id``.
 
-    Phase 2 of the tool-surface fix removed ``relation=null`` proximity
-    edges from edge storage; this function now drives every search-proximity
-    request through :meth:`ObjectGraph.proximity`, which lazily builds a
-    centroid KD-tree on first call and reuses it until the next mutation.
+    Edge storage holds no ``relation=null`` proximity edges; this
+    function drives every search-proximity request through
+    :meth:`ObjectGraph.proximity`, which lazily builds a centroid
+    KD-tree on first call and reuses it until the next mutation.
 
     The returned shape is preserved for ``search_features``: each entry
     carries id / category / distance_m / direction plus opportunistic
@@ -2538,7 +2538,7 @@ def get_feature_context(
     nodes = edges_source.nodes
     buckets: dict[str, list[dict[str, Any]]] = {r: [] for r in _CANONICAL_RELATIONS}
     edge_to_target: dict[str, SpatialEdge] = {}
-    # After Phase 2 the bake / runtime emit only canonical-relation edges.
+    # The bake / runtime emit only canonical-relation edges.
     # Centroid-distance proximity flows through ``edges_source.proximity()``
     # below (within_m and short_side_neighbors branches). Any leftover
     # ``relation is None`` entry on an in-flight graph is silently ignored
@@ -2615,8 +2615,8 @@ def get_feature_context(
         "provenance_state": classify_node(node, ctx._prebake_confirmed),
         "redirected_from": redirected_from,
         "matched_prebake_id": getattr(node, "matched_prebake_id", None),
-        # Grid centroid kept for backward compat; the reasoner should
-        # prefer ``world_xy`` when placing tour-plan poses.
+        # Grid-cell centroid is retained in the payload; the reasoner
+        # uses ``world_xy`` when placing tour-plan poses.
         "centroid": list(node.centroid),
         "world_xy": world_xy,
         "cell_count": node.cell_count,
@@ -2624,12 +2624,12 @@ def get_feature_context(
         "orientation_confidence": node.orientation_confidence,
         "relations": relations_out,
     }
-    # Long × short extent in metres, derived from the cached mask. The
-    # AABB previously exposed as ``bbox`` was a Goodhart for thin
-    # diagonals (a building's tight bbox swallowed unrelated detections
-    # via ``bbox_edge_distance_m``). ``cells_extent_m`` reports the
-    # principal-axis extents of the actual mask, which the reasoner can
-    # use for size-aware reasoning without baking AABB semantics back in.
+    # Long × short extent in metres, derived from the cached mask. An
+    # AABB (``bbox``) is deliberately not exposed: it is a Goodhart for
+    # thin diagonals, where a building's tight bbox swallows unrelated
+    # detections via edge-distance measures. ``cells_extent_m`` reports
+    # the principal-axis extents of the actual mask, which the reasoner
+    # uses for size-aware reasoning without AABB semantics.
     try:
         from worlds.sws.graph.mask_cache import get_mask_cache
 
@@ -2689,9 +2689,9 @@ def get_feature_context(
             top_k_i = _GFC_WITHIN_TOP_K_DEFAULT
         if top_k_i < 0:
             top_k_i = 0
-        # Phase 2: proximity comes from the lazy KD-tree query API on
-        # ObjectGraph, not from iterating relation=null edges (which the
-        # bake no longer emits).
+        # Proximity comes from the lazy KD-tree query API on
+        # ObjectGraph rather than from iterating relation=null edges
+        # (which the bake does not emit).
         prox_hits = (
             edges_source.proximity(
                 feature_id,
@@ -2793,8 +2793,8 @@ def get_feature_context(
         candidate_pool: list[dict[str, Any]] = []
         for items in relations_out.values():
             candidate_pool.extend(items)
-        # Phase 2: pull short-side proximity neighbours from the lazy KD-tree
-        # query API instead of relation=null edges (which are no longer
+        # Pull short-side proximity neighbours from the lazy KD-tree
+        # query API rather than relation=null edges (which are not
         # stored). Bounded by ``_GFC_SHORT_SIDE_RADIUS_M``.
         for hit in edges_source.proximity(feature_id, max_m=_GFC_SHORT_SIDE_RADIUS_M):
             if not hit.get("direction"):
@@ -3686,7 +3686,7 @@ def _tag_seen(result: Any, seen: dict[str, int]) -> None:
 
 
 def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
-    """Reorder dict keys and tag previously-seen entities."""
+    """Reorder dict keys and tag already-seen entities."""
     if not isinstance(result, (dict, list)):
         return result
 
@@ -4099,8 +4099,7 @@ def _batch_resolve_prebake_iou(
 ) -> None:
     """Resolve ``entry.prebake_id`` for every entry in one batched pass.
 
-    Replaces a per-detection :func:`find_prebake_overlap_iou` call (which
-    rebuilt a Python set per node per detection) with:
+    Resolves overlap for every detection in one batched pass:
 
       1. one class-bucket scan over ``prebake_graph.nodes`` per concept
       2. per-detection bbox prefilter against the bucket's bbox array
@@ -4110,7 +4109,7 @@ def _batch_resolve_prebake_iou(
     Reads ``_M_buf`` from the runtime mask cache when available (the
     masks are already rasterised there) — falls back to filled-bbox
     masks otherwise so tests without a populated cache still match the
-    legacy behaviour.
+    same IoU semantics.
 
     Geometric overlap is the only gate. The SAM open-vocab class and
     the prebake CityRefer category describe the same physical object
@@ -4179,8 +4178,8 @@ def _batch_resolve_prebake_iou(
             inters = cand_M[kept_idx][:, flat_det_idx].sum(axis=1).astype(np.int64)
         else:
             # No cache path: build candidate cell sets from bbox once
-            # (filled bbox = upper bound on the real footprint, matches
-            # ``find_prebake_overlap_iou`` legacy behaviour).
+            # (filled bbox = upper bound on the real footprint, the same
+            # IoU upper-bound semantics as the cached path).
             inters = np.zeros(kept_idx.size, dtype=np.int64)
             for j, ci in enumerate(kept_idx.tolist()):
                 r0, c0, r1, c1 = cand_bboxes[ci]

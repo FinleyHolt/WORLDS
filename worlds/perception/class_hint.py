@@ -2,7 +2,7 @@
 
 Perception adapters that consume open-vocabulary model outputs (SegFormer
 class names, SAM 3.1 concept labels) emit ``DetectedObject`` with a
-coarse ``class_hint`` string. Downstream consumers (world_state graph,
+coarse ``class_hint`` string. Downstream consumers (the sws graph,
 reasoning engine) group by ``class_hint``. The valid buckets are
 ``pois | buildings | water | roads | parking | natural | landuse`` — an
 open vocabulary in the sense that unknown free-form labels collapse to
