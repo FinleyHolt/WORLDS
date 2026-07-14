@@ -90,11 +90,10 @@ class CompilerInput:
     # Altitude hint for the orthographic picker (citynav_native).
     # Caller passes the current runtime altitude_m so the picker emits
     # poses at the in-band altitude the drone is already flying at.
-    # The perspective picker ignores this -- it uses
-    # ``TourSynthesizerConfig.voxel_picker_altitude_m`` instead.
+    # Carried in the request for backends that do not read it.
     ortho_ground_z_m: float | None = None
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) for the
     # orthographic picker (citynav_native). The picker sizes the
     # altitude-driven view square as ``2 * (alt - ground)`` from this
-    # scalar, so it reads no per-object height prior. ``None`` for the
-    # perspective backend, which ignores it.
+    # scalar, so it reads no per-object height prior. ``None`` for
+    # backends that do not read it.

@@ -10,21 +10,17 @@ target_pose, view_intent, view_face, view_from_fid)`` tuples via
 :func:`shortest_hamiltonian_path` under straight-line distance.
 Every stop is visited; there is no prize, no skipping, no budget.
 
-Per-stop pose is picked by the voxel-grid picker
-``_pick_observation_pose`` → ``perception.viewpoint.pick_viewpoint`` ->
-``PerspectivePicker`` (flightsim) / ``OrthographicPicker`` (citynav_native).
-It builds a 2.5D voxel grid from the runtime ObjectGraph, samples
-candidates (ring around target when no ``view_from_fid`` is set,
-lines through any target-cell × any view-from-cell otherwise),
-rejects candidates whose xy lands within ``voxel_picker_headroom_m``
-of an occupied roof OR inside the target's footprint, and scores
-survivors by the Johnson + Massios-Fisher + Koopman per-object term
-× composition (target-frame-fraction window + diversity bonus) with
-per-task face weights (roof hits / wall hits weighted differently
-for ``attribute`` vs ``spatial_relation`` tasks). Local-search
-refinement around the winner closes any sub-optimal-sample-edge gap.
-Per-component score diag lands on each ``TourStop`` as
-``pose_picker_diag`` and persists into ``tour.json``.
+Per-stop pose is picked by ``_pick_observation_pose`` →
+``perception.viewpoint.pick_viewpoint``, which dispatches on the
+observation backend. The shipped backend is ``citynav_native`` ->
+``OrthographicPicker``: it places a nadir overhead pose at the target
+centroid and sizes the altitude-driven view square from the ground
+datum, reading no voxel grid and no per-object height prior. The
+``voxel_picker_*`` config block and the request's ``view_intent`` /
+``view_face`` / ``view_from_fid`` / ``sensor`` fields are carried in
+the contract but have no consumer in the shipped picker. Per-component
+score diag lands on each ``TourStop`` as ``pose_picker_diag`` and
+persists into ``tour.json``.
 
 The runtime executor (the compliant-parallel sweep) visits each stop's
 pose and captures one nadir orthographic frame there; the stop's
@@ -72,10 +68,9 @@ class TourSynthesizerConfig:
     agent_yaw_step_deg: float = 30.0
     agent_altitude_step_m: float = 2.0
 
-    # ── Voxel-grid pose picker (perception.viewpoint.perspective) ────────
-    # Drives every observation's pose when the perspective picker is
-    # dispatched. The orthographic picker ignores these; see
-    # ``_pick_observation_pose``.
+    # ── Voxel-grid pose picker knobs ─────────────────────────────────────
+    # Carried in the request contract; the shipped orthographic picker
+    # ignores all of these. See ``_pick_observation_pose``.
     voxel_picker_altitude_m: float = 80.0
     voxel_picker_headroom_m: float = 10.0
     # Koopman 1-exp cumulative coverage rate. 0.02 saturates at ~150 hits.
@@ -366,20 +361,19 @@ class _ResolverContext:
     height_map: np.ndarray | None
     sensor_config: dict | str | None
     # Observation backend the runtime crops frames through; drives
-    # ``perception.viewpoint`` dispatch. REQUIRED (no default): a silent
-    # "flightsim" default routed citynav_native/GeoNav reqs to the
-    # perspective pose server and let the mismatch slip through. Every
-    # construction site must pass it so a missing thread fails loud.
+    # ``perception.viewpoint`` dispatch. REQUIRED (no default) so every
+    # construction site names the backend the run is configured for and
+    # a missing thread fails loud rather than defaulting silently.
     observation_backend: str
     # Altitude hint for backends whose picker needs it (today only
-    # ``citynav_native``'s OrthographicPicker). The perspective picker
-    # ignores this; it reads ``cfg.voxel_picker_altitude_m`` instead.
+    # ``citynav_native``'s OrthographicPicker). Carried in the request
+    # for backends that do not read it.
     start_altitude_m: float | None = None
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) the
     # orthographic picker uses to size the altitude-driven view square
     # (``side = 2 * (alt - ground)``). Supplied by the caller so the
-    # picker never reads a per-object height prior. ``None`` for the
-    # perspective backend, which ignores it.
+    # picker never reads a per-object height prior. ``None`` for
+    # backends that do not read it.
     ortho_ground_z_m: float | None = None
     # Side-channel keyed by ``_observation_pose_key`` so the viewpoint
     # picker can surface its per-component score breakdown to the stop
@@ -421,11 +415,12 @@ class PoseCache:
     fires, the cache is fully populated and ``synthesize_tour``
     becomes pure lookup.
 
-    The perspective picker's voxel raycast inside
-    :func:`_pick_observation_pose` is the load-bearing cost
-    (~150 ms per pose); parallelising it under the grader wall is the
-    main win. The orthographic picker is microseconds, so pre-warming
-    is essentially free there.
+    The shipped orthographic picker inside
+    :func:`_pick_observation_pose` is microseconds per pose, so
+    pre-warming is essentially free under ``citynav_native``. The
+    prewarm path remains because a heavier future backend (a voxel
+    raycast at ~150 ms per pose) would want it parallelised under the
+    grader wall.
 
     Pose computation is deterministic in the 5-tuple
     ``(target_fid, target_pose, view_intent, view_face, view_from_fid)``;
@@ -722,7 +717,7 @@ def _build_viewpoint_request(
         "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
         # Per-block upstream ground datum for the orthographic view-square
         # sizing (citynav_native). Defaults to 0 when the backend doesn't
-        # supply one; the perspective picker ignores it.
+        # supply one; carried for backends that do not read it.
         "ortho_ground_z_m": (
             float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0
         ),
@@ -997,9 +992,8 @@ def _build_viewpoint_request_for_leaf(
     Structurally identical to :func:`_build_viewpoint_request` but
     reads pose constraints from the leaf's ``view_spec`` (band, face,
     view_from_fid, range_hint_m). Adds ``range_hint_m`` to
-    ``picker_knobs`` as a soft preference; the perspective picker
-    folds it into its composition score, the orthographic picker
-    ignores it.
+    ``picker_knobs`` as a soft preference; carried in the request, the
+    shipped orthographic picker ignores it.
     """
     target_fid = _entry_examiner_target_fid(entry)
     if not target_fid:

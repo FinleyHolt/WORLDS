@@ -56,9 +56,6 @@ INIT_PRIOR = 0.5
 # matches the Bernoulli interpretation.
 PRUNE_THRESHOLD = 0.05
 
-# Hard-mask threshold for matcher / dashboard consumption.
-HARD_MASK_THRESHOLD = 0.5
-
 
 @dataclass
 class MaskBelief:
@@ -350,28 +347,4 @@ def _update_sparse(
         voxels=unique_zrc[keep].astype(np.int32),
         values=p_new[keep],
         grid_shape=grid_shape,
-    )
-
-
-def decay_unobserved(
-    belief: MaskBelief | None,
-    *,
-    decay_rate: float = 0.1,
-) -> MaskBelief | None:
-    """Pull every voxel's posterior toward :data:`INIT_PRIOR` by
-    ``decay_rate`` when a track goes a frame without an observation."""
-    if belief is None or belief.voxels.size == 0:
-        return belief
-    new_values = belief.values + decay_rate * (INIT_PRIOR - belief.values)
-    keep = new_values >= PRUNE_THRESHOLD
-    if not np.any(keep):
-        return MaskBelief(
-            voxels=np.empty((0, 3), dtype=np.int32),
-            values=np.empty((0,), dtype=np.float32),
-            grid_shape=belief.grid_shape,
-        )
-    return MaskBelief(
-        voxels=belief.voxels[keep],
-        values=new_values[keep].astype(np.float32),
-        grid_shape=belief.grid_shape,
     )

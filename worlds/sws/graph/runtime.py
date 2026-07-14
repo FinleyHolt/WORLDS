@@ -1259,7 +1259,7 @@ def _upsert_detected_batch_locked(
     # Dilate directly on the GPU and keep the device stack — we feed it
     # straight into ``cache.add_batch`` which packs from device. Keeping
     # the stack on-device saves ~800 MB of D2H + ~800 MB of H2D + a K-row
-    # Python copy versus a host-side ``dilate_masks_batch`` roundtrip.
+    # Python copy versus downloading the dilated masks back to the host.
     fresh_dilated_g = dilate_masks_batch_g(fresh_masks_u8)
     # Materialise a host copy of the dilated stack into the cache's
     # ``_Md_buf`` so the host view stays consistent for host-side readers

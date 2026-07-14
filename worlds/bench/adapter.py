@@ -73,25 +73,7 @@ class CityNavEpisode:
 # ---------------------------------------------------------------------------
 #
 # SensatUrban ships 13 classes; CityRefer ships 13 object_types. We emit one
-# canonical open-vocab label per class/type. No collapsing. Priority hints
-# only feed the int-grid shim at the dashboard boundary; the renderer is
-# render-spec-only.
-
-SENSAT_CLASSES: dict[int, str] = {
-    0: "Ground",
-    1: "High_Vegetation",
-    2: "Buildings",
-    3: "Walls",
-    4: "Bridge",
-    5: "Parking",
-    6: "Rail",
-    7: "Traffic_Road",
-    8: "Street_Furniture",
-    9: "Car",
-    10: "Footpath",
-    11: "Bike",
-    12: "Water",
-}
+# canonical open-vocab label per class/type. No collapsing.
 
 SENSAT_TO_LABEL: dict[int, str] = {
     0: "ground",
@@ -276,33 +258,6 @@ def block_bounds(objects: list[CityRefObject], pad_m: float = 50.0) -> WorldBoun
         return WorldBounds(0.0, 0.0, 500.0, 500.0)
     xs = [o.position[0] for o in objects]
     ys = [o.position[1] for o in objects]
-    return WorldBounds(
-        x_min=min(xs) - pad_m,
-        y_min=min(ys) - pad_m,
-        x_max=max(xs) + pad_m,
-        y_max=max(ys) + pad_m,
-    )
-
-
-def block_bounds_with_episodes(
-    objects: list[CityRefObject],
-    episode_points: Iterable[tuple[float, float]],
-    pad_m: float = 50.0,
-) -> WorldBounds:
-    """Axis-aligned extent covering landmarks *and* episode points, padded.
-
-    Episode targets come from CityNav trajectory annotations and can land
-    outside the landmark footprint; unioning them into the tile extent is
-    what keeps the belief grid from silently clipping the target at
-    scoring time (``eval.world_to_grid``).
-    """
-    xs: list[float] = [o.position[0] for o in objects]
-    ys: list[float] = [o.position[1] for o in objects]
-    for x, y in episode_points:
-        xs.append(float(x))
-        ys.append(float(y))
-    if not xs:
-        return WorldBounds(0.0, 0.0, 500.0, 500.0)
     return WorldBounds(
         x_min=min(xs) - pad_m,
         y_min=min(ys) - pad_m,
@@ -566,20 +521,5 @@ def load_scene(path: Path) -> tuple[list[LabelMask], tuple[int, int]]:
         for i in range(len(labels))
     ]
     return scene, (H, W)
-
-
-# ---------------------------------------------------------------------------
-# CompilerInput builder
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class EpisodeContext:
-    """Bundle returned alongside CompilerInput so the caller can score + plot."""
-
-    episode: CityNavEpisode
-    bounds: WorldBounds
-    cell_size_m: float
-    grid_shape: tuple[int, int]
 
 

@@ -276,6 +276,28 @@ def _fixtures(mods):
         stop_id="s0",
     )
     fx["examiner_bundle"] = ex._render_bundle_user_message(ex_bundle)
+    # ExaminerMemory.cache_view render: the memory snapshot spliced verbatim
+    # into the examiner LLM user message (via ExaminerBundle.cache_view). Pin
+    # both branches with the real renderer: an empty memory (the
+    # ``(no prior stops on this tour)`` literal) and a populated memory folding
+    # one verdict (the ordered per-candidate ``passed=/failed=/unknown=/
+    # last_confidence=`` line, with the ``(current)`` tag on the lead fid).
+    _ex_memory = ex.ExaminerMemory()
+    fx["examiner_cache_view_empty"] = _ex_memory.cache_view()
+    _ex_memory.update_from_verdict(
+        ex.ExaminerVerdict(
+            candidate_fid="fid_001",
+            predicates_passed=["is red"],
+            predicates_failed=["north of plaza"],
+            predicates_unknown=["near a tree"],
+            confidence=0.82,
+        ),
+        required_predicates=["is red", "north of plaza"],
+        step_idx=0,
+    )
+    fx["examiner_cache_view_populated"] = _ex_memory.cache_view(
+        candidate_fid="fid_001"
+    )
     fx["examiner_verdict_commit"] = ex._build_verdict_commit_packet(
         candidate_fid="fid_001", required_predicates=["is red", "north of plaza"]
     )

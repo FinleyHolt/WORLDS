@@ -160,15 +160,6 @@ class SearchLoopConfig:
     # ``SEARCH_DETECTION_CAMERA_ROLL_DEG`` if a configurable mount lands.
     detection_camera_pitch_deg: float = 90.0
     detection_camera_roll_deg: float = 0.0
-    # planner commit predicate (PR2): drone fires a planner-side
-    # descend_and_land when the belief peak has been observed enough
-    # and the drone has dwelt near it without a scout lock. Mirrors the
-    # ViSA-style commit pathway from the lit review.
-    commit_observed_mass_fraction_threshold: float = 0.60
-    commit_dwell_ticks_threshold: int = 20
-    commit_scout_evidence_threshold: int = 2
-    commit_dwell_radius_m: float = 50.0
-    commit_examiner_confidence_threshold: float = 0.7
     # paint + orchestrator
     paint_decay: float = 0.97
     paint_min_alpha: float = 0.2
@@ -325,9 +316,7 @@ class SearchSnapshot:
     last_termination_step: int
     termination_decisions: tuple[dict, ...]
     lock_fired_this_step: bool
-    planned_rollout_xy: tuple[tuple[float, float], ...]
     unresolved_outstanding: tuple[UnresolvedAnchor, ...]
-    commit_diagnostics: dict | None
     # Monotonic counter incremented once per successful compile drain.
     # Lets event-driven consumers (e.g. the planner replan gate) tell
     # "no-op turn" from "fresh intel applied" without diffing engine
@@ -392,7 +381,6 @@ class _State:
     last_intel_text: str | None = None
     thread_history: list[dict] = field(default_factory=list)
     committed_detected_ids: set[str] = field(default_factory=set)
-    planned_rollout_xy: list[tuple[float, float]] = field(default_factory=list)
     locked_detection_id: str | None = None
     confirmed_target_xy: tuple[float, float] | None = None
     lock_step: int | None = None
@@ -402,10 +390,9 @@ class _State:
     # Post-lock state. ``lock_phase`` is None until a lock fires;
     # ``"transit_to_mask"`` while the drone flies toward the locked
     # SAM mask's projected world centroid, with a per-frame visibility
-    # guard; ``"committed_descent"`` once drone XY is inside
-    # ``commit_dwell_radius_m`` of the centroid, after which Z descends
-    # blind. ``committed_descent_xy`` is frozen at lock-fire to the
-    # mask centroid and read-only thereafter.
+    # guard; ``"committed_descent"`` once drone XY reaches the centroid,
+    # after which Z descends blind. ``committed_descent_xy`` is frozen at
+    # lock-fire to the mask centroid and read-only thereafter.
     lock_phase: str | None = None
     committed_descent_xy: tuple[float, float] | None = None
     termination_decisions: list[dict] = field(default_factory=list)
@@ -418,17 +405,6 @@ class _State:
     last_resolved_features: list[dict] = field(default_factory=list)
     # Reset at the start of every ``update_perception`` call.
     lock_fired_this_step: bool = False
-    # Per-frame commit-predicate bookkeeping. dwell_ticks_top_cell counts
-    # consecutive frames the drone has spent within commit_dwell_radius_m
-    # of the current belief peak. observed_mass_observed_fraction is the
-    # cumulative belief mass that has passed under at least one P_d
-    # footprint. Both are used by evaluate_commit_predicate.
-    dwell_ticks_top_cell: int = 0
-    last_top_cell_rc: tuple[int, int] | None = None
-    cumulative_observed_mask: np.ndarray | None = None
-    last_commit_diagnostics: dict | None = None
-    commit_step: int | None = None
-    commit_decision: dict | None = None
     # Monotonic counter; bumped in ``update_compile`` after a compile
     # call returns at least one alive reasoner. Collapsed turns (no
     # alive rids, or compile raised) do not bump it.
@@ -811,7 +787,7 @@ class SearchLoop:
         self._observation_backend = str(observation_backend)
         # Per-block upstream ground datum for the orthographic picker's
         # view-square sizing (citynav_native). ``None`` for backends that
-        # don't need it (the perspective picker ignores it).
+        # don't read it.
         self._ortho_ground_z_m = ortho_ground_z_m
         # World-space tracker (UCMCTrack-core, constant-position). Assigns
         # a stable cross-frame ``track_id`` to per-frame detections so
@@ -832,11 +808,10 @@ class SearchLoop:
         self._state: _State | None = None
         # Re-entrant lock so the runner can submit ``update_compile`` to a
         # worker thread while the main thread keeps calling
-        # ``update_perception`` / ``snapshot`` / commit-predicate methods.
-        # Every public mutator + reader of ``_State`` acquires this lock so
-        # the worker and main thread serialise on shared state without
-        # data races. ``RLock`` because some methods call others (e.g. the
-        # commit-predicate path snapshots inside ``inject_planner_commit``).
+        # ``update_perception`` / ``snapshot``. Every public mutator +
+        # reader of ``_State`` acquires this lock so the worker and main
+        # thread serialise on shared state without data races. ``RLock``
+        # because some locked methods call other locked methods.
         self._lock = threading.RLock()
         # Per-reasoner gate for the parallel compliant-parallel reasoner
         # rounds. Each
@@ -3518,163 +3493,8 @@ class SearchLoop:
                 last_termination_step=s.last_termination_step,
                 termination_decisions=tuple(s.termination_decisions),
                 lock_fired_this_step=s.lock_fired_this_step,
-                planned_rollout_xy=tuple(s.planned_rollout_xy),
                 unresolved_outstanding=tuple(s.unresolved_queue.outstanding()),
-                commit_diagnostics=(
-                    dict(s.last_commit_diagnostics)
-                    if s.last_commit_diagnostics is not None
-                    else None
-                ),
                 compile_seq=s.compile_seq,
-            )
-
-    def set_planned_rollout(self, rollout: list[tuple[float, float]]) -> None:
-        """Stash the planner's most recent multi-hop rollout so the
-        snapshot exposes it (planned-route overlay for tooling)."""
-        with self._lock:
-            self.state.planned_rollout_xy = list(rollout)
-
-    # ------------------------------------------------------------------ #
-    # Commit predicate (PR2): planner-side descend_and_land trigger
-    # ------------------------------------------------------------------ #
-
-    def compute_commit_diagnostics(
-        self,
-        *,
-        step_idx: int,
-        pose_xy: tuple[float, float],
-        bounds_min: tuple[float, float],
-        cell_size_m: float,
-        fov_m: float,
-        scout_evidence_count: int,
-    ) -> dict:
-        """Update per-frame commit diagnostics and return a JSON-safe dict.
-
-        Tracks: dwell_ticks_top_cell (consecutive frames within
-        commit_dwell_radius_m of the current belief peak),
-        observed_mass_fraction (cumulative belief mass under any
-        observed cell), distance_to_belief_peak_m, top_cell_xy,
-        scout_evidence_count.
-        """
-        with self._lock:
-            return self._compute_commit_diagnostics_locked(
-                step_idx=step_idx,
-                pose_xy=pose_xy,
-                bounds_min=bounds_min,
-                cell_size_m=cell_size_m,
-                fov_m=fov_m,
-                scout_evidence_count=scout_evidence_count,
-            )
-
-    def _compute_commit_diagnostics_locked(
-        self,
-        *,
-        step_idx: int,
-        pose_xy: tuple[float, float],
-        bounds_min: tuple[float, float],
-        cell_size_m: float,
-        fov_m: float,
-        scout_evidence_count: int,
-    ) -> dict:
-        s = self.state
-        del step_idx, pose_xy, bounds_min, cell_size_m, fov_m
-        # Belief-grid driven commit diagnostics were tied to the canvas
-        # peak. With the canvas gone, the commit decision flows through
-        # the cross-reasoner judge at tour-end. We still publish
-        # an empty diagnostics dict so the dashboard schema stays
-        # stable.
-        diag = {
-            "dwell_ticks_top_cell": 0,
-            "observed_mass_fraction": 0.0,
-            "distance_to_belief_peak_m": float("nan"),
-            "top_cell_xy": None,
-            "scout_evidence_count": int(scout_evidence_count),
-            "belief_peak_value": 0.0,
-        }
-        s.last_commit_diagnostics = diag
-        return diag
-
-    def evaluate_commit_predicate(self, *, step_idx: int) -> dict | None:
-        """Return a commit decision dict when the planner-side predicate
-        fires, else None.
-
-        Predicate: observed_mass_fraction >= threshold AND dwell_ticks
-        >= threshold AND scout_evidence_count >= threshold AND no scout
-        lock active AND no prior commit fired.
-        """
-        with self._lock:
-            s = self.state
-            if s.confirmed_target_xy is not None:
-                return None  # scout already locked
-            if s.commit_step is not None:
-                return None  # planner already committed
-            diag = s.last_commit_diagnostics
-            if diag is None:
-                return None
-            if diag["observed_mass_fraction"] < float(
-                self._cfg.commit_observed_mass_fraction_threshold
-            ):
-                return None
-            if diag["dwell_ticks_top_cell"] < int(
-                self._cfg.commit_dwell_ticks_threshold
-            ):
-                return None
-            if diag["scout_evidence_count"] < int(
-                self._cfg.commit_scout_evidence_threshold
-            ):
-                return None
-            return {
-                "step": int(step_idx),
-                "trigger_reason": "planner_commit",
-                "target_xy": diag["top_cell_xy"],
-                "diagnostics": dict(diag),
-            }
-
-    def inject_planner_commit(
-        self,
-        *,
-        step_idx: int,
-        target_xy: tuple[float, float],
-        decision: dict,
-    ) -> None:
-        """Inject a planner-side commit, mirroring the scout target_lock
-        path. Sets confirmed_target_xy + lock_step + lock_decision so the
-        episode runner's existing descent path takes over.
-        """
-        with self._lock:
-            s = self.state
-            if s.confirmed_target_xy is not None:
-                return
-            s.confirmed_target_xy = (float(target_xy[0]), float(target_xy[1]))
-            s.lock_step = int(step_idx)
-            s.last_termination_step = int(step_idx)
-            s.lock_fired_this_step = True
-            s.commit_step = int(step_idx)
-            s.commit_decision = dict(decision)
-            s.lock_decision = {
-                "trigger_reason": decision.get("trigger_reason", "planner_commit"),
-                "world_xy": [s.confirmed_target_xy[0], s.confirmed_target_xy[1]],
-                "lock_step": int(step_idx),
-                "diagnostics": decision.get("diagnostics") or {},
-                "examiner": decision.get("examiner"),
-            }
-            s.termination_decisions.append(
-                {
-                    "step": int(step_idx),
-                    "decision": "confirm",
-                    "trigger_reason": decision.get("trigger_reason", "planner_commit"),
-                    "drone_xy": list(s.confirmed_target_xy),
-                    "diagnostics": decision.get("diagnostics") or {},
-                    "examiner": decision.get("examiner"),
-                }
-            )
-            log.info(
-                "PLANNER COMMIT step=%d xy=(%.1f, %.1f) reason=%s diag=%s",
-                int(step_idx),
-                s.confirmed_target_xy[0],
-                s.confirmed_target_xy[1],
-                decision.get("trigger_reason", "planner_commit"),
-                decision.get("diagnostics") or {},
             )
 
     # ------------------------------------------------------------------ #
@@ -4334,10 +4154,10 @@ class SearchLoop:
 
         Two sources only:
 
-        - **Adaptive paint layers** — the scout paints world-XY records
-          via ``ScoutCommit.paint`` (resolved through ``resolve_paint``)
-          and the orchestrator decays/reweights them. They feed the
-          belief at ``alpha * weight``.
+        - **Adaptive paint layers** — the scout appends world-XY paint
+          records (dicts with ``world_xy``/``alpha``/``weight``) to
+          ``state.adaptive_paint_layers`` and the orchestrator
+          decays/reweights them. They feed the belief at ``alpha * weight``.
         - **Scout-committed detections** — when the scout fires
           ``commit_target`` on a SAM mask, that detection's id is added
           to ``state.committed_detected_ids`` and every subsequent frame

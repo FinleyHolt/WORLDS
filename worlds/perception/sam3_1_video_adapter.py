@@ -174,7 +174,7 @@ def _letterbox_to_sam(rgb: np.ndarray) -> tuple[np.ndarray, float, int, int]:
 class Sam3_1VideoConceptsAdapter:
     """Adapter onto the SAM 3.1 image server (stateless ``/segment``).
 
-    Three call surfaces, all stateless image mode:
+    Two call surfaces, all stateless image mode:
 
     - ``detect()`` — single frame. POSTs ``/segment``.
     - ``detect_continuous()`` — single frame, same path as ``detect()``.

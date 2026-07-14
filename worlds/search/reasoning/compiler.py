@@ -694,15 +694,11 @@ def _ingest_union_into_shared_graph(
                     projected_by_concept[concept] = projected
 
     # ---- Phase 2: serial fold (upserts detections into the graph). ----
-    # NOTE: an earlier experiment ran ``dilate_masks_batch`` per concept
-    # in a background thread pool here, so each concept's GPU dilation
-    # could overlap the previous concept's ``edges_for_new_rows``.
-    # Empirically this regressed wall-time on cambridge_block_21 — the
-    # cupy dilation and edge-builder kernels share the GPU stream and
-    # serialise anyway, so pipelining only added Python coordination
-    # overhead and a redundant ``np.stack`` of the per-concept dilated
-    # masks. The dilation runs inline inside ``upsert_detected_batch``
-    # instead.
+    # The per-concept GPU dilation runs inline inside
+    # ``upsert_detected_batch``. The cupy dilation and edge-builder kernels
+    # share the GPU stream and serialise anyway, so folding concepts
+    # serially here avoids Python coordination overhead with no throughput
+    # loss.
     for concept in concepts:
         projected = projected_by_concept.get(concept)
         t_fold0 = time.monotonic()

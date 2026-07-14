@@ -53,40 +53,15 @@ def _dilate_stack_g(stack_g):
 
 def dilate_masks_batch_g(masks_u8_3d: np.ndarray):
     """Device-output dilation. Takes ``(K, H, W) uint8`` host (or device)
-    array and returns a ``(K, H, W) bool`` cupy array. Skips the D2H
-    download that ``dilate_masks_batch`` does so the caller can pack
-    directly from the device dilated stack.
+    array and returns a ``(K, H, W) bool`` cupy array. Returns the device
+    stack directly (no D2H download), so the caller can pack straight from
+    the on-device dilated masks.
     """
     import worlds.sws.graph.edge_ops  # noqa: F401 - GPU probe
     import cupy as cp
 
     stack_g = cp.asarray(masks_u8_3d).astype(cp.bool_)
     return _dilate_stack_g(stack_g)
-
-
-def dilate_masks_batch(masks: list[np.ndarray]) -> list[np.ndarray]:
-    """Apply 3x3 binary dilation to a list of (H, W) bool masks.
-
-    Convenience wrapper around :func:`dilate_masks_batch_g` that
-    materialises the result back to a host list. Hot-path callers in the
-    runtime upsert prefer the device-output variant directly (saves the
-    D2H download + the K-row Python copy back into a 3D uint8 buffer).
-    """
-    if not masks:
-        return []
-    H, W = masks[0].shape
-    stack = np.empty((len(masks), H, W), dtype=bool)
-    for i, m in enumerate(masks):
-        stack[i] = m.astype(bool, copy=False)
-
-    import cupy as cp
-
-    stack_g = cp.asarray(stack)
-    out_g = _dilate_stack_g(stack_g)
-    out = cp.asnumpy(out_g)
-    del stack_g, out_g
-    cp.get_default_memory_pool().free_all_blocks()
-    return [out[i] for i in range(out.shape[0])]
 
 
 class MaskCache:
@@ -345,10 +320,9 @@ class MaskCache:
         bit-identical device mirror. Idempotent: a no-op when nothing is
         resident.
 
-        Used by the resident ingest server so that only the session
-        whose ingest is currently running under the GPU lock holds
-        device memory; idle sessions sit host-resident and VRAM stays
-        flat at any worker count.
+        Dropping the device mirror lets an idle cache sit host-resident
+        so its VRAM returns to the driver; the host buffers remain the
+        source of truth and the mirror is rebuilt on demand.
         """
         if self._M_buf_g is None:
             return
@@ -553,7 +527,7 @@ class MaskCache:
           - ``fids``: K node ids, idempotent on duplicates (skipped).
           - ``masks_stack``: (K, H, W) bool array.
           - ``dilated_stack``: (K, H, W) bool array, output of
-            :func:`dilate_masks_batch`.
+            :func:`dilate_masks_batch_g`.
           - ``centroids_arr``: (K, 2) float32.
           - ``cell_counts_arr``: (K,) int64.
         """

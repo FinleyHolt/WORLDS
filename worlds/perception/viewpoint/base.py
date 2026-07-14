@@ -25,41 +25,45 @@ class ViewpointRequest:
 
     Built by the caller (``tour_synth._pick_observation_pose``) from
     one ``Observation`` plus the resolver context. The dispatcher
-    routes by ``backend``; each picker reads whichever fields it
-    needs and ignores the rest.
+    routes by ``backend``; the picker reads whichever fields it needs
+    and ignores the rest.
+
+    Several fields (``view_intent``, ``view_face``, ``view_from_fid``,
+    ``sensor``) are carried in the request contract but have no
+    consumer in the shipped ``OrthographicPicker`` -- it uses only the
+    target centroid, bounds, cell size, and altitude hint. They are
+    populated so the request stays a full, backend-agnostic record.
 
     Fields:
         target_fid: cityref id of the target feature.
-        target_xy: world (x, y) centroid of the target (orthographic
-            picker uses this directly; perspective picker re-derives
-            it from ``features[target_fid]``).
+        target_xy: world (x, y) centroid of the target; the
+            orthographic picker uses this directly.
         features: per-class feature dict (CityRefer schema) from the
-            runtime ObjectGraph; consumed by the perspective picker
-            to build the voxel grid.
+            runtime ObjectGraph. Carried in the request; the
+            orthographic picker does not read it.
         bounds: (x_min, y_min, x_max, y_max) world bounds of the tile.
         cell_size_m: tile grid cell size in metres.
         height_map: optional (H, W) prebake heightmap. Determines
             ``grid_shape`` when present.
-        view_intent: "top_down" / "side" / "any" — the perspective
-            picker maps this onto a Johnson-pixel task; ortho ignores.
+        view_intent: "top_down" / "side" / "any" — carried in the
+            request; the orthographic picker ignores it.
         view_face: "north" / "south" / "east" / "west" / "principal"
-            / "any" — perspective picker may consult; ortho ignores.
+            / "any" — carried in the request; the orthographic picker
+            ignores it.
         view_from_fid: optional reference fid for "look at X from Y"
-            spatial-relation observations; perspective picker uses;
-            ortho ignores.
-        sensor: resolved SensorSpec (perspective picker uses HFOV /
-            VFOV / mount pitch). ``None`` for backends whose runtime
-            never reads a sensor (e.g. citynav_native).
+            spatial-relation observations; carried in the request, the
+            orthographic picker ignores it.
+        sensor: resolved SensorSpec. ``None`` for backends whose
+            runtime never reads a sensor (e.g. citynav_native); the
+            orthographic picker ignores it in any case.
         altitude_hint_m: the per-episode in-band altitude the runtime
-            will be flying at. Orthographic picker outputs this
-            verbatim; perspective picker may use it as the initial
-            ``altitude_m`` for the multi-altitude lift loop (tour_synth
-            passes 80 m via ``picker_knobs['altitude_m']``).
+            will be flying at. The orthographic picker outputs this
+            verbatim.
         backend: observation backend string the runtime will use to
             crop frames at flight time. Dispatch key.
-        picker_knobs: opaque per-backend tuning bag. Today this is
-            the ``voxel_picker_*`` block from ``TourSynthesizerConfig``
-            consumed by the perspective picker; ortho ignores.
+        picker_knobs: opaque per-backend tuning bag (the
+            ``voxel_picker_*`` block from ``TourSynthesizerConfig``).
+            Carried in the request; the orthographic picker ignores it.
     """
 
     target_fid: str
@@ -81,20 +85,18 @@ class ViewpointRequest:
 class ViewpointResult:
     """One picker's verdict for one ``ViewpointRequest``.
 
-    ``diag`` is opaque per-backend. The perspective picker stamps the
-    existing keys (``score, target_score, view_from_score,
-    composition_score, target_hit_pixels, view_from_hit_pixels,
-    component_diag, task, source``) so the SPA / ``tour.json`` /
-    audit contract holds. The orthographic picker stamps a small
-    payload with ``source = "orthographic_centroid"`` and the
-    altitude / xy it picked.
+    ``diag`` is opaque per-backend. The shipped orthographic picker
+    stamps a small payload with ``source = "orthographic_centroid"``
+    and the altitude / xy it picked. The ``diag`` dict stays untyped
+    so a future backend can stamp a richer key set without changing
+    this dataclass.
 
     Gimbal aiming is intentionally NOT a field on this dataclass.
     Per-anchor gimbal pose is computed by
     ``tour_synth._attach_gimbal_to_stops`` after pose selection;
     that step is backend-aware (skips under ``citynav_native``).
-    Keeping the result a single non-union type avoids leaking
-    perspective-only fields into the schema.
+    Keeping the result a single non-union type keeps the schema
+    stable across backends.
     """
 
     pose_xy: tuple[float, float]

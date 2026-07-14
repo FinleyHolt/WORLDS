@@ -1,7 +1,7 @@
 """RobotPose: the drone's world-frame state at compile time.
 
 Carried on ``CompilerInput.robot_pose`` and threaded through to the
-``ExtendedExecutor`` so view-relative transforms (left/right/front/behind)
+compiler so view-relative transforms (left/right/front/behind)
 can resolve their direction at query time.
 
 Convention matches ``worlds.sws.geometry``:

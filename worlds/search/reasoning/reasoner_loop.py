@@ -99,6 +99,40 @@ _VIEW_SPEC_SENTINEL: dict[str, _Any] = {
     "range_hint_m": 0.0,
 }
 
+# LLM-visible mid-mission follow-on operator-intel turn. Built on a live
+# path (the compiler forwards ``delta_intel`` here); ``{delta_intel}`` is
+# the only interpolated field. Kept as a module-level constant so the
+# static prose is frozen wholesale by the prompt-freeze guard (T1).
+_FOLLOW_ON_INTEL_TEMPLATE = (
+    "FOLLOW-ON OPERATOR INTEL (new report, mid-mission):\n"
+    "{delta_intel}\n\n"
+    "This is an update to the same search, not a new mission. "
+    "Fold it into what you already established. Re-query the "
+    "world-state graph as needed (it now carries anything seen "
+    "in flight), resolve what this clarifies, answer or revise "
+    "the questions you raised earlier, and raise new ones if the "
+    "update demands them. You will then re-commit a tour plan "
+    "covering the updated belief."
+)
+
+# LLM-visible duplicate-dispatch repair explanation. Rendered verbatim
+# into the ``protocol-shape`` repair template (no interpolation); the
+# per-event ``body`` produced by ``_format_dup_event`` is appended after
+# it. Kept as a module-level constant so the static prose is frozen
+# wholesale by the prompt-freeze guard (T1), the same way the follow-on
+# intel turn above is pinned.
+_DUP_DISPATCH_EXPLANATION_HEAD = (
+    "You re-issued tool call(s) you already executed this stage "
+    "with identical arguments. The cached result is shown below; "
+    "you already have this information. Read the cached result, "
+    "act on what it tells you (call ``done_querying`` and commit "
+    "the tour plan with the feature_id you found, or declare the "
+    "binding unresolved if the result is empty), or move to a "
+    "different query (different feature_id, different concept, "
+    "different anchor). Do not re-issue the same call.\n\n"
+    "Duplicate calls and their cached results:\n"
+)
+
 
 def _normalise_view_spec(
     raw: _Any,
@@ -1515,17 +1549,7 @@ def _dispatch_reasoner_tool_calls(
         # byte-identical re-issues because the model never recognised
         # it had the answer.
         body = "\n".join(dup_details) if dup_details else ""
-        explanation = (
-            "You re-issued tool call(s) you already executed this stage "
-            "with identical arguments. The cached result is shown below; "
-            "you already have this information. Read the cached result, "
-            "act on what it tells you (call ``done_querying`` and commit "
-            "the tour plan with the feature_id you found, or declare the "
-            "binding unresolved if the result is empty), or move to a "
-            "different query (different feature_id, different concept, "
-            "different anchor). Do not re-issue the same call.\n\n"
-            "Duplicate calls and their cached results:\n" + body
-        )
+        explanation = _DUP_DISPATCH_EXPLANATION_HEAD + body
         findings = [
             RepairFinding(
                 kind="duplicate_dispatch",
@@ -1610,15 +1634,7 @@ def run_stages_2_3(
 
         if delta_intel and delta_intel.strip():
             reasoner.append_user(
-                "FOLLOW-ON OPERATOR INTEL (new report, mid-mission):\n"
-                f"{delta_intel.strip()}\n\n"
-                "This is an update to the same search, not a new mission. "
-                "Fold it into what you already established. Re-query the "
-                "world-state graph as needed (it now carries anything seen "
-                "in flight), resolve what this clarifies, answer or revise "
-                "the questions you raised earlier, and raise new ones if the "
-                "update demands them. You will then re-commit a tour plan "
-                "covering the updated belief."
+                _FOLLOW_ON_INTEL_TEMPLATE.format(delta_intel=delta_intel.strip())
             )
             transcript.append(
                 {

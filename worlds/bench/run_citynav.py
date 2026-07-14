@@ -11,8 +11,10 @@ Per episode:
      Phase D calls the tour-end judge to commit a target.
   3. ``_synthesize_compliant_trajectory`` replays the immutable tour +
      committed transit as a discrete 6-action flight under the CityNav
-     ~100-action budget, yielding the submittable trajectory and
-     ``pred_xy`` (the drone's stop pose) that eval.py scores.
+     ~100-action budget, yielding the submittable trajectory (the drone's
+     stop pose ``final_pos_xy``, scored as the ``pos_to_goal`` family) and
+     the committed predicted goal ``pred_xy`` (``snap.confirmed_target_xy``,
+     scored as the ``pred_to_goal`` family) that eval.py scores.
 
 Prereqs: CityNav data fetched + baked (scripts/fetch_upstream.sh +
 scripts/bake_data.sh), an OpenAI-compatible vision LLM endpoint, and the

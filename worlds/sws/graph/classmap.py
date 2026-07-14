@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import logging
-from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
@@ -184,14 +183,6 @@ def load_classmap(
         )
     bounds = _bounds_from_meta(tile_stem)
     return _build_classmap_from_ply(tile_stem, raw_ply_path, bounds)
-
-
-@lru_cache(maxsize=8)
-def load_classmap_cached(tile_stem: str) -> dict:
-    """Process-local cache around the disk load. Keyed on the stem string
-    so a long-running episode hits the same dict every frame instead of
-    re-decoding the npz."""
-    return load_classmap(tile_stem)
 
 
 def voxelize_prebake(
