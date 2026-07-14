@@ -331,9 +331,7 @@ class SearchSnapshot:
 # the EMA weight on the held attribution's accumulated score
 # (accumulated_score <- α * accumulated_score + (1 - α) * frame_score).
 # Frozen reproduction values (see ARCHITECTURE §5 "Frozen numbers"); do not
-# change them for paper-comparable runs. The JSONL audit
-# (attribution_changes.jsonl + match_scores.jsonl) carries every decision so any
-# re-tuning can be evaluated against labelled ground truth without re-instrumenting.
+# change them for paper-comparable runs.
 _ATTRIBUTION_DELTA: float = 0.2
 _ATTRIBUTION_K: int = 3
 _ATTRIBUTION_ALPHA: float = 0.7
@@ -941,6 +939,10 @@ class SearchLoop:
         """Thread-safe public wrapper for :meth:`_world_xy_for_node_locked`."""
         with self._lock:
             return self._world_xy_for_node_locked(target_fid)
+
+    # ------------------------------------------------------------------ #
+    # Arrival judging & commit (preflight choice, judge_tour_end, commit paths)
+    # ------------------------------------------------------------------ #
 
     def _forced_preflight_choice(
         self,
@@ -2456,6 +2458,10 @@ class SearchLoop:
             }
         return snapshot
 
+    # ------------------------------------------------------------------ #
+    # Arrival verification & at-stop orchestration (advance_at_stop pipeline)
+    # ------------------------------------------------------------------ #
+
     def _run_cross_pollination_sweep(
         self,
         *,
@@ -2922,6 +2928,10 @@ class SearchLoop:
             )
             crops.append((label, jpeg))
         return crops
+
+    # ------------------------------------------------------------------ #
+    # Per-stop advance: prep -> reasoner -> finalize
+    # ------------------------------------------------------------------ #
 
     def advance_at_stop(
         self,
@@ -3815,30 +3825,6 @@ class SearchLoop:
 
         return upsert_ids, evidence_by_idx, step_detections
 
-    @staticmethod
-    def _flight_episode_dir() -> Path | None:
-        """Resolve the per-episode live dir from ``SEARCH_FLIGHT_EPISODE_DIR``.
-
-        Opt-in debugging hook: set the env var to an existing directory
-        to have the engine's per-frame attribution audit writers
-        (``match_scores.jsonl`` / ``attribution_changes.jsonl``) land
-        there. Unset (the default), the writers no-op.
-        """
-        wd = os.environ.get("SEARCH_FLIGHT_EPISODE_DIR")
-        if not wd:
-            return None
-        p = Path(wd)
-        return p if p.is_dir() else None
-
-    @staticmethod
-    def _append_jsonl(path: Path, record: dict) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(record, default=_json_safe) + "\n")
-        except OSError:
-            pass
-
     def _apply_attribution_lifecycle(
         self,
         *,
@@ -3866,7 +3852,6 @@ class SearchLoop:
         from worlds.sws.graph import revoke_track_contribution
 
         s = self.state
-        ep_dir = self._flight_episode_dir()
 
         for track_id, rec in dedup_sidecar.items():
             if not isinstance(rec, dict):
@@ -3895,8 +3880,6 @@ class SearchLoop:
                 top1_passed = False
 
             prev = s._track_attribution.get(track_id)
-            decision: str
-            revoked: list[str] = []
 
             # Lifecycle branches decouple the per-frame fold gate from the
             # commitment decision:
@@ -3923,26 +3906,22 @@ class SearchLoop:
                         accumulated_score=match_score or top1_score,
                         frames_held=1,
                     )
-                    decision = "fresh"
                 else:
-                    # No prior commitment, no candidate cleared the gate
-                    # this frame either. Skip the audit row to keep the
-                    # signal-to-noise ratio of match_scores.jsonl up
-                    # without losing real lifecycle events.
+                    # No prior commitment, and no candidate cleared the
+                    # gate this frame either: nothing to commit.
                     continue
             elif top1 is None:
                 # Truly absent: matcher returned no candidates for this
                 # track this frame (z-gap filtered all of them out, or
                 # the voxel set was empty). Revoke the held commitment
                 # from the prebake's ledger.
-                revoked = revoke_track_contribution(
+                revoke_track_contribution(
                     s.runtime_graph,
                     track_id,
                     only_fids=[prev.matched_fid],
                 )
                 self._clear_matched_prebake_stamp_for_track(track_id)
                 s._track_attribution.pop(track_id, None)
-                decision = "detach"
             elif top1_fid == prev.matched_fid:
                 if top1_passed:
                     new_acc = (
@@ -3958,7 +3937,6 @@ class SearchLoop:
                         competitor_streak=0,
                         competitor_accumulated=0.0,
                     )
-                    decision = "strengthen"
                 else:
                     # Same prebake is still #1 by geometric overlap, but
                     # the per-frame gate just barely missed. Hold the
@@ -3974,7 +3952,6 @@ class SearchLoop:
                         competitor_streak=0,
                         competitor_accumulated=0.0,
                     )
-                    decision = "hold_subgate"
             else:
                 margin = top1_score - prev.accumulated_score
                 if margin > _ATTRIBUTION_DELTA and top1_passed:
@@ -3988,7 +3965,7 @@ class SearchLoop:
                         new_streak = 1
                         new_comp_acc = top1_score
                     if new_streak >= _ATTRIBUTION_K:
-                        revoked = revoke_track_contribution(
+                        revoke_track_contribution(
                             s.runtime_graph,
                             track_id,
                             only_fids=[prev.matched_fid],
@@ -3999,7 +3976,6 @@ class SearchLoop:
                             accumulated_score=new_comp_acc,
                             frames_held=1,
                         )
-                        decision = "switch"
                     else:
                         s._track_attribution[track_id] = AttributionState(
                             matched_fid=prev.matched_fid,
@@ -4010,7 +3986,6 @@ class SearchLoop:
                             competitor_streak=new_streak,
                             competitor_accumulated=new_comp_acc,
                         )
-                        decision = "contradicted"
                 else:
                     # Competitor is #1 this frame but either the margin
                     # isn't decisive or the competitor itself didn't pass
@@ -4023,68 +3998,6 @@ class SearchLoop:
                         competitor_fid=None,
                         competitor_streak=0,
                         competitor_accumulated=0.0,
-                    )
-                    decision = "hold_competitor"
-
-            cur_state = s._track_attribution.get(track_id)
-
-            if ep_dir is not None:
-                self._append_jsonl(
-                    ep_dir / "match_scores.jsonl",
-                    {
-                        "step": int(step),
-                        "ts": float(now),
-                        "track_id": str(track_id),
-                        "decision": decision,
-                        "primary_fid": primary,
-                        "match_score": match_score,
-                        "matched_fid": (
-                            cur_state.matched_fid if cur_state is not None else None
-                        ),
-                        "accumulated_score": (
-                            cur_state.accumulated_score
-                            if cur_state is not None
-                            else 0.0
-                        ),
-                        "frames_held": (
-                            cur_state.frames_held if cur_state is not None else 0
-                        ),
-                        "competitor_fid": (
-                            cur_state.competitor_fid if cur_state is not None else None
-                        ),
-                        "competitor_streak": (
-                            cur_state.competitor_streak if cur_state is not None else 0
-                        ),
-                        "top3": top3,
-                    },
-                )
-                if decision in {"fresh", "switch", "detach"}:
-                    self._append_jsonl(
-                        ep_dir / "attribution_changes.jsonl",
-                        {
-                            "step": int(step),
-                            "ts": float(now),
-                            "track_id": str(track_id),
-                            "decision": decision,
-                            "old_matched_fid": (
-                                prev.matched_fid if prev is not None else None
-                            ),
-                            "new_matched_fid": (
-                                cur_state.matched_fid if cur_state is not None else None
-                            ),
-                            "revoked_from": revoked,
-                            "primary_fid": primary,
-                            "top1_fid": top1_fid,
-                            "top1_score": top1_score,
-                            "accumulated_score": (
-                                cur_state.accumulated_score
-                                if cur_state is not None
-                                else 0.0
-                            ),
-                            "frames_held": (
-                                prev.frames_held if prev is not None else 0
-                            ),
-                        },
                     )
 
     def _clear_matched_prebake_stamp_for_track(self, track_id: str) -> None:

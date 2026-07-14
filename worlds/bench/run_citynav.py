@@ -2358,7 +2358,9 @@ def _build_provisional_rec(
 
 
 
-
+# ---------------------------------------------------------------------------
+# Per-episode driver (_run_episode)
+# ---------------------------------------------------------------------------
 
 
 def _run_episode(
@@ -2460,29 +2462,6 @@ def _run_episode(
             )
 
     start_xy = episode.start_xy
-    if os.environ.get("CITYNAV_START_CENTER") == "1":
-        start_xy = (
-            0.5 * (float(assets.bounds.x_min) + float(assets.bounds.x_max)),
-            0.5 * (float(assets.bounds.y_min) + float(assets.bounds.y_max)),
-        )
-    # CITYNAV_START_XY="X,Y" overrides spawn for fast iteration on the
-    # in-flight loop (skip 200 m of dead transit). Wins over
-    # CITYNAV_START_CENTER and over the episode's canonical start.
-    raw_start = os.environ.get("CITYNAV_START_XY", "").strip()
-    if raw_start:
-        try:
-            sx, sy = (float(t.strip()) for t in raw_start.split(","))
-            start_xy = (sx, sy)
-            log.info(
-                "CITYNAV_START_XY override: spawn at (%.1f, %.1f) "
-                "(episode default was (%.1f, %.1f))",
-                sx,
-                sy,
-                episode.start_xy[0],
-                episode.start_xy[1],
-            )
-        except ValueError:
-            log.warning("CITYNAV_START_XY=%r is not 'X,Y'; ignoring", raw_start)
     # Start altitude. ``cfg.altitude_m`` is the pre-band default; the
     # byte-faithful citynav_native profile below samples the upstream
     # 100-150 m band (paper SS3.2) per episode, deterministic (seeded by

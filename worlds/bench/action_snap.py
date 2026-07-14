@@ -65,7 +65,7 @@ def _bearing_deg(from_xy: tuple[float, float], to_xy: tuple[float, float]) -> fl
     return math.degrees(math.atan2(dx, dy))
 
 
-def _apply(pose: Pose, action: CityNavAction) -> Pose:
+def apply_action(pose: Pose, action: CityNavAction) -> Pose:
     """Advance a pose by one CityNav action."""
     if action is CityNavAction.STOP:
         return pose
@@ -97,11 +97,6 @@ def _apply(pose: Pose, action: CityNavAction) -> Pose:
     )
 
 
-def apply_action(pose: Pose, action: CityNavAction) -> Pose:
-    """Public re-export of ``_apply`` so the benchmark loop can advance."""
-    return _apply(pose, action)
-
-
 def snap_to_actions(
     start: Pose,
     end: Pose,
@@ -126,7 +121,7 @@ def snap_to_actions(
         if len(actions) >= max_actions:
             return False
         actions.append(action)
-        pose = _apply(pose, action)
+        pose = apply_action(pose, action)
         return True
 
     target_xy = (end.x, end.y)

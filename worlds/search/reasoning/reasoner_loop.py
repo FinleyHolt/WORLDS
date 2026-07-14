@@ -134,6 +134,11 @@ _DUP_DISPATCH_EXPLANATION_HEAD = (
 )
 
 
+# ---------------------------------------------------------------------------
+# Shared reasoner scaffolding -- arg coercion, question-tree validation,
+# observation-payload cleaning, dispatch/tool-history bookkeeping
+# (feeds all three stages below)
+# ---------------------------------------------------------------------------
 def _normalise_view_spec(
     raw: _Any,
     *,
@@ -1246,6 +1251,9 @@ def _expected_anchor_names(plan: dict) -> list[str]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Stage 1 -- Interpret (one-shot structured plan)
+# ---------------------------------------------------------------------------
 def run_stage1(
     *,
     instruction: str,
@@ -1564,6 +1572,9 @@ def _dispatch_reasoner_tool_calls(
     return events, duplicates  # type: ignore[return-value]
 
 
+# ---------------------------------------------------------------------------
+# Stages 2-3 -- Ground & Ask (query loop -> receipt commit -> render spec)
+# ---------------------------------------------------------------------------
 def run_stages_2_3(
     stage1: Stage1Output,
     *,

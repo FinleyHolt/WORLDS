@@ -1465,6 +1465,9 @@ def dedup_and_aggregate(
     return stops
 
 
+# ---------------------------------------------------------------------------
+# Stop ordering -- Hamiltonian path under straight-line distance
+# ---------------------------------------------------------------------------
 def _build_time_matrix(
     *,
     stops: list[TourStop],
@@ -1689,6 +1692,9 @@ def _validate_cell_size(
         )
 
 
+# ---------------------------------------------------------------------------
+# Top-level entry: synthesize_tour
+# ---------------------------------------------------------------------------
 def synthesize_tour(
     *,
     plans: list[ReasonerPlan],
