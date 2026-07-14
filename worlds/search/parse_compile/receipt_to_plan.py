@@ -1,13 +1,14 @@
 """Bridge from Stage 2 receipts to tour-synth ``ReasonerPlan``.
 
-The current architecture has Stage 2 reasoners emit a
-``submit_tour_plan`` tool call directly. When the reasoner's receipt is
-all that is available (resumed runs that predate the cut-over, or a
-catastrophic structured-output failure), this adapter builds an
-equivalent observation list from the receipt's resolved bindings so
-the tour synthesizer still has real input. The deterministic resolver
-picks poses downstream from each emitted ``Observation``; this
-adapter does not author poses.
+Stage 2 reasoners emit a ``submit_tour_plan`` tool call directly, and
+``plans_from_tour_plans`` turns that structured output into
+``ReasonerPlan`` objects. When a finalized reasoner carries no
+structured tour-plan output (a catastrophic structured-output
+failure), ``plans_from_finalized`` falls back to this adapter, which
+builds an equivalent observation list from the receipt's resolved
+bindings so the tour synthesizer still has real input. The
+deterministic resolver picks poses downstream from each emitted
+``Observation``; this adapter does not author poses.
 
 Per-binding semantics:
 
@@ -52,7 +53,7 @@ ANCHOR_PRIORITY_SCALE: float = 0.4
 
 
 # View intent / face / anchor cues are LLM-populated when the reasoner
-# emits ``submit_tour_plan`` directly. The legacy receipt-only
+# emits ``submit_tour_plan`` directly. The receipt-only fallback
 # adapter (used when the reasoner's tour-plan output is missing) leaves
 # the directional fields at their dataclass defaults ("any" / None);
 # the deterministic resolver downstream picks a centroid-aligned
@@ -222,8 +223,8 @@ def receipt_to_plan(
             seen_q.add(key)
             questions.append(norm)
 
-    # Build a flat per-(question, fid) Question forest. The legacy
-    # receipt path has no real composition structure, so every leaf is
+    # Build a flat per-(question, fid) Question forest. The receipt
+    # fallback path has no real composition structure, so every leaf is
     # its own root. Leaf ids are namespaced by reasoner so they stay
     # globally unique once the runtime stitches plans together.
     prefix = f"r{int(h_index)}::"

@@ -50,8 +50,6 @@ import httpx
 from worlds.search.parse_compile.repair import (
     RepairFinding,
     RepairPolicy,
-    log_repair_event,
-    record_repair_transcript,
     render_repair_message,
 )
 
@@ -745,7 +743,6 @@ _STOP_RECORD_EVIDENCE_POLICY = RepairPolicy(
     site="stop_record_evidence",
     max_attempts=1,
     template="by-finding",
-    transcript_kind="stop_round_terminal",
 )
 
 # Stage 2a tool-loop policies. The outer ``while stage2_tool_turns <
@@ -756,60 +753,38 @@ _STAGE2A_DUP_DISPATCH_POLICY = RepairPolicy(
     site="stage2a_dup_dispatch",
     max_attempts=1,
     template="protocol-shape",
-    transcript_kind="stage2a_dup_dispatch",
 )
 _STAGE2A_NUDGE_POLICY = RepairPolicy(
     site="stage2a_nudge",
     max_attempts=1,
     template="protocol-shape",
-    transcript_kind="stage2a_nudge",
 )
 _STAGE2A_EMPTY_POLICY = RepairPolicy(
     site="stage2a_empty",
     max_attempts=1,
     template="empty-turn",
-    transcript_kind="stage2a_empty",
 )
 _STAGE2A_PROSE_POLICY = RepairPolicy(
     site="stage2a_prose",
     max_attempts=1,
     template="protocol-shape",
-    transcript_kind="stage2a_prose",
 )
 _STAGE2A_INVALID_TOOL_POLICY = RepairPolicy(
     site="stage2a_invalid_tool",
     max_attempts=1,
     template="protocol-shape",
-    transcript_kind="stage2a_invalid_tool",
 )
 
 
 def _commit_stage2a_repair(
     *,
     reasoner: Reasoner,
-    transcript: list[dict] | None,
-    rid_tag: str,
     policy: RepairPolicy,
     findings: list[RepairFinding],
-    attempt: int,
 ) -> None:
     """Stage 2a sites all share the same shape: render template, append
-    to reasoner, write transcript event, log warning.
+    to reasoner.
     """
-    record_repair_transcript(
-        transcript=transcript,
-        policy=policy,
-        attempt=attempt,
-        findings=findings,
-        cap_reached=False,
-    )
-    log_repair_event(
-        rid_tag=rid_tag,
-        policy=policy,
-        attempt=attempt,
-        findings=findings,
-        cap_reached=False,
-    )
     reasoner.append_repair(render_repair_message(policy=policy, findings=findings))
 
 
@@ -817,31 +792,14 @@ def _commit_record_evidence_repair(
     *,
     reasoner: Reasoner,
     revoked_id: str,
-    transcript: list[dict] | None,
-    rid_tag: str,
     findings: list[RepairFinding],
-    turn_idx: int,
 ) -> None:
-    """Revoke the demoted record_evidence pair, log + transcript the
-    repair, append the [Repair] turn. Symmetric across the
-    ``missing_leader_or_rationale`` and ``leader_invalid`` branches.
+    """Revoke the demoted record_evidence pair, append the [Repair] turn.
+    Symmetric across the ``missing_leader_or_rationale`` and
+    ``leader_invalid`` branches.
     """
     if revoked_id:
         reasoner.revoke_last_tool_call(revoked_id)
-    record_repair_transcript(
-        transcript=transcript,
-        policy=_STOP_RECORD_EVIDENCE_POLICY,
-        attempt=turn_idx + 1,
-        findings=findings,
-        cap_reached=False,
-    )
-    log_repair_event(
-        rid_tag=rid_tag,
-        policy=_STOP_RECORD_EVIDENCE_POLICY,
-        attempt=turn_idx + 1,
-        findings=findings,
-        cap_reached=False,
-    )
     reasoner.append_repair(
         render_repair_message(policy=_STOP_RECORD_EVIDENCE_POLICY, findings=findings)
     )
@@ -1625,17 +1583,6 @@ def _dispatch_reasoner_tool_calls(
                 explanation=explanation,
             )
         ]
-        # _dispatch_reasoner_tool_calls is shared across Stage 2a and the
-        # per-stop reasoner round; the rid_tag is not threaded in. Log
-        # with the unified shape so the bench scrapers see this site
-        # fire even without a transcript context.
-        log_repair_event(
-            rid_tag="",
-            policy=_STAGE2A_DUP_DISPATCH_POLICY,
-            attempt=int(duplicates) or 1,
-            findings=findings,
-            cap_reached=False,
-        )
         reasoner.append_repair(
             render_repair_message(
                 policy=_STAGE2A_DUP_DISPATCH_POLICY, findings=findings
@@ -1858,11 +1805,8 @@ def run_stages_2_3(
                     ]
                     _commit_stage2a_repair(
                         reasoner=reasoner,
-                        transcript=transcript,
-                        rid_tag=rid_tag,
                         policy=_STAGE2A_NUDGE_POLICY,
                         findings=nudge_findings,
-                        attempt=stage2_tool_turns,
                     )
                     nudged = True
                 continue
@@ -1899,11 +1843,8 @@ def run_stages_2_3(
                 ]
                 _commit_stage2a_repair(
                     reasoner=reasoner,
-                    transcript=transcript,
-                    rid_tag=rid_tag,
                     policy=_STAGE2A_EMPTY_POLICY,
                     findings=empty_findings,
-                    attempt=empty_response_count,
                 )
                 if empty_response_count >= MAX_EMPTY_RESPONSES:
                     raise ReasonerDropped("stage2_no_progress")
@@ -1937,11 +1878,8 @@ def run_stages_2_3(
                 ]
                 _commit_stage2a_repair(
                     reasoner=reasoner,
-                    transcript=transcript,
-                    rid_tag=rid_tag,
                     policy=_STAGE2A_PROSE_POLICY,
                     findings=prose_findings,
-                    attempt=stage2_tool_turns + 1,
                 )
                 continue
 
@@ -1957,11 +1895,8 @@ def run_stages_2_3(
             ]
             _commit_stage2a_repair(
                 reasoner=reasoner,
-                transcript=transcript,
-                rid_tag=rid_tag,
                 policy=_STAGE2A_INVALID_TOOL_POLICY,
                 findings=invalid_findings,
-                attempt=stage2_tool_turns + 1,
             )
 
         # --------------------------------------------------------------
@@ -2130,22 +2065,6 @@ def run_stages_2_3(
                     # before dropping the reasoner.
                     max_attempts=MAX_STAGE2B_GROUNDING_REPAIR,
                     template="by-finding",
-                    transcript_kind="stage2b_grounding_repair",
-                )
-                cap_reached = stage2b_grounding_repair >= MAX_STAGE2B_GROUNDING_REPAIR
-                record_repair_transcript(
-                    transcript=transcript,
-                    policy=_stage2b_grounding_policy,
-                    attempt=stage2b_grounding_repair,
-                    findings=findings,
-                    cap_reached=cap_reached,
-                )
-                log_repair_event(
-                    rid_tag=rid_tag,
-                    policy=_stage2b_grounding_policy,
-                    attempt=stage2b_grounding_repair,
-                    findings=findings,
-                    cap_reached=cap_reached,
                 )
                 message = render_repair_message(
                     policy=_stage2b_grounding_policy, findings=findings
@@ -2749,10 +2668,7 @@ def advance_reasoner_one_round(
                     _commit_record_evidence_repair(
                         reasoner=reasoner,
                         revoked_id=revoked_id,
-                        transcript=transcript,
-                        rid_tag=rid_tag,
                         findings=findings,
-                        turn_idx=turn_idx,
                     )
                     captured["terminal"] = None
                     captured["args"] = None
@@ -2793,10 +2709,7 @@ def advance_reasoner_one_round(
                     _commit_record_evidence_repair(
                         reasoner=reasoner,
                         revoked_id=revoked_id,
-                        transcript=transcript,
-                        rid_tag=rid_tag,
                         findings=findings,
-                        turn_idx=turn_idx,
                     )
                     # Retry within the same stop. The outer
                     # ``max_tool_turns`` loop owns the retry budget.
@@ -2882,21 +2795,6 @@ def advance_reasoner_one_round(
             # reasoner out of <think> before yielding the stop.
             max_attempts=MAX_ROUND_EMPTY,
             template="empty-turn",
-            transcript_kind="stop_round_empty",
-        )
-        record_repair_transcript(
-            transcript=transcript,
-            policy=_stop_empty_policy,
-            attempt=empty_turns,
-            findings=findings,
-            cap_reached=cap_reached,
-        )
-        log_repair_event(
-            rid_tag=rid_tag,
-            policy=_stop_empty_policy,
-            attempt=empty_turns,
-            findings=findings,
-            cap_reached=cap_reached,
         )
         if cap_reached:
             return CarryOnReply(note="empty_turns_capped")

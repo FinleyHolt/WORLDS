@@ -6,17 +6,12 @@ naming the ingest path or detector that produced it, and a free-form
 ``metadata`` dict. Multiple masks with the same label coexist — one per
 observed instance. Unlabelled cells are simply not covered by any mask.
 
-Two helpers bridge the label+mask representation to the int-grid
-contract used by consumers outside ``worlds/sws`` and
-``worlds/search`` (the dashboard heatmap):
-
-``scene_to_label_code_grid``
-    Composite a scene into an int grid by looking up each mask's label in
-    a caller-supplied ``label -> code`` map. Higher ``priority_hint`` wins
-    when masks overlap.
-
-``label_code_grid_to_scene``
-    Split an int grid back into one ``LabelMask`` per unique code.
+``scene_to_label_code_grid`` bridges the label+mask representation to the
+int-grid contract used by consumers outside ``worlds/sws`` and
+``worlds/search`` (the dashboard heatmap): it composites a scene into an
+int grid by looking up each mask's label in a caller-supplied
+``label -> code`` map, with higher ``priority_hint`` winning when masks
+overlap.
 """
 
 from __future__ import annotations
@@ -81,34 +76,3 @@ def scene_to_label_code_grid(
             continue
         grid[lm.mask] = code
     return grid
-
-
-def label_code_grid_to_scene(
-    grid: np.ndarray,
-    code_label_map: Mapping[int, str],
-    *,
-    source: str,
-    default_priority: Mapping[str, float] | None = None,
-) -> list[LabelMask]:
-    """Split an int class grid into one ``LabelMask`` per unique code present.
-
-    Codes not in ``code_label_map`` are dropped. Empty classes (no cells)
-    are not emitted. ``default_priority`` maps labels to their
-    ``priority_hint``; missing entries default to ``0.0``.
-    """
-    out: list[LabelMask] = []
-    priorities = dict(default_priority or {})
-    for code, label in code_label_map.items():
-        mask = grid == code
-        if not mask.any():
-            continue
-        out.append(
-            LabelMask(
-                label=label,
-                mask=mask,
-                source=source,
-                metadata={},
-                priority_hint=priorities.get(label, 0.0),
-            )
-        )
-    return out

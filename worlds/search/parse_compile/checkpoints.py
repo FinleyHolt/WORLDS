@@ -2,40 +2,23 @@
 
 Every ``WorldsCompiler.compile()`` call writes its on-disk state under
 ``<workdir>/compile/turn_<step_idx:04d>/`` — the per-turn artefact tree
-the runtime (tour build), the dashboard, and post-mortems read. Writes
-are atomic; this release ships no resume-from-checkpoint mode, so the
-store is write-only at runtime.
+the runtime tour build reads. Writes are atomic; this release ships no
+resume-from-checkpoint mode, so the store is write-only at runtime.
 
-Phase boundaries (in execution order) and the on-disk layout each one
-produces:
-
-  stage1   compile/turn_NNNN/stage1/r{i}.json
-              {plan, instruction, transcript, reasoner_id, seed, parse_ms,
-               error}
-
-  segment  compile/turn_NNNN/union/result.json
-              ConceptUnionResult.to_dict() (the deterministic
-              class-string dedup; this is all pre-flight produces)
-           compile/turn_NNNN/union/pre_segmented.npz
-              packed SamDetection arrays + per-concept index. Only
-              written when a pre-flight SAM pass ran (non-CityNav
-              benchmarks); the CityNav default disables pre-flight
-              SAM, so this file is absent and pre_segmented is None.
-
-  ingest   (no checkpoint files of its own — when pre_segmented
-            exists it is replayed deterministically against a fresh
-            runtime_graph, so we avoid serializing ObjectGraph. Under
-            the CityNav default pre_segmented is None and the
-            ingest phase is a no-op: SAM segmentation and ObjectGraph
-            ingest are flight-time only, per tour stop)
+The on-disk layout the runtime reads:
 
   finalize compile/turn_NNNN/finalized/r{i}.json
               per-reasoner finalized dict (program, receipt, summary,
               transcript, error, timing_ms, elapsed_s, parse_tree,
               tour_plan_observations, questions, stage2_receipt)
 
-Live agents (``Reasoner``, ``ConceptUnionBuilder``, ``ScoutSession``)
-are never serialized.
+  tour     compile/turn_NNNN/tour.json
+              the per-turn synthesized waypoint plan (schema owned by
+              ``tour_synth.write_tour_json``)
+
+Both are read back by ``worlds.bench.feature_tour``. Live agents
+(``Reasoner``, ``ConceptUnionBuilder``, ``ScoutSession``) are never
+serialized.
 """
 
 from __future__ import annotations
@@ -44,14 +27,10 @@ import json
 import logging
 import os
 import tempfile
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-
-from worlds.search.parse_compile.concept_union import ConceptUnionResult
-from worlds.search.parse_compile.reasoner_loop import Stage1Output
 
 log = logging.getLogger(__name__)
 
@@ -95,9 +74,8 @@ class CheckpointStore:
 
     A single instance is constructed per ``WorldsCompiler.compile()`` call
     with the workdir and the current ``step_idx`` of that compile turn.
-    All writes are atomic (tmp + ``os.replace``); all reads raise
-    ``FileNotFoundError`` with the producing phase named, so resume
-    failures are loud.
+    All writes are atomic (tmp + ``os.replace``); the artefacts are read
+    back later by ``worlds.bench.feature_tour``.
     """
 
     def __init__(self, workdir: Path | None, turn_id: int) -> None:
@@ -107,7 +85,7 @@ class CheckpointStore:
     @property
     def is_active(self) -> bool:
         """False when no workdir is configured. Writes silently no-op
-        in that mode, reads raise."""
+        in that mode."""
         return self._workdir is not None
 
     @property
@@ -121,72 +99,6 @@ class CheckpointStore:
             )
         return self._workdir / "compile" / f"turn_{self._turn_id:04d}"
 
-    # ---- stage1 ----
-
-    def _stage1_path(self, reasoner_id: int) -> Path:
-        return self.turn_root() / "stage1" / f"r{reasoner_id}.json"
-
-    def write_stage1(
-        self,
-        stage1_outputs: dict[int, Stage1Output],
-        reasoners: list[dict],
-    ) -> None:
-        """Snapshot every reasoner's stage1 result.
-
-        ``reasoners`` carries the meta dict the compiler builds even for
-        reasoners that failed to parse (no ``Stage1Output``); the
-        per-file payload combines both so a resume can rebuild the
-        ``parseable`` filter without consulting any other artefact.
-        """
-        if not self.is_active:
-            return
-        meta_by_id = {int(h["reasoner_id"]): h for h in reasoners}
-        for rid, h in meta_by_id.items():
-            stage1 = stage1_outputs.get(rid)
-            payload: dict[str, Any] = {
-                "reasoner_id": rid,
-                "seed": h.get("seed"),
-                "parse_ms": float(h.get("parse_ms") or 0.0),
-                "error": h.get("error"),
-                "parse_tree": h.get("parse_tree"),
-            }
-            if stage1 is not None:
-                payload.update(stage1.to_checkpoint_dict())
-            else:
-                payload.update({"plan": None, "instruction": "", "transcript": []})
-            path = self._stage1_path(rid)
-            _atomic_write_json_sorted(path, payload)
-            log.info(
-                "[checkpoint] turn=%04d phase=stage1 wrote=%s",
-                self._turn_id,
-                path,
-            )
-
-    # ---- segment (union + pre_segmented) ----
-
-    def _union_dir(self) -> Path:
-        return self.turn_root() / "union"
-
-    def write_segment(
-        self,
-        union_result: ConceptUnionResult,
-        pre_segmented: dict[str, list] | None,
-    ) -> None:
-        if not self.is_active:
-            return
-        result_path = self._union_dir() / "result.json"
-        _atomic_write_json_sorted(result_path, union_result.to_dict())
-        log.info(
-            "[checkpoint] turn=%04d phase=segment wrote=%s",
-            self._turn_id,
-            result_path,
-        )
-        # ``pre_segmented`` is accepted for signature stability but is
-        # always ``None`` on this release (no pre-flight SAM pass).
-        del pre_segmented
-
-    # ---- specs (post-stage3) ----
-
     # ---- finalized (per-reasoner post-Stage-2 dict) ----
 
     def _finalized_path(self, reasoner_id: int) -> Path:
@@ -195,9 +107,9 @@ class CheckpointStore:
     def write_one_finalized(self, h: dict) -> None:
         """Write a single reasoner's finalized dict.
 
-        Greedy companion called from each Stage 2 worker so the
-        dashboard can pick up per-reasoner outlines + observations
-        before the broken filter + briefer run.
+        Greedy companion called from each Stage 2 worker so the tour
+        build can pick up per-reasoner observations the moment that
+        reasoner commits, without waiting for the broken filter.
         """
         if not self.is_active:
             return
@@ -212,32 +124,6 @@ class CheckpointStore:
             self._turn_id,
             json_path,
         )
-
-    # ---- dashboard reports (greedy per-reasoner projection) ----
-
-    def _dashboard_report_path(self, reasoner_id: int) -> Path:
-        return self.turn_root() / "dashboard_reports" / f"r{reasoner_id}.json"
-
-    def write_one_dashboard_report(self, reasoner_id: int, report: dict) -> None:
-        """Write the per-reasoner dashboard projection the moment the
-        reasoner finalises, so the SPA can render outlines as soon
-        as Stage 2 commits.
-
-        The same projection is recomputed at briefer time and persisted
-        as a one-shot ``reasoner_reports.json``; the SPA prefers that
-        when present and falls back to aggregating these per-reasoner
-        fragments.
-        """
-        if not self.is_active:
-            return
-        path = self._dashboard_report_path(int(reasoner_id))
-        _atomic_write_json_sorted(path, report)
-        log.info(
-            "[checkpoint] turn=%04d phase=finalize wrote=%s",
-            self._turn_id,
-            path,
-        )
-
 
     # ---- tour (per-turn synthesized waypoint plan, replaces b_n as the
     #          canonical compile output once the painter is sunset) ----
@@ -265,52 +151,3 @@ class CheckpointStore:
             path,
             len(stops),
         )
-
-
-    # ---- tour previews (greedy per-reasoner tour tile) ----
-
-    def _tour_previews_dir(self) -> Path:
-        return self.turn_root() / "tour_previews"
-
-    def write_tour_preview_header(self, header: dict) -> None:
-        """Header metadata shared by every per-reasoner tour preview.
-
-        Written once before the Stage 2/3 race starts so the SPA's
-        preview-aggregator endpoint has tile_bounds + altitude +
-        operator_text without needing to peek at finalized.
-        """
-        if not self.is_active:
-            return
-        path = self._tour_previews_dir() / "_header.json"
-        _atomic_write_json_sorted(path, header)
-
-    def write_one_tour_preview(self, reasoner_id: int, plan_dict: dict) -> None:
-        """Per-reasoner tour tile, written as soon as the worker exits.
-
-        ``plan_dict`` is the same shape ``per_reasoner_plans[i]``
-        carries inside the final ``tour.json`` (produced by
-        ``reasoner_plan_to_dict``). The SPA aggregates these into a
-        partial tour payload until the tour synth writes the final
-        ``tour.json``.
-        """
-        if not self.is_active:
-            return
-        path = self._tour_previews_dir() / f"r{int(reasoner_id)}.json"
-        _atomic_write_json_sorted(path, plan_dict)
-
-    # ---- profile (greedy per-phase telemetry, mirrors timing_detail) ----
-
-    def _profile_path(self) -> Path:
-        return self.turn_root() / "profile.json"
-
-    def write_profile(self, timing_detail: dict) -> None:
-        """Greedy write of the in-progress per-turn profile snapshot.
-
-        ``timing_detail`` is the same dict that ``compile()`` returns under
-        ``result["timing_detail"]``. Called after each phase finishes so a
-        crash mid-compile leaves the completed phases on disk. Atomic write
-        via the same helper used by every other checkpoint phase.
-        """
-        if not self.is_active:
-            return
-        _atomic_write_json_sorted(self._profile_path(), dict(timing_detail))

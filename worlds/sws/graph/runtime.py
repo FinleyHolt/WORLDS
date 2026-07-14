@@ -1049,32 +1049,6 @@ def upsert_detected(
     return ids[0]
 
 
-_INGEST_CAPTURE_SEQ = 0
-
-
-def _maybe_capture_ingest_call(payload: dict) -> None:
-    """Pickle one live ingest call when ``WS_INGEST_CAPTURE_DIR`` is set.
-
-    Inert in production (no env var → immediate return). When set, every
-    non-empty :func:`upsert_tracked_detected_batch` call — the only live
-    per-stop flight ingest path — is dumped in arrival order as
-    ``call_NNNNNN.pkl``. ``scripts/replay_ingest.py`` replays these into
-    a freshly loaded prebake graph to iterate on ingest speed offline
-    with a byte-identical-output gate — no flight, no LLM, no SAM.
-    """
-    capture_dir = os.environ.get("WS_INGEST_CAPTURE_DIR")
-    if not capture_dir:
-        return
-    import pickle
-
-    global _INGEST_CAPTURE_SEQ
-    seq = _INGEST_CAPTURE_SEQ
-    _INGEST_CAPTURE_SEQ += 1
-    os.makedirs(capture_dir, exist_ok=True)
-    with open(os.path.join(capture_dir, f"call_{seq:06d}.pkl"), "wb") as fh:
-        pickle.dump(payload, fh, protocol=pickle.HIGHEST_PROTOCOL)
-
-
 def upsert_detected_batch(
     graph: ObjectGraph,
     nodes: Iterable[MapObject],
@@ -1191,17 +1165,6 @@ def _upsert_detected_batch_locked(
     # K=5000 vs the K-call CPU loop. Dedup also uses a class-bucketed
     # snapshot so per-new-node matching is one ``np.linalg.norm`` over
     # same-class rows instead of a Python scan over every detected node.
-    # Sub-phase timing for the ingest profiler. Set
-    # ``SEARCH_PROFILE_INGEST=1`` and the per-concept fold logs each
-    # phase's wall time. Free when the env flag is off.
-    _profile = os.environ.get("SEARCH_PROFILE_INGEST", "").strip() in (
-        "1",
-        "true",
-        "True",
-    )
-    _phase_t: dict[str, float] = {}
-    _t0 = time.monotonic() if _profile else 0.0
-
     dedup = _DedupClassBucket(graph)
     # Pre-batch ALL centroid-radius dedup decisions for this upsert
     # once: one ``cKDTree.query`` per class against the static side, +
@@ -1212,9 +1175,6 @@ def _upsert_detected_batch_locked(
     # ~1.5 s to ~10 ms.
     dedup.prepare_static(nodes_list, dedup_radius_m=dedup_radius_m)
     within_batch = dedup.prepare_within_batch(nodes_list, dedup_radius_m=dedup_radius_m)
-    if _profile:
-        _phase_t["dedup_prep"] = (time.monotonic() - _t0) * 1000.0
-        _t0 = time.monotonic()
     resolved_ids: list[str] = []
     fresh_nodes: list[MapObject] = []
     # Defer mask rasterization until after pass1 finishes — collect the
@@ -1338,18 +1298,7 @@ def _upsert_detected_batch_locked(
         if out_stats is not None:
             out_stats["n_inserted"] = int(out_stats.get("n_inserted", 0)) + n_inserted
             out_stats["n_deduped"] = int(out_stats.get("n_deduped", 0)) + n_deduped
-        if _profile:
-            log.info(
-                "[ingest_profile] K=%d n0=%d all_deduped phase_ms=%s",
-                len(nodes_list),
-                len(cache),
-                {k: round(v, 1) for k, v in _phase_t.items()},
-            )
         return resolved_ids
-
-    if _profile:
-        _phase_t["pass1_dedup"] = (time.monotonic() - _t0) * 1000.0
-        _t0 = time.monotonic()
 
     # Snapshot existing stack sizes before we extend with the fresh
     # rows. The actual existing-row arrays are obtained via slicing
@@ -1388,10 +1337,6 @@ def _upsert_detected_batch_locked(
     # ``_fid_to_idx`` extend in C-level loops. Replaces the per-row
     # ``cache.add`` loop + ``np.vstack`` (~1 s overhead on cambridge
     # 'building').
-    if _profile:
-        _phase_t["mask_dilate"] = (time.monotonic() - _t0) * 1000.0
-        _t0 = time.monotonic()
-
     cache.add_batch(
         [n.id for n in fresh_nodes],
         fresh_masks_u8,
@@ -1401,9 +1346,6 @@ def _upsert_detected_batch_locked(
         dilated_stack_g=fresh_dilated_g,
     )
 
-    if _profile:
-        _phase_t["cache_add_batch"] = (time.monotonic() - _t0) * 1000.0
-        _t0 = time.monotonic()
     # Edge builder takes the (K, H*W) flattened views directly — zero
     # additional copies, since the uint8 stacks are already what the
     # cache stored.
@@ -1437,15 +1379,8 @@ def _upsert_detected_batch_locked(
         new_extents=new_extents_g,
     )
 
-    if _profile:
-        _phase_t["edges_kernel"] = (time.monotonic() - _t0) * 1000.0
-        _t0 = time.monotonic()
-
     _apply_edge_columns(graph, cache, columns)
     _append_edge_columns_cache(graph, columns)
-
-    if _profile:
-        _phase_t["apply_edges"] = (time.monotonic() - _t0) * 1000.0
 
     # Seed empty edge lists for any newly inserted nodes that did not
     # pick up any neighbours — keeps ``graph.edges[fid]`` defined.
@@ -1455,15 +1390,6 @@ def _upsert_detected_batch_locked(
     if out_stats is not None:
         out_stats["n_inserted"] = int(out_stats.get("n_inserted", 0)) + n_inserted
         out_stats["n_deduped"] = int(out_stats.get("n_deduped", 0)) + n_deduped
-
-    if _profile:
-        log.info(
-            "[ingest_profile] K=%d n0=%d K_fresh=%d phase_ms=%s",
-            len(nodes_list),
-            n0,
-            len(fresh_nodes),
-            {k: round(v, 1) for k, v in _phase_t.items()},
-        )
 
     return resolved_ids
 
@@ -1911,17 +1837,10 @@ def upsert_tracked_detected(
                 track_info=track_match_info,
                 prebake_info=attribution_info,
             )
-            # Default: the detection IS the prebake it landed on; the
+            # The detection IS the prebake it landed on; the
             # ``detected_<N>`` mint is skipped and the prebake fid is
-            # returned. Dual-node mode keeps the enrichment above AND falls
-            # through to mint the discrete detection, so an object sitting
-            # on a prebake (a car on a parking lot) enriches the lot yet
-            # stays its own committable runtime node, linked to the prebake
-            # it enriched via ``matched_prebake_id``.
-            if not os.environ.get("WORLD_STATE_DUAL_NODE_DETECTION"):
-                return primary_fid
-            prebake_match = primary_fid
-            prebake_match_info = attribution_info
+            # returned.
+            return primary_fid
         else:
             # No prebake attribution: mint a fresh detected_<N>. Stamp the
             # best near-miss prebake (3D when available, 2D fallback) on
@@ -2549,12 +2468,6 @@ def upsert_tracked_detected_batch(
     """
     if not replaces:
         return []
-    _maybe_capture_ingest_call(
-        {
-            "replaces": replaces,
-            "kwargs": {"grid_shape": grid_shape, "shrink_on_miss": shrink_on_miss},
-        }
-    )
     # The batched path mutates centroids on every repeat replace and inserts
     # new nodes via the fresh-call fall-through; either invalidates the
     # cached centroid kd-tree.

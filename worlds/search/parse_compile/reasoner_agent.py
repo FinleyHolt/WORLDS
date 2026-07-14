@@ -735,7 +735,6 @@ def format_to_schema_with_repair(
         site="format_to_schema",
         max_attempts=max_attempts,
         template="json-malformed",
-        transcript_kind="format_to_schema_repair",
     )
     # The standalone wrapper owns its own conversation list; repair
     # turns mutate this slot in place rather than calling
@@ -792,7 +791,6 @@ def format_to_schema_with_repair(
         validate=validate,
         commit_repair=commit_repair,
         policy=policy,
-        rid_tag=site,
     )
     if not findings:
         return payload  # type: ignore[return-value]

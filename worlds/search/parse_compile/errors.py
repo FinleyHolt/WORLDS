@@ -14,9 +14,8 @@ class CompileInfraError(RuntimeError):
     """Pre-flight compile hit an infrastructure fault, not a model miss.
 
     ``cause_tag`` is a short machine-readable reason (e.g.
-    ``pose_resolution_oom``). ``device`` / ``mem_snapshot`` carry the
-    GPU attribution so the failure is self-describing in the log and in
-    ``pre_flight_health.json`` without a traceback hunt.
+    ``pose_resolution_oom``) so the failure is self-describing in the log
+    and in ``pre_flight_health.json`` without a traceback hunt.
     """
 
     def __init__(
@@ -24,10 +23,6 @@ class CompileInfraError(RuntimeError):
         message: str,
         *,
         cause_tag: str,
-        device: str | None = None,
-        mem_snapshot: dict | None = None,
     ) -> None:
         super().__init__(message)
         self.cause_tag = cause_tag
-        self.device = device
-        self.mem_snapshot = mem_snapshot or {}

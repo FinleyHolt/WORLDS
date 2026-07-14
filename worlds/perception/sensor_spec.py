@@ -2,7 +2,7 @@
 
 One dataclass (`SensorSpec`) carries the camera geometry plus an
 operator-readable ``description``; one registry (`_REGISTRY`) and one
-constructor (`resolve_sensor`) turn a string name or inline dict into a
+constructor (`resolve_sensor`) turn a registered string name into a
 fully-populated spec.
 
 On the CityNav path the observation itself is the nadir orthographic
@@ -18,8 +18,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Mapping
-
 import numpy as np
 
 
@@ -82,19 +80,6 @@ class SensorSpec:
         )
 
 
-_D455_INTRINSICS = CameraIntrinsics(
-    hfov_deg=87.0, vfov_deg=58.0, image_width=1280, image_height=720
-)
-
-
-_FORWARD_D455_DESCRIPTION = (
-    "RGB-D, 87° HFOV × 58° VFOV, pitched 15° below horizontal. "
-    "Forward-oblique view: facades, ground-level objects, and road "
-    "surfaces ahead of the drone. Anything directly underneath or behind "
-    "the drone is not visible."
-)
-
-
 _GIMBAL_1008_INTRINSICS = CameraIntrinsics(
     hfov_deg=90.0, vfov_deg=90.0, image_width=1008, image_height=1008
 )
@@ -139,12 +124,6 @@ _GIMBAL_1008_90_DESCRIPTION = (
 
 
 _REGISTRY: dict[str, SensorSpec] = {
-    "quadcopter_d455": SensorSpec(
-        name="quadcopter_d455",
-        intrinsics=_D455_INTRINSICS,
-        mount_pitch_deg=15.0,
-        description=_FORWARD_D455_DESCRIPTION,
-    ),
     "gimbal_1008_90": SensorSpec(
         name="gimbal_1008_90",
         intrinsics=_GIMBAL_1008_INTRINSICS,
@@ -167,52 +146,17 @@ def list_sensors() -> list[str]:
     return sorted(_REGISTRY.keys())
 
 
-def resolve_sensor(spec: str | Mapping[str, Any] | None) -> SensorSpec | None:
+def resolve_sensor(spec: str | None) -> SensorSpec | None:
     """Turn ``cfg.sensor`` into a ``SensorSpec``.
 
     Accepts:
     * ``None`` or empty -> returns ``None``.
     * Registered string name -> looks up the registry.
-    * Inline dict with any of ``hfov_deg``, ``vfov_deg``, ``image_width``,
-      ``image_height``, ``mount_pitch_deg``, ``max_range_m``, etc. A
-      ``base`` key picks a registered starting point; other keys override
-      that base.
     """
     if spec is None or spec == "":
         return None
-    if isinstance(spec, str):
-        if spec in _REGISTRY:
-            return _REGISTRY[spec]
-        raise ValueError(
-            f"Unknown sensor {spec!r}. Registered sensors: {list_sensors()}"
-        )
-    if not isinstance(spec, Mapping):  # pyright: ignore[reportUnnecessaryIsInstance]
-        raise TypeError(  # pyright: ignore[reportUnreachable]
-            f"cfg.sensor must be str, dict, or None; got {type(spec)}"
-        )
-    base_name = spec.get("base")
-    base = (
-        _REGISTRY[str(base_name)]
-        if base_name is not None
-        else _REGISTRY["quadcopter_d455"]
-    )
-    intr = base.intrinsics
-    return SensorSpec(
-        name=str(spec.get("name", base.name + "_override")),
-        intrinsics=CameraIntrinsics(
-            hfov_deg=float(spec.get("hfov_deg", intr.hfov_deg)),
-            vfov_deg=float(spec.get("vfov_deg", intr.vfov_deg)),
-            image_width=int(spec.get("image_width", intr.image_width)),
-            image_height=int(spec.get("image_height", intr.image_height)),
-        ),
-        mount_pitch_deg=float(spec.get("mount_pitch_deg", base.mount_pitch_deg)),
-        max_range_m=float(spec.get("max_range_m", base.max_range_m)),
-        min_range_m=float(spec.get("min_range_m", base.min_range_m)),
-        world_yaw_deg=float(spec.get("world_yaw_deg", base.world_yaw_deg)),
-        mount_roll_deg=float(spec.get("mount_roll_deg", base.mount_roll_deg)),
-        depth_subsample=int(spec.get("depth_subsample", base.depth_subsample)),
-        body_offset_x=float(spec.get("body_offset_x", base.body_offset_x)),
-        body_offset_y=float(spec.get("body_offset_y", base.body_offset_y)),
-        body_offset_z=float(spec.get("body_offset_z", base.body_offset_z)),
-        description=str(spec.get("description", base.description)),
+    if spec in _REGISTRY:
+        return _REGISTRY[spec]
+    raise ValueError(
+        f"Unknown sensor {spec!r}. Registered sensors: {list_sensors()}"
     )

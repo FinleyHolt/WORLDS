@@ -7,19 +7,10 @@ deterministic gate validates every structured commit. A single grader
 agent scores the finished plans, and the examiner reuses that same grader
 agent to score per-leaf observations.
 
-Greedy dashboard writes (Layer 2 of the live-streaming work): when the
-constructor is given a ``workdir`` (or ``SEARCH_COMPILE_WORKDIR`` is
-set in the environment), the compiler writes intermediate artefacts as
-soon as they exist instead of buffering until end-of-turn.
-
-* After each parser returns its plan,
-  ``<workdir>/h<i>/reasoners/h<i>.parse.json`` is written so the
-  dashboard's per-reasoner concept chips appear seconds earlier.
-* After the cross-reasoner concept union is computed,
-  ``<workdir>/compile/union/segment_summary.json`` is written with
-  ``unioned_concepts`` populated and ``per_concept_counts`` empty
-  (``segment_status="disabled"``: no pre-flight SAM pass runs, so no
-  detection counts are ever filled in).
+When the constructor is given a ``workdir`` (or ``SEARCH_COMPILE_WORKDIR``
+is set in the environment), the compiler streams the per-turn runner IPC
+artefacts (``tour.json``, ``finalized/*.json``) to disk via
+:class:`CheckpointStore` as soon as each reasoner commits.
 
 
 Pipeline:
@@ -85,7 +76,6 @@ import numpy as np
 from worlds.sws.graph.model import ObjectGraph
 
 from worlds.search.evidence import EvidenceItem
-from worlds.search.io.atomic import atomic_write_json
 from worlds.llm.http import CallCancelled
 from worlds.search._stage import stage as net_meter_stage
 from worlds.search.llm.tools import (
@@ -103,7 +93,6 @@ from worlds.search.parse_compile.checkpoints import (
 from worlds.search.parse_compile.concept_union import ConceptUnionResult
 from worlds.search.parse_compile.reasoner_loop import (
     Stage1Output,
-    Stage1Stub,
     run_stage1,
     run_stages_2_3,
 )
@@ -119,22 +108,6 @@ _DEFAULT_LLM_MODEL = os.environ.get("LLM_MODEL", "qwen36-35b-a3b")
 # ---------------------------------------------------------------------------
 # Tile summary (Stage 1 intel packet)
 # ---------------------------------------------------------------------------
-
-
-def _preflight_sam_disabled() -> bool:
-    """Gate for every pre-flight (compile-time) SAM image-mode call.
-
-    Returns ``True`` when either ``SEARCH_PREFLIGHT_SAM_DISABLE=1``
-    (scoped gate, leaves the runtime per-frame video adapter intact)
-    or ``SEARCH_SAM_DISABLE=1`` (broad gate; disables every SAM
-    path it touches) is set. CityNav defaults the scoped gate on per
-    paper-protocol fairness (the drone may not see the satellite tile
-    before takeoff); other benchmarks leave it unset.
-    """
-    return (
-        os.environ.get("SEARCH_PREFLIGHT_SAM_DISABLE") == "1"
-        or os.environ.get("SEARCH_SAM_DISABLE") == "1"
-    )
 
 
 def _build_tile_summary(
@@ -666,8 +639,6 @@ def _ingest_union_into_shared_graph(
     per_concept_ms: dict[str, float] = {}
     if graph is None or satellite_view is None:
         return shared_cache, dedup_stats, per_concept_ms
-    if _preflight_sam_disabled():
-        return shared_cache, dedup_stats, per_concept_ms
 
     ctx = ToolContext(
         scene=scene,
@@ -871,7 +842,7 @@ def _build_per_reasoner_ctx(
             if key in reasoner_keys:
                 ctx._sam_turn_cache[key] = res
 
-    if satellite_view is None or _preflight_sam_disabled():
+    if satellite_view is None:
         return ctx
     if pre_segmented is not None:
         # Union ingest already ran into the shared runtime graph; nothing
@@ -1233,177 +1204,8 @@ class WorldsCompiler:
         self._last_stage1_race: dict | None = None
         # Short-m@k summary, populated only when ``stage2_keep_m`` is set.
         # Shape mirrors ``stage123_race`` plus a ``keep_m`` field; lands in
-        # ``compile/turn_NNNN/profile.json`` under ``stage2_first_m``.
+        # the returned ``timing_detail`` under ``stage2_first_m``.
         self._last_stage2_first_m: dict | None = None
-
-    def _write_parse_stub(self, reasoner_id: int, plan: dict) -> None:
-        """Greedy write so the dashboard sees per-reasoner chips early."""
-        if self.workdir is None:
-            return
-        path = (
-            self.workdir
-            / f"r{reasoner_id}"
-            / "reasoners"
-            / f"r{reasoner_id}.parse.json"
-        )
-        try:
-            atomic_write_json(path, _stage1_to_parse_tree_stub(plan))
-        except OSError as exc:
-            log.warning("parse-stub write failed at %s: %s", path, exc)
-
-    def _write_union_summary(
-        self,
-        unioned_concepts: list[str],
-        per_concept_counts: dict[str, int] | None,
-        *,
-        mutations: dict[str, dict[str, str]] | None = None,
-        raw_to_canonical: dict[str, str] | None = None,
-        segment_status: str | None = None,
-        tile_failures: list[tuple[str, str]] | None = None,
-        union_specs: list[dict] | None = None,
-    ) -> None:
-        """Greedy write so the dashboard sees union concept chips before SAM.
-
-        ``mutations`` / ``raw_to_canonical`` carry the unionizer's
-        grouping decisions: who proposed which raw phrase and which
-        canonical it collapsed to. The dashboard reads them to attribute
-        each canonical chip back to the proposing reasoners.
-
-        ``segment_status`` ("ok" / "failed_all_tiles" / "skipped") and
-        ``tile_failures`` (one ``{"tile", "error"}`` record per failing
-        tile call) make a SAM transport breakdown unambiguous in the
-        artifact the dashboard reads first; without them, every-tile-500
-        looks identical to "SAM ran, found nothing".
-        """
-        if self.workdir is None:
-            return
-        path = self.workdir / "compile" / "union" / "segment_summary.json"
-        payload: dict[str, Any] = {
-            "unioned_concepts": list(unioned_concepts),
-            "per_concept_counts": dict(per_concept_counts or {}),
-            "total_detections": int(sum((per_concept_counts or {}).values())),
-        }
-        if union_specs is not None:
-            payload["union_specs"] = [
-                {
-                    "class": str(s.get("class") or ""),
-                    "roles": [str(r) for r in (s.get("roles") or [])],
-                }
-                for s in union_specs
-                if isinstance(s, dict) and s.get("class")
-            ]
-        if mutations is not None:
-            payload["mutations"] = {
-                str(k): {str(rk): str(rv) for rk, rv in (v or {}).items()}
-                for k, v in mutations.items()
-            }
-        if raw_to_canonical is not None:
-            payload["raw_to_canonical"] = {
-                str(k): str(v) for k, v in raw_to_canonical.items()
-            }
-        if segment_status is not None:
-            payload["segment_status"] = segment_status
-        if tile_failures is not None:
-            payload["tile_failures"] = [
-                {"tile": str(t), "error": str(e)} for (t, e) in tile_failures
-            ]
-        try:
-            atomic_write_json(path, payload)
-        except OSError as exc:
-            log.warning("union summary write failed at %s: %s", path, exc)
-
-    def _write_union_dedup_stats(
-        self,
-        dedup_stats: dict[str, int],
-        per_concept: dict[str, dict[str, int]] | None = None,
-    ) -> None:
-        """Augment ``segment_summary.json`` with dedup counts after the
-        shared union ingest. Dashboard reads ``n_inserted`` /
-        ``n_deduped`` for the header chip and ``per_concept`` for the
-        per-class chip suffix.
-        """
-        if self.workdir is None:
-            return
-        path = self.workdir / "compile" / "union" / "segment_summary.json"
-        existing: dict = {}
-        if path.is_file():
-            try:
-                import json
-
-                existing = json.loads(path.read_text()) or {}
-            except (OSError, ValueError) as exc:
-                log.warning("union summary read failed at %s: %s", path, exc)
-        existing["dedup_stats"] = {
-            "n_submitted": int(dedup_stats.get("n_submitted", 0)),
-            "n_inserted": int(dedup_stats.get("n_inserted", 0)),
-            "n_deduped": int(dedup_stats.get("n_deduped", 0)),
-        }
-        if per_concept:
-            existing["per_concept_dedup"] = {
-                str(k): {
-                    "n_submitted": int(v.get("n_submitted", 0)),
-                    "n_inserted": int(v.get("n_inserted", 0)),
-                    "n_deduped": int(v.get("n_deduped", 0)),
-                }
-                for k, v in per_concept.items()
-                if isinstance(v, dict)
-            }
-        try:
-            atomic_write_json(path, existing)
-        except OSError as exc:
-            log.warning("union dedup stats write failed at %s: %s", path, exc)
-
-    def _write_union_masks(
-        self,
-        pre_segmented: dict[str, list],
-        satellite_view: object | None,
-    ) -> None:
-        """Rasterise per-concept SAM detections into one bool mask per
-        concept and dump as ``<workdir>/compile/union/by_concept_masks.npz``.
-
-        The dashboard's "Segmented" overlay reads this NPZ
-        (``dashboard/server/readers.py``). Without it the
-        Stage-1.5 results never surface in the UI even when SAM produced
-        thousands of detections.
-        """
-        if self.workdir is None or satellite_view is None or not pre_segmented:
-            return
-        rgb = getattr(satellite_view, "rgb", None)
-        if rgb is None:
-            return
-        H, W = int(rgb.shape[0]), int(rgb.shape[1])
-        masks_by_concept: dict[str, np.ndarray] = {}
-        for concept, dets in pre_segmented.items():
-            if not dets:
-                continue
-            m = np.zeros((H, W), dtype=bool)
-            for det in dets:
-                rcrc = getattr(det, "pixel_bbox_rcrc", None)
-                crop = getattr(det, "pixel_mask", None)
-                if rcrc is None or crop is None:
-                    continue
-                r0, c0, r1, c1 = (int(v) for v in rcrc)
-                if crop.shape == (H, W):
-                    m |= crop.astype(bool)
-                else:
-                    sub = m[r0 : r1 + 1, c0 : c1 + 1]
-                    if sub.shape == crop.shape:
-                        sub |= crop.astype(bool)
-            masks_by_concept[concept] = m
-        if not masks_by_concept:
-            return
-        root = self.workdir / "compile" / "union"
-        try:
-            root.mkdir(parents=True, exist_ok=True)
-            # numpy.savez_compressed appends ".npz" to bare paths, so the
-            # tmp name must already end in ``.npz`` to keep the rename
-            # target in sync with what numpy actually wrote.
-            tmp = root / "by_concept_masks.tmp.npz"
-            final = root / "by_concept_masks.npz"
-            np.savez_compressed(str(tmp), **masks_by_concept)
-            tmp.replace(final)
-        except OSError as exc:
-            log.warning("union masks write failed at %s: %s", root, exc)
 
     # ------------------------------------------------------------------
     # Stage 1 — N reasoners in parallel through the intel packet
@@ -1463,10 +1265,6 @@ class WorldsCompiler:
                     },
                 )
             stub = _stage1_to_parse_tree_stub(stage1.plan)
-            # Greedy disk write so the dashboard's per-reasoner concept
-            # chips appear as soon as the parser returns (not after the
-            # whole compile completes).
-            self._write_parse_stub(i, stage1.plan)
             log.info(
                 "reasoner %d stage1: target_noun=%r habitat=%r sam_concepts=%d (%.0fms)",
                 i,
@@ -1695,9 +1493,6 @@ class WorldsCompiler:
         evidence_log: list | None = None,
         prior_belief_summary: str | None = None,
         seed_base: int = 0,
-        cityrefer_contours: dict[str, list[list[float]]] | None = None,
-        sam_outlines_by_fid: dict[str, list[list[list[int]]]] | None = None,
-        depth_outlines_by_fid: dict[str, list[list[list[int]]]] | None = None,
         tour_altitude_m: float = 50.0,
         sam_concept_union: list[str] | None = None,
         pose_cache: Any = None,
@@ -1717,10 +1512,12 @@ class WorldsCompiler:
             return []
 
         def _greedy_persist(finalized: dict, plan: dict | None) -> None:
-            """Write per-reasoner finalized record + dashboard report as
-            soon as the worker finishes, so the SPA can render this
-            reasoner's outline overlays before the broken filter +
-            briefer run.
+            """Write per-reasoner finalized record as soon as the worker
+            finishes, so the tour build can pick up this reasoner's
+            observations before the broken filter runs.
+
+            Also fires the aggressive per-reasoner pose pre-warm so pose
+            resolution overlaps the rest of the Stage 2/3 race.
             """
             del plan
             if ckpt is None or not ckpt.is_active:
@@ -1732,46 +1529,13 @@ class WorldsCompiler:
                     "greedy checkpoint write failed for reasoner %d",
                     int(finalized.get("reasoner_id", -1)),
                 )
-            # Greedy dashboard report. Independent failure mode — the
-            # report is a pure projection (no LLM) so a crash here would
-            # be a programming bug, not a transient. We still wrap it so
-            # one bad reasoner doesn't take down the rest of the race.
-            try:
-                rid = int(finalized.get("reasoner_id", -1))
-                ctx = ctxs_by_rid.get(rid) if ctxs_by_rid else None
-                feature_index = getattr(ctx, "_feature_index", None) if ctx else None
-                from worlds.search.parse_compile.scout_briefer import (
-                    build_reasoner_report,
-                )
-
-                report = build_reasoner_report(
-                    finalized,
-                    feature_index=feature_index,
-                    cityrefer_contours=cityrefer_contours,
-                    sam_outlines=sam_outlines_by_fid,
-                    depth_outlines=depth_outlines_by_fid,
-                )
-                if grid_shape is not None:
-                    report["grid_shape"] = [int(grid_shape[0]), int(grid_shape[1])]
-                ckpt.write_one_dashboard_report(rid, report)
-            except Exception:
-                log.exception(
-                    "greedy dashboard report write failed for reasoner %d",
-                    int(finalized.get("reasoner_id", -1)),
-                )
-            # Greedy tour preview. Builds a one-reasoner ReasonerPlan
-            # via the same plans_from_tour_plans adapter the final
-            # synthesis uses, and serialises it via
-            # reasoner_plan_to_dict so the on-disk shape matches
-            # per_reasoner_plans[i] in the final tour.json. The SPA's
-            # /api/tour endpoint aggregates these into a preview payload
-            # until the merged tour.json lands.
+            # Build a one-reasoner ReasonerPlan via the same
+            # plans_from_tour_plans adapter the final synthesis uses, so
+            # the pose pre-warm resolves the exact observation tuples the
+            # synthesiser will request.
             try:
                 from worlds.search.parse_compile.receipt_to_plan import (
                     plans_from_tour_plans,
-                )
-                from worlds.search.parse_compile.tour_synth import (
-                    reasoner_plan_to_dict,
                 )
 
                 preview_plans = plans_from_tour_plans(
@@ -1779,23 +1543,6 @@ class WorldsCompiler:
                     altitude_m=float(tour_altitude_m),
                     intel_text=instruction,
                 )
-                if preview_plans:
-                    receipt = finalized.get("receipt")
-                    target_noun_val = (
-                        receipt.get("target_noun")
-                        if isinstance(receipt, dict)
-                        else None
-                    )
-                    plan_dict = reasoner_plan_to_dict(
-                        preview_plans[0],
-                        target_noun=target_noun_val
-                        if isinstance(target_noun_val, str)
-                        else None,
-                        observation_backend=observation_backend,
-                    )
-                    ckpt.write_one_tour_preview(
-                        int(finalized.get("reasoner_id", -1)), plan_dict
-                    )
                 # Aggressive pose pre-warm: fire pose resolution for
                 # this reasoner's unique tuples in parallel with the
                 # other reasoners still in flight and the downstream
@@ -1852,7 +1599,7 @@ class WorldsCompiler:
                         )
             except Exception:
                 log.exception(
-                    "greedy tour preview write failed for reasoner %d",
+                    "greedy pose pre-warm setup failed for reasoner %d",
                     int(finalized.get("reasoner_id", -1)),
                 )
 
@@ -2081,9 +1828,8 @@ class WorldsCompiler:
         n = max(1, int(self.n_launch))
 
         ckpt = CheckpointStore(self.workdir, int(inp.step_idx))
-        # Greedy profile snapshot — same shape as result["timing_detail"], but
-        # written to <workdir>/compile/turn_NNNN/profile.json after each phase
-        # so a crash mid-compile leaves the completed phases on disk.
+        # Per-phase timing, accumulated as each phase finishes and returned
+        # under ``result["timing_detail"]``.
         timing_detail: dict[str, dict] = {}
 
         log.info(
@@ -2163,7 +1909,6 @@ class WorldsCompiler:
                 prior_bindings_block=prior_bindings_block,
             )
             stage1_plans = {rid: s.plan for rid, s in stage1_outputs.items()}
-            ckpt.write_stage1(stage1_outputs, reasoners)
         parse_phase_ms = (time.monotonic() - parse_phase_t0) * 1000
         parseable = [h for h in reasoners if h.get("parse_tree")]
         log.info(
@@ -2180,7 +1925,6 @@ class WorldsCompiler:
         }
         if self._last_stage1_race is not None:
             timing_detail["stage1_race"] = dict(self._last_stage1_race)
-        ckpt.write_profile(timing_detail)
         if not parseable:
             errs = [h.get("error") for h in reasoners if h.get("error")]
             return _empty_result(
@@ -2204,9 +1948,6 @@ class WorldsCompiler:
             raw.lower(): canonical.lower()
             for raw, canonical in union_result.raw_to_canonical.items()
         }
-        ckpt.write_segment(union_result, pre_segmented)
-        self._write_union_masks(pre_segmented or {}, inp.satellite_view)
-
         timing_detail["concept_union"] = {
             "wall_ms": round(float(segment_stats.get("concept_union_ms", 0.0)), 1),
         }
@@ -2216,7 +1957,6 @@ class WorldsCompiler:
             "raw_dets": int(segment_stats.get("raw_dets", 0)),
             "post_nms": int(segment_stats.get("post_nms", 0)),
         }
-        ckpt.write_profile(timing_detail)
 
         # ---- Phase: ingest (always re-runs from pre_segmented; the
         # ObjectGraph mutations are not serialized — replaying ingest
@@ -2227,53 +1967,22 @@ class WorldsCompiler:
         ingest_ms = 0.0
         if union_concepts and pre_segmented is not None:
             ingest_t0 = time.monotonic()
-            # Serverize the cupy mask-intersection when INGEST_SERVER_URL
-            # is set so N concurrent benchmark workers queue on one
-            # _state_lock instead of each spawning a ~2.8 GiB GPU spike.
-            # The server runs the exact same _ingest_union_into_shared_graph
-            # and returns a byte-identical graph snapshot; we rebind
-            # inp.graph so every downstream read (incl. the
-            # _per_concept_dedup sidecar below) is faithful.
-            from worlds.search.world_state_ingest_client import (
-                ingest_server_enabled,
-                ingest_union_via_server,
+            (
+                shared_sam_turn_cache,
+                dedup_stats,
+                per_concept_ingest_ms,
+            ) = _ingest_union_into_shared_graph(
+                inp.graph,
+                pre_segmented=pre_segmented,
+                scene=scene,
+                grid_shape=grid_shape,
+                inp_features=inp.features or {},
+                tile_name=inp.tile_name,
+                robot_pose=inp.robot_pose,
+                tile_origin_xy=tile_origin_xy,
+                cell_size_m=cell_size_m,
+                satellite_view=inp.satellite_view,
             )
-
-            if ingest_server_enabled():
-                (
-                    shared_sam_turn_cache,
-                    dedup_stats,
-                    per_concept_ingest_ms,
-                    inp.graph,
-                ) = ingest_union_via_server(
-                    inp.graph,
-                    pre_segmented=pre_segmented,
-                    scene=scene,
-                    grid_shape=grid_shape,
-                    inp_features=inp.features or {},
-                    tile_name=inp.tile_name,
-                    robot_pose=inp.robot_pose,
-                    tile_origin_xy=tile_origin_xy,
-                    cell_size_m=cell_size_m,
-                    satellite_view=inp.satellite_view,
-                )
-            else:
-                (
-                    shared_sam_turn_cache,
-                    dedup_stats,
-                    per_concept_ingest_ms,
-                ) = _ingest_union_into_shared_graph(
-                    inp.graph,
-                    pre_segmented=pre_segmented,
-                    scene=scene,
-                    grid_shape=grid_shape,
-                    inp_features=inp.features or {},
-                    tile_name=inp.tile_name,
-                    robot_pose=inp.robot_pose,
-                    tile_origin_xy=tile_origin_xy,
-                    cell_size_m=cell_size_m,
-                    satellite_view=inp.satellite_view,
-                )
             ingest_ms = (time.monotonic() - ingest_t0) * 1000.0
             log.info(
                 "Shared union ingest: %d submitted, %d inserted, %d deduped in %.0fms",
@@ -2282,43 +1991,12 @@ class WorldsCompiler:
                 dedup_stats.get("n_deduped", 0),
                 ingest_ms,
             )
-            self._write_union_dedup_stats(
-                dedup_stats,
-                per_concept=inp.graph.__dict__.get("_per_concept_dedup")
-                if inp.graph is not None
-                else None,
-            )
         timing_detail["ingest"] = {
             "wall_ms": round(ingest_ms, 1),
             "per_concept_ms": {
                 c: round(float(ms), 1) for c, ms in per_concept_ingest_ms.items()
             },
         }
-        ckpt.write_profile(timing_detail)
-
-        # Targeted-profile escape hatch. ``SEARCH_STOP_AFTER=ingest`` makes
-        # the compiler skip Stage 2/3, paint, and grade — all of which add
-        # ~70 s of LLM/render work to a profile run that only cares about
-        # ingest wall-time. Returns a minimal "ingest only" result so the
-        # caller can still log timings; the belief surface is uniform
-        # because no painter ran.
-        _stop_after = os.environ.get("SEARCH_STOP_AFTER", "").strip().lower()
-        if _stop_after == "ingest":
-            log.info(
-                "SEARCH_STOP_AFTER=ingest: returning after ingest phase "
-                "(skipping Stage 2/3, paint, grade) — wall=%.1fms",
-                ingest_ms,
-            )
-            return _empty_result(
-                grid_shape,
-                "SEARCH_STOP_AFTER=ingest; profile-only run",
-                error_kind="stop_after_ingest",
-            )
-        if _stop_after and _stop_after not in ("", "none", "0", "false"):
-            log.warning(
-                "SEARCH_STOP_AFTER=%r is not a recognised phase; ignoring",
-                _stop_after,
-            )
 
         ctxs_by_rid: dict[int, ToolContext] = {}
         for h in parseable:
@@ -2348,68 +2026,13 @@ class WorldsCompiler:
             sam_phase_ms,
         )
 
-        # Greedy dashboard resources — computed once per turn so the
-        # per-reasoner ``_greedy_persist`` path can stamp outline data
-        # onto each ``dashboard_reports/h<i>.json`` the moment that
-        # reasoner paints, without waiting for the grader + briefer.
-        # Same data is recomputed at briefer time to keep
-        # ``reasoner_reports.json`` self-contained.
-        from worlds.search.parse_compile.scout_briefer import (
-            load_cityrefer_contours,
-            load_depth_pixel_outlines,
-            load_sam_pixel_outlines,
-        )
-
-        _greedy_map_name: str | None = None
-        if isinstance(inp.mission, dict):
-            citynav_meta = inp.mission.get("citynav")
-            if isinstance(citynav_meta, dict):
-                cand = citynav_meta.get("map_name")
-                if isinstance(cand, str) and cand:
-                    _greedy_map_name = cand
-            if _greedy_map_name is None:
-                cand = inp.mission.get("map_name")
-                if isinstance(cand, str) and cand:
-                    _greedy_map_name = cand
-        if _greedy_map_name is None and isinstance(inp.tile_name, str):
-            if inp.tile_name.startswith("citynav::"):
-                _greedy_map_name = inp.tile_name[len("citynav::") :]
-        greedy_cityrefer_contours = load_cityrefer_contours(
-            _greedy_map_name, inp.objects_json_path
-        )
-        # Any ctx's _feature_index points at the shared runtime graph
-        # so pre_segmented matching is reasoner-independent.
-        _greedy_shared_fi = None
-        for _h_for_fi in parseable:
-            _ctx_for_fi = ctxs_by_rid.get(int(_h_for_fi["reasoner_id"]))
-            _fi = getattr(_ctx_for_fi, "_feature_index", None)
-            if _fi:
-                _greedy_shared_fi = _fi
-                break
-        greedy_sam_outlines = load_sam_pixel_outlines(
-            ckpt.turn_root() / "union",
-            _greedy_shared_fi,
-            inp.satellite_view,
-            float(cell_size_m),
-        )
-        # Depth-projected per-frame outlines (top priority on the
-        # dashboard). Available the moment the drone has actually
-        # observed an object; empty pre-flight when only the static
-        # satellite SAM has run.
-        greedy_depth_outlines = load_depth_pixel_outlines(
-            inp.graph,
-            inp.satellite_view,
-        )
-
         # ---- Phase: Stage 2 (LLM tools + tour plan) ----
         resolve_phase_t0 = time.monotonic()
         stage23_ms_by_rid: dict[int, float] = {}
         if True:
             stream_prior_summary = None
-            # Tour-preview metadata so each Stage 2/3 worker can drop a
-            # greedy per-reasoner preview tile the moment it finishes.
-            # Header (tile_bounds + altitude + intel_text) lands once
-            # pre-race; per-reasoner previews land via _greedy_persist.
+            # Tour geometry (tile bounds + altitude) each Stage 2/3
+            # worker's greedy pose pre-warm needs to resolve viewpoints.
             preview_grid_h, preview_grid_w = (
                 (int(grid_shape[0]), int(grid_shape[1])) if grid_shape else (0, 0)
             )
@@ -2455,19 +2078,6 @@ class WorldsCompiler:
                     preview_tour_altitude_m = float(preview_sensor["altitude_m"])
                 except (TypeError, ValueError):
                     pass
-            try:
-                ckpt.write_tour_preview_header(
-                    {
-                        "turn": int(ckpt.turn_id),
-                        "operator_text": instruction,
-                        "intel_text": instruction,
-                        "tile_bounds": list(preview_tile_bounds),
-                        "altitude_m": float(preview_tour_altitude_m),
-                        "fallback_mode": "pre_synthesis_preview",
-                    }
-                )
-            except Exception:
-                log.exception("tour preview header write failed; non-fatal")
 
             # Aggressive pose pre-warming: each reasoner's
             # greedy-finalise hook fires pose resolution for its
@@ -2530,9 +2140,6 @@ class WorldsCompiler:
                 evidence_log=evidence_log,
                 prior_belief_summary=stream_prior_summary,
                 seed_base=seed_base,
-                cityrefer_contours=greedy_cityrefer_contours,
-                sam_outlines_by_fid=greedy_sam_outlines,
-                depth_outlines_by_fid=greedy_depth_outlines,
                 tour_altitude_m=preview_tour_altitude_m,
                 delta_intel=delta_intel,
             )
@@ -2563,7 +2170,6 @@ class WorldsCompiler:
             timing_detail["stage123_race"] = dict(self._last_stage123_race)
         if self._last_stage2_first_m is not None:
             timing_detail["stage2_first_m"] = dict(self._last_stage2_first_m)
-        ckpt.write_profile(timing_detail)
 
         # Reasoners cancelled by the short-m@k cull finish Stage 2 with no
         # tour observations; their full finalized record (cancelled=True,
@@ -2606,7 +2212,6 @@ class WorldsCompiler:
         grader_out = self._phase_grade(finalized=finalized)
         grade_ms = (time.monotonic() - grade_t0) * 1000
         timing_detail["grade"] = {"wall_ms": round(grade_ms, 1)}
-        ckpt.write_profile(timing_detail)
 
         alive_rids = [int(h) for h in (grader_out.get("alive_rids") or [])]
         broken_rids_set: set[int] = {
@@ -2681,7 +2286,6 @@ class WorldsCompiler:
                 "binding_seed_hits": binding_seed_hits,
                 "binding_rebinds": binding_rebinds,
             }
-            ckpt.write_profile(timing_detail)
 
         resolver_evidence: list[EvidenceItem] = []
 
@@ -2978,34 +2582,14 @@ class WorldsCompiler:
                     detail,
                 )
         except Exception as exc:
-            from worlds.drone_utils.cuda_device import (
-                gpu_mem_snapshot,
-                is_cuda_oom,
-                util_cuda_device,
-            )
+            from worlds.drone_utils.cuda_device import is_cuda_oom
 
             from worlds.search.parse_compile.errors import CompileInfraError
 
             if is_cuda_oom(exc):
-                dev = util_cuda_device()
-                mem = gpu_mem_snapshot(dev)
-                dev_str = mem.get("device", str(dev))
-                log.error(
-                    "tour synthesis hit a CUDA device fault during pose "
-                    "resolution: %r. This is an INFRASTRUCTURE failure "
-                    "(GPU OOM / device error on %s), NOT a model or "
-                    "grounding miss -- the reasoners were valid. GPU "
-                    "mem: %s. Re-run with DRONE_UTIL_CUDA_DEVICE pointed "
-                    "at a free GPU.",
-                    exc,
-                    dev_str,
-                    mem,
-                )
                 raise CompileInfraError(
                     f"pose-resolution CUDA fault: {exc}",
                     cause_tag="pose_resolution_oom",
-                    device=dev_str,
-                    mem_snapshot=mem,
                 ) from exc
             log.exception("tour artefact emission failed; non-fatal")
 
@@ -3029,14 +2613,14 @@ class WorldsCompiler:
         satellite tile: CityNav protocol fairness requires the drone to
         discover features in flight, not from a privileged top-down peek.
         The concept-union string-dedup step runs because it is cheap and
-        the dashboard surfaces its chips. ``satellite_view`` is accepted
-        for signature compatibility and ignored.
+        feeds the SAM concept union forwarded to the runtime.
+        ``satellite_view`` is accepted for signature compatibility and
+        ignored.
 
-        Greedy-writes the dashboard-facing ``segment_summary.json`` so
-        the union concept chips surface immediately. When ``stats_out``
-        is provided, fills it with ``concept_union_ms`` for telemetry.
-        This phase writes no detection keys (``segment_ms``, ``tiles``,
-        ``raw_dets``, ``post_nms``); the caller defaults them to 0.
+        When ``stats_out`` is provided, fills it with ``concept_union_ms``
+        for telemetry. This phase writes no detection keys (``segment_ms``,
+        ``tiles``, ``raw_dets``, ``post_nms``); the caller defaults them
+        to 0.
         """
         del satellite_view  # unused; see docstring
         per_reasoner_specs: dict[int, list[tuple[str, str]]] = {
@@ -3059,24 +2643,12 @@ class WorldsCompiler:
             stats_out["concept_union_ms"] = (time.monotonic() - union_t0) * 1000.0
 
         union_concepts = list(union_result.union)
-        union_mutations = {
-            tid: dict(per) for tid, per in union_result.mutations.items()
-        }
         log.info(
             "Concept union: %d raw -> %d canonical",
             raw_count,
             len(union_concepts),
         )
 
-        if union_concepts:
-            self._write_union_summary(
-                union_concepts,
-                per_concept_counts=None,
-                mutations=union_mutations,
-                raw_to_canonical=dict(union_result.raw_to_canonical),
-                segment_status="disabled",
-                union_specs=list(union_result.union_specs or []),
-            )
         return union_result, None
 
     def _phase_grade(self, *, finalized: list[dict]) -> dict:

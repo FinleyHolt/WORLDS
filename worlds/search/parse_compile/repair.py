@@ -32,33 +32,12 @@ Two cross-site rules govern the design:
    driver passes the attempt number; closures decide whether to bump
    seed (``format_to_schema_with_repair`` does;
    ``reasoner.step_tools`` does not).
-
-Each repair iteration writes one structured event into the optional
-``transcript`` list with the shape:
-
-    {
-        "site": policy.site,
-        "transcript_kind": policy.transcript_kind,
-        "attempt": int,
-        "findings": [
-            {"kind", "offender_id", "offender_value",
-             "explanation", "context"},
-            ...
-        ],
-        "cap_reached": bool,
-    }
-
-This shape is internal to the parse_compile pipeline; the SPA does not
-read transcript events today.
 """
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
-
-log = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------
@@ -102,14 +81,12 @@ class RepairPolicy:
     driver to pick a template per finding kind (used when one site
     surfaces structurally different findings, e.g. per-stop
     ``record_evidence`` returns either ``missing-required-field`` or
-    ``grounded-set-mismatch``). ``transcript_kind`` is the canonical
-    ``kind`` written into transcript events.
+    ``grounded-set-mismatch``).
     """
 
     site: str
     max_attempts: int
     template: str
-    transcript_kind: str
 
 
 # --------------------------------------------------------------------------
@@ -142,8 +119,6 @@ def run_with_repairs(
     validate: Callable[[Any], list[RepairFinding]],
     commit_repair: Callable[[str, int], None],
     policy: RepairPolicy,
-    transcript: list[dict] | None = None,
-    rid_tag: str = "",
     on_repair: Callable[[list[RepairFinding], int], None] | None = None,
 ) -> tuple[Any, list[RepairFinding]]:
     """Generic call -> validate -> repair -> re-fire loop.
@@ -162,20 +137,6 @@ def run_with_repairs(
         if not last_findings:
             return last_payload, []
         cap_reached = attempt >= policy.max_attempts
-        record_repair_transcript(
-            transcript=transcript,
-            policy=policy,
-            attempt=attempt,
-            findings=last_findings,
-            cap_reached=cap_reached,
-        )
-        log_repair_event(
-            rid_tag=rid_tag,
-            policy=policy,
-            attempt=attempt,
-            findings=last_findings,
-            cap_reached=cap_reached,
-        )
         if cap_reached:
             return last_payload, last_findings
         if on_repair is not None:
@@ -374,80 +335,9 @@ def _as_str_list(raw: Any) -> list[str]:
     return []
 
 
-def record_repair_transcript(
-    *,
-    transcript: list[dict] | None,
-    policy: RepairPolicy,
-    attempt: int,
-    findings: Sequence[RepairFinding],
-    cap_reached: bool,
-) -> None:
-    """Append one unified-shape repair event onto ``transcript``.
-
-    Exposed so call sites whose surrounding state machine is more
-    complex than ``fire -> validate -> repair`` (most notably the
-    Stage 2b grounding gate) can keep their bespoke loop while still
-    writing the canonical transcript shape.
-    """
-    if transcript is None:
-        return
-    transcript.append(
-        {
-            "site": policy.site,
-            "transcript_kind": policy.transcript_kind,
-            "attempt": attempt,
-            "findings": [
-                {
-                    "kind": f.kind,
-                    "offender_id": f.offender_id,
-                    "offender_value": f.offender_value,
-                    "explanation": f.explanation,
-                    "context": dict(f.context),
-                }
-                for f in findings
-            ],
-            "cap_reached": cap_reached,
-        }
-    )
-
-
-def log_repair_event(
-    *,
-    rid_tag: str,
-    policy: RepairPolicy,
-    attempt: int,
-    findings: Sequence[RepairFinding],
-    cap_reached: bool,
-) -> None:
-    """Emit the canonical structured warning for one repair attempt.
-
-    The cap notation is ``<attempt>/<max_attempts>`` when the driver
-    itself owns the retry budget. When ``policy.max_attempts == 1``
-    the inner driver is single-shot and an outer loop owns the
-    budget; the cap shows as ``<attempt>/-`` to make that explicit
-    (the prior format ``<n>/1`` with ``n > 1`` read as a budget
-    breach when it was just an outer-loop counter).
-    """
-    kinds = ",".join(sorted({f.kind for f in findings}))
-    if policy.max_attempts == 1:
-        cap_repr = f"{attempt}/-"
-    else:
-        cap_repr = f"{attempt}/{policy.max_attempts}"
-    log.warning(
-        "%s repair %s %s kinds=%s cap_reached=%s",
-        rid_tag or "h?",
-        policy.site,
-        cap_repr,
-        kinds,
-        cap_reached,
-    )
-
-
 __all__ = [
     "RepairFinding",
     "RepairPolicy",
     "run_with_repairs",
     "render_repair_message",
-    "record_repair_transcript",
-    "log_repair_event",
 ]

@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-import requests as _requests
 from worlds.sws.geometry import ViewFrame, compute_view_frames
 from worlds.sws.graph.model import (
     ObjectGraph,
@@ -24,7 +23,6 @@ from worlds.sws.graph.model import (
 )
 from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.provenance import PRIOR_CONFIRMED, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
-from worlds.llm.http import pick_vllm_endpoint
 from worlds.sws.scene import LabelMask
 from worlds.sws.spatial import cardinal_direction as _cardinal_direction
 from worlds.sws.spatial import oriented_frame, project_in_frame
@@ -139,8 +137,8 @@ class ToolContext:
     prebaked_resolver: dict | None = field(default=None, repr=False)
     satellite_view: object | None = None  # SatelliteView from the worlds.bench tile loader
     # SatelliteView; opaque so this module stays CityNav-agnostic. When
-    # not None and SEARCH_SAM_DISABLE != "1", the union pre-segment in
-    # ``parse_compile.compiler`` runs SAM 3.1 against this RGB.
+    # not None, the union pre-segment in ``parse_compile.compiler`` runs
+    # SAM 3.1 against this RGB.
     sam_concepts_hint: list[str] = field(default_factory=list)
     # Soft hint to the resolver — the union of all surviving reasoners'
     # ``sam_concepts`` lists. Surfaced via the system prompt so the LLM
@@ -1093,73 +1091,6 @@ def _fuzzy_search_features_uncached(
 
 
 # ---------------------------------------------------------------------------
-# LLM reranker for search results
-# ---------------------------------------------------------------------------
-
-
-def _rerank_search_results(
-    query: str,
-    results: list[dict[str, Any]],
-    base_url: str,
-    model: str,
-) -> list[dict[str, Any]]:
-    """Use an LLM to reorder search results by relevance to the query.
-
-    Sends a compact representation (id, category, name, cell_count) to the
-    same model that drives the main agent. Returns results reordered by the
-    LLM's relevance judgment. Falls back to original order on any error.
-    """
-    if len(results) <= 1:
-        return results
-
-    base_url = pick_vllm_endpoint(base_url)
-    items = [
-        {
-            "id": r["id"],
-            "category": r["category"],
-            "name": r.get("name"),
-            "cell_count": r.get("cell_count"),
-        }
-        for r in results
-    ]
-
-    prompt = (
-        f'Query: "{query}"\n'
-        f"Results:\n{_json.dumps(items)}\n\n"
-        "Return a JSON array of the result IDs ordered by relevance "
-        "to the query, most relevant first."
-    )
-
-    try:
-        resp = _requests.post(
-            f"{base_url}/chat/completions",
-            json={
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.0,
-            },
-            timeout=30,
-        )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
-        # Strip markdown code fences if present
-        content = content.strip()
-        if content.startswith("```"):
-            content = re.sub(r"^```\w*\n?", "", content)
-            content = re.sub(r"\n?```$", "", content)
-        ordered_ids = _json.loads(content)
-    except Exception:
-        _log.debug("Reranker failed for query %r, keeping original order", query)
-        return results
-
-    id_to_result = {r["id"]: r for r in results}
-    reranked = [id_to_result[i] for i in ordered_ids if i in id_to_result]
-    seen = set(ordered_ids)
-    reranked += [r for r in results if r["id"] not in seen]
-    return reranked
-
-
-# ---------------------------------------------------------------------------
 # Tool implementations
 # ---------------------------------------------------------------------------
 
@@ -1335,15 +1266,6 @@ def search_features(
                 continue
             results.append(cand)
         results = results[:_MAX_RESULTS]
-
-    # Optional LLM reranker refines the deterministic ordering for
-    # ambiguous text queries. Off by default — the field-weighted + IDF
-    # ranker above is the primary signal. Set RESOLVER_LLM_RERANK=1 to
-    # opt in when debugging disambiguation.
-    if query and len(results) > 1 and os.environ.get("RESOLVER_LLM_RERANK") == "1":
-        results = _rerank_search_results(
-            query, results, ctx.llm_base_url, ctx.llm_model
-        )
 
     # Provenance post-pass (covers the spatial / proximity / direction
     # paths that build candidates outside _all_candidates): drop folded
@@ -3866,17 +3788,6 @@ def _run_sam_for_concept(ctx: ToolContext, concept: str) -> dict[str, Any]:
     A per-turn cache keyed on lowercased concept text dedupes calls
     across the resolver's parallel fan-out.
     """
-    if (
-        os.environ.get("SEARCH_PREFLIGHT_SAM_DISABLE") == "1"
-        or os.environ.get("SEARCH_SAM_DISABLE") == "1"
-    ):
-        return {
-            "error": (
-                "pre-flight SAM disabled via "
-                "SEARCH_PREFLIGHT_SAM_DISABLE=1 (or legacy "
-                "SEARCH_SAM_DISABLE=1)"
-            )
-        }
     view = ctx.satellite_view
     if view is None:
         return {"error": "tile has no satellite view; SAM unavailable"}

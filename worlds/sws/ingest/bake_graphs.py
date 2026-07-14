@@ -180,7 +180,7 @@ def main():
         stems = [s for s in stems if args.filter in s]
 
     if not args.force:
-        stems = [s for s in stems if not (tiles_dir / f"{s}_graph.json").exists()]
+        stems = [s for s in stems if not (tiles_dir / f"{s}_graph.npz").exists()]
 
     if not stems:
         log.info("All graphs up to date, nothing to bake")

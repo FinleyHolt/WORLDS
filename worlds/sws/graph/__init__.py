@@ -1,10 +1,8 @@
 """Feature graph: spatial relationship model, I/O, and construction."""
 
 from worlds.sws.graph.io import (
-    deserialize_graph,
     load_graph,
     save_graph,
-    serialize_graph,
 )
 from worlds.sws.graph.mask_cache import (
     MaskCache,
@@ -39,14 +37,12 @@ __all__ = [
     "attach_mask_cache",
     "build_mask_cache",
     "build_object_graph",
-    "deserialize_graph",
     "fold_prebake_evidence",
     "get_mask_cache",
     "get_prebake_evidence",
     "load_graph",
     "revoke_track_contribution",
     "save_graph",
-    "serialize_graph",
     "upsert_detected",
     "upsert_detected_batch",
     "upsert_tracked_detected",

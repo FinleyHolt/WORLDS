@@ -14,11 +14,7 @@ in grid coordinates plus the metadata the reasoner subagents reason over
 
 from __future__ import annotations
 
-import time
-
 import numpy as np
-
-from worlds.search.io.timing import Timer
 
 
 _CLASS_ALIASES: dict[str, str] = {
@@ -224,44 +220,36 @@ def build_prior_records(
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
 ) -> list[dict]:
-    with Timer("catalogue.build_prior_records") as t:
-        out: list[dict] = []
-        n_classes = 0
-        n_items = 0
-        for cls, items in priors_raw.items():
-            n_classes += 1
-            canonical = _normalise_class(cls)
-            for i, item in enumerate(items):
-                n_items += 1
-                cells = item.get("cells") or []
-                if not cells:
-                    continue
-                mask = cells_to_mask(cells, grid_shape)
-                if not mask.any():
-                    continue
-                rs, cs = np.where(mask)
-                tags = {"source_tier": "osm_prebake"}
-                if item.get("cityref_id") is not None:
-                    tags["cityref_id"] = str(item["cityref_id"])
-                if item.get("object_type"):
-                    tags["object_type"] = str(item["object_type"])
-                out.append(
-                    _build_record(
-                        feature_id=f"osm_{canonical}_{i}",
-                        name=item.get("name") or None,
-                        class_name=canonical,
-                        source_tier="osm_prebake",
-                        cells_rs=rs,
-                        cells_cs=cs,
-                        bounds=bounds,
-                        cell_size_m=cell_size_m,
-                        tags=tags,
-                        matched_prebake_id=None,
-                    )
+    out: list[dict] = []
+    for cls, items in priors_raw.items():
+        canonical = _normalise_class(cls)
+        for i, item in enumerate(items):
+            cells = item.get("cells") or []
+            if not cells:
+                continue
+            mask = cells_to_mask(cells, grid_shape)
+            if not mask.any():
+                continue
+            rs, cs = np.where(mask)
+            tags = {"source_tier": "osm_prebake"}
+            if item.get("cityref_id") is not None:
+                tags["cityref_id"] = str(item["cityref_id"])
+            if item.get("object_type"):
+                tags["object_type"] = str(item["object_type"])
+            out.append(
+                _build_record(
+                    feature_id=f"osm_{canonical}_{i}",
+                    name=item.get("name") or None,
+                    class_name=canonical,
+                    source_tier="osm_prebake",
+                    cells_rs=rs,
+                    cells_cs=cs,
+                    bounds=bounds,
+                    cell_size_m=cell_size_m,
+                    tags=tags,
+                    matched_prebake_id=None,
                 )
-        t["n_classes"] = n_classes
-        t["n_items"] = n_items
-        t["n_records"] = len(out)
+            )
     return out
 
 
@@ -314,111 +302,84 @@ def build_sam_records(
     priors: list[dict],
     iou_threshold: float = 0.5,
 ) -> list[dict]:
-    with Timer("catalogue.build_sam_records") as t:
-        priors_by_class: dict[str, list[dict]] = {}
-        for p in priors:
-            priors_by_class.setdefault(p["class_name"], []).append(p)
+    priors_by_class: dict[str, list[dict]] = {}
+    for p in priors:
+        priors_by_class.setdefault(p["class_name"], []).append(p)
 
-        project_s = 0.0
-        sam_cells_s = 0.0
-        prior_cells_s = 0.0
-        iou_set_s = 0.0
-        centroid_s = 0.0
-        n_inner_iter = 0
+    out: list[dict] = []
+    for det, pmask in zip(detections, pixel_masks):
+        cls = _normalise_class(det["label"])
+        _bbox = det.get("pixel_bbox_rcrc")
+        gmask = project_pixel_mask_to_grid(
+            pmask,
+            pixel_to_world,
+            bounds,
+            cell_size_m,
+            grid_shape,
+            pixel_bbox=tuple(_bbox) if _bbox else None,
+        )
+        if not gmask.any():
+            continue
+        rs, cs = np.where(gmask)
+        sam_cells = set(map(tuple, np.argwhere(gmask).tolist()))
 
-        out: list[dict] = []
-        for det, pmask in zip(detections, pixel_masks):
-            cls = _normalise_class(det["label"])
-            _t0 = time.perf_counter()
-            _bbox = det.get("pixel_bbox_rcrc")
-            gmask = project_pixel_mask_to_grid(
-                pmask,
-                pixel_to_world,
-                bounds,
-                cell_size_m,
-                grid_shape,
-                pixel_bbox=tuple(_bbox) if _bbox else None,
-            )
-            project_s += time.perf_counter() - _t0
-            if not gmask.any():
-                continue
-            rs, cs = np.where(gmask)
-            _t0 = time.perf_counter()
-            sam_cells = set(map(tuple, np.argwhere(gmask).tolist()))
-            sam_cells_s += time.perf_counter() - _t0
+        cls_threshold = _CLASS_IOU_THRESHOLDS.get(cls, iou_threshold)
+        centroid_fallback = _CLASS_CENTROID_FALLBACK_CELLS.get(cls)
 
-            cls_threshold = _CLASS_IOU_THRESHOLDS.get(cls, iou_threshold)
-            centroid_fallback = _CLASS_CENTROID_FALLBACK_CELLS.get(cls)
-
-            matched_id: str | None = None
-            best_iou = 0.0
-            best_dist = float("inf")
-            for prior in priors_by_class.get(cls, []):
-                n_inner_iter += 1
-                _t0 = time.perf_counter()
-                prior_cells = set(map(tuple, prior["cells"]))
-                prior_cells_s += time.perf_counter() - _t0
-                _t0 = time.perf_counter()
-                inter = len(sam_cells & prior_cells)
-                union = len(sam_cells | prior_cells)
-                iou_set_s += time.perf_counter() - _t0
-                ratio = inter / union if union else 0.0
-                if ratio > best_iou:
-                    best_iou = ratio
-                    matched_id = prior["feature_id"]
-                if centroid_fallback is not None and (
-                    matched_id is None or best_iou < cls_threshold
-                ):
-                    _t0 = time.perf_counter()
-                    d = _centroid_distance_cells(sam_cells, prior_cells)
-                    centroid_s += time.perf_counter() - _t0
-                    if d < best_dist and d <= centroid_fallback:
-                        best_dist = d
-                        if best_iou < cls_threshold:
-                            matched_id = prior["feature_id"]
-            if best_iou < cls_threshold and best_dist > (
-                centroid_fallback or float("inf")
+        matched_id: str | None = None
+        best_iou = 0.0
+        best_dist = float("inf")
+        for prior in priors_by_class.get(cls, []):
+            prior_cells = set(map(tuple, prior["cells"]))
+            inter = len(sam_cells & prior_cells)
+            union = len(sam_cells | prior_cells)
+            ratio = inter / union if union else 0.0
+            if ratio > best_iou:
+                best_iou = ratio
+                matched_id = prior["feature_id"]
+            if centroid_fallback is not None and (
+                matched_id is None or best_iou < cls_threshold
             ):
-                matched_id = None
+                d = _centroid_distance_cells(sam_cells, prior_cells)
+                if d < best_dist and d <= centroid_fallback:
+                    best_dist = d
+                    if best_iou < cls_threshold:
+                        matched_id = prior["feature_id"]
+        if best_iou < cls_threshold and best_dist > (
+            centroid_fallback or float("inf")
+        ):
+            matched_id = None
 
-            prior_name = None
-            if matched_id is not None:
-                for prior in priors_by_class.get(cls, []):
-                    if prior["feature_id"] == matched_id:
-                        prior_name = prior.get("name")
-                        break
+        prior_name = None
+        if matched_id is not None:
+            for prior in priors_by_class.get(cls, []):
+                if prior["feature_id"] == matched_id:
+                    prior_name = prior.get("name")
+                    break
 
-            tags = {
-                "source_tier": "sam_prebake",
-                "sam_label": det["label"],
-                "sam_score": f"{det['score']:.3f}",
-                "sam_object_id": str(int(det["object_id"])),
-            }
-            if matched_id is not None:
-                tags["matched_prior_class"] = cls
+        tags = {
+            "source_tier": "sam_prebake",
+            "sam_label": det["label"],
+            "sam_score": f"{det['score']:.3f}",
+            "sam_object_id": str(int(det["object_id"])),
+        }
+        if matched_id is not None:
+            tags["matched_prior_class"] = cls
 
-            out.append(
-                _build_record(
-                    feature_id=f"sam_{cls}_{int(det['object_id'])}",
-                    name=prior_name,
-                    class_name=cls,
-                    source_tier="sam_prebake",
-                    cells_rs=rs,
-                    cells_cs=cs,
-                    bounds=bounds,
-                    cell_size_m=cell_size_m,
-                    tags=tags,
-                    matched_prebake_id=matched_id,
-                )
+        out.append(
+            _build_record(
+                feature_id=f"sam_{cls}_{int(det['object_id'])}",
+                name=prior_name,
+                class_name=cls,
+                source_tier="sam_prebake",
+                cells_rs=rs,
+                cells_cs=cs,
+                bounds=bounds,
+                cell_size_m=cell_size_m,
+                tags=tags,
+                matched_prebake_id=matched_id,
             )
-        t["n_detections"] = len(detections)
-        t["n_priors"] = len(priors)
-        t["n_inner_iter"] = n_inner_iter
-        t["project_s"] = project_s
-        t["sam_cells_s"] = sam_cells_s
-        t["prior_cells_s"] = prior_cells_s
-        t["iou_set_s"] = iou_set_s
-        t["centroid_s"] = centroid_s
+        )
     return out
 
 
@@ -441,31 +402,27 @@ def assemble(
     ``priors_raw`` is the JSON CityNav OSM prior, keyed by class name;
     pass ``None`` for SAM-only catalogues.
     """
-    with Timer("catalogue.assemble") as t:
-        priors_records: list[dict] = []
-        if priors_raw is not None:
-            priors_records = build_prior_records(
-                priors_raw,
-                grid_shape,
-                bounds,
-                cell_size_m,
-            )
-
-        sam_records = build_sam_records(
-            detections,
-            pixel_masks,
-            pixel_to_world,
+    priors_records: list[dict] = []
+    if priors_raw is not None:
+        priors_records = build_prior_records(
+            priors_raw,
             grid_shape,
             bounds,
             cell_size_m,
-            priors_records,
-            iou_threshold=iou_threshold,
         )
-        n_matched = sum(1 for r in sam_records if r["matched_prebake_id"])
-        features = priors_records + sam_records
-        t["n_priors"] = len(priors_records)
-        t["n_sam"] = len(sam_records)
-        t["n_features"] = len(features)
+
+    sam_records = build_sam_records(
+        detections,
+        pixel_masks,
+        pixel_to_world,
+        grid_shape,
+        bounds,
+        cell_size_m,
+        priors_records,
+        iou_threshold=iou_threshold,
+    )
+    n_matched = sum(1 for r in sam_records if r["matched_prebake_id"])
+    features = priors_records + sam_records
     return {
         "schema_version": "feature_catalogue/v1",
         "grid_shape": list(grid_shape),

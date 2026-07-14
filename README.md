@@ -85,7 +85,7 @@ worlds/
   perception/   SAM 3.1 client, CityNav observation crop, orthographic viewpoints
   search/       the reasoning engine: compiler, reasoners, Examiner, Judge, tour synth
   bench/        CityNav adapter, metrics, the per-episode runner, and `worlds-bench`
-  drone_utils/  CUDA device selection + fault attribution helpers
+  drone_utils/  CUDA OOM classification for compile fault attribution
 serving/sam/    the SAM 3.1 HTTP service (own env; see serving/sam/README.md)
 scripts/        fetch_upstream.sh, bake_data.sh, serve_sam.sh
 third_party/citynav    upstream benchmark code, pinned submodule (observation + rasterizer)

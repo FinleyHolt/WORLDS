@@ -45,7 +45,7 @@ from worlds.bench.feature_tour import (
     TourViewpoint,
     from_env_workdir as _build_feature_tour,
 )
-from worlds.perception.base import DetectedObject, PerceptionAdapter
+from worlds.perception.base import PerceptionAdapter
 from worlds.perception.observation import (
     BlockObservation,
     crop_observation,
@@ -64,7 +64,6 @@ from worlds.search import (
     CompileTurnResult,
 )
 from worlds.search.parse_compile.errors import CompileInfraError
-from worlds.search.world_state_ingest_client import IngestServerError
 from worlds.bench.action_snap import Pose
 from worlds.bench.adapter import CityNavEpisode, build_features, load_scene, paint_scene_from_objects, parse_episode
 from worlds.bench.eval import WorldBounds
@@ -1598,58 +1597,6 @@ def _compliant_parallel_sweep(
             ]
         else:
             detections_per_frame = [[] for _ in obs_list]
-        # TEST-ONLY spoof: inject a synthetic runtime detection (an object the
-        # static aerial imagery does not contain, e.g. the operator's parked
-        # car) into any frame whose orthographic view square covers its world
-        # point. Gated by SEARCH_SPOOF_DETECTION="x,y,label". The injected
-        # detection carries a correctly-placed pixel mask, so the real
-        # projection -> world-tracker -> runtime-graph -> judge path runs
-        # unchanged; on a real flight the real object replaces it. Off by
-        # default (env unset) so production paths are untouched.
-        _spoof = os.environ.get("SEARCH_SPOOF_DETECTION")
-        if _spoof:
-            try:
-                _sxs, _sys, *_lab = _spoof.split(",")
-                _sx, _sy = float(_sxs), float(_sys)
-                _label = _lab[0].strip() if _lab else "red car"
-                for _obs, _dets in zip(obs_list, detections_per_frame):
-                    _cz = getattr(_obs, "ortho_view_corners_xy", None)
-                    if _obs is None or _cz is None or _obs.rgb is None:
-                        continue
-                    _c = np.asarray(_cz, dtype=float)
-                    _xmin, _xmax = float(_c[:, 0].min()), float(_c[:, 0].max())
-                    _ymin, _ymax = float(_c[:, 1].min()), float(_c[:, 1].max())
-                    if not (_xmin <= _sx <= _xmax and _ymin <= _sy <= _ymax):
-                        continue
-                    _H, _W = np.asarray(_obs.rgb).shape[:2]
-                    _col = int((_sx - _xmin) / (_xmax - _xmin) * (_W - 1))
-                    _row = int((_ymax - _sy) / (_ymax - _ymin) * (_H - 1))
-                    _hw = max(int(2.3 / ((_xmax - _xmin) / _W) / 2), 2)
-                    _hh = max(int(5.0 / ((_ymax - _ymin) / _H) / 2), 3)
-                    _m = np.zeros((_H, _W), dtype=bool)
-                    _r0, _r1 = max(_row - _hh, 0), min(_row + _hh, _H)
-                    _c0, _c1 = max(_col - _hw, 0), min(_col + _hw, _W)
-                    _m[_r0:_r1, _c0:_c1] = True
-                    _dets.append(
-                        DetectedObject(
-                            world_xy=(_sx, _sy),
-                            label=_label,
-                            confidence=0.92,
-                            class_hint="pois",
-                            source_tier="sam3_1_video",
-                            pixel_mask=_m,
-                            pixel_bbox=(_c0, _r0, _c1, _r1),
-                            metadata={"spoofed": True},
-                        )
-                    )
-                    log.info(
-                        "SPOOF: injected '%s' detection at (%.0f,%.0f) in-view",
-                        _label,
-                        _sx,
-                        _sy,
-                    )
-            except Exception as _e:  # noqa: BLE001
-                log.warning("spoof detection injection failed: %s", _e)
         t_detect = time.perf_counter() - t_detect_start
         n_det_total = sum(len(d) for d in detections_per_frame)
         log.info(
@@ -2652,20 +2599,15 @@ def _run_episode(
                     "kind": "preflight_compile",
                     "status": "infra_error",
                     "cause": exc.cause_tag,
-                    "device": exc.device,
-                    "gpu_mem": exc.mem_snapshot,
                     "message": str(exc),
                 },
             )
             log.error(
                 "pre-flight compile FAILED on INFRASTRUCTURE "
-                "(reason=%s device=%s gpu_mem=%s); the reasoners were "
-                "valid -- this is NOT a model/grounding miss. Aborting "
-                "before takeoff. Re-run with DRONE_UTIL_CUDA_DEVICE "
-                "pointed at a free GPU. instruction=%r",
+                "(reason=%s); the reasoners were valid -- this is NOT a "
+                "model/grounding miss. Aborting before takeoff. "
+                "instruction=%r",
                 exc.cause_tag,
-                exc.device,
-                exc.mem_snapshot,
                 episode.description,
             )
             # Deterministic, greppable token for the bench accounting /
@@ -2679,36 +2621,6 @@ def _run_episode(
                 exc.cause_tag,
             )
             return None
-        except IngestServerError as exc:
-            _workdir = os.environ.get("SEARCH_COMPILE_WORKDIR")
-            _write_pre_flight_health(
-                Path(_workdir) if _workdir else None,
-                {
-                    "kind": "preflight_compile",
-                    "status": "infra_error",
-                    "cause": "ingest_server",
-                    "message": str(exc),
-                },
-            )
-            log.error(
-                "pre-flight compile FAILED on INFRASTRUCTURE "
-                "(serverized world-state ingest unreachable / not "
-                "route-ready / OOM: %s); the reasoners were valid -- "
-                "this is NOT a model/grounding miss. Aborting before "
-                "takeoff. Check the ingest server on INGEST_SERVER_URL "
-                "(tmux ws-ingest) and that bring-up gated POST /sessions, "
-                "not just /health. instruction=%r",
-                exc,
-                episode.description,
-            )
-            # Greppable infra-abort token: exclude from SR + re-queue,
-            # never a completed zero (same contract as mid-flight ingest
-            # abort).
-            log.error(
-                "CITYNAV_EPISODE_INGEST_ABORT episode_id=%s",
-                getattr(episode, "episode_id", "?"),
-            )
-            return None
         except Exception as exc:
             log.error("pre-flight compile raised: %s", exc)
             pre_result = None
@@ -2718,27 +2630,6 @@ def _run_episode(
             time.perf_counter() - _t_pre_start,
             "ready" if state.belief_snapshot is not None else "none",
         )
-        # ``--stop-after ingest`` short-circuits the rest of the episode:
-        # we have the per-concept ingest timings in the runner log already
-        # (the variable under test), and Stage 2/3 / paint / grade / flight
-        # add ~70 s of unrelated work to a profile-only run.
-        if os.environ.get("SEARCH_STOP_AFTER", "").strip().lower() == "ingest":
-            log.info("SEARCH_STOP_AFTER=ingest: exiting after pre-flight compile.")
-            return None
-        # ``--stop-after compile`` (or ``tour``) exits after the FULL
-        # pre-flight compile (Stage 1 + Stage 2 + tour synthesis, all done by
-        # the line above) but before flight. Lets a benchmark run the whole
-        # compile repeatedly and exit cleanly without standing up SAM/
-        # FlightSim, instead of the runner blocking in the flight loop.
-        if os.environ.get("SEARCH_STOP_AFTER", "").strip().lower() in (
-            "compile",
-            "tour",
-        ):
-            log.info(
-                "SEARCH_STOP_AFTER=%s: exiting after full pre-flight compile.",
-                os.environ.get("SEARCH_STOP_AFTER", "").strip().lower(),
-            )
-            return None
         # Lock the SAM-video concept catalogue to whatever the pre-flight
         # compile produced. The SearchLoop has already pushed the
         # turn-0 union into the provider via ``sam_concept_setter``
@@ -2872,7 +2763,7 @@ def _run_episode(
                 heading_deg=state.heading_deg,
                 instruction=cfg.follow_on_text,
             )
-        except (CompileInfraError, IngestServerError) as exc:
+        except CompileInfraError as exc:
             log.error(
                 "CITYNAV_EPISODE_OOM_ABORT episode_id=%s follow_on compile "
                 "FAILED on infrastructure: %s",
@@ -3279,27 +3170,6 @@ def _exc_is_cuda_oom(exc: BaseException) -> bool:
     return False
 
 
-def _exc_is_ingest_infra(exc: BaseException) -> bool:
-    """True if any link in the chain is an ``IngestServerError``.
-
-    A serverized-ingest outage (unreachable / 404 route-not-mounted /
-    5xx / session lost twice) is an infrastructure casualty, not a
-    grounding miss. ``IngestServerOOM`` is deliberately NOT special-
-    cased here: its message carries a CUDA-OOM marker so
-    ``_exc_is_cuda_oom`` already classifies it onto the OOM path. This
-    catches the non-OOM remainder so the episode is retried + excluded
-    from the SR denominator instead of recorded as a completed zero.
-    """
-    seen: set[int] = set()
-    cur: BaseException | None = exc
-    while cur is not None and id(cur) not in seen:
-        seen.add(id(cur))
-        if isinstance(cur, IngestServerError):
-            return True
-        cur = cur.__cause__ or cur.__context__
-    return False
-
-
 # Transient infrastructure faults that are NOT the algorithm's doing: a
 # shared server (vLLM / SAM / FlightSim render) momentarily unreachable,
 # 5xx, connection reset, or a read/connect timeout under contention. An
@@ -3421,28 +3291,12 @@ def _dispatch_one(
             # accounting layer: this episode died on a CUDA/CuPy
             # contention OOM before committing a prediction, so it is
             # an infra abort to retry + exclude from the SR-of-completed
-            # denominator, not a genuine zero. (IngestServerOOM lands
-            # here too: its message carries the CUDA-OOM marker.)
+            # denominator, not a genuine zero.
             try:
                 _eid = parse_episode(row, row_index=orig_idx).episode_id
             except Exception:
                 _eid = f"row{orig_idx}"
             log.error("CITYNAV_EPISODE_OOM_ABORT episode_id=%s", _eid)
-            failed_oom = True
-        elif _exc_is_ingest_infra(e):
-            # Serverized-ingest outage mid-flight (server unreachable,
-            # route not mounted, 5xx, session lost twice). Same blast
-            # radius as an OOM: without this the episode records as a
-            # completed scored-zero and every later episode on the dead
-            # server zeros too, silently flooring SR. Distinct token so
-            # logs attribute the cause; reuses failed_oom so the warm
-            # runner exits + respawns with a fresh _SESSIONS registry
-            # (which also re-opens a clean ingest session).
-            try:
-                _eid = parse_episode(row, row_index=orig_idx).episode_id
-            except Exception:
-                _eid = f"row{orig_idx}"
-            log.error("CITYNAV_EPISODE_INGEST_ABORT episode_id=%s", _eid)
             failed_oom = True
         elif _exc_is_transient_infra(e):
             # Transient shared-server / network fault (vLLM/SAM/

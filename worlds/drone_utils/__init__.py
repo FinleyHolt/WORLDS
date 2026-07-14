@@ -1,1 +1,1 @@
-"""Small shared utilities (CUDA device + OOM helpers used by the compiler)."""
+"""Small shared utilities (CUDA OOM classification used by the compiler)."""

@@ -42,7 +42,6 @@ from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.evidence import EvidenceItem
 from worlds.search.parse_compile.compiler import WorldsCompiler
 from worlds.search.parse_compile.errors import CompileInfraError
-from worlds.search.world_state_ingest_client import IngestServerError
 from worlds.search.pose import RobotPose
 from worlds.search.protocol import CompilerInput
 from worlds.search.unresolved import UnresolvedAnchor, UnresolvedAnchorQueue
@@ -2434,14 +2433,6 @@ class SearchLoop:
             # the attributed cause instead of degrading to None ->
             # silent empty tour.
             raise
-        except IngestServerError:
-            # Pre-flight union ingest hit the serverized ingest path and
-            # the server was unreachable / route-not-mounted / OOM /
-            # session lost. Same class of fault as CompileInfraError:
-            # the reasoners were valid, this is infra, not a grounding
-            # miss. Propagate so the runner aborts loud + attributed
-            # rather than degrading to None -> silent empty tour.
-            raise
         except Exception as e:
             log.error("  compile fail step %d: %s", step_idx, e)
             import traceback
@@ -3306,21 +3297,6 @@ class SearchLoop:
                     continue
                 _add_evidence_grounded(fid)
                 sweep_by_fid.setdefault(fid, []).append(rec)
-            # Dual-node mode: a runtime ``detected_<N>`` node that resolves
-            # to a real world_xy is grounded by OBSERVATION, not by a reasoner
-            # tool lookup, so it is a valid ``record_evidence`` target. The
-            # MLLM-prose id scan above only catches detections the examiner
-            # happened to name; this admits every observed object so the
-            # reasoner can commit, say, the operator's car even though the MLLM
-            # described it in prose without citing its internal id.
-            if os.environ.get("WORLD_STATE_DUAL_NODE_DETECTION"):
-                rg = self.state.runtime_graph
-                if rg is not None and hasattr(rg, "nodes"):
-                    for _det_fid, _det_node in rg.nodes.items():
-                        if getattr(_det_node, "provenance", "") != "detected":
-                            continue
-                        if self._world_xy_for_node_locked(_det_fid) is not None:
-                            grounded.add(_det_fid)
             prior_extension_request = self.state.judge_last_extension
         if evidence_grounded_fids:
             grounded.update(evidence_grounded_fids)
@@ -3914,35 +3890,15 @@ class SearchLoop:
                     }
                 )
                 batch_index_map.append(i)
-            # Serverize the per-stop cupy ingest when INGEST_SERVER_URL is
-            # set (same _state_lock that serializes the union path). The
-            # server resets _dedup_by_track_id before the batch and
-            # returns a byte-identical graph snapshot + the sidecar; we
-            # rebind s.runtime_graph so the dedup_sidecar / node.tags read
-            # below is faithful. The else branch is the in-process path
-            # verbatim.
-            from worlds.search.world_state_ingest_client import (
-                ingest_server_enabled,
-                ingest_tracked_via_server,
+            # Reset the per-graph dedup sidecar before this batch so
+            # any records the matcher writes belong to this frame's
+            # detections.
+            s.runtime_graph.__dict__["_dedup_by_track_id"] = {}
+            fids_out = upsert_tracked_detected_batch(
+                s.runtime_graph,
+                batch_replaces,
+                shrink_on_miss=self._cfg.belief_shrink_on_miss,
             )
-
-            if ingest_server_enabled():
-                fids_out, s.runtime_graph = ingest_tracked_via_server(
-                    s.runtime_graph,
-                    batch_replaces,
-                    tile_name=self._tile_name,
-                    shrink_on_miss=self._cfg.belief_shrink_on_miss,
-                )
-            else:
-                # Reset the per-graph dedup sidecar before this batch so
-                # any records the matcher writes belong to this frame's
-                # detections.
-                s.runtime_graph.__dict__["_dedup_by_track_id"] = {}
-                fids_out = upsert_tracked_detected_batch(
-                    s.runtime_graph,
-                    batch_replaces,
-                    shrink_on_miss=self._cfg.belief_shrink_on_miss,
-                )
             dedup_sidecar = s.runtime_graph.__dict__.get("_dedup_by_track_id", {})
             for src_i, fid in zip(batch_index_map, fids_out):
                 upsert_ids[src_i] = fid
@@ -4002,34 +3958,14 @@ class SearchLoop:
                 # Insurance: this else-branch is effectively dead in the
                 # canonical gimbal config (the world tracker stamps a
                 # track_id on every detection, so every det goes through
-                # the batch above), but routing it to the server too
-                # keeps the session graph from desyncing on the
-                # off-canonical path.
-                from worlds.search.world_state_ingest_client import (
-                    ingest_server_enabled as _ing_on,
+                # the batch above).
+                upserted_id = upsert_detected(
+                    s.runtime_graph,
+                    node,
+                    now=now,
+                    step_index=step,
+                    evidence_id=ev.id,
                 )
-
-                if _ing_on():
-                    from worlds.search.world_state_ingest_client import (
-                        upsert_detected_via_server,
-                    )
-
-                    upserted_id, s.runtime_graph = upsert_detected_via_server(
-                        s.runtime_graph,
-                        node,
-                        tile_name=self._tile_name,
-                        now=now,
-                        step_index=step,
-                        evidence_id=ev.id,
-                    )
-                else:
-                    upserted_id = upsert_detected(
-                        s.runtime_graph,
-                        node,
-                        now=now,
-                        step_index=step,
-                        evidence_id=ev.id,
-                    )
             # Per-frame raw_sam_id -> detected_<N> map. Every downstream
             # scout cache (votes, verdicts, snapshots, dispatch count) keys
             # off detected_<N> directly; ``_effective_track_id`` reads this

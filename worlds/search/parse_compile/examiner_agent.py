@@ -50,8 +50,6 @@ from worlds.search.parse_compile.homework_packets import DONE_GRADING_TOOL
 from worlds.search.parse_compile.repair import (
     RepairFinding,
     RepairPolicy,
-    log_repair_event,
-    record_repair_transcript,
     render_repair_message,
 )
 
@@ -244,59 +242,37 @@ MAX_VERIFIER_EMPTY_RESPONSES: int = 3
 
 
 # Examiner protocol-miss policies. Used by both ``score_one_candidate``
-# (text path) and ``score_one_candidate_vlm`` (vision path); the
-# transcript_kind differentiates the two so consumers can filter.
+# (text path) and ``score_one_candidate_vlm`` (vision path); the ``site``
+# differentiates the two.
 _VERIFIER_EMPTY_POLICY = RepairPolicy(
     site="examiner_empty",
     max_attempts=1,
     template="empty-turn",
-    transcript_kind="examiner_empty",
 )
 _VERIFIER_INVALID_TOOL_POLICY = RepairPolicy(
     site="examiner_invalid_tool",
     max_attempts=1,
     template="protocol-shape",
-    transcript_kind="examiner_invalid_tool",
 )
 _VERIFIER_VLM_EMPTY_POLICY = RepairPolicy(
     site="examiner_vlm_empty",
     max_attempts=1,
     template="empty-turn",
-    transcript_kind="examiner_vlm_empty",
 )
 _VERIFIER_VLM_INVALID_TOOL_POLICY = RepairPolicy(
     site="examiner_vlm_invalid_tool",
     max_attempts=1,
     template="protocol-shape",
-    transcript_kind="examiner_vlm_invalid_tool",
 )
 
 
 def _commit_examiner_repair(
     *,
     agent: GraderAgent,
-    transcript: list[dict] | None,
-    rid_tag: str,
     policy: RepairPolicy,
     findings: list[RepairFinding],
-    attempt: int,
-    cap_reached: bool = False,
 ) -> None:
     """Examiner sites share one shape across text + vlm paths."""
-    record_repair_transcript(
-        transcript=transcript,
-        policy=policy,
-        attempt=attempt,
-        findings=findings,
-        cap_reached=cap_reached,
-    )
-    log_repair_event(
-        rid_tag=rid_tag,
-        policy=policy,
-        attempt=attempt,
-        findings=findings,
-        cap_reached=cap_reached,
-    )
     agent.append_repair(render_repair_message(policy=policy, findings=findings))
 
 
@@ -706,12 +682,8 @@ def score_one_candidate(
                 ]
                 _commit_examiner_repair(
                     agent=agent,
-                    transcript=None,
-                    rid_tag=tag,
                     policy=_VERIFIER_EMPTY_POLICY,
                     findings=empty_findings,
-                    attempt=empty_response_count,
-                    cap_reached=cap_reached,
                 )
                 if cap_reached:
                     break
@@ -729,11 +701,8 @@ def score_one_candidate(
             ]
             _commit_examiner_repair(
                 agent=agent,
-                transcript=None,
-                rid_tag=tag,
                 policy=_VERIFIER_INVALID_TOOL_POLICY,
                 findings=invalid_findings,
-                attempt=n_tool_turns + 1,
             )
 
         # Verdict commit: one thinking + structured-output call against
@@ -954,12 +923,8 @@ def score_one_candidate_vlm(
                 ]
                 _commit_examiner_repair(
                     agent=agent,
-                    transcript=None,
-                    rid_tag=tag,
                     policy=_VERIFIER_VLM_EMPTY_POLICY,
                     findings=empty_findings,
-                    attempt=empty_response_count,
-                    cap_reached=cap_reached,
                 )
                 if cap_reached:
                     break
@@ -977,11 +942,8 @@ def score_one_candidate_vlm(
             ]
             _commit_examiner_repair(
                 agent=agent,
-                transcript=None,
-                rid_tag=tag,
                 policy=_VERIFIER_VLM_INVALID_TOOL_POLICY,
                 findings=invalid_findings,
-                attempt=n_tool_turns + 1,
             )
 
         try:

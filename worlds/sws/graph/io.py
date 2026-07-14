@@ -1,18 +1,14 @@
 """Feature graph serialization.
 
-Two on-disk formats are supported:
+The on-disk format is ``{stem}_graph.npz`` + ``{stem}_nodes.json``
+(binary edges). Edges are stored as a handful of 1-D numpy columns
+(src/dst indices, relation code, direction codes, distances, overlap
+fraction). A per-node JSON carries the ``MapObject`` metadata. Writes
+are fast and files are 10–30x smaller than nested dicts for dense
+mosaics.
 
-1. ``{stem}_graph.npz`` + ``{stem}_nodes.json`` (preferred; binary edges).
-   Edges are stored as a handful of 1-D numpy columns (src/dst indices,
-   relation code, direction codes, distances, overlap fraction). A
-   per-node JSON carries the ``MapObject`` metadata. Writes are ~100x
-   faster than JSON and files are 10–30x smaller for dense mosaics.
-
-2. ``{stem}_graph.json`` (nested dicts). Loaded for baked per-block
-   tiles that ship in this format.
-
-Both formats deserialize into the same ``ObjectGraph`` shape the
-resolver queries, so downstream tool calls see byte-identical results.
+The archive deserializes into the ``ObjectGraph`` shape the resolver
+queries, so downstream tool calls see byte-identical results.
 """
 
 from __future__ import annotations
@@ -73,7 +69,7 @@ def _cardinal_name(code: int) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Node <-> dict (shared by JSON + binary formats)
+# Node <-> dict (used by the binary format's nodes.json sidecar)
 # ---------------------------------------------------------------------------
 
 
@@ -179,81 +175,6 @@ def _dict_to_node(nd: dict) -> MapObject:
             else None
         ),
     )
-
-
-# ---------------------------------------------------------------------------
-# Legacy JSON serialization (kept for tiles baked before the binary format)
-# ---------------------------------------------------------------------------
-
-
-def serialize_graph(graph: ObjectGraph) -> dict:
-    """Serialize an ``ObjectGraph`` to a JSON-compatible dict (legacy)."""
-    nodes = {fid: _node_to_dict(node) for fid, node in graph.nodes.items()}
-    edges = {}
-    for fid, edge_list in graph.edges.items():
-        out_list = []
-        for e in edge_list:
-            edge_dict: dict = {"target_id": e.target_id, "relation": e.relation}
-            if e.centroid_direction is not None:
-                edge_dict["centroid_direction"] = e.centroid_direction
-            if e.avs_direction is not None:
-                edge_dict["avs_direction"] = e.avs_direction
-            if e.avs_confidence is not None:
-                edge_dict["avs_confidence"] = e.avs_confidence
-            if e.centroid_distance_m is not None:
-                edge_dict["centroid_distance_m"] = e.centroid_distance_m
-            if e.overlap_fraction is not None:
-                edge_dict["overlap_fraction"] = e.overlap_fraction
-            if e.avs_distance_m is not None:
-                edge_dict["avs_distance_m"] = e.avs_distance_m
-            out_list.append(edge_dict)
-        edges[fid] = out_list
-    out: dict = {
-        "nodes": nodes,
-        "edges": edges,
-        "cell_size_m": float(graph.cell_size_m),
-    }
-    if graph.step_index:
-        out["step_index"] = graph.step_index
-    if graph.tau is not None:
-        out["tau"] = graph.tau
-    return out
-
-
-def deserialize_graph(data: dict) -> ObjectGraph:
-    """Deserialize a JSON-parsed graph dict (legacy)."""
-    nodes = {fid: _dict_to_node(nd) for fid, nd in data["nodes"].items()}
-    edges = {}
-    for fid, edge_list in data["edges"].items():
-        edges[fid] = [
-            SpatialEdge(
-                target_id=e["target_id"],
-                relation=e.get("relation"),
-                # Older tiles stored "direction" / "confidence" instead of
-                # the split centroid_ / avs_ fields.
-                centroid_direction=e.get("centroid_direction") or e.get("direction"),
-                avs_direction=e.get("avs_direction") or e.get("direction"),
-                avs_confidence=e.get("avs_confidence", e.get("confidence")),
-                overlap_fraction=e.get("overlap_fraction"),
-                centroid_distance_m=e.get("centroid_distance_m"),
-                avs_distance_m=e.get("avs_distance_m"),
-            )
-            for e in edge_list
-        ]
-    if "cell_size_m" not in data:
-        raise ValueError(
-            "Legacy graph JSON has no cell_size_m. Re-bake the tile via "
-            "scripts/rebake_citynav_local.sh."
-        )
-    graph = ObjectGraph(
-        nodes=nodes, edges=edges, cell_size_m=float(data["cell_size_m"])
-    )
-    graph.step_index = int(data.get("step_index", 0))
-    graph.tau = data.get("tau")
-    # Rebuild per-class view.
-    for fid, node in nodes.items():
-        graph.objects_by_class.setdefault(node.class_name, {})[fid] = node
-    return graph
 
 
 # ---------------------------------------------------------------------------
@@ -814,19 +735,12 @@ def save_graph(graph: ObjectGraph, path_stem: str) -> None:
 
 
 def load_graph(path_stem: str) -> ObjectGraph:
-    """Load the graph. Prefers the binary format, falls back to JSON."""
+    """Load the graph from the binary format."""
     npz_path = f"{path_stem}_graph.npz"
     nodes_path = f"{path_stem}_nodes.json"
-    json_path = f"{path_stem}_graph.json"
 
     if os.path.exists(npz_path) and os.path.exists(nodes_path):
         graph = load_graph_binary(path_stem)
-        _load_prebake_evidence_sidecar(graph, path_stem)
-        return graph
-
-    if os.path.exists(json_path):
-        with open(json_path) as f:
-            graph = deserialize_graph(_json.load(f))
         _load_prebake_evidence_sidecar(graph, path_stem)
         return graph
 
@@ -834,7 +748,7 @@ def load_graph(path_stem: str) -> ObjectGraph:
     # (node metadata surfaces from the per-tile features.json, which
     # ``bake_graphs.py`` handles). This path simply signals absence.
     raise FileNotFoundError(
-        f"No graph sidecar at {npz_path}, {nodes_path}, or {json_path}"
+        f"No graph sidecar at {npz_path} + {nodes_path}"
     )
 
 

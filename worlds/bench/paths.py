@@ -8,13 +8,6 @@ edits:
   (``data/citynav/*.json``, ``data/cityrefer/*``, ``raw_ply/*``).
 - ``SEARCH_CITYNAV_TILES`` for the prebaked feature-graph tile sidecars
   (defaults to ``<repo>/tiles/citynav_2m``).
-- ``SEARCH_CITYNAV_SPLITS`` for the episode split JSONs alone (defaults
-  to ``$CITYNAV_ROOT/data/citynav``). Set this to the HETT refined
-  splits dir for an opt-in eval-only A/B; the CityRefer catalogue and
-  every baked tile stay pointed at the canonical tree (HETT's
-  ``objects.json`` is byte-identical, so no re-bake). Refined ships only
-  the three base eval splits (``val_seen``/``val_unseen``/``test_unseen``);
-  the easy/medium/hard tiers and ``train_seen`` are original-only.
 - ``SEARCH_CITYNAV_RGBD_DIR`` for the upstream-rasterized RGBD tiles
   (defaults to ``$CITYNAV_ROOT/data/rgbd_upstream``; baked by
   ``scripts/bake_data.sh``).
@@ -43,20 +36,8 @@ CITYNAV_ROOT = (
 )
 
 DATA_DIR = CITYNAV_ROOT / "data"
-# Episode splits are independently overridable so the HETT refined set
-# (github crotonyl/HETT, arXiv 2512.14222) can be A/B'd without touching
-# the catalogue or any baked tile. Default expands to exactly
-# ``$CITYNAV_ROOT/data/citynav`` — zero change to the canonical path.
-SPLITS_DIR = (
-    Path(
-        os.environ.get(
-            "SEARCH_CITYNAV_SPLITS",
-            str(DATA_DIR / "citynav"),
-        )
-    )
-    .expanduser()
-    .resolve()
-)
+# Episode splits live under the canonical CityNav layout.
+SPLITS_DIR = (DATA_DIR / "citynav").resolve()
 OBJECTS_JSON = DATA_DIR / "cityrefer" / "objects.json"
 DESCRIPTIONS_JSON = DATA_DIR / "cityrefer" / "processed_descriptions.json"
 RGBD_DIR = DATA_DIR / "rgbd"
@@ -192,8 +173,7 @@ def assert_available() -> None:
             "Fetch and bake it:\n"
             "  scripts/fetch_upstream.sh   # CityNav splits + CityRefer + SensatUrban\n"
             "  scripts/bake_data.sh        # rasterize observations + bake tile graphs\n"
-            "Override the root via CITYNAV_ROOT=<path>, or the episode\n"
-            "splits alone via SEARCH_CITYNAV_SPLITS=<dir> (HETT refined A/B).\n\n"
+            "Override the root via CITYNAV_ROOT=<path>.\n\n"
             f"Missing: {', '.join(str(p) for p in missing)}"
         )
         raise FileNotFoundError(recipe)

@@ -8,7 +8,6 @@ from worlds.sws.graph.model import (
 )
 from worlds.sws.scene import (
     LabelMask,
-    label_code_grid_to_scene,
     scene_to_label_code_grid,
 )
 
@@ -20,6 +19,5 @@ __all__ = [
     "ObjectGraph",
     "SpatialEdge",
     "WorldState",
-    "label_code_grid_to_scene",
     "scene_to_label_code_grid",
 ]
