@@ -3,7 +3,7 @@
 Wraps ``WorldsCompiler`` with the surrounding orchestration: graph
 upsert, scout subagent + target lock, per-frame lock refresh,
 paint-layer TTL + orchestrator subagent,
-target-evidence assembly, perception_update wiring, parse-compile call,
+target-evidence assembly, update_perception wiring, parse-compile call,
 and the per-turn artefact build (target spec, resolved features,
 reasoner threads, committed detected ids).
 
@@ -12,7 +12,7 @@ between perception and compile:
 
   1. ``update_perception(detections, ...)`` runs phases that do not need
      a fresh compile output: graph upsert, scout, lock refresh, paint
-     TTL, target-evidence assembly, ``perception_update``.
+     TTL, target-evidence assembly, ``update_perception``.
   2. ``update_compile(...)`` runs the parse-compile pass and the per-turn
      artefacts that depend on its receipt.
 
@@ -341,13 +341,13 @@ class SearchSnapshot:
 # K is the consecutive-frame streak length that triggers a switch; α is
 # the EMA weight on the held attribution's accumulated score
 # (accumulated_score <- α * accumulated_score + (1 - α) * frame_score).
-# Starting values picked from intuition; the JSONL audit
-# (attribution_changes.jsonl + match_scores.jsonl) carries every
-# decision so a follow-up calibration pass can fit defensible values
-# from labelled ground truth without re-instrumenting.
-_ATTRIBUTION_DELTA: float = 0.2  # TODO(calibrate)
-_ATTRIBUTION_K: int = 3  # TODO(calibrate)
-_ATTRIBUTION_ALPHA: float = 0.7  # TODO(calibrate)
+# Frozen reproduction values (see ARCHITECTURE §5 "Frozen numbers"); do not
+# change them for paper-comparable runs. The JSONL audit
+# (attribution_changes.jsonl + match_scores.jsonl) carries every decision so any
+# re-tuning can be evaluated against labelled ground truth without re-instrumenting.
+_ATTRIBUTION_DELTA: float = 0.2
+_ATTRIBUTION_K: int = 3
+_ATTRIBUTION_ALPHA: float = 0.7
 
 
 @dataclass
@@ -495,11 +495,11 @@ class _State:
     # mask represents.
     _canonical_merged_labels: dict[str, set[str]] = field(default_factory=dict)
     # Latest parser-resolution receipt (target_noun + clauses dict). The
-    # ``TargetSpec`` carries the digested view but drops fields
-    # the scout reads directly (per-clause anchor strings, the
-    # painter source token used). Stash the receipt verbatim so
-    # ``_init_scout_session`` can populate the bundle's PARSER
-    # DECOMPOSITION block from the same source ``finalized/h*.json``
+    # ``TargetSpec`` carries the digested view but drops fields the
+    # examiner/judge bundle builders read directly (per-clause anchor
+    # strings, the painter source token used). Stash the receipt verbatim
+    # so the Examiner/Judge block builders can populate the bundle's
+    # PARSER DECOMPOSITION block from the same source ``finalized/r*.json``
     # captured.
     _last_receipt: dict | None = None
     # SAM 3.1 video reuses integer track ids when the original physical
@@ -790,10 +790,6 @@ class SearchLoop:
         tile_name: str,
         base_features: dict,
         compiler: WorldsCompiler,
-        scout_callable: Callable | None = None,
-        orchestrator_callable: Callable | None = None,
-        perception_update_callable: Callable
-        | None = None,  # accepted for call-signature compatibility; ignored
         sam_concept_setter: Callable[[list[str]], None] | None = None,
         satellite_view: object | None = None,
         observation_backend: str = "flightsim",
@@ -808,9 +804,6 @@ class SearchLoop:
         self._tile_name = tile_name
         self._base_features = base_features
         self._compiler = compiler
-        self._scout = scout_callable
-        self._orchestrator = orchestrator_callable
-        del perception_update_callable
         self._sam_concept_setter = sam_concept_setter
         self._satellite_view = satellite_view
         # Observation backend the runtime crops frames through. Drives
@@ -1884,43 +1877,6 @@ class SearchLoop:
         except OSError as exc:
             log.warning("judge decision write failed: %s", exc)
 
-    # ------------------------------------------------------------------ #
-    # Resume from checkpoint
-    # ------------------------------------------------------------------ #
-
-    _LOCK_STATE_FILENAME = "flight/lock_state.json"
-    # Pinned checkpoint written exactly once on the very first lock
-    # fire of an episode. ``persist_lock_state`` skips it after that,
-    # so ``--resume-from-workdir`` against this run always lands back at
-    # the just-locked state regardless of how far the live run drifted
-    # afterwards. Useful for iterating on the post-lock flow; delete the
-    # file in the source workdir to fall back to the rolling
-    # latest-state checkpoint.
-    _LOCK_FIRE_FILENAME = "flight/lock_fire_checkpoint.json"
-
-    def _lock_state_payload(self) -> dict:
-        assert self._state is not None
-        s = self._state
-        return {
-            "locked_detection_id": s.locked_detection_id,
-            "confirmed_target_xy": (
-                list(s.confirmed_target_xy)
-                if s.confirmed_target_xy is not None
-                else None
-            ),
-            "lock_step": s.lock_step,
-            "lock_lost_step": s.lock_lost_step,
-            "lock_decision": dict(s.lock_decision) if s.lock_decision else None,
-            "lock_phase": s.lock_phase,
-            "committed_descent_xy": (
-                list(s.committed_descent_xy)
-                if s.committed_descent_xy is not None
-                else None
-            ),
-            "termination_decisions": list(s.termination_decisions),
-            "last_termination_step": s.last_termination_step,
-        }
-
     @staticmethod
     def _atomic_write_json(path: Path, payload: dict) -> None:
         try:
@@ -1931,40 +1887,6 @@ class SearchLoop:
             tmp.replace(path)
         except OSError as e:
             log.warning("lock-state write failed at %s: %s", path, e)
-
-    def persist_lock_state(self, workdir: Path | str) -> None:
-        """Write a small JSON dump of the in-memory lock fields so a
-        future ``restore_from_workdir`` against the same workdir can
-        resume mid-flight at the locked state.
-
-        Two files are produced under ``workdir/flight/``:
-
-        - ``lock_state.json`` — rolling latest state, overwritten each
-          step. Lets you iterate on later phases (committed_descent,
-          landing) by replaying from "wherever the lock got to".
-        - ``lock_fire_checkpoint.json`` — pinned snapshot of the lock
-          state at the very first frame ``locked_detection_id`` was
-          set. Written once and never overwritten in the same run.
-          ``restore_from_workdir`` prefers this file when present so a
-          resume hot-loop iterating on the post-lock flow always begins
-          at the just-locked moment.
-
-        Belief, scout-session message history, and the runtime graph are
-        already rebuilt by perception each frame, so the lock state is
-        the only state that leaks across a restart.
-        """
-        if self._state is None:
-            return
-        out_dir = Path(workdir)
-        with self._lock:
-            payload = self._lock_state_payload()
-            locked = self._state.locked_detection_id is not None
-        self._atomic_write_json(out_dir / self._LOCK_STATE_FILENAME, payload)
-        if locked:
-            fire_path = out_dir / self._LOCK_FIRE_FILENAME
-            if not fire_path.exists():
-                self._atomic_write_json(fire_path, payload)
-
 
     @property
     def state(self) -> _State:
@@ -4386,12 +4308,6 @@ class SearchLoop:
         xy = getattr(det, "world_xy", None) or (0.0, 0.0)
         return f"{label}@{float(xy[0]):.0f},{float(xy[1]):.0f}"
 
-    @staticmethod
-    def _short_uuid(canonical: str) -> str:
-        """First 8 hex chars of a canonical UUID, for readable logs."""
-        return canonical[:8] if canonical else "<none>"
-
-
     def _effective_track_id(self, det) -> str:
         """Resolve a detection to its runtime-graph ``detected_<N>`` id.
 
@@ -4407,70 +4323,6 @@ class SearchLoop:
         mapped = self.state._raw_to_detected.get(raw)
         return mapped if mapped is not None else raw
 
-    @staticmethod
-    def _bbox_world_iou(
-        a: tuple[float, float, float, float] | None,
-        b: tuple[float, float, float, float] | None,
-    ) -> float:
-        """Axis-aligned IoU on ``(x_min, y_min, x_max, y_max)`` world bboxes.
-
-        Returns ``0.0`` when either bbox is missing or degenerate.
-        """
-        if a is None or b is None:
-            return 0.0
-        ax0, ay0, ax1, ay1 = (float(v) for v in a)
-        bx0, by0, bx1, by1 = (float(v) for v in b)
-        ix0 = max(ax0, bx0)
-        iy0 = max(ay0, by0)
-        ix1 = min(ax1, bx1)
-        iy1 = min(ay1, by1)
-        iw = ix1 - ix0
-        ih = iy1 - iy0
-        if iw <= 0.0 or ih <= 0.0:
-            return 0.0
-        inter = iw * ih
-        a_area = max(0.0, ax1 - ax0) * max(0.0, ay1 - ay0)
-        b_area = max(0.0, bx1 - bx0) * max(0.0, by1 - by0)
-        union = a_area + b_area - inter
-        if union <= 0.0:
-            return 0.0
-        return float(inter / union)
-
-    @staticmethod
-    def _detection_bbox_world(
-        det,
-    ) -> tuple[float, float, float, float] | None:
-        """Read the world-frame bbox the perception adapter projected.
-
-        ``sam3_1_video_adapter`` projects the four pixel-bbox corners
-        through the same nadir projection as the centroid and stashes
-        the axis-aligned envelope in ``metadata["world_bbox"]``. We
-        read it here so the engine doesn't need to reproject (it lacks
-        the pose/sensor context at this boundary). Returns ``None``
-        when the metadata is absent or malformed; callers degrade to
-        centroid-only gating.
-        """
-        meta = getattr(det, "metadata", None) or {}
-        if not isinstance(meta, dict):
-            return None
-        raw = meta.get("world_bbox")
-        if raw is None:
-            return None
-        try:
-            x0, y0, x1, y1 = (float(v) for v in raw)
-        except (TypeError, ValueError):
-            return None
-        if x1 <= x0 or y1 <= y0:
-            return None
-        return (x0, y0, x1, y1)
-
-    @staticmethod
-    def _fmt_bbox(bbox: tuple[float, float, float, float] | None) -> str:
-        if bbox is None:
-            return "none"
-        return f"[{bbox[0]:.1f},{bbox[1]:.1f},{bbox[2]:.1f},{bbox[3]:.1f}]"
-
-
     def _assemble_target_evidence(
         self,
         *,
@@ -4478,7 +4330,7 @@ class SearchLoop:
         upsert_ids: dict[int, str],
         committed_detected_ids: set[str],
     ) -> tuple[list[tuple[float, float, float]], dict[str, int]]:
-        """Build the per-frame ``target_evidence`` list for ``perception_update``.
+        """Build the per-frame ``target_evidence`` list for ``update_perception``.
 
         Two sources only:
 

@@ -7,8 +7,8 @@
 #   bash scripts/serve_sam.sh        # serves /segment + /segment_batch on :8772
 #
 # Then on the WORLDS host, point .env at it:
-#   SAM_SERVER_URL=http://<this-host>:8772
 #   SAM_VIDEO_SERVER_URL=http://<this-host>:8772
+# (SAM_SERVER_URL is reserved/inactive — no shipped code reads it.)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PORT="${SAM_PORT:-8772}"

@@ -5,7 +5,7 @@ physically visiting each one. Built from preflight-compile artefacts:
 
 * ``compile/turn_0000/candidates.json`` — ranked ``cityref_<id>``
   candidate targets with their per-id priors.
-* ``compile/turn_0000/finalized/h*.json`` — per-reasoner
+* ``compile/turn_0000/finalized/r*.json`` — per-reasoner
   ``program.layers``; the ``source`` strings reference the prebake
   feature_ids each reasoner bound to anchors.
 
@@ -262,14 +262,14 @@ class FeatureTour:
         anchor_fids: set[str] = set()
         finalized_dir = turn_dir / "finalized"
         if finalized_dir.is_dir():
-            for h_path in sorted(finalized_dir.glob("r*.json")):
+            for r_path in sorted(finalized_dir.glob("r*.json")):
                 try:
-                    h_payload = json.loads(h_path.read_text())
+                    r_payload = json.loads(r_path.read_text())
                 except (OSError, json.JSONDecodeError) as exc:
-                    log.warning("feature_tour: %s unreadable: %s", h_path.name, exc)
+                    log.warning("feature_tour: %s unreadable: %s", r_path.name, exc)
                     continue
                 program = (
-                    h_payload.get("program") if isinstance(h_payload, dict) else None
+                    r_payload.get("program") if isinstance(r_payload, dict) else None
                 )
                 if not isinstance(program, dict):
                     continue

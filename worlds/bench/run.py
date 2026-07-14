@@ -23,7 +23,7 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-try:  # optional: load repo-root .env (LLM_*, SAM_SERVER_URL, CITYNAV_ROOT)
+try:  # optional: load repo-root .env (LLM_*, SAM_VIDEO_SERVER_URL, CITYNAV_ROOT)
     from dotenv import load_dotenv
 
     load_dotenv(_REPO_ROOT / ".env", override=False)

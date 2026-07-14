@@ -21,9 +21,9 @@ from typing import Any
 def thinking_sampling_kwargs(*, temperature: float) -> dict[str, Any]:
     """Sampling sub-kwargs for a Qwen3.6 thinking-mode call.
 
-    Reasoner turns use ``temperature=1.0`` (model-card creative default); the
-    critic uses ``0.6`` (precise default). Callers merge this into their
-    request kwargs alongside ``model``, ``messages``, ``tools``, etc.
+    Every pipeline call uses ``temperature=1.0`` (model-card creative
+    default). Callers merge this into their request kwargs alongside
+    ``model``, ``messages``, ``tools``, etc.
     """
     return {
         "temperature": temperature,

@@ -39,7 +39,6 @@ DATA_DIR = CITYNAV_ROOT / "data"
 # Episode splits live under the canonical CityNav layout.
 SPLITS_DIR = (DATA_DIR / "citynav").resolve()
 OBJECTS_JSON = DATA_DIR / "cityrefer" / "objects.json"
-DESCRIPTIONS_JSON = DATA_DIR / "cityrefer" / "processed_descriptions.json"
 RGBD_DIR = DATA_DIR / "rgbd"
 
 # Upstream CityNav prebaked nadir rasters for the byte-faithful

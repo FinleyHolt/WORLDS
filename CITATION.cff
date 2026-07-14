@@ -12,7 +12,7 @@ repository-code: "https://github.com/FinleyHolt/WORLDS"
 abstract: >-
   A reproduction harness for the CityNav language-goal aerial navigation
   benchmark: a team of LLM reasoners grounds an instruction against a
-  Structured World State (OpenStreetMap priors updated by SAM 3.1
+  Structured World State (OpenStreetMap priors updated by SAM 3
   runtime perception), synthesizes one sensing tour, grades each view
   with a multimodal Examiner, and commits the target with a Judge.
   Reproduces 45.28% SR on test_unseen (all 5,311 episodes).

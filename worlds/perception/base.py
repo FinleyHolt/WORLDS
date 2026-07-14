@@ -1,4 +1,4 @@
-"""Perception contract: detection dataclass, adapter protocol, GT seed type.
+"""Perception contract: detection dataclass and adapter protocol.
 
 Perception layers convert an observation + pose (+ optional instruction hint)
 into a list of detected objects. Each detection carries enough metadata for a
@@ -48,22 +48,6 @@ class DetectedObject:
     # (row_min, col_min, row_max, col_max) in crop-pixel space. Derived from
     # ``pixel_mask`` on demand when absent.
     pixel_bbox: tuple[int, int, int, int] | None = None
-
-
-@dataclass
-class GTObject:
-    """A single ground-truth landmark used to seed the synthetic detector.
-
-    Robot-agnostic: any benchmark that has a GT landmark set (CityNav,
-    Matterport, a warehouse layout, etc.) adapts its native schema into a
-    list[GTObject] at its own seam. Perception never sees the native schema.
-    """
-
-    world_xy: tuple[float, float]  # Centroid in world frame (metres)
-    label: str  # Display / readable name
-    class_hint: str  # Coarse class bucket that downstream graphs use
-    object_type: str  # Raw source-dataset type string (for metadata)
-    id: int | str  # Stable source-dataset identifier
 
 
 class PerceptionAdapter(Protocol):

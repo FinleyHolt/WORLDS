@@ -2,12 +2,13 @@
 
 The compiler's parse stage emits a structured target description (noun,
 habitat, anchors, visual concepts, attributes). Downstream consumers —
-notably the conversational scout — read it as a ``TargetSpec`` so they
-can verify candidate detections against the operator's intent.
+notably the Examiner agent — read it as a ``TargetSpec`` so they can
+verify candidate detections against the operator's intent.
 
 This module owns ``TargetSpec`` only. Detection verification happens
-via LLM tool calls in ``worlds.search.reasoning.scout_session``,
-not through heuristic scoring here.
+via the Examiner agent's LLM tool calls in
+``worlds.search.reasoning.examiner_agent``, not through heuristic
+scoring here.
 """
 
 from __future__ import annotations

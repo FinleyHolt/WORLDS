@@ -2253,8 +2253,6 @@ def _render_question_tree_block(
     if not questions:
         return "  (no questions authored this round.)"
 
-    scene_lines: list[str] = []
-
     nodes_by_id: dict[str, dict] = {}
     children: dict[str, list[str]] = {}
     for node in questions:

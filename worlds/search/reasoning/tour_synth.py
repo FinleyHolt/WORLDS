@@ -511,23 +511,6 @@ class PoseCache:
         self._executor.shutdown(wait=False, cancel_futures=False)
 
 
-def _node_centroid_rc(runtime_graph: Any, fid: str) -> tuple[int, int] | None:
-    """Read ``(row, col)`` from the runtime graph's node entry."""
-    nodes = getattr(runtime_graph, "nodes", None)
-    if not isinstance(nodes, dict):
-        return None
-    node = nodes.get(fid)
-    if node is None:
-        return None
-    centroid = getattr(node, "centroid", None)
-    if not isinstance(centroid, (list, tuple)) or len(centroid) != 2:
-        return None
-    try:
-        return (int(round(float(centroid[0]))), int(round(float(centroid[1]))))
-    except (TypeError, ValueError):
-        return None
-
-
 def _runtime_graph_to_cityref_features(
     runtime_graph: Any,
 ) -> dict[str, list[dict[str, Any]]]:
@@ -1464,8 +1447,7 @@ def dedup_and_aggregate(
 
     ``pose_cache`` is accepted for API compatibility with the existing
     compiler-side prewarming hook but is not consumed in the leaf-grained
-    rewrite. The picker call itself amortises through the pose-resolution
-    server when ``POSE_RESOLUTION_SERVER_URL`` is set.
+    rewrite. The picker runs in-process, one call per leaf.
     """
     del pose_cache  # leaf-grained path computes per-leaf; cache unused
     leaf_entries = _per_leaf_entries(plans)

@@ -54,14 +54,24 @@ host needs a GPU.
                                          └──────────────────────────┘
 ```
 
+The CityNav observation + rasterizer run upstream's own code from the pinned
+`third_party/citynav` submodule. Its URL is a pin-availability fork of
+[`water-cookie/citynav`](https://github.com/water-cookie/citynav) carrying a
+small, enumerated set of path/rasterizer patches; the byte-faithful observation
+warp (`cropclient.py`) is verified untouched against the mirror commit. Full
+patch inventory: [`VENDOR.md`](../worlds/perception/citynav_native/VENDOR.md).
+
 Wiring (`.env.example`):
 
 * `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` — the reasoning LLM (Reasoner,
   Examiner, Judge). `LLM_BASE_URL` may be a comma-list of endpoints; the warmup
   primes each. Self-host reference: vLLM 0.21, TP=2, FP8, prefix caching.
-* `SAM_SERVER_URL` — the compiler's image-mode SAM client.
 * `SAM_VIDEO_SERVER_URL` — the runtime per-frame SAM adapter
-  (`worlds/perception/sam3_1_video_adapter.py`).
+  (`worlds/perception/sam3_1_video_adapter.py`). This is the only SAM URL read
+  from the environment on the citynav benchmark path.
+* `SAM_SERVER_URL` — reserved/inactive. The compiler's still-image SAM path
+  (`_run_sam_for_concept`) is an unwired stub on the citynav path, so no shipped
+  code reads this variable today.
 
 The SAM service (`serving/sam/server.py`) is a thin HTTP wrapper around the
 production engine (`serving/sam/sam3_1_engine.py`): `facebook/sam3.1`, bf16
@@ -117,8 +127,11 @@ stop. The four phases, defined once here:
   the stop, run SAM 3.1 on it, and paint the detections into the SWS graph as
   runtime nodes. Perception ALONE writes the graph.
 * **Phase B — Examiner fan-out.** The per-leaf multimodal Examiner
-  (`examiner_agent.py`, run by `grader_agent.py`) verifies each
-  (object, predicate) once, returning Pass / Fail / Unknown + a confidence.
+  (`examiner_agent.py`, invoked from `agentic.py` via `score_one_candidate_vlm`)
+  verifies each (object, predicate) once, returning Pass / Fail / Unknown + a
+  confidence. It reuses the `GraderAgent` class (`grader_agent.py`) purely as its
+  LLM tool-loop transport, with the system prompt overridden to
+  `_VERIFIER_SYSTEM_PROMPT` — it is not the pre-flight Grader (§3).
 * **Phase C — per-stop Reasoner rounds.** Each alive Reasoner re-ranks its
   candidate list on a 5-level ordinal scale
   (`strongly_supports` … `strongly_contradicts`), ≤6 tool turns per stop
@@ -138,14 +151,19 @@ produce the scored trajectory.
 
 `_synthesize_compliant_trajectory` replays the immutable tour plus the
 committed transit as a discrete 6-action flight under the CityNav
-~100-action budget, producing the submittable `state.visited_xy` and
-`pred_xy` (the drone's stop pose). The six actions
+~100-action budget, producing the submittable `state.visited_xy` and the two
+scored poses: `final_pos_xy` (= `state.pose_xy`, the drone's final stop pose)
+and the scorer's `pred_xy` argument (the committed predicted goal,
+`snap.confirmed_target_xy`). The six actions
 (`worlds/bench/action_snap.py`, executed by
 `worlds/bench/flight_model.py::DiscreteFlightSimulator`) are
 `move_forward 5 m`, `turn_left 30°`, `turn_right 30°`, `ascend 2 m`,
-`descend 2 m`, `stop`. `worlds/bench/eval.py::score_goal_prediction_citynav_native` scores `pred_xy`
-against the ground-truth target: NE / SR / OSR, 2D over (x, y),
-SR = ‖pred_xy − target_xy‖ ≤ 20 m. The byte-faithful canonical `SPL` key is
+`descend 2 m`, `stop`. `worlds/bench/eval.py::score_goal_prediction_citynav_native` scores against the
+ground-truth target: NE / SR / OSR, 2D over (x, y). The canonical `SR`/`NE`/`OSR`
+keys mirror the `pos_to_goal` family — the drone's final stop pose `final_pos_xy`
+vs target, SR = ‖final_pos_xy − target_xy‖ ≤ 20 m — while the `pred_xy` argument
+(the committed predicted goal) drives the separate non-canonical `*_pred_to_goal`
+family. The byte-faithful canonical `SPL` key is
 emitted as `null` (upstream ships no SPL); the paper-comparable Anderson SPL
 over the flown path is emitted under a separate `spl_pos` key
 (`spl_pos_from_path`). Scored rows carry the `eval_protocol` stamp
@@ -170,7 +188,8 @@ Every row is verified against the tree.
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools.py` — `search_features` / `get_feature_context` |
 | Cross-reasoner concept union | `worlds/search/reasoning/concept_union.py` |
 | Question forest → validated interfaces | `worlds/search/reasoning/validators.py` |
-| Examiner (verifier / leaf scorer) | `worlds/search/reasoning/examiner_agent.py` (runner `grader_agent.py`) |
+| Plan-quality Grader (pre-flight, 5-level ordinal) | `worlds/search/reasoning/grader_agent.py`, gated via `compiler._phase_grade` |
+| Examiner (verifier / leaf scorer) | `worlds/search/reasoning/examiner_agent.py`, invoked from `agentic.py` via `score_one_candidate_vlm` (reuses the `GraderAgent` class as transport) |
 | Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py` |
 | Judge (adjudicator) | `worlds/search/reasoning/judge.py`, entered via `SearchLoop.judge_tour_end` (`worlds/search/agentic.py`) |
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py` |
@@ -195,7 +214,7 @@ the code jargon a newcomer hits to the paper term.
 | --- | --- | --- |
 | Reasoner / `n_reasoners` / ensemble | actor / K | The K parallel agents that ground the instruction; K = `n_reasoners`. |
 | Examiner / verifier / leaf scorer / critic | verifier | Multimodal per-leaf (object, predicate) checker; *critic* is this verification role, not a separate agent. |
-| grader | Examiner runner | `grader_agent.py` drives the Examiner's tool loop and verdict commit. |
+| Grader / `plan_quality` / `_phase_grade` | plan-quality grader | Pre-flight 5-level ordinal (excellent/good/adequate/poor/broken) over each Reasoner's finished plan; gates the alive set (`grader_agent.py`). The Examiner reuses its `GraderAgent` class as an LLM tool-loop transport, but is a distinct component (§3). |
 | Judge | adjudicator | End-of-tour target commit or second-pass request. |
 | compile stage / Compactor (budget table) | pre-flight compile | The paper's budget-table "Compactor" is the deterministic pre-flight compile stage (§2a) — distinct from the code's `compactor.py`. |
 | Compactor (`compactor.py`) | transcript compaction | LLM-summary context compression when a prompt exceeds its token budget. |
@@ -269,6 +288,8 @@ runs.
 * SAM 3.1: 1008×1008 input, score threshold 0.3, min area 32 px, max 64
   detections/step.
 * CP-SAT 5 s solver timeout.
+* Per-track attribution state machine (`worlds/search/agentic.py`): switch
+  margin δ = 0.2, streak length K = 3, EMA weight α = 0.7.
 * Model-input upscale: byte-faithful 224 crop → 1008 (Lanczos); the sensor
   stays 224 (no new ground information).
 * eval tag `citynav_native_upstream_2406.14240`.
@@ -284,9 +305,9 @@ compiler writes under `<workdir>/compile/turn_<step_idx:04d>/` (atomic,
 write-only at runtime, `worlds/search/reasoning/workdir.py`); the tour executor
 `worlds/bench/feature_tour.py` reads them back (`from_env_workdir`).
 
-* **`finalized/r{i}.json`** — one per-Reasoner finalised dict (`program`,
-  `receipt`, `summary`, `transcript`, `parse_tree`, `tour_plan_observations`,
-  `questions`, `stage2_receipt`, timing). The executor reconstructs the
+* **`finalized/r{i}.json`** — one per-Reasoner finalised dict (`reasoner_id`,
+  `program`, `receipt`, `summary`, `parse_tree`, `tour_plan_observations`,
+  `questions`, `stage2_receipt`, `error`, `timing_ms`, `elapsed_s`). The executor reconstructs the
   candidate `cityref_*` anchors from each `program.layers[].source`
   (`features:ids=…`).
 * **`tour.json`** — the synthesised waypoint plan (per-stop

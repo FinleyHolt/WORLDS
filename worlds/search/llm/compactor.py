@@ -1,14 +1,15 @@
 """Generic LLM-summary autocompact for the parse-first reasoning engine.
 
 When the assembled prompt for any LLM call site (reasoner, critic, grader,
-concept-union, router, subagents, examiner) would exceed the call site's
+concept-union, subagents, examiner) would exceed the call site's
 token budget, ``compact_transcript`` issues a single LLM-summary call
 against the same Qwen3.6 vLLM endpoint and returns a shortened message
 list whose token count fits the budget.
 
 The summarizer call uses the Qwen3.6-35B-A3B sampling defaults the
 rest of the pipeline uses (``temperature=1.0``, ``top_p=0.95``,
-``presence_penalty=1.5``, ``top_k=20``, ``min_p=0.0``) but with
+``presence_penalty=1.5``, ``top_k=20``, ``min_p=0.05``) but overrides
+``min_p`` to ``0.0`` for the summarizer, and sets
 ``chat_template_kwargs.enable_thinking=False`` because compression is
 not a reasoning task: with thinking on, the model can spend the entire
 ``max_tokens`` budget inside ``<think>...</think>`` and return
@@ -47,7 +48,6 @@ Per-stage budget env vars (consumed by callers, not this module):
   ``SEARCH_COMPACT_GRADER_BUDGET``
   ``SEARCH_COMPACT_CONCEPT_UNION_BUDGET``
   ``SEARCH_COMPACT_SUBAGENT_BUDGET``
-  ``SEARCH_COMPACT_ROUTER_BUDGET``
   ``SEARCH_COMPACT_VERIFIER_BUDGET``
 """
 

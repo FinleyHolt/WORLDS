@@ -31,7 +31,7 @@ configuration, and the workdir handoff.
 | `serving/sam/` | The SAM 3.1 HTTP service (its own env; see `serving/sam/README.md`). |
 | `scripts/` | `fetch_upstream.sh`, `bake_data.sh`, `serve_sam.sh`. |
 | `configs/citynav.yaml` | The exact benchmark configuration behind the 45.28% number. |
-| `third_party/citynav` | Pinned upstream CityNav submodule (observation + rasterizer). |
+| `third_party/citynav` | Pinned CityNav submodule (observation + rasterizer). The submodule URL is a pin-availability fork of [`water-cookie/citynav`](https://github.com/water-cookie/citynav) carrying a small, enumerated set of path/rasterizer patches; the byte-faithful observation code (`cropclient.py`) is verified untouched. See [`VENDOR.md`](worlds/perception/citynav_native/VENDOR.md). |
 
 ## Requirements
 
@@ -43,7 +43,7 @@ WORLDS runs on **two hosts** (detailed in
   locally. (The SWS mask ops fall back to numpy on CPU; `pip install -e '.[gpu]'`
   adds optional cupy acceleration.)
 * **SAM serving REQUIRES a GPU.** Run the SAM service on a GPU box and point
-  `SAM_SERVER_URL` (and `SAM_VIDEO_SERVER_URL`) at it.
+  `SAM_VIDEO_SERVER_URL` at it.
 * **Any OpenAI-compatible LLM endpoint** — a hosted provider or a self-served
   vLLM deployment.
 
@@ -51,7 +51,8 @@ WORLDS runs on **two hosts** (detailed in
 
 ```bash
 git clone --recursive https://github.com/FinleyHolt/WORLDS.git && cd WORLDS
-# --recursive pulls the pinned upstream CityNav submodule (third_party/citynav)
+# --recursive pulls the pinned CityNav submodule (third_party/citynav); it is a
+# pin-availability fork of water-cookie/citynav — see worlds/perception/citynav_native/VENDOR.md
 micromamba create -f environment.yml      # or: conda env create -f environment.yml
 micromamba activate worlds
 pip install -e . --no-deps                # installs the `worlds-bench` CLI
@@ -71,11 +72,18 @@ cp .env.example .env     # then edit
   **required** for hosted endpoints; leave it blank only for a keyless
   self-hosted vLLM deployment. The default points at **Qwen3.6-35B-A3B**, the
   model that reproduces 45.28%.
-* `SAM_SERVER_URL` / `SAM_VIDEO_SERVER_URL` — a `facebook/sam3.1` HTTP endpoint
-  (both usually point at the same GPU service; the runtime per-frame adapter
-  reads `SAM_VIDEO_SERVER_URL`, the compiler's image client reads
-  `SAM_SERVER_URL`). Stand it up per `serving/sam/README.md`.
-* `CITYNAV_ROOT` — where the fetched + baked data lives (below).
+* `SAM_VIDEO_SERVER_URL` — a `facebook/sam3.1` HTTP endpoint. The runtime
+  per-frame adapter (`worlds/perception/sam3_1_video_adapter.py`) is the only
+  code that reads a SAM URL from the environment. Stand it up per
+  `serving/sam/README.md`. `SAM_SERVER_URL` is **reserved / inactive**: the
+  compiler's still-image SAM path is an unwired stub on the citynav benchmark,
+  so nothing reads that variable today; set only `SAM_VIDEO_SERVER_URL`.
+* `CITYNAV_ROOT` — where the fetched + baked data lives (below). The bake
+  scripts read it from the **shell environment only** (they do not source
+  `.env`), so if you set a non-default value in `.env` you must also export it
+  into your shell before running the Data step below — otherwise the scripts
+  scaffold/bake to the default `~/datasets/citynav` while the runner reads your
+  `.env` path and fails with "CityNav data not found".
 
 `configs/citynav.yaml` is the exact benchmark config; many of its keys export to
 env vars at config load, so shell / `.env` overrides win. See
@@ -88,7 +96,12 @@ Nothing is redistributed here. Three upstream datasets are downloaded
 **manually** (SensatUrban is registration-gated).
 `scripts/fetch_upstream.sh` scaffolds `$CITYNAV_ROOT` and prints the placement
 manifest; put each source where the manifest says (the exact layout is read by
-`worlds/bench/paths.py`):
+`worlds/bench/paths.py`). The bake scripts read `CITYNAV_ROOT` from the shell,
+not `.env`, so export it first if you changed it from the default:
+
+```bash
+set -a; source .env; set +a    # or: export CITYNAV_ROOT=/your/path
+```
 
 | Source | Where to get it | Destination under `$CITYNAV_ROOT` |
 | --- | --- | --- |

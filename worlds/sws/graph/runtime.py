@@ -246,12 +246,6 @@ def revoke_track_contribution(
     return revoked
 
 
-def _centroid_distance_m(a: MapObject, b: MapObject, cell_size_m: float) -> float:
-    dr = a.centroid[0] - b.centroid[0]
-    dc = a.centroid[1] - b.centroid[1]
-    return math.hypot(dr, dc) * float(cell_size_m)
-
-
 def _flat_mask_for_node(node: MapObject, H: int, W: int) -> np.ndarray:
     """Rasterise ``node.cells`` (or its bbox fallback) into an (H, W) bool mask.
 
@@ -504,14 +498,13 @@ class _DedupClassBucket:
         cls = node.class_name
         radius_cells = float(dedup_radius_m) / self._cell_size_m
         best_fid: str | None = None
-        best_d_cells = float("inf")
 
         # Static bucket: O(1) dict lookup if the caller pre-batched via
         # :meth:`prepare_static`, otherwise fall back to a single-node
         # tree query.
         cached = self._static_match_cache.get(id(node))
         if cached is not None:
-            best_fid, best_d_cells = cached
+            best_fid, _ = cached
         else:
             tree = self._static_trees.get(cls)
             if tree is not None:
@@ -521,7 +514,6 @@ class _DedupClassBucket:
                 if np.isfinite(d_f):
                     idx = int(i)
                     if 0 <= idx < len(self._static_fids[cls]):
-                        best_d_cells = d_f
                         best_fid = self._static_fids[cls][idx]
 
         if best_fid is not None:
@@ -588,58 +580,6 @@ class _DedupClassBucket:
             cls = node.class_name
             self._embeds.setdefault(cls, []).append((fid, list(node.embedding)))
         self._class_to_detected_fids.setdefault(node.class_name, []).append(fid)
-
-
-# Runtime perception buckets (from ``perception.class_hint.resolve_class_hint``)
-# emit plural, open-vocab keys; CityRefer prebake stores singular per-type
-# ``category`` values. The matcher needs a small bridge so a ``buildings``
-# detection can attach to a ``building`` footprint.
-#
-# Kept local to the matcher so ``class_hint.py`` stays open-vocab — this map
-# is the bake's bookkeeping, not the perception contract.
-_PREBAKE_CLASS_ALIASES: dict[str, tuple[str, ...]] = {
-    "buildings": ("building",),
-    "roads": ("road", "footpath"),
-    "natural": ("vegetation",),
-    "pois": ("street_furniture", "car", "wall"),
-    "landuse": ("ground", "parking"),
-    "water": ("water",),
-    "parking": ("parking",),
-}
-
-
-def _class_compatible(prebake_cls: str, runtime_cls: str) -> bool:
-    """Asymmetric string-class compatibility primitive.
-
-    Used by the runtime↔runtime SAM mask dedup, where two SAM
-    detections covering the same physical object share an open-vocab
-    class string namespace. NOT used in the prebake-attribution
-    matcher — that lane uses geometric overlap alone.
-
-    Match precedence: identity → :data:`_PREBAKE_CLASS_ALIASES` alias →
-    head-noun suffix match (the runtime class is a modifier-bearing
-    phrase whose last whitespace-delimited token equals the prebake
-    class, e.g. ``"white car"`` → ``"car"``, ``"residential house"`` →
-    ``"house"``). The suffix rule lets SAM colour-tagged concepts fold
-    onto the matching prebake CityRefer car/building/etc. node without
-    enumerating every colour × class pair in the alias table.
-    """
-    if prebake_cls == runtime_cls:
-        return True
-    aliases = _PREBAKE_CLASS_ALIASES.get(runtime_cls)
-    if aliases and prebake_cls in aliases:
-        return True
-    # Head-noun suffix: runtime is "<modifier> <prebake>" with the
-    # prebake class as the rightmost token. Trailing-space boundary
-    # keeps "car" from matching "scar" or "racecar".
-    if (
-        prebake_cls
-        and runtime_cls
-        and runtime_cls.endswith(" " + prebake_cls)
-        and prebake_cls != runtime_cls
-    ):
-        return True
-    return False
 
 
 def _find_prebake_overlap_match_batch(
@@ -716,7 +656,6 @@ def _find_prebake_overlap_match_batch(
 
     for k_keep, k_src in enumerate(keep):
         det_size = int(det_sizes[k_src])
-        node = nodes[k_src]
         # Fast-path scan of prebake-only rows; skip zero-overlap entries.
         row = overlaps[k_keep, pb_idx_arr]
         nz = np.flatnonzero(row > 0)

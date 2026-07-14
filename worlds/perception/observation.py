@@ -348,27 +348,6 @@ def crop_observation_batch(
     )
 
 
-def _safe_crop_rgb(
-    arr: np.ndarray,
-    r_min: int,
-    r_max: int,
-    c_min: int,
-    c_max: int,
-    H: int,
-    W: int,
-) -> np.ndarray:
-    out_shape = (r_max - r_min + 1, c_max - c_min + 1, arr.shape[-1])
-    out = np.zeros(out_shape, dtype=arr.dtype)
-    r0, r1 = max(0, r_min), min(H - 1, r_max)
-    c0, c1 = max(0, c_min), min(W - 1, c_max)
-    if r1 < r0 or c1 < c0:
-        return out
-    dr0, dr1 = r0 - r_min, r1 - r_min + 1
-    dc0, dc1 = c0 - c_min, c1 - c_min + 1
-    out[dr0:dr1, dc0:dc1] = arr[r0 : r1 + 1, c0 : c1 + 1]
-    return out
-
-
 def _safe_crop(
     arr: np.ndarray,
     r_min: int,

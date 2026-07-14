@@ -3,7 +3,7 @@
 WORLDS runtime perception calls a SAM 3.1 HTTP endpoint (`/segment`). SAM 3.1
 needs a GPU, so it runs as a small separate service — the only model that runs
 locally (the reasoner / Examiner / Judge are an API). A CPU-only WORLDS host
-just points `SAM_SERVER_URL` / `SAM_VIDEO_SERVER_URL` at this box.
+just points `SAM_VIDEO_SERVER_URL` at this box.
 
 ## One-time setup (GPU box)
 
@@ -17,8 +17,13 @@ pip install "git+https://github.com/facebookresearch/sam3.git"
 
 # facebook/sam3.1 weights are gated — authenticate once:
 hf auth login            # or: export HF_TOKEN=...
-pip install -e .         # so `serving.sam.server` is importable, or run from repo root
 ```
+
+No `pip install` of the `worlds` package is needed here: the server is always
+launched from the repo root (`scripts/serve_sam.sh` cd's there), so
+`serving.sam.server` imports off the current directory. Keeping the `worlds`
+package out of this env is deliberate — it keeps the GPU box lean (no rasterio /
+ortools / opencv / shapely), matching `serving/sam/environment.yml`.
 
 ## Serve
 
@@ -26,9 +31,9 @@ pip install -e .         # so `serving.sam.server` is importable, or run from re
 bash scripts/serve_sam.sh        # GET /health, POST /segment[_batch] on :8772
 ```
 
-Then on the WORLDS host set both URLs in `.env`:
-`SAM_SERVER_URL=http://<this-host>:8772` and
-`SAM_VIDEO_SERVER_URL=http://<this-host>:8772`.
+Then on the WORLDS host set the URL in `.env`:
+`SAM_VIDEO_SERVER_URL=http://<this-host>:8772` (the only SAM URL the runtime
+reads; `SAM_SERVER_URL` is reserved/inactive).
 
 ## Files
 

@@ -10,7 +10,7 @@ The on-disk layout the runtime reads:
 
   finalize compile/turn_NNNN/finalized/r{i}.json
               per-reasoner finalized dict (program, receipt, summary,
-              transcript, error, timing_ms, elapsed_s, parse_tree,
+              error, timing_ms, elapsed_s, parse_tree,
               tour_plan_observations, questions, stage2_receipt)
 
   tour     compile/turn_NNNN/tour.json
@@ -18,7 +18,7 @@ The on-disk layout the runtime reads:
               ``tour_synth.write_tour_json``)
 
 Both are read back by ``worlds.bench.feature_tour``. Live agents
-(``Reasoner``, ``ConceptUnionBuilder``, ``ScoutSession``) are never
+(``Reasoner``, ``ConceptUnionBuilder``, the Examiner bundle) are never
 serialized.
 """
 
@@ -116,8 +116,14 @@ class CompileWorkdir:
             return
         rid = int(h["reasoner_id"])
         # Drop any underscore-prefixed profile-only fields like
-        # ``_stage23_ms`` that the compiler drains for its timing detail.
-        payload = {k: v for k, v in h.items() if not k.startswith("_")}
+        # ``_stage23_ms`` that the compiler drains for its timing detail,
+        # plus ``transcript`` — no disk reader consumes it (feature_tour
+        # reads only ``program``), so it is pure serialization weight.
+        payload = {
+            k: v
+            for k, v in h.items()
+            if not k.startswith("_") and k != "transcript"
+        }
         json_path = self._finalized_path(rid)
         _atomic_write_json_sorted(json_path, payload)
         log.info(

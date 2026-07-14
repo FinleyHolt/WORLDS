@@ -3771,22 +3771,21 @@ _SAM_RUN_LOCK = _threading.Lock()
 
 
 def _run_sam_for_concept(ctx: ToolContext, concept: str) -> dict[str, Any]:
-    """Run SAM 3.1 against the tile's satellite view for one noun phrase.
+    """Inert stub for the pre-flight still-image SAM path (not shipped).
 
-    Internal helper for the no-union fallback in
-    ``reasoning.compiler._build_per_reasoner_ctx``. Calls SAM 3.1
-    once per concept, projects masks onto the belief grid, and upserts
-    detections into ``ctx.graph`` as ``provenance="detected"``
-    nodes tagged ``source_tier="sam_per_reasoner"``.
+    Pre-flight still-image SAM is not shipped in this release: the
+    still-image SAM client is absent and ``ctx.satellite_view`` is
+    always ``None`` across the benchmark, so this helper can only ever
+    return an error dict. It is retained as the target of the no-union
+    fallback loop in ``reasoning.compiler._build_per_reasoner_ctx`` (that
+    loop is itself unreachable because the caller returns early when
+    ``satellite_view`` is None), and is not exposed to the LLM.
 
-    Not exposed to the LLM. Stage-2 reasoners reach these detections
-    through ``search_features`` / ``get_feature_context`` over the one
-    world-state graph populated by the canonical concept union
-    (``compiler._segment_union``); this function only runs when zero
-    reasoners parsed cleanly and the union pass was skipped.
-
-    A per-turn cache keyed on lowercased concept text dedupes calls
-    across the resolver's parallel fan-out.
+    Stage-2 reasoners reach real detections through ``search_features`` /
+    ``get_feature_context`` over the one world-state graph populated by the
+    canonical concept union (``compiler._segment_union``), not through this
+    path. A per-turn cache keyed on lowercased concept text is preserved
+    for interface parity with the resolver's parallel fan-out.
     """
     view = ctx.satellite_view
     if view is None:
@@ -4062,7 +4061,6 @@ def _batch_resolve_prebake_iou(
             cand_M = cache._M_buf[np.asarray(idxs, dtype=np.int64)]
 
     # Per detection: prefilter by bbox, AND-popcount against survivors.
-    n_cand = len(candidate_fids)
     for entry in entries:
         det_rs = np.asarray([cell[0] for cell in entry.cells_hint], dtype=np.int64)
         det_cs = np.asarray([cell[1] for cell in entry.cells_hint], dtype=np.int64)
@@ -4308,39 +4306,3 @@ def _apply_projected_concept(
     }
 
 
-def _ingest_sam_detections(
-    ctx: ToolContext,
-    view: object,
-    concept: str,
-    detections: list,
-) -> dict[str, Any]:
-    """Project SAM detections to the belief grid, upsert into the
-    world-state graph, and re-augment the feature index. Returns the
-    per-concept ingest payload.
-
-    Thin wrapper around :func:`_project_concept_detections` +
-    :func:`_apply_projected_concept`. Single-threaded callers get the
-    direct path. The union ingest in ``reasoning.compiler`` calls
-    the two halves directly so projection can fan out across concept
-    threads.
-    """
-    if not detections:
-        return {
-            "concept": concept,
-            "n_detections": 0,
-            "feature_ids": [],
-            "matched_prebake": [],
-        }
-    projected = _project_concept_detections(
-        view,
-        cell_size_m=float(ctx.cell_size_m),
-        prebake_graph=ctx.graph,
-        concept=concept,
-        detections=detections,
-    )
-    # No-union resolver fallback (fires only when the union pre-segment
-    # was skipped, e.g. zero reasoners parsed cleanly). Projection above
-    # is CPU and reads only prebake nodes; route just the GPU upsert
-    # (_apply_projected_concept) through the server so this off-canonical
-    # path does not desync the resident session graph.
-    return _apply_projected_concept(ctx, projected)

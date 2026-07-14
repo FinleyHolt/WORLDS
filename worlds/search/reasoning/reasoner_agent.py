@@ -1,10 +1,13 @@
 """Reasoner LLM context for one reasoner.
 
-The reasoner is one persistent message history per reasoner. The
-orchestrator appends a stage prompt packet at each stage transition (see
-``stage_prompts.py``); the critic's critiques are appended as
-user-role messages between packets. The reasoner replies through three
-modes:
+The reasoner is one persistent message history per reasoner. Stage
+transitions are driven entirely by the orchestrator: it appends a stage
+prompt packet at each transition (see ``stage_prompts.py``) and, when a
+reply misses the wire protocol, a deterministic ``[Repair]`` turn (see
+``repair.py``). There is no separate critic agent — the shipped Stage-2
+loop just iterates ``step_tools`` until the reasoner emits
+``done_querying`` (``reasoner_loop.advance_reasoner_one_round``). The
+reasoner replies through two modes:
 
   - ``step_structured(schema)``: one-shot structured-output reply
     against a JSON schema. Used in Stage 1 (rough plan) and as the
@@ -13,11 +16,9 @@ modes:
     Returns either a ``"tool_call"`` event (the orchestrator dispatches
     the tool, appends the result, and calls ``step_tools`` again) or a
     ``"text"`` event when the reasoner emits a plain reply.
-  - ``record_critique(message)``: append a critic critique as a
-    user-role message before the next reasoner step.
 
-The reasoner only knows its own context. The critic operates on a
-separate context and reads only the reasoner's user-visible turns.
+The reasoner only knows its own context; stage advancement and
+validation live in the orchestrator, not in this class.
 """
 
 from __future__ import annotations
@@ -222,46 +223,18 @@ class Reasoner:
     # ------------------------------------------------------------------
 
     def append_user(self, content: str) -> None:
-        """Append a user-role turn (stage prompt packet or critic critique)."""
+        """Append a user-role turn (stage prompt packet)."""
         self.messages.append({"role": "user", "content": content})
 
     def append_repair(self, message: str) -> None:
         """Append a system-level repair turn for a known LLM-protocol miss.
 
-        Distinct from ``record_critique``: a repair message addresses a
-        protocol violation by the model (prose-emitted call, duplicate
-        call, malformed envelope) — issues the critic should not waste
-        a critique round on. The orchestrator counts repair rounds
-        separately so that repair traffic does not consume the critic's
-        critique budget.
+        A repair message addresses a protocol violation by the model
+        (prose-emitted call, duplicate call, malformed envelope). The
+        orchestrator counts repair rounds separately so repair traffic
+        does not consume the reasoner's tool-turn budget.
         """
         body = f"[Repair] {message.strip()}"
-        self.append_user(body)
-
-    def record_critique(
-        self,
-        message: str,
-        *,
-        grounded_feature_ids: list[str] | None = None,
-    ) -> None:
-        """Append a critic critique to the reasoner's context.
-
-        ``grounded_feature_ids`` is an optional list of feature ids the
-        reasoner has already surfaced through ``search_features`` /
-        ``get_feature_context`` this run. When non-empty, a short
-        reminder line is prefixed so the model keeps prior groundings
-        load-bearing across the critique loop instead of restarting
-        from scratch each round.
-        """
-        critique = message.strip()
-        body = f"[Critic critique] {critique}"
-        if grounded_feature_ids:
-            shown = ", ".join(grounded_feature_ids[:12])
-            suffix = " ..." if len(grounded_feature_ids) > 12 else ""
-            body = (
-                f"[Reminder] Feature ids you have already grounded this run: "
-                f"{shown}{suffix}\n{body}"
-            )
         self.append_user(body)
 
     def last_assistant_text(self) -> str:
@@ -297,10 +270,10 @@ class Reasoner:
         assistant turn (verbatim string content) and returns the parsed
         dict.
         """
-        # Sampling lives in `llm_transport.sampling.thinking_sampling_kwargs`
-        # so reasoner structured, reasoner tools, and critic review stay
-        # in lock-step. See that module's docstring for the empty-turn
-        # rationale (min_p floor + <|im_end|> logit_bias).
+        # Sampling lives in `worlds.llm.sampling.thinking_sampling_kwargs`
+        # so the reasoner's structured and tool turns stay in lock-step.
+        # See that module's docstring for the empty-turn rationale
+        # (min_p floor + <|im_end|> logit_bias).
         kwargs: dict[str, Any] = {
             "timeout": self.timeout,
             "model": self.model,
@@ -389,10 +362,11 @@ class Reasoner:
 
         On ``"tool_call"`` the orchestrator dispatches each tool, appends
         the tool-result message, and calls ``step_tools`` again. On
-        ``"text"`` the orchestrator hands control to the critic.
+        ``"text"`` the orchestrator advances the reasoner to the next
+        stage.
         """
         # Same sampling envelope as the structured path; see
-        # `llm_transport.sampling.thinking_sampling_kwargs`.
+        # `worlds.llm.sampling.thinking_sampling_kwargs`.
         kwargs: dict[str, Any] = {
             "timeout": self.timeout,
             "model": self.model,

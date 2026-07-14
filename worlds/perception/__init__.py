@@ -6,7 +6,7 @@ release talks to a SAM 3.1 endpoint over HTTP via
 ``sam3_1_video_adapter``.
 """
 
-from worlds.perception.base import DetectedObject, GTObject, PerceptionAdapter
+from worlds.perception.base import DetectedObject, PerceptionAdapter
 from worlds.perception.crop import MIN_VALID_MASK_PIXELS, crop_for_mask
 from worlds.perception.observation import (
     BlockObservation,
@@ -19,7 +19,6 @@ from worlds.perception.sam3_1_video_adapter import Sam3_1VideoConceptsAdapter
 __all__ = [
     "BlockObservation",
     "DetectedObject",
-    "GTObject",
     "MIN_VALID_MASK_PIXELS",
     "Observation",
     "PerceptionAdapter",

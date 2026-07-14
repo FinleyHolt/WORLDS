@@ -62,12 +62,6 @@ def _cardinal_code(name: str | None) -> int:
     return _CARDINAL_TO_CODE.get(name, -1)
 
 
-def _cardinal_name(code: int) -> str | None:
-    if code < 0:
-        return None
-    return _CODE_TO_CARDINAL.get(int(code))
-
-
 # ---------------------------------------------------------------------------
 # Node <-> dict (used by the binary format's nodes.json sidecar)
 # ---------------------------------------------------------------------------

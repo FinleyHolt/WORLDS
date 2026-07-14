@@ -1398,6 +1398,91 @@ def _stop_observations_from_tour(*, cursor: int) -> list[dict]:
     return []
 
 
+def _apply_judge_extension(
+    *,
+    search_loop,
+    feature_tour: "FeatureTour",
+    viewpoints: list,
+    bounds_tuple: tuple[float, float, float, float],
+    cell_size_m: float,
+) -> tuple[float, float] | None:
+    """Append judge ``request_second_pass`` revisit stops to the tour.
+
+    The cross-reasoner judge emits ``viewpoints_to_revisit`` — a list of
+    dicts each naming a ``target_fid`` (alias ``fid``) to fly back over.
+    Each named feature is resolved to its world centroid on the search
+    loop's runtime graph (the same ``grid_to_world_xy`` projection the
+    preflight tour uses) and appended to ``feature_tour.viewpoints`` as a
+    fresh ``TourViewpoint``. Optional ``altitude_m`` / ``heading_deg``
+    hints on the revisit dict carry through; otherwise the stop inherits
+    the held pose at flight time.
+
+    Returns the world xy of the last appended viewpoint, or ``None`` when
+    no requested viewpoint resolved to a graph node (the caller then
+    falls through to the post-loop forced commit).
+    """
+    if not viewpoints:
+        return None
+
+    from worlds.search.reasoning.catalogue import grid_to_world_xy
+
+    rg = getattr(search_loop, "runtime_graph", None)
+    if rg is None:
+        state_obj = getattr(search_loop, "state", None)
+        rg = getattr(state_obj, "runtime_graph", None)
+    nodes = getattr(rg, "nodes", None)
+    if not isinstance(nodes, dict):
+        log.warning(
+            "judge extension: runtime graph has no .nodes dict; no stops added"
+        )
+        return None
+
+    added_xy: tuple[float, float] | None = None
+    for vp in viewpoints:
+        if not isinstance(vp, dict):
+            continue
+        fid_raw = vp.get("target_fid") or vp.get("fid")
+        if not isinstance(fid_raw, str) or not fid_raw.strip():
+            continue
+        fid = fid_raw.strip()
+        node = nodes.get(fid)
+        if node is None:
+            log.info("judge extension: %s not in runtime graph, skipping", fid)
+            continue
+        centroid = getattr(node, "centroid", None)
+        if not isinstance(centroid, (list, tuple)) or len(centroid) != 2:
+            log.info("judge extension: %s has no centroid, skipping", fid)
+            continue
+        try:
+            gr = float(centroid[0])
+            gc = float(centroid[1])
+        except (TypeError, ValueError):
+            continue
+        x, y = grid_to_world_xy(gr, gc, bounds_tuple, float(cell_size_m))
+        alt_raw = vp.get("altitude_m")
+        try:
+            alt_m = float(alt_raw) if alt_raw is not None else None
+        except (TypeError, ValueError):
+            alt_m = None
+        hdg_raw = vp.get("heading_deg")
+        try:
+            hdg = float(hdg_raw) if hdg_raw is not None else None
+        except (TypeError, ValueError):
+            hdg = None
+        feature_tour.viewpoints.append(
+            TourViewpoint(
+                fid=fid,
+                xy=(x, y),
+                prob=0.0,
+                altitude_m=alt_m,
+                heading_deg=hdg,
+            )
+        )
+        added_xy = (x, y)
+
+    return added_xy
+
+
 def _compliant_parallel_sweep(
     *,
     cfg: RunConfig,
@@ -1988,7 +2073,13 @@ def _compliant_parallel_sweep(
             search_loop=search_loop,
             feature_tour=feature_tour,
             viewpoints=decision.get("viewpoints_to_revisit") or [],
-            workdir=workdir_env,
+            bounds_tuple=(
+                float(assets.bounds.x_min),
+                float(assets.bounds.y_min),
+                float(assets.bounds.x_max),
+                float(assets.bounds.y_max),
+            ),
+            cell_size_m=float(assets.cell_size_m),
         )
         if ext_xy is None or len(feature_tour.viewpoints) <= pre_ext_len:
             log.warning(
@@ -2107,7 +2198,6 @@ def _synthesize_compliant_trajectory(
     snap_xy_tol_m = 2.5  # matches ``snap_to_actions(xy_tol_m=2.5)``
 
     def _drive_to(target_xy: tuple[float, float], *, altitude_m: float | None) -> None:
-        nonlocal steps
         while steps < max_frames:
             if altitude_m is None:
                 synth_sim.set_next_target(target_xy)
@@ -2459,7 +2549,7 @@ def _run_episode(
         perception.reset()
 
     # Build the belief engine. The compiler is injected (None disables
-    # the compile path entirely; the engine still runs perception_update
+    # the compile path entirely; the engine still runs update_perception
     # / scout / paint / lock-refresh in that mode). The SAM concept
     # setter pushes the post-compile concept union back into a
     # SAM-style perception adapter; non-SAM adapters get a no-op.
@@ -2790,7 +2880,7 @@ def _run_episode(
     if cfg.planner == "tour":
         # tour.json is the canonical artefact written by the synthesizer;
         # try it first. ``from_workdir`` (compile/turn_0000/candidates
-        # + finalized/h*.json) is the fallback for a workdir that has no
+        # + finalized/r*.json) is the fallback for a workdir that has no
         # tour.json.
         workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
         feature_tour = FeatureTour.from_tour_json(workdir_env)
@@ -2992,9 +3082,6 @@ def _run_episode(
     )
     record_pred_xy = final_pos_xy
 
-    demo_traj = [
-        (float(p[0]), float(p[1])) for p in (episode.raw.get("trajectory") or [])
-    ]
     agent_traj = [(float(p[0]), float(p[1])) for p in state.visited_xy]
     if cfg.observation_backend == "citynav_native":
         # Upstream gsamllavanav/evaluate.py parity: 2D NE/SR/OSR with

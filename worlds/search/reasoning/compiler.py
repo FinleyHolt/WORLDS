@@ -1709,7 +1709,7 @@ class WorldsCompiler:
             # Stash the live Reasoner so the engine can drive per-stop
             # rounds against the same conversation post-compile. The
             # underscore prefix tells the workdir writer to drop it
-            # from ``finalized/h*.json`` — the reasoner is a live object,
+            # from ``finalized/r*.json`` — the reasoner is a live object,
             # not JSON-serialisable. The engine reads this in
             # ``SearchLoop.update_compile`` after ``compile()`` returns.
             persistent_reasoner = stages_out.get("reasoner")
@@ -1834,7 +1834,7 @@ class WorldsCompiler:
         timing_detail: dict[str, dict] = {}
 
         log.info(
-            "Generating %d critic/reasoners on instruction %r (model=%s); "
+            "Generating %d reasoners on instruction %r (model=%s); "
             "stage1 deadline=%.0fs, stage123 deadline=%.0fs",
             n,
             instruction[:80],

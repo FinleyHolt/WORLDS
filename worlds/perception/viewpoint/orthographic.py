@@ -12,9 +12,8 @@ picker; the orthographic crop has no facade and no oblique angle to
 optimise.
 
 Pure stdlib + Python primitives: no numpy hot path, no torch, no GPU.
-The dispatcher routes this picker in-process and never through the
-pose-resolution server (the server's resident CUDA context exists for
-the perspective raycast; ortho has no GPU work to amortise).
+The dispatcher routes this picker in-process; there is no GPU work to
+amortise, so the pick is plain arithmetic over the target centroid.
 """
 
 from __future__ import annotations
