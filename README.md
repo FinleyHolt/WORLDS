@@ -31,6 +31,12 @@ pip install -e . --no-deps            # installs the `worlds-bench` CLI
 
 `--recursive` pulls the pinned CityNav submodule (`third_party/citynav`).
 
+Perception runs in a **second, dedicated environment** (the GPU stack is kept out
+of the `worlds` env). Create it once per
+[`serving/sam/README.md`](serving/sam/README.md) — `worlds-sam`, plus the FAIR
+`sam3` package and gated `facebook/sam3.1` weights. `scripts/run_local.sh`
+expects both environments (`worlds` and `worlds-sam`) on the box.
+
 ## Running the benchmark
 
 ```bash
