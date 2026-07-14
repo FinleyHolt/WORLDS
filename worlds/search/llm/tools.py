@@ -137,7 +137,7 @@ class ToolContext:
     prebaked_resolver: dict | None = field(default=None, repr=False)
     satellite_view: object | None = None  # SatelliteView from the worlds.bench tile loader
     # SatelliteView; opaque so this module stays CityNav-agnostic. When
-    # not None, the union pre-segment in ``parse_compile.compiler`` runs
+    # not None, the union pre-segment in ``reasoning.compiler`` runs
     # SAM 3.1 against this RGB.
     sam_concepts_hint: list[str] = field(default_factory=list)
     # Soft hint to the resolver — the union of all surviving reasoners'
@@ -3774,7 +3774,7 @@ def _run_sam_for_concept(ctx: ToolContext, concept: str) -> dict[str, Any]:
     """Run SAM 3.1 against the tile's satellite view for one noun phrase.
 
     Internal helper for the no-union fallback in
-    ``parse_compile.compiler._build_per_reasoner_ctx``. Calls SAM 3.1
+    ``reasoning.compiler._build_per_reasoner_ctx``. Calls SAM 3.1
     once per concept, projects masks onto the belief grid, and upserts
     detections into ``ctx.graph`` as ``provenance="detected"``
     nodes tagged ``source_tier="sam_per_reasoner"``.
@@ -4123,7 +4123,7 @@ def _apply_projected_concept(
     single-threaded against any one graph.
 
     ``skip_index_augment=True`` defers the per-concept feature-index
-    refresh to the caller. The union ingest in ``parse_compile.compiler``
+    refresh to the caller. The union ingest in ``reasoning.compiler``
     sets this so it can call :func:`_augment_index_with_detected` exactly
     once over the final cumulative graph state instead of O(concepts)
     times. Single-concept callers leave it ``False``.
@@ -4320,7 +4320,7 @@ def _ingest_sam_detections(
 
     Thin wrapper around :func:`_project_concept_detections` +
     :func:`_apply_projected_concept`. Single-threaded callers get the
-    direct path. The union ingest in ``parse_compile.compiler`` calls
+    direct path. The union ingest in ``reasoning.compiler`` calls
     the two halves directly so projection can fan out across concept
     threads.
     """

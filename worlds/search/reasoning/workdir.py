@@ -2,8 +2,9 @@
 
 Every ``WorldsCompiler.compile()`` call writes its on-disk state under
 ``<workdir>/compile/turn_<step_idx:04d>/`` — the per-turn artefact tree
-the runtime tour build reads. Writes are atomic; this release ships no
-resume-from-checkpoint mode, so the store is write-only at runtime.
+the runtime tour build reads. These are the live compile-workdir IPC
+writers: ``tour.json`` plus ``finalized/*.json``. Writes are atomic and
+write-only at runtime.
 
 The on-disk layout the runtime reads:
 
@@ -38,7 +39,7 @@ log = logging.getLogger(__name__)
 def _atomic_write_json_sorted(path: Path, payload: Any) -> None:
     """Write ``payload`` as sorted, indented JSON via tmp + ``os.replace``.
 
-    Uses ``sort_keys=True`` so checkpoint diffs are stable across runs.
+    Uses ``sort_keys=True`` so artefact diffs are stable across runs.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp.", dir=str(path.parent))
@@ -65,12 +66,12 @@ def _json_default(obj: Any) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# CheckpointStore
+# CompileWorkdir
 # ---------------------------------------------------------------------------
 
 
-class CheckpointStore:
-    """Read / write the per-turn checkpoint tree.
+class CompileWorkdir:
+    """Read / write the per-turn compile-workdir artefact tree.
 
     A single instance is constructed per ``WorldsCompiler.compile()`` call
     with the workdir and the current ``step_idx`` of that compile turn.
@@ -95,7 +96,7 @@ class CheckpointStore:
     def turn_root(self) -> Path:
         if self._workdir is None:
             raise RuntimeError(
-                "CheckpointStore has no workdir; cannot resolve turn_root"
+                "CompileWorkdir has no workdir; cannot resolve turn_root"
             )
         return self._workdir / "compile" / f"turn_{self._turn_id:04d}"
 
@@ -141,7 +142,7 @@ class CheckpointStore:
         """
         if not self.is_active:
             return
-        from worlds.search.parse_compile.tour_synth import write_tour_json
+        from worlds.search.reasoning.tour_synth import write_tour_json
 
         path = self._tour_path()
         write_tour_json(stops, path, header)

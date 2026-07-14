@@ -26,8 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from worlds.search.parse_compile.catalogue import grid_to_world_xy
-from worlds.search.parse_compile.gate import _parse_ids_token
+from worlds.search.reasoning.catalogue import grid_to_world_xy
+from worlds.search.reasoning.validators import _parse_ids_token
 
 log = logging.getLogger(__name__)
 

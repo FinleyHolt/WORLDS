@@ -45,9 +45,9 @@ from typing import Any
 
 from worlds.search._stage import stage as net_meter_stage
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
-from worlds.search.parse_compile.grader_agent import GraderAgent
-from worlds.search.parse_compile.homework_packets import DONE_GRADING_TOOL
-from worlds.search.parse_compile.repair import (
+from worlds.search.reasoning.grader_agent import GraderAgent
+from worlds.search.reasoning.stage_prompts import DONE_GRADING_TOOL
+from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,
     render_repair_message,
@@ -603,7 +603,7 @@ def score_one_candidate(
 
     agent.append_user(_render_bundle_user_message(bundle))
 
-    from worlds.search.parse_compile.reasoner_loop import _dispatch_tool_calls
+    from worlds.search.reasoning.reasoner_loop import _dispatch_tool_calls
 
     examiner_tools = OPENAI_GRAPH_TOOLS + [DONE_GRADING_TOOL]
     done_signal: list[bool] = [False]
@@ -844,7 +844,7 @@ def score_one_candidate_vlm(
     )
     agent.messages.append({"role": "user", "content": vision_content})
 
-    from worlds.search.parse_compile.reasoner_loop import _dispatch_tool_calls
+    from worlds.search.reasoning.reasoner_loop import _dispatch_tool_calls
 
     examiner_tools = OPENAI_GRAPH_TOOLS + [DONE_GRADING_TOOL]
     done_signal: list[bool] = [False]

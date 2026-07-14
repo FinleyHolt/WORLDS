@@ -40,8 +40,8 @@ import numpy as np
 
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.evidence import EvidenceItem
-from worlds.search.parse_compile.compiler import WorldsCompiler
-from worlds.search.parse_compile.errors import CompileInfraError
+from worlds.search.reasoning.compiler import WorldsCompiler
+from worlds.search.reasoning.errors import CompileInfraError
 from worlds.search.pose import RobotPose
 from worlds.search.protocol import CompilerInput
 from worlds.search.unresolved import UnresolvedAnchor, UnresolvedAnchorQueue
@@ -594,7 +594,7 @@ class _State:
     # Per-reasoner CURRENT ranked candidate list. Overwritten per stop
     # by every ``record_evidence`` reply; carry-on leaves the prior list
     # in place. Read by the tour-end judge. Each value is a list
-    # of :class:`parse_compile.reasoner_loop.CandidateBelief`.
+    # of :class:`reasoning.reasoner_loop.CandidateBelief`.
     reasoner_candidates: dict[int, list[Any]] = field(default_factory=dict)
     # Number of ``request_second_pass`` returns the tour-end judge
     # has emitted this episode. Bumped by
@@ -670,7 +670,7 @@ class _State:
 
 def _stop_reply_to_dict(reply: Any) -> dict:
     """Serialise one :class:`AgentReply` for persistence + the SPA."""
-    from worlds.search.parse_compile.reasoner_loop import (
+    from worlds.search.reasoning.reasoner_loop import (
         CarryOnReply,
         RecordEvidenceReply,
     )
@@ -880,7 +880,7 @@ class SearchLoop:
         prebake_graph,
         runtime_graph,
     ) -> None:
-        from worlds.search.parse_compile.examiner_agent import ExaminerMemory
+        from worlds.search.reasoning.examiner_agent import ExaminerMemory
 
         self._graph = prebake_graph
         self._state = _State(runtime_graph=runtime_graph)
@@ -1173,11 +1173,11 @@ class SearchLoop:
         Safe to call multiple times; once ``confirmed_target_xy`` is
         set the call returns immediately with ``"already_committed"``.
         """
-        from worlds.search.parse_compile.judge import (
+        from worlds.search.reasoning.judge import (
             JudgeBlocks,
             run_judge,
         )
-        from worlds.search.parse_compile.candidate_aggregator import (
+        from worlds.search.reasoning.candidate_aggregator import (
             build_runtime_neighbours_block,
         )
 
@@ -1708,7 +1708,7 @@ class SearchLoop:
         case where no alive reasoner carries any groundable CityRefer
         target (the same case the no-runtime-evidence branch handles).
         """
-        from worlds.search.parse_compile.judge import (
+        from worlds.search.reasoning.judge import (
             _rank0_consensus_fallback,
             run_judge,
         )
@@ -2561,9 +2561,9 @@ class SearchLoop:
         ``_State.cross_pollinate_records``.
 
         Returns the number of records appended. The sweep is LLM-free;
-        matching rules live in :mod:`worlds.search.parse_compile.cross_pollinate`.
+        matching rules live in :mod:`worlds.search.reasoning.cross_pollinate`.
         """
-        from worlds.search.parse_compile.cross_pollinate import (
+        from worlds.search.reasoning.cross_pollinate import (
             build_prebake_link_classes_from_mark_table,
             cross_pollinate_evidence,
         )
@@ -2684,7 +2684,7 @@ class SearchLoop:
         verdict satisfies the lock contract — the first one that
         clears the threshold + required-questions wins.
         """
-        from worlds.search.parse_compile.examiner_agent import (
+        from worlds.search.reasoning.examiner_agent import (
             ExaminerBundle,
             ExaminerVerdict,
             score_one_candidate_vlm,
@@ -2693,7 +2693,7 @@ class SearchLoop:
         with self._lock:
             s = self.state
             if s._examiner_memory is None:
-                from worlds.search.parse_compile.examiner_agent import (
+                from worlds.search.reasoning.examiner_agent import (
                     ExaminerMemory,
                 )
 
@@ -3203,10 +3203,10 @@ class SearchLoop:
         serialises rounds against the SAME rid; distinct rids carry
         independent ``Reasoner`` transcripts and run concurrently.
         """
-        from worlds.search.parse_compile.homework_packets import (
+        from worlds.search.reasoning.stage_prompts import (
             build_stop_decision_packet,
         )
-        from worlds.search.parse_compile.reasoner_loop import (
+        from worlds.search.reasoning.reasoner_loop import (
             advance_reasoner_one_round,
         )
 
@@ -3379,7 +3379,7 @@ class SearchLoop:
                 rid,
                 stop_id,
             )
-            from worlds.search.parse_compile.reasoner_loop import (
+            from worlds.search.reasoning.reasoner_loop import (
                 CarryOnReply,
             )
 
@@ -3401,7 +3401,7 @@ class SearchLoop:
         finished. ``stop_round_seq`` therefore advances once per stop
         in deterministic tour order, matching the serial path.
         """
-        from worlds.search.parse_compile.reasoner_loop import (
+        from worlds.search.reasoning.reasoner_loop import (
             RecordEvidenceReply,
         )
 

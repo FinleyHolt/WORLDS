@@ -1,16 +1,17 @@
 """Parse-first reasoning engine with N parallel reasoners.
 
-Each reasoner runs the three-stage homework loop independently. There is
-no LLM critic in the loop: Stage 1 is a one-shot structured-output call,
-Stage 2 iterates read-only tools until the reasoner signals done, and a
-deterministic gate validates every structured commit. A single grader
+Each reasoner runs the three-stage Interpret-Ground-Ask loop
+independently. There is no LLM critic in the loop: Stage 1 is a one-shot
+structured-output call, Stage 2 iterates read-only tools until the
+reasoner signals done, and deterministic validators police every
+structured commit. A single grader
 agent scores the finished plans, and the examiner reuses that same grader
 agent to score per-leaf observations.
 
 When the constructor is given a ``workdir`` (or ``SEARCH_COMPILE_WORKDIR``
 is set in the environment), the compiler streams the per-turn runner IPC
 artefacts (``tour.json``, ``finalized/*.json``) to disk via
-:class:`CheckpointStore` as soon as each reasoner commits.
+:class:`CompileWorkdir` as soon as each reasoner commits.
 
 
 Pipeline:
@@ -69,7 +70,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from worlds.search.parse_compile.race import wait_all_under_deadline, wait_first_m_under_deadline
+from worlds.search.reasoning.race import wait_all_under_deadline, wait_first_m_under_deadline
 
 import numpy as np
 
@@ -87,11 +88,11 @@ from worlds.search.llm.tools import (
     _run_sam_for_concept,
     get_graph_summary,
 )
-from worlds.search.parse_compile.checkpoints import (
-    CheckpointStore,
+from worlds.search.reasoning.workdir import (
+    CompileWorkdir,
 )
-from worlds.search.parse_compile.concept_union import ConceptUnionResult
-from worlds.search.parse_compile.reasoner_loop import (
+from worlds.search.reasoning.concept_union import ConceptUnionResult
+from worlds.search.reasoning.reasoner_loop import (
     Stage1Output,
     run_stage1,
     run_stages_2_3,
@@ -290,8 +291,8 @@ def _extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
     case-folded + whitespace-collapsed before being fed to SAM.
 
     Also accepts a bare ``list[str]`` shape (each string treated as
-    ``role="target"``) so plans and on-disk checkpoints that carry only
-    class phrases still load. Empty strings and placeholder
+    ``role="target"``) so plans and on-disk workdir artefacts that carry
+    only class phrases still load. Empty strings and placeholder
     tokens ``"none"`` / ``"null"`` / ``"n/a"`` are dropped. Entries
     are deduplicated by ``(class, role)``; first-occurrence order is
     preserved.
@@ -1119,7 +1120,7 @@ class WorldsCompiler:
     """Parse-first compiler with N parallel reasoners + broken filter.
 
     Each call to :meth:`compile` runs N reasoners in parallel through two
-    staged homework packets (Stage 1 intel and Stage 2 tools + tour
+    staged prompt packets (Stage 1 intel and Stage 2 tools + tour
     plan), string-dedups the union of their visual concepts (no
     pre-flight SAM call, no ObjectGraph mutation; SAM segmentation and
     ingest are flight-time, per tour stop), then drops broken
@@ -1387,10 +1388,10 @@ class WorldsCompiler:
             # dicts. Mirrors ``_phase_grade``'s lazy-imported broken filter.
             if not result or result.get("dropped") or result.get("error"):
                 return False
-            from worlds.search.parse_compile.receipt_to_plan import (
+            from worlds.search.reasoning.receipt_to_plan import (
                 plans_from_tour_plans,
             )
-            from worlds.search.parse_compile.tour_synth import (
+            from worlds.search.reasoning.tour_synth import (
                 is_reasoner_plan_broken,
             )
 
@@ -1487,7 +1488,7 @@ class WorldsCompiler:
         tile_origin_xy: tuple[float, float],
         cell_size_m: float,
         tile_georef: dict | None,
-        ckpt: CheckpointStore | None = None,
+        workdir: CompileWorkdir | None = None,
         stage1_plans: dict[int, dict] | None = None,
         instruction: str = "",
         evidence_log: list | None = None,
@@ -1520,10 +1521,10 @@ class WorldsCompiler:
             resolution overlaps the rest of the Stage 2/3 race.
             """
             del plan
-            if ckpt is None or not ckpt.is_active:
+            if workdir is None or not workdir.is_active:
                 return
             try:
-                ckpt.write_one_finalized(finalized)
+                workdir.write_one_finalized(finalized)
             except Exception:
                 log.exception(
                     "greedy checkpoint write failed for reasoner %d",
@@ -1534,7 +1535,7 @@ class WorldsCompiler:
             # the pose pre-warm resolves the exact observation tuples the
             # synthesiser will request.
             try:
-                from worlds.search.parse_compile.receipt_to_plan import (
+                from worlds.search.reasoning.receipt_to_plan import (
                     plans_from_tour_plans,
                 )
 
@@ -1554,7 +1555,7 @@ class WorldsCompiler:
                     and prewarm_tile_bounds is not None
                 ):
                     try:
-                        from worlds.search.parse_compile.tour_synth import (
+                        from worlds.search.reasoning.tour_synth import (
                             TourSynthesizerConfig,
                             _ResolverContext,
                         )
@@ -1707,7 +1708,7 @@ class WorldsCompiler:
                 finalized["questions"] = list(tour_questions)
             # Stash the live Reasoner so the engine can drive per-stop
             # rounds against the same conversation post-compile. The
-            # underscore prefix tells the checkpoint writer to drop it
+            # underscore prefix tells the workdir writer to drop it
             # from ``finalized/h*.json`` — the reasoner is a live object,
             # not JSON-serialisable. The engine reads this in
             # ``SearchLoop.update_compile`` after ``compile()`` returns.
@@ -1717,7 +1718,7 @@ class WorldsCompiler:
                 # Stash the Stage-1 plan beside the live reasoner so a
                 # follow-on (delta) turn can reconstruct a Stage1Output
                 # wrapping the same reasoner without re-running Stage 1.
-                # Underscore-prefixed so the checkpoint writer drops it.
+                # Underscore-prefixed so the workdir writer drops it.
                 finalized["_stage1_plan"] = dict(stage1.plan or {})
             if stages_out.get("dropped"):
                 finalized["dropped"] = True
@@ -1827,7 +1828,7 @@ class WorldsCompiler:
         # than Stage 1.
         n = max(1, int(self.n_launch))
 
-        ckpt = CheckpointStore(self.workdir, int(inp.step_idx))
+        workdir = CompileWorkdir(self.workdir, int(inp.step_idx))
         # Per-phase timing, accumulated as each phase finishes and returned
         # under ``result["timing_detail"]``.
         timing_detail: dict[str, dict] = {}
@@ -2087,7 +2088,7 @@ class WorldsCompiler:
             # dedup is identical to the synthesiser's dedup so multiple
             # reasoners agreeing on a tuple dispatch one compute.
             try:
-                from worlds.search.parse_compile.tour_synth import (
+                from worlds.search.reasoning.tour_synth import (
                     PoseCache,
                     rasterise_height_map,
                 )
@@ -2130,7 +2131,7 @@ class WorldsCompiler:
                 cell_size_m=cell_size_m,
                 sam_concept_union=list(union_concepts),
                 tile_georef=tile_georef,
-                ckpt=ckpt,
+                workdir=workdir,
                 stage1_plans=stage1_plans,
                 pose_cache=prewarm_pose_cache,
                 prewarm_height_map=self._compile_prewarm_height_map,
@@ -2144,7 +2145,7 @@ class WorldsCompiler:
                 delta_intel=delta_intel,
             )
             # Drain profile-only fields. Per-reasoner finalized
-            # checkpoints were already written greedily inside the
+            # artefacts were already written greedily inside the
             # thread pool (they filter underscore-prefixed keys), so
             # there's no batch write here on the fresh-compile path.
             stage23_ms_by_rid = {
@@ -2348,11 +2349,11 @@ class WorldsCompiler:
         # plan_score is sourced from the
         # grader's existing alpha until the grader prompt rewrite lands.
         try:
-            from worlds.search.parse_compile.receipt_to_plan import (
+            from worlds.search.reasoning.receipt_to_plan import (
                 plans_from_finalized,
                 plans_from_tour_plans,
             )
-            from worlds.search.parse_compile.tour_synth import (
+            from worlds.search.reasoning.tour_synth import (
                 TourSynthesizerConfig,
                 reasoner_plan_to_dict,
                 rasterise_height_map,
@@ -2509,7 +2510,7 @@ class WorldsCompiler:
                 operator_text=instruction,
                 intel_text=instruction,
                 utility_text="",
-                turn=int(ckpt.turn_id),
+                turn=int(workdir.turn_id),
                 height_map=height_map_for_resolver,
                 sensor_config=sensor,
                 pose_cache=getattr(self, "_compile_pose_cache", None),
@@ -2533,10 +2534,10 @@ class WorldsCompiler:
                 )
                 for i, plan in enumerate(plans)
             ]
-            ckpt.write_tour(
+            workdir.write_tour(
                 tour_stops,
                 header={
-                    "turn": int(ckpt.turn_id),
+                    "turn": int(workdir.turn_id),
                     "operator_text": instruction,
                     "intel_text": instruction,
                     "utility_text": "",
@@ -2566,7 +2567,7 @@ class WorldsCompiler:
                 if not plans:
                     detail = f"{len(valid_finalized)} finalized; receipt_to_plan yielded none"
                 else:
-                    from worlds.search.parse_compile.tour_synth import (
+                    from worlds.search.reasoning.tour_synth import (
                         is_reasoner_plan_broken,
                     )
 
@@ -2584,7 +2585,7 @@ class WorldsCompiler:
         except Exception as exc:
             from worlds.drone_utils.cuda_device import is_cuda_oom
 
-            from worlds.search.parse_compile.errors import CompileInfraError
+            from worlds.search.reasoning.errors import CompileInfraError
 
             if is_cuda_oom(exc):
                 raise CompileInfraError(
@@ -2634,7 +2635,7 @@ class WorldsCompiler:
         }
         raw_count = sum(len(v) for v in proposals.values())
 
-        from worlds.search.parse_compile.concept_union import ConceptUnionBuilder
+        from worlds.search.reasoning.concept_union import ConceptUnionBuilder
 
         union_builder = ConceptUnionBuilder()
         union_t0 = time.monotonic()
@@ -2664,8 +2665,8 @@ class WorldsCompiler:
         broken filter is the only pre-flight signal the tour synth
         needs.
         """
-        from worlds.search.parse_compile.receipt_to_plan import plans_from_tour_plans
-        from worlds.search.parse_compile.tour_synth import is_reasoner_plan_broken
+        from worlds.search.reasoning.receipt_to_plan import plans_from_tour_plans
+        from worlds.search.reasoning.tour_synth import is_reasoner_plan_broken
 
         plans = plans_from_tour_plans(finalized=finalized, altitude_m=0.0)
         alive_rids: list[int] = []

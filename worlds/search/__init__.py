@@ -2,7 +2,7 @@
 
 from worlds.search.agentic import SearchLoop, SearchLoopConfig, SearchSnapshot
 from worlds.search.compile_info import CompileTurnResult
-from worlds.search.parse_compile.compiler import WorldsCompiler
+from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.protocol import CompilerInput
 from worlds.search.unresolved import UnresolvedAnchor, UnresolvedAnchorQueue
 from worlds.sws.scene import LabelMask

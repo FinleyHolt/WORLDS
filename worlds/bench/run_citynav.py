@@ -63,7 +63,7 @@ from worlds.search import (
     SearchSnapshot,
     CompileTurnResult,
 )
-from worlds.search.parse_compile.errors import CompileInfraError
+from worlds.search.reasoning.errors import CompileInfraError
 from worlds.bench.action_snap import Pose
 from worlds.bench.adapter import CityNavEpisode, build_features, load_scene, paint_scene_from_objects, parse_episode
 from worlds.bench.eval import WorldBounds
@@ -194,7 +194,7 @@ def _vllm_warmup_grammar(
 
     try:
         from worlds.llm.sampling import thinking_sampling_kwargs
-        from worlds.search.parse_compile.homework_packets import STAGE1_PLAN_SCHEMA
+        from worlds.search.reasoning.stage_prompts import STAGE1_PLAN_SCHEMA
     except Exception as exc:
         log.warning("grammar/cudagraph warmup skipped (import failed: %s)", exc)
         return

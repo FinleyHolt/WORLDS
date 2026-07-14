@@ -196,7 +196,7 @@ class GraderAgent:
     # ------------------------------------------------------------------
 
     def append_user(self, content: str) -> None:
-        """Append the grader homework packet (or any user-role turn)."""
+        """Append the grader stage prompt packet (or any user-role turn)."""
         self.messages.append({"role": "user", "content": content})
 
     def append_repair(self, message: str) -> None:

@@ -1,8 +1,8 @@
 """Reasoner LLM context for one reasoner.
 
 The reasoner is one persistent message history per reasoner. The
-orchestrator appends a homework packet at each stage transition (see
-``homework_packets.py``); the critic's critiques are appended as
+orchestrator appends a stage prompt packet at each stage transition (see
+``stage_prompts.py``); the critic's critiques are appended as
 user-role messages between packets. The reasoner replies through three
 modes:
 
@@ -35,7 +35,7 @@ from worlds.llm.vendor.qwen3coder_tool_parser import (
     extract_tool_calls as _qwen3coder_extract_tool_calls,
     mint_tool_call_id as _qwen3coder_mint_tool_call_id,
 )
-from worlds.search.parse_compile.repair import (
+from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,
     run_with_repairs,
@@ -222,7 +222,7 @@ class Reasoner:
     # ------------------------------------------------------------------
 
     def append_user(self, content: str) -> None:
-        """Append a user-role turn (homework packet or critic critique)."""
+        """Append a user-role turn (stage prompt packet or critic critique)."""
         self.messages.append({"role": "user", "content": content})
 
     def append_repair(self, message: str) -> None:

@@ -2,7 +2,7 @@
 
 The reasoner is one persistent LLM context per reasoner. It does not
 hold a system prompt with all of the rules up front; instead the
-orchestrator appends a homework packet at each stage transition. Each
+orchestrator appends a stage prompt packet at each stage transition. Each
 packet is one user message that tells the reasoner what's expected of it
 next, with the information it needs to do that work.
 
@@ -1078,7 +1078,7 @@ STAGE2_RECEIPT_SCHEMA: dict = SUBMIT_RESOLUTION_RECEIPT_TOOL["function"]["parame
 # ---------------------------------------------------------------------------
 # Stage 2 tour plan: receipt + waypoints with per-waypoint priorities.
 #
-# The tour synthesizer (``parse_compile.tour_synth``) consumes the
+# The tour synthesizer (``reasoning.tour_synth``) consumes the
 # observations array. Each observation is one (target, questions) goal
 # with a per-observation priority in [0, 1]. The cross-grader scores the
 # whole plan; the synthesizer's deterministic resolver picks a drone

@@ -6,7 +6,7 @@ notably the conversational scout — read it as a ``TargetSpec`` so they
 can verify candidate detections against the operator's intent.
 
 This module owns ``TargetSpec`` only. Detection verification happens
-via LLM tool calls in ``worlds.search.parse_compile.scout_session``,
+via LLM tool calls in ``worlds.search.reasoning.scout_session``,
 not through heuristic scoring here.
 """
 

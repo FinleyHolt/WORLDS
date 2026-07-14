@@ -739,7 +739,7 @@ def run_judge(
     the reasoned cross-reasoner fallback can only name a fid the
     runtime graph can ground.
     """
-    from worlds.search.parse_compile.reasoner_agent import format_to_schema_with_repair
+    from worlds.search.reasoning.reasoner_agent import format_to_schema_with_repair
 
     # Keep the rendered prompt under the deployed context window so a
     # heavy episode does not 400 and collapse to the rank-0 fallback. The

@@ -1,4 +1,4 @@
-"""Run one reasoner through the three-stage homework loop.
+"""Run one reasoner through the three-stage Interpret-Ground-Ask loop.
 
 The cross-reasoner concept union (deterministic class-string dedup; no
 pre-flight SAM pass) happens between stages 1 and 2 in the compiler, so
@@ -22,7 +22,7 @@ reply.
 
 The compiler-side glue:
 
-    from worlds.search.parse_compile.reasoner_loop import (
+    from worlds.search.reasoning.reasoner_loop import (
         run_stage1, run_stages_2_3,
     )
 
@@ -47,7 +47,7 @@ from typing import Any as _Any, Callable, Protocol
 
 import httpx
 
-from worlds.search.parse_compile.repair import (
+from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,
     render_repair_message,
@@ -807,10 +807,10 @@ def _commit_record_evidence_repair(
 
 from worlds.search._stage import stage as net_meter_stage
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext, dispatch_tool
-from worlds.search.parse_compile.gate import (
+from worlds.search.reasoning.validators import (
     snap_target_to_prebake as _snap_target_to_prebake,
 )
-from worlds.search.parse_compile.homework_packets import (
+from worlds.search.reasoning.stage_prompts import (
     DONE_QUERYING_TOOL,
     RECORD_EVIDENCE_TOOL,
     STAGE1_PLAN_SCHEMA,
@@ -823,7 +823,7 @@ from worlds.search.parse_compile.homework_packets import (
     infer_evidence_kind,
     top_candidate_feature_id,
 )
-from worlds.search.parse_compile.reasoner_agent import Reasoner
+from worlds.search.reasoning.reasoner_agent import Reasoner
 
 log = logging.getLogger(__name__)
 
@@ -2214,7 +2214,7 @@ _dispatch_tool_calls = _dispatch_reasoner_tool_calls
 # The Stage 2 ``Reasoner`` instance stays alive across the whole
 # episode. At each tour-stop arrival the runtime hands it a
 # stop_decision packet (rendered by
-# ``homework_packets.build_stop_decision_packet``) and one round of
+# ``stage_prompts.build_stop_decision_packet``) and one round of
 # tool calls; ``advance_reasoner_one_round`` is that round.
 # The reasoner can:
 #

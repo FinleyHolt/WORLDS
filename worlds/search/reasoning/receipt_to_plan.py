@@ -37,7 +37,7 @@ from typing import Any
 
 from typing import cast
 
-from worlds.search.parse_compile.tour_synth import (
+from worlds.search.reasoning.tour_synth import (
     ReasonerPlan,
     Observation,
     ViewFace,
