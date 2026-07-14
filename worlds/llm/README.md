@@ -1,10 +1,7 @@
 # worlds/llm — LLM transport layer
 
-The OpenAI-compatible transport every reasoning call goes through. It exists so
-the reasoner, Examiner, and Judge can reach a vLLM-served Qwen3.6 model without
-depending on the OpenAI SDK or installing the full `vllm` package (which would
-upgrade torch/transformers and regress the perception stack). Config picks the
-endpoint and knobs; this layer is the wire.
+The OpenAI-compatible transport every reasoning call (Reasoner, Examiner,
+Judge) goes through to reach the Qwen3.6 endpoint.
 
 Open first:
 - `http.py` — the `/chat/completions` client (retries, replica fan-out, the

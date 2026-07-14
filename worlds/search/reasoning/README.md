@@ -1,12 +1,9 @@
 # worlds/search/reasoning — the pre-flight reasoning engine
 
-This subpackage is the paper's contribution: it turns operator natural language
-plus the Structured World State (SWS) graph into one grounded sensing tour and
-commits a final target. `WorldsCompiler.compile` (`compiler.py`) fans out **K
-parallel Reasoners**, each running the Interpret-Ground-Ask loop; deterministic
-validators police every structured interface they commit; tour synthesis merges
-the accepted plans into an ordered sensing tour; and the Examiner and Judge run
-at tour time.
+The pre-flight reasoning engine — the paper's contribution.
+`WorldsCompiler.compile` (`compiler.py`) fans out the K Reasoners, then tour
+synthesis merges the accepted plans into a sensing tour; the Examiner and Judge
+run at tour time.
 
 Open first:
 - `compiler.py` — `WorldsCompiler.compile`, the pre-flight orchestrator.
