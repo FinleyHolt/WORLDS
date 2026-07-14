@@ -249,7 +249,7 @@ def extract_tool_calls(model_output: str, tools: list[dict] | None) -> list[dict
             if parsed is not None:
                 out.append(parsed)
         return out
-    except Exception:  # noqa: BLE001 — match upstream's coarse safety net
+    except Exception:  # noqa: BLE001, match upstream's coarse safety net
         logger.exception("qwen3_coder tool-call extraction failed")
         return []
 

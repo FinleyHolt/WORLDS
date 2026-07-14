@@ -1,4 +1,4 @@
-"""Shared edge construction primitives — one code path for bake and runtime.
+"""Shared edge construction primitives; one code path for bake and runtime.
 
 The tile bake in :mod:`worlds.sws.graph.builder` and runtime upsert in
 :mod:`worlds.sws.graph.runtime` both produce edges via the same rule
@@ -7,13 +7,13 @@ adjacent / None, cardinal bucketing from (dr, dc), AVS direction on
 adjacent+disjoint only, overlap_fraction on partial overlaps. This module
 holds the single source of truth for:
 
-* :func:`streamed_matmul` — tile-streamed fp32 matmul on the GPU.
-* :func:`emit_edge_columns` — vectorised relation classification plus
+* :func:`streamed_matmul` : tile-streamed fp32 matmul on the GPU.
+* :func:`emit_edge_columns` : vectorised relation classification plus
   columnar edge emission, wire-compatible with the bake's binary format.
-* :func:`edges_for_new_rows` — incremental entry used by
+* :func:`edges_for_new_rows` : incremental entry used by
   ``upsert_detected_batch``. Takes N0 existing rows + K new rows and
   emits edges for new-vs-existing and new-vs-new pairs in one call.
-* :func:`spatial_edge_from_column_row` — materialise a
+* :func:`spatial_edge_from_column_row` : materialise a
   :class:`~worlds.sws.graph.model.SpatialEdge` from a packed column
   row so the dict-of-lists ``graph.edges[fid]`` API stays consistent.
 
@@ -22,7 +22,7 @@ int32 matmul on the CPU stalls a real ingest by minutes per concept.
 :func:`streamed_matmul` does keep a per-tile CPU integer fallback, but
 only as a last resort after a GPU :class:`OutOfMemoryError` survives
 chunk-halving with exponential backoff, and every fallback is logged at
-WARNING — a sustained CPU-fallback log is the breakage signal, so
+WARNING; a sustained CPU-fallback log is the breakage signal, so
 nothing is silently hidden. Importing this module triggers a NVRTC
 probe-compile so half-installed CuPy environments fail at import time
 instead of in the middle of a flight.
@@ -122,12 +122,12 @@ def _ensure_cupy_runtime_libs() -> None:
 _ensure_cupy_headers()
 _ensure_cupy_runtime_libs()
 try:
-    import cupy as cp  # noqa: E402 — must follow the loader-path setup above
-except Exception:  # noqa: BLE001 — GPU optional; CPU host falls back to numpy (_cpu_block)
+    import cupy as cp  # noqa: E402 (must follow the loader-path setup above)
+except Exception:  # noqa: BLE001 (GPU optional; CPU host falls back to numpy, _cpu_block)
     cp = None  # type: ignore[assignment]
 
 # Best-effort GPU warm-probe: a tiny NVRTC compile so a header-missing
-# env surfaces early. ADVISORY ONLY — importing this module must NEVER
+# env surfaces early. ADVISORY ONLY: importing this module must NEVER
 # allocate GPU memory fatally or hard-require a free device. A runner
 # whose world-state ingest is serverized does no in-process cupy, yet it
 # still imports this module (transitively, via worlds.sws.graph); when
@@ -153,7 +153,7 @@ except Exception:  # noqa: BLE001 - advisory probe; real ops have a CPU fallback
 # kernel/launch error). Backoff envelope: the contention this guards is
 # co-resident GPU consumers (SAM, FlightSim, sibling bench workers)
 # cycling allocations, not a multi-minute outage, so the in-call sleeps
-# are short — the bench-level OOM retry (~90 s base) is the coarse
+# are short; the bench-level OOM retry (~90 s base) is the coarse
 # backstop, this is the fine-grained one.
 _OOM = cp.cuda.memory.OutOfMemoryError if cp is not None else type("_NoOOM", (Exception,), {})
 _BACKOFF_BASE_S = 0.5
@@ -226,7 +226,7 @@ def streamed_matmul(
     block is freed, the CuPy pools are released, and the block is
     re-tiled at a halved chunk with exponential backoff down to
     ``_CHUNK_FLOOR``; below that the block falls back to an exact integer
-    CPU matmul. The chunk descent is adaptive — the ``chunk=512`` default
+    CPU matmul. The chunk descent is adaptive; the ``chunk=512`` default
     is never lowered statically, the cost is paid only when memory is
     actually tight.
 
@@ -236,7 +236,7 @@ def streamed_matmul(
     an exact integer far below fp32's 2**24 exact-integer ceiling, so no
     rounding occurs at any chunk size, on GPU or CPU, with or without
     TF32. (This invariant breaks only if a single mask exceeds ~2**24
-    cells, i.e. a ~4096² grid — 13× the largest current canvas.)
+    cells, i.e. a ~4096² grid, 13× the largest current canvas.)
 
     Test-only env hooks, no-ops when unset (default 512 / GPU path
     unchanged): ``WORLD_STATE_EDGE_OPS_FORCE_TINY_CHUNK`` (int) clamps the
@@ -270,7 +270,7 @@ def streamed_matmul(
                 try:
                     # Re-tile THIS output block at `cur`. The contraction
                     # axis is never split, so every out[i, j] is the full
-                    # dot product written exactly once — smaller tiles are
+                    # dot product written exactly once; smaller tiles are
                     # bit-identical, never an approximation.
                     for ii in range(i_start, i_end, cur):
                         ie = min(ii + cur, i_end)
@@ -362,7 +362,7 @@ def emit_edge_columns(
     and (target_col - src_col) in grid cells.
 
     Emits canonical relations only (contains / overlaps / adjacent).
-    Disjoint pairs are dropped — centroid-distance proximity flows through
+    Disjoint pairs are dropped; centroid-distance proximity flows through
     ``ObjectGraph.proximity()`` per call instead.
 
     When ``emit_reverse=True`` we also emit the reverse (dst -> src)
@@ -666,7 +666,7 @@ def _pack_uint8_rows_to_uint64(rows_u8):
     # ``cupy.packbits`` lacks an ``axis`` kwarg, so the natural idiom is
     # ``packbits(rows.reshape(-1)).reshape(R, ...)``. At city scale
     # (R≈17k × HW≈194k) the flattened length crosses 3 × 10^9 elements
-    # which trips an illegal-address fault in cupy's packbits — the
+    # which trips an illegal-address fault in cupy's packbits; the
     # internal indexing is int32. Chunking keeps every individual call
     # well under that threshold and is essentially free on numpy.
     out = xp.empty((R, n_words), dtype=xp.uint64)
@@ -713,7 +713,7 @@ def _gpu_popc_intersect(A_g, B_g, *, words: int, active=None):
 
 
 # Threshold below which the fp32 matmul path (cuBLAS-tuned, no host
-# packing overhead) wins — at small problem sizes the packbits packing
+# packing overhead) wins; at small problem sizes the packbits packing
 # + kernel launch dominate. Empirically the crossover is ~10k pairs;
 # the 'object' concept (1 fresh × 3725 existing = ~3.7k pairs) regresses
 # 15x with packbits while 'gray building' (362 × 3363 = ~1.2M pairs)
@@ -734,7 +734,7 @@ def gpu_pairwise_iou_high_pairs(
 
     Inputs:
       * ``M_pk_g``: ``(N, n_words)`` uint64 device array (packed masks).
-      * ``cell_counts``: ``(N,)`` int64 (host or device — we move to host).
+      * ``cell_counts``: ``(N,)`` int64 (host or device; we move to host).
       * ``bboxes``: ``(N, 4)`` int32 (rmin, cmin, rmax, cmax) on device.
 
     Returns three host arrays of equal length M:
@@ -839,7 +839,7 @@ def _gpu_intersection_triplet(
     Returns two ``(rows_a, rows_b)`` int32 numpy arrays:
       * ``overlap`` = cell-count intersection of ``A_M`` and ``B_M``.
       * ``dilated_hit`` = ``max(intersect(A_Md, B_M), intersect(A_M, B_Md))``
-        — adjacency under the 3x3 dilation kernel; ``max`` so either
+        for adjacency under the 3x3 dilation kernel; ``max`` so either
         side's dilation reaches the other's solid mask.
 
     Note the deliberate asymmetry with :func:`streamed_matmul`: that
@@ -1066,7 +1066,7 @@ def gpu_edges_for_new_rows(
     """GPU-resident counterpart of :func:`edges_for_new_rows`.
 
     Same edge contract: every K×N₀ pair and every K×K new-vs-new pair is
-    scored. The win over the CPU path is operand residency — each mask
+    scored. The win over the CPU path is operand residency; each mask
     matrix is uploaded once instead of re-uploaded per chunk-pair as in
     the per-call ``streamed_matmul`` invocations.
 
@@ -1210,8 +1210,8 @@ def edges_for_new_rows(
     # threshold, so they keep the streamed-matmul path. Both paths are
     # GPU; the difference is whether masks live on-device for the whole
     # call or stream tile-by-tile. The pair threshold also doesn't apply
-    # when the caller has pre-packed buffers — there's no host-upload to
-    # amortise — so we always take the resident path in that case.
+    # when the caller has pre-packed buffers (there's no host-upload to
+    # amortise), so we always take the resident path in that case.
     if k * n0 >= _GPU_RESIDENT_PAIR_THRESHOLD or existing_M_pk is not None:
         return gpu_edges_for_new_rows(
             existing_M=existing_M,

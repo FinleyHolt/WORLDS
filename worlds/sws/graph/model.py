@@ -1,12 +1,12 @@
 """Feature graph data structures for spatial relationship modelling.
 
 Core types:
-  MapObject  — a spatial feature with geometry, metadata, and descriptors
-  SpatialEdge  — a directed spatial relationship (contains, overlaps, adjacent)
-  ObjectGraph — dict-backed spatial graph with per-class object sets O_n^{(c)}
-  GridDomain   — raster grid X = {1..H} × {1..W} in the object-tuple formalism
-  GeoreferencingTransform — the function g : X → R² (pixel → world)
-  WorldState   — W_n snapshot carrying (I, g, V_n, {M_n^c, O_n^c}_c) pieces
+  MapObject  : a spatial feature with geometry, metadata, and descriptors
+  SpatialEdge  : a directed spatial relationship (contains, overlaps, adjacent)
+  ObjectGraph : dict-backed spatial graph with per-class object sets O_n^{(c)}
+  GridDomain   : raster grid X = {1..H} × {1..W} in the object-tuple formalism
+  GeoreferencingTransform : the function g : X → R² (pixel → world)
+  WorldState   : W_n snapshot carrying (I, g, V_n, {M_n^c, O_n^c}_c) pieces
 """
 
 from __future__ import annotations
@@ -87,10 +87,10 @@ class MapObject:
     """A feature in the spatial graph.
 
     Formal object tuple o = (M_o, μ_o, A_o, c_o) in the object-tuple formalism:
-      μ_o   — ``centroid`` (row, col)
-      A_o   — ``area_m2`` (derived from cell_count × cell_size_m²)
-      M_o   — materialized on demand from ``cells``/``boundary``
-      c_o   — ``descriptors`` (eastmost, nearest road, riverside, …)
+      μ_o   : ``centroid`` (row, col)
+      A_o   : ``area_m2`` (derived from cell_count × cell_size_m²)
+      M_o   : materialized on demand from ``cells``/``boundary``
+      c_o   : ``descriptors`` (eastmost, nearest road, riverside, …)
 
     Runtime fields (``provenance="detected"``) carry per-observation metadata
     so the orchestrator can trust-weight and age detected nodes independently
@@ -126,7 +126,7 @@ class MapObject:
     # the bake-side rule and worlds/search/llm/tools.py
     # for the tool-surface wall in search_features and get_feature_context).
     # New tools, new dashboards, and new evaluators all inherit this
-    # constraint — if a feature dict is going to an LLM, descriptions stays
+    # constraint: if a feature dict is going to an LLM, descriptions stays
     # behind. The field stays on MapObject so non-LLM consumers (audit,
     # ground-truth scoring, dataset analysis) can still read it.
     descriptions: list[str] = field(default_factory=list)
@@ -187,10 +187,10 @@ class SpatialEdge:
     Every edge carries ``centroid_distance_m``. Directions come in two flavors
     because they convey different things:
 
-    * ``centroid_direction`` — cardinal from source centroid to target centroid.
+    * ``centroid_direction`` : cardinal from source centroid to target centroid.
       "Which side is the other object's bulk on?" Populated on every edge
-      except ``contains`` (containment has no side — B sits inside A).
-    * ``avs_direction`` + ``avs_confidence`` — shape-aware direction via
+      except ``contains`` (containment has no side; B sits inside A).
+    * ``avs_direction`` + ``avs_confidence`` : shape-aware direction via
       Attention Vector Sum over the source's cells weighted by proximity to
       the nearest cell of the target. "Which side is the other object's
       closest point on, adjusted for my shape?" Populated only on ``adjacent``
@@ -200,12 +200,12 @@ class SpatialEdge:
 
     Other fields per relation:
 
-    * ``contains``  — A fully contains B (overlap == B.cell_count).
+    * ``contains``  : A fully contains B (overlap == B.cell_count).
                       No directions. Only ``centroid_distance_m``.
-    * ``overlaps``  — Partial overlap. ``overlap_fraction`` +
+    * ``overlaps``  : Partial overlap. ``overlap_fraction`` +
                       ``centroid_direction``. No AVS.
-    * ``adjacent``  — Touching within one cell. Both direction flavors.
-    * ``None``      — No topological relation. Both directions plus
+    * ``adjacent``  : Touching within one cell. Both direction flavors.
+    * ``None``      : No topological relation. Both directions plus
                       ``avs_distance_m`` (nearest-cell distance at which AVS
                       was measured). Centroid distance and AVS distance
                       differ for elongated objects: a building 50 m from a

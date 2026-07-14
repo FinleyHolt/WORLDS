@@ -29,7 +29,7 @@ class ViewFrame:
     Auto-populated for every prior-graph node each turn the compiler runs;
     invalidated and recomputed on every new ``RobotPose``. Cheap to compute
     (vectorised over all nodes per turn) so the prior graph itself stays
-    frozen — these annotations live in a sidecar dict, never on the
+    frozen; these annotations live in a sidecar dict, never on the
     ``MapObject``.
     """
 

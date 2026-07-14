@@ -3,27 +3,27 @@
 Assigns a stable cross-frame ``track_id`` to per-frame
 ``DetectedObject``s so the belief engine's re-identification
 (``worlds.sws.graph.runtime._find_track`` primary exact-id match)
-becomes trivial instead of relying on world-bbox-IoU churn.
+becomes a trivial exact-id lookup on a stable world-space track_id.
 
 Why this algorithm (literature-grounded, 2024-2026 SOTA review):
-UCMCTrack (AAAI 2024, arXiv:2312.08952) is the only recent motion-only,
-appearance-free tracker that *decisively* beats ByteTrack
+UCMCTrack (AAAI 2024, arXiv:2312.08952) is a recent motion-only,
+appearance-free tracker that beats ByteTrack
 (+2.7 HOTA MOT17, +16.3 HOTA DanceTrack) by associating on the
 ground/world plane with a Kalman filter and a Mapped Mahalanobis
-Distance cost rather than image-plane IoU. Our regime is an even
-stronger fit than UCMCTrack's:
+Distance cost on the world plane. Our regime fits it well:
 
-* World coordinates are *given* (depth projection from a known sim pose,
+* World coordinates are given (depth projection from a known sim pose,
   or onboard depth + MAVROS/EKF pose on hardware), so UCMCTrack's
   homography + camera-motion
-  compensation machinery is unnecessary and is dropped entirely — its
+  compensation machinery is unnecessary and is dropped entirely; its
   own ablation showed per-frame CMC hurts when the plane is already
   correct; the value was the world-plane Mahalanobis association.
 * Targets are a STATIONARY worldstate (buildings, parked cars, roads,
   trees) observed by a moving drone. So the constant-velocity Kalman is
-  replaced by **constant-position** (``F = I``): the prior is "this
+  replaced by constant-position (``F = I``): the prior is "this
   object is where it was, ± projection/depth noise". A CV model would
-  let static-object tracks drift on noisy detections — strictly worse.
+  let static-object tracks drift on noisy detections, which is worse
+  here.
 * IDs must persist for the whole flight (re-acquire on revisit). Tracks
   are **never deleted**: unseen tracks go dormant, their covariance
   inflates (capped) so the gate widens, and the same Mahalanobis cost
@@ -35,7 +35,7 @@ consecutive hits, to reject SAM single-frame false positives.
 
 Robot-agnostic: imports only numpy / scipy / ``perception.detection``. No
 ROS, world-graph, worlds.search, or benchmark imports. Consumes
-``DetectedObject.world_xy`` (the depth-projected world centroid — the
+``DetectedObject.world_xy`` (the depth-projected world centroid, the
 world-plane position UCMCTrack associates on) and ``.label`` (a hard
 class gate, a large win at hundreds of objects/frame). Masks/boxes are
 not needed: centroid-only Mahalanobis is UCMCTrack's design and is fast.
@@ -55,7 +55,7 @@ from worlds.perception.detection import DetectedObject
 
 log = logging.getLogger(__name__)
 
-# χ²(2 dof, p=0.99) ≈ 9.21 — Mahalanobis gate for a 2-D position residual.
+# χ²(2 dof, p=0.99) ≈ 9.21: Mahalanobis gate for a 2-D position residual.
 _CHI2_2DOF_P99 = 9.21
 _BIG = 1.0e9  # finite sentinel for gated-out assignment-matrix cells
 

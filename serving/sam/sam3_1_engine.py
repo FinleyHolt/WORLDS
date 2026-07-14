@@ -49,7 +49,7 @@ class _LoadedSam:
 
     This is the SAM 3.1 batched-concept path used by the official
     ``examples/sam3_image_batched_inference.ipynb`` notebook. It bypasses
-    the per-concept ``Sam3Processor.set_text_prompt`` loop entirely —
+    the per-concept ``Sam3Processor.set_text_prompt`` loop entirely;
     every concept is a separate ``FindQueryLoaded`` inside one Datapoint
     and the model handles them together.
     """
@@ -116,9 +116,9 @@ def _ensure_sam(
     # on every forward even in eval/inference_mode. Activation
     # checkpointing only buys memory by recomputing in the backward
     # pass; under `torch.inference_mode()` there is no backward, so the
-    # checkpoint wrapper is pure overhead — a per-call CUDA RNG-state
+    # checkpoint wrapper is pure overhead: a per-call CUDA RNG-state
     # stash (a host<->device sync stall on the hot path) plus a
-    # Dynamo/fusion barrier — for zero benefit. The pixel decoder is
+    # Dynamo/fusion barrier, for zero benefit. The pixel decoder is
     # Conv2d/GroupNorm/ReLU/interpolate with nothing RNG-dependent, so
     # disabling the checkpoint is mathematically identical to the
     # checkpointed path (verified by the parity gate). Quoted exactly so
@@ -147,10 +147,10 @@ def _ensure_sam(
     # torch.compile is dead on this model end to end. Whole-model
     # max-autotune trips the sm_89 101 KB shared-mem Triton ceiling and
     # reduce-overhead AssertionErrors on the dynamic DETR head; the one
-    # remaining avenue — compiling ONLY `backbone.vision_backbone` via
+    # remaining avenue, compiling ONLY `backbone.vision_backbone` via
     # SAM3's own `compile_visual` hook, `max-autotune-no-cudagraphs`,
     # `dynamic=False`, with `max_autotune_prune_choices_based_on_shared_mem`
-    # set so the sm_89 crash is pruned away — was measured on GPU 3:
+    # set so the sm_89 crash is pruned away, was measured on GPU 3:
     # it compiled cleanly but produced ~0 throughput change (386.6 vs
     # 392 ms/frame) AND drifted detections past the bit-identical gate
     # (1223 frame mismatches, mask IoU down to 0.975) because Inductor's
@@ -160,7 +160,7 @@ def _ensure_sam(
     # compile. Do not re-attempt.
 
     # Precision is bf16-autocast over fp32 master weights, and that is
-    # the only viable precision for this model — do not reintroduce
+    # the only viable precision for this model; do not reintroduce
     # quantization here:
     #   * The FAIR sam3 backbone uses custom ops that torchao's
     #     Float8Tensor subclass cannot dispatch ("NotImplementedError:
@@ -169,12 +169,12 @@ def _ensure_sam(
     #     FP8 PTQ here is a known dead end; do not re-attempt.
     #   * fp32-direct (no autocast) is ~2-3x slower on the 1008px ViT
     #     (half the Ada tensor-core rate, 2x memory traffic) for zero
-    #     inference-accuracy gain — bf16 matmul is lossless for this
+    #     inference-accuracy gain; bf16 matmul is lossless for this
     #     model's scale.
     #   * Converting master weights to bf16 (vs fp32 + autocast) is ~no
     #     throughput gain (matmuls already run bf16 under autocast) and
     #     risks LayerNorm/reduction drift that autocast otherwise keeps
-    #     in fp32 — i.e. accuracy risk for no speed. Keep fp32 weights +
+    #     in fp32, i.e. accuracy risk for no speed. Keep fp32 weights +
     #     autocast.
     # Throughput is bought by BATCHING (encoder amortized over B images,
     # bit-identical outputs), not precision. The model also has
@@ -208,7 +208,7 @@ def _ensure_sam(
         # (score ~= the 0.3 floor) detection is dropped on ~6 % of
         # frames: a measured 3 / 1775 detections (0.17 %), and only the
         # weakest one per affected frame. Every retained detection is
-        # byte-identical (mask IoU 1.0, scores/bboxes unchanged) — this
+        # byte-identical (mask IoU 1.0, scores/bboxes unchanged); this
         # is a pure drop of the flimsiest detections, never a shift.
         # That recall/throughput trade was reviewed and accepted as the
         # default. Set ``SAM_EXACT_POSTPROCESS=1`` to restore the
@@ -354,7 +354,7 @@ def _segment_via_meta(
     is detection-equivalent to one big forward. ``concepts_per_tile``
     (defaulting to ``concepts`` broadcast to every tile) lets a caller
     coalesce tiles that carry different concept lists into the same
-    chunk — the per-tile query set is what keeps each tile's output
+    chunk; the per-tile query set is what keeps each tile's output
     exactly as if it had been requested alone.
     """
     import torch as _torch

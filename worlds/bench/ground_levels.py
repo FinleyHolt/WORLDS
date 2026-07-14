@@ -21,7 +21,7 @@ __all__ = ["GROUND_LEVEL", "ground_level_for_block", "ground_level_for_city"]
 # block we don't have a per-block entry for (e.g. perimeter outside any
 # block's PLY footprint). Median is more robust to outliers than mean.
 _CITY_MEDIANS: dict[str, float] = {
-    "birmingham": 9.069972432079426,  # block_7 — close to mean
+    "birmingham": 9.069972432079426,  # block_7 (close to mean)
     "cambridge": 37.940351251848824,  # block_15
 }
 

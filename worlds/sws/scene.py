@@ -3,7 +3,7 @@
 A scene is an unordered ``list[LabelMask]``. Each ``LabelMask`` carries an
 open-vocabulary ``label``, a boolean ``mask`` on the grid, a ``source`` tag
 naming the ingest path or detector that produced it, and a free-form
-``metadata`` dict. Multiple masks with the same label coexist — one per
+``metadata`` dict. Multiple masks with the same label coexist, one per
 observed instance. Unlabelled cells are simply not covered by any mask.
 
 ``scene_to_label_code_grid`` bridges the label+mask representation to the

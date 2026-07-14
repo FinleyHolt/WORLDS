@@ -28,13 +28,13 @@ class BlockObservation:
     """Cached per-scene rasters + world-to-pixel transform."""
 
     map_name: str
-    semantic: np.ndarray  # (H, W) int — class id (or R channel of photo)
-    height: np.ndarray | None  # (H, W) float — ground elevation in metres
+    semantic: np.ndarray  # (H, W) int; class id (or R channel of photo)
+    height: np.ndarray | None  # (H, W) float; ground elevation in metres
     x_min: float
     y_min: float
     px_per_m: float  # GSD inverse; 1.0 for a 1 m/px raster
-    rgb: np.ndarray | None = None  # (H, W, 3) uint8 — photoreal when present
-    alpha: np.ndarray | None = None  # (H, W) uint8 — 0 = nodata
+    rgb: np.ndarray | None = None  # (H, W, 3) uint8; photoreal when present
+    alpha: np.ndarray | None = None  # (H, W) uint8; 0 = nodata
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -62,7 +62,7 @@ class Observation:
     world_window: tuple[float, float, float, float]  # (x_min, y_min, x_max, y_max)
     sensor: SensorSpec | None = None  # required for camera-derived pixel projection
     rgb: np.ndarray | None = None  # (h, w, 3) uint8 when the block has photoreal data
-    alpha: np.ndarray | None = None  # (h, w) uint8 — 0 for nodata pixels
+    alpha: np.ndarray | None = None  # (h, w) uint8; 0 for nodata pixels
     depth: np.ndarray | None = (
         None  # (h, w) float32 metres along camera +Z; only set by FlightSim
     )
@@ -198,7 +198,7 @@ def _maybe_upscale_rgb(
     Model-input preprocessing only: the *sensor* is unchanged. The crop is
     produced byte-faithfully first (the geometry-parity gate sees the
     original), then resampled here with Lanczos (the sharpest standard
-    upscaling kernel). This adds no ground information -- it only lifts the
+    upscaling kernel). This adds no ground information; it only lifts the
     crop into the input regime the downstream detector / VLM expect, so
     on-image marks and labels stay legible. No-op when the target is
     ``None``, non-positive, or already the crop's size.
@@ -240,7 +240,7 @@ def crop_observation(
     signature to satisfy the caller's positional interface. When ``rgb_upscale_px`` is set, the
     byte-faithful 224 crop is produced first (geometry-parity gate
     unaffected), then deterministically Lanczos-resampled to
-    ``rgb_upscale_px`` square as model-input preprocessing -- the
+    ``rgb_upscale_px`` square as model-input preprocessing; the
     sensor stays 224 and ``depth`` / ``ortho_view_corners_xy`` are
     untouched (pixel→world keys off normalised coords, so geometry is
     scale-invariant).

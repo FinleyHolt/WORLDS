@@ -30,11 +30,11 @@ class CitynavNativeCrop:
 
     ``rgb`` is ``(224, 224, 3)`` uint8; ``depth`` is ``(256, 256)`` float32
     metres (``pose.z − height_raster``, last axis squeezed; NOT divided by
-    ``max_depth`` — that normalisation is an eval-only upstream detail).
+    ``max_depth``; that normalisation is an eval-only upstream detail).
     ``fov_m`` is the view-square side length in world metres. ``world_window``
     is the axis-aligned (x_min, y_min, x_max, y_max) bbox of the four
     yaw-rotated ground corners. ``view_corners_xy`` is the upstream
-    [FL, FR, BR, BL] corners in world (x, y) — the geometry-parity gate and
+    [FL, FR, BR, BL] corners in world (x, y); the geometry-parity gate and
     the orthographic geolocate path consume it.
     """
 
@@ -60,8 +60,8 @@ def _ensure_cache(rgbd_dir: Path) -> object:
     """Lazy-import upstream's cropclient and prime its image cache once.
 
     The cropclient comes straight from the pinned upstream checkout
-    (see ``_upstream.upstream_root``), so the observation is upstream's
-    own code, not a copy.
+    (see ``_upstream.upstream_root``), so the observation runs upstream's
+    own code directly.
     """
     from ._upstream import upstream_root  # noqa: PLC0415
 
@@ -72,7 +72,7 @@ def _ensure_cache(rgbd_dir: Path) -> object:
         raise ImportError(
             "observation_backend=citynav_native requires rasterio, "
             "opencv-python, shapely and tqdm. They are declared in "
-            "pyproject.toml / environment.yml — install the project "
+            "pyproject.toml / environment.yml: install the project "
             "environment into the interpreter that runs the bench."
         ) from exc
 

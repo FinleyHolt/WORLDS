@@ -1,11 +1,12 @@
 """ViewpointRequest / ViewpointResult / ViewpointPicker Protocol.
 
 Shared types for the per-sensor viewpoint pickers. Dispatch is keyed on
-``ViewpointRequest.backend`` (the observation backend string), not on a
-property of the resolved ``SensorSpec`` -- under ``citynav_native`` the
-runtime ignores the sensor and gimbal entirely so there is no spec to
-read from, and the backend is already the architectural boundary that
-decides which crop function runs at runtime.
+``ViewpointRequest.backend`` (the observation backend string), a choice
+that avoids depending on any property of the resolved ``SensorSpec``:
+under ``citynav_native`` the runtime ignores the sensor and gimbal
+entirely so there is no spec to read from, and the backend is already
+the architectural boundary that decides which crop function runs at
+runtime.
 
 """
 
@@ -30,7 +31,7 @@ class ViewpointRequest:
 
     Several fields (``view_intent``, ``view_face``, ``view_from_fid``,
     ``sensor``) are carried in the request contract but have no
-    consumer in the shipped ``OrthographicPicker`` -- it uses only the
+    consumer in the shipped ``OrthographicPicker``; it uses only the
     target centroid, bounds, cell size, and altitude hint. They are
     populated so the request stays a full, backend-agnostic record.
 
@@ -45,10 +46,10 @@ class ViewpointRequest:
         cell_size_m: tile grid cell size in metres.
         height_map: optional (H, W) prebake heightmap. Determines
             ``grid_shape`` when present.
-        view_intent: "top_down" / "side" / "any" — carried in the
+        view_intent: "top_down" / "side" / "any"; carried in the
             request; the orthographic picker ignores it.
         view_face: "north" / "south" / "east" / "west" / "principal"
-            / "any" — carried in the request; the orthographic picker
+            / "any"; carried in the request; the orthographic picker
             ignores it.
         view_from_fid: optional reference fid for "look at X from Y"
             spatial-relation observations; carried in the request, the
@@ -134,7 +135,7 @@ class ViewpointPicker(Protocol):
 
     Implementations are registered with the dispatcher's ``_REGISTRY``
     under their backend string. ``pick`` returns ``None`` when no
-    feasible pose is found (caller drops the observation -- matches
+    feasible pose is found (caller drops the observation, matching
     the pre-existing tour_synth contract).
 
     ``pick_set`` is the collective-coverage entry point: given a list

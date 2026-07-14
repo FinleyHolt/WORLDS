@@ -8,8 +8,8 @@ the yaw-rotated view-square affine over
   bbox, optional xy/xyz clouds) for a detection. Used by the SAM 3.1
   video adapter to stamp world geometry onto a ``DetectedObject``. A
   detection whose mask has fewer than ``min_valid_depth_pixels`` valid
-  samples is dropped entirely rather than have its world coordinates
-  synthesised from a flat-ground fallback.
+  samples is dropped entirely, since synthesising its world coordinates
+  from a flat-ground fallback would be unreliable.
 - ``project_mask_to_tile_cells_ortho`` rasterises the same projected
   pixel cloud onto a tile grid, returning a ``TileProjectedMask`` for
   the per-step belief upsert.
@@ -49,14 +49,14 @@ class ProjectedMask:
 
     world_xy: tuple[float, float]
     n_valid_pixels: int
-    # Per-valid-mask-pixel world (x, y) — shape ``(n_valid_pixels, 2)``,
+    # Per-valid-mask-pixel world (x, y), shape ``(n_valid_pixels, 2)``,
     # float32. Used by callers that need to re-project the mask through
     # a different 2D frame (e.g. the satellite ortho) for visualization
     # at pixel fidelity. None means the caller asked the adapter to
     # skip computing it (default in the runtime hot path, where the
     # centroid + tile_cells are all the re-id matcher needs).
     world_xy_cloud: np.ndarray | None = None
-    # Per-valid-mask-pixel world (x, y, z) — shape ``(n_valid_pixels, 3)``,
+    # Per-valid-mask-pixel world (x, y, z), shape ``(n_valid_pixels, 3)``,
     # float32. The 3D voxel matcher consumes this directly: it floor-divides
     # by the voxel length and unique-rounds to a sparse voxel set. None
     # when the caller did not request 3D output.
@@ -132,15 +132,15 @@ def project_mask_to_tile_cells_ortho(
     """Orthographic counterpart of :func:`project_mask_to_tile_cells`.
 
     The upstream CityNav (``citynav_native``) observation is an
-    orthographic, yaw-rotated square warp, not a camera frustum, so
-    perspective depth unprojection does not apply. Instead each mask pixel
+    orthographic, yaw-rotated square warp (a ground-plane projection, so
+    perspective depth unprojection does not apply). Each mask pixel
     maps to world (x, y) by an exact affine over the four view-square
     ground corners ``[FL, FR, BR, BL]`` (== image ``[TL, TR, BR, BL]``,
     the inverse of upstream ``cropclient.crop_image``'s warp). No depth
     buffer is involved (the ground plane is the projection surface).
 
     Returns ``None`` when the mask has fewer than ``min_pixels`` set
-    pixels or no projected cell lands inside ``tile`` — same drop
+    pixels or no projected cell lands inside ``tile``; same drop
     semantics as the depth path.
     """
     mask = np.asarray(pixel_mask, dtype=bool)
@@ -203,14 +203,14 @@ def project_mask_to_world_ortho(
     """Orthographic counterpart of :func:`project_mask_to_world`.
 
     The upstream CityNav (``citynav_native``) observation is an
-    orthographic, yaw-rotated square warp, not a camera frustum, so
+    orthographic, yaw-rotated square warp (a ground-plane projection, so
     there is no ``SensorSpec`` and the perspective depth unprojection
-    does not apply. Each mask pixel's world (x, y) is an exact affine
+    does not apply). Each mask pixel's world (x, y) is an exact affine
     over the four view-square ground corners ``[FL, FR, BR, BL]``
-    (== image ``[TL, TR, BR, BL]``) — the inverse of upstream
+    (== image ``[TL, TR, BR, BL]``): the inverse of upstream
     ``cropclient.crop_image``'s warp. The warp is a purely planar 2-D
     affine (the square is a parallelogram, no z-perspective skew), so
-    the bilinear map below is exact, not an approximation; the
+    the bilinear map below is exact to floating-point precision; the
     corner/yaw invariants were verified against the upstream warp.
 
     World z comes from depth: upstream stores ``depth = altitude − height``
@@ -219,7 +219,7 @@ def project_mask_to_world_ortho(
     ships depth at a different resolution than the RGB the mask lives in
     (224×224 RGB, 256×256 depth); both warp the same view square, so each
     mask pixel's normalised ``(u, v)`` is sampled in the depth grid by
-    nearest-neighbour rather than requiring equal shapes.
+    nearest-neighbour, so equal shapes are not required.
 
     Returns a ``ProjectedMask`` matching the perspective path's shape
     (``world_xy``, ``n_valid_pixels``, optional ``world_xy_cloud`` /

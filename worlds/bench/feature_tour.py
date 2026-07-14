@@ -3,9 +3,9 @@
 The disambiguating signal between candidate targets is obtained by
 physically visiting each one. Built from preflight-compile artefacts:
 
-* ``compile/turn_0000/candidates.json`` — ranked ``cityref_<id>``
+* ``compile/turn_0000/candidates.json``: ranked ``cityref_<id>``
   candidate targets with their per-id priors.
-* ``compile/turn_0000/finalized/r*.json`` — per-reasoner
+* ``compile/turn_0000/finalized/r*.json``: per-reasoner
   ``program.layers``; the ``source`` strings reference the prebake
   feature_ids each reasoner bound to anchors.
 
@@ -339,7 +339,7 @@ class FeatureTour:
             unordered, start_xy=start_xy, dedup_radius_m=dedup_radius_m
         )
         log.info(
-            "feature_tour: built %d viewpoints (from %d feature_ids) — %s",
+            "feature_tour: built %d viewpoints (from %d feature_ids): %s",
             len(ordered),
             len(all_fids),
             ", ".join(f"{vp.fid}@({vp.xy[0]:.1f},{vp.xy[1]:.1f})" for vp in ordered),
@@ -357,7 +357,7 @@ def _greedy_order_with_dedup(
 
     Ties (within 1e-3 m) on distance are broken by descending ``prob``
     (candidate targets first). A viewpoint within ``dedup_radius_m`` of
-    any already-accepted viewpoint is dropped — one observation pass
+    any already-accepted viewpoint is dropped; one observation pass
     from altitude covers a 15 m cluster.
     """
     remaining = list(viewpoints)

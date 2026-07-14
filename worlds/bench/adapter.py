@@ -18,7 +18,7 @@ Every landmark in CityRefer maps directly to an open-vocabulary label string
 (snake_case: ``building``, ``road``, ``water``, ``bridge``, ``wall``, ...).
 The scene is a ``list[LabelMask]``: one mask per label with union semantics
 across all landmarks of that type. The 13 SensatUrban / CityRefer classes
-surface as 13 labels in the scene — no collapse into a fixed set.
+surface as 13 labels in the scene, with no collapse into a fixed set.
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ def load_objects(objects_json: Path) -> dict[str, list[CityRefObject]]:
     """Load ``cityrefer/objects.json`` into a dict keyed by SensatUrban ``map_name``.
 
     CityRefer stores objects as a nested dict ``{map_name: {object_id: {...}}}``
-    or a flat list — we handle both defensively.
+    or a flat list; we handle both defensively.
     """
     with open(objects_json) as f:
         raw = json.load(f)
@@ -281,8 +281,8 @@ def paint_scene_from_objects(
 
     One mask per label present in the object set (``building``, ``road``,
     ``water``, ``bridge``, ``wall``, ``vegetation``, ``ground``, ...). Masks
-    are unions over every landmark of that label. Unlabelled cells — cells
-    no landmark covers — are simply not represented in the scene.
+    are unions over every landmark of that label. Unlabelled cells (cells
+    no landmark covers) are simply not represented in the scene.
     """
     H, W = grid_shape
     by_label: dict[str, np.ndarray] = {}
@@ -423,7 +423,7 @@ def build_features(
             name = obj.name or obj.object_type or fid
             altitude_m = float(obj.position[2])
             height_m = float(obj.dimension[2])
-            # ``descriptions`` deliberately stripped at the bake — see
+            # ``descriptions`` deliberately stripped at the bake; see
             # worlds/bench/bake_citynav_features.py for the
             # CityNav-protocol leakage rationale (the agent gets one
             # description per episode as the operator instruction; the

@@ -290,7 +290,7 @@ def voxels_to_keys(voxels: np.ndarray) -> np.ndarray:
     bias = 1 << 20
     v = voxels.astype(np.int64, copy=False) + bias
     # Mask to 21 bits per field to keep extreme outliers from spilling
-    # into a neighbouring field — they still hash to nonsense (no match),
+    # into a neighbouring field; they still hash to nonsense (no match),
     # so they cannot false-collide with a real voxel.
     mask = (1 << 21) - 1
     return ((v[:, 0] & mask) << 42) | ((v[:, 1] & mask) << 21) | (v[:, 2] & mask)
@@ -311,10 +311,10 @@ def coverage_metrics(
     Both fractions matter for matching:
 
     - ``frac_in_pb`` answers "is this SAM detection mostly *inside* the
-      candidate?" — handles partial-side observations where SAM only sees
+      candidate?"; handles partial-side observations where SAM only sees
       a sliver of a much larger prebake.
     - ``frac_of_pb`` answers "does this SAM detection *cover* most of the
-      candidate?" — handles wide SAM masks spanning several small
+      candidate?"; handles wide SAM masks spanning several small
       prebakes (a row of townhomes segmented as one building).
     """
     if sam_voxels.shape[0] == 0 or candidate_voxels.shape[0] == 0:

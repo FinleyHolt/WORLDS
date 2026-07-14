@@ -23,7 +23,7 @@ echo "Step 1/3: rasterize SensatUrban PLYs -> data/rgbd_upstream (upstream PDAL/
 #   RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
 RASTERIZE_PY="${RASTERIZE_PY:-$REPO_ROOT/third_party/citynav/rasterize.py}"
 [ -f "$RASTERIZE_PY" ] || {
-  echo "ERROR: $RASTERIZE_PY missing — initialize the upstream submodule:" >&2
+  echo "ERROR: $RASTERIZE_PY missing; initialize the upstream submodule:" >&2
   echo "  git submodule update --init" >&2
   exit 1
 }

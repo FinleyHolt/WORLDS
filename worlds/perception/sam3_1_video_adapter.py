@@ -1,4 +1,4 @@
-"""SAM 3.1 image adapter — server-only.
+"""SAM 3.1 image adapter (server-only).
 
 Per-frame POST to the SAM 3.1 server's ``/segment`` endpoint
 (``serving/sam/server.py``). Every call runs the SAM 3.1
@@ -6,8 +6,8 @@ batched ``model(batch)`` forward: the vision encoder runs once per image
 and every concept decoder runs inside that single forward. The client
 receives bbox + bit-packed mask, projects to world coords, and extracts
 visual attrs locally so the wire payload stays small. Stable object
-identity across an episode comes from the world-space tracker, not from
-a SAM session.
+identity across an episode comes from the world-space tracker; SAM
+sessions do not carry it.
 
 ``SAM_VIDEO_SERVER_URL`` is the canonical endpoint. Default is
 ``http://127.0.0.1:8772`` (the laptop SAM 3.1 server).
@@ -59,9 +59,10 @@ def _endpoints() -> list[str]:
 
 def _pick_url() -> str:
     """Random replica per call for the stateless ``/segment`` endpoint. A
-    multi-replica ``SAM_VIDEO_SERVER_URL`` then load-balances per frame
-    instead of funnelling every flight frame to one GPU (which idles the
-    other SAM replicas and caps perception throughput at one replica)."""
+    multi-replica ``SAM_VIDEO_SERVER_URL`` then load-balances per frame,
+    spreading flight frames across GPUs (funnelling them all to one GPU
+    idles the other SAM replicas and caps perception throughput at one
+    replica)."""
     return random.choice(_endpoints())
 
 
@@ -70,14 +71,14 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
 
     Three layers of pool-avoidance:
 
-    1. ``with requests.Session()`` per call — empty pool at start, closed
+    1. ``with requests.Session()`` per call: empty pool at start, closed
        at end, so no idle socket ever lives across two calls in this
        process.
-    2. ``HTTPAdapter(pool_connections=1, pool_maxsize=1)`` — a different
+    2. ``HTTPAdapter(pool_connections=1, pool_maxsize=1)``: a different
        module (e.g. a global ``Session`` someone else mounted) cannot
        inject a pooled socket; the per-call session owns its own
        single-slot pool.
-    3. ``Connection: close`` — the server closes its half too, so even
+    3. ``Connection: close``: the server closes its half too, so even
        a tunnel/load-balancer hop that wants to cache a socket sees a
        proper FIN and doesn't try to reuse it next round.
 
@@ -176,11 +177,11 @@ class Sam3_1VideoConceptsAdapter:
 
     Two call surfaces, all stateless image mode:
 
-    - ``detect()`` — single frame. POSTs ``/segment``.
-    - ``detect_continuous()`` — single frame, same path as ``detect()``.
+    - ``detect()``: single frame. POSTs ``/segment``.
+    - ``detect_continuous()``: single frame, same path as ``detect()``.
       Kept as a distinct entry point for the per-episode main loop;
       cross-frame object identity comes from the world-space tracker,
-      not a SAM session.
+      which is its sole owner (SAM sessions do not carry it).
 
     Every call ships the full unified concept list per the
     SAM-batched-concept rule: the encoder runs once and every concept
@@ -210,7 +211,7 @@ class Sam3_1VideoConceptsAdapter:
     ) -> list[DetectedObject]:
         """Stateless image-mode detection via ``POST /segment``.
 
-        No session_id, no masklet tracking. Use for disjoint frames —
+        No session_id, no masklet tracking. Use for disjoint frames;
         the quick-parallel sweep over precomputed anchor cursors is the
         canonical caller, where the drone teleports between cursors and
         video-mode tracking would just produce noise.
@@ -239,8 +240,8 @@ class Sam3_1VideoConceptsAdapter:
         Posts one ``/segment`` with the full concept list (SAM-batched-
         concept rule). World geometry comes from the orthographic
         projection over ``obs.ortho_view_corners_xy``. Cross-frame
-        object identity comes from the world-space tracker, not from a
-        SAM session.
+        object identity comes from the world-space tracker, which is its
+        sole owner (SAM sessions do not carry it).
         """
         if obs.rgb is None:
             return []
@@ -287,8 +288,8 @@ class Sam3_1VideoConceptsAdapter:
         # per host; idle pool entries sit through the multi-minute compile
         # phase, the tunnel / FastAPI server reaps them (RST not FIN),
         # urllib3 can't detect half-closed state, and every POST blows up
-        # with ``ConnectionReset(104)`` across all retries and all replicas
-        # — a fresh process has an empty pool which is why isolated
+        # with ``ConnectionReset(104)`` across all retries and all replicas;
+        # a fresh process has an empty pool which is why isolated
         # reproducers always succeed. See urllib3#944, urllib3#2751,
         # urllib3#1301, requests#4937. Fix: per-call ``with
         # requests.Session()`` (empty pool), pool size 1 (nothing else in

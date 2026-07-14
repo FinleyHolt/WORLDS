@@ -162,7 +162,7 @@ class DiscreteFlightSimulator:
     def current_target_xy(self) -> tuple[float, float] | None:
         """Return the simulator's current target xy, or ``None`` when idle.
 
-        ``DiscreteFlightSimulator`` doesn't carry a waypoint list — it
+        ``DiscreteFlightSimulator`` doesn't carry a waypoint list; it
         owns a per-action queue snapped from the latest ``set_next_target``
         / ``set_tour`` call. The final action in the queue lands at the
         target snap, so we project it forward through the queue and

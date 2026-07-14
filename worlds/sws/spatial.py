@@ -1,7 +1,7 @@
 """Shared spatial primitives for drone autonomy.
 
 Pure geometric functions used by reasoning engine (tools.py), renderer,
-feature enrichment, and case generation. No domain-specific imports —
+feature enrichment, and case generation. No domain-specific imports;
 only numpy and scipy (lazy-loaded).
 
 Key references:
@@ -52,7 +52,7 @@ def compute_orientation(rows: np.ndarray, cols: np.ndarray) -> tuple[float, floa
     # atan2(dc, -dr): compass bearing (0=north) in row-south/col-east grid
     angle_rad = math.atan2(float(pc[1]), -float(pc[0]))
     angle_deg = math.degrees(angle_rad) % 360.0
-    # Collapse to [0, 180) — features are undirected
+    # Collapse to [0, 180); features are undirected
     if angle_deg >= 180.0:
         angle_deg -= 180.0
 
@@ -133,7 +133,7 @@ def oriented_frame(
     The forward direction is resolved, never assumed, and the
     frame-of-reference is always tagged so the caller knows which frame
     it received. Anchor-agnostic: the anchor may be a building, a
-    junction, a road, a park — no feature class is special.
+    junction, a road, a park; no feature class is special.
 
     Resolution order:
 
@@ -202,7 +202,7 @@ def project_in_frame(
     The forward unit vector follows the compass bearing (N=0, row
     decreasing); left is forward rotated 90° counter-clockwise, so
     +left is the traveller's left hand when facing forward. Raw signed
-    metres only — no side label, nothing rounded to an answer.
+    metres only, with no side label, nothing rounded to an answer.
     """
     b = math.radians(float(forward_bearing_deg) % 360.0)
     # Forward unit in (drow, dcol): bearing 0 (north) → row decreases.

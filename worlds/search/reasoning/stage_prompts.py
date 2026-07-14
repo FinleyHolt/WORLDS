@@ -96,7 +96,7 @@ def clean_candidate_list(candidates: list[dict] | None) -> list[dict]:
     (empty if missing), and carries ``co_equal_with_prev`` as a bool
     (default ``False``) marking a candidate the agent judged
     indistinguishable from the one before it on the resolved
-    predicates. Returns ``[]`` when no candidate survives — caller must
+    predicates. Returns ``[]`` when no candidate survives; caller must
     treat that as an unresolved binding.
     """
     if not isinstance(candidates, list):
@@ -122,7 +122,7 @@ def clean_candidate_list(candidates: list[dict] | None) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Think/emit contract — appended to every tool-using packet
+# Think/emit contract; appended to every tool-using packet
 # ---------------------------------------------------------------------------
 #
 # vLLM issue #39056: tool_call XML emitted inside <think> is invisible to
@@ -146,7 +146,7 @@ not happened — emit it through the tool channel."""
 
 
 # ---------------------------------------------------------------------------
-# Stage 1 — INTEL
+# Stage 1: INTEL
 # ---------------------------------------------------------------------------
 
 _INTEL_PREAMBLE = """\
@@ -370,7 +370,7 @@ def build_intel_packet(
 
 
 # ---------------------------------------------------------------------------
-# Stage 2 — TOOLS
+# Stage 2: TOOLS
 # ---------------------------------------------------------------------------
 
 _TOOLS_PREAMBLE = """\
@@ -622,7 +622,7 @@ def build_tools_packet() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Stage 2 — TOUR PLAN (structured-output commit)
+# Stage 2: TOUR PLAN (structured-output commit)
 # ---------------------------------------------------------------------------
 
 _RECEIPT_PREAMBLE = """\
@@ -746,7 +746,7 @@ def build_receipt_packet(
 
 
 # ---------------------------------------------------------------------------
-# Done-querying sentinel tool — tool-loop -> tour-plan transition signal
+# Done-querying sentinel tool; tool-loop -> tour-plan transition signal
 # ---------------------------------------------------------------------------
 
 DONE_QUERYING_TOOL: dict = {
@@ -771,7 +771,7 @@ DONE_QUERYING_TOOL: dict = {
 
 
 # ---------------------------------------------------------------------------
-# Runtime examiner — done-grading sentinel (reused by examiner_agent.py)
+# Runtime examiner; done-grading sentinel (reused by examiner_agent.py)
 # ---------------------------------------------------------------------------
 
 DONE_GRADING_TOOL: dict = {

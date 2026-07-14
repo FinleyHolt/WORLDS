@@ -48,12 +48,12 @@ def _anthropic_to_openai(schema: dict) -> dict:
 # Tool context
 # ---------------------------------------------------------------------------
 
-# Per-process graph cache — avoids redundant O(n²) graph builds for the same tile.
+# Per-process graph cache; avoids redundant O(n²) graph builds for the same tile.
 _GRAPH_CACHE: dict[str, ObjectGraph] = {}
 
 # Per-process resolver-sidecar cache, keyed on ``tile_name``. The sidecar
 # carries label percentages, top-K feature lists per label, a lowercased
-# name lookup, and tokenised searchable text — everything we'd otherwise
+# name lookup, and tokenised searchable text; everything we'd otherwise
 # recompute per compile().
 _RESOLVER_SIDECAR_CACHE: dict[str, dict | None] = {}
 
@@ -101,7 +101,7 @@ class ToolContext:
     ``(H, W)`` frame. The prior ObjectGraph is built once per tile
     (cached by ``tile_name``) and supplies the feature index the
     resolver searches against. Feature index construction iterates the
-    graph's ``objects_by_class`` — no closed vocabulary is assumed.
+    graph's ``objects_by_class``; no closed vocabulary is assumed.
     """
 
     scene: list[LabelMask]  # tile-scale labelled masks
@@ -140,7 +140,7 @@ class ToolContext:
     # not None, the union pre-segment in ``reasoning.compiler`` runs
     # SAM 3.1 against this RGB.
     sam_concepts_hint: list[str] = field(default_factory=list)
-    # Soft hint to the resolver — the union of all surviving reasoners'
+    # Soft hint to the resolver; the union of all surviving reasoners'
     # ``sam_concepts`` lists. Surfaced via the system prompt so the LLM
     # knows which concepts the parser thought were worth running SAM
     # against on this turn.
@@ -166,12 +166,12 @@ class ToolContext:
     # Per-turn sidecar holding the body-frame projection of each prior-graph
     # node. Populated lazily in __post_init__ when ``robot_pose`` is set;
     # invalidated implicitly because a new ToolContext is built per compile()
-    # call. Keeps the ``ObjectGraph`` itself frozen — annotations live here.
+    # call. Keeps the ``ObjectGraph`` itself frozen; annotations live here.
 
     def __post_init__(self) -> None:
         self._feature_index = _build_feature_index(self.features)
         if self.graph is not None:
-            # Caller supplied a prior graph — use it as-is.
+            # Caller supplied a prior graph; use it as-is.
             pass
         elif self.tile_name and self.tile_name in _GRAPH_CACHE:
             self.graph = _GRAPH_CACHE[self.tile_name]
@@ -238,7 +238,7 @@ def _build_view_frame_index(
 def _build_feature_index(features: dict) -> dict[str, dict]:
     """Build a stable ID -> feature dict from the features mapping.
 
-    Iterates the per-class lists the caller supplied — no closed
+    Iterates the per-class lists the caller supplied; no closed
     vocabulary. Non-list entries (``bbox``, ``georef``, ``_tile_name``,
     ``nlcd_zones``) are skipped.
 
@@ -298,7 +298,7 @@ def _augment_index_with_detected(
 ) -> None:
     """Add runtime-detected graph nodes into the feature index in-place.
 
-    Detected nodes live only in ``graph.nodes`` after ``upsert_detected`` —
+    Detected nodes live only in ``graph.nodes`` after ``upsert_detected``;
     they never enter the OSM/CityRefer features dict. Without this, the
     executor's ``feature:NAME`` / ``features:ids=`` resolution and
     ``search_features`` text path cannot reach them. We inject a feature-shaped
@@ -370,7 +370,7 @@ _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
         # CityRefer ships ~4-6 NL descriptions per object; the per-episode
         # operator instruction is one item of that list. Letting the
         # ranker match on descriptions turns search_features into a
-        # label-matched GT oracle — the agent's query is its instruction
+        # label-matched GT oracle; the agent's query is its instruction
         # verbatim, the ranker would return the cityref whose
         # descriptions contain that instruction at rank 0. The bake
         # (worlds/bench/bake_citynav_features.py:145) strips
@@ -735,7 +735,7 @@ class _FuzzyTileCache:
 
     Built lazily on the first fuzzy fallback for a given ``tile_name`` and
     reused across turns and episodes. Memory cost is ~9k features ×
-    (4 short strings + 2 token sets + ~40 trigrams) per tile — negligible.
+    (4 short strings + 2 token sets + ~40 trigrams) per tile; negligible.
 
     The trigram index lets us prune the candidate set from O(N_features)
     to features that share at least one 3-gram with the (possibly
@@ -1112,7 +1112,7 @@ def search_features(
     radius_m: float | None = None,
     provenance_filter: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Composable feature search — all filters optional, AND composition.
+    """Composable feature search; all filters optional, AND composition.
 
     Results span the one world-state surface (map prior + in-flight
     detections); every row carries ``provenance_state``
@@ -1161,7 +1161,7 @@ def search_features(
     elif anchors and direction:
         candidates = _direction_candidates_multi(ctx, anchors, direction)
     elif anchors:
-        # Anchor(s) without relation/radius/direction — default to within 200m
+        # Anchor(s) without relation/radius/direction; default to within 200m
         candidates = _proximity_candidates_multi(ctx, anchors, 200.0)
     else:
         candidates = _all_candidates(ctx, category, provenance_filter)
@@ -1174,7 +1174,7 @@ def search_features(
     for cand in candidates:
         node = ctx.graph.nodes.get(cand["id"]) if ctx.graph else None
 
-        # Category filter — open-vocab: the user's requested label may
+        # Category filter, open-vocab: the user's requested label may
         # differ from the tile's actual class name (plural/singular/case/
         # partial). Match against the resolved tuple, not by raw equality.
         if category:
@@ -1212,12 +1212,12 @@ def search_features(
 
         results.append(cand)
 
-    # Rank by field-weighted token coverage with IDF — see _score_candidate.
+    # Rank by field-weighted token coverage with IDF; see _score_candidate.
     # The deterministic ranker surfaces the right feature at the top even
     # when a smaller named match competes with a large unrelated feature
     # sharing a common token. cell_count is a small tiebreaker only.
     # Within a relevance bucket (rounded to 0.01), prebake features
-    # (``cityref_*``, ``building_*``, ``road_*`` — ``source_tier``
+    # (``cityref_*``, ``building_*``, ``road_*``; ``source_tier``
     # ending in ``_prebake``) rank ABOVE runtime SAM detections. The
     # bucketing is small enough that a genuine higher-relevance SAM hit
     # still wins; this only resolves indistinguishable ties in favor
@@ -1287,7 +1287,7 @@ def search_features(
         if getattr(node, "provenance", "prebaked") == "detected":
             pid = getattr(node, "matched_prebake_id", None)
             if pid and graph and pid in graph.nodes:
-                continue  # folded twin — the prebake row is canonical
+                continue  # folded twin; the prebake row is canonical
         state = cand.get("provenance_state") or classify_node(node, confirmed)
         if want_state is not None and state != want_state:
             continue
@@ -1356,7 +1356,7 @@ def _resolve_category_label(ctx: ToolContext, requested: str) -> tuple[str, ...]
                     matched.append(cls)
                     break
             if not matched:
-                # Substring fallback — pick every class that either
+                # Substring fallback; pick every class that either
                 # contains or is contained in the requested label
                 # (normalized). Lets "road" match "roadway" / "roads";
                 # lets "residential_building" match "building".
@@ -1390,7 +1390,7 @@ def _all_candidates(
     if category:
         categories = _resolve_category_label(ctx, category)
         if not categories:
-            # Requested a category that doesn't exist on the tile — return
+            # Requested a category that doesn't exist on the tile; return
             # empty rather than scanning the whole graph. Consistent with
             # the prior behaviour of the exact-match filter.
             return []
@@ -1439,14 +1439,14 @@ _SEARCH_FEATURES_PASTE_WHITELIST: tuple[str, ...] = (
     "cityref_id",
     "object_type",
     "source_tier",
-    # ``descriptions`` is intentionally NOT here — surfacing 4-6 phrasings
+    # ``descriptions`` is intentionally NOT here; surfacing 4-6 phrasings
     # per node in broad search results blows the 16K return cap once the
     # search hits ~30 catalogue candidates. Descriptions remain
     # query-searchable via ``_extract_searchable_text`` (which reads the
     # underlying feature dict directly during ranking, not the returned
     # payload), and are surfaced on per-feature deep dives via
     # ``get_feature_context``. Reasoners do "search to narrow, then context
-    # to confirm" — that's the right place for the long text.
+    # to confirm"; that's the right place for the long text.
 )
 
 
@@ -2038,7 +2038,7 @@ def generate_overlaps(graph: ObjectGraph, max_groups: int = 15) -> list[str]:
     and lists the ids that overlap it.
     """
     # Collect all meaningful overlap pairs
-    pairs: list[tuple[str, str]] = []  # (fid_a, fid_b) — deduplicated
+    pairs: list[tuple[str, str]] = []  # (fid_a, fid_b); deduplicated
     seen: set[tuple[str, str]] = set()
 
     noise_pairs = {
@@ -2086,7 +2086,7 @@ def generate_overlaps(graph: ObjectGraph, max_groups: int = 15) -> list[str]:
 
             pairs.append((fid_a, fid_b))
 
-    # Group by the "anchor" feature — the one that's crossed BY others.
+    # Group by the "anchor" feature; the one that's crossed BY others.
     # For road×water: anchor is the water feature (roads cross it).
     # For road×road: anchor is the larger/named one.
     groups: dict[str, list[str]] = {}  # anchor_fid -> [crossing_fids]
@@ -2142,7 +2142,7 @@ def generate_overlaps(graph: ObjectGraph, max_groups: int = 15) -> list[str]:
             graph.nodes[c].class_name == "water" for c in crossers
         )
         if has_water:
-            return 0  # road×water = bridges — highest priority
+            return 0  # road×water = bridges; highest priority
         return 1
 
     lines: list[str] = []
@@ -2434,8 +2434,8 @@ def get_feature_context(
     # One world-state graph owns every node (prebake + in-flight
     # detections). If the requested id is a detection that has been
     # matched onto a prebake footprint, redirect to the canonical
-    # prebake node — that row carries the precise geometry and is
-    # tagged PRIOR_CONFIRMED — and tell the caller via ``redirected_from``.
+    # prebake node; that row carries the precise geometry and is
+    # tagged PRIOR_CONFIRMED, and tell the caller via ``redirected_from``.
     redirected_from: str | None = None
     if ctx.graph and feature_id in ctx.graph.nodes:
         req = ctx.graph.nodes[feature_id]
@@ -2710,7 +2710,7 @@ def get_feature_context(
         }
         # Pull from canonical buckets first, then proximity edges (capped by
         # the same short-side radius). Proximity edges only reach here when the
-        # caller opted in to short_side_neighbors — they are NOT exposed by
+        # caller opted in to short_side_neighbors; they are NOT exposed by
         # default.
         candidate_pool: list[dict[str, Any]] = []
         for items in relations_out.values():
@@ -3022,7 +3022,7 @@ _DIRECTION_GROUPS: dict[str, set[str]] = {
 
 
 # ---------------------------------------------------------------------------
-# Tool schemas (Anthropic format — graph exploration tools)
+# Tool schemas (Anthropic format; graph exploration tools)
 # ---------------------------------------------------------------------------
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     # `get_graph_summary` is deliberately NOT exposed as a callable tool.
@@ -3540,7 +3540,7 @@ def _reorder_dict(d: dict[str, Any], order: tuple[str, ...] | None) -> dict[str,
 
     With no order given, falls back to "primitives first, dicts next, lists
     last." Preserves Python's dict insertion-order contract so the JSON
-    serializer emits keys in the chosen order — short primitives before
+    serializer emits keys in the chosen order; short primitives before
     arrays reduce forgetting in the model's read pass.
     """
     if not isinstance(d, dict):
@@ -3763,7 +3763,7 @@ def _dispatch_tool_inner(ctx: ToolContext, name: str, args: dict) -> Any:
 # SAM 3.1 image-mode tool
 # ---------------------------------------------------------------------------
 
-# One process-wide lock around the SAM 3.1 model — the model is not thread
+# One process-wide lock around the SAM 3.1 model; the model is not thread
 # safe and the resolver fan-out runs ~5 reasoners x ~3 clauses concurrently.
 import threading as _threading  # noqa: E402
 
@@ -3843,7 +3843,7 @@ class _ProjectedEntry:
 
 @dataclass
 class _ProjectedConcept:
-    """Per-concept output of the parallel projection phase. Pure data —
+    """Per-concept output of the parallel projection phase. Pure data;
     no references into the world-state graph so it's safe to build off
     the ingest thread."""
 
@@ -4017,7 +4017,7 @@ def _batch_resolve_prebake_iou(
          bucketed prebake mask matrix for the surviving candidates
 
     Reads ``_M_buf`` from the runtime mask cache when available (the
-    masks are already rasterised there) — falls back to filled-bbox
+    masks are already rasterised there); falls back to filled-bbox
     masks otherwise so tests without a populated cache still match the
     same IoU semantics.
 
@@ -4117,7 +4117,7 @@ def _apply_projected_concept(
 
     Builds ``MapObject`` nodes for each surviving detection, calls
     ``upsert_detected_batch``, reconciles the prebake-id, and refreshes
-    the feature index. Reads/writes ``ctx.graph`` — must run
+    the feature index. Reads/writes ``ctx.graph``; must run
     single-threaded against any one graph.
 
     ``skip_index_augment=True`` defers the per-concept feature-index
@@ -4265,7 +4265,7 @@ def _apply_projected_concept(
     # The fold path above moved every entry with a prebake match onto
     # the prebake node directly, so ``inserted_ids`` only contains fresh
     # detected nodes whose ``matched_prebake_id`` was already ``None``
-    # in the constructor — no reconciliation pass needed.
+    # in the constructor; no reconciliation pass needed.
 
     # Refresh the resolver's feature index so the new fids surface in
     # downstream search_features / get_feature_context calls this turn.

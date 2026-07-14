@@ -181,7 +181,7 @@ def save_graph_binary(graph: ObjectGraph, path_stem: str) -> None:
 
     Edge arrays are packed as 1-D numpy columns keyed by ``src`` index.
     The loader walks the ``src`` column once to split edges back into
-    per-node lists — O(E) with no Python allocations during the write.
+    per-node lists in O(E) with no Python allocations during the write.
     """
     fids = list(graph.nodes.keys())
     fid_to_idx = {fid: i for i, fid in enumerate(fids)}
@@ -333,7 +333,7 @@ class LazyEdgeDict(dict):
     just land in the dict directly and shadow the columns forever.
 
     Tool-call access patterns (``graph.edges[fid]``) pay only the cost of
-    materialising the nodes they actually touch — Cambridge at 301M edges
+    materialising the nodes they actually touch; Cambridge at 301M edges
     loads in under a second because nothing is built until queried.
     """
 
@@ -378,7 +378,7 @@ class LazyEdgeDict(dict):
             return []
         end = start + count
         # ``.tolist()`` on a numpy slice converts every element to a native
-        # Python int/float in one vectorised pass — much cheaper than
+        # Python int/float in one vectorised pass, much cheaper than
         # ``int(np_arr[k])`` per edge. Construct SpatialEdges with native
         # primitives so the dataclass __init__ runs at C speed.
         fids = self._fids
@@ -476,12 +476,12 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
     Edges are kept as packed numpy columns and materialised per-node on
     demand via :class:`LazyEdgeDict`. Tool-call access patterns
     (``graph.edges[fid]``) pay cost proportional to the nodes they touch,
-    not the full 300M+ edge count.
+    independent of the full 300M+ edge count.
     """
     npz_path = f"{path_stem}_graph.npz"
     nodes_path = f"{path_stem}_nodes.json"
     # mmap_mode='r' so the 2+ GB edge columns never load into RAM at
-    # startup — row-slices are paged in on demand when the resolver
+    # startup; row-slices are paged in on demand when the resolver
     # queries individual nodes. Cambridge's 7.6 GB graph would otherwise
     # cost ~30+ s and ~8 GB of RAM per process just to import.
     try:
@@ -698,7 +698,7 @@ def save_graph(graph: ObjectGraph, path_stem: str) -> None:
     """Write the graph to disk in the binary format.
 
     When ``build_object_graph`` took the GPU columnar path the
-    ``SpatialEdge`` objects were never materialised — instead the
+    ``SpatialEdge`` objects were never materialised; the
     prebuilt numpy columns sit on ``graph._edge_columns``. We use those
     directly to write the binary form without reconstructing
     ``SpatialEdge`` objects first.

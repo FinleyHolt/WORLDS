@@ -3,14 +3,14 @@
 ``GraderAgent`` is the reusable per-call LLM message-history + tool-loop
 driver. It backs two callers: the Stage-6a plan-quality check (grounding
 the operator's spatial predicates against the resolved target by querying
-the same world-state tools the Reasoner used), and — reused as transport —
+the same world-state tools the Reasoner used), and (reused as transport)
 the multimodal Examiner's leaf scoring (``score_one_candidate_vlm`` in
 ``examiner_agent.py``, invoked from ``search_loop.py``). The class name is retained as a code identifier; the
 paper concept a reader maps it to is the Examiner.
 
 Mirrors ``reasoner_agent.Reasoner``: a persistent message history per
 call (fresh-context), driven through two step modes the orchestrator
-owns. The render spec is not re-checked for predicate re-encoding — under
+owns. The render spec is not re-checked for predicate re-encoding; under
 the candidate-scorer architecture the spec is a thin pointer
 (``features:ids=<resolved_id>`` plus ``anchor_reference`` decoration);
 the check lives here.

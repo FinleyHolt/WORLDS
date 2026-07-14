@@ -34,7 +34,7 @@ try:  # optional: load repo-root .env if python-dotenv is installed
     from dotenv import load_dotenv
 
     load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
-except Exception:  # noqa: BLE001 — .env loading is a convenience, not required
+except Exception:  # noqa: BLE001 (.env loading is a convenience, not required)
     pass
 
 logging.basicConfig(

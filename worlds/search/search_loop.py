@@ -1116,12 +1116,12 @@ class SearchLoop:
         neighbours block. Returns one of:
 
           * ``{"terminal": "submit_final_target", "target_fid": str,
-              "rationale": str, ...}`` — the engine has set
+              "rationale": str, ...}``; the engine has set
               ``confirmed_target_xy`` + ``locked_detection_id`` by the
               time this returns; the executor's descent path picks them
               up.
           * ``{"terminal": "request_second_pass",
-              "viewpoints_to_revisit": [...], "reason": str, ...}`` —
+              "viewpoints_to_revisit": [...], "reason": str, ...}``;
               the runner is expected to project the requested viewpoints
               via :func:`run_citynav._apply_judge_extension` and append
               them to the tour. The engine bumps
@@ -1215,7 +1215,7 @@ class SearchLoop:
 
         # Build the distinct (fid, world_xy) list the neighbours
         # renderer needs. Runtime examiner candidates are concrete
-        # objects the drone inspected — include them in the spatial
+        # objects the drone inspected; include them in the spatial
         # context.
         seen_fids: set[str] = set()
         candidates_for_neighbours: list[tuple[str, tuple[float, float]]] = []
@@ -2549,7 +2549,7 @@ class SearchLoop:
         # SAM-class membership map: which class labels are currently
         # covering each prebake fid in this frame. Built from the
         # mark_table the MLLM examiner just rendered. The bridge is
-        # exact set-membership — the reasoner's authored
+        # exact set-membership; the reasoner's authored
         # ``expected_sam_classes`` intersects against this map.
         prebake_link_classes = build_prebake_link_classes_from_mark_table(
             mark_table_for_sweep
@@ -2593,7 +2593,7 @@ class SearchLoop:
 
         Returns a list of per-observation verdict dicts. Lock fires
         (and updates ``confirmed_target_xy``) when ANY observation's
-        verdict satisfies the lock contract — the first one that
+        verdict satisfies the lock contract; the first one that
         clears the threshold + required-questions wins.
         """
         from worlds.search.reasoning.examiner_agent import (
@@ -3029,10 +3029,10 @@ class SearchLoop:
 
         Called exactly ONCE per stop, in tour order, by every caller
         (the serial :meth:`advance_at_stop` composition and the
-        compliant-parallel dispatch). All ``_State`` mutation here —
+        compliant-parallel dispatch). All ``_State`` mutation here,
         ``verify_arrival``'s ``ExaminerMemory`` updates + anchor-
         observation drain, and ``_run_cross_pollination_sweep``'s
-        ``_State.cross_pollinate_records`` append — therefore fires
+        ``_State.cross_pollinate_records`` append, therefore fires
         once per stop in deterministic tour order, never racing across
         concurrent stop threads. The returned record is immutable; the
         per-reasoner rounds read it without any further shared
@@ -3138,7 +3138,7 @@ class SearchLoop:
             reasoner = self.state.reasoners.get(rid)
             history_list = self.state.reasoner_stop_history.setdefault(rid, [])
             if stop_id in history_list:
-                # Idempotency guard: same stop, same reasoner — skip.
+                # Idempotency guard: same stop, same reasoner; skip.
                 return (None, None)
             history_list.append(stop_id)
             grounded = set()
@@ -3567,7 +3567,7 @@ class SearchLoop:
         """Drop accumulator entries not refreshed in
         ``ACCUMULATOR_MAX_AGE_FRAMES`` frames. The matcher folds the
         accumulated voxel set onto the matched node's ``mask_belief``
-        every frame, so eviction loses no data — only stops a stale track
+        every frame, so eviction loses no data; only stops a stale track
         id from holding a hot voxel cloud against the next reincarnation
         of that id by SAM."""
         cutoff = current_frame - self.ACCUMULATOR_MAX_AGE_FRAMES
@@ -3605,7 +3605,7 @@ class SearchLoop:
         # object directly instead of relying on the per-frame world-IoU
         # fallback (which churns and folds thin diagonals together). Runs
         # on whatever detections arrive (image-mode SAM, video, or
-        # synthetic) — it is situation-agnostic. When ``None``, the
+        # synthetic); it is situation-agnostic. When ``None``, the
         # engine falls back to per-frame world-IoU collapse.
         if self._world_tracker is not None:
             self._world_tracker.update(detections)
@@ -3751,8 +3751,8 @@ class SearchLoop:
             # Persist this detection's depth-projected world (x, y)
             # cloud onto the runtime graph keyed by ``detected_<N>`` so
             # the dashboard briefer can render a pixel-fidelity outline
-            # at the location the drone actually saw — not where the
-            # pre-flight satellite SAM thought the object was. The
+            # at the location the drone actually saw, superseding where
+            # the pre-flight satellite SAM thought the object was. The
             # latest observation wins; per-frame multi-wedge sees the
             # same id and overwrites in order. Layering: the engine
             # stays CityNav-agnostic, the cloud is in world metres; the
@@ -3801,7 +3801,7 @@ class SearchLoop:
                 )
                 s.evidence_log.append(grounding_ev)
             s.evidence_log.append(ev)
-            # ``world_xy_cloud`` is a numpy array — drop it before the
+            # ``world_xy_cloud`` is a numpy array; drop it before the
             # per-step JSON sidecar, which is read by the dashboard and
             # has no use for the raw per-pixel cloud.
             md_for_json = {
@@ -4020,7 +4020,7 @@ class SearchLoop:
         """Stable per-detection id.
 
         Precedence: the world tracker's stable id ('wt_<n>') wins when
-        present — it is the canonical cross-frame identity authority and
+        present; it is the canonical cross-frame identity authority and
         must override the per-frame-churning raw SAM ``sam3_1_object_id``
         so ``_find_track``'s exact-id match re-identifies the object.
         Falls back to the raw SAM id / track_id / label@xy when the
@@ -4066,11 +4066,11 @@ class SearchLoop:
 
         Two sources only:
 
-        - **Adaptive paint layers** — the scout appends world-XY paint
+        - **Adaptive paint layers**: the scout appends world-XY paint
           records (dicts with ``world_xy``/``alpha``/``weight``) to
           ``state.adaptive_paint_layers`` and the orchestrator
           decays/reweights them. They feed the belief at ``alpha * weight``.
-        - **Scout-committed detections** — when the scout fires
+        - **Scout-committed detections**: when the scout fires
           ``commit_target`` on a SAM mask, that detection's id is added
           to ``state.committed_detected_ids`` and every subsequent frame
           contributes weight 1.0 evidence at the detection centroid.
@@ -4380,7 +4380,7 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m, now):
     from worlds.sws.graph.model import MapObject
 
     meta = det.metadata or {}
-    # Prefer the perception adapter's rasterised tile cells when present —
+    # Prefer the perception adapter's rasterised tile cells when present;
     # they are the ground truth for mask-IoU re-identification. Falls
     # back to a 1x1 cell at the projected centroid when the adapter did
     # not stamp cells (no-tile harnesses).

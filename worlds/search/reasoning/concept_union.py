@@ -94,7 +94,7 @@ class ConceptUnionResult:
         """Return the canonical form for a raw concept that ``thread_id`` proposed.
 
         Falls back to the raw string when the thread or concept was not
-        in the proposals — callers should treat that as "no mutation."
+        in the proposals; callers should treat that as "no mutation."
         """
         per_thread = self.mutations.get(thread_id) or {}
         if raw_concept in per_thread:

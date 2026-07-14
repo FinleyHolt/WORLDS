@@ -580,7 +580,7 @@ def _cap_n_merge_within_class(
             tgt = getattr(edge, "target_id", None)
             new_tgt = merge_to.get(tgt, tgt)
             if new_tgt == src_fid:
-                continue  # self-loop after merge — drop
+                continue  # self-loop after merge; drop
             edge.target_id = new_tgt
             kept.append(edge)
         edges_dict[src_fid] = kept
@@ -747,11 +747,11 @@ def _ingest_union_into_shared_graph(
 
     # Optional cap-N pass: merge detection nodes whose mask-IoU exceeds
     # ``SEARCH_CAP_N_IOU`` (env, float in [0, 1]). Same-class greedy
-    # merge by confidence — winner inherits union mask + summed
+    # merge by confidence; winner inherits union mask + summed
     # observation counts + union evidence_refs; losers are dropped from
     # the graph and edges redirect to the winner. This pulls the
     # cumulative N from "one node per SAM detection" toward "one node
-    # per physical object" — the consensus pattern from open-vocab
+    # per physical object": the consensus pattern from open-vocab
     # scene-graph literature (ConceptGraphs / HOV-SG / OnlineAnySeg).
     cap_n_iou = _get_cap_n_iou_threshold()
     cap_n_stats: dict[str, int] = {"merges": 0, "dropped": 0}
@@ -803,7 +803,7 @@ def _build_per_reasoner_ctx(
 ) -> ToolContext:
     """Build a ToolContext scoped to one reasoner.
 
-    The world-state graph is shared across all reasoners — the union
+    The world-state graph is shared across all reasoners; the union
     ingest populates it once before this function is called, so we just
     hand every reasoner a reference to the same graph. Per-reasoner
     ``_sam_turn_cache`` is filtered from the shared cache to the
@@ -1205,7 +1205,7 @@ class WorldsCompiler:
         self._last_stage2_first_m: dict | None = None
 
     # ------------------------------------------------------------------
-    # Stage 1 — N reasoners in parallel through the intel packet
+    # Stage 1: N reasoners in parallel through the intel packet
     # ------------------------------------------------------------------
 
     def _run_stage1_parallel(
@@ -1331,7 +1331,7 @@ class WorldsCompiler:
         return outputs, meta
 
     # ------------------------------------------------------------------
-    # Stage 2 + 3 — parallel tools + renderer per reasoner
+    # Stage 2 + 3: parallel tools + renderer per reasoner
     # ------------------------------------------------------------------
 
     def _race_stages_2_3(
@@ -1543,7 +1543,7 @@ class WorldsCompiler:
                 # this reasoner's unique tuples in parallel with the
                 # other reasoners still in flight and the downstream
                 # cross-grader. Cross-reasoner tuple agreement keeps
-                # this idempotent — repeated tuples dispatch once.
+                # this idempotent; repeated tuples dispatch once.
                 if (
                     preview_plans
                     and pose_cache is not None
@@ -1571,7 +1571,7 @@ class WorldsCompiler:
                             observation_backend=observation_backend,
                         )
                         # If the per-reasoner ctx didn't carry a
-                        # runtime_graph, skip — the prewarmer needs the
+                        # runtime_graph, skip; the prewarmer needs the
                         # graph to resolve fid centroids.
                         if prewarm_ctx.runtime_graph is not None:
                             n_dispatched = pose_cache.prewarm(
@@ -1704,7 +1704,7 @@ class WorldsCompiler:
             # Stash the live Reasoner so the engine can drive per-stop
             # rounds against the same conversation post-compile. The
             # underscore prefix tells the workdir writer to drop it
-            # from ``finalized/r*.json`` — the reasoner is a live object,
+            # from ``finalized/r*.json``; the reasoner is a live object,
             # not JSON-serialisable. The engine reads this in
             # ``SearchLoop.update_compile`` after ``compile()`` returns.
             persistent_reasoner = stages_out.get("reasoner")
@@ -1930,7 +1930,7 @@ class WorldsCompiler:
                 reason=f"{n}/{n} stage1 workers errored",
             )
 
-        # ---- Phase: Stage 1.5 — concept union (string-dedup only; no
+        # ---- Phase: Stage 1.5: concept union (string-dedup only; no
         # pre-flight SAM segment) ----
         sam_phase_t0 = time.monotonic()
         segment_stats: dict[str, float] = {}
@@ -1955,7 +1955,7 @@ class WorldsCompiler:
         }
 
         # ---- Phase: ingest (always re-runs from pre_segmented; the
-        # ObjectGraph mutations are not serialized — replaying ingest
+        # ObjectGraph mutations are not serialized; replaying ingest
         # against the engine-provided world-state graph is deterministic
         # and cheaper than persisting the graph). ----
         shared_sam_turn_cache: dict[str, dict] = {}
@@ -2046,7 +2046,7 @@ class WorldsCompiler:
         # altitude_m param) > sensor_config dict's altitude_m >
         # hardcoded 50 m fallback. Without the start_altitude_m
         # fallback, runners that pass a sensor_config string (not
-        # a dict — the canonical shape for the gcs_search and SITL
+        # a dict: the canonical shape for the gcs_search and SITL
         # co-sim paths) got the 50 m default regardless of the
         # cruise altitude they requested, and the viewpoint picker
         # ended up scoring poses at 50 m AGL even when 100 m+ was

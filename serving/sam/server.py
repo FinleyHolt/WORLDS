@@ -5,7 +5,7 @@ A thin HTTP wrapper around the production engine
 ``model(batch)`` forward: the vision encoder runs once per image and
 every concept decoder for the request runs inside that single forward
 (the official ``examples/sam3_image_batched_inference.ipynb`` pattern).
-The server holds NO model state of its own — all inference goes through
+The server holds NO model state of its own; all inference goes through
 production code, so the daemon always reflects the engine's current
 behaviour and every optimisation lands once, in production code.
 
@@ -20,7 +20,7 @@ Endpoints
     ``waiting`` / ``gpu_inflight`` queue-depth gauges. The bench
     snapshots this t0/tN like vLLM's ``/metrics`` to attribute, per
     run, time spent QUEUED on the serial GPU vs time SAM actually
-    computed — the split that decides whether another SAM replica
+    computed: the split that decides whether another SAM replica
     helps.
 
 ``POST /segment`` (stateless, single image)
@@ -218,7 +218,7 @@ def _prewarm() -> None:
     canonical concept set, which loads the checkpoint and caches the
     vision-encoder / text-encoder / DETR-decoder / mask-decoder kernels.
 
-    Skipped when ``SAM_PREWARM=0``. Errors are logged and swallowed —
+    Skipped when ``SAM_PREWARM=0``. Errors are logged and swallowed;
     failure to prewarm should not block the server's readiness."""
     if os.environ.get("SAM_PREWARM", "1") == "0":
         log.info("prewarm: skipped (SAM_PREWARM=0)")
@@ -258,7 +258,7 @@ def health() -> dict:
 
     # Read-only VRAM telemetry so a profiling harness can poll peak/used
     # over a greedy prefetch pass without scraping nvidia-smi. Pure read
-    # of torch.cuda counters — no allocation, no reset, no behaviour
+    # of torch.cuda counters: no allocation, no reset, no behaviour
     # change on the inference path.
     vram: dict[str, float] = {}
     if torch.cuda.is_available():
@@ -288,7 +288,7 @@ def health() -> dict:
     }
 
 
-# GET /metrics — wait-vs-service JSON snapshot (shared schema). The
+# GET /metrics: wait-vs-service JSON snapshot (shared schema). The
 # bench snapshots it t0/tN like vLLM's /metrics and diffs it.
 register_metrics_route(app, _rm)
 

@@ -2,8 +2,8 @@
 
 Re-exported verbatim from the pinned upstream checkout
 (``gsamllavanav/mapdata.py`` in the ``third_party/citynav`` submodule)
-so the observation math — view-square side = ``2·(z − GROUND_LEVEL[map])``
-— provably uses upstream's own numbers. See ``VENDOR.md``.
+so the observation math (view-square side = ``2·(z − GROUND_LEVEL[map])``)
+provably uses upstream's own numbers. See ``VENDOR.md``.
 """
 
 from __future__ import annotations

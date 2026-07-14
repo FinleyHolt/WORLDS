@@ -1,14 +1,14 @@
-# worlds/llm — LLM transport layer
+# worlds/llm: LLM transport layer
 
 The OpenAI-compatible transport every reasoning call (Reasoner, Examiner,
 Judge) goes through to reach the Qwen3.6 endpoint.
 
 Open first:
-- `http.py` — the `/chat/completions` client (retries, replica fan-out, the
+- `http.py`: the `/chat/completions` client (retries, replica fan-out, the
   `_Raw*` response wrappers exposing `message.{content,reasoning,tool_calls}`).
-- `sampling.py` — the Qwen3.6 thinking-mode sampling kwargs (min_p, top_k,
+- `sampling.py`: the Qwen3.6 thinking-mode sampling kwargs (min_p, top_k,
   presence_penalty) shared by every call.
-- `vendor/qwen3coder_tool_parser.py` — Apache-2.0 parser (vendored from vLLM)
+- `vendor/qwen3coder_tool_parser.py`: Apache-2.0 parser (vendored from vLLM)
   that recovers tool-call envelopes the model emits inside `<think>`, which the
   server-side parser never sees. Keep the attribution intact.
 

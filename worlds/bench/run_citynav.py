@@ -276,7 +276,7 @@ def _vllm_warmup_grammar(
     # vision encoder and the image-bearing decode CUDA graph are paid
     # before the first per-stop examiner. The per-leaf examiner emits
     # free-text prose (no response_format), so this warmup also sends
-    # plain text — no schema-grammar warm is needed.
+    # plain text, so no schema-grammar warm is needed.
     try:
         import base64 as _b64
         import io as _io
@@ -514,7 +514,7 @@ class RunConfig:
     # ``perception.sensor_spec.list_sensors``); dict = inline override.
     # YAML-authoritative (see _REQUIRED). CityNav runs use
     # ``gimbal_1008_90``; its ``description`` is patched into the
-    # reasoner/scout system prompts by ``_build_compiler`` (LIVE — it
+    # reasoner/scout system prompts by ``_build_compiler`` (LIVE; it
     # shapes the prompts even though the citynav_native observation
     # ignores the intrinsics).
     sensor: str | dict = _REQUIRED  # type: ignore[assignment]
@@ -527,7 +527,7 @@ class RunConfig:
     # Which tile bundle to load. YAML-authoritative (see _REQUIRED).
     # ``per_block`` (canonical for CityNav evaluation) loads
     # ``tiles/citynav/<city>_block_<N>_*.{npz,json}``
-    # for the episode's own block — bare-integer cityref ids
+    # for the episode's own block; bare-integer cityref ids
     # (``cityref_3``), ~500 nodes for a typical block. ``city`` loads the
     # city-wide aggregate (``tiles/citynav/<city>_*.{npz,json}``, ~9k
     # nodes, block-namespaced ``cityref_<block>_<n>`` ids) so the drone
@@ -776,11 +776,11 @@ def _load_config(path: str | None) -> RunConfig:
         candidates.append(Path(__file__).resolve().parent / path)
     for p in candidates:
         if p.exists():
-            import yaml  # lazy — only required for config runs
+            import yaml  # lazy; only required for config runs
 
             data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-            # Name unknown keys explicitly (with the config path) instead
-            # of letting the dataclass splat raise a bare TypeError — the
+            # Name unknown keys explicitly (with the config path) so the
+            # dataclass splat does not raise a bare TypeError; the
             # usual cause is a key from an older release of this repo.
             fm_block = data.pop("flight_model", None)
             if fm_block is not None:
@@ -798,7 +798,7 @@ def _load_config(path: str | None) -> RunConfig:
             _unknown = set(data) - {f.name for f in dataclasses.fields(RunConfig)}
             if _unknown:
                 raise RuntimeError(
-                    f"{p}: unknown config key(s) {sorted(_unknown)} — likely "
+                    f"{p}: unknown config key(s) {sorted(_unknown)}; likely "
                     "from an older release; remove them (this release ships "
                     "one profile, configs/citynav.yaml)."
                 )
@@ -941,7 +941,7 @@ def _load_block_assets(
     H, W = meta["grid_shape"]
     grid_shape = (int(H), int(W))
 
-    # The tile's baked cell_size_m is authoritative — bounds + grid_shape
+    # The tile's baked cell_size_m is authoritative; bounds + grid_shape
     # in the meta are computed against it, so any cfg-supplied value that
     # disagrees is a bug (would scale cell→world by the wrong factor and
     # send the planner off-tile). Prefer meta; fall back to the cfg arg
@@ -1008,8 +1008,8 @@ def _load_block_assets(
             # mislocates every crop ~10x and the cropclient observation is
             # garbage (detections never land on targets -> every episode
             # no-commits). That default is only valid for the synthetic path
-            # (no PNG, which never enters this branch). Fail loud rather than
-            # silently produce broken observations.
+            # (no PNG, which never enters this branch). Fail loud here to
+            # avoid silently producing broken observations.
             raise RuntimeError(
                 f"{map_name}: upstream raster {png_path.name} is present but "
                 f"its TIFF geotransform could not be read ({e}). The "
@@ -1413,7 +1413,7 @@ def _apply_judge_extension(
 ) -> tuple[float, float] | None:
     """Append judge ``request_second_pass`` revisit stops to the tour.
 
-    The cross-reasoner judge emits ``viewpoints_to_revisit`` — a list of
+    The cross-reasoner judge emits ``viewpoints_to_revisit``, a list of
     dicts each naming a ``target_fid`` (alias ``fid``) to fly back over.
     Each named feature is resolved to its world centroid on the search
     loop's runtime graph (the same ``grid_to_world_xy`` projection the
@@ -1505,9 +1505,9 @@ def _compliant_parallel_sweep(
 
     Phase A renders + SAM-detects + paints belief one nadir frame per
     stop, serially. Phase B holds the per-leaf MLLM examiner dispatch;
-    as shipped it is IDLE (every captured frame carries ``anchor=None``
-    — identical to the 45.28% run, where the anchor list was always
-    empty — so ``_fire_one_mllm`` no-ops; the reasoner/examiner-agent
+    as shipped it is IDLE (every captured frame carries ``anchor=None``,
+    identical to the 45.28% run, where the anchor list was always
+    empty, so ``_fire_one_mllm`` no-ops; the reasoner/examiner-agent
     evidence comes from Phase C). Phase C fans out per-stop reasoner
     rounds; the prep/round primitives only overwrite
     ``reasoner_candidates`` so the parallel rounds don't race. Phase D
@@ -1574,7 +1574,7 @@ def _compliant_parallel_sweep(
 
         # A1 collect: walk the new tour slice, one nadir frame per stop,
         # set per-frame state side-effects (record_visit, teleport). No
-        # render, no detect, no belief paint in this pass — render and
+        # render, no detect, no belief paint in this pass; render and
         # SAM both run as batched RPCs in A2/A3 against the triple list.
         triples: list[dict] = []
         for cursor, vp in new_vp_slice:
@@ -1677,7 +1677,7 @@ def _compliant_parallel_sweep(
             # positions, different anchor targets, often miles apart in
             # teleport mode). Masklet tracking would just produce noise
             # across the discontinuities. Use ``detect()`` (stateless
-            # ``/segment``) — no per-frame session_id, no cross-worker
+            # ``/segment``): no per-frame session_id, no cross-worker
             # contention on the SAM server.
             detections_per_frame = [
                 perception.detect(
@@ -1804,7 +1804,7 @@ def _compliant_parallel_sweep(
                 # producer feeds stops to the reasoners in the completion
                 # order of these per-frame futures (nondeterministic,
                 # exactly as on the benchmark run, where the per-leaf
-                # MLLM examiner these futures gate never fires — every
+                # MLLM examiner these futures gate never fires (every
                 # frame carries anchor=None). Do not switch the producer
                 # to deterministic tour order.
                 del frame
@@ -1858,7 +1858,7 @@ def _compliant_parallel_sweep(
                     cv.notify_all()
 
             def _producer(mllm_fut_to_cursor: dict) -> None:
-                # No-frame stops on the new slice carry no MLLM evidence —
+                # No-frame stops on the new slice carry no MLLM evidence;
                 # ready at t0, slice order (their prep takes the examiner
                 # text path anyway). Old-slice stops from earlier rounds
                 # are intentionally NOT re-prepped here; their evidence
@@ -1978,7 +1978,7 @@ def _compliant_parallel_sweep(
             )
             if mllm_enabled and n_with_dets == 0 and captured:
                 log.warning(
-                    "Phase B: every (stop, anchor) frame had n_det=0 — SAM 3.1 "
+                    "Phase B: every (stop, anchor) frame had n_det=0; SAM 3.1 "
                     "matched no concept to the anchor scenes, so no MLLM examiner "
                     "verdict was generated. Judge will see reasoner "
                     "record_evidence only (no atomic evidence rollup, no "
@@ -2409,7 +2409,7 @@ def _run_episode(
     # Seeded from the per-tile features.json so prebake masks use their
     # precise cell lists; detected nodes extend the stack row by row.
     #
-    # Resume path: try a co-located ``_mask_cache.npz`` sidecar first —
+    # Resume path: try a co-located ``_mask_cache.npz`` sidecar first;
     # skips the ~400ms rebuild when the prebake graph hasn't moved under
     # it. Hash mismatch just warns and falls back to the in-process
     # rebuild.
@@ -2539,7 +2539,7 @@ def _run_episode(
     # SAM-style perception adapter; non-SAM adapters get a no-op.
     # ``sam_concept_freezer`` is invoked once after the pre-flight
     # compile finishes so the catalogue can't drift on subsequent
-    # in-flight compile turns — see the freeze rationale on
+    # in-flight compile turns; see the freeze rationale on
     # ``ReasonerUnionConceptProvider``.
     sam_concept_setter = None
     sam_concept_freezer = None
@@ -2887,7 +2887,7 @@ def _run_episode(
     # compiler's best pre-flight binding) before takeoff. If the runner is
     # SIGKILLed mid-flight (Slurm cgroup OOM), this row is what
     # predictions.jsonl carries instead of nothing; the real commit
-    # appends a superseding row at episode end. Best-effort — a failure
+    # appends a superseding row at episode end. Best-effort; a failure
     # here must never abort the flight.
     if provisional_sink is not None:
         try:
@@ -3047,7 +3047,7 @@ def _run_episode(
     )
 
     # CityNav-compliant: pred_xy is the drone's actual pose at the
-    # ``stop`` action — wherever the discrete-action trajectory
+    # ``stop`` action, wherever the discrete-action trajectory
     # (compliant-parallel synthesis) physically left the drone. Success
     # is measured at the agent's stop pose exactly as the CityNav paper
     # specifies.
@@ -3216,14 +3216,14 @@ def _summarize_turn(
 # Transient infrastructure faults that are NOT the algorithm's doing: a
 # shared server (vLLM / SAM / FlightSim render) momentarily unreachable,
 # 5xx, connection reset, or a read/connect timeout under contention. An
-# episode that dies on one of these never got a fair run, so — like the
-# OOM/ingest paths — it is excluded from the SR denominator and fully
+# episode that dies on one of these never got a fair run, so (like the
+# OOM/ingest paths) it is excluded from the SR denominator and fully
 # re-queued, not recorded as a completed grounding zero. A genuine
 # algorithm bug (KeyError/assert/etc. in the worlds packages) is deliberately
 # NOT matched here: that is the algorithm's failure and stays visible.
 # HTTP-client modules that ONLY talk to the shared inference services
 # (vLLM / SAM / FlightSim / ingest). An exception whose type lives in
-# one of these is a transport fault to a shared server — infra, never
+# one of these is a transport fault to a shared server: infra, never
 # the algorithm. Constrained to these modules on purpose: a bare
 # builtin ``TimeoutError`` / ``ConnectionError`` / ``OSError`` can be
 # raised by algorithm or file code for non-infra reasons, and

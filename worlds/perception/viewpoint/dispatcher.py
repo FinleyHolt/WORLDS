@@ -3,8 +3,8 @@
 One ``ViewpointPicker`` per observation backend. ``pick_viewpoint``
 (single-pose) and ``pick_viewpoint_set`` (collective-coverage) look up the
 picker by ``backend`` and delegate. An unknown backend raises ``ValueError``
-rather than silently falling back -- the runtime config is YAML-authoritative
-and a typo there is a bug we want loud.
+loudly; the runtime config is YAML-authoritative and a typo there is a
+bug we want surfaced.
 
 CityNav runs the orthographic (top-down) backend only.
 """

@@ -1,14 +1,14 @@
-# worlds/search/llm — LLM-facing primitives
+# worlds/search/llm: LLM-facing primitives
 
-The library the reasoning engine calls into — not a compiler itself. Holds the
-read-only Find / Inspect tools the Reasoner queries the tile with, and the
-transcript compactor that keeps prompts under their token budgets.
+The library the reasoning engine calls into. It holds the read-only Find /
+Inspect tools the Reasoner queries the tile with, and the transcript compactor
+that keeps prompts under their token budgets.
 
 Open first:
-- `tools.py` — the Find / Inspect tool surface (`search_features` /
+- `tools.py`: the Find / Inspect tool surface (`search_features` /
   `get_feature_context`) over the tile's scene and spatial index. **Frozen**:
   the LLM-facing tool names and tool-result JSON keys never change.
-- `compactor.py` — LLM-summary context compaction; per-stage input-token
+- `compactor.py`: LLM-summary context compaction; per-stage input-token
   budgets (calls under budget pass through identity). **Frozen**.
 
 Consumed by `worlds/search/reasoning/`.

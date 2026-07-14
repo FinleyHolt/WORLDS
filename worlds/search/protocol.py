@@ -15,14 +15,14 @@ CompilerInput fields:
 
 Two contract-carried value objects live here alongside CompilerInput:
 
-* ``RobotPose`` — the drone's world-frame state at compile time, carried
+* ``RobotPose``: the drone's world-frame state at compile time, carried
   on ``CompilerInput.robot_pose`` so view-relative modifiers (left/right/
   front/behind) can resolve their direction at query time. World x is
   east-positive metres, y north-positive, z altitude; ``yaw_deg`` 0 faces
   north (+y), 90 faces east (+x), increasing clockwise viewed from above
   (matches ``worlds.sws.geometry``).
 
-* ``EvidenceItem`` — one evidence tuple e_i = (k_i, τ_i, y_i, m_i) from the
+* ``EvidenceItem``: one evidence tuple e_i = (k_i, τ_i, y_i, m_i) from the
   object-tuple formalism's "Dynamic Inputs", accumulated on
   ``CompilerInput.evidence_log``.
 """
@@ -101,7 +101,7 @@ class CompilerInput:
     features: dict | None = None  # PRIOR TIER ONLY: per-feature metadata
     # keyed by open-vocab class name (e.g. "roads", "buildings", "pois").
     # This is the OSM/CityNav prebake. The compiler does not expect a
-    # pre-merged catalogue here — it runs SAM per reasoner (Stage 1.5
+    # pre-merged catalogue here; it runs SAM per reasoner (Stage 1.5
     # in compile()) and folds detections into a per-reasoner
     # runtime_graph clone. Each reasoner ends up with its own
     # feature_index = prior tier + its own SAM tier; sibling reasoners

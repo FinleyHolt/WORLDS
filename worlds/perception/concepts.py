@@ -1,4 +1,4 @@
-"""Concept providers — what to look for on each frame.
+"""Concept providers: what to look for on each frame.
 
 A ``ConceptProvider`` returns a ``list[str]`` of short noun phrases for
 SAM 3.1's concept-prompt segmenter. The source of truth in the v1
@@ -41,7 +41,7 @@ class ReasonerUnionConceptProvider:
     32). The runner calls :meth:`set_concepts` once with the pre-flight
     union, then :meth:`freeze` to lock the catalogue for the rest of the
     episode. ``concepts_for`` returns the frozen list on every per-frame
-    SAM call. Empty list (pre-first-compile) is a valid state —
+    SAM call. Empty list (pre-first-compile) is a valid state;
     ``Sam3_1VideoConceptsAdapter.detect`` short-circuits to ``[]`` when
     concepts are empty.
 
@@ -67,10 +67,10 @@ class ReasonerUnionConceptProvider:
         # thread, so carrying stale entries from a prior call would
         # defeat the canonicalization that just happened. After freeze,
         # in-flight compile turns may still call this (the SearchLoop
-        # is unconditionally wired) — those calls are no-ops. Any future
+        # is unconditionally wired); those calls are no-ops. Any future
         # scout / orchestrator that wants to grow the SAM class set
         # MUST do so by writing additions back into reasoner threads'
-        # sam_concepts and re-running the union — never by patching
+        # sam_concepts and re-running the union; never by patching
         # this field directly.
         if self._frozen:
             return

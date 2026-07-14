@@ -154,7 +154,7 @@ def _normalise_view_spec(
     their sentinel values; ``view_from_fid`` is coerced to ``""`` when
     it does not resolve in ``grounded_fids``.
 
-    Returns ``(view_spec, drops)``. Drops are diagnostic only — they
+    Returns ``(view_spec, drops)``. Drops are diagnostic only; they
     log the coercion but do not drop the leaf.
     """
     drops: list[dict] = []
@@ -659,7 +659,7 @@ def _clean_observations_payload(
                     view_from_fid = v
                 else:
                     # Anchor cue points at an ungrounded fid; drop the
-                    # cue but keep the observation — the examiner can
+                    # cue but keep the observation; the examiner can
                     # still answer the leaves without the directional
                     # prior.
                     view_from_fid = None
@@ -1155,7 +1155,7 @@ class _DispatchHistory:
     Hashes ``(name, sorted_args_json)`` so key-order in arguments does
     not generate spurious cache misses. On a repeat call the cached
     JSON-serialised result is replayed and a repair message is appended
-    to the reasoner's transcript — the underlying tool is not re-run.
+    to the reasoner's transcript; the underlying tool is not re-run.
 
     Why local rather than reusing ``ToolContext.cache``: the upstream
     cache exists so live calls and replays produce byte-identical
@@ -1224,7 +1224,7 @@ def _expected_anchor_names(plan: dict) -> list[str]:
     prebake as named OSM features. The reasoner must address them in
     the receipt (binding to a detected_<N> SAM mask via
     evidence_kind=sam, or marking unresolved). A runtime detection
-    is just as valid a spatial anchor as a named OSM feature — the
+    is just as valid a spatial anchor as a named OSM feature; the
     operator chose to use it, so we treat it as load-bearing.
     """
     out: list[str] = []
@@ -1239,7 +1239,7 @@ def _expected_anchor_names(plan: dict) -> list[str]:
             out.append(name)
     # Promote sam_concepts with role="anchor" to first-class required
     # bindings. These are operator-named visual concepts the reasoner
-    # must ground (or honestly mark unresolved) — never just ignored.
+    # must ground (or honestly mark unresolved); never just ignored.
     for sc in (plan or {}).get("sam_concepts") or []:
         if not isinstance(sc, dict):
             continue
@@ -1620,7 +1620,7 @@ def run_stages_2_3(
 
     expected_anchors = _expected_anchor_names(stage1.plan)
 
-    # Resolution receipt — populated either by the Stage-2b
+    # Resolution receipt; populated either by the Stage-2b
     # structured-output call or, if the reasoner stalls, by the
     # synthesised all-unresolved fallback. Declared before the try
     # so the ReasonerDropped path can surface whatever was captured.
@@ -1628,7 +1628,7 @@ def run_stages_2_3(
 
     try:
         # --------------------------------------------------------------
-        # Stage 2a — QUERIES
+        # Stage 2a: QUERIES
         # --------------------------------------------------------------
         # Read-only world-state queries iterate until the reasoner signals
         # ``done_querying``. The signal is an explicit no-arg tool
@@ -1788,7 +1788,7 @@ def run_stages_2_3(
                 continue
 
             # Text turn (no tool call this step). Empty content is
-            # almost always Qwen3 burning <think> budget — repair the
+            # almost always Qwen3 burning <think> budget; repair the
             # protocol miss but keep iterating until the reasoner commits
             # a real tool call (or done_querying).
             text = (result.get("content") or "").strip()
@@ -2118,7 +2118,7 @@ def run_stages_2_3(
         # downstream Stage-3 packet shaping needs every binding to carry
         # a kind, so we infer one from feature_index when missing. With
         # multi-candidate resolved bindings, we pick the agent's
-        # top-ranked candidate (candidates[0]) as the representative —
+        # top-ranked candidate (candidates[0]) as the representative;
         # every candidate in one binding shares the same source_tier in
         # practice.
         feature_index_for_backfill: dict = getattr(ctx, "_feature_index", {}) or {}
@@ -2609,7 +2609,7 @@ def advance_reasoner_one_round(
                 # object) before parsing. When the call is rejected,
                 # revoke the dispatched assistant + tool turn pair from
                 # the reasoner's history so the next ``step_tools`` does
-                # not re-tokenise the demoted call — the next chat-
+                # not re-tokenise the demoted call; the next chat-
                 # template render walks the history and would otherwise
                 # keep seeing a tool call the framework already discarded.
                 last = reasoner.messages[-1] if reasoner.messages else {}

@@ -3,7 +3,7 @@
 Perception layers convert an observation + pose (+ optional instruction hint)
 into a list of detected objects. Each detection carries enough metadata for a
 caller to promote it into a spatial graph, wrap it as evidence, or dedup it
-across steps — none of which is perception's job.
+across steps (none of which is perception's job).
 
 All adapters are callable via ``adapter.detect(obs, pose_xy, instruction_hint)``.
 The shipped adapter
@@ -39,7 +39,7 @@ class DetectedObject:
     # leaves this empty; real adapters populate it.
 
     # Optional segmentation mask in *crop-pixel* coordinates (matches
-    # ``Observation.semantic.shape`` — ``(crop_h, crop_w)`` bool array).
+    # ``Observation.semantic.shape``, ``(crop_h, crop_w)`` bool array).
     # Populated by segmentation-capable adapters (real SAM/SegFormer paths
     # or the synthetic disc-mask mode). When present, the downstream
     # geolocator projects the pixel polygon onto the tile grid and the

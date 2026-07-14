@@ -1,7 +1,7 @@
 """Per-turn compile artefacts for the parse-first reasoning engine.
 
 Every ``WorldsCompiler.compile()`` call writes its on-disk state under
-``<workdir>/compile/turn_<step_idx:04d>/`` — the per-turn artefact tree
+``<workdir>/compile/turn_<step_idx:04d>/``; the per-turn artefact tree
 the runtime tour build reads. These are the live compile-workdir IPC
 writers: ``tour.json`` plus ``finalized/*.json``. Writes are atomic and
 write-only at runtime.
@@ -117,7 +117,7 @@ class CompileWorkdir:
         rid = int(h["reasoner_id"])
         # Drop any underscore-prefixed profile-only fields like
         # ``_stage23_ms`` that the compiler drains for its timing detail,
-        # plus ``transcript`` — no disk reader consumes it (feature_tour
+        # plus ``transcript``; no disk reader consumes it (feature_tour
         # reads only ``program``), so it is pure serialization weight.
         payload = {
             k: v

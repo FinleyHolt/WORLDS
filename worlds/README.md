@@ -1,13 +1,13 @@
 # WORLDS code map
 
 You've read *Structured World-State Reasoning for Agentic Robotic Search*
-(CoRL 2026). This document does not re-explain the method — the paper is the
-reference for that. It maps the paper's concepts onto the code, tells you what
-the code calls things, and shows how to trace one episode through the source.
+(CoRL 2026). The paper is the reference for the method. This document maps the
+paper's concepts onto the code, tells you what the code calls things, and shows
+how to trace one episode through the source.
 
 Two model-naming reconciliations, so they never surprise you. The segmenter is
-*SAM 3* in the paper, but every artifact in the tree — model id, weights repo,
-env var, engine file — is *SAM 3.1* / `facebook/sam3.1`. The reasoning LLM is
+*SAM 3* in the paper, but every artifact in the tree (model id, weights repo,
+env var, engine file) is *SAM 3.1* / `facebook/sam3.1`. The reasoning LLM is
 *Qwen3.6-35B-A3B* in prose, `qwen/qwen3.6-35b-a3b` as the `LLM_MODEL` wire id,
 and `qwen36-35b-a3b` as the yaml `llm_model` / served-model-name;
 `worlds/llm/tokenizer.py` maps both wire spellings back for tokenisation.
@@ -17,7 +17,7 @@ and `qwen36-35b-a3b` as the yaml `llm_model` / served-model-name;
 ## 1. Where things run
 
 Three processes. `worlds-bench` drives an episode and loads no model
-in-process, so it runs anywhere (CPU or GPU); it calls two HTTP servers — a
+in-process, so it runs anywhere (CPU or GPU); it calls two HTTP servers: a
 SAM 3.1 segmentation server (needs a GPU) and any OpenAI-compatible LLM
 endpoint. The CityNav observation warp runs upstream's own code from the pinned
 `third_party/citynav` submodule (patch inventory:
@@ -39,7 +39,7 @@ endpoint. The CityNav observation warp runs upstream's own code from the pinned
 Wiring (`.env.example`): `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` is the
 reasoning endpoint (may be a comma-list; warmup primes each);
 `SAM_VIDEO_SERVER_URL` points at the runtime per-frame adapter
-(`worlds/perception/sam3_1_video_adapter.py`) — the only SAM URL read on the
+(`worlds/perception/sam3_1_video_adapter.py`): the only SAM URL read on the
 citynav path. `SAM_SERVER_URL` is reserved: the compiler's still-image SAM path
 is an unwired stub here. The SAM service is `serving/sam/server.py` wrapping the
 engine `serving/sam/sam3_1_engine.py`.
@@ -55,7 +55,7 @@ engine `serving/sam/sam3_1_engine.py`.
 | OSM-prior seeding + runtime detection merge | `worlds/sws/graph/runtime.py`, `worlds/sws/ingest/`, bake `worlds/bench/bake_citynav_features.py` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_stage1`, `run_stages_2_3`) + `reasoner_agent.py` |
 | Stage prompts (INTEL / TOOLS / TOUR PLAN packets) | `worlds/search/reasoning/stage_prompts.py` |
-| Find / Inspect (read-only tools) | `worlds/search/llm/tools.py` — `search_features` / `get_feature_context` |
+| Find / Inspect (read-only tools) | `worlds/search/llm/tools.py`: `search_features` / `get_feature_context` |
 | Question forest → validated interfaces | `worlds/search/reasoning/validators.py` |
 | Cross-reasoner concept union | `worlds/search/reasoning/concept_union.py` |
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |
@@ -98,24 +98,24 @@ transport, with its system prompt overridden.
 
 ## 4. Following one episode in the source
 
-The pipeline in source order — this is also the reading order:
+The pipeline in source order (this is also the reading order):
 
-1. `worlds/bench/cli.py::main` — CLI entry; loads config, builds the compiler,
+1. `worlds/bench/cli.py::main`: CLI entry; loads config, builds the compiler,
    calls `_dispatch_one`.
-2. `worlds/bench/run_citynav.py::_dispatch_one` — loads episode assets and
+2. `worlds/bench/run_citynav.py::_dispatch_one`: loads episode assets and
    drives the three stages (module docstring is the overview).
-3. `worlds/search/reasoning/compiler.py::WorldsCompiler.compile` — pre-flight
+3. `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`: pre-flight
    grounding: fans out K Reasoners, unions concepts, grades, synthesises the tour.
-4. `reasoner_loop.py::run_stage1` + `run_stages_2_3` — the Interpret-Ground-Ask
+4. `reasoner_loop.py::run_stage1` + `run_stages_2_3`: the Interpret-Ground-Ask
    loop each Reasoner runs (prompts in `stage_prompts.py`).
-5. `tour_synth.py` + `perception/viewpoint/planner.py` — question forest →
+5. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
    sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
-6. `worlds/search/search_loop.py::SearchLoop` — the per-stop sweep: render + SAM
+6. `worlds/search/search_loop.py::SearchLoop`: the per-stop sweep: render + SAM
    paint the graph, Examiner fan-out (`score_one_candidate_vlm`), per-stop
    Reasoner rounds, `cross_pollinate.py` evidence reuse.
-7. `SearchLoop.judge_tour_end` → `judge.py` — commits the target or requests a
+7. `SearchLoop.judge_tour_end` → `judge.py`: commits the target or requests a
    second pass.
-8. `run_citynav.py::_synthesize_compliant_trajectory` — replays the tour as a
+8. `run_citynav.py::_synthesize_compliant_trajectory`: replays the tour as a
    discrete 6-action flight, then `worlds/bench/eval.py` scores it.
 
 ---
@@ -126,7 +126,7 @@ The pipeline in source order — this is also the reading order:
 YAML-authoritative: it fails loudly on missing required keys
 (`_REQUIRED_SETUP_FIELDS`, `_REQUIRED_ENSEMBLE_KEYS`) and rejects any
 `observation_backend` ≠ `citynav_native`, `planner` ≠ `tour`, or
-`compliant_parallel: false`. For any specific numeric value, read the yaml — it
+`compliant_parallel: false`. For any specific numeric value, read the yaml; it
 is not restated here.
 
 Several consumers read env vars directly, so `_export_yaml_env` translates
@@ -155,10 +155,10 @@ compiler writes under `<workdir>/compile/turn_<step_idx:04d>/`
 (`worlds/search/reasoning/workdir.py`); `worlds/bench/feature_tour.py` reads it
 back (`from_env_workdir`).
 
-* **`finalized/r{i}.json`** — one per Reasoner (`program`, `receipt`,
+* **`finalized/r{i}.json`**: one per Reasoner (`program`, `receipt`,
   `questions`, `tour_plan_observations`, …); the executor rebuilds candidate
   `cityref_*` anchors from `program.layers[].source`.
-* **`tour.json`** — the synthesised waypoint plan (per-stop pose / view intent),
+* **`tour.json`**: the synthesised waypoint plan (per-stop pose / view intent),
   written by `tour_synth.write_tour_json`, read by `read_tour_json`.
-* **`candidates.json`** — optional ranked-prior sidecar (`mask_id` → `prob`);
+* **`candidates.json`**: optional ranked-prior sidecar (`mask_id` → `prob`);
   when absent, candidates are derived from the anchors in `finalized/*.json`.

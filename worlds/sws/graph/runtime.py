@@ -1,4 +1,4 @@
-"""Runtime graph mutation — shares the GPU edge-build path with the bake.
+"""Runtime graph mutation; shares the GPU edge-build path with the bake.
 
 Detected-node insertion runs the same mask-based rule table that
 ``build_object_graph`` uses offline: overlap + dilation counts from a
@@ -15,7 +15,7 @@ stack by K new rows and computes the K x N0 (plus K x K) matmul via
 :func:`worlds.sws.graph.edge_ops.edges_for_new_rows`, reusing the
 bake's streamed-matmul helper. Incremental edges append to a cached
 ``graph._edge_columns`` so a LazyEdgeDict still materialises them on
-demand — consumers iterate ``graph.edges[fid]`` without knowing whether
+demand, so consumers iterate ``graph.edges[fid]`` without knowing whether
 a node came from the bake or runtime.
 
 CuPy is the production backend. ``edges_for_new_rows`` falls back to a
@@ -441,7 +441,7 @@ class _DedupClassBucket:
         """Pre-compute within-batch sibling dedup using one
         ``cKDTree.query_pairs`` per class.
 
-        Returns a mapping ``batch_index -> (earliest_j, d_cells)`` —
+        Returns a mapping ``batch_index -> (earliest_j, d_cells)``:
         for each node ``j`` whose centroid is within ``dedup_radius_m``
         of an earlier node ``i < j`` in this batch, the lowest such
         ``i`` (earliest-sibling-wins semantics).
@@ -476,7 +476,7 @@ class _DedupClassBucket:
                 continue
             # ``query_pairs`` returns rows (i, j) with i < j (locally).
             # Map back to global batch indices and keep the earliest i
-            # per j — an ``argmin`` over the ascending-order fresh
+            # per j via an ``argmin`` over the ascending-order fresh
             # bucket, returning the earliest insert at min distance.
             for row in pairs:
                 il, jl = int(row[0]), int(row[1])
@@ -544,7 +544,7 @@ class _DedupClassBucket:
         into a flat mask and asks the MaskCache for IoU against every
         cached row. Selects the best detected fid in the same class
         bucket whose IoU is ≥ ``iou_threshold``, or returns ``None``.
-        Class bucketing handles compatibility — incompatible-class
+        Class bucketing handles compatibility; incompatible-class
         candidates live in different buckets, so a class-conflicting
         mask overlap naturally mints a fresh node.
         """
@@ -574,7 +574,7 @@ class _DedupClassBucket:
         and the IoU re-identification path. Within-batch centroid dedup
         is pre-baked at the start of the upsert via
         :meth:`prepare_within_batch`, so this path does not maintain a
-        per-class ``_fresh_cents`` list — maintaining one would make each
+        per-class ``_fresh_cents`` list; maintaining one would make each
         ``match`` O(N_fresh) and dominate the 'building' fold."""
         if node.embedding is not None:
             cls = node.class_name
@@ -596,7 +596,7 @@ def _find_prebake_overlap_match_batch(
     in one ``streamed_matmul`` call (cupy-backed when available), then
     runs the per-detection scoring loop in pure Python over the (K, N)
     integer overlap matrix. K calls of (N, HW) matmul collapse to one
-    (K, HW) @ (N, HW).T — same total work, but the GPU eats it.
+    (K, HW) @ (N, HW).T, the same total work, but the GPU eats it.
 
     Returns a list of length K aligned with ``nodes`` / ``hard_masks``;
     each entry is the matched prebake fid or ``None``.
@@ -698,10 +698,10 @@ def _find_prebake_attributions(
     as five individual buildings, or a parking lot of cars all in one
     "car" mask). A prebake is included if EITHER of these holds:
 
-      * **Inside rule** — ``frac_in_pb >= frac_in_prebake_min`` AND
+      * **Inside rule**: ``frac_in_pb >= frac_in_prebake_min`` AND
         ``frac_of_pb >= frac_of_prebake_min_inside``. The detection
         sits mostly inside this one prebake.
-      * **Covers rule** — ``frac_of_pb >= frac_of_prebake_min_covers``.
+      * **Covers rule**: ``frac_of_pb >= frac_of_prebake_min_covers``.
         The mask covers most of this prebake's footprint, even if the
         mask is much bigger than the prebake (row-of-houses case).
 
@@ -768,7 +768,7 @@ def _find_prebake_overlap_match(
     Match score rewards detections that sit *inside* a prebake footprint
     (``|S ∩ P| / |S|``, the SAM mask covered by the prebake polygon) and
     penalises vanishing prebake coverage (``|S ∩ P| / |P|``). A tiny SAM
-    mask sitting on one wing of a large prebake building still attaches —
+    mask sitting on one wing of a large prebake building still attaches;
     that is the intended behaviour, since centroid proximity fails on row-
     of-houses footprints.
 
@@ -1011,7 +1011,7 @@ def upsert_detected_batch(
     for consumer queries) and ``graph._edge_columns`` (packed form so
     ``save_graph`` can persist the session to disk).
 
-    Prebake nodes are never mutated — dedup matches only detected nodes
+    Prebake nodes are never mutated; dedup matches only detected nodes
     of the same class, so repeat observations merge onto their own
     running aggregates.
     """
@@ -1116,7 +1116,7 @@ def _upsert_detected_batch_locked(
     within_batch = dedup.prepare_within_batch(nodes_list, dedup_radius_m=dedup_radius_m)
     resolved_ids: list[str] = []
     fresh_nodes: list[MapObject] = []
-    # Defer mask rasterization until after pass1 finishes — collect the
+    # Defer mask rasterization until after pass1 finishes; collect the
     # per-node ``cells_hint`` (or fallback bbox) and rasterize in one
     # batched 3D-buffer pass below. K × np.zeros((H,W)) inside the hot
     # loop was a measurable cost at K_fresh=4000.
@@ -1132,7 +1132,7 @@ def _upsert_detected_batch_locked(
         # detection at oblique angle or with a partial mask can drift
         # its centroid more than ``dedup_radius_m`` while the
         # projected tile cells still overlap the prior observation.
-        # Class bucketing handles incompatible classes — a "car"
+        # Class bucketing handles incompatible classes; a "car"
         # detection whose mask overlaps an existing "building" never
         # matches because the buckets are disjoint.
         matched: str | None = None
@@ -1190,7 +1190,7 @@ def _upsert_detected_batch_locked(
         fresh_centroids.append((float(node.centroid[0]), float(node.centroid[1])))
         fresh_evs.append(ev)
         resolved_ids.append(fid)
-        # Bookkeeping for the embedding-similarity fallback only —
+        # Bookkeeping for the embedding-similarity fallback only;
         # within-batch centroid dedup is already pre-baked above.
         dedup.add(fid, node)
 
@@ -1241,7 +1241,7 @@ def _upsert_detected_batch_locked(
 
     # Snapshot existing stack sizes before we extend with the fresh
     # rows. The actual existing-row arrays are obtained via slicing
-    # views below (``cache._M[:n0]``) — no copies needed since the
+    # views below (``cache._M[:n0]``); no copies needed since the
     # batch insert appends rows past ``n0`` without touching
     # ``cache._M_buf[:n0]``.
     n0 = cache._n
@@ -1249,14 +1249,14 @@ def _upsert_detected_batch_locked(
     # Build a single (K, H, W) uint8 stack for masks and another for
     # dilated masks. The cache batch insert, the new_M/new_Md edge
     # builder operands, and any later consumers all read C-order views
-    # of the same buffer — no bool->uint8 round-trips, no
+    # of the same buffer, with no bool->uint8 round-trips, no
     # ``np.vstack`` of 3363 individual rows.
     K = len(fresh_nodes)
     H, W = cache.grid_shape
     # Single bool->uint8 conversion of the already-3D fresh_masks_bool
     # buffer. The earlier list-of-2D copy loop is now redundant.
     fresh_masks_u8 = fresh_masks_bool.view(np.uint8)
-    # Dilate directly on the GPU and keep the device stack — we feed it
+    # Dilate directly on the GPU and keep the device stack; we feed it
     # straight into ``cache.add_batch`` which packs from device. Keeping
     # the stack on-device saves ~800 MB of D2H + ~800 MB of H2D + a K-row
     # Python copy versus downloading the dilated masks back to the host.
@@ -1265,7 +1265,7 @@ def _upsert_detected_batch_locked(
     # ``_Md_buf`` so the host view stays consistent for host-side readers
     # (no consumer in the hot path needs it, but tests + IO do). One
     # contiguous D2H copy beats the per-row roundtrip.
-    import cupy as cp  # local import — module already loads cupy
+    import cupy as cp  # local import; module already loads cupy
 
     fresh_dilated_u8 = cp.asnumpy(fresh_dilated_g.astype(cp.uint8))
     new_centroids_arr = np.asarray(fresh_centroids, dtype=np.float32)
@@ -1285,7 +1285,7 @@ def _upsert_detected_batch_locked(
         dilated_stack_g=fresh_dilated_g,
     )
 
-    # Edge builder takes the (K, H*W) flattened views directly — zero
+    # Edge builder takes the (K, H*W) flattened views directly, with zero
     # additional copies, since the uint8 stacks are already what the
     # cache stored.
     new_M = fresh_masks_u8.reshape(K, -1)
@@ -1298,7 +1298,7 @@ def _upsert_detected_batch_locked(
     # city scale) AND the per-concept packbits work, AND further skip
     # per-pair popcount work when the bboxes are disjoint.
     new_extents_g = cache.gpu_cell_extent_view(n0 + K)[n0:]  # (K, 4) int32
-    # ``existing_Md`` is left as ``None`` — the packbits path uses the
+    # ``existing_Md`` is left as ``None``; the packbits path uses the
     # pre-packed view (which we always pass at city scale, K*N >> 100k).
     # The fp16 path would need it, but never fires for cumulative ingest.
     columns = edges_for_new_rows(
@@ -1322,7 +1322,7 @@ def _upsert_detected_batch_locked(
     _append_edge_columns_cache(graph, columns)
 
     # Seed empty edge lists for any newly inserted nodes that did not
-    # pick up any neighbours — keeps ``graph.edges[fid]`` defined.
+    # pick up any neighbours; keeps ``graph.edges[fid]`` defined.
     for node in fresh_nodes:
         graph.edges.setdefault(node.id, [])
 
@@ -1397,7 +1397,7 @@ def _purge_edges_for_fid(graph: ObjectGraph, cache: MaskCache, fid: str) -> None
 
     Columnar filter runs first (source of truth for ``save_graph`` and
     for ``LazyEdgeDict``'s materialisation). The dict-of-lists side then
-    only scrubs already-materialised entries — un-materialised fids stay
+    only scrubs already-materialised entries; un-materialised fids stay
     cold and will rebuild from the freshly filtered columns on their next
     read. This avoids forcing the full N-fid materialisation that the
     prior O(N) scan triggered on every purge.
@@ -1443,7 +1443,7 @@ def _purge_edges_for_fid(graph: ObjectGraph, cache: MaskCache, fid: str) -> None
 def _view_excluding_row(
     cache: MaskCache, idx: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[str]]:
-    """Return views of the cache's arrays with row ``idx`` removed — so
+    """Return views of the cache's arrays with row ``idx`` removed, so
     we can re-emit edges for one node against every OTHER node without
     producing a self-edge.
     """
@@ -1457,7 +1457,7 @@ def _view_excluding_row(
     return M, Md, cents, counts, fids
 
 
-# Z depth for the 3D MaskBelief grid_shape. 200 * 0.5 m = 100 m — covers
+# Z depth for the 3D MaskBelief grid_shape. 200 * 0.5 m = 100 m, covers
 # the tallest CityNav tile envelopes (Birmingham buildings, Cambridge
 # towers) with margin. The Bayesian update doesn't depend on grid_shape
 # (it works in bbox-local coordinates); this only sizes dense buffers.
@@ -1518,8 +1518,8 @@ def _stash_dedup_for_track(
 ) -> None:
     """Record the dedup decision in a per-graph dict keyed by track_id.
 
-    Used when the upsert resolves to a prebake node (which is immutable
-    — we cannot stamp tags on it). The engine layer reads
+    Used when the upsert resolves to a prebake node (which is immutable,
+    so we cannot stamp tags on it). The engine layer reads
     ``graph.__dict__['_dedup_by_track_id'][track_id]`` after the batch
     returns and copies the record onto the DetectedObject metadata.
     """
@@ -1681,7 +1681,7 @@ def upsert_tracked_detected(
         )
     else:
         # 2D path for observations without 3D voxels: track-id exact
-        # match + mask-IoU fallback. No mask_belief produced — that field
+        # match + mask-IoU fallback. No mask_belief produced; that field
         # stays ``None`` on the node.
         existing_fid = _find_track(
             graph,
@@ -1697,7 +1697,7 @@ def upsert_tracked_detected(
 
     hm_rows, hm_cols = np.where(hard_mask)
     if hm_rows.size == 0:
-        # Observation and belief both empty — nothing to upsert.
+        # Observation and belief both empty; nothing to upsert.
         return existing_fid or ""
 
     cell_count = int(hm_rows.size)
@@ -1959,10 +1959,10 @@ def upsert_tracked_detected(
 
 # Production match thresholds for the 3D voxel coverage matcher. Two
 # rules OR'd together; a candidate is a match if either fires.
-#   inside rule: most of what SAM saw is inside this candidate
-#                — handles partial-side observations of one object.
-#   covers rule: this SAM mask covers most of the candidate
-#                — handles a wide SAM mask spanning several small prebakes
+#   inside rule: most of what SAM saw is inside this candidate;
+#                handles partial-side observations of one object.
+#   covers rule: this SAM mask covers most of the candidate;
+#                handles a wide SAM mask spanning several small prebakes
 #                  (row-of-townhomes case).
 # The 3D rules carry no minimum-fraction floor on inside_rule: class
 # compat plus the z gap gate already reject the "tiny SAM blob inside a
@@ -1974,7 +1974,7 @@ Z_GAP_MAX_M = (
 )
 # 2.0 m absorbs depth-noise jitter at building bases and SAM mask boundary
 # wobble that pushes voxels a meter or two outside the prebake's labelled
-# z range. 1.0 m was too strict — a low-altitude oblique view of a
+# z range. 1.0 m was too strict; a low-altitude oblique view of a
 # building facade was getting rejected.
 
 
@@ -2309,7 +2309,7 @@ def _find_prebake_attributions_3d(
             }
         )
         if gate_passed:
-            # Score the attribution by ``frac_in * sqrt(frac_of)`` — same
+            # Score the attribution by ``frac_in * sqrt(frac_of)``, the same
             # form the 2D path used so a primary picked by sort order is
             # comparable across the two paths.
             score = float(frac_in) * float(frac_of) ** 0.5
@@ -2390,7 +2390,7 @@ def upsert_tracked_detected_batch(
     :func:`upsert_tracked_detected` consumes (``track_id``, ``base_node``,
     ``grid_mask``, ``cells``, ``confidence``, ``frame_idx``, ``now``,
     ``evidence_id``). First-sight tracks (no existing fid) fall through to
-    the single-path code — they need per-track edge emission anyway and
+    the single-path code; they need per-track edge emission anyway and
     the matmul cost is K=1 regardless. Repeat-sight tracks share one
     batched ``edges_for_new_rows`` call with ``K = n_repeats``, which
     amortises the GPU round-trip when a frame delivers multiple tracked
@@ -2399,7 +2399,7 @@ def upsert_tracked_detected_batch(
     Returns the node ids in input order (one per replace).
 
     Produces the same final edge set as looping
-    :func:`upsert_tracked_detected` sequentially — the batched path runs
+    :func:`upsert_tracked_detected` sequentially; the batched path runs
     all cache replaces + purges first, then computes all edges against
     the fully-updated cache, matching the sequential code's final state
     (each single call purges prior-track edges and recomputes with the
@@ -2424,7 +2424,7 @@ def upsert_tracked_detected_batch(
     # second pass can reuse it without re-querying. The fresh-call pass
     # below mutates the graph (adds nodes, updates track_id /
     # world_bbox on existing rows), which can invalidate a subsequent
-    # ``_find_track`` lookup that returned non-None in this pass — so a
+    # ``_find_track`` lookup that returned non-None in this pass; so a
     # second-pass lookup is not guaranteed to reproduce the first-pass
     # split, and we must not re-query.
     repeat_calls: list[dict] = []
@@ -2713,12 +2713,12 @@ def upsert_tracked_detected_batch(
         replaced_indices.append(cache._fid_to_idx[existing_fid])
         replaced_fids.append(existing_fid)
 
-    # One batched purge over all replaced fids — avoids the per-track
+    # One batched purge over all replaced fids; avoids the per-track
     # linear scan of graph.edges that dominated the profile before B6.
     _purge_edges_for_fids_batch(graph, cache, replaced_fids)
 
     if not replaced_indices:
-        # All repeats had empty masks after belief update — still record
+        # All repeats had empty masks after belief update; still record
         # fids for the caller.
         for idx, r in enumerate(replaces):
             if r in repeat_calls:

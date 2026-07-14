@@ -1,14 +1,14 @@
 """Structured representation of the parser's target intel.
 
 The compiler's parse stage emits a structured target description (noun,
-habitat, anchors, visual concepts, attributes). Downstream consumers —
-notably the Examiner agent — read it as a ``TargetSpec`` so they can
+habitat, anchors, visual concepts, attributes). Downstream consumers
+(notably the Examiner agent) read it as a ``TargetSpec`` so they can
 verify candidate detections against the operator's intent.
 
 This module owns ``TargetSpec`` only. Detection verification happens
 via the Examiner agent's LLM tool calls in
-``worlds.search.reasoning.examiner_agent``, not through heuristic
-scoring here.
+``worlds.search.reasoning.examiner_agent``; heuristic scoring here is
+out of scope.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ class TargetSpec:
         union (preferred shape: list of ``{class, roles}`` dicts; a flat
         list of strings is also accepted). When set,
         the union becomes the canonical ``visual_concepts`` and
-        ``visual_concept_specs`` instead of the per-clause / per-
+        ``visual_concept_specs``, overriding the per-clause / per-
         reasoner derivation; this keeps preflight and runtime SAM in
         lockstep.
         """

@@ -3,7 +3,7 @@
 ``build_object_graph`` has all cell masks in hand while constructing a tile,
 so the bake path can compute overlap / adjacency against the full (N, H*W)
 stack in one streamed matmul. When we add a detected node at runtime, we need
-the same operand — an existing-nodes mask stack plus the new node's mask —
+the same operand (an existing-nodes mask stack plus the new node's mask)
 to compute identical edge semantics. The mask stack is not persisted to disk;
 we rebuild it at episode startup from the per-tile ``features.json`` cells
 (when available), falling back to the node's bounding box otherwise.
@@ -76,10 +76,10 @@ class MaskCache:
 
     The cache owns three aligned arrays indexed by node insertion order:
 
-    * ``_M``   — (N, H*W) uint8 boolean masks (flattened).
-    * ``_Md``  — (N, H*W) uint8 boolean 1-cell-dilated masks (flattened).
-    * ``centroids`` — (N, 2) float32, row/col in grid units.
-    * ``cell_counts`` — (N,) int64, size of each mask.
+    * ``_M``   : (N, H*W) uint8 boolean masks (flattened).
+    * ``_Md``  : (N, H*W) uint8 boolean 1-cell-dilated masks (flattened).
+    * ``centroids`` : (N, 2) float32, row/col in grid units.
+    * ``cell_counts`` : (N,) int64, size of each mask.
 
     Runtime upserts call :meth:`add` with one new mask per node; overlap and
     adjacency with every existing node then come from a single vectorized
@@ -90,8 +90,8 @@ class MaskCache:
     ``_M`` / ``_Md`` / ``centroids`` / ``cell_counts`` properties return
     views into ``[:_n]`` so callers never see the trailing allocated rows.
     When ``_n`` hits ``_capacity``, capacity doubles in one block copy;
-    amortised insert cost stays O(HW), not O(N·HW) as a per-row vstack
-    would be.
+    amortised insert cost stays O(HW), where a per-row vstack would be
+    O(N·HW).
     """
 
     def __init__(
@@ -118,13 +118,13 @@ class MaskCache:
         self._cell_counts_buf: np.ndarray = np.empty((self._capacity,), dtype=np.int64)
         # Per-row tight cell-extent rectangle (rmin, cmin, rmax, cmax) for
         # the popcount kernel's cheap disjoint-pair prefilter. Strictly
-        # private to MaskCache + the popcount kernel — never exposed on
+        # private to MaskCache + the popcount kernel; never exposed on
         # MapObject. Empty masks store the sentinel (-1, -1, -1, -1) so
         # they always test as "disjoint" against everything.
         self._cell_extent_buf: np.ndarray = np.full(
             (self._capacity, 4), -1, dtype=np.int32
         )
-        # GPU mirror — lazy. Allocated on first ``gpu_M_view`` call and kept
+        # GPU mirror, lazy. Allocated on first ``gpu_M_view`` call and kept
         # in lockstep with the host buffers via ``_sync_gpu_rows``. The
         # cumulative ingest re-issues the same N-row mask matrix to the GPU
         # every concept; pinning it on-device drops the per-concept H2D
@@ -281,7 +281,7 @@ class MaskCache:
 
         We keep the unpacked **M** mirror resident because
         ``streamed_matmul`` (prebake-overlap match) reads it directly. The
-        unpacked **Md** stack is *not* persisted — only its uint64-packed
+        unpacked **Md** stack is *not* persisted; only its uint64-packed
         mirror is consumed downstream (the popcount kernel reads only
         the packed views), so we pack each Md row from a temporary upload
         and discard. At city scale this saves ~6.8 GB of device memory
@@ -322,8 +322,8 @@ class MaskCache:
         The host buffers (``_M_buf`` / ``_Md_buf`` / ``_centroids_buf`` /
         ``_cell_counts_buf`` / ``_cell_extent_buf``, all valid to ``_n``)
         are the source of truth and are left untouched, so a later
-        :meth:`rehydrate_gpu` — or any ``gpu_*_view`` access, which
-        lazily re-seeds via :meth:`_ensure_gpu_buffers` — reconstructs a
+        :meth:`rehydrate_gpu` (or any ``gpu_*_view`` access, which
+        lazily re-seeds via :meth:`_ensure_gpu_buffers`) reconstructs a
         bit-identical device mirror. Idempotent: a no-op when nothing is
         resident.
 
@@ -408,7 +408,7 @@ class MaskCache:
     def _sync_gpu_rows(self, start: int, end: int, *, md_unpacked_g=None) -> None:
         """Mirror host rows ``[start:end]`` to the device buffer if alive.
 
-        Md is uploaded as a transient and released after packing — only
+        Md is uploaded as a transient and released after packing; only
         the packed Md mirror is consumed downstream, and the unpacked Md
         stack is what would dominate the device working set at city
         scale. ``md_unpacked_g`` lets the caller supply an already-on-device
@@ -766,7 +766,7 @@ class MaskCache:
             return cached
         mask_a = self._M_buf[ia].reshape(self.H, self.W).astype(bool, copy=False)
         mask_b = self._M_buf[ib].reshape(self.H, self.W).astype(bool, copy=False)
-        # Quick disjoint check — overlap means distance 0.
+        # Quick disjoint check; overlap means distance 0.
         if bool(np.any(mask_a & mask_b)):
             self._pair_distance_cache[key] = 0.0
             return 0.0
@@ -1145,7 +1145,7 @@ def load_mask_cache(
         return None
 
     # Only restore rows whose fids exist in the freshly loaded graph.
-    # Runtime-detected rows from a prior episode's sidecar are dropped —
+    # Runtime-detected rows from a prior episode's sidecar are dropped;
     # the graph those were linked to isn't the one we just loaded, and
     # keeping them would cause fresh-track upserts to collide on
     # ``detected_N`` fids that aren't in ``graph.nodes``.

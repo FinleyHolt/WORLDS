@@ -4,7 +4,7 @@ The reasoner is one persistent message history per reasoner. Stage
 transitions are driven entirely by the orchestrator: it appends a stage
 prompt packet at each transition (see ``stage_prompts.py``) and, when a
 reply misses the wire protocol, a deterministic ``[Repair]`` turn (see
-``repair.py``). There is no separate critic agent — the shipped Stage-2
+``repair.py``). There is no separate critic agent; the shipped Stage-2
 loop just iterates ``step_tools`` until the reasoner emits
 ``done_querying`` (``reasoner_loop.advance_reasoner_one_round``). The
 reasoner replies through two modes:
@@ -91,7 +91,7 @@ def _recover_tool_calls_from_text(
     uses. See vLLM #39056 and Qwen3 #1817.
 
     Only envelopes whose function name is in ``registered_names`` are
-    returned — the dispatcher must not invoke a tool the reasoner was
+    returned; the dispatcher must not invoke a tool the reasoner was
     not offered.
     """
     if not text:
@@ -409,7 +409,7 @@ class Reasoner:
         # `reasoning_content` field is preserved on every assistant
         # turn so the next request body carries prior thinking back to
         # vLLM's Qwen3 chat template (OpenCode's `interleaved` pattern).
-        # Empty string when the model returned none — keeps the field
+        # Empty string when the model returned none; keeps the field
         # shape stable across turns.
         reasoning_text = msg.reasoning or ""
         assistant_msg: dict[str, Any] = {
@@ -694,7 +694,7 @@ def format_to_schema_with_repair(
     same failure because the seed + grammar state are
     deterministic-ish at the server.
 
-    Transport-level errors (httpx) are NOT retried here — let the
+    Transport-level errors (httpx) are NOT retried here; let the
     caller decide whether to retry the network. Only ``ValueError``
     from the underlying ``format_to_schema`` triggers a repair pass.
 

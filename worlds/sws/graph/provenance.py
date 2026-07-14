@@ -1,14 +1,14 @@
 """Provenance classification over the one enriched world-state graph.
 
 The runtime carries a single ``ObjectGraph`` that starts as the baked prebake
-graph and accumulates SAM-detected nodes in flight (enrichment is ephemeral —
+graph and accumulates SAM-detected nodes in flight (enrichment is ephemeral;
 never serialized, so every run starts at the prebake seed). A node's
-provenance is derived, not stored, from two fields that already exist on
+provenance is derived at read time from two fields that already exist on
 ``MapObject``:
 
-  - ``provenance``          — ``"prebaked"`` (map prior) or ``"detected"``
+  - ``provenance``          : ``"prebaked"`` (map prior) or ``"detected"``
                               (SAM, in flight).
-  - ``matched_prebake_id``  — written on every detected-node upsert by the
+  - ``matched_prebake_id``  : written on every detected-node upsert by the
                               geometry-only mask-overlap matcher in
                               ``worlds.sws.graph.runtime``. The link points
                               from a detection to the prebake footprint it
@@ -118,7 +118,7 @@ def iter_unified_nodes(
     Tie policy: a detection's single best prebake match is already resolved
     upstream by the batch matcher (``matched_prebake_id`` stores one id); this
     function consumes that link and adds no second rule. Many detections may
-    fold into one prebake node — it is ``PRIOR_CONFIRMED`` regardless of
+    fold into one prebake node; it is ``PRIOR_CONFIRMED`` regardless of
     cardinality. A ``matched_prebake_id`` that does not resolve to a prebake
     node in this graph is treated defensively as an unmatched ``RUNTIME``.
     """

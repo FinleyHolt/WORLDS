@@ -6,11 +6,11 @@ The client-side per-call wall the bench logs (e.g. ``phase_a:
 sequential detect wall=``) conflates two things that imply opposite
 fixes:
 
-* **wait** — time a request sat QUEUED between arrival (admission, or
+* **wait**: time a request sat QUEUED between arrival (admission, or
   handler entry where there is no admission gate) and acquiring the
   serial lock. Pure contention behind other lanes on a busy shared
   server. A replica on a free GPU drains this.
-* **service** — time the lock was held doing the real work. More
+* **service**: time the lock was held doing the real work. More
   replicas only cut this if you also add GPUs.
 
 It is pure measurement: it never changes inputs, outputs, or the
@@ -205,7 +205,7 @@ class _Section:
 
     def __exit__(self, *exc: Any) -> None:
         # Returns None (falsy) so an exception in the body always
-        # propagates — never suppressed — matching a bare ``with lock``.
+        # propagates (never suppressed), matching a bare ``with lock``.
         try:
             svc = time.perf_counter() - self._t._t_lock
             m = self._rm._m

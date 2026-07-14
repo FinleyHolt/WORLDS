@@ -7,7 +7,7 @@ fully-populated spec.
 
 On the CityNav path the observation itself is the nadir orthographic
 crop (which ignores the intrinsics); the spec's ``description`` is the
-LIVE part — it is patched into the system prompt of every LLM agent
+LIVE part; it is patched into the system prompt of every LLM agent
 that picks visual concepts (parse-compile reasoner, scout subagent), so
 ``gimbal_1008_90``'s description shapes the prompts that produced the
 benchmark number. Do not edit registered descriptions for

@@ -1,7 +1,7 @@
 """Feature graph construction from tile features.
 
-Computes three topological primitives between features — contains,
-overlaps, and adjacent — using mask operations. Uses EDT for pairwise
+Computes three topological primitives between features (contains,
+overlaps, and adjacent) using mask operations. Uses EDT for pairwise
 distance computation (GPU-accelerated via cupy when available).
 """
 
@@ -19,8 +19,8 @@ from worlds.sws.graph.model import (
     SpatialEdge,
 )
 
-# Keys in the ``features`` dict that carry non-feature metadata rather than a
-# list of OSM / CityRefer features. ``build_object_graph`` skips them.
+# Keys in the ``features`` dict that carry non-feature metadata (not a
+# list of OSM / CityRefer features). ``build_object_graph`` skips them.
 _NON_FEATURE_KEYS: frozenset[str] = frozenset(
     {"bbox", "georef", "_tile_name", "nlcd_zones"}
 )
@@ -331,7 +331,7 @@ def build_object_graph(
         dilated_masks[fid] = binary_dilation(masks[fid], structure=_DILATION_STRUCT)
     logging.info("Dilated masks computed for %d features", n)
 
-    # 6. Compute edges — single code path.
+    # 6. Compute edges; single code path.
     #
     # Every bake goes through the GPU streamed-matmul + vectorised
     # columnar emission. cupy is a hard requirement; other GPU tenants
@@ -388,7 +388,7 @@ def _build_edges_gpu_streamed(
     edges: dict[str, list[SpatialEdge]],
     cell_size_m: float,
 ) -> None:
-    """GPU streamed-matmul + vectorised columnar emission — single code path.
+    """GPU streamed-matmul + vectorised columnar emission; single code path.
 
     All pairwise mask overlaps, adjacency checks, centroid distances, and
     centroid directions come out of two tile-streamed ``uint8 → fp32``
@@ -420,7 +420,7 @@ def _build_edges_gpu_streamed(
 
     try:
         import cupy as cp
-    except Exception:  # noqa: BLE001 — GPU optional; numpy fallback below
+    except Exception:  # noqa: BLE001 (GPU optional; numpy fallback below)
         cp = None
 
     H, W = next(iter(masks.values())).shape
@@ -498,7 +498,7 @@ def _build_edges_gpu_streamed(
     M_host = None  # free the host mask stack; the matmuls above are its last use
 
     # Centroid distance + direction (both in grid cells). Centroids are
-    # tiny — compute these on CPU to avoid any further GPU allocations.
+    # tiny, so compute these on CPU to avoid any further GPU allocations.
     t0 = _time.monotonic()
     diff_h = centroids_host[:, None, :] - centroids_host[None, :, :]  # (n, n, 2)
     cent_dist_cells_h = np.linalg.norm(diff_h, axis=2)  # (n, n)
@@ -512,7 +512,7 @@ def _build_edges_gpu_streamed(
     del dilated_overlap_h, diff_h, cent_dist_cells_h
 
     # Vectorised edge emission. Build numpy columns (src, dst, relation,
-    # directions, distances) directly from the dense pair tables — no
+    # directions, distances) directly from the dense pair tables; no
     # Python SpatialEdge construction during bake. Each upper-triangle
     # pair emits two rows (i->j and j->i) with direction flipped.
     t0 = _time.monotonic()
@@ -575,7 +575,7 @@ def _build_edges_gpu_streamed(
     partial_overlap = is_overlap & (~mutual_contain) & (~a_contains_b) & (~b_contains_a)
 
     # Forward (i -> j) and reverse (j -> i) edge codes.
-    # 0 means "no canonical relation in this direction" — Phase 2 drops
+    # 0 means "no canonical relation in this direction"; Phase 2 drops
     # those before emission so storage carries only 1/2/3 entries.
     # Asymmetric contains keeps the side that has the named relation
     # (a_contains_b -> rel_ij=1; b_contains_a -> rel_ji=1) and skips the
@@ -638,7 +638,7 @@ def _build_edges_gpu_streamed(
     )
     avs_dist_all = np.concatenate([avs_dist_arr[keep_ij], avs_dist_arr[keep_ji]])
 
-    # Stash the columns on the caller's edges dict — a sentinel key that
+    # Stash the columns on the caller's edges dict via a sentinel key that
     # ``build_object_graph`` picks up to skip the CPU-path re-materialisation
     # and drive ``save_graph_binary_from_columns`` directly.
     edges["__columns__"] = {  # type: ignore[assignment]

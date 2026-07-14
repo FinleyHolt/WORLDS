@@ -30,12 +30,12 @@ issue one summary call against the middle, and assemble
 ``[head, synthetic_summary_user_msg, *trimmed_tail]``. The post-call
 sweep validates ``tool_call_id`` closure; ``CompactionInvariantError``
 is raised if it fails. ``CompactionInfeasible`` is raised if no
-strategy can bring the prompt under budget — better to fail loudly
+strategy can bring the prompt under budget; better to fail loudly
 than POST a request that will 400.
 
 Environment overrides (read at call time):
 
-  ``SEARCH_COMPACT_ENABLE``              "1" / "0" — global on/off (default on)
+  ``SEARCH_COMPACT_ENABLE``              "1" / "0"; global on/off (default on)
   ``SEARCH_COMPACT_TOKENIZER_NAME``      HF tokenizer name (default mapped from
                                          the model alias; falls back to
                                          "Qwen/Qwen3.6-35B-A3B")
@@ -157,7 +157,7 @@ def _messages_for_tokenization(messages: list[dict]) -> list[dict]:
     a dict and raises ``TypeError: Can only get item pairs from a
     mapping`` on raw strings. vLLM's server-side templating parses the
     string before rendering; the local HF tokenizer does not. We mirror
-    that fix-up here for token estimation only — the original messages
+    that fix-up here for token estimation only; the original messages
     list is unchanged and still flows out to vLLM with arguments as
     strings.
     """
@@ -277,7 +277,7 @@ def _trim_tail_to_closed_boundary(raw_tail: list[dict]) -> list[dict]:
 
     1. Drop any ``role:"assistant"`` turn whose ``tool_calls[*].id`` set is
        not a subset of the tool-result ids present in ``raw_tail``. The
-       LLM cannot see assistant turns whose results are gone — those
+       LLM cannot see assistant turns whose results are gone; those
        turns must be summarized away with the middle.
     2. Drop any ``role:"tool"`` whose ``tool_call_id`` is not produced by
        a kept assistant turn earlier in the result.
@@ -473,7 +473,7 @@ def _call_summarizer(
         {"role": "system", "content": _COMPACT_SYSTEM_PROMPT},
         {"role": "user", "content": user_text},
     ]
-    # Summarization is a compression task, not reasoning — disable
+    # Summarization is a compression task; disable
     # thinking so the full ``max_tokens`` budget produces output content.
     # With thinking on, the model can spend all of ``max_tokens`` inside
     # <think>...</think> and return ``content=""``, which forces a
@@ -483,7 +483,7 @@ def _call_summarizer(
     # ``extra_body`` on the raw HTTP path: those fields must arrive at
     # the top level of the request body. The reasoner/critic agents
     # currently send them nested but coincidentally work because their
-    # desired ``enable_thinking=True`` matches the model default — so
+    # desired ``enable_thinking=True`` matches the model default; so
     # the dropped kwargs don't change behaviour. We need the kwarg to
     # actually take effect, so we send it flat.
     kwargs: dict[str, Any] = {

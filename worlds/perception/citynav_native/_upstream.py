@@ -1,8 +1,8 @@
 """Bootstrap for the pinned upstream CityNav checkout.
 
 The upstream benchmark repo (water-cookie/citynav, package
-``gsamllavanav``) ships no Python packaging — no ``pyproject.toml`` and
-no ``__init__.py`` — so it cannot be pip-installed. We depend on it as
+``gsamllavanav``) ships no Python packaging (no ``pyproject.toml`` and
+no ``__init__.py``) so it cannot be pip-installed. We depend on it as
 a git submodule pinned at a known commit (``third_party/citynav``; see
 ``.gitmodules`` and ``VENDOR.md``) and import its modules as namespace
 packages by putting the checkout on ``sys.path``.

@@ -19,7 +19,7 @@ The sweep is LLM-free. Two matching rules:
     ``street_membership``, ``height``, ``shape``, ``other``):
     SAM-class set-membership match against the leaf's
     ``expected_sam_classes``. The bridge is the runtime ObjectGraph's
-    ``prebake_link`` map — for the referent_fid, gather the SAM class
+    ``prebake_link`` map; for the referent_fid, gather the SAM class
     labels currently linked to it (from the most recent frame's
     mark_table) and intersect with the leaf's expected classes. A
     non-empty intersection scores match=1.0; an empty intersection

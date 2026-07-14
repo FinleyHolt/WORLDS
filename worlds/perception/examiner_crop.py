@@ -5,8 +5,8 @@ same image space), return a JPEG-encoded crop padded around the mask
 bbox. The examiner wraps the bytes in an OpenAI vision content part and
 sends them alongside the existing text bundle.
 
-The helper is robot-agnostic — no SensorSpec, no depth, no world
-geometry. The mask must already be in the same image space as the
+The helper is robot-agnostic (no SensorSpec, no depth, no world
+geometry). The mask must already be in the same image space as the
 frame; the caller is responsible for matching wedges.
 """
 
@@ -36,7 +36,7 @@ def crop_for_mask(
 
     Returns ``None`` when the mask has fewer than
     ``MIN_VALID_MASK_PIXELS`` truthy cells, when the bbox is empty, or
-    when either array has an incompatible shape — callers should fall
+    when either array has an incompatible shape; callers should fall
     back to the text-only bundle for that observation.
     """
 

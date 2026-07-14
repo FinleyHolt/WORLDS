@@ -60,7 +60,7 @@ CITYNAV_NATIVE_RGBD_DIR = (
 
 # Per-split prebaked feature-graph tiles. Baked by bake_graphs.py.
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# Default to the 2 m bake (``tiles/citynav_2m``) — finer grid resolution
+# Default to the 2 m bake (``tiles/citynav_2m``); finer grid resolution
 # concentrates belief on actual building footprints with less spillover
 # than the 5 m bake. Override with ``SEARCH_CITYNAV_TILES`` if you need
 # the coarser 5 m tiles (``tiles/citynav``) for an A/B.
@@ -139,7 +139,7 @@ def raw_ply(map_name: str) -> Path | None:
         $CITYNAV_ROOT/raw_ply/<split>/<block>.ply
         $CITYNAV_ROOT/raw_ply_fast/<block>.ply
 
-    Returns ``None`` when no complete file is on disk — partial ``.part``
+    Returns ``None`` when no complete file is on disk; partial ``.part``
     stubs (mid-download) are ignored by the size guard.
     """
     if map_name in _RAW_PLY_BLACKLIST:
@@ -159,8 +159,8 @@ def raw_ply(map_name: str) -> Path | None:
 def assert_available() -> None:
     """Fail loudly if the core CityNav JSONs aren't fetched.
 
-    The rasterized RGBD tiles are optional for planning — the adapter falls
-    back to an open-terrain grid when absent — but the stepwise runner in
+    The rasterized RGBD tiles are optional for planning (the adapter falls
+    back to an open-terrain grid when absent), but the stepwise runner in
     run_citynav.py needs them for observations. We only hard-require the
     splits + objects.json here; observation.py enforces RGBD presence
     lazily when loaded.

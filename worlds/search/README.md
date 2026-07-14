@@ -1,17 +1,17 @@
-# worlds.search — the WORLDS reasoning engine
+# worlds.search: the WORLDS reasoning engine
 
 This package turns operator natural language plus a Structured World State
-(SWS) graph into an ordered sensing tour, then commits a final target — the
-paper's contribution: the Interpret-Ground-Ask loop, the K Reasoners, the
+(SWS) graph into an ordered sensing tour, then commits a final target. This is
+the paper's contribution: the Interpret-Ground-Ask loop, the K Reasoners, the
 Find/Inspect tools, the Examiner, and the Judge.
 
 Open first:
-- `search_loop.py` — `SearchLoop`, the per-episode belief state machine
+- `search_loop.py`: `SearchLoop`, the per-episode belief state machine
   (graph upsert, target lock, per-turn compile, Judge extension).
-- `reasoning/compiler.py` — `WorldsCompiler.compile`, pre-flight grounding
+- `reasoning/compiler.py`: `WorldsCompiler.compile`, pre-flight grounding
   that fans out the K Reasoners.
-- `reasoning/stage_prompts.py` — the frozen prompt surface (do not edit).
-- `protocol.py` — `CompilerInput`, the runtime→compiler contract, plus its
+- `reasoning/stage_prompts.py`: the frozen prompt surface (do not edit).
+- `protocol.py`: `CompilerInput`, the runtime→compiler contract, plus its
   `RobotPose` and `EvidenceItem` value objects.
 
 Paper anchor: CityNav SR 45.28%. Vocabulary term to hold onto: the SWS graph

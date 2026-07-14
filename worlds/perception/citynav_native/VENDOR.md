@@ -22,9 +22,9 @@ applies a small, enumerated set of path/rasterizer patches on top of the
   stubs (never imported by the `citynav_native` backend).
 
 **The byte-faithful observation code path
-(`gsamllavanav/observation/cropclient.py`) is verified untouched** —
+(`gsamllavanav/observation/cropclient.py`) is verified untouched**:
 `git diff <init> HEAD -- gsamllavanav/observation/cropclient.py` is
-empty — so the observation warp is bit-identical to upstream. Upstream
+empty, so the observation warp is bit-identical to upstream. Upstream
 ships no Python packaging (no `pyproject.toml`, no `__init__.py`), so it
 cannot be pip-installed; `_upstream.py` puts the checkout on `sys.path`
 and its modules import as namespace packages. Override the checkout
@@ -36,7 +36,7 @@ location with `CITYNAV_UPSTREAM_DIR`.
 |--------|----------|
 | `gsamllavanav/observation/cropclient.py` | the byte-faithful observation: orthographic, yaw-rotated, altitude-dependent square warp (side = `2·(z − GROUND_LEVEL[map])`), RGB `(224,224)` / depth `(256,256)` via `cv2.warpPerspective`; depth = `pose.z − height_raster`. `adapter.py` rebinds its `ORTHO_IMAGE_DIR` and passes the raster dir explicitly to `load_image_cache`. |
 | `gsamllavanav/space.py` | `Pose4D`, `view_area_corners` (view-square geometry). |
-| `gsamllavanav/mapdata.py` | `GROUND_LEVEL`, `Bounds`, `MAP_BOUNDS` — re-exported by `ground_level.py` as the single source of truth (also consumed by `worlds/bench/ground_levels.py`). |
+| `gsamllavanav/mapdata.py` | `GROUND_LEVEL`, `Bounds`, `MAP_BOUNDS`: re-exported by `ground_level.py` as the single source of truth (also consumed by `worlds/bench/ground_levels.py`). |
 | `rasterize.py` (repo root) | the exact upstream PDAL/GDAL rasterizer (0.1 m/px, max-Z height + mean-RGB); `scripts/bake_data.sh` step 1 runs it from the submodule, so the baked rasters are byte-faithful to any upstream user's `data/rgbd`. |
 
 The runtime deps these modules import (`rasterio`, `opencv-python`,

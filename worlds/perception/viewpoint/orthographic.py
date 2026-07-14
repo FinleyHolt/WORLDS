@@ -5,7 +5,7 @@ ground_level)) and yaw-rotated; pitch is always nadir and there is no
 gimbal. The picker's job collapses to "fly directly over the target's
 centroid at the in-band altitude the runtime already sampled".
 
-Upstream CityNav itself has no view-pose optimisation -- the agent moves
+Upstream CityNav itself has no view-pose optimisation; the agent moves
 toward predicted goal xy and looks nadir. ``view_intent``,
 ``view_face``, ``view_from_fid``, and ``sensor`` are ignored on this
 picker; the orthographic crop has no facade and no oblique angle to
@@ -75,8 +75,8 @@ class OrthographicPicker:
         per-block upstream ground datum the caller supplies as
         ``picker_knobs["ortho_ground_z_m"]`` (defaults to 0). It is the
         same scalar the crop itself uses, so the picker reads no
-        per-object height prior — nothing CityNav does not grant the
-        agent. A safety margin of
+        per-object height prior (nothing CityNav does not grant the
+        agent). A safety margin of
         ``picker_knobs["collective_ortho_margin_m"]`` (default 5 m)
         shrinks the half-side to absorb yaw-warp edge jitter.
         """

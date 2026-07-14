@@ -4,9 +4,9 @@ Perception adapters that consume open-vocabulary model outputs (SegFormer
 class names, SAM 3.1 concept labels) emit ``DetectedObject`` with a
 coarse ``class_hint`` string. Downstream consumers (the sws graph,
 reasoning engine) group by ``class_hint``. The valid buckets are
-``pois | buildings | water | roads | parking | natural | landuse`` — an
+``pois | buildings | water | roads | parking | natural | landuse``: an
 open vocabulary in the sense that unknown free-form labels collapse to
-``pois`` rather than being rejected.
+``pois`` and are kept.
 
 The mapping itself lives in ``prompts/class_hint_map.json`` and ships as
 package-data, so it can be edited without a code change. The resolver

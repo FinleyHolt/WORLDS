@@ -8,9 +8,9 @@ a union bloats every merge. We treat each voxel's membership in the
 object as a latent Bernoulli and update the posterior via log-odds
 addition weighted by the detection's per-frame confidence.
 
-The belief is sparse — stored as ``(voxels: list[[z, r, c]], values:
-list[float])`` on :class:`~worlds.sws.graph.model.MapObject.mask_belief`
-— and materialised dense only at the boundaries where it matters
+The belief is sparse, stored as ``(voxels: list[[z, r, c]], values:
+list[float])`` on :class:`~worlds.sws.graph.model.MapObject.mask_belief`,
+and materialised dense only at the boundaries where it matters
 (serialization roundtrip, debug rendering). The voxel lattice matches
 the classmap fine grid (``classmap.VOXEL_LENGTH_M = 0.5 m``) so the
 matcher's SAM voxels and prebake voxels share coordinates with the

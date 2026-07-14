@@ -15,7 +15,7 @@ from typing import Any
 
 try:  # optional dep: tokenizer-only, never loads model weights
     from transformers import AutoTokenizer
-except Exception:  # noqa: BLE001 — transformers absent or import-incompatible
+except Exception:  # noqa: BLE001 (transformers absent or import-incompatible)
     AutoTokenizer = None  # type: ignore[assignment]
 
 log = logging.getLogger(__name__)
