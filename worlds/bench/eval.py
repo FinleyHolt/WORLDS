@@ -14,6 +14,7 @@ Coordinate convention:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -236,7 +237,7 @@ def score_goal_prediction_citynav_native(
     }
 
 
-def aggregate(per_episode: list[dict]) -> dict:
+def _aggregate_flat(per_episode: list[dict]) -> dict:
     """Macro-average episode-level metrics into a single summary dict."""
     if not per_episode:
         return {"n_episodes": 0}
@@ -276,3 +277,50 @@ def aggregate(per_episode: list[dict]) -> dict:
         if k in out:
             out[k + "_pct"] = round(out[k] * 100.0, 2)
     return out
+
+
+# --- Referent subset slicing (the car-vs-building headline ablation) ---------
+#
+# Splitting SR by referent type is the headline ablation for the runtime-graph
+# contribution, so ``aggregate`` reports a per-subset breakdown alongside the
+# macro-average. ``classify_referent`` buckets each referring expression from
+# its surface words; the runner stamps the result onto every episode record as
+# ``referent_bucket`` before scoring.
+
+_CAR_PAT = re.compile(
+    r"\b(car|cars|vehicle|truck|van|bus|taxi|suv|sedan|lorry)\b",
+    re.IGNORECASE,
+)
+_BUILDING_PAT = re.compile(
+    r"\b(building|buildings|tower|church|cathedral|hall|museum|hotel|shop|store|library)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_referent(description: str) -> str:
+    """Return 'car', 'building', or 'other' based on the referring expression."""
+    if _CAR_PAT.search(description):
+        return "car"
+    if _BUILDING_PAT.search(description):
+        return "building"
+    return "other"
+
+
+def aggregate(per_episode: list[dict]) -> dict:
+    """Macro-average plus per-referent-subset aggregates.
+
+    This is the summary the ``worlds-bench`` CLI reports: the flat
+    macro-average over all episodes, with a ``by_referent`` map holding the
+    same summary computed on each ``referent_bucket`` subset.
+    """
+    overall = _aggregate_flat(per_episode)
+    buckets: dict[str, list[dict]] = {"car": [], "building": [], "other": []}
+    for row in per_episode:
+        bucket = row.get("referent_bucket", "other")
+        buckets.setdefault(bucket, []).append(row)
+    by_referent: dict[str, dict] = {}
+    for name, rows in buckets.items():
+        if rows:
+            by_referent[name] = _aggregate_flat(rows)
+    overall["by_referent"] = by_referent
+    return overall

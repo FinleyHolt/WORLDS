@@ -15,7 +15,8 @@ import math
 
 import numpy as np
 
-from worlds.sws.ingest.constants import CELL_SIZE
+# Default CityNav tile resolution: 5 m per grid cell.
+CELL_SIZE = 5.0
 
 
 def compute_orientation(rows: np.ndarray, cols: np.ndarray) -> tuple[float, float]:

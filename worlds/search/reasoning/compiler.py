@@ -76,7 +76,7 @@ import numpy as np
 
 from worlds.sws.graph.model import ObjectGraph
 
-from worlds.search.evidence import EvidenceItem
+from worlds.search.protocol import EvidenceItem
 from worlds.llm.http import CallCancelled
 from worlds.search._stage import stage as net_meter_stage
 from worlds.search.llm.tools import (
@@ -2553,8 +2553,8 @@ class WorldsCompiler:
             # Mirror the empty-tour signal onto the result dict as
             # ``error_kind`` / ``reason`` so downstream (predictions.jsonl,
             # SPA) can branch on a stable tag. Deliberately do NOT set
-            # ``error``: that key gates ``agentic.py``'s ``last_intel_text``
-            # update (see ``agentic.py:2558``), so setting it on the
+            # ``error``: that key gates ``search_loop.py``'s ``last_intel_text``
+            # update, so setting it on the
             # empty-tour path would force the next frame to re-compile
             # the same instruction against the same world state and
             # produce the same empty result. The compile here did run

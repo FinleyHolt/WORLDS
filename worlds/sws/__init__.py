@@ -4,7 +4,8 @@ Nodes are OSM-prior + runtime-detection features; edges are spatial relations.
 Open first: ``graph/model.py`` (``ObjectGraph``/``MapObject``/``SpatialEdge``,
 ``WorldState``), ``graph/runtime.py`` (prior seeding + runtime detection merge),
 ``graph/provenance.py`` (prior / prior-confirmed / runtime tags). ``ingest/``
-and ``scene/`` bake the graph from geospatial sources.
+bakes the graph from geospatial sources; ``scene.py`` holds the ``LabelMask``
+tile primitive.
 """
 
 from worlds.sws.graph import ObjectGraph, MapObject, SpatialEdge

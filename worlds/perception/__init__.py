@@ -6,8 +6,8 @@ release talks to a SAM 3.1 endpoint over HTTP via
 ``sam3_1_video_adapter``.
 """
 
-from worlds.perception.base import DetectedObject, PerceptionAdapter
-from worlds.perception.crop import MIN_VALID_MASK_PIXELS, crop_for_mask
+from worlds.perception.detection import DetectedObject, PerceptionAdapter
+from worlds.perception.examiner_crop import MIN_VALID_MASK_PIXELS, crop_for_mask
 from worlds.perception.observation import (
     BlockObservation,
     Observation,

@@ -1,1 +1,1 @@
-"""Geospatial data ingest: fetch, rasterize, extract, and bake terrain tiles."""
+"""Offline ingest: bake the ObjectGraph + mask sidecars for each tile."""

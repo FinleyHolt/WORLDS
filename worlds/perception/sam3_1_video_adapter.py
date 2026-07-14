@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from worlds.perception.base import DetectedObject
+from worlds.perception.detection import DetectedObject
 from worlds.perception.class_hint import resolve_class_hint
 from worlds.perception.concepts import ConceptProvider
 from worlds.perception.geolocate import (

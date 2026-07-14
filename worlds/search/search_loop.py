@@ -39,10 +39,10 @@ from typing import Any
 import numpy as np
 
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
-from worlds.search.evidence import EvidenceItem
+from worlds.search.protocol import EvidenceItem
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.reasoning.errors import CompileInfraError
-from worlds.search.pose import RobotPose
+from worlds.search.protocol import RobotPose
 from worlds.search.protocol import CompilerInput
 from worlds.search.unresolved import UnresolvedAnchor, UnresolvedAnchorQueue
 
@@ -2900,7 +2900,7 @@ class SearchLoop:
         entries = self._examiner_mask_entries_for_target_locked(target_fid, masks)
         if not entries:
             return []
-        from worlds.perception.crop import crop_for_mask
+        from worlds.perception.examiner_crop import crop_for_mask
 
         # The label captures the question intent so the model knows the
         # crop maps to THIS observation, not a coincidental neighbour.
@@ -3439,7 +3439,7 @@ class SearchLoop:
         the examiner touches (``search_features`` /
         ``get_feature_context`` read graph-only); the (0, 0)
         placeholder follows the scout pool's
-        convention at agentic.py:3514.
+        convention in the scout pool below.
         """
         from worlds.search.llm.tools import ToolContext
 

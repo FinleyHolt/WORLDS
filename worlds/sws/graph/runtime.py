@@ -94,7 +94,7 @@ class PrebakeEvidence:
     Every fold is also recorded in :attr:`per_track` so a lazy-revoke
     can subtract the exact contribution of one track from the aggregate
     counters when the lifecycle state machine in
-    ``worlds.search.agentic`` switches or detaches a track's attribution.
+    ``worlds.search.search_loop`` switches or detaches a track's attribution.
     """
 
     confidence_sum: float = 0.0
@@ -136,7 +136,7 @@ def fold_prebake_evidence(
     :class:`MapObject`.
 
     ``base_node.semantic_attributes`` arrives as ``{key: {value: count}}``
-    (see :func:`worlds.search.agentic._detection_to_mapobject`); we add
+    (see :func:`worlds.search.search_loop._detection_to_mapobject`); we add
     those per-observation counts onto the running aggregate so repeat
     observations of the same colour / material reinforce each other.
     """
@@ -1566,7 +1566,7 @@ def _dedup_record(
         if "candidates" in prebake_info:
             rec["candidates"] = prebake_info["candidates"]
         if "top3" in prebake_info:
-            # Lifecycle state machine in worlds.search.agentic reads this to
+            # Lifecycle state machine in worlds.search.search_loop reads this to
             # drive strengthen / hold / switch / detach decisions per track.
             rec["top3"] = prebake_info["top3"]
         if "all_attribution_fids" in prebake_info:
@@ -2014,7 +2014,7 @@ def _node_voxels(node: MapObject) -> np.ndarray:
 
 def _get_classmap(graph: ObjectGraph) -> dict | None:
     """Return the per-class heightmap installed on the graph by the
-    CityNav bootstrap (``agentic.py`` calls ``load_classmap`` once per
+    CityNav bootstrap (``search_loop.py`` calls ``load_classmap`` once per
     episode and stashes it as ``graph.__dict__['_classmap']``). Returns
     ``None`` when no classmap is attached, which routes callers to the
     2D match path."""

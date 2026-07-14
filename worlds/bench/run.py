@@ -31,7 +31,7 @@ except Exception:  # noqa: BLE001
     pass
 
 from worlds.bench.adapter import load_objects, load_split
-from worlds.bench.metrics import aggregate
+from worlds.bench.eval import aggregate
 from worlds.bench.paths import OBJECTS_JSON, assert_available, split_path
 from worlds.bench.run_citynav import _build_compiler, _dispatch_one, _load_config
 

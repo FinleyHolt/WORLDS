@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Per-episode CityNav runner (the machinery behind ``worlds-bench``).
+"""Per-episode CityNav engine (the machinery behind ``worlds-bench``).
+
+This is NOT the CLI: ``run.py`` is the ``worlds-bench`` split loop and calls
+into here once per episode. Everything below is the single-episode pipeline.
 
 Per episode:
   1. Pre-flight compile: the reasoner ensemble grounds the instruction
@@ -40,14 +43,14 @@ import numpy as np
 
 from worlds.bench.episode import EpisodeState
 from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
-from worlds.bench.metrics import classify_referent, score_episode
+from worlds.bench.eval import classify_referent, score_goal_prediction
 from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, raw_ply, rgbd_png, rgbd_tiff, tile_stem
 from worlds.bench.feature_tour import (
     FeatureTour,
     TourViewpoint,
     from_env_workdir as _build_feature_tour,
 )
-from worlds.perception.base import PerceptionAdapter
+from worlds.perception.detection import PerceptionAdapter
 from worlds.perception.observation import (
     BlockObservation,
     crop_observation,
@@ -71,7 +74,7 @@ from worlds.bench.adapter import CityNavEpisode, build_features, load_scene, pai
 from worlds.bench.eval import WorldBounds
 from worlds.sws import GridDomain, LabelMask, WorldState
 from worlds.sws.graph import attach_mask_cache, load_graph
-from worlds.sws.graph.mask_cache_io import load_mask_cache, save_mask_cache
+from worlds.sws.graph.mask_cache import load_mask_cache, save_mask_cache
 from worlds.perception.geolocate import (
     TileFrame,
     project_mask_to_tile_cells_ortho,
@@ -1543,7 +1546,7 @@ def _compliant_parallel_sweep(
     # without re-feeding old stops (the per-stop idempotency guard on
     # ``advance_at_stop_reasoner_for_rid`` makes that a silent no-op anyway).
     # The judge's own counter at
-    # ``agentic._State.judge_extension_count`` is the hard cap:
+    # ``search_loop._State.judge_extension_count`` is the hard cap:
     # once it reaches ``cfg.judge_max_extensions`` the next call's
     # xgrammar schema swaps to ``submit_final_target`` only and the
     # loop exits via the commit branch. The post-loop forced-commit
@@ -2322,7 +2325,7 @@ def _build_provisional_rec(
             success_dist_m=cfg.success_radius_m,
         )
     else:
-        scores = score_episode(
+        scores = score_goal_prediction(
             pred_xy=binding_xy,
             target_xy=episode.target_xy,
             start_xy=episode.start_xy,

@@ -9,6 +9,8 @@ from worlds.sws.graph.mask_cache import (
     attach_mask_cache,
     build_mask_cache,
     get_mask_cache,
+    load_mask_cache,
+    save_mask_cache,
 )
 from worlds.sws.graph.model import (
     ObjectGraph,
@@ -41,6 +43,8 @@ __all__ = [
     "get_mask_cache",
     "get_prebake_evidence",
     "load_graph",
+    "load_mask_cache",
+    "save_mask_cache",
     "revoke_track_contribution",
     "save_graph",
     "upsert_detected",

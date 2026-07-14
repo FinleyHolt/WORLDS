@@ -33,7 +33,7 @@ stronger fit than UCMCTrack's:
 The one ByteTrack idea kept: confirm a track only after ``n_init``
 consecutive hits, to reject SAM single-frame false positives.
 
-Robot-agnostic: imports only numpy / scipy / ``perception.base``. No
+Robot-agnostic: imports only numpy / scipy / ``perception.detection``. No
 ROS, world-graph, worlds.search, or benchmark imports. Consumes
 ``DetectedObject.world_xy`` (the depth-projected world centroid — the
 world-plane position UCMCTrack associates on) and ``.label`` (a hard
@@ -51,7 +51,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from worlds.perception.base import DetectedObject
+from worlds.perception.detection import DetectedObject
 
 log = logging.getLogger(__name__)
 

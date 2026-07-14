@@ -129,7 +129,7 @@ stop. The four phases, defined once here:
   the stop, run SAM 3.1 on it, and paint the detections into the SWS graph as
   runtime nodes. Perception ALONE writes the graph.
 * **Phase B — Examiner fan-out.** The per-leaf multimodal Examiner
-  (`examiner_agent.py`, invoked from `agentic.py` via `score_one_candidate_vlm`)
+  (`examiner_agent.py`, invoked from `search_loop.py` via `score_one_candidate_vlm`)
   verifies each (object, predicate) once, returning Pass / Fail / Unknown + a
   confidence. It reuses the `GraderAgent` class (`grader_agent.py`) purely as its
   LLM tool-loop transport, with the system prompt overridden to
@@ -191,15 +191,15 @@ Every row is verified against the tree.
 | Cross-reasoner concept union | `worlds/search/reasoning/concept_union.py` |
 | Question forest → validated interfaces | `worlds/search/reasoning/validators.py` |
 | Plan-quality Grader (pre-flight, 5-level ordinal) | `worlds/search/reasoning/grader_agent.py`, gated via `compiler._phase_grade` |
-| Examiner (verifier / leaf scorer) | `worlds/search/reasoning/examiner_agent.py`, invoked from `agentic.py` via `score_one_candidate_vlm` (reuses the `GraderAgent` class as transport) |
+| Examiner (verifier / leaf scorer) | `worlds/search/reasoning/examiner_agent.py`, invoked from `search_loop.py` via `score_one_candidate_vlm` (reuses the `GraderAgent` class as transport) |
 | Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py` |
-| Judge (adjudicator) | `worlds/search/reasoning/judge.py`, entered via `SearchLoop.judge_tour_end` (`worlds/search/agentic.py`) |
+| Judge (adjudicator) | `worlds/search/reasoning/judge.py`, entered via `SearchLoop.judge_tour_end` (`worlds/search/search_loop.py`) |
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py` |
 | Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/` (`orthographic.py` for citynav_native, `dispatcher.py`) |
 | Open-path TSP stop ordering | `worlds/search/reasoning/tour_synth.py::shortest_hamiltonian_path` |
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |
 | 6-action contract + discrete executor | `worlds/bench/flight_model.py` + `worlds/bench/action_snap.py` |
-| citynav_native nadir crop | `worlds/perception/citynav_native/`, `worlds/perception/crop.py`, `geolocate.py` |
+| citynav_native nadir crop | `worlds/perception/citynav_native/`, `worlds/perception/observation.py`, `geolocate.py` |
 | SAM 3.1 runtime adapter | `worlds/perception/sam3_1_video_adapter.py` |
 | SAM 3.1 serving | `serving/sam/server.py` + `serving/sam/sam3_1_engine.py` |
 | Metrics (NE / SR / OSR; Anderson SPL under `spl_pos`, canonical `SPL` null) | `worlds/bench/eval.py` |
@@ -290,7 +290,7 @@ runs.
 * SAM 3.1: 1008×1008 input, score threshold 0.3, min area 32 px, max 64
   detections/step.
 * CP-SAT 5 s solver timeout.
-* Per-track attribution state machine (`worlds/search/agentic.py`): switch
+* Per-track attribution state machine (`worlds/search/search_loop.py`): switch
   margin δ = 0.2, streak length K = 3, EMA weight α = 0.7.
 * Model-input upscale: byte-faithful 224 crop → 1008 (Lanczos); the sensor
   stays 224 (no new ground information).
