@@ -58,7 +58,11 @@ SR / NE / OSR. A run needs three things, wherever you host them:
 
 - **An LLM endpoint** for the Reasoners, Examiner, and Judge: any
   OpenAI-compatible API (a hosted key, or self-served vLLM). Set `LLM_BASE_URL`
-  / `LLM_MODEL` / `LLM_API_KEY` in `.env` (`cp .env.example .env`).
+  / `LLM_MODEL` / `LLM_API_KEY` in `.env` (`cp .env.example .env`). The
+  validated model is **Qwen3.6-35B-A3B** (`qwen/qwen3.6-35b-a3b` on OpenRouter);
+  reproducing 45.28% needs it specifically. Any substitute must support
+  **vision, tool/function-calling, and structured (JSON-schema) output** — the
+  pipeline uses all three, so a vision-only model fails mid-run.
 - **A SAM 3.1 server** for perception: the one GPU component. Start it with
   `scripts/serve_sam.sh` and point `SAM_VIDEO_SERVER_URL` at it.
 - **Baked CityNav data.** `scripts/fetch_upstream.sh` prints the one-time

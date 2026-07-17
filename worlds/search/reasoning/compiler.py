@@ -1129,7 +1129,7 @@ class WorldsCompiler:
         self,
         model: str | None = None,
         vllm_url: str | None = None,
-        api_key: str = "EMPTY",
+        api_key: str | None = None,
         n_reasoners: int | None = None,
         workdir: Path | None = None,
         n_launch: int | None = None,
@@ -1140,6 +1140,9 @@ class WorldsCompiler:
     ) -> None:
         self.model, resolved_url, resolved_key = _resolve_vllm(model)
         self.vllm_url = vllm_url or resolved_url
+        # api_key defaults to None (not the "EMPTY" sentinel) so an unset arg
+        # falls back to the LLM_API_KEY resolved from the environment instead of
+        # masking it with a truthy placeholder.
         self.api_key = api_key or resolved_key
         self.n_reasoners = n_reasoners or int(os.environ.get("REASONER_COUNT", "5"))
         # Each stage launches ``n_launch`` reasoner workers and waits for

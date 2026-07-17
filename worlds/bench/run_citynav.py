@@ -3276,9 +3276,15 @@ def _build_compiler(cfg: RunConfig) -> WorldsCompiler:
     """
     _sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
     _sensor_description = _sensor.description if _sensor is not None else ""
-    if cfg.llm_model:
+    # A shell/.env LLM_MODEL is the wire id sent to the endpoint and wins over
+    # the yaml served-model-name, matching the setdefault (env-wins) contract
+    # every other knob uses (see _export_yaml_env) and the .env.example docs.
+    # The yaml llm_model is the fallback served-model-name for keyless
+    # self-hosted vLLM when LLM_MODEL is unset.
+    model = os.environ.get("LLM_MODEL") or cfg.llm_model
+    if model:
         return WorldsCompiler(
-            model=cfg.llm_model, sensor_description=_sensor_description
+            model=model, sensor_description=_sensor_description
         )
     return WorldsCompiler(sensor_description=_sensor_description)
 
