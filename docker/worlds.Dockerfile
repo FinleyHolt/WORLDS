@@ -1,0 +1,28 @@
+# The `worlds` env: the benchmark harness and the `worlds-bench` CLI. CPU only;
+# the one GPU component (SAM 3.1) is a separate service, see sam.Dockerfile.
+#
+#   docker build -f docker/worlds.Dockerfile -t worlds:latest .
+#
+# Data and .env live on the host and are mounted in, because the CityNav
+# sources are gated and cannot be redistributed in an image:
+#
+#   docker run --rm --network host \
+#     -v "$CITYNAV_ROOT":/data -v "$PWD/.env":/opt/worlds/.env:ro \
+#     -v "$PWD/tiles":/opt/worlds/tiles -v "$PWD/output":/opt/worlds/output \
+#     -e CITYNAV_ROOT=/data worlds:latest worlds-bench --check
+FROM mambaorg/micromamba:2.0.5-ubuntu22.04
+
+# environment.lock.yml is a fully pinned linux-64 solve; environment.yml is the
+# portable spec. Building from the lock is what makes this image reproducible.
+COPY --chown=$MAMBA_USER:$MAMBA_USER environment.lock.yml /tmp/env.yml
+RUN micromamba install -y -n base -f /tmp/env.yml && micromamba clean -afy
+
+COPY --chown=$MAMBA_USER:$MAMBA_USER . /opt/worlds
+WORKDIR /opt/worlds
+# Absolute interpreter path rather than the base image's MAMBA_DOCKERFILE_ACTIVATE
+# arg: that relies on a custom SHELL, which podman ignores under the OCI image
+# format, leaving `pip` off PATH. The entrypoint still activates at run time.
+RUN /opt/conda/bin/pip install -e . --no-deps
+
+ENTRYPOINT ["/usr/local/bin/_entrypoint.sh"]
+CMD ["worlds-bench", "--check"]

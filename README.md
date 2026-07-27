@@ -40,11 +40,17 @@ because their dependencies conflict.
 | --- | --- | --- |
 | `worlds` | the benchmark, and bake steps 2-3 | `micromamba create -y -f environment.yml` |
 | `worlds-sam` | SAM 3.1 perception (GPU) | see [`serving/sam/README.md`](serving/sam/README.md) |
-| `rasterize` | bake step 1 only (`pdal` is conda-forge-only) | `micromamba create -y -n rasterize -c conda-forge pdal python=3.10` then `micromamba run -n rasterize pip install rasterio pillow` |
+| `rasterize` | bake step 1 only (`pdal` is conda-forge-only) | `micromamba create -y -f scripts/rasterize-environment.yml` |
 
 `scripts/run_local.sh` expects `worlds` and `worlds-sam` on the box;
 `scripts/bake_data.sh` additionally needs `rasterize`, passed as
 `RASTERIZE_ENV`.
+
+Each env also has a `*.lock.yml` beside its `environment.yml`: a fully pinned
+linux-64 solve, for when you want the exact package set rather than whatever
+conda-forge resolves today. Create from the lock instead to use it. Or skip
+conda entirely and build the three images in [`docker/`](docker/README.md),
+which are built from those locks.
 
 The `facebook/sam3.1` weights are **gated**. Request access on the Hub and run
 `hf auth login` (or set `HF_TOKEN`) before the first SAM server start, or the
@@ -138,6 +144,7 @@ SR / NE / OSR.
 | `worlds/search/` | The reasoning engine: compiler, K Reasoners, Examiner, Judge, tour synthesis. |
 | `worlds/bench/` | The CityNav harness, per-episode runner, metrics, and the `worlds-bench` CLI. |
 | `serving/sam/` | The SAM 3.1 HTTP service (its own environment). |
+| [`docker/`](docker/README.md) | One image per environment, built from the pinned locks. |
 | `third_party/citynav` | The upstream CityNav benchmark (Lee et al., 2024), pinned. |
 
 ## Citation

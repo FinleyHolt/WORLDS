@@ -1,0 +1,106 @@
+# Container images
+
+One image per environment, mirroring the three conda envs rather than replacing
+them. Each builds from that env's pinned lock file, so a rebuild next year
+resolves the same packages as today's.
+
+| Image | Env it mirrors | Built from | GPU |
+| --- | --- | --- | --- |
+| `worlds` | `worlds` | `environment.lock.yml` | no |
+| `worlds-sam` | `worlds-sam` | `serving/sam/environment.lock.yml` | yes |
+| `worlds-rasterize` | `rasterize` | `scripts/rasterize.lock.yml` | no |
+
+Build from the repo root, not from this directory:
+
+```bash
+docker build -f docker/worlds.Dockerfile    -t worlds:latest .
+docker build -f docker/sam.Dockerfile       -t worlds-sam:latest .
+docker build -f docker/rasterize.Dockerfile -t worlds-rasterize:latest .
+```
+
+`podman build` works identically and is what these were verified with. Two
+podman notes, both learned the hard way: it stages image blobs in `TMPDIR`
+during commit, so `export TMPDIR=` somewhere with a few GB free before building
+the SAM image, and its rootless storage lives under `graphRoot` from
+`podman info`.
+
+## What is not in the images
+
+The CityNav sources and the gated `facebook/sam3.1` weights. Neither is
+redistributable, so both are mounted or downloaded at run time. The images
+carry software only.
+
+## Running
+
+Perception (GPU). The conda `pytorch-cuda` build ships its own CUDA runtime, so
+this needs the host driver and no CUDA base image:
+
+```bash
+docker run --rm --gpus all -p 8772:8772 \
+  -v ~/.cache/huggingface:/home/mambauser/.cache/huggingface \
+  -e HF_TOKEN worlds-sam:latest
+```
+
+Mount a warm Hub cache as above, or pass `HF_TOKEN` and let the first start
+download the gated weights.
+
+The benchmark, pointed at that server and at your data:
+
+```bash
+docker run --rm --network host --user $(id -u):$(id -g) \
+  -v "$CITYNAV_ROOT":/data:ro -v "$PWD/tiles":/tiles:ro \
+  -v "$PWD/output":/opt/worlds/output \
+  -e CITYNAV_ROOT=/data -e SEARCH_CITYNAV_TILES=/tiles \
+  -e SAM_VIDEO_SERVER_URL=http://127.0.0.1:8772 \
+  -e LLM_BASE_URL -e LLM_MODEL -e LLM_API_KEY \
+  worlds:latest worlds-bench --check
+```
+
+Swap `--user` for `--userns=keep-id` under rootless podman, see below.
+
+`--check` is the default command, so it runs with no arguments. Swap it for
+`worlds-bench --split test_unseen --limit 1` once the checks pass.
+
+Step 1 of the data bake, which is the only reason the `rasterize` env exists:
+
+```bash
+docker run --rm -v "$CITYNAV_ROOT":/data:z worlds-rasterize:latest \
+  python third_party/citynav/rasterize.py /data/raw_ply /data/data/rgbd_upstream
+```
+
+Then run steps 2 and 3 from the `worlds` image or the `worlds` env.
+
+## Writing results back to the host
+
+The images run as `mambauser` (uid 57439), which does not own your host
+directories, so a bare `docker run` cannot write `output/`. Add the flag your
+runtime needs:
+
+| Runtime | Flag |
+| --- | --- |
+| podman (rootless) | `--userns=keep-id` |
+| docker (rootful) | `--user $(id -u):$(id -g)` |
+
+Read-only mounts (`:ro` for the data and tiles) need neither. Under
+`--userns=keep-id` the written files land owned by a subuid rather than by you,
+which is normal for rootless podman and does not affect readability.
+
+## Do not bypass the entrypoint
+
+`--entrypoint` skips the micromamba activation that sets `PROJ_DATA`,
+`GDAL_DATA` and the rest. Geospatial calls then emit `pj_obj_create: Open of
+/opt/conda/share/proj failed` and silently lose their coordinate reference
+data. Pass a command instead of overriding the entrypoint.
+
+## Verified
+
+On a 4x L40S host, podman 5.8.1:
+
+- `worlds`: `worlds-bench --check` reports all four legs green against mounted
+  CityNav data, a live SAM 3.1 server, and a live vLLM endpoint.
+- `worlds-rasterize`: rasterizing `birmingham_block_0.ply` (336 MB) produces a
+  `.png` and `.tif` **byte-identical** (md5) to the rasters baked from the same
+  input in May, so the pinned pdal/rasterio stack is faithful to the original
+  bake.
+- `worlds-sam`: builds and serves `facebook/sam3.1`; `/health` reports
+  `device: cuda`, `dtype: bfloat16`.
