@@ -28,11 +28,13 @@ ENV PATH=/opt/conda/bin:$PATH
 # specific. An image is a fixed platform, so it can commit to one: this pins
 # the CUDA 12 build. Running episodes therefore needs a GPU passed in
 # (--gpus all); --check and the data bake still work without one.
-# nvidia-cuda-nvrtc-cu12 is explicit: the cupy-cuda12x wheel loads NVRTC at
-# runtime to JIT its elementwise kernels but does not depend on it, so without
-# this the import and the device count both succeed and the first real kernel
-# dies on "libnvrtc.so.12: cannot open shared object file".
-RUN pip install "cupy-cuda12x==13.6.0" "nvidia-cuda-nvrtc-cu12==12.9.86"
+# cupy from conda-forge rather than the pip wheel. The wheel loads NVRTC and
+# cuBLAS at runtime without declaring them, so a pip install leaves an import
+# that succeeds and kernels that fail; adding the nvidia-*-cu12 wheels then
+# scatters the libraries under site-packages/nvidia and cupy cannot auto-detect
+# a CUDA root. The conda-forge package pulls a coherent CUDA runtime, which is
+# what the rest of this image already uses.
+RUN micromamba install -y -n base -c conda-forge cupy && micromamba clean -afy
 
 COPY --chown=$MAMBA_USER:$MAMBA_USER . /opt/worlds
 WORKDIR /opt/worlds
