@@ -7,8 +7,9 @@
 #   scripts/run_local.sh --split test_unseen --workers 8
 #
 # Assumes two environments on this box (created per the READMEs): the `worlds`
-# env (this repo) and the `worlds-sam` env (serving/sam). Override the names or
-# the runner if yours differ:
+# env (this repo) and the `worlds-sam` env (serving/sam). A third env,
+# `rasterize`, is needed only to bake the data (scripts/bake_data.sh), not to
+# run. Override the names or the runner if yours differ:
 #
 #   ENV_RUN   how to run a command in a named env   (default: "micromamba run -n")
 #   WORLDS_ENV / SAM_ENV                              (default: worlds / worlds-sam)
