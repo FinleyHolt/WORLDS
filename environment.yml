@@ -4,8 +4,15 @@
 #   micromamba activate worlds
 #   pip install -e . --no-deps                # installs the `worlds-bench` CLI
 #
-# GPU is optional: the world-state mask ops fall back to numpy on CPU. For GPU
-# acceleration add cupy matching your CUDA:  micromamba install -c conda-forge cupy
+# cupy is NOT optional for running the benchmark, only for baking the data.
+# The bake's edge build falls back to an exact numpy matmul when cupy is absent
+# (worlds/sws/graph/builder.py), but the runtime detection merge does not: it
+# takes a device-resident view of the mask cache
+# (worlds/sws/graph/mask_cache.py), so an episode dies with
+# "No module named 'cupy'" partway through. Install it to match your CUDA:
+#   micromamba install -c conda-forge cupy      # or: pip install cupy-cuda12x
+# It is left out of the dependency list below because the right build depends
+# on your CUDA version. `worlds-bench --check` reports whether it is usable.
 name: worlds
 channels:
   - conda-forge

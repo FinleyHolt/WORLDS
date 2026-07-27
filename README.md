@@ -47,6 +47,18 @@ third because `pdal` is conda-forge-only and is not needed at run time.
 `scripts/bake_data.sh` additionally needs `rasterize`, passed as
 `RASTERIZE_ENV`.
 
+The `worlds` env also needs **cupy**, which is not in `environment.yml` because
+the right build depends on your CUDA version:
+
+```bash
+micromamba install -c conda-forge cupy      # or: pip install cupy-cuda12x
+```
+
+It is required to *run* the benchmark, not to bake the data. The bake falls
+back to numpy when cupy is absent; the runtime detection merge does not, so an
+episode without cupy fails partway through, after the LLM calls have been paid
+for. `worlds-bench --check` reports whether it is usable.
+
 Each env also has a `*.lock.yml` beside its `environment.yml`: a fully pinned
 linux-64 solve, for when you want the exact package set rather than whatever
 conda-forge resolves today. Create from the lock instead to use it. Or skip

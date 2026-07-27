@@ -140,6 +140,23 @@ def _check(config_path: str) -> int:
     except Exception as exc:  # noqa: BLE001
         rows.append(("data", False, str(exc)))
 
+    # cupy: required to run episodes, though not to bake. The runtime detection
+    # merge takes a device-resident view of the mask cache with no numpy path,
+    # so without cupy an episode dies partway through, after the LLM calls have
+    # already been paid for. Catch it here instead.
+    try:
+        import cupy  # noqa: F401
+
+        n_dev = cupy.cuda.runtime.getDeviceCount()
+        if n_dev < 1:
+            raise RuntimeError("cupy imported but reports no CUDA device")
+        rows.append(("cupy", True, f"{cupy.__version__}, {n_dev} CUDA device(s)"))
+    except Exception as exc:  # noqa: BLE001
+        rows.append(("cupy", False,
+                     f"{type(exc).__name__}: {exc}; episodes need cupy "
+                     "(the bake does not). Install the build matching your CUDA, "
+                     "e.g. `pip install cupy-cuda12x`."))
+
     # SAM: every replica must answer, since the runtime load-balances across them.
     for url in _endpoints():
         try:
