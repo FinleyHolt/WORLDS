@@ -55,8 +55,8 @@ it is `0.0` when the model never loaded.
 The benchmark, pointed at that server and at your data:
 
 ```bash
-docker run --rm --network host --user $(id -u):$(id -g) \
-  -v "$CITYNAV_ROOT":/data:ro -v "$PWD/tiles":/tiles:ro \
+docker run --rm --network host --gpus all --user $(id -u):$(id -g) \
+  -v "$CITYNAV_ROOT":/data:ro -v "$PWD/tiles":/tiles \
   -v "$PWD/output":/opt/worlds/output \
   -e CITYNAV_ROOT=/data -e SEARCH_CITYNAV_TILES=/tiles \
   -e SAM_VIDEO_SERVER_URL=http://127.0.0.1:8772 \
@@ -65,6 +65,17 @@ docker run --rm --network host --user $(id -u):$(id -g) \
 ```
 
 Swap `--user` for `--userns=keep-id` under rootless podman, see below.
+
+Two things that are easy to get wrong here:
+
+- **The benchmark image needs a GPU** (`--gpus all`, or `--device
+  nvidia.com/gpu=N` under podman). cupy is not optional for running episodes,
+  only for the bake. `--check` and the data bake run fine without one.
+- **The tiles mount must be writable**, not `:ro`. The classmap is built on
+  first use and cached next to the tiles as `<tile>_classmap.npz`. On a
+  read-only mount the episode still completes, but it logs `classmap install
+  failed` and silently falls back to a 2D matcher, which is not the path the
+  result was produced with. Only the data mount is safe to keep `:ro`.
 
 `--check` is the default command, so it runs with no arguments. Swap it for
 `worlds-bench --split test_unseen --limit 1` once the checks pass.
@@ -104,8 +115,11 @@ data. Pass a command instead of overriding the entrypoint.
 
 On a 4x L40S host, podman 5.8.1:
 
-- `worlds`: `worlds-bench --check` reports all four legs green against mounted
-  CityNav data, a live SAM 3.1 server, and a live vLLM endpoint.
+- `worlds`: a full `worlds-bench --split test_unseen --limit 1` completed in
+  292 s against CityNav data baked by this repo, the `worlds-sam` image, and a
+  vLLM endpoint serving Qwen3.6-35B-A3B. It wrote `predictions.jsonl` and
+  `summary.json` and exited 0 (n=1, NE 29.18, OSR 1.0, SR 0.0; a single episode
+  is 0 or 1, see the README). `--check` reports all five legs green.
 - `worlds-rasterize`: rasterizing `birmingham_block_0.ply` (336 MB) produces a
   `.png` and `.tif` **byte-identical** (md5) to the rasters baked from the same
   input in May, so the pinned pdal/rasterio stack is faithful to the original
