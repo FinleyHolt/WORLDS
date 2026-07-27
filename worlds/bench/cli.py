@@ -90,6 +90,113 @@ def _wtask(item: tuple) -> tuple[dict | None, bool]:
     return metrics, failed_oom
 
 
+def _check(config_path: str) -> int:
+    """Probe every leg a run needs and report which one is broken.
+
+    A run needs config + data + SAM + an LLM endpoint, but only the data is
+    hard-checked up front (``assert_available``), and that check deliberately
+    skips the baked artifacts. A wrong ``SAM_VIDEO_SERVER_URL``, a missing API
+    key, or a skipped bake step therefore surface minutes later from inside an
+    episode, where the traceback names neither the cause nor the fix. This
+    exits non-zero on the first thing a reproducer would have to fix, and costs
+    one LLM token.
+    """
+    import logging
+
+    import httpx
+
+    from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, TILES_DIR
+    from worlds.perception.sam3_1_video_adapter import _endpoints
+
+    # The probes below are the output; httpx's per-request INFO lines
+    # interleave with the report and read like part of it.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    rows: list[tuple[str, bool, str]] = []
+
+    # Config first: loading it exports the YAML knobs the rest read from env.
+    cfg = None
+    try:
+        cfg = _load_config(config_path)
+        rows.append(("config", True, config_path))
+    except Exception as exc:  # noqa: BLE001
+        rows.append(("config", False, f"{type(exc).__name__}: {exc}"))
+
+    # Data: the splits assert_available covers, then the two baked artifacts it
+    # deliberately does not (a skipped bake is the failure that surfaces late).
+    try:
+        assert_available()
+        if not any(TILES_DIR.glob("*_graph.npz")):
+            raise FileNotFoundError(
+                f"no *_graph.npz under {TILES_DIR}; run scripts/bake_data.sh "
+                "(step 3), or point SEARCH_CITYNAV_TILES at your bake"
+            )
+        if not any(CITYNAV_NATIVE_RGBD_DIR.glob("*.png")):
+            raise FileNotFoundError(
+                f"no rasters under {CITYNAV_NATIVE_RGBD_DIR}; run "
+                "scripts/bake_data.sh (step 1, needs the rasterize env)"
+            )
+        rows.append(("data", True, str(TILES_DIR)))
+    except Exception as exc:  # noqa: BLE001
+        rows.append(("data", False, str(exc)))
+
+    # SAM: every replica must answer, since the runtime load-balances across them.
+    for url in _endpoints():
+        try:
+            r = httpx.get(f"{url}/health", timeout=10.0)
+            r.raise_for_status()
+            rows.append(("sam", True, f"{url} -> {r.json().get('model_id', '?')}"))
+        except Exception as exc:  # noqa: BLE001
+            rows.append(("sam", False, f"{url}: {type(exc).__name__}: {exc}"))
+
+    # LLM: a bounded 1-token completion. Reports the model actually sent on the
+    # wire, since a shell/.env LLM_MODEL overrides the config's llm_model and
+    # silently reproducing against the wrong model is the costly failure here.
+    base = os.environ.get("LLM_BASE_URL", "")
+    model = os.environ.get("LLM_MODEL") or (getattr(cfg, "llm_model", None) or "")
+    key = os.environ.get("LLM_API_KEY", "")
+    if not base:
+        rows.append(("llm", False, "LLM_BASE_URL unset; cp .env.example .env"))
+    elif not model:
+        rows.append(("llm", False, "no model: set LLM_MODEL or the config's llm_model"))
+    else:
+        for ep in [u.strip() for u in base.split(",") if u.strip()]:
+            headers = {"Content-Type": "application/json"}
+            if key and key != "EMPTY":
+                headers["Authorization"] = f"Bearer {key}"
+            try:
+                r = httpx.post(
+                    ep.rstrip("/") + "/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": model,
+                        "messages": [{"role": "user", "content": "ping"}],
+                        "max_tokens": 1,
+                    },
+                    timeout=60.0,
+                )
+                r.raise_for_status()
+                rows.append(("llm", True, f"{ep} -> {model}"))
+            except Exception as exc:  # noqa: BLE001
+                detail = f"{type(exc).__name__}: {exc}"
+                if isinstance(exc, httpx.HTTPStatusError):
+                    detail = f"HTTP {exc.response.status_code}: {exc.response.text[:200]}"
+                rows.append(("llm", False, f"{ep} ({model}) {detail}"))
+
+    width = max(len(name) for name, _, _ in rows)
+    for name, ok, detail in rows:
+        head, *rest = detail.splitlines() or [""]
+        print(f"  {'OK  ' if ok else 'FAIL'}  {name:{width}s}  {head}")
+        for line in rest:  # keep the recipe-bearing errors readable
+            print(f"  {'':4}  {'':{width}s}  {line}")
+    failed = [name for name, ok, _ in rows if not ok]
+    if failed:
+        print(f"\n{len(failed)} check(s) failed: {', '.join(sorted(set(failed)))}")
+        return 1
+    print("\nAll checks passed. `worlds-bench --limit 1` verifies an episode end to end.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="worlds-bench", description="Run the WORLDS CityNav benchmark."
@@ -102,7 +209,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=1,
                    help="Parallel worker processes (default 1 = serial).")
     p.add_argument("--out-dir", default="output/citynav", help="Output directory.")
+    p.add_argument("--check", action="store_true",
+                   help="Probe config/data/SAM/LLM and exit; run this first.")
     args = p.parse_args(argv)
+
+    if args.check:
+        return _check(args.config)
 
     assert_available()  # loud, recipe-bearing error when the data isn't fetched
     indexed = _select(list(enumerate(load_split(split_path(args.split)))), args.sample, args.limit)

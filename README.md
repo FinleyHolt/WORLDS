@@ -86,6 +86,19 @@ without them, so set them up in this order.
    authenticate for the gated weights, then start it with
    `scripts/serve_sam.sh` and point `SAM_VIDEO_SERVER_URL` at it.
 
+Then confirm all four before spending a run:
+
+```bash
+worlds-bench --check
+```
+
+It probes the config, the baked data, every SAM replica, and the LLM endpoint,
+prints one line each, and exits non-zero on the first thing you would have to
+fix. The LLM probe reports the model id actually sent on the wire, which is
+worth reading: a shell or `.env` `LLM_MODEL` overrides the config's
+`llm_model`, so this is where you catch a run that would have silently used the
+wrong model.
+
 ## Running the benchmark
 
 ```bash
