@@ -26,24 +26,80 @@ paper-concept → code, configuration) lives in
 
 ```bash
 git clone --recursive https://github.com/FinleyHolt/WORLDS.git && cd WORLDS
-micromamba create -f environment.yml && micromamba activate worlds
+micromamba create -y -f environment.yml && micromamba activate worlds
 pip install -e . --no-deps            # installs the `worlds-bench` CLI
 ```
 
 `--recursive` pulls the pinned CityNav submodule (`third_party/citynav`).
 
-Perception runs in a **second, dedicated environment** (the GPU stack is kept out
-of the `worlds` env). Create it once per
-[`serving/sam/README.md`](serving/sam/README.md): `worlds-sam`, plus the FAIR
-`sam3` package and gated `facebook/sam3.1` weights. `scripts/run_local.sh`
-expects both environments (`worlds` and `worlds-sam`) on the box.
+Reproducing the result takes **three** environments. Only `worlds` is needed to
+install the CLI; the GPU stack and the point-cloud rasterizer are kept out of it
+because their dependencies conflict.
+
+| Env | Needed for | Create it with |
+| --- | --- | --- |
+| `worlds` | the benchmark, and bake steps 2-3 | `micromamba create -y -f environment.yml` |
+| `worlds-sam` | SAM 3.1 perception (GPU) | see [`serving/sam/README.md`](serving/sam/README.md) |
+| `rasterize` | bake step 1 only (`pdal` is conda-forge-only) | `micromamba create -y -n rasterize -c conda-forge pdal python=3.10` then `micromamba run -n rasterize pip install rasterio pillow` |
+
+`scripts/run_local.sh` expects `worlds` and `worlds-sam` on the box;
+`scripts/bake_data.sh` additionally needs `rasterize`, passed as
+`RASTERIZE_ENV`.
+
+The `facebook/sam3.1` weights are **gated**. Request access on the Hub and run
+`hf auth login` (or set `HF_TOKEN`) before the first SAM server start, or the
+checkpoint download 401s.
+
+## Before the first run
+
+A run needs three things, wherever you host them. `worlds-bench` errors out
+without them, so set them up in this order.
+
+1. **CityNav data. Budget the most time here.** Nothing is auto-downloaded.
+   `scripts/fetch_upstream.sh` scaffolds the tree and prints a manifest of three
+   separate sources you fetch by hand (CityNav splits, CityRefer
+   `objects.json`, SensatUrban block PLYs). SensatUrban is **registration-gated
+   behind a request form**: access is granted by a human, on their schedule, so
+   submit that request before anything else. Once the files are in place, bake
+   them:
+
+   ```bash
+   scripts/fetch_upstream.sh    # prints the manifest; downloads nothing
+   # ...fetch the three sources by hand into $CITYNAV_ROOT...
+   RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
+   ```
+
+   Step 1 of the bake runs upstream's PDAL rasterizer, which is why
+   `RASTERIZE_ENV` must point at the `rasterize` env's python; steps 2-3 run in
+   `worlds`.
+
+2. **An LLM endpoint** for the Reasoners, Examiner, and Judge: any
+   OpenAI-compatible API (a hosted key, or self-served vLLM). Set `LLM_BASE_URL`
+   / `LLM_MODEL` / `LLM_API_KEY` in `.env` (`cp .env.example .env`). The
+   validated model is **Qwen3.6-35B-A3B** (`qwen/qwen3.6-35b-a3b` on OpenRouter);
+   reproducing 45.28% needs it specifically. Any substitute must support
+   **vision, tool/function-calling, and structured (JSON-schema) output** — the
+   pipeline uses all three, so a vision-only model fails mid-run.
+
+3. **A SAM 3.1 server** for perception: the one GPU component. Set the
+   `worlds-sam` env up per [`serving/sam/README.md`](serving/sam/README.md),
+   authenticate for the gated weights, then start it with
+   `scripts/serve_sam.sh` and point `SAM_VIDEO_SERVER_URL` at it.
 
 ## Running the benchmark
 
 ```bash
-worlds-bench --split test_unseen --limit 1     # one episode, end to end
+worlds-bench --split test_unseen --limit 1     # smoke test: plumbing only
 worlds-bench --split test_unseen --workers 8   # the full 5,311-episode split
 ```
+
+Run `--limit 1` first to verify the install: it exercises data, SAM, and the LLM
+end to end. Read it as a plumbing check only. SR over one episode is 0.0 or 1.0,
+and every reasoning call samples at `temperature=1.0`
+(`worlds/llm/sampling.py`), so the same episode legitimately flips between runs.
+Any run that completes and prints metrics has proven the install, `SR 0.0`
+included. The 45.28% figure is the mean over all 5,311 `test_unseen` episodes
+and only reproduces on the full split.
 
 On a single GPU box, `scripts/run_local.sh` runs the whole thing with one
 command; it starts the SAM server, points the run at it, and stops it on exit.
@@ -54,23 +110,10 @@ scripts/run_local.sh --split test_unseen --limit 1
 ```
 
 Each run writes `output/citynav/{predictions.jsonl,summary.json}` and prints
-SR / NE / OSR. A run needs three things, wherever you host them:
-
-- **An LLM endpoint** for the Reasoners, Examiner, and Judge: any
-  OpenAI-compatible API (a hosted key, or self-served vLLM). Set `LLM_BASE_URL`
-  / `LLM_MODEL` / `LLM_API_KEY` in `.env` (`cp .env.example .env`). The
-  validated model is **Qwen3.6-35B-A3B** (`qwen/qwen3.6-35b-a3b` on OpenRouter);
-  reproducing 45.28% needs it specifically. Any substitute must support
-  **vision, tool/function-calling, and structured (JSON-schema) output** — the
-  pipeline uses all three, so a vision-only model fails mid-run.
-- **A SAM 3.1 server** for perception: the one GPU component. Start it with
-  `scripts/serve_sam.sh` and point `SAM_VIDEO_SERVER_URL` at it.
-- **Baked CityNav data.** `scripts/fetch_upstream.sh` prints the one-time
-  download manifest; `scripts/bake_data.sh` builds the tiles and SWS graphs.
+SR / NE / OSR.
 
 `configs/citynav.yaml` is the exact configuration behind the 45.28% number. See
-[`worlds/README.md`](worlds/README.md) for the full two-environment setup and
-the paper's frozen hyper-parameters.
+[`worlds/README.md`](worlds/README.md) for the paper's frozen hyper-parameters.
 
 ## Repository layout
 
