@@ -9,7 +9,7 @@ runs.
 ## One-time setup (GPU box)
 
 ```bash
-micromamba create -f serving/sam/environment.yml
+micromamba create -y -f serving/sam/environment.yml
 micromamba activate worlds-sam
 
 # FAIR SAM 3 package (not on conda/pip indexes) (it serves the
@@ -19,6 +19,11 @@ pip install "git+https://github.com/facebookresearch/sam3.git"
 # facebook/sam3.1 weights are gated; authenticate once:
 hf auth login            # or: export HF_TOKEN=...
 ```
+
+That is the whole install. `sam3` does not declare its runtime dependencies, so
+`serving/sam/environment.yml` carries them (`setuptools<81` for `pkg_resources`,
+`einops`, `pycocotools`, `psutil`); if the server still reports a missing module,
+that is a gap in the yml rather than a step you are expected to fix by hand.
 
 No `pip install` of the `worlds` package is needed here: the server is always
 launched from the repo root (`scripts/serve_sam.sh` cd's there), so

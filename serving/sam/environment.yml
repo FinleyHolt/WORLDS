@@ -21,3 +21,10 @@ dependencies:
   - pydantic>=2
   - python-dotenv
   - huggingface_hub
+  # Runtime deps of the FAIR `sam3` package installed per README.md. sam3 does
+  # not declare them, so without these the server imports fail one at a time.
+  # It also imports `pkg_resources`, which setuptools >=81 no longer ships.
+  - setuptools<81
+  - einops
+  - pycocotools
+  - psutil
