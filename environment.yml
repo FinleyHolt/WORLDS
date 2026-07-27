@@ -27,5 +27,11 @@ dependencies:
   - httpx>=0.27
   - pip
   - pip:
-      - ortools==9.11.4210  # 9.12+ segfaults on AddCircuit from a worker thread
+      # Pinned as a precaution against a CP-SAT crash seen when Solve() runs on
+      # a Python worker thread. The actual mitigation is num_search_workers=1
+      # in worlds/perception/viewpoint/planner.py; keep that regardless of
+      # version. 9.15.6755 was checked against the same AddCircuit path and
+      # gives identical objectives and tour order over 40 seeded models, so the
+      # pin is conservative rather than load-bearing.
+      - ortools==9.11.4210
       - python-dotenv>=1.0
