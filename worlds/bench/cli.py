@@ -150,7 +150,15 @@ def _check(config_path: str) -> int:
         n_dev = cupy.cuda.runtime.getDeviceCount()
         if n_dev < 1:
             raise RuntimeError("cupy imported but reports no CUDA device")
-        rows.append(("cupy", True, f"{cupy.__version__}, {n_dev} CUDA device(s)"))
+        # Actually compute. Importing cupy and counting devices both succeed on
+        # an install whose CUDA libraries are incomplete (a missing libnvrtc.so
+        # only surfaces when a kernel is built), which would make this check
+        # pass and the run fail anyway. Exercise both paths the merge uses:
+        # elementwise, which JITs via NVRTC, and matmul, which needs cuBLAS.
+        _a = cupy.arange(4, dtype=cupy.uint8).reshape(2, 2)
+        if int((_a + 1).sum()) != 10 or int((_a @ _a.T).sum()) != 20:
+            raise RuntimeError("cupy returned wrong results for a trivial kernel")
+        rows.append(("cupy", True, f"{cupy.__version__}, {n_dev} CUDA device(s), kernels OK"))
     except Exception as exc:  # noqa: BLE001
         rows.append(("cupy", False,
                      f"{type(exc).__name__}: {exc}; episodes need cupy "

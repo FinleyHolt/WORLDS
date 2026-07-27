@@ -23,6 +23,17 @@ RUN micromamba install -y -n base -f /tmp/env.yml && micromamba clean -afy
 # system python. The entrypoint still handles activation at run time.
 ENV PATH=/opt/conda/bin:$PATH
 
+# cupy is required to run episodes (the runtime detection merge has no numpy
+# path) and is kept out of environment.yml because the right build is CUDA
+# specific. An image is a fixed platform, so it can commit to one: this pins
+# the CUDA 12 build. Running episodes therefore needs a GPU passed in
+# (--gpus all); --check and the data bake still work without one.
+# nvidia-cuda-nvrtc-cu12 is explicit: the cupy-cuda12x wheel loads NVRTC at
+# runtime to JIT its elementwise kernels but does not depend on it, so without
+# this the import and the device count both succeed and the first real kernel
+# dies on "libnvrtc.so.12: cannot open shared object file".
+RUN pip install "cupy-cuda12x==13.6.0" "nvidia-cuda-nvrtc-cu12==12.9.86"
+
 COPY --chown=$MAMBA_USER:$MAMBA_USER . /opt/worlds
 WORKDIR /opt/worlds
 RUN pip install -e . --no-deps
