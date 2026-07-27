@@ -283,6 +283,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {key:10s} {summary[key]}")
     print(f"  predictions: {preds_path}")
     print(f"  summary:     {out_dir / 'summary.json'}")
+    if total and not per_episode:
+        # Every episode failed. Without this the run prints n=0, writes a
+        # summary of nothing, and exits 0, which reads as success. The usual
+        # cause is data the harness can open but cannot use: tiles baked by a
+        # different pipeline, or a partial bake.
+        print(f"\nERROR: all {total} episode(s) failed; no metrics were produced.\n"
+              "       Check the traceback above. If it names a missing key in a\n"
+              "       tile archive, the tiles under SEARCH_CITYNAV_TILES were not\n"
+              "       baked by this repo's scripts/bake_data.sh.")
+        return 1
     return 0
 
 
