@@ -28,3 +28,7 @@ dependencies:
   - einops
   - pycocotools
   - psutil
+  # The documented install pulls sam3 from a git URL, so pip needs a git
+  # binary. Present on a typical workstation, absent from a clean env or a
+  # container, where it fails at the one step README.md tells you to run.
+  - git

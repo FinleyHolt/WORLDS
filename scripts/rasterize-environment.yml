@@ -1,0 +1,18 @@
+# Environment for step 1 of the data bake (scripts/bake_data.sh), which runs
+# upstream's PDAL/GDAL rasterizer over the SensatUrban PLYs. It is separate
+# from the `worlds` env because pdal is conda-forge-only and is not a runtime
+# dependency of the benchmark.
+#
+#   micromamba create -y -f scripts/rasterize-environment.yml
+#   RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
+#
+# python 3.10 matches upstream's own scripts/rasterize.sh.
+name: rasterize
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pdal
+  - python-pdal
+  - rasterio
+  - pillow
