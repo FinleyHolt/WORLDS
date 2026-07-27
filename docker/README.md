@@ -37,12 +37,20 @@ this needs the host driver and no CUDA base image:
 
 ```bash
 docker run --rm --gpus all -p 8772:8772 \
-  -v ~/.cache/huggingface:/home/mambauser/.cache/huggingface \
-  -e HF_TOKEN worlds-sam:latest
+  -e HF_HOME=/hf -v ~/.cache/huggingface/hub:/hf/hub:ro \
+  worlds-sam:latest
 ```
 
-Mount a warm Hub cache as above, or pass `HF_TOKEN` and let the first start
-download the gated weights.
+That reuses a warm Hub cache. To let the container download the gated weights
+itself instead, drop the mount and pass `-e HF_TOKEN`.
+
+Mount the `hub` subdirectory, not the whole `~/.cache/huggingface`. The cache
+root also holds `token`, written mode 600 for your user, which the container
+user cannot read; `huggingface_hub` then raises `PermissionError` rather than
+falling back to anonymous access. `/health` still returns `ok` when that
+happens, because the checkpoint loads lazily, so the failure does not appear
+until the first `/segment` returns 500. Check `torch_allocated_gb` in `/health`:
+it is `0.0` when the model never loaded.
 
 The benchmark, pointed at that server and at your data:
 
@@ -102,5 +110,8 @@ On a 4x L40S host, podman 5.8.1:
   `.png` and `.tif` **byte-identical** (md5) to the rasters baked from the same
   input in May, so the pinned pdal/rasterio stack is faithful to the original
   bake.
-- `worlds-sam`: builds and serves `facebook/sam3.1`; `/health` reports
-  `device: cuda`, `dtype: bfloat16`.
+- `worlds-sam`: serves `facebook/sam3.1` on GPU (`device: cuda`, `dtype:
+  bfloat16`, `torch_allocated_gb: 3.3` once warm). A `/segment` call over a
+  1024x1024 crop of a baked CityNav raster returned 33 detections, the highest
+  scoring one `building` at 0.801 with a packed mask. `/health` alone is not
+  sufficient evidence here, for the lazy-load reason described above.

@@ -17,12 +17,15 @@ FROM mambaorg/micromamba:2.0.5-ubuntu22.04
 COPY --chown=$MAMBA_USER:$MAMBA_USER environment.lock.yml /tmp/env.yml
 RUN micromamba install -y -n base -f /tmp/env.yml && micromamba clean -afy
 
+# Put the env on PATH for the build. The base image's MAMBA_DOCKERFILE_ACTIVATE
+# arg would do this via a custom SHELL, which podman ignores under the OCI image
+# format; the env then appears empty and every RUN below silently uses the
+# system python. The entrypoint still handles activation at run time.
+ENV PATH=/opt/conda/bin:$PATH
+
 COPY --chown=$MAMBA_USER:$MAMBA_USER . /opt/worlds
 WORKDIR /opt/worlds
-# Absolute interpreter path rather than the base image's MAMBA_DOCKERFILE_ACTIVATE
-# arg: that relies on a custom SHELL, which podman ignores under the OCI image
-# format, leaving `pip` off PATH. The entrypoint still activates at run time.
-RUN /opt/conda/bin/pip install -e . --no-deps
+RUN pip install -e . --no-deps
 
 ENTRYPOINT ["/usr/local/bin/_entrypoint.sh"]
 CMD ["worlds-bench", "--check"]

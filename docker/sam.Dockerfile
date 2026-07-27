@@ -15,17 +15,21 @@ FROM mambaorg/micromamba:2.0.5-ubuntu22.04
 COPY --chown=$MAMBA_USER:$MAMBA_USER serving/sam/environment.lock.yml /tmp/env.yml
 RUN micromamba install -y -n base -f /tmp/env.yml && micromamba clean -afy
 
-# Absolute interpreter path rather than the base image's MAMBA_DOCKERFILE_ACTIVATE
-# arg: that relies on a custom SHELL, which podman ignores under the OCI image
-# format, leaving `pip` off PATH. The entrypoint still activates at run time.
-#
+# Put the env on PATH for the build. The base image's MAMBA_DOCKERFILE_ACTIVATE
+# arg would do this via a custom SHELL, which podman ignores under the OCI image
+# format; the env then appears empty and every RUN below silently uses the
+# system python. An absolute path to pip is not enough on its own, because pip
+# shells out to `git` by PATH to resolve the URL below. The entrypoint still
+# handles activation at run time.
+ENV PATH=/opt/conda/bin:$PATH
+
 # The FAIR sam3 package is not on any index, so it comes from git. Pinned by
 # sha: an unpinned branch install would make this image build differently over
 # time, which is the thing the lock files exist to prevent. This is the
 # revision the image was verified against, which is not a claim about the
 # revision the paper used.
 ARG SAM3_REV=46957e47805eaa273f4aa7bbbd25a88bca9108ce
-RUN /opt/conda/bin/pip install "git+https://github.com/facebookresearch/sam3.git@${SAM3_REV}"
+RUN pip install "git+https://github.com/facebookresearch/sam3.git@${SAM3_REV}"
 
 COPY --chown=$MAMBA_USER:$MAMBA_USER serving /opt/worlds/serving
 COPY --chown=$MAMBA_USER:$MAMBA_USER scripts /opt/worlds/scripts

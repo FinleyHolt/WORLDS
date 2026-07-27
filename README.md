@@ -33,8 +33,9 @@ pip install -e . --no-deps            # installs the `worlds-bench` CLI
 `--recursive` pulls the pinned CityNav submodule (`third_party/citynav`).
 
 Reproducing the result takes **three** environments. Only `worlds` is needed to
-install the CLI; the GPU stack and the point-cloud rasterizer are kept out of it
-because their dependencies conflict.
+install the CLI. The GPU stack lives in its own env so the benchmark host stays
+CPU-only and perception can run on a different box; the rasterizer lives in a
+third because `pdal` is conda-forge-only and is not needed at run time.
 
 | Env | Needed for | Create it with |
 | --- | --- | --- |
