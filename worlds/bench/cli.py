@@ -270,7 +270,13 @@ def main(argv: list[str] | None = None) -> int:
         # clear stale shards from a prior run in this out-dir
         for f in glob.glob(str(out_dir / "pred_shard_*.jsonl")):
             os.remove(f)
-        ctx = mp.get_context("fork")
+        # spawn, not fork: a CUDA context cannot survive fork(), and the
+        # runtime detection merge is CUDA-only, so forked workers die on
+        # "cudaErrorInitializationError: initialization error" at the first
+        # merge. Every worker builds its own compiler in _winit anyway, so
+        # there is no inherited state worth keeping; spawn only costs a
+        # re-import per worker at startup.
+        ctx = mp.get_context("spawn")
         tasks = [(orig_idx, row, total) for orig_idx, row in indexed]
         done = 0
         with ctx.Pool(processes=args.workers, initializer=_winit,
