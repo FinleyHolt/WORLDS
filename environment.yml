@@ -4,15 +4,18 @@
 #   micromamba activate worlds
 #   pip install -e . --no-deps                # installs the `worlds-bench` CLI
 #
-# cupy is NOT optional for running the benchmark, only for baking the data.
-# The bake's edge build falls back to an exact numpy matmul when cupy is absent
-# (worlds/sws/graph/builder.py), but the runtime detection merge does not: it
-# takes a device-resident view of the mask cache
-# (worlds/sws/graph/mask_cache.py), so an episode dies with
-# "No module named 'cupy'" partway through. Install it to match your CUDA:
-#   micromamba install -c conda-forge cupy      # or: pip install cupy-cuda12x
-# It is left out of the dependency list below because the right build depends
-# on your CUDA version. `worlds-bench --check` reports whether it is usable.
+# cupy is in the list below because running the benchmark requires it, so a
+# fresh clone should get a runnable env from one command. The bake's edge build
+# falls back to an exact numpy matmul without it (worlds/sws/graph/builder.py),
+# but the runtime detection merge does not: it takes a device-resident view of
+# the mask cache (worlds/sws/graph/mask_cache.py), so an episode without cupy
+# dies partway through, after the LLM calls have been paid for.
+#
+# The conda-forge build pulls its own CUDA runtime, so it resolves without a
+# system CUDA install and does not need matching to your toolkit. It still
+# needs an NVIDIA driver at run time; on a machine with no GPU the env installs
+# and bakes fine, and only episodes fail. `worlds-bench --check` runs a real
+# kernel and reports whether it is usable.
 name: worlds
 channels:
   - conda-forge
@@ -32,6 +35,7 @@ dependencies:
   - requests>=2.31
   - urllib3>=2
   - httpx>=0.27
+  - cupy>=13  # required to run episodes; see the note above
   - pip
   - pip:
       # Pinned as a precaution against a CP-SAT crash seen when Solve() runs on
