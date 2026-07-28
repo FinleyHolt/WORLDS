@@ -52,7 +52,8 @@ on the SAM box: the runtime detection merge is CUDA-only. `cupy` is in
 `environment.yml` and pulls its own CUDA runtime, so no separate install or
 toolkit matching is needed. Baking the data does not need a GPU.
 
-Each env also has a `*.lock.yml` beside its `environment.yml`: a fully pinned
+Each env also has a lock file beside its `environment.yml` (`*.lock.yml`, and
+`serving/sam/environment.lock.txt` for the SAM env): a fully pinned
 linux-64 solve, for when you want the exact package set rather than whatever
 conda-forge resolves today. Create from the lock instead to use it. Or skip
 conda entirely and build the three images in [`docker/`](docker/README.md),

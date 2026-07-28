@@ -12,8 +12,8 @@
 # them.
 FROM mambaorg/micromamba:2.0.5-ubuntu22.04
 
-COPY --chown=$MAMBA_USER:$MAMBA_USER serving/sam/environment.lock.yml /tmp/env.yml
-RUN micromamba install -y -n base -f /tmp/env.yml && micromamba clean -afy
+COPY --chown=$MAMBA_USER:$MAMBA_USER serving/sam/environment.lock.txt /tmp/env.txt
+RUN micromamba install -y -n base --file /tmp/env.txt && micromamba clean -afy
 
 # Put the env on PATH for the build. The base image's MAMBA_DOCKERFILE_ACTIVATE
 # arg would do this via a custom SHELL, which podman ignores under the OCI image

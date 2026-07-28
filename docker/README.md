@@ -7,7 +7,7 @@ resolves the same packages as today's.
 | Image | Env it mirrors | Built from | GPU |
 | --- | --- | --- | --- |
 | `worlds` | `worlds` | `environment.lock.yml` | no |
-| `worlds-sam` | `worlds-sam` | `serving/sam/environment.lock.yml` | yes |
+| `worlds-sam` | `worlds-sam` | `serving/sam/environment.lock.txt` | yes |
 | `worlds-rasterize` | `rasterize` | `scripts/rasterize.lock.yml` | no |
 
 Build from the repo root, not from this directory:
