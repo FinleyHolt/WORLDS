@@ -218,8 +218,18 @@ def _prewarm() -> None:
     canonical concept set, which loads the checkpoint and caches the
     vision-encoder / text-encoder / DETR-decoder / mask-decoder kernels.
 
-    Skipped when ``SAM_PREWARM=0``. Errors are logged and swallowed;
-    failure to prewarm should not block the server's readiness."""
+    Skipped when ``SAM_PREWARM=0``.
+
+    A prewarm failure is FATAL. It runs one forward against a black frame
+    at startup with nothing else on the GPU, so there is no transient
+    condition it can legitimately hit: if it fails, the install cannot
+    segment at all (missing engine module, missing checkpoint, wrong
+    CUDA build). Swallowing it is worse than crashing, because
+    ``/health`` does not exercise the engine -- the server would report
+    ready, ``worlds-bench`` would run to completion, every ``/segment``
+    would raise, and the benchmark would report a plausible-looking SR
+    with perception dead and no error anywhere the user can see. Fail
+    here instead, where the message names the cause."""
     if os.environ.get("SAM_PREWARM", "1") == "0":
         log.info("prewarm: skipped (SAM_PREWARM=0)")
         return
@@ -249,7 +259,13 @@ def _prewarm() -> None:
             len(warm_concepts),
         )
     except Exception as exc:
-        log.warning("prewarm: failed (%s); continuing without warmup", exc)
+        raise RuntimeError(
+            f"SAM 3.1 prewarm failed: {exc}. This install cannot segment; "
+            f"refusing to serve rather than return zero detections for "
+            f"every frame. Check the serving env (serving/sam/environment.yml), "
+            f"HF_TOKEN for the gated facebook/sam3.1 weights, and the CUDA "
+            f"build. Set SAM_PREWARM=0 only if you know the engine works."
+        ) from exc
 
 
 @app.get("/health")
