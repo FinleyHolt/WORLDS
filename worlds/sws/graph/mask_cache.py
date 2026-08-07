@@ -20,8 +20,8 @@ import os
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import binary_dilation
 
+from worlds.sws.graph.cell_index import CellIndex
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 log = logging.getLogger("mask_cache")
@@ -72,26 +72,28 @@ def dilate_masks_batch_g(masks_u8_3d: np.ndarray):
 
 
 class MaskCache:
-    """Holds rasterized cell masks for every node in an ``ObjectGraph``.
+    """Holds the occupied cells of every node in an ``ObjectGraph``.
 
-    The cache owns three aligned arrays indexed by node insertion order:
+    State is indexed by node insertion order:
 
-    * ``_M``   : (N, H*W) uint8 boolean masks (flattened).
-    * ``_Md``  : (N, H*W) uint8 boolean 1-cell-dilated masks (flattened).
+    * ``_cell_index`` : a :class:`CellIndex` holding each node's occupied
+      cells plus a bucket index over the grid.
     * ``centroids`` : (N, 2) float32, row/col in grid units.
-    * ``cell_counts`` : (N,) int64, size of each mask.
+    * ``cell_counts`` : (N,) int64, size of each footprint.
 
-    Runtime upserts call :meth:`add` with one new mask per node; overlap and
-    adjacency with every existing node then come from a single vectorized
-    matmul against ``_M`` / ``_Md``.
+    Runtime upserts call :meth:`add` with one new mask per node; overlap
+    and adjacency against existing nodes come from the cell index, which
+    scores a footprint against the rows sharing its grid neighbourhood.
 
-    Storage uses amortised-growth capacity buffers: ``_M_buf`` is sized to
-    ``_capacity`` rows, ``_n`` tracks the logical count, and the public
-    ``_M`` / ``_Md`` / ``centroids`` / ``cell_counts`` properties return
-    views into ``[:_n]`` so callers never see the trailing allocated rows.
-    When ``_n`` hits ``_capacity``, capacity doubles in one block copy;
-    amortised insert cost stays O(HW), where a per-row vstack would be
-    O(N·HW).
+    Storage is O(occupied cells), so it grows with mapped area rather
+    than with area squared. The birmingham bake's 8,914 footprints hold
+    286,587 cells between them, 1.15 MB against the 3.92 GB the same
+    rows cost as an (N, H*W) uint8 matrix.
+
+    ``centroids`` and ``cell_counts`` use amortised-growth capacity
+    buffers: ``_n`` tracks the logical count and the public properties
+    return views into ``[:_n]`` so callers never see trailing allocated
+    rows.
     """
 
     def __init__(
@@ -110,41 +112,15 @@ class MaskCache:
         self._fid_to_idx: dict[str, int] = {}
         self._n = 0
         self._capacity = max(1, int(initial_capacity))
-        self._M_buf: np.ndarray = np.empty((self._capacity, self._hw), dtype=np.uint8)
-        self._Md_buf: np.ndarray = np.empty((self._capacity, self._hw), dtype=np.uint8)
         self._centroids_buf: np.ndarray = np.empty(
             (self._capacity, 2), dtype=np.float32
         )
         self._cell_counts_buf: np.ndarray = np.empty((self._capacity,), dtype=np.int64)
-        # Per-row tight cell-extent rectangle (rmin, cmin, rmax, cmax) for
-        # the popcount kernel's cheap disjoint-pair prefilter. Strictly
-        # private to MaskCache + the popcount kernel; never exposed on
-        # MapObject. Empty masks store the sentinel (-1, -1, -1, -1) so
-        # they always test as "disjoint" against everything.
-        self._cell_extent_buf: np.ndarray = np.full(
-            (self._capacity, 4), -1, dtype=np.int32
-        )
-        # GPU mirror, lazy. Allocated on first ``gpu_M_view`` call and kept
-        # in lockstep with the host buffers via ``_sync_gpu_rows``. The
-        # cumulative ingest re-issues the same N-row mask matrix to the GPU
-        # every concept; pinning it on-device drops the per-concept H2D
-        # transfer (~6 GB at city scale) to a per-row append.
-        self._M_buf_g = None  # type: ignore[assignment]
-        self._Md_buf_g = None  # type: ignore[assignment]
-        # Pre-packed uint64 mirrors for the popcount intersection kernel.
-        # Each row of HW bits is packed into ``n_words`` uint64s; padded so
-        # ``HW_padded`` is a multiple of 64 bits. Maintained in lockstep
-        # with the unpacked uint8 buffers so the >10k-pair packbits path
-        # in ``edge_ops`` slices a pre-packed view instead of re-packing
-        # the entire existing matrix every concept (was ~1-2 s/concept at
-        # city scale).
-        self._n_packed_words: int = (self._hw + 63) // 64
-        self._M_buf_pk_g = None  # type: ignore[assignment]
-        self._Md_buf_pk_g = None  # type: ignore[assignment]
-        # GPU cell-extent mirror for the popcount kernel's disjoint-pair
-        # prefilter. Populated alongside ``_M_buf_g`` in
-        # ``_ensure_gpu_buffers`` and kept in sync by ``_sync_gpu_rows``.
-        self._cell_extent_buf_g = None  # type: ignore[assignment]
+        # The occupancy store: one sorted flat-cell-id array per row plus
+        # a bucket index, so edge construction and overlap queries score
+        # a footprint against its neighbourhood instead of against every
+        # existing row.
+        self._cell_index = CellIndex(self.grid_shape)
         # Per-frame EDT pair cache: ``(fid_a, fid_b) -> nearest_distance_m``,
         # keyed by sorted tuple. Cleared via ``clear_pair_cache`` once per
         # runtime pump so detected-row mutations don't pollute the lookup.
@@ -178,34 +154,12 @@ class MaskCache:
         new._fid_to_idx = dict(self._fid_to_idx)
         new._n = self._n
         new._capacity = self._capacity
-        new._M_buf = self._M_buf.copy()
-        new._Md_buf = self._Md_buf.copy()
         new._centroids_buf = self._centroids_buf.copy()
         new._cell_counts_buf = self._cell_counts_buf.copy()
-        new._n_packed_words = self._n_packed_words
-        new._cell_extent_buf = self._cell_extent_buf.copy()
-        new._Md_buf_g = None  # Md is never resident; pack-on-write only.
-        if self._M_buf_g is not None:
-            new._M_buf_g = self._M_buf_g.copy()
-            new._M_buf_pk_g = self._M_buf_pk_g.copy()  # type: ignore[union-attr]
-            new._Md_buf_pk_g = self._Md_buf_pk_g.copy()  # type: ignore[union-attr]
-            new._cell_extent_buf_g = self._cell_extent_buf_g.copy()  # type: ignore[union-attr]
-        else:
-            new._M_buf_g = None
-            new._M_buf_pk_g = None
-            new._Md_buf_pk_g = None
-            new._cell_extent_buf_g = None
+        new._cell_index = self._cell_index.copy()
         return new
 
     # ---- public views (slices into the capacity buffers) ------------------
-
-    @property
-    def _M(self) -> np.ndarray:
-        return self._M_buf[: self._n]
-
-    @property
-    def _Md(self) -> np.ndarray:
-        return self._Md_buf[: self._n]
 
     @property
     def centroids(self) -> np.ndarray:
@@ -230,267 +184,18 @@ class MaskCache:
     # ---- capacity management ---------------------------------------------
 
     def _grow(self, needed: int) -> None:
-        """Double (or more) the capacity buffers to fit ``needed`` rows."""
+        """Double (or more) the centroid and cell-count buffers."""
         new_cap = self._capacity
         while new_cap < needed:
             new_cap *= 2
-        M_new = np.empty((new_cap, self._hw), dtype=np.uint8)
-        Md_new = np.empty((new_cap, self._hw), dtype=np.uint8)
         cent_new = np.empty((new_cap, 2), dtype=np.float32)
         cnt_new = np.empty((new_cap,), dtype=np.int64)
-        bb_new = np.full((new_cap, 4), -1, dtype=np.int32)
         if self._n > 0:
-            M_new[: self._n] = self._M_buf[: self._n]
-            Md_new[: self._n] = self._Md_buf[: self._n]
             cent_new[: self._n] = self._centroids_buf[: self._n]
             cnt_new[: self._n] = self._cell_counts_buf[: self._n]
-            bb_new[: self._n] = self._cell_extent_buf[: self._n]
-        self._M_buf = M_new
-        self._Md_buf = Md_new
         self._centroids_buf = cent_new
         self._cell_counts_buf = cnt_new
-        self._cell_extent_buf = bb_new
-        # Mirror grow on the device buffer if it exists (preserves
-        # already-uploaded rows so we don't have to re-transfer them).
-        if self._M_buf_g is not None:
-            import cupy as cp
-
-            M_new_g = cp.empty((new_cap, self._hw), dtype=cp.uint8)
-            M_pk_new_g = cp.empty((new_cap, self._n_packed_words), dtype=cp.uint64)
-            Md_pk_new_g = cp.empty((new_cap, self._n_packed_words), dtype=cp.uint64)
-            bb_new_g = cp.full((new_cap, 4), -1, dtype=cp.int32)
-            if self._n > 0:
-                M_new_g[: self._n] = self._M_buf_g[: self._n]
-                M_pk_new_g[: self._n] = self._M_buf_pk_g[: self._n]  # type: ignore[index]
-                Md_pk_new_g[: self._n] = self._Md_buf_pk_g[: self._n]  # type: ignore[index]
-                bb_new_g[: self._n] = self._cell_extent_buf_g[: self._n]  # type: ignore[index]
-            self._M_buf_g = M_new_g
-            self._M_buf_pk_g = M_pk_new_g
-            self._Md_buf_pk_g = Md_pk_new_g
-            self._cell_extent_buf_g = bb_new_g
         self._capacity = new_cap
-
-    # ---- GPU mirror -------------------------------------------------------
-
-    def _ensure_gpu_buffers(self) -> None:
-        """Lazy-allocate GPU mask buffers and seed from the host buffers.
-
-        Called the first time a consumer asks for a device view via
-        :meth:`gpu_M_view`. Subsequent appends are kept in sync
-        incrementally by :meth:`_sync_gpu_rows`.
-
-        We keep the unpacked **M** mirror resident because
-        ``streamed_matmul`` (prebake-overlap match) reads it directly. The
-        unpacked **Md** stack is *not* persisted; only its uint64-packed
-        mirror is consumed downstream (the popcount kernel reads only
-        the packed views), so we pack each Md row from a temporary upload
-        and discard. At city scale this saves ~6.8 GB of device memory
-        on the cumulative Md buffer.
-        """
-        if self._M_buf_g is not None:
-            return
-        import cupy as cp
-
-        self._M_buf_g = cp.empty((self._capacity, self._hw), dtype=cp.uint8)
-        # ``_Md_buf_g`` intentionally stays None: only the packed mirror
-        # is read after the per-row pack lands.
-        self._M_buf_pk_g = cp.empty(
-            (self._capacity, self._n_packed_words), dtype=cp.uint64
-        )
-        self._Md_buf_pk_g = cp.empty(
-            (self._capacity, self._n_packed_words), dtype=cp.uint64
-        )
-        self._cell_extent_buf_g = cp.full((self._capacity, 4), -1, dtype=cp.int32)
-        if self._n > 0:
-            self._M_buf_g[: self._n] = cp.asarray(self._M_buf[: self._n])
-            # Md packs straight into the packed mirror via a transient
-            # unpacked upload; no persistent Md unpacked buffer.
-            md_temp = cp.asarray(self._Md_buf[: self._n])
-            self._pack_into_buffers(0, self._n, md_unpacked_g=md_temp)
-            del md_temp
-            cp.get_default_memory_pool().free_all_blocks()
-            # Prebake-loaded rows arrive with sentinel host bboxes;
-            # derive them from the freshly-uploaded mask buffer instead.
-            self._compute_cell_extents_into_gpu(0, self._n)
-            self._cell_extent_buf[: self._n] = cp.asnumpy(
-                self._cell_extent_buf_g[: self._n]
-            )  # type: ignore[index]
-
-    def evict_gpu(self) -> None:
-        """Drop every GPU mirror buffer and return the pool to the driver.
-
-        The host buffers (``_M_buf`` / ``_Md_buf`` / ``_centroids_buf`` /
-        ``_cell_counts_buf`` / ``_cell_extent_buf``, all valid to ``_n``)
-        are the source of truth and are left untouched, so a later
-        :meth:`rehydrate_gpu` (or any ``gpu_*_view`` access, which
-        lazily re-seeds via :meth:`_ensure_gpu_buffers`) reconstructs a
-        bit-identical device mirror. Idempotent: a no-op when nothing is
-        resident.
-
-        Dropping the device mirror lets an idle cache sit host-resident
-        so its VRAM returns to the driver; the host buffers remain the
-        source of truth and the mirror is rebuilt on demand.
-        """
-        if self._M_buf_g is None:
-            return
-        self._M_buf_g = None
-        self._Md_buf_g = None
-        self._M_buf_pk_g = None
-        self._Md_buf_pk_g = None
-        self._cell_extent_buf_g = None
-        import cupy as cp
-
-        cp.get_default_memory_pool().free_all_blocks()
-
-    def rehydrate_gpu(self) -> None:
-        """Re-seed the GPU mirror from the host buffers after :meth:`evict_gpu`.
-
-        Thin wrapper over :meth:`_ensure_gpu_buffers`, which allocates
-        from ``_capacity`` and deterministically re-seeds rows ``[:_n]``
-        (mask upload, Md re-pack, cell-extent recompute from the
-        uploaded masks). Eviction leaves the host buffers unchanged, so
-        the rebuilt device buffers are bit-identical to their pre-evict
-        state. Idempotent: a no-op when the mirror is already resident.
-        """
-        self._ensure_gpu_buffers()
-
-    def _pack_into_buffers(self, start: int, end: int, *, md_unpacked_g=None) -> None:
-        """Pack ``_M_buf_g[start:end]`` and a transient Md upload into the
-        uint64-word mirrors. ``md_unpacked_g`` is the device-resident
-        unpacked Md slice for the same row range; we don't keep it after
-        packing so the Md-unpacked buffer does not have to stay resident.
-        """
-        if start >= end or self._M_buf_pk_g is None:
-            return
-        import cupy as cp
-
-        from worlds.sws.graph.edge_ops import _pack_uint8_rows_to_uint64
-
-        m_view = self._M_buf_g[start:end]  # type: ignore[index]
-        self._M_buf_pk_g[start:end] = _pack_uint8_rows_to_uint64(m_view)
-        if md_unpacked_g is None:
-            md_unpacked_g = cp.asarray(self._Md_buf[start:end])
-        self._Md_buf_pk_g[start:end] = _pack_uint8_rows_to_uint64(md_unpacked_g)
-
-    def _compute_cell_extents_into_gpu(self, start: int, end: int) -> None:
-        """Fill ``_cell_extent_buf_g[start:end]`` from ``_M_buf_g`` rows on device.
-
-        Each row is a flat (HW,) uint8 mask. We reshape the slice to
-        (rows, H, W) and reduce per-row to find the min/max nonzero row
-        and column. Empty masks are tagged ``(-1, -1, -1, -1)`` so the
-        prefilter rejects them outright.
-        """
-        if start >= end or self._cell_extent_buf_g is None:
-            return
-        import cupy as cp
-
-        block = self._M_buf_g[start:end].reshape(end - start, self.H, self.W)  # type: ignore[index]
-        any_in_row = block.any(axis=2)  # (rows, H) bool
-        any_in_col = block.any(axis=1)  # (rows, W) bool
-        H_idx = cp.arange(self.H, dtype=cp.int32)[None, :]
-        W_idx = cp.arange(self.W, dtype=cp.int32)[None, :]
-        SENT_HI = cp.int32(0x7FFFFFFF)
-        SENT_LO = cp.int32(-1)
-        rmin = cp.where(any_in_row, H_idx, SENT_HI).min(axis=1)
-        rmax = cp.where(any_in_row, H_idx, SENT_LO).max(axis=1)
-        cmin = cp.where(any_in_col, W_idx, SENT_HI).min(axis=1)
-        cmax = cp.where(any_in_col, W_idx, SENT_LO).max(axis=1)
-        empty = ~block.any(axis=(1, 2))
-        rmin = cp.where(empty, cp.int32(-1), rmin).astype(cp.int32)
-        rmax = cp.where(empty, cp.int32(-1), rmax).astype(cp.int32)
-        cmin = cp.where(empty, cp.int32(-1), cmin).astype(cp.int32)
-        cmax = cp.where(empty, cp.int32(-1), cmax).astype(cp.int32)
-        self._cell_extent_buf_g[start:end, 0] = rmin
-        self._cell_extent_buf_g[start:end, 1] = cmin
-        self._cell_extent_buf_g[start:end, 2] = rmax
-        self._cell_extent_buf_g[start:end, 3] = cmax
-
-    def _sync_gpu_rows(self, start: int, end: int, *, md_unpacked_g=None) -> None:
-        """Mirror host rows ``[start:end]`` to the device buffer if alive.
-
-        Md is uploaded as a transient and released after packing; only
-        the packed Md mirror is consumed downstream, and the unpacked Md
-        stack is what would dominate the device working set at city
-        scale. ``md_unpacked_g`` lets the caller supply an already-on-device
-        ``(rows, H, W)`` or ``(rows, HW)`` bool/uint8 array (e.g. the
-        device-resident output of :func:`dilate_masks_batch_g`); the
-        sync skips the host->device round-trip in that case.
-        """
-        if self._M_buf_g is None or start >= end:
-            return
-        import cupy as cp
-
-        self._M_buf_g[start:end] = cp.asarray(self._M_buf[start:end])
-        if md_unpacked_g is None:
-            md_unpacked_g = cp.asarray(self._Md_buf[start:end])
-        else:
-            # Caller supplied a 3D bool/uint8 device stack; flatten + cast.
-            if md_unpacked_g.ndim == 3:
-                md_unpacked_g = md_unpacked_g.reshape(end - start, self._hw)
-            if md_unpacked_g.dtype != cp.uint8:
-                md_unpacked_g = md_unpacked_g.astype(cp.uint8)
-        self._pack_into_buffers(start, end, md_unpacked_g=md_unpacked_g)
-        del md_unpacked_g
-        self._compute_cell_extents_into_gpu(start, end)
-        # Mirror the GPU bboxes back to the host buffer so host-side
-        # readers of the host view (the hot path uses none, but the tests
-        # touch it) see consistent values.
-        self._cell_extent_buf[start:end] = cp.asnumpy(
-            self._cell_extent_buf_g[start:end]
-        )  # type: ignore[index]
-
-    def gpu_M_view(self, n: int | None = None):
-        """Return a device-resident ``(n, HW)`` uint8 view; lazy-init on first call."""
-        self._ensure_gpu_buffers()
-        if n is None:
-            n = self._n
-        return self._M_buf_g[:n]  # type: ignore[index]
-
-    def gpu_Md_view(self, n: int | None = None):
-        """Return a device-resident ``(n, HW)`` uint8 dilated view.
-
-        The unpacked Md mirror is **not** kept resident at city scale to
-        save ~6.8 GB of device memory. Calling this materialises it
-        on demand from the host buffer; if you only need the packed
-        form (the popcount intersection path) prefer
-        :meth:`gpu_Md_packed_view`.
-        """
-        self._ensure_gpu_buffers()
-        if n is None:
-            n = self._n
-        import cupy as cp
-
-        return cp.asarray(self._Md_buf[:n])
-
-    def gpu_M_packed_view(self, n: int | None = None):
-        """Return a device-resident ``(n, n_words)`` uint64 packed view of
-        :attr:`_M_buf_g`. The popcount intersection kernel reads from this
-        directly, skipping the per-call packing of the existing-side mask
-        matrix that dominated the old ingest cost at city scale.
-        """
-        self._ensure_gpu_buffers()
-        if n is None:
-            n = self._n
-        return self._M_buf_pk_g[:n]  # type: ignore[index]
-
-    def gpu_Md_packed_view(self, n: int | None = None):
-        """Pre-packed dilated counterpart of :meth:`gpu_M_packed_view`."""
-        self._ensure_gpu_buffers()
-        if n is None:
-            n = self._n
-        return self._Md_buf_pk_g[:n]  # type: ignore[index]
-
-    def gpu_cell_extent_view(self, n: int | None = None):
-        """Return device-resident ``(n, 4)`` int32 bboxes for the bbox prefilter.
-
-        Each row is ``(rmin, cmin, rmax, cmax)`` in grid-cell coordinates,
-        inclusive at both ends. Empty masks store ``(-1, -1, -1, -1)`` so
-        the popcount kernel's bbox-disjoint test rejects them.
-        """
-        self._ensure_gpu_buffers()
-        if n is None:
-            n = self._n
-        return self._cell_extent_buf_g[:n]  # type: ignore[index]
 
     def add(
         self,
@@ -499,28 +204,18 @@ class MaskCache:
         *,
         centroid: tuple[float, float] | None = None,
         cell_count: int | None = None,
-        dilated: np.ndarray | None = None,
     ) -> None:
-        """Append one node's mask to the stack. Idempotent on duplicate fid."""
+        """Append one node's footprint. Idempotent on duplicate fid."""
         if fid in self._fid_to_idx:
             return
-        self._insert_row(
-            fid,
-            mask,
-            centroid=centroid,
-            cell_count=cell_count,
-            dilated=dilated,
-        )
+        self._insert_row(fid, mask, centroid=centroid, cell_count=cell_count)
 
     def add_batch(
         self,
         fids: list[str],
         masks_stack: np.ndarray,
-        dilated_stack: np.ndarray,
         centroids_arr: np.ndarray,
         cell_counts_arr: np.ndarray,
-        *,
-        dilated_stack_g=None,
     ) -> None:
         """Vectorised batch insert.
 
@@ -533,8 +228,6 @@ class MaskCache:
         Inputs:
           - ``fids``: K node ids, idempotent on duplicates (skipped).
           - ``masks_stack``: (K, H, W) bool array.
-          - ``dilated_stack``: (K, H, W) bool array, output of
-            :func:`dilate_masks_batch_g`.
           - ``centroids_arr``: (K, 2) float32.
           - ``cell_counts_arr``: (K,) int64.
         """
@@ -548,7 +241,6 @@ class MaskCache:
             keep_idx = np.flatnonzero(keep_mask)
             fids = [fids[i] for i in keep_idx.tolist()]
             masks_stack = masks_stack[keep_idx]
-            dilated_stack = dilated_stack[keep_idx]
             centroids_arr = centroids_arr[keep_idx]
             cell_counts_arr = cell_counts_arr[keep_idx]
         K = len(fids)
@@ -559,28 +251,19 @@ class MaskCache:
                 f"masks_stack shape {masks_stack.shape} does not match "
                 f"grid {(self.H, self.W)}"
             )
-        if dilated_stack.shape != masks_stack.shape:
-            raise ValueError(
-                f"dilated_stack shape {dilated_stack.shape} != "
-                f"masks_stack shape {masks_stack.shape}"
-            )
         # Grow capacity once if needed (replaces O(log K) doublings).
         needed = self._n + K
         if needed > self._capacity:
             self._grow(needed)
-        flat = masks_stack.astype(np.uint8, copy=False).reshape(K, self._hw)
-        flat_d = dilated_stack.astype(np.uint8, copy=False).reshape(K, self._hw)
         sl = slice(self._n, self._n + K)
-        self._M_buf[sl] = flat
-        self._Md_buf[sl] = flat_d
+        for row in masks_stack.reshape(K, self._hw):
+            self._cell_index.add(np.flatnonzero(row))
         self._centroids_buf[sl] = centroids_arr.astype(np.float32, copy=False)
         self._cell_counts_buf[sl] = cell_counts_arr.astype(np.int64, copy=False)
         for i, fid in enumerate(fids):
             self._fid_to_idx[fid] = self._n + i
         self.fids.extend(fids)
-        start = self._n
         self._n += K
-        self._sync_gpu_rows(start, self._n, md_unpacked_g=dilated_stack_g)
 
     def replace(
         self,
@@ -589,9 +272,8 @@ class MaskCache:
         *,
         centroid: tuple[float, float] | None = None,
         cell_count: int | None = None,
-        dilated: np.ndarray | None = None,
     ) -> None:
-        """Swap an existing node's mask row in place.
+        """Swap an existing node's footprint in place.
 
         Used by the tracked-upsert path when a detection's projected
         footprint shifts frame-to-frame. The row index stays stable so
@@ -600,37 +282,41 @@ class MaskCache:
         """
         idx = self._fid_to_idx.get(fid)
         if idx is None:
-            self._insert_row(
-                fid,
-                mask,
-                centroid=centroid,
-                cell_count=cell_count,
-                dilated=dilated,
-            )
+            self._insert_row(fid, mask, centroid=centroid, cell_count=cell_count)
             return
+        cells, cell_count, centroid = self._row_fields(mask, cell_count, centroid)
+        self._cell_index.replace(idx, cells)
+        self._centroids_buf[idx, 0] = float(centroid[0])
+        self._centroids_buf[idx, 1] = float(centroid[1])
+        self._cell_counts_buf[idx] = np.int64(cell_count)
+
+    def _row_fields(
+        self,
+        mask: np.ndarray,
+        cell_count: int | None,
+        centroid: tuple[float, float] | None,
+    ) -> tuple[np.ndarray, int, tuple[float, float]]:
+        """Validate a mask and derive ``(cells, cell_count, centroid)``.
+
+        Callers hand a rasterised (H, W) mask, so extracting the cells
+        costs one scan of the grid. Perception and the bake both hold
+        cell lists upstream; thread those through to `add` / `replace` if
+        the scan starts to matter at very large areas.
+        """
         if mask.shape != (self.H, self.W):
             raise ValueError(
                 f"mask shape {mask.shape} does not match grid {(self.H, self.W)}"
             )
-        bool_mask = mask.astype(bool, copy=False)
-        flat = bool_mask.astype(np.uint8, copy=False).reshape(-1)
-        if dilated is None:
-            dilated = binary_dilation(bool_mask, structure=_DILATION_STRUCT)
-        flat_d = dilated.astype(np.uint8, copy=False).reshape(-1)
+        cells = np.flatnonzero(mask.reshape(-1)).astype(np.int32)
         if cell_count is None:
-            cell_count = int(bool_mask.sum())
+            cell_count = int(cells.size)
         if centroid is None:
-            rs, cs = np.where(bool_mask)
-            if rs.size == 0:
+            if cells.size == 0:
                 centroid = (0.0, 0.0)
             else:
-                centroid = (float(rs.mean()), float(cs.mean()))
-        self._M_buf[idx] = flat
-        self._Md_buf[idx] = flat_d
-        self._centroids_buf[idx, 0] = float(centroid[0])
-        self._centroids_buf[idx, 1] = float(centroid[1])
-        self._cell_counts_buf[idx] = np.int64(cell_count)
-        self._sync_gpu_rows(idx, idx + 1)
+                r, c = np.divmod(cells, self.W)
+                centroid = (float(r.mean()), float(c.mean()))
+        return cells, int(cell_count), centroid
 
     def _insert_row(
         self,
@@ -639,66 +325,70 @@ class MaskCache:
         *,
         centroid: tuple[float, float] | None,
         cell_count: int | None,
-        dilated: np.ndarray | None,
     ) -> None:
-        if mask.shape != (self.H, self.W):
-            raise ValueError(
-                f"mask shape {mask.shape} does not match grid {(self.H, self.W)}"
-            )
-        bool_mask = mask.astype(bool, copy=False)
-        flat = bool_mask.astype(np.uint8, copy=False).reshape(-1)
-        if dilated is None:
-            dilated = binary_dilation(bool_mask, structure=_DILATION_STRUCT)
-        flat_d = dilated.astype(np.uint8, copy=False).reshape(-1)
-
-        if cell_count is None:
-            cell_count = int(bool_mask.sum())
-        if centroid is None:
-            rs, cs = np.where(bool_mask)
-            if rs.size == 0:
-                centroid = (0.0, 0.0)
-            else:
-                centroid = (float(rs.mean()), float(cs.mean()))
-
+        cells, cell_count, centroid = self._row_fields(mask, cell_count, centroid)
         if self._n >= self._capacity:
             self._grow(self._n + 1)
-
         idx = self._n
         self._fid_to_idx[fid] = idx
         self.fids.append(fid)
-        self._M_buf[idx] = flat
-        self._Md_buf[idx] = flat_d
+        self._cell_index.add(cells)
         self._centroids_buf[idx, 0] = float(centroid[0])
         self._centroids_buf[idx, 1] = float(centroid[1])
-        self._cell_counts_buf[idx] = np.int64(int(cell_count))
+        self._cell_counts_buf[idx] = np.int64(cell_count)
         self._n += 1
-        self._sync_gpu_rows(idx, idx + 1)
+
+    def overlap_with_cells(self, cells_flat: np.ndarray) -> np.ndarray:
+        """Per-existing-node count of cells in common with ``cells_flat``."""
+        if self._n == 0:
+            return np.empty((0,), dtype=np.int32)
+        return self._cell_index.overlap_counts(cells_flat, self._n)
 
     def overlap_with(self, flat_mask: np.ndarray) -> np.ndarray:
         """Per-existing-node count of cells in common with the given flat mask."""
         if self._n == 0:
             return np.empty((0,), dtype=np.int32)
-        return self._M.astype(np.int32) @ flat_mask.astype(np.int32)
+        return self.overlap_with_cells(np.flatnonzero(flat_mask).astype(np.int32))
 
-    def dilated_overlap_with(self, flat_mask: np.ndarray) -> np.ndarray:
-        """Per-existing-node count of cells where the dilated existing mask meets the given mask."""
-        if self._n == 0:
-            return np.empty((0,), dtype=np.int32)
-        return self._Md.astype(np.int32) @ flat_mask.astype(np.int32)
+    def overlap_with_batch(self, flat_masks: np.ndarray) -> np.ndarray:
+        """``(K, n)`` cell-intersection counts for K probe masks at once.
+
+        ``flat_masks`` is ``(K, H*W)``. Each probe is scored against its
+        own grid neighbourhood, so cost tracks the probes' footprints
+        rather than the cache row count.
+        """
+        k = int(flat_masks.shape[0])
+        out = np.zeros((k, self._n), dtype=np.int32)
+        for i in range(k):
+            out[i] = self.overlap_with(flat_masks[i])
+        return out
 
     # ---- public mask-geometry API (used by runtime re-ID) --
+
+    def cells_flat(self, idx: int) -> np.ndarray:
+        """Sorted ``int32`` flat cell ids (``r * W + c``) for one row."""
+        return self._cell_index.cells(idx)
+
+    def row_mask_2d(self, idx: int) -> np.ndarray:
+        """Materialise one row as an ``(H, W)`` bool mask.
+
+        For the few readers that genuinely need a raster, the EDT
+        distance helpers. Allocating one is O(grid), so callers that only
+        need cell membership should read :meth:`cells_flat` instead.
+        """
+        mask = np.zeros(self._hw, dtype=bool)
+        mask[self._cell_index.cells(idx)] = True
+        return mask.reshape(self.H, self.W)
 
     def read_cells(self, fid: str) -> np.ndarray:
         """Return ``(N, 2) int32`` row/col cells for ``fid``.
 
-        Reconstructed from ``_M_buf`` on demand. Raises ``KeyError`` if the
-        fid is not in the cache.
+        Raises ``KeyError`` if the fid is not in the cache.
         """
         idx = self._fid_to_idx.get(fid)
         if idx is None:
             raise KeyError(fid)
-        flat = self._M_buf[idx]
-        rows, cols = np.divmod(np.flatnonzero(flat.astype(bool)), self.W)
+        rows, cols = np.divmod(self._cell_index.cells(idx), self.W)
         return np.stack(
             [rows.astype(np.int32, copy=False), cols.astype(np.int32, copy=False)],
             axis=1,
@@ -710,14 +400,15 @@ class MaskCache:
         ib = self._fid_to_idx.get(fid_b)
         if ia is None or ib is None:
             return 0.0
-        a = self._M_buf[ia].astype(np.int32, copy=False)
-        b = self._M_buf[ib].astype(np.int32, copy=False)
-        inter = int(np.dot(a, b))
+        inter = int(
+            np.intersect1d(
+                self._cell_index.cells(ia),
+                self._cell_index.cells(ib),
+                assume_unique=True,
+            ).size
+        )
         if inter == 0:
-            ca = int(self._cell_counts_buf[ia])
-            cb = int(self._cell_counts_buf[ib])
-            union = ca + cb
-            return 0.0 if union <= 0 else 0.0
+            return 0.0
         ca = int(self._cell_counts_buf[ia])
         cb = int(self._cell_counts_buf[ib])
         union = ca + cb - inter
@@ -734,10 +425,9 @@ class MaskCache:
         """
         if self._n == 0:
             return np.empty((0,), dtype=np.float32)
-        flat = flat_mask.astype(np.int32, copy=False)
-        m_int = self._M.astype(np.int32, copy=False)
-        inter = m_int @ flat
-        new_count = int(flat.sum())
+        probe = np.flatnonzero(flat_mask).astype(np.int32)
+        inter = self._cell_index.overlap_counts(probe, self._n)
+        new_count = int(probe.size)
         cached_counts = self.cell_counts.astype(np.int64, copy=False)
         union = cached_counts + np.int64(new_count) - inter.astype(np.int64, copy=False)
         out = np.zeros(self._n, dtype=np.float32)
@@ -764,8 +454,8 @@ class MaskCache:
         cached = self._pair_distance_cache.get(key)
         if cached is not None:
             return cached
-        mask_a = self._M_buf[ia].reshape(self.H, self.W).astype(bool, copy=False)
-        mask_b = self._M_buf[ib].reshape(self.H, self.W).astype(bool, copy=False)
+        mask_a = self.row_mask_2d(ia)
+        mask_b = self.row_mask_2d(ib)
         # Quick disjoint check; overlap means distance 0.
         if bool(np.any(mask_a & mask_b)):
             self._pair_distance_cache[key] = 0.0
@@ -796,7 +486,7 @@ class MaskCache:
         cells_arr = cells_arr[in_bounds]
         if cells_arr.shape[0] == 0:
             return float("inf")
-        mask = self._M_buf[idx].reshape(self.H, self.W).astype(bool, copy=False)
+        mask = self.row_mask_2d(idx)
         if bool(np.any(mask[cells_arr[:, 0], cells_arr[:, 1]])):
             return 0.0
         # Build the peer-cells mask and run the shared EDT helper. Cheaper
@@ -843,6 +533,20 @@ class MaskCache:
         value = (long_m, short_m)
         self._extent_cache[fid] = value
         return value
+
+    def release_device_memory(self) -> None:
+        """Return any pooled CuPy blocks this cache's queries allocated.
+
+        Cache state is host-side, so there is nothing of the cache itself
+        to evict. The EDT distance helpers do allocate on the device, and
+        a long-lived multi-session server wants those blocks back rather
+        than held by the pool. A no-op when CuPy is unavailable.
+        """
+        try:
+            import cupy as cp
+        except Exception:  # noqa: BLE001 (GPU optional)
+            return
+        cp.get_default_memory_pool().free_all_blocks()
 
     def clear_pair_cache(self) -> None:
         """Invalidate the per-frame EDT pair cache.
@@ -1022,7 +726,7 @@ def get_mask_cache(graph: ObjectGraph) -> MaskCache | None:
 # SHA of ``_DILATION_STRUCT``, and a SHA of the loaded graph's ``fid`` list. On
 # load, any mismatch warns and the caller falls back to the in-process rebuild.
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _dilation_struct_hash() -> str:
@@ -1046,14 +750,20 @@ def save_mask_cache(path_stem: str, cache: MaskCache) -> str:
     path = _sidecar_path(path_stem)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     fids_arr = np.array(cache.fids, dtype=object)
+    rows = [cache.cells_flat(i) for i in range(cache._n)]
+    cells_data = (
+        np.concatenate(rows) if rows else np.empty((0,), dtype=np.int32)
+    ).astype(np.int32, copy=False)
+    cells_indptr = np.zeros(len(rows) + 1, dtype=np.int64)
+    cells_indptr[1:] = np.cumsum([r.size for r in rows], dtype=np.int64)
     np.savez_compressed(
         path,
         schema_version=np.int32(SCHEMA_VERSION),
         grid_shape=np.array([cache.grid_shape[0], cache.grid_shape[1]], dtype=np.int32),
         dilation_struct_hash=np.str_(_dilation_struct_hash()),
         graph_fid_hash=np.str_(_graph_fid_hash(cache.fids)),
-        M=cache._M,
-        Md=cache._Md,
+        cells=cells_data,
+        cells_indptr=cells_indptr,
         centroids=cache.centroids,
         cell_counts=cache.cell_counts,
         fids=fids_arr,
@@ -1130,13 +840,12 @@ def load_mask_cache(
         )
         return None
 
-    M = np.asarray(data["M"], dtype=np.uint8)
-    Md = np.asarray(data["Md"], dtype=np.uint8)
+    cells_data = np.asarray(data["cells"], dtype=np.int32)
+    cells_indptr = np.asarray(data["cells_indptr"], dtype=np.int64)
     centroids = np.asarray(data["centroids"], dtype=np.float32)
     cell_counts = np.asarray(data["cell_counts"], dtype=np.int64)
     if not (
-        M.shape[0]
-        == Md.shape[0]
+        cells_indptr.shape[0] - 1
         == centroids.shape[0]
         == cell_counts.shape[0]
         == len(saved_fids)
@@ -1170,8 +879,7 @@ def load_mask_cache(
     for dst, src in enumerate(kept_idx):
         fid = saved_fids[src]
         cache._fid_to_idx[fid] = dst
-        cache._M_buf[dst] = M[src]
-        cache._Md_buf[dst] = Md[src]
+        cache._cell_index.add(cells_data[cells_indptr[src] : cells_indptr[src + 1]])
         cache._centroids_buf[dst] = centroids[src]
         cache._cell_counts_buf[dst] = cell_counts[src]
     cache.fids = [saved_fids[i] for i in kept_idx]
