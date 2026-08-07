@@ -42,6 +42,7 @@ from pathlib import Path
 
 import numpy as np
 
+from worlds.sws.graph.cell_index import CellIndex
 from worlds.sws.graph.model import SpatialEdge
 
 log = logging.getLogger(__name__)
@@ -505,63 +506,6 @@ def concat_edge_columns(chunks: list[dict]) -> dict:
 _GPU_RESIDENT_PAIR_THRESHOLD = 100_000
 
 
-_POPC_INTERSECT_SOURCE = r"""
-extern "C" __global__
-void mask_popc_intersect(
-    const unsigned long long* __restrict__ A,
-    const unsigned long long* __restrict__ B,
-    const int rows_a,
-    const int rows_b,
-    const int words,
-    int* __restrict__ out)
-{
-    int a = blockIdx.x * blockDim.x + threadIdx.x;
-    int b = blockIdx.y * blockDim.y + threadIdx.y;
-    if (a >= rows_a || b >= rows_b) return;
-    const unsigned long long* row_a = A + (size_t)a * words;
-    const unsigned long long* row_b = B + (size_t)b * words;
-    int s = 0;
-    for (int w = 0; w < words; w++) {
-        s += __popcll(row_a[w] & row_b[w]);
-    }
-    out[(size_t)a * rows_b + b] = s;
-}
-"""
-
-
-# Same kernel but skips the per-pair popcount loop entirely when the
-# active mask says the bbox-pair is disjoint. Output buffer must be
-# zero-initialised before the call (we only write active cells).
-_POPC_INTERSECT_ACTIVE_SOURCE = r"""
-extern "C" __global__
-void mask_popc_intersect_active(
-    const unsigned long long* __restrict__ A,
-    const unsigned long long* __restrict__ B,
-    const unsigned char* __restrict__ active,
-    const int rows_a,
-    const int rows_b,
-    const int words,
-    int* __restrict__ out)
-{
-    int a = blockIdx.x * blockDim.x + threadIdx.x;
-    int b = blockIdx.y * blockDim.y + threadIdx.y;
-    if (a >= rows_a || b >= rows_b) return;
-    if (!active[(size_t)a * rows_b + b]) return;  // out[a,b] stays 0
-    const unsigned long long* row_a = A + (size_t)a * words;
-    const unsigned long long* row_b = B + (size_t)b * words;
-    int s = 0;
-    for (int w = 0; w < words; w++) {
-        s += __popcll(row_a[w] & row_b[w]);
-    }
-    out[(size_t)a * rows_b + b] = s;
-}
-"""
-
-
-# Fused triplet: one pass per pair reads A_M, A_Md, B_M, B_Md once and
-# computes (overlap, max(dil_a_vs_b, dil_b_vs_a)) in registers. Saves
-# 2/3 of memory bandwidth vs three separate kernels (which each re-read
-# A_M or B_M) plus the cp.maximum materialisation downstream.
 _POPC_TRIPLET_FUSED_SOURCE = r"""
 extern "C" __global__
 void mask_popc_triplet_fused(
@@ -604,31 +548,7 @@ void mask_popc_triplet_fused(
 """
 
 
-_POPC_INTERSECT_KERNEL = None
-_POPC_INTERSECT_ACTIVE_KERNEL = None
 _POPC_TRIPLET_FUSED_KERNEL = None
-
-
-def _get_popc_kernel():
-    global _POPC_INTERSECT_KERNEL
-    if _POPC_INTERSECT_KERNEL is None:
-        import cupy as cp
-
-        _POPC_INTERSECT_KERNEL = cp.RawKernel(
-            _POPC_INTERSECT_SOURCE, "mask_popc_intersect"
-        )
-    return _POPC_INTERSECT_KERNEL
-
-
-def _get_popc_active_kernel():
-    global _POPC_INTERSECT_ACTIVE_KERNEL
-    if _POPC_INTERSECT_ACTIVE_KERNEL is None:
-        import cupy as cp
-
-        _POPC_INTERSECT_ACTIVE_KERNEL = cp.RawKernel(
-            _POPC_INTERSECT_ACTIVE_SOURCE, "mask_popc_intersect_active"
-        )
-    return _POPC_INTERSECT_ACTIVE_KERNEL
 
 
 def _get_popc_triplet_fused_kernel():
@@ -684,34 +604,6 @@ def _pack_uint8_rows_to_uint64(rows_u8):
     return out
 
 
-def _gpu_popc_intersect(A_g, B_g, *, words: int, active=None):
-    """Pairwise popcount-of-AND intersection on GPU.
-
-    When ``active`` is provided, runs the bbox-prefiltered kernel and the
-    output buffer is zero-initialised; pairs with ``active==0`` skip the
-    inner-loop popcount entirely. ``active`` must be a (rows_a, rows_b)
-    contiguous uint8 device array.
-    """
-    import cupy as cp
-
-    rows_a = int(A_g.shape[0])
-    rows_b = int(B_g.shape[0])
-    bx, by = 16, 16
-    grid = ((rows_a + bx - 1) // bx, (rows_b + by - 1) // by, 1)
-    block = (bx, by, 1)
-    if active is None:
-        out = cp.empty((rows_a, rows_b), dtype=cp.int32)
-        kernel = _get_popc_kernel()
-        kernel(grid, block, (A_g, B_g, rows_a, rows_b, words, out))
-    else:
-        # Active path: the kernel only writes pairs where active==1, so
-        # the output must start zeroed for the inactive pairs to read 0.
-        out = cp.zeros((rows_a, rows_b), dtype=cp.int32)
-        kernel = _get_popc_active_kernel()
-        kernel(grid, block, (A_g, B_g, active, rows_a, rows_b, words, out))
-    return out
-
-
 # Threshold below which the fp32 matmul path (cuBLAS-tuned, no host
 # packing overhead) wins; at small problem sizes the packbits packing
 # + kernel launch dominate. Empirically the crossover is ~10k pairs;
@@ -719,96 +611,6 @@ def _gpu_popc_intersect(A_g, B_g, *, words: int, active=None):
 # 15x with packbits while 'gray building' (362 × 3363 = ~1.2M pairs)
 # wins ~25%. Keep both paths and dispatch by problem size.
 _PACKBITS_PAIR_THRESHOLD = 10_000
-
-
-def gpu_pairwise_iou_high_pairs(
-    M_pk_g,
-    cell_counts,
-    bboxes,
-    *,
-    iou_threshold: float,
-    n_words: int,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Find all (i, j) pairs with mask-IoU > ``iou_threshold`` from a set
-    of nodes whose packed masks live on the GPU.
-
-    Inputs:
-      * ``M_pk_g``: ``(N, n_words)`` uint64 device array (packed masks).
-      * ``cell_counts``: ``(N,)`` int64 (host or device; we move to host).
-      * ``bboxes``: ``(N, 4)`` int32 (rmin, cmin, rmax, cmax) on device.
-
-    Returns three host arrays of equal length M:
-      * ``pair_i``, ``pair_j``: int64, with ``i < j`` and IoU > threshold.
-      * ``ious``: float32 IoU values for the same pairs.
-
-    Bbox prefilter cuts the popcount kernel work for non-overlapping
-    pairs (output stays 0 for those). Output is bit-identical to a
-    fully-iterated kernel because disjoint masks have zero intersection
-    by definition.
-    """
-    import cupy as cp
-
-    rows = int(M_pk_g.shape[0])
-    if rows < 2:
-        empty_i = np.empty((0,), dtype=np.int64)
-        return empty_i, empty_i.copy(), np.empty((0,), dtype=np.float32)
-
-    # Build the active mask: pairs whose bboxes overlap (no dilation
-    # buffer needed for the IoU-merge use-case; we want exact mask
-    # overlap, not adjacency).
-    a_rmin = bboxes[:, 0:1]
-    a_cmin = bboxes[:, 1:2]
-    a_rmax = bboxes[:, 2:3]
-    a_cmax = bboxes[:, 3:4]
-    b_rmin = bboxes[:, 0][None, :]
-    b_cmin = bboxes[:, 1][None, :]
-    b_rmax = bboxes[:, 2][None, :]
-    b_cmax = bboxes[:, 3][None, :]
-    valid = bboxes[:, 2] >= 0
-    valid_a = valid[:, None]
-    valid_b = valid[None, :]
-    active = (
-        valid_a
-        & valid_b
-        & (a_rmax >= b_rmin)
-        & (b_rmax >= a_rmin)
-        & (a_cmax >= b_cmin)
-        & (b_cmax >= a_cmin)
-    )
-    # Mask out the diagonal and the lower triangle so we only look at
-    # upper-triangular pairs (i < j).
-    active = active & cp.triu(cp.ones((rows, rows), dtype=cp.bool_), k=1)
-    active_u8 = cp.ascontiguousarray(active.astype(cp.uint8))
-
-    # Run the popcount intersection kernel; output is intersection
-    # counts for active pairs, zero for inactive.
-    intersections = _gpu_popc_intersect(M_pk_g, M_pk_g, words=n_words, active=active_u8)
-
-    # Compute IoU on device, then bring the surviving pair list to host.
-    if isinstance(cell_counts, np.ndarray):
-        counts_g = cp.asarray(cell_counts.astype(np.int64, copy=False))
-    else:
-        counts_g = cell_counts.astype(cp.int64)
-    sum_counts = counts_g[:, None] + counts_g[None, :]
-    union = sum_counts - intersections.astype(cp.int64)
-    # Avoid division-by-zero: union is 0 only for empty-vs-empty masks,
-    # which we already excluded via the ``valid`` bbox check.
-    union_safe = cp.where(union > 0, union, cp.int64(1))
-    iou = intersections.astype(cp.float32) / union_safe.astype(cp.float32)
-    iou = cp.where(active, iou, cp.float32(0.0))
-
-    high = iou > cp.float32(iou_threshold)
-    pair_idx_g = cp.argwhere(high)
-    if pair_idx_g.size == 0:
-        return (
-            np.empty((0,), dtype=np.int64),
-            np.empty((0,), dtype=np.int64),
-            np.empty((0,), dtype=np.float32),
-        )
-    pair_i_g = pair_idx_g[:, 0]
-    pair_j_g = pair_idx_g[:, 1]
-    ious_g = iou[pair_i_g, pair_j_g]
-    return cp.asnumpy(pair_i_g), cp.asnumpy(pair_j_g), cp.asnumpy(ious_g)
 
 
 def _gpu_intersection_triplet(
@@ -1294,6 +1096,82 @@ def edges_for_new_rows(
         )
 
     return concat_edge_columns(chunks)
+
+
+# ---------------------------------------------------------------------------
+# Sparse cell-list edge construction
+# ---------------------------------------------------------------------------
+
+
+def sparse_edges_for_rows(
+    *,
+    index: CellIndex,
+    rows: np.ndarray,
+    centroids: np.ndarray,
+    cell_counts: np.ndarray,
+    cell_size_m: float,
+) -> dict:
+    """Build edges for ``rows`` against the whole index, in row-id space.
+
+    ``rows`` are indices into ``index`` whose edges need computing: the
+    freshly appended rows on an upsert, or the rows whose footprint just
+    changed on a replace. Every unordered pair touching ``rows`` is
+    emitted exactly once, with its reverse, including pairs where both
+    ends are in ``rows``. ``centroids`` and ``cell_counts`` are the full
+    index-space arrays, so ``src`` / ``dst`` in the returned columns are
+    already real row ids and need no remapping.
+
+    Output is the same edge set :func:`edges_for_new_rows` produces for
+    the same footprints. Row order differs: pairs come out grouped by
+    the ``rows`` member that emitted them.
+    """
+    rows = np.asarray(rows, dtype=np.int64).reshape(-1)
+    if rows.size == 0:
+        return _empty_edge_columns()
+
+    src_all: list[np.ndarray] = []
+    dst_all: list[np.ndarray] = []
+    ov_all: list[np.ndarray] = []
+    adj_all: list[np.ndarray] = []
+
+    for pos in range(rows.size):
+        a = int(rows[pos])
+        cand, overlap, adjacency = index.score(index.cells(a))
+        if cand.size == 0:
+            continue
+        # Keep touching pairs only, and drop both self and the members of
+        # ``rows`` not yet processed: those pick the pair up on their own
+        # turn, which is what holds each unordered pair to one emission.
+        keep = (adjacency > 0) & ~np.isin(cand, rows[pos:])
+        if not np.any(keep):
+            continue
+        cand = cand[keep]
+        src_all.append(np.full(cand.size, a, dtype=np.int32))
+        dst_all.append(cand.astype(np.int32))
+        ov_all.append(overlap[keep])
+        adj_all.append(adjacency[keep])
+
+    if not src_all:
+        return _empty_edge_columns()
+
+    src = np.concatenate(src_all)
+    dst = np.concatenate(dst_all)
+    dr = (centroids[dst, 0] - centroids[src, 0]).astype(np.float32)
+    dc = (centroids[dst, 1] - centroids[src, 1]).astype(np.float32)
+    return emit_edge_columns(
+        src_idx=src,
+        dst_idx=dst,
+        overlap=np.concatenate(ov_all),
+        dilated_hit=np.concatenate(adj_all),
+        ca=cell_counts[src].astype(np.int64),
+        cb=cell_counts[dst].astype(np.int64),
+        dr=dr,
+        dc=dc,
+        cent_dist_m=(np.sqrt(dr * dr + dc * dc) * np.float32(cell_size_m)).astype(
+            np.float32
+        ),
+        emit_reverse=True,
+    )
 
 
 # ---------------------------------------------------------------------------
