@@ -20,7 +20,12 @@ import pytest
 from scipy.ndimage import binary_dilation
 
 from worlds.sws.graph.cell_index import CellIndex, dilate_cells
-from worlds.sws.graph.mask_cache import _DILATION_STRUCT
+from worlds.sws.graph.mask_cache import (
+    _DILATION_STRUCT,
+    cells_for_node,
+    mask_from_node,
+)
+from worlds.sws.graph.model import MapObject
 
 try:
     import cupy  # noqa: F401
@@ -219,3 +224,73 @@ def test_sparse_matches_dense_edge_columns():
 
     assert dense["src"].size > 0
     assert _canon(dense) == _canon(sparse)
+
+
+# ---------------------------------------------------------------------
+# cells_for_node must be interchangeable with rasterise-then-scan.
+#
+# The cache stores cells, so the bake and the runtime upsert hand it
+# cells directly rather than a full-grid mask for it to scan back. That
+# is what keeps a cumulative ingest linear in mapped area, and it is
+# safe only if the two agree exactly.
+
+
+def _map_object(**kw) -> MapObject:
+    base = dict(
+        id="n",
+        class_name="buildings",
+        name=None,
+        tags={},
+        centroid=(0, 0),
+        bbox=(0, 0, 0, 0),
+        cell_count=0,
+        orientation=None,
+        orientation_confidence=0.0,
+    )
+    base.update(kw)
+    return MapObject(**base)
+
+
+def _assert_cells_agree(node, grid, cells_hint=None):
+    want = np.flatnonzero(
+        mask_from_node(node, grid, cells_hint=cells_hint).reshape(-1)
+    ).astype(np.int32)
+    got = cells_for_node(node, grid, cells_hint=cells_hint)
+    np.testing.assert_array_equal(got, want)
+    return got
+
+
+def test_cells_for_node_matches_rasterised_mask():
+    rng = np.random.default_rng(17)
+    grid = (40, 37)
+    for _ in range(200):
+        n_cells = int(rng.integers(0, 30))
+        raw = rng.integers(-3, 43, size=(n_cells, 2)).tolist()  # some out of grid
+        bbox = (
+            int(rng.integers(-5, 40)),
+            int(rng.integers(-5, 40)),
+            int(rng.integers(-5, 45)),
+            int(rng.integers(-5, 45)),
+        )
+        node = _map_object(bbox=bbox)
+        _assert_cells_agree(node, grid, cells_hint=raw or None)
+        node.cells = np.asarray(raw, dtype=np.int64).reshape(-1, 2) if raw else None
+        _assert_cells_agree(node, grid)
+
+
+def test_cells_for_node_deduplicates_and_clips():
+    grid = (8, 8)
+    node = _map_object(bbox=(0, 0, 7, 7))
+    hint = [[1, 1], [1, 1], [-1, 3], [3, 99], [2, 2], [7, 7], [8, 0]]
+    got = _assert_cells_agree(node, grid, cells_hint=hint)
+    assert got.tolist() == [1 * 8 + 1, 2 * 8 + 2, 7 * 8 + 7]
+
+
+def test_cells_for_node_falls_back_to_a_clipped_bbox():
+    grid = (6, 6)
+    assert _assert_cells_agree(_map_object(bbox=(-4, -4, 99, 1)), grid).size == 6 * 2
+    assert _assert_cells_agree(_map_object(bbox=(5, 5, 1, 1)), grid).size == 0
+    assert (
+        _assert_cells_agree(_map_object(bbox=(1, 1, 2, 2)), grid, cells_hint=[]).size
+        == 4
+    )

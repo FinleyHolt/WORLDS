@@ -200,20 +200,23 @@ class MaskCache:
     def add(
         self,
         fid: str,
-        mask: np.ndarray,
+        cells_flat: np.ndarray,
         *,
         centroid: tuple[float, float] | None = None,
         cell_count: int | None = None,
     ) -> None:
-        """Append one node's footprint. Idempotent on duplicate fid."""
+        """Append one node's footprint. Idempotent on duplicate fid.
+
+        ``cells_flat`` is a 1-D array of flat cell ids (``r * W + c``).
+        """
         if fid in self._fid_to_idx:
             return
-        self._insert_row(fid, mask, centroid=centroid, cell_count=cell_count)
+        self._insert_row(fid, cells_flat, centroid=centroid, cell_count=cell_count)
 
     def add_batch(
         self,
         fids: list[str],
-        masks_stack: np.ndarray,
+        cells_list: list[np.ndarray],
         centroids_arr: np.ndarray,
         cell_counts_arr: np.ndarray,
     ) -> None:
@@ -227,7 +230,7 @@ class MaskCache:
 
         Inputs:
           - ``fids``: K node ids, idempotent on duplicates (skipped).
-          - ``masks_stack``: (K, H, W) bool array.
+          - ``cells_list``: K arrays of flat cell ids.
           - ``centroids_arr``: (K, 2) float32.
           - ``cell_counts_arr``: (K,) int64.
         """
@@ -240,24 +243,21 @@ class MaskCache:
         if not keep_mask.all():
             keep_idx = np.flatnonzero(keep_mask)
             fids = [fids[i] for i in keep_idx.tolist()]
-            masks_stack = masks_stack[keep_idx]
+            cells_list = [cells_list[i] for i in keep_idx.tolist()]
             centroids_arr = centroids_arr[keep_idx]
             cell_counts_arr = cell_counts_arr[keep_idx]
         K = len(fids)
         if K == 0:
             return
-        if masks_stack.shape[1:] != (self.H, self.W):
-            raise ValueError(
-                f"masks_stack shape {masks_stack.shape} does not match "
-                f"grid {(self.H, self.W)}"
-            )
+        if len(cells_list) != K:
+            raise ValueError(f"cells_list has {len(cells_list)} rows, expected {K}")
         # Grow capacity once if needed (replaces O(log K) doublings).
         needed = self._n + K
         if needed > self._capacity:
             self._grow(needed)
         sl = slice(self._n, self._n + K)
-        for row in masks_stack.reshape(K, self._hw):
-            self._cell_index.add(np.flatnonzero(row))
+        for cells in cells_list:
+            self._cell_index.add(self._check_cells(cells))
         self._centroids_buf[sl] = centroids_arr.astype(np.float32, copy=False)
         self._cell_counts_buf[sl] = cell_counts_arr.astype(np.int64, copy=False)
         for i, fid in enumerate(fids):
@@ -268,7 +268,7 @@ class MaskCache:
     def replace(
         self,
         fid: str,
-        mask: np.ndarray,
+        cells_flat: np.ndarray,
         *,
         centroid: tuple[float, float] | None = None,
         cell_count: int | None = None,
@@ -282,51 +282,65 @@ class MaskCache:
         """
         idx = self._fid_to_idx.get(fid)
         if idx is None:
-            self._insert_row(fid, mask, centroid=centroid, cell_count=cell_count)
+            self._insert_row(fid, cells_flat, centroid=centroid, cell_count=cell_count)
             return
-        cells, cell_count, centroid = self._row_fields(mask, cell_count, centroid)
+        cells, cell_count, centroid = self._row_fields(cells_flat, cell_count, centroid)
         self._cell_index.replace(idx, cells)
         self._centroids_buf[idx, 0] = float(centroid[0])
         self._centroids_buf[idx, 1] = float(centroid[1])
         self._cell_counts_buf[idx] = np.int64(cell_count)
 
+    def _check_cells(self, cells_flat: np.ndarray) -> np.ndarray:
+        """Coerce and bounds-check a flat cell-id array.
+
+        The guard is load-bearing: this argument used to be a rasterised
+        (H, W) mask, and a stale caller passing one would otherwise be
+        reinterpreted as cell ids and silently corrupt the row.
+        """
+        cells = np.asarray(cells_flat)
+        if cells.ndim != 1 or not np.issubdtype(cells.dtype, np.integer):
+            raise ValueError(
+                f"cells_flat must be a 1-D integer array of flat cell ids, "
+                f"got ndim={cells.ndim} dtype={cells.dtype}"
+            )
+        if cells.size and (int(cells.min()) < 0 or int(cells.max()) >= self._hw):
+            raise ValueError(
+                f"cell id out of range for grid {(self.H, self.W)}: "
+                f"[{int(cells.min())}, {int(cells.max())}] vs [0, {self._hw - 1}]"
+            )
+        return cells.astype(np.int32, copy=False)
+
     def _row_fields(
         self,
-        mask: np.ndarray,
+        cells_flat: np.ndarray,
         cell_count: int | None,
         centroid: tuple[float, float] | None,
     ) -> tuple[np.ndarray, int, tuple[float, float]]:
-        """Validate a mask and derive ``(cells, cell_count, centroid)``.
+        """Check cells and derive ``(cells, cell_count, centroid)``.
 
-        Callers hand a rasterised (H, W) mask, so extracting the cells
-        costs one scan of the grid. Perception and the bake both hold
-        cell lists upstream; thread those through to `add` / `replace` if
-        the scan starts to matter at very large areas.
+        Every term is O(footprint). Nothing here touches the grid, which
+        is what keeps a cumulative ingest linear in mapped area.
         """
-        if mask.shape != (self.H, self.W):
-            raise ValueError(
-                f"mask shape {mask.shape} does not match grid {(self.H, self.W)}"
-            )
-        cells = np.flatnonzero(mask.reshape(-1)).astype(np.int32)
+        cells = self._check_cells(cells_flat)
         if cell_count is None:
-            cell_count = int(cells.size)
+            cell_count = int(np.unique(cells).size)
         if centroid is None:
             if cells.size == 0:
                 centroid = (0.0, 0.0)
             else:
-                r, c = np.divmod(cells, self.W)
+                r, c = np.divmod(np.unique(cells), self.W)
                 centroid = (float(r.mean()), float(c.mean()))
         return cells, int(cell_count), centroid
 
     def _insert_row(
         self,
         fid: str,
-        mask: np.ndarray,
+        cells_flat: np.ndarray,
         *,
         centroid: tuple[float, float] | None,
         cell_count: int | None,
     ) -> None:
-        cells, cell_count, centroid = self._row_fields(mask, cell_count, centroid)
+        cells, cell_count, centroid = self._row_fields(cells_flat, cell_count, centroid)
         if self._n >= self._capacity:
             self._grow(self._n + 1)
         idx = self._n
@@ -344,23 +358,15 @@ class MaskCache:
             return np.empty((0,), dtype=np.int32)
         return self._cell_index.overlap_counts(cells_flat, self._n)
 
-    def overlap_with(self, flat_mask: np.ndarray) -> np.ndarray:
-        """Per-existing-node count of cells in common with the given flat mask."""
-        if self._n == 0:
-            return np.empty((0,), dtype=np.int32)
-        return self.overlap_with_cells(np.flatnonzero(flat_mask).astype(np.int32))
+    def overlap_with_batch(self, cells_list: list[np.ndarray]) -> np.ndarray:
+        """``(K, n)`` cell-intersection counts for K probe footprints.
 
-    def overlap_with_batch(self, flat_masks: np.ndarray) -> np.ndarray:
-        """``(K, n)`` cell-intersection counts for K probe masks at once.
-
-        ``flat_masks`` is ``(K, H*W)``. Each probe is scored against its
-        own grid neighbourhood, so cost tracks the probes' footprints
-        rather than the cache row count.
+        Each probe is scored against its own grid neighbourhood, so cost
+        tracks the probes' footprints rather than the cache row count.
         """
-        k = int(flat_masks.shape[0])
-        out = np.zeros((k, self._n), dtype=np.int32)
-        for i in range(k):
-            out[i] = self.overlap_with(flat_masks[i])
+        out = np.zeros((len(cells_list), self._n), dtype=np.int32)
+        for i, cells in enumerate(cells_list):
+            out[i] = self.overlap_with_cells(cells)
         return out
 
     # ---- public mask-geometry API (used by runtime re-ID) --
@@ -416,8 +422,8 @@ class MaskCache:
             return 0.0
         return float(inter) / float(union)
 
-    def iou_against_mask(self, flat_mask: np.ndarray) -> np.ndarray:
-        """Per-cached-mask IoU against an arbitrary flat boolean/uint8 mask.
+    def iou_against_cells(self, cells_flat: np.ndarray) -> np.ndarray:
+        """Per-cached-row IoU against an arbitrary footprint.
 
         Returns ``(n,) float32`` indexed by insertion order (``self.fids``).
         Empty cache returns shape ``(0,)``. The caller filters by class via
@@ -425,7 +431,7 @@ class MaskCache:
         """
         if self._n == 0:
             return np.empty((0,), dtype=np.float32)
-        probe = np.flatnonzero(flat_mask).astype(np.int32)
+        probe = np.unique(np.asarray(cells_flat, dtype=np.int32))
         inter = self._cell_index.overlap_counts(probe, self._n)
         new_count = int(probe.size)
         cached_counts = self.cell_counts.astype(np.int64, copy=False)
@@ -647,6 +653,61 @@ def mask_from_node(
     return mask
 
 
+def cells_from_source(
+    cells_src: object | None,
+    bbox: tuple[int, int, int, int],
+    grid_shape: tuple[int, int],
+) -> np.ndarray:
+    """Sorted flat cell ids from a cell list, or a filled bbox if it is empty.
+
+    The clipping, dedupe and ordering match what ``np.flatnonzero`` of the
+    equivalent rasterised mask returns, so this is a drop-in for
+    rasterise-then-scan that never allocates or walks the grid. Callers
+    choose their own cell source; this only decides cells-or-bbox.
+    """
+    H, W = grid_shape
+    if cells_src is not None and not isinstance(cells_src, (list, tuple, np.ndarray)):
+        cells_src = None
+    if cells_src is not None and (
+        (isinstance(cells_src, np.ndarray) and cells_src.size)
+        or (not isinstance(cells_src, np.ndarray) and len(cells_src))
+    ):
+        cells_arr = np.asarray(cells_src, dtype=np.int64).reshape(-1, 2)
+        rs = cells_arr[:, 0]
+        cs = cells_arr[:, 1]
+        valid = (rs >= 0) & (rs < H) & (cs >= 0) & (cs < W)
+        return np.unique((rs[valid] * W + cs[valid]).astype(np.int32))
+    r0, c0, r1, c1 = bbox
+    r0 = max(0, int(r0))
+    c0 = max(0, int(c0))
+    r1 = min(H - 1, int(r1))
+    c1 = min(W - 1, int(c1))
+    if r1 >= r0 and c1 >= c0:
+        rr, cc = np.meshgrid(
+            np.arange(r0, r1 + 1), np.arange(c0, c1 + 1), indexing="ij"
+        )
+        # Row-major order over a rectangle is already sorted and unique.
+        return (rr * W + cc).ravel().astype(np.int32)
+    return np.empty((0,), dtype=np.int32)
+
+
+def cells_for_node(
+    node: MapObject,
+    grid_shape: tuple[int, int],
+    *,
+    cells_hint: list[list[int]] | None = None,
+) -> np.ndarray:
+    """Sorted flat cell ids for a node, the cell-list form of a node mask.
+
+    Same priority order as :func:`mask_from_node`: explicit
+    ``cells_hint``, then ``node.cells``, then a filled-bbox fallback.
+    Returns exactly what ``np.flatnonzero`` of that function's output
+    would return.
+    """
+    cells_src = cells_hint if cells_hint is not None else node.cells
+    return cells_from_source(cells_src, node.bbox, grid_shape)
+
+
 def infer_grid_shape(graph: ObjectGraph) -> tuple[int, int]:
     """Best-effort grid shape from the graph's node bboxes.
 
@@ -680,12 +741,15 @@ def build_mask_cache(
     feature; otherwise we fall back to filled-bbox masks.
     """
     cells_by_fid = _cells_from_features(features) if features else {}
-    cache = MaskCache(grid_shape, cell_size_m=float(graph.cell_size_m))
+    cache = MaskCache(
+        grid_shape,
+        cell_size_m=float(graph.cell_size_m),
+        initial_capacity=max(64, len(graph.nodes)),
+    )
     for fid, node in graph.nodes.items():
-        mask = mask_from_node(node, grid_shape, cells_hint=cells_by_fid.get(fid))
         cache.add(
             fid,
-            mask,
+            cells_for_node(node, grid_shape, cells_hint=cells_by_fid.get(fid)),
             centroid=(float(node.centroid[0]), float(node.centroid[1])),
             cell_count=int(node.cell_count),
         )

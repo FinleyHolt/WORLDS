@@ -46,7 +46,7 @@ from worlds.sws.graph.mask_belief import (
     MaskBelief,
     update_mask_belief,
 )
-from worlds.sws.graph.mask_cache import MaskCache, attach_mask_cache, get_mask_cache, infer_grid_shape
+from worlds.sws.graph.mask_cache import MaskCache, attach_mask_cache, cells_from_source, get_mask_cache, infer_grid_shape
 from worlds.sws.graph.model import MapObject, ObjectGraph, SpatialEdge
 
 
@@ -242,14 +242,15 @@ def revoke_track_contribution(
     return revoked
 
 
-def _flat_mask_for_node(node: MapObject, H: int, W: int) -> np.ndarray:
-    """Rasterise ``node.cells`` (or its bbox fallback) into an (H, W) bool mask.
+def _cells_for_detected_node(node: MapObject, H: int, W: int) -> np.ndarray:
+    """Sorted flat cell ids for ``node.cells``, or its bbox fallback.
 
     Detected nodes that arrive with the perception adapter's
-    ``tile_cells`` populated produce a tight mask; nodes that only
-    carry a bbox produce a filled-rectangle mask (conservative).
+    ``tile_cells`` populated give a tight footprint; nodes carrying only
+    a bbox give the filled rectangle (conservative). A cell list whose
+    entries all fall outside the grid falls through to the bbox, which
+    is what the rasterising version it replaced did.
     """
-    mask = np.zeros((H, W), dtype=bool)
     cells = getattr(node, "cells", None)
     if cells is not None:
         cells_arr = np.asarray(cells, dtype=np.int64).reshape(-1, 2)
@@ -258,16 +259,8 @@ def _flat_mask_for_node(node: MapObject, H: int, W: int) -> np.ndarray:
             cs = cells_arr[:, 1]
             valid = (rs >= 0) & (rs < H) & (cs >= 0) & (cs < W)
             if np.any(valid):
-                mask[rs[valid], cs[valid]] = True
-                return mask
-    r0, c0, r1, c1 = node.bbox
-    r0 = max(0, int(r0))
-    c0 = max(0, int(c0))
-    r1 = min(H - 1, int(r1))
-    c1 = min(W - 1, int(c1))
-    if r1 >= r0 and c1 >= c0:
-        mask[r0 : r1 + 1, c0 : c1 + 1] = True
-    return mask
+                return np.unique((rs[valid] * W + cs[valid]).astype(np.int32))
+    return cells_from_source(None, node.bbox, (H, W))
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -547,10 +540,10 @@ class _DedupClassBucket:
         bucket = self._class_to_detected_fids.get(node.class_name)
         if not bucket or cache is None:
             return None
-        flat = _flat_mask_for_node(node, cache.H, cache.W).reshape(-1)
-        if not bool(flat.any()):
+        det_cells = _cells_for_detected_node(node, cache.H, cache.W)
+        if det_cells.size == 0:
             return None
-        all_iou = cache.iou_against_mask(flat)
+        all_iou = cache.iou_against_cells(det_cells)
         if all_iou.size == 0:
             return None
         best_fid: str | None = None
@@ -581,7 +574,7 @@ class _DedupClassBucket:
 def _find_prebake_overlap_match_batch(
     graph: ObjectGraph,
     nodes: list[MapObject],
-    hard_masks: list[np.ndarray],
+    cells_list: list[np.ndarray],
     *,
     frac_in_prebake_min: float = 0.5,
     frac_of_prebake_min: float = 0.02,
@@ -592,7 +585,7 @@ def _find_prebake_overlap_match_batch(
     from the sparse cell index, then runs the per-detection scoring loop
     in pure Python over the (K, N) integer overlap matrix.
 
-    Returns a list of length K aligned with ``nodes`` / ``hard_masks``;
+    Returns a list of length K aligned with ``nodes`` / ``cells_list``;
     each entry is the matched prebake fid or ``None``.
     """
     out: list[str | None] = [None] * len(nodes)
@@ -600,20 +593,16 @@ def _find_prebake_overlap_match_batch(
     if cache is None or len(cache) == 0 or not nodes:
         return out
 
-    det_sizes = np.array([int(m.sum()) for m in hard_masks], dtype=np.int64)
+    det_sizes = np.array([int(c.size) for c in cells_list], dtype=np.int64)
     keep = np.flatnonzero(det_sizes > 0)
     if keep.size == 0:
         return out
 
-    # Stack only the kept rows; cache uses uint8 flat layout already.
-    HW = cache.H * cache.W
-    new_M = np.empty((keep.size, HW), dtype=np.uint8)
-    for out_i, src_i in enumerate(keep):
-        new_M[out_i] = hard_masks[src_i].astype(np.uint8, copy=False).reshape(-1)
-
-    # Each detection is scored against its own grid neighbourhood, so the
-    # existing side never has to be materialised as an N x HW matrix.
-    overlaps = cache.overlap_with_batch(new_M)  # (k_keep, N) int32
+    # Each detection is scored against its own grid neighbourhood, so
+    # neither side is ever materialised as an N x HW matrix.
+    overlaps = cache.overlap_with_batch(
+        [cells_list[i] for i in keep.tolist()]
+    )  # (k_keep, N) int32
     cache_fids = cache.fids
     cell_counts = cache.cell_counts
 
@@ -676,7 +665,7 @@ def _find_prebake_overlap_match_batch(
 def _find_prebake_attributions(
     graph: ObjectGraph,
     node: MapObject,
-    hard_mask: np.ndarray,
+    det_cells: np.ndarray,
     *,
     frac_in_prebake_min: float = 0.5,
     frac_of_prebake_min_inside: float = 0.02,
@@ -712,10 +701,10 @@ def _find_prebake_attributions(
     cache = get_mask_cache(graph)
     if cache is None or len(cache) == 0:
         return []
-    det_size = int(hard_mask.sum())
+    det_size = int(det_cells.size)
     if det_size == 0:
         return []
-    overlaps = cache.overlap_with(hard_mask.reshape(-1))
+    overlaps = cache.overlap_with_cells(det_cells)
     if overlaps.size == 0:
         return []
     out: list[tuple[str, float, float]] = []
@@ -748,12 +737,12 @@ def _find_prebake_attributions(
 def _find_prebake_overlap_match(
     graph: ObjectGraph,
     node: MapObject,
-    hard_mask: np.ndarray,
+    det_cells: np.ndarray,
     *,
     frac_in_prebake_min: float = 0.5,
     frac_of_prebake_min: float = 0.02,
 ) -> str | None:
-    """Return the best-scoring prebake fid whose mask overlaps ``hard_mask``,
+    """Return the best-scoring prebake fid whose mask overlaps ``det_cells``,
     or ``None`` if no compatible prebake meets the overlap thresholds.
 
     Match score rewards detections that sit *inside* a prebake footprint
@@ -776,10 +765,10 @@ def _find_prebake_overlap_match(
         return None
     if len(cache) == 0:
         return None
-    det_size = int(hard_mask.sum())
+    det_size = int(det_cells.size)
     if det_size == 0:
         return None
-    overlaps = cache.overlap_with(hard_mask.reshape(-1))
+    overlaps = cache.overlap_with_cells(det_cells)
     if overlaps.size == 0:
         return None
     best: tuple[float, str] | None = None
@@ -1183,42 +1172,20 @@ def _upsert_detected_batch_locked(
         # within-batch centroid dedup is already pre-baked above.
         dedup.add(fid, node)
 
-    # Batch rasterization: one (K_fresh, H, W) bool buffer, filled by
-    # vectorised cells/bbox writes. Replaces K_fresh × np.zeros((H,W))
-    # allocations + the eventual list-to-3D copy with one zero-fill +
-    # in-place writes. For 'vegetation' (K_fresh=4196 on a 433×447 grid)
-    # this drops ~800 MB of zero-init work to a single contiguous one.
-    if fresh_nodes:
-        H_grid, W_grid = cache.grid_shape
-        fresh_masks_bool = np.zeros((len(fresh_nodes), H_grid, W_grid), dtype=bool)
-        for i, hint_i in enumerate(fresh_cells_hints):
-            if hint_i:
-                cells_arr = np.asarray(hint_i, dtype=np.int64)
-                if cells_arr.size:
-                    rs = cells_arr[:, 0]
-                    cs = cells_arr[:, 1]
-                    valid = (rs >= 0) & (rs < H_grid) & (cs >= 0) & (cs < W_grid)
-                    fresh_masks_bool[i, rs[valid], cs[valid]] = True
-            else:
-                r0, c0, r1, c1 = fresh_bboxes_for_mask[i]
-                r0c = max(0, int(r0))
-                c0c = max(0, int(c0))
-                r1c = min(H_grid - 1, int(r1))
-                c1c = min(W_grid - 1, int(c1))
-                if r1c >= r0c and c1c >= c0c:
-                    fresh_masks_bool[i, r0c : r1c + 1, c0c : c1c + 1] = True
-        fresh_masks: list[np.ndarray] = [
-            fresh_masks_bool[i] for i in range(len(fresh_nodes))
-        ]
-    else:
-        fresh_masks_bool = np.zeros((0, *cache.grid_shape), dtype=bool)
-        fresh_masks = []
+    # Footprints as cell lists, from the same hint-or-bbox rule the
+    # rasterising version used. Building the (K_fresh, H, W) bool buffer
+    # this replaces cost O(K x grid); at city scale that was ~800 MB of
+    # zero-init for a single 'vegetation' concept, to carry a few dozen
+    # cells per row.
+    H_grid, W_grid = cache.grid_shape
+    fresh_cells: list[np.ndarray] = [
+        cells_from_source(hint_i, fresh_bboxes_for_mask[i], (H_grid, W_grid))
+        for i, hint_i in enumerate(fresh_cells_hints)
+    ]
 
-    # Pass 2: batched prebake-overlap matching. One (K, HW) @ (N, HW).T
-    # matmul replaces K per-node calls; cupy when available, numpy
-    # fallback otherwise.
+    # Pass 2: batched prebake-overlap matching, one call for K nodes.
     if fresh_nodes:
-        prebake_ids = _find_prebake_overlap_match_batch(graph, fresh_nodes, fresh_masks)
+        prebake_ids = _find_prebake_overlap_match_batch(graph, fresh_nodes, fresh_cells)
         for node, pb_id in zip(fresh_nodes, prebake_ids):
             node.matched_prebake_id = pb_id
 
@@ -1233,10 +1200,6 @@ def _upsert_detected_batch_locked(
     n0 = cache._n
 
     K = len(fresh_nodes)
-    H, W = cache.grid_shape
-    # Single bool->uint8 conversion of the already-3D fresh_masks_bool
-    # buffer. The earlier list-of-2D copy loop is now redundant.
-    fresh_masks_u8 = fresh_masks_bool.view(np.uint8)
     new_centroids_arr = np.asarray(fresh_centroids, dtype=np.float32)
     new_cell_counts_arr = np.asarray(fresh_cell_counts, dtype=np.int64)
 
@@ -1246,7 +1209,7 @@ def _upsert_detected_batch_locked(
     # (~1 s overhead on cambridge 'building').
     cache.add_batch(
         [n.id for n in fresh_nodes],
-        fresh_masks_u8,
+        fresh_cells,
         new_centroids_arr,
         new_cell_counts_arr,
     )
@@ -1628,6 +1591,10 @@ def upsert_tracked_detected(
         # Observation and belief both empty; nothing to upsert.
         return existing_fid or ""
 
+    # np.where already produced the footprint in row-major order, which
+    # is the cache's flat-cell-id order; reuse it instead of handing the
+    # cache a grid to scan a second time.
+    det_cells = (hm_rows * cache.W + hm_cols).astype(np.int32)
     cell_count = int(hm_rows.size)
     centroid_rc = (int(round(float(hm_rows.mean()))), int(round(float(hm_cols.mean()))))
     bbox = (
@@ -1667,7 +1634,7 @@ def upsert_tracked_detected(
                     for fid_, score, inter in attributions_3d
                 ]
             else:
-                attributions = _find_prebake_attributions(graph, base_node, hard_mask)
+                attributions = _find_prebake_attributions(graph, base_node, det_cells)
         if attributions:
             for pb_fid, _score, _inter in attributions:
                 fold_prebake_evidence(
@@ -1726,7 +1693,7 @@ def upsert_tracked_detected(
                     classmap=classmap,
                 )
             else:
-                prebake_match = _find_prebake_overlap_match(graph, base_node, hard_mask)
+                prebake_match = _find_prebake_overlap_match(graph, base_node, det_cells)
 
         fid = _next_detected_id(graph)
         base_node.id = fid
@@ -1767,7 +1734,7 @@ def upsert_tracked_detected(
         # graph.
         cache.add(
             fid,
-            hard_mask,
+            det_cells,
             centroid=(float(centroid_rc[0]), float(centroid_rc[1])),
             cell_count=cell_count,
         )
@@ -1825,7 +1792,7 @@ def upsert_tracked_detected(
 
     cache.replace(
         existing_fid,
-        hard_mask,
+        det_cells,
         centroid=(float(centroid_rc[0]), float(centroid_rc[1])),
         cell_count=cell_count,
     )
@@ -2239,7 +2206,6 @@ def _find_track(
     cache = get_mask_cache(graph)
     if cache is None or len(cache) == 0:
         return None
-    flat = np.zeros((cache.H, cache.W), dtype=bool)
     cells_arr = np.asarray(cells, dtype=np.int64).reshape(-1, 2)
     valid = (
         (cells_arr[:, 0] >= 0)
@@ -2249,8 +2215,10 @@ def _find_track(
     )
     if not np.any(valid):
         return None
-    flat[cells_arr[valid, 0], cells_arr[valid, 1]] = True
-    all_iou = cache.iou_against_mask(flat.reshape(-1))
+    det_cells = np.unique(
+        (cells_arr[valid, 0] * cache.W + cells_arr[valid, 1]).astype(np.int32)
+    )
+    all_iou = cache.iou_against_cells(det_cells)
     best_fid: str | None = None
     best_iou = float(iou_threshold)
     for fid, node in graph.nodes.items():
@@ -2354,7 +2322,7 @@ def upsert_tracked_detected_batch(
     # Pre-attribution pass over fresh tracks: any mask whose projection
     # covers a compatible prebake footprint folds onto the prebake-evidence
     # sidecar and skips the ``detected_<N>`` mint. One batched matmul over
-    # the full K fresh hard_masks replaces K per-call invocations.
+    # the full K fresh footprints replaces K per-call invocations.
     # ``hard_mask == grid_mask`` for fresh inserts (no prior MaskBelief),
     # so we use grid_mask directly. ``WORLD_STATE_DISABLE_PREBAKE_ATTRIBUTION=1``
     # bypasses this lane for A/B benchmarking.
@@ -2551,6 +2519,9 @@ def upsert_tracked_detected_batch(
         if hm_rows.size == 0:
             continue
 
+        # Row-major np.where output is already the cache's flat-cell-id
+        # order; reuse it instead of handing over a grid to rescan.
+        det_cells = (hm_rows * cache.W + hm_cols).astype(np.int32)
         cell_count = int(hm_rows.size)
         centroid_rc = (
             int(round(float(hm_rows.mean()))),
@@ -2595,7 +2566,7 @@ def upsert_tracked_detected_batch(
 
         cache.replace(
             existing_fid,
-            hard_mask,
+            det_cells,
             centroid=(float(centroid_rc[0]), float(centroid_rc[1])),
             cell_count=cell_count,
         )
