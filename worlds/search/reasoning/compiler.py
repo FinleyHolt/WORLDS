@@ -367,7 +367,6 @@ def _cap_n_merge_within_class(
     Returns ``{'merges': n_clusters_merged, 'dropped': n_loser_nodes}``.
     """
     from worlds.sws.graph import get_mask_cache
-    from worlds.sws.graph.edge_ops import gpu_pairwise_iou_high_pairs
 
     out_stats = {"merges": 0, "dropped": 0}
     if graph is None:
@@ -393,23 +392,16 @@ def _cap_n_merge_within_class(
 
     # Build the merge plan: fid -> winner_fid mapping.
     merge_to: dict[str, str] = {}
-    n_words = cache._n_packed_words
 
     for cls, items in by_class.items():
         if len(items) < 2:
             continue
         idxs = np.asarray([i for _, i, _ in items], dtype=np.int64)
         confs = np.asarray([c for _, _, c in items], dtype=np.float32)
-        # Slice the packed buffer + bbox + cell_count for this class.
-        M_pk_cls = cache._M_buf_pk_g[idxs]  # type: ignore[index]
-        bboxes_cls = cache._bbox_buf_g[idxs]  # type: ignore[index]
-        cell_counts_cls = cache._cell_counts_buf[idxs]
-        pair_i, pair_j, _ious = gpu_pairwise_iou_high_pairs(
-            M_pk_cls,
-            cell_counts_cls,
-            bboxes_cls,
-            iou_threshold=iou_threshold,
-            n_words=n_words,
+        pair_i, pair_j, _ious = cache._cell_index.iou_pairs(
+            idxs,
+            cache._cell_counts_buf,
+            threshold=iou_threshold,
         )
         if pair_i.size == 0:
             continue
@@ -476,68 +468,47 @@ def _cap_n_merge_within_class(
         for ref in loser.evidence_refs or []:
             if ref not in winner.evidence_refs:
                 winner.evidence_refs.append(ref)
-        # Union the mask in the cache (in place, on host buffer; the
-        # next gpu_M_view call will repack on read so we keep it
-        # simple by syncing the affected row at the end).
+        # The winner's footprint is unioned with its losers' below,
+        # when the surviving rows are rebuilt.
 
-    # Mutate the cache: drop loser rows, repack winner-mask unions.
+    # Mutate the cache: drop loser rows, union winner footprints.
     surviving_fids: list[str] = [fid for fid in cache.fids if fid not in merge_to]
     if len(surviving_fids) != len(cache.fids):
         # Rebuild the cache's host arrays in place: gather surviving
         # rows and union-mask the winners with their absorbed losers.
         old_fid_to_idx = dict(cache._fid_to_idx)
-        old_M_buf = cache._M_buf
-        old_Md_buf = cache._Md_buf
+        old_cells = [cache.cells_flat(i) for i in range(cache._n)]
         old_centroids = cache._centroids_buf
         old_cell_counts = cache._cell_counts_buf
-        old_bbox = cache._bbox_buf
 
-        # Group losers by winner so we can union their masks once.
+        # Group losers by winner so we can union their footprints once.
         winner_losers: dict[str, list[str]] = {}
         for loser_fid, winner_fid in merge_to.items():
             winner_losers.setdefault(winner_fid, []).append(loser_fid)
 
         new_idx_for: dict[str, int] = {fid: i for i, fid in enumerate(surviving_fids)}
-        new_M = np.empty((cache._capacity, cache._hw), dtype=np.uint8)
-        new_Md = np.empty((cache._capacity, cache._hw), dtype=np.uint8)
+        new_cells: list[np.ndarray] = []
         new_cent = np.empty((cache._capacity, 2), dtype=np.float32)
         new_cnt = np.empty((cache._capacity,), dtype=np.int64)
-        new_bbox = np.full((cache._capacity, 4), -1, dtype=np.int32)
 
         for new_idx, fid in enumerate(surviving_fids):
             old_idx = old_fid_to_idx[fid]
-            row_M = old_M_buf[old_idx].copy()
-            row_Md = old_Md_buf[old_idx].copy()
+            cells = old_cells[old_idx]
             cnt = int(old_cell_counts[old_idx])
-            bbox = old_bbox[old_idx].copy()
-            cent_r = float(old_centroids[old_idx, 0])
-            cent_c = float(old_centroids[old_idx, 1])
             cent_total_w = cnt
-            cent_r_acc = cent_r * cnt
-            cent_c_acc = cent_c * cnt
+            cent_r_acc = float(old_centroids[old_idx, 0]) * cnt
+            cent_c_acc = float(old_centroids[old_idx, 1]) * cnt
             for loser_fid in winner_losers.get(fid, ()):  # union losers
                 lidx = old_fid_to_idx.get(loser_fid)
                 if lidx is None:
                     continue
-                np.bitwise_or(row_M, old_M_buf[lidx], out=row_M)
-                np.bitwise_or(row_Md, old_Md_buf[lidx], out=row_Md)
+                cells = np.union1d(cells, old_cells[lidx])
                 lc = int(old_cell_counts[lidx])
                 cent_total_w += lc
                 cent_r_acc += float(old_centroids[lidx, 0]) * lc
                 cent_c_acc += float(old_centroids[lidx, 1]) * lc
-                lb = old_bbox[lidx]
-                if lb[2] >= 0 and bbox[2] >= 0:
-                    bbox[0] = min(int(bbox[0]), int(lb[0]))
-                    bbox[1] = min(int(bbox[1]), int(lb[1]))
-                    bbox[2] = max(int(bbox[2]), int(lb[2]))
-                    bbox[3] = max(int(bbox[3]), int(lb[3]))
-                elif lb[2] >= 0:
-                    bbox = lb.copy()
-            cnt_after = int(row_M.sum())
-            new_M[new_idx] = row_M
-            new_Md[new_idx] = row_Md
-            new_cnt[new_idx] = cnt_after
-            new_bbox[new_idx] = bbox
+            new_cells.append(cells.astype(np.int32, copy=False))
+            new_cnt[new_idx] = cells.size
             if cent_total_w > 0:
                 new_cent[new_idx, 0] = cent_r_acc / cent_total_w
                 new_cent[new_idx, 1] = cent_c_acc / cent_total_w
@@ -545,22 +516,13 @@ def _cap_n_merge_within_class(
                 new_cent[new_idx, 0] = 0.0
                 new_cent[new_idx, 1] = 0.0
 
-        cache._M_buf = new_M
-        cache._Md_buf = new_Md
+        # Row indices are renumbered, so every bucket entry is stale.
+        cache._cell_index.rebuild(new_cells)
         cache._centroids_buf = new_cent
         cache._cell_counts_buf = new_cnt
-        cache._bbox_buf = new_bbox
         cache._n = len(surviving_fids)
         cache.fids = list(surviving_fids)
         cache._fid_to_idx = dict(new_idx_for)
-        # Drop the GPU mirrors so the next ``gpu_M_view`` call reseeds
-        # them from the freshly-packed host buffer (correctness > the
-        # one-time re-upload cost).
-        cache._M_buf_g = None
-        cache._Md_buf_g = None
-        cache._M_buf_pk_g = None
-        cache._Md_buf_pk_g = None
-        cache._bbox_buf_g = None
 
     # Drop the loser nodes from the graph + redirect edges.
     edges_dict = graph.edges

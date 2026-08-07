@@ -9,18 +9,14 @@ separates a runtime node from a prebake node is
 (``first_seen_t``, ``last_seen_t``, ``observation_count``,
 ``confidence``, ``semantic_attributes`` running aggregates).
 
-To avoid recomputing the N^2 bake each upsert, the mask stack from the
-bake is cached on ``ObjectGraph._mask_cache``. Each upsert extends the
-stack by K new rows and computes the K x N0 (plus K x K) matmul via
-:func:`worlds.sws.graph.edge_ops.edges_for_new_rows`, reusing the
-bake's streamed-matmul helper. Incremental edges append to a cached
-``graph._edge_columns`` so a LazyEdgeDict still materialises them on
-demand, so consumers iterate ``graph.edges[fid]`` without knowing whether
-a node came from the bake or runtime.
-
-CuPy is the production backend. ``edges_for_new_rows`` falls back to a
-plain numpy matmul when cupy is unavailable, so unit tests on CPU-only
-dev boxes keep working.
+To avoid recomputing the N^2 bake each upsert, footprints from the bake
+are cached on ``ObjectGraph._mask_cache``. Each upsert extends the cache
+by K new rows and scores each one against its grid neighbourhood via
+:func:`worlds.sws.graph.edge_ops.sparse_edges_for_rows`, so per-upsert
+cost does not grow with the size of the mapped area. Incremental edges
+append to a cached ``graph._edge_columns`` so a LazyEdgeDict still
+materialises them on demand, so consumers iterate ``graph.edges[fid]``
+without knowing whether a node came from the bake or runtime.
 """
 
 from __future__ import annotations
@@ -38,7 +34,7 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
-from worlds.sws.graph.edge_ops import CARDINAL_ORDER, _REL_CODE_TO_NAME, concat_edge_columns, edges_for_new_rows
+from worlds.sws.graph.edge_ops import CARDINAL_ORDER, _REL_CODE_TO_NAME, concat_edge_columns, sparse_edges_for_rows
 from worlds.sws.graph.classmap import (
     VOXEL_LENGTH_M,
     coverage_metrics,
@@ -50,7 +46,7 @@ from worlds.sws.graph.mask_belief import (
     MaskBelief,
     update_mask_belief,
 )
-from worlds.sws.graph.mask_cache import MaskCache, attach_mask_cache, dilate_masks_batch_g, get_mask_cache, infer_grid_shape
+from worlds.sws.graph.mask_cache import MaskCache, attach_mask_cache, get_mask_cache, infer_grid_shape
 from worlds.sws.graph.model import MapObject, ObjectGraph, SpatialEdge
 
 
@@ -593,16 +589,12 @@ def _find_prebake_overlap_match_batch(
     """Batched counterpart to :func:`_find_prebake_overlap_match`.
 
     Computes overlap counts for K new masks against the cache's N rows
-    in one ``streamed_matmul`` call (cupy-backed when available), then
-    runs the per-detection scoring loop in pure Python over the (K, N)
-    integer overlap matrix. K calls of (N, HW) matmul collapse to one
-    (K, HW) @ (N, HW).T, the same total work, but the GPU eats it.
+    from the sparse cell index, then runs the per-detection scoring loop
+    in pure Python over the (K, N) integer overlap matrix.
 
     Returns a list of length K aligned with ``nodes`` / ``hard_masks``;
     each entry is the matched prebake fid or ``None``.
     """
-    from worlds.sws.graph.edge_ops import streamed_matmul
-
     out: list[str | None] = [None] * len(nodes)
     cache = get_mask_cache(graph)
     if cache is None or len(cache) == 0 or not nodes:
@@ -619,10 +611,9 @@ def _find_prebake_overlap_match_batch(
     for out_i, src_i in enumerate(keep):
         new_M[out_i] = hard_masks[src_i].astype(np.uint8, copy=False).reshape(-1)
 
-    # Use the GPU-resident mask buffer as the existing-side operand so we
-    # don't re-upload the full N×HW matrix every concept (was a hidden
-    # ~3-6 GB H2D transfer per call at city scale).
-    overlaps = streamed_matmul(new_M, cache.gpu_M_view(len(cache)))  # (k_keep, N) int32
+    # Each detection is scored against its own grid neighbourhood, so the
+    # existing side never has to be materialised as an N x HW matrix.
+    overlaps = cache.overlap_with_batch(new_M)  # (k_keep, N) int32
     cache_fids = cache.fids
     cell_counts = cache.cell_counts
 
@@ -1026,7 +1017,7 @@ def upsert_detected_batch(
     # runtime graph (parallel union ingest, parallel per-reasoner
     # fallback SAM calls), the caller installs ``graph.__dict__["_upsert_lock"]``
     # before fanning out. We acquire it here so every mutation of
-    # ``graph.nodes`` / ``edges`` / ``MaskCache._M_buf`` / etc. is
+    # ``graph.nodes`` / ``edges`` / the mask cache / etc. is
     # serialised. When no lock is present (single-threaded callers,
     # tests, perception path), this is a no-op via nullcontext.
     lock = graph.__dict__.get("_upsert_lock")
@@ -1097,11 +1088,9 @@ def _upsert_detected_batch_locked(
     cache = _ensure_mask_cache(graph, grid_shape=grid_shape)
 
     # Pass 1: dedup-or-fresh decisions and mask rasterization. We hold
-    # off on the prebake-overlap match (heavy, per-detection (N, HW)
-    # matmul) until we've collected every fresh mask, then run one
-    # batched (K, HW) @ (N, HW).T matmul through ``streamed_matmul``
-    # (cupy when available). Same total work, ~100× wall-clock at
-    # K=5000 vs the K-call CPU loop. Dedup also uses a class-bucketed
+    # off on the prebake-overlap match until we've collected every fresh
+    # mask, then score them all against the sparse cell index in one
+    # batched call. Dedup also uses a class-bucketed
     # snapshot so per-new-node matching is one ``np.linalg.norm`` over
     # same-class rows instead of a Python scan over every detected node.
     dedup = _DedupClassBucket(graph)
@@ -1239,83 +1228,39 @@ def _upsert_detected_batch_locked(
             out_stats["n_deduped"] = int(out_stats.get("n_deduped", 0)) + n_deduped
         return resolved_ids
 
-    # Snapshot existing stack sizes before we extend with the fresh
-    # rows. The actual existing-row arrays are obtained via slicing
-    # views below (``cache._M[:n0]``); no copies needed since the
-    # batch insert appends rows past ``n0`` without touching
-    # ``cache._M_buf[:n0]``.
+    # Snapshot the row count before we extend with the fresh rows; it is
+    # the first index the batch will occupy.
     n0 = cache._n
 
-    # Build a single (K, H, W) uint8 stack for masks and another for
-    # dilated masks. The cache batch insert, the new_M/new_Md edge
-    # builder operands, and any later consumers all read C-order views
-    # of the same buffer, with no bool->uint8 round-trips, no
-    # ``np.vstack`` of 3363 individual rows.
     K = len(fresh_nodes)
     H, W = cache.grid_shape
     # Single bool->uint8 conversion of the already-3D fresh_masks_bool
     # buffer. The earlier list-of-2D copy loop is now redundant.
     fresh_masks_u8 = fresh_masks_bool.view(np.uint8)
-    # Dilate directly on the GPU and keep the device stack; we feed it
-    # straight into ``cache.add_batch`` which packs from device. Keeping
-    # the stack on-device saves ~800 MB of D2H + ~800 MB of H2D + a K-row
-    # Python copy versus downloading the dilated masks back to the host.
-    fresh_dilated_g = dilate_masks_batch_g(fresh_masks_u8)
-    # Materialise a host copy of the dilated stack into the cache's
-    # ``_Md_buf`` so the host view stays consistent for host-side readers
-    # (no consumer in the hot path needs it, but tests + IO do). One
-    # contiguous D2H copy beats the per-row roundtrip.
-    import cupy as cp  # local import; module already loads cupy
-
-    fresh_dilated_u8 = cp.asnumpy(fresh_dilated_g.astype(cp.uint8))
     new_centroids_arr = np.asarray(fresh_centroids, dtype=np.float32)
     new_cell_counts_arr = np.asarray(fresh_cell_counts, dtype=np.int64)
 
     # Push the fresh rows into the cache in one vectorised block:
-    # capacity grows once, K-row block assignment, ``fids`` /
-    # ``_fid_to_idx`` extend in C-level loops. Replaces the per-row
-    # ``cache.add`` loop + ``np.vstack`` (~1 s overhead on cambridge
-    # 'building').
+    # capacity grows once, ``fids`` / ``_fid_to_idx`` extend in C-level
+    # loops. Replaces the per-row ``cache.add`` loop + ``np.vstack``
+    # (~1 s overhead on cambridge 'building').
     cache.add_batch(
         [n.id for n in fresh_nodes],
         fresh_masks_u8,
-        fresh_dilated_u8,
         new_centroids_arr,
         new_cell_counts_arr,
-        dilated_stack_g=fresh_dilated_g,
     )
 
-    # Edge builder takes the (K, H*W) flattened views directly, with zero
-    # additional copies, since the uint8 stacks are already what the
-    # cache stored.
-    new_M = fresh_masks_u8.reshape(K, -1)
-    new_Md = fresh_dilated_u8.reshape(K, -1)
-
-    # Existing rows live on the GPU (``MaskCache`` mirrors host appends
-    # to device + uint64-packed + bbox buffers). Passing the cupy +
-    # pre-packed + bbox views lets ``edges_for_new_rows`` skip both the
-    # per-call host->device transfer of the existing matrix (~6 GB at
-    # city scale) AND the per-concept packbits work, AND further skip
-    # per-pair popcount work when the bboxes are disjoint.
-    new_extents_g = cache.gpu_cell_extent_view(n0 + K)[n0:]  # (K, 4) int32
-    # ``existing_Md`` is left as ``None``; the packbits path uses the
-    # pre-packed view (which we always pass at city scale, K*N >> 100k).
-    # The fp16 path would need it, but never fires for cumulative ingest.
-    columns = edges_for_new_rows(
-        existing_M=cache.gpu_M_view(n0),
-        existing_Md=None,
-        existing_centroids=cache._centroids_buf[:n0],
-        existing_cell_counts=cache._cell_counts_buf[:n0],
-        new_M=new_M,
-        new_Md=new_Md,
-        new_centroids=new_centroids_arr,
-        new_cell_counts=new_cell_counts_arr,
-        base_idx=n0,
+    # The K fresh rows are already in the cache's cell index, so the edge
+    # builder queries each one's grid neighbourhood instead of scoring it
+    # against all n0 existing rows. src/dst come back as cache row
+    # indices directly.
+    columns = sparse_edges_for_rows(
+        index=cache._cell_index,
+        rows=np.arange(n0, n0 + K),
+        centroids=cache._centroids_buf[: n0 + K],
+        cell_counts=cache._cell_counts_buf[: n0 + K],
         cell_size_m=float(graph.cell_size_m),
-        existing_M_pk=cache.gpu_M_packed_view(n0),
-        existing_Md_pk=cache.gpu_Md_packed_view(n0),
-        existing_extents=cache.gpu_cell_extent_view(n0),
-        new_extents=new_extents_g,
     )
 
     _apply_edge_columns(graph, cache, columns)
@@ -1438,23 +1383,6 @@ def _purge_edges_for_fid(graph: ObjectGraph, cache: MaskCache, fid: str) -> None
             filtered = [e for e in lst if e.target_id != fid]
             if len(filtered) != len(lst):
                 dict.__setitem__(edges, other_fid, filtered)
-
-
-def _view_excluding_row(
-    cache: MaskCache, idx: int
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[str]]:
-    """Return views of the cache's arrays with row ``idx`` removed, so
-    we can re-emit edges for one node against every OTHER node without
-    producing a self-edge.
-    """
-    keep = np.ones(len(cache), dtype=bool)
-    keep[idx] = False
-    M = cache._M[keep]
-    Md = cache._Md[keep]
-    cents = cache.centroids[keep]
-    counts = cache.cell_counts[keep]
-    fids = [fid for i, fid in enumerate(cache.fids) if i != idx]
-    return M, Md, cents, counts, fids
 
 
 # Z depth for the 3D MaskBelief grid_shape. 200 * 0.5 m = 100 m, covers
@@ -1837,11 +1765,6 @@ def upsert_tracked_detected(
         # Snapshot the pre-insert stacks, extend the cache, and run the
         # shared edge-build for this one new row against the existing
         # graph.
-        existing_M = cache._M.copy()
-        existing_Md = cache._Md.copy()
-        existing_centroids = cache.centroids.copy()
-        existing_cell_counts = cache.cell_counts.copy()
-        n0 = existing_M.shape[0]
         cache.add(
             fid,
             hard_mask,
@@ -1849,20 +1772,11 @@ def upsert_tracked_detected(
             cell_count=cell_count,
         )
         new_idx = cache._fid_to_idx[fid]
-        new_M = cache._M[new_idx : new_idx + 1]
-        new_Md = cache._Md[new_idx : new_idx + 1]
-        columns = edges_for_new_rows(
-            existing_M=existing_M,
-            existing_Md=existing_Md,
-            existing_centroids=existing_centroids,
-            existing_cell_counts=existing_cell_counts,
-            new_M=new_M,
-            new_Md=new_Md,
-            new_centroids=np.array(
-                [[float(centroid_rc[0]), float(centroid_rc[1])]], dtype=np.float32
-            ),
-            new_cell_counts=np.array([cell_count], dtype=np.int64),
-            base_idx=n0,
+        columns = sparse_edges_for_rows(
+            index=cache._cell_index,
+            rows=np.array([new_idx]),
+            centroids=cache.centroids,
+            cell_counts=cache.cell_counts,
             cell_size_m=float(graph.cell_size_m),
         )
         _apply_edge_columns(graph, cache, columns)
@@ -1916,44 +1830,21 @@ def upsert_tracked_detected(
         cell_count=cell_count,
     )
 
-    # Rebuild this row's edges: purge existing, then re-emit against all
-    # other rows. The shared ``edges_for_new_rows`` handles the K=1-vs-
-    # N0-other case natively.
+    # Rebuild this row's edges: purge existing, then re-emit against its
+    # grid neighbourhood. ``sparse_edges_for_rows`` works in cache row
+    # space and skips the row itself, so there is no synthetic index
+    # space to remap back.
     _purge_edges_for_fid(graph, cache, existing_fid)
-    other_M, other_Md, other_centroids, other_counts, other_fids = _view_excluding_row(
-        cache, cache._fid_to_idx[existing_fid]
-    )
-    my_idx = cache._fid_to_idx[existing_fid]
-    # ``edges_for_new_rows.base_idx`` expects the new rows to append AFTER
-    # the existing ones. We fake that by passing the row we just replaced
-    # as "new" and everything else as "existing". ``_apply_edge_columns``
-    # needs the fid list the column indices refer to, so build that.
-    synthetic_fids = list(other_fids) + [existing_fid]
-    columns = edges_for_new_rows(
-        existing_M=other_M,
-        existing_Md=other_Md,
-        existing_centroids=other_centroids,
-        existing_cell_counts=other_counts,
-        new_M=cache._M[my_idx : my_idx + 1],
-        new_Md=cache._Md[my_idx : my_idx + 1],
-        new_centroids=cache.centroids[my_idx : my_idx + 1],
-        new_cell_counts=cache.cell_counts[my_idx : my_idx + 1],
-        base_idx=len(other_fids),
+    columns = sparse_edges_for_rows(
+        index=cache._cell_index,
+        rows=np.array([cache._fid_to_idx[existing_fid]]),
+        centroids=cache.centroids,
+        cell_counts=cache.cell_counts,
         cell_size_m=float(graph.cell_size_m),
     )
     if columns["src"].size > 0:
-        # Remap src/dst from the synthetic-fid space back to the real
-        # cache-fid space.
-        synth_to_real = np.zeros(len(synthetic_fids), dtype=np.int32)
-        for i, fid in enumerate(synthetic_fids):
-            synth_to_real[i] = cache._fid_to_idx[fid]
-        remapped_src = synth_to_real[columns["src"]]
-        remapped_dst = synth_to_real[columns["dst"]]
-        remapped = dict(columns)
-        remapped["src"] = remapped_src
-        remapped["dst"] = remapped_dst
-        _apply_edge_columns(graph, cache, remapped)
-        _append_edge_columns_cache(graph, remapped)
+        _apply_edge_columns(graph, cache, columns)
+        _append_edge_columns_cache(graph, columns)
     return existing_fid
 
 
@@ -2391,10 +2282,9 @@ def upsert_tracked_detected_batch(
     ``grid_mask``, ``cells``, ``confidence``, ``frame_idx``, ``now``,
     ``evidence_id``). First-sight tracks (no existing fid) fall through to
     the single-path code; they need per-track edge emission anyway and
-    the matmul cost is K=1 regardless. Repeat-sight tracks share one
-    batched ``edges_for_new_rows`` call with ``K = n_repeats``, which
-    amortises the GPU round-trip when a frame delivers multiple tracked
-    masks.
+    the edge cost is K=1 regardless. Repeat-sight tracks share one
+    batched ``sparse_edges_for_rows`` call over all replaced rows, which
+    emits each pair once even when both of its ends were replaced.
 
     Returns the node ids in input order (one per replace).
 
@@ -2726,45 +2616,20 @@ def upsert_tracked_detected_batch(
                 results[idx] = fid
         return [results[i] for i in range(len(replaces))]
 
-    # One batched edge recompute across all replaced rows.
-    N = len(cache)
-    replaced_set = set(replaced_indices)
-    other_idx = np.array([i for i in range(N) if i not in replaced_set], dtype=np.int32)
-    new_idx = np.array(replaced_indices, dtype=np.int32)
-
-    existing_M = cache._M[other_idx]
-    existing_Md = cache._Md[other_idx]
-    existing_centroids = cache.centroids[other_idx]
-    existing_cell_counts = cache.cell_counts[other_idx]
-
-    new_M = cache._M[new_idx]
-    new_Md = cache._Md[new_idx]
-    new_centroids = cache.centroids[new_idx]
-    new_cell_counts = cache.cell_counts[new_idx]
-
-    columns = edges_for_new_rows(
-        existing_M=existing_M,
-        existing_Md=existing_Md,
-        existing_centroids=existing_centroids,
-        existing_cell_counts=existing_cell_counts,
-        new_M=new_M,
-        new_Md=new_Md,
-        new_centroids=new_centroids,
-        new_cell_counts=new_cell_counts,
-        base_idx=int(other_idx.size),
+    # One batched edge recompute across all replaced rows. Each replaced
+    # row is scored against its own neighbourhood, and pairs where both
+    # ends are replaced are emitted once, so no exclusion set or
+    # synthetic index space is needed.
+    columns = sparse_edges_for_rows(
+        index=cache._cell_index,
+        rows=np.array(replaced_indices, dtype=np.int32),
+        centroids=cache.centroids,
+        cell_counts=cache.cell_counts,
         cell_size_m=float(graph.cell_size_m),
     )
     if columns["src"].size > 0:
-        synth_to_real = np.empty(other_idx.size + new_idx.size, dtype=np.int32)
-        synth_to_real[: other_idx.size] = other_idx
-        synth_to_real[other_idx.size :] = new_idx
-        remapped_src = synth_to_real[columns["src"]]
-        remapped_dst = synth_to_real[columns["dst"]]
-        remapped = dict(columns)
-        remapped["src"] = remapped_src
-        remapped["dst"] = remapped_dst
-        _apply_edge_columns(graph, cache, remapped)
-        _append_edge_columns_cache(graph, remapped)
+        _apply_edge_columns(graph, cache, columns)
+        _append_edge_columns_cache(graph, columns)
 
     # Record the repeat fids back into results at their original indices.
     repeat_iter = iter(replaced_fids)

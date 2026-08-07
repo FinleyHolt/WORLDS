@@ -4013,13 +4013,12 @@ def _batch_resolve_prebake_iou(
 
       1. one class-bucket scan over ``prebake_graph.nodes`` per concept
       2. per-detection bbox prefilter against the bucket's bbox array
-      3. a single numpy AND between the detection's grid-mask and the
-         bucketed prebake mask matrix for the surviving candidates
+      3. one cell-index intersection between the detection's cells and
+         the surviving candidates' footprints
 
-    Reads ``_M_buf`` from the runtime mask cache when available (the
-    masks are already rasterised there); falls back to filled-bbox
-    masks otherwise so tests without a populated cache still match the
-    same IoU semantics.
+    Reads footprints from the runtime mask cache's cell index when
+    available; falls back to filled-bbox masks otherwise so tests
+    without a populated cache still match the same IoU semantics.
 
     Geometric overlap is the only gate. The SAM open-vocab class and
     the prebake CityRefer category describe the same physical object
@@ -4053,12 +4052,12 @@ def _batch_resolve_prebake_iou(
     cache = get_mask_cache(prebake_graph)
     cand_bboxes = np.asarray(candidate_bboxes, dtype=np.int32)
     cand_cell_counts = np.asarray(candidate_cell_counts, dtype=np.int64)
-    cand_M = None
+    cand_rows = None
     if cache is not None:
-        # Pull the cache rows for our candidates if they're indexed.
+        # Map our candidates onto cache rows if they're all indexed.
         idxs = [cache._fid_to_idx.get(fid) for fid in candidate_fids]
         if all(i is not None for i in idxs):
-            cand_M = cache._M_buf[np.asarray(idxs, dtype=np.int64)]
+            cand_rows = np.asarray(idxs, dtype=np.int64)
 
     # Per detection: prefilter by bbox, AND-popcount against survivors.
     for entry in entries:
@@ -4079,12 +4078,20 @@ def _batch_resolve_prebake_iou(
             continue
         kept_idx = np.flatnonzero(keep)
         # Compute intersection per surviving candidate.
-        if cand_M is not None:
-            # Cache path: dense uint8 masks already; gather the detection's
-            # flat-index columns from the surviving candidate rows and sum
-            # → that's |sam ∩ prebake| per candidate.
-            flat_det_idx = det_rs * cache.W + det_cs
-            inters = cand_M[kept_idx][:, flat_det_idx].sum(axis=1).astype(np.int64)
+        if cand_rows is not None:
+            # Cache path: score the detection's cells against the cache's
+            # cell index once, then read off the surviving candidates.
+            in_grid = (
+                (det_rs >= 0)
+                & (det_rs < cache.H)
+                & (det_cs >= 0)
+                & (det_cs < cache.W)
+            )
+            flat_det_idx = (det_rs[in_grid] * cache.W + det_cs[in_grid]).astype(
+                np.int32
+            )
+            overlaps = cache.overlap_with_cells(np.unique(flat_det_idx))
+            inters = overlaps[cand_rows[kept_idx]].astype(np.int64)
         else:
             # No cache path: build candidate cell sets from bbox once
             # (filled bbox = upper bound on the real footprint, the same
