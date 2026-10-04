@@ -57,11 +57,12 @@ python -m sglang.launch_server \
 
 Three notes, each learned the hard way:
 
-- **Reasoning effort is a server setting.** The Reasoner, Examiner, and Judge
-  calls carry no effort field, so SGLang applies
-  `SGLANG_INKLING_DEFAULT_REASONING_EFFORT` (0.0 to 0.99, not 1.0) to them;
-  transcript-compaction summaries request `none`. The effort sweep in the
-  paper is one serve per setting.
+- **The serve sets the default effort.** SGLang applies
+  `SGLANG_INKLING_DEFAULT_REASONING_EFFORT` (0.0 to 0.99, not 1.0) to every
+  request that carries no effort of its own. An arm overrides it per request
+  with `SEARCH_SAMPLING_REASONING_EFFORT`, which is how the paper's effort
+  sweep ran against the 0.99 serve; transcript-compaction summaries request
+  `none`.
 - **Name both FP4 backends.** Left at `auto`, `--fp4-gemm-backend` and
   `--moe-runner-backend` choose kernels that prepare the weights for a
   different path. The server starts, benchmarks fast, and emits fluent

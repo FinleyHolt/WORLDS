@@ -151,7 +151,7 @@ worlds-bench --workers 32 --sample-seed 1234 --sample-offset 2656 --limit 1000 \
 | Reasoner sweep (Fig. 3a, Table II) | `configs/abl/reasoners_{1,2,4,8}.yaml` |
 | Adapted baselines | `configs/baseline_geonav.yaml`, `configs/baseline_visa.yaml` |
 | 100-action budget (Fig. 3c) | `python -m benchmarks.citynav.analysis.replay_at_budget --budget 100 output/full` |
-| Reasoning-effort sweep (Fig. 3d) | the control config, one reasoner serve per effort setting ([`serving/README.md`](serving/README.md)) |
+| Reasoning-effort sweep (Fig. 3d) | the control config with `SEARCH_SAMPLING_REASONING_EFFORT=<setting>` |
 
 **5. Read.** Every run root holds `episodes.jsonl`, one directory per attempt,
 and a `run_manifest.json` with the git commit, config sha, bake sha, and
@@ -165,9 +165,18 @@ python -m benchmarks.citynav.analysis.ab_report output/control output/no_examine
 [`benchmarks/citynav/analysis/`](benchmarks/citynav/analysis/README.md) maps
 each number in the paper to the reader that derives it. Reasoning calls sample
 at temperature 1.0, so a single episode can flip between runs; the paper's
-figures are means over the episode sets above, one run per arm. The paper's
-arms ran at successive commits of the development tree, each stamped in its
-run manifest; this release is that tree after the last arm.
+figures are means over the episode sets above, one run per arm.
+
+This release is the implementation the reasoning-effort sweep ran. Table I's
+runs used an earlier revision with three differences, and every run manifest
+stamps its revision:
+
+- Sampling used Qwen3.6's card values (top-k 20, min-p 0.05, presence penalty
+  1.5); this release sends Inkling's card values (top-k 64, no penalty).
+- Compaction summaries ran at the serve's 0.99 effort; this release requests
+  `none` for them.
+- A structured answer that followed a leaked reasoning block failed to parse;
+  this release reads it.
 
 ## Repository layout
 
