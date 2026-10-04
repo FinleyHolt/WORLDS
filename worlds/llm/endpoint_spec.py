@@ -217,7 +217,7 @@ def _probe_models(base_url: str) -> list[dict]:
     """``GET {base_url}/v1/models`` -> the ``data`` model list (non-empty)."""
     payload = _get_json(
         _models_url(base_url),
-        bearer=os.environ.get("SEARCH_REASONER_API_KEY") or None,
+        bearer=os.environ.get("LLM_API_KEY") or None,
     )
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, list) or not data:

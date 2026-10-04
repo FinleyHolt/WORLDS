@@ -102,7 +102,7 @@ AUDITED_ENV = (
 AUDITED_ENV_PREFIXES = ("SEARCH_COMPACT_", "SEARCH_STAGE", "PERCEPTION_")
 # Never recorded. An unverifiable field is a place the appendix can lie; a
 # secret is a leak.
-SECRET_ENV = frozenset({"LLM_API_KEY", "SEARCH_REASONER_API_KEY", "HF_TOKEN"})
+SECRET_ENV = frozenset({"LLM_API_KEY", "HF_TOKEN"})
 
 # What two manifests must agree on to be the same run. Everything else (host,
 # git sha, wall clock) may differ across a resume.
