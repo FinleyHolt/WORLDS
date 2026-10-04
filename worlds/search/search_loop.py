@@ -2840,6 +2840,7 @@ class SearchLoop:
                     model=self._compiler.model,
                     vllm_url=self._compiler.vllm_url,
                     api_key=self._compiler.api_key,
+                    timeout=float(self._cfg.examiner_timeout_s),
                     cancel_event=cancel_event,
                 )
             except Exception as exc:  # noqa: BLE001
