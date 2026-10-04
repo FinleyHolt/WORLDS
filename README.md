@@ -171,8 +171,9 @@ This release is the implementation the reasoning-effort sweep ran. Table I's
 runs used an earlier revision with three differences, and every run manifest
 stamps its revision:
 
-- Sampling used Qwen3.6's card values (top-k 20, min-p 0.05, presence penalty
-  1.5); this release sends Inkling's card values (top-k 64, no penalty).
+- Sampling sent temperature 1.0, top-p 0.95, and presence penalty 1.5 (its
+  top-k and min-p rode an `extra_body` key that SGLang ignores); this release
+  sends Inkling's card values: top-p 0.95, top-k 64, no penalty.
 - Compaction summaries ran at the serve's 0.99 effort; this release requests
   `none` for them.
 - A structured answer that followed a leaked reasoning block failed to parse;
