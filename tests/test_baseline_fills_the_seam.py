@@ -191,3 +191,31 @@ def test_the_agl_override_starts_the_episode_above_the_ground(tmp_path, monkeypa
         ground_z_m=30.0,
     )
     assert seen["alt"] == 80.0
+
+
+def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
+    """The reshape call sets the dial on the flat request the sampling layer
+    builds; a stale nested key raised KeyError on every reshape."""
+    from baselines.seam import BaselineHarness
+    import worlds.llm.http as http
+
+    sent: list[dict] = []
+    replies = iter(["The answer is the left building.", '{"pick": 3}'])
+
+    def fake(base_url, api_key, **kw):
+        sent.append(kw)
+        msg = SimpleNamespace(content=next(replies))
+        usage = SimpleNamespace(reasoning_tokens=0, completion_tokens=1)
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")], usage=usage)
+
+    monkeypatch.setattr(http, "_chat_completions_raw", fake)
+    monkeypatch.setenv("LLM_BASE_URL", "http://serve.example:8001/v1")
+    h = BaselineHarness.__new__(BaselineHarness)
+    h.policy, h.cfg = "visa", SimpleNamespace(llm_model="inkling-small")
+    h.llm_calls = h.reasoning_tokens = h.extraction_calls = h.reasoning_truncated = 0
+    h.calls, h.phase_s = [], {"examine": 0.0}
+    schema = {"type": "object", "properties": {"pick": {"type": "integer"}}, "required": ["pick"]}
+
+    assert h.llm_json([{"role": "user", "content": "which?"}], schema, "pick") == {"pick": 3}
+    assert "reasoning_effort" not in sent[0]["chat_template_kwargs"]
+    assert sent[1]["chat_template_kwargs"]["reasoning_effort"] == "none"
