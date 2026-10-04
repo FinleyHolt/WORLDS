@@ -30,8 +30,8 @@ means flying to the garage and looking.
 - **One shared sensing tour** serves every Reasoner's view requests, chosen as
   a set cover and ordered as an open path.
 - An **Examiner** grades each question at each stop from the graph, SAM's
-  attribute votes, and the marked frame of short passes, and a **Judge**
-  commits a graph object or requests another pass.
+  attribute votes, and a marked frame while at most two stops are flown, and
+  a **Judge** commits a graph object or requests another pass.
 
 No weights are trained on the benchmark. Every agent role runs the frozen
 [Inkling-Small-NVFP4](https://huggingface.co/thinkingmachines/Inkling-Small-NVFP4),
