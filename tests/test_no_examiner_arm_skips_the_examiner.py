@@ -34,7 +34,7 @@ def _loop(examiner_enabled: bool, verdicts: list[dict]) -> tuple[SearchLoop, lis
 def _prep(loop: SearchLoop):
     return loop.advance_at_stop_prep(
         stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=120.0, heading_deg=0.0,
-        observations=OBS, step_idx=1,
+        observations=OBS, step_idx=1, frame_idx=1,
     )
 
 

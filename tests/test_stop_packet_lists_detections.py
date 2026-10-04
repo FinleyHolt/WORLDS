@@ -1,7 +1,7 @@
 """The stop packet lists the objects segmented at this stop.
 
 A reasoner can only rank a detection it has seen; the packet lists every
-runtime row the last perception pass produced, with label, colour votes,
+runtime row perceived at the stop it serves, with label, colour votes,
 position and the ground it sits on.
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ import threading
 from types import SimpleNamespace
 
 from worlds.search.reasoning.stage_prompts import build_stop_decision_packet
-from worlds.search.search_loop import SearchLoop
+from worlds.search.search_loop import SearchLoop, StopPerception
 
 
 def test_packet_renders_the_rows():
@@ -52,14 +52,21 @@ def test_rows_come_from_this_stops_masks_with_their_ground():
     loop = SearchLoop.__new__(SearchLoop)
     loop._state = SimpleNamespace(
         runtime_graph=SimpleNamespace(nodes=nodes, proximity=proximity),
-        last_detection_pixel_masks={"detected_3": {}, "detected_8": {}, "ghost": {}},
+        perception_by_step={
+            0: StopPerception(frames=None, corners=None, masks={"detected_3": {}, "detected_8": {}, "ghost": {}}),
+            1: StopPerception(frames=None, corners=None, masks={"parking_0": {}}),
+        },
     )
     loop._graph = None
     loop._lock = threading.RLock()
     loop._world_state = SimpleNamespace(grid_domain=SimpleNamespace(cell_size_m=2.0))
     loop._tile_origin_xy = (0.0, 0.0)
     with loop._lock:
-        rows = loop._detections_in_view_locked((0.0, 0.0))
+        rows = loop._detections_in_view_locked((0.0, 0.0), frame_idx=0)
+        later = loop._detections_in_view_locked((0.0, 0.0), frame_idx=1)
+        unseen = loop._detections_in_view_locked((0.0, 0.0), frame_idx=7)
+    # stop 0's packet lists stop 0's detections after stop 1 was perceived
+    assert [r["fid"] for r in later] == ["parking_0"] and unseen == []
     assert [r["fid"] for r in rows] == ["detected_3", "detected_8"]
     car = rows[0]
     assert car["label"] == "white car" and car["colour"] == "white x4, gray x1"

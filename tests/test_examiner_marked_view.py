@@ -18,7 +18,7 @@ from PIL import Image
 from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 from worlds.search.reasoning.examiner_agent import _VERIFIER_VERDICT_SCHEMA, _clean_fid
 from worlds.search.reasoning.stage_prompts import _render_observation_verdict_block
-from worlds.search.search_loop import SearchLoop
+from worlds.search.search_loop import SearchLoop, StopPerception
 from worlds.util.mask_region import MaskRegion
 
 
@@ -131,3 +131,25 @@ def test_update_perception_forwards_the_view_corners():
         view_corners_by_wedge=[((0, 0), (1, 0), (1, 1), (0, 1))],
     )
     assert seen["view_corners_by_wedge"] == [((0, 0), (1, 0), (1, 1), (0, 1))]
+
+
+def test_each_stop_is_graded_on_its_own_frame():
+    """A pass perceives every stop before it grades any. The Examiner's view
+    for stop 0 is drawn on stop 0's frame after stop 1 is perceived; a stop
+    whose own frame holds no mask of the candidate gets no view."""
+    shape = (300, 300)
+    car = SimpleNamespace(bbox=(20, 20, 30, 30), centroid=(25, 25), provenance="detected",
+                          name="red car", tags={}, semantic_attributes={}, confidence=0.9)
+    loop = _loop({"detected_car": car}, {})
+    loop._state.perception_by_step = {
+        0: StopPerception(frames=[np.full((*shape, 3), 40, np.uint8)], corners=None,
+                          masks={"detected_car": {"mask": _region(shape, 100, 100, 160, 160), "wedge_idx": 0}}),
+        1: StopPerception(frames=[np.full((*shape, 3), 210, np.uint8)], corners=None, masks={}),
+    }
+    with loop._lock:
+        own = loop._build_examiner_crops_locked(target_fid="detected_car", questions=["red?"], frame_idx=0)
+        later = loop._build_examiner_crops_locked(target_fid="detected_car", questions=["red?"], frame_idx=1)
+        unseen = loop._build_examiner_crops_locked(target_fid="detected_car", questions=["red?"], frame_idx=9)
+    assert len(own) == 1 and later == [] and unseen == []
+    px = np.asarray(Image.open(io.BytesIO(own[0][1])).convert("L")).astype(int)
+    assert np.median(px) < 120, "the view is drawn on stop 1's bright frame"

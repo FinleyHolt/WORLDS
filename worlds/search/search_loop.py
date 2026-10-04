@@ -282,11 +282,36 @@ class StopPrep:
 
     stop_id: str
     step_idx: int
+    frame_idx: int
     pose_xy: tuple[float, float]
     alt_m: float
     heading_deg: float
     observations_with_verdicts: list[dict]
     ctx: object
+
+
+@dataclass
+class StopPerception:
+    """One stop's perception, as ``update_perception`` recorded it.
+
+    ``frames`` are the per-wedge RGB frames (an entry is ``None`` for a
+    wedge with no RGB render), ``corners`` their view-square ground corners
+    [FL, FR, BR, BL], and ``masks`` the per-detection pixel masks keyed by
+    the runtime ``detected_<N>`` id with the wedge that produced each,
+    in the image space of ``frames[wedge_idx]``.
+    """
+
+    frames: list | None
+    corners: list | None
+    masks: dict[str, dict[str, Any]]
+
+
+#: Stops whose perception stays readable. A pass perceives every stop before
+#: any is graded, so the record must outlive the pass; the frames are the
+#: bulk (~12 MB per 2,016-pixel frame).
+# ponytail: a fixed window; a pass longer than this grades its earliest stops
+# without a view. Prune per pass if passes ever run that long.
+PERCEPTION_STEPS_KEPT = 8
 
 
 @dataclass(frozen=True)
@@ -562,24 +587,12 @@ class _State:
     # new-detection collector to scope ``new_detections`` to the
     # interval since the previous stop.
     last_stop_round_step_idx: int = -1
-    # Per-wedge RGB sensor frames captured during the most recent
-    # ``update_perception`` call. Referenced (not copied) so the next
-    # tick's call overwrites cheaply. Entries may be ``None`` for wedges
-    # whose adapter did not render an RGB frame (e.g. synthetic
-    # perception backends). The VL examiner reads these to build
-    # per-observation crops; text-mode examiner ignores them.
-    last_sensor_frames_rgb: list[np.ndarray | None] | None = None
-    # Per-detection pixel masks keyed by the runtime-graph ``detected_<N>``
-    # id, with the wedge index that produced the mask. ``mask`` is a
-    # boolean H x W array in the same image space as
-    # ``last_sensor_frames_rgb[wedge_idx]``.
-    last_detection_pixel_masks: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # Per-wedge view-square ground corners [FL, FR, BR, BL] of the last frames.
-    last_view_corners_by_wedge: list | None = None
-    # ``step_idx`` of the most recent ``update_perception`` call that
-    # populated the frame / mask cache. ``verify_arrival`` compares
-    # against the examiner's ``frame_idx`` to drop stale crops.
-    last_perception_step_idx: int | None = None
+    # Each stop's perception keyed by the ``step_idx`` ``update_perception``
+    # recorded it under. A pass perceives every stop before any is graded,
+    # so the Examiner's marked view and the stop packet's detections look up
+    # the stop they serve by its ``frame_idx``; a stop with no record gets
+    # no view. The newest ``PERCEPTION_STEPS_KEPT`` stops are kept.
+    perception_by_step: dict[int, StopPerception] = field(default_factory=dict)
     # Per-reasoner Question forest authored at Stage 2 and frozen
     # for the runtime. Keyed by ``reasoner_index -> list[Question]``.
     # Ids are reasoner-prefixed (``r{i}::``) so the runtime addresses
@@ -1948,11 +1961,10 @@ class SearchLoop:
         # look up an observation's mask by target_fid.
         # ``_raw_to_detected`` is populated by ``_upsert_detections``
         # above; read it AFTER the upsert call.
-        s.last_sensor_frames_rgb = (
-            list(sensor_frames_rgb) if sensor_frames_rgb else None
-        )
-        s.last_view_corners_by_wedge = (
-            list(view_corners_by_wedge) if view_corners_by_wedge else None
+        record = StopPerception(
+            frames=list(sensor_frames_rgb) if sensor_frames_rgb else None,
+            corners=list(view_corners_by_wedge) if view_corners_by_wedge else None,
+            masks={},
         )
         if sensor_frames_rgb and view_corners_by_wedge:
             with self._lock:
@@ -1963,7 +1975,6 @@ class SearchLoop:
                     cell_size_m=cell,
                     now=now,
                 )
-        s.last_detection_pixel_masks = {}
         if sensor_frames_rgb is not None:
             for det in detections:
                 mask_region = getattr(det, "mask", None)
@@ -1977,11 +1988,13 @@ class SearchLoop:
                 wedge_idx = (
                     int(meta.get("wedge_idx", 0)) if isinstance(meta, dict) else 0
                 )
-                s.last_detection_pixel_masks[detected_id] = {
+                record.masks[detected_id] = {
                     "wedge_idx": wedge_idx,
                     "mask": mask_region,
                 }
-        s.last_perception_step_idx = int(step_idx)
+        s.perception_by_step[int(step_idx)] = record
+        for old in sorted(s.perception_by_step)[:-PERCEPTION_STEPS_KEPT]:
+            del s.perception_by_step[old]
 
         # --- Phase 2: target_noun bootstrap (cold start) --------------------
         target_noun = (s.last_target_noun or "").strip().lower()
@@ -2663,7 +2676,7 @@ class SearchLoop:
         observations: list[dict],
         operator_intel: str = "",
         parser_decomposition: str = "",
-        frame_idx: int = 0,
+        frame_idx: int,
         step_idx: int = 0,
         candidate_attributes_by_fid: dict[str, dict[str, dict[str, int]]] | None = None,
     ) -> list[dict]:
@@ -2972,7 +2985,7 @@ class SearchLoop:
         return marks
 
     def _detections_in_view_locked(
-        self, pose_xy: tuple[float, float], *, limit: int = 40
+        self, pose_xy: tuple[float, float], *, frame_idx: int, limit: int = 40
     ) -> list[dict[str, Any]]:
         """The runtime objects segmented at this stop, as rows for the packet.
 
@@ -2985,7 +2998,8 @@ class SearchLoop:
         rg = getattr(s, "runtime_graph", None)
         nodes = getattr(rg, "nodes", None) or {}
         rows: list[dict[str, Any]] = []
-        for fid in list(s.last_detection_pixel_masks or {}):
+        record = s.perception_by_step.get(int(frame_idx))
+        for fid in list(record.masks if record is not None else {}):
             node = nodes.get(fid)
             if node is None:
                 continue
@@ -3105,11 +3119,13 @@ class SearchLoop:
                     touched += 1
         return touched
 
-    def _candidate_footprint_marks_locked(self, target_fid: str, frames: list) -> dict[int, Any]:
+    def _candidate_footprint_marks_locked(
+        self, target_fid: str, frames: list, corners: list
+    ) -> dict[int, Any]:
         """A map-feature candidate's own footprint, projected into each
         wedge's frame, as the mark that leads its view. Empty for a
-        detection (its mask is already in the frame) and when the last
-        frames carry no view corners."""
+        detection (its mask is already in the frame) and when the frames
+        carry no view corners."""
         from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS, Mark
         from worlds.perception.geolocate import footprint_region
         from worlds.sws.graph.mask_cache import get_mask_cache
@@ -3117,7 +3133,7 @@ class SearchLoop:
         s = self.state
         graph = getattr(s, "runtime_graph", None)
         node = (getattr(graph, "nodes", None) or {}).get(target_fid)
-        corners = getattr(s, "last_view_corners_by_wedge", None) or []
+        corners = corners or []
         if node is None or getattr(node, "provenance", "prebaked") != "prebaked" or not corners:
             return {}
         cache = get_mask_cache(graph)
@@ -3171,26 +3187,21 @@ class SearchLoop:
 
         Caller must already hold ``self._lock``. One view per sensor
         wedge that holds marks (the two fullest), each labelled with its
-        legend. The crop list mirrors the staleness guarantee on
-        ``_State.last_perception_step_idx``: a frame from a different
-        stop (delta > 1 step) yields no views and the examiner falls
+        legend, drawn on the frames of the stop ``frame_idx`` names. A stop
+        with no perception record yields no views and the examiner falls
         back to the text path inside ``score_one_candidate_vlm``.
         """
-        s = self.state
-        frames = s.last_sensor_frames_rgb
-        masks = s.last_detection_pixel_masks
-        last_step = s.last_perception_step_idx
-        if frames is None or not masks or last_step is None:
+        record = self.state.perception_by_step.get(int(frame_idx))
+        if record is None or record.frames is None or not record.masks:
             return []
-        if abs(int(frame_idx) - int(last_step)) > 1:
-            return []
+        frames, masks = record.frames, record.masks
         entries = self._examiner_marks_for_target_locked(target_fid, masks)
         if not entries:
             return []
         from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 
         by_wedge: dict[int, list[Mark]] = {}
-        own = self._candidate_footprint_marks_locked(target_fid, frames)
+        own = self._candidate_footprint_marks_locked(target_fid, frames, record.corners)
         for wedge_idx, mark in own.items():
             by_wedge.setdefault(wedge_idx, []).append(mark)
         for fid, entry in entries:
@@ -3234,7 +3245,7 @@ class SearchLoop:
         step_idx: int,
         operator_intel: str = "",
         parser_decomposition: str = "",
-        frame_idx: int = 0,
+        frame_idx: int,
         candidate_attributes_by_fid: dict[str, dict[str, dict[str, int]]] | None = None,
         workdir: Path | str | None = None,
     ) -> None:
@@ -3311,7 +3322,7 @@ class SearchLoop:
         step_idx: int,
         operator_intel: str = "",
         parser_decomposition: str = "",
-        frame_idx: int = 0,
+        frame_idx: int,
         candidate_attributes_by_fid: dict[str, dict[str, dict[str, int]]] | None = None,
     ) -> "StopPrep":
         """Shared per-stop prep: examiner + cross-pollination + verdict
@@ -3391,6 +3402,7 @@ class SearchLoop:
         return StopPrep(
             stop_id=stop_id,
             step_idx=int(step_idx),
+            frame_idx=int(frame_idx),
             pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
             alt_m=float(alt_m),
             heading_deg=float(heading_deg),
@@ -3535,7 +3547,8 @@ class SearchLoop:
 
         with self._lock:
             detections_in_view = self._detections_in_view_locked(
-                (float(pose_xy[0]), float(pose_xy[1]))
+                (float(pose_xy[0]), float(pose_xy[1])),
+                frame_idx=prep_record.frame_idx,
             )
         packet = build_stop_decision_packet(
             stop_id=stop_id,

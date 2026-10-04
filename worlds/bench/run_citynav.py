@@ -1833,6 +1833,9 @@ def _compliant_parallel_sweep(
             phase_a_s,
         )
 
+        # Each stop is graded against the frame Phase A perceived it under.
+        frame_of_cursor = {int(t["cursor"]): int(t["step_idx"]) for t in triples}
+
         # ---- Phase B+C: greedy completion-ordered pipeline ----
         # Phase B (MLLM examiner) and Phase C (per-reasoner rounds)
         # are FUSED. MLLM work is dispatched in Hamiltonian/tour order
@@ -1898,6 +1901,7 @@ def _compliant_parallel_sweep(
                         ),
                         observations=stop_obs,
                         step_idx=int(c),
+                        frame_idx=frame_of_cursor[int(c)],
                         operator_intel=episode.description,
                     )
                 except Exception:  # noqa: BLE001
