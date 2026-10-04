@@ -165,8 +165,7 @@ def _check(config_path: str) -> int:
     skips the baked artifacts. A wrong ``SAM_SERVER_URL``, a missing API
     key, or a skipped bake step therefore surface minutes later from inside an
     episode, where the traceback names neither the cause nor the fix. This
-    exits non-zero on the first thing a reproducer would have to fix, and costs
-    one LLM token.
+    exits non-zero on the first thing a reproducer would have to fix.
     """
     import logging
 
@@ -216,9 +215,6 @@ def _check(config_path: str) -> int:
         except Exception as exc:  # noqa: BLE001
             rows.append(("sam", False, f"{url}: {type(exc).__name__}: {exc}"))
 
-    # LLM: a bounded 1-token completion. Reports the model actually sent on the
-    # wire, since a shell/.env LLM_MODEL overrides the config's llm_model and
-    # silently reproducing against the wrong model is the costly failure here.
     # LLM: the same discovery a run does, so --check answers the question a
     # run will ask -- which model is actually served, at which window.
     try:

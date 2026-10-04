@@ -126,8 +126,9 @@ probe everything once:
 worlds-bench --check
 ```
 
-It checks the config, the bake, every SAM replica, and the LLM endpoint (one
-bounded completion), and reports the model id actually sent on the wire.
+It checks the config, the bake, and every SAM replica, then discovers the
+reasoning endpoint the way a run does and prints the served model, its context
+window, and its tokenizer.
 
 **4. Run.** Each row of the paper's tables is one config over one episode
 selection. The shared 1,000 episodes are the 1,000 after the first 2,656 of a
@@ -164,7 +165,9 @@ python -m benchmarks.citynav.analysis.ab_report output/control output/no_examine
 [`benchmarks/citynav/analysis/`](benchmarks/citynav/analysis/README.md) maps
 each number in the paper to the reader that derives it. Reasoning calls sample
 at temperature 1.0, so a single episode can flip between runs; the paper's
-figures are means over the episode sets above, one run per arm.
+figures are means over the episode sets above, one run per arm. The paper's
+arms ran at successive commits of the development tree, each stamped in its
+run manifest; this release is that tree after the last arm.
 
 ## Repository layout
 
@@ -195,8 +198,9 @@ node counts matching the source rows.
 }
 ```
 
-WORLDS evaluates on CityNav ([Lee et al., 2024](https://arxiv.org/abs/2406.14240)),
-built on SensatUrban and CityRefer; please cite them as well.
+WORLDS evaluates on CityNav (Lee et al., ICCV 2025,
+[arXiv:2406.14240](https://arxiv.org/abs/2406.14240)), built on SensatUrban and
+CityRefer; please cite them as well.
 
 ## License
 

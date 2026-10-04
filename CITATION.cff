@@ -28,11 +28,23 @@ preferred-citation:
       value: "arXiv:2609.23841"
   url: "https://arxiv.org/abs/2609.23841"
 references:
-  - type: article
-    title: "CityNav: Language-Goal Aerial Navigation Dataset with Geographic Information"
+  - type: conference-paper
+    title: "CityNav: A Large-Scale Dataset for Real-World Aerial Navigation"
     authors:
       - family-names: Lee
         given-names: Jungdae
-      - name: "and the CityNav authors"
-    year: 2024
+      - family-names: Miyanishi
+        given-names: Taiki
+      - family-names: Kurita
+        given-names: Shuhei
+      - family-names: Sakamoto
+        given-names: Koya
+      - family-names: Azuma
+        given-names: Daichi
+      - family-names: Matsuo
+        given-names: Yutaka
+      - family-names: Inoue
+        given-names: Nakamasa
+    collection-title: "Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)"
+    year: 2025
     url: "https://arxiv.org/abs/2406.14240"

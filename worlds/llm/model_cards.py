@@ -8,7 +8,7 @@ for the paper's model) — serve and client run on different boxes, so each
 layer carries only the fields it consumes.
 
 Resolution: exact served-alias match, else family substring, else the
-Qwen card (the fleet default serve). ``presence_penalty: None`` means
+Qwen card. ``presence_penalty: None`` means
 the card declares no penalty term and the request carries no key.
 """
 
@@ -145,11 +145,11 @@ _QWEN3VL_THINKING = ModelCard(
     presence_penalty=None,
 )
 
-# The NVFP4 build of the fleet default. Same weights, so the same envelope —
+# The NVFP4 build of the Qwen3.6 card. Same weights, so the same envelope —
 # a quantizer does not move a model's sampling recommendation — but its own
 # tokenizer repo, because the served repo ships one and tokenizer.py takes an
 # EXACT alias hit. What the quantization DID drop is the native MTP head; that
-# is a serve-side fact and lives in the card.env, not here.
+# is a serve-side fact and lives with the serve, not here.
 _QWEN_NVFP4 = ModelCard(
     tokenizer="nvidia/Qwen3.6-35B-A3B-NVFP4",
     top_p=0.95,
@@ -215,7 +215,7 @@ _QWEN38_NVFP4 = ModelCard(
 # Response length here is governed by the chat template's `reasoning_effort`
 # field (xhigh | medium | low), which DEFAULTS TO xhigh — the expensive end.
 # Nothing in this envelope reaches it, and the serve deliberately does not pin
-# it; see the card.env.
+# it.
 _QWEN38_FLASH_NEXT_NVFP4 = ModelCard(
     tokenizer="RadixArk/Qwen3.8-Flash-Next-NVFP4",
     top_p=0.95,
@@ -231,7 +231,7 @@ _QWEN38_FLASH_NEXT_NVFP4 = ModelCard(
 #
 # This model's reasoning control is a SYSTEM-PROMPT line
 # (``Reasoning strength: low|medium|high|xhigh``), not a request field, so
-# nothing in this envelope reaches it. See the card's SERVE.md.
+# nothing in this envelope reaches it.
 # sglang's muse detector hard-returns supports_structural_tag() False and
 # xgrammar ships no muse builtin tag, so `strict: true` compiles no
 # constraint on this family. It does not need to: the surface is one tool

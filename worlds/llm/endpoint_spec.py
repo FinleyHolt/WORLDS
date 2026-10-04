@@ -372,8 +372,8 @@ def discover(
         raise EndpointDiscoveryError(
             f"SEARCH_REASONER_URL={base_url!r} is a comma-list — the "
             f"reasoner endpoint is ONE URL: the serving engine load-balances "
-            f"its own data-parallel replicas behind it (serve-wrapper "
-            f"SERVE_DP), and no client-side endpoint picking exists"
+            f"its own data-parallel replicas behind it (SGLang --dp-size), "
+            f"and no client-side endpoint picking exists"
         )
     services = {k: str(v or "").strip() for k, v in (service_urls or {}).items()}
 

@@ -4,8 +4,8 @@ A ``ConceptProvider`` returns a ``list[str]`` of short noun phrases for
 SAM 3.1's concept-prompt segmenter. The source of truth in the v1
 parse-first stack is the canonicalized union of every active reasoner
 thread's ``sam_concepts``: the reasoning engine's ``ConceptUnionBuilder``
-deduplicates and rewrites synonyms to a single canonical form, capped at
-32 entries, and the runner pushes that union into the provider via
+deduplicates and rewrites synonyms to a single canonical form, and the
+runner pushes that union into the provider via
 :meth:`ReasonerUnionConceptProvider.set_concepts` after the pre-flight
 compile turn. The provider then serves the same list verbatim on every
 per-frame ``detect`` call for the rest of the episode.
@@ -37,8 +37,8 @@ class ReasonerUnionConceptProvider:
     """Holds the LLM-canonicalized concept union from the pre-flight compile.
 
     The compiler's ``ConceptUnionBuilder.build()`` produces a deduped,
-    canonicalized list across every active reasoner thread (capped at
-    32). The runner calls :meth:`set_concepts` once with the pre-flight
+    canonicalized list across every active reasoner thread. The runner
+    calls :meth:`set_concepts` once with the pre-flight
     union, then :meth:`freeze` to lock the catalogue for the rest of the
     episode. ``concepts_for`` returns the frozen list on every per-frame
     SAM call. Empty list (pre-first-compile) is a valid state;

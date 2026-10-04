@@ -19,9 +19,10 @@ recomputing it.
 
 | Paper quantity | Reader |
 | --- | --- |
-| SR, OSR, SPL, preflight aborts, commit-path and selected-node provenance (Table I) | `run_report <root>` |
+| SR, OSR, SPL, preflight aborts (Table I) | `run_report <root>` |
+| Selected-node provenance: perception-added versus prior (Examiner ablation text) | `run_report <root>` |
 | An arm read over another arm's episode set (the control on the 1,000 shared episodes) | `run_report <root> --episodes-of <arm_root>` |
-| Input and generated tokens, model requests, worker hours (Table III) | `run_report <root>` |
+| Tokens, model requests, worker hours (Table III) | `run_report <root>`: per-episode medians and run totals; Table III's token means are totals over episodes |
 | Paired deltas: McNemar, bootstrap CI, win/loss counts (Examiner ablation) | `ab_report <root_a> <root_b>` |
 | SR at 100 actions over the recorded decisions (Fig. 3c) | `replay_at_budget --budget 100 <root>` |
 | Requested map objects and sensing stops per tour (Table II) | `tour_breadth <root> [...]` |

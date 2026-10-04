@@ -9,7 +9,7 @@ scores the pose ITS replay reaches, with no model, no tour compile, no examiner
 and no judge. The rows land as a new root, so the run's own rows stay what they
 were and the ledger holds both columns, each under the commit that scored it.
 
-Output, ``output/hpc/rescored/<root name>/``:
+Output, ``output/rescored/<root name>/``:
 
   ``episodes.jsonl``      one row per picked attempt (``rows.pick_attempts``),
                           the replay-derived fields rewritten -- ``final_pos_xy``,
@@ -38,8 +38,8 @@ it cut the walk (``descent_starved``, ``descent_replans``) into each sidecar.
 An episode the sidecar calls uncut, whose recorded track also passes within
 arrival tolerance of every tour stop, was flown exactly as this tree's replay
 flies it, so it must land on the recorded pose and step count. One that does
-not was flown by kinematics this tree no longer ships (the grid compass
-changed in ``31dfd1d``); it is re-flown all the same, and ``--max-mismatch``
+not was flown by kinematics this tree no longer ships (an earlier grid
+compass); it is re-flown all the same, and ``--max-mismatch``
 bounds the share of such episodes, default 0.0. Every other episode is the
 one this re-fly exists for, and is counted as ``dropped``.
 
@@ -68,7 +68,7 @@ from worlds.search.commit_decision import COMMIT_PATH_NONE
 from worlds.bench.eval import score_goal_prediction_citynav_native
 from worlds.bench.run_citynav import _load_config
 
-RESCORED = Path("output/hpc/rescored")
+RESCORED = Path("output/rescored")
 POSE_TOL_M = 0.5
 TREE = Path(__file__).resolve().parents[3]
 

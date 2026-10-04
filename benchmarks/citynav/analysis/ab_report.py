@@ -451,8 +451,7 @@ def main() -> None:
                          "The forensics entry point: every trace-level "
                          "mechanism hunt starts from these ids.")
     ap.add_argument("--subset", default=None, metavar="FILE",
-                    help="episode-id list file (one per line, e.g. "
-                         "benchmarks/citynav/analysis/fired_list.py --out output): pair + test "
+                    help="episode-id list file (one per line): pair + test "
                          "ONLY these episodes — the gated-lever discipline "
                          "powers the McNemar on the FIRED subset where the "
                          "effect concentrates, reported alongside the "

@@ -57,10 +57,11 @@ python -m sglang.launch_server \
 
 Three notes, each learned the hard way:
 
-- **Reasoning effort is a server setting.** The client sends no effort field;
-  SGLang applies `SGLANG_INKLING_DEFAULT_REASONING_EFFORT` (0.0 to 0.99, not
-  1.0) to every request. The effort sweep in the paper is one serve per
-  setting.
+- **Reasoning effort is a server setting.** The Reasoner, Examiner, and Judge
+  calls carry no effort field, so SGLang applies
+  `SGLANG_INKLING_DEFAULT_REASONING_EFFORT` (0.0 to 0.99, not 1.0) to them;
+  transcript-compaction summaries request `none`. The effort sweep in the
+  paper is one serve per setting.
 - **Name both FP4 backends.** Left at `auto`, `--fp4-gemm-backend` and
   `--moe-runner-backend` choose kernels that prepare the weights for a
   different path. The server starts, benchmarks fast, and emits fluent
@@ -69,8 +70,11 @@ Three notes, each learned the hard way:
   `usage.prompt_tokens_details.cached_tokens`; without it every run reads 0%
   prefix reuse.
 
-The served model name is discovered from `/v1/models` at startup
-(`worlds/llm/endpoint_spec.py`), and `worlds/llm/model_cards.py` holds the
-client half of each model's facts (tokenizer, sampling envelope). Another model
-works if it supports vision, tool calling, and structured output; its numbers
-will differ from the paper's.
+The served model is discovered from `/v1/models` at startup
+(`worlds/llm/endpoint_spec.py`), which must report `max_model_len` (SGLang and
+vLLM do); for an endpoint that does not, set
+`SEARCH_ENDPOINT_SPEC_OVERRIDE='<model_id>:<max_model_len>'`. Discovery also
+loads the model's tokenizer, named by its card in `worlds/llm/model_cards.py`
+or by `SEARCH_COMPACT_TOKENIZER_NAME`. Another model works if it supports
+vision, tool calling, and structured output; its numbers will differ from the
+paper's.

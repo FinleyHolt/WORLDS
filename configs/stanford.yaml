@@ -1,5 +1,5 @@
-# The Stanford campus flight config: the paper's four closed-loop flights
-# (benchmarks/stanford/paper_flights.json), flown by worlds.flight over the
+# The Stanford campus flight config: the campus missions
+# (benchmarks/stanford/paper_flights.json), flown by benchmarks.flight over the
 # Roble twin (tiles/roble_v1, the OSM-only bake of the Roble Field
 # district; rasters under $SEARCH_CITYNAV_DATA/data/rgbd_upstream).
 #

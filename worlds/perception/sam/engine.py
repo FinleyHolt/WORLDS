@@ -262,7 +262,7 @@ def _memoize_text_encoder(model: Any) -> None:
     against **19 distinct concept lists**. One miss per distinct list is a 98%
     hit rate in one process.
 
-    Measured on a B300 (job 1875), the encode costs ~16 ms whether the list
+    Measured on a B300, the encode costs ~16 ms whether the list
     holds one phrase or eight — a fixed shape, so this is ~13% of a ~119 ms
     call at EVERY concept count, not a tax that shrinks with the workload.
 

@@ -40,7 +40,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 ```
 
 Wiring (`.env.example`): `SEARCH_REASONER_URL` and `LLM_API_KEY` name the
-reasoning endpoint (a comma-list is allowed; warmup primes each). The SERVED
+reasoning endpoint, one URL (the serve load-balances its own replicas). The SERVED
 MODEL is discovered from `/v1/models` at startup
 (`worlds/llm/endpoint_spec.py`), so the config's `llm_model` is a card label
 and two sites serving one set of weights under different names both run.
@@ -60,7 +60,7 @@ service is `serving/sam_server.py`, started with
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_stage1`, `run_stages_2_3`) + `reasoner_agent.py` |
 | Stage prompts (INTEL / TOOLS / TOUR PLAN packets) | `worlds/search/reasoning/stage_prompts.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools.py`: `search_features` / `get_feature_context` |
-| Question forest → validated interfaces | `worlds/search/reasoning/validators.py` |
+| Ask: view requests → tour plans | `worlds/search/reasoning/receipt_to_plan.py::plans_from_tour_plans`; protocol repair in `repair.py` |
 | Cross-reasoner concept union | `worlds/search/reasoning/concept_union.py` |
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py` |
@@ -190,8 +190,8 @@ stay byte-identical for every method the tree evaluates:
 | Observation: the hole-free ortho over upstream's view square | `worlds/perception/observation.py::crop_observation` |
 | Prior: the OSM tags-only bake | `tiles/citynav_2m_osmv3_v1` (`paths.TILES_DIR`) |
 | Flight: the six-action replay, every stop the reasoner saw and then the commit leg | `worlds/bench/flight_model.py`, `run_citynav._synthesize_compliant_trajectory` |
-| Budget and protocol | `configs/citynav.yaml` (200 steps, GeoNav's protocol), `configs/citynav_100.yaml` beside it |
-| Scoring: the 20 m ring on the drone's final replay pose | `worlds/bench/eval.py::score_arrival` |
+| Budget | `configs/citynav.yaml` (200 actions), `configs/citynav_100.yaml` beside it |
+| Scoring: the 20 m ring on the drone's final replay pose | `benchmarks/citynav/eval.py::score_arrival` |
 | Readers and pairing | `benchmarks/citynav/analysis/{run_report,ab_report}.py` |
 
 The policy seam is what runs between "episode loaded" and "stops flown,
@@ -226,7 +226,7 @@ policy seam of §7 is untouched.
 | The prompt check: an instruction read against the bake before it is flown | `benchmarks/flight/prompt_check.py` |
 
 What differs from the bench, on purpose: the Examiner reads the marked
-frame of the stop it verifies (`advance_at_stop(frame_idx=k)`), the
+frame of the stop it verifies (`advance_at_stop_prep(..., frame_idx=k)`), the
 segmenter's concept union grows with each compile instead of freezing after
 the first, and a revised instruction recompiles from the vehicle's pose and
 replaces the tour. Rows land through `record.write_attempt` under one

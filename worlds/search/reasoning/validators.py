@@ -1,19 +1,5 @@
-"""Deterministic Stage-2 receipt validators.
-
-What lives here:
-  - ``validate_resolution_receipt``: schema check on the Stage-2
-    submit_resolution_receipt payload.
-  - ``repair_receipt_against_tool_history``: post-hoc repair of a
-    receipt against the live tool-call cache, so unrecognised ids are
-    resolved to the right binding before downstream consumers see
-    them.
-  - ``receipt_unresolved_names``: enumerate the receipt's unresolved
-    binding names for the orchestrator's retry packet.
-  - ``format_receipt``: human-readable receipt rendering for logs.
-  - ``_parse_ids_token``: pull the raw id tokens out of a
-    ``features:ids=`` source string (used by
-    ``worlds/bench/feature_tour.py``).
-"""
+"""``_parse_ids_token``: the raw id tokens of a ``features:ids=`` source
+string (used by ``worlds/bench/feature_tour.py``)."""
 
 from __future__ import annotations
 

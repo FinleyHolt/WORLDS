@@ -21,8 +21,8 @@ someone else's flight; it is excluded and counted, never silently re-flown.
 
 ``--max-mismatch`` is the share of such episodes the read tolerates, default
 0.0: a run measured at this commit must reproduce exactly, and relaxing that for
-an older run is an explicit, counted decision rather than a rounding. The grid
-compass changed in ``31dfd1d``, so runs from before it do not fully reproduce.
+an older run is an explicit, counted decision rather than a rounding. Runs
+flown under an earlier grid compass do not fully reproduce.
 
 Inputs per episode, all persisted by the run:
   ``run/compliant_trajectory.json``   tour_xy, tour_alts, tour_fids, descent_xy

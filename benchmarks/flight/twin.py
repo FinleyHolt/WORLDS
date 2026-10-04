@@ -13,7 +13,7 @@ next leg is the new tour's first stop.
 ``--tasking-at`` is when a mission's follow-up is spoken, in seconds of
 flight; ``--tasking TEXT`` adds one to a single mission. ``--frames DIR``
 observes with a recorded sortie's posed frames instead of the ortho (the
-``geo.txt`` beside the JPEGs that ``have_worlds/mapping/geotag.py`` writes):
+``geo.txt`` the sortie's geotagger writes beside the JPEGs):
 the frame nearest each stop, at the frame's own pose. Rows land under
 ``--out-root``; read them with ``benchmarks.citynav.analysis.run_report``.
 """
