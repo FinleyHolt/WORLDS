@@ -122,10 +122,8 @@ def write_attempt(
     a run tree stays movable; ``episode.json`` keeps the absolute path this
     process wrote to.
 
-    ``out_root=None`` writes only ``episode.json``: under the fleet driver the
-    scored row is the DRIVER's, carrying the worker id, the wall it measured
-    and its own kill-path status, so a second append here would be one attempt
-    wearing two rows.
+    ``out_root=None`` writes only ``episode.json`` and appends no ledger line,
+    for a caller that owns the ledger itself.
     """
     row = ledger_row(rec, workdir=workdir, status=status)
     episodes.write_episode_json(workdir, row)

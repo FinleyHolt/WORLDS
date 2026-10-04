@@ -1,4 +1,4 @@
-"""WORLDS: Structured World-State Reasoning for Agentic Robotic Search (CoRL 2026).
+"""WORLDS: Structured World-State Reasoning for Agentic Robotic Search (arXiv:2609.23841).
 
 Four subpackages, each with its own README: ``sws`` (the Structured World State
 graph), ``perception`` (SAM 3 runtime detection + crop), ``search`` (K Reasoners,

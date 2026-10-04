@@ -1,4 +1,4 @@
-# Ruff configuration for WORLDS v1.1
+# Ruff configuration for WORLDS
 # https://docs.astral.sh/ruff/configuration/
 
 target-version = "py311"

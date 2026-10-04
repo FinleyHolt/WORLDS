@@ -1,8 +1,8 @@
 """The run's ledger and the attempt's row.
 
     <run>/episodes.jsonl                    one line per ATTEMPT, appended by the
-                                            run-root OWNER (the fleet driver, the
-                                            batch loop) when the attempt lands
+                                            run-root OWNER (the batch loop, the
+                                            flight harness) when the attempt lands
     <run>/[w<id>/]<episode>/episode.json    the runner's row for that attempt,
                                             overwritten atomically as it moves
 

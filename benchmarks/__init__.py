@@ -1,7 +1,7 @@
 """The ``benchmarks`` package root: run provenance shared by the eval harness.
 
 The CityNav harness lives in ``benchmarks.citynav`` (row contract, scoring
-seam, run manifest, fleet driver); the canonical SR readers in
+seam, run manifest); the canonical SR readers in
 ``benchmarks.citynav.analysis``. This root holds only the provenance stamp.
 
 Provenance is the audit surface behind every SR number. Two packages ship

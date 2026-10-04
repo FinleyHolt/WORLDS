@@ -39,8 +39,8 @@ UNDERSTAND_MAX_TOKENS = 2048
 # substitution: the released caps assumed a backbone with no reasoning span.
 # The headline arm rides the server's reasoning rung, and thinking tokens
 # count against max_tokens here, so an 800-token call returns an empty object
-# with finish_reason=stop (Finley's 2026-08-11 campaign measured exactly that
-# and raised the budget to 8192 for its thinking arm). geonav_released keeps
+# with finish_reason=stop (measured on a recorded run, which raised the budget
+# to 8192 for the thinking arm). geonav_released keeps
 # the released caps with the dial off.
 THINK_MAX_TOKENS = None  # the seam's free-call cap, the headline arm's output reserve
 # check_subgoals: Navigate ends past t=12 or with every landmark within 40 m;

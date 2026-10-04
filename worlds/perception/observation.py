@@ -27,7 +27,7 @@ import numpy as np
 from worlds.perception.sensor_spec import SensorSpec
 
 # The rasters opened here are our own baked orthos, not untrusted uploads;
-# a whole-AOI map (~460 MP for calcity at 0.3 m/px) exceeds PIL's
+# a whole-AOI map (~460 MP for a city at 0.3 m/px) exceeds PIL's
 # decompression-bomb ceiling (~178 MP), so lift it deliberately. Covers
 # ``load_block_rasters`` and the ``_read_height_tiff`` PIL fallback, whose
 # bomb error would otherwise degrade silently to ``height=None``.
@@ -215,10 +215,10 @@ def crop_ortho_observation(
     )
     M = cv2.getPerspectiveTransform(corners_px, dst)
     # Warp from the window's own neighbourhood of the map, never the whole
-    # map. Cal City's raster is 34,035 x 44,853 x 3, past the 2^31 elements
-    # one OpenCV Mat addresses, and a warp handed the whole of it read the
-    # wrong memory: a black crop with a sliver of picture and validity 255
-    # throughout (sortie 20260913T014538Z, the look at prior_4533). The
+    # map. A city-wide raster of 34,035 x 44,853 x 3 is past the 2^31
+    # elements one OpenCV Mat addresses, and a warp handed the whole of it
+    # read the wrong memory: a black crop with a sliver of picture and
+    # validity 255 throughout. The
     # neighbourhood is the corners' box plus INTER_LINEAR's neighbours, and
     # the transform is M composed with the box's offset, so an in-raster
     # window samples exactly the pixels the whole-map warp did; the

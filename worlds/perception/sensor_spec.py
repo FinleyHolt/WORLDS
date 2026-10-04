@@ -142,9 +142,8 @@ _ARCHER_IMX290_NADIR_DESCRIPTION = (
 
 
 _REGISTRY: dict[str, SensorSpec] = {
-    # The Archer's camera: WORLDSInternal's registry declares the same
-    # intrinsics (its sensor_spec.py, ``archer_imx290_nadir``); the lens is
-    # rectified to a 90 deg pinhole and the vertical follows the 4:3 frame.
+    # The paper's quadrotor camera (IMX290, nadir): the lens is rectified
+    # to a 90 deg pinhole and the vertical follows the 4:3 frame.
     "archer_imx290_nadir": SensorSpec(
         name="archer_imx290_nadir",
         intrinsics=_ARCHER_IMX290_NADIR_INTRINSICS,

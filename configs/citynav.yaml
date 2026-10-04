@@ -28,9 +28,9 @@
 #     follows GeoNav's published protocol (arXiv 2504.09587 §3), which makes
 #     these numbers GeoNav-protocol-comparable.
 #
-#     DUAL-REPORT RULE: any headline compared to ViSA or to the release's
-#     45.28% reports the configs/citynav_100.yaml arm on the SAME episodes
-#     beside it, with the delta. The two files differ by max_steps and nothing
+#     DUAL-REPORT RULE: any headline compared to ViSA reports the
+#     configs/citynav_100.yaml arm on the SAME episodes beside it, with the
+#     delta. The two files differ by max_steps and nothing
 #     else, which tests/test_configs_differ_by_budget_only.py pins.
 #   - start altitude band 100-150 m (paper §3.2), hard ceiling 200 m. Sampled
 #     per episode deterministically, seeded by episode_id.

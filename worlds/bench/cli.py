@@ -86,9 +86,8 @@ def _selected(split: str, seed: int, offset: int, limit: int) -> list[tuple[int,
 def _done_ids(out_dir: Path) -> set[str]:
     """Episodes this run root already answered, so a resume continues coverage.
 
-    The predicate is ``analysis.rows.done_qualify``, shared with the fleet
-    driver, so a run started under either continues under the other: an episode
-    is done once it has a row whose status is neither ``infra`` (the attempt
+    The predicate is ``analysis.rows.done_qualify``, the one every reader
+    shares: an episode is done once it has a row whose status is neither ``infra`` (the attempt
     never got a fair run: the next pass re-attempts it) nor ``flying`` (an
     un-flown pre-flight binding). Excluded rows stay as an audit trail.
     """
@@ -115,9 +114,8 @@ def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
              row: dict, idx: int, total: int) -> tuple[dict | None, bool]:
     """Fly one episode into its own attempt directory and land its row.
 
-    The flight and the landing are ``run_benchmark.episode_runner``'s, shared
-    with the warm runner the fleet driver drives; what is here is this loop's
-    own accounting for an attempt that produced nothing.
+    The flight and the landing are ``run_benchmark.episode_runner``'s; what is
+    here is this loop's own accounting for an attempt that produced nothing.
     """
     episode_id = parse_episode(row, row_index=orig_idx).episode_id
     workdir = record.mint_workdir(out_dir, episode_id)
