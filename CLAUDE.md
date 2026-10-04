@@ -34,7 +34,9 @@ Keep this file short.
   `tiles/citynav_2m_osmv3` is the prior. No CityRefer object, name,
   description, or type reaches a bake, a tool, or a prompt; `objects.json` is
   the answer key and `tests/test_prior_is_osm_only.py` keeps it there.
-  Relations are computed at tool-call time from geometry.
+  Footprint relations are baked into the graph's edges and built for runtime
+  detections at upsert; distances and bearings come from centroids at
+  tool-call time.
 - **The sensor is the hole-free ortho at native resolution.** The view square
   is upstream's (`side = 2·(altitude − ground)`), resampled to
   `rgb_upscale_px`; SAM 3.1 runs SAHI-tiled at 1008 px. `gt_perfect` is a

@@ -29,8 +29,9 @@ means flying to the garage and looking.
   attach yes/no questions to the graph objects that would separate them.
 - **One shared sensing tour** serves every Reasoner's view requests, chosen as
   a set cover and ordered as an open path.
-- A multimodal **Examiner** grades each question against each observation, and
-  a **Judge** commits a graph object or requests another pass.
+- An **Examiner** grades each question at each stop from the graph, SAM's
+  attribute votes, and the marked frame of short passes, and a **Judge**
+  commits a graph object or requests another pass.
 
 No weights are trained on the benchmark. Every agent role runs the frozen
 [Inkling-Small-NVFP4](https://huggingface.co/thinkingmachines/Inkling-Small-NVFP4),
