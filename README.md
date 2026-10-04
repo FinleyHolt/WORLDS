@@ -29,9 +29,8 @@ means flying to the garage and looking.
   attach yes/no questions to the graph objects that would separate them.
 - **One shared sensing tour** serves every Reasoner's view requests, chosen as
   a set cover and ordered as an open path.
-- An **Examiner** grades each question at each stop from the graph, SAM's
-  attribute votes, and a marked frame while at most two stops are flown, and
-  a **Judge** commits a graph object or requests another pass.
+- A multimodal **Examiner** grades each question against each stop's marked
+  frame, and a **Judge** commits a graph object or requests another pass.
 
 No weights are trained on the benchmark. Every agent role runs the frozen
 [Inkling-Small-NVFP4](https://huggingface.co/thinkingmachines/Inkling-Small-NVFP4),
@@ -168,9 +167,12 @@ each number in the paper to the reader that derives it. Reasoning calls sample
 at temperature 1.0, so a single episode can flip between runs; the paper's
 figures are means over the episode sets above, one run per arm.
 
-This release is the implementation the reasoning-effort sweep ran. Table I's
-runs used an earlier revision with three differences, and every run manifest
-stamps its revision:
+This release is the implementation the reasoning-effort sweep ran, plus one
+fix the paper's runs did not have: each stop is examined on its own frame.
+Every paper run drew the Examiner's marked view only while at most two stops
+had been flown, from the latest frame, and graded later stops from text; the
+paper describes it that way. Table I's runs used an earlier revision with
+three further differences, and every run manifest stamps its revision:
 
 - Sampling sent temperature 1.0, top-p 0.95, and presence penalty 1.5 (its
   top-k and min-p rode an `extra_body` key that SGLang ignores); this release

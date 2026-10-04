@@ -225,11 +225,10 @@ policy seam of §7 is untouched.
 | The red-SUV fixture: a car parked in the twin for mission 4 | `benchmarks/flight/prop.py` |
 | The prompt check: an instruction read against the bake before it is flown | `benchmarks/flight/prompt_check.py` |
 
-What differs from the bench, on purpose: the Examiner reads the marked
-frame of the stop it verifies (`advance_at_stop_prep(..., frame_idx=k)`), the
-segmenter's concept union grows with each compile instead of freezing after
-the first, and a revised instruction recompiles from the vehicle's pose and
-replaces the tour. Rows land through `record.write_attempt` under one
+What differs from the bench, on purpose: the vehicle perceives and grades
+one stop at a time, the segmenter's concept union grows with each compile
+instead of freezing after the first, and a revised instruction recompiles
+from the vehicle's pose and replaces the tour. Rows land through `record.write_attempt` under one
 `run_manifest.json` per out root, so `run_report` reads a flight as it reads
 a bench run; `metrics.ended_by` and `metrics.turns` say how the mission
 closed and how many operator turns it took.
