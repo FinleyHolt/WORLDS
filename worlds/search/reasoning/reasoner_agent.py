@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from worlds.search.llm.compactor import budget_for, compact_transcript
-from worlds.llm.http import CallCancelled, _chat_completions_raw
+from worlds.llm.http import CallCancelled, _chat_completions_raw, reasoner_timeout_s
 from worlds.llm.structured_json import parse_structured_json
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.vendor.qwen3coder_tool_parser import (
@@ -203,7 +203,7 @@ class Reasoner:
     vllm_url: str
     model: str
     api_key: str = "EMPTY"
-    timeout: float = 240.0
+    timeout: float = field(default_factory=reasoner_timeout_s)
     seed: int | None = None
     reasoner_index: int | None = None
     messages: list[dict] = field(default_factory=list)

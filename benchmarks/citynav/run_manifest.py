@@ -70,6 +70,10 @@ ARM_ENV_FLAGS = (
     "SEARCH_SAMPLING_TEMPERATURE",
     "SEARCH_SAMPLING_PRESENCE_PENALTY",
     "SEARCH_SAMPLING_REASONING_EFFORT",
+    # A call that outruns its timeout is re-sent and resampled, so the
+    # timeouts change what the reasoners answer on a slow serve.
+    "SEARCH_REASONER_TIMEOUT_S",
+    "SEARCH_EXAMINER_TIMEOUT_S",
 )
 # Set keys under these prefixes join the stamp the same way: a compaction
 # budget changes what the reasoner sees, so it changes the arm.

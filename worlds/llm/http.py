@@ -329,6 +329,29 @@ def pick_vllm_endpoint(base_url: str) -> str:
     return random.choice(urls) if urls else base_url
 
 
+
+#: The per-call read timeout a reasoning call waits for its answer.
+REASONER_TIMEOUT_DEFAULT_S = 240.0
+
+
+def reasoner_timeout_s() -> float:
+    """Per-call transport timeout of the Reasoner and grader agents, from
+    ``SEARCH_REASONER_TIMEOUT_S``.
+
+    Unset or blank takes the default. A slower serve needs more: an effort
+    0.99 thinking request on an 8x L40S serve outruns 240 s, and the retry
+    that follows re-sends the call and resamples it. Anything set must be a
+    positive number; a malformed or zero value raises, because httpx reads
+    0 as "time out immediately", never "no limit".
+    """
+    raw = os.environ.get("SEARCH_REASONER_TIMEOUT_S", "").strip()
+    if not raw:
+        return REASONER_TIMEOUT_DEFAULT_S
+    value = float(raw)
+    if value <= 0:
+        raise ValueError(f"SEARCH_REASONER_TIMEOUT_S={raw!r} is not a positive number of seconds")
+    return value
+
 def _chat_completions_raw(
     base_url: str,
     api_key: str | None,
