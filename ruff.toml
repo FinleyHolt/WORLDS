@@ -1,0 +1,42 @@
+# Ruff configuration for WORLDS v1.1
+# https://docs.astral.sh/ruff/configuration/
+
+target-version = "py311"
+
+# Exclude vendored third-party code
+exclude = [
+    # Vendored upstream tool-call parser, kept verbatim.
+    "worlds/llm/vendor/",
+    # Per-block ground-level/bounds data table (long literal rows).
+    "worlds/bench/ground_levels.py",
+    # Build artifacts
+    "build",
+    "__pycache__",
+    ".git",
+]
+
+[lint]
+# Start with minimal rule set - expand over time
+select = [
+    "E",   # pycodestyle errors
+    "F",   # Pyflakes
+    "W",   # pycodestyle warnings
+]
+
+ignore = [
+    "E501",  # Line too long - enforced by formatter instead
+    "F401",  # Unused imports - common in __init__.py for re-exports
+    "F841",  # Unused variable - often intentional placeholders
+    # The four below match the existing tree's accepted style (they have no
+    # safe autofix, so flagging them would only churn working code):
+    "E402",  # Import not at top - intentional after sys.path prepend
+    "E702",  # Multiple statements on one line (semicolon) - terse guards
+    "E731",  # Lambda assignment - occasional local shorthand
+    "E741",  # Ambiguous variable name (l/I/O) - a few math locals
+]
+
+[format]
+# Match existing codebase style
+indent-style = "space"
+quote-style = "double"
+line-ending = "lf"

@@ -42,15 +42,13 @@ class ReasonerUnionConceptProvider:
     union, then :meth:`freeze` to lock the catalogue for the rest of the
     episode. ``concepts_for`` returns the frozen list on every per-frame
     SAM call. Empty list (pre-first-compile) is a valid state;
-    ``Sam3_1VideoConceptsAdapter.detect`` short-circuits to ``[]`` when
-    concepts are empty.
+    ``SamDetectClient.detect`` short-circuits to ``[]`` when concepts are
+    empty.
 
-    Why freeze: SAM 3.1 video-mode tracks masklets across frames within
-    a session. Re-pushing concepts mid-flight would either grow the
-    server's session set forever (its ``_ensure_session`` only appends)
-    or, if the runtime union shrinks, leave the tracker watching dead
-    classes. The user spec is unambiguous: video-mode concepts are
-    pre-flight-only.
+    Why freeze: the catalogue is the compiled union the tour was planned
+    against, so a mid-flight compile turn must not silently replace what
+    the Examiner and the belief fold have been reading. Concepts are
+    pre-flight.
     """
 
     _concepts: list[str] = field(default_factory=list)

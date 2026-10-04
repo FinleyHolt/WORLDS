@@ -1,0 +1,85 @@
+# The GeoNav baseline (arXiv 2504.09587, code github.com/Xhtshr/geonav-official)
+# under this harness: configs/citynav.yaml with ``policy: geonav`` and nothing
+# else, so the sensor, the OSM prior, the 200-action budget, the replay and
+# the ring are the headline arm's. The port is baselines/geonav/; every
+# substitution it makes is a row in baselines/README.md.
+#
+# tests/test_baseline_configs_differ_by_policy_only.py pins the one-key delta.
+policy: geonav
+compliant_parallel: true
+stop_round_deadline_s: 10800.0
+planner: tour
+# THE BUDGET. This is the ONLY key configs/citynav_100.yaml changes.
+max_steps: 200
+# The view square is altitude-driven (side = 2*(z - GROUND_LEVEL[map]));
+# fov_m only sizes planner-side geometry (the stop observe radius) and does
+# not crop the view.
+fov_m: 0.0
+# Per-episode start altitude is sampled from start_altitude_band_m (100-150 m)
+# seeded by episode_id; altitude_m is the fallback for tour viewpoints that
+# carry none.
+altitude_m: 125.0
+# Belief-grid cell size hint. The baked tile's _meta.json overrides this at
+# load time (the bake is 2 m), so it only matters for a tile with no meta.
+cell_size_m: 2.0
+tile_scope: per_block
+success_radius_m: 20.0
+observation_backend: ortho
+# The perception tier. sam is the real SAM 3.1 client; there is no other tier here.
+perception: sam
+# Model-input size for the ortho crop, before SAM / overlays / VLM.
+# 2016 is 2 x SAM 3.1's 1008 encoder input, so the SAHI tiler feeds a
+# 3x3 grid of NATIVE 1008 tiles 1:1 (no resample, no data discarded).
+# Native spans over birmingham_block_1: 1799 px at 100 m, 2048 (the
+# ortho cap) at 125 and 150 m. Geometry is untouched (pixel->world keys
+# off normalised coords).
+rgb_upscale_px: 2016
+# Heading the segmenter's frame is rendered at. north_up renders every
+# stop at yaw 0 so a row's orientation is the world's; heading renders
+# at the stop's own heading (the paper-era crop). The POSE keeps its
+# heading either way.
+render_yaw: north_up
+llm_model: qwen36-35b-a3b
+ensemble:
+  n_reasoners: 5
+  n_launch: 5
+  stage2_keep_m: 3
+  stage1_deadline_s: 14400.0
+  stage123_deadline_s: 14400.0
+# SAM 3.1 detect client. sahi tiles the 2016 px frame into native 1008
+# tiles and IoU-NMSes across the seams, which is what recovers dense-lot
+# car recall the full-frame encoder loses to sub-pixel cars.
+# color_palette selects the perceived-RGB calibration for these nadir
+# rasters; colour is ORDERING-only and never a filter.
+sam:
+  model_id: facebook/sam3.1
+  color_palette: citynav
+  score_threshold: 0.3
+  min_area_px: 32
+  max_per_step: 1024
+  sahi: true
+  sahi_overlap: 0.2
+  sahi_nms_iou: 0.5
+# Sensor identity. LIVE even though the ortho observation ignores the
+# intrinsics: resolve_sensor(cfg.sensor).description is patched into the
+# reasoner/scout system prompts, so this key is a prompt input. Changing
+# it is a prompt change; the run manifest stamps the served bodies.
+sensor: nadir_1008_90
+flight_model:
+  camera_hz: 5.0
+examiner_enabled: true
+examiner_jpeg_quality: 85
+examiner_detail: high
+examiner_timeout_s: 600.0
+judge_max_extensions: 2
+agent_max_tool_turns_per_stop: 6
+landing_altitude_m: 5.0
+compact:
+  enable: true
+  stage1_budget: 8000
+  stage2_3_budget: 38000
+  critic_budget: 38000
+  grader_budget: 38000
+  concept_union_budget: 20000
+  subagent_budget: 20000
+  examiner_budget: 8000

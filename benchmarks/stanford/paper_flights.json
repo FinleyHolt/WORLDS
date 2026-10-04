@@ -1,0 +1,146 @@
+[
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Head out to Suites Field and look for activity around it."
+    ],
+    "ann_ids": [
+      1
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        877.3,
+        598.9,
+        2.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        877.3,
+        598.9,
+        2.0
+      ]
+    ],
+    "flight": 1,
+    "capability": "revised instruction mid-transit",
+    "target_name": "Roble Field"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Fly to the long parking lot just west of Norcliffe."
+    ],
+    "ann_ids": [
+      2
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        726.1,
+        482.2,
+        3.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        726.1,
+        482.2,
+        3.0
+      ]
+    ],
+    "flight": 2,
+    "capability": "unnamed object grounded by one named road",
+    "target_name": "the lot west of Norcliffe"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Find the outdoor pool: two rectangular basins side by side with lap lanes marked down their length, and a big building along the east side."
+    ],
+    "ann_ids": [
+      3
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "flight": 3,
+    "capability": "shape cues on the plain OSM prior, per-predicate verdicts",
+    "target_name": "Avery Recreation Pool"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Find my red SUV. It's parked on the top deck of the Via Ortega Garage."
+    ],
+    "ann_ids": [
+      4
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        828.0,
+        759.0,
+        62.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        828.0,
+        759.0,
+        62.0
+      ]
+    ],
+    "flight": 4,
+    "capability": "out-of-prior goal committed as a runtime node",
+    "target_name": "the red SUV on the garage roof"
+  }
+]

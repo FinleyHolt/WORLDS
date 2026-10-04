@@ -106,6 +106,11 @@ After ``done_grading`` fires, commit one structured verdict:
   - ``confidence`` in ``[0, 1]``: target-yes confidence. ``0.5`` is
     "unsure"; ``0.9`` is "commit to landing". Interpolate, do not
     snap.
+  - ``satisfying_fid``: when the operator asked for a discrete object
+    (a vehicle, a person, a piece of equipment) and a runtime row in
+    evidence IS that object, its fid; the map feature it sits on is
+    its location, not the object. ``null`` for a place or structure,
+    or when nothing in evidence is the object.
 
 Be calibrated. Every required predicate must be in ``predicates_passed``
 before the executor will lock; missing required predicates pull
@@ -115,17 +120,16 @@ confidence down.
 
 _VL_VERIFIER_SYSTEM_PROMPT = """\
 You are the runtime examiner for the tour-based reasoning engine. The
-drone has arrived at a tour stop. You see one or more cropped sensor
-frames showing candidates the executor wants checked. Use the pixels
-together with the operator's predicates, the per-frame SAM attribute
-votes, the cross-stop memory, and the graph tools to commit a verdict.
-
-Each crop is a drone-view JPEG of one candidate; the stop header
-reports the view intent (top-down, side, etc.) and the gimbal pitch
-that produced it.
-The text user message labels every crop with the candidate fid and the
-observation index. Reason over the pixels for the questions that need
-sub-region evidence:
+drone has arrived at a tour stop. You see one or more marked views of
+the candidate's ground: a nadir crop in which every segmented object
+on or beside the candidate is outlined and carries a numbered badge.
+The CROPS legend under the text maps each numeral to that object's
+fid, label, colour votes and position; numeral 1 is the candidate's
+own mask when it has one. Use the pixels under the marks together
+with the operator's predicates, the per-frame SAM attribute votes,
+the cross-stop memory, and the graph tools to commit a verdict.
+Reason over the pixels for the questions that need sub-region
+evidence:
 
   - joint-attribute predicates (one mask that is simultaneously two
     colours / two materials / a structure plus a sub-part)
@@ -172,6 +176,11 @@ After ``done_grading`` fires, commit one structured verdict:
     contradicting evidence yet.
   - ``confidence`` in ``[0, 1]``: target-yes confidence. ``0.5`` is
     "unsure"; ``0.9`` is "commit to landing".
+  - ``satisfying_fid``: when the operator asked for a discrete object
+    (a vehicle, a person, a piece of equipment) and one marked object
+    IS it, that mark's fid from the legend; the lot or road it sits on
+    is its location, not the object. ``null`` for a place or
+    structure, or when no mark is the object.
 
 Be calibrated. Every required predicate must be in
 ``predicates_passed`` before the executor will lock; missing required
@@ -190,6 +199,7 @@ _VERIFIER_VERDICT_SCHEMA: dict[str, Any] = {
         "predicates_failed",
         "predicates_unknown",
         "confidence",
+        "satisfying_fid",
     ],
     "properties": {
         "reasoning": {
@@ -228,6 +238,17 @@ _VERIFIER_VERDICT_SCHEMA: dict[str, Any] = {
             "description": (
                 "Target-yes confidence in [0, 1]. 0.5 = unsure; 0.9 = "
                 "commit-to-landing certain. Interpolate; do not snap."
+            ),
+        },
+        "satisfying_fid": {
+            "type": ["string", "null"],
+            "description": (
+                "The fid of the one object in evidence that IS what the "
+                "operator asked for, when that is a discrete object (a "
+                "vehicle, a person, a piece of equipment): a marked "
+                "detection's fid from the legend, or a runtime row from "
+                "search_features. null when the operator's target is a "
+                "place or structure, or when no object in evidence is it."
             ),
         },
     },
@@ -418,6 +439,7 @@ class ExaminerVerdict:
     predicates_failed: list[str] = field(default_factory=list)
     predicates_unknown: list[str] = field(default_factory=list)
     confidence: float = 0.0
+    satisfying_fid: str | None = None
     reasoning: str = ""
     raw: dict = field(default_factory=dict)
     n_tool_turns: int = 0
@@ -745,11 +767,18 @@ def score_one_candidate(
         predicates_failed=[str(p) for p in parsed.get("predicates_failed") or []],
         predicates_unknown=[str(p) for p in parsed.get("predicates_unknown") or []],
         confidence=_clamp_confidence(parsed.get("confidence")),
+        satisfying_fid=_clean_fid(parsed.get("satisfying_fid")),
         reasoning=str(parsed.get("reasoning") or ""),
         raw=parsed,
         n_tool_turns=n_tool_turns,
         tool_cache=tool_cache,
     )
+
+
+def _clean_fid(value: object) -> str | None:
+    """A named fid, or ``None`` for empty and the spelled-out nulls."""
+    text = str(value or "").strip()
+    return text if text and text.lower() not in {"null", "none", "n/a"} else None
 
 
 def _render_vl_crop_prefix(crops: list[tuple[str, bytes]]) -> str:
@@ -983,6 +1012,7 @@ def score_one_candidate_vlm(
         predicates_failed=[str(p) for p in parsed.get("predicates_failed") or []],
         predicates_unknown=[str(p) for p in parsed.get("predicates_unknown") or []],
         confidence=_clamp_confidence(parsed.get("confidence")),
+        satisfying_fid=_clean_fid(parsed.get("satisfying_fid")),
         reasoning=str(parsed.get("reasoning") or ""),
         raw=parsed,
         n_tool_turns=n_tool_turns,

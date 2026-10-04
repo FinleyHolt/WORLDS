@@ -51,11 +51,11 @@ SUBMIT_FINAL_TARGET_TOOL: dict[str, Any] = {
                     "type": "string",
                     "minLength": 1,
                     "description": (
-                        "Feature_id of the operator's target. Must "
-                        "appear in at least one alive reasoner's "
-                        "candidate list, in the MLLM SUBAGENT "
-                        "observations archive, OR in the runtime "
-                        "examiner verdict archive."
+                        "Feature_id of the operator's target: any id the "
+                        "runtime graph can place. A reasoner's candidate, "
+                        "an archive anchor, a neighbour from the RUNTIME "
+                        "NEIGHBOURS block, or the examiner's "
+                        "satisfying_fid are all legal."
                     ),
                 },
                 "rationale": {
@@ -436,12 +436,14 @@ class JudgeBlocks:
     operator_intel: str
     parser_decomposition: str
     alive_reasoner_candidates: dict[int, list[dict[str, Any]]]
-    mllm_leaf_observations: list[dict[str, Any]]
     neighbours_block: str
     runtime_examiner_verdicts: list[dict[str, Any]] = field(default_factory=list)
     questions_by_reasoner: dict[int, list[dict[str, Any]]] = field(
         default_factory=dict
     )
+    #: False in the no-examiner arm: the verdict block says so, rather
+    #: than reading as an examiner that archived nothing.
+    examiner_enabled: bool = True
 
 
 def build_judge_user_message(
@@ -514,17 +516,13 @@ def build_judge_user_message(
         )
     parts.append("")
 
-    # PROMPT-FROZEN: this header + empty-archive line are emitted
-    # verbatim on every episode of the benchmark run (the per-leaf MLLM
-    # examiner never produced observations, so the field is always
-    # empty and only this branch ever rendered). Do not edit.
-    parts.append("MLLM EVIDENCE BY ANCHOR (per leaf, prose answers):")
-    if not blocks.mllm_leaf_observations:
-        parts.append("  (no MLLM observations archived this tour)")
-    parts.append("")
-
     parts.append("RUNTIME VERIFIER VERDICTS (tour-stop candidate checks):")
-    if not blocks.runtime_examiner_verdicts:
+    if not blocks.examiner_enabled:
+        parts.append(
+            "  (this arm runs no runtime examiner: perception reaches you as "
+            "the reasoners' evidence and the RUNTIME NEIGHBOURS block)"
+        )
+    elif not blocks.runtime_examiner_verdicts:
         parts.append("  (no runtime examiner verdicts archived this tour)")
     for v in blocks.runtime_examiner_verdicts:
         if not isinstance(v, dict):
@@ -555,6 +553,11 @@ def build_judge_user_message(
         parts.append(f"    passed: {list(v.get('predicates_passed') or [])}")
         parts.append(f"    failed: {list(v.get('predicates_failed') or [])}")
         parts.append(f"    unknown: {list(v.get('predicates_unknown') or [])}")
+        if v.get("satisfying_fid"):
+            parts.append(
+                f"    satisfying_fid: {v.get('satisfying_fid')} "
+                "(the examiner names this object as the operator's target)"
+            )
         reasoning = str(v.get("reasoning") or "").strip()
         if reasoning:
             parts.append(f"    reasoning: {reasoning}")
@@ -656,40 +659,33 @@ def _bound_blocks_for_budget(
     if est is None or est <= cap:
         return blocks
 
-    obs = list(blocks.mllm_leaf_observations)
     examiner = list(blocks.runtime_examiner_verdicts)
     neighbours = blocks.neighbours_block
-    n_obs0 = len(obs)
     n_examiner0 = len(examiner)
     for _ in range(16):
         trial = replace(
             blocks,
-            mllm_leaf_observations=obs,
             runtime_examiner_verdicts=examiner,
             neighbours_block=neighbours,
+            examiner_enabled=blocks.examiner_enabled,
         )
         est = _tokens(trial)
         if est is None or est <= cap:
             log.info(
                 "judge prompt bounded to ~%s tok (cap %d): kept "
-                "%d/%d MLLM obs, %d/%d examiner verdicts, neighbours=%d chars",
+                "%d/%d examiner verdicts, neighbours=%d chars",
                 est,
                 cap,
-                len(obs),
-                n_obs0,
                 len(examiner),
                 n_examiner0,
                 len(neighbours),
             )
             return trial
-        # Trim both bulky blocks each pass (either can dominate): drop
-        # ~a third of the oldest observations, and halve an oversized
-        # neighbours block, so a very large prompt converges in a few
-        # re-estimates regardless of which block is heaviest.
+        # Trim both bulky blocks each pass (either can dominate): drop ~a third
+        # of the oldest verdicts, and halve an oversized neighbours block, so a
+        # very large prompt converges in a few re-estimates regardless of which
+        # block is heaviest.
         trimmed = False
-        if len(obs) > 1:
-            obs = obs[max(1, len(obs) // 3) :]
-            trimmed = True
         if len(examiner) > 1:
             examiner = examiner[max(1, len(examiner) // 3) :]
             trimmed = True
@@ -709,9 +705,9 @@ def _bound_blocks_for_budget(
     )
     return replace(
         blocks,
-        mllm_leaf_observations=obs,
         runtime_examiner_verdicts=examiner,
         neighbours_block=neighbours,
+        examiner_enabled=blocks.examiner_enabled,
     )
 
 

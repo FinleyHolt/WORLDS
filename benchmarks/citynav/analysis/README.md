@@ -1,0 +1,41 @@
+# benchmarks.citynav.analysis: the run readers
+
+Read-only, offline readers over a finished run root (`episodes.jsonl` plus one
+directory per attempt). No GPU, no services, no model. Run them from the repo
+root:
+
+```bash
+python -m benchmarks.citynav.analysis.<reader> <run_root> [...]
+```
+
+Never hand-parse `episodes.jsonl`: an episode can carry several attempts, and
+some rows are infrastructure casualties that never got a fair run.
+`rows.py` is the one definition of which attempt is an episode's result (its
+first fully complete attempt, by start time); every reader selects through it,
+and every reader takes the success bit from the row's `metrics.SR` rather than
+recomputing it.
+
+## Which reader derives which number in the paper
+
+| Paper quantity | Reader |
+| --- | --- |
+| SR, OSR, SPL, preflight aborts, commit-path and selected-node provenance (Table I) | `run_report <root>` |
+| An arm read over another arm's episode set (the control on the 1,000 shared episodes) | `run_report <root> --episodes-of <arm_root>` |
+| Input and generated tokens, model requests, worker hours (Table III) | `run_report <root>` |
+| Paired deltas: McNemar, bootstrap CI, win/loss counts (Examiner ablation) | `ab_report <root_a> <root_b>` |
+| SR at 100 actions over the recorded decisions (Fig. 3c) | `replay_at_budget --budget 100 <root>` |
+| Requested map objects and sensing stops per tour (Table II) | `tour_breadth <root> [...]` |
+| Candidate coverage at adjudication (Table II) | `candidate_ceiling <root> [...]` |
+| One row per arm across a sweep (Fig. 3a, 3d) | `arm_table <root> [...]` |
+| Re-fly recorded tours and commits under this tree's replay | `rescore_replay <root>` |
+
+Ground truth (`target_xy`, per-candidate distances) reaches these readers
+deliberately and never reaches a model-facing path.
+
+## Provenance
+
+Every run writes `run_manifest.json` at flight start: git commit, config and
+its sha, the served model, the bake's content sha, and the episode selection.
+`run_report` checks the bake against this checkout and prints
+`bake: verified` or names the mismatch. A number read from a run that does not
+verify is not comparable to the paper's.

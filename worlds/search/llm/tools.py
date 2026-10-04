@@ -13,7 +13,7 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Iterable, Sequence
 
 import numpy as np
 from worlds.sws.geometry import ViewFrame, compute_view_frames
@@ -24,8 +24,9 @@ from worlds.sws.graph.model import (
 from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.provenance import PRIOR_CONFIRMED, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
 from worlds.sws.scene import LabelMask
-from worlds.sws.spatial import cardinal_direction as _cardinal_direction
+from worlds.sws.spatial import cardinal_direction as _cardinal_direction, row_sign
 from worlds.sws.spatial import oriented_frame, project_in_frame
+from worlds.perception.viz.color import W2C_NAMES
 
 # ---------------------------------------------------------------------------
 # OpenAI function-calling format conversion
@@ -50,42 +51,6 @@ def _anthropic_to_openai(schema: dict) -> dict:
 
 # Per-process graph cache; avoids redundant O(n²) graph builds for the same tile.
 _GRAPH_CACHE: dict[str, ObjectGraph] = {}
-
-# Per-process resolver-sidecar cache, keyed on ``tile_name``. The sidecar
-# carries label percentages, top-K feature lists per label, a lowercased
-# name lookup, and tokenised searchable text; everything we'd otherwise
-# recompute per compile().
-_RESOLVER_SIDECAR_CACHE: dict[str, dict | None] = {}
-
-
-def _load_prebaked_resolver(tile_name: str) -> dict | None:
-    """Load ``<city>_resolver.json`` from disk, cached per-process.
-
-    ``tile_name`` looks like ``"citynav:birmingham"`` coming out of
-    ``CompilerInput`` / the dashboard. The repo ships mosaic sidecars at
-    ``tiles/citynav/<city>_resolver.json``; non-citynav tiles return None.
-    """
-    if tile_name in _RESOLVER_SIDECAR_CACHE:
-        return _RESOLVER_SIDECAR_CACHE[tile_name]
-    path = None
-    if isinstance(tile_name, str) and tile_name.startswith("citynav:"):
-        city = tile_name.split(":", 1)[1]
-        from pathlib import Path as _Path
-
-        repo_root = _Path(__file__).resolve().parents[4]
-        candidate = repo_root / "tiles" / "citynav" / f"{city}_resolver.json"
-        if candidate.exists():
-            path = candidate
-    doc: dict | None = None
-    if path is not None:
-        try:
-            with open(path) as _f:
-                doc = _json.load(_f)
-        except (OSError, ValueError):
-            doc = None
-    _RESOLVER_SIDECAR_CACHE[tile_name] = doc
-    return doc
-
 
 _log = logging.getLogger(__name__)
 
@@ -127,14 +92,13 @@ class ToolContext:
     # PRIOR / PRIOR_CONFIRMED / RUNTIME state is computed via
     # ``worlds.sws.graph.provenance`` against ``_prebake_confirmed`` below.
     _prebake_confirmed: set[str] = field(default_factory=set, repr=False)
-    # Prebake ids that >= 1 detected node has matched (``matched_prebake_id``
-    # inversion). Computed once in __post_init__; tools read it to tag each
-    # result PRIOR vs PRIOR_CONFIRMED without rescanning the graph per call.
+    # Prebake ids the drone has looked at (a percept landed on them). Computed
+    # once in __post_init__; tools read it to tag each result PRIOR vs
+    # PRIOR_CONFIRMED without rescanning the graph per call.
     robot_pose: object | None = None  # RobotPose; None when no pose available
     tile_origin_xy: tuple[float, float] = (0.0, 0.0)
     cell_size_m: float = 0.0  # required; caller passes the tile's true value
     view_frame_by_id: dict[str, ViewFrame] = field(default_factory=dict, repr=False)
-    prebaked_resolver: dict | None = field(default=None, repr=False)
     satellite_view: object | None = None  # SatelliteView from the worlds.bench tile loader
     # SatelliteView; opaque so this module stays CityNav-agnostic. When
     # not None, the union pre-segment in ``reasoning.compiler`` runs
@@ -160,9 +124,6 @@ class ToolContext:
     # share the result. Keyed by ``concept.lower()``; the compiler
     # shares this dict across reasoners (compiler.py:1700, 486-496) and
     # iterates it assuming string keys, so keep that contract.
-    # Prebaked tile sidecar (``<city>_resolver.json``): label_pcts,
-    # label_top_features, name_lookup, searchable_text. Loaded lazily by
-    # ``tile_name`` in __post_init__ and cached per process.
     # Per-turn sidecar holding the body-frame projection of each prior-graph
     # node. Populated lazily in __post_init__ when ``robot_pose`` is set;
     # invalidated implicitly because a new ToolContext is built per compile()
@@ -179,14 +140,12 @@ class ToolContext:
             self.graph = build_object_graph(self.features)
             if self.tile_name:
                 _GRAPH_CACHE[self.tile_name] = self.graph
-        if self.prebaked_resolver is None and self.tile_name:
-            self.prebaked_resolver = _load_prebaked_resolver(self.tile_name)
         # Detected nodes already live in the one graph; fold them into the
         # feature index so text/id lookups, the executor's source
         # resolution, and search_features reach them alongside prebake
         # features.
         _augment_index_with_detected(self._feature_index, self.graph)
-        # Invert ``matched_prebake_id`` once so every tool can tag a node
+        # Read the observed priors once so every tool can tag a node
         # PRIOR vs PRIOR_CONFIRMED without rescanning the graph per call.
         self._prebake_confirmed = build_confirmed_set(self.graph)
         # Auto-populate view-frame annotations for every graph node.
@@ -338,7 +297,6 @@ def _augment_index_with_detected(
             "name": node.name,
             "tags": tags,
             "source_tier": tags.get("source_tier", "runtime_detection"),
-            "matched_prebake_id": node.matched_prebake_id,
             "cells": cells,
             "centroid_row": int(node.centroid[0]),
             "centroid_col": int(node.centroid[1]),
@@ -373,9 +331,9 @@ _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
         # label-matched GT oracle; the agent's query is its instruction
         # verbatim, the ranker would return the cityref whose
         # descriptions contain that instruction at rank 0. The bake
-        # (worlds/bench/bake_citynav_features.py:145) strips
-        # ``descriptions`` from the runtime features dict so today this
-        # denylist entry is defence-in-depth, not the load-bearing wall.
+        # (worlds/bench/bake_osm_tiles.py) writes OSM rows, which carry no
+        # ``descriptions`` at all, so this denylist entry is
+        # defence-in-depth, not the load-bearing wall.
         # Keep both barriers; one upstream regression should not be
         # enough to silently leak ground-truth labels into search
         # ranking. See "Ground-truth
@@ -421,6 +379,92 @@ def _matches(query: str, text: str) -> bool:
     """Check if all query tokens appear in the searchable text."""
     tokens = query.lower().split()
     return all(tok in text for tok in tokens)
+
+
+def unmatched_query_tokens(query: str, texts: "Iterable[str]") -> list[str]:
+    """Query tokens that appear in NO searchable text.
+
+    A search that returns nothing says which of its words the world has
+    never heard of, so the caller drops those instead of the whole
+    query: "reddish brown lot" fails on "reddish" while "lot" is in every
+    parking row's tags.
+    """
+    tokens = [t for t in query.lower().split() if t]
+    if not tokens:
+        return []
+    seen = set()
+    for text in texts:
+        for tok in tokens:
+            if tok not in seen and tok in text:
+                seen.add(tok)
+        if len(seen) == len(tokens):
+            break
+    return [t for t in tokens if t not in seen]
+
+
+def axis_ends_rc(
+    points_rc: "Sequence[tuple[float, float]]", orientation_deg: float
+) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """The two extreme points of ``points_rc`` along a feature's long axis.
+
+    ``orientation_deg`` is the node's orientation, 0 = along rows (N-S),
+    90 = along columns (E-W). A road's two ends and a long building's two
+    ends come out of its boundary points this way; ``None`` below two
+    points.
+    """
+    pts = [(float(r), float(c)) for r, c in points_rc]
+    if len(pts) < 2:
+        return None
+    theta = math.radians(float(orientation_deg))
+    dr, dc = math.cos(theta), math.sin(theta)
+    proj = [(r * dr + c * dc, (r, c)) for r, c in pts]
+    lo = min(proj, key=lambda t: t[0])[1]
+    hi = max(proj, key=lambda t: t[0])[1]
+    return lo, hi
+
+
+# Colour words a query may carry. The perceived vocabulary is
+# ``worlds.perception.viz.color.W2C_NAMES``; the rest are cue words an
+# operator instruction uses for the same families ("grey", "silver", ...).
+_COLOR_WORDS: frozenset[str] = frozenset(W2C_NAMES) | frozenset(
+    {"grey", "silver", "maroon", "tan", "beige", "gold", "dark", "light"}
+)
+
+
+def _split_color_words(query: str) -> tuple[str, frozenset[str]]:
+    """``(query without its colour words, the colour words it carried)``.
+
+    Colour is ORDERING-only: the first half is what the text filter sees,
+    the second is what the ranker orders by. A query that is only colour
+    words yields an empty filter, so every candidate passes.
+    """
+    words = query.lower().split()
+    colors = frozenset(w for w in words if w in _COLOR_WORDS)
+    return " ".join(w for w in words if w not in _COLOR_WORDS), colors
+
+
+def _color_rank(colors: frozenset[str], feat: dict | None) -> float:
+    """``color_conf`` when the row's perceived colour carries a queried
+    word, else 0.0. The perceived colour is a mixture string
+    (``"white 0.62 / gray 0.31"``, ``viz/color.py``) so a substring test
+    over its words is the match; ``grey`` reads as ``gray``.
+    """
+    if not colors or not feat:
+        return 0.0
+    raw = feat.get("color")
+    parts = raw if isinstance(raw, list) else [raw]
+    seen = {w for part in parts if isinstance(part, str) for w in part.lower().split()}
+    if "gray" in seen:
+        seen.add("grey")
+    if not (colors & seen):
+        return 0.0
+    conf = feat.get("color_conf")
+    if isinstance(conf, list):
+        conf = conf[0] if conf else None
+    try:
+        return max(float(conf), 1e-6) if conf is not None else 1e-6
+    except (TypeError, ValueError):
+        return 1e-6
 
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
@@ -1122,6 +1166,15 @@ def search_features(
     ``anchor_feature_id`` accepts a single id or a list of ids. With a list,
     the spatial filter ANDs across every anchor: candidates must satisfy
     ``relation`` / ``direction`` / ``radius_m`` against EVERY anchor.
+
+    Colour is ORDERING-only, never a filter. A colour word in ``query``
+    (``_COLOR_WORDS``) is lifted out of the text filter, so no row is
+    dropped for its colour; rows whose perceived colour carries the word
+    sort first, by ``color_conf`` (``worlds/perception/viz/color.py``),
+    and the rest follow in relevance order. v2 measured a hard colour cut
+    dropping the ground truth: the pixel colour of the target car
+    disagrees with the cue word on a large share of episodes, so a filter
+    on it removes the answer from the candidate set.
     """
     # Ablation A3: when SEARCH_DISABLE_WORLD_STATE is set, both
     # catalogue-exposing tools early-return empty so the Stage-2 reasoner has
@@ -1152,6 +1205,7 @@ def search_features(
         return [{"error": "Provide at least one filter parameter."}]
 
     anchors = _normalize_anchor_ids(ctx, anchor_feature_id)
+    text_query, q_colors = _split_color_words(query) if query else ("", frozenset())
 
     # Phase 1: candidate generation
     if anchors and relation:
@@ -1183,12 +1237,12 @@ def search_features(
             if cand.get("category") not in resolved_categories:
                 continue
 
-        # Text filter
-        if query:
+        # Text filter (colour words excluded: they order, never drop)
+        if text_query:
             feat_info = ctx._feature_index.get(cand["id"])
             if feat_info:
                 searchable = _extract_searchable_text(feat_info["feature"])
-                if not _matches(query, searchable):
+                if not _matches(text_query, searchable):
                     continue
             else:
                 continue
@@ -1237,9 +1291,14 @@ def search_features(
             tier = str(cand.get("source_tier") or "").lower()
             return 1 if tier.endswith("_prebake") else 0
 
-        def _sort_key(cand: dict) -> tuple[float, int, float]:
+        def _color(cand: dict) -> float:
+            info = ctx._feature_index.get(cand.get("id"))
+            feat = info.get("feature") if isinstance(info, dict) else None
+            return _color_rank(q_colors, feat)
+
+        def _sort_key(cand: dict) -> tuple[float, float, int, float]:
             s = _rank(cand)
-            return (round(s, 2), _is_prebake(cand), s)
+            return (_color(cand), round(s, 2), _is_prebake(cand), s)
 
         results.sort(key=_sort_key, reverse=True)
 
@@ -1268,10 +1327,8 @@ def search_features(
         results = results[:_MAX_RESULTS]
 
     # Provenance post-pass (covers the spatial / proximity / direction
-    # paths that build candidates outside _all_candidates): drop folded
-    # detected twins so a confirmed object appears once under its
-    # canonical prebake id, tag every surviving row, then apply the
-    # optional provenance filter.
+    # paths that build candidates outside _all_candidates): tag every
+    # row, then apply the optional provenance filter.
     graph = ctx.graph
     confirmed = ctx._prebake_confirmed
     want_state = (provenance_filter or "").strip().lower() or None
@@ -1284,15 +1341,29 @@ def search_features(
         if node is None:
             tagged.append(cand)
             continue
-        if getattr(node, "provenance", "prebaked") == "detected":
-            pid = getattr(node, "matched_prebake_id", None)
-            if pid and graph and pid in graph.nodes:
-                continue  # folded twin; the prebake row is canonical
         state = cand.get("provenance_state") or classify_node(node, confirmed)
         if want_state is not None and state != want_state:
             continue
         cand["provenance_state"] = state
         tagged.append(cand)
+    if not tagged and text_query:
+        texts = (
+            _extract_searchable_text(info["feature"])
+            for info in ctx._feature_index.values()
+            if isinstance(info, dict) and isinstance(info.get("feature"), dict)
+        )
+        unmatched = unmatched_query_tokens(text_query, texts)
+        return [
+            {
+                "note": "no feature carries every word of the query",
+                "query": query,
+                "tokens_matching_nothing": unmatched,
+                "hint": (
+                    "drop those words and search again, or filter by category= "
+                    "and anchor_feature_id= instead of by words"
+                ),
+            }
+        ]
     return tagged
 
 
@@ -1377,11 +1448,9 @@ def _all_candidates(
 
     Iterates :func:`iter_unified_nodes`: every node is tagged
     ``provenance_state`` (``prior`` / ``prior_confirmed`` / ``runtime``).
-    Detections matched onto a prebake footprint are folded into that
-    prebake row (the row carries the precise geometry and the folded
-    detection's evidence); unmatched detections surface as standalone
-    ``runtime`` rows. ``provenance_filter`` (one of the three states)
-    restricts the set.
+    A detection is its own ``runtime`` row beside the map feature it
+    sits on. ``provenance_filter`` (one of the three states) restricts
+    the set.
     """
     if not ctx.graph:
         return []
@@ -1861,7 +1930,7 @@ def _direction_candidates_multi(
     Direction tolerance matches the rest of the tool surface: the requested
     wedge plus its two adjacent 8-way wedges (``_DIRECTION_GROUP_FOR_WEDGE``).
     Enumerates over the one world-state graph; ``search_features``'s
-    provenance post-pass tags every row and folds matched detections.
+    provenance post-pass tags every row.
     """
     if not anchors or not ctx.graph:
         return []
@@ -1970,6 +2039,8 @@ def _generate_spatial_structure(graph: ObjectGraph, H: int, W: int) -> list[str]
 
         # Position in tile
         row_frac = node.centroid[0] / H
+        if row_sign() < 0:
+            row_frac = 1.0 - row_frac
         col_frac = node.centroid[1] / W
         position_parts = []
         if row_frac < 0.33:
@@ -2183,26 +2254,17 @@ def get_graph_summary(ctx: ToolContext) -> dict[str, Any]:
     total = max(1, H * W)
 
     terrain_pcts: dict[str, float] = {}
-    prebaked = ctx.prebaked_resolver
-    if prebaked is not None and prebaked.get("label_pcts"):
-        # Prebaked path: skip the per-compile scene scan entirely.
-        terrain_pcts = {str(k): float(v) for k, v in prebaked["label_pcts"].items()}
-        covered_pct = sum(terrain_pcts.values())
-        unclaimed_pct = max(0.0, 100.0 - covered_pct)
-        if unclaimed_pct > 0.1:
-            terrain_pcts["_unlabelled"] = round(unclaimed_pct, 1)
-    else:
-        covered = np.zeros((H, W), dtype=bool)
-        for lm in ctx.scene:
-            if lm.mask.shape != (H, W):
-                continue
-            terrain_pcts[lm.label] = terrain_pcts.get(lm.label, 0.0) + round(
-                float(lm.cell_count) / total * 100, 1
-            )
-            covered |= lm.mask
-        unclaimed = int((~covered).sum())
-        if unclaimed > 0:
-            terrain_pcts["_unlabelled"] = round(unclaimed / total * 100, 1)
+    covered = np.zeros((H, W), dtype=bool)
+    for lm in ctx.scene:
+        if lm.mask.shape != (H, W):
+            continue
+        terrain_pcts[lm.label] = terrain_pcts.get(lm.label, 0.0) + round(
+            float(lm.cell_count) / total * 100, 1
+        )
+        covered |= lm.mask
+    unclaimed = int((~covered).sum())
+    if unclaimed > 0:
+        terrain_pcts["_unlabelled"] = round(unclaimed / total * 100, 1)
 
     cat_counts: dict[str, int] = {}
     for cat, items in ctx.features.items():
@@ -2431,19 +2493,6 @@ def get_feature_context(
     # early-return above.
     if os.environ.get("SEARCH_DISABLE_WORLD_STATE", "").strip() in ("1", "true", "True"):
         return {"feature_id": feature_id, "found": False, "relations": []}
-    # One world-state graph owns every node (prebake + in-flight
-    # detections). If the requested id is a detection that has been
-    # matched onto a prebake footprint, redirect to the canonical
-    # prebake node; that row carries the precise geometry and is
-    # tagged PRIOR_CONFIRMED, and tell the caller via ``redirected_from``.
-    redirected_from: str | None = None
-    if ctx.graph and feature_id in ctx.graph.nodes:
-        req = ctx.graph.nodes[feature_id]
-        if getattr(req, "provenance", "prebaked") == "detected":
-            pid = getattr(req, "matched_prebake_id", None)
-            if pid and pid in ctx.graph.nodes:
-                redirected_from = feature_id
-                feature_id = pid
     node = ctx.graph.nodes.get(feature_id) if ctx.graph else None
     edges_source = ctx.graph if node is not None else None
     if node is None or edges_source is None:
@@ -2535,8 +2584,6 @@ def get_feature_context(
         "tags": tags,
         "source_tier": source_tier,
         "provenance_state": classify_node(node, ctx._prebake_confirmed),
-        "redirected_from": redirected_from,
-        "matched_prebake_id": getattr(node, "matched_prebake_id", None),
         # Grid-cell centroid is retained in the payload; the reasoner
         # uses ``world_xy`` when placing tour-plan poses.
         "centroid": list(node.centroid),
@@ -2571,7 +2618,7 @@ def get_feature_context(
     # could string-match its single instruction back to the catalog
     # entry whose descriptions contain it and recover GT position
     # directly. The bake stops emitting ``descriptions`` upstream
-    # (``worlds/bench/bake_citynav_features.py``); this comment
+    # (``worlds/bench/bake_osm_tiles.py``); this comment
     # records the contract for any future reader tempted to re-add it.
     # Long-axis derivations are cheap and small (4 scalars + 2 strings); always
     # emit them when the node is oriented so the resolver can pick a DIR for
@@ -2588,6 +2635,18 @@ def get_feature_context(
         result["short_side_bearings"] = [round(short_a, 1), round(short_b, 1)]
         result["long_axis_direction"] = _bearing_to_direction(long_bearing)
         result["short_side_directions"] = [short_a_dir, short_b_dir]
+        # The two ends of a long feature, in world metres: a road's
+        # terminus and its far end, a long building's two ends.
+        pts_rc = [(b[0], b[1]) for b in (node.boundary or []) if len(b) >= 2]
+        if not pts_rc and node.bbox is not None:
+            r0, c0, r1, c1 = node.bbox
+            pts_rc = [(r0, c0), (r0, c1), (r1, c0), (r1, c1)]
+        ends = axis_ends_rc(pts_rc, long_bearing) if cell > 0 else None
+        if ends is not None:
+            result["ends_xy"] = [
+                [round(float(ox) + (c + 0.5) * cell, 1), round(float(oy) + (r + 0.5) * cell, 1)]
+                for r, c in ends
+            ]
 
     cell_size_m = float(ctx.cell_size_m)
     try:
@@ -2696,7 +2755,7 @@ def get_feature_context(
                 )
                 # angle in math convention (CCW from east, +y up = -dr); map to
                 # 8-cardinal name via the same table the builder uses.
-                angle_rad = math.atan2(-dr, dc)
+                angle_rad = math.atan2(-row_sign() * dr, dc)
                 # Compass bearing: N=0, E=90, S=180, W=270.
                 bearing = (90.0 - math.degrees(angle_rad)) % 360.0
                 entry["direction"] = _bearing_to_direction(bearing)
@@ -2910,7 +2969,7 @@ def _centroid_bearing_deg(src: tuple[float, float], tgt: tuple[float, float]) ->
     dc = tc - sc
     if abs(dr) < 1e-9 and abs(dc) < 1e-9:
         return 0.0
-    angle_rad = math.atan2(-dr, dc)  # math convention, +y up = -dr
+    angle_rad = math.atan2(-row_sign() * dr, dc)  # math convention, +y up = -dr
     return round((90.0 - math.degrees(angle_rad)) % 360.0, 1)
 
 
@@ -3038,7 +3097,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "and compose with AND logic — only features matching ALL provided "
             "criteria are returned. Provide at least one filter. Supports text "
             "search, category, orientation, size, spatial relationship, and "
-            "provenance filters in any combination."
+            "provenance filters in any combination. An empty result is one "
+            "note row whose tokens_matching_nothing names the query words no "
+            "feature carries; drop them and search again."
         ),
         "input_schema": {
             "type": "object",
@@ -3047,7 +3108,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": (
                         "Text search across name and OSM tags. "
-                        "All tokens must appear in the feature's metadata."
+                        "All tokens must appear in the feature's metadata, "
+                        "except colour words (white, gray, red, ...), which "
+                        "rank matching rows first instead of filtering."
                     ),
                 },
                 "category": {
@@ -3070,9 +3133,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "enum": ["prior", "prior_confirmed", "runtime"],
                     "description": (
                         "Restrict by provenance: prior (from the map), "
-                        "runtime (detected in flight, no map match), or "
-                        "prior_confirmed (a map feature an in-flight "
-                        "detection has confirmed). Omit to span all three."
+                        "runtime (detected in flight; its own row beside "
+                        "the map feature it sits on), or prior_confirmed "
+                        "(a map feature the drone has looked at, its colour "
+                        "read off its footprint). Omit to span all three."
                     ),
                 },
                 "orientation_min": {
@@ -3170,7 +3234,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "Get one feature's metadata and its spatial relations to other "
             "features. The default call returns ONLY canonical relations "
             "(contains / overlaps / adjacent) bucketed under `relations.*` "
-            "alongside the feature's centroid, bbox, orientation, and tags. "
+            "alongside the feature's centroid, bbox, orientation, tags, and "
+            "for a long feature `ends_xy`, its two ends in world metres. "
             "These are the cheap, bounded set. Three opt-in modes expose "
             "more: pass `within_m` to get distance-sorted proximity neighbours "
             "(capped by `within_top_k`, optionally filtered by category); "
@@ -3454,14 +3519,15 @@ _TOOL_SCHEMA_HINTS: dict[str, str] = {
     "get_feature_context": (
         "id, name, category, source_tier, centroid, bbox, orientation, "
         "long_axis_bearing, long_axis_direction, short_side_bearings, "
-        "short_side_directions, tags, relations{contains,overlaps,adjacent}, "
+        "short_side_directions, ends_xy, tags, relations{contains,overlaps,adjacent}, "
         "proximity[], related{}, short_side_neighbors{}, "
         "frame_meta{frame_of_reference,forward_bearing_deg}, "
         "frame_neighbors[{neighbor,forward_m,left_m}], geo, view_frame"
     ),
     "search_features": (
         "list[{id, category, cell_count, provenance_state, name?, geo?, "
-        "source_tier?, object_type?, sam_label?}]"
+        "source_tier?, object_type?, sam_label?}] or, when empty, "
+        "[{note, query, tokens_matching_nothing, hint}]"
     ),
 }
 
@@ -3476,7 +3542,6 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "name",
         "category",
         "source_tier",
-        "matched_prebake_id",
         "cell_count",
         "centroid",
         "bbox",
@@ -3838,7 +3903,6 @@ class _ProjectedEntry:
     bbox: tuple[int, int, int, int]
     cell_count: int
     cells_hint: list[list[int]]
-    prebake_id: str | None
 
 
 @dataclass
@@ -3859,21 +3923,13 @@ def _project_concept_detections(
     view: object,
     *,
     cell_size_m: float,
-    prebake_graph: ObjectGraph | None,
     concept: str,
     detections: list,
 ) -> _ProjectedConcept:
-    """Project SAM detections to the belief grid and resolve the
-    static-prebake IoU match. Reads only the SAM detections, the
-    duck-typed ``view`` projectors, and ``prebake_graph`` (consulted for
-    its prebake-provenance nodes only). Does not mutate the graph, so
-    multiple concepts can run this in parallel without contention.
-
-    The prebake-IoU match is deferred until after the per-detection
-    projection loop and runs as a single batched numpy intersection
-    on the survivors: one ``(K, N)`` matmul over every prebake
-    candidate's rasterised footprint against the K SAM detections'
-    grid masks.
+    """Project SAM detections to the belief grid. Reads only the SAM
+    detections and the duck-typed ``view`` projectors. Does not mutate
+    the graph, so multiple concepts can run this in parallel without
+    contention.
     """
 
     # The view is duck-typed so this module stays CityNav-agnostic; the
@@ -3981,13 +4037,7 @@ def _project_concept_detections(
                 bbox=bbox,
                 cell_count=cell_count,
                 cells_hint=cells_hint,
-                prebake_id=None,  # filled below in one batched pass
             )
-        )
-
-    if entries and prebake_graph is not None:
-        _batch_resolve_prebake_iou(
-            entries, prebake_graph, iou_threshold=0.5, concept=concept
         )
 
     return _ProjectedConcept(
@@ -3998,120 +4048,6 @@ def _project_concept_detections(
         upscale=upscale,
         rgb_shape=rgb_shape,
     )
-
-
-def _batch_resolve_prebake_iou(
-    entries: list,
-    prebake_graph: ObjectGraph,
-    *,
-    iou_threshold: float,
-    concept: str,
-) -> None:
-    """Resolve ``entry.prebake_id`` for every entry in one batched pass.
-
-    Resolves overlap for every detection in one batched pass:
-
-      1. one class-bucket scan over ``prebake_graph.nodes`` per concept
-      2. per-detection bbox prefilter against the bucket's bbox array
-      3. one cell-index intersection between the detection's cells and
-         the surviving candidates' footprints
-
-    Reads footprints from the runtime mask cache's cell index when
-    available; falls back to filled-bbox masks otherwise so tests
-    without a populated cache still match the same IoU semantics.
-
-    Geometric overlap is the only gate. The SAM open-vocab class and
-    the prebake CityRefer category describe the same physical object
-    at different granularities (e.g. SAM emits "gray roof" or "red
-    wall" while CityRefer labels the structure as "building"), so a
-    class-string filter rejected too many geometrically-valid
-    attributions.
-    """
-    from worlds.sws.graph.mask_cache import get_mask_cache
-
-    if not entries:
-        return
-
-    # Collect every prebake node. Class strings are not compared;
-    # geometric intersection above the IoU thresholds is the only
-    # evidence the matcher needs.
-    candidate_fids: list[str] = []
-    candidate_bboxes: list[tuple[int, int, int, int]] = []
-    candidate_cell_counts: list[int] = []
-    for fid, node in prebake_graph.nodes.items():
-        if node.provenance != "prebaked":
-            continue
-        if node.bbox is None or node.cell_count is None or node.cell_count == 0:
-            continue
-        candidate_fids.append(fid)
-        candidate_bboxes.append(tuple(node.bbox))
-        candidate_cell_counts.append(int(node.cell_count))
-    if not candidate_fids:
-        return
-
-    cache = get_mask_cache(prebake_graph)
-    cand_bboxes = np.asarray(candidate_bboxes, dtype=np.int32)
-    cand_cell_counts = np.asarray(candidate_cell_counts, dtype=np.int64)
-    cand_rows = None
-    if cache is not None:
-        # Map our candidates onto cache rows if they're all indexed.
-        idxs = [cache._fid_to_idx.get(fid) for fid in candidate_fids]
-        if all(i is not None for i in idxs):
-            cand_rows = np.asarray(idxs, dtype=np.int64)
-
-    # Per detection: prefilter by bbox, AND-popcount against survivors.
-    for entry in entries:
-        det_rs = np.asarray([cell[0] for cell in entry.cells_hint], dtype=np.int64)
-        det_cs = np.asarray([cell[1] for cell in entry.cells_hint], dtype=np.int64)
-        if det_rs.size == 0:
-            continue
-        det_size = int(det_rs.size)
-        det_rmin, det_cmin, det_rmax, det_cmax = entry.bbox
-        # bbox-overlap mask: candidate bbox vs detection bbox.
-        keep = (
-            (cand_bboxes[:, 2] >= det_rmin)
-            & (cand_bboxes[:, 0] <= det_rmax)
-            & (cand_bboxes[:, 3] >= det_cmin)
-            & (cand_bboxes[:, 1] <= det_cmax)
-        )
-        if not keep.any():
-            continue
-        kept_idx = np.flatnonzero(keep)
-        # Compute intersection per surviving candidate.
-        if cand_rows is not None:
-            # Cache path: score the detection's cells against the cache's
-            # cell index once, then read off the surviving candidates.
-            in_grid = (
-                (det_rs >= 0)
-                & (det_rs < cache.H)
-                & (det_cs >= 0)
-                & (det_cs < cache.W)
-            )
-            flat_det_idx = (det_rs[in_grid] * cache.W + det_cs[in_grid]).astype(
-                np.int32
-            )
-            overlaps = cache.overlap_with_cells(np.unique(flat_det_idx))
-            inters = overlaps[cand_rows[kept_idx]].astype(np.int64)
-        else:
-            # No cache path: build candidate cell sets from bbox once
-            # (filled bbox = upper bound on the real footprint, the same
-            # IoU upper-bound semantics as the cached path).
-            inters = np.zeros(kept_idx.size, dtype=np.int64)
-            for j, ci in enumerate(kept_idx.tolist()):
-                r0, c0, r1, c1 = cand_bboxes[ci]
-                # detection cells inside this candidate's bbox
-                hits = (det_rs >= r0) & (det_rs <= r1) & (det_cs >= c0) & (det_cs <= c1)
-                inters[j] = int(hits.sum())
-        if not (inters > 0).any():
-            continue
-        cand_sizes = cand_cell_counts[kept_idx]
-        unions = det_size + cand_sizes - inters
-        with np.errstate(divide="ignore", invalid="ignore"):
-            ious = np.where(unions > 0, inters / unions, 0.0)
-        best = int(np.argmax(ious))
-        best_iou = float(ious[best])
-        if best_iou >= iou_threshold:
-            entry.prebake_id = candidate_fids[int(kept_idx[best])]
 
 
 def _apply_projected_concept(
@@ -4142,7 +4078,6 @@ def _apply_projected_concept(
 
     nodes: list[MapObject] = []
     cells_hints: list[list[list[int]] | None] = []
-    matched_pairs: list[tuple[str, str | None]] = []
 
     if not projected.entries:
         if drop_reasons:
@@ -4160,60 +4095,11 @@ def _apply_projected_concept(
             "concept": concept,
             "n_detections": 0,
             "feature_ids": [],
-            "matched_prebake": [],
             "drop_reasons": dict(drop_reasons),
         }
 
-    # Two paths per entry:
-    #   1. ``entry.prebake_id`` is set and the prebake node is class-
-    #      compatible → fold the SAM evidence onto the prebake node (no
-    #      new ``detected_<N>``). Adds the SAM-derived attributes
-    #      (label, score) to the prebake's ``semantic_attributes`` and
-    #      bumps ``observation_count`` / ``last_seen_t``. The prebake's
-    #      ``class_name`` and ``tags`` stay untouched so the bake remains
-    #      the source-of-truth for bake-time facts.
-    #   2. No prebake match → create a fresh ``detected_<N>`` MapObject
-    #      and route it through ``upsert_detected_batch`` as before.
-    # Folding keeps the agent's view of the world consistent: SAM
-    # ``"white car"`` evidence lands on the matched ``cityref_<id>`` car
-    # node, so a single feature_id carries both the precise prebake
-    # geometry and the perception-derived colour attribute. Avoids
-    # parallel ``cityref_<id>`` + ``detected_<N>`` shadows for the same
-    # physical car.
-    import time as _time
-
-    now_t = _time.time()
-    n_folded = 0
-    folded_payload: list[dict[str, Any]] = []
-    prebake_graph = ctx.graph
     for entry in projected.entries:
         det = entry.det
-        prebake_node = (
-            prebake_graph.nodes.get(entry.prebake_id)
-            if (entry.prebake_id is not None and prebake_graph is not None)
-            else None
-        )
-        if prebake_node is not None:
-            # Fold-onto-prebake path.
-            sam_bucket = prebake_node.semantic_attributes.setdefault("sam_label", {})
-            sam_bucket[det.label] = int(sam_bucket.get(det.label, 0)) + 1
-            score_bucket = prebake_node.semantic_attributes.setdefault(
-                "sam_score_x1000", {}
-            )
-            score_key = f"{int(round(float(det.score) * 1000)):04d}"
-            score_bucket[score_key] = int(score_bucket.get(score_key, 0)) + 1
-            prebake_node.observation_count = int(prebake_node.observation_count) + 1
-            prebake_node.last_seen_t = now_t
-            if prebake_node.first_seen_t is None:
-                prebake_node.first_seen_t = now_t
-            prebake_node.confidence = max(
-                float(prebake_node.confidence), float(det.score)
-            )
-            n_folded += 1
-            folded_payload.append(
-                {"sam_fid": prebake_node.id, "osm_fid": prebake_node.id}
-            )
-            continue
         node = MapObject(
             id=f"sam_pending_{det.object_id}",
             class_name=entry.cls,
@@ -4231,13 +4117,11 @@ def _apply_projected_concept(
             orientation_confidence=0.0,
             descriptors=[det.label.strip().lower()],
             provenance="detected",
-            matched_prebake_id=None,
             confidence=float(det.score),
             semantic_attributes={"sam_label": {det.label: 1}},
         )
         nodes.append(node)
         cells_hints.append(entry.cells_hint)
-        matched_pairs.append((node.name, None))
 
     if not nodes or ctx.graph is None:
         if drop_reasons:
@@ -4255,7 +4139,6 @@ def _apply_projected_concept(
             "concept": concept,
             "n_detections": 0,
             "feature_ids": [],
-            "matched_prebake": [],
             "drop_reasons": dict(drop_reasons),
         }
 
@@ -4269,11 +4152,6 @@ def _apply_projected_concept(
         cells_hints=cells_hints,
         out_stats=upsert_stats,
     )
-    # The fold path above moved every entry with a prebake match onto
-    # the prebake node directly, so ``inserted_ids`` only contains fresh
-    # detected nodes whose ``matched_prebake_id`` was already ``None``
-    # in the constructor; no reconciliation pass needed.
-
     # Refresh the resolver's feature index so the new fids surface in
     # downstream search_features / get_feature_context calls this turn.
     # Hoisted out of the per-concept loop by the union ingest caller so
@@ -4282,7 +4160,6 @@ def _apply_projected_concept(
     if not skip_index_augment:
         _augment_index_with_detected(ctx._feature_index, ctx.graph)
 
-    matched_payload = list(folded_payload)
 
     if drop_reasons:
         _log.info(
@@ -4302,14 +4179,12 @@ def _apply_projected_concept(
 
     return {
         "concept": concept,
-        "n_detections": len(inserted_ids) + n_folded,
+        "n_detections": len(inserted_ids),
         "feature_ids": list(inserted_ids),
-        "matched_prebake": matched_payload,
         "drop_reasons": dict(drop_reasons),
-        "n_submitted": n_submitted + n_folded,
+        "n_submitted": n_submitted,
         "n_inserted": n_inserted,
         "n_deduped": n_deduped,
-        "n_folded_onto_prebake": n_folded,
     }
 
 

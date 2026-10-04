@@ -1,0 +1,85 @@
+"""The stdio protocol round-trips every command against a stub harness.
+
+A station drives the harness through this stream and nothing else, so the
+event for each command, its order, and the frame handoff are the contract.
+Vacuity floor: at least eight events come back, and the frame the station
+named reaches the harness as pixels.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image
+
+from benchmarks.flight.harness import Decision, Stop, Tour
+from benchmarks.flight.stdio_server import serve
+
+
+class StubHarness:
+    def __init__(self, workdir: Path) -> None:
+        self.config_path = Path("configs/stanford.yaml")
+        self.out_root = workdir
+        self.split = "stanford_paper"
+        self.spec = SimpleNamespace(model_id="stub")
+        self.catalog = [{"episode_id": "m::1#0", "instruction": "go", "map": "stanford_block_0",
+                         "start_xy": [0.0, 0.0], "target_xy": [1.0, 1.0], "followups": ["later"]}]
+        self.mission = None
+        self.on_transcript = None
+        self.calls: list = []
+        self._workdir = workdir
+
+    def start(self, **kw):
+        self.calls.append(("start", kw))
+        self.mission = SimpleNamespace(mission_id="m::1#0", workdir=self._workdir)
+        self.on_transcript({"kind": "compile", "said": "turn 0"})
+        return Tour(0, [Stop("stop_000", (10.0, 20.0), 86.0, 90.0)])
+
+    def tasking(self, text, pose):
+        self.calls.append(("tasking", text, pose))
+        return None if text == "go" else Tour(1, [Stop("stop_001", (30.0, 40.0), 86.0, 0.0)])
+
+    def at_stop(self, stop_id, pose, frame, frame_corners_xy=None):
+        self.calls.append(("at_stop", stop_id, pose, None if frame is None else frame.shape, frame_corners_xy))
+        return Decision("commit", fid="parking_3", name="lot", xy=(30.0, 40.0), commit_path="judge")
+
+    def end(self, reason, pose):
+        self.calls.append(("end", reason, pose))
+        self.mission = None
+        return {"episode_id": "m::1#0", "commit_fid": "parking_3"}
+
+
+def test_every_command_answers_in_order(tmp_path):
+    frame = tmp_path / "stop_0.png"
+    Image.fromarray(np.zeros((6, 8, 3), np.uint8)).save(frame)
+    lines = [
+        {"cmd": "catalog"},
+        {"cmd": "start", "instruction": "go", "map": "stanford_block_0", "start_xy": [0, 0], "episode_id": "m::1#0"},
+        {"cmd": "tasking", "text": "go", "pose": {"x": 1, "y": 2, "z": 86, "heading_deg": 5}},
+        {"cmd": "tasking", "text": "revised", "pose": {"x": 1, "y": 2}},
+        {"cmd": "at_stop", "stop_id": "stop_001", "pose": {"x": 30, "y": 40, "z": 86, "heading_deg": 0}, "frame": str(frame),
+         "frame_corners_xy": [[0, 1], [1, 1], [1, 0], [0, 0]]},
+        {"cmd": "end", "reason": "commit", "pose": {"x": 30, "y": 40}},
+        {"cmd": "bogus"},
+        {"cmd": "shutdown"},
+    ]
+    stub = StubHarness(tmp_path)
+    out = io.StringIO()
+    rc = serve(stub, io.StringIO("\n".join(json.dumps(x) for x in lines) + "\n"), out)
+    assert rc == 0
+    events = [json.loads(line) for line in out.getvalue().splitlines()]
+    kinds = [e["event"] for e in events]
+    assert len(events) >= 8
+    assert kinds == ["ready", "catalog", "transcript", "tour", "unchanged", "tour", "commit", "ended", "error", "bye"]
+    assert events[1]["missions"][0]["followups"] == ["later"]
+    assert events[3]["workdir"] == str(tmp_path) and events[3]["stops"][0]["stop_id"] == "stop_000"
+    assert events[5]["stops"][0]["xy"] == [30.0, 40.0]
+    assert events[6]["fid"] == "parking_3" and events[6]["xy"] == [30.0, 40.0]
+    assert events[7]["row"]["commit_fid"] == "parking_3"
+    assert ("at_stop", "stop_001", {"x": 30.0, "y": 40.0, "z": 86, "heading_deg": 0}, (6, 8, 3),
+            [[0, 1], [1, 1], [1, 0], [0, 0]]) in stub.calls
+    assert stub.calls[-1][0] == "end"

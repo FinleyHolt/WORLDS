@@ -1,9 +1,15 @@
 __pycache__/
 *.pyc
 *.egg-info/
-.env
-output/
-tiles/
+.ruff_cache/
+.pytest_cache/
+.venv/
 build/
 dist/
-.venv/
+.env
+/data/
+/output/
+# Bakes are built locally; the OSM prior they are built from ships in-tree.
+/tiles/*
+!/tiles/README.md
+!/tiles/citynav_2m_osmv3/

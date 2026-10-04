@@ -40,6 +40,7 @@ from typing import Any
 
 from worlds.search.llm.compactor import budget_for, compact_transcript
 from worlds.llm.http import _chat_completions_raw
+from worlds.llm.structured_json import parse_structured_json
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.vendor.qwen3coder_tool_parser import (
     extract_tool_calls as _qwen3coder_extract_tool_calls,
@@ -266,7 +267,7 @@ class GraderAgent:
                 f"(finish_reason={choice.finish_reason})"
             )
         try:
-            parsed = json.loads(text)
+            parsed = parse_structured_json(text)
         except json.JSONDecodeError as e:
             raise ValueError(
                 f"grader structured step produced non-JSON: {e}; text={text[:500]!r}"

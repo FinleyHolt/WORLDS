@@ -3,13 +3,13 @@
 The disambiguating signal between candidate targets is obtained by
 physically visiting each one. Built from preflight-compile artefacts:
 
-* ``compile/turn_0000/candidates.json``: ranked ``cityref_<id>``
+* ``compile/turn_0000/candidates.json``: ranked prior-feature
   candidate targets with their per-id priors.
 * ``compile/turn_0000/finalized/r*.json``: per-reasoner
   ``program.layers``; the ``source`` strings reference the prebake
   feature_ids each reasoner bound to anchors.
 
-The tour visits each referenced ``cityref_*`` feature in
+The tour visits each referenced prior feature in
 nearest-to-start order (ties broken by descending candidate prob). The
 compliant-parallel sweep drives the cursor directly, capturing one
 nadir frame per stop.
@@ -21,7 +21,6 @@ import json
 import logging
 import math
 import os
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,9 +29,6 @@ from worlds.search.reasoning.catalogue import grid_to_world_xy
 from worlds.search.reasoning.validators import _parse_ids_token
 
 log = logging.getLogger(__name__)
-
-
-_CITYREF_RE = re.compile(r"^cityref_[0-9]+(?:_[0-9]+)?$")
 
 
 @dataclass(frozen=True)
@@ -224,8 +220,8 @@ class FeatureTour:
         """Build the tour from preflight-compile artefacts under ``workdir``.
 
         Returns an empty tour if ``workdir`` is missing,
-        ``compile/turn_0000/`` is absent, or no referenced ``cityref_*``
-        feature resolves to a runtime-graph node. The runner then holds
+        ``compile/turn_0000/`` is absent, or no referenced feature
+        resolves to a runtime-graph node. The runner then holds
         pose and the tour-end judge owns the commit.
         """
         if not workdir:
@@ -249,7 +245,7 @@ class FeatureTour:
                     if not isinstance(row, dict):
                         continue
                     mid = str(row.get("mask_id") or "")
-                    if not _CITYREF_RE.match(mid):
+                    if not mid:
                         continue
                     try:
                         prob = float(row.get("prob") or 0.0)
@@ -286,12 +282,12 @@ class FeatureTour:
                     except ValueError:
                         continue
                     for fid in ids:
-                        if _CITYREF_RE.match(fid):
+                        if fid:
                             anchor_fids.add(fid)
 
         all_fids: set[str] = set(prob_by_fid.keys()) | anchor_fids
         if not all_fids:
-            log.info("feature_tour: no cityref feature_ids resolved, falling back")
+            log.info("feature_tour: no feature_ids resolved, falling back")
             return cls.empty()
 
         nodes = getattr(runtime_graph, "nodes", None)

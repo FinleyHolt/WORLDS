@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Bake the runtime data from the upstream fetch (scripts/fetch_upstream.sh).
-# Produces, under $CITYNAV_ROOT and ./tiles/citynav_2m:
-#   data/rgbd_upstream/*.{tif,png}      nadir RGBD rasters (citynav_native observation)
-#   tiles/citynav_2m/*_features.json    + _meta.json + _scene.npz   (from CityRefer)
-#   tiles/citynav_2m/*_graph.npz        + _nodes.json               (the SWS graph)
+# Produces, under $CITYNAV_ROOT and ./tiles/citynav_2m_osmv3_v1:
+#   data/rgbd_upstream/*.{tif,png}          nadir RGBD rasters (the observation)
+#   tiles/citynav_2m_osmv3_v1/<block>_*     the SWS graph, mask cache, scene, and
+#                                           grouped features per block, baked from
+#                                           the OSM-only prior tiles/citynav_2m_osmv3
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CITYNAV_ROOT="${CITYNAV_ROOT:-$HOME/datasets/citynav}"
-# Default matches the runner's default tiles dir (worlds/bench/paths.py).
-TILES_DIR="${TILES_DIR:-tiles/citynav_2m}"
-WORKERS="${WORKERS:-8}"
+# Defaults match worlds/bench/paths.py.
+SRC_TILES_DIR="${SRC_TILES_DIR:-tiles/citynav_2m_osmv3}"
+TILES_DIR="${TILES_DIR:-tiles/citynav_2m_osmv3_v1}"
 PY="${PY:-python3}"
-mkdir -p "$TILES_DIR"
 
-echo "Step 1/3: rasterize SensatUrban PLYs -> data/rgbd_upstream (upstream PDAL/GDAL, 0.1 m/px)"
+echo "Step 1/2: rasterize SensatUrban PLYs -> data/rgbd_upstream (upstream PDAL/GDAL, 0.1 m/px)"
 # Runs upstream's exact rasterizer from the pinned third_party/citynav
 # submodule (git clone --recursive, or: git submodule update --init). It needs
 # its own pdal env; the guard below prints how to build it and how to point
@@ -49,10 +49,11 @@ ls "$TARGET_DIR"/*.png >/dev/null 2>&1 || {
   exit 1
 }
 
-echo "Step 2/3: bake _features.json + _meta.json + _scene.npz from CityRefer objects.json"
-"$PY" -m worlds.bench.bake_citynav_features --skip-corrupt --tiles-dir "$TILES_DIR" "$@"
-
-echo "Step 3/3: bake SWS graphs (_graph.npz + _nodes.json; classmap builds on first run)"
-SEARCH_CITYNAV_TILES="$TILES_DIR" "$PY" -m worlds.sws.ingest.bake_graphs --tiles-dir "$TILES_DIR" --workers "$WORKERS"
+echo "Step 2/2: bake the SWS graphs from the OSM prior ($SRC_TILES_DIR -> $TILES_DIR; edges on the GPU)"
+ls "$SRC_TILES_DIR"/*_features.json >/dev/null 2>&1 || {
+  echo "ERROR: no OSM prior tiles under $SRC_TILES_DIR (the tags-verbatim bake)." >&2
+  exit 1
+}
+"$PY" -m worlds.bench.bake_osm_tiles --src "$SRC_TILES_DIR" --out "$TILES_DIR" "$@"
 
 echo "Done. Set CITYNAV_ROOT=$CITYNAV_ROOT and tiles dir $TILES_DIR, then run: worlds-bench --split test_unseen"

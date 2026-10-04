@@ -14,5 +14,4 @@ Open first:
 - `protocol.py`: `CompilerInput`, the runtime→compiler contract, plus its
   `RobotPose` and `EvidenceItem` value objects.
 
-Paper anchor: CityNav SR 45.28%. Vocabulary term to hold onto: the SWS graph
-carries `provenance` (prior / prior-confirmed / runtime) on every node.
+Vocabulary term to hold onto: the SWS graph carries `provenance` (prior / prior-confirmed / runtime) on every node.

@@ -13,7 +13,7 @@ Open first:
 - `graph/provenance.py`: prior / prior-confirmed / runtime tags.
 - `graph/builder.py`: offline bake of the prior graph from `features.json`.
 
-`ingest/bake_graphs.py` prebakes the graph per tile; `scene.py` holds the
+`worlds/bench/bake_osm_tiles.py` prebakes the graph per block; `scene.py` holds the
 `LabelMask` tile primitive; `spatial.py` / `geometry.py` are the pure
 spatial-geometry helpers the Reasoners' Interpret-Ground-Ask steps call.
 

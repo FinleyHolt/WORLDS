@@ -1,10 +1,10 @@
-"""Per-block ground elevation helpers over the upstream CityNav table.
+"""Per-block ground elevation helpers over the CityNav table.
 
-The table itself comes from the pinned upstream checkout
-(``gsamllavanav/mapdata.py`` in the ``third_party/citynav`` submodule),
-re-exported via ``worlds.perception.citynav_native.ground_level`` so
-there is exactly one source of truth. The numbers are CityNav's own
-ground-elevation extraction (lowest-point percentile of each PLY).
+The table lives in ``worlds.perception.ortho.ground_level`` so there is
+exactly one source of truth: the ortho crop sizes its view square from it
+(``side = 2*(altitude - GROUND_LEVEL[map])``) and the runner reads the same
+scalar here. The numbers are CityNav's own ground-elevation extraction
+(lowest-point percentile of each PLY, ``gsamllavanav/mapdata.py``, MIT).
 
 Used by the runner to derive per-pose ground elevation for the altitude
 executor and the orthographic viewpoint picker.
@@ -12,7 +12,7 @@ executor and the orthographic viewpoint picker.
 
 from __future__ import annotations
 
-from worlds.perception.citynav_native.ground_level import GROUND_LEVEL
+from worlds.perception.ortho.ground_level import GROUND_LEVEL
 
 __all__ = ["GROUND_LEVEL", "ground_level_for_block", "ground_level_for_city"]
 

@@ -24,10 +24,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-import json
-import os
 import time
-from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 import numpy as np
@@ -36,10 +33,8 @@ log = logging.getLogger(__name__)
 
 from worlds.sws.graph.edge_ops import CARDINAL_ORDER, _REL_CODE_TO_NAME, concat_edge_columns, sparse_edges_for_rows
 from worlds.sws.graph.classmap import (
-    VOXEL_LENGTH_M,
     coverage_metrics,
     voxel_z_range as _voxel_set_z_range,
-    voxelize_prebake,
     z_ranges_compatible,
 )
 from worlds.sws.graph.mask_belief import (
@@ -50,196 +45,83 @@ from worlds.sws.graph.mask_cache import MaskCache, attach_mask_cache, cells_from
 from worlds.sws.graph.model import MapObject, ObjectGraph, SpatialEdge
 
 
-# Cap on embeddings stored per prebake node; bounds the serialised
-# prebake_evidence.json size and the in-memory aggregate at ~16 * embedding_dim
-# floats per node. SAM 3.1 detections rarely contribute embeddings today, but
-# the cap keeps future per-frame DINO-style embeddings from snowballing.
-_PREBAKE_EVIDENCE_EMBEDDING_CAP = 16
 
 
-@dataclass
-class TrackContribution:
-    """Per-track ledger of one track's accumulated fold onto a prebake.
+# The colour keys one M6 read produces; they move together.
+_BEST_VIEW_COLOR_KEYS = ("color", "color_conf", "color_shade", "color_flag")
 
-    Every entry in :attr:`PrebakeEvidence.per_track` is the cumulative
-    contribution of one ``track_id`` to the parent prebake across every
-    frame the matcher attributed it to that prebake. The aggregate
-    counters on :class:`PrebakeEvidence` are the sum of all
-    TrackContribution entries; subtracting one entry from the aggregate
-    is what makes a revoke exact.
+
+def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> bool:
+    """Replace the node's colour buckets with ``color_attrs`` iff this frame's
+    in-view mask pixel count ``px`` strictly exceeds the stored
+    ``best_view_px``: the colour is read from the one frame in which the
+    object subtended the most pixels, not frozen at first sight and not a
+    vote that far, small views dominate. All colour keys move together; a
+    key absent from ``color_attrs`` is cleared. Returns True on replace.
     """
-
-    confidence_sum_added: float = 0.0
-    observation_count_added: int = 0
-    attribute_increments: dict[str, dict[str, int]] = field(default_factory=dict)
-    evidence_refs_added: list[str] = field(default_factory=list)
-    embeddings_added_count: int = 0
-    first_added_t: float | None = None
-    last_added_t: float | None = None
-
-
-@dataclass
-class PrebakeEvidence:
-    """SAM evidence aggregated onto a prebake node.
-
-    The prebake's geometry (cells, bbox, centroid, altitude_m, height_m,
-    contour) is authoritative and immutable; this sidecar carries the
-    per-observation signal SAM produces (confidence, attributes,
-    embeddings, track ids) without mutating the MapObject.
-
-    Every fold is also recorded in :attr:`per_track` so a lazy-revoke
-    can subtract the exact contribution of one track from the aggregate
-    counters when the lifecycle state machine in
-    ``worlds.search.search_loop`` switches or detaches a track's attribution.
-    """
-
-    confidence_sum: float = 0.0
-    observation_count: int = 0
-    attributes: dict[str, dict[str, int]] = field(default_factory=dict)
-    embeddings: list[list[float]] = field(default_factory=list)
-    track_ids: set[str] = field(default_factory=set)
-    evidence_refs: list[str] = field(default_factory=list)
-    first_seen_t: float | None = None
-    last_seen_t: float | None = None
-    per_track: dict[str, TrackContribution] = field(default_factory=dict)
-
-    @property
-    def confidence(self) -> float:
-        n = self.observation_count
-        return self.confidence_sum / n if n > 0 else 0.0
+    try:
+        px = int(px or 0)
+    except (TypeError, ValueError):
+        px = 0
+    if px <= 0 or px <= int(getattr(node, "best_view_px", 0) or 0):
+        return False
+    node.best_view_px = px
+    for key in _BEST_VIEW_COLOR_KEYS:
+        val = color_attrs.get(key)
+        val_s = "" if val is None else str(val).strip()
+        if val_s:
+            node.semantic_attributes[key] = {val_s: 1}
+        else:
+            node.semantic_attributes.pop(key, None)
+    return True
 
 
-def get_prebake_evidence(graph: ObjectGraph) -> dict[str, PrebakeEvidence]:
-    """Return the per-graph prebake-evidence sidecar, creating it lazily."""
-    return graph.__dict__.setdefault("_prebake_evidence", {})
-
-
-def fold_prebake_evidence(
+def upsert_prior_percept(
     graph: ObjectGraph,
-    prebake_fid: str,
+    fid: str,
+    attrs: dict,
     *,
-    base_node: MapObject,
-    confidence: float,
-    track_id: str,
-    now: float,
-    evidence_id: str | None = None,
-) -> None:
-    """Fold one SAM observation onto the prebake-evidence sidecar.
+    px: int = 0,
+    now: float | None = None,
+) -> bool:
+    """Merge a PERCEIVED attribute set onto a prebake node from the pixels.
 
-    Increments observation_count, accumulates confidence, unions the
-    track_id, merges open-vocab semantic attributes as count buckets,
-    and (capped) appends the embedding. Does not touch the prebake
-    :class:`MapObject`.
-
-    ``base_node.semantic_attributes`` arrives as ``{key: {value: count}}``
-    (see :func:`worlds.search.search_loop._detection_to_mapobject`); we add
-    those per-observation counts onto the running aggregate so repeat
-    observations of the same colour / material reinforce each other.
+    ``attrs`` is the M6 colour read over the prior's projected footprint,
+    the same extractor a SAM detection gets. Colour keys obey the
+    best-view rule (:func:`apply_best_view_color`); other keys accumulate
+    as ``{value: count}``. Every non-empty sighting bumps
+    ``observation_count`` and the seen clocks, so the prior reads as
+    looked-at (``prior_confirmed``). The node's geometry is never
+    touched. A missing fid, a non-prebake node, or empty ``attrs`` is a
+    no-op that returns False.
     """
-    bucket = get_prebake_evidence(graph)
-    ev = bucket.setdefault(prebake_fid, PrebakeEvidence())
-    tid = str(track_id)
-    contrib = ev.per_track.setdefault(tid, TrackContribution())
-    ev.observation_count += 1
-    contrib.observation_count_added += 1
-    ev.confidence_sum += float(confidence)
-    contrib.confidence_sum_added += float(confidence)
-    ev.track_ids.add(tid)
-    if ev.first_seen_t is None or now < ev.first_seen_t:
-        ev.first_seen_t = float(now)
-    if ev.last_seen_t is None or now > ev.last_seen_t:
-        ev.last_seen_t = float(now)
-    if contrib.first_added_t is None or now < contrib.first_added_t:
-        contrib.first_added_t = float(now)
-    if contrib.last_added_t is None or now > contrib.last_added_t:
-        contrib.last_added_t = float(now)
-    if evidence_id and evidence_id not in ev.evidence_refs:
-        ev.evidence_refs.append(evidence_id)
-        contrib.evidence_refs_added.append(evidence_id)
-    for key, value_counts in (
-        getattr(base_node, "semantic_attributes", None) or {}
-    ).items():
-        bucket_key = str(key)
-        ev.attributes.setdefault(bucket_key, {})
-        contrib.attribute_increments.setdefault(bucket_key, {})
-        for value, count in (value_counts or {}).items():
-            bucket_val = str(value)
-            cnt = int(count)
-            ev.attributes[bucket_key][bucket_val] = (
-                ev.attributes[bucket_key].get(bucket_val, 0) + cnt
-            )
-            contrib.attribute_increments[bucket_key][bucket_val] = (
-                contrib.attribute_increments[bucket_key].get(bucket_val, 0) + cnt
-            )
-    if (
-        base_node.embedding is not None
-        and len(ev.embeddings) < _PREBAKE_EVIDENCE_EMBEDDING_CAP
-    ):
-        ev.embeddings.append([float(x) for x in base_node.embedding])
-        contrib.embeddings_added_count += 1
-
-
-def revoke_track_contribution(
-    graph: ObjectGraph,
-    track_id: str,
-    *,
-    only_fids: Iterable[str] | None = None,
-) -> list[str]:
-    """Subtract one track's accumulated fold from every prebake it touched.
-
-    Walks the per-graph prebake-evidence bucket, pops
-    :class:`TrackContribution` ledger entries for ``track_id``, and
-    subtracts each ledger entry from the parent aggregate counters. The
-    track is removed from :attr:`PrebakeEvidence.track_ids`, the
-    evidence refs the track added are dropped, and the trailing ``N``
-    embeddings (where ``N`` is :attr:`TrackContribution.embeddings_added_count`)
-    are popped from the embeddings list. Empty attribute buckets are
-    pruned.
-
-    Returns the list of prebake fids the track was revoked from. When
-    ``only_fids`` is provided, scoping is limited to those fids; other
-    prebakes the track may have folded onto are left untouched.
-    """
-    bucket = get_prebake_evidence(graph)
-    if not bucket:
-        return []
-    tid = str(track_id)
-    targets = set(only_fids) if only_fids is not None else None
-    revoked: list[str] = []
-    for fid, ev in bucket.items():
-        if targets is not None and fid not in targets:
+    nodes = getattr(graph, "nodes", None)
+    if not isinstance(nodes, dict) or not attrs:
+        return False
+    node = nodes.get(str(fid))
+    if node is None or getattr(node, "provenance", None) != "prebaked":
+        return False
+    color_attrs = {k: attrs[k] for k in _BEST_VIEW_COLOR_KEYS if k in attrs}
+    other_attrs = {k: v for k, v in attrs.items() if k not in _BEST_VIEW_COLOR_KEYS}
+    touched = apply_best_view_color(node, color_attrs, px)
+    if color_attrs and any(str(v).strip() for v in color_attrs.values()):
+        touched = True
+    for key, value in other_attrs.items():
+        key_s = str(key).strip()
+        val_s = str(value).strip()
+        if not key_s or not val_s:
             continue
-        contrib = ev.per_track.pop(tid, None)
-        if contrib is None:
-            continue
-        ev.observation_count = max(
-            0, ev.observation_count - contrib.observation_count_added
-        )
-        ev.confidence_sum = max(0.0, ev.confidence_sum - contrib.confidence_sum_added)
-        ev.track_ids.discard(tid)
-        for ref in contrib.evidence_refs_added:
-            try:
-                ev.evidence_refs.remove(ref)
-            except ValueError:
-                pass
-        if contrib.embeddings_added_count > 0:
-            # Embeddings are appended in fold order; pop the trailing N as
-            # the cheapest revocation. The set is unordered for downstream
-            # consumers, so LIFO removal is safe.
-            keep = max(0, len(ev.embeddings) - contrib.embeddings_added_count)
-            del ev.embeddings[keep:]
-        for key, value_counts in list(contrib.attribute_increments.items()):
-            agg = ev.attributes.get(key)
-            if agg is None:
-                continue
-            for value, count in value_counts.items():
-                agg[value] = max(0, agg.get(value, 0) - int(count))
-                if agg[value] == 0:
-                    agg.pop(value, None)
-            if not agg:
-                ev.attributes.pop(key, None)
-        revoked.append(fid)
-    return revoked
+        bucket = node.semantic_attributes.setdefault(key_s, {})
+        bucket[val_s] = bucket.get(val_s, 0) + 1
+        touched = True
+    if not touched:
+        return False
+    now = now if now is not None else time.time()
+    if node.first_seen_t is None:
+        node.first_seen_t = now
+    node.last_seen_t = now
+    node.observation_count += 1
+    return True
 
 
 def _cells_for_detected_node(node: MapObject, H: int, W: int) -> np.ndarray:
@@ -571,228 +453,12 @@ class _DedupClassBucket:
         self._class_to_detected_fids.setdefault(node.class_name, []).append(fid)
 
 
-def _find_prebake_overlap_match_batch(
-    graph: ObjectGraph,
-    nodes: list[MapObject],
-    cells_list: list[np.ndarray],
-    *,
-    frac_in_prebake_min: float = 0.5,
-    frac_of_prebake_min: float = 0.02,
-) -> list[str | None]:
-    """Batched counterpart to :func:`_find_prebake_overlap_match`.
-
-    Computes overlap counts for K new masks against the cache's N rows
-    from the sparse cell index, then runs the per-detection scoring loop
-    in pure Python over the (K, N) integer overlap matrix.
-
-    Returns a list of length K aligned with ``nodes`` / ``cells_list``;
-    each entry is the matched prebake fid or ``None``.
-    """
-    out: list[str | None] = [None] * len(nodes)
-    cache = get_mask_cache(graph)
-    if cache is None or len(cache) == 0 or not nodes:
-        return out
-
-    det_sizes = np.array([int(c.size) for c in cells_list], dtype=np.int64)
-    keep = np.flatnonzero(det_sizes > 0)
-    if keep.size == 0:
-        return out
-
-    # Each detection is scored against its own grid neighbourhood, so
-    # neither side is ever materialised as an N x HW matrix.
-    overlaps = cache.overlap_with_batch(
-        [cells_list[i] for i in keep.tolist()]
-    )  # (k_keep, N) int32
-    cache_fids = cache.fids
-    cell_counts = cache.cell_counts
-
-    # Pre-bucket prebake rows by cache index so the inner loop only
-    # walks prebake candidates. Class strings are kept for audit logging
-    # but do not gate attribution; geometric overlap above the
-    # IoU thresholds is the only evidence the matcher needs. The SAM
-    # open-vocab labels ("gray roof", "red wall") describe what is
-    # visible from the air; CityRefer prebake categories ("building",
-    # "car") describe what is structurally there. They look at the
-    # same physical object from different angles, so a class-string
-    # gate produced false negatives (a "gray roof" mask could not
-    # attribute to a "building" prebake even when geometrically the
-    # mask sat directly on top of it).
-    prebake_cache_indices: list[int] = []
-    prebake_classes: list[str] = []
-    for idx, fid in enumerate(cache_fids):
-        existing = graph.nodes.get(fid)
-        if existing is None or existing.provenance != "prebaked":
-            continue
-        if int(cell_counts[idx]) == 0:
-            continue
-        prebake_cache_indices.append(idx)
-        prebake_classes.append(existing.class_name)
-
-    if not prebake_cache_indices:
-        return out
-
-    pb_idx_arr = np.array(prebake_cache_indices, dtype=np.int64)
-    pb_cnt_arr = cell_counts[pb_idx_arr].astype(np.int64)
-
-    for k_keep, k_src in enumerate(keep):
-        det_size = int(det_sizes[k_src])
-        # Fast-path scan of prebake-only rows; skip zero-overlap entries.
-        row = overlaps[k_keep, pb_idx_arr]
-        nz = np.flatnonzero(row > 0)
-        if nz.size == 0:
-            continue
-        best_score = -1.0
-        best_fid: str | None = None
-        for j in nz.tolist():
-            inter = int(row[j])
-            pb_size = int(pb_cnt_arr[j])
-            if pb_size == 0:
-                continue
-            frac_in_pb = inter / det_size
-            if frac_in_pb < frac_in_prebake_min:
-                continue
-            frac_of_pb = inter / pb_size
-            if frac_of_pb < frac_of_prebake_min:
-                continue
-            score = frac_in_pb * math.sqrt(frac_of_pb)
-            if score > best_score:
-                best_score = score
-                best_fid = cache_fids[int(pb_idx_arr[j])]
-        out[k_src] = best_fid
-    return out
-
-
-def _find_prebake_attributions(
-    graph: ObjectGraph,
-    node: MapObject,
-    det_cells: np.ndarray,
-    *,
-    frac_in_prebake_min: float = 0.5,
-    frac_of_prebake_min_inside: float = 0.02,
-    frac_of_prebake_min_covers: float = 0.5,
-) -> list[tuple[str, float, float]]:
-    """Return every prebake fid the mask attributes to, with overlap stats.
-
-    Many-to-one attribution: one SAM mask can legitimately cover several
-    small prebake nodes (e.g., a row of townhomes the scene graph stores
-    as five individual buildings, or a parking lot of cars all in one
-    "car" mask). A prebake is included if EITHER of these holds:
-
-      * **Inside rule**: ``frac_in_pb >= frac_in_prebake_min`` AND
-        ``frac_of_pb >= frac_of_prebake_min_inside``. The detection
-        sits mostly inside this one prebake.
-      * **Covers rule**: ``frac_of_pb >= frac_of_prebake_min_covers``.
-        The mask covers most of this prebake's footprint, even if the
-        mask is much bigger than the prebake (row-of-houses case).
-
-    Returns a list of ``(prebake_fid, frac_in_pb, frac_of_pb)`` tuples
-    sorted by ``frac_of_pb`` descending (the "primary" attribution is
-    ``out[0]`` when the list is non-empty). Tie-breaks alphabetically
-    on ``prebake_fid`` so a multi-view stream gets the same primary id
-    every time it sees the same physical scene.
-
-    Geometric overlap above the IoU thresholds is the only gate;
-    the prebake's class label is recorded for audit but does not
-    filter candidates. SAM open-vocab labels describe what is
-    visible from the air, prebake categories describe what is
-    structurally there, and a class-string filter rejected too many
-    geometrically-valid attributions.
-    """
-    cache = get_mask_cache(graph)
-    if cache is None or len(cache) == 0:
-        return []
-    det_size = int(det_cells.size)
-    if det_size == 0:
-        return []
-    overlaps = cache.overlap_with_cells(det_cells)
-    if overlaps.size == 0:
-        return []
-    out: list[tuple[str, float, float]] = []
-    cell_counts = cache.cell_counts
-    for i, fid in enumerate(cache.fids):
-        inter = int(overlaps[i])
-        if inter == 0:
-            continue
-        existing = graph.nodes.get(fid)
-        if existing is None or existing.provenance != "prebaked":
-            continue
-        pb_size = int(cell_counts[i])
-        if pb_size == 0:
-            continue
-        frac_in_pb = inter / det_size
-        frac_of_pb = inter / pb_size
-        inside_rule = (
-            frac_in_pb >= frac_in_prebake_min
-            and frac_of_pb >= frac_of_prebake_min_inside
-        )
-        covers_rule = frac_of_pb >= frac_of_prebake_min_covers
-        if inside_rule or covers_rule:
-            out.append((fid, float(frac_in_pb), float(frac_of_pb)))
-    # Sort primary by frac_of_pb desc; tie-break by fid for stable
-    # primary selection across views.
-    out.sort(key=lambda row: (-row[2], row[0]))
-    return out
-
-
-def _find_prebake_overlap_match(
-    graph: ObjectGraph,
-    node: MapObject,
-    det_cells: np.ndarray,
-    *,
-    frac_in_prebake_min: float = 0.5,
-    frac_of_prebake_min: float = 0.02,
-) -> str | None:
-    """Return the best-scoring prebake fid whose mask overlaps ``det_cells``,
-    or ``None`` if no compatible prebake meets the overlap thresholds.
-
-    Match score rewards detections that sit *inside* a prebake footprint
-    (``|S ∩ P| / |S|``, the SAM mask covered by the prebake polygon) and
-    penalises vanishing prebake coverage (``|S ∩ P| / |P|``). A tiny SAM
-    mask sitting on one wing of a large prebake building still attaches;
-    that is the intended behaviour, since centroid proximity fails on row-
-    of-houses footprints.
-
-    Never merges: the caller writes the returned id onto ``node
-    .matched_prebake_id`` as a bookkeeping link. Prebake rows stay immutable.
-
-    Geometric overlap above the IoU thresholds is the only gate;
-    the prebake's class label does not filter candidates. SAM
-    open-vocab labels and CityRefer category labels describe the
-    same physical object at different granularities.
-    """
-    cache = get_mask_cache(graph)
-    if cache is None:
-        return None
-    if len(cache) == 0:
-        return None
-    det_size = int(det_cells.size)
-    if det_size == 0:
-        return None
-    overlaps = cache.overlap_with_cells(det_cells)
-    if overlaps.size == 0:
-        return None
-    best: tuple[float, str] | None = None
-    cell_counts = cache.cell_counts
-    for i, fid in enumerate(cache.fids):
-        inter = int(overlaps[i])
-        if inter == 0:
-            continue
-        existing = graph.nodes.get(fid)
-        if existing is None or existing.provenance != "prebaked":
-            continue
-        pb_size = int(cell_counts[i])
-        if pb_size == 0:
-            continue
-        frac_in_pb = inter / det_size
-        frac_of_pb = inter / pb_size
-        if frac_in_pb < frac_in_prebake_min:
-            continue
-        if frac_of_pb < frac_of_prebake_min:
-            continue
-        score = frac_in_pb * math.sqrt(frac_of_pb)
-        if best is None or score > best[0]:
-            best = (score, fid)
-    return best[1] if best else None
+# A mobile object sits ON a map feature and never IS one. Matched to the
+# lot it is parked on, a detected car would confirm the lot as a prior,
+# redirect its own feature context to the lot, and snap to the lot in
+# every receipt, so the lot is what the tour verifies and the Judge
+# commits. The segmenter's label is the only place the kind survives:
+# every unknown label collapses to the ``pois`` class_hint bucket.
 
 
 def _next_detected_id(graph: ObjectGraph) -> str:
@@ -1076,10 +742,7 @@ def _upsert_detected_batch_locked(
 
     cache = _ensure_mask_cache(graph, grid_shape=grid_shape)
 
-    # Pass 1: dedup-or-fresh decisions and mask rasterization. We hold
-    # off on the prebake-overlap match until we've collected every fresh
-    # mask, then score them all against the sparse cell index in one
-    # batched call. Dedup also uses a class-bucketed
+    # Pass 1: dedup-or-fresh decisions and mask rasterization. Dedup uses a class-bucketed
     # snapshot so per-new-node matching is one ``np.linalg.norm`` over
     # same-class rows instead of a Python scan over every detected node.
     dedup = _DedupClassBucket(graph)
@@ -1182,12 +845,6 @@ def _upsert_detected_batch_locked(
         cells_from_source(hint_i, fresh_bboxes_for_mask[i], (H_grid, W_grid))
         for i, hint_i in enumerate(fresh_cells_hints)
     ]
-
-    # Pass 2: batched prebake-overlap matching, one call for K nodes.
-    if fresh_nodes:
-        prebake_ids = _find_prebake_overlap_match_batch(graph, fresh_nodes, fresh_cells)
-        for node, pb_id in zip(fresh_nodes, prebake_ids):
-            node.matched_prebake_id = pb_id
 
     if not fresh_nodes:
         if out_stats is not None:
@@ -1375,123 +1032,6 @@ def _fine_grid_shape(
     return (_DEFAULT_Z_DEPTH, Hf, Wf)
 
 
-def _stamp_dedup_tag(
-    node: MapObject,
-    *,
-    voxel_set: np.ndarray | None,
-    voxel_z_range: tuple[float, float] | None,
-    status: str,
-    track_info: dict,
-    prebake_info: dict | None,
-) -> None:
-    """Write the dedup record onto ``node.tags['dedup']`` as JSON. The
-    engine layer reads this back into ``DetectedObject.metadata['dedup']``
-    so downstream audit / dashboard consumers see one canonical schema."""
-    rec = _dedup_record(
-        voxel_set=voxel_set,
-        voxel_z_range=voxel_z_range,
-        status=status,
-        track_info=track_info,
-        prebake_info=prebake_info,
-    )
-    node.tags["dedup"] = json.dumps(rec)
-
-
-def _stash_dedup_for_track(
-    graph: ObjectGraph,
-    *,
-    track_id: str,
-    voxel_set: np.ndarray | None,
-    voxel_z_range: tuple[float, float] | None,
-    status: str,
-    track_info: dict,
-    prebake_info: dict | None,
-) -> None:
-    """Record the dedup decision in a per-graph dict keyed by track_id.
-
-    Used when the upsert resolves to a prebake node (which is immutable,
-    so we cannot stamp tags on it). The engine layer reads
-    ``graph.__dict__['_dedup_by_track_id'][track_id]`` after the batch
-    returns and copies the record onto the DetectedObject metadata.
-    """
-    rec = _dedup_record(
-        voxel_set=voxel_set,
-        voxel_z_range=voxel_z_range,
-        status=status,
-        track_info=track_info,
-        prebake_info=prebake_info,
-    )
-    sidecar = graph.__dict__.setdefault("_dedup_by_track_id", {})
-    sidecar[track_id] = rec
-
-
-def _dedup_record(
-    *,
-    voxel_set: np.ndarray | None,
-    voxel_z_range: tuple[float, float] | None,
-    status: str,
-    track_info: dict,
-    prebake_info: dict | None,
-    voxel_length_m: float = VOXEL_LENGTH_M,
-) -> dict:
-    """Assemble the production dedup record stamped on the detected node.
-
-    Stamped onto ``MapObject.tags['dedup']`` as JSON so the engine /
-    dashboard / audit tools can inspect every match decision after the
-    fact. ``status`` is one of ``confirmed`` (prebake or detected match),
-    ``new`` (no candidate above threshold), or ``confirmed_track`` (exact
-    track_id reuse).
-    """
-    sam_count = 0
-    if voxel_set is not None and voxel_set.shape[0]:
-        sam_count = int(voxel_set.shape[0])
-    rec: dict = {
-        "status": status,
-        "sam_voxel_count": sam_count,
-        "voxel_length_m": float(voxel_length_m),
-    }
-    if voxel_z_range is not None:
-        rec["z_extent_sam"] = [float(voxel_z_range[0]), float(voxel_z_range[1])]
-    if prebake_info:
-        rec["match_score"] = float(prebake_info.get("match_score", 0.0))
-        if "candidates" in prebake_info:
-            rec["candidates"] = prebake_info["candidates"]
-        if "top3" in prebake_info:
-            # Lifecycle state machine in worlds.search.search_loop reads this to
-            # drive strengthen / hold / switch / detach decisions per track.
-            rec["top3"] = prebake_info["top3"]
-        if "all_attribution_fids" in prebake_info:
-            rec["all_attribution_fids"] = prebake_info["all_attribution_fids"]
-        if status == "confirmed":
-            match: dict = {}
-            for key in (
-                "fid",
-                "prebake_class",
-                "inter",
-                "sam_voxel_count",
-                "prebake_voxel_count",
-                "frac_in_sam",
-                "frac_of_prebake",
-                "reverse_coverage",
-                "z_extent_sam",
-                "z_extent_prebake",
-            ):
-                if key in prebake_info:
-                    match[key] = prebake_info[key]
-            rec["match"] = match
-        if "best_near_miss" in prebake_info and prebake_info["best_near_miss"]:
-            rec["best_near_miss"] = prebake_info["best_near_miss"]
-    elif track_info:
-        if "primary" in track_info:
-            rec["primary"] = track_info["primary"]
-        rec["match_score"] = float(track_info.get("match_score", 0.0))
-        if "candidates" in track_info:
-            rec["candidates"] = track_info["candidates"]
-        if track_info.get("best_near_miss"):
-            rec["best_near_miss"] = track_info["best_near_miss"]
-    return rec
-
-
 def upsert_tracked_detected(
     graph: ObjectGraph,
     *,
@@ -1605,95 +1145,6 @@ def upsert_tracked_detected(
     )
 
     if existing_fid is None:
-        # Many-to-one attribution: when the projected mask covers one or
-        # more prebake footprints, fold the observation onto every matched
-        # prebake's evidence sidecar and return the *primary* fid. The
-        # ``detected_<N>`` mint is skipped entirely. Prebake geometry stays
-        # untouched. ``WORLD_STATE_DISABLE_PREBAKE_ATTRIBUTION=1`` reverts
-        # to the unattributed mint path for A/B benchmarking.
-        attributions: list[tuple[str, float, float]] = []
-        prebake_match_info: dict | None = None
-        prebake_match: str | None = None
-        attr_info_3d: dict = {"top3": []}
-        if not os.environ.get("WORLD_STATE_DISABLE_PREBAKE_ATTRIBUTION"):
-            if (
-                classmap is not None
-                and voxel_set is not None
-                and voxel_set.shape[0] > 0
-                and voxel_z_range is not None
-            ):
-                attributions_3d, attr_info_3d = _find_prebake_attributions_3d(
-                    graph,
-                    voxel_set=voxel_set,
-                    voxel_z_range=voxel_z_range,
-                    sam_label=sam_label,
-                    classmap=classmap,
-                )
-                attributions = [
-                    (fid_, float(score), float(inter))
-                    for fid_, score, inter in attributions_3d
-                ]
-            else:
-                attributions = _find_prebake_attributions(graph, base_node, det_cells)
-        if attributions:
-            for pb_fid, _score, _inter in attributions:
-                fold_prebake_evidence(
-                    graph,
-                    pb_fid,
-                    base_node=base_node,
-                    confidence=float(confidence),
-                    track_id=track_id,
-                    now=now,
-                    evidence_id=evidence_id,
-                )
-            primary_fid = attributions[0][0]
-            primary_node = graph.nodes.get(primary_fid)
-            attribution_info: dict | None = None
-            if primary_node is not None:
-                attribution_info = {
-                    "fid": primary_fid,
-                    "prebake_class": primary_node.class_name,
-                    "inter": int(attributions[0][2]),
-                    "match_score": float(attributions[0][1]),
-                    "candidates": [
-                        {"fid": f_, "match_score": float(s_), "inter": int(i_)}
-                        for f_, s_, i_ in attributions
-                    ],
-                    "top3": list(attr_info_3d.get("top3", [])),
-                    "all_attribution_fids": [f_ for f_, _, _ in attributions],
-                }
-            _stash_dedup_for_track(
-                graph,
-                track_id=track_id,
-                voxel_set=voxel_set,
-                voxel_z_range=voxel_z_range,
-                status="confirmed",
-                track_info=track_match_info,
-                prebake_info=attribution_info,
-            )
-            # The detection IS the prebake it landed on; the
-            # ``detected_<N>`` mint is skipped and the prebake fid is
-            # returned.
-            return primary_fid
-        else:
-            # No prebake attribution: mint a fresh detected_<N>. Stamp the
-            # best near-miss prebake (3D when available, 2D fallback) on
-            # ``matched_prebake_id`` so the audit link survives.
-            if (
-                classmap is not None
-                and voxel_set is not None
-                and voxel_set.shape[0] > 0
-                and voxel_z_range is not None
-            ):
-                prebake_match, prebake_match_info = _find_prebake_match_3d(
-                    graph,
-                    voxel_set=voxel_set,
-                    voxel_z_range=voxel_z_range,
-                    sam_label=sam_label,
-                    classmap=classmap,
-                )
-            else:
-                prebake_match = _find_prebake_overlap_match(graph, base_node, det_cells)
 
         fid = _next_detected_id(graph)
         base_node.id = fid
@@ -1715,15 +1166,6 @@ def upsert_tracked_detected(
                 float(voxel_z_range[0]),
                 float(voxel_z_range[1]),
             )
-        base_node.matched_prebake_id = prebake_match
-        _stamp_dedup_tag(
-            base_node,
-            voxel_set=voxel_set,
-            voxel_z_range=voxel_z_range,
-            status="new",
-            track_info=track_match_info,
-            prebake_info=prebake_match_info,
-        )
 
         graph.nodes[fid] = base_node
         if graph.objects_by_class:
@@ -1781,14 +1223,6 @@ def upsert_tracked_detected(
             float(voxel_z_range[0]),
             float(voxel_z_range[1]),
         )
-    _stamp_dedup_tag(
-        node,
-        voxel_set=voxel_set,
-        voxel_z_range=voxel_z_range,
-        status="confirmed_track",
-        track_info=track_match_info,
-        prebake_info=None,
-    )
 
     cache.replace(
         existing_fid,
@@ -1879,28 +1313,6 @@ def _get_classmap(graph: ObjectGraph) -> dict | None:
     return graph.__dict__.get("_classmap")
 
 
-def _prebake_voxel_set(
-    graph: ObjectGraph,
-    node: MapObject,
-    classmap: dict,
-) -> np.ndarray:
-    """Materialize and cache a prebake node's voxel set.
-
-    The voxelization is deterministic per ``(fid, classmap_id)``; we cache
-    on ``graph.__dict__['_prebake_voxel_cache']`` so repeat matches don't
-    re-voxelize every frame.
-    """
-    cache = graph.__dict__.setdefault("_prebake_voxel_cache", {})
-    key = (node.id, id(classmap))
-    hit = cache.get(key)
-    if hit is not None:
-        return hit
-    cells = node.cells if node.cells is not None else []
-    voxels = voxelize_prebake(node.class_name, cells, classmap)
-    cache[key] = voxels
-    return voxels
-
-
 def _find_track_3d(
     graph: ObjectGraph,
     track_id: str,
@@ -1982,200 +1394,6 @@ def _find_track_3d(
             "reason": "neither inside_rule nor covers_rule fired",
         }
     return None, info
-
-
-def _find_prebake_match_3d(
-    graph: ObjectGraph,
-    *,
-    voxel_set: np.ndarray,
-    voxel_z_range: tuple[float, float],
-    sam_label: str | None,
-    classmap: dict,
-    z_gap_max_m: float = Z_GAP_MAX_M,
-) -> tuple[str | None, dict]:
-    """Best prebake match for a SAM detection via dual-rule 3D coverage.
-
-    Loops over every prebake node, voxelizes each from the classmap
-    on demand (cached per (fid, classmap id)), and picks the
-    candidate with the highest absolute intersection count among
-    those for which either the inside rule (most of SAM is inside
-    the prebake) or the covers rule (SAM covers most of the prebake)
-    fires under the z gap gate. Returns ``(fid, info)``. ``info``
-    carries the candidate list and the best near-miss when no rule
-    fires for any candidate.
-
-    Geometric 3D voxel overlap is the only gate; the SAM label and
-    the prebake's class label are not compared. SAM open-vocab
-    labels describe what is visible from the air ("gray roof",
-    "red wall", "white car"); CityRefer prebake categories describe
-    what is structurally there ("building", "car"). The two
-    vocabularies look at the same physical object at different
-    granularities, so a class-string gate produced false negatives
-    on every from-above view of a roof or facade.
-    """
-    info: dict = {
-        "match_score": 0.0,
-        "best_near_miss": None,
-        "candidates": [],
-        "top3": [],
-    }
-    if voxel_set.shape[0] == 0:
-        return None, info
-    best_inter = -1
-    best_frac_in = 0.0
-    best_frac_of = 0.0
-    best_fid: str | None = None
-    best_class: str | None = None
-    best_voxels = np.empty((0, 3), dtype=np.int32)
-    near_inter = 0
-    near_frac_in = 0.0
-    near_frac_of = 0.0
-    near_fid: str | None = None
-    near_class: str | None = None
-    sam_voxel_count = int(voxel_set.shape[0])
-    all_candidates: list[dict] = []
-    for fid, node in graph.nodes.items():
-        if node.provenance != "prebaked":
-            continue
-        cand_voxels = _prebake_voxel_set(graph, node, classmap)
-        if cand_voxels.shape[0] == 0:
-            continue
-        cand_z = _voxel_set_z_range(cand_voxels)
-        if not z_ranges_compatible(voxel_z_range, cand_z, gap_max_m=z_gap_max_m):
-            continue
-        inter, frac_in, frac_of = coverage_metrics(voxel_set, cand_voxels)
-        if inter == 0:
-            continue
-        inside_rule = frac_in >= FRAC_IN_PREBAKE_MIN
-        covers_rule = frac_of >= FRAC_OF_PREBAKE_MIN_COVERS
-        fired = "inside" if inside_rule else ("covers" if covers_rule else None)
-        z_overlap_m = _z_overlap_m(voxel_z_range, cand_z)
-        all_candidates.append(
-            {
-                "fid": fid,
-                "prebake_class": node.class_name,
-                "inter": int(inter),
-                "frac_in_sam": float(frac_in),
-                "frac_of_prebake": float(frac_of),
-                "sam_voxel_count": sam_voxel_count,
-                "prebake_voxel_count": int(cand_voxels.shape[0]),
-                "z_overlap_m": float(z_overlap_m),
-                "gate_passed": bool(inside_rule or covers_rule),
-                "fired_rule": fired,
-            }
-        )
-        if (inside_rule or covers_rule) and inter > best_inter:
-            best_inter = inter
-            best_frac_in = frac_in
-            best_frac_of = frac_of
-            best_fid = fid
-            best_class = node.class_name
-            best_voxels = cand_voxels
-        elif inter > near_inter:
-            near_inter = inter
-            near_frac_in = frac_in
-            near_frac_of = frac_of
-            near_fid = fid
-            near_class = node.class_name
-    all_candidates.sort(key=lambda r: (-r["inter"], r["fid"]))
-    info["candidates"] = all_candidates
-    info["top3"] = all_candidates[:3]
-    info["all_attribution_fids"] = [best_fid] if best_fid is not None else []
-    if best_fid is not None:
-        cand_z = _voxel_set_z_range(best_voxels)
-        info["fid"] = best_fid
-        # match_score is the inside-rule score that audit tools read;
-        # the full picture is in frac_in_sam + frac_of_prebake.
-        info["match_score"] = float(best_frac_in)
-        info["frac_in_sam"] = float(best_frac_in)
-        info["frac_of_prebake"] = float(best_frac_of)
-        info["inter"] = int(best_inter)
-        info["sam_voxel_count"] = int(voxel_set.shape[0])
-        info["prebake_voxel_count"] = int(best_voxels.shape[0])
-        info["reverse_coverage"] = float(best_frac_of)
-        info["z_extent_sam"] = [float(voxel_z_range[0]), float(voxel_z_range[1])]
-        info["z_extent_prebake"] = [float(cand_z[0]), float(cand_z[1])]
-        info["prebake_class"] = best_class
-        return best_fid, info
-    if near_fid is not None:
-        info["best_near_miss"] = {
-            "fid": near_fid,
-            "prebake_class": near_class,
-            "frac_in_sam": float(near_frac_in),
-            "frac_of_prebake": float(near_frac_of),
-            "inter": int(near_inter),
-            "reason": "neither inside_rule nor covers_rule fired",
-        }
-    return None, info
-
-
-def _find_prebake_attributions_3d(
-    graph: ObjectGraph,
-    *,
-    voxel_set: np.ndarray,
-    voxel_z_range: tuple[float, float],
-    sam_label: str | None,
-    classmap: dict,
-    z_gap_max_m: float = Z_GAP_MAX_M,
-) -> tuple[list[tuple[str, float, int]], dict]:
-    """Many-to-one attribution variant.
-
-    Returns ``(attributions, info)``. ``attributions`` is every prebake
-    fid for which either the inside rule or the covers rule fires,
-    sorted by intersection count descending; the primary attribution is
-    the first entry. ``info`` carries the unfiltered ``top3`` list (by
-    intersection count, regardless of gate firing) for the lifecycle
-    state machine. A SAM mask spanning a row of townhomes attributes to
-    each underlying building prebake (covers rule fires per building); a
-    partial-side car observation attributes to just the car (inside rule
-    fires on the car, no covers rule fires on anything bigger).
-    """
-    info: dict = {"top3": []}
-    if voxel_set.shape[0] == 0:
-        return [], info
-    out: list[tuple[str, float, int]] = []
-    all_candidates: list[dict] = []
-    sam_voxel_count = int(voxel_set.shape[0])
-    for fid, node in graph.nodes.items():
-        if node.provenance != "prebaked":
-            continue
-        cand_voxels = _prebake_voxel_set(graph, node, classmap)
-        if cand_voxels.shape[0] == 0:
-            continue
-        cand_z = _voxel_set_z_range(cand_voxels)
-        if not z_ranges_compatible(voxel_z_range, cand_z, gap_max_m=z_gap_max_m):
-            continue
-        inter, frac_in, frac_of = coverage_metrics(voxel_set, cand_voxels)
-        if inter == 0:
-            continue
-        inside_rule = frac_in >= FRAC_IN_PREBAKE_MIN
-        covers_rule = frac_of >= FRAC_OF_PREBAKE_MIN_COVERS
-        gate_passed = inside_rule or covers_rule
-        fired = "inside" if inside_rule else ("covers" if covers_rule else None)
-        all_candidates.append(
-            {
-                "fid": fid,
-                "prebake_class": node.class_name,
-                "inter": int(inter),
-                "frac_in_sam": float(frac_in),
-                "frac_of_prebake": float(frac_of),
-                "sam_voxel_count": sam_voxel_count,
-                "prebake_voxel_count": int(cand_voxels.shape[0]),
-                "z_overlap_m": float(_z_overlap_m(voxel_z_range, cand_z)),
-                "gate_passed": bool(gate_passed),
-                "fired_rule": fired,
-            }
-        )
-        if gate_passed:
-            # Score the attribution by ``frac_in * sqrt(frac_of)``, the same
-            # form the 2D path used so a primary picked by sort order is
-            # comparable across the two paths.
-            score = float(frac_in) * float(frac_of) ** 0.5
-            out.append((fid, score, int(inter)))
-    out.sort(key=lambda r: (-r[2], r[0]))
-    all_candidates.sort(key=lambda r: (-r["inter"], r["fid"]))
-    info["top3"] = all_candidates[:3]
-    return out, info
 
 
 def _find_track(
@@ -2319,98 +1537,6 @@ def upsert_tracked_detected_batch(
 
     results: dict[int, str] = {}
 
-    # Pre-attribution pass over fresh tracks: any mask whose projection
-    # covers a compatible prebake footprint folds onto the prebake-evidence
-    # sidecar and skips the ``detected_<N>`` mint. One batched matmul over
-    # the full K fresh footprints replaces K per-call invocations.
-    # ``hard_mask == grid_mask`` for fresh inserts (no prior MaskBelief),
-    # so we use grid_mask directly. ``WORLD_STATE_DISABLE_PREBAKE_ATTRIBUTION=1``
-    # bypasses this lane for A/B benchmarking.
-    if fresh_calls and not os.environ.get("WORLD_STATE_DISABLE_PREBAKE_ATTRIBUTION"):
-        classmap = _get_classmap(graph)
-        # Per-detection routing: each fresh call routes through 3D when
-        # it has a non-empty voxel_set AND the graph has a classmap;
-        # otherwise it falls back to 2D. Routing is per-detection so a
-        # single bad-apple detection (no depth, empty voxel_set) cannot
-        # force the whole batch to 2D and produce spurious class-loose
-        # attributions for every well-formed sibling in the same frame.
-        voxel_eligible = [
-            classmap is not None
-            and r.get("voxel_set") is not None
-            and r["voxel_set"].shape[0] > 0
-            and r.get("voxel_z_range") is not None
-            for r in fresh_calls
-        ]
-        attributed_fids: list[str | None] = [None] * len(fresh_calls)
-        attributed_infos: list[dict | None] = [None] * len(fresh_calls)
-        # 3D path: per-detection voxel coverage match. Each call is
-        # O(N_prebakes) on sparse voxel intersections.
-        for k, r in enumerate(fresh_calls):
-            if not voxel_eligible[k]:
-                continue
-            fid_3d, info_3d = _find_prebake_match_3d(
-                graph,
-                voxel_set=r["voxel_set"],
-                voxel_z_range=r["voxel_z_range"],
-                sam_label=r.get("sam_label"),
-                classmap=classmap,  # type: ignore[arg-type]
-            )
-            attributed_fids[k] = fid_3d
-            attributed_infos[k] = info_3d
-        # 2D fallback for the detections without voxel data
-        # (depth missing, mask too small). One batched matmul.
-        legacy_indices = [k for k, ok in enumerate(voxel_eligible) if not ok]
-        if legacy_indices:
-            legacy_masks = [
-                np.asarray(fresh_calls[k]["grid_mask"], dtype=bool)
-                for k in legacy_indices
-            ]
-            legacy_bases = [fresh_calls[k]["base_node"] for k in legacy_indices]
-            legacy_fids = _find_prebake_overlap_match_batch(
-                graph, legacy_bases, legacy_masks
-            )
-            for k, fid_2d in zip(legacy_indices, legacy_fids):
-                attributed_fids[k] = fid_2d
-        attributed_calls: set[int] = set()
-        for k, (r, pbf) in enumerate(zip(fresh_calls, attributed_fids)):
-            if pbf is None:
-                continue
-            now_val = r.get("now")
-            now_val = float(now_val) if now_val is not None else time.time()
-            fold_prebake_evidence(
-                graph,
-                pbf,
-                base_node=r["base_node"],
-                confidence=float(r["confidence"]),
-                track_id=r["track_id"],
-                now=now_val,
-                evidence_id=r.get("evidence_id"),
-            )
-            _stash_dedup_for_track(
-                graph,
-                track_id=r["track_id"],
-                voxel_set=r.get("voxel_set"),
-                voxel_z_range=r.get("voxel_z_range"),
-                status="confirmed",
-                track_info=r.get("_track_info") or {},
-                prebake_info=attributed_infos[k],
-            )
-            # Locate this r in the original replaces list and stash the
-            # prebake fid in results so the dispatch loop below skips it.
-            for idx, rep in enumerate(replaces):
-                if rep is r:
-                    results[idx] = pbf
-                    break
-            attributed_calls.add(k)
-        if attributed_calls:
-            fresh_calls = [
-                r for k, r in enumerate(fresh_calls) if k not in attributed_calls
-            ]
-
-    # Dispatch fresh tracks through the single-path so parity holds for
-    # new-insertion edges. Attributed entries above already populated
-    # ``results[idx]`` and were dropped from ``fresh_calls``, so this loop
-    # only touches the unattributed remainder.
     for idx, r in enumerate(replaces):
         if r in fresh_calls:
             fid = upsert_tracked_detected(
@@ -2555,14 +1681,6 @@ def upsert_tracked_detected_batch(
                 float(voxel_z_range[0]),
                 float(voxel_z_range[1]),
             )
-        _stamp_dedup_tag(
-            node,
-            voxel_set=voxel_set,
-            voxel_z_range=voxel_z_range,
-            status="confirmed_track",
-            track_info={"primary": "track_id", "match_score": 1.0},
-            prebake_info=None,
-        )
 
         cache.replace(
             existing_fid,

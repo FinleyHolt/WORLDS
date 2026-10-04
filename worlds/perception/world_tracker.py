@@ -71,8 +71,15 @@ class WorldTrackerConfig:
     p_max_pos_var: float = 20.0**2  # cap on dormant-track covariance
     gate_chi2: float = _CHI2_2DOF_P99
     n_init: int = 3  # consecutive hits before a track is "confirmed"
-    birth_score: float = 0.5  # min detection score to spawn a track
-    class_gate: bool = True  # forbid cross-label association
+    # EVERY ADMITTED DETECTION EARNS AN IDENTITY. Admission is the
+    # detector's job (score_threshold); a birth floor ABOVE it opens a
+    # dead band whose detections get no ``wt_`` id, key on a per-frame
+    # index downstream, and re-home each other's graph nodes across a
+    # pass (140#138's GT lot at conf 0.41 was minted and destroyed by
+    # every later stop, four runs in a row). Provisional births plus
+    # ``n_init`` pruning are the tracker's own noise valve, not a second
+    # admission gate.
+    birth_score: float = 0.0  # spawn a track for every admitted detection
 
     @classmethod
     def from_env(cls) -> "WorldTrackerConfig":
@@ -87,8 +94,7 @@ class WorldTrackerConfig:
             p_max_pos_var=_f("WORLD_TRACK_PMAX_M", 20.0) ** 2,
             gate_chi2=_f("WORLD_TRACK_GATE_CHI2", _CHI2_2DOF_P99),
             n_init=int(_f("WORLD_TRACK_N_INIT", 3)),
-            birth_score=_f("WORLD_TRACK_BIRTH_SCORE", 0.5),
-            class_gate=os.environ.get("WORLD_TRACK_CLASS_GATE", "1") != "0",
+            birth_score=_f("WORLD_TRACK_BIRTH_SCORE", 0.0),
         )
 
 
@@ -237,11 +243,14 @@ class WorldTracker:
         cost = maha + logdet
 
         gated = maha > cfg.gate_chi2
-        if cfg.class_gate:
-            tl = np.array([t.label for t in self._tracks], dtype=object)
-            dl = np.array([lab for _, _, lab in dets], dtype=object)
-            label_mismatch = tl[:, None] != dl[None, :]
-            gated = gated | label_mismatch
+        # Class gate: forbid cross-label association so a detection only ever
+        # re-identifies a track of the SAME class (a "gray car" never folds
+        # onto a "car" track). Unconditional — the two-layer perception
+        # contract depends on it.
+        tl = np.array([t.label for t in self._tracks], dtype=object)
+        dl = np.array([lab for _, _, lab in dets], dtype=object)
+        label_mismatch = tl[:, None] != dl[None, :]
+        gated = gated | label_mismatch
         cost = np.where(gated, _BIG, cost)
         return cost.astype(np.float64), gated
 

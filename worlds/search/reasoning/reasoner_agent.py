@@ -31,6 +31,7 @@ from typing import Any
 
 from worlds.search.llm.compactor import budget_for, compact_transcript
 from worlds.llm.http import CallCancelled, _chat_completions_raw
+from worlds.llm.structured_json import parse_structured_json
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.vendor.qwen3coder_tool_parser import (
     extract_tool_calls as _qwen3coder_extract_tool_calls,
@@ -148,12 +149,12 @@ Feature binding:
 
   - The world-state surface is one node set; each node is tagged
     ``prior`` (from the map), ``runtime`` (detected in flight), or
-    ``prior_confirmed`` (a map feature an in-flight detection has
-    confirmed). At preflight every node is ``prior``. OSM-derived
-    nodes (e.g. ``road_*``) carry a ``name`` (street name); catalogue
-    nodes (e.g. ``cityref_*``) carry a generic ``name`` (often
-    ``"Building"``) plus footprint geometry — ground them by spatial
-    query and relation to named anchors, not by lexical name match.
+    ``prior_confirmed`` (a map feature the drone has looked at, its
+    colour read off its footprint). At preflight every node is ``prior``. Named OSM nodes
+    (a ``roads_*`` street, a ``pois_*`` shop) carry a ``name``; unnamed
+    ``buildings_*`` carry the generic ``Building [<fid>]`` plus footprint
+    geometry — ground them by spatial query and relation to named
+    anchors, not by lexical name match.
   - Prefer binding the target to a single catalogue node found via
     spatial queries against grounded anchors (e.g. a building adjacent
     to two named roads) over binding to the pair of intersecting roads
@@ -162,9 +163,11 @@ Feature binding:
     location.
   - Bind the target to a ``prior`` or ``prior_confirmed`` node when
     one exists at the described location — those carry stable footprint
-    geometry the tour and examiner act on. A ``prior_confirmed`` node
-    keeps its map id; bind to that id, not to the detection (the
-    surface already folds the detection away). A standalone ``runtime``
+    geometry the tour and examiner act on. A ``runtime`` detection is
+    its own row beside the map feature it sits on: when the operator's
+    target is a discrete object (a car, a person, a piece of equipment)
+    bind to the detection, and when it is a place or structure bind to
+    the map feature. A standalone ``runtime``
     node is a valid binding when no map feature covers the referent.
 
 At Stage 2 (TOUR PLAN), classify each verification predicate by its
@@ -323,7 +326,7 @@ class Reasoner:
                 f"(finish_reason={choice.finish_reason})"
             )
         try:
-            parsed = json.loads(text)
+            parsed = parse_structured_json(text)
         except json.JSONDecodeError as e:
             raise ValueError(
                 f"reasoner structured step produced non-JSON: {e}; text={text[:500]!r}"
@@ -587,8 +590,15 @@ def format_to_schema(
     transport_kind: str = "reasoner",
     cancel_event: threading.Event | None = None,
     max_tokens: int | None = None,
+    temperature: float = 1.0,
+    chat_template_kwargs: dict | None = None,
 ) -> dict:
     """Run a thinking-mode structured-output call against ``schema``.
+
+    ``temperature`` and ``chat_template_kwargs`` exist for the baselines
+    under ``baselines/``: a method's own sampling temperature, and the
+    request-level ``reasoning_effort`` the served template reads. The
+    paper's engine leaves both at their defaults.
 
     ``messages`` is the entire conversation the call sees. Sampling
     uses ``thinking_sampling_kwargs(temperature=1.0)``: the model
@@ -600,11 +610,14 @@ def format_to_schema(
 
     Raises ``ValueError`` on empty / non-JSON output (caller retries).
     """
+    _sampling = thinking_sampling_kwargs(temperature=temperature)
+    if chat_template_kwargs:
+        _sampling["chat_template_kwargs"].update(chat_template_kwargs)
     kwargs: dict[str, Any] = {
         "timeout": timeout,
         "model": model,
         "messages": messages,
-        **thinking_sampling_kwargs(temperature=1.0),
+        **_sampling,
         "response_format": {
             "type": "json_schema",
             "json_schema": {

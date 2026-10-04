@@ -4,7 +4,7 @@
 #
 # Why this exists alongside environment.yml: a conda lock is platform-specific,
 # so it cannot replace the portable spec. Use environment.yml to develop, this
-# file to reproduce. docker/worlds.Dockerfile builds from this lock, which is
+# file to reproduce. This lock is
 # what makes the image build reproducible.
 #
 # Provenance: solved 2026-07-27 inside

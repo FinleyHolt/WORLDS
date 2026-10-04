@@ -125,27 +125,41 @@ def snap_to_actions(
         return True
 
     target_xy = (end.x, end.y)
+    # Set when the leg has come as close as the action set reaches: a target
+    # within one forward step at a bearing the 30-degree turn cannot align
+    # would otherwise be paced over until the runaway guard (measured: 1.2%
+    # of random legs, every exact diagonal, 1,024 actions each).
+    xy_stuck = False
     while len(actions) < max_actions:
         dx = target_xy[0] - pose.x
         dy = target_xy[1] - pose.y
         xy_err = math.hypot(dx, dy)
         alt_err = end.altitude_m - pose.altitude_m
+        xy_open = xy_err > xy_tol_m and not xy_stuck
         bearing = (
             _bearing_deg((pose.x, pose.y), target_xy)
-            if xy_err > xy_tol_m
+            if xy_open
             else pose.heading_deg
         )
         heading_err = _wrap_signed(bearing - pose.heading_deg)
 
-        if xy_err <= xy_tol_m and abs(alt_err) <= alt_tol_m:
+        if not xy_open and abs(alt_err) <= alt_tol_m:
             break
-        if xy_err > xy_tol_m and abs(heading_err) > heading_tol_deg:
+        if xy_open and abs(heading_err) > heading_tol_deg:
             if not _emit(
                 CityNavAction.TURN_LEFT if heading_err < 0 else CityNavAction.TURN_RIGHT
             ):
                 break
             continue
-        if xy_err > xy_tol_m:
+        if xy_open:
+            h = math.radians(pose.heading_deg)
+            after = math.hypot(
+                target_xy[0] - (pose.x + FORWARD_STEP_M * math.sin(h)),
+                target_xy[1] - (pose.y + FORWARD_STEP_M * math.cos(h)),
+            )
+            if after >= xy_err:
+                xy_stuck = True
+                continue
             if not _emit(CityNavAction.FORWARD):
                 break
             continue

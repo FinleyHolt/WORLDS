@@ -7,7 +7,8 @@ edits:
   root produced by ``scripts/fetch_upstream.sh``
   (``data/citynav/*.json``, ``data/cityrefer/*``, ``raw_ply/*``).
 - ``SEARCH_CITYNAV_TILES`` for the prebaked feature-graph tile sidecars
-  (defaults to ``<repo>/tiles/citynav_2m``).
+  (defaults to ``<repo>/tiles/citynav_2m_osmv3_v1``, baked by
+  ``worlds.bench.bake_osm_tiles`` from the tags-verbatim OSM bake).
 - ``SEARCH_CITYNAV_RGBD_DIR`` for the upstream-rasterized RGBD tiles
   (defaults to ``$CITYNAV_ROOT/data/rgbd_upstream``; baked by
   ``scripts/bake_data.sh``).
@@ -41,8 +42,8 @@ SPLITS_DIR = (DATA_DIR / "citynav").resolve()
 OBJECTS_JSON = DATA_DIR / "cityrefer" / "objects.json"
 RGBD_DIR = DATA_DIR / "rgbd"
 
-# Upstream CityNav prebaked nadir rasters for the byte-faithful
-# ``observation_backend: citynav_native`` path. Kept in a SEPARATE dir from
+# Upstream CityNav prebaked 0.1 m/px nadir rasters, the source the
+# ``observation_backend: ortho`` crop is built from. Kept in a SEPARATE dir from
 # ``RGBD_DIR`` because the upstream ``<map>.png`` (0.1 m/px RGB ortho) share
 # filenames with this repo's own ``RGBD_DIR/<map>.png`` placeholders
 # (1 m/px mean-RGB). Baked by ``scripts/bake_data.sh`` (step 1). Override
@@ -58,17 +59,19 @@ CITYNAV_NATIVE_RGBD_DIR = (
     .resolve()
 )
 
-# Per-split prebaked feature-graph tiles. Baked by bake_graphs.py.
+# Per-block prebaked feature-graph tiles. Baked by ``worlds.bench.bake_osm_tiles``.
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# Default to the 2 m bake (``tiles/citynav_2m``); finer grid resolution
-# concentrates belief on actual building footprints with less spillover
-# than the 5 m bake. Override with ``SEARCH_CITYNAV_TILES`` if you need
-# the coarser 5 m tiles (``tiles/citynav``) for an A/B.
+# THE tile bake, by name: the OSM-only prior (``tiles/citynav_2m_osmv3``,
+# tags verbatim, ``source: osm`` on every row) baked through v1's graph
+# builder so the edges, mask cache, and scene sidecars exist per block.
+# Each block's ``_meta.json`` stamps ``bake.v1_graph.features_set_sha256``
+# over the source rows, so a run can say which prior it flew.
+DEFAULT_TILE_BAKE = "tiles/citynav_2m_osmv3_v1"
 TILES_DIR = (
     Path(
         os.environ.get(
             "SEARCH_CITYNAV_TILES",
-            str(REPO_ROOT / "tiles" / "citynav_2m"),
+            str(REPO_ROOT / DEFAULT_TILE_BAKE),
         )
     )
     .expanduser()
@@ -94,10 +97,29 @@ SPLIT_FILES: dict[str, str] = {
 }
 
 
+# Mission sets the tree ships: the paper's four Stanford flights. Resolved
+# before ``SPLITS_DIR`` so a set the repo owns needs no dataset root, and a
+# ``<stem>.followups.json`` beside one carries the operator's second turn.
+LOCAL_SPLITS: dict[str, Path] = {
+    "stanford_paper": REPO_ROOT / "benchmarks" / "stanford" / "paper_flights.json",
+    #: Candidate instructions measured before a paper row is chosen; never the paper's set.
+    "stanford_paper_variants": REPO_ROOT / "benchmarks" / "stanford" / "paper_flights_variants.json",
+}
+
+
 def split_path(split: str) -> Path:
+    if split in LOCAL_SPLITS:
+        return LOCAL_SPLITS[split]
     if split not in SPLIT_FILES:
-        raise ValueError(f"Unknown split {split!r}. Known: {sorted(SPLIT_FILES)}")
+        known = sorted(SPLIT_FILES) + sorted(LOCAL_SPLITS)
+        raise ValueError(f"Unknown split {split!r}. Known: {known}")
     return SPLITS_DIR / SPLIT_FILES[split]
+
+
+def followups_path(split: str) -> Path:
+    """The operator's second turn per episode id, beside the split."""
+    p = split_path(split)
+    return p.with_name(p.stem + ".followups.json")
 
 
 def rgbd_png(map_name: str) -> Path:

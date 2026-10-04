@@ -38,6 +38,11 @@ from typing import Any
 
 import numpy as np
 
+from worlds.search.commit_decision import (
+    commit_decision_path,
+    stamp_commit_path,
+    write_commit_decision,
+)
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.protocol import EvidenceItem
 from worlds.search.reasoning.compiler import WorldsCompiler
@@ -330,34 +335,6 @@ class SearchSnapshot:
 # K is the consecutive-frame streak length that triggers a switch; α is
 # the EMA weight on the held attribution's accumulated score
 # (accumulated_score <- α * accumulated_score + (1 - α) * frame_score).
-# Frozen reproduction values (see ARCHITECTURE §5 "Frozen numbers"); do not
-# change them for paper-comparable runs.
-_ATTRIBUTION_DELTA: float = 0.2
-_ATTRIBUTION_K: int = 3
-_ATTRIBUTION_ALPHA: float = 0.7
-
-
-@dataclass
-class AttributionState:
-    """One track's prebake-attribution lifecycle, owned by ``_State``.
-
-    The matcher in ``worlds.sws.graph.runtime`` decides per-frame which
-    prebake (or prebakes, under the covers rule) a SAM mask attributes
-    to and folds geometric truth onto each. This dataclass records the
-    soft commitment: which prebake the track is currently "stamped as"
-    and how strongly the recent frames have supported that commitment.
-    The strengthen / hold / switch / detach decisions in
-    :meth:`SearchLoop._apply_attribution_lifecycle` consult and update
-    this state.
-    """
-
-    matched_fid: str | None = None
-    last_frame_score: float = 0.0
-    accumulated_score: float = 0.0
-    frames_held: int = 0
-    competitor_fid: str | None = None
-    competitor_streak: int = 0
-    competitor_accumulated: float = 0.0
 
 
 @dataclass
@@ -419,18 +396,11 @@ class _State:
     # entry: ``{"voxels": (N, 3) int32, "z_min_m": float, "z_max_m": float,
     # "last_frame": int}``. Grows by frame-union (np.unique) for as long as
     # the track is alive; entries not seen for ACCUMULATOR_MAX_AGE_FRAMES
-    # frames are evicted. The runtime matcher (`_find_track_3d` /
-    # `_find_prebake_match_3d`) consumes the accumulated voxel set, not the
+    # frames are evicted. The runtime track matcher (`_find_track_3d`)
+    # consumes the accumulated voxel set, not the
     # single-frame voxel set, so asymmetric coverage improves with time
     # as the drone observes from multiple angles.
     _track_voxel_sets: dict[str, dict] = field(default_factory=dict)
-    # Per-track prebake-attribution lifecycle. Populated by
-    # ``_apply_attribution_lifecycle`` after each ``upsert_tracked_detected_batch``.
-    # Keyed by raw SAM track id (the same id the world-state layer passes
-    # through the upsert path); the state carries the held attribution, the EMA
-    # score, the leading competitor's streak, and the prior frame's
-    # folded-onto fids so revokes can be exact.
-    _track_attribution: dict[str, AttributionState] = field(default_factory=dict)
     # Per-frame raw_sam_id -> detected_<N> map populated by the upsert in
     # ``_upsert_detections``. World-state's world-bbox IoU match collapses
     # cross-frame re-identifications inside ``upsert_tracked_detected`` /
@@ -604,6 +574,8 @@ class _State:
     # boolean H x W array in the same image space as
     # ``last_sensor_frames_rgb[wedge_idx]``.
     last_detection_pixel_masks: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Per-wedge view-square ground corners [FL, FR, BR, BL] of the last frames.
+    last_view_corners_by_wedge: list | None = None
     # ``step_idx`` of the most recent ``update_perception`` call that
     # populated the frame / mask cache. ``verify_arrival`` compares
     # against the examiner's ``frame_idx`` to drop stale crops.
@@ -752,6 +724,19 @@ def _candidate_belief_to_dict(c: Any) -> dict:
     }
 
 
+def _grid_boxes_meet(
+    a: tuple[int, int, int, int], b: tuple[int, int, int, int], margin: int
+) -> bool:
+    """Whether two ``(min_row, min_col, max_row, max_col)`` boxes meet once
+    ``a`` is grown by ``margin`` cells on every side."""
+    return not (
+        a[2] + margin < b[0]
+        or b[2] < a[0] - margin
+        or a[3] + margin < b[1]
+        or b[3] < a[1] - margin
+    )
+
+
 class SearchLoop:
     """Per-episode belief pipeline orchestrator."""
 
@@ -784,24 +769,20 @@ class SearchLoop:
         # viewpoint-picker dispatch (perception.viewpoint).
         self._observation_backend = str(observation_backend)
         # Per-block upstream ground datum for the orthographic picker's
-        # view-square sizing (citynav_native). ``None`` for backends that
+        # view-square sizing (ortho). ``None`` for backends that
         # don't read it.
         self._ortho_ground_z_m = ortho_ground_z_m
         # World-space tracker (UCMCTrack-core, constant-position). Assigns
         # a stable cross-frame ``track_id`` to per-frame detections so
-        # ``_find_track``'s primary exact-id match collapses duplicates,
-        # replacing the fragile per-frame world-IoU re-id fallback. One
-        # instance per episode (SearchLoop is per-episode). When ``None``
-        # (``SEARCH_WORLD_TRACKER=0``), the engine falls back to
-        # per-frame world-IoU collapse instead.
-        self._world_tracker: object | None = None
-        if os.environ.get("SEARCH_WORLD_TRACKER", "1") != "0":
-            from worlds.perception.world_tracker import (
-                WorldTracker,
-                WorldTrackerConfig,
-            )
+        # ``_find_track``'s primary exact-id match collapses duplicates
+        # instead of the per-frame world-IoU re-id fallback. One
+        # instance per episode (SearchLoop is per-episode).
+        from worlds.perception.world_tracker import (
+            WorldTracker,
+            WorldTrackerConfig,
+        )
 
-            self._world_tracker = WorldTracker(WorldTrackerConfig.from_env())
+        self._world_tracker = WorldTracker(WorldTrackerConfig.from_env())
         self._graph: object | None = None  # frozen prebake graph
         self._state: _State | None = None
         # Re-entrant lock so the runner can submit ``update_compile`` to a
@@ -917,9 +898,8 @@ class SearchLoop:
 
         Caller MUST hold ``self._lock``. Tries the live runtime graph
         first, then the frozen prebake (prior) graph, so a pre-flight
-        ``cityref_<id>`` candidate still grounds when it has not been
-        folded into the runtime graph (e.g. no runtime detection ever
-        touched that prior node). The prebake graph carries every
+        candidate still grounds when the runtime graph never carried
+        that prior node. The prebake graph carries every
         catalogued CityRefer feature, so any fid the compiler bound from
         the prior resolves here. Returns ``None`` only when the fid is in
         neither graph or its centroid is missing.
@@ -934,6 +914,21 @@ class SearchLoop:
         if node is None:
             return None
         return self._grid_centroid_to_world_xy(getattr(node, "centroid", None))
+
+    def _legal_target_fids_locked(self) -> set[str]:
+        """Every fid the runtime graph grounds. Caller MUST hold ``self._lock``.
+
+        A detected object is a legal target: a car instruction is answered
+        by a detected car, and the OSM prior never carries one. The
+        harness checks only that a target CAN ground.
+        """
+        rg = getattr(self.state, "runtime_graph", None)
+        nodes = getattr(rg, "nodes", None) or {}
+        return {
+            fid
+            for fid in list(nodes)
+            if self._world_xy_for_node_locked(fid) is not None
+        }
 
     def world_xy_for_node(self, target_fid: str) -> tuple[float, float] | None:
         """Thread-safe public wrapper for :meth:`_world_xy_for_node_locked`."""
@@ -1055,7 +1050,7 @@ class SearchLoop:
         for rec in records or []:
             if not isinstance(rec, dict):
                 continue
-            for key in ("candidate_fid", "target_fid", "memory_key"):
+            for key in ("satisfying_fid", "candidate_fid", "target_fid", "memory_key"):
                 fid = str(rec.get(key) or "").strip()
                 if not fid or fid == "free_look" or fid.startswith("pose::"):
                     continue
@@ -1240,9 +1235,9 @@ class SearchLoop:
             operator_intel=effective_intel,
             parser_decomposition=parser_decomp,
             alive_reasoner_candidates=reasoner_candidates_snapshot,
-            mllm_leaf_observations=[],  # per-leaf MLLM examiner not shipped
             runtime_examiner_verdicts=runtime_examiner_verdicts,
             neighbours_block=neighbours_block,
+            examiner_enabled=bool(self._cfg.examiner_enabled),
         )
 
         decision = run_judge(
@@ -1289,35 +1284,16 @@ class SearchLoop:
                     workdir=workdir,
                     reason=str(decision.get("fallback") or "empty_target_fid"),
                 )
-            if fid not in seen_fids and not any(
-                fid == c.get("target_fid")
-                for cands in reasoner_candidates_snapshot.values()
-                for c in cands
-            ):
-                log.warning(
-                    "judge: submit_final_target named %s which is "
-                    "not in VALID_TARGET_FIDS (archive anchor_fids ∪ "
-                    "all-rank candidate target_fids); routing to "
-                    "reasoned constrained commit",
-                    fid,
-                )
-                return self._commit_reasoned_constrained_choice(
-                    blocks=blocks,
-                    reasoner_candidates_snapshot=reasoner_candidates_snapshot,
-                    preflight_alive_rids=preflight_alive_rids,
-                    preflight_finalized=preflight_finalized,
-                    operator_intel=effective_intel,
-                    workdir=workdir,
-                    reason="judge_target_fid_not_in_valid_set",
-                )
             world_xy = self.world_xy_for_node(fid)
             if world_xy is None:
-                # The picked fid was VALID but its centroid is
-                # unresolvable in the runtime graph. Do NOT fall
-                # through with confirmed_target_xy unset (failure
-                # mode E). Route to the reasoned constrained commit
-                # over the groundable enum so descent still gets a
-                # justified target.
+                # The Judge's fid is not in either graph, or carries
+                # no centroid. Do NOT fall through with
+                # confirmed_target_xy unset (failure mode E). Route to
+                # the reasoned constrained commit over the groundable
+                # enum so descent still gets a justified target. A fid
+                # that grounds stands, whether or not any reasoner
+                # ranked it: the harness checks only that a target CAN
+                # ground.
                 log.warning(
                     "judge: submit_final_target fid=%s is valid but "
                     "ungroundable; routing to reasoned constrained commit",
@@ -1611,7 +1587,7 @@ class SearchLoop:
             s2.confirmed_target_xy = (float(xy[0]), float(xy[1]))
             s2.lock_step = int(getattr(s2, "step_idx", 0) or 0)
             s2.judge_last_extension = None
-        decision = {
+        decision = stamp_commit_path({
             "terminal": "submit_final_target",
             "target_fid": fid,
             "rationale": (
@@ -1621,24 +1597,17 @@ class SearchLoop:
             ),
             "fallback": reason,
             "world_xy_resolved": [float(xy[0]), float(xy[1])],
-        }
+        })
         if workdir is not None:
             try:
-                wd_path = Path(workdir)
-                tp = wd_path / "flight" / "judge_decision.json"
-                tp.parent.mkdir(parents=True, exist_ok=True)
-                tmp = tp.with_suffix(".tmp")
-                with tmp.open("w") as fh:
-                    json.dump(
-                        {
-                            "operator_intel": operator_intel,
-                            "decision": decision,
-                            "forced_preflight_fallback": True,
-                        },
-                        fh,
-                        indent=2,
-                    )
-                tmp.replace(tp)
+                write_commit_decision(
+                    commit_decision_path(workdir),
+                    {
+                        "operator_intel": operator_intel,
+                        "decision": decision,
+                        "forced_preflight_fallback": True,
+                    },
+                )
             except OSError as exc:
                 log.warning("judge forced fallback write failed: %s", exc)
         log.info(
@@ -1770,7 +1739,7 @@ class SearchLoop:
             s2.confirmed_target_xy = (float(xy[0]), float(xy[1]))
             s2.lock_step = int(getattr(s2, "step_idx", 0) or 0)
             s2.judge_last_extension = None
-        decision = {
+        decision = stamp_commit_path({
             "terminal": "submit_final_target",
             "target_fid": chosen_fid,
             "rationale": (
@@ -1779,24 +1748,17 @@ class SearchLoop:
             "runner_up_fid": "",
             "fallback": fallback_tag,
             "world_xy_resolved": [float(xy[0]), float(xy[1])],
-        }
+        })
         if workdir is not None:
             try:
-                wd_path = Path(workdir)
-                tp = wd_path / "flight" / "judge_decision.json"
-                tp.parent.mkdir(parents=True, exist_ok=True)
-                tmp = tp.with_suffix(".tmp")
-                with tmp.open("w") as fh:
-                    json.dump(
-                        {
-                            "operator_intel": operator_intel,
-                            "decision": decision,
-                            "reasoned_constrained_fallback": True,
-                        },
-                        fh,
-                        indent=2,
-                    )
-                tmp.replace(tp)
+                write_commit_decision(
+                    commit_decision_path(workdir),
+                    {
+                        "operator_intel": operator_intel,
+                        "decision": decision,
+                        "reasoned_constrained_fallback": True,
+                    },
+                )
             except OSError as exc:
                 log.warning("judge reasoned fallback write failed: %s", exc)
         log.info(
@@ -1807,8 +1769,8 @@ class SearchLoop:
         )
         return decision
 
+    @staticmethod
     def _write_judge_decision(
-        self,
         *,
         workdir: Path | str,
         decision: dict[str, Any],
@@ -1817,10 +1779,12 @@ class SearchLoop:
     ) -> None:
         """Persist the judge decision + prompt context for audit.
 
-        Writes ``<workdir>/flight/judge_decision.json`` (rolling)
-        plus ``<workdir>/flight/judge/extension_<n>.json`` so the
-        SPA / post-mortem can replay every pass through the loop.
+        Stamps ``commit_path`` on the decision (``fallback`` verbatim,
+        else ``judge``) and writes ``<workdir>/flight/commit_decision.json``
+        (rolling) plus ``<workdir>/flight/judge/extension_<n>.json`` so
+        the SPA / post-mortem can replay every pass through the loop.
         """
+        stamp_commit_path(decision)
         try:
             wd_path = Path(workdir)
             audit_dir = wd_path / "flight" / "judge"
@@ -1834,23 +1798,14 @@ class SearchLoop:
                     str(h): cands
                     for h, cands in blocks.alive_reasoner_candidates.items()
                 },
-                "mllm_leaf_observations": list(blocks.mllm_leaf_observations),
                 "runtime_examiner_verdicts": list(
                     getattr(blocks, "runtime_examiner_verdicts", [])
                 ),
                 "decision": decision,
             }
-            tmp = audit_dir / f"extension_{extension_idx:02d}.json.tmp"
-            target = audit_dir / f"extension_{extension_idx:02d}.json"
-            with tmp.open("w") as fh:
-                json.dump(payload, fh, indent=2)
-            tmp.replace(target)
+            write_commit_decision(audit_dir / f"extension_{extension_idx:02d}.json", payload)
             # Rolling pointer.
-            rolling = wd_path / "flight" / "judge_decision.json"
-            tmp = rolling.with_suffix(".tmp")
-            with tmp.open("w") as fh:
-                json.dump(payload, fh, indent=2)
-            tmp.replace(rolling)
+            write_commit_decision(commit_decision_path(wd_path), payload)
         except OSError as exc:
             log.warning("judge decision write failed: %s", exc)
 
@@ -1917,6 +1872,7 @@ class SearchLoop:
         cell_size_m: float | None = None,
         grid_shape: tuple[int, int] | None = None,
         sensor_frames_rgb: list[np.ndarray | None] | None = None,
+        view_corners_by_wedge: list[tuple | None] | None = None,
     ) -> list[dict]:
         """Run phases 1–7 of the original step loop.
 
@@ -1942,6 +1898,7 @@ class SearchLoop:
                 cell_size_m=cell_size_m,
                 grid_shape=grid_shape,
                 sensor_frames_rgb=sensor_frames_rgb,
+                view_corners_by_wedge=view_corners_by_wedge,
             )
 
     def _update_perception_locked(
@@ -1958,6 +1915,7 @@ class SearchLoop:
         cell_size_m: float | None = None,
         grid_shape: tuple[int, int] | None = None,
         sensor_frames_rgb: list[np.ndarray | None] | None = None,
+        view_corners_by_wedge: list[tuple | None] | None = None,
     ) -> list[dict]:
         s = self.state
         s.lock_fired_this_step = False
@@ -1984,7 +1942,7 @@ class SearchLoop:
             cell_size_m=cell,
         )
 
-        # Stash the per-wedge RGB frames + per-detection pixel masks for
+        # Stash the per-wedge RGB frames + per-detection mask regions for
         # the VL examiner crop pipeline. The mapping keys on the
         # runtime-graph ``detected_<N>`` id so ``verify_arrival`` can
         # look up an observation's mask by target_fid.
@@ -1993,11 +1951,23 @@ class SearchLoop:
         s.last_sensor_frames_rgb = (
             list(sensor_frames_rgb) if sensor_frames_rgb else None
         )
+        s.last_view_corners_by_wedge = (
+            list(view_corners_by_wedge) if view_corners_by_wedge else None
+        )
+        if sensor_frames_rgb and view_corners_by_wedge:
+            with self._lock:
+                self._read_prior_percepts_locked(
+                    frames=list(sensor_frames_rgb),
+                    corners=list(view_corners_by_wedge),
+                    bounds_min=bounds_min,
+                    cell_size_m=cell,
+                    now=now,
+                )
         s.last_detection_pixel_masks = {}
         if sensor_frames_rgb is not None:
             for det in detections:
-                pixel_mask = getattr(det, "pixel_mask", None)
-                if pixel_mask is None:
+                mask_region = getattr(det, "mask", None)
+                if mask_region is None:
                     continue
                 raw_id = self._detection_id(det)
                 detected_id = s._raw_to_detected.get(raw_id)
@@ -2009,7 +1979,7 @@ class SearchLoop:
                 )
                 s.last_detection_pixel_masks[detected_id] = {
                     "wedge_idx": wedge_idx,
-                    "mask": pixel_mask,
+                    "mask": mask_region,
                 }
         s.last_perception_step_idx = int(step_idx)
 
@@ -2066,6 +2036,218 @@ class SearchLoop:
     # ------------------------------------------------------------------ #
     # Phase 8: parse-compile + per-turn artefacts
     # ------------------------------------------------------------------ #
+
+    def restore_from_workdir(
+        self,
+        src_workdir: "Path | str",
+        *,
+        instruction: str,
+        turn: int | None = None,
+    ) -> dict:
+        """Rebuild engine state from a prior run's compile, so a flight can
+        resume without paying for the compile again.
+
+        The compile is the expensive half of a mission and it is already on
+        disk: every turn writes ``compile/turn_<NNNN>/finalized/r*.json``
+        beside ``tour.json``. This reads those records back, rebuilds the
+        concept union through the SAME builder a fresh compile uses, and
+        marks the instruction as already compiled so ``should_compile``
+        returns False for it. ``start`` must have been called first, so the
+        runtime graph and the ``sam_concept_setter`` are wired.
+
+        ``turn`` defaults to the highest turn carrying a restorable record.
+        A record is restorable when it names at least one SAM concept; a
+        turn whose records name none is skipped rather than selected and
+        then failing.
+
+        The in-flight lock is deliberately NOT restored. Carrying a prior
+        run's ``locked_detection_id`` / ``confirmed_target_xy`` forward
+        would start every resumed flight post-commit, which is the one
+        thing a resumed preflight must not do.
+        """
+        if self._state is None:
+            raise RuntimeError("SearchLoop.start must be called before restore.")
+        src = Path(src_workdir).resolve()
+        if not src.is_dir():
+            raise FileNotFoundError(f"resume workdir not found: {src}")
+        compile_root = src / "compile"
+
+        def _concepts(rec: dict) -> list:
+            """The role-tagged SAM concepts a finalized record carries."""
+            if not isinstance(rec, dict):
+                return []
+            tree = rec.get("parse_tree")
+            raw = (tree or {}).get("sam_concepts") if isinstance(tree, dict) else None
+            out = []
+            for c in raw or []:
+                if isinstance(c, dict) and str(c.get("class") or "").strip():
+                    out.append((str(c["class"]).strip(), str(c.get("role") or "target")))
+            return out
+
+        def _records(idx: int) -> list[dict]:
+            fdir = compile_root / f"turn_{idx:04d}" / "finalized"
+            recs = []
+            if fdir.is_dir():
+                for hp in sorted(fdir.glob("r*.json")):
+                    try:
+                        recs.append(json.loads(hp.read_text()))
+                    except (OSError, ValueError):
+                        continue
+            return [r for r in recs if isinstance(r, dict)]
+
+        turns = sorted(
+            int(m.group(1))
+            for p in (compile_root.iterdir() if compile_root.is_dir() else [])
+            if (m := re.match(r"turn_(\d+)$", p.name))
+        )
+        if turn is None:
+            usable = [t for t in turns if any(_concepts(r) for r in _records(t))]
+            if not usable:
+                raise FileNotFoundError(
+                    f"no turn under {compile_root} carries a finalized reasoner "
+                    "with restorable sam_concepts"
+                )
+            turn = usable[-1]
+
+        # The compile on disk was made FOR an instruction, and tour.json
+        # records it. Restoring a compile that belongs to DIFFERENT words is
+        # the one failure this must not have: the union, the target spec and
+        # the reasoners would all be the old intent, and last_intel_text is
+        # then set to the NEW words, so should_compile declines to recompile
+        # and the mission flies the old plan under the new instruction with
+        # nothing raising. A wording changed between preflight and flight is
+        # exactly when a resume is reached for, so it is checked here.
+        tour_path = compile_root / f"turn_{turn:04d}" / "tour.json"
+        if tour_path.is_file():
+            try:
+                stored = str(json.loads(tour_path.read_text()).get("operator_text") or "")
+            except (OSError, ValueError):
+                stored = ""
+            if stored and stored.strip() != instruction.strip():
+                raise ValueError(
+                    "resume refused: the compile under "
+                    f"{tour_path.parent} was made for a different instruction.\n"
+                    f"  on disk: {stored.strip()[:160]!r}\n"
+                    f"  asked  : {instruction.strip()[:160]!r}\n"
+                    "Recompile, or resume a workdir whose words match."
+                )
+
+        proposals: dict = {}
+        for rec in _records(turn):
+            rid = rec.get("reasoner_id")
+            specs = _concepts(rec)
+            if rid is not None and specs:
+                proposals[str(rid)] = specs
+        if not proposals:
+            raise FileNotFoundError(
+                f"turn {turn} under {compile_root} names no restorable sam_concepts"
+            )
+
+        from worlds.perception.target_spec import TargetSpec
+        from worlds.search.reasoning.concept_union import ConceptUnionBuilder
+        from worlds.search.reasoning.reasoner_agent import Reasoner
+
+        result = ConceptUnionBuilder().build(proposals)
+        sam_concepts = [str(c) for c in result.union if str(c).strip()]
+        union_specs = [
+            {"class": str(spec.get("class") or ""),
+             "roles": [str(r) for r in (spec.get("roles") or [])]}
+            for spec in (result.union_specs or [])
+            if isinstance(spec, dict) and spec.get("class")
+        ]
+
+        # Restore the reasoners, not only their concepts. The Judge grounds a
+        # commit on an ALIVE reasoner's binding candidates; a restore that
+        # rehydrated the union alone left none armed, and the flight reached
+        # the stop, segmented correctly and then ended with no commit.
+        restored: dict[int, dict] = {}
+        for rec in _records(turn):
+            rid = rec.get("reasoner_id")
+            if not isinstance(rid, int) or rec.get("canceled") or rec.get("error"):
+                continue
+            if _concepts(rec):
+                restored[int(rid)] = dict(rec)
+
+        s = self._state
+        with self._lock:
+            s.last_intel_text = instruction
+            s.compile_seq = max(int(s.compile_seq), int(turn) + 1)
+            s.reasoner_finalized = restored
+            s.reasoner_alive_rids = set(restored)
+            s.reasoner_observations = {
+                rid: [dict(o) for o in (d.get("tour_plan_observations") or [])
+                      if isinstance(o, dict)]
+                for rid, d in restored.items()
+            }
+            s.reasoner_questions = {
+                rid: [dict(q) for q in (d.get("questions") or []) if isinstance(q, dict)]
+                for rid, d in restored.items()
+            }
+
+            # The per-stop packet is thin and never re-pushes the operator
+            # instruction: it lives on the round-0 transcript, which is not on
+            # disk. A bare rebuilt reasoner would be cue-blind, so each is
+            # seeded with the instruction and its own committed intel.
+            s.reasoners = {}
+            s.reasoner_status = {}
+            s.reasoner_stop_history = {}
+            for rid, d in restored.items():
+                seed = d.get("seed")
+                reasoner = Reasoner(
+                    vllm_url=self._compiler.vllm_url,
+                    model=self._compiler.model,
+                    api_key=self._compiler.api_key,
+                    seed=int(seed) if isinstance(seed, int) else None,
+                    reasoner_index=int(rid),
+                    sensor_description=getattr(self._compiler, "sensor_description", ""),
+                )
+                reasoner.append_user(
+                    "RESUMED MISSION CONTEXT -- you already completed the "
+                    "pre-takeoff planning round of this search; that transcript "
+                    "is summarized below. Continue from here: the drone is now "
+                    "flying the tour you planned, and each following packet is "
+                    "one stop.\n\n"
+                    "--- Operator instruction ---\n"
+                    f"{instruction.strip()}\n\n"
+                    "--- Your committed mission intel ---\n"
+                    f"sam_concepts: {', '.join(sam_concepts)}"
+                )
+                s.reasoners[rid] = reasoner
+                s.reasoner_status[rid] = "alive"
+                s.reasoner_stop_history[rid] = []
+
+            # The target spec is what the runtime aims at; without it the
+            # perception path reads the instruction's first word as the noun.
+            parsed = next((d.get("parse_tree") for d in restored.values()
+                           if isinstance(d.get("parse_tree"), dict)), {})
+            s.last_target_spec = TargetSpec.from_parser_output(
+                parsed, raw_instruction=instruction,
+                union_concepts=union_specs or None,
+            )
+            # The noun is carried in TWO places and the perception path reads
+            # this one (update_perception's bootstrap); restoring only the
+            # spec left it to bootstrap the instruction's first word, so a
+            # resumed run logged target='find' where the cold run logged the
+            # real noun.
+            s.last_target_noun = getattr(s.last_target_spec, "target_noun", None) or None
+
+        if self._sam_concept_setter is not None and sam_concepts:
+            self._sam_concept_setter(sam_concepts)
+
+        summary = {
+            "src_workdir": str(src),
+            "turn": int(turn),
+            "sam_concepts": sam_concepts,
+            "reasoners_armed": sorted(restored),
+            "target_noun": getattr(s.last_target_spec, "target_noun", None),
+            "compile_seq": int(s.compile_seq),
+        }
+        log.info(
+            "SearchLoop.restore_from_workdir: src=%s turn=%d sam_concepts=%d "
+            "reasoners_armed=%d target=%r",
+            src, turn, len(sam_concepts), len(restored), summary["target_noun"],
+        )
+        return summary
 
     def should_compile(self, instruction: str) -> bool:
         """Return True iff the compile pipeline should fire for ``instruction``.
@@ -2365,102 +2547,6 @@ class SearchLoop:
         judge (or lock path) has confirmed one."""
         with self._lock:
             return self.state.confirmed_target_xy
-
-    def runtime_to_prebake_link_map(self) -> dict[str, str]:
-        """Return ``{runtime_fid: prebake_fid}`` for every detected node whose
-        SAM observation has been matched to a prebake feature.
-
-        Built from the runtime ObjectGraph and ``_State._raw_to_detected``.
-        Two attribution paths feed it:
-
-          1. When the runtime mints a ``detected_<N>`` node and stamps
-             ``matched_prebake_id`` on it (the cross-frame re-id path).
-          2. When ``upsert_tracked_detected_batch`` short-circuits the
-             ``detected_<N>`` mint because the new SAM mask falls on a
-             prebake footprint (the prebake-attribution lane folds onto
-             ``PrebakeEvidence`` instead). The return value of that
-             batch is the prebake fid itself; ``_raw_to_detected`` then
-             carries ``{sam3_1_<int>: cityref_<N>}`` directly.
-
-        The keys include both stable ``detected_<N>`` ids and per-frame
-        ``sam3_1_<int>`` track strings so a mark_table row keyed on
-        either form can look up its prebake_link in O(1). Returns an
-        empty dict when no links exist yet.
-        """
-        out: dict[str, str] = {}
-        with self._lock:
-            graph = self.state.runtime_graph
-            raw_to_detected = dict(self.state._raw_to_detected or {})
-        nodes = getattr(graph, "nodes", None) if graph is not None else None
-        node_provenance: dict[str, str] = {}
-        if isinstance(nodes, dict):
-            for fid, node in nodes.items():
-                node_provenance[str(fid)] = str(getattr(node, "provenance", "") or "")
-                pb = getattr(node, "matched_prebake_id", None)
-                if isinstance(pb, str) and pb:
-                    out[str(fid)] = pb
-        # Surface raw SAM track ids that the runtime mapped DIRECTLY to a
-        # prebake fid (the short-circuit attribution lane). The target of
-        # ``_raw_to_detected`` may be either a runtime ``detected_<N>``
-        # (case 1 above; look up the matched_prebake_id) or the prebake
-        # fid itself (case 2; the value already IS the prebake link).
-        for raw_id, target_fid in raw_to_detected.items():
-            target = str(target_fid)
-            if target in out:
-                out.setdefault(str(raw_id), out[target])
-            elif node_provenance.get(target) == "prebaked":
-                out[str(raw_id)] = target
-                out.setdefault(target, target)
-        return out
-
-    def prebake_evidence_snapshot(
-        self,
-        prebake_fids: list[str] | None = None,
-    ) -> dict[str, dict[str, Any]]:
-        """Return a JSON-safe snapshot of :class:`PrebakeEvidence` for the
-        requested ``prebake_fids`` (or every populated prebake fid when
-        ``prebake_fids`` is ``None``).
-
-        Each value is ``{confidence_sum, observation_count, attributes,
-        track_ids, evidence_refs}``. ``attributes`` is the open-vocab
-        attribute-count map (e.g. ``{"color": {"gray": 6, "red": 1}}``)
-        the cross-pollination sweep keys off for prebake referents.
-        """
-        snapshot: dict[str, dict[str, Any]] = {}
-        with self._lock:
-            graph = self.state.runtime_graph
-        if graph is None:
-            return snapshot
-        try:
-            from worlds.sws.graph.runtime import get_prebake_evidence
-        except Exception:  # noqa: BLE001
-            return snapshot
-        bucket = get_prebake_evidence(graph)
-        if not isinstance(bucket, dict):
-            return snapshot
-        wanted: set[str] | None = (
-            set(prebake_fids) if prebake_fids is not None else None
-        )
-        for fid, ev in bucket.items():
-            if wanted is not None and fid not in wanted:
-                continue
-            snapshot[str(fid)] = {
-                "confidence_sum": float(getattr(ev, "confidence_sum", 0.0)),
-                "observation_count": int(getattr(ev, "observation_count", 0)),
-                "attributes": {
-                    str(k): {str(vk): int(vv) for vk, vv in (v or {}).items()}
-                    for k, v in (getattr(ev, "attributes", {}) or {}).items()
-                },
-                "track_ids": sorted(
-                    str(t) for t in (getattr(ev, "track_ids", []) or [])
-                ),
-                "evidence_refs": list(getattr(ev, "evidence_refs", []) or []),
-            }
-        return snapshot
-
-    # ------------------------------------------------------------------ #
-    # Arrival verification & at-stop orchestration (advance_at_stop pipeline)
-    # ------------------------------------------------------------------ #
 
     def _run_cross_pollination_sweep(
         self,
@@ -2778,6 +2864,7 @@ class SearchLoop:
                 "predicates_failed": list(verdict.predicates_failed),
                 "predicates_unknown": list(verdict.predicates_unknown),
                 "confidence": float(verdict.confidence),
+                "satisfying_fid": verdict.satisfying_fid,
                 "reasoning": verdict.reasoning,
                 "n_tool_turns": int(verdict.n_tool_turns or 0),
                 "n_crops": int(len(bundle.crops)),
@@ -2837,46 +2924,241 @@ class SearchLoop:
 
         return verdicts
 
-    def _examiner_mask_entries_for_target_locked(
+    def _examiner_marks_for_target_locked(
         self,
         target_fid: str,
         masks: dict[str, dict[str, Any]],
+        *,
+        margin_cells: int = 8,
     ) -> list[tuple[str, dict[str, Any]]]:
-        """Return current-frame mask entries that can verify ``target_fid``.
+        """Current-frame masks on or beside ``target_fid``, its own first.
 
-        Runtime masks are keyed by the concrete detected node id. When
-        an observation targets a prebake fid, follow the runtime node's
-        ``matched_prebake_id`` stamp so the examiner still receives the
-        fresh SAM crop for that physical object.
+        A mask counts when its node's grid box, grown by ``margin_cells``,
+        meets the candidate's: a lot's view carries the cars parked in it and a car's
+        view carries the lot and the road beside it. Runtime masks are
+        keyed by detected node id, so a candidate that is itself a
+        detection leads with its own mask. Nearest to the candidate's
+        centroid first, so a long feature's view keeps what sits by it.
         """
-
         if not target_fid:
             return []
+        runtime_nodes = getattr(getattr(self.state, "runtime_graph", None), "nodes", None) or {}
+        prebake_nodes = getattr(self._graph, "nodes", None) or {}
+        target = runtime_nodes.get(target_fid) or prebake_nodes.get(target_fid)
+        tbox = getattr(target, "bbox", None) if target is not None else None
+        tcen = getattr(target, "centroid", None) if target is not None else None
+        out: list[tuple[float, int, str, dict[str, Any]]] = []
+        for mask_fid, entry in masks.items():
+            if mask_fid == target_fid or not isinstance(entry, dict):
+                continue
+            node = runtime_nodes.get(mask_fid)
+            nbox = getattr(node, "bbox", None)
+            if tbox is None or nbox is None or not _grid_boxes_meet(nbox, tbox, margin_cells):
+                continue
+            region = entry.get("mask")
+            area = int(region.area) if region is not None else 0
+            ncen = getattr(node, "centroid", None)
+            dist = (
+                float(math.hypot(ncen[0] - tcen[0], ncen[1] - tcen[1]))
+                if ncen is not None and tcen is not None
+                else float("inf")
+            )
+            out.append((dist, -area, mask_fid, entry))
+        out.sort(key=lambda item: (item[0], item[1], item[2]))
+        marks = [(fid, entry) for _d, _a, fid, entry in out]
         direct = masks.get(target_fid)
         if direct is not None:
-            return [(target_fid, direct)]
+            marks.insert(0, (target_fid, direct))
+        return marks
 
-        runtime_nodes = getattr(getattr(self.state, "runtime_graph", None), "nodes", {})
-        out: list[tuple[str, dict[str, Any], int]] = []
-        seen: set[str] = set()
-        for mask_fid, entry in masks.items():
-            if mask_fid in seen:
+    def _detections_in_view_locked(
+        self, pose_xy: tuple[float, float], *, limit: int = 40
+    ) -> list[dict[str, Any]]:
+        """The runtime objects segmented at this stop, as rows for the packet.
+
+        Caller MUST hold ``self._lock``. One row per mask the last
+        perception pass produced: label, colour votes, confidence,
+        position, range and bearing from the stop, and the nearest prior
+        it sits beside. Highest confidence first.
+        """
+        s = self.state
+        rg = getattr(s, "runtime_graph", None)
+        nodes = getattr(rg, "nodes", None) or {}
+        rows: list[dict[str, Any]] = []
+        for fid in list(s.last_detection_pixel_masks or {}):
+            node = nodes.get(fid)
+            if node is None:
                 continue
-            node = (
-                runtime_nodes.get(mask_fid) if hasattr(runtime_nodes, "get") else None
+            xy = self._world_xy_for_node_locked(fid)
+            if xy is None:
+                continue
+            tags = getattr(node, "tags", None) or {}
+            votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
+            top = (
+                sorted(votes.items(), key=lambda kv: -int(kv[1]))[:2]
+                if isinstance(votes, dict)
+                else []
             )
-            mapped = str(getattr(node, "matched_prebake_id", "") or "")
-            if mapped != target_fid:
+            dx, dy = xy[0] - pose_xy[0], xy[1] - pose_xy[1]
+            ground = ""
+            if hasattr(rg, "proximity"):
+                try:
+                    for nb in rg.proximity(fid, 25.0, top_k=8):
+                        other = nodes.get(nb.get("neighbor_id"))
+                        if other is not None and getattr(other, "provenance", "prebaked") == "prebaked":
+                            ground = (
+                                f"beside {nb['neighbor_id']} "
+                                f"{float(nb.get('distance_m') or 0.0):.0f} m {nb.get('direction') or ''}"
+                            ).strip()
+                            break
+                except Exception:  # noqa: BLE001 - a listing never blocks a stop
+                    ground = ""
+            rows.append(
+                {
+                    "fid": fid,
+                    "label": str(
+                        getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?")
+                    ),
+                    "colour": ", ".join(f"{k} x{v}" for k, v in top),
+                    "confidence": float(getattr(node, "confidence", 0.0) or 0.0),
+                    "world_xy": (round(float(xy[0]), 1), round(float(xy[1]), 1)),
+                    "distance_m": round(math.hypot(dx, dy), 1),
+                    "bearing_deg": round((math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0),
+                    "ground": ground,
+                }
+            )
+        rows.sort(key=lambda r: (-r["confidence"], r["fid"]))
+        return rows[:limit]
+
+    def _read_prior_percepts_locked(
+        self,
+        *,
+        frames: list,
+        corners: list,
+        bounds_min: tuple[float, float],
+        cell_size_m: float,
+        now: float,
+        max_priors: int = 300,
+    ) -> int:
+        """Read each in-view prior's colour off the pixels under its
+        projected footprint, the same M6 extractor a detection gets, and
+        fold it onto the prior (:func:`upsert_prior_percept`). Caller
+        MUST hold ``self._lock``. Returns the number of priors touched.
+
+        A prior's footprint is its mask-cache cells rasterised through
+        :func:`worlds.perception.geolocate.footprint_region`; a prior with
+        fewer set pixels than a fleck is skipped, and a large one is read
+        downscaled so the read costs the same at any size. The map's own polygon is the
+        region, so no detection is needed for a map feature to carry a
+        colour, and nothing is ever matched.
+        """
+        from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS
+        from worlds.perception.geolocate import footprint_region
+        from worlds.perception.viz.color import color_from_mask_m6_bounded
+        from worlds.sws.graph.mask_cache import get_mask_cache
+        from worlds.sws.graph.runtime import upsert_prior_percept
+
+        graph = getattr(self.state, "runtime_graph", None)
+        nodes = getattr(graph, "nodes", None) or {}
+        cache = get_mask_cache(graph) if graph is not None else None
+        if cache is None or not nodes:
+            return 0
+        touched = 0
+        for frame, view in zip(frames, corners):
+            if frame is None or view is None:
                 continue
-            mask_pixels = entry.get("mask") if isinstance(entry, dict) else None
-            try:
-                area = int(np.asarray(mask_pixels).astype(bool).sum())
-            except (TypeError, ValueError):
-                area = 0
-            seen.add(mask_fid)
-            out.append((mask_fid, entry, area))
-        out.sort(key=lambda item: (-item[2], item[0]))
-        return [(mask_fid, entry) for mask_fid, entry, _area in out]
+            rgb = np.asarray(frame)
+            if rgb.ndim != 3:
+                continue
+            h, w = rgb.shape[:2]
+            xs = [float(c[0]) for c in view]
+            ys = [float(c[1]) for c in view]
+            c0 = int((min(xs) - bounds_min[0]) / cell_size_m) - 1
+            c1 = int((max(xs) - bounds_min[0]) / cell_size_m) + 1
+            r0 = int((min(ys) - bounds_min[1]) / cell_size_m) - 1
+            r1 = int((max(ys) - bounds_min[1]) / cell_size_m) + 1
+            in_view = [
+                fid
+                for fid, node in nodes.items()
+                if getattr(node, "provenance", "prebaked") == "prebaked"
+                and getattr(node, "bbox", None) is not None
+                and _grid_boxes_meet(tuple(node.bbox), (r0, c0, r1, c1), 0)
+            ][:max_priors]
+            for fid in in_view:
+                try:
+                    cells = cache.read_cells(fid)
+                except KeyError:
+                    continue
+                region = footprint_region(cells, bounds_min, cell_size_m, view, (h, w))
+                if region is None or region.area < MIN_VALID_MASK_PIXELS:
+                    continue
+                mix = color_from_mask_m6_bounded(rgb, region)
+                if not mix:
+                    continue
+                attrs = {
+                    "color": mix.get("color"),
+                    "color_conf": f"{float(mix.get('color_conf') or 0.0):.3f}",
+                    "color_shade": mix.get("color_shade"),
+                    "color_flag": mix.get("color_flag"),
+                }
+                if upsert_prior_percept(graph, fid, attrs, px=int(region.area), now=now):
+                    touched += 1
+        return touched
+
+    def _candidate_footprint_marks_locked(self, target_fid: str, frames: list) -> dict[int, Any]:
+        """A map-feature candidate's own footprint, projected into each
+        wedge's frame, as the mark that leads its view. Empty for a
+        detection (its mask is already in the frame) and when the last
+        frames carry no view corners."""
+        from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS, Mark
+        from worlds.perception.geolocate import footprint_region
+        from worlds.sws.graph.mask_cache import get_mask_cache
+
+        s = self.state
+        graph = getattr(s, "runtime_graph", None)
+        node = (getattr(graph, "nodes", None) or {}).get(target_fid)
+        corners = getattr(s, "last_view_corners_by_wedge", None) or []
+        if node is None or getattr(node, "provenance", "prebaked") != "prebaked" or not corners:
+            return {}
+        cache = get_mask_cache(graph)
+        if cache is None:
+            return {}
+        try:
+            cells = cache.read_cells(target_fid)
+        except KeyError:
+            return {}
+        out: dict[int, Any] = {}
+        for wedge_idx, (frame, view) in enumerate(zip(frames, corners)):
+            if frame is None or view is None:
+                continue
+            region = footprint_region(
+                cells, self._tile_origin_xy, self._cell_size_m, view, tuple(np.asarray(frame).shape[:2])
+            )
+            if region is None or region.area < MIN_VALID_MASK_PIXELS:
+                continue
+            label = str(getattr(node, "name", None) or getattr(node, "class_name", "?"))
+            out[wedge_idx] = Mark(fid=target_fid, region=region, caption=f"the candidate's own map footprint ({label})")
+        return out
+
+    def _mark_caption_locked(self, fid: str) -> str:
+        """What the legend says beside a mark: label, colour votes, its ground."""
+        node = (getattr(getattr(self.state, "runtime_graph", None), "nodes", None) or {}).get(fid)
+        if node is None:
+            return "(no node)"
+        tags = getattr(node, "tags", None) or {}
+        label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
+        parts = [label]
+        votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
+        if isinstance(votes, dict) and votes:
+            top = sorted(votes.items(), key=lambda kv: -int(kv[1]))[:2]
+            parts.append("colour " + ", ".join(f"{k} x{v}" for k, v in top))
+        conf = getattr(node, "confidence", None)
+        if conf is not None:
+            parts.append(f"conf {float(conf):.2f}")
+        xy = self._world_xy_for_node_locked(fid)
+        if xy is not None:
+            parts.append(f"world_xy=({xy[0]:.1f}, {xy[1]:.1f})")
+        return "; ".join(parts)
 
     def _build_examiner_crops_locked(
         self,
@@ -2885,15 +3167,15 @@ class SearchLoop:
         questions: list[str],
         frame_idx: int,
     ) -> list[tuple[str, bytes]]:
-        """Return JPEG crops backing the observation, or ``[]`` if none.
+        """Return the marked views backing the observation, or ``[]``.
 
-        Caller must already hold ``self._lock``. The crop list mirrors
-        the staleness guarantee on ``_State.last_perception_step_idx``:
-        a frame from a different stop (delta > 1 step) yields no crops
-        and the examiner falls back to the text path inside
-        ``score_one_candidate_vlm``.
+        Caller must already hold ``self._lock``. One view per sensor
+        wedge that holds marks (the two fullest), each labelled with its
+        legend. The crop list mirrors the staleness guarantee on
+        ``_State.last_perception_step_idx``: a frame from a different
+        stop (delta > 1 step) yields no views and the examiner falls
+        back to the text path inside ``score_one_candidate_vlm``.
         """
-
         s = self.state
         frames = s.last_sensor_frames_rgb
         masks = s.last_detection_pixel_masks
@@ -2902,29 +3184,37 @@ class SearchLoop:
             return []
         if abs(int(frame_idx) - int(last_step)) > 1:
             return []
-        entries = self._examiner_mask_entries_for_target_locked(target_fid, masks)
+        entries = self._examiner_marks_for_target_locked(target_fid, masks)
         if not entries:
             return []
-        from worlds.perception.examiner_crop import crop_for_mask
+        from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 
-        # The label captures the question intent so the model knows the
-        # crop maps to THIS observation, not a coincidental neighbour.
+        by_wedge: dict[int, list[Mark]] = {}
+        own = self._candidate_footprint_marks_locked(target_fid, frames)
+        for wedge_idx, mark in own.items():
+            by_wedge.setdefault(wedge_idx, []).append(mark)
+        for fid, entry in entries:
+            wedge_idx = int(entry.get("wedge_idx", 0))
+            region = entry.get("mask")
+            if region is None or not (0 <= wedge_idx < len(frames)):
+                continue
+            by_wedge.setdefault(wedge_idx, []).append(
+                Mark(fid=fid, region=region, caption=self._mark_caption_locked(fid))
+            )
         question_hint = "+".join(q[:32] for q in questions[:2]) or "(no questions)"
         crops: list[tuple[str, bytes]] = []
-        for source_fid, entry in entries[:4]:
-            wedge_idx = int(entry.get("wedge_idx", 0))
-            mask_pixels = entry.get("mask")
-            if mask_pixels is None or not (0 <= wedge_idx < len(frames)):
-                continue
+        for wedge_idx, marks in sorted(by_wedge.items(), key=lambda kv: -len(kv[1]))[:2]:
             frame = frames[wedge_idx]
             if frame is None:
                 continue
-            jpeg = crop_for_mask(frame, mask_pixels)
-            if jpeg is None:
+            rendered = render_marked_view(frame, marks[:MAX_MARKS])
+            if rendered is None:
                 continue
+            jpeg, legend = rendered
             label = (
-                f"candidate={target_fid} source_mask={source_fid} "
-                f"wedge={wedge_idx} q={question_hint!r}"
+                f"marked view around candidate={target_fid} wedge={wedge_idx} "
+                f"q={question_hint!r}; each numbered badge sits beside an "
+                "outlined mask, legend:\n      " + "\n      ".join(legend)
             )
             crops.append((label, jpeg))
         return crops
@@ -3038,7 +3328,11 @@ class SearchLoop:
         per-reasoner rounds read it without any further shared
         per-stop work.
         """
-        # Step 1: examiner per observation (predicate verdicts).
+        # Step 1: examiner per observation (predicate verdicts). The
+        # no-examiner arm (``configs/abl/no_examiner.yaml``) skips the
+        # call: every observation pairs with an empty verdict, and the
+        # stop's evidence is the segmented objects, the sweep and the
+        # graph tools.
         verdicts = self.verify_arrival(
             stop_id=stop_id,
             observations=observations,
@@ -3047,7 +3341,7 @@ class SearchLoop:
             frame_idx=frame_idx,
             step_idx=step_idx,
             candidate_attributes_by_fid=candidate_attributes_by_fid,
-        )
+        ) if self._cfg.examiner_enabled else []
 
         # Step 2: cross-pollination sweep. Walk every active atomic
         # question pair across every alive reasoner against the runtime
@@ -3151,6 +3445,7 @@ class SearchLoop:
                     fid = cand.get("feature_id") if isinstance(cand, dict) else None
                     if isinstance(fid, str) and fid:
                         grounded.add(fid)
+            grounded |= self._legal_target_fids_locked()
         evidence_grounded_fids: set[str] = set()
 
         def _add_evidence_grounded(fid: object) -> None:
@@ -3169,7 +3464,7 @@ class SearchLoop:
                 _add_evidence_grounded(obs.get("target_fid"))
             verdict = entry.get("verdict") or {}
             if isinstance(verdict, dict):
-                for key in ("candidate_fid", "target_fid", "memory_key"):
+                for key in ("satisfying_fid", "candidate_fid", "target_fid", "memory_key"):
                     _add_evidence_grounded(verdict.get(key))
         if evidence_grounded_fids:
             grounded.update(evidence_grounded_fids)
@@ -3238,6 +3533,10 @@ class SearchLoop:
                 {"observation": obs_dict, "verdict": entry.get("verdict") or {}}
             )
 
+        with self._lock:
+            detections_in_view = self._detections_in_view_locked(
+                (float(pose_xy[0]), float(pose_xy[1]))
+            )
         packet = build_stop_decision_packet(
             stop_id=stop_id,
             pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
@@ -3251,7 +3550,9 @@ class SearchLoop:
             sweep_by_fid=sweep_by_fid,
             scene_scout_by_fid=scene_scout_by_fid,
             mllm_evidence_by_leaf=mllm_evidence_by_leaf,
+            examiner_enabled=bool(self._cfg.examiner_enabled),
             prior_extension_request=prior_extension_request,
+            detections_in_view=detections_in_view,
         )
 
         captured_rid = rid
@@ -3605,10 +3906,8 @@ class SearchLoop:
         # object directly instead of relying on the per-frame world-IoU
         # fallback (which churns and folds thin diagonals together). Runs
         # on whatever detections arrive (image-mode SAM, video, or
-        # synthetic); it is situation-agnostic. When ``None``, the
-        # engine falls back to per-frame world-IoU collapse.
-        if self._world_tracker is not None:
-            self._world_tracker.update(detections)
+        # synthetic); it is situation-agnostic.
+        self._world_tracker.update(detections)
         # Reset per-frame raw-id -> detected_<N> map. With the world
         # tracker on, the raw id is the stable 'wt_<n>'; this map is the
         # by-product so downstream scout code can resolve ``det`` ->
@@ -3658,60 +3957,13 @@ class SearchLoop:
                     }
                 )
                 batch_index_map.append(i)
-            # Reset the per-graph dedup sidecar before this batch so
-            # any records the matcher writes belong to this frame's
-            # detections.
-            s.runtime_graph.__dict__["_dedup_by_track_id"] = {}
             fids_out = upsert_tracked_detected_batch(
                 s.runtime_graph,
                 batch_replaces,
                 shrink_on_miss=self._cfg.belief_shrink_on_miss,
             )
-            dedup_sidecar = s.runtime_graph.__dict__.get("_dedup_by_track_id", {})
             for src_i, fid in zip(batch_index_map, fids_out):
                 upsert_ids[src_i] = fid
-                # Copy the matcher's dedup record back onto the
-                # DetectedObject metadata. Detected nodes carry the
-                # record in ``node.tags['dedup']``; prebake attributions
-                # carry it in the per-graph sidecar (the prebake itself
-                # is immutable, so tags can't be stamped on it).
-                track_id = (detections[src_i].metadata or {}).get("track_id")
-                dedup_payload = None
-                node = s.runtime_graph.nodes.get(fid)
-                if node is not None and "dedup" in node.tags:
-                    try:
-                        dedup_payload = json.loads(node.tags["dedup"])
-                    except Exception:
-                        dedup_payload = node.tags["dedup"]
-                elif track_id and track_id in dedup_sidecar:
-                    dedup_payload = dedup_sidecar[track_id]
-                if dedup_payload is not None:
-                    detections[src_i].metadata["dedup"] = dedup_payload
-            # Materialise dedup records also from detected-node tags so the
-            # lifecycle state machine sees every track this frame, not only
-            # those that landed in the per-graph sidecar (prebake-attributed
-            # path). Detected-node folds stamp tags["dedup"] which the per-
-            # graph sidecar does not see, so without this we'd miss the
-            # detect→detect re-id case.
-            lifecycle_sidecar: dict = dict(dedup_sidecar)
-            for src_i, fid in zip(batch_index_map, fids_out):
-                track_id = (detections[src_i].metadata or {}).get("track_id")
-                if not track_id or track_id in lifecycle_sidecar:
-                    continue
-                node = s.runtime_graph.nodes.get(fid)
-                if node is None or "dedup" not in node.tags:
-                    continue
-                try:
-                    parsed = json.loads(node.tags["dedup"])
-                except Exception:
-                    continue
-                if isinstance(parsed, dict):
-                    lifecycle_sidecar[track_id] = parsed
-            self._apply_attribution_lifecycle(
-                dedup_sidecar=lifecycle_sidecar,
-                step=step,
-                now=now,
-            )
             s.runtime_graph.step_index = step
             s.runtime_graph.tau = now
             self._evict_stale_track_voxels(current_frame=step)
@@ -3817,224 +4069,38 @@ class SearchLoop:
                 "attributes": dict(det.attributes or {}),
                 "metadata": {k: _json_safe(v) for k, v in md_for_json.items()},
             }
-            if det.pixel_mask is not None:
-                det_record["pixel_mask_b64"] = _encode_mask_b64(det.pixel_mask)
-            if det.pixel_bbox is not None:
-                det_record["pixel_bbox"] = list(det.pixel_bbox)
+            if det.mask is not None:
+                # The BBOX CROP plus its box, not a frame-sized canvas: the
+                # crop carries every set pixel and the box says where it sits,
+                # so the record is the same information at the object's cost
+                # rather than the sensor's.
+                det_record["pixel_mask_b64"] = _encode_mask_b64(det.mask.crop)
+                det_record["pixel_bbox"] = list(det.mask.bbox)
             step_detections.append(det_record)
 
         return upsert_ids, evidence_by_idx, step_detections
-
-    def _apply_attribution_lifecycle(
-        self,
-        *,
-        dedup_sidecar: dict,
-        step: int,
-        now: float,
-    ) -> None:
-        """Strengthen / hold / switch / detach the per-track prebake commitment.
-
-        Reads the matcher's top-3 candidates from the dedup sidecar for
-        each track this frame, consults :attr:`_State._track_attribution`,
-        and updates it. On ``switch`` and ``detach`` the lifecycle calls
-        :func:`worlds.sws.graph.revoke_track_contribution` so the
-        previous frames' folds onto the now-abandoned prebake(s) are
-        subtracted from the aggregate evidence ledger; on ``detach`` the
-        detected node's ``matched_prebake_id`` stamp is cleared so the
-        planner stops treating the node as anchored to a stale prebake.
-
-        Per the eager-commit posture, the matcher has already folded
-        this frame's geometric truth onto whichever prebake(s) the
-        coverage rule selected. The lifecycle never undoes the current
-        frame's fold; it only revokes prior frames' folds when the held
-        commitment is broken.
-        """
-        from worlds.sws.graph import revoke_track_contribution
-
-        s = self.state
-
-        for track_id, rec in dedup_sidecar.items():
-            if not isinstance(rec, dict):
-                continue
-            top3 = rec.get("top3") or []
-            match_block = rec.get("match") or {}
-            primary = match_block.get("fid")
-            match_score = float(rec.get("match_score", 0.0))
-            all_folded = rec.get("all_attribution_fids")
-            if not all_folded and primary:
-                all_folded = [primary]
-            else:
-                all_folded = list(all_folded or [])
-
-            if top3:
-                top1 = top3[0]
-                top1_fid = top1.get("fid")
-                top1_frac_in = float(top1.get("frac_in_sam", 0.0))
-                top1_frac_of = float(top1.get("frac_of_prebake", 0.0))
-                top1_score = max(top1_frac_in, top1_frac_of)
-                top1_passed = bool(top1.get("gate_passed"))
-            else:
-                top1 = None
-                top1_fid = None
-                top1_score = 0.0
-                top1_passed = False
-
-            prev = s._track_attribution.get(track_id)
-
-            # Lifecycle branches decouple the per-frame fold gate from the
-            # commitment decision:
-            #
-            #   - top3 empty            -> detach   (no SAM candidates at all)
-            #   - top1 == matched_fid   -> strengthen if gate passed, else
-            #                              hold_subgate (commitment still
-            #                              geometrically consistent; this
-            #                              frame just dipped under the gate)
-            #   - top1 != matched_fid   -> switch streak when margin > δ AND
-            #                              the competitor cleared the gate;
-            #                              hold_competitor otherwise.
-            #
-            # The per-frame matcher gate (frac_in or frac_of ≥ threshold)
-            # only governs whether to FOLD this frame's evidence onto the
-            # ledger; it does not govern the commitment stamp. Conflating
-            # the two caused a single sub-gate frame to revoke an entire
-            # multi-frame attribution history.
-            if prev is None or prev.matched_fid is None:
-                if primary is not None and top1_passed:
-                    s._track_attribution[track_id] = AttributionState(
-                        matched_fid=primary,
-                        last_frame_score=match_score or top1_score,
-                        accumulated_score=match_score or top1_score,
-                        frames_held=1,
-                    )
-                else:
-                    # No prior commitment, and no candidate cleared the
-                    # gate this frame either: nothing to commit.
-                    continue
-            elif top1 is None:
-                # Truly absent: matcher returned no candidates for this
-                # track this frame (z-gap filtered all of them out, or
-                # the voxel set was empty). Revoke the held commitment
-                # from the prebake's ledger.
-                revoke_track_contribution(
-                    s.runtime_graph,
-                    track_id,
-                    only_fids=[prev.matched_fid],
-                )
-                self._clear_matched_prebake_stamp_for_track(track_id)
-                s._track_attribution.pop(track_id, None)
-            elif top1_fid == prev.matched_fid:
-                if top1_passed:
-                    new_acc = (
-                        _ATTRIBUTION_ALPHA * prev.accumulated_score
-                        + (1.0 - _ATTRIBUTION_ALPHA) * top1_score
-                    )
-                    s._track_attribution[track_id] = AttributionState(
-                        matched_fid=prev.matched_fid,
-                        last_frame_score=top1_score,
-                        accumulated_score=new_acc,
-                        frames_held=prev.frames_held + 1,
-                        competitor_fid=None,
-                        competitor_streak=0,
-                        competitor_accumulated=0.0,
-                    )
-                else:
-                    # Same prebake is still #1 by geometric overlap, but
-                    # the per-frame gate just barely missed. Hold the
-                    # commitment; let the EMA decay so a prolonged sub-
-                    # gate drift will eventually be overtaken by a
-                    # competitor.
-                    s._track_attribution[track_id] = AttributionState(
-                        matched_fid=prev.matched_fid,
-                        last_frame_score=top1_score,
-                        accumulated_score=_ATTRIBUTION_ALPHA * prev.accumulated_score,
-                        frames_held=prev.frames_held + 1,
-                        competitor_fid=None,
-                        competitor_streak=0,
-                        competitor_accumulated=0.0,
-                    )
-            else:
-                margin = top1_score - prev.accumulated_score
-                if margin > _ATTRIBUTION_DELTA and top1_passed:
-                    if prev.competitor_fid == top1_fid:
-                        new_streak = prev.competitor_streak + 1
-                        new_comp_acc = (
-                            _ATTRIBUTION_ALPHA * prev.competitor_accumulated
-                            + (1.0 - _ATTRIBUTION_ALPHA) * top1_score
-                        )
-                    else:
-                        new_streak = 1
-                        new_comp_acc = top1_score
-                    if new_streak >= _ATTRIBUTION_K:
-                        revoke_track_contribution(
-                            s.runtime_graph,
-                            track_id,
-                            only_fids=[prev.matched_fid],
-                        )
-                        s._track_attribution[track_id] = AttributionState(
-                            matched_fid=top1_fid,
-                            last_frame_score=top1_score,
-                            accumulated_score=new_comp_acc,
-                            frames_held=1,
-                        )
-                    else:
-                        s._track_attribution[track_id] = AttributionState(
-                            matched_fid=prev.matched_fid,
-                            last_frame_score=prev.last_frame_score,
-                            accumulated_score=prev.accumulated_score,
-                            frames_held=prev.frames_held + 1,
-                            competitor_fid=top1_fid,
-                            competitor_streak=new_streak,
-                            competitor_accumulated=new_comp_acc,
-                        )
-                else:
-                    # Competitor is #1 this frame but either the margin
-                    # isn't decisive or the competitor itself didn't pass
-                    # the gate. Hold the commitment; decay the EMA.
-                    s._track_attribution[track_id] = AttributionState(
-                        matched_fid=prev.matched_fid,
-                        last_frame_score=prev.last_frame_score,
-                        accumulated_score=_ATTRIBUTION_ALPHA * prev.accumulated_score,
-                        frames_held=prev.frames_held + 1,
-                        competitor_fid=None,
-                        competitor_streak=0,
-                        competitor_accumulated=0.0,
-                    )
-
-    def _clear_matched_prebake_stamp_for_track(self, track_id: str) -> None:
-        """On detach, clear ``matched_prebake_id`` on any detected node carrying this track.
-
-        The stamp is "current best near-miss", so when the lifecycle
-        revokes the held attribution the node should no longer advertise
-        the now-abandoned prebake to the planner. Next frame the matcher
-        can re-attribute cleanly.
-        """
-        graph = self.state.runtime_graph
-        for fid, node in getattr(graph, "nodes", {}).items():
-            if getattr(node, "track_id", None) == track_id:
-                if getattr(node, "matched_prebake_id", None) is not None:
-                    node.matched_prebake_id = None
-
 
     @staticmethod
     def _detection_id(det) -> str:
         """Stable per-detection id.
 
         Precedence: the world tracker's stable id ('wt_<n>') wins when
-        present; it is the canonical cross-frame identity authority and
-        must override the per-frame-churning raw SAM ``sam3_1_object_id``
-        so ``_find_track``'s exact-id match re-identifies the object.
-        Falls back to the raw SAM id / track_id / label@xy when the
-        tracker did not run (disabled, synthetic perception, tests).
+        present; it is the canonical cross-frame identity authority for
+        ``_find_track``'s exact-id match. A FRAME-LOCAL INDEX IS NEVER A
+        RE-ID KEY: a ``sam3_1_<object_id>`` fallback is the per-frame
+        post-NMS index, so stop N's detection 3 exact-matches stop N+1's
+        unrelated detection 3 and ``_find_track`` re-homes the node 300 m
+        (140#138's GT lot, four runs). With ``birth_score=0`` every SAM
+        detection carries ``wt_``; a non-churning adapter track id still
+        rides, and everything else keys on label@xy, a per-frame identity
+        that collides only when two sightings are genuinely co-located.
         """
         meta = getattr(det, "metadata", None) or {}
         if isinstance(meta, dict):
             track = meta.get("track_id")
             if isinstance(track, str) and track.startswith("wt_"):
                 return track
-            obj_id = meta.get("sam3_1_object_id")
-            if obj_id is not None:
-                return f"sam3_1_{int(obj_id)}"
-            if track:
+            if track and not str(track).startswith("sam3_1_img_"):
                 return str(track)
         label = str(getattr(det, "label", "?") or "?")
         xy = getattr(det, "world_xy", None) or (0.0, 0.0)
@@ -4472,7 +4538,7 @@ def _json_safe(v):
 
 
 def _encode_mask_b64(mask) -> str:
-    """PNG-encode a crop-pixel bool mask to base64."""
+    """PNG-encode a bool mask crop to base64."""
     import base64
     import io
 

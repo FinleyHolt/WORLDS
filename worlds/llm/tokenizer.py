@@ -21,7 +21,7 @@ except Exception:  # noqa: BLE001 (transformers absent or import-incompatible)
 log = logging.getLogger(__name__)
 
 # Maps the served model alias to its Hugging Face tokenizer repo. Override at
-# call time via ``WORLDS_TOKENIZER_NAME``.
+# call time via ``SEARCH_COMPACT_TOKENIZER_NAME``.
 _MODEL_TO_HF_TOKENIZER: dict[str, str] = {
     "qwen36-35b-a3b": "Qwen/Qwen3.6-35B-A3B",
     "qwen/qwen3.6-35b-a3b": "Qwen/Qwen3.6-35B-A3B",
@@ -33,7 +33,7 @@ _TOKENIZER_LOAD_FAILURES: set[str] = set()
 
 def _hf_tokenizer_name(model: str) -> str:
     """Resolve the HF tokenizer repo: env override > mapping > ``model``."""
-    env = os.environ.get("WORLDS_TOKENIZER_NAME", "").strip()
+    env = os.environ.get("SEARCH_COMPACT_TOKENIZER_NAME", "").strip()
     if env:
         return env
     return _MODEL_TO_HF_TOKENIZER.get(model.lower(), model)
@@ -59,7 +59,7 @@ def _tokenizer(model: str):
         _TOKENIZER_LOAD_FAILURES.add(hf_name)
         log.warning(
             "tokenizer load failed for %r: %s; compaction skipped "
-            "(identity passthrough). Set WORLDS_TOKENIZER_NAME to override.",
+            "(identity passthrough). Set SEARCH_COMPACT_TOKENIZER_NAME to override.",
             hf_name, exc,
         )
         return None

@@ -4,8 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "worlds"
-version = "0.1.0"
-description = "WORLDS: Structured World-State Reasoning for Agentic Robotic Search — CityNav benchmark"
+version = "1.0.0"
+description = "WORLDS: Structured World-State Reasoning for Agentic Robotic Search"
+readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26",
@@ -22,20 +24,31 @@ dependencies = [
     "urllib3>=2.0",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
-    "ortools==9.11.4210",
+    # A range, not a pin: the CP-SAT worker-thread crash an exact pin once
+    # guarded is mitigated by num_search_workers=1 in
+    # worlds/perception/viewpoint/planner.py -- keep that line, it is the
+    # actual guard.
+    "ortools>=9.11",
     "tqdm>=4.65",
 ]
 
 [project.optional-dependencies]
 # Accurate transcript-compaction token counts. Without it, compaction is
 # skipped (identity passthrough) — a minor effect at CityNav transcript sizes.
-tokenizer = ["transformers>=4.38"]
-# GPU acceleration for the world-state mask ops. CPU numpy is the default
-# fallback, so this is optional even for the full runtime-perception run.
+tokenizer = ["transformers>=4.38", "jinja2"]
+# The twin over a recorded sortie: its frames are posed in WGS84 through the bake's georef.
+flight = ["pyproj>=3.6"]
+# GPU acceleration for the world-state mask ops on the box that BAKES. Bench
+# workers are CPU-only: the mask ops import cupy lazily, and a bench host runs
+# episodes with no GPU visible.
 gpu = ["cupy-cuda12x>=13.0"]
 
 [project.scripts]
 worlds-bench = "worlds.bench.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["worlds*"]
+# worlds (the method), benchmarks (the CityNav and flight harnesses and their
+# readers), baselines (the adapted comparison policies). serving/ runs in its
+# own GPU env and is never pip-installed; the repo root is the only sys.path
+# root.
+include = ["worlds*", "benchmarks*", "baselines*"]
