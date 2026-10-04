@@ -1,21 +1,32 @@
 cff-version: 1.2.0
 message: >-
-  If you use this software, please cite it using the metadata below,
-  and cite the CityNav benchmark it evaluates on (see references).
+  If you use this software, please cite the paper below and the CityNav
+  benchmark it evaluates on.
 title: "WORLDS: Structured World-State Reasoning for Agentic Robotic Search"
 type: software
-authors:
-  - family-names: Holt
-    given-names: Finley
-    email: frholt@stanford.edu
+license: MIT
 repository-code: "https://github.com/FinleyHolt/WORLDS"
-abstract: >-
-  A reproduction harness for the CityNav language-goal aerial navigation
-  benchmark: a team of LLM reasoners grounds an instruction against a
-  Structured World State (OpenStreetMap priors updated by SAM 3
-  runtime perception), synthesizes one sensing tour, grades each view
-  with a multimodal Examiner, and commits the target with a Judge.
-  Reproduces 45.28% SR on test_unseen (all 5,311 episodes).
+authors: &authors
+  - family-names: Holt
+    given-names: Finley R.
+  - family-names: Pabon
+    given-names: Luis A.
+  - family-names: Alora
+    given-names: John Irvin
+  - family-names: Frey
+    given-names: Jonas
+  - family-names: Pavone
+    given-names: Marco
+preferred-citation:
+  type: article
+  title: "Structured World-State Reasoning for Agentic Robotic Search"
+  authors: *authors
+  year: 2026
+  journal: "arXiv preprint"
+  identifiers:
+    - type: other
+      value: "arXiv:2609.23841"
+  url: "https://arxiv.org/abs/2609.23841"
 references:
   - type: article
     title: "CityNav: Language-Goal Aerial Navigation Dataset with Geographic Information"
