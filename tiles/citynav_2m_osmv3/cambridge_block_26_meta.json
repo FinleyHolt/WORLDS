@@ -1,0 +1,187 @@
+{
+  "block": "cambridge_block_26",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 1600.0,
+    "y_min": 799.9999999999999,
+    "x_max": 2000.1,
+    "y_max": 1200.1
+  },
+  "map_name": "cambridge_block_26",
+  "n_objects": 441,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 175,
+    "unnamed_kept": 266,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 209,
+        "node": 80,
+        "way": 152
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 169,
+        "surface=asphalt": 71,
+        "building=house": 58,
+        "highway=footway": 58,
+        "addr_street=Burleigh Street": 44,
+        "lit=yes": 44,
+        "building=yes": 43,
+        "addr_country=GB": 39,
+        "maxspeed=20 mph": 35,
+        "highway=residential": 33,
+        "source_tag=survey": 30,
+        "addr_street=East Road": 27,
+        "house=terraced": 26,
+        "addr_postcode=CB1 1DG": 25,
+        "building=apartments": 25
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 67,
+      "named_priors_total": 175,
+      "named_priors_off_raster": 24,
+      "named_off_raster_frac": 0.137,
+      "named_off_raster": [
+        [
+          "Vicarage Terrace",
+          61.9
+        ],
+        [
+          "East Road",
+          59.8
+        ],
+        [
+          "Petersfield",
+          58.0
+        ],
+        [
+          "Brandon Place",
+          47.8
+        ],
+        [
+          "New Street",
+          45.5
+        ],
+        [
+          "East Road",
+          39.4
+        ],
+        [
+          "Petworth Street",
+          37.3
+        ],
+        [
+          "Norfolk Street",
+          35.0
+        ],
+        [
+          "John Street",
+          34.6
+        ],
+        [
+          "Brunswick Nursery School",
+          29.8
+        ],
+        [
+          "Young Street",
+          17.8
+        ],
+        [
+          "Anglia Ruskin University -Faculty of Health, Social Care & Education",
+          17.4
+        ],
+        [
+          "Wellington House",
+          17.2
+        ],
+        [
+          "Cambridge Crown Court",
+          11.8
+        ],
+        [
+          "Bradmore Court",
+          11.3
+        ],
+        [
+          "Grafton Street",
+          11.3
+        ],
+        [
+          "Blossom Street",
+          10.0
+        ],
+        [
+          "Music Therapy Centre, Anglia Ruskin University (ARU)",
+          9.6
+        ],
+        [
+          "Cambridge Working Mens Club",
+          9.3
+        ],
+        [
+          "Blossom Street",
+          8.0
+        ],
+        [
+          "Primark",
+          2.7
+        ],
+        [
+          "St Matthew",
+          2.6
+        ],
+        [
+          "Science Centre",
+          2.0
+        ],
+        [
+          "St Matthew's Street",
+          0.7
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:37+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

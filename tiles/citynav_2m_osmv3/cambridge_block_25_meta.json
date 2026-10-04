@@ -1,0 +1,147 @@
+{
+  "block": "cambridge_block_25",
+  "grid_shape": [
+    144,
+    109
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 1600.0,
+    "y_min": 512.453125,
+    "x_max": 1817.3,
+    "y_max": 800.053125
+  },
+  "map_name": "cambridge_block_25",
+  "n_objects": 56,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 33,
+    "unnamed_kept": 23,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 31,
+        "node": 5,
+        "way": 20
+      },
+      "top_tags": {
+        "surface=asphalt": 10,
+        "addr_city=Cambridge": 9,
+        "lit=yes": 7,
+        "building=yes": 6,
+        "highway=footway": 6,
+        "highway=service": 6,
+        "operator=Anglia Ruskin University": 6,
+        "source_name=local knowledge": 6,
+        "building=terrace": 5,
+        "building=university": 5,
+        "highway=residential": 5,
+        "maxspeed=20 mph": 5,
+        "operator=Gonville & Caius College (University of Cambridge)": 5,
+        "operator=Hughes Hall (University of Cambridge)": 5,
+        "ref_university_of_cambridge=yes": 5
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 110,
+      "named_priors_total": 33,
+      "named_priors_off_raster": 14,
+      "named_off_raster_frac": 0.424,
+      "named_off_raster": [
+        [
+          "Fenner's Cricket Ground",
+          83.0
+        ],
+        [
+          "Hughes Hall",
+          62.7
+        ],
+        [
+          "Donkey's Common",
+          41.6
+        ],
+        [
+          "Mill Road",
+          30.1
+        ],
+        [
+          "Fenners Building (Hughes Hall)",
+          28.6
+        ],
+        [
+          "Bradmore Street",
+          25.0
+        ],
+        [
+          "Mumford Building",
+          11.1
+        ],
+        [
+          "Anglia Ruskin University (Cambridge Campus)",
+          10.8
+        ],
+        [
+          "Wollaston Road",
+          10.0
+        ],
+        [
+          "Willis Road",
+          6.3
+        ],
+        [
+          "Collier Road",
+          6.0
+        ],
+        [
+          "Hughes Hall",
+          6.0
+        ],
+        [
+          "Wollaston Lodge 1",
+          4.0
+        ],
+        [
+          "Fin Boys",
+          2.0
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:36+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

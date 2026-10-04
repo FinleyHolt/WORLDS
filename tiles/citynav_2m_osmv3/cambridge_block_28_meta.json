@@ -1,0 +1,147 @@
+{
+  "block": "cambridge_block_28",
+  "grid_shape": [
+    159,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 1600.0,
+    "y_min": 1600.0,
+    "x_max": 2000.1,
+    "y_max": 1918.1
+  },
+  "map_name": "cambridge_block_28",
+  "n_objects": 288,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 45,
+    "unnamed_kept": 243,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 213,
+        "node": 2,
+        "way": 73
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 162,
+        "building=yes": 95,
+        "building=house": 64,
+        "addr_street=Acrefield Drive": 47,
+        "roof_levels=1": 44,
+        "surface=asphalt": 44,
+        "addr_street=Belvoir Road": 35,
+        "addr_street=Manhattan Drive": 32,
+        "addr_postcode=CB4 1JL": 29,
+        "addr_postcode=CB4 1JW": 28,
+        "building_levels=2": 28,
+        "source_name=local knowledge": 26,
+        "highway=service": 21,
+        "addr_postcode=CB4 1JH": 18,
+        "building=garage": 18
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 144,
+      "named_priors_total": 45,
+      "named_priors_off_raster": 14,
+      "named_off_raster_frac": 0.311,
+      "named_off_raster": [
+        [
+          "River Cam",
+          1296.0
+        ],
+        [
+          "Riverside",
+          119.3
+        ],
+        [
+          "Aylestone Road",
+          106.2
+        ],
+        [
+          "Midsummer Common",
+          75.6
+        ],
+        [
+          "Beaulands Close",
+          62.0
+        ],
+        [
+          "Abbey Road",
+          59.0
+        ],
+        [
+          "Mariner's Way",
+          58.0
+        ],
+        [
+          "Capstan Close",
+          36.1
+        ],
+        [
+          "Bridgacre",
+          12.6
+        ],
+        [
+          "Woodvale Lodge",
+          8.9
+        ],
+        [
+          "Cutter Ferry Close",
+          6.3
+        ],
+        [
+          "Lovers Walk",
+          5.7
+        ],
+        [
+          "Walnut Tree Avenue",
+          4.4
+        ],
+        [
+          "Cutter Ferry Bridge",
+          3.0
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:40+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

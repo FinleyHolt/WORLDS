@@ -1,0 +1,159 @@
+{
+  "block": "cambridge_block_33",
+  "grid_shape": [
+    200,
+    76
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 2000.0,
+    "y_min": 1200.0,
+    "x_max": 2153.0,
+    "y_max": 1600.1
+  },
+  "map_name": "cambridge_block_33",
+  "n_objects": 213,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 65,
+    "unnamed_kept": 148,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 125,
+        "node": 24,
+        "way": 64
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 99,
+        "building=house": 69,
+        "roof_levels=1": 64,
+        "building_levels=2": 62,
+        "addr_country=GB": 58,
+        "surface=asphalt": 41,
+        "lit=yes": 30,
+        "addr_postcode=CB5 8HT": 26,
+        "addr_street=Priory Road": 26,
+        "addr_street=Beche Road": 23,
+        "house=terraced": 23,
+        "source_tag=aerials": 21,
+        "building=yes": 18,
+        "addr_street=Newmarket Road": 16,
+        "addr_postcode=CB5 8HX": 15
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 29,
+      "named_priors_total": 65,
+      "named_priors_off_raster": 17,
+      "named_off_raster_frac": 0.262,
+      "named_off_raster": [
+        [
+          "Sturton Street",
+          113.7
+        ],
+        [
+          "Harvest Way",
+          45.0
+        ],
+        [
+          "Newmarket Road",
+          35.9
+        ],
+        [
+          "Saint Matthew's Piece",
+          35.4
+        ],
+        [
+          "Beacon Rise",
+          26.9
+        ],
+        [
+          "Newmarket Road",
+          26.1
+        ],
+        [
+          "Abbey Road",
+          22.3
+        ],
+        [
+          "Mallory House",
+          11.4
+        ],
+        [
+          "Newmarket Road roundabout (subway ramp)",
+          8.7
+        ],
+        [
+          "Beche Road",
+          8.0
+        ],
+        [
+          "Newmarket Road roundabout (subway ramp)",
+          7.9
+        ],
+        [
+          "Newmarket Road (shared-use path)",
+          7.0
+        ],
+        [
+          "Newmarket Road roundabout (subway)",
+          6.5
+        ],
+        [
+          "York Street",
+          6.4
+        ],
+        [
+          "Newmarket Road",
+          5.2
+        ],
+        [
+          "Young Street",
+          3.5
+        ],
+        [
+          "Cambridge School of Visual and Performing Arts Dance Studio",
+          2.8
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:40+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

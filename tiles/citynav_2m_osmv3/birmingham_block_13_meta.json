@@ -1,0 +1,91 @@
+{
+  "block": "birmingham_block_13",
+  "grid_shape": [
+    31,
+    37
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 1200.0,
+    "y_min": 1200.0,
+    "x_max": 1273.7,
+    "y_max": 1261.7
+  },
+  "map_name": "birmingham_block_13",
+  "n_objects": 5,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 1,
+    "unnamed_kept": 4,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 2,
+        "way": 3
+      },
+      "top_tags": {
+        "highway=service": 3,
+        "access=private": 1,
+        "addr_city=Birmingham": 1,
+        "addr_postcode=B6 7UG": 1,
+        "addr_street=Holford Drive": 1,
+        "building=industrial": 1,
+        "building=yes": 1,
+        "level=0": 1,
+        "office=yes": 1,
+        "service=parking_aisle": 1,
+        "source_tag=OS_OpenData_StreetView": 1,
+        "surface=asphalt": 1
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 0,
+      "named_priors_total": 1,
+      "named_priors_off_raster": 1,
+      "named_off_raster_frac": 1.0,
+      "named_off_raster": [
+        [
+          "Timet",
+          41.4
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "birmingham_osm_local.geojson",
+    "osm_cache_sha256": "8668258ca545ef6035eb555874d02b197b4ee098ff012ab73e34e2f322e26083",
+    "fetched_at_utc": null,
+    "records": 3599,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "birmingham_georef.json",
+      "report_file": "birmingham_georef_report.json",
+      "passed": true,
+      "rotation_deg": 0.05124799318987881,
+      "scale": 1.000059388095343,
+      "acceptance_fraction_5m": 0.84,
+      "loo_residual_m": {
+        "median": 0.8898437697463035,
+        "p90": 1.6576350970732556,
+        "max": 2.1259352790762285
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:08+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

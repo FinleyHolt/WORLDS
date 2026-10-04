@@ -1,0 +1,179 @@
+{
+  "block": "cambridge_block_14",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 800.0,
+    "y_min": 799.9999999999999,
+    "x_max": 1200.1,
+    "y_max": 1200.1
+  },
+  "map_name": "cambridge_block_14",
+  "n_objects": 635,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 321,
+    "unnamed_kept": 314,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 189,
+        "node": 215,
+        "way": 231
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 188,
+        "access=private": 146,
+        "highway=footway": 133,
+        "addr_country=GB": 111,
+        "lit=yes": 73,
+        "level=0": 72,
+        "operator=Christ's College (University of Cambridge)": 66,
+        "operator=Emmanuel College (University of Cambridge)": 56,
+        "surface=asphalt": 50,
+        "building=university": 44,
+        "highway=steps": 43,
+        "addr_street=Grand Arcade": 42,
+        "addr_postcode=CB2 3BJ": 41,
+        "opening_hours_signed=no": 39,
+        "incline=up": 34
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 0,
+      "named_priors_total": 321,
+      "named_priors_off_raster": 22,
+      "named_off_raster_frac": 0.069,
+      "named_off_raster": [
+        [
+          "Sidney Sussex College (University of Cambridge)",
+          48.3
+        ],
+        [
+          "Victoria Street",
+          47.6
+        ],
+        [
+          "Saint Andrew's Street",
+          40.3
+        ],
+        [
+          "Market Street",
+          31.4
+        ],
+        [
+          "Zoology Building",
+          29.6
+        ],
+        [
+          "New Museums Site (University of Cambridge)",
+          22.0
+        ],
+        [
+          "Parker Street",
+          18.4
+        ],
+        [
+          "Chapman's Garden",
+          18.2
+        ],
+        [
+          "Market Passage",
+          18.0
+        ],
+        [
+          "Downing Street",
+          12.8
+        ],
+        [
+          "Corn Exchange Street",
+          9.3
+        ],
+        [
+          "Hobson Court",
+          8.6
+        ],
+        [
+          "Corn Exchange Street",
+          7.5
+        ],
+        [
+          "Cambridge University Catholic Chaplaincy, Chapel of St John Fisher",
+          6.4
+        ],
+        [
+          "New Court",
+          6.2
+        ],
+        [
+          "Old Library",
+          5.6
+        ],
+        [
+          "Sidney Street",
+          4.8
+        ],
+        [
+          "Fourth Court",
+          3.6
+        ],
+        [
+          "Joshua Taylor Building",
+          3.2
+        ],
+        [
+          "Holy Trinity",
+          3.1
+        ],
+        [
+          "Emmanuel College Library",
+          2.7
+        ],
+        [
+          "Malcolm Bowie Bathing Pool",
+          1.7
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:30+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

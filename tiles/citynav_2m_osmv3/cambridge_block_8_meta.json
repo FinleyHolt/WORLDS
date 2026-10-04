@@ -1,0 +1,211 @@
+{
+  "block": "cambridge_block_8",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 400.0,
+    "y_min": 799.9999999999999,
+    "x_max": 800.1,
+    "y_max": 1200.1
+  },
+  "map_name": "cambridge_block_8",
+  "n_objects": 950,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 371,
+    "unnamed_kept": 579,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 426,
+        "node": 191,
+        "way": 333
+      },
+      "top_tags": {
+        "access=private": 312,
+        "addr_city=Cambridge": 265,
+        "highway=footway": 182,
+        "building=university": 107,
+        "incline=up": 105,
+        "highway=steps": 102,
+        "building=retail": 85,
+        "source_tag=survey": 75,
+        "area=yes": 71,
+        "lit=yes": 68,
+        "addr_country=GB": 67,
+        "highway=pedestrian": 61,
+        "tunnel=yes": 55,
+        "addr_street=Trinity Street": 52,
+        "landuse=grass": 51
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 0,
+      "named_priors_total": 371,
+      "named_priors_off_raster": 30,
+      "named_off_raster_frac": 0.081,
+      "named_off_raster": [
+        [
+          "St Catharine's College (University of Cambridge)",
+          70.4
+        ],
+        [
+          "Sidney Sussex College (University of Cambridge)",
+          52.3
+        ],
+        [
+          "Trumpington Street",
+          46.7
+        ],
+        [
+          "Corpus Christi College (University of Cambridge)",
+          42.9
+        ],
+        [
+          "Lion Yard",
+          38.7
+        ],
+        [
+          "Clare College (University of Cambridge)",
+          36.4
+        ],
+        [
+          "Free School Lane",
+          35.1
+        ],
+        [
+          "Sidney Street",
+          33.0
+        ],
+        [
+          "Blue Boar I to N",
+          17.4
+        ],
+        [
+          "Boots",
+          17.1
+        ],
+        [
+          "McGrath Centre",
+          15.7
+        ],
+        [
+          "Master's Lodge",
+          14.4
+        ],
+        [
+          "New Museums Site (University of Cambridge)",
+          13.5
+        ],
+        [
+          "Provost's Garden",
+          12.2
+        ],
+        [
+          "The Avenue",
+          10.4
+        ],
+        [
+          "Petty Cury",
+          10.1
+        ],
+        [
+          "Old Cavendish Laboratory",
+          9.2
+        ],
+        [
+          "Nevile's Court F, G, H, I, K, L and M",
+          9.1
+        ],
+        [
+          "Brewhouse Lawn",
+          8.9
+        ],
+        [
+          "Bodley's",
+          8.0
+        ],
+        [
+          "Scholars' Lawn",
+          6.3
+        ],
+        [
+          "Thornton Building",
+          6.1
+        ],
+        [
+          "Wolfson Building",
+          5.7
+        ],
+        [
+          "Montagu House",
+          5.6
+        ],
+        [
+          "Webb's Building",
+          5.6
+        ],
+        [
+          "Provost's Lodge",
+          3.1
+        ],
+        [
+          "The Cloisters",
+          2.8
+        ],
+        [
+          "Corn Exchange Street",
+          2.2
+        ],
+        [
+          "Master's Garden",
+          2.2
+        ],
+        [
+          "David Attenborough Building",
+          0.5
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:20+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

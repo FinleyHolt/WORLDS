@@ -1,0 +1,203 @@
+{
+  "block": "cambridge_block_13",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 800.0,
+    "y_min": 400.0,
+    "x_max": 1200.1,
+    "y_max": 800.1
+  },
+  "n_objects": 567,
+  "map_name": "cambridge_block_13",
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 198,
+    "unnamed_kept": 369,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 235,
+        "node": 68,
+        "way": 264
+      },
+      "top_tags": {
+        "access=private": 213,
+        "addr_city=Cambridge": 117,
+        "highway=footway": 110,
+        "incline=up": 91,
+        "operator=University of Cambridge": 91,
+        "building=university": 82,
+        "highway=steps": 78,
+        "source_tag=laser measure ground survey": 51,
+        "surface=asphalt": 49,
+        "highway=service": 45,
+        "addr_country=GB": 38,
+        "building=yes": 38,
+        "operator=Downing College (University of Cambridge)": 33,
+        "landuse=grass": 32,
+        "operator=Pembroke College (University of Cambridge)": 31
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 0,
+      "named_priors_total": 198,
+      "named_priors_off_raster": 28,
+      "named_off_raster_frac": 0.141,
+      "named_off_raster": [
+        [
+          "Parker's Piece",
+          144.6
+        ],
+        [
+          "Fellows' Garden",
+          69.1
+        ],
+        [
+          "Pembroke Street",
+          59.3
+        ],
+        [
+          "Old Addenbrooke's Site (University of Cambridge)",
+          44.7
+        ],
+        [
+          "Tennis Court Road",
+          43.9
+        ],
+        [
+          "Emmanuel College (University of Cambridge)",
+          36.2
+        ],
+        [
+          "Pembroke College (University of Cambridge)",
+          31.6
+        ],
+        [
+          "John Lewis",
+          30.2
+        ],
+        [
+          "Regent Terrace",
+          30.2
+        ],
+        [
+          "Ridley's Walk",
+          27.9
+        ],
+        [
+          "Fitzwilliam Museum",
+          21.9
+        ],
+        [
+          "New Museums Site (University of Cambridge)",
+          17.4
+        ],
+        [
+          "Westmorland Building",
+          17.3
+        ],
+        [
+          "Regent Street",
+          15.5
+        ],
+        [
+          "Park Terrace",
+          13.6
+        ],
+        [
+          "The Paddock",
+          13.2
+        ],
+        [
+          "Trumpington Street",
+          12.8
+        ],
+        [
+          "Peterhouse Car Park",
+          12.7
+        ],
+        [
+          "Old Court",
+          11.0
+        ],
+        [
+          "David Attenborough Building",
+          10.1
+        ],
+        [
+          "Fitzwilliam Museum",
+          9.4
+        ],
+        [
+          "Tunwell's Court",
+          7.5
+        ],
+        [
+          "St Tibb's Row",
+          7.4
+        ],
+        [
+          "New Court",
+          5.4
+        ],
+        [
+          "Hilton Cambridge City Centre",
+          5.0
+        ],
+        [
+          "Hobbs Pavilion",
+          3.9
+        ],
+        [
+          "Fellows' Garden",
+          2.2
+        ],
+        [
+          "Cambridge Tap",
+          1.5
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:29+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

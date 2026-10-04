@@ -1,0 +1,143 @@
+{
+  "block": "cambridge_block_10",
+  "grid_shape": [
+    207,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 400.0,
+    "y_min": 1600.0,
+    "x_max": 800.1,
+    "y_max": 2013.6
+  },
+  "map_name": "cambridge_block_10",
+  "n_objects": 325,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 62,
+    "unnamed_kept": 263,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 173,
+        "node": 12,
+        "way": 140
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 102,
+        "access=private": 72,
+        "building=house": 60,
+        "highway=footway": 56,
+        "building_levels=2": 43,
+        "operator=Clare College (University of Cambridge)": 42,
+        "surface=asphalt": 40,
+        "operator=Magdalene College (University of Cambridge)": 39,
+        "source_tag=Bing": 39,
+        "roof_levels=1": 37,
+        "highway=steps": 34,
+        "incline=up": 34,
+        "building=university": 27,
+        "addr_street=Alpha Road": 26,
+        "lit=yes": 25
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 70,
+      "named_priors_total": 62,
+      "named_priors_off_raster": 13,
+      "named_off_raster_frac": 0.21,
+      "named_off_raster": [
+        [
+          "River Cam",
+          395.0
+        ],
+        [
+          "Jesus Green",
+          149.2
+        ],
+        [
+          "Northampton Street",
+          98.3
+        ],
+        [
+          "Chesterton Road",
+          50.4
+        ],
+        [
+          "Magdalene Street",
+          46.6
+        ],
+        [
+          "Magrath Avenue",
+          26.0
+        ],
+        [
+          "Cambridge Castle",
+          22.5
+        ],
+        [
+          "Alpha Road",
+          22.4
+        ],
+        [
+          "Grasmere Gardens",
+          16.1
+        ],
+        [
+          "Kettle's Yard",
+          15.1
+        ],
+        [
+          "Hertford Street",
+          10.2
+        ],
+        [
+          "Castle House",
+          9.2
+        ],
+        [
+          "Magrath Avenue",
+          5.7
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:26+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

@@ -1,0 +1,199 @@
+{
+  "block": "cambridge_block_12",
+  "grid_shape": [
+    189,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 800.0,
+    "y_min": 22.40625,
+    "x_max": 1200.1,
+    "y_max": 400.00625
+  },
+  "map_name": "cambridge_block_12",
+  "n_objects": 353,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 112,
+    "unnamed_kept": 241,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 172,
+        "node": 29,
+        "way": 152
+      },
+      "top_tags": {
+        "access=private": 120,
+        "addr_city=Cambridge": 84,
+        "operator=University of Cambridge": 72,
+        "incline=up": 52,
+        "highway=steps": 46,
+        "highway=footway": 45,
+        "building=university": 37,
+        "highway=service": 30,
+        "addr_street=Trumpington Street": 28,
+        "surface=asphalt": 28,
+        "lit=yes": 27,
+        "source_tag=Bing": 27,
+        "building=house": 24,
+        "operator=Downing College (University of Cambridge)": 23,
+        "source_tag=survey,Bing": 23
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 38,
+      "named_priors_total": 112,
+      "named_priors_off_raster": 27,
+      "named_off_raster_frac": 0.241,
+      "named_off_raster": [
+        [
+          "The Leys School",
+          83.1
+        ],
+        [
+          "Peterhouse (University of Cambridge)",
+          68.6
+        ],
+        [
+          "Brookside",
+          53.9
+        ],
+        [
+          "Trumpington Street",
+          46.9
+        ],
+        [
+          "Union Road",
+          43.0
+        ],
+        [
+          "St Eligius Street",
+          40.5
+        ],
+        [
+          "Downing College (University of Cambridge)",
+          32.8
+        ],
+        [
+          "Stephen Perse Senior School",
+          32.2
+        ],
+        [
+          "Cambridge Judge Business School",
+          28.8
+        ],
+        [
+          "Brookside Lane",
+          26.9
+        ],
+        [
+          "Inglis A Building",
+          26.1
+        ],
+        [
+          "Fitzwilliam Museum",
+          21.6
+        ],
+        [
+          "Master's Garden",
+          20.4
+        ],
+        [
+          "Swimming Pool",
+          10.3
+        ],
+        [
+          "Chemistry of Health Building",
+          9.0
+        ],
+        [
+          "Offices",
+          8.3
+        ],
+        [
+          "Headmaster's House",
+          7.2
+        ],
+        [
+          "Inglis Building",
+          5.8
+        ],
+        [
+          "School House",
+          5.7
+        ],
+        [
+          "Fitzwilliam Museum",
+          5.6
+        ],
+        [
+          "Lensfield Road",
+          5.4
+        ],
+        [
+          "Trumpington Road",
+          5.2
+        ],
+        [
+          "Hobson's Brook",
+          4.0
+        ],
+        [
+          "Dining Hall",
+          2.9
+        ],
+        [
+          "Panton Street",
+          2.0
+        ],
+        [
+          "School House & Dining Hall",
+          2.0
+        ],
+        [
+          "Central Delivery Building",
+          1.6
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:27+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

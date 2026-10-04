@@ -1,0 +1,203 @@
+{
+  "block": "cambridge_block_7",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 400.0,
+    "y_min": 400.0,
+    "x_max": 800.1,
+    "y_max": 800.1
+  },
+  "map_name": "cambridge_block_7",
+  "n_objects": 709,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 212,
+    "unnamed_kept": 497,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 328,
+        "node": 51,
+        "way": 330
+      },
+      "top_tags": {
+        "access=private": 269,
+        "highway=footway": 188,
+        "building=university": 125,
+        "addr_city=Cambridge": 104,
+        "highway=steps": 73,
+        "operator=Pembroke College (University of Cambridge)": 71,
+        "incline=up": 68,
+        "operator=Peterhouse (University of Cambridge)": 62,
+        "surface=paving_stones": 61,
+        "operator=Queens' College (University of Cambridge)": 60,
+        "operator=St Catharine's College (University of Cambridge)": 60,
+        "operator=University of Cambridge": 56,
+        "lit=yes": 44,
+        "highway=service": 43,
+        "lit=no": 42
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 1,
+      "named_priors_total": 212,
+      "named_priors_off_raster": 28,
+      "named_off_raster_frac": 0.132,
+      "named_off_raster": [
+        [
+          "River Cam",
+          404.9
+        ],
+        [
+          "River Cam",
+          371.4
+        ],
+        [
+          "River Cam",
+          364.9
+        ],
+        [
+          "Sheep's Green and Coe Fen",
+          278.2
+        ],
+        [
+          "River Cam",
+          248.6
+        ],
+        [
+          "The Backs",
+          132.3
+        ],
+        [
+          "Coe Fen",
+          100.1
+        ],
+        [
+          "Sheep's Green",
+          92.1
+        ],
+        [
+          "King's College (University of Cambridge)",
+          67.0
+        ],
+        [
+          "The Grove",
+          60.0
+        ],
+        [
+          "Peterhouse (University of Cambridge)",
+          16.2
+        ],
+        [
+          "Cosin Court",
+          14.2
+        ],
+        [
+          "Keynes' Building",
+          14.0
+        ],
+        [
+          "Old Cavendish East Wing",
+          13.9
+        ],
+        [
+          "Newnham Grange",
+          13.0
+        ],
+        [
+          "Darwin College (University of Cambridge)",
+          10.7
+        ],
+        [
+          "Master's Garden",
+          10.3
+        ],
+        [
+          "David Attenborough Building",
+          10.2
+        ],
+        [
+          "Fisher Building (Queens' College)",
+          8.8
+        ],
+        [
+          "New Court Lawn",
+          8.8
+        ],
+        [
+          "The Bowling Green",
+          8.1
+        ],
+        [
+          "Fitzwilliam Museum",
+          7.5
+        ],
+        [
+          "Scott's Building",
+          7.0
+        ],
+        [
+          "Fitzwilliam Museum",
+          3.6
+        ],
+        [
+          "Fitzwilliam House",
+          2.4
+        ],
+        [
+          "Peterhouse Car Park",
+          2.0
+        ],
+        [
+          "Cosin Court (Peterhouse)",
+          1.9
+        ],
+        [
+          "The Avenue",
+          1.9
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:18+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}
