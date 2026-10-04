@@ -87,7 +87,7 @@ from pathlib import Path
 try:
     from dotenv import load_dotenv
 
-    load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 except ModuleNotFoundError:
     # python-dotenv is an optional convenience (serve wrappers / sbatch set
     # the env explicitly); a serving env that lacks it must still boot.
