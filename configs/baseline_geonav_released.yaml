@@ -38,7 +38,7 @@ rgb_upscale_px: 2016
 # at the stop's own heading (the paper-era crop). The POSE keeps its
 # heading either way.
 render_yaw: north_up
-llm_model: qwen36-35b-a3b
+llm_model: inkling-small
 ensemble:
   n_reasoners: 5
   n_launch: 5

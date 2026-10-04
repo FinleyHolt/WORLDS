@@ -40,7 +40,7 @@ rgb_upscale_px: 2016
 render_yaw: north_up
 # The bake's rows follow the georef's y, so the compass reads a larger row as north.
 rows_northward: true
-llm_model: qwen36-35b-a3b
+llm_model: inkling-small
 ensemble:
   n_reasoners: 5
   n_launch: 5
