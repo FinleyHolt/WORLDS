@@ -26,6 +26,8 @@ dependencies:
   - requests>=2.31
   - urllib3>=2
   - httpx>=0.27
+  - transformers>=4.38  # the served model's tokenizer, loaded at discovery
+  - jinja2
   - cupy>=13  # the bake's graph edges
   - pip
   - pip:

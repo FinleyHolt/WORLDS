@@ -30,12 +30,13 @@ dependencies = [
     # actual guard.
     "ortools>=9.11",
     "tqdm>=4.65",
+    # The served model's tokenizer: discovery loads it at startup and aborts
+    # without it (worlds/llm/endpoint_spec.py::_require_tokenizer).
+    "transformers>=4.38",
+    "jinja2",
 ]
 
 [project.optional-dependencies]
-# Accurate transcript-compaction token counts. Without it, compaction is
-# skipped (identity passthrough) — a minor effect at CityNav transcript sizes.
-tokenizer = ["transformers>=4.38", "jinja2"]
 # The twin over a recorded sortie: its frames are posed in WGS84 through the bake's georef.
 flight = ["pyproj>=3.6"]
 # GPU acceleration for the world-state mask ops on the box that BAKES. Bench

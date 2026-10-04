@@ -6,7 +6,7 @@ token budget, ``compact_transcript`` returns a shortened message list whose
 token count fits the budget. ``SEARCH_COMPACT_MODE`` picks how:
 
 ``summarize`` (the default, and the release's method)
-    One LLM-summary call against the same Qwen3.6 endpoint over the middle of
+    One LLM-summary call against the same reasoning endpoint over the middle of
     the transcript, assembling ``[head, summary, tail]``.
 
 ``deterministic``
@@ -76,9 +76,9 @@ Environment overrides (read at call time):
   ``SEARCH_COMPACT_ENABLE``              "1" / "0"; global on/off (default on)
   ``SEARCH_COMPACT_MODE``                "summarize" / "deterministic"
                                          (default "summarize")
-  ``SEARCH_COMPACT_TOKENIZER_NAME``      HF tokenizer name (default mapped from
-                                         the model alias; falls back to
-                                         "Qwen/Qwen3.6-35B-A3B")
+  ``SEARCH_COMPACT_TOKENIZER_NAME``      HF tokenizer name (default: the served
+                                         alias's model card,
+                                         ``worlds.llm.tokenizer``)
 
 Per-stage budget env vars (consumed by callers, not this module):
 
