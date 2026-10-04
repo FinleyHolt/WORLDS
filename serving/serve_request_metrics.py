@@ -1,34 +1,35 @@
-"""Per-request wait-vs-service instrumentation for the serial GPU
-server (SAM 3.1).
+"""Shared per-request wait-vs-service instrumentation for the serial
+GPU server (SAM 3.1).
 
-The server runs one GPU forward at a time behind a process-wide lock.
-The client-side per-call wall the bench logs (e.g. ``phase_a:
-sequential detect wall=``) conflates two things that imply opposite
-fixes:
+It runs one GPU forward at a time behind a process-wide lock. The client-side per-call wall the
+bench logs (e.g. ``phase_a round=N: pipelined detect wall=``) conflates two
+things that imply opposite fixes:
 
-* **wait**: time a request sat QUEUED between arrival (admission, or
+* **wait** — time a request sat QUEUED between arrival (admission, or
   handler entry where there is no admission gate) and acquiring the
   serial lock. Pure contention behind other lanes on a busy shared
   server. A replica on a free GPU drains this.
-* **service**: time the lock was held doing the real work. More
+* **service** — time the lock was held doing the real work. More
   replicas only cut this if you also add GPUs.
 
-It is pure measurement: it never changes inputs, outputs, or the
-lock's acquire/release pairing.
+This module is the single implementation of that split, used
+identically by both servers so the offline serve-metrics parser
+and ``report.py`` treat them uniformly. It is pure measurement: it never changes inputs,
+outputs, or the lock's acquire/release pairing.
 
 Usage (server side)::
 
-    from serving.sam.serve_request_metrics import (
+    from serving.serve_request_metrics import (
         RequestMetrics, ReqTimer, register_metrics_route,
     )
 
-    _rm = RequestMetrics("sam", ("segment", "segment_batch"),
+    _rm = RequestMetrics("sam", ("segment", "segment_batch", "detect"),
                           max_inflight=_MAX_INFLIGHT)
     register_metrics_route(app, _rm)
 
-    # With a FastAPI admission dependency: begin in the dependency (so
-    # wait captures the admission-semaphore wait too), end in its
-    # finally (exception-safe in_server bookkeeping):
+    # servers WITH a FastAPI admission dependency: begin in the
+    # dependency (so wait captures the admission-semaphore wait too),
+    # end in its finally (exception-safe in_server bookkeeping):
     def _admission():
         t = _rm.begin()
         if not _sem.acquire(timeout=...):
@@ -45,13 +46,13 @@ Usage (server side)::
         with _rm.section(_t, "segment", _state_lock):
             ... GPU forward ...
 
-    # Without an admission dependency: begin at handler entry, end in a
-    # finally:
-    @app.post("/endpoint")
-    def endpoint(req):
+    # servers WITHOUT an admission dependency: begin at handler
+    # entry, end in a finally:
+    @app.post("/op")
+    def op(req):
         _t = _rm.begin()
         try:
-            with _rm.section(_t, "endpoint", _lock):
+            with _rm.section(_t, "op", _serial_lock):
                 ... GPU work ...
         finally:
             _rm.end()
@@ -87,6 +88,10 @@ class RequestMetrics:
     ) -> None:
         self.service = service
         self._max_inflight = int(max_inflight)
+        # Boot marker: the cumulative counters reset with the process, and
+        # a t0/tN pair spanning a restart otherwise fabricates a verdict —
+        # the delta reader refuses pairs whose markers differ.
+        self._started_ts = time.time()
         self._lock = threading.Lock()
         self._m: dict[str, Any] = {
             "requests_total": 0,
@@ -167,6 +172,7 @@ class RequestMetrics:
         snap["wait_seconds_avg"] = wait_sum / served if served else 0.0
         snap["service_seconds_avg"] = service_sum / served if served else 0.0
         snap["max_inflight"] = self._max_inflight
+        snap["started_ts"] = self._started_ts
         snap["ts"] = time.time()
         return snap
 
@@ -205,7 +211,7 @@ class _Section:
 
     def __exit__(self, *exc: Any) -> None:
         # Returns None (falsy) so an exception in the body always
-        # propagates (never suppressed), matching a bare ``with lock``.
+        # propagates — never suppressed — matching a bare ``with lock``.
         try:
             svc = time.perf_counter() - self._t._t_lock
             m = self._rm._m
