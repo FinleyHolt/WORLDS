@@ -7,14 +7,21 @@ merge that keeps the graph live during a tour.
 
 Open first:
 - `model.py`: `ObjectGraph` / `MapObject` / `SpatialEdge` / `WorldState`.
-- `provenance.py`: the `PRIOR` / `PRIOR_CONFIRMED` / `RUNTIME` node tags.
-- `builder.py`: offline bake of the prior graph from `features.json`.
-- `runtime.py`: runtime-detection upsert (shares the mask-based edge-build path
-  with the bake).
+- `provenance.py`: the `PRIOR` / `PRIOR_CONFIRMED` / `RUNTIME` node states.
+  A detection is never folded into a prior node; it is its own node beside
+  the map object it sits on.
+- `builder.py`: the prior graph from a block's feature rows
+  (`build_object_graph`), with its contains / overlaps / adjacent edges.
+- `runtime.py`: runtime-detection upsert: a tracked detection matches its
+  earlier node or becomes a new `detected_<N>` node, and its edges come from
+  the same rule table as the bake's.
 
-Supporting: `io.py` (load / save / concat), `edge_ops.py` (spatial-relation
-rules), `classmap.py` (label ↔ class-code mapping), `mask_cache.py` /
-`mask_belief.py` (per-node mask sidecars and the belief raster).
+Supporting: `edge_ops.py` (the relation rule table the bake and the upsert
+share), `io.py` (the binary graph format: `_graph.npz` edge columns plus
+`_nodes.json`), `cell_index.py` (sparse footprint cells), `mask_cache.py`
+(the footprint stack edges are computed against), `mask_belief.py` (the
+per-voxel belief over a tracked detection's footprint), `classmap.py`
+(voxel-set helpers for the track matcher).
 
 Paper anchor: the Structured World State (SWS) graph; every node carries
 `provenance`.
