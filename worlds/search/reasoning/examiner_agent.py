@@ -445,10 +445,6 @@ class ExaminerVerdict:
     n_tool_turns: int = 0
     tool_cache: dict = field(default_factory=dict)
 
-    def all_required_passed(self, required: list[str]) -> bool:
-        passed_set = set(self.predicates_passed)
-        return all(req in passed_set for req in required)
-
 
 def _render_attribute_votes(votes: dict[str, dict[str, int]]) -> str:
     if not votes:

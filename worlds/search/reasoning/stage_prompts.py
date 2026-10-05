@@ -1609,11 +1609,6 @@ SUBMIT_HIGH_LEVEL_SCORES_TOOL: dict = {
 }
 
 
-SUBMIT_HIGH_LEVEL_SCORES_SCHEMA: dict = SUBMIT_HIGH_LEVEL_SCORES_TOOL["function"][
-    "parameters"
-]
-
-
 SUBMIT_TOUR_PLAN_SCHEMA: dict = SUBMIT_TOUR_PLAN_TOOL["function"]["parameters"]
 
 
