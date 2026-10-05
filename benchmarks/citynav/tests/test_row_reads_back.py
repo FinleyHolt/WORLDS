@@ -9,6 +9,8 @@ a fake episode's record through ``record.write_attempt`` and asks
 
 from __future__ import annotations
 
+import json
+
 from benchmarks.citynav import episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis import run_report
@@ -113,7 +115,7 @@ def test_the_provisional_floor_is_never_scored(tmp_path):
     floor["status"] = episodes.STATUS_FLYING
     floor["provisional"] = True
     episodes.write_episode_json(workdir, floor)
-    assert _rows.is_provisional(episodes.read_episode_json(workdir))
+    assert _rows.is_provisional(json.loads((workdir / episodes.EPISODE_JSON).read_text()))
 
 
 def test_cost_totals_sum_only_the_rows_that_carry_a_token_record(tmp_path, capsys):

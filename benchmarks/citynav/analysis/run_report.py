@@ -1,4 +1,4 @@
-"""Canonical single-run / paired SR report for a multinode coord-root.
+"""Canonical single-run / paired SR report for a run root.
 
 ONE trustworthy view so analysis stops hand-rolling reads against the
 wrong nesting. The authoritative per-episode record is the ledger row's
@@ -95,25 +95,12 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _manifest(root: Path) -> dict:
-    """The run's receipt, searched shallowest-first.
-
-    Three depths, because three shapes emit one. A fleet root carries it
-    at the top; a lane/coord root nests it one down; a DIRECT run
-    (``run_benchmark`` invoked straight — the smoke gate, ``launch``, a
-    hand-run arm) writes it into its own ``<out>/<split>/<stamp>/`` dir,
-    two down. Shallowest wins, so a fleet root still answers with the
-    manifest describing the whole fleet rather than one shard's.
-    """
-    for p in (
-        root / "run_manifest.json",
-        *sorted(root.glob("*/run_manifest.json")),
-        *sorted(root.glob("*/*/run_manifest.json")),
-    ):
-        try:
-            return json.loads(p.read_text())
-        except (OSError, ValueError):
-            continue
-    return {}
+    """The run's receipt, ``<root>/run_manifest.json``; ``{}`` when the root
+    carries none."""
+    try:
+        return json.loads((root / "run_manifest.json").read_text())
+    except (OSError, ValueError):
+        return {}
 
 
 def _local_bake_dir(resolved: str | None) -> Path | None:
@@ -271,8 +258,8 @@ def cost_line(picked: dict) -> str:
 def cost_totals_line(picked: dict) -> str:
     """What the arm spent in total: summed worker wall and summed tokens.
 
-    WORKER time, not elapsed: a fleet flies many episodes at once across lanes
-    and workers, so no single clock reads this figure and it is never a
+    WORKER time, not elapsed: a run flies many episodes at once across
+    workers, so no single clock reads this figure and it is never a
     duration the study took. A row carrying no ``llm_usage`` is outside the
     token sums and its absence is counted, never read as zero.
     """

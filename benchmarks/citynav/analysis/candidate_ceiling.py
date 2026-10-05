@@ -79,15 +79,9 @@ def _place(tiles: Path, map_name: str, fid: str) -> tuple[float, float] | None:
 
 
 def _judge_path(root: Path, workdir: str) -> Path | None:
-    """The episode's commit decision, under the root or under a union's lanes."""
+    """The episode's commit decision under the run root."""
     direct = commit_decision_path(root / workdir)
-    if direct.is_file():
-        return direct
-    for lane in sorted(root.glob("lane*")):
-        p = commit_decision_path(lane / workdir)
-        if p.is_file():
-            return p
-    return None
+    return direct if direct.is_file() else None
 
 
 def _candidate_fids(jd: Path | None) -> set[str]:

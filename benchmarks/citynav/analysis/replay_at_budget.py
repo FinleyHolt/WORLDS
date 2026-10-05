@@ -67,28 +67,26 @@ class _State:
 def _episode_inputs(root: Path, workdir: str, row: dict) -> tuple[dict, tuple, float] | None:
     """The trajectory, start pose and start altitude for one episode.
 
-    Looks under the root and under a union's lanes. ``tour.json`` carries the
-    compiled start pose and cruise altitude, but a baseline fills the seam
-    without compiling a tour and writes none, so the start falls back to the
-    row's ``start_xy`` and the first leg's altitude. A fallback that guesses
-    wrong fails the self-check rather than shifting the number.
+    ``tour.json`` carries the compiled start pose and cruise altitude, but a
+    baseline fills the seam without compiling a tour and writes none, so the
+    start falls back to the row's ``start_xy`` and the first leg's altitude.
+    A fallback that guesses wrong fails the self-check rather than shifting
+    the number.
     """
-    for base in [root, *sorted(root.glob("lane*"))]:
-        tp = base / workdir / "run" / "compliant_trajectory.json"
-        if not tp.is_file():
-            continue
-        traj = json.loads(tp.read_text())
-        tour_p = base / workdir / "compile" / "turn_0000" / "tour.json"
-        tour = json.loads(tour_p.read_text()) if tour_p.is_file() else {}
-        start_xy = tour.get("start_xy") or row.get("start_xy")
-        alts = traj.get("tour_alts") or []
-        start_alt = tour.get("altitude_m")
-        if start_alt is None and alts:
-            start_alt = alts[0]
-        if start_xy is None or start_alt is None:
-            return None
-        return traj, tuple(start_xy), float(start_alt)
-    return None
+    tp = root / workdir / "run" / "compliant_trajectory.json"
+    if not tp.is_file():
+        return None
+    traj = json.loads(tp.read_text())
+    tour_p = root / workdir / "compile" / "turn_0000" / "tour.json"
+    tour = json.loads(tour_p.read_text()) if tour_p.is_file() else {}
+    start_xy = tour.get("start_xy") or row.get("start_xy")
+    alts = traj.get("tour_alts") or []
+    start_alt = tour.get("altitude_m")
+    if start_alt is None and alts:
+        start_alt = alts[0]
+    if start_xy is None or start_alt is None:
+        return None
+    return traj, tuple(start_xy), float(start_alt)
 
 
 def _refly(cfg, budget: int, traj: dict, start_xy, start_alt: float) -> tuple[int, _State]:

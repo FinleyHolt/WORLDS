@@ -88,9 +88,8 @@ def episode_id(row: dict, m: dict | None = None) -> str | None:
 def is_provisional(row: dict) -> bool:
     """True for the pre-flight floor the runner writes to ``episode.json``
     before takeoff -- a stand-in for an episode whose flight then dies, not
-    a result. It never lands in a ledger; the two readers of ``episode.json``
-    (the driver's landed-row read and the dashboard's pending stub) ask
-    this."""
+    a result. It never lands in a ledger; the pick and the done-set ask
+    this so one can never count as a result."""
     return row.get("status") == "flying"
 
 
@@ -147,10 +146,10 @@ def is_complete(row: dict, m: dict | None = None) -> bool:
 # The workdir every attempt is launched into: ``citynav_<YYYYmmdd>_
 # <HHMMSS>_<episode-slug>``, stamped at mkdir time by episode_workdir.
 #
-# Deliberately NARROWER than the dashboard's ``fleet_stamp``, which also
-# matches the RUN-root name ``citynav_<split>_<Y-m-d>_<H-M-S>``. A run
-# root is not an attempt: matching it would hand every row in a
-# standalone run the same stamp and collapse the ordering entirely.
+# Deliberately narrow: it never matches a RUN-root name such as
+# ``citynav_<split>_<Y-m-d>_<H-M-S>``. A run root is not an attempt:
+# matching it would hand every row in a run the same stamp and collapse
+# the ordering entirely.
 _ATTEMPT_STAMP_RE = re.compile(r"citynav_(\d{8}_\d{6})")
 
 
@@ -175,33 +174,11 @@ def attempt_stamp(row: dict) -> str:
 # Where the attempts are recorded
 # ---------------------------------------------------------------------------
 
-# Read order; the FIRST non-empty tier answers and tiers are never mixed
-# -- mixing would count one attempt twice, inflating both no_metrics and
-# the denominator.
-RESULT_TIERS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    # Lane fleets. Two writer layouts coexist and BOTH must match:
-    # ``lane<i>/`` -- note NO underscore -- and the APC-pinned
-    # ``lane_<n>/inst<i>/``.
-    ("lanes", (f"lane*/{EPISODES_JSONL}", f"lane*/inst*/{EPISODES_JSONL}")),
-    # The run's own ledger: one row per attempt, carrying status / workdir
-    # / oom_retries. Archived --loop passes are ``episodes.jsonl.pass<N>.
-    # <ts>``, which the exact name excludes.
-    ("ledger", (EPISODES_JSONL,)),
-)
-
-
 def result_files(root: Path) -> tuple[list[Path], str]:
-    """(files, tier name) for a run root -- the canonical read order."""
-    for tier, patterns in RESULT_TIERS:
-        found: set[Path] = set()
-        for pattern in patterns:
-            try:
-                found.update(root.glob(pattern))
-            except OSError:
-                continue
-        if found:
-            return sorted(found), tier
-    return [], "none"
+    """(files, tier name) for a run root: the run's own ledger, one row per
+    attempt, carrying status / workdir / oom_retries."""
+    ledger = root / EPISODES_JSONL
+    return ([ledger], "ledger") if ledger.is_file() else ([], "none")
 
 
 # ---------------------------------------------------------------------------

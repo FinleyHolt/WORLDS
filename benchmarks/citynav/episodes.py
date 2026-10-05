@@ -82,13 +82,6 @@ def write_episode_json(episode_dir: Path, row: dict) -> None:
     _atomic_write_json(Path(episode_dir) / EPISODE_JSON, strict(row))
 
 
-def read_episode_json(episode_dir: Path) -> dict | None:
-    try:
-        return json.loads((Path(episode_dir) / EPISODE_JSON).read_text())
-    except (OSError, ValueError):
-        return None
-
-
 def select_shard(indexed: list, *, seed: int, offset: int, limit: int) -> list:
     """The episode subset one shard flies, from ``list(enumerate(split_rows))``.
 
