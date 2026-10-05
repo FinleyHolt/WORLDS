@@ -3,19 +3,19 @@
     <run>/episodes.jsonl                    one line per ATTEMPT, appended by the
                                             run-root OWNER (the batch loop, the
                                             flight harness) when the attempt lands
-    <run>/[w<id>/]<episode>/episode.json    the runner's row for that attempt,
-                                            overwritten atomically as it moves
+    <run>/citynav_<stamp>_<episode>/        the attempt's directory; its
+        episode.json                        runner's row, overwritten atomically
+                                            as it moves
 
 ``episode.json`` holds what the runner knows: ``status`` is ``flying`` from
 the moment the directory opens (the pre-flight floor carries ``provisional:
-true``) until the attempt lands as ``ok``, ``crashed`` (the method raised:
-a scored zero carrying its ``error`` and ``traceback``) or ``infra``. A
-ledger row is that
-row plus what only the owner knows -- ``workdir`` relative to the ledger's
-directory, ``worker_id``, ``oom_retries`` -- and the owner overrides
-``status`` on its own kill paths (``timed_out``, ``infra``). A driver-killed
-attempt leaves its ``episode.json`` at ``flying``; the ledger row is the
-verdict.
+true``) until the attempt lands as ``ok`` or ``crashed`` (the method raised:
+a scored zero carrying its ``error`` and ``traceback``). A ledger row is
+that row with ``workdir`` relative to the ledger's directory. An attempt
+that never got a fair run lands only on the ledger, as ``infra`` with no
+metrics (``record.infra_row``), leaving its ``episode.json``, if any, at
+``flying``; a killed attempt leaves the same and no ledger row, and is
+flown again.
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ EPISODE_JSON = "episode.json"
 
 STATUS_FLYING = "flying"
 STATUS_OK = "ok"
-STATUS_TIMED_OUT = "timed_out"
 STATUS_CRASHED = "crashed"
 STATUS_INFRA = "infra"
 

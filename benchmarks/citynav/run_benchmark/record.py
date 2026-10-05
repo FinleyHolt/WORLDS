@@ -145,9 +145,11 @@ def write_attempt(
 def infra_row(episode_id: str, *, workdir: Path | None, out_root: Path, error: str) -> dict:
     """The attempt that never got a fair run: excluded from SR, re-queued.
 
-    A CUDA/CuPy contention OOM, a serve outage, a crash before any decision.
-    It carries no metrics, so no reader can score it, and ``status: infra`` is
-    the one predicate both the driver and the readers ask.
+    A CUDA/CuPy contention OOM, a serve or segmenter outage, a pre-flight
+    compile that failed on the infrastructure; ``error`` names which. It
+    carries no metrics, so no reader can score it, and ``status: infra`` is
+    the one predicate both the driver and the readers ask. An episode the
+    method raised on is never here: it lands scored, as ``crashed``.
     """
     row = {
         "episode_id": episode_id,

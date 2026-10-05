@@ -107,32 +107,62 @@ def _local_bake_dir(resolved: str | None) -> Path | None:
     return None
 
 
+#: The inputs besides the bake a run is scored against, as ``inputs_section``
+#: stamps them: the episode split, the answer key, and the ortho rasters.
+_INPUT_KEYS = (
+    ("split_sha256", "split"),
+    ("answer_key_sha256", "answer key"),
+    ("ortho_rasters", "ortho rasters"),
+)
+
+
 def bake_line(root: Path) -> str:
-    """One line saying whether this run's tile bake is the one on disk now.
+    """One line saying whether this run's inputs are the ones on disk now.
 
     Names cannot tell two bakes of one block set apart; content can. The
     manifest's ``perception.bake_sha256`` is compared against this checkout's
     copy of the tiles dir the run recorded resolving (``tiles_dir_resolved``),
-    else the default bake. Never raises: a missing stamp or a missing bake is
-    reported as unverified or unknown, never as a pass.
+    else the default bake; its ``inputs`` (the split's and the answer key's
+    sha256, each ortho raster's name and size) against the same files here.
+    ``verified`` means every one matches. Never raises: a missing stamp or a
+    missing local file is reported as unverified or unknown, never as a pass.
     """
     from benchmarks.citynav import paths
+    from benchmarks.citynav.run_manifest import inputs_section
 
-    perception = read_manifest(root).get("perception") or {}
+    manifest = read_manifest(root)
+    perception = manifest.get("perception") or {}
     stamped = perception.get("bake_sha256")
+    run_inputs = manifest.get("inputs") or {}
     local = _local_bake_dir(perception.get("tiles_dir_resolved")) or paths.TILES_DIR
-    if not stamped:
-        return "bake: UNVERIFIED (the run stamps no bake_sha256)"
+    unstamped = [label for key, label in _INPUT_KEYS if not run_inputs.get(key)]
+    if not stamped or unstamped:
+        missing = (["bake_sha256"] if not stamped else []) + unstamped
+        return f"bake: UNVERIFIED (the run stamps no {', '.join(missing)})"
     here = paths.bake_sha256(local)
     if here is None:
         return f"bake: UNKNOWN (no bake at {local})  run={stamped[:12]}"
-    if here == stamped:
-        return f"bake: verified {stamped[:12]} ({local})"
-    return (
-        f"bake: *** MISMATCH *** run={stamped[:12]} local={here[:12]} at {local}. "
-        f"The SR below was measured against a DIFFERENT bake of the same name; "
-        f"it is not comparable to a number measured against this one."
-    )
+    if here != stamped:
+        return (
+            f"bake: *** MISMATCH *** run={stamped[:12]} local={here[:12]} at {local}. "
+            f"The SR below was measured against a DIFFERENT bake of the same name; "
+            f"it is not comparable to a number measured against this one."
+        )
+    ours = inputs_section(str(manifest.get("split") or ""))
+    absent = [label for key, label in _INPUT_KEYS if not ours.get(key)]
+    if absent:
+        return (f"bake: UNKNOWN (bake {stamped[:12]} matches; no local "
+                f"{', '.join(absent)} to check under {ours['split_file']}, "
+                f"{ours['answer_key']}, {ours['ortho_rasters_dir']})")
+    differ = [label for key, label in _INPUT_KEYS if ours[key] != run_inputs[key]]
+    if differ:
+        return (
+            f"bake: *** MISMATCH *** bake {stamped[:12]} matches, but the "
+            f"{', '.join(differ)} here differ from the run's. The SR below was scored "
+            f"against other inputs; it is not comparable to a number scored against these."
+        )
+    return (f"bake: verified {stamped[:12]} ({local}); split, answer key and "
+            f"{len(ours['ortho_rasters'])} ortho rasters match")
 
 
 def commit_path_line(picked: dict) -> str:
@@ -351,7 +381,7 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
     print(
         f"scored={n}  selected={selected if selected is not None else '?'}  "
         f"attempts={stats.rows}  replicates_discarded={replicates}  "
-        f"no_metrics={stats.no_metrics}  timeouts(wall-clock)={stats.timed_out}  "
+        f"no_metrics={stats.no_metrics}  crashed={stats.crashed}  "
         f"infra(re-queued)={stats.infra}"
     )
     if only is not None:

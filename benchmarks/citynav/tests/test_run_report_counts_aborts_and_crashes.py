@@ -22,7 +22,7 @@ def _run(root) -> None:
     # A pre-takeoff abort whose start sat inside the ring: SR is 0 and its
     # stale spl_pos must not count.
     episode(root, "abort", sr=0, osr=0, spl=1.0, commit_path="none", commit_fid=None, steps=0)
-    episode(root, "crash", sr=0, osr=0, status="crashed", commit_path="none", commit_fid=None,
+    episode(root, "crash", sr=0, osr=0, status="crashed", commit_path="crash", commit_fid=None,
             steps=0, row={"error": "ValueError: boom"})
     episode(root, "flew_no_commit", sr=0, osr=0, commit_path="none", commit_fid=None, steps=30)
 
@@ -32,6 +32,8 @@ def test_aborts_and_crashes_are_their_own_lines_and_stay_in_the_denominator(tmp_
     scored = run_report.report(tmp_path)
     out = capsys.readouterr().out
     assert len(scored) == 6
+    # The read counts the crashed attempt apart, inside the denominator.
+    assert "no_metrics=0  crashed=1  infra(re-queued)=0" in out
     assert "SR = 2/6 (33.3%)" in out
     assert "OSR = 3/6 (50.0%)" in out
     assert "SPL = 0.233 (mean over 6; an unsuccessful episode scores 0)" in out

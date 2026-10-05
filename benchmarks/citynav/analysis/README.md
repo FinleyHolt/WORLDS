@@ -63,10 +63,12 @@ deliberately and never reaches a model-facing path.
 ## Provenance
 
 Every run writes `run_manifest.json` at flight start: git commit, config and
-its sha, the served model, the bake's content sha, and the episode selection.
-`run_report` checks the bake against this checkout and prints
-`bake: verified` or names the mismatch. A number read from a run that does not
-verify is not comparable to the paper's.
+its sha, the served model, the bake's content sha, the episode selection, and
+the inputs it is scored against (the split's and the answer key's sha256, each
+ortho raster's name and size). `run_report` checks the bake and those inputs
+against this checkout and prints `bake: verified` only when every one matches,
+else names the mismatch or what it could not check. A number read from a run
+that does not verify is not comparable to the paper's.
 
 `ab_report` pairs two roots only when their manifests agree on the episode
 selection (identical, or one seed-1234 window nested in the other, as the

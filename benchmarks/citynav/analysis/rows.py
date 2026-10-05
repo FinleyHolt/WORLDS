@@ -31,18 +31,20 @@ completion order picks whichever replicate ran fastest.
 ``status`` is the one verdict on a row, stamped by the producer:
 ``ok`` (scored, complete -- ``ended_by`` turn_cap / compaction_infeasible
 / oversize_rejection are the algorithm spending its own budget and stay
-``ok``), ``timed_out`` (scored, in the denominator, counted apart),
-``crashed`` (the episode raised outside the infrastructure: a scored
-failure, in the denominator, counted apart), ``infra`` (never a fair run:
-serve death, OOM, ingest or SAM outage, spawn failure; dropped at read
-time), ``flying`` (the pre-flight floor -- lives only in an
-``episode.json``, and no owner appends one to a ledger).
+``ok``), ``crashed`` (the episode raised outside the infrastructure: a
+scored failure, in the denominator, counted apart), ``infra`` (never a
+fair run: a CUDA OOM, a transport fault to a shared server, a segmenter
+outage, a pre-flight compile that failed on the infrastructure, a split
+row that does not parse or whose block has no answer key; no metrics,
+dropped at read time), ``flying`` (the
+pre-flight floor -- lives only in an ``episode.json``, and no owner
+appends one to a ledger).
 
 Fallbacks for an episode with no complete attempt, in order: the LAST
-attempt carrying metrics (a timed-out or crashed episode still reports, and
-a re-claimed retry still supersedes its earlier failure), then the LAST
-attempt at all, so an episode with only unscored rows keeps its slot in the
-read rather than vanishing from it.
+attempt carrying metrics (a crashed episode still reports, and a re-claimed
+retry still supersedes its earlier failure), then the LAST attempt at all,
+so an episode with only unscored rows keeps its slot in the read rather
+than vanishing from it.
 
 Stdlib only, and imports nothing from this repo, so the batch driver
 (``worlds.bench.cli``, for its done-set) and the analysis CLIs can both
@@ -102,9 +104,9 @@ def is_crashed(row: dict) -> bool:
 def is_infra_abort(row: dict) -> bool:
     """True when the attempt never got a fair run.
 
-    The PRODUCER stamps ``status: infra`` -- for a serve dying under the
-    episode (``ended_by=transient_failures``), a CUDA/CuPy contention OOM,
-    an ingest or SAM outage, a warm-runner spawn failure. All are
+    The PRODUCER stamps ``status: infra`` (``record.infra_row``) -- for a
+    serve dying under the episode, a CUDA/CuPy contention OOM, a segmenter
+    outage, a pre-flight compile that failed on the infrastructure. All are
     infra casualties rather than algorithm misses, so they are excluded
     from coverage and SR -- and dropped at READ time, not merely marked
     incomplete, so one can never represent its episode through the
@@ -128,11 +130,10 @@ def is_complete(row: dict, m: dict | None = None) -> bool:
     """Did this attempt produce a real scored record?
 
     It carries metrics, it is not the pre-flight floor, and its ``status``
-    is ``ok``. A ``timed_out`` row that did commit before the kill carries
-    metrics but is NOT complete: it loses to any clean attempt of the same
-    episode regardless of start order, and represents its episode only
-    through the metrics-bearing fallback. Fully complete means the driver
-    saw the runner exit cleanly.
+    is ``ok``. A ``crashed`` row carries metrics but is NOT complete: it
+    loses to any clean attempt of the same episode regardless of start
+    order, and represents its episode only through the metrics-bearing
+    fallback.
     """
     if m is None:
         m = metrics(row)
@@ -157,10 +158,8 @@ def attempt_stamp(row: dict) -> str:
     """The attempt's START time as a sortable ``YYYYmmdd_HHMMSS``, or "".
 
     Read off ``row["workdir"]``, the ledger row's own record of where it
-    ran. Returns "" when no stamp is derivable -- the warm-runner spawn
-    row and the worker-loop crash row carry no ``workdir`` at all. ""
-    sorts before every real stamp, but such a row is ``infra`` and never
-    keyed.
+    ran. Returns "" when no stamp is derivable; "" sorts before every real
+    stamp.
     """
     recorded = row.get("workdir")
     if recorded:
@@ -176,7 +175,7 @@ def attempt_stamp(row: dict) -> str:
 
 def result_files(root: Path) -> tuple[list[Path], str]:
     """(files, tier name) for a run root: the run's own ledger, one row per
-    attempt, carrying status / workdir / oom_retries."""
+    attempt, carrying status / workdir."""
     ledger = root / EPISODES_JSONL
     return ([ledger], "ledger") if ledger.is_file() else ([], "none")
 
@@ -213,10 +212,10 @@ class ReadStats:
     rows: int
     keyed: int
     no_metrics: int
-    # Attempts that hit the wall-clock cap (bench episode_timeout_s). An
-    # algorithm failure inside the SR denominator, counted apart so the
-    # binding bound is visible beside SR.
-    timed_out: int
+    # Attempts the producer landed as scored failures (``crashed``): the
+    # method raised. Inside the SR denominator, counted apart so a run whose
+    # code fails is visible beside SR.
+    crashed: int
     # Attempts the producer stamped ``infra``. Dropped from SR, and
     # COUNTED here because an episode that silently leaves the
     # denominator is the same silent miss in the other direction.
@@ -258,7 +257,7 @@ def read_attempts(
     dropped too, but still count in ``rows`` and ``no_metrics``.
     """
     attempts: list[Attempt] = []
-    rows = no_metrics = timed_out = infra = 0
+    rows = no_metrics = crashed = infra = 0
     seq = 0
     for source in files:
         for row in iter_json_rows(source):
@@ -266,8 +265,8 @@ def read_attempts(
             m = metrics(row)
             if not m:
                 no_metrics += 1
-            if row.get("status") == "timed_out":
-                timed_out += 1
+            if is_crashed(row):
+                crashed += 1
             if is_infra_abort(row):
                 infra += 1
                 continue
@@ -292,7 +291,7 @@ def read_attempts(
         rows=rows,
         keyed=len(attempts),
         no_metrics=no_metrics,
-        timed_out=timed_out,
+        crashed=crashed,
         infra=infra,
     )
 
