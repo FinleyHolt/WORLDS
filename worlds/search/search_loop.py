@@ -1127,6 +1127,7 @@ class SearchLoop:
         max_extensions = int(getattr(self._cfg, "judge_max_extensions", 2))
         allow_extension = extensions_so_far < max_extensions
         effective_intel = operator_intel.strip() or last_intel_text.strip()
+        parser_decomp = "; ".join(part for part in (last_noun, last_habitat) if part)
 
         # Degenerate fallback: no archive, no sweep, no recorded
         # candidates. Fall through to ``_forced_preflight_choice`` and
@@ -1139,9 +1140,17 @@ class SearchLoop:
         )
         if no_runtime_evidence:
             return self._commit_forced_preflight_choice(
+                blocks=JudgeBlocks(
+                    operator_intel=effective_intel,
+                    parser_decomposition=parser_decomp,
+                    alive_reasoner_candidates=reasoner_candidates_snapshot,
+                    runtime_examiner_verdicts=[],
+                    neighbours_block="",
+                    examiner_enabled=bool(self._cfg.examiner_enabled),
+                ),
+                extension_idx=extensions_so_far,
                 preflight_alive_rids=preflight_alive_rids,
                 preflight_finalized=preflight_finalized,
-                operator_intel=effective_intel,
                 workdir=workdir,
                 reason="empty_archive_and_no_candidates",
             )
@@ -1167,7 +1176,6 @@ class SearchLoop:
             radius_m=80.0,
             world_xy_resolver=self.world_xy_for_node,
         )
-        parser_decomp = "; ".join(part for part in (last_noun, last_habitat) if part)
 
         blocks = JudgeBlocks(
             operator_intel=effective_intel,
@@ -1215,10 +1223,10 @@ class SearchLoop:
                 )
                 return self._commit_reasoned_constrained_choice(
                     blocks=blocks,
+                    extension_idx=extensions_so_far,
                     reasoner_candidates_snapshot=reasoner_candidates_snapshot,
                     preflight_alive_rids=preflight_alive_rids,
                     preflight_finalized=preflight_finalized,
-                    operator_intel=effective_intel,
                     workdir=workdir,
                     reason=str(decision.get("fallback") or "empty_target_fid"),
                 )
@@ -1239,10 +1247,10 @@ class SearchLoop:
                 )
                 return self._commit_reasoned_constrained_choice(
                     blocks=blocks,
+                    extension_idx=extensions_so_far,
                     reasoner_candidates_snapshot=reasoner_candidates_snapshot,
                     preflight_alive_rids=preflight_alive_rids,
                     preflight_finalized=preflight_finalized,
-                    operator_intel=effective_intel,
                     workdir=workdir,
                     reason="judge_target_fid_ungroundable",
                 )
@@ -1506,9 +1514,10 @@ class SearchLoop:
     def _commit_forced_preflight_choice(
         self,
         *,
+        blocks: Any,
+        extension_idx: int,
         preflight_alive_rids: set[int],
         preflight_finalized: dict[int, dict],
-        operator_intel: str,
         workdir: Path | str | None,
         reason: str,
     ) -> dict[str, Any] | None:
@@ -1518,9 +1527,10 @@ class SearchLoop:
         :meth:`_forced_preflight_choice` (a binding candidate, or the
         lowest-rid reasoner's first grounded leaf referent) and commits.
         Returns a dict in the same shape as ``submit_final_target`` so the
-        runner can drive descent without special-casing. Returns ``None``
+        runner can drive descent without special-casing, and records it as
+        this Judge pass (:meth:`_write_judge_decision`). Returns ``None``
         only in the catastrophic case where no alive reasoner carries
-        any groundable CityRefer target.
+        any groundable target.
         """
         fid_xy = self._forced_preflight_choice(
             preflight_alive_rids, preflight_finalized
@@ -1553,17 +1563,13 @@ class SearchLoop:
             "world_xy_resolved": [float(xy[0]), float(xy[1])],
         })
         if workdir is not None:
-            try:
-                write_commit_decision(
-                    commit_decision_path(workdir),
-                    {
-                        "operator_intel": operator_intel,
-                        "decision": decision,
-                        "forced_preflight_fallback": True,
-                    },
-                )
-            except OSError as exc:
-                log.warning("judge forced fallback write failed: %s", exc)
+            self._write_judge_decision(
+                workdir=workdir,
+                decision=decision,
+                extension_idx=extension_idx,
+                blocks=blocks,
+                candidate_world_xy={},
+            )
         log.info(
             "judge: degenerate fallback (%s) committed fid=%s xy=%s",
             reason,
@@ -1576,10 +1582,10 @@ class SearchLoop:
         self,
         *,
         blocks: Any,
+        extension_idx: int,
         reasoner_candidates_snapshot: dict[int, list[dict]],
         preflight_alive_rids: set[int],
         preflight_finalized: dict[int, dict],
-        operator_intel: str,
         workdir: Path | str | None,
         reason: str,
     ) -> dict[str, Any] | None:
@@ -1600,8 +1606,9 @@ class SearchLoop:
         grounder, which itself falls back to a grounded leaf referent so
         a pre-flight potential target always commits. Returns a
         ``submit_final_target``-shaped decision with
-        ``confirmed_target_xy`` set, or ``None`` only in the catastrophic
-        case where no alive reasoner carries any groundable CityRefer
+        ``confirmed_target_xy`` set, recorded as this Judge pass
+        (:meth:`_write_judge_decision`), or ``None`` only in the
+        catastrophic case where no alive reasoner carries any groundable
         target (the same case the no-runtime-evidence branch handles).
         """
         from worlds.search.reasoning.judge import (
@@ -1704,17 +1711,13 @@ class SearchLoop:
             "world_xy_resolved": [float(xy[0]), float(xy[1])],
         })
         if workdir is not None:
-            try:
-                write_commit_decision(
-                    commit_decision_path(workdir),
-                    {
-                        "operator_intel": operator_intel,
-                        "decision": decision,
-                        "reasoned_constrained_fallback": True,
-                    },
-                )
-            except OSError as exc:
-                log.warning("judge reasoned fallback write failed: %s", exc)
+            self._write_judge_decision(
+                workdir=workdir,
+                decision=decision,
+                extension_idx=extension_idx,
+                blocks=blocks,
+                candidate_world_xy=self._candidate_world_xy(reasoner_candidates_snapshot),
+            )
         log.info(
             "judge: reasoned constrained commit (%s) committed fid=%s xy=%s",
             fallback_tag,
@@ -1732,13 +1735,15 @@ class SearchLoop:
         blocks: Any,
         candidate_world_xy: dict[str, list[float] | None],
     ) -> None:
-        """Persist the judge decision + prompt context for audit.
+        """Persist one pass through the Judge, whichever tier answered it.
 
-        Stamps ``commit_path`` on the decision (``fallback`` verbatim,
-        else ``judge``) and writes ``<workdir>/flight/commit_decision.json``
-        (rolling) plus ``<workdir>/flight/judge/extension_<n>.json`` so
-        the SPA / post-mortem can replay every pass through the loop.
-        ``candidate_world_xy`` places every ranked candidate.
+        Every tier writes this one record: the decision with ``commit_path``
+        stamped on it (``fallback`` verbatim, else ``judge``), the blocks
+        the pass read, and ``candidate_world_xy`` placing every ranked
+        candidate. It lands as ``<workdir>/flight/judge/extension_<n>.json``,
+        one per pass, and as the rolling
+        ``<workdir>/flight/commit_decision.json``, so a reader can attribute
+        every commitment to its tier and replay every pass.
         """
         stamp_commit_path(decision)
         try:
