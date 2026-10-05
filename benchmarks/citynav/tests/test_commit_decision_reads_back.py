@@ -25,7 +25,8 @@ def _write(workdir, decision: dict, extension_idx: int = 0) -> dict:
         runtime_examiner_verdicts=[],
     )
     SearchLoop._write_judge_decision(
-        workdir=workdir, decision=decision, extension_idx=extension_idx, blocks=blocks
+        workdir=workdir, decision=decision, extension_idx=extension_idx, blocks=blocks,
+        candidate_world_xy={"car_4": [12.0, 34.0]},
     )
     return json.loads(commit_decision_path(workdir).read_text())["decision"]
 

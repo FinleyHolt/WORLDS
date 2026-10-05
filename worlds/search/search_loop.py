@@ -1284,9 +1284,25 @@ class SearchLoop:
                 decision=decision,
                 extension_idx=extensions_so_far,
                 blocks=blocks,
+                candidate_world_xy=self._candidate_world_xy(reasoner_candidates_snapshot),
             )
 
         return decision
+
+    def _candidate_world_xy(
+        self, reasoner_candidates_snapshot: dict[int, list[dict]]
+    ) -> dict[str, list[float] | None]:
+        """Where each ranked candidate grounds, ``None`` for one that does
+        not: a detection exists only in this episode's runtime graph, so the
+        audit records its place for every reader after the episode."""
+        out: dict[str, list[float] | None] = {}
+        for cands in reasoner_candidates_snapshot.values():
+            for c in cands or []:
+                fid = str(c.get("target_fid") or "").strip()
+                if fid and fid not in out:
+                    xy = self.world_xy_for_node(fid)
+                    out[fid] = [float(xy[0]), float(xy[1])] if xy is not None else None
+        return out
 
     def _second_pass_if_weak_judge_commit(
         self,
@@ -1709,6 +1725,7 @@ class SearchLoop:
         decision: dict[str, Any],
         extension_idx: int,
         blocks: Any,
+        candidate_world_xy: dict[str, list[float] | None],
     ) -> None:
         """Persist the judge decision + prompt context for audit.
 
@@ -1716,6 +1733,7 @@ class SearchLoop:
         else ``judge``) and writes ``<workdir>/flight/commit_decision.json``
         (rolling) plus ``<workdir>/flight/judge/extension_<n>.json`` so
         the SPA / post-mortem can replay every pass through the loop.
+        ``candidate_world_xy`` places every ranked candidate.
         """
         stamp_commit_path(decision)
         try:
@@ -1734,6 +1752,7 @@ class SearchLoop:
                 "runtime_examiner_verdicts": list(
                     getattr(blocks, "runtime_examiner_verdicts", [])
                 ),
+                "candidate_world_xy": candidate_world_xy,
                 "decision": decision,
             }
             write_commit_decision(audit_dir / f"extension_{extension_idx:02d}.json", payload)
