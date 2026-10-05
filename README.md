@@ -171,7 +171,8 @@ This release is the implementation the reasoning-effort sweep ran, plus one
 fix the paper's runs did not have: each stop is examined on its own frame.
 Every paper run drew the Examiner's marked view only while at most two stops
 had been flown, from the latest frame, and graded later stops from text; the
-paper describes it that way. Table I's runs used an earlier revision with
+paper describes it that way. A paired re-run on the 286 shared episodes the
+fix can change measured it at +0.4 points of SR (95% CI -5.6 to +6.3). Table I's runs used an earlier revision with
 three further differences, and every run manifest stamps its revision:
 
 - Sampling sent temperature 1.0, top-p 0.95, and presence penalty 1.5 (its
