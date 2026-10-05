@@ -46,20 +46,15 @@ from worlds.search.commit_decision import commit_decision_path, stamp_commit_pat
 #: The request-side thinking dial each policy sends on every call. ``None``
 #: sends nothing, so the call rides the server default the headline arm flew:
 #: the controlled comparison holds the model AND its reasoning rung fixed.
-#: ``geonav_released`` is GeoNav as shipped, whose DashScope client disabled
-#: thinking; it is the arm that says how much of the gap a reasoning backbone
-#: closes for that method.
-REASONING_EFFORT: dict[str, str | None] = {"geonav": None, "geonav_released": "none", "visa": None}
+REASONING_EFFORT: dict[str, str | None] = {"geonav": None, "visa": None}
 
 #: Each paper's sampling temperature. GeoNav's code sends none, so it rode its
 #: server's default, 1.0 here; ViSA states 0.6.
-TEMPERATURE: dict[str, float] = {"geonav": 1.0, "geonav_released": 1.0, "visa": 0.6}
+TEMPERATURE: dict[str, float] = {"geonav": 1.0, "visa": 0.6}
 
-#: The prompt file the manifest hashes for a policy. Two arms of one method
-#: share one file, so a prompt edit moves both arms' hashes.
+#: The prompt file the manifest hashes for a policy.
 PROMPT_SOURCES: dict[str, str] = {
     "geonav": "baselines/geonav/prompts.py",
-    "geonav_released": "baselines/geonav/prompts.py",
     "visa": "baselines/visa/prompts.py",
 }
 

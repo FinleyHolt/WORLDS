@@ -115,7 +115,7 @@ def test_an_effort_arm_stamps_its_rung(monkeypatch):
     ``SEARCH_SAMPLING_REASONING_EFFORT`` (``worlds.llm.sampling``), so the
     arm stamp and the method field carry the rung, for the headline policy
     and for a baseline alike; unset, a run rides the server default and says
-    so, and a baseline with a dial of its own says that dial."""
+    so."""
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.3")
     assert rm.arm_env_stamp().get("SEARCH_SAMPLING_REASONING_EFFORT") == "0.3"
     assert rm._reasoning_effort_of("worlds") == "0.3"
@@ -124,4 +124,3 @@ def test_an_effort_arm_stamps_its_rung(monkeypatch):
     assert "SEARCH_SAMPLING_REASONING_EFFORT" not in rm.arm_env_stamp()
     assert rm._reasoning_effort_of("worlds") == "server_default"
     assert rm._reasoning_effort_of("visa") == "server_default"
-    assert rm._reasoning_effort_of("geonav_released") == "none"

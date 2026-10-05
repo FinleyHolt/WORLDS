@@ -29,20 +29,12 @@ MAX_BOX_AREA_M2 = 3000.0
 # agent.py: the VLM extractor fires after 20 steps or 20 m under Search.
 VLM_DETECTION_INTERVAL = 20
 VLM_DETECTION_DISTANCE_M = 20.0
-# agent.py::call_response max_tokens; understand() sends none.
-CALL_MAX_TOKENS = 800
-# substitution: understand() sends no max_tokens, so on the released client
-# the DashScope default output cap (2,048 tokens for the qwen3-vl-plus API)
-# bounded it; served here uncapped, an extractor enumerating a hundred cars
-# ran past ten minutes on the smoke. The same bound, stated.
-UNDERSTAND_MAX_TOKENS = 2048
-# substitution: the released caps assumed a backbone with no reasoning span.
-# The headline arm rides the server's reasoning rung, and thinking tokens
-# count against max_tokens here, so an 800-token call returns an empty object
-# with finish_reason=stop (measured on a recorded run, which raised the budget
-# to 8192 for the thinking arm). geonav_released keeps
-# the released caps with the dial off.
-THINK_MAX_TOKENS = None  # the seam's free-call cap, the headline arm's output reserve
+# substitution: agent.py::call_response sends max_tokens=800, caps that
+# assumed a backbone with no reasoning span. The arm rides the server's
+# reasoning rung, and thinking tokens count against max_tokens here, so an
+# 800-token call returns an empty object with finish_reason=stop (measured on
+# a recorded run). Every call carries the seam's free-call cap, the headline
+# arm's output reserve.
 # check_subgoals: Navigate ends past t=12 or with every landmark within 40 m;
 # Search ends 5 steps after the last Navigate check or on a flat entropy.
 NAVIGATE_MAX_T = 12
@@ -186,11 +178,8 @@ def _default_plan(instruction: str) -> dict:
     ]}
 
 
-def run_episode(h: BaselineHarness, released: bool = False) -> BaselineResult:
-    """The episode. ``released`` selects the as-shipped arm: the released
-    token caps under a thinking dial the seam sets to ``none``."""
-    call_cap = CALL_MAX_TOKENS if released else THINK_MAX_TOKENS
-    understand_cap = UNDERSTAND_MAX_TOKENS if released else THINK_MAX_TOKENS
+def run_episode(h: BaselineHarness) -> BaselineResult:
+    """The episode."""
     ep = h.episode
     instruction = ep.description
     bounds = h.assets.bounds
@@ -198,7 +187,7 @@ def run_episode(h: BaselineHarness, released: bool = False) -> BaselineResult:
     # substitution: one extraction call in place of processed_descriptions.json.
     ext = h.llm_json(
         [{"role": "user", "content": P.EXTRACTION_PROMPT.format(instruction=instruction)}],
-        EXTRACT_SCHEMA, "geonav_extract", max_tokens=call_cap,
+        EXTRACT_SCHEMA, "geonav_extract",
     )
     target_name = (str(ext.get("target") or "").strip() or instruction)
     surroundings = [str(s).strip() for s in ext.get("surroundings") or [] if str(s).strip()]
@@ -267,7 +256,7 @@ def run_episode(h: BaselineHarness, released: bool = False) -> BaselineResult:
         if strategy == "Search" and (
             t - last_vlm_t >= VLM_DETECTION_INTERVAL or _dist(pose, last_vlm_pos) >= VLM_DETECTION_DISTANCE_M
         ):
-            sub = _understand(h, frame, instruction, [target_name] + surroundings, t, frame_px=obs.rgb.shape[:2], max_tokens=understand_cap)
+            sub = _understand(h, frame, instruction, [target_name] + surroundings, t, frame_px=obs.rgb.shape[:2])
             landed = ingest_subgraph(
                 graph, sub, t,
                 lambda bbox, _o=obs: _bbox_corners_world(h, _o, bbox[1], bbox[0], bbox[3], bbox[2]),
@@ -284,7 +273,7 @@ def run_episode(h: BaselineHarness, released: bool = False) -> BaselineResult:
         if plan is None:
             plan = h.llm_json(
                 [{"role": "user", "content": P.PLANNER_PROMPTV2.format(instruction=instruction, geoinstruct=geoinstruct)}],
-                PLAN_SCHEMA, "geonav_plan", max_tokens=call_cap,
+                PLAN_SCHEMA, "geonav_plan",
             )
             if not plan.get("sub_goals"):
                 plan = _default_plan(instruction)
@@ -312,7 +301,7 @@ def run_episode(h: BaselineHarness, released: bool = False) -> BaselineResult:
             # released: the complex path raises on a return-shape mismatch
             # and falls through to this chain path, so the chain path is
             # the only one that ever resolves.
-            chain = _operation_chain(h, task["goal"], t, max_tokens=call_cap)
+            chain = _operation_chain(h, task["goal"], t)
             nodes = recursive_query(engine, chain, max_depth=5, current_depth=0)
             h.record(f"{t:02d}_locate_query", {"goal": task["goal"], "complex_query": complex_query,
                                                "operation_chain": chain,
@@ -331,7 +320,7 @@ def run_episode(h: BaselineHarness, released: bool = False) -> BaselineResult:
             # released: image part first, then text; the harness builds text first.
             messages = [{"role": "system", "content": sys_prompt}, h.user_message(text + JSON_SUFFIX, [img])]
             try:
-                action_json = h.llm_json(messages, schema, name, max_tokens=call_cap)
+                action_json = h.llm_json(messages, schema, name)
             except RuntimeError:
                 action_json = None  # released: three failed tries stay put
             if mode != "Locate":
@@ -401,7 +390,7 @@ def run_episode(h: BaselineHarness, released: bool = False) -> BaselineResult:
     )
 
 
-def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: list[str], t: int, frame_px=(2016, 2016), max_tokens: int = UNDERSTAND_MAX_TOKENS) -> dict:
+def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: list[str], t: int, frame_px=(2016, 2016)) -> dict:
     """``LLMController.understand``: the scene-graph extractor over the raw frame."""
     text = P.LOCAL_GRAPH_PROMPT.format(instruction=instruction, objects=objects)
     # substitution: the frame's pixel size, stated ahead of the verbatim prompt,
@@ -413,17 +402,17 @@ def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: lis
         h.user_message(text, [frame]),
     ]
     try:
-        return h.llm_json(messages, GRAPH_SCHEMA, "geonav_understand", max_tokens=max_tokens)
+        return h.llm_json(messages, GRAPH_SCHEMA, "geonav_understand")
     except RuntimeError:
         return {"nodes": [], "edges": []}  # released: two failed tries yield an empty graph
 
 
-def _operation_chain(h: BaselineHarness, goal: str, t: int, max_tokens: int = CALL_MAX_TOKENS) -> list[dict]:
+def _operation_chain(h: BaselineHarness, goal: str, t: int) -> list[dict]:
     """``GeonavAgent.generate_operation_chain``: text-only, through call_response."""
     try:
         out = h.llm_json(
             [{"role": "user", "content": P.QUERY_OPERATION_CHAIN_PROMPT.format(instruction=goal)}],
-            CHAIN_SCHEMA, "geonav_chain", max_tokens=max_tokens,
+            CHAIN_SCHEMA, "geonav_chain",
         )
     except RuntimeError:
         return []
