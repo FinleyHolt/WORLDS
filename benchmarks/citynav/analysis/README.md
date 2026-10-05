@@ -23,23 +23,40 @@ flown by an earlier revision of the runner is not read.
 
 ## Which reader derives which number in the paper
 
-| Paper quantity | Reader |
-| --- | --- |
-| Table I, WORLDS on all 5,311 episodes: SR, OSR, SPL; the 11 pre-takeoff aborts and any crashed episodes, each scored as a failure | `run_report <full_root>` |
-| SR given entry: 76.2% for the control against 49.4% and 45.6% for the adapted baselines | `run_report` (`conversion(SR\|OSR)`), the control as `run_report <full_root> --episodes-of <arm_root>` |
-| Selected-node provenance: detected nodes selected in 1,787 of 5,311 episodes, 975 succeed (54.6% SR, 35.4% of all successes); prior 1,778 of 3,513 (50.6%) | `run_report <full_root>` (`provenance` lines) |
-| An arm read over another arm's episode set (the control on the 1,000 shared episodes) | `run_report <root> --episodes-of <arm_root>` |
-| Full-split cost: median prompt tokens and requests per episode over the episodes with a token record, summed worker hours | `run_report <root>` (`cost per episode`, `cost totals`) |
-| Fig. 2: 68.6% of trajectories enter the 20 m region, 51.8% finish there, 16.8% enter and leave, 31.4% never enter; the 890 that enter and leave split 675 / 125 / 29 / 22 / 39 (selected outside, fallback after motion, budget before and during the final transit, selected inside), so 75.8% wrong selection and 5.7% budget | `trajectory_outcomes <full_root>` |
-| Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy <full_root>` |
-| Paired Examiner contrast: 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI on the delta | `ab_report <full_root> <no_examiner_root>` |
-| Fig. 3c, SR at 100 and 200 actions on the same 5,300 replayable episodes (44.0% and 51.9%), and on the full selection with the aborts as failures | `replay_at_budget --budget 100 <full_root>` |
-| Table II on the 922 episodes all four K arms planned and judged: requested map objects 2.28 / 3.27 / 4.41 / 5.65 and sensing stops 1.13 / 1.20 / 1.26 / 1.39 over the initial tour, candidate coverage 54.0 / 61.1 / 69.2 / 77.2% (a lower bound; the unresolved share beside it) | `candidate_coverage <k1_root> <k2_root> <k4_root> <k8_root>` |
-| Table III: per arm SR, per-episode mean input and generated tokens (k) over the episodes with a token record, median requests, summed worker hours; the control row is the full run on the shared 1,000 | `arm_table <full_root> <arm_root> [...] --episodes-of <arm_root>` |
-| Fig. 3a, 3b: SR per arm; no-commitment episodes 45 / 16 / 14 / 4 at K = 1 / 2 / 4 / 8 against the control's 1 | `arm_table` (`SR%`, `no-commit`), same command |
-| Fig. 3d: SR and generated tokens per episode at every reasoning-effort rung, per harness, and the best SR within a per-episode token budget; the totals behind "38.3M generated tokens" | `arm_table <rung_root> [...] --frontier --episodes-of <arm_root>` (`generated M`) |
-| Re-fly recorded tours and commits under this tree's replay | `rescore_replay <root>` |
+The run roots, as the repository README's commands name them:
 
+| Root | Config | Episodes |
+| --- | --- | --- |
+| `output/full` | `configs/citynav.yaml` | all 5,311 |
+| `output/no_examiner` | `configs/abl/no_examiner.yaml` | the shared 1,000 |
+| `output/reasoners_{1,2,4,8}` | `configs/abl/reasoners_{1,2,4,8}.yaml` | the shared 1,000 |
+| `output/visa`, `output/geonav` | `configs/baseline_visa.yaml`, `configs/baseline_geonav.yaml` | the shared 1,000 |
+| `output/effort/<harness>_<setting>` | a harness's config with `SEARCH_SAMPLING_REASONING_EFFORT=<setting>` | the shared 1,000 |
+
+The shared-1,000 control is the full run read over an arm's episodes
+(`--episodes-of`), never a separate run.
+
+| Paper number | Command |
+| --- | --- |
+| Table I, WORLDS on all 5,311: SR, OSR, SPL; the pre-takeoff aborts and any crashed episodes, each scored as a failure | `run_report output/full` |
+| Table I, WORLDS (control) on the shared 1,000 | `run_report output/full --episodes-of output/no_examiner` |
+| Table I, No Examiner, One Reasoner (K = 1), ViSA-inspired, GeoNav (adapted) | `run_report output/no_examiner output/reasoners_1 output/visa output/geonav` |
+| SR given entry: 76.2% for the control, 49.4% and 45.6% for the adapted baselines | `conversion(SR\|OSR)` on the two lines above |
+| Examiner contrast: 5.9 points; 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI | `ab_report output/full output/no_examiner` |
+| Selected-node provenance: detected nodes selected in 1,787 of 5,311 episodes, 975 succeed (54.6% SR, 35.4% of all successes); prior 1,778 of 3,513 (50.6%) | `run_report output/full` (`provenance` lines) |
+| Table II on the 922 episodes all four K arms planned and judged: requested map objects and sensing stops over the initial tour, candidate coverage (a lower bound; the unresolved share beside it) | `candidate_coverage output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8` |
+| Fig. 3a: SR at K = 1, 2, 4, 8 against the control; no-commitment episodes 45 / 16 / 14 / 4 against the control's 1 | `arm_table output/full output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8 --episodes-of output/reasoners_1` (`SR%`, `no-commit`) |
+| Fig. 3b: the control against No Examiner | `arm_table output/full output/no_examiner --episodes-of output/no_examiner` |
+| Fig. 3c: 44.0% at 100 actions and 51.9% at 200 on the same 5,300 replayable episodes; the full selection beside it, an episode that never flew keeping its recorded failure | `replay_at_budget --budget 100 output/full` |
+| Fig. 3d: SR and generated tokens per episode at every reasoning-effort setting, per harness, and the best SR within a per-episode token budget | `arm_table output/full output/effort/worlds_* output/visa output/effort/visa_* output/geonav output/effort/geonav_* --frontier --episodes-of output/no_examiner` |
+| Fig. 3d text: 46.5% with 38.3M generated tokens at effort 0.9 against GeoNav's 27.7% with 42.3M; 71.1% fewer tokens for 3.5 points from 0.99 to 0.9 | `SR%` and `generated M` in the command above |
+| Table III: SR, per-episode mean input and generated tokens (k) over the episodes with a token record, median model requests, summed worker hours | `arm_table output/full output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8 output/no_examiner output/visa output/geonav --episodes-of output/no_examiner` |
+| Full-split cost: median 1.63M prompt tokens and 114 requests per episode over the 5,300 episodes with a token record; 1,936 worker hours | `run_report output/full` (`cost per episode`, `cost totals`) |
+| Fig. 2: 68.6% of trajectories enter the 20 m region, 51.8% finish there, 16.8% enter and leave, 31.4% never enter; the 890 that enter and leave split 675 / 125 / 29 / 22 / 39 (selected outside, fallback after motion, budget before and during the final transit, selected inside), 75.8% wrong selection and 5.7% budget | `trajectory_outcomes output/full` |
+| Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy output/full` |
+
+Each reader's module docstring defines its statistics: which episodes a
+denominator holds, where a mean or a median is taken, and how arms are paired.
 Ground truth (`target_xy`, per-candidate distances) reaches these readers
 deliberately and never reaches a model-facing path.
 
