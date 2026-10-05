@@ -41,29 +41,28 @@ def _path_length(path: list[tuple[float, float]] | None) -> float:
 
 def spl_pos_from_path(
     target_xy: tuple[float, float],
-    pos_trajectory: list[tuple[float, float]] | None,
+    pos_trajectory: list[tuple[float, float]],
     sr_pos: int,
-) -> float | None:
+) -> float:
     """Anderson SPL over the executed flight path (the CityNav-comparable value).
 
-    ``SPL = sr_pos * L_opt / max(L_opt, L_agent)`` with ``L_opt`` the
-    straight-line distance from the first flown pose to the target (the
+    ``SPL = sr_pos * L_opt / max(L_opt, L_agent)`` (Anderson et al. 2018;
+    upstream CityNav ships no SPL) with ``L_opt`` the straight-line distance
+    from the trajectory's first pose, the episode's start, to the target (the
     shortest path in obstacle-free aerial space) and ``L_agent`` the length of
-    the flown xy path. Requires a real trajectory (>=2 poses); returns ``None``
-    otherwise so a degenerate single-pose record never fabricates SPL = SR.
+    the flown xy path. A drone that never moves has ``L_agent = 0`` and scores
+    its SR, so every scored episode carries a value.
 
     This is the single source of truth for SPL: the live native scorer calls it,
     and offline analysis backfills SPL through it from any record that stores the
     executed pos trajectory but not a precomputed SPL.
     """
-    if not pos_trajectory or len(pos_trajectory) < 2:
-        return None
     pts = [tuple(p) for p in pos_trajectory]
     l_opt = float(np.hypot(pts[0][0] - target_xy[0], pts[0][1] - target_xy[1]))
     l_agent = _path_length(pts)
-    if l_opt > 0.0 and l_agent > 0.0:
-        return round(float(sr_pos * l_opt / max(l_opt, l_agent)), 4)
-    return float(sr_pos)
+    if l_agent == 0.0:
+        return float(sr_pos)
+    return round(float(sr_pos * l_opt / max(l_opt, l_agent)), 4)
 
 
 def score_goal_prediction_citynav_native(
@@ -84,7 +83,9 @@ def score_goal_prediction_citynav_native(
 
       - ``*_pos_to_goal``: final agent pose vs target
       - ``*_pred_to_goal``: final predicted goal vs target
-      - oracle = the minimum distance over the whole trajectory
+      - oracle = the minimum distance over the whole trajectory, which
+        upstream's ``run_episodes_batch`` opens with the start pose; so
+        ``pos_trajectory`` starts at the episode's start pose
 
     Upstream ships **no SPL**; ``spl`` is emitted as ``None`` with an
     ``eval_protocol`` stamp so it is quarantined, never a wrong number.

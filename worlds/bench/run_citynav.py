@@ -1468,6 +1468,10 @@ def _synthesize_compliant_trajectory(
     state.pose_xy = (float(start_pose_xyh[0]), float(start_pose_xyh[1]))
     state.heading_deg = float(start_pose_xyh[2])
     state.altitude_m = float(start_alt)
+    # The trajectory opens at the start pose, before any action, as
+    # upstream logs it (gsamllavanav/evaluate.py::run_episodes_batch): OSR
+    # and SPL read the whole path from there.
+    state.record_visit()
     steps = 0
 
     def _drain() -> None:
@@ -2247,12 +2251,6 @@ def _run_episode(
             start_pose_xyh=_synth_start_pose_xyh,
             start_alt=_synth_start_alt,
         )
-        if not state.visited_xy:
-            # Degenerate synth (tour stop already within snap tolerance
-            # of the spawn): record the start pose so min-dist metrics
-            # never see an empty trajectory (inf is not valid JSON).
-            state.record_visit()
-        # Post-flight cleanup below runs as normal.
     else:
         # Degenerate episode (empty tour / no live engine): nothing to
         # fly. Fall through with steps_taken = 0; the forced-choice net

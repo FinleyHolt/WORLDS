@@ -84,8 +84,10 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
     assert rec["pred_xy"] == [0.0, 100.0]
     assert rec["metrics"]["SR"] == 1
     assert rec["metrics"]["steps_taken"] > 0
-    # One visited pose per replayed action: the replay owns the trajectory.
-    assert len(rec["visited_xy"]) == rec["metrics"]["steps_taken"]
+    # The start pose, then one visited pose per replayed action: the replay
+    # owns the trajectory.
+    assert rec["visited_xy"][0] == [0.0, 0.0]
+    assert len(rec["visited_xy"]) == rec["metrics"]["steps_taken"] + 1
     # The policy's own numbers ride under its name.
     assert rec["metrics"]["stub_stops"] == 2
     assert rec["metrics"]["stub_marks"] == 3
