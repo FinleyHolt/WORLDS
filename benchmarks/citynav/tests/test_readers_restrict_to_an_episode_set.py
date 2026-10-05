@@ -94,3 +94,21 @@ def test_both_readers_cover_exactly_the_episodes_restricted_to(tmp_path, capsys)
     assert everything["replayable"] == 3 and everything["sr_replayable"] == 2
     subset = replay_at_budget.read(control, 200, cfg, 20.0, 0.5, only=only)
     assert subset["selected"] == 2 and subset["replayable"] == 2 and subset["sr_replayable"] == 1
+
+
+def test_the_documented_command_reads_the_full_run_over_an_arms_episodes(tmp_path, capsys):
+    cfg = _cfg()
+    full, arm = tmp_path / "full", tmp_path / "arm"
+    full.mkdir()
+    arm.mkdir()
+    for name, target in (("shared_hit", (0.0, 60.0)), ("shared_miss", (0.0, 900.0)),
+                         ("full_only", (0.0, 60.0))):
+        _episode(full, name, stop=(0.0, 30.0), commit=(0.0, 60.0), target=target, cfg=cfg)
+    for name, target in (("shared_hit", (0.0, 60.0)), ("shared_miss", (0.0, 900.0))):
+        _episode(arm, name, stop=(0.0, 30.0), commit=(0.0, 60.0), target=target, cfg=cfg)
+
+    assert run_report.main([str(full), "--episodes-of", str(arm)]) == 0
+    out = capsys.readouterr().out
+    assert f"over the 2 episodes {arm} scores" in out
+    assert "restricted: 2 scored of the 2 episodes restricted to" in out
+    assert "SR = 1/2 (50.0%)" in out

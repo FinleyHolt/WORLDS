@@ -23,9 +23,9 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import json
 import statistics
-import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -444,30 +444,23 @@ def _label(name: str, suc: int, tot: int) -> str:
     return f"{name}:{suc}/{tot}({100 * suc / tot:.0f}%)" if tot else f"{name}:0"
 
 
-def main(argv: list[str]) -> int:
-    rest = list(argv[1:])
-    only = only_from = None
-    if "--episodes-of" in rest:
-        i = rest.index("--episodes-of")
-        if i + 1 >= len(rest):
-            print("--episodes-of needs a run root")
-            return 2
-        only_from = Path(rest[i + 1])
-        del rest[i:i + 2]
-        only = _rows.scored_episode_ids(only_from)
-        if not only:
-            print(f"--episodes-of {only_from}: scores no episode; refusing")
-            return 2
-    args = [Path(a) for a in rest]
-    if not args:
-        print(__doc__)
-        return 2
-    for root in args:
-        if only_from is not None:
-            print(f"\nover the {len(only)} episodes {only_from} scores")
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("roots", nargs="+", type=Path, help="run roots, each reported in turn")
+    ap.add_argument("--episodes-of", type=Path, default=None,
+                    help="restrict every root to the episodes this run root scores")
+    args = ap.parse_args(argv)
+    only = _rows.scored_episode_ids(args.episodes_of) if args.episodes_of else None
+    if args.episodes_of and not only:
+        raise SystemExit(f"--episodes-of {args.episodes_of}: scores no episode; refusing")
+    for root in args.roots:
+        if only is not None:
+            print(f"\nover the {len(only)} episodes {args.episodes_of} scores")
         report(root, only)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    raise SystemExit(main())
