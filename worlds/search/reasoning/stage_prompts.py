@@ -331,7 +331,6 @@ def build_intel_packet(
     tile_summary: str,
     *,
     evidence_brief: str = "",
-    prior_bindings_block: str = "",
 ) -> str:
     """Stage-1 user message handed to the reasoner.
 
@@ -339,11 +338,8 @@ def build_intel_packet(
     ``tile_summary`` is a compact rendering of the tile's structure
     (grid size + category list with named-feature counts).
     ``evidence_brief``, when non-empty, is the prior-turn intel
-    summary. ``prior_bindings_block``, when non-empty, is rendered
-    into the per-reasoner tail. The byte-identical shared head
-    across the N reasoners is preserved for vLLM's prefix cache;
-    same string is shown to every reasoner in a turn (the prior
-    turn produced one binding set, not N).
+    summary. The same string is shown to every reasoner in a turn, so
+    the shared head stays byte-identical for vLLM's prefix cache.
 
     Stage 1 is one thinking + structured-output call: the model
     reasons inside ``<think>...</think>`` and commits a
@@ -359,12 +355,6 @@ def build_intel_packet(
     parts.append(
         "\n--- Operator instruction (current turn) ---\n" + instruction.strip()
     )
-    if prior_bindings_block.strip():
-        parts.append(
-            "\n--- Previously confirmed bindings (from a prior turn on this "
-            "same instruction; you may keep, refine, or override them) ---\n"
-            + prior_bindings_block.rstrip()
-        )
     parts.append(_STAGE1_TAIL)
     return "\n".join(parts)
 

@@ -1261,7 +1261,6 @@ def run_stage1(
     seed: int | None = None,
     reasoner_index: int | None = None,
     evidence_brief: str = "",
-    prior_bindings_block: str = "",
     sensor_description: str = "",
     cancel_event: threading.Event | None = None,
 ) -> Stage1Output:
@@ -1290,7 +1289,6 @@ def run_stage1(
         instruction,
         tile_summary,
         evidence_brief=evidence_brief,
-        prior_bindings_block=prior_bindings_block,
     )
     reasoner.append_user(packet)
 

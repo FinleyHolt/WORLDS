@@ -380,105 +380,6 @@ def _finalize_reasoner(
     }
 
 
-def _extract_target_feature_id(program: dict | None) -> str | None:
-    """Return the bound feature id for a reasoner's target layer.
-
-    Recognises ``feature:<id>`` and ``features:ids=<id>`` source forms;
-    other source prefixes (``class:``, ``features:category=``, ``point:``,
-    ``line:``) describe set-valued sources without a single resolved id and
-    return ``None``.
-    """
-    if not program:
-        return None
-    target_layers = [
-        lay
-        for lay in (program.get("layers") or [])
-        if isinstance(lay, dict) and lay.get("role") == "target"
-    ]
-    for lay in target_layers:
-        if not isinstance(lay, dict):
-            continue
-        src = lay.get("source")
-        if not isinstance(src, str):
-            continue
-        if src.startswith("feature:"):
-            return src.split(":", 1)[1].strip() or None
-        if src.startswith("features:ids="):
-            ids = src.split("=", 1)[1].split(",")
-            if ids and ids[0].strip():
-                return ids[0].strip()
-    return None
-
-
-def _extract_winner_bindings(
-    plan: dict | None, program: dict | None, *, source_turn: int
-) -> dict | None:
-    """Build the binding-cache value from a graded-best reasoner.
-
-    Returns ``None`` if there is nothing usable. Records the target
-    binding (when the winning render spec resolved to a single feature
-    id) and the anchors the parser declared so the next-turn reasoner
-    sees what was confirmed without re-issuing the same searches.
-    """
-    if not plan:
-        return None
-    target_noun = str(plan.get("target_noun") or "").strip()
-    if not target_noun:
-        return None
-    anchors_raw = plan.get("anchors") or []
-    anchors: list[dict] = []
-    for a in anchors_raw:
-        if not isinstance(a, dict):
-            continue
-        label = str(a.get("label") or "").strip()
-        name = str(a.get("name_or_concept") or "").strip()
-        if not label and not name:
-            continue
-        anchors.append(
-            {
-                "label": label,
-                "name_or_concept": name,
-                "kind": str(a.get("kind") or "").strip(),
-                "role": str(a.get("role") or "").strip(),
-            }
-        )
-    return {
-        "target_noun": target_noun,
-        "target_feature_id": _extract_target_feature_id(program),
-        "anchors": anchors,
-        "source_turn": int(source_turn),
-    }
-
-
-def _render_bindings_block(bindings: dict | None) -> str:
-    """Format a binding-cache value as the per-reasoner tail block."""
-    if not bindings:
-        return ""
-    lines: list[str] = []
-    target_noun = str(bindings.get("target_noun") or "").strip()
-    target_fid = bindings.get("target_feature_id")
-    if target_noun:
-        if target_fid:
-            lines.append(f"target_noun: {target_noun} -> feature id {target_fid}")
-        else:
-            lines.append(f"target_noun: {target_noun} (no resolved feature id)")
-    anchors = bindings.get("anchors") or []
-    if anchors:
-        lines.append("anchors:")
-        for a in anchors:
-            label = str(a.get("label") or "").strip() or "?"
-            name = str(a.get("name_or_concept") or "").strip() or "?"
-            kind = str(a.get("kind") or "").strip()
-            role = str(a.get("role") or "").strip()
-            tag = ", ".join(t for t in (kind, role) if t)
-            tail = f" ({tag})" if tag else ""
-            lines.append(f"  - {label}: {name}{tail}")
-    src = bindings.get("source_turn")
-    if src is not None:
-        lines.append(f"(source: prior turn {int(src)})")
-    return "\n".join(lines)
-
-
 # ---------------------------------------------------------------------------
 # Empty-result helpers
 # ---------------------------------------------------------------------------
@@ -625,15 +526,6 @@ class WorldsCompiler:
             env_workdir = os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
             workdir = Path(env_workdir) if env_workdir else None
         self.workdir: Path | None = workdir
-        # Per-episode caches. Allocated on the first compile() call when
-        # SEARCH_COMPILE_CACHE != "0"; cleared when ``inp.tile_name`` changes
-        # (proxy for episode boundary). All mutations happen on the single
-        # compile worker thread under ``SearchLoop._lock``; no extra
-        # locking required.
-        self._tool_result_cache: dict | None = None
-        self._tool_cache_counters: dict | None = None
-        self._binding_cache: dict | None = None
-        self._last_tile_name: str | None = None
         self._last_stage123_race: dict | None = None
         self._last_stage1_race: dict | None = None
         # Short-m@k summary, populated only when ``stage2_keep_m`` is set.
@@ -653,7 +545,6 @@ class WorldsCompiler:
         evidence_brief: str,
         n: int,
         seed_base: int,
-        prior_bindings_block: str = "",
     ) -> tuple[dict[int, Stage1Output], list[dict]]:
         """Run N Stage-1 reasoners in parallel.
 
@@ -681,7 +572,6 @@ class WorldsCompiler:
                         seed=seed,
                         reasoner_index=i,
                         evidence_brief=evidence_brief,
-                        prior_bindings_block=prior_bindings_block,
                         sensor_description=self.sensor_description,
                         cancel_event=cancel_event,
                     )
@@ -1121,30 +1011,17 @@ class WorldsCompiler:
         tile_origin_xy = inp.tile_origin_xy or (0.0, 0.0)
         cell_size_m = inp.cell_size_m if inp.cell_size_m is not None else 5.0
 
-        # Per-episode cache lifecycle. The world graph and SAM catalogue
-        # are immutable across turns of one episode (only camera evidence
-        # changes), so memoizing prebake-graph tool results within an
-        # episode and seeding stage 1 with last turn's confirmed bindings
-        # is safe. ``SEARCH_COMPILE_CACHE=0`` disables both caches for
-        # A/B latency measurement.
+        # The Find/Inspect memo lives for this one pass: a pass reads one
+        # graph state from one pose, and nothing the memo holds reaches a
+        # later compile or a later episode this worker flies.
+        # ``SEARCH_COMPILE_CACHE=0`` disables it for A/B latency measurement.
+        # The counters dict is shared with every ``ToolContext`` built below
+        # so ``dispatch_tool`` increments land here.
         cache_enabled = os.environ.get("SEARCH_COMPILE_CACHE", "1") != "0"
-        if not cache_enabled:
-            self._tool_result_cache = None
-            self._tool_cache_counters = None
-            self._binding_cache = None
-        else:
-            if self._last_tile_name != inp.tile_name:
-                self._tool_result_cache = {}
-                self._binding_cache = {}
-            elif self._tool_result_cache is None:
-                self._tool_result_cache = {}
-            if self._binding_cache is None:
-                self._binding_cache = {}
-            # Reset per-turn counters; the dict is shared with every
-            # ``ToolContext`` built below so ``dispatch_tool`` increments
-            # land here.
-            self._tool_cache_counters = {"hits": 0, "misses": 0}
-        self._last_tile_name = inp.tile_name
+        tool_result_cache: dict | None = {} if cache_enabled else None
+        tool_cache_counters: dict | None = (
+            {"hits": 0, "misses": 0} if cache_enabled else None
+        )
 
         self._last_stage123_race = None
         self._last_stage1_race = None
@@ -1183,11 +1060,6 @@ class WorldsCompiler:
                 "Multi-turn context: %d prior evidence items folded into intel packet",
                 len(evidence_log),
             )
-
-        prior_bindings: dict | None = None
-        if self._binding_cache is not None and inp.tile_name:
-            prior_bindings = self._binding_cache.get((inp.tile_name, instruction))
-        prior_bindings_block = _render_bindings_block(prior_bindings)
 
         # ---- Phase: Stage 1 ----
         parse_phase_t0 = time.monotonic()
@@ -1240,7 +1112,6 @@ class WorldsCompiler:
                 evidence_brief=evidence_brief,
                 n=n,
                 seed_base=seed_base,
-                prior_bindings_block=prior_bindings_block,
             )
             stage1_plans = {rid: s.plan for rid, s in stage1_outputs.items()}
         parse_phase_ms = (time.monotonic() - parse_phase_t0) * 1000
@@ -1293,8 +1164,8 @@ class WorldsCompiler:
                 robot_pose=inp.robot_pose,
                 tile_origin_xy=tile_origin_xy,
                 cell_size_m=cell_size_m,
-                tool_result_cache=self._tool_result_cache,
-                tool_cache_counters=self._tool_cache_counters,
+                tool_result_cache=tool_result_cache,
+                tool_cache_counters=tool_cache_counters,
             )
         sam_phase_ms = (time.monotonic() - sam_phase_t0) * 1000
         log.info(
@@ -1423,41 +1294,13 @@ class WorldsCompiler:
                 reason=f"{n}/{n} reasoners broken at stage 2/3",
             )
 
-        # Always cache the best reasoner's bindings for the next turn.
-        # No quality threshold: the runtime reasoner lifecycle owns
-        # whether the binding survives.
-        binding_seed_hits = 1 if prior_bindings is not None else 0
-        binding_rebinds = 0
-        if self._binding_cache is not None and inp.tile_name:
-            best_rid = best["reasoner_id"]
-            best_plan = stage1_plans.get(best_rid)
-            new_bindings = _extract_winner_bindings(
-                best_plan, best.get("program"), source_turn=int(inp.step_idx)
-            )
-            if new_bindings is not None:
-                if prior_bindings is not None:
-                    prior_fid = prior_bindings.get("target_feature_id")
-                    new_fid = new_bindings.get("target_feature_id")
-                    if prior_fid and new_fid and prior_fid != new_fid:
-                        binding_rebinds += 1
-                self._binding_cache[(inp.tile_name, instruction)] = new_bindings
-
-        if cache_enabled:
-            counters = self._tool_cache_counters or {}
-            hits = int(counters.get("hits", 0))
-            misses = int(counters.get("misses", 0))
-            log.info(
-                "tool cache: %d hits / %d misses; binding cache: %d seed hits / %d rebinds",
-                hits,
-                misses,
-                binding_seed_hits,
-                binding_rebinds,
-            )
+        if tool_cache_counters is not None:
+            hits = int(tool_cache_counters.get("hits", 0))
+            misses = int(tool_cache_counters.get("misses", 0))
+            log.info("tool cache: %d hits / %d misses", hits, misses)
             timing_detail["compile_cache"] = {
                 "tool_hits": hits,
                 "tool_misses": misses,
-                "binding_seed_hits": binding_seed_hits,
-                "binding_rebinds": binding_rebinds,
             }
 
         resolver_evidence: list[EvidenceItem] = []

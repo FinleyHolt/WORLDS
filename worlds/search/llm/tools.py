@@ -5,6 +5,7 @@ graph. Tools are read-only and return JSON-serializable results.
 """
 
 from __future__ import annotations
+import copy
 import heapq
 import json as _json
 import logging
@@ -87,11 +88,12 @@ class ToolContext:
     cell_size_m: float = 0.0  # required; caller passes the tile's true value
     view_frame_by_id: dict[str, ViewFrame] = field(default_factory=dict, repr=False)
     tool_result_cache: dict | None = field(default=None, repr=False)
-    # Per-episode memo of (tile_name, tool_name, canonicalized_args_json)
-    # -> already-serialised JSON return string for tools that read only
-    # the prebake graph. ``None`` disables caching. Owned by the
-    # ``WorldsCompiler`` and shared across all reasoners in a turn;
-    # safe to mutate on the single compile worker thread.
+    # One compile pass's memo of (tile_name, tool_name,
+    # canonicalized_args_json) -> the tool's raw answer, before this ctx's
+    # seen-entity tags. ``None`` disables caching. Built per pass by the
+    # ``WorldsCompiler`` and shared across all reasoners in it: the pass
+    # reads one graph state from one pose, so the raw answer is the same
+    # for every reasoner.
     tool_cache_counters: dict | None = field(default=None, repr=False)
     # ``{"hits": int, "misses": int}`` shared with the compiler so the
     # per-turn aggregate covers every reasoner. ``None`` when caching
@@ -3310,9 +3312,8 @@ OPENAI_GRAPH_TOOLS: list[dict] = [_anthropic_to_openai(s) for s in TOOL_SCHEMAS]
 # ``birmingham_block_3::0#326``, where ``get_feature_context`` returned 2.1 MB).
 _DISPATCH_MAX_CHARS = 16384
 
-# Tools whose result is stable for one compile pass. At preflight (the
-# dominant path) the world-state graph is the prebake seed and these read
-# it deterministically; the per-pass ToolContext keys the memo.
+# Tools whose raw answer is stable for one compile pass: the pass reads one
+# graph state from one pose, so a repeat call returns the same answer.
 _CACHEABLE_TOOLS: frozenset[str] = frozenset({"search_features", "get_feature_context"})
 
 _TOOL_TRUNCATION_HINTS: dict[str, str] = {
@@ -3558,9 +3559,9 @@ def dispatch_tool(ctx: ToolContext, name: str, args: dict) -> str:
     parameters.
 
     When ``ctx.tool_result_cache`` is set and ``name`` is in
-    ``_CACHEABLE_TOOLS``, returns the cached byte sequence on hit. Cache
-    misses store the final post-truncation string so cached and live
-    calls are byte-identical.
+    ``_CACHEABLE_TOOLS``, a hit reuses the pass's raw answer, and the
+    tags, ordering and cap are applied for this ctx as on a live call, so
+    cached and live calls are byte-identical.
     """
     state = _get_dispatch_state(ctx)
     state["turn"] = int(state.get("turn", 0)) + 1
@@ -3577,15 +3578,19 @@ def dispatch_tool(ctx: ToolContext, name: str, args: dict) -> str:
             args_key = None
         if args_key is not None:
             cache_key = (ctx.tile_name, name, args_key)
-            hit = cache.get(cache_key)
-            if hit is not None:
-                if counters is not None:
-                    counters["hits"] = int(counters.get("hits", 0)) + 1
-                return hit
-            if counters is not None:
-                counters["misses"] = int(counters.get("misses", 0)) + 1
 
-    result = _dispatch_tool_inner(ctx, name, args)
+    hit = cache.get(cache_key) if cache_key is not None else None
+    if hit is not None:
+        if counters is not None:
+            counters["hits"] = int(counters.get("hits", 0)) + 1
+        result = copy.deepcopy(hit)
+    else:
+        if cache_key is not None and counters is not None:
+            counters["misses"] = int(counters.get("misses", 0)) + 1
+        result = _dispatch_tool_inner(ctx, name, args)
+        if cache_key is not None:
+            # The raw answer, before this ctx's tags mutate it in place.
+            cache[cache_key] = copy.deepcopy(result)
     result = _format_tool_result(name, result, ctx)
 
     separators = (",", ":")
@@ -3609,8 +3614,6 @@ def dispatch_tool(ctx: ToolContext, name: str, args: dict) -> str:
         )
         summary = _summarise_truncation(name, args, len(serialised))
         serialised = _json.dumps(summary, default=str, separators=separators)
-    if cache is not None and cache_key is not None:
-        cache[cache_key] = serialised
     return serialised
 
 
