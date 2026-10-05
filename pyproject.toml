@@ -8,6 +8,13 @@ version = "1.0.0"
 description = "WORLDS: Structured World-State Reasoning for Agentic Robotic Search"
 readme = "README.md"
 license = { file = "LICENSE" }
+authors = [
+    { name = "Finley R. Holt" },
+    { name = "Luis A. Pabon" },
+    { name = "John Irvin Alora" },
+    { name = "Jonas Frey" },
+    { name = "Marco Pavone" },
+]
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26",
@@ -33,6 +40,11 @@ dependencies = [
     "transformers>=4.38",
     "jinja2",
 ]
+
+[project.urls]
+Homepage = "https://worlds-search.github.io/"
+Paper = "https://arxiv.org/abs/2609.23841"
+Repository = "https://github.com/FinleyHolt/WORLDS"
 
 [project.optional-dependencies]
 # The twin over a recorded sortie: its frames are posed in WGS84 through the bake's georef.

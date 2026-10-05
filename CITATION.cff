@@ -2,8 +2,9 @@ cff-version: 1.2.0
 message: >-
   If you use this software, please cite the paper below and the CityNav
   benchmark it evaluates on.
-title: "WORLDS: Structured World-State Reasoning for Agentic Robotic Search"
+title: "Structured World-State Reasoning for Agentic Robotic Search"
 type: software
+version: 1.0.0
 license: MIT
 repository-code: "https://github.com/FinleyHolt/WORLDS"
 authors: &authors
@@ -23,6 +24,7 @@ preferred-citation:
   authors: *authors
   year: 2026
   journal: "arXiv preprint"
+  doi: 10.48550/arXiv.2609.23841
   identifiers:
     - type: other
       value: "arXiv:2609.23841"

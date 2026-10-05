@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -14,6 +17,8 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -e . pytest ruff
+      # ruff is pinned so a new release's rules never turn the gate red on an
+      # unchanged tree.
+      - run: pip install -e . pytest ruff==0.16.10
       - run: ruff check .
       - run: pytest
