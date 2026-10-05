@@ -763,7 +763,6 @@ class SearchLoop:
         base_features: dict,
         compiler: WorldsCompiler,
         sam_concept_setter: Callable[[list[str]], None] | None = None,
-        satellite_view: object | None = None,
         observation_backend: str = "flightsim",
         ortho_ground_z_m: float | None = None,
     ):
@@ -777,7 +776,6 @@ class SearchLoop:
         self._base_features = base_features
         self._compiler = compiler
         self._sam_concept_setter = sam_concept_setter
-        self._satellite_view = satellite_view
         # Observation backend the runtime crops frames through. Drives
         # viewpoint-picker dispatch (perception.viewpoint).
         self._observation_backend = str(observation_backend)
@@ -4239,7 +4237,6 @@ class SearchLoop:
             tile_origin_xy=self._tile_origin_xy,
             cell_size_m=float(self._world_state.grid_domain.cell_size_m),
             sensor_config=compiler_sensor_config,
-            satellite_view=self._satellite_view,
             step_idx=int(step_idx),
             observation_backend=self._observation_backend,
             start_altitude_m=float(altitude_m),

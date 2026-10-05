@@ -543,10 +543,6 @@ class BlockAssets:
     grid_shape: tuple[int, int]
     base_features: dict  # Prebaked features dict, loaded once per block.
     raster: BlockObservation
-    satellite_view: object | None = None
-    # Opaque top-down view handle for the compiler's union pre-segment.
-    # The shipped bake produces none, so this is always ``None`` (which
-    # disables the pre-segment for the tile).
     # Per-block ground elevation lookup for AGL-aware FPV LOD selection.
     # Subtile mode wires a constant; full mode uses a (city, bbox) → z
     # lookup that walks the per-block roster. ``None`` falls back to the
@@ -692,8 +688,6 @@ def _load_block_assets(
         px_per_m=raster_px_per_m,
         grid_shape=grid_shape,
     )
-    satellite_view: object | None = None
-
     from worlds.bench.ground_levels import ground_level_for_block
 
     block_ground_z = ground_level_for_block(map_name)
@@ -709,7 +703,6 @@ def _load_block_assets(
         grid_shape=grid_shape,
         base_features=base_features,
         raster=raster,
-        satellite_view=satellite_view,
         ground_z_for_pose=_ground_z_subtile,
     )
 
@@ -869,8 +862,6 @@ def _load_city_assets(
             px_per_m=1.0 / cell_size_m,
         )
 
-    satellite_view: object | None = None
-
     log.info(
         "loaded city assets: city=%s grid=%s bounds=(%.1f,%.1f)→(%.1f,%.1f) "
         "labels=%d objs=%s",
@@ -930,7 +921,6 @@ def _load_city_assets(
         grid_shape=grid_shape,
         base_features=base_features,
         raster=raster,
-        satellite_view=satellite_view,
         ground_z_for_pose=_ground_z_full,
     )
 
@@ -2428,7 +2418,6 @@ def _run_episode(
             base_features=assets.base_features,
             compiler=compiler,
             sam_concept_setter=sam_concept_setter,
-            satellite_view=assets.satellite_view,
             observation_backend=cfg.observation_backend,
             ortho_ground_z_m=ortho_ground_z_m,
         )

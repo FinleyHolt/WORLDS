@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Literal, TYPE_CHECKING, Union
 
 if TYPE_CHECKING:
@@ -127,18 +126,6 @@ class CompilerInput:
     # ``ObjectGraph.cell_size_m``).
     tile_georef: dict | None = None  # optional {"bbox": {"corners_wgs84": ...}}
     # consumed by ``point:``/``line:`` sources in feature_tour.
-    satellite_view: object | None = None
-    # Optional top-down RGB view of the tile. Opaque at the protocol
-    # layer so worlds.search stays CityNav-agnostic; the compiler hands
-    # it to the Stage-1.5 union pre-segment. None (the shipped bake
-    # produces none) disables that pre-segment.
-    objects_json_path: Path | None = None
-    # Optional path to the CityRefer ``objects.json`` catalogue. The
-    # caller (a benchmark adapter) supplies it so the greedy dashboard
-    # builder can attach high-fidelity world-frame contours per
-    # annotated object. Opaque dataset coupling stays in the caller;
-    # ``None`` makes the contour overlay a no-op (the SPA falls back to
-    # the grid-cell raster).
     step_idx: int = 0
     # Flight-step index of this compile turn. The compiler's checkpoint
     # store partitions on-disk artefacts under

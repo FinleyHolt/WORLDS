@@ -66,28 +66,15 @@ import logging
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from worlds.search.reasoning.race import wait_all_under_deadline, wait_first_m_under_deadline
 
-import numpy as np
-
-from worlds.sws.graph.model import ObjectGraph
-
 from worlds.search.protocol import EvidenceItem
 from worlds.llm.http import CallCancelled
 from worlds.search._stage import stage as net_meter_stage
-from worlds.search.llm.tools import (
-    ToolContext,
-    _apply_projected_concept,
-    _augment_index_with_detected,
-    _project_concept_detections,
-    _ProjectedConcept,
-    _run_sam_for_concept,
-    get_graph_summary,
-)
+from worlds.search.llm.tools import ToolContext, get_graph_summary
 from worlds.search.reasoning.workdir import (
     CompileWorkdir,
 )
@@ -322,519 +309,6 @@ def _extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
         seen.add(key)
         out.append(key)
     return out
-
-
-# ---------------------------------------------------------------------------
-# Per-reasoner ToolContext + cross-reasoner SAM ingest
-# ---------------------------------------------------------------------------
-
-
-def _get_cap_n_iou_threshold() -> float | None:
-    """Read ``SEARCH_CAP_N_IOU`` from env. ``None`` (or invalid) disables
-    the cap-N merge step. Valid values are floats in ``(0, 1]``."""
-    raw = os.environ.get("SEARCH_CAP_N_IOU", "").strip()
-    if not raw:
-        return None
-    try:
-        v = float(raw)
-    except ValueError:
-        log.warning("SEARCH_CAP_N_IOU=%r is not a float; cap-N disabled", raw)
-        return None
-    if not (0.0 < v <= 1.0):
-        log.warning("SEARCH_CAP_N_IOU=%s outside (0, 1]; cap-N disabled", v)
-        return None
-    return v
-
-
-def _cap_n_merge_within_class(
-    graph,
-    *,
-    iou_threshold: float,
-) -> dict[str, int]:
-    """Greedy within-class merge of detection nodes by mask-IoU.
-
-    For each class with > 1 detection node, computes pairwise IoU on the
-    GPU-resident packed mask buffers, builds connected components from
-    edges with ``IoU > iou_threshold``, picks the highest-confidence
-    node in each cluster as the winner, and folds losers into it:
-    observation_count sums, confidence becomes a count-weighted mean,
-    evidence_refs union, mask becomes the union (in cells).
-
-    Edges incident to losers redirect to the winner (or are dropped if
-    they would become self-loops). The cache is updated to drop loser
-    rows; ``cache._n`` is rebuilt as the count of surviving fids.
-
-    Returns ``{'merges': n_clusters_merged, 'dropped': n_loser_nodes}``.
-    """
-    from worlds.sws.graph import get_mask_cache
-
-    out_stats = {"merges": 0, "dropped": 0}
-    if graph is None:
-        return out_stats
-    cache = get_mask_cache(graph)
-    if cache is None:
-        return out_stats
-
-    # Bucket detection nodes by class.
-    by_class: dict[str, list[tuple[str, int, float]]] = {}
-    for fid, node in graph.nodes.items():
-        if getattr(node, "provenance", None) != "detected":
-            continue
-        idx = cache._fid_to_idx.get(fid)
-        if idx is None:
-            continue
-        cls = getattr(node, "class_name", None) or ""
-        conf = float(getattr(node, "confidence", 0.0) or 0.0)
-        by_class.setdefault(cls, []).append((fid, idx, conf))
-
-    if not by_class:
-        return out_stats
-
-    # Build the merge plan: fid -> winner_fid mapping.
-    merge_to: dict[str, str] = {}
-
-    for cls, items in by_class.items():
-        if len(items) < 2:
-            continue
-        idxs = np.asarray([i for _, i, _ in items], dtype=np.int64)
-        confs = np.asarray([c for _, _, c in items], dtype=np.float32)
-        pair_i, pair_j, _ious = cache._cell_index.iou_pairs(
-            idxs,
-            cache._cell_counts_buf,
-            threshold=iou_threshold,
-        )
-        if pair_i.size == 0:
-            continue
-        # Union-find within this class.
-        parent = list(range(len(items)))
-
-        def _find(x: int) -> int:
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
-
-        for a, b in zip(pair_i.tolist(), pair_j.tolist()):
-            ra, rb = _find(a), _find(b)
-            if ra == rb:
-                continue
-            # Higher-confidence side wins; tie-break: earlier index.
-            if confs[ra] >= confs[rb]:
-                parent[rb] = ra
-            else:
-                parent[ra] = rb
-
-        # Resolve clusters and fill merge_to for every non-root member.
-        cluster_winner: dict[int, int] = {}
-        for k in range(len(items)):
-            root = _find(k)
-            cluster_winner.setdefault(root, root)
-            if k != root:
-                # Pick the higher-confidence between the current winner
-                # and this candidate's root (already the cluster's max).
-                pass  # winner already at root by construction
-        for k in range(len(items)):
-            root = _find(k)
-            if k != root:
-                fid_loser = items[k][0]
-                fid_winner = items[root][0]
-                merge_to[fid_loser] = fid_winner
-
-    if not merge_to:
-        return out_stats
-
-    # Apply merges.
-    for fid_loser, fid_winner in merge_to.items():
-        winner = graph.nodes.get(fid_winner)
-        loser = graph.nodes.get(fid_loser)
-        if winner is None or loser is None:
-            continue
-        # Accumulate observations + evidence.
-        wcount = int(getattr(winner, "observation_count", 1) or 1)
-        lcount = int(getattr(loser, "observation_count", 1) or 1)
-        if wcount + lcount > 0:
-            wconf = float(getattr(winner, "confidence", 0.0) or 0.0)
-            lconf = float(getattr(loser, "confidence", 0.0) or 0.0)
-            winner.confidence = (wconf * wcount + lconf * lcount) / (wcount + lcount)
-        winner.observation_count = wcount + lcount
-        winner.last_seen_t = max(
-            float(getattr(winner, "last_seen_t", 0.0) or 0.0),
-            float(getattr(loser, "last_seen_t", 0.0) or 0.0),
-        )
-        if winner.first_seen_t is None or (
-            loser.first_seen_t is not None and loser.first_seen_t < winner.first_seen_t
-        ):
-            winner.first_seen_t = loser.first_seen_t
-        for ref in loser.evidence_refs or []:
-            if ref not in winner.evidence_refs:
-                winner.evidence_refs.append(ref)
-        # The winner's footprint is unioned with its losers' below,
-        # when the surviving rows are rebuilt.
-
-    # Mutate the cache: drop loser rows, union winner footprints.
-    surviving_fids: list[str] = [fid for fid in cache.fids if fid not in merge_to]
-    if len(surviving_fids) != len(cache.fids):
-        # Rebuild the cache's host arrays in place: gather surviving
-        # rows and union-mask the winners with their absorbed losers.
-        old_fid_to_idx = dict(cache._fid_to_idx)
-        old_cells = [cache.cells_flat(i) for i in range(cache._n)]
-        old_centroids = cache._centroids_buf
-        old_cell_counts = cache._cell_counts_buf
-
-        # Group losers by winner so we can union their footprints once.
-        winner_losers: dict[str, list[str]] = {}
-        for loser_fid, winner_fid in merge_to.items():
-            winner_losers.setdefault(winner_fid, []).append(loser_fid)
-
-        new_idx_for: dict[str, int] = {fid: i for i, fid in enumerate(surviving_fids)}
-        new_cells: list[np.ndarray] = []
-        new_cent = np.empty((cache._capacity, 2), dtype=np.float32)
-        new_cnt = np.empty((cache._capacity,), dtype=np.int64)
-
-        for new_idx, fid in enumerate(surviving_fids):
-            old_idx = old_fid_to_idx[fid]
-            cells = old_cells[old_idx]
-            cnt = int(old_cell_counts[old_idx])
-            cent_total_w = cnt
-            cent_r_acc = float(old_centroids[old_idx, 0]) * cnt
-            cent_c_acc = float(old_centroids[old_idx, 1]) * cnt
-            for loser_fid in winner_losers.get(fid, ()):  # union losers
-                lidx = old_fid_to_idx.get(loser_fid)
-                if lidx is None:
-                    continue
-                cells = np.union1d(cells, old_cells[lidx])
-                lc = int(old_cell_counts[lidx])
-                cent_total_w += lc
-                cent_r_acc += float(old_centroids[lidx, 0]) * lc
-                cent_c_acc += float(old_centroids[lidx, 1]) * lc
-            new_cells.append(cells.astype(np.int32, copy=False))
-            new_cnt[new_idx] = cells.size
-            if cent_total_w > 0:
-                new_cent[new_idx, 0] = cent_r_acc / cent_total_w
-                new_cent[new_idx, 1] = cent_c_acc / cent_total_w
-            else:
-                new_cent[new_idx, 0] = 0.0
-                new_cent[new_idx, 1] = 0.0
-
-        # Row indices are renumbered, so every bucket entry is stale.
-        cache._cell_index.rebuild(new_cells)
-        cache._centroids_buf = new_cent
-        cache._cell_counts_buf = new_cnt
-        cache._n = len(surviving_fids)
-        cache.fids = list(surviving_fids)
-        cache._fid_to_idx = dict(new_idx_for)
-
-    # Drop the loser nodes from the graph + redirect edges.
-    edges_dict = graph.edges
-    for fid_loser in merge_to:
-        edges_dict.pop(fid_loser, None)
-        graph.nodes.pop(fid_loser, None)
-        if (
-            graph.objects_by_class
-            and getattr(graph, "objects_by_class", None) is not None
-        ):
-            for cls_dict in graph.objects_by_class.values():
-                cls_dict.pop(fid_loser, None)
-    # Redirect any remaining edges that target a loser fid.
-    for src_fid, edges_list in list(edges_dict.items()):
-        kept: list = []
-        for edge in edges_list:
-            tgt = getattr(edge, "target_id", None)
-            new_tgt = merge_to.get(tgt, tgt)
-            if new_tgt == src_fid:
-                continue  # self-loop after merge; drop
-            edge.target_id = new_tgt
-            kept.append(edge)
-        edges_dict[src_fid] = kept
-    # Drop the columnar edge cache; downstream code that needs it will
-    # rebuild from the per-node lists.
-    graph.__dict__.pop("_edge_columns", None)
-    # Force the proximity index to rebuild on next query.
-    if hasattr(graph, "invalidate_proximity_index"):
-        graph.invalidate_proximity_index()
-
-    out_stats["dropped"] = len(merge_to)
-    out_stats["merges"] = len(set(merge_to.values()))
-    return out_stats
-
-
-def _ingest_union_into_shared_graph(
-    graph: ObjectGraph | None,
-    *,
-    pre_segmented: dict[str, list],
-    scene: list,
-    grid_shape: tuple[int, int],
-    inp_features: dict,
-    tile_name: str | None,
-    robot_pose: object | None,
-    tile_origin_xy: tuple[float, float],
-    cell_size_m: float,
-    satellite_view: object | None,
-) -> tuple[dict[str, dict], dict[str, int], dict[str, float]]:
-    """Run the SAM-union ingest once against the shared runtime graph.
-
-    Two phases:
-
-    1. **Parallel projection.** One thread per concept calls
-       :func:`_project_concept_detections`, which projects each SAM
-       detection's pixel mask to the belief grid. Reads only the SAM
-       detections and the duck-typed ``view`` projectors; does not
-       mutate the graph. Because this
-       hot loop (~70ms/detection of pure compute) only reads, it needs no
-       lock and runs one thread per concept.
-    2. **Serial fold.** A single thread iterates concepts in deterministic
-       key order and calls :func:`_apply_projected_concept` for each. That
-       runs ``upsert_detected_batch`` (centroid-radius + embedding-similarity
-       dedup) and ``_augment_index_with_detected``. Each concept sees the
-       cumulative state of all earlier concepts, so dedup strength is
-       order-sensitive.
-
-    Returns ``(shared_sam_turn_cache, dedup_stats, per_concept_ms)``:
-    per-concept ingest results keyed by ``concept.lower()``, an aggregate
-    count of fresh insertions vs duplicates folded into existing nodes,
-    and the wall-time spent on each concept (projection + fold) for
-    profile telemetry.
-    """
-    shared_cache: dict[str, dict] = {}
-    dedup_stats: dict[str, int] = {"n_submitted": 0, "n_inserted": 0, "n_deduped": 0}
-    per_concept_dedup: dict[str, dict[str, int]] = {}
-    per_concept_ms: dict[str, float] = {}
-    if graph is None or satellite_view is None:
-        return shared_cache, dedup_stats, per_concept_ms
-
-    ctx = ToolContext(
-        scene=scene,
-        grid_shape=grid_shape,
-        features=inp_features,
-        tile_name=tile_name,
-        graph=graph,
-        robot_pose=robot_pose,
-        tile_origin_xy=tile_origin_xy,
-        cell_size_m=cell_size_m,
-        satellite_view=satellite_view,
-    )
-
-    concepts = sorted(pre_segmented.keys())
-    cell_size_m_f = float(ctx.cell_size_m)
-
-    # ---- Phase 1: parallel projection (reads prebake nodes only,
-    # no upsert). ----
-    project_ms: dict[str, float] = dict.fromkeys((c.lower() for c in concepts), 0.0)
-    projected_by_concept: dict[str, _ProjectedConcept] = {}
-
-    def _project_one(
-        concept: str,
-    ) -> tuple[str, _ProjectedConcept | None, float]:
-        detections = pre_segmented.get(concept) or []
-        if not detections:
-            return concept, None, 0.0
-        t0 = time.monotonic()
-        try:
-            res = _project_concept_detections(
-                satellite_view,
-                cell_size_m=cell_size_m_f,
-                concept=concept,
-                detections=detections,
-            )
-        except Exception as e:  # pragma: no cover - projection isolation
-            log.warning(
-                "shared union projection of %d detections for %r raised %s; skipping",
-                len(detections),
-                concept,
-                e,
-            )
-            return concept, None, (time.monotonic() - t0) * 1000.0
-        return concept, res, (time.monotonic() - t0) * 1000.0
-
-    if concepts:
-        with ThreadPoolExecutor(max_workers=max(1, len(concepts))) as pool:
-            for concept, projected, ms in pool.map(_project_one, concepts):
-                project_ms[concept.lower()] = float(ms)
-                if projected is not None:
-                    projected_by_concept[concept] = projected
-
-    # ---- Phase 2: serial fold (upserts detections into the graph). ----
-    # The per-concept GPU dilation runs inline inside
-    # ``upsert_detected_batch``. The cupy dilation and edge-builder kernels
-    # share the GPU stream and serialise anyway, so folding concepts
-    # serially here avoids Python coordination overhead with no throughput
-    # loss.
-    for concept in concepts:
-        projected = projected_by_concept.get(concept)
-        t_fold0 = time.monotonic()
-        if projected is None:
-            per_concept_ms[concept.lower()] = float(project_ms[concept.lower()])
-            continue
-        try:
-            res = _apply_projected_concept(
-                ctx,
-                projected,
-                skip_index_augment=True,
-            )
-        except Exception as e:  # pragma: no cover - fold isolation
-            log.warning(
-                "shared union fold for %r raised %s; skipping",
-                concept,
-                e,
-            )
-            per_concept_ms[concept.lower()] = (
-                project_ms[concept.lower()] + (time.monotonic() - t_fold0) * 1000.0
-            )
-            continue
-        fold_ms = (time.monotonic() - t_fold0) * 1000.0
-        per_concept_ms[concept.lower()] = project_ms[concept.lower()] + fold_ms
-        if not isinstance(res, dict):
-            continue
-        shared_cache[concept.lower()] = res
-        ns = int(res.get("n_submitted", 0))
-        ni = int(res.get("n_inserted", 0))
-        nd = int(res.get("n_deduped", 0))
-        dedup_stats["n_submitted"] += ns
-        dedup_stats["n_inserted"] += ni
-        dedup_stats["n_deduped"] += nd
-        per_concept_dedup[concept.lower()] = {
-            "n_submitted": ns,
-            "n_inserted": ni,
-            "n_deduped": nd,
-        }
-        log.info(
-            "shared ingest concept %r: %d detections (inserted=%d, deduped=%d)",
-            concept,
-            int(res.get("n_detections", 0)),
-            ni,
-            nd,
-        )
-
-    # Optional cap-N pass: merge detection nodes whose mask-IoU exceeds
-    # ``SEARCH_CAP_N_IOU`` (env, float in [0, 1]). Same-class greedy
-    # merge by confidence; winner inherits union mask + summed
-    # observation counts + union evidence_refs; losers are dropped from
-    # the graph and edges redirect to the winner. This pulls the
-    # cumulative N from "one node per SAM detection" toward "one node
-    # per physical object": the consensus pattern from open-vocab
-    # scene-graph literature (ConceptGraphs / HOV-SG / OnlineAnySeg).
-    cap_n_iou = _get_cap_n_iou_threshold()
-    cap_n_stats: dict[str, int] = {"merges": 0, "dropped": 0}
-    if cap_n_iou is not None and shared_cache:
-        try:
-            cap_n_stats = _cap_n_merge_within_class(graph, iou_threshold=cap_n_iou)
-            log.info(
-                "cap-N merge (τ=%.2f): %d clusters merged, %d nodes dropped, "
-                "graph now has %d nodes",
-                cap_n_iou,
-                cap_n_stats["merges"],
-                cap_n_stats["dropped"],
-                len(graph.nodes),
-            )
-        except Exception as exc:  # pragma: no cover - defensive
-            log.warning("cap-N merge raised %s; skipping", exc)
-
-    # Refresh the resolver's feature index once over the cumulative
-    # graph state. Each concept fold deferred this via
-    # ``skip_index_augment=True`` so the O(N_nodes) scan runs once
-    # instead of O(concepts) times.
-    if shared_cache:
-        _augment_index_with_detected(ctx._feature_index, graph)
-
-    graph.__dict__["_dedup_stats"] = dict(dedup_stats)
-    graph.__dict__["_per_concept_dedup"] = dict(per_concept_dedup)
-    graph.__dict__["_cap_n_stats"] = dict(cap_n_stats)
-    return shared_cache, dedup_stats, per_concept_ms
-
-
-def _build_per_reasoner_ctx(
-    reasoner_id: int,
-    plan: dict,
-    *,
-    scene: list,
-    grid_shape: tuple[int, int],
-    inp_features: dict,
-    tile_name: str | None,
-    graph: object | None,
-    robot_pose: object | None,
-    tile_origin_xy: tuple[float, float],
-    cell_size_m: float,
-    satellite_view: object | None,
-    pre_segmented: dict[str, list] | None = None,
-    concept_canonical_map: dict[str, str] | None = None,
-    shared_sam_turn_cache: dict[str, dict] | None = None,
-    tool_result_cache: dict | None = None,
-    tool_cache_counters: dict | None = None,
-) -> ToolContext:
-    """Build a ToolContext scoped to one reasoner.
-
-    The world-state graph is shared across all reasoners; the union
-    ingest populates it once before this function is called, so we just
-    hand every reasoner a reference to the same graph. Per-reasoner
-    ``_sam_turn_cache`` is filtered from the shared cache to the
-    concepts this reasoner declared, preserving the existing per-
-    reasoner cache surface for downstream tools.
-    """
-    concept_specs = _extract_reasoner_concepts(plan)
-    concept_classes = [c for c, _r in concept_specs]
-    ctx = ToolContext(
-        scene=scene,
-        grid_shape=grid_shape,
-        features=inp_features,
-        tile_name=tile_name,
-        graph=graph,
-        robot_pose=robot_pose,
-        tile_origin_xy=tile_origin_xy,
-        cell_size_m=cell_size_m,
-        satellite_view=satellite_view,
-        sam_concepts_hint=list(concept_classes),
-        tool_result_cache=tool_result_cache,
-        tool_cache_counters=tool_cache_counters,
-    )
-
-    if shared_sam_turn_cache:
-
-        def _to_canonical(c: str) -> str:
-            if concept_canonical_map is None:
-                return c.lower()
-            return concept_canonical_map.get(c.lower(), c.lower())
-
-        reasoner_keys = {_to_canonical(c) for c in concept_classes}
-        for key, res in shared_sam_turn_cache.items():
-            if key in reasoner_keys:
-                ctx._sam_turn_cache[key] = res
-
-    if satellite_view is None:
-        return ctx
-    if pre_segmented is not None:
-        # Union ingest already ran into the shared runtime graph; nothing
-        # left to do here.
-        return ctx
-
-    if not concept_classes:
-        return ctx
-
-    # No-union fallback path: when ``compile()`` couldn't run a union
-    # pre-segment (e.g. zero reasoners parsed cleanly), each reasoner
-    # falls back to its own per-concept SAM call, serialised by
-    # ``_SAM_RUN_LOCK`` inside ``_run_sam_for_concept``. This still
-    # mutates the shared graph, so dedup remains correct.
-    for concept in concept_classes:
-        try:
-            res = _run_sam_for_concept(ctx, concept)
-        except Exception as e:  # pragma: no cover - tool isolation
-            log.exception(
-                "reasoner %d pre-SAM concept %r raised %s; skipping",
-                reasoner_id,
-                concept,
-                e,
-            )
-            continue
-        if isinstance(res, dict) and not res.get("error"):
-            log.info(
-                "reasoner %d pre-SAM %r: %d detections",
-                reasoner_id,
-                concept,
-                int(res.get("n_detections", 0)),
-            )
-    return ctx
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -1896,85 +1370,28 @@ class WorldsCompiler:
         # ---- Phase: Stage 1.5: concept union (string-dedup only; no
         # pre-flight SAM segment) ----
         sam_phase_t0 = time.monotonic()
-        segment_stats: dict[str, float] = {}
-        union_result, pre_segmented = self._phase_segment(
+        union_stats: dict[str, float] = {}
+        union_result = self._phase_concept_union(
             parseable=parseable,
-            satellite_view=inp.satellite_view,
-            stats_out=segment_stats,
+            stats_out=union_stats,
         )
         union_concepts = list(union_result.union)
-        final_map_lower = {
-            raw.lower(): canonical.lower()
-            for raw, canonical in union_result.raw_to_canonical.items()
-        }
         timing_detail["concept_union"] = {
-            "wall_ms": round(float(segment_stats.get("concept_union_ms", 0.0)), 1),
-        }
-        timing_detail["segment"] = {
-            "wall_ms": round(float(segment_stats.get("segment_ms", 0.0)), 1),
-            "tiles": int(segment_stats.get("tiles", 0)),
-            "raw_dets": int(segment_stats.get("raw_dets", 0)),
-            "post_nms": int(segment_stats.get("post_nms", 0)),
+            "wall_ms": round(float(union_stats.get("concept_union_ms", 0.0)), 1),
         }
 
-        # ---- Phase: ingest (always re-runs from pre_segmented; the
-        # ObjectGraph mutations are not serialized; replaying ingest
-        # against the engine-provided world-state graph is deterministic
-        # and cheaper than persisting the graph). ----
-        shared_sam_turn_cache: dict[str, dict] = {}
-        per_concept_ingest_ms: dict[str, float] = {}
-        ingest_ms = 0.0
-        if union_concepts and pre_segmented is not None:
-            ingest_t0 = time.monotonic()
-            (
-                shared_sam_turn_cache,
-                dedup_stats,
-                per_concept_ingest_ms,
-            ) = _ingest_union_into_shared_graph(
-                inp.graph,
-                pre_segmented=pre_segmented,
-                scene=scene,
-                grid_shape=grid_shape,
-                inp_features=inp.features or {},
-                tile_name=inp.tile_name,
-                robot_pose=inp.robot_pose,
-                tile_origin_xy=tile_origin_xy,
-                cell_size_m=cell_size_m,
-                satellite_view=inp.satellite_view,
-            )
-            ingest_ms = (time.monotonic() - ingest_t0) * 1000.0
-            log.info(
-                "Shared union ingest: %d submitted, %d inserted, %d deduped in %.0fms",
-                dedup_stats.get("n_submitted", 0),
-                dedup_stats.get("n_inserted", 0),
-                dedup_stats.get("n_deduped", 0),
-                ingest_ms,
-            )
-        timing_detail["ingest"] = {
-            "wall_ms": round(ingest_ms, 1),
-            "per_concept_ms": {
-                c: round(float(ms), 1) for c, ms in per_concept_ingest_ms.items()
-            },
-        }
-
+        # One ToolContext per reasoner over the one shared world-state graph.
         ctxs_by_rid: dict[int, ToolContext] = {}
         for h in parseable:
-            rid = h["reasoner_id"]
-            ctxs_by_rid[rid] = _build_per_reasoner_ctx(
-                rid,
-                h["parse_tree"],
+            ctxs_by_rid[h["reasoner_id"]] = ToolContext(
                 scene=scene,
                 grid_shape=grid_shape,
-                inp_features=inp.features or {},
+                features=inp.features or {},
                 tile_name=inp.tile_name,
                 graph=inp.graph,
                 robot_pose=inp.robot_pose,
                 tile_origin_xy=tile_origin_xy,
                 cell_size_m=cell_size_m,
-                satellite_view=inp.satellite_view,
-                pre_segmented=pre_segmented,
-                concept_canonical_map=final_map_lower,
-                shared_sam_turn_cache=shared_sam_turn_cache,
                 tool_result_cache=self._tool_result_cache,
                 tool_cache_counters=self._tool_cache_counters,
             )
@@ -2556,30 +1973,22 @@ class WorldsCompiler:
     # Phase helpers (called from compile())
     # ------------------------------------------------------------------
 
-    def _phase_segment(
+    def _phase_concept_union(
         self,
         *,
         parseable: list[dict],
-        satellite_view: object | None,
         stats_out: dict[str, float] | None = None,
-    ) -> tuple[ConceptUnionResult, dict[str, list] | None]:
+    ) -> ConceptUnionResult:
         """Run the cross-reasoner concept unionizer.
 
-        Returns ``(union_result, None)``. ``pre_segmented`` is always
-        ``None`` because no SAM image-mode call runs against the
-        satellite tile: CityNav protocol fairness requires the drone to
-        discover features in flight, not from a privileged top-down peek.
-        The concept-union string-dedup step runs because it is cheap and
-        feeds the SAM concept union forwarded to the runtime.
-        ``satellite_view`` is accepted for signature compatibility and
-        ignored.
+        No SAM image-mode call runs before takeoff: CityNav protocol
+        fairness requires the drone to discover features in flight, not
+        from a privileged top-down peek. The concept-union string-dedup
+        step feeds the SAM concept union forwarded to the runtime.
 
         When ``stats_out`` is provided, fills it with ``concept_union_ms``
-        for telemetry. This phase writes no detection keys (``segment_ms``,
-        ``tiles``, ``raw_dets``, ``post_nms``); the caller defaults them
-        to 0.
+        for telemetry.
         """
-        del satellite_view  # unused; see docstring
         per_reasoner_specs: dict[int, list[tuple[str, str]]] = {
             h["reasoner_id"]: _extract_reasoner_concepts(h["parse_tree"])
             for h in parseable
@@ -2606,7 +2015,7 @@ class WorldsCompiler:
             len(union_concepts),
         )
 
-        return union_result, None
+        return union_result
 
     def _phase_grade(self, *, finalized: list[dict]) -> dict:
         """Deterministic alive/broken partition over the finalized reasoners.

@@ -12,7 +12,6 @@ tile dir, everything ``worlds.bench.run_citynav`` reads per block:
   ``<block>_mask_cache.npz``  the prebake footprints, for the runtime matcher
   ``<block>_scene.npz``       one label mask per category
   ``<block>_meta.json``       the source meta plus ``bake.v1_graph`` provenance
-  ``<block>_satellite.*``     copied when present
 
 Node ids are ``<category>_<i>`` (the row's index within its category list),
 so the graph, the runner's feature index, and the mask-cache hints key the
@@ -32,7 +31,6 @@ import argparse
 import hashlib
 import json
 import logging
-import shutil
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -173,10 +171,6 @@ def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
     save_mask_cache(out_stem, cache)
     (out / f"{block}_features.json").write_text(json.dumps(features))
     save_scene(out / f"{block}_scene.npz", _scene_from_features(features, (H, W)), (H, W))
-    for suffix in ("_satellite.npz", "_satellite.png"):
-        p = src / f"{block}{suffix}"
-        if p.exists():
-            shutil.copy2(p, out / f"{block}{suffix}")
 
     # The written graph must read back as the graph that was built.
     reloaded = load_graph(out_stem)
