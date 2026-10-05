@@ -1,26 +1,97 @@
 """The prior is OSM tags, verbatim, and nothing else.
 
-Every node of every baked block carries ``tags.source == "osm"``, no node
-carries a CityRefer id or description, and no class only perception can
-supply (car, bike, street furniture) exists before flight. The vacuity
-floor is the census: at least 30 blocks are on disk, and each block's node
-count is within 10% of the OSM row count it was baked from, read from the
-source ``_features.json`` when the source bake is beside the tile dir and
-from the block's ``bake.v1_graph`` stamp otherwise.
+Two layers, each checked where it lives.
+
+The shipped prior, ``tiles/citynav_2m_osmv3``, is checked on every run (CPU
+only, no bake needed): every row is ``source: osm`` and carries its OSM id; no
+row carries a field of CityRefer's object record (its id, type, position,
+dimension, contour, map name, or descriptions), so a ``name`` on a row can
+only be the OSM tag; no value is one of CityRefer's object-type labels; each
+block's census matches its own ``_meta.json``; and the set is the prior the
+paper flew, 8,450 objects over 34 blocks under the features-set hash
+``tiles/README.md`` names.
+
+The bake built from it, when one is on disk (``tiles/citynav_2m_osmv3_v1`` by
+default), is checked node by node: every node ``source: osm``, no CityRefer id
+or description, no class only perception can supply (car, bike, street
+furniture), and each block's node count within 10% of the OSM rows it was
+baked from.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
-from worlds.bench.bake_osm_tiles import CATEGORIES
+from worlds.bench.bake_osm_tiles import CATEGORIES, features_set_sha256
 from worlds.bench.paths import TILES_DIR
 from worlds.sws.graph import load_graph
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+PRIOR_DIR = _REPO_ROOT / "tiles" / "citynav_2m_osmv3"
+_PRIOR_BLOCKS = sorted(p.name[: -len("_features.json")] for p in PRIOR_DIR.glob("*_features.json"))
+
+#: The prior the paper flew (tiles/README.md).
+PAPER_FEATURES_SET_SHA256 = "0a69a5ffe1cff8a31da8f780d87e493b87e78ed79dabf7187a7108a0fe6b015d"
+PAPER_BLOCKS, PAPER_OBJECTS = 34, 8450
+
+#: The fields of a CityRefer object record (``objects.json``) that are not
+#: also OSM tag keys, plus the id a CityRefer join would leave behind.
+_CITYREFER_FIELDS = frozenset(
+    {"id", "map_name", "object_type", "position", "dimension", "contour", "descriptions", "cityref_id"}
+)
+#: CityRefer's object-type labels: a value equal to one is a CityRefer class.
+_CITYREFER_TYPES = frozenset({
+    "Bike", "Bridge", "Building", "Car", "Footpath", "Ground", "HighVegetation", "Parking",
+    "Rail", "StreetFurniture", "TrafficRoad", "Wall", "Water",
+})
+_OSM_ID = re.compile(r"\('(node|way|relation)', \d+\)")
+
+
+def _prior(block: str) -> tuple[list[dict], dict]:
+    rows = json.loads((PRIOR_DIR / f"{block}_features.json").read_text())["prior"]
+    meta = json.loads((PRIOR_DIR / f"{block}_meta.json").read_text())
+    return rows, meta
+
+
+def test_the_shipped_prior_is_the_papers():
+    assert len(_PRIOR_BLOCKS) == PAPER_BLOCKS, _PRIOR_BLOCKS
+    assert sum(len(_prior(b)[0]) for b in _PRIOR_BLOCKS) == PAPER_OBJECTS
+    assert features_set_sha256(PRIOR_DIR) == PAPER_FEATURES_SET_SHA256
+
+
+@pytest.mark.parametrize("block", _PRIOR_BLOCKS)
+def test_every_shipped_row_is_osm_and_carries_nothing_from_cityrefer(block):
+    rows, _ = _prior(block)
+    assert rows, block
+    for i, row in enumerate(rows):
+        assert row.get("source") == "osm", (block, i)
+        assert _OSM_ID.fullmatch(str(row.get("osm_id"))), (block, i, row.get("osm_id"))
+        assert not (_CITYREFER_FIELDS & set(row)), (block, i, sorted(_CITYREFER_FIELDS & set(row)))
+        labels = {v for v in row.values() if isinstance(v, str)} & _CITYREFER_TYPES
+        assert not labels, (block, i, labels)
+
+
+@pytest.mark.parametrize("block", _PRIOR_BLOCKS)
+def test_every_shipped_block_matches_its_meta(block):
+    rows, meta = _prior(block)
+    assert meta["block"] == meta["map_name"] == block
+    assert meta["source"] == "osm_only" and meta["osm_only"] is True
+    assert meta["provenance"]["prior"] == "osm"
+    assert meta["n_objects"] == len(rows)
+    counts = meta["bake_counts"]
+    named = sum(1 for row in rows if row.get("name"))
+    assert counts["named_kept"] == named, (block, counts["named_kept"], named)
+    assert counts["named_kept"] + counts["unnamed_kept"] == len(rows)
+
+
+# ---------------------------------------------------------------------------
+# The bake, when one exists
+# ---------------------------------------------------------------------------
+
 _STEMS = (
     sorted(p.name[: -len("_graph.npz")] for p in TILES_DIR.glob("*_graph.npz"))
     if TILES_DIR.is_dir()
