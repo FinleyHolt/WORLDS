@@ -4,8 +4,8 @@
 
 The upstream **CityNav** benchmark of Lee et al., ICCV 2025
 ([arXiv:2406.14240](https://arxiv.org/abs/2406.14240)), pinned as a git
-submodule of a pin-availability fork of
-[`water-cookie/citynav`](https://github.com/water-cookie/citynav).
+submodule of [`water-cookie/citynav`](https://github.com/water-cookie/citynav)
+at commit `372ecbd1df58b46ffaad91c118c4838b88b87710`.
 
 WORLDS imports nothing from it at run time. It uses the submodule three ways:
 
