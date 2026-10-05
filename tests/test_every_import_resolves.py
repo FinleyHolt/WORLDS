@@ -34,7 +34,7 @@ def _imports():
                     module = ".".join(base + ([node.module] if node.module else []))
                 else:
                     module = node.module or ""
-                if not module.split(".")[0] in PACKAGES:
+                if module.split(".")[0] not in PACKAGES:
                     continue
                 for alias in node.names:
                     if alias.name != "*":
