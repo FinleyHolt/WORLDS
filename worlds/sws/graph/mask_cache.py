@@ -286,12 +286,6 @@ class MaskCache:
         self._cell_counts_buf[idx] = np.int64(cell_count)
         self._n += 1
 
-    def overlap_with_cells(self, cells_flat: np.ndarray) -> np.ndarray:
-        """Per-existing-node count of cells in common with ``cells_flat``."""
-        if self._n == 0:
-            return np.empty((0,), dtype=np.int32)
-        return self._cell_index.overlap_counts(cells_flat, self._n)
-
     # ---- public mask-geometry API (used by runtime re-ID) --
 
     def cells_flat(self, idx: int) -> np.ndarray:

@@ -181,9 +181,8 @@ def _check(config_path: str) -> int:
     rows: list[tuple[str, bool, str]] = []
 
     # Config first: loading it exports the YAML knobs the rest read from env.
-    cfg = None
     try:
-        cfg = _load_config(config_path)
+        _load_config(config_path)
         rows.append(("config", True, config_path))
     except Exception as exc:  # noqa: BLE001
         rows.append(("config", False, f"{type(exc).__name__}: {exc}"))
