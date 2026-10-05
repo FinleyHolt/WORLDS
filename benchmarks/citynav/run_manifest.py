@@ -316,6 +316,8 @@ def inputs_section(split: str) -> dict:
     from worlds.bench import paths as bench_paths
 
     split_file = bench_paths.split_path(split)
+    split_sha = _file_sha256(split_file)
+    upstream_sha = bench_paths.UPSTREAM_SPLIT_SHA256.get(split)
     rgbd = Path(bench_paths.CITYNAV_NATIVE_RGBD_DIR)
     rasters = (
         [{"name": f.name, "bytes": f.stat().st_size}
@@ -324,7 +326,11 @@ def inputs_section(split: str) -> dict:
     )
     return {
         "split_file": str(split_file),
-        "split_sha256": _file_sha256(split_file),
+        "split_sha256": split_sha,
+        # Whether the selection is the paper's: ``None`` for a split the
+        # paper drew no selection from.
+        "split_upstream_sha256": upstream_sha,
+        "split_matches_upstream": None if upstream_sha is None else split_sha == upstream_sha,
         "answer_key": str(bench_paths.OBJECTS_JSON),
         "answer_key_sha256": _file_sha256(bench_paths.OBJECTS_JSON),
         "ortho_rasters_dir": str(rgbd),
@@ -442,6 +448,14 @@ def build_manifest(
         "env": _audited_env(),
         "resumes": [],
     }
+    inputs = manifest["inputs"]
+    if inputs["split_matches_upstream"] is False:
+        log(
+            f"run_manifest: WARNING -- {inputs['split_file']} (sha256 "
+            f"{str(inputs['split_sha256'])[:12]}) is NOT the split the paper drew from "
+            f"({inputs['split_upstream_sha256'][:12]}): this (seed, offset, limit) "
+            "selects other episodes than the paper's."
+        )
     # Roots whose finished episodes this run carries instead of re-flying.
     # Not an identity key: the slice is the identity, and which of it was
     # answered elsewhere is a fact about the campaign, recorded so the union

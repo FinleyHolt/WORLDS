@@ -157,7 +157,7 @@ def _wtask(item: tuple) -> tuple[dict | None, bool]:
     )
 
 
-def _check(config_path: str) -> int:
+def _check(config_path: str, split: str) -> int:
     """Probe every leg a run needs and report which one is broken.
 
     A run needs config + data + SAM + an LLM endpoint, but only the data is
@@ -204,6 +204,22 @@ def _check(config_path: str) -> int:
         rows.append(("data", True, str(TILES_DIR)))
     except Exception as exc:  # noqa: BLE001
         rows.append(("data", False, str(exc)))
+
+    # Split: the file a selection is drawn from. Any other file selects other
+    # episodes under the same (seed, offset, limit), and nothing else fails.
+    from benchmarks.citynav.run_manifest import inputs_section
+
+    inputs = inputs_section(split)
+    if inputs["split_sha256"] is None:
+        rows.append(("split", False, f"{inputs['split_file']} is missing"))
+    elif inputs["split_matches_upstream"] is False:
+        rows.append(("split", False,
+                     f"{inputs['split_file']} sha256 {inputs['split_sha256'][:12]} is not the "
+                     f"paper's {inputs['split_upstream_sha256'][:12]}: a (seed, offset, limit) "
+                     "selects other episodes"))
+    else:
+        pinned = "the paper's" if inputs["split_matches_upstream"] else "no pinned upstream hash"
+        rows.append(("split", True, f"{inputs['split_file']} ({pinned})"))
 
     # SAM: every replica must answer, since the runtime load-balances across them.
     for url in _endpoints():
@@ -269,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     if args.check:
-        return _check(args.config)
+        return _check(args.config, args.split)
 
     assert_available()  # loud, recipe-bearing error when the data isn't fetched
     out_dir = Path(args.out_dir).expanduser().resolve()

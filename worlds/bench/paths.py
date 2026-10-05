@@ -96,6 +96,15 @@ SPLIT_FILES: dict[str, str] = {
     "test_unseen_hard": "citynav_test_unseen_hard.json",
 }
 
+#: sha256 of the split files the paper's selections were drawn from, as
+#: upstream CityNav's ``scripts/download_data.sh`` fetches them. A selection
+#: is ``(seed, offset, limit)`` over a file's rows, so the shared 1,000 and
+#: the full split are the paper's episodes only over this file; the run
+#: manifest stamps whether a run read it, and ``--check`` fails when not.
+UPSTREAM_SPLIT_SHA256: dict[str, str] = {
+    "test_unseen": "deabcd13164492b5c6aecdbb72490fd864c25d4169b3975c3cf8f90e3e73d66d",
+}
+
 
 # The mission set the tree ships: the paper's three Stanford field flights.
 # Resolved before ``SPLITS_DIR`` so a set the repo owns needs no dataset
