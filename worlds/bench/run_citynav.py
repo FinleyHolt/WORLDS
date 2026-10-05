@@ -44,11 +44,7 @@ from worlds.bench.episode import EpisodeState
 from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
 from worlds.bench.eval import classify_referent, score_goal_prediction
 from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, rgbd_png, rgbd_tiff, tile_stem
-from worlds.bench.feature_tour import (
-    FeatureTour,
-    TourViewpoint,
-    from_env_workdir as _build_feature_tour,
-)
+from worlds.bench.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.detection import PerceptionAdapter
 from worlds.perception.observation import (
     BlockObservation,
@@ -142,10 +138,6 @@ class RunConfig:
     max_steps: int = 100
     fov_m: float = _REQUIRED  # type: ignore[assignment]  # YAML-authoritative
     altitude_m: float = 50.0
-    # Feature-tour planner knob. ``tour_dedup_radius_m`` collapses any
-    # viewpoint within this distance of an earlier one (one observation
-    # pass covers a tight cluster from altitude).
-    tour_dedup_radius_m: float = 15.0
     # SAM 3.1 detect-client knobs, forwarded verbatim to
     # ``SamDetectClient`` (see ``_make_perception``). ``color_palette`` is
     # the exception: it selects a module-global colour calibration.
@@ -2402,32 +2394,12 @@ def _run_episode(
         )
 
     # Build the feature tour once, now that preflight compile has
-    # finalised the per-turn artefacts the tour reads from. The runtime
-    # graph comes from the freshly-fused snapshot when present so
-    # ingested ``detected_<N>`` references resolve; the prebake graph is
-    # the fallback.
+    # finalised the per-turn artefacts the tour reads from: tour.json is
+    # the canonical artefact written by the synthesizer.
     feature_tour: FeatureTour | None = None
     if cfg.planner == "tour":
-        # tour.json is the canonical artefact written by the synthesizer;
-        # try it first. ``from_workdir`` (compile/turn_0000/candidates
-        # + finalized/r*.json) is the fallback for a workdir that has no
-        # tour.json.
         workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
         feature_tour = FeatureTour.from_tour_json(workdir_env)
-        if not feature_tour.viewpoints:
-            _tour_graph = state.graph
-            if (
-                state.belief_snapshot is not None
-                and state.belief_snapshot.runtime_graph is not None
-            ):
-                _tour_graph = state.belief_snapshot.runtime_graph
-            feature_tour = _build_feature_tour(
-                runtime_graph=_tour_graph,
-                bounds=assets.bounds,
-                cell_size_m=float(assets.cell_size_m),
-                start_xy=state.pose_xy,
-                dedup_radius_m=float(cfg.tour_dedup_radius_m),
-            )
 
     # Never-None floor: stream a scored provisional prediction (the
     # compiler's best pre-flight binding) before takeoff. If the runner is
