@@ -205,13 +205,13 @@ class RunConfig:
     # compile, producing the tour the executor flies. ``None`` (default)
     # is the single-turn path.
     follow_on_text: str | None = None
-    # Examiner knobs, exported to the ``SEARCH_EXAMINER*`` /
-    # ``SEARCH_MLLM_*`` env vars ``SearchLoopConfig.from_env`` reads
-    # (see ``_export_yaml_env``).
+    # Examiner knobs, exported to the ``SEARCH_EXAMINER*`` env vars
+    # ``SearchLoopConfig.from_env`` reads (see ``_export_yaml_env``).
     examiner_enabled: bool = True
-    examiner_jpeg_quality: int = 85
-    examiner_detail: str = "high"
     examiner_timeout_s: float = 120.0
+    # JPEG quality of the frames a baseline sends its model
+    # (``baselines/seam.py``).
+    examiner_jpeg_quality: int = 85
     # Tool-turn ceiling per reasoner-agent stop round. Forwarded as
     # ``SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP``.
     agent_max_tool_turns_per_stop: int = 6
@@ -288,8 +288,6 @@ _ENSEMBLE_YAML_TO_ENV: dict[str, str] = {
 # ``SearchLoopConfig.from_env``), mapped to those env names.
 _SCALAR_YAML_TO_ENV: dict[str, str] = {
     "examiner_enabled": "SEARCH_EXAMINER",
-    "examiner_jpeg_quality": "SEARCH_MLLM_JPEG_QUALITY",
-    "examiner_detail": "SEARCH_MLLM_DETAIL",
     "examiner_timeout_s": "SEARCH_EXAMINER_TIMEOUT_S",
     "judge_max_extensions": "SEARCH_ADJUDICATOR_MAX_EXTENSIONS",
     "agent_max_tool_turns_per_stop": "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",

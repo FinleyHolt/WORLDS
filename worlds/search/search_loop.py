@@ -136,8 +136,6 @@ class SearchLoopConfig:
     # Examiner toggles for the Phase-C verify path (examiner_agent).
     # A per-leaf image examiner is not shipped.
     examiner_enabled: bool = True
-    examiner_jpeg_quality: int = 85
-    examiner_detail: str = "high"
     examiner_timeout_s: float = 120.0
     # End-of-tour judge: cap on the number of
     # ``request_second_pass`` returns tolerated before the next call
@@ -155,38 +153,10 @@ class SearchLoopConfig:
     # independent examiner transcript; run them concurrently and fold
     # results back into memory in observation order.
     runtime_examiner_max_concurrent: int = 3
-    # Sensor footprint radius (m) used by belief geometry and reach
-    # queries.
-    perception_radius_m: float = 150.0
-    # Camera mount angles for per-frame detection poses.
-    # Defaults match the canonical fixed-nadir DJI O4 Air Pro mount used
-    # in v1 (90 deg pitch = straight down, 0 deg roll). Override via
-    # ``SEARCH_DETECTION_CAMERA_PITCH_DEG`` /
-    # ``SEARCH_DETECTION_CAMERA_ROLL_DEG`` if a configurable mount lands.
-    detection_camera_pitch_deg: float = 90.0
-    detection_camera_roll_deg: float = 0.0
-    # paint + orchestrator
-    paint_decay: float = 0.97
+    # Adaptive paint layers below this alpha feed no belief evidence.
     paint_min_alpha: float = 0.2
     # graph upsert
     belief_shrink_on_miss: bool = False
-    # reasoner-thread cap (keeps history bounded on long episodes)
-    thread_history_cap: int = 64
-    # SAM 3.1 video occasionally reuses an integer ``sam3_1_object_id``
-    # after the original physical object exits the frame. SAM 3.1 in
-    # streaming mode (per-frame ``/detect`` calls) disables the
-    # hotstart heuristics that suppress duplicate / unmatched tracks
-    # offline, so its integer ids churn aggressively. ``_check_track_reuse``
-    # ignores SAM's ids as authority and re-associates per frame by
-    # world-bbox IoU against the active canonical set: a detection
-    # with world-IoU >= ``canonical_id_reid_iou_threshold`` against an
-    # existing canonical's last-known footprint (and a
-    # class-compatible hint) inherits that canonical's UUID
-    # (transparent re-id; votes preserved). Canonicals are kept until
-    # an incompatible-class detection at the same world position
-    # retires them (``class_conflict``) or the engine is torn down;
-    # flying away from a building does not retire it.
-    canonical_id_reid_iou_threshold: float = 0.3
 
     @classmethod
     def from_env(cls) -> "SearchLoopConfig":
@@ -206,27 +176,8 @@ class SearchLoopConfig:
         base = cls()
         return dataclasses.replace(
             base,
-            perception_radius_m=_env_override(
-                "SEARCH_PERCEPTION_RADIUS_M", base.perception_radius_m, float
-            ),
-            detection_camera_pitch_deg=_env_override(
-                "SEARCH_DETECTION_CAMERA_PITCH_DEG",
-                base.detection_camera_pitch_deg,
-                float,
-            ),
-            detection_camera_roll_deg=_env_override(
-                "SEARCH_DETECTION_CAMERA_ROLL_DEG",
-                base.detection_camera_roll_deg,
-                float,
-            ),
-            paint_decay=_env_override("SEARCH_PAINT_DECAY", base.paint_decay, float),
             paint_min_alpha=_env_override(
                 "SEARCH_PAINT_MIN_ALPHA", base.paint_min_alpha, float
-            ),
-            canonical_id_reid_iou_threshold=_env_override(
-                "SEARCH_CANONICAL_ID_REID_IOU_THRESHOLD",
-                base.canonical_id_reid_iou_threshold,
-                float,
             ),
             judge_max_extensions=_env_override(
                 "SEARCH_ADJUDICATOR_MAX_EXTENSIONS",
@@ -247,16 +198,6 @@ class SearchLoopConfig:
                 "SEARCH_EXAMINER",
                 base.examiner_enabled,
                 _parse_bool,
-            ),
-            examiner_jpeg_quality=_env_override(
-                "SEARCH_MLLM_JPEG_QUALITY",
-                base.examiner_jpeg_quality,
-                int,
-            ),
-            examiner_detail=_env_override(
-                "SEARCH_MLLM_DETAIL",
-                base.examiner_detail,
-                str,
             ),
             examiner_timeout_s=_env_override(
                 "SEARCH_EXAMINER_TIMEOUT_S",

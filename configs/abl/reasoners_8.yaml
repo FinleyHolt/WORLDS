@@ -151,7 +151,6 @@ flight_model:
   camera_hz: 5.0
 examiner_enabled: true
 examiner_jpeg_quality: 85
-examiner_detail: high
 examiner_timeout_s: 600.0
 judge_max_extensions: 2
 agent_max_tool_turns_per_stop: 6
