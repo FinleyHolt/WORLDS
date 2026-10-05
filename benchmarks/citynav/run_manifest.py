@@ -385,7 +385,6 @@ def build_manifest(
     episode_ids: list[str] | None = None,
     sensor_description: str = "",
     cfg=None,
-    skip_done: list[str] | None = None,
     log=print,
 ) -> Path:
     """Compose the resolved record and land it (write-once, verify on resume).
@@ -451,11 +450,6 @@ def build_manifest(
             f"({inputs['split_upstream_sha256'][:12]}): this (seed, offset, limit) "
             "selects other episodes than the paper's."
         )
-    # Roots whose finished episodes this run carries instead of re-flying.
-    # Not an identity key: the slice is the identity, and which of it was
-    # answered elsewhere is a fact about the campaign, recorded where the
-    # rows are: those episodes' rows stay in the roots named here.
-    manifest["skip_done"] = list(skip_done or [])
     return emit_or_verify(Path(out_root), manifest, log=log)
 
 

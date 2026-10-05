@@ -84,12 +84,14 @@ def _selected(split: str, seed: int, offset: int, limit: int) -> list[tuple[int,
 
 
 def _done_ids(out_dir: Path) -> set[str]:
-    """Episodes this run root already answered, so a resume continues coverage.
+    """Episodes this run root already answered, so a resume into the same root
+    continues coverage.
 
-    The predicate is ``analysis.rows.done_qualify``, the one every reader
-    shares: an episode is done once it has a row whose status is neither ``infra`` (the attempt
-    never got a fair run: the next pass re-attempts it) nor ``flying`` (an
-    un-flown pre-flight binding). Excluded rows stay as an audit trail.
+    The predicate is ``analysis.rows.done_qualify``: an episode is done once it
+    has a row whose status is neither ``infra`` (the attempt never got a fair
+    run: the next pass re-attempts it) nor ``flying`` (an un-flown pre-flight
+    binding), so a resume re-queues exactly the episodes the readers drop.
+    Excluded rows stay as an audit trail.
     """
     done: set[str] = set()
     ledger = out_dir / _episodes.EPISODES_JSONL
@@ -272,11 +274,6 @@ def main(argv: list[str] | None = None) -> int:
                    help="Parallel worker processes (default 1 = serial).")
     p.add_argument("--out-dir", default="output/citynav",
                    help="Run root: episodes.jsonl plus one directory per attempt.")
-    p.add_argument("--skip-done", nargs="*", default=[], metavar="ROOT",
-                   help="Other run roots whose scored episodes this run does not "
-                        "fly again (a restart onto a new root or a re-cut slice "
-                        "carries every finished episode forward; their rows stay "
-                        "in those roots). Recorded in the manifest.")
     p.add_argument("--check", action="store_true",
                    help="Probe config/data/SAM/LLM and exit; run this first.")
     args = p.parse_args(argv)
@@ -292,16 +289,12 @@ def main(argv: list[str] | None = None) -> int:
         args.split, args.sample_seed, args.sample_offset, args.limit
     )
     done = _done_ids(out_dir)
-    skip_roots = [Path(r).expanduser().resolve() for r in args.skip_done]
-    carried = set().union(*(_done_ids(r) for r in skip_roots)) if skip_roots else set()
-    done |= carried
     indexed = [
         (i, row) for i, row in selected
         if parse_episode(row, row_index=i).episode_id not in done
     ]
     total = len(indexed)
-    print(f"[{args.split}] selected={len(selected)} done={len(done)} "
-          f"(carried from --skip-done: {len(carried)}) pending={total} "
+    print(f"[{args.split}] selected={len(selected)} done={len(done)} pending={total} "
           f"seed={args.sample_seed} offset={args.sample_offset} limit={args.limit}",
           flush=True)
 
@@ -328,7 +321,6 @@ def main(argv: list[str] | None = None) -> int:
         episode_ids=[parse_episode(r, row_index=i).episode_id for i, r in selected],
         sensor_description=_sensor_description(manifest_cfg),
         cfg=manifest_cfg,
-        skip_done=[str(r) for r in skip_roots],
     )
 
     landed: list[dict] = []
