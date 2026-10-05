@@ -4,12 +4,15 @@ No plan survives the pre-flight compile, so nothing is committed and the
 drone never flies. Its start pose here lies 10 m from the target, inside the
 ring: zeroing only the ``*_to_goal`` keys left ``SR``, ``OSR`` and
 ``spl_pos`` -- the keys every reader scores -- at the start pose's hit. NE
-stays the honest start-to-target distance. Vacuity floor: the abort branch
-is the one taken (``no_tour_reason``) and the row carries every key.
+stays the honest start-to-target distance. The compile the episode spent is
+on the row like any other's: its wall and its tokens. Vacuity floor: the
+abort branch is the one taken (``no_tour_reason``) and the row carries every
+key.
 """
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 from worlds.bench import run_citynav as rc
@@ -28,7 +31,7 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: assets)
     monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
     monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
-    monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
+    monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: time.sleep(0.05))
     cfg = rc.RunConfig(
         planner="tour", fov_m=0.0, sensor="nadir_1008_90", tile_scope="per_block",
         compliant_parallel=True, observation_backend="ortho",
@@ -45,3 +48,5 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(tmp_path, monkeypatch):
     assert (m["sr_pos_to_goal"], m["osr_pos_to_goal"]) == (0, 0)
     assert m["NE"] == 10.0 and m["steps_taken"] == 0
     assert rec["visited_xy"] == [[0.0, 0.0]] and rec["final_pos_xy"] == [0.0, 0.0]
+    assert m["compile_s"] >= 0.05
+    assert set(rec["llm_usage"]) >= {"requests", "prompt_tokens", "completion_tokens", "cancelled", "timed_out"}

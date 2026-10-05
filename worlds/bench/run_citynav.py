@@ -1870,6 +1870,7 @@ def _run_episode(
     """
     episode = parse_episode(row, row_index=row_index)
     flown: list[tuple[float, float]] = []
+    t0 = time.monotonic()
     try:
         return _fly_episode(
             episode, compiler, objects_by_map, cfg,
@@ -1882,7 +1883,9 @@ def _run_episode(
             "episode %s raised %s; it lands as a scored failure",
             episode.episode_id, type(exc).__name__,
         )
-        return _crashed_rec(cfg=cfg, episode=episode, exc=exc, flown=flown)
+        return _crashed_rec(
+            cfg=cfg, episode=episode, exc=exc, flown=flown, wall_s=time.monotonic() - t0,
+        )
 
 
 def _crashed_rec(
@@ -1891,13 +1894,15 @@ def _crashed_rec(
     episode: CityNavEpisode,
     exc: BaseException,
     flown: list[tuple[float, float]],
+    wall_s: float,
 ) -> dict:
     """The row of an episode the method raised on: a scored failure.
 
     SR and SPL are 0, and no commit is credited. ``flown`` is the replay's
     track when the replay ran before the raise; OSR reads it, and with
     nothing flown the drone stands at its start and OSR is 0, as for a
-    pre-flight abort. The error and its traceback ride on the row.
+    pre-flight abort. The error and its traceback ride on the row, beside
+    the wall and the tokens spent until the raise.
     """
     start = (float(episode.start_xy[0]), float(episode.start_xy[1]))
     track = [(float(p[0]), float(p[1])) for p in flown] or [start]
@@ -1918,7 +1923,7 @@ def _crashed_rec(
     scores["spl_pos"] = 0.0
     scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = max(0, len(flown) - 1)
-    scores["compile_s"] = 0.0
+    scores["compile_s"] = round(wall_s, 2)
     scores["phase_s"] = dict.fromkeys(_STOP_PHASES, 0.0)
     scores["detected_nodes"] = 0
     scores["commit_step"] = None
@@ -2247,7 +2252,7 @@ def _fly_episode(
             _scores["spl_pos"] = 0.0
             _scores["referent_bucket"] = classify_referent(episode.description)
             _scores["steps_taken"] = 0
-            _scores["compile_s"] = 0.0
+            _scores["compile_s"] = round(time.monotonic() - t_start, 2)
             _scores["phase_s"] = dict.fromkeys(_STOP_PHASES, 0.0)
             _scores["detected_nodes"] = 0
             _scores["commit_step"] = None
@@ -2270,6 +2275,7 @@ def _fly_episode(
                 "visited_xy": [list(p) for p in _pos_traj],
                 "compliant_parallel": bool(cfg.compliant_parallel),
                 "metrics": _scores,
+                "llm_usage": _episode_usage(clear=True),
             }
 
     # Build the feature tour once, now that preflight compile has
