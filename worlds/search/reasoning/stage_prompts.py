@@ -513,16 +513,16 @@ grounded anchor, those are cheap Wave-2 calls you have not made yet —
 make them before declaring unresolved.
 
 Declaring ``status=unresolved`` is the last resort. When you do,
-the ``reason`` field MUST document what you tried so the scout
-briefer / grader can see the trail. Write "searched X by name,
+the ``reason`` field MUST document what you tried so the trail
+stays visible to the runtime stages. Write "searched X by name,
 by category, by proximity to Y; all empty" — not a bare "no
 match found."
 
 A predicate naming a sub-feature you genuinely cannot ground at
 preflight (evidence the map does not carry) becomes a matched pair:
 ``status=unresolved`` binding + ``open_questions`` entry telling the
-runtime scout where to look. That pair is the honest handoff the
-downstream grader expects.
+runtime scout where to look. That pair is the honest handoff to
+the runtime scout.
 
 WHAT THE RECEIPT WILL LOOK LIKE.
 After ``done_querying`` fires, the orchestrator hands you a fresh
@@ -692,8 +692,7 @@ open_questions):
     before punting — which query shapes you attempted (name
     search, category filter, proximity to grounded anchor, runtime
     detections), and what each returned. A thin reason like "no
-    match found" loses signal that the scout briefer and the
-    downstream grader both read.
+    match found" loses signal the runtime stages read.
   - ``open_questions[i]`` is one operator concept you could NOT
     visually verify at compile time and want the runtime scout to
     confirm in-flight. Each entry is

@@ -72,8 +72,7 @@ attribute votes accumulated so far, and the memory of verdicts from
 prior stops on the same tour, decide whether the candidate is the
 operator's target.
 
-Tools available (same surface the Stage-2 reasoner + cross-grader used,
-per-episode cache warm):
+Tools available (the same surface the Reasoners use):
 
   - ``search_features``: find features by query / category / spatial
     filter, optionally constrained by ``anchor_feature_id`` /

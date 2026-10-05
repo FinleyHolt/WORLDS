@@ -22,7 +22,7 @@
 
 Re-parses a single model-output string against a list of OpenAI-format
 ``tools`` dicts and returns ``{"name", "arguments"}`` call dicts. Used by
-the Reasoner and Grader LLM loops to recover tool calls the server did not
+the Reasoner and Examiner LLM loops to recover tool calls the server did not
 return in structured form. See the header comment for provenance and the
 trimming applied to the upstream file.
 """

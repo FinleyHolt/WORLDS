@@ -331,7 +331,7 @@ Precedence (read in this order):
     alongside the reasoner's enum verdicts; both are evidence. The
     scene-scout prose covers content the reasoner's leaf questions do
     not name (signage, vehicles, neighbours, lighting).
-  RUNTIME VERIFIER VERDICTS: per-candidate checks fired at tour
+  RUNTIME EXAMINER VERDICTS: per-candidate checks fired at tour
     stops. These are direct evidence from the objects the drone
     inspected, including predicate pass/fail/unknown lists, confidence,
     crop/tool counts, and reasoning. Use them to arbitrate between
@@ -457,7 +457,7 @@ def build_judge_user_message(
 
     Block order: OPERATOR INTEL, PARSER DECOMPOSITION, ALIVE
     HYPOTHESES' RANKED CANDIDATE LISTS, CROSS-HYPOTHESIS VERDICT
-    DISAGREEMENTS, MLLM SCENE SCOUT, RUNTIME VERIFIER VERDICTS,
+    DISAGREEMENTS, MLLM SCENE SCOUT, RUNTIME EXAMINER VERDICTS,
     RUNTIME NEIGHBOURS, EXTENSION POLICY, close.
     """
     parts: list[str] = []
@@ -516,7 +516,7 @@ def build_judge_user_message(
         )
     parts.append("")
 
-    parts.append("RUNTIME VERIFIER VERDICTS (tour-stop candidate checks):")
+    parts.append("RUNTIME EXAMINER VERDICTS (tour-stop candidate checks):")
     if not blocks.examiner_enabled:
         parts.append(
             "  (this arm runs no runtime examiner: perception reaches you as "
