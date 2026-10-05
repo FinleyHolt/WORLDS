@@ -2140,7 +2140,7 @@ def _run_episode(
             # and downstream scoring never has to treat a legitimate
             # no-commit failure as missing/None.
             _pred_xy = (float(episode.start_xy[0]), float(episode.start_xy[1]))
-            _pos_traj = [_pred_xy, _pred_xy]
+            _pos_traj = [_pred_xy]
             _scores = score_goal_prediction_citynav_native(
                 final_pos_xy=_pred_xy,
                 pred_xy=_pred_xy,
@@ -2149,13 +2149,16 @@ def _run_episode(
                 pred_trajectory=[_pred_xy],
                 success_dist_m=cfg.success_radius_m,
             )
-            # No target was committed and the drone never flew: force the
-            # success flags to 0 (start-near-target would otherwise score a
-            # spurious hit) while keeping the honest NE = start->target.
-            _scores["sr_pred_to_goal"] = 0
-            _scores["sr_pos_to_goal"] = 0
-            _scores["osr_pos_to_goal"] = 0
-            _scores["osr_pred_to_goal"] = 0
+            # No target was committed and the drone never flew: the episode
+            # fails on every success key, headline and family alike
+            # (start-near-target would otherwise score a spurious hit), while
+            # NE stays the honest start->target distance.
+            for _key in (
+                "SR", "OSR", "sr_pos_to_goal", "sr_pred_to_goal",
+                "osr_pos_to_goal", "osr_pred_to_goal",
+            ):
+                _scores[_key] = 0
+            _scores["spl_pos"] = 0.0
             _scores["referent_bucket"] = classify_referent(episode.description)
             _scores["steps_taken"] = 0
             _scores["compile_s"] = 0.0
