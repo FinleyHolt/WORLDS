@@ -134,5 +134,6 @@ def test_cost_totals_sum_only_the_rows_that_carry_a_token_record(tmp_path, capsy
 
     run_report.report(tmp_path)
     out = capsys.readouterr().out
-    assert "cost totals: worker h=2  prompt=4,000  completion=300  requests=10" in out
-    assert "(tokens over 2 of 3 scored episodes)" in out
+    assert "cost: token record on 2 of 3 scored episodes; wall clock on 3" in out
+    assert "cost per episode: mean input=2.0k generated=0.1k" in out
+    assert "cost totals: worker h=2  input=4,000  generated=300  requests=10" in out

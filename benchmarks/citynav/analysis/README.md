@@ -22,7 +22,7 @@ recomputing it.
 | SR, OSR, SPL, preflight aborts (Table I) | `run_report <root>` |
 | Selected-node provenance: perception-added versus prior (Examiner ablation text) | `run_report <root>` |
 | An arm read over another arm's episode set (the control on the 1,000 shared episodes) | `run_report <root> --episodes-of <arm_root>` |
-| Tokens, model requests, worker hours (Table III) | `run_report <root>`: per-episode medians and run totals; Table III's token means are totals over episodes |
+| Full-split cost: median prompt tokens and requests per episode over the episodes with a token record, summed worker hours | `run_report <root>` (`cost per episode`, `cost totals`) |
 | Paired Examiner contrast: 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI on the delta | `ab_report <full_root> <no_examiner_root>` |
 | SR at 100 actions over the recorded decisions (Fig. 3c) | `replay_at_budget --budget 100 <root>` |
 | Requested map objects and sensing stops per tour (Table II) | `tour_breadth <root> [...]` |

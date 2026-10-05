@@ -31,8 +31,10 @@ Usage:
 from __future__ import annotations
 
 import json
+import statistics
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from benchmarks.citynav.analysis import rows as _rows
@@ -201,84 +203,99 @@ def sr_pred_line(picked: dict) -> str:
     return f"sr_pred (commit correct, budget aside) = {_pct(sum(vals), len(vals))}"
 
 
-def cost_line(picked: dict) -> str:
-    """What the scored episodes spent: wall and tokens, medians and means.
+@dataclass(frozen=True)
+class Cost:
+    """What an arm's scored episodes spent, in the statistics the paper reports.
 
-    ``metrics.compile_s`` is the episode's wall from ``_run_episode`` start to
-    its scored record (the key predates the name). ``llm_usage`` is the
-    transport's per-episode sum of every response's ``usage``; a row without
-    it (a run flown before the instrument) reads as no token figure, never as
-    zero.
+    Table III and the full-split cost sentence read these fields and nothing
+    else: per-episode MEAN input and generated tokens over the episodes that
+    carry a token record, the MEDIAN requests (and tokens) over the same
+    episodes, and worker hours as the SUM of every scored episode's wall
+    clock. Worker hours are worker time, not elapsed: a run flies many
+    episodes at once, so no single clock reads that figure.
+
+    ``llm_usage`` is the transport's per-episode sum of every response's
+    ``usage``. An episode whose row carries none is outside the token
+    statistics and counted by ``scored - usage_n``, never read as zero.
     """
-    walls = [float(a.metrics["compile_s"]) for a in picked.values()
-             if a.metrics and isinstance(a.metrics.get("compile_s"), (int, float))
-             and float(a.metrics["compile_s"]) > 0]
-    usage = [a.row.get("llm_usage") for a in picked.values()
-             if isinstance(a.row.get("llm_usage"), dict)
-             and int(a.row["llm_usage"].get("requests") or 0) > 0]
 
-    def _med(xs):
-        xs = sorted(xs)
-        return xs[len(xs) // 2] if xs else 0.0
-
-    parts = []
-    if walls:
-        parts.append(f"wall s median={_med(walls):.0f} mean={sum(walls) / len(walls):.0f} (n={len(walls)})")
-    else:
-        parts.append("wall s = -- (no scored row carries compile_s)")
-    if usage:
-        pt = [int(u["prompt_tokens"]) for u in usage]
-        ct = [int(u["completion_tokens"]) for u in usage]
-        rq = [int(u["requests"]) for u in usage]
-        parts.append(
-            f"tokens/episode median prompt={_med(pt):,} completion={_med(ct):,} "
-            f"requests={_med(rq)} (n={len(usage)})"
-        )
-    else:
-        parts.append("tokens/episode = -- (no row carries llm_usage)")
-    # Where the wall goes, per stop phase: the runner sums each episode's
-    # render / segment / project / fold / examine seconds into metrics.phase_s.
-    phases = [
-        a.metrics["phase_s"]
-        for a in picked.values()
-        if a.metrics and isinstance(a.metrics.get("phase_s"), dict)
-    ]
-    if phases:
-        parts.append(
-            "phase s median "
-            + " ".join(
-                f"{k}={_med([float(ph.get(k) or 0.0) for ph in phases]):.0f}"
-                for k in phases[0]
-            )
-            + f" (n={len(phases)})"
-        )
-    return "cost: " + "  ".join(parts)
+    scored: int
+    usage_n: int
+    prompt_total: int
+    completion_total: int
+    requests_total: int
+    prompt_mean: float | None
+    completion_mean: float | None
+    prompt_median: float | None
+    completion_median: float | None
+    requests_median: float | None
+    worker_h: float
+    wall_n: int
 
 
-def cost_totals_line(picked: dict) -> str:
-    """What the arm spent in total: summed worker wall and summed tokens.
+def cost(picked: dict) -> Cost:
+    """The cost statistics over the scored picks (``rows.load_attempts``)."""
+    landed = [a for a in picked.values() if a.metrics]
+    usage = [a.row["llm_usage"] for a in landed if isinstance(a.row.get("llm_usage"), dict)]
+    walls = [float(a.metrics["compile_s"]) for a in landed
+             if isinstance(a.metrics.get("compile_s"), (int, float))]
+    prompt = [int(u.get("prompt_tokens") or 0) for u in usage]
+    completion = [int(u.get("completion_tokens") or 0) for u in usage]
+    requests = [int(u.get("requests") or 0) for u in usage]
 
-    WORKER time, not elapsed: a run flies many episodes at once across
-    workers, so no single clock reads this figure and it is never a
-    duration the study took. A row carrying no ``llm_usage`` is outside the
-    token sums and its absence is counted, never read as zero.
-    """
-    walls = [float(a.metrics["compile_s"]) for a in picked.values()
-             if a.metrics and isinstance(a.metrics.get("compile_s"), (int, float))
-             and float(a.metrics["compile_s"]) > 0]
-    usage = [a.row.get("llm_usage") for a in picked.values()
-             if isinstance(a.row.get("llm_usage"), dict)
-             and int(a.row["llm_usage"].get("requests") or 0) > 0]
-    scored = sum(1 for a in picked.values() if a.metrics)
-    if not usage:
-        return "cost totals: -- (no row carries llm_usage)"
-    return (
-        f"cost totals: worker h={sum(walls) / 3600:.0f}  "
-        f"prompt={sum(int(u['prompt_tokens']) for u in usage):,}  "
-        f"completion={sum(int(u['completion_tokens']) for u in usage):,}  "
-        f"requests={sum(int(u['requests']) for u in usage):,}  "
-        f"(tokens over {len(usage)} of {scored} scored episodes)"
+    def _mean(xs: list[int]) -> float | None:
+        return sum(xs) / len(xs) if xs else None
+
+    def _median(xs: list[int]) -> float | None:
+        return float(statistics.median(xs)) if xs else None
+
+    return Cost(
+        scored=len(landed),
+        usage_n=len(usage),
+        prompt_total=sum(prompt),
+        completion_total=sum(completion),
+        requests_total=sum(requests),
+        prompt_mean=_mean(prompt),
+        completion_mean=_mean(completion),
+        prompt_median=_median(prompt),
+        completion_median=_median(completion),
+        requests_median=_median(requests),
+        worker_h=sum(walls) / 3600.0,
+        wall_n=len(walls),
     )
+
+
+def cost_lines(c: Cost) -> list[str]:
+    """The cost block: who carries a token record, the per-episode statistics,
+    and the totals."""
+    lines = [f"cost: token record on {c.usage_n} of {c.scored} scored episodes; "
+             f"wall clock on {c.wall_n}"]
+    if c.usage_n:
+        lines.append(
+            f"cost per episode: mean input={c.prompt_mean / 1000:,.1f}k "
+            f"generated={c.completion_mean / 1000:,.1f}k  "
+            f"median input={c.prompt_median:,.0f} generated={c.completion_median:,.0f} "
+            f"requests={c.requests_median:g}"
+        )
+    lines.append(
+        f"cost totals: worker h={c.worker_h:,.0f}  input={c.prompt_total:,}  "
+        f"generated={c.completion_total:,}  requests={c.requests_total:,}"
+    )
+    return lines
+
+
+def phase_line(picked: dict) -> str | None:
+    """Where the wall goes, per stop phase: the runner sums each episode's
+    render / segment / project / fold / examine seconds into ``metrics.phase_s``;
+    the line prints each phase's median over the scored episodes."""
+    phases = [a.metrics["phase_s"] for a in picked.values()
+              if a.metrics and isinstance(a.metrics.get("phase_s"), dict)]
+    if not phases:
+        return None
+    return "phase s median " + " ".join(
+        f"{k}={statistics.median(float(ph.get(k) or 0.0) for ph in phases):.0f}"
+        for k in phases[0]
+    ) + f" (n={len(phases)})"
 
 
 def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
@@ -335,8 +352,11 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
           else "mean spl_pos = -- (no scored row carries spl_pos)")
     print(sr_pred_line(picked))
     print(commit_path_line(picked))
-    print(cost_line(picked))
-    print(cost_totals_line(picked))
+    for line in cost_lines(cost(picked)):
+        print(line)
+    phases = phase_line(picked)
+    if phases:
+        print(phases)
     if _criterion is None:
         # A run flown before the rows carried the stamp. This bench declares
         # one criterion, so the number above IS the ring -- what is missing is
