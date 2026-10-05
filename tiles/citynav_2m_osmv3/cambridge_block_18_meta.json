@@ -1,0 +1,147 @@
+{
+  "block": "cambridge_block_18",
+  "grid_shape": [
+    127,
+    145
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 1200.0,
+    "y_min": 146.4375,
+    "x_max": 1490.1,
+    "y_max": 400.0375
+  },
+  "map_name": "cambridge_block_18",
+  "n_objects": 92,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 40,
+    "unnamed_kept": 52,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 50,
+        "node": 20,
+        "way": 22
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 41,
+        "addr_street=Lensfield Road": 22,
+        "addr_postcode=CB2 1EG": 18,
+        "access=private": 15,
+        "building=yes": 13,
+        "addr_street=Regent Street": 12,
+        "building_levels=2": 11,
+        "addr_postcode=CB2 1DP": 10,
+        "lit=yes": 10,
+        "operator=Downing College (University of Cambridge)": 9,
+        "roof_levels=1": 9,
+        "surface=asphalt": 9,
+        "building=house": 8,
+        "sidewalk=both": 8,
+        "building=university": 7
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 53,
+      "named_priors_total": 40,
+      "named_priors_off_raster": 14,
+      "named_off_raster_frac": 0.35,
+      "named_off_raster": [
+        [
+          "Downing College (University of Cambridge)",
+          114.3
+        ],
+        [
+          "Regent Street",
+          91.4
+        ],
+        [
+          "Hills Road",
+          89.3
+        ],
+        [
+          "Gresham Road",
+          60.7
+        ],
+        [
+          "Harvey Road",
+          30.0
+        ],
+        [
+          "Master's Garden",
+          22.8
+        ],
+        [
+          "Union Road",
+          12.8
+        ],
+        [
+          "Gonville Hotel",
+          11.5
+        ],
+        [
+          "University Chemical Laboratory",
+          10.1
+        ],
+        [
+          "Cambridge Crystallographic Data Centre",
+          8.0
+        ],
+        [
+          "Drosier Road",
+          7.2
+        ],
+        [
+          "Chemistry of Health Building",
+          4.5
+        ],
+        [
+          "University Chemical Laboratory",
+          2.5
+        ],
+        [
+          "14 Union Road",
+          2.0
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:32+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

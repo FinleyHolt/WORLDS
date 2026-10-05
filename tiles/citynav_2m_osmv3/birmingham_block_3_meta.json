@@ -1,0 +1,139 @@
+{
+  "block": "birmingham_block_3",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 400.0,
+    "y_min": 0.0,
+    "x_max": 800.0,
+    "y_max": 400.0
+  },
+  "n_objects": 268,
+  "map_name": "birmingham_block_3",
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 41,
+    "unnamed_kept": 227,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 186,
+        "node": 17,
+        "way": 65
+      },
+      "top_tags": {
+        "addr_city=Birmingham": 164,
+        "source_tag=bing": 133,
+        "building=residential": 131,
+        "building=yes": 47,
+        "source_tag=OS_OpenData_StreetView": 45,
+        "addr_street=Bragg Road": 44,
+        "addr_street=The Broadway": 34,
+        "addr_postcode=B20 3DE": 27,
+        "addr_street=Thornbury Road": 27,
+        "addr_postcode=B20 3DB": 26,
+        "surface=asphalt": 26,
+        "addr_postcode=B20 3DL": 25,
+        "addr_postcode=B20 3BN": 22,
+        "addr_street=Chesterwood Gardens": 22,
+        "lit=yes": 22
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 57,
+      "named_priors_total": 41,
+      "named_priors_off_raster": 12,
+      "named_off_raster_frac": 0.293,
+      "named_off_raster": [
+        [
+          "Birchfield Road",
+          107.5
+        ],
+        [
+          "Earlsbury Gardens",
+          82.8
+        ],
+        [
+          "Birchfield Road",
+          44.0
+        ],
+        [
+          "Livingstone Road",
+          41.1
+        ],
+        [
+          "Bayswater Road",
+          35.4
+        ],
+        [
+          "Willmore Road",
+          32.4
+        ],
+        [
+          "Canterbury Road",
+          24.2
+        ],
+        [
+          "Ashcroft Grove",
+          20.1
+        ],
+        [
+          "Bridgelands Way",
+          15.1
+        ],
+        [
+          "Penhurst Avenue",
+          15.1
+        ],
+        [
+          "Chesterwood Gardens",
+          11.0
+        ],
+        [
+          "Jobcentre Plus",
+          3.5
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "birmingham_osm_local.geojson",
+    "osm_cache_sha256": "8668258ca545ef6035eb555874d02b197b4ee098ff012ab73e34e2f322e26083",
+    "fetched_at_utc": null,
+    "records": 3599,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "birmingham_georef.json",
+      "report_file": "birmingham_georef_report.json",
+      "passed": true,
+      "rotation_deg": 0.05124799318987881,
+      "scale": 1.000059388095343,
+      "acceptance_fraction_5m": 0.84,
+      "loo_residual_m": {
+        "median": 0.8898437697463035,
+        "p90": 1.6576350970732556,
+        "max": 2.1259352790762285
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:03+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

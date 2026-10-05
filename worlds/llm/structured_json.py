@@ -1,0 +1,34 @@
+"""The JSON object a structured step asked for, read off the model's content.
+
+The served reasoner puts its think block into the content field on a share
+of structured calls (about one call in seven at stage 1 on the Inkling
+serves, measured on the headline logs): ``<think>...</think>`` and then the
+JSON the schema asked for, sometimes closed as ``</thinking>``, sometimes
+with prose after the object. ``json.loads`` on that text fails, the
+reasoner counts as broken for the stage, and an ensemble of one aborts the
+episode before takeoff. The object is there; this reads it: skip a leading
+think block, decode the first object, ignore what follows.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+_THINK_CLOSE = re.compile(r"</think(?:ing)?>")
+
+
+def parse_structured_json(text: str) -> dict | list:
+    """The first JSON value in ``text`` after any leading think block.
+
+    Raises ``json.JSONDecodeError`` when no JSON value follows.
+    """
+    body = text.lstrip()
+    if body.startswith("<think"):
+        close = _THINK_CLOSE.search(body)
+        body = body[close.end():] if close else body
+    start = body.find("{")
+    if start < 0:
+        raise json.JSONDecodeError("no JSON object in structured step content", body, 0)
+    value, _end = json.JSONDecoder().raw_decode(body, start)
+    return value

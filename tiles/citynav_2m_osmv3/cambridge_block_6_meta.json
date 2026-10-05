@@ -1,0 +1,175 @@
+{
+  "block": "cambridge_block_6",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 400.0,
+    "y_min": 0.0,
+    "x_max": 800.1,
+    "y_max": 400.1
+  },
+  "map_name": "cambridge_block_6",
+  "n_objects": 177,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 54,
+    "unnamed_kept": 123,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 54,
+        "node": 3,
+        "way": 120
+      },
+      "top_tags": {
+        "lit=no": 47,
+        "foot=designated": 44,
+        "surface=asphalt": 39,
+        "designation=public_footpath": 33,
+        "highway=footway": 33,
+        "source_prow_ref=cambridgeshire_county_council_prow_gis_data": 33,
+        "highway=path": 30,
+        "bicycle=yes": 22,
+        "lit=yes": 20,
+        "bridge=yes": 17,
+        "segregated=no": 17,
+        "access=private": 16,
+        "bicycle=designated": 15,
+        "layer=1": 14,
+        "est_width=1.75": 11
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 2,
+      "named_priors_total": 54,
+      "named_priors_off_raster": 21,
+      "named_off_raster_frac": 0.389,
+      "named_off_raster": [
+        [
+          "Darwin College (University of Cambridge)",
+          78.8
+        ],
+        [
+          "Lammas Land",
+          72.8
+        ],
+        [
+          "The Leys School",
+          66.1
+        ],
+        [
+          "Mill Pond",
+          63.3
+        ],
+        [
+          "Coe Fen",
+          61.8
+        ],
+        [
+          "The Fen Causeway",
+          56.7
+        ],
+        [
+          "River Cam",
+          40.1
+        ],
+        [
+          "Graduate by Hilton Cambridge",
+          32.8
+        ],
+        [
+          "Snob's Stream",
+          32.4
+        ],
+        [
+          "River Cam",
+          27.4
+        ],
+        [
+          "Causewayside (Darwin College)",
+          26.4
+        ],
+        [
+          "Sheep's Green",
+          24.8
+        ],
+        [
+          "Department of Engineering (University of Cambridge)",
+          22.9
+        ],
+        [
+          "Second Island",
+          15.2
+        ],
+        [
+          "Kelvin House",
+          13.1
+        ],
+        [
+          "Great Hall",
+          11.7
+        ],
+        [
+          "Grove Lodge",
+          6.8
+        ],
+        [
+          "Millworks",
+          5.5
+        ],
+        [
+          "Deer Park",
+          5.2
+        ],
+        [
+          "Snob's Brook",
+          2.8
+        ],
+        [
+          "Grove Lodge Cottage",
+          1.6
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:16+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

@@ -174,6 +174,16 @@ def render_repair_message(
     return renderer(findings)
 
 
+def _fid_list(fids: Sequence[str], cap: int = 40) -> str:
+    """A fid list for a repair message, capped so a whole block's ids
+    never ride one prompt."""
+    fids = list(fids)
+    if not fids:
+        return "(empty)"
+    shown = ", ".join(fids[:cap])
+    return shown if len(fids) <= cap else f"{shown} (and {len(fids) - cap} more)"
+
+
 def _render_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
     grounded: list[str] = []
     offending: list[str] = []
@@ -185,20 +195,17 @@ def _render_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
             offending.append(f.offender_value)
         elif f.offender_id:
             offending.append(f.offender_id)
-    grounded_text = ", ".join(grounded) if grounded else "(empty)"
+    grounded_text = _fid_list(grounded)
     offending_text = ", ".join(offending) if offending else "(none captured)"
     return (
-        "Your call referenced feature ids that are not in your grounded "
-        "set. The grounded set is the union of every ``feature_id`` you "
-        "committed in Stage 2 bindings (``resolved_bindings`` and "
-        "``unresolved_bindings``), plus any ``detected_*`` mask the "
-        "examiner cited as evidence at this stop.\n\n"
+        "Your call referenced feature ids the world does not carry. The "
+        "grounded set is every feature id the runtime graph can place: "
+        "the map's features and every in-flight detection.\n\n"
         f"Grounded fids: {grounded_text}\n"
         f"Offending fids: {offending_text}\n\n"
-        "Every referenced ``feature_id`` must be in the grounded set. "
-        "Either add the missing fids to your bindings so they enter the "
-        "grounded set, or drop the items that reference them. Re-emit "
-        "the full payload now."
+        "Every referenced ``feature_id`` must be one of those. Drop the "
+        "items that reference an id outside it, or find the id you meant "
+        "with ``search_features``. Re-emit the full payload now."
     )
 
 
@@ -220,7 +227,7 @@ def _render_missing_required_field(findings: Sequence[RepairFinding]) -> str:
     body = "\n".join(lines) if lines else "  - (no specific field captured)"
     suffix = ""
     if grounded:
-        suffix = "\n\nGrounded fids you can reference: " + ", ".join(grounded)
+        suffix = "\n\nGrounded fids you can reference: " + _fid_list(grounded)
     if suggested_action:
         suffix += (
             "\n\nIf you cannot fill the missing field cleanly, "

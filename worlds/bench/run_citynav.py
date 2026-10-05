@@ -8,7 +8,7 @@ Per episode:
   1. Pre-flight compile: the reasoner ensemble grounds the instruction
      against the prebaked world-state graph and synthesizes one sensing
      tour (``tour.json``).
-  2. Compliant-parallel sweep: Phase A renders the citynav_native nadir
+  2. Compliant-parallel sweep: Phase A renders the ortho nadir
      crop + runs SAM per tour stop and paints belief; Phase B fans out
      the per-leaf MLLM examiner; Phase C runs per-stop reasoner rounds;
      Phase D calls the tour-end judge to commit a target.
@@ -44,7 +44,7 @@ import numpy as np
 from worlds.bench.episode import EpisodeState
 from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
 from worlds.bench.eval import classify_referent, score_goal_prediction
-from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, raw_ply, rgbd_png, rgbd_tiff, tile_stem
+from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, rgbd_png, rgbd_tiff, tile_stem
 from worlds.bench.feature_tour import (
     FeatureTour,
     TourViewpoint,
@@ -54,11 +54,13 @@ from worlds.perception.detection import PerceptionAdapter
 from worlds.perception.observation import (
     BlockObservation,
     crop_observation,
-    crop_observation_batch,
     load_block_rasters,
 )
 from worlds.perception.concepts import ReasonerUnionConceptProvider
-from worlds.perception.sam3_1_video_adapter import Sam3_1VideoConceptsAdapter
+from worlds.perception.ortho.detection_stamping import (
+    project_and_stamp_ortho_detections,
+)
+from worlds.perception.sam.detect_client import SamDetectClient, set_color_palette
 from worlds.perception.sensor_spec import resolve_sensor
 
 from worlds.search import (
@@ -70,15 +72,13 @@ from worlds.search import (
 )
 from worlds.search.reasoning.errors import CompileInfraError, is_cuda_oom
 from worlds.bench.action_snap import Pose
-from worlds.bench.adapter import CityNavEpisode, build_features, load_scene, paint_scene_from_objects, parse_episode
+from worlds.bench.adapter import CityNavEpisode, load_scene, parse_episode
 from worlds.bench.eval import WorldBounds
 from worlds.sws import GridDomain, LabelMask, WorldState
 from worlds.sws.graph import attach_mask_cache, load_graph
-from worlds.sws.graph.mask_cache import load_mask_cache, save_mask_cache
-from worlds.perception.geolocate import (
-    TileFrame,
-    project_mask_to_tile_cells_ortho,
-)
+from worlds.sws.graph.mask_cache import load_mask_cache
+from worlds.llm.http import episode_usage as _episode_usage
+from worlds.perception.geolocate import TileFrame
 
 logging.basicConfig(
     level=logging.INFO,
@@ -208,7 +208,6 @@ def _vllm_warmup_grammar(
         os.environ.get("SEARCH_N_LAUNCH") or os.environ.get("REASONER_COUNT") or 5
     )
     samp = thinking_sampling_kwargs(temperature=1.0)
-    extra = samp.pop("extra_body", {})
     url = base_url.rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if api_key and api_key != "EMPTY":
@@ -225,7 +224,6 @@ def _vllm_warmup_grammar(
             }
         ],
         **samp,
-        **extra,
         # No max_tokens: a Qwen thinking call must be free to finish
         # ``<think>`` and the post-``</think>`` JSON span where xgrammar
         # engages; a cap can be spent inside ``<think>`` so the grammar
@@ -309,7 +307,6 @@ def _vllm_warmup_grammar(
             }
         ],
         **samp,
-        **extra,
     }
     vt0 = time.perf_counter()
     try:
@@ -493,7 +490,13 @@ _REQUIRED = _Required()
 
 @dataclass
 class RunConfig:
-    perception: str = "none"  # "none" | "sam3_1_video"
+    # "sam" is the sensor; "gt_perfect" is the diagnostic perfect sensor
+    # (configs/citynav_gtperfect.yaml), never a headline; "none" flies blind.
+    perception: str = "none"  # "none" | "sam" | "gt_perfect"
+    # The method that fills the seam between "episode loaded" and "stops
+    # flown, target committed" (worlds/README.md §7). "worlds" is the paper's
+    # engine; a baseline name routes the episode to ``baselines/<name>``.
+    policy: str = "worlds"
     # "tour" | "static". YAML-authoritative (see _REQUIRED).
     planner: str = _REQUIRED  # type: ignore[assignment]
     # Step budget per episode. Under the strict CityNav action space
@@ -509,13 +512,19 @@ class RunConfig:
     # viewpoint within this distance of an earlier one (one observation
     # pass covers a tight cluster from altitude).
     tour_dedup_radius_m: float = 15.0
-    sam3_1_video: dict = field(default_factory=dict)
+    # SAM 3.1 detect-client knobs, forwarded verbatim to
+    # ``SamDetectClient`` (see ``_make_perception``). ``color_palette`` is
+    # the exception: it selects a module-global colour calibration.
+    sam: dict = field(default_factory=dict)
+    # gt_perfect knobs: color_table_path (the offline GT colour table,
+    # worlds/bench/build_gt_color_table.py), mask_px, min_blob_px.
+    gt_perfect: dict = field(default_factory=dict)
     # Sensor identity. String = registered sensor (see
     # ``perception.sensor_spec.list_sensors``); dict = inline override.
     # YAML-authoritative (see _REQUIRED). CityNav runs use
-    # ``gimbal_1008_90``; its ``description`` is patched into the
+    # ``nadir_1008_90``; its ``description`` is patched into the
     # reasoner/scout system prompts by ``_build_compiler`` (LIVE; it
-    # shapes the prompts even though the citynav_native observation
+    # shapes the prompts even though the ortho observation
     # ignores the intrinsics).
     sensor: str | dict = _REQUIRED  # type: ignore[assignment]
     # When True, load_graph attaches any co-located ``_mask_cache.npz``
@@ -526,41 +535,47 @@ class RunConfig:
     cell_size_m: float = 2.0
     # Which tile bundle to load. YAML-authoritative (see _REQUIRED).
     # ``per_block`` (canonical for CityNav evaluation) loads
-    # ``tiles/citynav/<city>_block_<N>_*.{npz,json}``
-    # for the episode's own block; bare-integer cityref ids
-    # (``cityref_3``), ~500 nodes for a typical block. ``city`` loads the
-    # city-wide aggregate (``tiles/citynav/<city>_*.{npz,json}``, ~9k
-    # nodes, block-namespaced ``cityref_<block>_<n>`` ids) so the drone
+    # ``<TILES_DIR>/<city>_block_<N>_*.{npz,json}``
+    # for the episode's own block; ``<category>_<i>`` ids
+    # (``roads_3``), ~250 nodes for a typical block. ``city`` loads the
+    # city-wide aggregate (``<TILES_DIR>/<city>_*.{npz,json}``) so the drone
     # can fly across block boundaries; useful for cross-block scout /
     # debugging. Episode start_xy / target_xy live in the same
     # world-meter frame either way (the loaded ``_meta.json`` carries
     # the canonical bounds).
     tile_scope: Literal["per_block", "city"] = _REQUIRED  # type: ignore[assignment]
     success_radius_m: float = 20.0
-    # Observation backend. "citynav_native" is the byte-faithful upstream
-    # CityNav cropclient (orthographic, yaw-rotated, altitude-dependent
-    # square; 224x224 RGB / 256x256 depth; reads the upstream rgbd
-    # rasters). It pairs the upstream eval math + the ~100-action budget +
-    # the 100-150 m start band for a definitively paper-comparable run,
-    # and is the only backend this release ships (the validator rejects any
-    # other value). YAML-authoritative (see _REQUIRED_SETUP_FIELDS).
+    # Observation backend. "ortho" crops the hole-free 2 D ortho over
+    # upstream's own view square (orthographic, yaw-rotated,
+    # altitude-dependent; side = 2*(altitude - GROUND_LEVEL[map])) at the
+    # ortho's native 0.1 m/px, from the rgbd rasters. The view-square
+    # geometry is upstream's, so the eval math, the action budget and the
+    # 100-150 m start band stay paper-comparable; only the pixels change.
+    # The only backend this build ships (the validator rejects any other
+    # value). YAML-authoritative (see _REQUIRED_SETUP_FIELDS).
     observation_backend: str = _REQUIRED  # type: ignore[assignment]
     # Upstream start-altitude band [lo, hi] (paper SS3.2: random 100-150 m).
     # Sampled per episode deterministically (seeded by episode_id) on the
-    # citynav_native backend.
+    # ortho backend.
     start_altitude_band_m: tuple[float, float] = (100.0, 150.0)
-    # Hard physical flight ceiling (paper caps at 200 m). The citynav_native
+    # Hard physical flight ceiling (paper caps at 200 m). The ortho
     # altitude executor clamps GO_UP / per-target altitude into
     # [GROUND_LEVEL[map] + eps, altitude_cap_m].
     altitude_cap_m: float = 200.0
-    # Deterministic RGB upscale for the citynav_native crop. When set
-    # (e.g. 1008), the byte-faithful 224 crop is produced first, then
-    # Lanczos-resampled to this square size as model-input preprocessing
-    # before SAM / overlays / VLM. The sensor stays 224 (no new ground
-    # information; pixel→world keys off normalised coords + the local
-    # depth crop, so geometry is untouched). ``None`` = no upscale
-    # (the plain 224 crop).
+    # Model-input size for the ortho crop. The native crop spans
+    # ``10 * side_m`` pixels at 0.1 m/px (1799 px at 100 m over
+    # birmingham_block_1, capped at 2048), then resamples to this square
+    # size before SAM / overlays / VLM. 2016 is 2 x SAM 3.1's 1008 encoder
+    # input, so the SAHI tiler feeds a 3x3 grid of native 1008 tiles 1:1.
+    # Geometry is untouched (pixel->world keys off normalised coords).
+    # ``None`` = the native crop at whatever size the altitude gives.
     rgb_upscale_px: int | None = None
+    # Heading the segmenter's frame is rendered at. ``north_up`` renders
+    # every stop at yaw 0 so a row's orientation is the world's, not the
+    # tour's; ``heading`` renders at the stop's own heading, the paper-era
+    # crop. The POSE keeps its heading either way -- this turns the frame,
+    # not the drone. Stamped in the run manifest.
+    render_yaw: Literal["north_up", "heading"] = "north_up"
     # Kinematics for the discrete 6-action simulator that produces the
     # submittable trajectory. See worlds/bench/flight_model.py.
     flight_model: FlightModelConfig | None = None
@@ -583,6 +598,9 @@ class RunConfig:
     # Runtime examiner LLM calls per tour stop. Forwarded as
     # ``SEARCH_VERIFIER_MAX_CONCURRENT``; shell / .env overrides win.
     runtime_examiner_max_concurrent: int = 1
+    #: The bake's rows grow with northing (tiles/stanford_v1), so the grid
+    #: compass reads a larger row as north; the image convention otherwise.
+    rows_northward: bool = False
     # End-of-tour judge: max ``request_second_pass`` returns
     # tolerated before the next call uses the forced-commit tool
     # surface (``submit_final_target`` only). Forwarded as
@@ -632,6 +650,7 @@ class RunConfig:
 
 _COMPACT_YAML_TO_ENV: dict[str, str] = {
     "enable": "SEARCH_COMPACT_ENABLE",
+    "mode": "SEARCH_COMPACT_MODE",
     "stage1_budget": "SEARCH_COMPACT_STAGE1_BUDGET",
     "stage2_3_budget": "SEARCH_COMPACT_STAGE2_3_BUDGET",
     "critic_budget": "SEARCH_COMPACT_CRITIC_BUDGET",
@@ -662,6 +681,7 @@ _SCALAR_YAML_TO_ENV: dict[str, str] = {
     "judge_max_extensions": "SEARCH_ADJUDICATOR_MAX_EXTENSIONS",
     "agent_max_tool_turns_per_stop": "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     "runtime_examiner_max_concurrent": "SEARCH_VERIFIER_MAX_CONCURRENT",
+    "rows_northward": "SEARCH_ROWS_NORTHWARD",
 }
 
 
@@ -717,6 +737,15 @@ _REQUIRED_ENSEMBLE_KEYS: tuple[str, ...] = (
 )
 
 
+#: The one escape for a run that lets ground truth reach the model.
+_GT_DIAGNOSTIC_ACK_ENV = "SEARCH_ALLOW_GT_DIAGNOSTIC"
+
+
+# Every method the seam accepts. A name outside this tuple is a typo caught at
+# config load, never a policy discovered missing mid-run.
+_POLICIES = ("worlds", "geonav", "geonav_released", "visa")
+
+
 def _validate_required(cfg: RunConfig, src: str) -> None:
     """Fail loudly if the named config omits any required sim-setup knob.
 
@@ -734,19 +763,30 @@ def _validate_required(cfg: RunConfig, src: str) -> None:
             f"Sim setup is YAML-authoritative; add the listed key(s) to "
             f"{src} (no dataclass fallback)."
         )
-    # Only the citynav_native backend ships; reject anything else at
-    # load time instead of failing minutes later mid-episode.
-    if cfg.observation_backend is not _REQUIRED and cfg.observation_backend != (
-        "citynav_native"
-    ):
+    # Only the ortho backend ships; reject anything else at load time
+    # instead of failing minutes later mid-episode.
+    if cfg.observation_backend is not _REQUIRED and cfg.observation_backend != "ortho":
         raise RuntimeError(
             f"{src}: observation_backend={cfg.observation_backend!r} is not "
-            "supported; this release ships 'citynav_native' only."
+            "supported; this build ships 'ortho' only."
         )
-    if cfg.perception not in ("none", "sam3_1_video"):
+    if cfg.perception not in ("none", "sam", "gt_perfect"):
         raise RuntimeError(
             f"{src}: perception={cfg.perception!r} is not supported; this "
-            "release ships 'sam3_1_video' (or 'none')."
+            "build ships 'sam' (plus 'gt_perfect' as a diagnostic, and 'none')."
+        )
+    if cfg.policy not in _POLICIES:
+        raise RuntimeError(
+            f"{src}: policy={cfg.policy!r} is not one of {list(_POLICIES)}."
+        )
+    # GT isolation: the perfect sensor hands the model every ground-truth
+    # footprint, so a run on it is a deliberate diagnostic and says so.
+    # SEARCH_ALLOW_GT_DIAGNOSTIC=1 is the only escape; the run manifest is
+    # where it should be read back from.
+    if cfg.perception == "gt_perfect" and os.environ.get(_GT_DIAGNOSTIC_ACK_ENV) != "1":
+        raise RuntimeError(
+            f"{src}: perception: gt_perfect is a diagnostic upper bound, never "
+            f"a headline; set {_GT_DIAGNOSTIC_ACK_ENV}=1 to fly it deliberately."
         )
     if cfg.planner is not _REQUIRED and cfg.planner != "tour":
         raise RuntimeError(
@@ -893,8 +933,8 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
     ranker can string-match the instruction back to the catalogue node
     that contains it and recover ground-truth position at rank 0 --
     silently flipping SR toward ~100% via label leak. The load-bearing
-    wall is ``worlds/bench/bake_citynav_features.py`` (descriptions
-    stripped at bake time); this is a defence-in-depth assertion that
+    wall is the bake (``worlds/bench/bake_osm_tiles.py`` writes OSM rows,
+    which carry no description); this is a defence-in-depth assertion that
     catches a regression at load time, before any LLM call. Ground-truth
     labels stay out of the agent loop.
     """
@@ -910,9 +950,8 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
                         f"ground-truth label leak (the agent's per-episode "
                         f"instruction is one item of this list; the ranker "
                         f"would recover GT position by string-match). "
-                        f"Restore the bake-time strip in "
-                        f"bake_citynav_features.py; do NOT rely on the "
-                        f"runtime denylist alone."
+                        f"Re-bake with bake_osm_tiles.py; do NOT rely on "
+                        f"the runtime denylist alone."
                     )
                 _walk(val, f"{path}/{key}")
         elif isinstance(obj, list):
@@ -929,7 +968,7 @@ def _load_block_assets(
     meta_path = Path(f"{stem}_meta.json")
     if not meta_path.exists():
         raise FileNotFoundError(
-            f"Missing {meta_path}. Run bake_graphs.py for this block first."
+            f"Missing {meta_path}. Run worlds.bench.bake_osm_tiles for this block first."
         )
     meta = json.loads(meta_path.read_text())
     bounds = WorldBounds(
@@ -958,27 +997,21 @@ def _load_block_assets(
             )
         cell_size_m = meta_cell_size
 
-    # Prefer the baked scene sidecar; fall back to repainting the contours
-    # in-process when the sidecar is missing (stale bakes predating
-    # _scene.npz).
     scene_path = Path(f"{stem}_scene.npz")
-    if scene_path.exists():
-        scene, loaded_shape = load_scene(scene_path)
-        if loaded_shape != grid_shape:
-            grid_shape = loaded_shape
-    else:
-        scene = paint_scene_from_objects(
-            objects_for_map, bounds, grid_shape, cell_size_m
+    if not scene_path.exists():
+        raise FileNotFoundError(
+            f"Missing {scene_path}. Run worlds.bench.bake_osm_tiles for this block first."
         )
+    scene, loaded_shape = load_scene(scene_path)
+    if loaded_shape != grid_shape:
+        grid_shape = loaded_shape
 
-    # Features dict comes from the baked sidecar if present; else rebuild.
     feat_path = Path(f"{stem}_features.json")
-    if feat_path.exists():
-        base_features = json.loads(feat_path.read_text())
-    else:
-        base_features, _ = build_features(
-            objects_for_map, bounds, grid_shape, cell_size_m
+    if not feat_path.exists():
+        raise FileNotFoundError(
+            f"Missing {feat_path}. Run worlds.bench.bake_osm_tiles for this block first."
         )
+    base_features = json.loads(feat_path.read_text())
     _assert_descriptions_wall(base_features, str(feat_path))
 
     png_path = rgbd_png(map_name)
@@ -1013,8 +1046,7 @@ def _load_block_assets(
             raise RuntimeError(
                 f"{map_name}: upstream raster {png_path.name} is present but "
                 f"its TIFF geotransform could not be read ({e}). The "
-                f"citynav_native backend needs the true georef; install the "
-                f"perception 'citynav_native' extra (rasterio>=1.3)."
+                f"ortho backend needs the true georef; install rasterio>=1.3."
             ) from e
 
     raster = load_block_rasters(
@@ -1083,7 +1115,7 @@ def _load_city_assets(
     cell_size_m: float,
     observation_backend: str,
 ) -> BlockAssets:
-    """Load city-wide bakes from ``tiles/citynav/<city>_*.{npz,json}``.
+    """Load city-wide bakes from ``<TILES_DIR>/<city>_*.{npz,json}``.
 
     Returned ``BlockAssets`` covers the full city in a single grid; the
     drone is free to fly across former block boundaries. The raster is a
@@ -1173,14 +1205,14 @@ def _load_city_assets(
             rgb=rgb_layer,
             alpha=alpha_layer,
         )
-    elif observation_backend == "citynav_native":
+    elif observation_backend == "ortho":
         # The compliant nadir-orthographic crop reads RGB straight off this
         # raster. A coarse semantic-only fallback has no RGB, so every crop
         # would be empty and the episode would silently score a grounding
         # zero. Fail loud (mirrors the per-block geotransform guard) rather
         # than degrade silently.
         raise RuntimeError(
-            f"{city}: tile_scope=city + observation_backend=citynav_native "
+            f"{city}: tile_scope=city + observation_backend=ortho "
             f"requires the city rgbd prebake ({rgbd_path.name}) for the nadir "
             f"RGB crop, but it is missing. Bake it or run tile_scope=per_block; "
             f"the coarse semantic-only fallback would yield empty crops and "
@@ -1334,31 +1366,54 @@ def _load_episode_graph(
 def _build_concept_provider(cfg: RunConfig) -> ReasonerUnionConceptProvider:
     """Build the per-frame SAM concept provider.
 
-    The v1 stack drives SAM 3.1's class set from the canonicalized
-    concept union of every active reasoner thread. The runner pushes
-    that union into the provider via ``set_concepts`` after each compile
-    turn (see the ``result["sam_concepts_union"]`` wiring in the step
-    loop). The provider returns an empty list before the first compile
-    finishes; ``Sam3_1VideoConceptsAdapter.detect`` short-circuits on
-    empty concepts so that frame produces no detections, which is the
-    correct behaviour during the cold-start window.
+    The reasoners drive SAM 3.1's class set: the runner pushes the
+    canonicalized concept union of every active reasoner thread into the
+    provider via ``set_concepts`` after each compile turn (see the
+    ``result["sam_concepts_union"]`` wiring in the step loop). The provider
+    returns an empty list before the first compile finishes;
+    ``SamDetectClient.detect`` short-circuits on empty concepts so that
+    frame produces no detections, which is the correct behaviour during the
+    cold-start window.
     """
     del cfg
     return ReasonerUnionConceptProvider()
 
 
 def _make_perception(cfg: RunConfig, objects_for_map: list) -> PerceptionAdapter | None:
-    del objects_for_map
+    """Build the SAM 3.1 detect client for this run, or the gt_perfect
+    perfect sensor over this map's CityRefer objects.
+
+    ``cfg.sam`` is the YAML block verbatim, minus ``color_palette``, which
+    names a module-global calibration rather than a per-client field: the
+    detection path and the prior-percept enrichment path both read the
+    active palette, so it is activated here for the process, under either
+    tier, so the two arms differ by the sensor alone.
+    """
     if cfg.perception == "none":
         return None
-    if cfg.perception == "sam3_1_video":
-        return Sam3_1VideoConceptsAdapter(
-            concept_provider=_build_concept_provider(cfg),
-            **cfg.sam3_1_video,
+    if cfg.perception not in ("sam", "gt_perfect"):
+        raise ValueError(
+            f"Unknown perception backend {cfg.perception!r}; this build "
+            "ships 'sam' (plus 'gt_perfect' as a diagnostic, and 'none')."
         )
-    raise ValueError(
-        f"Unknown perception backend {cfg.perception!r}; this release "
-        "ships 'sam3_1_video' (and 'none' for no perception)."
+    sam_kwargs = dict(cfg.sam)
+    set_color_palette(sam_kwargs.pop("color_palette", None))
+    if cfg.perception == "gt_perfect":
+        from worlds.bench.perception_adapter import (
+            citynav_to_gt_perfect_objects,
+            load_gt_color_table,
+        )
+        from worlds.perception.synthetic import GTPerfectPerception
+
+        knobs = dict(cfg.gt_perfect)
+        map_name = objects_for_map[0].map_name if objects_for_map else ""
+        table = load_gt_color_table(knobs.pop("color_table_path", None), map_name)
+        return GTPerfectPerception(
+            objects=citynav_to_gt_perfect_objects(objects_for_map, table), **knobs
+        )
+    return SamDetectClient(
+        concept_provider=_build_concept_provider(cfg),
+        **sam_kwargs,
     )
 
 
@@ -1488,6 +1543,12 @@ def _apply_judge_extension(
     return added_xy
 
 
+#: Where a stop's wall goes, in the order the sweep spends it. One log line
+#: per stop names each, and the episode row carries the sums under
+#: ``metrics.phase_s`` so the speed table can say which phase the wall is.
+_STOP_PHASES: tuple[str, ...] = ("render", "segment", "project", "fold", "examine")
+
+
 def _compliant_parallel_sweep(
     *,
     cfg: RunConfig,
@@ -1500,16 +1561,13 @@ def _compliant_parallel_sweep(
     feature_tour: "FeatureTour",
     flight_sim,
     t_start: float,
-) -> int:
+) -> dict[str, float]:
     """Phase A-D parallel COMPUTE sweep over the precomputed tour.
 
     Phase A renders + SAM-detects + paints belief one nadir frame per
-    stop, serially. Phase B holds the per-leaf MLLM examiner dispatch;
-    as shipped it is IDLE (every captured frame carries ``anchor=None``,
-    identical to the 45.28% run, where the anchor list was always
-    empty, so ``_fire_one_mllm`` no-ops; the reasoner/examiner-agent
-    evidence comes from Phase C). Phase C fans out per-stop reasoner
-    rounds; the prep/round primitives only overwrite
+    stop, serially. Phase C then fans out per-stop reasoner rounds, and
+    the stops reach the reasoners in TOUR order; the prep/round primitives
+    only overwrite
     ``reasoner_candidates`` so the parallel rounds don't race. Phase D
     calls ``judge_tour_end`` to produce the commit (on
     ``state.belief_snapshot.confirmed_target_xy``).
@@ -1517,14 +1575,23 @@ def _compliant_parallel_sweep(
     Compute only: no trajectory is recorded here. The caller runs
     ``_synthesize_compliant_trajectory`` afterward to replay the
     determined immutable tour + committed descent as a deterministic
-    discrete 6-action flight. Returns the Phase A frame count.
+    discrete 6-action flight. Returns the per-episode phase sums
+    (``_STOP_PHASES`` -> seconds).
     """
     import concurrent.futures as _cf
 
     workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
     sweep_t0 = time.perf_counter()
+    # Per-stop phase seconds, keyed by tour cursor. The phases are batched
+    # across stops (A2 renders every stop, then A3 segments every stop),
+    # so each is a named accumulator rather than a mark on one clock.
+    phase_by_stop: dict[int, dict[str, float]] = {}
 
-    from worlds.perception.citynav_native.ground_level import GROUND_LEVEL as _GL
+    def _spent(cursor: int, phase: str, t0: float) -> None:
+        acc = phase_by_stop.setdefault(cursor, dict.fromkeys(_STOP_PHASES, 0.0))
+        acc[phase] += time.perf_counter() - t0
+
+    from worlds.perception.ortho.ground_level import GROUND_LEVEL as _GL
 
     _ground_z = float(_GL.get(episode.map_name, 0.0))
 
@@ -1620,71 +1687,65 @@ def _compliant_parallel_sweep(
             )
             frame_counter += 1
 
-        # A2 render: upstream's cropclient is local cv2 (no render
-        # server), one crop per stop frame. Falls back to per-frame
-        # ``crop_observation`` on HTTPError for interface parity.
+        # A2 render: the ortho crop is local cv2 over a shared mmap of the
+        # block's filled ortho (no render server), one crop per stop frame.
+        # ``render_yaw`` decides what heading the frame is rendered at; the
+        # triple's own heading stays on the pose either way, so the replay
+        # and the geolocate corners are unaffected by the choice.
         t_render_start = time.perf_counter()
-        obs_list: list
-        try:
-            obs_list = crop_observation_batch(
-                assets.raster,
-                triples,
-                cfg.fov_m,
-                observation_backend=cfg.observation_backend,
-                rgbd_dir=CITYNAV_NATIVE_RGBD_DIR,
-                map_name=episode.map_name,
-                rgb_upscale_px=cfg.rgb_upscale_px,
-            )
-        except _RenderHTTPError as exc:
-            log.warning(
-                "phase_a: batch crop failed (%s); falling back per-frame", exc
-            )
-            obs_list = []
-            for t in triples:
-                obs_one = crop_observation(
+        obs_list: list = []
+        for t in triples:
+            t0 = time.perf_counter()
+            obs_list.append(
+                crop_observation(
                     assets.raster,
                     t["pose_xy"],
                     cfg.fov_m,
                     altitude_m=t["altitude_m"],
-                    yaw_deg=t["yaw_deg"],
-                    observation_backend=cfg.observation_backend,
+                    yaw_deg=(
+                        0.0
+                        if cfg.render_yaw == "north_up"
+                        else float(t["yaw_deg"])
+                    ),
                     rgbd_dir=CITYNAV_NATIVE_RGBD_DIR,
                     map_name=episode.map_name,
                     rgb_upscale_px=cfg.rgb_upscale_px,
                 )
-                obs_list.append(obs_one)
+            )
+            _spent(int(t["cursor"]), "render", t0)
         for obs in obs_list:
             if obs is not None:
                 obs.tile = tile_frame
         t_render = time.perf_counter() - t_render_start
         log.info(
-            "phase_a round=%d: batch render n=%d wall=%.2fs",
+            "phase_a round=%d: ortho render n=%d render_yaw=%s wall=%.2fs",
             round_idx,
             len(triples),
+            cfg.render_yaw,
             t_render,
         )
 
-        # A3 SAM (sequential): per-frame /detect calls. Batch SAM via
-        # ``/segment_batch`` was tried but the encoder OOMs on the laptop
-        # GPU (co-resident with FlightSim) above B~4 at 1008^2, and per-
-        # frame SAM cost is low enough that the handshake savings don't
-        # justify the batch-encoder VRAM pressure. The render batch in A2
-        # still amortises the FlightSim handshake.
+        # A3 SAM (sequential): one ``/segment`` call per frame. The client
+        # fans the frame's SAHI tiles out across replicas inside that call,
+        # so a frame already saturates the perception plane; batching frames
+        # on top would only add encoder VRAM pressure.
         t_detect_start = time.perf_counter()
         detections_per_frame: list[list]
         if perception is not None:
-            # Image mode: frames in this sweep are disjoint (different cursor
-            # positions, different anchor targets, often miles apart in
-            # teleport mode). Masklet tracking would just produce noise
-            # across the discontinuities. Use ``detect()`` (stateless
-            # ``/segment``): no per-frame session_id, no cross-worker
-            # contention on the SAM server.
-            detections_per_frame = [
-                perception.detect(
-                    obs, t["pose_xy"], instruction_hint=episode.description
+            # Frames in this sweep are disjoint (different cursor positions,
+            # different anchor targets, often far apart in teleport mode), so
+            # ``detect()`` is stateless ``/segment``: no session, no
+            # cross-worker contention on the SAM server. Object identity
+            # across frames comes from the world-space tracker.
+            detections_per_frame = []
+            for obs, t in zip(obs_list, triples):
+                t0 = time.perf_counter()
+                detections_per_frame.append(
+                    perception.detect(
+                        obs, t["pose_xy"], instruction_hint=episode.description
+                    )
                 )
-                for obs, t in zip(obs_list, triples)
-            ]
+                _spent(int(t["cursor"]), "segment", t0)
         else:
             detections_per_frame = [[] for _ in obs_list]
         t_detect = time.perf_counter() - t_detect_start
@@ -1709,20 +1770,15 @@ def _compliant_parallel_sweep(
             state.heading_deg = triple["yaw_deg"]
 
             tracked_projections: dict[int, object] = {}
-            if obs is not None and (
-                obs.sensor is not None or obs.ortho_view_corners_xy is not None
-            ):
-                for i, det in enumerate(detections):
-                    if det.pixel_mask is None:
-                        continue
-                    pixel_mask = np.asarray(det.pixel_mask, dtype=bool)
-                    tp = project_mask_to_tile_cells_ortho(
-                        pixel_mask,
-                        view_corners_xy=obs.ortho_view_corners_xy,
-                        tile=tile_frame,
-                    )
-                    if tp is not None:
-                        tracked_projections[i] = tp
+            if obs is not None and obs.ortho_view_corners_xy is not None:
+                t0 = time.perf_counter()
+                tracked_projections = project_and_stamp_ortho_detections(
+                    detections,
+                    view_corners_xy=obs.ortho_view_corners_xy,
+                    rgb=obs.rgb,
+                    tile=tile_frame,
+                )
+                _spent(int(triple["cursor"]), "project", t0)
 
             if search_loop is not None:
                 sensor_frames_rgb = (
@@ -1733,6 +1789,7 @@ def _compliant_parallel_sweep(
                 # Return value (the step's detections) fed the deleted
                 # per-step recorder; only the belief-paint side effects
                 # matter now.
+                t0 = time.perf_counter()
                 search_loop.update_perception(
                     step_idx=step_idx,
                     pose_xy=state.pose_xy,
@@ -1748,7 +1805,13 @@ def _compliant_parallel_sweep(
                     cell_size_m=float(assets.cell_size_m),
                     grid_shape=tuple(assets.grid_shape),
                     sensor_frames_rgb=sensor_frames_rgb,
+                    view_corners_by_wedge=(
+                        [obs.ortho_view_corners_xy]
+                        if obs is not None and obs.ortho_view_corners_xy is not None
+                        else None
+                    ),
                 )
+                _spent(int(triple["cursor"]), "fold", t0)
                 state.belief_snapshot = search_loop.snapshot()
 
             # The captured frame drives Phase B/C bookkeeping only: the
@@ -1769,6 +1832,9 @@ def _compliant_parallel_sweep(
             len(new_vp_slice),
             phase_a_s,
         )
+
+        # Each stop is graded against the frame Phase A perceived it under.
+        frame_of_cursor = {int(t["cursor"]): int(t["step_idx"]) for t in triples}
 
         # ---- Phase B+C: greedy completion-ordered pipeline ----
         # Phase B (MLLM examiner) and Phase C (per-reasoner rounds)
@@ -1793,21 +1859,10 @@ def _compliant_parallel_sweep(
         # (cross-reasoner coherent). Each per-rid Reasoner chain stays
         # strictly sequential (its persistent-transcript invariant).
         phase_bc_t0 = time.perf_counter()
-        mllm_enabled = bool(getattr(search_loop._cfg, "examiner_enabled", True))
         if not hasattr(search_loop, "advance_at_stop_prep"):
-            log.info("greedy B+C skipped: engine lacks advance_at_stop_prep")
+            log.info("greedy C skipped: engine lacks advance_at_stop_prep")
         else:
             import threading as _threading
-
-            def _fire_one_mllm(frame: dict) -> None:
-                # Deliberate no-op, kept for stop-feed-order parity: the
-                # producer feeds stops to the reasoners in the completion
-                # order of these per-frame futures (nondeterministic,
-                # exactly as on the benchmark run, where the per-leaf
-                # MLLM examiner these futures gate never fires (every
-                # frame carries anchor=None). Do not switch the producer
-                # to deterministic tour order.
-                del frame
 
             try:
                 alive_rids = sorted(search_loop.state.reasoner_alive_rids or set())
@@ -1829,6 +1884,7 @@ def _compliant_parallel_sweep(
             def _produce_stop(c: int) -> None:
                 vp_l = feature_tour.viewpoints[c]
                 stop_obs = _stop_observations_from_tour(cursor=c)
+                t0 = time.perf_counter()
                 try:
                     prep = search_loop.advance_at_stop_prep(
                         stop_id=str(vp_l.fid),
@@ -1845,6 +1901,7 @@ def _compliant_parallel_sweep(
                         ),
                         observations=stop_obs,
                         step_idx=int(c),
+                        frame_idx=frame_of_cursor[int(c)],
                         operator_intel=episode.description,
                     )
                 except Exception:  # noqa: BLE001
@@ -1852,12 +1909,21 @@ def _compliant_parallel_sweep(
                         "greedy prep raised at stop %d (%s); skipping", c, vp_l.fid
                     )
                     return
+                finally:
+                    _spent(c, "examine", t0)
+                    log.info(
+                        "stop=%s %s",
+                        vp_l.fid,
+                        " ".join(
+                            f"{k}={v:.2f}" for k, v in phase_by_stop[c].items()
+                        ),
+                    )
                 with cv:
                     ready.append(prep)
                     produced_cursors.append(c)
                     cv.notify_all()
 
-            def _producer(mllm_fut_to_cursor: dict) -> None:
+            def _producer() -> None:
                 # No-frame stops on the new slice carry no MLLM evidence;
                 # ready at t0, slice order (their prep takes the examiner
                 # text path anyway). Old-slice stops from earlier rounds
@@ -1868,21 +1934,14 @@ def _compliant_parallel_sweep(
                 for c in range(viewpoints_consumed, current_total):
                     if c not in remaining:
                         _produce_stop(c)
-                if mllm_enabled and mllm_fut_to_cursor:
-                    for fut in _cf.as_completed(list(mllm_fut_to_cursor)):
-                        cur = mllm_fut_to_cursor[fut]
-                        try:
-                            fut.result()
-                        except Exception:  # noqa: BLE001
-                            log.exception("greedy MLLM examiner raised; non-fatal")
-                        remaining[cur] -= 1
-                        if remaining[cur] == 0:
-                            _produce_stop(cur)
-                else:
-                    # MLLM disabled: frame-bearing stops have no verdict
-                    # either; emit them in tour order.
-                    for c in sorted(remaining):
-                        _produce_stop(c)
+                # TOUR ORDER. The stop feed used to run in the completion order
+                # of a per-frame executor whose task was a no-op: every frame
+                # carried anchor=None, so the per-leaf image Examiner it gated
+                # never fired, and the only thing the executor produced was a
+                # nondeterministic feed order. The Examiner that runs is
+                # verify_arrival, one call per stop observation.
+                for c in sorted(remaining):
+                    _produce_stop(c)
                 with cv:
                     producer_done[0] = True
                     cv.notify_all()
@@ -1913,24 +1972,12 @@ def _compliant_parallel_sweep(
                     i += 1
 
             # Pool size is immaterial: every task is the no-op above.
-            n_mllm = 4
-            ex_mllm = _cf.ThreadPoolExecutor(
-                max_workers=n_mllm, thread_name_prefix="quick-par-mllm"
-            )
             ex_bc = _cf.ThreadPoolExecutor(
                 max_workers=1 + max(1, len(alive_rids)),
                 thread_name_prefix="quick-par-bc",
             )
             try:
-                mllm_fut_to_cursor = (
-                    {
-                        ex_mllm.submit(_fire_one_mllm, f): int(f["cursor"])
-                        for f in captured
-                    }
-                    if mllm_enabled
-                    else {}
-                )
-                prod_fut = ex_bc.submit(_producer, mllm_fut_to_cursor)
+                prod_fut = ex_bc.submit(_producer)
                 cons_futs = [ex_bc.submit(_consumer, h) for h in alive_rids]
                 all_futs = [prod_fut, *cons_futs]
                 done, not_done = _cf.wait(
@@ -1940,7 +1987,7 @@ def _compliant_parallel_sweep(
                     try:
                         fut.result()
                     except Exception:  # noqa: BLE001
-                        log.exception("greedy B+C worker raised; non-fatal")
+                        log.exception("greedy C worker raised; non-fatal")
                 if not_done:
                     log.warning(
                         "greedy B+C: %d workers did not finish within %.0fs; "
@@ -1958,32 +2005,28 @@ def _compliant_parallel_sweep(
                         cv.notify_all()
             finally:
                 ex_bc.shutdown(wait=False, cancel_futures=True)
-                ex_mllm.shutdown(wait=False, cancel_futures=True)
 
             n_with_dets = sum(1 for f in captured if (f.get("detections") or []))
             log.info(
-                "greedy B+C round=%d done: %d stops produced, %d reasoners, "
-                "%d MLLM frames in %.1fs (mllm_concurrent=%d, hyp_concurrent=%d, "
-                "frames_with_detections=%d/%d, completion_order=%s)",
+                "greedy C round=%d done: %d stops produced, %d reasoners, "
+                "%d frames in %.1fs (hyp_concurrent=%d, "
+                "frames_with_detections=%d/%d, feed_order=%s)",
                 round_idx,
                 len(ready),
                 len(alive_rids),
                 len(captured),
                 time.perf_counter() - phase_bc_t0,
-                n_mllm,
                 max(1, len(alive_rids)),
                 n_with_dets,
                 len(captured),
                 produced_cursors,
             )
-            if mllm_enabled and n_with_dets == 0 and captured:
+            if n_with_dets == 0 and captured:
                 log.warning(
-                    "Phase B: every (stop, anchor) frame had n_det=0; SAM 3.1 "
-                    "matched no concept to the anchor scenes, so no MLLM examiner "
-                    "verdict was generated. Judge will see reasoner "
-                    "record_evidence only (no atomic evidence rollup, no "
-                    "neighbours_block). Check Stage 1.5 concept union vs what "
-                    "SAM can segment in this tile."
+                    "every stop frame had n_det=0: SAM matched no concept to "
+                    "any scene on this tour, so the Judge sees reasoner "
+                    "record_evidence only. Check the Stage 1.5 concept union "
+                    "against what SAM can segment in this tile."
                 )
 
             # End-of-tour finalize: once per produced stop, in completion
@@ -2103,13 +2146,18 @@ def _compliant_parallel_sweep(
         viewpoints_consumed = pre_ext_len
         round_idx += 1
 
+    phase_s = {
+        k: round(sum(acc[k] for acc in phase_by_stop.values()), 3)
+        for k in _STOP_PHASES
+    }
     log.info(
-        "quick-parallel: total sweep %.1fs over %d round(s); %d frames",
+        "quick-parallel: total sweep %.1fs over %d round(s); %d frames; %s",
         time.perf_counter() - sweep_t0,
         round_idx + 1,
         frame_counter,
+        " ".join(f"{k}={v:.2f}" for k, v in phase_s.items()),
     )
-    return frame_counter
+    return phase_s
 
 
 def _synthesize_compliant_trajectory(
@@ -2135,10 +2183,16 @@ def _synthesize_compliant_trajectory(
     have produced. ``eval.py`` then derives fully CityNav-compliant
     OSR/SPL/NE unchanged.
 
+    The replay flies every stop the reasoner saw, in tour order, then the
+    commit leg. Each leg is bounded by the full ``cfg.max_steps`` budget and
+    nothing else: when the budget runs out mid-walk or mid-commit, the
+    drone's final pose is wherever it stopped, and that pose is scored. The
+    reasoner rounds and the Judge read imagery at every stop, so the commit
+    is credited only after the flight that reached those stops; no stop is
+    dropped to pay for the commit leg, and no leg is priced ahead of flying.
+
     Reuses the serial path's machinery (``DiscreteFlightSimulator`` +
-    ``snap_to_actions`` via ``set_tour`` / ``set_next_target``) and
-    honours the ``cfg.max_steps`` budget identically; no special-casing
-    to force success on overrun.
+    ``snap_to_actions`` via ``set_next_target``).
 
     Final-leg altitude policy. The leg from the last tour stop to the
     committed centroid (``descent_xy``) flies AT cruise altitude by
@@ -2172,22 +2226,28 @@ def _synthesize_compliant_trajectory(
     if descent_xy is not None:
         descent_xy = (float(descent_xy[0]), float(descent_xy[1]))
 
-    # Replay the CityNav 6-action set with the discrete simulator.
+    max_frames = int(cfg.max_steps)
+    # How close counts as arrived, read off the flight model rather than
+    # restated.
+    snap_xy_tol_m = float(cfg.flight_model.arrival_tol_m)
+
     synth_sim = DiscreteFlightSimulator(
         waypoints=[],
         cfg=cfg.flight_model,
         start_pose=start_pose_xyh,
         start_altitude_m=float(start_alt),
     )
-    max_frames = int(cfg.max_steps)
-
     state.visited_xy = []
+    state.pose_xy = (float(start_pose_xyh[0]), float(start_pose_xyh[1]))
+    state.heading_deg = float(start_pose_xyh[2])
+    state.altitude_m = float(start_alt)
     steps = 0
 
-    def _drain(sim) -> None:
+    def _drain() -> None:
+        """Fly out the queued actions until the budget is spent."""
         nonlocal steps
-        while steps < max_frames and sim.has_pending_target():
-            fp = next(sim)
+        while steps < max_frames and synth_sim.has_pending_target():
+            fp = next(synth_sim)
             if fp.frame_idx >= max_frames:
                 break
             state.pose_xy = (float(fp.x), float(fp.y))
@@ -2197,50 +2257,74 @@ def _synthesize_compliant_trajectory(
             state.record_visit()
             steps = fp.frame_idx + 1
 
-    # Re-snap from the current pose between legs so each leg consumes
-    # only as many actions as it needs, bounded by the remaining
-    # ``cfg.max_steps`` budget.
-    snap_xy_tol_m = 2.5  # matches ``snap_to_actions(xy_tol_m=2.5)``
+    def _short_of(target_xy: tuple[float, float]) -> float:
+        return math.hypot(
+            float(state.pose_xy[0]) - target_xy[0],
+            float(state.pose_xy[1]) - target_xy[1],
+        )
 
-    def _drive_to(target_xy: tuple[float, float], *, altitude_m: float | None) -> None:
+    def _drive_to(target_xy: tuple[float, float], *, altitude_m: float) -> bool:
+        """Fly to one point, re-snapping from the pose actually reached, until
+        the drone is within one arrival tolerance of it, the snap yields no
+        progress, or the budget is spent. A stop already under the drone still
+        snaps once, so its altitude leg is flown and paid for: a tour can
+        revisit one xy at two altitudes. Returns True on arrival."""
         while steps < max_frames:
-            if altitude_m is None:
-                synth_sim.set_next_target(target_xy)
-            else:
-                synth_sim.set_next_target(target_xy, altitude_m=altitude_m)
+            synth_sim.set_next_target(target_xy, altitude_m=altitude_m)
             if not synth_sim.has_pending_target():
-                break  # snap returned no actions; already at target
+                break  # the snap yields no actions: already there, at altitude
             before = steps
-            _drain(synth_sim)
-            if steps == before:
-                break  # snap couldn't make progress; honest stop
-            dx = float(state.pose_xy[0]) - float(target_xy[0])
-            dy = float(state.pose_xy[1]) - float(target_xy[1])
-            if math.hypot(dx, dy) <= snap_xy_tol_m:
-                break
+            _drain()
+            if steps == before or _short_of(target_xy) <= snap_xy_tol_m:
+                break  # no progress from here, or arrived
+        return _short_of(target_xy) <= snap_xy_tol_m
 
-    if tour_wps:
-        # Drive to each tour stop in turn with the re-snap loop above.
-        # Avoids ``set_tour``'s pre-snap-all path which inherits the
-        # per-hop cap.
-        for i, wp in enumerate(tour_wps):
-            if steps >= max_frames:
-                break
-            _drive_to(
-                (float(wp[0]), float(wp[1])),
-                altitude_m=(float(tour_alts[i]) if i < len(tour_alts) else None),
-            )
-    if descent_xy is not None and steps < max_frames:
+    stops_reached = 0
+    for wp, alt in zip(tour_wps, tour_alts):
+        if steps >= max_frames:
+            break  # a stop the walk never starts is not reached
+        if _drive_to(wp, altitude_m=alt):
+            stops_reached += 1
+
+    commit_reached = False
+    if descent_xy is not None:
         # SR is 2D: traverse to the committed centroid, but only drop to
-        # landing_altitude when descend_to_land is set. Otherwise stay at
-        # cruise altitude (no vertical action budget spent for zero
-        # scoring benefit).
-        descent_alt = (
+        # landing altitude when descend_to_land is set. Otherwise stay at
+        # cruise (no vertical budget spent for zero scoring benefit).
+        commit_alt = (
             float(cfg.landing_altitude_m)
             if cfg.descend_to_land
             else float(state.altitude_m)
         )
-        _drive_to(descent_xy, altitude_m=descent_alt)
+        # Final-approach overshoot, always. The approach stops anywhere within
+        # one arrival tolerance SHORT of the target, which biases every
+        # achieved position away from the commit and loses the knife edge at
+        # NE just past the radius. Aiming one tolerance PAST the commit centers
+        # the achieved position on it.
+        final_target = descent_xy
+        dx = descent_xy[0] - float(state.pose_xy[0])
+        dy = descent_xy[1] - float(state.pose_xy[1])
+        dist = math.hypot(dx, dy)
+        if dist > snap_xy_tol_m + 0.5:
+            final_target = (
+                descent_xy[0] + snap_xy_tol_m * dx / dist,
+                descent_xy[1] + snap_xy_tol_m * dy / dist,
+            )
+        commit_reached = _drive_to(final_target, altitude_m=commit_alt)
+
+    short_m = _short_of(descent_xy) if descent_xy is not None else float("nan")
+    if stops_reached < len(tour_wps):
+        log.warning(
+            "replay budget: the walk reached %d/%d stops in %d/%d steps; the "
+            "drone stands %.1f m short of the commit %s",
+            stops_reached, len(tour_wps), steps, max_frames, short_m, descent_xy,
+        )
+    if descent_xy is not None and not commit_reached:
+        log.warning(
+            "replay budget: the commit leg ended %.1f m short of the commit %s "
+            "at step %d/%d (%d/%d stops reached)",
+            short_m, descent_xy, steps, max_frames, stops_reached, len(tour_wps),
+        )
 
     pred_xy = (float(state.pose_xy[0]), float(state.pose_xy[1]))
     log.info(
@@ -2270,6 +2354,13 @@ def _synthesize_compliant_trajectory(
                         "n_steps": steps,
                         "pred_xy": list(pred_xy),
                         "max_steps": int(cfg.max_steps),
+                        # How far the budget carried the flight: the stops the
+                        # walk arrived at within ``arrival_tol_m`` (a stop it
+                        # never started is not reached), and whether the commit
+                        # leg arrived at its aim point, one tolerance past the
+                        # commit. False with no commit to fly to.
+                        "stops_reached": int(stops_reached),
+                        "commit_reached": bool(commit_reached),
                     },
                     indent=2,
                 )
@@ -2290,7 +2381,7 @@ def _build_provisional_rec(
 ) -> dict:
     """A scored, never-None pre-flight prediction row.
 
-    Written to ``predictions.jsonl`` right after pre-flight compile so a
+    Written to ``episode.json`` right after pre-flight compile so a
     mid-flight crash (Slurm cgroup SIGKILL) still leaves the compiler's
     best pre-flight binding on disk instead of nothing. The bench prefers
     a committed row over this one (``_find_prediction``) and accepts it
@@ -2313,7 +2404,7 @@ def _build_provisional_rec(
         vp0 = feature_tour.viewpoints[0]
         binding_xy = (float(vp0.xy[0]), float(vp0.xy[1]))
 
-    if cfg.observation_backend == "citynav_native":
+    if cfg.observation_backend == "ortho":
         from worlds.bench.eval import score_goal_prediction_citynav_native
 
         scores = score_goal_prediction_citynav_native(
@@ -2336,6 +2427,7 @@ def _build_provisional_rec(
     scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = 0
     scores["compile_s"] = 0.0
+    scores["phase_s"] = dict.fromkeys(_STOP_PHASES, 0.0)
     scores["detected_nodes"] = 0
     scores["commit_step"] = None
     scores["commit_fired"] = False
@@ -2352,6 +2444,7 @@ def _build_provisional_rec(
         "compliant_parallel": bool(cfg.compliant_parallel),
         "provisional": True,
         "metrics": scores,
+        "llm_usage": _episode_usage(),
     }
 
 
@@ -2361,6 +2454,192 @@ def _build_provisional_rec(
 # ---------------------------------------------------------------------------
 # Per-episode driver (_run_episode)
 # ---------------------------------------------------------------------------
+
+
+def _sample_start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, float | None]:
+    """The episode's start altitude and the block's ground datum.
+
+    One function for every method the seam runs, so a baseline flies the
+    same seeded 100-150 m band the headline arm does; the manifest's
+    comparability class stands on it.
+    """
+    # Start altitude. ``cfg.altitude_m`` is the pre-band default; the
+    # ortho profile below samples the upstream
+    # 100-150 m band (paper SS3.2) per episode, deterministic (seeded by
+    # episode_id) so a run is reproducible and parallel-safe.
+    start_alt_m = float(cfg.altitude_m)
+    # Per-block upstream ground datum, threaded to the orthographic
+    # viewpoint picker so it sizes the view square from the same scalar
+    # the crop uses (``side = 2 * (alt - ground)``) instead of any
+    # per-object height prior. ``None`` off the ortho path.
+    ortho_ground_z_m: float | None = None
+    if cfg.observation_backend == "ortho":
+        import hashlib as _hashlib
+
+        from worlds.perception.ortho.ground_level import (
+            GROUND_LEVEL as _GROUND_LEVEL,
+        )
+
+        lo_m, hi_m = (
+            float(cfg.start_altitude_band_m[0]),
+            float(cfg.start_altitude_band_m[1]),
+        )
+        _seed = int(
+            _hashlib.sha256(str(episode.episode_id).encode()).hexdigest()[:16], 16
+        )
+        _frac = _seed / float(0xFFFFFFFFFFFFFFFF)
+        start_alt_m = lo_m + _frac * (hi_m - lo_m)
+        _ground = float(_GROUND_LEVEL.get(episode.map_name, 0.0))
+        ortho_ground_z_m = _ground
+        start_alt_m = float(
+            min(max(start_alt_m, _ground + 1.0), float(cfg.altitude_cap_m))
+        )
+        log.info(
+            "  ortho start altitude: %.2f m (band [%.0f, %.0f], "
+            "ground=%.2f, cap=%.0f, episode=%s)",
+            start_alt_m,
+            lo_m,
+            hi_m,
+            _ground,
+            float(cfg.altitude_cap_m),
+            episode.episode_id,
+        )
+        # The sensor the episode flew, in one line: the manifest stamps the
+        # same three values, and a log with no sensor line is a run whose
+        # frames nobody can reconstruct.
+        log.info(
+            "  ortho sensor: model_input=%s px render_yaw=%s sensor=%s",
+            cfg.rgb_upscale_px,
+            cfg.render_yaw,
+            cfg.sensor,
+        )
+    return start_alt_m, ortho_ground_z_m
+
+
+def _finish_episode(
+    *,
+    cfg: RunConfig,
+    episode: CityNavEpisode,
+    state: EpisodeState,
+    steps_taken: int,
+    phase_s: dict,
+    compile_s: float,
+) -> dict:
+    """Score the flown episode and build its row.
+
+    Shared by every method the seam runs: the replay pose, the commit, the
+    ring, and the row keys are the harness's, so a baseline's row is the
+    headline arm's row with a different policy behind it.
+    """
+    snap = state.belief_snapshot
+    target_xy_world = (float(episode.target_xy[0]), float(episode.target_xy[1]))
+    visited_dists = [
+        math.hypot(float(p[0]) - target_xy_world[0], float(p[1]) - target_xy_world[1])
+        for p in state.visited_xy
+    ]
+    min_dist_to_target = min(visited_dists) if visited_dists else float("inf")
+    frames_within_R20 = sum(1 for d in visited_dists if d <= 20.0)
+    frames_within_R200 = sum(1 for d in visited_dists if d <= 200.0)
+    commit_step_for_log = snap.lock_step if snap is not None else None
+    log.info(
+        "EPISODE-END SA: episode=%s commit_step=%s commit_pose=%s "
+        "min_dist_to_target=%.1fm frames_within_R20=%d frames_within_R200=%d "
+        "frames_total=%d",
+        episode.episode_id,
+        str(commit_step_for_log),
+        str((round(state.pose_xy[0], 1), round(state.pose_xy[1], 1)))
+        if commit_step_for_log is not None
+        else "None",
+        min_dist_to_target,
+        frames_within_R20,
+        frames_within_R200,
+        len(visited_dists),
+    )
+
+    # CityNav-compliant: pred_xy is the drone's actual pose at the
+    # ``stop`` action, wherever the discrete-action trajectory
+    # (compliant-parallel synthesis) physically left the drone. Success
+    # is measured at the agent's stop pose exactly as the CityNav paper
+    # specifies.
+    pred_xy = state.pose_xy
+
+    # CityNav's *_pred_to_goal family scores the model's PREDICTED GOAL =
+    # the committed target (snap.confirmed_target_xy), distinct from the
+    # drone's final stop pose (``pred_xy`` above). The record carries both:
+    # ``pred_xy`` is the commit and ``final_pos_xy`` is the stop pose, so
+    # dist(record.pred_xy, target) == metrics.ne_pred_to_goal holds.
+    final_pos_xy = pred_xy
+    _pred_goal_xy = (
+        (float(snap.confirmed_target_xy[0]), float(snap.confirmed_target_xy[1]))
+        if snap is not None and snap.confirmed_target_xy is not None
+        else final_pos_xy
+    )
+    record_pred_xy = final_pos_xy
+
+    agent_traj = [(float(p[0]), float(p[1])) for p in state.visited_xy]
+    if cfg.observation_backend == "ortho":
+        # Upstream gsamllavanav/evaluate.py parity: 2D NE/SR/OSR with
+        # both pos_to_goal (final agent pose) and pred_to_goal
+        # (committed predicted target) families; no SPL upstream.
+        from worlds.bench.eval import score_goal_prediction_citynav_native
+
+        scores = score_goal_prediction_citynav_native(
+            final_pos_xy=final_pos_xy,
+            pred_xy=_pred_goal_xy,
+            target_xy=episode.target_xy,
+            pos_trajectory=agent_traj,
+            pred_trajectory=[_pred_goal_xy],
+            success_dist_m=cfg.success_radius_m,
+        )
+        # The record's pred_xy is the committed target (the predicted goal
+        # ne_pred/sr_pred are scored from), not the stop pose.
+        record_pred_xy = _pred_goal_xy
+        _ne_pred = scores.get("ne_pred_to_goal")
+        if _ne_pred is not None:
+            _inv = math.hypot(
+                record_pred_xy[0] - episode.target_xy[0],
+                record_pred_xy[1] - episode.target_xy[1],
+            )
+            if abs(_inv - _ne_pred) > 0.5:
+                log.error(
+                    "pred_xy invariant violated for %s: "
+                    "dist(pred_xy,target)=%.2f != ne_pred_to_goal=%.2f",
+                    episode.episode_id,
+                    _inv,
+                    _ne_pred,
+                )
+    scores["referent_bucket"] = classify_referent(episode.description)
+    scores["steps_taken"] = steps_taken
+    scores["compile_s"] = round(compile_s, 2)
+    scores["phase_s"] = phase_s
+    scores["detected_nodes"] = sum(
+        1 for n in state.graph.nodes.values() if n.provenance == "detected"
+    )
+    # commit_step: scout-fired step (preserves longitudinal score
+    # comparability with pre-refactor traces). terminate_step: when
+    # landing actually completed.
+    scores["commit_step"] = snap.lock_step if snap is not None else None
+    scores["commit_fired"] = bool(snap is not None and snap.lock_step is not None)
+    scores["terminate_step"] = snap.terminate_step if snap is not None else None
+    scores["min_dist_to_target_m"] = round(min_dist_to_target, 1)
+    scores["frames_within_R20"] = frames_within_R20
+    scores["frames_within_R200"] = frames_within_R200
+
+    rec: dict[str, Any] = {
+        "episode_id": episode.episode_id,
+        "map_name": episode.map_name,
+        "description": episode.description,
+        "start_xy": list(episode.start_xy),
+        "target_xy": list(episode.target_xy),
+        "pred_xy": list(record_pred_xy),
+        "final_pos_xy": list(final_pos_xy),
+        "visited_xy": [list(p) for p in state.visited_xy],
+        "compliant_parallel": bool(cfg.compliant_parallel),
+        "metrics": scores,
+        "llm_usage": _episode_usage(clear=True),
+    }
+
+    return rec
 
 
 def _run_episode(
@@ -2392,17 +2671,9 @@ def _run_episode(
         episode.map_name,
     )
     with _COLD_PROFILE.phase("episode:graph_load"):
-        try:
-            graph = _load_episode_graph(graph_stem, cfg, assets, episode.map_name)
-        except FileNotFoundError:
-            log.warning("  %s: no baked graph, building on the fly", episode.map_name)
-            from worlds.sws.graph import build_object_graph
-
-            graph = build_object_graph(
-                assets.base_features,
-                cell_size_m=float(assets.cell_size_m),
-                grid_shape=assets.grid_shape,
-            )
+        # The bake ships every block's graph; a missing one fails loud
+        # rather than rebuilding edges on a bench worker with no GPU.
+        graph = _load_episode_graph(graph_stem, cfg, assets, episode.map_name)
 
     # Attach a mask cache so runtime upserts produce the same
     # contains/overlaps/adjacent/None edge semantics as the tile bake.
@@ -2425,8 +2696,7 @@ def _run_episode(
             attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
 
     # Install the 0.5 m per-class heightmap on the graph so the 3D voxel
-    # matcher (``_find_track_3d`` / ``_find_prebake_match_3d``) can
-    # voxelize prebake objects on demand. Lazy-bakes from the raw
+    # track matcher (``_find_track_3d``) can voxelize objects on demand. Lazy-bakes from the raw
     # SensatUrban PLY on first touch (~1 s/tile); subsequent runs load the
     # cached ``<stem>_classmap.npz`` from disk in milliseconds. Per-block
     # only: city scope needs a city-wide PLY union which the prebake
@@ -2437,13 +2707,10 @@ def _run_episode(
             try:
                 from worlds.sws.graph.classmap import load_classmap
 
-                classmap_ply = raw_ply(episode.map_name)
-                graph.__dict__["_classmap"] = load_classmap(
-                    graph_stem,
-                    raw_ply_path=str(classmap_ply)
-                    if classmap_ply is not None
-                    else None,
-                )
+                # The classmap is read from its baked sidecar only. A bench
+                # worker never builds one from the PLY: that is a bake step,
+                # and the OSM bake ships no classmap, so the matcher runs 2D.
+                graph.__dict__["_classmap"] = load_classmap(graph_stem, raw_ply_path=None)
                 log.info("classmap installed for %s", graph_stem)
             except FileNotFoundError as exc:
                 log.warning(
@@ -2462,46 +2729,19 @@ def _run_episode(
             )
 
     start_xy = episode.start_xy
-    # Start altitude. ``cfg.altitude_m`` is the pre-band default; the
-    # byte-faithful citynav_native profile below samples the upstream
-    # 100-150 m band (paper SS3.2) per episode, deterministic (seeded by
-    # episode_id) so a run is reproducible and parallel-safe.
-    start_alt_m = float(cfg.altitude_m)
-    # Per-block upstream ground datum, threaded to the orthographic
-    # viewpoint picker so it sizes the view square from the same scalar
-    # the crop uses (``side = 2 * (alt - ground)``) instead of any
-    # per-object height prior. ``None`` off the citynav_native path.
-    ortho_ground_z_m: float | None = None
-    if cfg.observation_backend == "citynav_native":
-        import hashlib as _hashlib
+    start_alt_m, ortho_ground_z_m = _sample_start_altitude(cfg, episode)
+    if cfg.policy != "worlds":
+        # The seam: a baseline takes the loaded episode from here and hands
+        # back the same row the scoring epilogue below would.
+        from baselines.seam import run_baseline_episode
 
-        from worlds.perception.citynav_native.ground_level import (
-            GROUND_LEVEL as _GROUND_LEVEL,
-        )
-
-        lo_m, hi_m = (
-            float(cfg.start_altitude_band_m[0]),
-            float(cfg.start_altitude_band_m[1]),
-        )
-        _seed = int(
-            _hashlib.sha256(str(episode.episode_id).encode()).hexdigest()[:16], 16
-        )
-        _frac = _seed / float(0xFFFFFFFFFFFFFFFF)
-        start_alt_m = lo_m + _frac * (hi_m - lo_m)
-        _ground = float(_GROUND_LEVEL.get(episode.map_name, 0.0))
-        ortho_ground_z_m = _ground
-        start_alt_m = float(
-            min(max(start_alt_m, _ground + 1.0), float(cfg.altitude_cap_m))
-        )
-        log.info(
-            "  citynav_native start altitude: %.2f m (band [%.0f, %.0f], "
-            "ground=%.2f, cap=%.0f, episode=%s)",
-            start_alt_m,
-            lo_m,
-            hi_m,
-            _ground,
-            float(cfg.altitude_cap_m),
-            episode.episode_id,
+        return run_baseline_episode(
+            cfg=cfg,
+            episode=episode,
+            assets=assets,
+            graph=graph,
+            start_alt_m=start_alt_m,
+            ground_z_m=ortho_ground_z_m,
         )
     state = EpisodeState(
         pose_xy=start_xy,
@@ -2543,11 +2783,10 @@ def _run_episode(
     # ``ReasonerUnionConceptProvider``.
     sam_concept_setter = None
     sam_concept_freezer = None
-    if isinstance(perception, Sam3_1VideoConceptsAdapter):
-        cp = perception.concept_provider
-        if isinstance(cp, ReasonerUnionConceptProvider):
-            sam_concept_setter = cp.set_concepts
-            sam_concept_freezer = cp.freeze
+    cp = getattr(perception, "concept_provider", None)
+    if isinstance(cp, ReasonerUnionConceptProvider):
+        sam_concept_setter = cp.set_concepts
+        sam_concept_freezer = cp.freeze
 
     search_loop: SearchLoop | None = None
     if compiler is not None:
@@ -2580,7 +2819,7 @@ def _run_episode(
     )
     # Resolve the per-episode SensorSpec. Its ``description`` is patched
     # into the reasoner/scout system prompts by ``_build_compiler``; the
-    # citynav_native observation itself is the nadir orthographic crop
+    # ortho observation itself is the nadir orthographic crop
     # and does not use the intrinsics.
     sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
     state.sensor_spec = sensor
@@ -2789,6 +3028,7 @@ def _run_episode(
             _scores["referent_bucket"] = classify_referent(episode.description)
             _scores["steps_taken"] = 0
             _scores["compile_s"] = 0.0
+            _scores["phase_s"] = dict.fromkeys(_STOP_PHASES, 0.0)
             _scores["detected_nodes"] = 0
             _scores["commit_step"] = None
             _scores["commit_fired"] = False
@@ -2886,7 +3126,7 @@ def _run_episode(
     # Never-None floor: stream a scored provisional prediction (the
     # compiler's best pre-flight binding) before takeoff. If the runner is
     # SIGKILLed mid-flight (Slurm cgroup OOM), this row is what
-    # predictions.jsonl carries instead of nothing; the real commit
+    # the row carries instead of nothing; the real commit
     # appends a superseding row at episode end. Best-effort; a failure
     # here must never abort the flight.
     if provisional_sink is not None:
@@ -2931,8 +3171,9 @@ def _run_episode(
         and len(feature_tour.viewpoints) > 0
         and search_loop is not None
     )
+    phase_s = dict.fromkeys(_STOP_PHASES, 0.0)
     if _compliant_parallel_active:
-        steps_taken = _compliant_parallel_sweep(
+        phase_s = _compliant_parallel_sweep(
             cfg=cfg,
             state=state,
             assets=assets,
@@ -3021,120 +3262,14 @@ def _run_episode(
 
     compile_s = time.monotonic() - t_start
 
-    snap = state.belief_snapshot
-    target_xy_world = (float(episode.target_xy[0]), float(episode.target_xy[1]))
-    visited_dists = [
-        math.hypot(float(p[0]) - target_xy_world[0], float(p[1]) - target_xy_world[1])
-        for p in state.visited_xy
-    ]
-    min_dist_to_target = min(visited_dists) if visited_dists else float("inf")
-    frames_within_R20 = sum(1 for d in visited_dists if d <= 20.0)
-    frames_within_R200 = sum(1 for d in visited_dists if d <= 200.0)
-    commit_step_for_log = snap.lock_step if snap is not None else None
-    log.info(
-        "EPISODE-END SA: episode=%s commit_step=%s commit_pose=%s "
-        "min_dist_to_target=%.1fm frames_within_R20=%d frames_within_R200=%d "
-        "frames_total=%d",
-        episode.episode_id,
-        str(commit_step_for_log),
-        str((round(state.pose_xy[0], 1), round(state.pose_xy[1], 1)))
-        if commit_step_for_log is not None
-        else "None",
-        min_dist_to_target,
-        frames_within_R20,
-        frames_within_R200,
-        len(visited_dists),
+    return _finish_episode(
+        cfg=cfg,
+        episode=episode,
+        state=state,
+        steps_taken=steps_taken,
+        phase_s=phase_s,
+        compile_s=compile_s,
     )
-
-    # CityNav-compliant: pred_xy is the drone's actual pose at the
-    # ``stop`` action, wherever the discrete-action trajectory
-    # (compliant-parallel synthesis) physically left the drone. Success
-    # is measured at the agent's stop pose exactly as the CityNav paper
-    # specifies.
-    pred_xy = state.pose_xy
-
-    # CityNav's *_pred_to_goal family scores the model's PREDICTED GOAL =
-    # the committed target (snap.confirmed_target_xy), distinct from the
-    # drone's final stop pose (``pred_xy`` above). The record carries both:
-    # ``pred_xy`` is the commit and ``final_pos_xy`` is the stop pose, so
-    # dist(record.pred_xy, target) == metrics.ne_pred_to_goal holds.
-    final_pos_xy = pred_xy
-    _pred_goal_xy = (
-        (float(snap.confirmed_target_xy[0]), float(snap.confirmed_target_xy[1]))
-        if snap is not None and snap.confirmed_target_xy is not None
-        else final_pos_xy
-    )
-    record_pred_xy = final_pos_xy
-
-    agent_traj = [(float(p[0]), float(p[1])) for p in state.visited_xy]
-    if cfg.observation_backend == "citynav_native":
-        # Upstream gsamllavanav/evaluate.py parity: 2D NE/SR/OSR with
-        # both pos_to_goal (final agent pose) and pred_to_goal
-        # (committed predicted target) families; no SPL upstream.
-        from worlds.bench.eval import score_goal_prediction_citynav_native
-
-        scores = score_goal_prediction_citynav_native(
-            final_pos_xy=final_pos_xy,
-            pred_xy=_pred_goal_xy,
-            target_xy=episode.target_xy,
-            pos_trajectory=agent_traj,
-            pred_trajectory=[_pred_goal_xy],
-            success_dist_m=cfg.success_radius_m,
-        )
-        # The record's pred_xy is the committed target (the predicted goal
-        # ne_pred/sr_pred are scored from), not the stop pose.
-        record_pred_xy = _pred_goal_xy
-        _ne_pred = scores.get("ne_pred_to_goal")
-        if _ne_pred is not None:
-            _inv = math.hypot(
-                record_pred_xy[0] - episode.target_xy[0],
-                record_pred_xy[1] - episode.target_xy[1],
-            )
-            if abs(_inv - _ne_pred) > 0.5:
-                log.error(
-                    "pred_xy invariant violated for %s: "
-                    "dist(pred_xy,target)=%.2f != ne_pred_to_goal=%.2f",
-                    episode.episode_id,
-                    _inv,
-                    _ne_pred,
-                )
-    scores["referent_bucket"] = classify_referent(episode.description)
-    scores["steps_taken"] = steps_taken
-    scores["compile_s"] = round(compile_s, 2)
-    scores["detected_nodes"] = sum(
-        1 for n in state.graph.nodes.values() if n.provenance == "detected"
-    )
-    # commit_step: scout-fired step (preserves longitudinal score
-    # comparability with pre-refactor traces). terminate_step: when
-    # landing actually completed.
-    scores["commit_step"] = snap.lock_step if snap is not None else None
-    scores["commit_fired"] = bool(snap is not None and snap.lock_step is not None)
-    scores["terminate_step"] = snap.terminate_step if snap is not None else None
-    scores["min_dist_to_target_m"] = round(min_dist_to_target, 1)
-    scores["frames_within_R20"] = frames_within_R20
-    scores["frames_within_R200"] = frames_within_R200
-
-    rec: dict[str, Any] = {
-        "episode_id": episode.episode_id,
-        "map_name": episode.map_name,
-        "description": episode.description,
-        "start_xy": list(episode.start_xy),
-        "target_xy": list(episode.target_xy),
-        "pred_xy": list(record_pred_xy),
-        "final_pos_xy": list(final_pos_xy),
-        "visited_xy": [list(p) for p in state.visited_xy],
-        "compliant_parallel": bool(cfg.compliant_parallel),
-        "metrics": scores,
-    }
-
-    if cfg.perception_resume_mask_cache:
-        cache = graph.__dict__.get("_mask_cache")
-        if cache is not None:
-            try:
-                save_mask_cache(tile_stem(episode.map_name), cache)
-            except Exception as e:
-                log.warning("  %s: mask cache save failed: %s", episode.map_name, e)
-    return rec
 
 
 
@@ -3241,31 +3376,41 @@ _TRANSIENT_INFRA_MARKERS = (
     "503 Service Unavailable",
     "502 Bad Gateway",
     "504 Gateway Timeout",
-    "flight_sim render failed",
 )
+#: Exception TYPES a perception client raises when its whole plane is out. Named
+#: rather than imported: the classifier must not pull the perception stack into
+#: every module that catches an episode, and a client that renames its outage
+#: class has renamed a contract. ``SamServerOutage`` is raised when a
+#: whole-frame segment call finds no replica answering -- the segmenter died
+#: under the episode, which is the cluster's weather, not the model's skill, so
+#: the row is infra and the episode is re-queued rather than scored zero.
+_TRANSIENT_INFRA_TYPES = ("SamServerOutage",)
 
 
 def _exc_is_transient_infra(exc: BaseException) -> bool:
-    """True iff a link in the chain is a transport fault to a shared
-    inference server (its exception type is from an HTTP-client module,
-    or the message is an explicit server-transport phrase). CUDA-OOM
-    and ingest faults are classified by their own predicates first.
-    Deliberately strict: a generic builtin error is NOT infra, so a
-    real algorithm failure is never excluded from SR."""
+    """True iff a link in the chain is a transport fault to a shared inference
+    server: its exception type comes from an HTTP-client module, it is a
+    perception client's own outage type, or the message is an explicit
+    server-transport phrase. CUDA-OOM is classified by its own predicate first.
+
+    Deliberately strict: a generic builtin error is NOT infra, so a real
+    algorithm failure is never excluded from SR."""
     seen: set[int] = set()
     cur: BaseException | None = exc
     while cur is not None and id(cur) not in seen:
         seen.add(id(cur))
         mod = (type(cur).__module__ or "").split(".", 1)[0]
-        if mod in _HTTP_CLIENT_MODULES or any(
-            m in str(cur) for m in _TRANSIENT_INFRA_MARKERS
+        if (
+            mod in _HTTP_CLIENT_MODULES
+            or type(cur).__qualname__ in _TRANSIENT_INFRA_TYPES
+            or any(m in str(cur) for m in _TRANSIENT_INFRA_MARKERS)
         ):
             return True
         cur = cur.__cause__ or cur.__context__
     return False
 
 
-def _build_compiler(cfg: RunConfig) -> WorldsCompiler:
+def _build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
     """Construct the WorldsCompiler (sensor-patched system prompts).
 
     Extracted verbatim from the inline ctor so the persistent
@@ -3274,6 +3419,9 @@ def _build_compiler(cfg: RunConfig) -> WorldsCompiler:
     prompts so ``sam_concepts`` stays constrained to surfaces the rig
     can observe.
     """
+    if cfg.policy != "worlds":
+        # A baseline fills the seam itself; there is no compiler to build.
+        return None
     _sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
     _sensor_description = _sensor.description if _sensor is not None else ""
     # A shell/.env LLM_MODEL is the wire id sent to the endpoint and wins over
@@ -3316,7 +3464,7 @@ def _dispatch_one(
     failed_oom = False
 
     def _provisional_sink(rec_provisional: dict) -> None:
-        # Stream the pre-flight floor row to the same predictions.jsonl
+        # Stream the pre-flight floor row to the same sink
         # the committed row is written to. Flushed so a SIGKILL between
         # here and the commit still leaves it on disk.
         pred_fh.write(json.dumps(rec_provisional) + "\n")
@@ -3348,9 +3496,9 @@ def _dispatch_one(
             log.error("CITYNAV_EPISODE_OOM_ABORT episode_id=%s", _eid)
             failed_oom = True
         elif _exc_is_transient_infra(e):
-            # Transient shared-server / network fault (vLLM/SAM/
-            # FlightSim unreachable, 5xx, reset, timeout under
-            # contention). The algorithm never got a fair run, so the
+            # Transient shared-server / network fault: the reasoner or the
+            # segmenter unreachable, a 5xx, a reset, a timeout under
+            # contention. The algorithm never got a fair run, so the
             # bench excludes it from SR and re-queues it. Distinct
             # token for the audit; reuses failed_oom so the warm runner
             # respawns clean before the re-attempt.

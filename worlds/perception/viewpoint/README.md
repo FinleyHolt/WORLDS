@@ -9,7 +9,7 @@ Open first:
 - `base.py`: the shared `ViewpointRequest` / result value objects and the
   primitives (voxel grid + raycast, CityRefer prior overlay) the pickers score
   against.
-- `orthographic.py`: the picker for the shipped `citynav_native` nadir crop.
+- `orthographic.py`: the picker for the shipped `ortho` nadir crop.
 - `dispatcher.py`: backend dispatch to the right picker.
 - `planner.py`: collective-coverage tour planner: set-cover stop selection
   (CP-SAT + greedy fallback) over a batch of viewpoint requests.

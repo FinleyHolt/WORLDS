@@ -1,0 +1,119 @@
+{
+  "block": "cambridge_block_23",
+  "grid_shape": [
+    54,
+    128
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 1200.0,
+    "y_min": 1999.9999999999998,
+    "x_max": 1456.4,
+    "y_max": 2107.7
+  },
+  "map_name": "cambridge_block_23",
+  "n_objects": 94,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 30,
+    "unnamed_kept": 64,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 55,
+        "node": 15,
+        "way": 24
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 43,
+        "building=house": 28,
+        "surface=asphalt": 20,
+        "addr_street=Chesterton Road": 19,
+        "building=yes": 14,
+        "roof_levels=1": 13,
+        "addr_country=GB": 9,
+        "source_name=local knowledge": 9,
+        "building_levels=1": 8,
+        "building_levels=2": 8,
+        "highway=service": 8,
+        "addr_postcode=CB4 1HB": 7,
+        "addr_postcode=CB4 1HG": 7,
+        "addr_street=Ferry Path": 7,
+        "addr_street=Kimberley Road": 7
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 24,
+      "named_priors_total": 30,
+      "named_priors_off_raster": 7,
+      "named_off_raster_frac": 0.233,
+      "named_off_raster": [
+        [
+          "Kimberley Road",
+          95.4
+        ],
+        [
+          "Pretoria Road",
+          62.1
+        ],
+        [
+          "Ferry Path",
+          46.8
+        ],
+        [
+          "Chesterton Road",
+          15.8
+        ],
+        [
+          "Chesterton Road",
+          12.4
+        ],
+        [
+          "Hamilton Road",
+          6.0
+        ],
+        [
+          "Herbert Street",
+          2.8
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:36+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

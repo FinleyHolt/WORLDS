@@ -1,0 +1,175 @@
+{
+  "block": "cambridge_block_2",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 0.0,
+    "y_min": 799.9999999999999,
+    "x_max": 400.1,
+    "y_max": 1200.1
+  },
+  "map_name": "cambridge_block_2",
+  "n_objects": 183,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 59,
+    "unnamed_kept": 124,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 83,
+        "node": 9,
+        "way": 91
+      },
+      "top_tags": {
+        "access=private": 68,
+        "highway=footway": 54,
+        "operator=Clare College (University of Cambridge)": 44,
+        "landuse=grass": 25,
+        "addr_city=Cambridge": 15,
+        "natural=wood": 14,
+        "lit=no": 13,
+        "building=university": 12,
+        "highway=steps": 12,
+        "surface=asphalt": 11,
+        "incline=up": 10,
+        "lit=yes": 10,
+        "source_tag=knowledge": 10,
+        "addr_country=GB": 9,
+        "leisure=garden": 9
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 63,
+      "named_priors_total": 59,
+      "named_priors_off_raster": 21,
+      "named_off_raster_frac": 0.356,
+      "named_off_raster": [
+        [
+          "St John's College (University of Cambridge)",
+          282.2
+        ],
+        [
+          "St John's College Playing Fields",
+          166.5
+        ],
+        [
+          "River Cam",
+          161.0
+        ],
+        [
+          "Queen's Road",
+          137.6
+        ],
+        [
+          "Queens' College (University of Cambridge)",
+          121.1
+        ],
+        [
+          "The Grove",
+          72.8
+        ],
+        [
+          "Garret Hostel Lane",
+          57.8
+        ],
+        [
+          "Back Lawn",
+          43.0
+        ],
+        [
+          "Trinity Hall (University of Cambridge)",
+          42.0
+        ],
+        [
+          "River Cam",
+          31.5
+        ],
+        [
+          "King's College (University of Cambridge)",
+          30.6
+        ],
+        [
+          "Trinity College (University of Cambridge)",
+          25.7
+        ],
+        [
+          "Burrell's Walk",
+          21.3
+        ],
+        [
+          "Bin Brook",
+          18.2
+        ],
+        [
+          "Latham Lawn",
+          12.0
+        ],
+        [
+          "Fellows' Walk",
+          8.8
+        ],
+        [
+          "Fellows' Garden",
+          8.7
+        ],
+        [
+          "Garden Hostel (King's College)",
+          8.0
+        ],
+        [
+          "Clare College (University of Cambridge)",
+          6.0
+        ],
+        [
+          "Burrell's Field (Trinity College)",
+          5.9
+        ],
+        [
+          "Scholars' Garden",
+          0.6
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:11+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

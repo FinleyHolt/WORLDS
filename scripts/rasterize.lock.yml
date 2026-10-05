@@ -10,7 +10,7 @@
 # Provenance: solved 2026-07-27 inside
 # mambaorg/micromamba:2.0.5-ubuntu22.04, and verified to build and run.
 # This is a known-good environment as of that date. It is NOT a recovered
-# record of the environment that produced the 45.28% result: today's
+# record of the environment the paper's rasters were baked in: today's
 # conda-forge resolves newer majors than that run used. To make it that
 # record, re-export from the box that ran the paper and replace this file.
 name: rasterize

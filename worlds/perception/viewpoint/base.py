@@ -3,7 +3,7 @@
 Shared types for the per-sensor viewpoint pickers. Dispatch is keyed on
 ``ViewpointRequest.backend`` (the observation backend string), a choice
 that avoids depending on any property of the resolved ``SensorSpec``:
-under ``citynav_native`` the runtime ignores the sensor and gimbal
+under ``ortho`` the runtime ignores the sensor and gimbal
 entirely so there is no spec to read from, and the backend is already
 the architectural boundary that decides which crop function runs at
 runtime.
@@ -55,7 +55,7 @@ class ViewpointRequest:
             spatial-relation observations; carried in the request, the
             orthographic picker ignores it.
         sensor: resolved SensorSpec. ``None`` for backends whose
-            runtime never reads a sensor (e.g. citynav_native); the
+            runtime never reads a sensor (e.g. ortho); the
             orthographic picker ignores it in any case.
         altitude_hint_m: the per-episode in-band altitude the runtime
             will be flying at. The orthographic picker outputs this
@@ -95,7 +95,7 @@ class ViewpointResult:
     Gimbal aiming is intentionally NOT a field on this dataclass.
     Per-anchor gimbal pose is computed by
     ``tour_synth._attach_gimbal_to_stops`` after pose selection;
-    that step is backend-aware (skips under ``citynav_native``).
+    that step is backend-aware (skips under ``ortho``).
     Keeping the result a single non-union type keeps the schema
     stable across backends.
     """

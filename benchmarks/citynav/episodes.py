@@ -1,0 +1,115 @@
+"""The run's ledger and the attempt's row.
+
+    <run>/episodes.jsonl                    one line per ATTEMPT, appended by the
+                                            run-root OWNER (the batch loop, the
+                                            flight harness) when the attempt lands
+    <run>/[w<id>/]<episode>/episode.json    the runner's row for that attempt,
+                                            overwritten atomically as it moves
+
+``episode.json`` holds what the runner knows: ``status`` is ``flying`` from
+the moment the directory opens (the pre-flight floor carries ``provisional:
+true``) until the attempt lands as ``ok`` or ``infra``. A ledger row is that
+row plus what only the owner knows -- ``workdir`` relative to the ledger's
+directory, ``worker_id``, ``oom_retries`` -- and the owner overrides
+``status`` on its own kill paths (``timed_out``, ``infra``). A driver-killed
+attempt leaves its ``episode.json`` at ``flying``; the ledger row is the
+verdict.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import math
+import os
+import random
+import threading
+from pathlib import Path
+from typing import Any
+
+EPISODES_JSONL = "episodes.jsonl"
+EPISODE_JSON = "episode.json"
+
+STATUS_FLYING = "flying"
+STATUS_OK = "ok"
+STATUS_TIMED_OUT = "timed_out"
+STATUS_INFRA = "infra"
+
+# Threads within one owner serialize here; owners in other processes (workers
+# sharing a root) serialize on the flock.
+_append_lock = threading.Lock()
+
+
+def strict(value: Any) -> Any:
+    """``value`` with every non-finite float replaced by None.
+
+    The rows are a dataset other people read with whatever parser they have,
+    and ``Infinity``/``NaN`` are Python's JSON dialect, not JSON. Absent is
+    what an unbounded value means to a reader anyway.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: strict(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [strict(v) for v in value]
+    return value
+
+
+def append_row(root: Path, row: dict) -> None:
+    """Append one attempt to the run's ledger, under an exclusive flock."""
+    line = json.dumps(strict(row), allow_nan=False, default=str)
+    with _append_lock, (Path(root) / EPISODES_JSONL).open("a") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            f.write(line + "\n")
+            f.flush()
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w") as fh:
+        json.dump(payload, fh, indent=2, allow_nan=False, default=str)
+        fh.flush()
+        os.fsync(fh.fileno())
+    tmp.replace(path)
+
+
+def write_episode_json(episode_dir: Path, row: dict) -> None:
+    _atomic_write_json(Path(episode_dir) / EPISODE_JSON, strict(row))
+
+
+def read_episode_json(episode_dir: Path) -> dict | None:
+    try:
+        return json.loads((Path(episode_dir) / EPISODE_JSON).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def select_shard(indexed: list, *, seed: int, offset: int, limit: int) -> list:
+    """The episode subset one shard flies, from ``list(enumerate(split_rows))``.
+
+    The split is enumerated block-ordered, so walking it in order front-loads
+    ``birmingham_block_0`` and any partial run is a block-0 sample rather than a
+    representative one. The list is therefore shuffled by ``seed`` BEFORE
+    ``offset`` and ``limit`` are applied, so a given ``(seed, offset, limit)``
+    names the identical episodes wherever it runs, and two sites sharing a seed
+    carve disjoint slices of one fixed subset.
+
+    ONE definition, because two shards of one run have to agree on what they
+    each own: every ``worlds.bench.cli`` shard calls this on the same list,
+    so a ``(seed, offset, limit)`` names the same episodes on every host.
+    Shuffling a list of parsed ids instead of the enumerated
+    rows is a DIFFERENT permutation whenever one row fails to parse, which is
+    why the input is the rows.
+    """
+    picked = list(indexed)
+    random.Random(seed).shuffle(picked)
+    if offset > 0:
+        picked = picked[offset:]
+    if limit > 0:
+        picked = picked[:limit]
+    return picked

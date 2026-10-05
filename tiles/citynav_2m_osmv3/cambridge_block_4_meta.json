@@ -1,0 +1,131 @@
+{
+  "block": "cambridge_block_4",
+  "grid_shape": [
+    101,
+    143
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 113.4375,
+    "y_min": 1600.0,
+    "x_max": 400.0375,
+    "y_max": 1802.3
+  },
+  "n_objects": 110,
+  "map_name": "cambridge_block_4",
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 31,
+    "unnamed_kept": 79,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 68,
+        "node": 6,
+        "way": 36
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 42,
+        "building=house": 21,
+        "building=yes": 17,
+        "building_levels=2": 16,
+        "highway=footway": 15,
+        "operator=Clare College (University of Cambridge)": 15,
+        "roof_levels=0": 14,
+        "source_tag=survey,Bing": 14,
+        "access=private": 13,
+        "addr_street=Castle Street": 13,
+        "surface=asphalt": 11,
+        "lit=yes": 10,
+        "highway=steps": 9,
+        "addr_postcode=CB3 0BE": 8,
+        "addr_street=The Terrace": 8
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 156,
+      "named_priors_total": 31,
+      "named_priors_off_raster": 10,
+      "named_off_raster_frac": 0.323,
+      "named_off_raster": [
+        [
+          "Castle Court (Clare College)",
+          38.3
+        ],
+        [
+          "Westminster College",
+          25.7
+        ],
+        [
+          "Cambridge Castle",
+          12.8
+        ],
+        [
+          "Saint Giles",
+          10.8
+        ],
+        [
+          "Westminster College",
+          9.1
+        ],
+        [
+          "Woolf Institute",
+          8.4
+        ],
+        [
+          "Castle Street",
+          7.7
+        ],
+        [
+          "Haymarket Road",
+          6.3
+        ],
+        [
+          "Pound Hill",
+          3.3
+        ],
+        [
+          "The Museum of Cambridge",
+          0.1
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:13+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

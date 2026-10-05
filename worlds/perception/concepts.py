@@ -4,8 +4,8 @@ A ``ConceptProvider`` returns a ``list[str]`` of short noun phrases for
 SAM 3.1's concept-prompt segmenter. The source of truth in the v1
 parse-first stack is the canonicalized union of every active reasoner
 thread's ``sam_concepts``: the reasoning engine's ``ConceptUnionBuilder``
-deduplicates and rewrites synonyms to a single canonical form, capped at
-32 entries, and the runner pushes that union into the provider via
+deduplicates and rewrites synonyms to a single canonical form, and the
+runner pushes that union into the provider via
 :meth:`ReasonerUnionConceptProvider.set_concepts` after the pre-flight
 compile turn. The provider then serves the same list verbatim on every
 per-frame ``detect`` call for the rest of the episode.
@@ -37,20 +37,18 @@ class ReasonerUnionConceptProvider:
     """Holds the LLM-canonicalized concept union from the pre-flight compile.
 
     The compiler's ``ConceptUnionBuilder.build()`` produces a deduped,
-    canonicalized list across every active reasoner thread (capped at
-    32). The runner calls :meth:`set_concepts` once with the pre-flight
+    canonicalized list across every active reasoner thread. The runner
+    calls :meth:`set_concepts` once with the pre-flight
     union, then :meth:`freeze` to lock the catalogue for the rest of the
     episode. ``concepts_for`` returns the frozen list on every per-frame
     SAM call. Empty list (pre-first-compile) is a valid state;
-    ``Sam3_1VideoConceptsAdapter.detect`` short-circuits to ``[]`` when
-    concepts are empty.
+    ``SamDetectClient.detect`` short-circuits to ``[]`` when concepts are
+    empty.
 
-    Why freeze: SAM 3.1 video-mode tracks masklets across frames within
-    a session. Re-pushing concepts mid-flight would either grow the
-    server's session set forever (its ``_ensure_session`` only appends)
-    or, if the runtime union shrinks, leave the tracker watching dead
-    classes. The user spec is unambiguous: video-mode concepts are
-    pre-flight-only.
+    Why freeze: the catalogue is the compiled union the tour was planned
+    against, so a mid-flight compile turn must not silently replace what
+    the Examiner and the belief fold have been reading. Concepts are
+    pre-flight.
     """
 
     _concepts: list[str] = field(default_factory=list)

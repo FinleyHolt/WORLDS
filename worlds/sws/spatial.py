@@ -12,8 +12,22 @@ Key references:
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
+
+
+def row_sign() -> float:
+    """Which way the grid's rows run, as the sign a row difference takes
+    before it becomes a bearing. The compass here reads a larger row as
+    further south, the image convention. ``SEARCH_ROWS_NORTHWARD=1`` says
+    this bake's rows grow with northing instead (``tiles/stanford_v1``,
+    whose rows follow the georef's y), so north is a smaller row
+    difference negated. The CityNav bakes' rows grow with y as well and
+    their georef puts y on northing; they keep the image reading until
+    a switch is paired against the baseline ledger.
+    """
+    return -1.0 if os.environ.get("SEARCH_ROWS_NORTHWARD") == "1" else 1.0
 
 # Default CityNav tile resolution: 5 m per grid cell.
 CELL_SIZE = 5.0
@@ -50,7 +64,7 @@ def compute_orientation(rows: np.ndarray, cols: np.ndarray) -> tuple[float, floa
     # First principal component (largest eigenvalue) = eigenvectors[:, 1]
     pc = eigenvectors[:, 1]  # [row_component, col_component]
     # atan2(dc, -dr): compass bearing (0=north) in row-south/col-east grid
-    angle_rad = math.atan2(float(pc[1]), -float(pc[0]))
+    angle_rad = math.atan2(float(pc[1]), -row_sign() * float(pc[0]))
     angle_deg = math.degrees(angle_rad) % 360.0
     # Collapse to [0, 180); features are undirected
     if angle_deg >= 180.0:
@@ -75,7 +89,7 @@ def cardinal_direction(
 
     Returns None if source and target coincide (4-way only).
     """
-    dr = tgt_row - src_row
+    dr = row_sign() * (tgt_row - src_row)
     dc = tgt_col - src_col
 
     if n_ways == 8:
@@ -112,7 +126,7 @@ def _compass_bearing_deg(
     Same convention as ``compute_orientation`` and the graph builder
     (``atan2(-dr, dc)``). Returns None when the points coincide.
     """
-    dr = tgt[0] - src[0]
+    dr = row_sign() * (tgt[0] - src[0])
     dc = tgt[1] - src[1]
     if abs(dr) < 1e-9 and abs(dc) < 1e-9:
         return None

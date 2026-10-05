@@ -1,0 +1,114 @@
+{
+  "block": "cambridge_block_32",
+  "grid_shape": [
+    70,
+    34
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 2000.0,
+    "y_min": 1059.171875,
+    "x_max": 2068.9,
+    "y_max": 1200.071875
+  },
+  "map_name": "cambridge_block_32",
+  "n_objects": 53,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 9,
+    "unnamed_kept": 44,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 49,
+        "way": 4
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 47,
+        "addr_country=GB": 43,
+        "building=house": 41,
+        "house=terraced": 41,
+        "addr_postcode=CB1 2LY": 20,
+        "addr_postcode=CB1 2LZ": 20,
+        "addr_street=Petworth Street": 20,
+        "addr_street=Young Street": 20,
+        "highway=residential": 4,
+        "maxspeed=20 mph": 4,
+        "addr_postcode=CB1 2NR": 3,
+        "addr_street=St Matthew's Court": 3,
+        "source_name=local knowledge": 3,
+        "surface=asphalt": 3,
+        "addr_housenumber=1": 2
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 19,
+      "named_priors_total": 9,
+      "named_priors_off_raster": 6,
+      "named_off_raster_frac": 0.667,
+      "named_off_raster": [
+        [
+          "Anglia Ruskin University -Faculty of Health, Social Care & Education",
+          17.5
+        ],
+        [
+          "Brunswick Nursery School",
+          16.8
+        ],
+        [
+          "Geldart Street",
+          16.5
+        ],
+        [
+          "Music Therapy Centre, Anglia Ruskin University (ARU)",
+          5.6
+        ],
+        [
+          "St Matthew's Church Hall",
+          4.9
+        ],
+        [
+          "St Matthew",
+          4.5
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:40+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

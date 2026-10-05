@@ -1,0 +1,163 @@
+{
+  "block": "cambridge_block_20",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 1200.0,
+    "y_min": 799.9999999999999,
+    "x_max": 1600.1,
+    "y_max": 1200.1
+  },
+  "n_objects": 337,
+  "map_name": "cambridge_block_20",
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 126,
+    "unnamed_kept": 211,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 198,
+        "node": 52,
+        "way": 87
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 108,
+        "surface=asphalt": 60,
+        "building=terrace": 47,
+        "lit=yes": 45,
+        "building=house": 36,
+        "roof_levels=1": 34,
+        "source_tag=survey,Bing": 34,
+        "maxspeed=20 mph": 32,
+        "building=yes": 31,
+        "source_name=local knowledge": 30,
+        "building_levels=2": 29,
+        "highway=residential": 28,
+        "addr_street=Fitzroy Street": 26,
+        "roof_shape=gabled": 22,
+        "highway=footway": 20
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 0,
+      "named_priors_total": 126,
+      "named_priors_off_raster": 18,
+      "named_off_raster_frac": 0.143,
+      "named_off_raster": [
+        [
+          "Parker's Piece",
+          150.0
+        ],
+        [
+          "The Grafton",
+          101.3
+        ],
+        [
+          "Christ's Pieces",
+          67.0
+        ],
+        [
+          "Emmanuel College (University of Cambridge)",
+          62.0
+        ],
+        [
+          "East Road",
+          54.7
+        ],
+        [
+          "The Paddock",
+          49.1
+        ],
+        [
+          "Fair Street",
+          35.4
+        ],
+        [
+          "Burleigh Street",
+          27.5
+        ],
+        [
+          "Park Terrace",
+          24.5
+        ],
+        [
+          "Park Terrace",
+          9.8
+        ],
+        [
+          "Burleigh Place",
+          9.6
+        ],
+        [
+          "Unitarian Church",
+          6.4
+        ],
+        [
+          "Paradise Street",
+          4.5
+        ],
+        [
+          "Garden Court",
+          3.9
+        ],
+        [
+          "Cambridge County Court",
+          3.1
+        ],
+        [
+          "Emmanuel Road",
+          2.6
+        ],
+        [
+          "Eden Chapel",
+          0.6
+        ],
+        [
+          "Adam and Eve Street",
+          0.3
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:34+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

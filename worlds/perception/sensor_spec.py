@@ -9,9 +9,9 @@ On the CityNav path the observation itself is the nadir orthographic
 crop (which ignores the intrinsics); the spec's ``description`` is the
 LIVE part; it is patched into the system prompt of every LLM agent
 that picks visual concepts (parse-compile reasoner, scout subagent), so
-``gimbal_1008_90``'s description shapes the prompts that produced the
-benchmark number. Do not edit registered descriptions for
-paper-comparable runs.
+``nadir_1008_90``'s description shapes the prompts every scored run is
+served. Editing a registered description is a prompt change: record it
+in the run manifest.
 """
 
 from __future__ import annotations
@@ -91,54 +91,63 @@ class SensorSpec:
         )
 
 
-_GIMBAL_1008_INTRINSICS = CameraIntrinsics(
+_NADIR_1008_INTRINSICS = CameraIntrinsics(
     hfov_deg=90.0, vfov_deg=90.0, image_width=1008, image_height=1008
 )
 
-
-_GIMBAL_1008_90_DESCRIPTION = (
-    "RGB-D, 1008×1008 square FOV (90° HFOV × 90° VFOV). Generic gimbaled "
-    "sensor sized to SAM 3.1's native input resolution (no resize "
-    "artefacts) and the widest rectilinear FOV that stays in SAM's "
-    "training distribution. The 2-axis gimbal supplies runtime pitch "
-    "(0 = level forward, 90 = nadir) and yaw (0 = body forward) per "
-    "render call; mount pitch is 0 at the spec level so the gimbal's "
-    "value is the camera pitch verbatim.\n\n"
+_NADIR_1008_90_DESCRIPTION = (
+    "RGB, 1008×1008 square FOV (90° HFOV × 90° VFOV). The view is "
+    "always straight down: an altitude-driven orthographic nadir crop, "
+    "north-up.\n\n"
     "OBSERVABILITY (use this to judge whether absent attributes are "
-    "evidence-against vs simply not-surfaceable). The pitch bands "
-    "overlap; treat them as guidance, not hard cutoffs:\n"
-    "  gimbal pitch ≳ 60 (close to nadir):\n"
-    "    Reliable: roof colour, roof shape, roof material; ground-level "
+    "evidence-against vs simply not-surfaceable):\n"
+    "  Reliable: roof colour, roof shape, roof material; ground-level "
     "objects directly beneath (cars, dumpsters, road markings, "
     "footpaths); footprint shape of buildings and parking lots; "
     "top-down spatial relations (north-of, south-of, between).\n"
-    "    Unreliable: wall colour, facade detail, storey count, "
-    "vertical extent of the centred subject.\n"
-    "  gimbal pitch ∈ [30, 60] (oblique):\n"
-    "    Reliable: facade colour, wall-mounted signage, storey count, "
-    "rough building height of the centred subject; relative position "
-    "of ground objects still recoverable.\n"
-    "    Unreliable: direct-under view becomes oblique, so anything "
-    "physically beneath the drone is seen from the side.\n"
-    "  gimbal pitch ≲ 30 (near-horizon):\n"
-    "    Reliable: long-range facade reads, skyline silhouette, "
-    "far-field signage on tall buildings.\n"
-    "    Unreliable: ground objects directly under the drone fall "
-    "outside the FOV.\n"
-    "  Hard at any pitch: text legibility on small signs; small "
-    "entity counts ±1 (SAM may merge a tight cluster of N objects "
-    "into one mask or split one into N+1).\n"
-    "When an operator description references an attribute the current "
-    "pitch makes unreliable, do not penalise the verdict for its "
-    "absence."
+    "  Unreliable: wall colour, facade detail, storey count, vertical "
+    "extent — nothing vertical faces the camera.\n"
+    "  Hard: text legibility on small signs; small entity counts ±1 "
+    "(SAM may merge a tight cluster of N objects into one mask or split "
+    "one into N+1).\n"
+    "When an operator description references an attribute a top-down view "
+    "cannot surface, do not penalise the verdict for its absence."
+)
+
+
+_ARCHER_IMX290_NADIR_INTRINSICS = CameraIntrinsics(
+    hfov_deg=90.0, vfov_deg=73.7398, image_width=1024, image_height=768
+)
+
+_ARCHER_IMX290_NADIR_DESCRIPTION = (
+    "RGB, 1024x768 (90 deg HFOV x 73.7 deg VFOV), a nadir camera on a "
+    "quadrotor at about 70 m above ground: each frame covers a ground "
+    "rectangle about 140 m across track by 105 m along track, at about "
+    "14 cm per pixel.\n\n"
+    "OBSERVABILITY (use this to judge whether absent attributes are "
+    "evidence-against vs simply not-surfaceable):\n"
+    "  Reliable: roof colour, roof shape, roof material; ground-level "
+    "objects directly beneath (cars, dumpsters, road markings, "
+    "footpaths, pitch markings); footprint shape of buildings and "
+    "parking lots; top-down spatial relations (north-of, south-of, "
+    "between).\n"
+    "  Unreliable: wall colour, facade detail, storey count, vertical "
+    "extent; nothing vertical faces the camera.\n"
+    "  Hard: text legibility on small signs; small entity counts +-1 "
+    "(SAM may merge a tight cluster of N objects into one mask or split "
+    "one into N+1).\n"
+    "When an operator description references an attribute a top-down view "
+    "cannot surface, do not penalise the verdict for its absence."
 )
 
 
 _REGISTRY: dict[str, SensorSpec] = {
-    "gimbal_1008_90": SensorSpec(
-        name="gimbal_1008_90",
-        intrinsics=_GIMBAL_1008_INTRINSICS,
-        mount_pitch_deg=0.0,
+    # The paper's quadrotor camera (IMX290, nadir): the lens is rectified
+    # to a 90 deg pinhole and the vertical follows the 4:3 frame.
+    "archer_imx290_nadir": SensorSpec(
+        name="archer_imx290_nadir",
+        intrinsics=_ARCHER_IMX290_NADIR_INTRINSICS,
+        mount_pitch_deg=90.0,
         max_range_m=float("inf"),
         min_range_m=0.3,
         world_yaw_deg=0.0,
@@ -146,7 +155,22 @@ _REGISTRY: dict[str, SensorSpec] = {
         body_offset_x=0.0,
         body_offset_y=0.0,
         body_offset_z=0.0,
-        description=_GIMBAL_1008_90_DESCRIPTION,
+        description=_ARCHER_IMX290_NADIR_DESCRIPTION,
+    ),
+    "nadir_1008_90": SensorSpec(
+        name="nadir_1008_90",
+        intrinsics=_NADIR_1008_INTRINSICS,
+        # Straight down, matching the name. Inert on the ortho crop path
+        # (the crop is orthographic and carries no sensor).
+        mount_pitch_deg=90.0,
+        max_range_m=float("inf"),
+        min_range_m=0.3,
+        world_yaw_deg=0.0,
+        depth_subsample=1,
+        body_offset_x=0.0,
+        body_offset_y=0.0,
+        body_offset_z=0.0,
+        description=_NADIR_1008_90_DESCRIPTION,
     ),
 }
 

@@ -8,10 +8,10 @@ routes agree exactly. SR is a function of the graph, and the graph is a
 function of what lands in this cache.
 
 ``tests/test_sparse_edges_identity.py`` pins the same guarantee on
-synthetic input. This file pins it on the shipped bakes, which is the
-data the 45.28% number was produced against. ``tiles/`` is not
+synthetic input. This file pins it on the shipped bake. ``tiles/`` is not
 distributed with the repo, so every case here skips when it is absent;
-point ``tiles/citynav/`` at a baked tile set to run them.
+bake ``tiles/citynav_2m_osmv3_v1/`` with ``worlds.bench.bake_osm_tiles``
+to run them.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from worlds.sws.graph.mask_cache import (
 )
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
-_TILE_DIR = Path(__file__).resolve().parents[1] / "tiles" / "citynav"
+_TILE_DIR = Path(__file__).resolve().parents[1] / "tiles" / "citynav_2m_osmv3_v1"
 
 
 def _tile_stems() -> list[str]:
@@ -41,7 +41,7 @@ def _tile_stems() -> list[str]:
 
 _STEMS = _tile_stems()
 needs_tiles = pytest.mark.skipif(
-    not _STEMS, reason="no baked tiles under tiles/citynav/"
+    not _STEMS, reason="no baked tiles under tiles/citynav_2m_osmv3_v1/"
 )
 
 

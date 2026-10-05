@@ -31,14 +31,28 @@ from worlds.bench.action_snap import (
 @dataclass
 class FlightModelConfig:
     """Flight-model knobs. ``camera_hz`` only sets the nominal frame
-    timestamp spacing (``FlightPose.t_s``); the discrete simulator's
-    pose deltas are fixed by the CityNav action contract."""
+    timestamp spacing (``FlightPose.t_s``); the discrete simulator's pose
+    deltas are fixed by the CityNav action contract.
+
+    ``arrival_tol_m`` is what the REPLAY reads to decide a leg is flown: how
+    close counts as arrived. It is the action contract restated as a model
+    field so the replay and the snapper share one number rather than two
+    literals that drift apart -- it must equal the tolerance
+    ``snap_to_actions`` snaps within.
+    """
 
     camera_hz: float = 5.0
+    #: How close to a waypoint counts as arrived. Also the final-approach
+    #: overshoot: the approach stops anywhere within this distance SHORT of
+    #: the target, so aiming one tolerance PAST the commit centers the
+    #: achieved position on it instead of biasing every arrival away.
+    arrival_tol_m: float = 2.5
 
     def __post_init__(self) -> None:
         if self.camera_hz <= 0.0:
             raise ValueError("camera_hz must be > 0")
+        if self.arrival_tol_m <= 0.0:
+            raise ValueError("arrival_tol_m must be > 0")
 
     @property
     def dt_s(self) -> float:

@@ -1,0 +1,155 @@
+{
+  "block": "cambridge_block_3",
+  "grid_shape": [
+    200,
+    195
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 11.0,
+    "y_min": 1200.0,
+    "x_max": 400.1,
+    "y_max": 1600.1
+  },
+  "map_name": "cambridge_block_3",
+  "n_objects": 195,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 47,
+    "unnamed_kept": 148,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 97,
+        "node": 11,
+        "way": 87
+      },
+      "top_tags": {
+        "access=private": 63,
+        "highway=footway": 48,
+        "operator=St John's College (University of Cambridge)": 35,
+        "building=university": 25,
+        "operator=Magdalene College (University of Cambridge)": 23,
+        "landuse=grass": 22,
+        "highway=service": 15,
+        "addr_city=Cambridge": 14,
+        "bicycle=no": 14,
+        "foot=yes": 13,
+        "highway=steps": 13,
+        "lit=yes": 13,
+        "building=yes": 12,
+        "surface=asphalt": 12,
+        "incline=up": 10
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 13,
+      "named_priors_total": 47,
+      "named_priors_off_raster": 16,
+      "named_off_raster_frac": 0.34,
+      "named_off_raster": [
+        [
+          "The Backs",
+          326.7
+        ],
+        [
+          "River Cam",
+          160.9
+        ],
+        [
+          "River Cam",
+          154.5
+        ],
+        [
+          "Queen's Road (shared-use path)",
+          76.1
+        ],
+        [
+          "Lucy Cavendish College (University of Cambridge)",
+          54.6
+        ],
+        [
+          "Madingley Road",
+          44.9
+        ],
+        [
+          "Trinity College (University of Cambridge)",
+          39.9
+        ],
+        [
+          "Bin Brook",
+          33.2
+        ],
+        [
+          "Scholars' Lawn",
+          22.8
+        ],
+        [
+          "Lady Margaret Road",
+          22.5
+        ],
+        [
+          "New Court",
+          22.0
+        ],
+        [
+          "Cripps Building",
+          21.9
+        ],
+        [
+          "Magdalene College (University of Cambridge)",
+          21.2
+        ],
+        [
+          "St John's College Playing Fields",
+          6.6
+        ],
+        [
+          "The North Paddock",
+          5.0
+        ],
+        [
+          "The Museum of Cambridge",
+          4.3
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:13+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

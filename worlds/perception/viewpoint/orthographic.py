@@ -1,4 +1,4 @@
-"""Orthographic-nadir picker for the citynav_native observation backend.
+"""Orthographic-nadir picker for the ortho observation backend.
 
 Upstream CityNav's view square is altitude-driven (side = 2*(z -
 ground_level)) and yaw-rotated; pitch is always nadir and there is no

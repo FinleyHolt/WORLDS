@@ -1,0 +1,254 @@
+[
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Fly to the long parking lot off Governors Avenue, the one between the dorms."
+    ],
+    "ann_ids": [
+      5
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        726.1,
+        482.2,
+        3.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        726.1,
+        482.2,
+        3.0
+      ]
+    ],
+    "flight": 2,
+    "capability": "unnamed object grounded by one named road",
+    "target_name": "the Governors Avenue lot"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Fly to the parking lot that runs along Lane L behind the dorm buildings."
+    ],
+    "ann_ids": [
+      6
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        726.1,
+        482.2,
+        3.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        726.1,
+        482.2,
+        3.0
+      ]
+    ],
+    "flight": 2,
+    "capability": "unnamed object grounded by one named road",
+    "target_name": "the Governors Avenue lot"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Head out to the playing field down by the Suites and see what is going on around it."
+    ],
+    "ann_ids": [
+      7
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        877.3,
+        598.9,
+        2.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        877.3,
+        598.9,
+        2.0
+      ]
+    ],
+    "flight": 1,
+    "capability": "revised instruction mid-transit",
+    "target_name": "Roble Field"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Find the outdoor pool: two rectangular pools side by side with lane lines, a large building along the west side, and a lawn strip down the east side."
+    ],
+    "ann_ids": [
+      8
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "flight": 3,
+    "capability": "shape cues on the plain OSM prior, per-predicate verdicts",
+    "target_name": "Avery Recreation Pool"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Find the outdoor pool: two rectangular basins side by side with lap lanes marked down their length, a big building along the west side, and a grass verge between the two basins."
+    ],
+    "ann_ids": [
+      9
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "flight": 3,
+    "capability": "shape cues on the plain OSM prior, per-predicate verdicts",
+    "target_name": "Avery Recreation Pool"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Find the outdoor pool: two rectangular basins side by side with lap lanes marked down their length, a big building along the west side, and a car park along the east side."
+    ],
+    "ann_ids": [
+      10
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "flight": 3,
+    "capability": "shape cues on the plain OSM prior, per-predicate verdicts",
+    "target_name": "Avery Recreation Pool"
+  },
+  {
+    "area": "roble",
+    "block": "0",
+    "descriptions": [
+      "Find the outdoor pool: two rectangular basins side by side with lap lanes marked down their length, and a big building along the east side."
+    ],
+    "ann_ids": [
+      12
+    ],
+    "object_ids": [
+      -1
+    ],
+    "target_positions": [
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "marker_positions": [],
+    "trajectory": [
+      [
+        786.2,
+        792.3,
+        86.0
+      ],
+      [
+        784.9,
+        638.0,
+        2.0
+      ]
+    ],
+    "flight": 3,
+    "capability": "shape cues on the plain OSM prior, per-predicate verdicts",
+    "target_name": "Avery Recreation Pool"
+  }
+]

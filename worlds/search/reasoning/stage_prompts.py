@@ -380,13 +380,16 @@ You now have tools to ground or revise your Stage-1 plan against the
 one world-state surface. It is a single set of nodes; each node carries
 a ``provenance_state``:
 
-  - ``prior``           — from the map (CityRefer ``cityref_<id>`` or
-                          OSM ``<class>_<i>`` such as ``road_*`` /
-                          ``building_*``).
-  - ``runtime``         — detected in flight, with no map match.
-  - ``prior_confirmed`` — a map feature an in-flight detection has
-                          confirmed; it keeps its stable ``prior``
-                          feature id and footprint geometry.
+  - ``prior``           — from the map (OSM ``<class>_<i>`` such as
+                          ``roads_*`` / ``buildings_*`` / ``pois_*``).
+  - ``runtime``         — detected in flight; its own row beside the
+                          map feature it sits on.
+  - ``prior_confirmed`` — a map feature the drone has looked at (its
+                          colour read off its footprint in a frame); it
+                          keeps its stable ``prior`` feature id and
+                          footprint geometry. A detection is never folded
+                          into a map feature: it is its own row beside
+                          the feature it sits on.
 
 At preflight (compile turn 0, before takeoff) no flight has happened,
 so every node is ``prior`` and the surface is just the map. Bind every
@@ -398,8 +401,10 @@ layer; their roles:
   - search_features: find features by query string and/or category,
     optionally near one or more anchors, optionally restricted by
     ``provenance_filter`` (prior / prior_confirmed / runtime). Every
-    result row carries ``provenance_state``. Use to ground named
-    anchors to feature ids. Category resolution traverses the
+    result row carries ``provenance_state``. An empty result is one
+    note row: ``tokens_matching_nothing`` names the query words no
+    feature carries, so drop them and search once more. Use to ground
+    named anchors to feature ids. Category resolution traverses the
     Stage-1.5 IS-A graph: a category search for a generic class
     returns its attribute-qualified subclasses too, when the union
     builder declared the subclass IS-A relation. ``anchor_feature_id``
@@ -411,16 +416,16 @@ layer; their roles:
     dicts keyed by anchor id.
   - get_feature_context: read one feature's metadata, canonical relations
     (contains / overlaps / adjacent), centroid, ``cells_extent_m``
-    (long × short principal-axis extent in metres), orientation, and
-    ``provenance_state``. Default is the canonical-only bucket. Opt-in
+    (long × short principal-axis extent in metres), orientation,
+    ``ends_xy`` (the two ends of a long feature in world metres, so the
+    end of a road is a place), and ``provenance_state``. Default is
+    the canonical-only bucket. Opt-in
     arms: within_m + within_top_k (+ optional within_categories) for
     distance-sorted proximity neighbours; related_to=[ids-or-names]
     (+ optional related_to_radius_m) to compute the relation between
     this feature and one or more specific others;
     include_short_side_neighbors to bucket neighbours by short-side
-    wedge on oriented features. If you pass a detection id that has
-    been confirmed onto a map feature, the response redirects to that
-    canonical feature and reports ``redirected_from``. When the
+    wedge on oriented features. When the
     instruction places the target relative to / facing / toward /
     between / which-side-of / the Nth-of something, ground the
     anchor(s) first, then re-call this on the anchor with
@@ -447,11 +452,13 @@ WAVE MODEL below — and commit ``done_querying`` the moment the gaps in
 the tour plan you are about to commit are closed. Most well-posed
 instructions resolve in two waves.
 
-If a query returns nothing, do NOT keep trying variants of the same
-search. The tile probably does not contain that named feature; mark
-it unresolved on the receipt and move on. Re-querying the same
-feature with cosmetic argument changes is the most common way to
-waste a reasoner's latency budget.
+If a query returns nothing, read its note row: ``tokens_matching_nothing``
+names the words no feature carries. Drop those words and search once
+more, or constrain spatially against a grounded anchor. Do NOT keep
+trying cosmetic variants past that one retry; the tile probably does
+not contain the feature, so mark it unresolved on the receipt and move
+on. Re-querying the same feature with cosmetic argument changes is the
+most common way to waste a reasoner's latency budget.
 
 WAVE MODEL.
 You emit a ``tool_calls`` array per turn; the tool layer dispatches
@@ -511,9 +518,10 @@ indistinguishable on the resolved predicates (e.g. two corner
 buildings both satisfy "corner of A and B"), still emit a strict order
 and set ``co_equal_with_prev: true`` on the second (and any further
 co-equal) entry so the runtime knows the order between them is
-arbitrary. If a search returned nothing AND you have not yet spatially
-constrained against a grounded anchor, that is a cheap Wave-2 call you
-have not made yet — make it before declaring unresolved.
+arbitrary. If a search returned nothing AND you have not yet dropped
+the words its note row named or spatially constrained against a
+grounded anchor, those are cheap Wave-2 calls you have not made yet —
+make them before declaring unresolved.
 
 Declaring ``status=unresolved`` is the last resort. When you do,
 the ``reason`` field MUST document what you tried so the scout
@@ -547,13 +555,14 @@ Each binding also carries an ``evidence_kind`` field, shared across
 every candidate in the list:
 
   - "prebake"   — a ``prior`` or ``prior_confirmed`` map feature
-                  (``cityref_*``, ``road_*``, ``building_*``,
+                  (``roads_*``, ``buildings_*``, ``pois_*``,
                   ``<class>_<i>``). At preflight every grounded binding
                   lands here.
   - "geometric" — an intersection / corner / hull anchor; no single
                   discrete feature id was bound.
   - "sam"       — a standalone ``runtime`` node (a ``detected_<N>``
-                  id from an in-flight detection with no map match).
+                  id from an in-flight detection, its own row beside
+                  the map feature it sits on).
   - "unresolved" — unresolved bindings only.
 
 Downstream consumers (tour synthesizer, runtime per-stop examiner)
@@ -673,12 +682,12 @@ open_questions):
     predicates cannot distinguish from the one immediately before it.
     Never set it on the first candidate.
   - ``resolved_bindings[i].reason`` names the RESOLVED constraint
-    the binding satisfied (e.g. "corner of cityref_10 and
-    cityref_3"). Do NOT cite feature ids in this reason — the ids
+    the binding satisfied (e.g. "corner of roads_10 and
+    roads_3"). Do NOT cite feature ids in this reason — the ids
     live on the candidate entries.
   - ``resolved_bindings[i].evidence_kind`` is one of:
-      * "prebake" — the candidates are CityRefer or OSM prebake
-        features (``cityref_*``, ``road_*``, ``building_*``,
+      * "prebake" — the candidates are OSM prebake
+        features (``roads_*``, ``buildings_*``, ``pois_*``,
         named landmarks). Every preflight grounded binding falls
         here.
       * "geometric" — the binding refers to an intersection,
@@ -962,9 +971,9 @@ SUBMIT_RESOLUTION_RECEIPT_TOOL: dict = {
                                 "enum": ["sam", "prebake", "geometric"],
                                 "description": (
                                     "How this binding was grounded. "
-                                    "'prebake' for CityRefer / OSM prebake "
-                                    "features (cityref_*, road_*, "
-                                    "building_*, named landmarks) — the "
+                                    "'prebake' for OSM prebake "
+                                    "features (roads_*, buildings_*, "
+                                    "pois_*, named landmarks) — the "
                                     "only option at preflight. 'geometric' "
                                     "for intersection / corner / hull "
                                     "anchors. 'sam' for runtime SAM "
@@ -1160,8 +1169,8 @@ _QUESTION_NODE_SCHEMA: dict = {
         "referent_fid": {
             "type": "string",
             "description": (
-                "Feature_id the leaf grounds against (cityref_*, "
-                "roads_*, buildings_*, or runtime detected_*) when "
+                "Feature_id the leaf grounds against (roads_*, "
+                "buildings_*, pois_*, or runtime detected_*) when "
                 'kind=leaf. Empty string ``""`` when kind='
                 "composition. The runtime graph must carry the fid "
                 "at examiner time."
@@ -1171,10 +1180,12 @@ _QUESTION_NODE_SCHEMA: dict = {
             "type": "array",
             "items": {"type": "string"},
             "description": (
-                "Catalogue feature_ids (cityref_*, roads_*, "
-                "buildings_*) the MLLM examiner should see as "
-                "outlined polygons on its overlay when grading "
-                "this leaf. Include ``referent_fid`` itself plus "
+                "Feature_ids (roads_*, buildings_*, pois_*, "
+                "detected_*) the examiner should look for when "
+                "grading this leaf; its view marks every segmented "
+                "object on the candidate's ground and the "
+                "candidate's own map footprint. Include "
+                "``referent_fid`` itself plus "
                 "every additional catalogue entity the question "
                 "prose references or relies on as a spatial cue "
                 "(e.g. for 'X between A and B', list [X, A, B]; "
@@ -1182,9 +1193,8 @@ _QUESTION_NODE_SCHEMA: dict = {
                 "[X, the school, the road]). Empty array ``[]`` "
                 "for kind=composition and for leaves whose "
                 "grounding needs no cue beyond the referent. "
-                "Runtime detected_* ids do NOT belong here — the "
-                "examiner image has no SAM layer; dynamic objects "
-                "are identified from raw pixels."
+                "Runtime detected_* ids belong here once they exist: "
+                "the examiner's view marks every segmented object."
             ),
         },
         "attribute_axis": {
@@ -1317,7 +1327,7 @@ _OBSERVATION_SCHEMA: dict = {
             "type": ["string", "null"],
             "description": (
                 "Feature_id of the thing this observation is looking at "
-                "(cityref_*, detected_*, roads_*, buildings_*). Null "
+                "(roads_*, buildings_*, pois_*, detected_*). Null "
                 "when ``target_pose`` carries an area target. Exactly "
                 "one of ``target_fid`` and ``target_pose`` must be "
                 "non-null."
@@ -1538,7 +1548,7 @@ SUBMIT_HIGH_LEVEL_SCORES_TOOL: dict = {
                                 "type": "string",
                                 "description": (
                                     "The candidate this verdict concerns "
-                                    "(cityref_*, detected_*, buildings_*)."
+                                    "(buildings_*, roads_*, detected_*)."
                                 ),
                             },
                             "verdict": {
@@ -1612,9 +1622,9 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
         "type": "string",
         "minLength": 1,
         "description": (
-            "Feature_id of the candidate. Must be an id this "
-            "reasoner already grounded (resolved binding) or "
-            "a runtime detected_<N> the examiner has surfaced."
+            "Feature_id of the candidate: any id the runtime graph "
+            "can place, a grounded binding, an object listed at this "
+            "stop, or a runtime detected_<N> the examiner surfaced."
         ),
     },
     "prose_belief": {
@@ -1914,19 +1924,18 @@ slots the kind does not use (``referent_fid=""``,
       children_weights={"<child_id>": <weight>, ...}   # {} for AND / OR
       view_spec={"band":"any","face":"any","view_from_fid":"","range_hint_m":0.0}
 
-Authoring rule for ``objects_to_mask`` on leaves: the MLLM examiner
-sees only a raw camera crop and a catalogue-prior overlay; the
-overlay draws solid white polygon outlines for the catalogue ids
-you list here, with the leaf's ``referent_fid`` highlighted as
-TARGET. There is no SAM layer on the examiner image, so the polygons
-are the VLM's anchor frame for grounding the question. Always
-include ``referent_fid`` itself. Then add every additional catalogue
+Authoring rule for ``objects_to_mask`` on leaves: the examiner sees a
+marked view of the candidate's ground in which every segmented object
+carries a numbered badge and the candidate's own map footprint is
+outlined, with a legend naming each mark; that view is drawn from the
+geometry at the stop, not from this list. The ids you list here are
+recorded on the leaf as the features the question relies on. Always
+include ``referent_fid`` itself, then every additional catalogue
 entity the question's prose names or relies on as a spatial cue:
 the second anchor in "between A and B", "next to X", "across from
 Y" relations; the road in "on Main Street" / "facing Bristol Rd"
 relations; the landmark in "left of the school". Up to ~6 ids per
-leaf is reasonable; lists in the high teens drown the overlay
-(arXiv:2512.17875). When the leaf needs no cue beyond the referent
+leaf is reasonable. When the leaf needs no cue beyond the referent
 itself ("is the referent red?", "is the referent a building?"),
 leave ``objects_to_mask`` containing only the referent. For
 composition nodes always use ``[]``.
@@ -1991,9 +2000,8 @@ resolver does. You DO pick the pose constraints. Four fields:
     picker uses its default.
 
 Attribute-axis -> camera band table for ``view_spec.band``.
-Canonical reference: the ``gimbal_1008_90`` description in
-``packages/perception/perception/sensor_spec.py``. Pick the row
-your leaf fits.
+Canonical reference: the ``nadir_1008_90`` description in
+``worlds/perception/sensor_spec.py``. Pick the row your leaf fits.
 
   roof colour / shape / material .................... top_down
   footprint / outline / corner / overall shape ...... top_down
@@ -2072,7 +2080,7 @@ Per-target predicate grouping (do this BEFORE writing bullets):
 Observation field semantics:
 
   - ``target_fid`` is the feature_id of the thing to look at: a
-    resolved cityref / road / building, or a runtime
+    resolved road / building / poi, or a runtime
     ``detected_<N>``. Set it null and supply
     ``target_pose=(x_m, y_m)`` when the thing is an area with no
     graph feature. Exactly one of ``target_fid`` and
@@ -2173,16 +2181,34 @@ def build_tour_plan_packet(
     )
 
 
-_STOP_DECISION_HEADER = """\
+_STOP_DECISION_HEADER_HEAD = """\
 === STOP DECISION ===
 
-The drone arrived at the tour stop below. Two evidence streams feed
+The drone arrived at the tour stop below. Three evidence streams feed
 this turn:
 
+  0. The objects segmented at this stop, one runtime row each. A
+     runtime row is a candidate like any map feature: when the
+     operator asks for a discrete object (a car, a person, a piece
+     of equipment) the segmented object IS the target and the lot
+     or road it sits on is only its location.
+"""
+
+_STOP_DECISION_STREAM_EXAMINER = """\
   1. Examiner verdicts on the leaf questions YOU asked about (your
      known unknowns). Each observation lists the leaves it ran with
      their per-leaf pass / fail / unknown verdict, with the MLLM
      subagent's prose answer rendered inline under each leaf.
+"""
+
+_STOP_DECISION_STREAM_NO_EXAMINER = """\
+  1. The observations YOU planned for this stop (the leaves you
+     asked about), listed without verdicts: no examiner runs in this
+     arm. Grade each leaf from the segmented objects above, the
+     sweep records under it, and the graph tools.
+"""
+
+_STOP_DECISION_HEADER_TAIL = """\
   2. Your Question forest. Each root holds an operator-intel clause;
      compositions and leaves nest below. Under each leaf you see the
      atomic answers (MLLM prose per visit) and sweep records that
@@ -2222,6 +2248,13 @@ Decide your next move:
     those tools query (filter with ``provenance_filter=runtime`` /
     ``prior_confirmed``).
 """
+
+_STOP_DECISION_HEADER = (
+    _STOP_DECISION_HEADER_HEAD + _STOP_DECISION_STREAM_EXAMINER + _STOP_DECISION_HEADER_TAIL
+)
+_STOP_DECISION_HEADER_NO_EXAMINER = (
+    _STOP_DECISION_HEADER_HEAD + _STOP_DECISION_STREAM_NO_EXAMINER + _STOP_DECISION_HEADER_TAIL
+)
 
 
 def _render_question_tree_block(
@@ -2382,8 +2415,13 @@ def _render_observation_verdict_block(
     obs_with_verdict: dict,
     *,
     mllm_evidence_by_leaf: dict[str, str] | None = None,
+    with_verdict: bool = True,
 ) -> str:
     """Render one observation + examiner verdict block for the stop packet.
+
+    ``with_verdict=False`` (the no-examiner arm) stops after the leaves:
+    no verdict lines, so the reasoner reads an observation, never an
+    examiner that answered nothing.
 
     Input shape:
         {
@@ -2462,8 +2500,15 @@ def _render_observation_verdict_block(
                 lines.append(f"      MLLM: {prose.strip()}")
     elif question_ids:
         lines.append(f"  question_ids: {list(question_ids)!r}")
+    if not with_verdict:
+        return "\n".join(lines)
     if confidence is not None:
         lines.append(f"  verdict_confidence={float(confidence):.2f}")
+    if verdict.get("satisfying_fid"):
+        lines.append(
+            f"  satisfying_fid={verdict.get('satisfying_fid')} "
+            "(the examiner names this object as the operator's target)"
+        )
     if passed:
         lines.append("  predicates_passed:")
         for p in passed:
@@ -2533,6 +2578,26 @@ def _render_prior_extension_request_block(
     return "\n".join(lines)
 
 
+def _render_detections_in_view_block(rows: list[dict] | None) -> str:
+    """The objects segmented at this stop, one runtime row per line."""
+    lines = ["\n--- Objects segmented at this stop (runtime rows; each is a legal candidate) ---"]
+    if not rows:
+        lines.append("  (none)")
+        return "\n".join(lines)
+    for r in rows:
+        bits = [f"{r.get('fid')} label={str(r.get('label') or '')!r}"]
+        if r.get("colour"):
+            bits.append(f"colour={r['colour']}")
+        bits.append(
+            f"conf={float(r.get('confidence') or 0.0):.2f} world_xy={r.get('world_xy')} "
+            f"{float(r.get('distance_m') or 0.0):.0f} m at {float(r.get('bearing_deg') or 0.0):.0f} deg from the stop"
+        )
+        if r.get("ground"):
+            bits.append(f"ground: {r['ground']}")
+        lines.append("  " + " ".join(bits))
+    return "\n".join(lines)
+
+
 def build_stop_decision_packet(
     *,
     stop_id: str,
@@ -2548,6 +2613,8 @@ def build_stop_decision_packet(
     scene_scout_by_fid: dict[str, list[dict[str, Any]]] | None = None,
     mllm_evidence_by_leaf: dict[str, str] | None = None,
     prior_extension_request: dict | None = None,
+    detections_in_view: list[dict] | None = None,
+    examiner_enabled: bool = True,
 ) -> str:
     """Render the user message handed to a reasoner on tour-stop arrival.
 
@@ -2560,9 +2627,15 @@ def build_stop_decision_packet(
          reasoner judge emitted ``request_second_pass`` on the
          prior round. Omitted entirely on the first pass so round-0
          packets carry no extension block and the vLLM APC cache hits.
+      3b. (block "0." in the header) The objects segmented at this stop: one runtime row each,
+         with label, colour votes, position, and the ground it sits
+         on. Every one is a legal candidate.
       4. One block per observation with the examiner's per-leaf
          verdicts (passed / failed / unknown), confidence, and
-         one-line reasoning.
+         one-line reasoning. In the no-examiner arm
+         (``examiner_enabled=False``) the block lists the observation
+         and its leaves and no verdict lines, under a header that says
+         no examiner ran.
       5. The reasoner's Question forest with per-node atomic and
          sweep evidence, ready for ``submit_high_level_scores``.
 
@@ -2570,7 +2643,9 @@ def build_stop_decision_packet(
     no episode-specific vocabulary.
     """
     pose_repr = _format_xy(pose_xy)
-    parts: list[str] = [_STOP_DECISION_HEADER]
+    parts: list[str] = [
+        _STOP_DECISION_HEADER if examiner_enabled else _STOP_DECISION_HEADER_NO_EXAMINER
+    ]
     parts.append(
         "--- Stop ---\n"
         f"  stop_id={stop_id}\n"
@@ -2582,14 +2657,21 @@ def build_stop_decision_packet(
     ext_block = _render_prior_extension_request_block(prior_extension_request)
     if ext_block:
         parts.append(ext_block)
-    parts.append("\n--- Examiner results on your observations ---")
+    parts.append(_render_detections_in_view_block(detections_in_view))
+    parts.append(
+        "\n--- Examiner results on your observations ---"
+        if examiner_enabled
+        else "\n--- Your observations at this stop (no examiner in this arm) ---"
+    )
     if observations_with_verdicts:
         evidence_map = dict(mllm_evidence_by_leaf or {})
         for i, obs_with_verdict in enumerate(observations_with_verdicts):
             parts.append(f"\nobservation {i}:")
             parts.append(
                 _render_observation_verdict_block(
-                    obs_with_verdict, mllm_evidence_by_leaf=evidence_map
+                    obs_with_verdict,
+                    mllm_evidence_by_leaf=evidence_map,
+                    with_verdict=examiner_enabled,
                 )
             )
     else:

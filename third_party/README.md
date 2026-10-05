@@ -1,31 +1,23 @@
 # third_party
 
-External code WORLDS depends on but does not author, pinned so evaluation is
-reproducible.
-
 ## `citynav/`: the CityNav benchmark (git submodule)
 
 The upstream **CityNav** benchmark of Lee et al., 2024
 ([arXiv:2406.14240](https://arxiv.org/abs/2406.14240)), pinned as a git
-submodule. Its Python package is named `gsamllavanav` (the authors' original
-grounded-SAM + LLaVA navigation baseline). WORLDS imports only three things from
-the package, leaving that baseline aside, so that its inputs match the official
-benchmark byte-for-byte:
+submodule of a pin-availability fork of
+[`water-cookie/citynav`](https://github.com/water-cookie/citynav).
 
-- `gsamllavanav.observation.cropclient`: the nadir observation renderer (the
-  0.1 m/px orthographic crop the agent sees).
-- `gsamllavanav.space`: the pose and view-area geometry.
-- `gsamllavanav.mapdata`: the per-block ground-level tables.
+WORLDS imports nothing from it at run time. It uses the submodule three ways:
 
-Everything else in the submodule is upstream's own training/eval code and is not
-imported.
-
-The submodule URL points at a pin-availability fork of
-[`water-cookie/citynav`](https://github.com/water-cookie/citynav) carrying a
-small, enumerated set of path/rasterizer patches. The byte-faithful observation
-warp (`cropclient.py`) is verified untouched against the upstream commit. The
-patch inventory and the WORLDS-side adapter that wraps it are documented in
-[`../worlds/perception/citynav_native/VENDOR.md`](../worlds/perception/citynav_native/VENDOR.md).
+- `rasterize.py` bakes the 0.1 m/px RGBD rasters the orthographic observation
+  is cropped from (`scripts/bake_data.sh` step 1).
+- `gsamllavanav/evaluate.py` is the parity reference for the scoring in
+  `worlds/bench/eval.py`, and `gsamllavanav/mapdata.py` for the per-block
+  ground levels in `worlds/bench/ground_levels.py` (both ported under MIT, with
+  attribution in the file).
+- `gsamllavanav/observation/cropclient.py` defines the view square, pinned in
+  [`../tests/test_ortho_observation_geometry.py`](../tests/test_ortho_observation_geometry.py)
+  against values captured from it.
 
 Clone with `--recursive` (or run `git submodule update --init`) to populate this
 directory.

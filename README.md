@@ -1,177 +1,227 @@
-# WORLDS
-
-**Structured World-State Reasoning for Agentic Robotic Search** &nbsp;·&nbsp; CoRL 2026 &nbsp;·&nbsp; MIT License
+<h1 align="center">WORLDS</h1>
 
 <p align="center">
-  <img src="assets/hero.png" alt="WORLDS overview: an operator task and multimodal evidence ground a Structured World State; Reasoners compile hypotheses, questions, and viewpoints into one sensing tour; perception answers the questions; a Judge commits the target." width="100%">
+  <b>Structured World-State Reasoning for Agentic Robotic Search</b><br>
+  Finley R. Holt, Luis A. Pabon, John Irvin Alora, Jonas Frey, Marco Pavone<br>
+  Stanford University
 </p>
 
-WORLDS turns a natural-language search instruction (*"the maintenance building
-on the north service road"*) into a target commitment on a city-scale map.
-It grounds the instruction against a **Structured World State (SWS)**, an object
-graph seeded from OpenStreetMap priors and updated by SAM 3 perception. **K
-parallel Reasoners** each interpret the instruction, ground it against the SWS,
-and commit a hypothesis with the views that would confirm it; a deterministic
-stage compiles those into one sensing tour; a multimodal **Examiner** verifies
-each (object, predicate) per view; and a **Judge** commits the target. On CityNav
-`test_unseen` (all 5,311 episodes) WORLDS reaches **SR 45.28%**: a new state of
-the art, up from the prior 36.11% best (the OpenStreetMap prior alone scores
-**44.1%**).
+<p align="center">
+  <a href="https://arxiv.org/abs/2609.23841"><img alt="arXiv" src="https://img.shields.io/badge/arXiv-2609.23841-b31b1b.svg"></a>
+  <a href="https://github.com/FinleyHolt/WORLDS/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/FinleyHolt/WORLDS/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+</p>
 
-This repository reproduces that result. The full code map (pipeline,
-paper-concept → code, configuration) lives in
-[**`worlds/README.md`**](worlds/README.md).
+<p align="center">
+  <img src="assets/overview.webp" width="100%" alt="WORLDS overview. An OpenStreetMap prior seeds a Structured World State graph that runtime perception updates. Parallel Reasoners interpret the instruction, ground it as competing candidates, and ask predicate questions of specific graph objects. One shared sensing tour gathers the views; an Examiner grades each observation PASS, FAIL, or UNKNOWN; the Reasoners revise their rankings; a Judge selects the target or requests another pass.">
+</p>
+
+WORLDS (World-state Observation and Reasoning for Language-guided Discovery
+and Search) turns a natural-language search instruction into a committed
+target on a city-scale map. *"Find my red SUV. It's parked on the top deck of
+the garage"*: the garage is on the map, the vehicle is not, and finding it
+means flying to the garage and looking.
+
+- A **Structured World State** holds the evidence: a persistent object graph
+  seeded from OpenStreetMap and written at runtime only by perception, so a
+  target absent from the map enters the graph once it is seen.
+- **Parallel Reasoners** keep competing groundings of the instruction alive and
+  attach yes/no questions to the graph objects that would separate them.
+- **One shared sensing tour** serves every Reasoner's view requests, chosen as
+  a set cover and ordered as an open path.
+- A multimodal **Examiner** grades each question against each stop's marked
+  frame, and a **Judge** commits a graph object or requests another pass.
+
+No weights are trained on the benchmark. Every agent role runs the frozen
+[Inkling-Small-NVFP4](https://huggingface.co/thinkingmachines/Inkling-Small-NVFP4),
+and perception runs [SAM 3.1](https://huggingface.co/facebook/sam3.1).
+
+## Results
+
+CityNav `test_unseen`, scored on the drone's final pose against the target's
+20 m region within a 200-action budget (Table I of the paper):
+
+| Method | Episodes | SR (%) | OSR (%) | SPL |
+| --- | ---: | ---: | ---: | ---: |
+| *Published, each method's own inputs and budget* | | | | |
+| GeoNav | | 25.9 | 41.6 | 0.160 |
+| CLOSER-VLN | | 32.0 | 43.5 | 0.213 |
+| ViSA | | 36.1 | 43.4 | 0.273 |
+| **WORLDS** | 5,311 | **51.8** | **68.6** | **0.445** |
+| *Shared episodes and inputs* | | | | |
+| **WORLDS (control)** | 1,000 | **50.0** | **65.6** | **0.427** |
+| No Examiner | 1,000 | 44.1 | 61.8 | 0.385 |
+| One Reasoner (K = 1) | 1,000 | 46.7 | 62.4 | 0.411 |
+| ViSA-inspired (adapted) | 1,000 | 27.9 | 56.5 | 0.212 |
+| GeoNav (adapted) | 1,000 | 27.7 | 60.7 | 0.163 |
+
+WORLDS runs under an OSM-only prior and a high-resolution orthographic
+observation, which differ from the published baselines' native protocols. The
+lower block holds the model, prior, observation backend, perception model,
+executor, budget, and episode IDs fixed and varies only the policy; both
+adapted baselines are in [`baselines/`](baselines/README.md).
+
+<p align="center">
+  <img src="assets/results.png" width="100%" alt="Four panels on the shared 1,000 episodes. (a) Success rises from 46.7% at one Reasoner to 49.5, 51.4, and 51.8% at two, four, and eight. (b) The Examiner raises success from 44.1% to 50.0%. (c) The same recorded decisions score 44.0% at 100 actions and 51.9% at 200. (d) WORLDS keeps converting generated tokens into success from 11k to 130k tokens per episode; ViSA-inspired and adapted GeoNav plateau below 30%.">
+</p>
+
+Observation-based verification by the Examiner contributes 5.9 points (149
+episodes succeed only with it, 90 only without it). Going from one Reasoner to
+eight requests 2.5× as many map objects at 0.26 additional sensing stops. At
+reasoning effort 0.9, WORLDS reaches 46.5% with 9.4% fewer generated tokens
+than adapted GeoNav spends for 27.7%.
+
+### On a quadrotor
+
+<p align="center">
+  <img src="assets/quadrotor.webp" width="100%" alt="The recorded flight trajectory over an aerial basemap visits three generated sensing waypoints, with onboard frames of the parking lot, the pool, and the red SUV on the top deck of a parking garage, enlarged in a gold box.">
+</p>
+
+A PX4 quadrotor (Raspberry Pi 5, IMX290 camera) flew the three sensing
+waypoints WORLDS compiled from an OSM-seeded map, arriving within 2.5 to 5.8 m
+of each. An image-datalink failure kept the frames from reaching the agents in
+flight; processing the recorded images after landing, WORLDS selected the
+intended target in all three tasks: a parking lot grounded through its
+relation to a named building, a pool selected despite a contradicting
+directional cue, and a red SUV absent from the map that perception added to
+the graph. The aircraft's ground station drives the same engine through
+[`benchmarks/flight/stdio_server.py`](benchmarks/flight/stdio_server.py).
 
 ## Installation
 
 ```bash
 git clone --recursive https://github.com/FinleyHolt/WORLDS.git && cd WORLDS
 micromamba create -y -f environment.yml && micromamba activate worlds
-pip install -e . --no-deps            # installs the `worlds-bench` CLI
+pip install -e . --no-deps            # the worlds-bench CLI
 ```
 
-`--recursive` pulls the pinned CityNav submodule (`third_party/citynav`).
+The benchmark process runs on the CPU and calls two HTTP services: SAM 3.1 on a
+GPU, and an OpenAI-compatible endpoint for the Reasoners, Examiner, and Judge.
+[`serving/README.md`](serving/README.md) sets up both, including the exact
+SGLang command for the paper's model.
 
-Reproducing the result takes **three** environments. Only `worlds` is needed to
-install the CLI. The GPU stack lives in its own env so the benchmark host stays
-CPU-only and perception can run on a different box; the rasterizer lives in a
-third because `pdal` is conda-forge-only and is not needed at run time.
+## Reproducing the CityNav results
 
-| Env | Needed for | Create it with |
-| --- | --- | --- |
-| `worlds` | the benchmark, and bake steps 2-3 | `micromamba create -y -f environment.yml` |
-| `worlds-sam` | SAM 3.1 perception (GPU) | see [`serving/sam/README.md`](serving/sam/README.md) |
-| `rasterize` | bake step 1 only (`pdal` is conda-forge-only) | `micromamba create -y -f scripts/rasterize-environment.yml` |
+**1. Data.** Nothing downloads automatically. `scripts/fetch_upstream.sh`
+creates `$CITYNAV_ROOT` and prints where each source goes: the CityNav
+episode splits, CityRefer's `objects.json` (the scorer's answer key, which no
+model input reads), and the SensatUrban point clouds. SensatUrban access is
+granted by request form, so submit that first.
 
-`scripts/run_local.sh` expects `worlds` and `worlds-sam` on the box;
-`scripts/bake_data.sh` additionally needs `rasterize`, passed as
-`RASTERIZE_ENV`.
+**2. Bake.** The OpenStreetMap prior the paper flew ships in
+[`tiles/citynav_2m_osmv3/`](tiles/README.md): 8,450 OSM objects over 34
+blocks. The bake rasterizes the point clouds into the 0.1 m/px orthophoto
+(step 1, in the `rasterize` env) and builds the Structured World State graph
+per block from the prior (step 2, on a GPU):
 
-Running the benchmark needs an **NVIDIA GPU on the benchmark host**, not only
-on the SAM box: the runtime detection merge is CUDA-only. `cupy` is in
-`environment.yml` and pulls its own CUDA runtime, so no separate install or
-toolkit matching is needed. Baking the data does not need a GPU.
+```bash
+micromamba create -y -f scripts/rasterize-environment.yml
+RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
+```
 
-Each env also has a lock file beside its `environment.yml` (`*.lock.yml`, and
-`serving/sam/environment.lock.txt` for the SAM env): a fully pinned
-linux-64 solve, for when you want the exact package set rather than whatever
-conda-forge resolves today. Create from the lock instead to use it. Or skip
-conda entirely and build the three images in [`docker/`](docker/README.md),
-which are built from those locks.
-
-The `facebook/sam3.1` weights are **gated**. Request access on the Hub and run
-`hf auth login` (or set `HF_TOKEN`) before the first SAM server start, or the
-checkpoint download 401s.
-
-## Before the first run
-
-A run needs three things, wherever you host them. `worlds-bench` errors out
-without them, so set them up in this order.
-
-1. **CityNav data. Budget the most time here.** Nothing is auto-downloaded.
-   `scripts/fetch_upstream.sh` scaffolds the tree and prints a manifest of three
-   separate sources you fetch by hand (CityNav splits, CityRefer
-   `objects.json`, SensatUrban block PLYs). SensatUrban is **registration-gated
-   behind a request form**: access is granted by a human, on their schedule, so
-   submit that request before anything else. Once the files are in place, bake
-   them:
-
-   ```bash
-   scripts/fetch_upstream.sh    # prints the manifest; downloads nothing
-   # ...fetch the three sources by hand into $CITYNAV_ROOT...
-   RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
-   ```
-
-   Step 1 of the bake runs upstream's PDAL rasterizer, which is why
-   `RASTERIZE_ENV` must point at the `rasterize` env's python; steps 2-3 run in
-   `worlds`.
-
-2. **An LLM endpoint** for the Reasoners, Examiner, and Judge: any
-   OpenAI-compatible API (a hosted key, or self-served vLLM). Set `LLM_BASE_URL`
-   / `LLM_MODEL` / `LLM_API_KEY` in `.env` (`cp .env.example .env`). The
-   validated model is **Qwen3.6-35B-A3B** (`qwen/qwen3.6-35b-a3b` on OpenRouter);
-   reproducing 45.28% needs it specifically. Any substitute must support
-   **vision, tool/function-calling, and structured (JSON-schema) output** — the
-   pipeline uses all three, so a vision-only model fails mid-run.
-
-3. **A SAM 3.1 server** for perception: the one GPU component. Set the
-   `worlds-sam` env up per [`serving/sam/README.md`](serving/sam/README.md),
-   authenticate for the gated weights, then start it with
-   `scripts/serve_sam.sh` and point `SAM_VIDEO_SERVER_URL` at it.
-
-Then confirm all four before spending a run:
+**3. Check.** Copy `.env.example` to `.env`, point it at the two services, and
+probe everything once:
 
 ```bash
 worlds-bench --check
 ```
 
-It probes the config, the baked data, every SAM replica, and the LLM endpoint,
-prints one line each, and exits non-zero on the first thing you would have to
-fix. The LLM probe reports the model id actually sent on the wire, which is
-worth reading: a shell or `.env` `LLM_MODEL` overrides the config's
-`llm_model`, so this is where you catch a run that would have silently used the
-wrong model.
+It checks the config, the bake, and every SAM replica, then discovers the
+reasoning endpoint the way a run does and prints the served model, its context
+window, and its tokenizer.
 
-## Running the benchmark
-
-```bash
-worlds-bench --split test_unseen --limit 1     # smoke test: plumbing only
-worlds-bench --split test_unseen --workers 8   # the full 5,311-episode split
-```
-
-Run `--limit 1` first to verify the install: it exercises data, SAM, and the LLM
-end to end. Read it as a plumbing check only. SR over one episode is 0.0 or 1.0,
-and every reasoning call samples at `temperature=1.0`
-(`worlds/llm/sampling.py`), so the same episode legitimately flips between runs.
-Any run that completes and prints metrics has proven the install, `SR 0.0`
-included. The 45.28% figure is the mean over all 5,311 `test_unseen` episodes
-and only reproduces on the full split.
-
-On a single GPU box, `scripts/run_local.sh` runs the whole thing with one
-command; it starts the SAM server, points the run at it, and stops it on exit.
-Same arguments:
+**4. Run.** Each row of the paper's tables is one config over one episode
+selection. The shared 1,000 episodes are the 1,000 after the first 2,656 of a
+seed-1234 shuffle:
 
 ```bash
-scripts/run_local.sh --split test_unseen --limit 1
+worlds-bench --workers 32 --out-dir output/full          # all 5,311 episodes
+
+# the shared 1,000: the control, then any arm
+worlds-bench --workers 32 --sample-seed 1234 --sample-offset 2656 --limit 1000 \
+    --out-dir output/control
+worlds-bench --workers 32 --sample-seed 1234 --sample-offset 2656 --limit 1000 \
+    --config configs/abl/no_examiner.yaml --out-dir output/no_examiner
 ```
 
-Each run writes `output/citynav/{predictions.jsonl,summary.json}` and prints
-SR / NE / OSR.
+| Paper result | Config or reader |
+| --- | --- |
+| Full split, control (Table I) | `configs/citynav.yaml` (the default) |
+| Examiner ablation | `configs/abl/no_examiner.yaml` |
+| Reasoner sweep (Fig. 3a, Table II) | `configs/abl/reasoners_{1,2,4,8}.yaml` |
+| Adapted baselines | `configs/baseline_geonav.yaml`, `configs/baseline_visa.yaml` |
+| 100-action budget (Fig. 3c) | `python -m benchmarks.citynav.analysis.replay_at_budget --budget 100 output/full` |
+| Reasoning-effort sweep (Fig. 3d) | the control config with `SEARCH_SAMPLING_REASONING_EFFORT=<setting>` |
 
-`configs/citynav.yaml` is the exact configuration behind the 45.28% number. See
-[`worlds/README.md`](worlds/README.md) for the paper's frozen hyper-parameters.
+**5. Read.** Every run root holds `episodes.jsonl`, one directory per attempt,
+and a `run_manifest.json` with the git commit, config sha, bake sha, and
+served model:
+
+```bash
+python -m benchmarks.citynav.analysis.run_report output/full
+python -m benchmarks.citynav.analysis.ab_report output/control output/no_examiner
+```
+
+[`benchmarks/citynav/analysis/`](benchmarks/citynav/analysis/README.md) maps
+each number in the paper to the reader that derives it. Reasoning calls sample
+at temperature 1.0, so a single episode can flip between runs; the paper's
+figures are means over the episode sets above, one run per arm.
+
+This release is the implementation the reasoning-effort sweep ran, plus one
+fix the paper's runs did not have: each stop is examined on its own frame.
+Every paper run drew the Examiner's marked view only while at most two stops
+had been flown, from the latest frame, and graded later stops from text; the
+paper describes it that way. A paired re-run on the 286 shared episodes the
+fix can change measured it at +0.4 points of SR (95% CI -5.6 to +6.3). Table I's runs used an earlier revision with
+three further differences, and every run manifest stamps its revision:
+
+- Sampling sent temperature 1.0, top-p 0.95, and presence penalty 1.5 (its
+  top-k and min-p rode an `extra_body` key that SGLang ignores); this release
+  sends Inkling's card values: top-p 0.95, top-k 64, no penalty.
+- Compaction summaries ran at the serve's 0.99 effort; this release requests
+  `none` for them.
+- A structured answer that followed a leaked reasoning block failed to parse;
+  this release reads it.
 
 ## Repository layout
 
-| Path | What it holds |
+| Path | Contents |
 | --- | --- |
-| [`worlds/README.md`](worlds/README.md) | The architecture reference: pipeline, paper → code map, configuration. |
-| `worlds/sws/` | The Structured World State: graph model, OSM seeding, runtime detection merge. |
-| `worlds/perception/` | SAM 3 adapter, the CityNav nadir crop, geolocation, viewpoint resolution. |
-| `worlds/search/` | The reasoning engine: compiler, K Reasoners, Examiner, Judge, tour synthesis. |
-| `worlds/bench/` | The CityNav harness, per-episode runner, metrics, and the `worlds-bench` CLI. |
-| `serving/sam/` | The SAM 3.1 HTTP service (its own environment). |
-| [`docker/`](docker/README.md) | One image per environment, built from the pinned locks. |
-| `third_party/citynav` | The upstream CityNav benchmark (Lee et al., 2024), pinned. |
+| [`worlds/`](worlds/README.md) | The method: Structured World State, perception, Reasoners, Examiner, Judge, tour synthesis, and the episode runner. Its README maps the paper's concepts to code. |
+| [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
+| `benchmarks/citynav/` | The CityNav row contract, run manifest, and offline readers. |
+| `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin. |
+| `configs/` | The control, its ablations, and the baselines; each differs from `citynav.yaml` by the keys its header names, and tests pin that. |
+| [`serving/`](serving/README.md) | The SAM 3.1 server and the reasoning-model serve. |
+| [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |
+| `scripts/` | Data scaffolding and the bake. |
+| `third_party/citynav` | The upstream CityNav benchmark, pinned. |
+
+`ruff check .` and `pytest` are the gate. With a bake present, a further ~130
+tests check it against the prior: every node OSM-sourced, no CityRefer field,
+node counts matching the source rows.
 
 ## Citation
 
-If you use this code, please cite WORLDS and the CityNav benchmark it evaluates
-on:
-
 ```bibtex
-@misc{holt2026worlds,
-  title  = {Structured World-State Reasoning for Agentic Robotic Search},
-  author = {Holt, Finley},
-  year   = {2026},
-  note   = {CoRL 2026},
-  url    = {https://github.com/FinleyHolt/WORLDS}
-}
-
-@article{lee2024citynav,
-  title   = {CityNav: Language-Goal Aerial Navigation Dataset with Geographic Information},
-  author  = {Lee, Jungdae and others},
-  journal = {arXiv preprint arXiv:2406.14240},
-  year    = {2024}
+@article{holt2026worlds,
+  title   = {Structured World-State Reasoning for Agentic Robotic Search},
+  author  = {Holt, Finley R. and Pabon, Luis A. and Alora, John Irvin and Frey, Jonas and Pavone, Marco},
+  journal = {arXiv preprint arXiv:2609.23841},
+  year    = {2026}
 }
 ```
+
+WORLDS evaluates on CityNav (Lee et al., ICCV 2025,
+[arXiv:2406.14240](https://arxiv.org/abs/2406.14240)), built on SensatUrban and
+CityRefer; please cite them as well.
+
+## License
+
+The code is MIT ([`LICENSE`](LICENSE)). The prior in `tiles/citynav_2m_osmv3/`
+is derived from OpenStreetMap, © OpenStreetMap contributors, and distributed
+under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). CityNav,
+CityRefer, and SensatUrban carry their own terms.
+
+The authors thank the Naval Postgraduate School High Performance Computing team
+for their support.

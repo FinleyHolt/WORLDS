@@ -12,7 +12,7 @@ Every stop is visited; there is no prize, no skipping, no budget.
 
 Per-stop pose is picked by ``_pick_observation_pose`` →
 ``perception.viewpoint.pick_viewpoint``, which dispatches on the
-observation backend. The shipped backend is ``citynav_native`` ->
+observation backend. The shipped backend is ``ortho`` ->
 ``OrthographicPicker``: it places a nadir overhead pose at the target
 centroid and sizes the altitude-driven view square from the ground
 datum, reading no voxel grid and no per-object height prior. The
@@ -215,7 +215,7 @@ class Observation:
     # The thing to observe. Exactly one of ``target_fid`` /
     # ``target_pose`` is typically set:
     #   - ``target_fid``: feature_id from the runtime graph
-    #     (cityref_<N>, detected_<N>, road_<N>, building_<N>, ...).
+    #     (roads_<N>, buildings_<N>, detected_<N>, ...).
     #   - ``target_pose``: world (x, y) when the observation is an
     #     area / region without a discrete graph feature (discovery
     #     mode, lawnmower coverage of an open space).
@@ -366,7 +366,7 @@ class _ResolverContext:
     # a missing thread fails loud rather than defaulting silently.
     observation_backend: str
     # Altitude hint for backends whose picker needs it (today only
-    # ``citynav_native``'s OrthographicPicker). Carried in the request
+    # ``ortho``'s OrthographicPicker). Carried in the request
     # for backends that do not read it.
     start_altitude_m: float | None = None
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) the
@@ -417,7 +417,7 @@ class PoseCache:
 
     The shipped orthographic picker inside
     :func:`_pick_observation_pose` is microseconds per pose, so
-    pre-warming is essentially free under ``citynav_native``. The
+    pre-warming is essentially free under ``ortho``. The
     prewarm path remains because a heavier future backend (a voxel
     raycast at ~150 ms per pose) would want it parallelised under the
     grader wall.
@@ -506,18 +506,18 @@ class PoseCache:
         self._executor.shutdown(wait=False, cancel_futures=False)
 
 
-def _runtime_graph_to_cityref_features(
+def _runtime_graph_to_prior_features(
     runtime_graph: Any,
 ) -> dict[str, list[dict[str, Any]]]:
     """Adapt a runtime ObjectGraph into the per-class feature-dict shape
     the viewpoint picker consumes.
 
-    Each ObjectGraph node (a ``MapObject``) carries the fields we need:
-    ``cells`` (sparse (row, col) array), ``centroid``, ``class_name``,
-    ``name``, and ``tags`` (with ``altitude_m`` / ``height_m`` as strings
-    from the bake). Nodes whose id doesn't follow the ``cityref_<int>``
-    convention (e.g. ``detected_<N>``) are skipped -- the feature dict
-    is a prebake layer, not a runtime layer.
+    Each prior node (a ``MapObject`` with ``provenance == "prebaked"``)
+    carries the fields the picker needs: ``cells`` (sparse (row, col)
+    array), ``centroid``, ``class_name``, and ``name``. Every feature
+    carries its graph ``fid`` so ``_target_xy_from_features`` resolves a
+    target by the id the reasoner bound. Detected nodes are skipped: the
+    feature dict is the prior layer, not a runtime layer.
     """
     out: dict[str, list[dict[str, Any]]] = {}
     nodes = getattr(runtime_graph, "nodes", None) or {}
@@ -529,20 +529,14 @@ def _runtime_graph_to_cityref_features(
     except Exception:
         mask_cache = None
     n_total = 0
-    n_non_cityref = 0
-    n_bad_int_parse = 0
+    n_detected = 0
     n_no_cells = 0
     n_empty_cells = 0
     n_bad_cells_shape = 0
     for nid, node in nodes.items():
         n_total += 1
-        if not isinstance(nid, str) or not nid.startswith("cityref_"):
-            n_non_cityref += 1
-            continue
-        try:
-            cid = int(nid.split("_", 1)[1])
-        except ValueError:
-            n_bad_int_parse += 1
+        if not isinstance(nid, str) or getattr(node, "provenance", "prebaked") != "prebaked":
+            n_detected += 1
             continue
         cells = getattr(node, "cells", None)
         if cells is None and mask_cache is not None and nid in mask_cache:
@@ -580,19 +574,17 @@ def _runtime_graph_to_cityref_features(
             "cells": arr.tolist(),
             "centroid_row": int(centroid[0]),
             "centroid_col": int(centroid[1]),
-            "cityref_id": cid,
+            "fid": nid,
             "altitude_m": altitude_m,
             "height_m": height_m,
         }
         out.setdefault(class_name, []).append(feat)
     if not out:
         log.warning(
-            "_runtime_graph_to_cityref_features: empty result; nodes_seen=%d "
-            "non_cityref=%d bad_int_parse=%d no_cells=%d empty_cells=%d "
-            "bad_cells_shape=%d",
+            "_runtime_graph_to_prior_features: empty result; nodes_seen=%d "
+            "detected=%d no_cells=%d empty_cells=%d bad_cells_shape=%d",
             n_total,
-            n_non_cityref,
-            n_bad_int_parse,
+            n_detected,
             n_no_cells,
             n_empty_cells,
             n_bad_cells_shape,
@@ -616,8 +608,7 @@ def _target_xy_from_features(
     cs = float(cell_size_m)
     for _cls, feats in features.items():
         for ft in feats:
-            cid = ft.get("cityref_id")
-            if cid is None or f"cityref_{cid}" != target_fid:
+            if ft.get("fid") != target_fid:
                 continue
             cr = ft.get("centroid_row")
             cc = ft.get("centroid_col")
@@ -673,11 +664,11 @@ def _build_viewpoint_request(
         )
         return None
 
-    features = _runtime_graph_to_cityref_features(ctx.runtime_graph)
+    features = _runtime_graph_to_prior_features(ctx.runtime_graph)
     if not features:
         log.warning(
             "_build_viewpoint_request: target=%s features dict empty after "
-            "_runtime_graph_to_cityref_features (see prior warning for counts); "
+            "_runtime_graph_to_prior_features (see prior warning for counts); "
             "returning None",
             obs.target_fid,
         )
@@ -716,7 +707,7 @@ def _build_viewpoint_request(
         "collective_coverage_mult": float(cfg.viewpoint_collective_coverage_mult),
         "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
         # Per-block upstream ground datum for the orthographic view-square
-        # sizing (citynav_native). Defaults to 0 when the backend doesn't
+        # sizing (ortho). Defaults to 0 when the backend doesn't
         # supply one; carried for backends that do not read it.
         "ortho_ground_z_m": (
             float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0
@@ -1018,7 +1009,7 @@ def _build_viewpoint_request_for_leaf(
         )
         return None
 
-    features = _runtime_graph_to_cityref_features(ctx.runtime_graph)
+    features = _runtime_graph_to_prior_features(ctx.runtime_graph)
     if not features:
         log.warning(
             "_build_viewpoint_request_for_leaf: leaf=%s target=%s "

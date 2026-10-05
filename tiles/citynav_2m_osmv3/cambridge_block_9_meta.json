@@ -1,0 +1,227 @@
+{
+  "block": "cambridge_block_9",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 400.0,
+    "y_min": 1200.0,
+    "x_max": 800.1,
+    "y_max": 1600.1
+  },
+  "map_name": "cambridge_block_9",
+  "n_objects": 755,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 250,
+    "unnamed_kept": 505,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 365,
+        "node": 103,
+        "way": 287
+      },
+      "top_tags": {
+        "access=private": 207,
+        "highway=footway": 192,
+        "addr_city=Cambridge": 173,
+        "operator=St John's College (University of Cambridge)": 109,
+        "building=university": 83,
+        "roof_levels=1": 80,
+        "landuse=grass": 72,
+        "operator=Magdalene College (University of Cambridge)": 69,
+        "incline=up": 57,
+        "building=house": 53,
+        "lit=yes": 53,
+        "roof_shape=gabled": 52,
+        "addr_street=Bridge Street": 50,
+        "surface=paving_stones": 49,
+        "highway=steps": 46
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 0,
+      "named_priors_total": 250,
+      "named_priors_off_raster": 34,
+      "named_off_raster_frac": 0.136,
+      "named_off_raster": [
+        [
+          "Jesus College (University of Cambridge)",
+          209.0
+        ],
+        [
+          "Jesus Green",
+          189.8
+        ],
+        [
+          "River Cam",
+          151.3
+        ],
+        [
+          "Northampton Street",
+          89.3
+        ],
+        [
+          "Chesterton Lane",
+          70.9
+        ],
+        [
+          "St John's College (University of Cambridge)",
+          62.6
+        ],
+        [
+          "Jesus Lane",
+          49.5
+        ],
+        [
+          "Magdalene College (University of Cambridge)",
+          40.4
+        ],
+        [
+          "Master's Garden",
+          36.9
+        ],
+        [
+          "Trinity College (University of Cambridge)",
+          30.5
+        ],
+        [
+          "Richmond Terrace",
+          29.5
+        ],
+        [
+          "Fellows' Garden",
+          27.7
+        ],
+        [
+          "Great Court E, F, G, H, I and K",
+          25.6
+        ],
+        [
+          "Scholars' Lawn",
+          23.7
+        ],
+        [
+          "Trinity Street",
+          23.7
+        ],
+        [
+          "Blue Boar R, S and T",
+          22.0
+        ],
+        [
+          "Sidney Sussex College (University of Cambridge)",
+          20.0
+        ],
+        [
+          "Jesus College Forum",
+          19.7
+        ],
+        [
+          "Fisher Building (St John's College)",
+          18.2
+        ],
+        [
+          "Master's Garden",
+          17.9
+        ],
+        [
+          "Wren Library",
+          16.8
+        ],
+        [
+          "The Cloisters",
+          14.4
+        ],
+        [
+          "Castle Street",
+          13.1
+        ],
+        [
+          "Blue Boar Court (Trinity College)",
+          11.7
+        ],
+        [
+          "Blue Boar common Room",
+          11.2
+        ],
+        [
+          "Old Library",
+          10.7
+        ],
+        [
+          "Mallory Court, NW Range",
+          10.0
+        ],
+        [
+          "The Museum of Cambridge",
+          4.3
+        ],
+        [
+          "Winstanley Lecture Theatre",
+          4.3
+        ],
+        [
+          "Park Parade",
+          4.2
+        ],
+        [
+          "St John's Road",
+          4.0
+        ],
+        [
+          "Pepys Library",
+          3.9
+        ],
+        [
+          "Wolfson South",
+          3.7
+        ],
+        [
+          "Old College Office",
+          2.2
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:23+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

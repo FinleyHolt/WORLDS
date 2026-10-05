@@ -22,7 +22,7 @@ from worlds.perception.viewpoint.base import (
 from worlds.perception.viewpoint.orthographic import OrthographicPicker
 
 _REGISTRY: dict[str, ViewpointPicker] = {
-    "citynav_native": OrthographicPicker(),
+    "ortho": OrthographicPicker(),
 }
 
 

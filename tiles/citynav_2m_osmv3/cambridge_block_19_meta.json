@@ -1,0 +1,183 @@
+{
+  "block": "cambridge_block_19",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 1200.0,
+    "y_min": 400.0,
+    "x_max": 1600.1,
+    "y_max": 800.1
+  },
+  "n_objects": 249,
+  "map_name": "cambridge_block_19",
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 110,
+    "unnamed_kept": 139,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 80,
+        "node": 75,
+        "way": 94
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 61,
+        "surface=asphalt": 60,
+        "lit=yes": 48,
+        "addr_street=Regent Street": 40,
+        "highway=service": 26,
+        "source_tag=bing": 25,
+        "highway=footway": 24,
+        "building=yes": 23,
+        "building_levels=3": 20,
+        "lit=no": 20,
+        "roof_levels=1": 20,
+        "oneway=yes": 18,
+        "addr_postcode=CB2 1DP": 16,
+        "sidewalk=both": 14,
+        "highway=cycleway": 13
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 1,
+      "named_priors_total": 110,
+      "named_priors_off_raster": 23,
+      "named_off_raster_frac": 0.209,
+      "named_off_raster": [
+        [
+          "Mill Road",
+          247.3
+        ],
+        [
+          "Downing College (University of Cambridge)",
+          109.5
+        ],
+        [
+          "East Road",
+          104.9
+        ],
+        [
+          "Emmanuel College (University of Cambridge)",
+          71.8
+        ],
+        [
+          "Gresham Road",
+          59.1
+        ],
+        [
+          "Warkworth Terrace",
+          43.8
+        ],
+        [
+          "Hughes Hall",
+          43.2
+        ],
+        [
+          "Hughes Hall",
+          43.2
+        ],
+        [
+          "Wollaston Road",
+          42.0
+        ],
+        [
+          "Mortimer Road (Gonville & Caius College)",
+          31.1
+        ],
+        [
+          "Parker's Piece - wildflower meadow",
+          27.0
+        ],
+        [
+          "Petersfield",
+          25.5
+        ],
+        [
+          "Parkside",
+          21.4
+        ],
+        [
+          "Fenner's Cricket Ground",
+          21.3
+        ],
+        [
+          "Gonville Place",
+          14.5
+        ],
+        [
+          "Master's Garden",
+          10.3
+        ],
+        [
+          "Camden House",
+          9.7
+        ],
+        [
+          "Barr Ellison Solicitors",
+          7.7
+        ],
+        [
+          "Mortimer Road",
+          3.6
+        ],
+        [
+          "Cobwebs, 4 Gresham Road (Gonville & Caius College)",
+          3.3
+        ],
+        [
+          "Park Terrace",
+          2.4
+        ],
+        [
+          "Fenners Building (Hughes Hall)",
+          2.0
+        ],
+        [
+          "7 & 8 Mortimer Road (Gonville & Caius College)",
+          0.1
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:33+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

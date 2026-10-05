@@ -7,13 +7,29 @@ reasoner, Examiner, and Judge all reach the model through this one call.
 The response is wrapped in light ``_Raw*`` objects so callers can use the
 familiar ``resp.choices[0].message.{content,reasoning,tool_calls}`` accessors
 without depending on the OpenAI SDK.
+
+Every call also leaves its exact I/O under the episode's workdir:
+``<workdir>/flight/llm/transcript.jsonl`` takes one ``request`` record before
+the POST and one ``response`` record after it, with the conversation stored
+once (per-thread message deltas, params deduplicated by sha, image parts as
+sha refs). The dashboard's reader composes the reviewer's transcript from
+that stream; ``SEARCH_COMPILE_WORKDIR`` names the workdir and nothing
+switches the recording off.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
+import json
 import logging
+import os
 import random
+import threading
 import time
+import uuid
+from pathlib import Path
 
 import httpx
 
@@ -24,14 +40,222 @@ class CallCancelled(Exception):
     """Raised when an in-flight call is cancelled by the caller."""
 
 
-# Caller-supplied attribution tags. They never go on the wire; we pop them off
-# the request kwargs so any call site can pass them harmlessly.
+# Caller-supplied attribution tags. They never go on the wire: the transport
+# pops them off the request kwargs and mirrors them into the flight log,
+# where they key each transcript thread (a reasoner by its index, the
+# grader, the judge, the compactor).
 _TRANSPORT_META_KEYS = (
     "transport_kind",
     "transport_subagent_id",
     "transport_clause_id",
     "transport_agent_idx",
 )
+
+
+# ---------------------------------------------------------------------------
+# Flight log
+# ---------------------------------------------------------------------------
+
+
+def _resolved_flight_log_dir() -> Path | None:
+    """Where this mission's flight log goes: ``<workdir>/flight/llm``.
+
+    Every chat-completions round-trip is mirrored into ``transcript.jsonl``
+    there, an append-only record stream that stores the conversation ONCE
+    (per-call message deltas + params dedup + image parts as sha refs)
+    instead of a full re-serialization per call. It is what the dashboard's
+    ``scan_llm_dir`` reads and the reviewer's transcript is composed from.
+
+    Recording is not optional and no environment variable turns it off. A
+    run that records nothing looks exactly like a run with nothing to say,
+    so the only thing configurable is WHERE a mission writes, and that has
+    one name already: ``SEARCH_COMPILE_WORKDIR``, which every runner that
+    flies an episode sets.
+
+    No workdir means no mission, a bare transport in a unit test rather
+    than a flight, so there is nothing to record and nowhere to put it. That
+    case says so at warning rather than passing silently, because "no
+    mission is running" and "a mission is running unrecorded" are the two
+    readings of an empty transcript and only one of them is fine.
+    """
+    workdir = os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
+    if not workdir:
+        global _WARNED_NO_WORKDIR
+        if not _WARNED_NO_WORKDIR:
+            _WARNED_NO_WORKDIR = True
+            log.warning(
+                "SEARCH_COMPILE_WORKDIR is unset: this process is making LLM "
+                "calls that NOTHING is recording. Expected for a unit test; "
+                "a flying mission sets it and gets flight/llm/transcript.jsonl."
+            )
+        return None
+    return Path(workdir).expanduser() / "flight" / "llm"
+
+
+# Said once per process. A per-call warning would bury the run's own log
+# under one line per turn, which is how a real warning stops being read.
+_WARNED_NO_WORKDIR = False
+
+# The transcript is a SINGLE-PROCESS append stream: the K reasoners run as
+# threads of the runner process, so one module lock serializes lines.
+# ponytail: a second process appending to the same file would interleave
+# records undetected; a multi-process runner needs a per-process file plus
+# a merge, not a bigger lock.
+_FLIGHT_LOCK = threading.Lock()
+# (flight_dir, transport quadruple) -> the previous request's scrubbed-message
+# digests, for write-time delta encoding. Keyed by dir so sequential episodes
+# in one process cannot cross-contaminate.
+_FLIGHT_THREAD_DIGESTS: dict[tuple, list[str]] = {}
+# flight_dir -> params shas already written to that transcript.
+_FLIGHT_PARAMS_SEEN: dict[str, set[str]] = {}
+
+
+def _scrub_image_parts(messages: list) -> list:
+    """Message list with every data-URL image part replaced by a sha ref.
+
+    ``{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,…"}}``
+    becomes ``{"type": "image_ref", "media_type", "sha256", "bytes"}``. The
+    sha is of the DECODED bytes, so a transcript image part names the exact
+    jpeg the Examiner was handed. Non-data URLs pass through. Never mutates
+    the input: the HTTP body sees the original."""
+    out: list = []
+    for msg in messages:
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, list):
+            out.append(msg)
+            continue
+        parts: list = []
+        changed = False
+        for part in content:
+            url = (
+                part.get("image_url", {}).get("url", "")
+                if isinstance(part, dict) and part.get("type") == "image_url"
+                else ""
+            )
+            if not (isinstance(url, str) and url.startswith("data:")):
+                parts.append(part)
+                continue
+            head, _, b64 = url.partition(",")
+            media_type = head[len("data:"):].split(";")[0] or "image/jpeg"
+            try:
+                raw = base64.b64decode(b64)
+            except (ValueError, binascii.Error):
+                raw = b64.encode("utf-8")  # undecodable: fingerprint as-is
+            parts.append({
+                "type": "image_ref",
+                "media_type": media_type,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "bytes": len(raw),
+            })
+            changed = True
+        out.append({**msg, "content": parts} if changed else msg)
+    return out
+
+
+def _append_flight_record(directory: Path, record: dict) -> None:
+    """Append one record line to ``<directory>/transcript.jsonl``.
+
+    Filesystem errors are logged at warning and swallowed: flight-log writes
+    must never fail an LLM call. The flush makes each line visible to the
+    dashboard's per-request reader immediately."""
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with (directory / "transcript.jsonl").open(
+            "a", encoding="utf-8"
+        ) as fh:
+            fh.write(json.dumps(record, default=str) + "\n")
+            fh.flush()
+    except OSError as exc:
+        log.warning("flight log write failed at %s: %s", directory, exc)
+
+
+def _flight_request_record(
+    directory: Path,
+    request_id: str,
+    body: dict,
+    transport_meta: dict | None,
+) -> None:
+    """Append the params (if new) + request records for one dispatch.
+
+    The flight log's "pending" pre-write: the dashboard sees the round the
+    moment the call fires, before the response lands. ``new_messages`` is
+    the delta against the same thread's previous call (write-time LCP over
+    scrubbed-message digests); the reader reconstructs the full request as
+    ``history[:n_prefix] + new_messages``, exactly. ``params`` (the body
+    minus messages and stream flags: tools, response_format, sampling) is
+    written once per distinct sha, which removes the other per-call
+    re-serialization."""
+    with _FLIGHT_LOCK:
+        try:
+            meta = {
+                "kind": str(transport_meta.get("transport_kind") or "")
+                if transport_meta else "",
+                "subagent_id": (transport_meta or {}).get(
+                    "transport_subagent_id"),
+                "clause_id": (transport_meta or {}).get("transport_clause_id"),
+                "agent_idx": (transport_meta or {}).get("transport_agent_idx"),
+            }
+            params = {
+                k: v for k, v in body.items()
+                if k not in ("messages", "stream", "stream_options")
+            }
+            params_sha = hashlib.sha256(
+                json.dumps(params, sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()[:16]
+            seen = _FLIGHT_PARAMS_SEEN.setdefault(str(directory), set())
+            if params_sha not in seen:
+                _append_flight_record(
+                    directory,
+                    {"kind": "params", "sha": params_sha, "params": params},
+                )
+                seen.add(params_sha)
+
+            scrubbed = _scrub_image_parts(body.get("messages") or [])
+            digests = [
+                hashlib.sha256(
+                    json.dumps(m, sort_keys=True, default=str).encode("utf-8")
+                ).hexdigest()[:16]
+                for m in scrubbed
+            ]
+            thread_key = (
+                str(directory), meta["kind"], meta["subagent_id"],
+                meta["clause_id"], meta["agent_idx"],
+            )
+            prev = _FLIGHT_THREAD_DIGESTS.get(thread_key) or []
+            n_prefix = 0
+            for a, b in zip(prev, digests):
+                if a != b:
+                    break
+                n_prefix += 1
+            _FLIGHT_THREAD_DIGESTS[thread_key] = digests
+            _append_flight_record(directory, {
+                "kind": "request",
+                "request_id": request_id,
+                "created_at": time.time(),
+                "transport": {k: v for k, v in meta.items() if v is not None},
+                "params_sha": params_sha,
+                "n_prefix": n_prefix,
+                "n_messages": len(scrubbed),
+                "new_messages": scrubbed[n_prefix:],
+            })
+        except Exception as exc:  # noqa: BLE001 — never fail the LLM call
+            log.warning("flight request record failed at %s: %s",
+                        directory, exc)
+
+
+def _flight_response_record(
+    directory: Path,
+    request_id: str,
+    response_json: dict,
+) -> None:
+    """Append the response record that closes one request_id."""
+    with _FLIGHT_LOCK:
+        _append_flight_record(directory, {
+            "kind": "response",
+            "request_id": request_id,
+            "ts": time.time(),
+            "response": response_json,
+        })
 
 
 class _RawFn:
@@ -74,12 +298,15 @@ class _RawChoice:
 
 
 class _RawUsage:
-    __slots__ = ("prompt_tokens", "completion_tokens", "total_tokens")
+    __slots__ = ("prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens")
 
     def __init__(self, d: dict):
         self.prompt_tokens = d.get("prompt_tokens", 0)
         self.completion_tokens = d.get("completion_tokens", 0)
         self.total_tokens = d.get("total_tokens", 0)
+        # The reasoning span's share of completion_tokens, where the serve
+        # reports it (sglang's inkling parser does); 0 elsewhere.
+        self.reasoning_tokens = d.get("reasoning_tokens", 0) or 0
 
 
 class _RawResponse:
@@ -102,6 +329,29 @@ def pick_vllm_endpoint(base_url: str) -> str:
     return random.choice(urls) if urls else base_url
 
 
+
+#: The per-call read timeout a reasoning call waits for its answer.
+REASONER_TIMEOUT_DEFAULT_S = 240.0
+
+
+def reasoner_timeout_s() -> float:
+    """Per-call transport timeout of the Reasoner and grader agents, from
+    ``SEARCH_REASONER_TIMEOUT_S``.
+
+    Unset or blank takes the default. A slower serve needs more: an effort
+    0.99 thinking request on an 8x L40S serve outruns 240 s, and the retry
+    that follows re-sends the call and resamples it. Anything set must be a
+    positive number; a malformed or zero value raises, because httpx reads
+    0 as "time out immediately", never "no limit".
+    """
+    raw = os.environ.get("SEARCH_REASONER_TIMEOUT_S", "").strip()
+    if not raw:
+        return REASONER_TIMEOUT_DEFAULT_S
+    value = float(raw)
+    if value <= 0:
+        raise ValueError(f"SEARCH_REASONER_TIMEOUT_S={raw!r} is not a positive number of seconds")
+    return value
+
 def _chat_completions_raw(
     base_url: str,
     api_key: str | None,
@@ -117,9 +367,12 @@ def _chat_completions_raw(
     immediately (a malformed request retrying would not fix), with a concise
     diagnostic logged. The long timeout only kills a truly hung call; the
     pipeline's stage deadlines are the real ceiling.
+
+    Under a workdir the call leaves its request record in the flight log
+    before the POST and its response record after; a call that fails stays
+    a pending round there, which is what it was.
     """
-    for k in _TRANSPORT_META_KEYS:
-        kwargs.pop(k, None)
+    transport_meta = {k: kwargs.pop(k, None) for k in _TRANSPORT_META_KEYS}
     kwargs.pop("cancel_event", None)
     body = {k: v for k, v in kwargs.items() if v is not None}
 
@@ -127,6 +380,11 @@ def _chat_completions_raw(
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
+
+    flight_dir = _resolved_flight_log_dir()
+    request_id = uuid.uuid4().hex
+    if flight_dir is not None:
+        _flight_request_record(flight_dir, request_id, body, transport_meta)
 
     last_exc: Exception | None = None
     for attempt in range(max_retries + 1):
@@ -142,7 +400,11 @@ def _chat_completions_raw(
                 time.sleep(backoff_s * (2**attempt))
                 continue
             r.raise_for_status()
-            return _RawResponse(r.json())
+            response_json = r.json()
+            if flight_dir is not None:
+                _flight_response_record(flight_dir, request_id, response_json)
+            _account_usage(response_json)
+            return _RawResponse(response_json)
         except (httpx.RequestError, httpx.HTTPStatusError) as e:
             last_exc = e
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500:
@@ -167,3 +429,37 @@ def _chat_completions_raw(
             time.sleep(backoff_s * (2**attempt))
     assert last_exc is not None
     raise last_exc
+
+
+# --- per-episode token accounting -------------------------------------------
+# Every request's ``usage`` is summed under the episode's workdir
+# (``SEARCH_COMPILE_WORKDIR``, set per episode by the runner) so a row can
+# carry what the episode spent. The paper's cost numbers came from a request
+# log the release tree does not keep; this is the one place every reasoner,
+# Examiner, Judge, and compaction call passes through.
+_USAGE_LOCK = threading.Lock()
+_USAGE: dict[str, dict[str, int]] = {}
+
+
+def _account_usage(body: object) -> None:
+    if not isinstance(body, dict):
+        return
+    u = body.get("usage")
+    if not isinstance(u, dict) or not u:
+        return
+    key = os.environ.get("SEARCH_COMPILE_WORKDIR") or ""
+    with _USAGE_LOCK:
+        d = _USAGE.setdefault(key, {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0})
+        d["requests"] += 1
+        d["prompt_tokens"] += int(u.get("prompt_tokens") or 0)
+        d["completion_tokens"] += int(u.get("completion_tokens") or 0)
+
+
+def episode_usage(workdir: str | None = None, *, clear: bool = False) -> dict[str, int]:
+    """The tokens spent under ``workdir`` so far (defaults to the current one)."""
+    key = workdir if workdir is not None else (os.environ.get("SEARCH_COMPILE_WORKDIR") or "")
+    with _USAGE_LOCK:
+        d = dict(_USAGE.get(key) or {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0})
+        if clear:
+            _USAGE.pop(key, None)
+    return d

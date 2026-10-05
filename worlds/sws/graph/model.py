@@ -12,6 +12,8 @@ Core types:
 from __future__ import annotations
 
 import math
+
+from worlds.sws.spatial import row_sign
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -122,21 +124,18 @@ class MapObject:
     # string-match its instruction back to the matching catalogue entry and
     # recover ground-truth target id without ever looking at the world. The
     # CityNav benchmark protocol provides only the single per-episode
-    # instruction (see worlds/bench/bake_citynav_features.py:145 for
-    # the bake-side rule and worlds/search/llm/tools.py
-    # for the tool-surface wall in search_features and get_feature_context).
+    # instruction. The bake strips the field before it can reach the model
+    # (worlds/bench/bake_osm_tiles.py), and worlds/search/llm/tools.py holds
+    # the tool-surface wall in search_features and get_feature_context.
     # New tools, new dashboards, and new evaluators all inherit this
     # constraint: if a feature dict is going to an LLM, descriptions stays
     # behind. The field stays on MapObject so non-LLM consumers (audit,
     # ground-truth scoring, dataset analysis) can still read it.
     descriptions: list[str] = field(default_factory=list)
     provenance: str = "prebaked"  # "prebaked" (OSM / CityRefer) | "detected"
-    # Prebake feature id this detection corresponds to (class-compatible
-    # prebake whose footprint overlaps the detection mask above threshold
-    # at first insertion). Informational only: the prebake node is never
-    # mutated, so this link is what downstream audit tools use to tell
-    # "new detection" from "detection that confirms the map".
-    matched_prebake_id: str | None = None
+    # In-view mask pixels behind the colour read stored on the node; a read
+    # from a frame where the object subtended more pixels replaces it.
+    best_view_px: int = 0
     first_seen_t: float | None = None  # wall-clock of first observation
     last_seen_t: float | None = None
     observation_count: int = 0
@@ -362,7 +361,7 @@ class ObjectGraph:
             d_m = ((dr * dr + dc * dc) ** 0.5) * cell
             if d_m > max_m:
                 continue
-            angle_rad = math.atan2(-dr, dc)
+            angle_rad = math.atan2(-row_sign() * dr, dc)
             bearing = (90.0 - math.degrees(angle_rad)) % 360.0
             entry: dict = {
                 "neighbor_id": nfid,

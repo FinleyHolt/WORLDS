@@ -1,0 +1,139 @@
+{
+  "block": "birmingham_block_4",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 400.0,
+    "y_min": 400.0,
+    "x_max": 800.0,
+    "y_max": 800.0
+  },
+  "map_name": "birmingham_block_4",
+  "n_objects": 234,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 93,
+    "unnamed_kept": 141,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 51,
+        "node": 78,
+        "way": 105
+      },
+      "top_tags": {
+        "surface=asphalt": 59,
+        "oneway=yes": 44,
+        "lit=yes": 39,
+        "lanes=2": 31,
+        "maxspeed=30 mph": 31,
+        "maintenance=gritting": 30,
+        "addr_city=Birmingham": 29,
+        "gritting=priority_1": 25,
+        "highway=footway": 21,
+        "ref=A34": 19,
+        "bus=yes": 18,
+        "highway=trunk": 18,
+        "source_maxspeed=survey": 18,
+        "building=yes": 16,
+        "public_transport=platform": 16
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 0,
+      "named_priors_total": 93,
+      "named_priors_off_raster": 12,
+      "named_off_raster_frac": 0.129,
+      "named_off_raster": [
+        [
+          "Proof House Junction and Bushbury Junction Line",
+          296.2
+        ],
+        [
+          "Proof House Junction and Bushbury Junction Line",
+          294.7
+        ],
+        [
+          "Wellington Road",
+          129.6
+        ],
+        [
+          "Birchfield Road",
+          98.4
+        ],
+        [
+          "One Stop",
+          49.8
+        ],
+        [
+          "Birchfield Road",
+          43.7
+        ],
+        [
+          "Walsall Road",
+          24.3
+        ],
+        [
+          "Chesterwood Gardens",
+          21.6
+        ],
+        [
+          "Asda",
+          20.4
+        ],
+        [
+          "Leslie Road",
+          19.6
+        ],
+        [
+          "Sports Direct",
+          17.5
+        ],
+        [
+          "Chesterwood Gardens",
+          7.1
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "birmingham_osm_local.geojson",
+    "osm_cache_sha256": "8668258ca545ef6035eb555874d02b197b4ee098ff012ab73e34e2f322e26083",
+    "fetched_at_utc": null,
+    "records": 3599,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "birmingham_georef.json",
+      "report_file": "birmingham_georef_report.json",
+      "passed": true,
+      "rotation_deg": 0.05124799318987881,
+      "scale": 1.000059388095343,
+      "acceptance_fraction_5m": 0.84,
+      "loo_residual_m": {
+        "median": 0.8898437697463035,
+        "p90": 1.6576350970732556,
+        "max": 2.1259352790762285
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:04+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

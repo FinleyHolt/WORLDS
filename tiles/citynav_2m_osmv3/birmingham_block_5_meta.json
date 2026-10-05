@@ -1,0 +1,139 @@
+{
+  "block": "birmingham_block_5",
+  "grid_shape": [
+    200,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 400.0,
+    "y_min": 800.0,
+    "x_max": 800.0,
+    "y_max": 1200.0
+  },
+  "map_name": "birmingham_block_5",
+  "n_objects": 190,
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 55,
+    "unnamed_kept": 135,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 75,
+        "node": 22,
+        "way": 93
+      },
+      "top_tags": {
+        "surface=asphalt": 56,
+        "building=residential": 42,
+        "oneway=yes": 41,
+        "source_tag=observation & OS OpenData StreetView": 41,
+        "highway=service": 32,
+        "addr_city=Birmingham": 25,
+        "building_levels=2": 25,
+        "roof_levels=1": 24,
+        "maxspeed=30 mph": 22,
+        "maintenance=gritting": 21,
+        "lanes=2": 18,
+        "lit=yes": 16,
+        "addr_street=Cliveden Avenue": 15,
+        "addr_street=Teddington Grove": 15,
+        "highway=trunk": 15
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 2,
+      "named_priors_total": 55,
+      "named_priors_off_raster": 12,
+      "named_off_raster_frac": 0.218,
+      "named_off_raster": [
+        [
+          "River Tame",
+          484.7
+        ],
+        [
+          "Walsall Road",
+          184.7
+        ],
+        [
+          "River Tame",
+          117.1
+        ],
+        [
+          "Cliveden Avenue",
+          72.0
+        ],
+        [
+          "Teddington Grove",
+          67.5
+        ],
+        [
+          "One Stop",
+          64.3
+        ],
+        [
+          "Walsall Road",
+          30.0
+        ],
+        [
+          "Walsall Road",
+          24.7
+        ],
+        [
+          "Regina Drive",
+          12.4
+        ],
+        [
+          "Aldridge Road",
+          10.0
+        ],
+        [
+          "Walsall Road",
+          6.8
+        ],
+        [
+          "Aldridge Road",
+          0.1
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "birmingham_osm_local.geojson",
+    "osm_cache_sha256": "8668258ca545ef6035eb555874d02b197b4ee098ff012ab73e34e2f322e26083",
+    "fetched_at_utc": null,
+    "records": 3599,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "birmingham_georef.json",
+      "report_file": "birmingham_georef_report.json",
+      "passed": true,
+      "rotation_deg": 0.05124799318987881,
+      "scale": 1.000059388095343,
+      "acceptance_fraction_5m": 0.84,
+      "loo_residual_m": {
+        "median": 0.8898437697463035,
+        "p90": 1.6576350970732556,
+        "max": 2.1259352790762285
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:05+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}

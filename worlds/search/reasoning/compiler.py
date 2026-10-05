@@ -577,10 +577,9 @@ def _ingest_union_into_shared_graph(
 
     1. **Parallel projection.** One thread per concept calls
        :func:`_project_concept_detections`, which projects each SAM
-       detection's pixel mask to the belief grid and resolves the
-       static-prebake IoU match. Reads only the SAM detections, the
-       duck-typed ``view`` projectors, and the prebake-provenance nodes
-       of the world-state graph; does not mutate the graph. Because this
+       detection's pixel mask to the belief grid. Reads only the SAM
+       detections and the duck-typed ``view`` projectors; does not
+       mutate the graph. Because this
        hot loop (~70ms/detection of pure compute) only reads, it needs no
        lock and runs one thread per concept.
     2. **Serial fold.** A single thread iterates concepts in deterministic
@@ -634,7 +633,6 @@ def _ingest_union_into_shared_graph(
             res = _project_concept_detections(
                 satellite_view,
                 cell_size_m=cell_size_m_f,
-                prebake_graph=ctx.graph,
                 concept=concept,
                 detections=detections,
             )
@@ -1037,7 +1035,7 @@ def _empty_result(
 
     ``error_kind`` is a stable machine-readable tag (e.g.
     ``"no_instruction"``, ``"no_resolvable_observation"``) downstream
-    consumers (predictions.jsonl, SPA, runtime gate) can branch on
+    consumers (the episode row, the runtime gate) can branch on
     without parsing ``error``'s free text. ``reason`` is an optional
     short structured tail (e.g. ``"5/5 reasoners broken"``) that
     augments the warn log.
@@ -2512,7 +2510,7 @@ class WorldsCompiler:
                 },
             )
             # Mirror the empty-tour signal onto the result dict as
-            # ``error_kind`` / ``reason`` so downstream (predictions.jsonl,
+            # ``error_kind`` / ``reason`` so downstream (the episode row,
             # SPA) can branch on a stable tag. Deliberately do NOT set
             # ``error``: that key gates ``search_loop.py``'s ``last_intel_text``
             # update, so setting it on the

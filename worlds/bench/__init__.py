@@ -6,5 +6,4 @@ engine it drives (compile the referring expression, sweep the tour, replay a
 compliant flight). Open those two first, then ``eval.py`` (NE / SR / OSR +
 Anderson SPL under ``spl_pos``, plus the car-vs-building referent-subset
 ablation) and ``flight_model.py`` (the 6-action ``DiscreteFlightSimulator``).
-This is the harness that produces the 45.28% SR.
 """

@@ -846,9 +846,6 @@ def _commit_record_evidence_repair(
 
 from worlds.search._stage import stage as net_meter_stage
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext, dispatch_tool
-from worlds.search.reasoning.validators import (
-    snap_target_to_prebake as _snap_target_to_prebake,
-)
 from worlds.search.reasoning.stage_prompts import (
     DONE_QUERYING_TOOL,
     RECORD_EVIDENCE_TOOL,
@@ -1344,6 +1341,59 @@ class _DispatchTarget(Protocol):
         ...
 
 
+
+_TOOL_PARAMS: dict[str, dict] = {
+    t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {}
+    for t in OPENAI_GRAPH_TOOLS
+    if isinstance(t, dict) and t.get("function")
+}
+
+
+def _coerce_tool_args(name: str, args: object) -> dict:
+    """Bend a tool call's arguments to the schema's declared types.
+
+    ``tool_choice="auto"`` engages no grammar, so a model may send
+    ``include_relations: true`` where the contract says a list of relation
+    names, or ``"50"`` where it says a number. Inkling did the first on 4 of
+    24 episodes and every such call raised inside the recorder, which cost
+    the whole Reasoner its stages 2/3. The schema says what was meant: a
+    bare ``true`` on an enum-typed array means every member, ``false`` or
+    ``null`` means none, a scalar means a one-item list, and a numeric
+    string means its number. Anything the schema does not describe passes
+    through untouched, and so does an argument that already fits.
+    """
+    if not isinstance(args, dict):
+        return {}
+    props = _TOOL_PARAMS.get(name) or {}
+    out = dict(args)
+    for key, spec in props.items():
+        if key not in out or not isinstance(spec, dict):
+            continue
+        v = out[key]
+        t = spec.get("type")
+        if t == "array":
+            if isinstance(v, bool):
+                enum = (spec.get("items") or {}).get("enum") if isinstance(spec.get("items"), dict) else None
+                out[key] = list(enum) if (v and enum) else []
+            elif v is None:
+                out[key] = []
+            elif isinstance(v, (str, int, float)):
+                out[key] = [v]
+            elif isinstance(v, dict):
+                out[key] = list(v.values())
+        elif t == "boolean" and isinstance(v, str):
+            low = v.strip().lower()
+            if low in ("true", "yes", "1"):
+                out[key] = True
+            elif low in ("false", "no", "0", ""):
+                out[key] = False
+        elif t in ("number", "integer") and isinstance(v, str):
+            try:
+                out[key] = int(v) if t == "integer" else float(v)
+            except ValueError:
+                pass
+    return out
+
 def _dispatch_reasoner_tool_calls(
     reasoner: _DispatchTarget,
     tool_calls: list[dict],
@@ -1398,6 +1448,7 @@ def _dispatch_reasoner_tool_calls(
             args = json.loads(fn.get("arguments") or "{}")
         except json.JSONDecodeError:
             args = {}
+        args = _coerce_tool_args(name, args)
         is_terminal = bool(name) and name in terminal_tool_names
 
         cached: str | None = None
@@ -2089,29 +2140,6 @@ def run_stages_2_3(
         # examiner, dashboard, SPA) expect.
         receipt_payload = combine_split_bindings(receipt_payload)
 
-        # Prebake snap: when the reasoner binds the target to a SAM
-        # detection that the runtime graph already linked to a
-        # prebake building (CityRefer/OSM ground-truth footprint),
-        # swap the target's feature_id to the prebake. Uses
-        # ``MapObject.matched_prebake_id`` computed at Stage 1.5
-        # ingest; no IoU recompute needed.
-        target_noun = str(stage1.plan.get("target_noun") or "").strip() or None
-        feature_index_for_snap: dict = getattr(ctx, "_feature_index", {}) or {}
-        receipt_payload, snap_notes = _snap_target_to_prebake(
-            receipt_payload,
-            feature_index_for_snap,
-            target_noun=target_noun,
-            rid_tag=rid_tag,
-        )
-        if snap_notes:
-            transcript.append(
-                {
-                    "stage": "tools",
-                    "kind": "prebake_snap",
-                    "notes": snap_notes,
-                }
-            )
-
         # Back-fill ``evidence_kind`` for any binding the reasoner committed
         # without it. The schema makes the field optional, so a binding
         # can arrive without one;
@@ -2654,10 +2682,10 @@ def advance_reasoner_one_round(
                 if leader is None:
                     log.warning(
                         "%s record_evidence demoted: reason=leader_invalid "
-                        "| drops=%s grounded_set=%s",
+                        "| drops=%s grounded_set=%d fids",
                         rid_tag,
                         drops,
-                        grounded_summary,
+                        len(grounded_summary),
                     )
                     rejected_leader_fid = ""
                     for d in drops:
@@ -2706,10 +2734,10 @@ def advance_reasoner_one_round(
 
                 if drops:
                     log.info(
-                        "%s record_evidence alternative drops: %s | grounded_set=%s",
+                        "%s record_evidence alternative drops: %s | grounded_set=%d fids",
                         rid_tag,
                         drops,
-                        grounded_summary,
+                        len(grounded_summary),
                     )
 
                 if transcript is not None:

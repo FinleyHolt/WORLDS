@@ -1,0 +1,127 @@
+{
+  "block": "cambridge_block_17",
+  "grid_shape": [
+    68,
+    200
+  ],
+  "cell_size_m": 2.0,
+  "bounds": {
+    "x_min": 800.0,
+    "y_min": 2000.0,
+    "x_max": 1200.1,
+    "y_max": 2137.0
+  },
+  "n_objects": 202,
+  "map_name": "cambridge_block_17",
+  "source": "osm_only",
+  "bake": {
+    "mode": "osm_blocks",
+    "excluded": [
+      "CityRefer objects",
+      "target IDs",
+      "target positions",
+      "descriptions",
+      "SAM outputs",
+      "satellite segmentation",
+      "vehicle and bike object priors"
+    ]
+  },
+  "bounds_source": "block raster",
+  "coverage_source": "ortho alpha",
+  "osm_only": true,
+  "bake_counts": {
+    "named_kept": 55,
+    "unnamed_kept": 147,
+    "kind_census": {
+      "mask_kinds": {
+        "area": 66,
+        "node": 56,
+        "way": 80
+      },
+      "top_tags": {
+        "addr_city=Cambridge": 62,
+        "surface=asphalt": 58,
+        "lit=yes": 44,
+        "source_tag=survey": 30,
+        "oneway=yes": 27,
+        "maxspeed=30 mph": 24,
+        "addr_street=Milton Road": 23,
+        "highway=primary": 22,
+        "highway=service": 20,
+        "building=house": 19,
+        "highway=cycleway": 19,
+        "ref=A1134": 18,
+        "building=yes": 17,
+        "highway=crossing": 15,
+        "addr_street=Chesterton Road": 14
+      }
+    },
+    "raster_coverage": {
+      "off_coverage_dropped": 45,
+      "named_priors_total": 55,
+      "named_priors_off_raster": 9,
+      "named_off_raster_frac": 0.164,
+      "named_off_raster": [
+        [
+          "Grasmere Gardens",
+          53.1
+        ],
+        [
+          "Victoria Road",
+          50.7
+        ],
+        [
+          "Green's Road",
+          46.0
+        ],
+        [
+          "Victoria Homes",
+          20.1
+        ],
+        [
+          "Chesterton Road",
+          12.7
+        ],
+        [
+          "Croftholme Lane",
+          8.3
+        ],
+        [
+          "Albert Street",
+          3.0
+        ],
+        [
+          "House of Beauty",
+          2.0
+        ],
+        [
+          "Milton Road",
+          2.0
+        ]
+      ]
+    }
+  },
+  "provenance": {
+    "prior": "osm",
+    "osm_cache": "cambridge_osm_local.geojson",
+    "osm_cache_sha256": "5bb99d7dc173b8288f998d4bf71aa81cda5472bec72f7f75ecf4a51efbc5cdb4",
+    "fetched_at_utc": null,
+    "records": 17745,
+    "kind_counts": null,
+    "georef": {
+      "georef_file": "cambridge_georef.json",
+      "report_file": "cambridge_georef_report.json",
+      "passed": true,
+      "rotation_deg": -0.023332725360961773,
+      "scale": 1.0002997860622855,
+      "acceptance_fraction_5m": 0.8350515463917526,
+      "loo_residual_m": {
+        "median": 1.1174384588008541,
+        "p90": 1.8513545435136274,
+        "max": 2.019767948352382
+      }
+    },
+    "baked_at_utc": "2026-08-17T16:43:32+00:00",
+    "bake_git_sha": "552b2491"
+  }
+}
