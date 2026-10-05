@@ -1398,9 +1398,8 @@ _OBSERVATION_SCHEMA: dict = {
         "intel_target": {
             "type": "string",
             "description": (
-                "Short label naming this target for the dashboard "
-                "('building', 'Willmore Road', 'light blue car'). "
-                "Drives marker colour-coding."
+                "Short label naming this target "
+                "('building', 'Willmore Road', 'light blue car')."
             ),
         },
     },
@@ -1759,8 +1758,7 @@ RECORD_EVIDENCE_TOOL: dict = {
                         "2-3 sentences summarising why your current "
                         "ranking is what it is — what evidence moved "
                         "the leader, what evidence rules out the "
-                        "alternatives. Surfaces in the SPA / "
-                        "post-mortem and feeds the end-of-tour "
+                        "alternatives. Feeds the end-of-tour "
                         "cross-reasoner judge's prompt."
                     ),
                 },
@@ -2025,8 +2023,8 @@ tour synthesizer reads those leaf specs to pick a drone pose. The
 observation's ``view_intent`` / ``view_face`` / ``view_from_fid``
 fields are a stop-level summary (the consensus across the leaves
 grouped here) and are NOT read by the pose resolver in this
-release. Compose them as a faithful summary so the dashboard
-displays them correctly; the leaves drive pose.
+release. Compose them as a faithful summary of the leaves; the
+leaves drive pose.
 
 For each observation write a bullet of this exact shape (every
 label present, even when its value is ``null`` or empty):

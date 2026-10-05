@@ -94,7 +94,7 @@ Cross-stop memory rules (read the "MEMORY" block carefully):
 
   - When the memory confirms a predicate against this same fid, you
     can re-credit it without re-querying. Mention the memory hit in
-    your reasoning so the dashboard can trace the chain.
+    your reasoning so the chain of evidence stays traceable.
   - When the memory shows the predicate was refuted at another
     candidate, that does NOT carry over — predicates are per-
     candidate, not per-episode.

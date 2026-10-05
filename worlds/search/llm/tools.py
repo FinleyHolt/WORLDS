@@ -3308,7 +3308,7 @@ _TOOL_SCHEMA_HINTS: dict[str, str] = {
     ),
     "search_features": (
         "list[{id, category, cell_count, provenance_state, name?, geo?, "
-        "source_tier?, object_type?, sam_label?}] or, when empty, "
+        "source_tier?, sam_label?}] or, when empty, "
         "[{note, query, tokens_matching_nothing, hint}]"
     ),
 }

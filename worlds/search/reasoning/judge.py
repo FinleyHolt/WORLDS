@@ -366,8 +366,8 @@ Decision rule:
     scene-scout prose already covers it) OR request_second_pass
     with viewpoints on the neighbour.
   - Trust the disagreement table. If h0 says "strongly_supports red
-    walls on cityref_A" and h1 says "weakly_contradicts red walls on
-    cityref_A", the evidence is contested. Read both evidence
+    walls on buildings_12" and h1 says "weakly_contradicts red walls on
+    buildings_12", the evidence is contested. Read both evidence
     sentences and the MLLM subagent's per-leaf answer on the same
     pair; the side aligned with the subagent's prose wins.
   - If one fid wins rank-0 across most reasoners AND no contested
