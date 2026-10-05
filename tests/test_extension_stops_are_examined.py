@@ -7,6 +7,11 @@ per-Reasoner idempotency guard (keyed by stop id) never mistakes a second
 pass over one object for the first. The tour here asks ``buildings_7`` one
 question at its first stop; the Judge asks to see ``buildings_7`` again,
 twice, then commits. Vacuity floor: the sweep preps four stops.
+
+An appended stop names no altitude, so the sweep renders it at the held
+pose. The Examiner's prep and the scored replay read the stop's pose too,
+and they must read the pose the frame was rendered from, not the config's
+cruise and a north heading.
 """
 
 from __future__ import annotations
@@ -106,3 +111,11 @@ def test_an_appended_stop_carries_its_objects_questions_and_its_own_id(tmp_path,
         assert prep["observations"][0]["target_fid"] == "buildings_7"
     # Each pass reaches the Reasoner: no stop is mistaken for an earlier one.
     assert loop.rounds == ids
+
+
+def test_every_stop_is_prepped_and_replayed_at_the_pose_it_was_rendered_from(tmp_path, monkeypatch):
+    loop, tour = _sweep(tmp_path, monkeypatch)
+    assert [(p["alt_m"], p["heading_deg"]) for p in loop.preps] == loop.rendered
+    assert [vp.altitude_m for vp in tour.viewpoints] == [alt for alt, _ in loop.rendered]
+    # The appended stops hold the last stop's pose, not the 125 m cruise.
+    assert loop.rendered[2:] == [(88.0, 45.0), (88.0, 45.0)]

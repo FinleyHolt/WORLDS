@@ -875,6 +875,12 @@ def _compliant_parallel_sweep(
                 if vp.heading_deg is not None
                 else float(state.heading_deg)
             )
+            # The stop keeps the pose its frame is rendered from, so the
+            # Examiner's prep and the replay read that pose, a Judge's
+            # appended stop (which names none) included.
+            feature_tour.viewpoints[cursor] = dataclasses.replace(
+                vp, altitude_m=new_alt, heading_deg=new_heading
+            )
             # The sweep records no trajectory: _synthesize_compliant_trajectory
             # rebuilds visited_xy from a deterministic discrete-action replay
             # after the sweep.
@@ -1094,16 +1100,8 @@ def _compliant_parallel_sweep(
                     prep = search_loop.advance_at_stop_prep(
                         stop_id=str(vp_l.fid),
                         pose_xy=(float(vp_l.xy[0]), float(vp_l.xy[1])),
-                        alt_m=(
-                            float(vp_l.altitude_m)
-                            if vp_l.altitude_m is not None
-                            else float(cfg.altitude_m)
-                        ),
-                        heading_deg=(
-                            float(vp_l.heading_deg)
-                            if vp_l.heading_deg is not None
-                            else 0.0
-                        ),
+                        alt_m=float(vp_l.altitude_m),
+                        heading_deg=float(vp_l.heading_deg),
                         observations=list(vp_l.observations),
                         step_idx=int(c),
                         frame_idx=frame_of_cursor[int(c)],

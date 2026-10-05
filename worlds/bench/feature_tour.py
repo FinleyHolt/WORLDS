@@ -29,12 +29,12 @@ class TourViewpoint:
     xy: tuple[float, float]
     prob: float
     # Per-stop geometric altitude (m AGL) baked by the tour synth.
-    # ``None`` falls back to ``cfg.altitude_m`` at flight time; a finite
-    # value is teleported / snapped directly so each stop honours the
-    # synth's FOV-fit pick (top_down) or pitch-band-centred pick (side).
+    # ``None`` (a Judge's appended stop) holds the altitude the vehicle is
+    # at when the stop is rendered; the sweep writes the rendered pose back,
+    # so the Examiner's prep and the replay read the pose the frame came from.
     altitude_m: float | None = None
-    # Per-stop drone heading (deg) the synth picked. ``None`` falls back
-    # to the transit-bearing heading.
+    # Per-stop drone heading (deg) the synth picked. ``None`` holds the
+    # vehicle's heading, as the altitude does.
     heading_deg: float | None = None
     # What the stop asks, in tour.json's observation shape: each names the
     # object to look at and the ids of the leaf questions the Examiner
