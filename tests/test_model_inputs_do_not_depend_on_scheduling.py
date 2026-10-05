@@ -54,7 +54,6 @@ def test_a_stop_round_reads_the_sweep_as_its_prep_left_it(monkeypatch):
     loop = SearchLoop(
         SearchLoopConfig(examiner_enabled=False), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
         base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model="m"),
-        observation_backend="ortho",
     )
     loop.start(prebake_graph=graph, runtime_graph=graph)
     loop.state.reasoners = {0: Reasoner(vllm_url="", model="m")}

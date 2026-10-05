@@ -32,12 +32,20 @@ H = ALT - GROUND
 @pytest.mark.parametrize("yaw", [0.0, 45.0, 210.0])
 def test_square_sensor_is_the_view_square(yaw):
     pose = (1204.0, 395.0)
+    half = H * math.tan(math.radians(SQUARE.intrinsics.hfov_deg) / 2)
+    got = frame_corners_xy(pose, half_across_m=half, half_along_m=half, yaw_deg=yaw)
+    for g, exp in zip(got, view_square_corners_xy(pose, H, yaw)):
+        assert np.allclose(g, exp, atol=1e-9)
+
+
+def test_a_square_frame_facing_north_is_the_view_square():
+    pose = (1204.0, 395.0)
     frame = np.zeros((1008, 1008, 3), dtype=np.uint8)
     obs = live_observation(
-        frame, pose_xy=pose, altitude_m=ALT, yaw_deg=yaw, sensor=SQUARE,
+        frame, pose_xy=pose, altitude_m=ALT, yaw_deg=0.0, sensor=SQUARE,
         ground_z_m=GROUND, tile=TileFrame(0.0, 0.0, 2.0, (584, 781)),
     )
-    want = view_square_corners_xy(pose, H, yaw)
+    want = view_square_corners_xy(pose, H, 0.0)
     assert len(obs.ortho_view_corners_xy) == 4
     for got, exp in zip(obs.ortho_view_corners_xy, want):
         assert np.allclose(got, exp, atol=1e-9)
@@ -104,15 +112,22 @@ def test_below_the_floor_refuses():
 @pytest.mark.parametrize("yaw", [90.0, 37.0, 250.0])
 def test_north_up_turns_the_frame_and_keeps_every_pixel_on_its_ground(yaw):
     """A mask drawn on the frame lands on the same tile cells whether the frame
-    is read at the vehicle's heading or turned north-up first."""
+    is read at the vehicle's heading (through its own corners) or turned
+    north-up, as every frame is."""
     pose = (400.0, 300.0)
     tile = TileFrame(0.0, 0.0, 2.0, (584, 781))
     frame = np.zeros((768, 1024, 3), dtype=np.uint8)
     frame[100:200, 100:300] = 200  # a bright block, front-left of the vehicle
+    at_heading = frame_corners_xy(
+        pose,
+        half_across_m=H * math.tan(math.radians(ARCHER.intrinsics.hfov_deg) / 2),
+        half_along_m=H * math.tan(math.radians(ARCHER.intrinsics.vfov_deg) / 2),
+        yaw_deg=yaw,
+    )
     heading = live_observation(frame, pose_xy=pose, altitude_m=ALT, yaw_deg=yaw, sensor=ARCHER,
-                               ground_z_m=GROUND, tile=tile)
+                               ground_z_m=GROUND, tile=tile, corners_xy=at_heading)
     north = live_observation(frame, pose_xy=pose, altitude_m=ALT, yaw_deg=yaw, sensor=ARCHER,
-                             ground_z_m=GROUND, tile=tile, north_up=True)
+                             ground_z_m=GROUND, tile=tile)
     assert north.yaw_deg == 0.0 and north.rgb.shape != heading.rgb.shape or yaw % 180 == 0
     fl, fr, br, bl = north.ortho_view_corners_xy
     assert fl[0] < fr[0] and fl[1] > bl[1] and fl[0] == bl[0] and fl[1] == fr[1]
@@ -141,7 +156,7 @@ def test_given_corners_are_taken_as_the_frame_footprint():
     frame = np.zeros((600, 600, 3), dtype=np.uint8)
     corners = [(340.0, 360.0), (460.0, 360.0), (460.0, 240.0), (340.0, 240.0)]
     obs = live_observation(frame, pose_xy=pose, altitude_m=ALT, yaw_deg=111.0, sensor=ARCHER,
-                           ground_z_m=GROUND, tile=tile, north_up=True, corners_xy=corners)
+                           ground_z_m=GROUND, tile=tile, corners_xy=corners)
     assert obs.ortho_view_corners_xy == tuple(corners) and obs.rgb.shape == (600, 600, 3)
     assert obs.fov_m == pytest.approx(120.0) and obs.yaw_deg == 111.0
     mask = np.zeros((600, 600), dtype=bool)
@@ -160,13 +175,13 @@ def test_a_small_frame_is_upscaled_to_the_ortho_regime():
     tile = TileFrame(x_min=0.0, y_min=0.0, cell_size_m=2.0, grid_shape=(600, 800))
     small = np.zeros((768, 1024, 3), dtype=np.uint8)
     obs = live_observation(small, pose_xy=(400.0, 300.0), altitude_m=86.0, yaw_deg=0.0, sensor=sensor,
-                           ground_z_m=16.0, tile=tile, north_up=True, upscale_px=2016)
+                           ground_z_m=16.0, tile=tile, upscale_px=2016)
     assert obs.rgb.shape[:2] == (1536, 2048) and obs.depth.shape == obs.rgb.shape[:2]
     plain = live_observation(small, pose_xy=(400.0, 300.0), altitude_m=86.0, yaw_deg=0.0, sensor=sensor,
-                             ground_z_m=16.0, tile=tile, north_up=True)
+                             ground_z_m=16.0, tile=tile)
     assert plain.rgb.shape[:2] == (768, 1024)
     assert np.allclose(np.asarray(obs.ortho_view_corners_xy), np.asarray(plain.ortho_view_corners_xy))
     big = np.zeros((1536, 2048, 3), dtype=np.uint8)
     same = live_observation(big, pose_xy=(400.0, 300.0), altitude_m=86.0, yaw_deg=0.0, sensor=sensor,
-                            ground_z_m=16.0, tile=tile, north_up=True, upscale_px=2016)
+                            ground_z_m=16.0, tile=tile, upscale_px=2016)
     assert same.rgb.shape[:2] == (1536, 2048)

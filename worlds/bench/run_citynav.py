@@ -36,7 +36,7 @@ import dataclasses
 from dataclasses import dataclass, field
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 
@@ -45,7 +45,6 @@ from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
 from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
 from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, REPO_ROOT, tile_stem
 from worlds.bench.feature_tour import FeatureTour, TourViewpoint
-from worlds.perception.detection import PerceptionAdapter
 from worlds.perception.observation import crop_observation
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.ortho.detection_stamping import (
@@ -115,14 +114,10 @@ _REQUIRED = _Required()
 
 @dataclass
 class RunConfig:
-    # "sam" is the sensor; "none" flies blind.
-    perception: str = "none"  # "none" | "sam"
     # The method that fills the seam between "episode loaded" and "stops
     # flown, target committed" (worlds/README.md §7). "worlds" is the paper's
     # engine; a baseline name routes the episode to ``baselines/<name>``.
     policy: str = "worlds"
-    # "tour" | "static". YAML-authoritative (see _REQUIRED).
-    planner: str = _REQUIRED  # type: ignore[assignment]
     # Step budget per episode. Under the strict CityNav action space
     # (5m forward / 30deg turn / 2m altitude) an episode needs many
     # discrete steps to walk to several tour stops and descend. The
@@ -153,25 +148,9 @@ class RunConfig:
     # ``SEARCH_SAMPLING_REASONING_EFFORT``, which a shell setting overrides.
     reasoning_effort: str | float = _REQUIRED  # type: ignore[assignment]
     cell_size_m: float = 2.0
-    # Which tile bundle to load. YAML-authoritative (see _REQUIRED).
-    # ``per_block`` (the only scope this release ships) loads
-    # ``<TILES_DIR>/<city>_block_<N>_*.{npz,json}``
-    # for the episode's own block; ``<category>_<i>`` ids
-    # (``roads_3``), ~250 nodes for a typical block.
-    tile_scope: Literal["per_block"] = _REQUIRED  # type: ignore[assignment]
     success_radius_m: float = 20.0
-    # Observation backend. "ortho" crops the hole-free 2 D ortho over
-    # upstream's own view square (orthographic, yaw-rotated,
-    # altitude-dependent; side = 2*(altitude - GROUND_LEVEL[map])) at the
-    # ortho's native 0.1 m/px, from the rgbd rasters. The view-square
-    # geometry is upstream's, so the eval math, the action budget and the
-    # 100-150 m start band stay paper-comparable; only the pixels change.
-    # The only backend this build ships (the validator rejects any other
-    # value). YAML-authoritative (see _REQUIRED_SETUP_FIELDS).
-    observation_backend: str = _REQUIRED  # type: ignore[assignment]
     # Upstream start-altitude band [lo, hi] (paper SS3.2: random 100-150 m).
-    # Sampled per episode deterministically (seeded by episode_id) on the
-    # ortho backend.
+    # Sampled per episode deterministically (seeded by episode_id).
     start_altitude_band_m: tuple[float, float] = (100.0, 150.0)
     # Hard physical flight ceiling (paper caps at 200 m). The ortho
     # altitude executor clamps GO_UP / per-target altitude into
@@ -185,12 +164,6 @@ class RunConfig:
     # Geometry is untouched (pixel->world keys off normalised coords).
     # ``None`` = the native crop at whatever size the altitude gives.
     rgb_upscale_px: int | None = None
-    # Heading the segmenter's frame is rendered at. ``north_up`` renders
-    # every stop at yaw 0 so a row's orientation is the world's, not the
-    # tour's; ``heading`` renders at the stop's own heading. The POSE
-    # keeps its heading either way -- this turns the frame,
-    # not the drone. Stamped in the run manifest.
-    render_yaw: Literal["north_up", "heading"] = "north_up"
     # Kinematics for the discrete 6-action simulator that produces the
     # submittable trajectory. See worlds/bench/flight_model.py.
     flight_model: FlightModelConfig = field(default_factory=FlightModelConfig)
@@ -227,14 +200,6 @@ class RunConfig:
     # whole budget for navigation. Set True for a benchmark variant that
     # needs the drone to actually descend.
     descend_to_land: bool = False
-    # Executor mode. YAML-authoritative (see _REQUIRED). ``True`` (the
-    # benchmark path): the Phase A-D parallel sweep runs the per-stop
-    # LLM/perception for COMPUTE, then ``_synthesize_compliant_trajectory``
-    # replays the determined immutable tour + committed descent as a
-    # pure-kinematics discrete 6-action flight, producing a genuine
-    # submittable ``state.visited_xy`` / ``pred_xy`` so eval.py derives
-    # fully CityNav-compliant OSR/SPL/NE. Requires ``planner == 'tour'``.
-    compliant_parallel: bool = _REQUIRED  # type: ignore[assignment]
     # ``stop_round_deadline_s`` is a 3 h whole-Phase-C ceiling so a
     # legitimately long run isn't truncated; the per-call MLLM timeout
     # is the inner-call gate.
@@ -318,12 +283,8 @@ def _export_yaml_env(data: dict) -> None:
 # Sim-setup knobs the named YAML must supply. Each defaults to ``_REQUIRED``
 # on ``RunConfig``; the YAML is the single source of truth for sim setup.
 _REQUIRED_SETUP_FIELDS: tuple[str, ...] = (
-    "planner",
     "reasoning_effort",
     "sensor",
-    "tile_scope",
-    "compliant_parallel",
-    "observation_backend",
 )
 # Reasoner/deadline block. The compiler reads the ``SEARCH_*`` env vars
 # these map to (see ``_ENSEMBLE_YAML_TO_ENV``); the ``ensemble:`` YAML block
@@ -359,36 +320,9 @@ def _validate_required(cfg: RunConfig, src: str) -> None:
             f"Sim setup is YAML-authoritative; add the listed key(s) to "
             f"{src} (no dataclass fallback)."
         )
-    # Only the ortho backend ships; reject anything else at load time
-    # instead of failing minutes later mid-episode.
-    if cfg.observation_backend is not _REQUIRED and cfg.observation_backend != "ortho":
-        raise RuntimeError(
-            f"{src}: observation_backend={cfg.observation_backend!r} is not "
-            "supported; this build ships 'ortho' only."
-        )
-    if cfg.perception not in ("none", "sam"):
-        raise RuntimeError(
-            f"{src}: perception={cfg.perception!r} is not supported; this "
-            "build ships 'sam' (and 'none')."
-        )
     if cfg.policy not in _POLICIES:
         raise RuntimeError(
             f"{src}: policy={cfg.policy!r} is not one of {list(_POLICIES)}."
-        )
-    if cfg.tile_scope is not _REQUIRED and cfg.tile_scope != "per_block":
-        raise RuntimeError(
-            f"{src}: tile_scope={cfg.tile_scope!r} is not supported; this "
-            "release ships the 'per_block' tile bundles only."
-        )
-    if cfg.planner is not _REQUIRED and cfg.planner != "tour":
-        raise RuntimeError(
-            f"{src}: planner={cfg.planner!r} is not supported; this release "
-            "ships the 'tour' planner only."
-        )
-    if cfg.compliant_parallel is not _REQUIRED and not cfg.compliant_parallel:
-        raise RuntimeError(
-            f"{src}: compliant_parallel=false is not supported; the "
-            "sequential executor is not shipped in this release."
         )
 
 
@@ -570,50 +504,29 @@ def _load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
 
 
 # ---------------------------------------------------------------------------
-# Detection → graph + evidence
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
 # Perception factory
 # ---------------------------------------------------------------------------
 
 
-def _build_concept_provider(cfg: RunConfig) -> ReasonerUnionConceptProvider:
-    """Build the per-frame SAM concept provider.
-
-    The reasoners drive SAM 3.1's class set: the runner pushes the
-    canonicalized concept union of every active reasoner thread into the
-    provider via ``set_concepts`` after each compile turn (see the
-    ``result["sam_concepts_union"]`` wiring in the step loop). The provider
-    returns an empty list before the first compile finishes;
-    ``SamDetectClient.detect`` short-circuits on empty concepts so that
-    frame produces no detections, which is the correct behaviour during the
-    cold-start window.
-    """
-    del cfg
-    return ReasonerUnionConceptProvider()
-
-
-def _make_perception(cfg: RunConfig) -> PerceptionAdapter | None:
+def _make_perception(cfg: RunConfig) -> SamDetectClient:
     """Build the SAM 3.1 detect client for this run.
 
     ``cfg.sam`` is the YAML block verbatim, minus ``color_palette``, which
     names a module-global calibration rather than a per-client field: the
     detection path and the prior-percept enrichment path both read the
     active palette, so it is activated here for the process.
+
+    The reasoners drive SAM 3.1's class set: the runner pushes the
+    canonicalized concept union of every reasoner into the client's
+    ``ReasonerUnionConceptProvider`` after the pre-flight compile. The
+    provider returns an empty list before then, and ``detect``
+    short-circuits on empty concepts, so a frame in that cold-start window
+    produces no detections.
     """
-    if cfg.perception == "none":
-        return None
-    if cfg.perception != "sam":
-        raise ValueError(
-            f"Unknown perception backend {cfg.perception!r}; this build "
-            "ships 'sam' (and 'none')."
-        )
     sam_kwargs = dict(cfg.sam)
     set_color_palette(sam_kwargs.pop("color_palette", None))
     return SamDetectClient(
-        concept_provider=_build_concept_provider(cfg),
+        concept_provider=ReasonerUnionConceptProvider(),
         **sam_kwargs,
     )
 
@@ -866,9 +779,8 @@ def _compliant_parallel_sweep(
 
         # A2 render: the ortho crop is local cv2 over a shared mmap of the
         # block's filled ortho (no render server), one crop per stop frame.
-        # ``render_yaw`` decides what heading the frame is rendered at; the
-        # triple's own heading stays on the pose either way, so the replay
-        # and the geolocate corners are unaffected by the choice.
+        # Every frame renders north-up (yaw 0); the triple's own heading
+        # stays on the pose, so the replay is unaffected.
         t_render_start = time.perf_counter()
         obs_list: list = []
         for t in triples:
@@ -877,11 +789,7 @@ def _compliant_parallel_sweep(
                 crop_observation(
                     t["pose_xy"],
                     altitude_m=t["altitude_m"],
-                    yaw_deg=(
-                        0.0
-                        if cfg.render_yaw == "north_up"
-                        else float(t["yaw_deg"])
-                    ),
+                    yaw_deg=0.0,
                     rgbd_dir=CITYNAV_NATIVE_RGBD_DIR,
                     map_name=episode.map_name,
                     rgb_upscale_px=cfg.rgb_upscale_px,
@@ -893,10 +801,9 @@ def _compliant_parallel_sweep(
                 obs.tile = tile_frame
         t_render = time.perf_counter() - t_render_start
         log.info(
-            "phase_a round=%d: ortho render n=%d render_yaw=%s wall=%.2fs",
+            "phase_a round=%d: ortho render n=%d wall=%.2fs",
             round_idx,
             len(triples),
-            cfg.render_yaw,
             t_render,
         )
 
@@ -905,24 +812,20 @@ def _compliant_parallel_sweep(
         # so a frame already saturates the perception plane; batching frames
         # on top would only add encoder VRAM pressure.
         t_detect_start = time.perf_counter()
-        detections_per_frame: list[list]
-        if perception is not None:
-            # Frames in this sweep are disjoint (different cursor positions,
-            # different anchor targets, often far apart in teleport mode), so
-            # ``detect()`` is stateless ``/segment``: no session, no
-            # cross-worker contention on the SAM server. Object identity
-            # across frames comes from the world-space tracker.
-            detections_per_frame = []
-            for obs, t in zip(obs_list, triples):
-                t0 = time.perf_counter()
-                detections_per_frame.append(
-                    perception.detect(
-                        obs, t["pose_xy"], instruction_hint=episode.description
-                    )
+        # Frames in this sweep are disjoint (different cursor positions,
+        # different anchor targets, often far apart in teleport mode), so
+        # ``detect()`` is stateless ``/segment``: no session, no
+        # cross-worker contention on the SAM server. Object identity
+        # across frames comes from the world-space tracker.
+        detections_per_frame: list[list] = []
+        for obs, t in zip(obs_list, triples):
+            t0 = time.perf_counter()
+            detections_per_frame.append(
+                perception.detect(
+                    obs, t["pose_xy"], instruction_hint=episode.description
                 )
-                _spent(int(t["cursor"]), "segment", t0)
-        else:
-            detections_per_frame = [[] for _ in obs_list]
+            )
+            _spent(int(t["cursor"]), "segment", t0)
         t_detect = time.perf_counter() - t_detect_start
         n_det_total = sum(len(d) for d in detections_per_frame)
         log.info(
@@ -1590,7 +1493,7 @@ def _build_provisional_rec(
     episode: CityNavEpisode,
     cfg: RunConfig,
     snap,
-    feature_tour: "FeatureTour | None",
+    feature_tour: "FeatureTour",
     start_xy: tuple[float, float],
 ) -> dict:
     """A scored, never-None pre-flight prediction row.
@@ -1614,7 +1517,7 @@ def _build_provisional_rec(
         binding_xy = (float(confirmed[0]), float(confirmed[1]))
     elif committed is not None:
         binding_xy = (float(committed[0]), float(committed[1]))
-    elif feature_tour is not None and feature_tour.viewpoints:
+    elif feature_tour.viewpoints:
         vp0 = feature_tour.viewpoints[0]
         binding_xy = (float(vp0.xy[0]), float(vp0.xy[1]))
 
@@ -1643,7 +1546,6 @@ def _build_provisional_rec(
         "pred_xy": list(binding_xy),
         "final_pos_xy": list(binding_xy),
         "visited_xy": [],
-        "compliant_parallel": bool(cfg.compliant_parallel),
         "provisional": True,
         "metrics": scores,
         "llm_usage": _episode_usage(),
@@ -1658,63 +1560,56 @@ def _build_provisional_rec(
 # ---------------------------------------------------------------------------
 
 
-def _sample_start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, float | None]:
+def _sample_start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, float]:
     """The episode's start altitude and the block's ground datum.
 
     One function for every method the seam runs, so a baseline flies the
     same seeded 100-150 m band the headline arm does; the manifest's
     comparability class stands on it.
     """
-    # Start altitude. ``cfg.altitude_m`` is the pre-band default; the
-    # ortho profile below samples the upstream
-    # 100-150 m band (paper SS3.2) per episode, deterministic (seeded by
-    # episode_id) so a run is reproducible and parallel-safe.
-    start_alt_m = float(cfg.altitude_m)
-    # Per-block upstream ground datum, threaded to the orthographic
-    # viewpoint picker so it sizes the view square from the same scalar
-    # the crop uses (``side = 2 * (alt - ground)``) instead of any
-    # per-object height prior. ``None`` off the ortho path.
-    ortho_ground_z_m: float | None = None
-    if cfg.observation_backend == "ortho":
-        import hashlib as _hashlib
+    # Start altitude: the upstream 100-150 m band (paper SS3.2), sampled
+    # per episode, deterministic (seeded by episode_id) so a run is
+    # reproducible and parallel-safe. The block's upstream ground datum is
+    # threaded to the viewpoint picker so it sizes the view square from the
+    # same scalar the crop uses (``side = 2 * (alt - ground)``) instead of
+    # any per-object height prior.
+    import hashlib as _hashlib
 
-        from worlds.perception.ortho.ground_level import (
-            GROUND_LEVEL as _GROUND_LEVEL,
-        )
+    from worlds.perception.ortho.ground_level import (
+        GROUND_LEVEL as _GROUND_LEVEL,
+    )
 
-        lo_m, hi_m = (
-            float(cfg.start_altitude_band_m[0]),
-            float(cfg.start_altitude_band_m[1]),
-        )
-        _seed = int(
-            _hashlib.sha256(str(episode.episode_id).encode()).hexdigest()[:16], 16
-        )
-        _frac = _seed / float(0xFFFFFFFFFFFFFFFF)
-        start_alt_m = lo_m + _frac * (hi_m - lo_m)
-        _ground = float(_GROUND_LEVEL.get(episode.map_name, 0.0))
-        ortho_ground_z_m = _ground
-        start_alt_m = float(
-            min(max(start_alt_m, _ground + 1.0), float(cfg.altitude_cap_m))
-        )
-        log.info(
-            "  ortho start altitude: %.2f m (band [%.0f, %.0f], "
-            "ground=%.2f, cap=%.0f, episode=%s)",
-            start_alt_m,
-            lo_m,
-            hi_m,
-            _ground,
-            float(cfg.altitude_cap_m),
-            episode.episode_id,
-        )
-        # The sensor the episode flew, in one line: the manifest stamps the
-        # same three values, and a log with no sensor line is a run whose
-        # frames nobody can reconstruct.
-        log.info(
-            "  ortho sensor: model_input=%s px render_yaw=%s sensor=%s",
-            cfg.rgb_upscale_px,
-            cfg.render_yaw,
-            cfg.sensor,
-        )
+    lo_m, hi_m = (
+        float(cfg.start_altitude_band_m[0]),
+        float(cfg.start_altitude_band_m[1]),
+    )
+    _seed = int(
+        _hashlib.sha256(str(episode.episode_id).encode()).hexdigest()[:16], 16
+    )
+    _frac = _seed / float(0xFFFFFFFFFFFFFFFF)
+    start_alt_m = lo_m + _frac * (hi_m - lo_m)
+    _ground = float(_GROUND_LEVEL.get(episode.map_name, 0.0))
+    ortho_ground_z_m = _ground
+    start_alt_m = float(
+        min(max(start_alt_m, _ground + 1.0), float(cfg.altitude_cap_m))
+    )
+    log.info(
+        "  ortho start altitude: %.2f m (band [%.0f, %.0f], "
+        "ground=%.2f, cap=%.0f, episode=%s)",
+        start_alt_m,
+        lo_m,
+        hi_m,
+        _ground,
+        float(cfg.altitude_cap_m),
+        episode.episode_id,
+    )
+    # The sensor the episode flew, in one line: a log with no sensor line
+    # is a run whose frames nobody can reconstruct.
+    log.info(
+        "  ortho sensor: model_input=%s px sensor=%s",
+        cfg.rgb_upscale_px,
+        cfg.sensor,
+    )
     return start_alt_m, ortho_ground_z_m
 
 
@@ -1832,7 +1727,6 @@ def _finish_episode(
         "pred_xy": list(record_pred_xy),
         "final_pos_xy": list(final_pos_xy),
         "visited_xy": [list(p) for p in state.visited_xy],
-        "compliant_parallel": bool(cfg.compliant_parallel),
         "metrics": scores,
         "llm_usage": _episode_usage(clear=True),
     }
@@ -1926,7 +1820,6 @@ def _crashed_rec(
         "pred_xy": list(final),
         "final_pos_xy": list(final),
         "visited_xy": [list(p) for p in track],
-        "compliant_parallel": bool(cfg.compliant_parallel),
         "metrics": scores,
         "llm_usage": _episode_usage(clear=True),
         "error": f"{type(exc).__name__}: {exc}",
@@ -1952,12 +1845,7 @@ def _fly_episode(
 
     assets = _load_block_assets(episode.map_name, cfg.cell_size_m)
     graph_stem = tile_stem(episode.map_name)
-    log.info(
-        "tile_scope=%s tile_stem=%s map_name=%s",
-        cfg.tile_scope,
-        graph_stem,
-        episode.map_name,
-    )
+    log.info("tile_stem=%s map_name=%s", graph_stem, episode.map_name)
     # The bake ships every block's graph; a missing one fails loud
     # rather than rebuilding edges on a bench worker with no GPU.
     graph = load_graph(graph_stem)
@@ -2017,28 +1905,17 @@ def _fly_episode(
     )
 
     perception = _make_perception(cfg)
-    # SAM 3.1 Video owns cross-frame identity: its memory bank assigns a
-    # stable object_id per tracked masklet which the adapter forwards into
-    # MapObject.track_id. Reset per episode so a fresh session starts here
-    # and object ids do not bleed across episodes.
-    if perception is not None and hasattr(perception, "reset"):
-        perception.reset()
 
     # Build the belief engine. The compiler is injected (None disables
     # the compile path entirely; the engine still runs update_perception
     # / scout / paint / lock-refresh in that mode). The SAM concept
-    # setter pushes the post-compile concept union back into a
-    # SAM-style perception adapter; non-SAM adapters get a no-op.
-    # ``sam_concept_freezer`` is invoked once after the pre-flight
-    # compile finishes so the catalogue can't drift on subsequent
-    # in-flight compile turns; see the freeze rationale on
+    # setter pushes the post-compile concept union into the segmenter's
+    # concept provider; ``sam_concept_freezer`` is invoked once after the
+    # pre-flight compile finishes so the catalogue can't drift on
+    # subsequent in-flight compile turns; see the freeze rationale on
     # ``ReasonerUnionConceptProvider``.
-    sam_concept_setter = None
-    sam_concept_freezer = None
-    cp = getattr(perception, "concept_provider", None)
-    if isinstance(cp, ReasonerUnionConceptProvider):
-        sam_concept_setter = cp.set_concepts
-        sam_concept_freezer = cp.freeze
+    sam_concept_setter = perception.concept_provider.set_concepts
+    sam_concept_freezer = perception.concept_provider.freeze
 
     search_loop: SearchLoop | None = None
     if compiler is not None:
@@ -2051,7 +1928,6 @@ def _fly_episode(
             base_features=assets.base_features,
             compiler=compiler,
             sam_concept_setter=sam_concept_setter,
-            observation_backend=cfg.observation_backend,
             ortho_ground_z_m=ortho_ground_z_m,
         )
         search_loop.start(prebake_graph=graph, runtime_graph=graph)
@@ -2165,8 +2041,7 @@ def _fly_episode(
         # in-flight compile turn (new operator intel) a no-op for the
         # video tracker. Frozen even when ``pre_result`` is None so a
         # crashed pre-flight can't be patched later by a stray turn.
-        if sam_concept_freezer is not None:
-            sam_concept_freezer()
+        sam_concept_freezer()
 
         # Tour-has-at-least-one-stop gate. The synthesizer wrote
         # tour.json under ``compile/turn_NNNN/``; the executor reads
@@ -2261,7 +2136,6 @@ def _fly_episode(
                 "pred_xy": list(_pred_xy),
                 "final_pos_xy": list(_pred_xy),
                 "visited_xy": [list(p) for p in _pos_traj],
-                "compliant_parallel": bool(cfg.compliant_parallel),
                 "metrics": _scores,
                 "llm_usage": _episode_usage(clear=True),
             }
@@ -2269,10 +2143,7 @@ def _fly_episode(
     # Build the feature tour once, now that preflight compile has
     # finalised the per-turn artefacts the tour reads from: tour.json is
     # the canonical artefact written by the synthesizer.
-    feature_tour: FeatureTour | None = None
-    if cfg.planner == "tour":
-        workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
-        feature_tour = FeatureTour.from_tour_json(workdir_env)
+    feature_tour = FeatureTour.from_tour_json(os.environ.get("SEARCH_COMPILE_WORKDIR"))
 
     # Never-None floor: stream a scored provisional prediction (the
     # compiler's best pre-flight binding) before takeoff. If the runner is
@@ -2303,11 +2174,7 @@ def _fly_episode(
     # ``visited_xy``/``pred_xy`` from a deterministic discrete-action
     # replay of the determined immutable tour + committed descent.
     _compliant_parallel_active = (
-        bool(cfg.compliant_parallel)
-        and cfg.planner == "tour"
-        and feature_tour is not None
-        and len(feature_tour.viewpoints) > 0
-        and search_loop is not None
+        len(feature_tour.viewpoints) > 0 and search_loop is not None
     )
     phase_s = dict.fromkeys(_STOP_PHASES, 0.0)
     late_stop_results = 0
@@ -2342,10 +2209,9 @@ def _fly_episode(
         # below still commits a target so the episode scores a genuine
         # prediction at the start pose instead of crashing.
         log.warning(
-            "compliant-parallel inactive (planner=%s tour_viewpoints=%d "
+            "compliant-parallel inactive (tour_viewpoints=%d "
             "search_loop=%s): skipping flight; forced-choice commit only",
-            cfg.planner,
-            len(feature_tour.viewpoints) if feature_tour is not None else 0,
+            len(feature_tour.viewpoints),
             "up" if search_loop is not None else "absent",
         )
         steps_taken = 0

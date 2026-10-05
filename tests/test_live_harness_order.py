@@ -92,7 +92,7 @@ def _harness(tmp_path, monkeypatch, decisions):
     engine = StubEngine(tmp_path, decisions)
     graph = SimpleNamespace(nodes={"parking_3": SimpleNamespace(name="the lot", class_name="parking", provenance="prebaked")})
     h = FlightHarness.__new__(FlightHarness)
-    h.cfg = SimpleNamespace(render_yaw="heading", rgb_upscale_px=8, altitude_cap_m=90.0, success_radius_m=20.0)
+    h.cfg = SimpleNamespace(rgb_upscale_px=8, altitude_cap_m=90.0, success_radius_m=20.0)
     h.out_root = tmp_path
     h.on_transcript = None
     state = EpisodeState(pose_xy=(0.0, 0.0), altitude_m=86.0, graph=graph)

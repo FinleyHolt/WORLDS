@@ -81,8 +81,7 @@ def _sweep(tmp_path, monkeypatch) -> tuple[_Loop, FeatureTour]:
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
     cfg = rc.RunConfig(
-        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
-        compliant_parallel=True, observation_backend="ortho", altitude_m=125.0,
+        sensor="nadir_1008_90", altitude_m=125.0,
     )
     tour = FeatureTour.from_tour_json(tmp_path)
     loop = _Loop()

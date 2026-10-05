@@ -6,9 +6,7 @@
 #
 # tests/test_baseline_configs_differ_by_policy_only.py pins the one-key delta.
 policy: visa
-compliant_parallel: true
 stop_round_deadline_s: 10800.0
-planner: tour
 # THE BUDGET, in primitive actions.
 max_steps: 200
 # Per-episode start altitude is sampled from start_altitude_band_m (100-150 m)
@@ -18,11 +16,7 @@ altitude_m: 125.0
 # Belief-grid cell size hint. The baked tile's _meta.json overrides this at
 # load time (the bake is 2 m), so it only matters for a tile with no meta.
 cell_size_m: 2.0
-tile_scope: per_block
 success_radius_m: 20.0
-observation_backend: ortho
-# The perception tier. sam is the real SAM 3.1 client; there is no other tier here.
-perception: sam
 # Model-input size for the ortho crop, before SAM / overlays / VLM.
 # 2016 is 2 x SAM 3.1's 1008 encoder input, so the SAHI tiler feeds a
 # 3x3 grid of NATIVE 1008 tiles 1:1 (no resample, no data discarded).
@@ -30,11 +24,6 @@ perception: sam
 # ortho cap) at 125 and 150 m. Geometry is untouched (pixel->world keys
 # off normalised coords).
 rgb_upscale_px: 2016
-# Heading the segmenter's frame is rendered at. north_up renders every
-# stop at yaw 0 so a row's orientation is the world's; heading renders
-# at the stop's own heading (the paper-era crop). The POSE keeps its
-# heading either way.
-render_yaw: north_up
 llm_model: inkling-small
 # The reasoning effort every Reasoner, Examiner and Judge call sends (the
 # compaction call sends none). Inkling's chat template reads it as
@@ -48,7 +37,7 @@ ensemble:
   stage2_keep_m: 3
   stage1_deadline_s: 14400.0
   stage123_deadline_s: 14400.0
-# SAM 3.1 detect client. sahi tiles the 2016 px frame into native 1008
+# SAM 3.1 detect client. It tiles the 2016 px frame into native 1008
 # tiles and IoU-NMSes across the seams, which is what recovers dense-lot
 # car recall the full-frame encoder loses to sub-pixel cars.
 # color_palette selects the perceived-RGB calibration for these nadir
@@ -59,7 +48,6 @@ sam:
   score_threshold: 0.3
   min_area_px: 32
   max_per_step: 1024
-  sahi: true
   sahi_overlap: 0.2
   sahi_nms_iou: 0.5
 # Sensor identity. LIVE even though the ortho observation ignores the

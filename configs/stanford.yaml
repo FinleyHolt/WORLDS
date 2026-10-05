@@ -6,7 +6,7 @@
 # The METHOD and the perception plane are configs/citynav.yaml's, key for
 # key. What differs is the vehicle: a flight executor flies to each stop
 # and observes there, so the replay-only keys below (max_steps,
-# compliant_parallel, landing_altitude_m) satisfy the loader and are inert.
+# landing_altitude_m) satisfy the loader and are inert.
 #
 #   - altitude: z in the DSM datum. The pad is the Via Ortega Garage roof
 #     (786, 792) beside Roble Field. altitude_m commands the twin's cruise
@@ -18,26 +18,20 @@
 #     altitude_m below is re-derived from the printed GROUND_LEVEL.
 #     A different launch or a different height moves this number, not the
 #     method.
-#   - render_yaw: north_up, as CityNav's. The twin's crop renders north-up
-#     and a camera frame is turned by the heading before anything reads it
-#     (worlds/perception/frame_observation.py), so the model reads every
-#     frame like a map, whichever way the vehicle faces.
+#   - every frame reads north-up, as CityNav's: the twin's crop renders
+#     north-up and a camera frame is turned by the heading before anything
+#     reads it (worlds/perception/frame_observation.py), so the model reads
+#     every frame like a map, whichever way the vehicle faces.
 #   - sensor: the Archer's IMX290 nadir camera; its description reaches the
 #     reasoner prompts, and its intrinsics size a live frame's footprint.
-compliant_parallel: true
 stop_round_deadline_s: 10800.0
-planner: tour
 max_steps: 200
 altitude_m: 104.85  # GROUND_LEVEL + 70; re-derive from build_rgbd_ortho's print after a re-bake
 start_altitude_band_m: [104.85, 104.85]
 altitude_cap_m: 108.8
 cell_size_m: 2.0
-tile_scope: per_block
 success_radius_m: 20.0
-observation_backend: ortho
-perception: sam
 rgb_upscale_px: 2016
-render_yaw: north_up
 # The bake's rows follow the georef's y, so the compass reads a larger row as north.
 rows_northward: true
 llm_model: inkling-small
@@ -59,7 +53,6 @@ sam:
   score_threshold: 0.3
   min_area_px: 32
   max_per_step: 1024
-  sahi: true
   sahi_overlap: 0.2
   sahi_nms_iou: 0.5
 sensor: archer_imx290_nadir

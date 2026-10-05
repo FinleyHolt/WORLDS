@@ -466,71 +466,25 @@ def _connected_components(region: MaskRegion) -> "list[MaskRegion]":
     return [region.with_crop(labels == i).tightened() for i in range(1, n + 1)]
 
 
-def _wire_mask_region(
-    record: dict,
-    *,
-    wire_hw: tuple[int, int],
-    scale: float,
-    pad_top: int,
-    pad_left: int,
-    frame_hw: tuple[int, int],
-) -> "MaskRegion | None":
-    """Bring a wire mask into FRAME coordinates.
+def _wire_mask_region(record: dict, frame_hw: tuple[int, int]) -> "MaskRegion | None":
+    """Bring a merged SAHI mask record into FRAME coordinates.
 
-    The wire carries a bbox crop in the letterboxed frame the server saw. Two
-    geometrically different cases, not a fast path and a slow one:
-
-    * **Identity letterbox** — the SAHI path re-packs its NMS'd masks into a
-      payload whose wire frame IS the full frame (``scale=1``, no pads), so the
-      wire box is already a frame box and the crop needs no resampling. This is
-      the hot path, and it used to build a frame-sized canvas, multiply it by
-      255, NEAREST-resize it onto itself and threshold it — four whole-frame
-      operations that were all no-ops.
-    * **Real letterbox** — the direct ``/segment`` path resizes and pads, and a
-      NEAREST resize does not decompose per box (an output row's source row
-      depends on the whole extent), so the frame is materialised once and the
-      region cropped back out of it. Correctness first; this path is not the
-      one under per-detection pressure.
-
-    ``None`` when the mask lands empty after clipping.
+    The SAHI path re-packs its NMS'd masks into a payload whose wire frame IS
+    the full frame, so the wire box is already a frame box and the crop needs
+    no resampling. ``None`` when the mask lands empty after clipping.
     """
     frame_h, frame_w = int(frame_hw[0]), int(frame_hw[1])
-    new_h = max(1, int(round(frame_h * float(scale))))
-    new_w = max(1, int(round(frame_w * float(scale))))
-    identity = (
-        float(scale) == 1.0
-        and int(pad_top) == 0
-        and int(pad_left) == 0
-        and (new_h, new_w) == (frame_h, frame_w)
-        and (int(wire_hw[0]), int(wire_hw[1])) == (frame_h, frame_w)
-    )
-    if identity:
-        r0, c0, r1, c1 = (int(v) for v in record["pixel_bbox_rcrc"])
-        # Clip to the frame exactly as decode_mask_full does, so a record from
-        # a differently-sized frame places what it can rather than raising.
-        r1 = min(r1, frame_h - 1)
-        c1 = min(c1, frame_w - 1)
-        if r1 < r0 or c1 < c0:
-            return None
-        crop = decode_mask_crop(record)[: r1 - r0 + 1, : c1 - c0 + 1]
-        if not crop.any():
-            return None
-        return MaskRegion(crop, (r0, c0, r1, c1), (frame_h, frame_w))
-
-    wire_full = decode_mask_full(record, (int(wire_hw[0]), int(wire_hw[1])))
-    inner = wire_full[pad_top : pad_top + new_h, pad_left : pad_left + new_w]
-    if inner.shape[0] != new_h or inner.shape[1] != new_w:
-        # Defensive: keep arrays consistent under odd shapes.
-        inner = inner[:new_h, :new_w]
-    full = (
-        np.asarray(
-            Image.fromarray(inner.astype(np.uint8) * 255).resize(
-                (frame_w, frame_h), resample=Image.Resampling.NEAREST
-            )
-        )
-        > 0
-    )
-    return MaskRegion.from_full(full)
+    r0, c0, r1, c1 = (int(v) for v in record["pixel_bbox_rcrc"])
+    # Clip to the frame exactly as decode_mask_full does, so a record from
+    # a differently-sized frame places what it can rather than raising.
+    r1 = min(r1, frame_h - 1)
+    c1 = min(c1, frame_w - 1)
+    if r1 < r0 or c1 < c0:
+        return None
+    crop = decode_mask_crop(record)[: r1 - r0 + 1, : c1 - c0 + 1]
+    if not crop.any():
+        return None
+    return MaskRegion(crop, (r0, c0, r1, c1), (frame_h, frame_w))
 
 
 def split_into_instances(
@@ -677,7 +631,8 @@ def _letterbox_to_sam(rgb: np.ndarray) -> tuple[np.ndarray, float, int, int]:
 class SamDetectClient:
     """Adapter onto the SAM 3.1 image server (stateless ``/segment``).
 
-    One call surface: ``detect()`` — single frame, POSTs ``/segment``.
+    One call surface: ``detect()`` — single frame, POSTs ``/segment`` per
+    SAHI tile.
     Cross-frame object identity comes from the world-space tracker, not
     a SAM session.
 
@@ -691,14 +646,13 @@ class SamDetectClient:
     score_threshold: float = 0.3
     min_area_px: int = 16
     max_per_step: int = 64
-    # Native-resolution SAHI tiling for the dense-small-object (ortho
-    # ortho) path. When True, detect() tiles obs.rgb into
-    # fixed _SAM_INPUT_SIZE (1008) tiles fed to SAM 1:1 (no resample), remap to
-    # full-frame, and cross-tile IoU-NMS dedup -- recovering dense-lot car recall
-    # that full-frame SAM loses to sub-pixel cars (~67%->82% measured). Pair with
-    # a native-resolution render (run_benchmark rgb_upscale_px=2016) so the tiles
-    # carry real 0.1 m/px detail rather than an upscaled 1008 frame.
-    sahi: bool = False
+    # Native-resolution SAHI tiling: detect() tiles obs.rgb into fixed
+    # _SAM_INPUT_SIZE (1008) tiles fed to SAM 1:1 (no resample), remaps to
+    # full-frame, and cross-tile IoU-NMS dedups -- recovering dense-lot car
+    # recall that full-frame SAM loses to sub-pixel cars (~67%->82% measured).
+    # Pair with a native-resolution render (rgb_upscale_px=2016) so the tiles
+    # carry real 0.1 m/px detail rather than an upscaled 1008 frame. A frame
+    # that fits the encoder input is one tile.
     sahi_overlap: float = 0.2
     sahi_nms_iou: float = 0.5
     # Client-side concurrency. Tile workers hide PNG encode + RTT behind the
@@ -713,14 +667,6 @@ class SamDetectClient:
     # 4-wide client in front of 7 replicas leaves three idle.
     sahi_tile_workers: int | None = None
     decode_workers: int = 4
-
-    def reset(self) -> None:
-        """Episode-boundary hook.
-
-        Image mode is stateless (no server-side session to drop), so this
-        is a no-op kept for API compatibility with callers that reset the
-        adapter between episodes.
-        """
 
     def detect(
         self,
@@ -744,26 +690,7 @@ class SamDetectClient:
         concepts_list = self.concept_provider.concepts_for(obs, instruction_hint)
         if not concepts_list:
             return []
-        return self._segment(obs, list(concepts_list))
-
-    def _segment(
-        self, obs: Observation, concepts: list[str]
-    ) -> list[DetectedObject]:
-        """Dispatch one image-mode detection: native SAHI-tiled on the ortho
-        path whenever the frame is larger than the encoder input (or ``sahi``
-        forces it), else a single full-frame ``/segment``.
-
-        Tiling by size is the DEFAULT: a frame over ``_SAM_INPUT_SIZE`` in
-        either dimension would otherwise be letterbox-shrunk and hand the
-        encoder a fraction of its pixels (a 2048×1536 sensor frame keeps 24%).
-        ``_tile_bounds`` returns a single bound for small frames, so nothing
-        changes below the threshold; ``sahi`` remains the explicit override
-        for forcing tiles on frames that already fit."""
-        if obs.rgb is not None:
-            h, w = obs.rgb.shape[:2]
-            if self.sahi or h > _SAM_INPUT_SIZE or w > _SAM_INPUT_SIZE:
-                return self._sahi_segment(obs, concepts)
-        return self._segment_image_via_server(obs, concepts)
+        return self._sahi_segment(obs, list(concepts_list))
 
     @staticmethod
     def _tile_bounds(
@@ -797,10 +724,9 @@ class SamDetectClient:
         Items carry ``(crop, bbox_rcrc, area, label, score)`` with the bbox in
         full-frame coordinates; pixel work runs on the bbox-intersection window
         only, so nothing materializes at frame size. A ``None`` crop is an
-        empty mask carried for the tile-det count — dropped here, exactly as
-        the full-frame path dropped zero-pixel masks. This is the cross-tile
-        seam dedup; the world-space tracker dedups again downstream by
-        ``track_id``, so seam duplicates collapse twice."""
+        empty mask carried for the tile-det count — dropped here. This is the
+        cross-tile seam dedup; the world-space tracker dedups again downstream
+        by ``track_id``, so seam duplicates collapse twice."""
         order = sorted(range(len(items)), key=lambda i: -items[i][4])
         kept: list[tuple] = []  # (crop, (r0,c0,r1,c1), area, label, score)
         for i in order:
@@ -839,8 +765,8 @@ class SamDetectClient:
         ``_SAM_INPUT_SIZE`` tiles, ``/segment`` each at 1:1 (``_letterbox_to_sam``
         is identity at 1008 -- no resample), carry each mask as its bbox crop in
         full-frame coordinates (never materialized at frame size), cross-tile
-        IoU-NMS dedup, then re-pack into a full-frame wire payload and run the
-        SAME decode / split / projection / color path as the single-frame call.
+        IoU-NMS dedup, then re-pack into a full-frame wire payload for the
+        decode / split / projection / color pass.
         Recovers dense-lot car recall full-frame SAM loses to sub-pixel cars
         (~67%->82% measured on Birmingham dense lots)."""
         rgb = obs.rgb
@@ -987,96 +913,18 @@ class SamDetectClient:
             f"({len(tiledets)} tile-dets -> {len(dets)} after NMS)",
             flush=True,
         )
-        return self._decode_payload_to_detections(
-            {"detections": dets, "image_shape_hw": [H, W]},
-            obs=obs,
-            scale=1.0,
-            pad_top=0,
-            pad_left=0,
-            orig_HW=(H, W),
-        )
-
-    def _segment_image_via_server(
-        self,
-        obs: Observation,
-        concepts: list[str],
-    ) -> list[DetectedObject]:
-        """Stateless image-mode call to ``POST /segment`` for a frame that
-        fits the encoder input."""
-        # Detect on obs.rgb -- the single model-input crop (native-resolution on
-        # ortho, sensor render elsewhere). Masks invert to this frame's
-        # shape and project via normalized ortho coords, so any input size is
-        # handled by the letterbox + decode.
-        rgb = obs.rgb
-        assert rgb is not None
-
-        orig_h, orig_w = int(rgb.shape[0]), int(rgb.shape[1])
-        canvas, scale, pad_top, pad_left = _letterbox_to_sam(rgb)
-        json_body = {
-            "image_b64": base64.b64encode(_png_wire_bytes(canvas)).decode("ascii"),
-            "concepts": concepts,
-            "score_threshold": float(self.score_threshold),
-            "min_area_px": int(self.min_area_px),
-            "max_per_image": int(self.max_per_step),
-            "resolution": _SAM_INPUT_SIZE,
-        }
-        # Stateless POST per call to defeat urllib3 stale-pool RSTs in the
-        # long-running runner. Default ``requests`` Session pools sockets
-        # per host; idle pool entries sit through the multi-minute compile
-        # phase, the tunnel / FastAPI server reaps them (RST not FIN),
-        # urllib3 can't detect half-closed state, and every POST blows up
-        # with ``ConnectionReset(104)`` across all retries and all replicas
-        # — a fresh process has an empty pool which is why isolated
-        # reproducers always succeed. See urllib3#944, urllib3#2751,
-        # urllib3#1301, requests#4937. Fix: per-call ``with
-        # requests.Session()`` (empty pool), pool size 1 (nothing else in
-        # the process can poison it), an explicit ``Retry`` that does NOT
-        # default-exclude POST, and ``Connection: close`` so the server
-        # also closes fresh.
-        payload = _post_segment_avoid_stale_pool(picker=_pick_url, json_body=json_body)
-        if payload is None:
-            # OUTAGE, not a clean empty frame. ``None`` means the poster
-            # exhausted its replica × retry budget (transport fault / 5xx) or
-            # hit a client-side 4xx — the server gave NO usable answer. A
-            # genuinely empty frame returns a ``{"detections": []}`` payload
-            # (not ``None``), so this branch is unambiguously an outage.
-            # Returning ``[]`` here would score the episode a false SR=0 that
-            # is indistinguishable from a real no-detections frame; instead we
-            # raise the OUTAGE SENTINEL so the flight-path caller re-queues the
-            # episode (blocker V5-F2).
-            raise SamServerOutage(
-                "SAM /segment returned no usable response (transport fault / "
-                "5xx / 4xx after retries) — whole-frame outage, not an empty "
-                "detection set"
-            )
-        return self._decode_payload_to_detections(
-            payload,
-            obs=obs,
-            scale=scale,
-            pad_top=pad_top,
-            pad_left=pad_left,
-            orig_HW=(orig_h, orig_w),
-        )
+        return self._decode_payload_to_detections(dets, obs=obs, frame_hw=(H, W))
 
     def _decode_payload_to_detections(
         self,
-        payload: dict,
+        dets_wire: list[dict],
         *,
         obs: Observation,
-        scale: float,
-        pad_top: int,
-        pad_left: int,
-        orig_HW: tuple[int, int],
+        frame_hw: tuple[int, int],
     ) -> list[DetectedObject]:
-        """Shared decode for the direct and the SAHI ``/segment`` payloads.
-
-        Inverts the letterbox, projects each mask through obs.depth,
-        and packs the result into a ``DetectedObject``.
+        """Decode the merged SAHI detections: project each mask through
+        obs.depth and pack the result into a ``DetectedObject``.
         """
-        orig_h, orig_w = orig_HW
-        wire_H, wire_W = payload.get(
-            "image_shape_hw", [_SAM_INPUT_SIZE, _SAM_INPUT_SIZE]
-        )
 
         # --- PASS 1: decode every mask once and collect, per class, (a) the
         # typical clean single-component instance area (sets the split noise
@@ -1084,7 +932,6 @@ class SamDetectClient:
         decoded: list[tuple[int, dict, np.ndarray]] = []
         class_ref_areas: dict[str, list[int]] = {}
         coverage_by_label: dict[str, np.ndarray] = {}
-        dets_wire = list(payload.get("detections", []))
         n_workers = max(1, min(int(self.decode_workers), len(dets_wire) or 1))
 
         def _decode_one(idx_det):
@@ -1092,14 +939,7 @@ class SamDetectClient:
             concurrently; the accumulator writes happen below on the main
             thread in det-index order (ex.map preserves it)."""
             det_idx, det = idx_det
-            region = _wire_mask_region(
-                det,
-                wire_hw=(wire_H, wire_W),
-                scale=scale,
-                pad_top=pad_top,
-                pad_left=pad_left,
-                frame_hw=(orig_h, orig_w),
-            )
+            region = _wire_mask_region(det, frame_hw)
             if region is None or region.area < self.min_area_px:
                 return None
             comps = _connected_components(region)

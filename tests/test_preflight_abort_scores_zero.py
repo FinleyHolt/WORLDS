@@ -33,8 +33,7 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: time.sleep(0.05))
     cfg = rc.RunConfig(
-        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
-        compliant_parallel=True, observation_backend="ortho",
+        sensor="nadir_1008_90",
     )
     cfg.perception_resume_mask_cache = False
     row = {

@@ -41,8 +41,8 @@ DATA_DIR = CITYNAV_ROOT / "data"
 SPLITS_DIR = (DATA_DIR / "citynav").resolve()
 OBJECTS_JSON = DATA_DIR / "cityrefer" / "objects.json"
 
-# Upstream CityNav prebaked 0.1 m/px nadir rasters, the source the
-# ``observation_backend: ortho`` crop is built from. Baked by
+# Upstream CityNav prebaked 0.1 m/px nadir rasters, the source the ortho
+# crop is built from. Baked by
 # ``scripts/bake_data.sh`` (step 1). Override with ``SEARCH_CITYNAV_RGBD_DIR``.
 CITYNAV_NATIVE_RGBD_DIR = (
     Path(

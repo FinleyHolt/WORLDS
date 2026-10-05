@@ -39,7 +39,7 @@ def _input(pose_xy: tuple[float, float]) -> CompilerInput:
         mission={"instruction": _INSTRUCTION}, scene=[], grid_shape=(50, 50), features={},
         tile_name=_TILE, graph=_graph(),
         robot_pose=RobotPose(x=pose_xy[0], y=pose_xy[1], z=120.0, yaw_deg=0.0, timestamp=0.0),
-        tile_origin_xy=(0.0, 0.0), cell_size_m=2.0, step_idx=0, observation_backend="ortho",
+        tile_origin_xy=(0.0, 0.0), cell_size_m=2.0, step_idx=0,
     )
 
 

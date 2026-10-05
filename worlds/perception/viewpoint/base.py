@@ -1,19 +1,13 @@
-"""ViewpointRequest / ViewpointResult / ViewpointPicker Protocol.
+"""ViewpointRequest / ViewpointResult / CandidatePose.
 
-Shared types for the per-sensor viewpoint pickers. Dispatch is keyed on
-``ViewpointRequest.backend`` (the observation backend string), a choice
-that avoids depending on any property of the resolved ``SensorSpec``:
-under ``ortho`` the runtime ignores the sensor and gimbal
-entirely so there is no spec to read from, and the backend is already
-the architectural boundary that decides which crop function runs at
-runtime.
-
+The value objects the orthographic picker (``orthographic.py``) reads and
+returns, and the collective planner (``planner.py``) consumes.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 
@@ -25,15 +19,12 @@ class ViewpointRequest:
     """One observation's worth of input to ``pick_viewpoint``.
 
     Built by the caller (``tour_synth._pick_observation_pose``) from
-    one ``Observation`` plus the resolver context. The dispatcher
-    routes by ``backend``; the picker reads whichever fields it needs
-    and ignores the rest.
+    one ``Observation`` plus the resolver context.
 
     Several fields (``view_intent``, ``view_face``, ``view_from_fid``,
     ``sensor``) are carried in the request contract but have no
-    consumer in the shipped ``OrthographicPicker``; it uses only the
-    target centroid, bounds, cell size, and altitude hint. They are
-    populated so the request stays a full, backend-agnostic record.
+    consumer in the orthographic picker; it uses only the target
+    centroid, bounds, cell size, and altitude hint.
 
     Fields:
         target_fid: cityref id of the target feature.
@@ -60,10 +51,8 @@ class ViewpointRequest:
         altitude_hint_m: the per-episode in-band altitude the runtime
             will be flying at. The orthographic picker outputs this
             verbatim.
-        backend: observation backend string the runtime will use to
-            crop frames at flight time. Dispatch key.
-        picker_knobs: per-backend tuning bag. The orthographic picker
-            reads ``collective_ortho_margin_m`` and ``ortho_ground_z_m``.
+        picker_knobs: the orthographic picker's tuning bag:
+            ``collective_ortho_margin_m`` and ``ortho_ground_z_m``.
     """
 
     target_fid: str
@@ -77,7 +66,6 @@ class ViewpointRequest:
     view_from_fid: str | None
     sensor: SensorSpec | None
     altitude_hint_m: float
-    backend: str
     picker_knobs: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -85,18 +73,9 @@ class ViewpointRequest:
 class ViewpointResult:
     """One picker's verdict for one ``ViewpointRequest``.
 
-    ``diag`` is opaque per-backend. The shipped orthographic picker
-    stamps a small payload with ``source = "orthographic_centroid"``
-    and the altitude / xy it picked. The ``diag`` dict stays untyped
-    so a future backend can stamp a richer key set without changing
-    this dataclass.
-
-    Gimbal aiming is intentionally NOT a field on this dataclass.
-    Per-anchor gimbal pose is computed by
-    ``tour_synth._attach_gimbal_to_stops`` after pose selection;
-    that step is backend-aware (skips under ``ortho``).
-    Keeping the result a single non-union type keeps the schema
-    stable across backends.
+    ``diag`` is the picker's payload: ``source =
+    "orthographic_centroid"`` and the altitude / xy it picked. A nadir
+    pose has no gimbal to aim.
     """
 
     pose_xy: tuple[float, float]
@@ -109,7 +88,7 @@ class ViewpointResult:
 class CandidatePose:
     """One candidate pose plus the set of observations it covers.
 
-    ``pick_set`` yields a list of these for a batch of requests. The
+    ``pick_viewpoint_set`` yields a list of these for a batch of requests. The
     planner consumes the pool and picks a minimum cover whose total
     Hamiltonian path length from the start pose is minimum.
 
@@ -127,26 +106,3 @@ class CandidatePose:
     coverage: frozenset[str]
     score: float
     diag: dict[str, Any] = field(default_factory=dict)
-
-
-class ViewpointPicker(Protocol):
-    """One picker per observation backend.
-
-    Implementations are registered with the dispatcher's ``_REGISTRY``
-    under their backend string. ``pick`` returns ``None`` when no
-    feasible pose is found (caller drops the observation, matching
-    the pre-existing tour_synth contract).
-
-    ``pick_set`` is the collective-coverage entry point: given a list
-    of requests with caller-minted ``req_keys``, return the pool of
-    candidate poses (each with its ``coverage`` set computed against
-    every req in the batch). The planner consumes the pool.
-    """
-
-    def pick(self, req: ViewpointRequest) -> ViewpointResult | None: ...
-
-    def pick_set(
-        self,
-        reqs: Sequence[ViewpointRequest],
-        req_keys: Sequence[str],
-    ) -> list[CandidatePose]: ...

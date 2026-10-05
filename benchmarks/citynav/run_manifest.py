@@ -126,7 +126,6 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("method", "stop_packet"),
     ("method", "prior_match"),
     ("method", "prior_percept"),
-    ("method", "render_yaw"),
     ("method", "relations"),
     ("method", "policy"),
     ("method", "reasoning_effort"),
@@ -363,11 +362,6 @@ def _method_section(cfg=None) -> dict:
         "prior_match": "none",
         # A map feature's colour is read off its projected footprint.
         "prior_percept": "projected_footprint",
-        # How the segmenter's input is oriented at each stop. Heading rotation
-        # lost the target row at two of five yaws, so the frame renders
-        # north-up while the pose keeps its own heading for the replay. Read
-        # off the run config, because the config is what the runner obeyed.
-        "render_yaw": getattr(cfg, "render_yaw", "north_up"),
         # How the Find/Inspect tools answer a relation: the block's edges
         # were built offline into the tile sidecars and the tools read them.
         "relations": "baked",

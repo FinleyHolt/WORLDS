@@ -69,7 +69,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py::plan_collective_tour` |
 | Open-path TSP stop ordering | `worlds/search/reasoning/tour_synth.py::shortest_hamiltonian_path` |
-| Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/` (`orthographic.py`, `dispatcher.py`) |
+| Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/orthographic.py` (`pick_viewpoint`, `pick_viewpoint_set`) |
 | Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate_vlm`), invoked from `worlds/search/search_loop.py` |
 | The Examiner's marked view (Set-of-Marks) | `worlds/perception/examiner_view.py::render_marked_view` |
 | Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py` |
@@ -96,7 +96,7 @@ Only the identifiers you meet in filenames or code, mapped to the paper term.
 | `stage2_keep_m` | M, the first valid plans retained (the control launches 5 and keeps 3) |
 | `n_reasoners` / `REASONER_COUNT` | the launch count when `n_launch` is unset; every config sets both |
 | `receipt` (Stage-2b commit) | grounded hypothesis binding referents to graph nodes |
-| `compliant_parallel` | the benchmark path: parallel sweep for compute, then discrete-action replay |
+| `_compliant_parallel_sweep` | the benchmark path: parallel sweep for compute, then discrete-action replay |
 | `detected_<N>` node (`provenance="detected"`) | a runtime node, created by SAM detection |
 | `_VERIFIER_*` / `*ADJUDICATOR*` names | internal role names for Examiner / Judge (see §5) |
 
@@ -187,10 +187,11 @@ best-ranked candidate before flight is the pre-flight tier.
 
 `configs/citynav.yaml` is the control. `run_citynav.py` is YAML-authoritative:
 it fails loudly on missing required keys (`_REQUIRED_SETUP_FIELDS`,
-`_REQUIRED_ENSEMBLE_KEYS`) and on unknown ones, and rejects any
-`observation_backend` other than `ortho`, `planner` other than `tour`, or
-`compliant_parallel: false`. For any specific numeric value, read the yaml;
-it is not restated here.
+`_REQUIRED_ENSEMBLE_KEYS`) and on unknown ones. The observation (the ortho
+crop, north-up), the perception (SAM 3.1, SAHI-tiled), the tour planner and
+the compliant-parallel executor are the tree's only ones, so no key selects
+them. For any specific numeric value, read the yaml; it is not restated
+here.
 
 Several consumers read env vars directly, so `_export_yaml_env` translates
 yaml keys to env names at load; shell / `.env` overrides win

@@ -22,6 +22,7 @@ from benchmarks.citynav.run_benchmark import episode_runner
 from worlds.bench import run_citynav as rc
 from worlds.bench.eval import WorldBounds
 from worlds.bench.flight_model import FlightModelConfig
+from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.search import SearchLoop
 from worlds.sws.graph.model import ObjectGraph
 
@@ -48,6 +49,10 @@ def _fly(tmp_path, monkeypatch, raising):
     monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
     monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
     monkeypatch.setattr(rc, "crop_observation", lambda *a, **k: None)
+    monkeypatch.setattr(rc, "_make_perception", lambda cfg: SimpleNamespace(
+        concept_provider=ReasonerUnionConceptProvider(),
+        detect=lambda obs, pose_xy, instruction_hint=None: [],
+    ))
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
     monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
     for name, exc in raising.items():
@@ -55,8 +60,7 @@ def _fly(tmp_path, monkeypatch, raising):
             raise _exc
         monkeypatch.setattr(rc, name, _raise)
     cfg = rc.RunConfig(
-        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
-        compliant_parallel=True, observation_backend="ortho", flight_model=FlightModelConfig(),
+        sensor="nadir_1008_90", flight_model=FlightModelConfig(),
     )
     cfg.perception_resume_mask_cache = False
     return episode_runner.run_episode(

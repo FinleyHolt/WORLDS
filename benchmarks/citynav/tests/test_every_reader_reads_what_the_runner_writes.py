@@ -44,6 +44,7 @@ from worlds.bench.adapter import parse_episode
 from worlds.bench.eval import WorldBounds
 from worlds.bench.flight_model import FlightModelConfig
 from worlds.llm.http import _chat_completions_raw
+from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.search import SearchLoop
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
@@ -129,6 +130,10 @@ def _fly_run(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "load_graph", _graph)
     monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
     monkeypatch.setattr(rc, "crop_observation", lambda *a, **k: None)
+    monkeypatch.setattr(rc, "_make_perception", lambda cfg: SimpleNamespace(
+        concept_provider=ReasonerUnionConceptProvider(),
+        detect=lambda obs, pose_xy, instruction_hint=None: [],
+    ))
     monkeypatch.setattr(SearchLoop, "update_compile", _compile)
     monkeypatch.setattr(judge_mod, "run_judge", lambda **kw: {
         "terminal": "submit_final_target", "target_fid": COMMITTED,
@@ -152,8 +157,7 @@ def _fly_run(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "_compliant_parallel_sweep", _sweep)
 
     cfg = rc.RunConfig(
-        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
-        compliant_parallel=True, observation_backend="ortho", flight_model=FlightModelConfig(),
+        sensor="nadir_1008_90", flight_model=FlightModelConfig(),
         max_steps=200,
     )
     cfg.perception_resume_mask_cache = False

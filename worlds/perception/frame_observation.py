@@ -15,8 +15,8 @@ top row is the vehicle's front, image left column its left). A 90 degree
 square sensor reproduces the bench's view square exactly, which
 ``tests/test_live_observation_corners.py`` pins.
 
-With ``north_up`` the frame is turned by the heading before anything reads
-it, so the model sees every frame the way the bench renders its crops:
+The frame is turned by the heading before anything reads it, so the model
+sees every frame the way the bench renders its crops:
 north at the top, the way a map is read. The pixels are rotated about the
 frame's centre and the canvas grown to hold them; the projection corners
 become the footprint's north-aligned bounding box (the frame's ground
@@ -81,7 +81,6 @@ def live_observation(
     sensor: SensorSpec,
     ground_z_m: float,
     tile: TileFrame,
-    north_up: bool = False,
     corners_xy: Sequence[tuple[float, float]] | None = None,
     upscale_px: int | None = None,
 ) -> Observation:
@@ -94,9 +93,9 @@ def live_observation(
     long side falls short of it by the smallest whole factor that reaches
     it, the regime the ortho crop is read in (``rgb_upscale_px``): the
     segmenter tiles the larger frame at its native input size, so a car of
-    thirty pixels becomes one of sixty and is found. ``north_up`` turns the frame by the
-    heading first (see the module docstring); the observation then carries
-    ``yaw_deg=0`` and the north-aligned corners.
+    thirty pixels becomes one of sixty and is found. The frame is turned
+    north-up by the heading first (see the module docstring); the
+    observation then carries ``yaw_deg=0`` and the north-aligned corners.
 
     ``corners_xy`` is the frame's own ground corners ``[FL, FR, BR, BL]``
     when the caller posed it through a chain this function does not hold
@@ -146,7 +145,7 @@ def live_observation(
     h, w = rgb.shape[:2]
     depth = np.full((h, w), height_m, dtype=np.float32)
     obs_yaw = float(yaw_deg)
-    if north_up and abs(float(yaw_deg)) % 360.0 > 1e-9:
+    if abs(float(yaw_deg)) % 360.0 > 1e-9:
         rgb, depth = _turn_north_up(rgb, height_m, float(yaw_deg),
                                     m_per_px=(2.0 * half_across / w, 2.0 * half_along / h))
         corners = [(min(xs), max(ys)), (max(xs), max(ys)), (max(xs), min(ys)), (min(xs), min(ys))]
@@ -155,7 +154,7 @@ def live_observation(
         pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
         altitude_m=float(altitude_m),
         yaw_deg=obs_yaw,
-        fov_m=(max(xs) - min(xs)) if north_up else 2.0 * half_across,
+        fov_m=max(xs) - min(xs),
         world_window=(min(xs), min(ys), max(xs), max(ys)),
         rgb=rgb,
         depth=depth,
@@ -177,7 +176,7 @@ def _turn_north_up(
     across, along = m_per_px
     if abs(across - along) > 0.01 * max(across, along):
         raise ValueError(
-            f"north_up needs one ground sample along both axes; this frame has {across:.4f} "
+            f"turning north-up needs one ground sample along both axes; this frame has {across:.4f} "
             f"across and {along:.4f} along (m/px)"
         )
     # PIL turns counter-clockwise by a positive angle.

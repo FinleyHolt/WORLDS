@@ -38,7 +38,6 @@ from worlds.bench.episode import EpisodeState
 from worlds.bench.feature_tour import TourViewpoint
 from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR
 from worlds.llm.vlm import build_vision_user_content
-from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.geolocate import TileFrame
 from worlds.perception.observation import Observation, crop_observation
 from worlds.search.commit_decision import (
@@ -140,7 +139,7 @@ class BaselineHarness:
         episode,
         assets,
         start_alt_m: float,
-        ground_z_m: float | None,
+        ground_z_m: float,
         workdir: Path,
         policy: str,
     ) -> None:
@@ -148,7 +147,7 @@ class BaselineHarness:
         self.episode = episode
         self.assets = assets
         self.start_alt_m = float(start_alt_m)
-        self.ground_z_m = float(ground_z_m if ground_z_m is not None else 0.0)
+        self.ground_z_m = float(ground_z_m)
         self.workdir = Path(workdir)
         self.policy = policy
         self.log_dir = self.workdir / policy
@@ -173,14 +172,10 @@ class BaselineHarness:
         self.extraction_calls = 0
         self.reasoning_truncated = 0
         self.calls: list[dict] = []
-        self._concepts = ReasonerUnionConceptProvider()
-        self._sam = None
-        if cfg.perception == "sam":
-            from worlds.perception.sam.detect_client import SamDetectClient, set_color_palette
+        from worlds.bench.run_citynav import _make_perception
 
-            sam_kwargs = dict(cfg.sam)
-            set_color_palette(sam_kwargs.pop("color_palette", None))
-            self._sam = SamDetectClient(concept_provider=self._concepts, **sam_kwargs)
+        self._sam = _make_perception(cfg)
+        self._concepts = self._sam.concept_provider
         self._landmarks: list[Landmark] | None = None
 
     # -- the sensor ---------------------------------------------------------
@@ -218,7 +213,7 @@ class BaselineHarness:
 
     def detect(self, obs: Observation, concepts: list[str]) -> list:
         """SAM 3.1 over the frame for these open-vocabulary concepts."""
-        if self._sam is None or not concepts:
+        if not concepts:
             return []
         t0 = time.perf_counter()
         self._concepts.set_concepts(concepts)
@@ -632,7 +627,7 @@ def run_baseline_episode(
     assets,
     graph,
     start_alt_m: float,
-    ground_z_m: float | None,
+    ground_z_m: float,
 ) -> dict:
     """Fly one episode with ``cfg.policy`` and return the harness's row."""
     from worlds.bench.run_citynav import (

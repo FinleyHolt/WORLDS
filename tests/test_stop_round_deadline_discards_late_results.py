@@ -57,8 +57,7 @@ def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch)
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
     cfg = rc.RunConfig(
-        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
-        compliant_parallel=True, observation_backend="ortho", stop_round_deadline_s=0.2,
+        sensor="nadir_1008_90", stop_round_deadline_s=0.2,
     )
     tour = types.SimpleNamespace(
         viewpoints=[

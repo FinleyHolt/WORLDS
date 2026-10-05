@@ -52,8 +52,7 @@ def test_each_stop_logs_its_phases_and_the_sweep_returns_the_sums(
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
     cfg = rc.RunConfig(
-        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
-        compliant_parallel=True, observation_backend="ortho",
+        sensor="nadir_1008_90",
     )
     tour = types.SimpleNamespace(
         viewpoints=[

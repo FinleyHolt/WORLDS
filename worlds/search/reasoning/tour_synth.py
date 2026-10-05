@@ -11,16 +11,13 @@ target_pose, view_intent, view_face, view_from_fid)`` tuples via
 Every stop is visited; there is no prize, no skipping, no budget.
 
 Per-stop pose is picked by ``_pick_observation_pose`` →
-``perception.viewpoint.pick_viewpoint``, which dispatches on the
-observation backend. The shipped backend is ``ortho`` ->
-``OrthographicPicker``: it places a nadir overhead pose at the target
-centroid and sizes the altitude-driven view square from the ground
-datum, reading no voxel grid and no per-object height prior. The
+``perception.viewpoint.pick_viewpoint``: a nadir overhead pose at the
+target centroid, with the altitude-driven view square sized from the
+ground datum, reading no voxel grid and no per-object height prior. The
 request's ``view_intent`` / ``view_face`` / ``view_from_fid`` /
 ``sensor`` fields are carried in the contract but have no consumer in
-the shipped picker. Per-component
-score diag lands on each ``TourStop`` as ``pose_picker_diag`` and
-persists into ``tour.json``.
+the picker. The picker's diag lands on each ``TourStop`` as
+``pose_picker_diag`` and persists into ``tour.json``.
 
 The runtime executor (the compliant-parallel sweep) visits each stop's
 pose and captures one nadir orthographic frame there; the stop's
@@ -81,8 +78,8 @@ class TourSynthesizerConfig:
     # INFEASIBLE / timeout / ortools missing).
     viewpoint_collective_solver: str = "cp_sat"
     viewpoint_collective_solver_timeout_s: float = 5.0
-    # Orthographic picker's view-square safety margin. Absorbs yaw-warp
-    # jitter at the rotated square's edge.
+    # The picker's view-square safety margin: a target this close to the
+    # square's edge does not count as covered.
     viewpoint_collective_ortho_margin_m: float = 5.0
 
 
@@ -268,9 +265,9 @@ class TourStop:
     # collective synthesizer (and the per-obs fallback when collective
     # coverage is disabled).
     leaves: list[dict] = field(default_factory=list)
-    # Per-backend picker diag (perspective: score breakdown; orthographic:
-    # source / target_xy / altitude) so a post-mortem can read tour.json
-    # and see why this pose won. Empty dict when no picker fired.
+    # The picker's diag (source / target_xy / altitude, or the collective
+    # cover's summary) so a post-mortem can read tour.json and see why
+    # this pose won. ``None`` when no picker fired.
     pose_picker_diag: dict | None = None
 
 
@@ -304,9 +301,9 @@ class _ResolverContext:
     """Inputs the per-observation pose resolver needs.
 
     Bundles ``runtime_graph``, ``bounds``, ``cell_size_m``,
-    optional ``height_map`` and ``sensor_config`` plus the
-    backend / altitude hint the viewpoint dispatcher needs so call
-    sites pass one object instead of seven positional arguments.
+    optional ``height_map`` and ``sensor_config`` plus the altitude
+    hint and ground datum the viewpoint picker needs so call sites pass
+    one object instead of seven positional arguments.
     """
 
     runtime_graph: Any
@@ -314,20 +311,12 @@ class _ResolverContext:
     cell_size_m: float | None
     height_map: np.ndarray | None
     sensor_config: dict | str | None
-    # Observation backend the runtime crops frames through; drives
-    # ``perception.viewpoint`` dispatch. REQUIRED (no default) so every
-    # construction site names the backend the run is configured for and
-    # a missing thread fails loud rather than defaulting silently.
-    observation_backend: str
-    # Altitude hint for backends whose picker needs it (today only
-    # ``ortho``'s OrthographicPicker). Carried in the request
-    # for backends that do not read it.
+    # Altitude hint the picker places every pose at.
     start_altitude_m: float | None = None
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) the
-    # orthographic picker uses to size the altitude-driven view square
+    # picker uses to size the altitude-driven view square
     # (``side = 2 * (alt - ground)``). Supplied by the caller so the
-    # picker never reads a per-object height prior. ``None`` for
-    # backends that do not read it.
+    # picker never reads a per-object height prior.
     ortho_ground_z_m: float | None = None
 
 
@@ -514,9 +503,8 @@ def _build_viewpoint_request(
     # ground datum that sizes the square.
     picker_knobs: dict[str, Any] = {
         "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
-        # Per-block upstream ground datum for the orthographic view-square
-        # sizing (ortho). Defaults to 0 when the backend doesn't
-        # supply one; carried for backends that do not read it.
+        # Per-block upstream ground datum for the view-square sizing;
+        # 0 when the caller supplies none.
         "ortho_ground_z_m": (
             float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0
         ),
@@ -540,7 +528,6 @@ def _build_viewpoint_request(
         view_from_fid=obs.view_from_fid,
         sensor=sensor,
         altitude_hint_m=altitude_hint_m,
-        backend=str(ctx.observation_backend),
         picker_knobs=picker_knobs,
     )
 
@@ -550,9 +537,7 @@ def _pick_observation_pose(
     ctx: _ResolverContext,
     cfg: TourSynthesizerConfig,
 ) -> tuple[float, float, float, float] | None:
-    """Per-observation pose picker. Dispatches to the
-    ``perception.viewpoint`` picker registered for
-    ``ctx.observation_backend``.
+    """Per-observation pose picker (``perception.viewpoint.pick_viewpoint``).
 
     Returns the canonical ``(x, y, altitude_m, heading_deg)`` tuple
     ``_snap_to_lattice`` consumes, or ``None`` when the picker finds
@@ -575,19 +560,17 @@ def _pick_observation_pose(
     result = pick_viewpoint(req)
     if result is None:
         log.warning(
-            "_pick_observation_pose: target=%s backend=%s view_from=%s "
+            "_pick_observation_pose: target=%s view_from=%s "
             "pick_viewpoint returned None; dropping observation",
             obs.target_fid,
-            ctx.observation_backend,
             obs.view_from_fid,
         )
         return None
 
     log.info(
-        "viewpoint pose target=%s backend=%s view_from=%s "
+        "viewpoint pose target=%s view_from=%s "
         "pose=(%.1f, %.1f, %.1f) yaw=%.1f source=%s",
         obs.target_fid,
-        ctx.observation_backend,
         obs.view_from_fid,
         result.pose_xy[0],
         result.pose_xy[1],
@@ -630,10 +613,9 @@ def _resolve_observation_pose(
     if picked_pose is None:
         log.warning(
             "_resolve_observation_pose: viewpoint picker returned None "
-            "for target=%s backend=%s view_from=%s view_intent=%s view_face=%s "
+            "for target=%s view_from=%s view_intent=%s view_face=%s "
             "(see prior _pick_observation_pose warnings); dropping observation",
             obs.target_fid,
-            ctx.observation_backend,
             obs.view_from_fid,
             obs.view_intent,
             obs.view_face,
@@ -842,7 +824,6 @@ def _build_viewpoint_request_for_leaf(
         view_from_fid=view_from_fid,
         sensor=sensor,
         altitude_hint_m=altitude_hint_m,
-        backend=str(ctx.observation_backend),
         picker_knobs=picker_knobs,
     )
 
@@ -1416,7 +1397,6 @@ def synthesize_tour(
     # picker, the gimbal-anchor attach, and the cell-size validation.
     height_map: np.ndarray | None = None,
     sensor_config: dict | str | None = None,
-    observation_backend: str,
     start_altitude_m: float | None = None,
     ortho_ground_z_m: float | None = None,
 ) -> list[TourStop]:
@@ -1445,7 +1425,6 @@ def synthesize_tour(
         cell_size_m=cell_size_m,
         height_map=height_map,
         sensor_config=sensor_config,
-        observation_backend=observation_backend,
         start_altitude_m=start_altitude_m,
         ortho_ground_z_m=ortho_ground_z_m,
     )
@@ -1519,7 +1498,6 @@ def reasoner_plan_to_dict(
     plan: ReasonerPlan,
     target_noun: str | None = None,
     *,
-    observation_backend: str,
     runtime_graph: Any | None = None,
     bounds: tuple[float, float, float, float] | None = None,
     cell_size_m: float | None = None,
@@ -1553,7 +1531,6 @@ def reasoner_plan_to_dict(
             cell_size_m=cell_size_m,
             height_map=height_map,
             sensor_config=sensor_config,
-            observation_backend=observation_backend,
         )
     observations_out: list[dict] = []
     for obs in plan.observations:

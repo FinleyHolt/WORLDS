@@ -46,8 +46,7 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     # The measurement changes this fork makes, each stamped so a number flown
     # under a different one is known not to be comparable.
     assert m["method"] == {
-        "replay_walk": "every_stop", "phase_b": "deleted",
-        "render_yaw": "north_up", "relations": "baked",
+        "replay_walk": "every_stop", "phase_b": "deleted", "relations": "baked",
         "target_universe": "runtime_grounded",
         "examiner_view": "marked", "stop_packet": "detections_listed",
         "prior_match": "none", "prior_percept": "projected_footprint",

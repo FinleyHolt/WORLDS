@@ -59,7 +59,6 @@ from worlds.bench.run_citynav import (
 )
 from worlds.llm.endpoint_spec import discover_and_install
 from worlds.llm.http import episode_usage
-from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.frame_observation import live_observation
 from worlds.perception.geolocate import TileFrame
 from worlds.perception.observation import crop_observation
@@ -255,14 +254,13 @@ class FlightHarness:
             scene=assets.scene, object_graph=graph,
         )
         perception = _make_perception(cfg)
-        setter = None
-        cp = getattr(perception, "concept_provider", None)
-        if isinstance(cp, ReasonerUnionConceptProvider):
-            # The union GROWS across compiles: a revision that names a new
-            # object, or a find-my-car that needs "car", widens what the
-            # segmenter looks for. The bench freezes after turn 0 instead.
-            def setter(concepts, _cp=cp):
-                _cp.set_concepts([*_cp.concepts_for(), *concepts])
+        cp = perception.concept_provider
+
+        # The union GROWS across compiles: a revision that names a new
+        # object, or a find-my-car that needs "car", widens what the
+        # segmenter looks for. The bench freezes after turn 0 instead.
+        def setter(concepts):
+            cp.set_concepts([*cp.concepts_for(), *concepts])
 
         search_loop = SearchLoop(
             SearchLoopConfig.from_env(), world_state,
@@ -271,7 +269,6 @@ class FlightHarness:
             base_features=assets.base_features,
             compiler=self.compiler,
             sam_concept_setter=setter,
-            observation_backend=cfg.observation_backend,
             ortho_ground_z_m=ground,
         )
         search_loop.start(prebake_graph=graph, runtime_graph=graph)
@@ -532,7 +529,7 @@ class FlightHarness:
             obs = crop_observation(
                 m.state.pose_xy,
                 altitude_m=m.state.altitude_m,
-                yaw_deg=0.0 if cfg.render_yaw == "north_up" else float(m.state.heading_deg),
+                yaw_deg=0.0,
                 rgbd_dir=CITYNAV_NATIVE_RGBD_DIR, map_name=m.map_name,
                 rgb_upscale_px=cfg.rgb_upscale_px,
             )
@@ -543,7 +540,6 @@ class FlightHarness:
                 frame_rgb, pose_xy=m.state.pose_xy, altitude_m=m.state.altitude_m,
                 yaw_deg=float(m.state.heading_deg), sensor=m.sensor,
                 ground_z_m=m.ground_z, tile=m.tile_frame,
-                north_up=(cfg.render_yaw == "north_up"),
                 corners_xy=frame_corners_xy,
                 upscale_px=cfg.rgb_upscale_px,
             )
@@ -552,8 +548,6 @@ class FlightHarness:
 
     def _detect(self, obs) -> list:
         m = self._open()
-        if m.perception is None:
-            return []
         for attempt in range(1, SAM_RETRIES + 1):
             try:
                 return m.perception.detect(obs, m.state.pose_xy, instruction_hint=m.instruction)
@@ -650,7 +644,6 @@ class FlightHarness:
             "pred_xy": list(pred_xy),
             "final_pos_xy": list(final_pos_xy),
             "visited_xy": [list(p) for p in visited],
-            "compliant_parallel": False,
             "flight": True,
             "metrics": scores,
             "llm_usage": episode_usage(clear=True),

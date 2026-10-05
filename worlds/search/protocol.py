@@ -128,20 +128,12 @@ class CompilerInput:
     # Flight-step index of this compile turn. The compiler's checkpoint
     # store partitions on-disk artefacts under
     # ``<workdir>/compile/turn_<step_idx:04d>/``.
-    observation_backend: str = field(kw_only=True)
-    # Observation backend the runtime crops frames through at flight
-    # time. Drives viewpoint-picker dispatch (perception.viewpoint):
-    # ``"ortho"`` -> OrthographicPicker (target-centroid
-    # overhead, no gimbal), the shipped backend. Required keyword; the
-    # caller passes the backend the run is configured for.
     start_altitude_m: float | None = None
-    # Altitude hint for the orthographic picker (ortho).
-    # Caller passes the current runtime altitude_m so the picker emits
-    # poses at the in-band altitude the drone is already flying at.
-    # Carried in the request for backends that do not read it.
+    # Altitude hint for the viewpoint picker. Caller passes the current
+    # runtime altitude_m so the picker emits poses at the in-band altitude
+    # the drone is already flying at.
     ortho_ground_z_m: float | None = None
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) for the
-    # orthographic picker (ortho). The picker sizes the
-    # altitude-driven view square as ``2 * (alt - ground)`` from this
-    # scalar, so it reads no per-object height prior. ``None`` for
-    # backends that do not read it.
+    # viewpoint picker. The picker sizes the altitude-driven view square
+    # as ``2 * (alt - ground)`` from this scalar, so it reads no
+    # per-object height prior.

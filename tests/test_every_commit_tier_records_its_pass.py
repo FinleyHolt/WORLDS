@@ -32,7 +32,6 @@ def _loop() -> SearchLoop:
     loop = SearchLoop(
         SearchLoopConfig(), world, tile_origin_xy=(100.0, 200.0), tile_name="t",
         base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
-        observation_backend="ortho",
     )
     loop.start(prebake_graph=graph, runtime_graph=graph)
     loop.state.reasoner_alive_rids = {0}

@@ -95,7 +95,6 @@ def client(monkeypatch):
     dc.set_color_palette("citynav")
     return dc.SamDetectClient(
         concept_provider=_Concepts(),
-        sahi=True,
         sahi_overlap=0.2,
         sahi_nms_iou=0.5,
         min_area_px=32,

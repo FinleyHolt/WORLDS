@@ -50,7 +50,6 @@ def _loop() -> SearchLoop:
         SearchLoopConfig(runtime_examiner_max_concurrent=1), world, tile_origin_xy=(0.0, 0.0),
         tile_name="t", base_features={},
         compiler=types.SimpleNamespace(vllm_url="", api_key="", model="m"),
-        observation_backend="ortho",
     )
     loop.start(prebake_graph=graph, runtime_graph=graph)
     loop.state.reasoners = {0: Reasoner(vllm_url="", model="m")}
@@ -86,8 +85,7 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatc
     reasoner = loop.state.reasoners[0]
     turns_before = list(reasoner.messages)
     cfg = rc.RunConfig(
-        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
-        compliant_parallel=True, observation_backend="ortho", stop_round_deadline_s=0.3,
+        sensor="nadir_1008_90", stop_round_deadline_s=0.3,
     )
     # The first stop asks nothing, so its prep lands and the Reasoner's round
     # on it starts; the second stop's prep calls the Examiner.

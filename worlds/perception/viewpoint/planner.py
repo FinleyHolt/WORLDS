@@ -26,7 +26,7 @@ import math
 from typing import Any, Sequence
 
 from worlds.perception.viewpoint.base import CandidatePose, ViewpointRequest
-from worlds.perception.viewpoint.dispatcher import pick_viewpoint_set
+from worlds.perception.viewpoint.orthographic import pick_viewpoint_set
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ def plan_collective_tour(
     Returns ``(ordered_candidates, summary_dict)``. The summary names
     the solver used, the pool size, the selected count, and any reqs
     the planner could not cover (the caller falls back to single-pose
-    ``pick(req)`` for those).
+    ``pick_viewpoint(req)`` for those).
 
     ``req_keys`` defaults to stringified indices ``["0", "1", ...]``
     so the caller can use them as stable identifiers for the planner's

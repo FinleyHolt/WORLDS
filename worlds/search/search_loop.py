@@ -694,7 +694,6 @@ class SearchLoop:
         base_features: dict,
         compiler: WorldsCompiler,
         sam_concept_setter: Callable[[list[str]], None] | None = None,
-        observation_backend: str = "flightsim",
         ortho_ground_z_m: float | None = None,
     ):
         self._cfg = cfg
@@ -707,12 +706,8 @@ class SearchLoop:
         self._base_features = base_features
         self._compiler = compiler
         self._sam_concept_setter = sam_concept_setter
-        # Observation backend the runtime crops frames through. Drives
-        # viewpoint-picker dispatch (perception.viewpoint).
-        self._observation_backend = str(observation_backend)
-        # Per-block upstream ground datum for the orthographic picker's
-        # view-square sizing (ortho). ``None`` for backends that
-        # don't read it.
+        # Per-block upstream ground datum for the viewpoint picker's
+        # view-square sizing.
         self._ortho_ground_z_m = ortho_ground_z_m
         # World-space tracker (UCMCTrack-core, constant-position). Assigns
         # a stable cross-frame ``track_id`` to per-frame detections so
@@ -4052,7 +4047,6 @@ class SearchLoop:
             cell_size_m=float(self._world_state.grid_domain.cell_size_m),
             sensor_config=compiler_sensor_config,
             step_idx=int(step_idx),
-            observation_backend=self._observation_backend,
             start_altitude_m=float(altitude_m),
             ortho_ground_z_m=self._ortho_ground_z_m,
         )

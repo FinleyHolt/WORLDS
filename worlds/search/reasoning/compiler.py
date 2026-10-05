@@ -1490,7 +1490,6 @@ class WorldsCompiler:
                 turn=int(workdir.turn_id),
                 height_map=height_map_for_resolver,
                 sensor_config=sensor,
-                observation_backend=inp.observation_backend,
                 start_altitude_m=getattr(inp, "start_altitude_m", None),
                 ortho_ground_z_m=getattr(inp, "ortho_ground_z_m", None),
             )
@@ -1500,7 +1499,6 @@ class WorldsCompiler:
                     target_noun=target_nouns_by_plan[i]
                     if i < len(target_nouns_by_plan)
                     else None,
-                    observation_backend=inp.observation_backend,
                     runtime_graph=inp.graph,
                     bounds=tile_bounds,
                     cell_size_m=float(cell_size_m),
