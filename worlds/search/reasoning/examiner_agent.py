@@ -325,14 +325,7 @@ class ExaminerMemory:
     """
 
     by_fid: dict[str, _CandidateEvidence] = field(default_factory=dict)
-    visited_stops: list[str] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
-
-    def record_visit(self, stop_id: str) -> None:
-        """Remember that the executor reached this stop."""
-        with self._lock:
-            if stop_id and stop_id not in self.visited_stops:
-                self.visited_stops.append(stop_id)
 
     def update_from_verdict(
         self,

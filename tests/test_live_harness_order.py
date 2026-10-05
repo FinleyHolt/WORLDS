@@ -87,9 +87,6 @@ class StubEngine:
              "observations": [{"target_fid": "parking_3"}]}]}))
         self.state.compile_seq += 1
 
-    def shutdown(self):
-        self.calls.append("shutdown")
-
 
 def _harness(tmp_path, monkeypatch, decisions):
     engine = StubEngine(tmp_path, decisions)
@@ -144,7 +141,7 @@ def test_stops_then_second_pass_then_commit(tmp_path, monkeypatch):
     # aircraft at one mission's end is on another's leg).
     assert row["commit_fid"] == "parking_3" and row["metrics"]["SR"] == 1.0 and row["metrics"]["steps_taken"] == 3
     assert row["visited_xy"][-1] == [50.0, 50.0] and row["final_pos_xy"] == [31.0, 41.0]
-    assert engine.calls[-1] == "shutdown" and len(engine.calls) >= 18
+    assert engine.calls[-1] == "judge" and len(engine.calls) == 17
     said = [json.loads(line)["kind"] for line in (tmp_path / "conversation.jsonl").read_text().splitlines()]
     assert said == ["stop", "stop", "judge", "stop", "commit", "ended"]
 

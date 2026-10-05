@@ -30,9 +30,8 @@ from worlds.bench.action_snap import (
 
 @dataclass
 class FlightModelConfig:
-    """Flight-model knobs. ``camera_hz`` only sets the nominal frame
-    timestamp spacing (``FlightPose.t_s``); the discrete simulator's pose
-    deltas are fixed by the CityNav action contract.
+    """Flight-model knobs. The discrete simulator's pose deltas are fixed by
+    the CityNav action contract.
 
     ``arrival_tol_m`` is what the REPLAY reads to decide a leg is flown: how
     close counts as arrived. It is the action contract restated as a model
@@ -41,19 +40,12 @@ class FlightModelConfig:
     ``snap_to_actions`` snaps within.
     """
 
-    camera_hz: float = 5.0
     #: How close to a waypoint counts as arrived.
     arrival_tol_m: float = 2.5
 
     def __post_init__(self) -> None:
-        if self.camera_hz <= 0.0:
-            raise ValueError("camera_hz must be > 0")
         if self.arrival_tol_m <= 0.0:
             raise ValueError("arrival_tol_m must be > 0")
-
-    @property
-    def dt_s(self) -> float:
-        return 1.0 / self.camera_hz
 
 
 @dataclass(frozen=True)
@@ -62,7 +54,6 @@ class FlightPose:
     y: float
     heading_deg: float
     frame_idx: int
-    t_s: float
     # ``altitude_m`` is the pose AGL after applying the discrete action
     # this tick; ``action`` is the action name from the CityNav
     # six-element set.
@@ -152,7 +143,6 @@ class DiscreteFlightSimulator:
             y=self._pose.y,
             heading_deg=self._pose.heading_deg,
             frame_idx=self._frame_idx,
-            t_s=self._frame_idx * self._cfg.dt_s,
             altitude_m=self._pose.altitude_m,
             action=action.value,
         )

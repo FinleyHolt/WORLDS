@@ -180,6 +180,8 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert by_desc[SLOW]["llm_usage"]["timed_out"] == 1
     assert by_desc[CRASHES]["commit_path"] == "crash"
     assert by_desc[ABORTS]["metrics"]["no_tour_reason"] == "no_plans"
+    (outage,) = [r for r in ledger if r["status"] == "infra"]
+    assert outage["error"] == "ConnectError" and "metrics" not in outage
 
     capsys.readouterr()
     assert run_report.main([str(root)]) == 0

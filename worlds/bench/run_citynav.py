@@ -194,7 +194,7 @@ class RunConfig:
     render_yaw: Literal["north_up", "heading"] = "north_up"
     # Kinematics for the discrete 6-action simulator that produces the
     # submittable trajectory. See worlds/bench/flight_model.py.
-    flight_model: FlightModelConfig | None = None
+    flight_model: FlightModelConfig = field(default_factory=FlightModelConfig)
     # Examiner knobs, exported to the ``SEARCH_EXAMINER*`` env vars
     # ``SearchLoopConfig.from_env`` reads (see ``_export_yaml_env``).
     examiner_enabled: bool = True
@@ -205,9 +205,11 @@ class RunConfig:
     # Tool-turn ceiling per reasoner-agent stop round. Forwarded as
     # ``SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP``.
     agent_max_tool_turns_per_stop: int = 6
-    # Runtime examiner LLM calls per tour stop. Forwarded as
-    # ``SEARCH_VERIFIER_MAX_CONCURRENT``; shell / .env overrides win.
-    runtime_examiner_max_concurrent: int = 1
+    # Runtime examiner LLM calls in flight per tour stop. Forwarded as
+    # ``SEARCH_VERIFIER_MAX_CONCURRENT`` when the YAML sets it; shell / .env
+    # overrides win. Unset, the loop's own default applies
+    # (``SearchLoopConfig.runtime_examiner_max_concurrent``), mirrored here.
+    runtime_examiner_max_concurrent: int = 3
     #: The bake's rows grow with northing (tiles/stanford_v1), so the grid
     #: compass reads a larger row as north; the image convention otherwise.
     rows_northward: bool = False
@@ -2423,9 +2425,6 @@ def _fly_episode(
                     state.pose_xy,
                 )
 
-    if search_loop is not None:
-        search_loop.shutdown()
-
     compile_s = time.monotonic() - t_start
 
     rec = _finish_episode(
@@ -2638,18 +2637,19 @@ def _dispatch_one(
     cfg: RunConfig,
     pred_fh,
     per_episode: list[dict],
-) -> tuple[dict | None, bool]:
+) -> tuple[dict | None, str | None]:
     """Run one episode and stream its result row.
 
     ``_run_episode`` lands the method's own failures as scored rows, so an
     exception reaching here never got a fair run: an infrastructure fault
     or a row that does not parse. It is logged with its traceback, the
     CUDA/CuPy-OOM or infra token is emitted when it applies, and no row is
-    returned. Returns ``(rec_or_None, failed_oom)``; ``failed_oom`` marks
-    an infrastructure fault, which the runner records as ``infra`` and
-    re-queues.
+    returned. Returns ``(rec, None)``, or ``(None, infra)`` naming why the
+    attempt never got a fair run: ``cuda_oom``, the exception's class, or
+    ``no_record`` when the episode returned none (a pre-flight compile that
+    failed on the infrastructure, a block with no answer key). The runner
+    records it as ``infra`` and re-queues the episode.
     """
-    failed_oom = False
 
     def _provisional_sink(rec_provisional: dict) -> None:
         # Stream the pre-flight floor row to the same sink
@@ -2670,38 +2670,29 @@ def _dispatch_one(
     except Exception as e:
         log.error("  fail row %d: %s", idx, e)
         traceback.print_exc(limit=30)
+        try:
+            _eid = parse_episode(row, row_index=orig_idx).episode_id
+        except Exception:
+            _eid = f"row{orig_idx}"
         if is_cuda_oom(e):
-            # Deterministic, greppable token for the bench retry /
-            # accounting layer: this episode died on a CUDA/CuPy
-            # contention OOM before committing a prediction, so it is
-            # an infra abort to retry + exclude from the SR-of-completed
-            # denominator, not a genuine zero.
-            try:
-                _eid = parse_episode(row, row_index=orig_idx).episode_id
-            except Exception:
-                _eid = f"row{orig_idx}"
+            # Deterministic, greppable token for the bench accounting
+            # layer: this episode died on a CUDA/CuPy contention OOM before
+            # committing a prediction, so it is an infra abort to re-queue
+            # and exclude from SR, not a genuine zero.
             log.error("CITYNAV_EPISODE_OOM_ABORT episode_id=%s", _eid)
-            failed_oom = True
-        elif _exc_is_transient_infra(e):
+            return None, "cuda_oom"
+        if _exc_is_transient_infra(e):
             # Transient shared-server / network fault: the reasoner or the
             # segmenter unreachable, a 5xx, a reset, a timeout under
-            # contention. The algorithm never got a fair run, so the
-            # bench excludes it from SR and re-queues it. Distinct
-            # token for the audit; reuses failed_oom so the warm runner
-            # respawns clean before the re-attempt.
-            try:
-                _eid = parse_episode(row, row_index=orig_idx).episode_id
-            except Exception:
-                _eid = f"row{orig_idx}"
+            # contention. The algorithm never got a fair run.
             log.error(
                 "CITYNAV_EPISODE_INFRA_ABORT episode_id=%s type=%s",
                 _eid,
                 type(e).__qualname__,
             )
-            failed_oom = True
-        return None, failed_oom
+        return None, type(e).__qualname__
     if rec is None:
-        return None, failed_oom
+        return None, "no_record"
     per_episode.append(rec["metrics"])
     pred_fh.write(json.dumps(rec) + "\n")
     pred_fh.flush()
@@ -2717,12 +2708,4 @@ def _dispatch_one(
         m["detected_nodes"],
         m["compile_s"],
     )
-    return rec, failed_oom
-
-
-
-
-
-
-
-
+    return rec, None

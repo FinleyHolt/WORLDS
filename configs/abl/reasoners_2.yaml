@@ -145,8 +145,6 @@ sam:
 # reasoner/scout system prompts, so this key is a prompt input. Changing
 # it is a prompt change; the run manifest stamps the served bodies.
 sensor: nadir_1008_90
-flight_model:
-  camera_hz: 5.0
 examiner_enabled: true
 examiner_jpeg_quality: 85
 examiner_timeout_s: 600.0

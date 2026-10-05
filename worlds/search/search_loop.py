@@ -750,11 +750,6 @@ class SearchLoop:
         # state.
         self._stop_round_per_reasoner_locks: dict[int, threading.Lock] = {}
         self._stop_round_locks_meta = threading.Lock()
-        # Small thread pool kept for the engine's async compile helpers.
-        self._scout_executor: ThreadPoolExecutor = ThreadPoolExecutor(
-            max_workers=8,
-            thread_name_prefix="belief-scout",
-        )
 
     # ------------------------------------------------------------------ #
     # Lifecycle
@@ -774,13 +769,6 @@ class SearchLoop:
         self._graph = prebake_graph
         self._state = _State(runtime_graph=runtime_graph)
         self._state._examiner_memory = ExaminerMemory()
-
-    def shutdown(self) -> None:
-        """Tear down background executors. Idempotent."""
-        try:
-            self._scout_executor.shutdown(wait=False, cancel_futures=True)
-        except Exception as e:
-            log.warning("scout_executor shutdown raised: %s", e)
 
     # ------------------------------------------------------------------ #
     # Grid frame conversions
@@ -2831,7 +2819,6 @@ class SearchLoop:
                 # The round closed while the Examiner was out: its verdicts
                 # go with it.
                 return []
-            memory.record_visit(stop_id)
             for obs_idx in sorted(results_by_obs_idx):
                 result = results_by_obs_idx[obs_idx]
                 verdict_record = dict(result["record"])

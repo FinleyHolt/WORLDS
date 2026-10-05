@@ -111,7 +111,7 @@ def _done_ids(out_dir: Path) -> set[str]:
 
 
 def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
-             row: dict, idx: int, total: int) -> tuple[dict | None, bool]:
+             row: dict, idx: int, total: int) -> dict | None:
     """Fly one episode into its own attempt directory and land its row.
 
     The flight and the landing are ``run_benchmark.episode_runner``'s; what is
@@ -119,7 +119,7 @@ def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
     """
     episode_id = parse_episode(row, row_index=orig_idx).episode_id
     workdir = record.mint_workdir(out_dir, episode_id)
-    rec, failed_oom = run_episode(
+    rec, infra = run_episode(
         row, cfg, objects_by_map, compiler, out_dir,
         orig_idx=orig_idx, idx=idx, total=total, workdir=workdir,
     )
@@ -127,14 +127,8 @@ def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
         # No record: an infra abort (CUDA/CuPy contention, a serve that died
         # under the episode) or an episode whose map carries no ground truth.
         # Excluded from SR and re-queued; never a scored zero.
-        record.infra_row(
-            episode_id,
-            workdir=workdir,
-            out_root=out_dir,
-            error="cuda_oom" if failed_oom else "no_record",
-        )
-        return None, bool(failed_oom)
-    return rec, False
+        record.infra_row(episode_id, workdir=workdir, out_root=out_dir, error=str(infra))
+    return rec
 
 
 # --- worker-process state (one compiler per process; built post-fork) ---
@@ -149,7 +143,7 @@ def _winit(config_path: str, out_dir_str: str) -> None:
     _W["out_dir"] = Path(out_dir_str)
 
 
-def _wtask(item: tuple) -> tuple[dict | None, bool]:
+def _wtask(item: tuple) -> dict | None:
     orig_idx, row, total = item
     return _run_one(
         _W["compiler"], _W["objects"], _W["cfg"], _W["out_dir"],
@@ -346,12 +340,12 @@ def main(argv: list[str] | None = None) -> int:
         objects_by_map = load_objects(OBJECTS_JSON)
         compiler = _build_compiler(cfg)
         for i, (orig_idx, row) in enumerate(indexed):
-            rec, failed_oom = _run_one(
+            rec = _run_one(
                 compiler, objects_by_map, cfg, out_dir, orig_idx, row, i, total
             )
             if rec is not None:
                 landed.append(rec)
-            elif failed_oom:
+            else:
                 excluded += 1
     else:
         # spawn, not fork: a CUDA context cannot survive fork(), and a worker
@@ -364,11 +358,11 @@ def main(argv: list[str] | None = None) -> int:
         n_done = 0
         with ctx.Pool(processes=args.workers, initializer=_winit,
                       initargs=(args.config, str(out_dir))) as pool:
-            for rec, failed_oom in pool.imap_unordered(_wtask, tasks, chunksize=1):
+            for rec in pool.imap_unordered(_wtask, tasks, chunksize=1):
                 n_done += 1
                 if rec is not None:
                     landed.append(rec)
-                elif failed_oom:
+                else:
                     excluded += 1
                 if n_done % 10 == 0 or n_done == total:
                     el = time.monotonic() - t0

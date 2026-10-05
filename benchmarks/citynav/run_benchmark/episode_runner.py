@@ -55,8 +55,8 @@ def run_episode(
     idx: int = 0,
     total: int = 1,
     workdir: Path | None = None,
-) -> tuple[dict | None, bool]:
-    """Fly one episode; return ``(landed row or None, hit an OOM)``.
+) -> tuple[dict | None, str | None]:
+    """Fly one episode; return ``(landed row, None)`` or ``(None, infra)``.
 
     Both workdir handles are set: the process-global ``SEARCH_COMPILE_WORKDIR``
     that the wire log and the search loop resolve their artifacts from, and the
@@ -66,9 +66,10 @@ def run_episode(
 
     ``None`` for the row is an attempt that never got a fair run -- an infra
     abort (CUDA/CuPy contention, a serve that died under the episode) or an
-    episode whose map carries no ground truth. It is excluded from SR and
-    re-queued; never a scored zero. An episode the method raised on lands
-    scored, as ``crashed``: the engine's row carries its traceback.
+    episode whose map carries no ground truth -- and ``infra`` names which
+    (``_dispatch_one``). It is excluded from SR and re-queued; never a
+    scored zero. An episode the method raised on lands scored, as
+    ``crashed``: the engine's row carries its traceback.
     """
     if workdir is None:
         episode_id = parse_episode(row, row_index=orig_idx).episode_id
@@ -77,18 +78,18 @@ def run_episode(
     os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
     if compiler is not None:
         compiler.workdir = workdir
-    rec, failed_oom = _dispatch_one(
+    rec, infra = _dispatch_one(
         row=row, orig_idx=orig_idx, idx=idx, total=total, compiler=compiler,
         objects_by_map=objects_by_map, cfg=cfg,
         pred_fh=ProvisionalSink(workdir),
         per_episode=[],
     )
     if rec is None:
-        return None, bool(failed_oom)
+        return None, infra
     landed = record.write_attempt(
         rec,
         workdir=workdir,
         out_root=out_root,
         status=_episodes.STATUS_CRASHED if "traceback" in rec else _episodes.STATUS_OK,
     )
-    return landed, False
+    return landed, None

@@ -57,8 +57,6 @@ sam:
   sahi_overlap: 0.2
   sahi_nms_iou: 0.5
 sensor: archer_imx290_nadir
-flight_model:
-  camera_hz: 5.0
 examiner_enabled: true
 examiner_jpeg_quality: 85
 examiner_timeout_s: 600.0

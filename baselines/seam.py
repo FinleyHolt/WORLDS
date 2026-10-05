@@ -692,8 +692,6 @@ def run_baseline_episode(
         start_pose_xyh=(start_xy[0], start_xy[1], 0.0),
         start_alt=float(start_alt_m),
     )
-    if not state.visited_xy:
-        state.record_visit()
 
     # The commit, in the shape record.read_commit reads: the tier rides as
     # ``fallback`` so commit_path names the mechanism.

@@ -461,7 +461,6 @@ class FlightHarness:
             snap = sl.snapshot()
             if snap.confirmed_target_xy is not None and m.commit is None:
                 self._note_commit(snap)
-        sl.shutdown()
         self._stamp_mission_end(m, reason)
         rec = self._row(snap, reason)
         landed = record.write_attempt(rec, workdir=m.workdir, out_root=self.out_root, status=_episodes.STATUS_OK)

@@ -35,7 +35,7 @@ def test_action_snap_contract_constants():
 
 
 def test_discrete_sim_emits_one_action_per_tick():
-    cfg = FlightModelConfig(camera_hz=5.0)
+    cfg = FlightModelConfig()
     sim = DiscreteFlightSimulator(
         cfg=cfg,
         start_pose=(0.0, 0.0, 0.0),

@@ -71,8 +71,8 @@ def _ledger(tmp_path) -> list[dict]:
 
 
 def test_an_algorithm_crash_lands_scored_with_its_traceback(tmp_path, monkeypatch):
-    row, failed_infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": KeyError("buildings_9")})
-    assert failed_infra is False and row is not None
+    row, infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": KeyError("buildings_9")})
+    assert infra is None and row is not None
     (landed,) = _ledger(tmp_path)
     assert landed["status"] == "crashed" and landed["commit_path"] == "crash"
     assert landed["error"] == "KeyError: 'buildings_9'" and "_raise" in landed["traceback"]
@@ -91,13 +91,14 @@ def test_a_crash_after_the_replay_keeps_the_oracle_of_what_flew(tmp_path, monkey
     assert (m["SR"], m["OSR"], m["spl_pos"]) == (0, 1, 0.0)
 
 
-@pytest.mark.parametrize("exc", [
-    httpx.ConnectError("Connection refused"),
-    type("SamServerOutage", (RuntimeError,), {})("no replica answered"),
+@pytest.mark.parametrize("exc, infra", [
+    (httpx.ConnectError("Connection refused"), "ConnectError"),
+    (type("SamServerOutage", (RuntimeError,), {})("no replica answered"), "SamServerOutage"),
+    (RuntimeError("CUDA error: out of memory"), "cuda_oom"),
 ])
-def test_an_outage_is_an_infra_attempt_and_lands_no_score(tmp_path, monkeypatch, exc):
-    row, failed_infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": exc})
-    assert row is None and failed_infra is True
+def test_an_outage_is_an_infra_attempt_named_by_its_class(tmp_path, monkeypatch, exc, infra):
+    row, why = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": exc})
+    assert row is None and why == infra
     assert not (tmp_path / _episodes.EPISODES_JSONL).exists()
 
 
@@ -109,7 +110,7 @@ def test_a_request_the_serve_refuses_is_the_methods_failure(tmp_path, monkeypatc
         "400 Bad Request", request=httpx.Request("POST", "http://serve.invalid/v1"),
         response=httpx.Response(400),
     )
-    row, failed_infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": refused})
-    assert failed_infra is False and row is not None
+    row, infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": refused})
+    assert infra is None and row is not None
     (landed,) = _ledger(tmp_path)
     assert landed["status"] == "crashed" and landed["error"].startswith("HTTPStatusError")
