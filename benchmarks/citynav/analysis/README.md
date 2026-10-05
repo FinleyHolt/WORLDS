@@ -28,8 +28,7 @@ recomputing it.
 | Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy <full_root>` |
 | Paired Examiner contrast: 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI on the delta | `ab_report <full_root> <no_examiner_root>` |
 | Fig. 3c, SR at 100 and 200 actions on the same 5,300 replayable episodes (44.0% and 51.9%), and on the full selection with the aborts as failures | `replay_at_budget --budget 100 <full_root>` |
-| Requested map objects and sensing stops per tour (Table II) | `tour_breadth <root> [...]` |
-| Candidate coverage at adjudication (Table II) | `candidate_ceiling <root> [...]` |
+| Table II on the 922 episodes all four K arms planned and judged: requested map objects 2.28 / 3.27 / 4.41 / 5.65 and sensing stops 1.13 / 1.20 / 1.26 / 1.39 over the initial tour, candidate coverage 54.0 / 61.1 / 69.2 / 77.2% (a lower bound; the unresolved share beside it) | `candidate_coverage <k1_root> <k2_root> <k4_root> <k8_root>` |
 | Table III: per arm SR, per-episode mean input and generated tokens (k) over the episodes with a token record, median requests, summed worker hours; the control row is the full run on the shared 1,000 | `arm_table <full_root> <arm_root> [...] --episodes-of <arm_root>` |
 | Fig. 3a, 3b: SR per arm; no-commitment episodes 45 / 16 / 14 / 4 at K = 1 / 2 / 4 / 8 against the control's 1 | `arm_table` (`SR%`, `no-commit`), same command |
 | Fig. 3d: SR and generated tokens per episode at every reasoning-effort rung, per harness, and the best SR within a per-episode token budget; the totals behind "38.3M generated tokens" | `arm_table <rung_root> [...] --frontier --episodes-of <arm_root>` (`generated M`) |
