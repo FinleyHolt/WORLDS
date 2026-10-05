@@ -278,8 +278,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--skip-done", nargs="*", default=[], metavar="ROOT",
                    help="Other run roots whose scored episodes this run does not "
                         "fly again (a restart onto a new root or a re-cut slice "
-                        "carries every finished episode forward; the readers "
-                        "union the roots by episode id). Recorded in the manifest.")
+                        "carries every finished episode forward; their rows stay "
+                        "in those roots). Recorded in the manifest.")
     p.add_argument("--check", action="store_true",
                    help="Probe config/data/SAM/LLM and exit; run this first.")
     args = p.parse_args(argv)

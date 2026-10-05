@@ -458,8 +458,8 @@ def build_manifest(
         )
     # Roots whose finished episodes this run carries instead of re-flying.
     # Not an identity key: the slice is the identity, and which of it was
-    # answered elsewhere is a fact about the campaign, recorded so the union
-    # the readers take is written down where the rows are.
+    # answered elsewhere is a fact about the campaign, recorded where the
+    # rows are: those episodes' rows stay in the roots named here.
     manifest["skip_done"] = list(skip_done or [])
     return emit_or_verify(Path(out_root), manifest, log=log)
 
