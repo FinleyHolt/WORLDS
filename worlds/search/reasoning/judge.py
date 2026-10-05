@@ -840,7 +840,7 @@ def _rank0_consensus_fallback(blocks: JudgeBlocks) -> dict[str, Any]:
     rank0_counts: dict[str, int] = {}
     for cands in blocks.alive_reasoner_candidates.values():
         for c in cands or []:
-            if int(c.get("rank") or 99) == 0:
+            if c.get("rank") == 0:
                 fid = str(c.get("target_fid") or "")
                 if fid:
                     rank0_counts[fid] = rank0_counts.get(fid, 0) + 1
@@ -875,7 +875,7 @@ def _rank0_consensus_fallback(blocks: JudgeBlocks) -> dict[str, Any]:
         for rid in sorted(blocks.alive_reasoner_candidates):
             for c in blocks.alive_reasoner_candidates[rid] or []:
                 if (
-                    int(c.get("rank") or 99) == 0
+                    c.get("rank") == 0
                     and str(c.get("target_fid") or "") == fid
                 ):
                     return int(rid)
