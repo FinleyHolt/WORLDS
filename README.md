@@ -235,9 +235,82 @@ python -m benchmarks.citynav.analysis.ab_report output/full output/no_examiner
 ```
 
 [`benchmarks/citynav/analysis/`](benchmarks/citynav/analysis/README.md) maps
-every number in the paper to the reader and command that derive it. Reasoning
-calls sample at temperature 1.0, so a single episode can flip between runs;
-the paper's figures are means over the episode sets above, one run per arm.
+every number in the paper to the reader and command that derive it.
+
+### Compute and running a campaign
+
+What each arm spent on the shared 1,000 episodes (Table III of the paper;
+tokens are per-episode means, requests per-episode medians, and worker hours
+the sum of episode wall clocks under parallel serving):
+
+| Arm | SR (%) | Input tokens (k) | Generated tokens (k) | Requests | Worker hours |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control | 50.0 | 1,639.7 | 132.6 | 115 | 372 |
+| K = 1 | 46.7 | 587.5 | 50.0 | 45 | 355 |
+| K = 2 | 49.5 | 979.7 | 78.5 | 72 | 424 |
+| K = 4 | 51.4 | 1,687.2 | 131.5 | 118 | 503 |
+| K = 8 | 51.8 | 2,908.1 | 230.8 | 196 | 611 |
+| No Examiner | 44.1 | 1,102.5 | 102.9 | 67 | 145 |
+| ViSA-inspired | 27.9 | 5.7 | 22.3 | 2 | 149 |
+| GeoNav (adapted) | 27.7 | 33.6 | 42.3 | 13 | 266 |
+
+The full split recorded a median 1.63M prompt tokens and 114 requests per
+episode over the 5,300 episodes with a token record, and 1,936 worker hours.
+It was served by six B300 replicas of the model across two GB300 nodes.
+
+`--workers` is how many episodes fly at once, one process each. While an
+episode compiles it keeps one reasoning request in flight per launched
+Reasoner (`n_launch`: 5 in the control, K in the K-sweep); during the sweep,
+one per kept Reasoner (`stage2_keep_m`: 3) plus up to
+`runtime_examiner_max_concurrent` Examiner calls (3); then one Judge call. A
+worker therefore holds up to 6 requests at once in the control and 11 at
+K = 8, and a stop's SAHI tiles go to the SAM replicas together. Size
+`--workers` so that many requests are served without queueing past the
+timeouts below; the commands above use 32.
+
+Fly one episode end to end before a campaign:
+
+```bash
+worlds-bench --limit 1 --out-dir output/smoke
+python -m benchmarks.citynav.analysis.run_report output/smoke
+```
+
+**Resuming.** Re-run the same command into the same `--out-dir`. Every
+selected episode that already has a scored row in `episodes.jsonl` is
+skipped, whether `ok` or `crashed` (an exception the method raised is a
+scored zero and is not retried). An episode with no row, because the run
+stopped mid-flight, flies again, as does one whose only rows are `infra` (the
+attempt never got a fair run: an endpoint fault, a CUDA out-of-memory); each
+attempt gets its own directory and earlier ones stay on disk. Before any episode flies, the run compares itself with the root's
+`run_manifest.json` and refuses, naming each key, if the resolved config,
+the split or selection, the served model, the bake, the split's or answer
+key's hash, the ortho rasters, the served prompts, the arm's environment
+flags or the method stamp differ; a new identity takes a new `--out-dir`. A
+different git commit, host or `--workers` is recorded in the manifest's
+`resumes`, not refused.
+
+**Timeouts.** `SEARCH_REASONER_TIMEOUT_S` (default 240 s) is how long one
+Reasoner call waits for its answer; the Examiner's is the config's
+`examiner_timeout_s` (600 s). A call that outruns its timeout is abandoned
+and sent again, and the re-send samples a new answer, so on a serve slower
+than the timeout the Reasoners spend tokens on answers nobody reads and
+answer differently. Raise it for a slow serve (`.env.example` shows 3600).
+It is one of the arm's flags the manifest records, so set it before the first
+episode: a resume under another value is refused.
+
+### Expected variation
+
+Reasoning calls sample at temperature 1.0, so a re-run does not reproduce a
+run episode for episode, and an arm's SR moves between runs; the paper's
+numbers are one run per arm. For one run of n episodes at success rate p,
+the 95% binomial half-width is 1.96·√(p(1 − p)/n): about ±3.1 points at
+n = 1,000 and ±1.3 at n = 5,311, at p ≈ 50%. A paired comparison is
+tighter than two such numbers side by side: `ab_report` pairs two arms
+episode by episode and prints the delta with a seeded percentile-bootstrap
+95% CI and McNemar's exact p. For the Examiner contrast (149 episodes
+succeed only with it, 90 only without) that interval is 2.9 to 8.9 points
+around the 5.9-point delta, where differencing two unpaired runs of 1,000
+would give ±4.4.
 
 ## Repository layout
 
@@ -257,6 +330,9 @@ without a bake: every feature OSM-sourced, no CityRefer field, counts matching
 the tile metadata. With a bake present, further tests check it against the
 prior. The conventions the tree keeps and the choices every number stands on
 are in [`worlds/README.md`](worlds/README.md#conventions-and-load-bearing-choices).
+
+This repository is the paper's code, provided as is and not maintained.
+Contact: Finley R. Holt, frholt@stanford.edu.
 
 ## Citation
 
