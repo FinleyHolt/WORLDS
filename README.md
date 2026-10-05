@@ -14,7 +14,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/overview.webp" width="100%" alt="WORLDS overview. An OpenStreetMap prior seeds a Structured World State graph that runtime perception updates. Parallel Reasoners interpret the instruction, ground it as competing candidates, and ask predicate questions of specific graph objects. One shared sensing tour gathers the views; an Examiner grades each observation PASS, FAIL, or UNKNOWN; the Reasoners revise their rankings; a Judge selects the target or requests another pass.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/overview-dark.webp">
+    <img src="assets/overview.webp" width="100%" alt="WORLDS overview. An OpenStreetMap prior seeds a Structured World State graph that runtime perception updates. Parallel Reasoners interpret the instruction, ground it as competing candidates, and ask predicate questions of specific graph objects. One shared sensing tour gathers the views; an Examiner grades each observation PASS, FAIL, or UNKNOWN; the Reasoners revise their rankings; a Judge selects the target or requests another pass.">
+  </picture>
 </p>
 
 WORLDS (World-state Observation and Reasoning for Language-guided Discovery
@@ -63,7 +66,10 @@ executor, budget, and episode IDs fixed and varies only the policy; both
 adapted baselines are in [`baselines/`](baselines/README.md).
 
 <p align="center">
-  <img src="assets/results.png" width="100%" alt="Four panels. (a) On the shared 1,000 episodes, success rises from 46.7% at one Reasoner to 49.5, 51.4, and 51.8% at two, four, and eight. (b) On the same episodes, the Examiner raises success from 44.1% to 50.0%. (c) On the 5,300 replayable full-split episodes, the same recorded decisions score 44.0% at 100 actions and 51.9% at 200. (d) On the shared 1,000, WORLDS keeps converting generated tokens into success from 11k to 130k tokens per episode; ViSA-inspired and adapted GeoNav plateau below 30%.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/results-dark.png">
+    <img src="assets/results.png" width="100%" alt="Four panels. (a) On the shared 1,000 episodes, success rises from 46.7% at one Reasoner to 49.5, 51.4, and 51.8% at two, four, and eight. (b) On the same episodes, the Examiner raises success from 44.1% to 50.0%. (c) On the 5,300 replayable full-split episodes, the same recorded decisions score 44.0% at 100 actions and 51.9% at 200. (d) On the shared 1,000, WORLDS keeps converting generated tokens into success from 11k to 130k tokens per episode; ViSA-inspired and adapted GeoNav plateau below 30%.">
+  </picture>
 </p>
 
 Observation-based verification by the Examiner contributes 5.9 points (149
@@ -75,7 +81,10 @@ than adapted GeoNav spends for 27.7%.
 ### On a quadrotor
 
 <p align="center">
-  <img src="assets/quadrotor.webp" width="100%" alt="The recorded flight trajectory over an aerial basemap visits three generated sensing waypoints, with onboard frames of the parking lot, the pool, and the red SUV on the top deck of a parking garage, enlarged in a gold box.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/quadrotor-dark.webp">
+    <img src="assets/quadrotor.webp" width="100%" alt="The recorded flight trajectory over an aerial basemap visits three generated sensing waypoints, with onboard frames of the parking lot, the pool, and the red SUV on the top deck of a parking garage, enlarged in a gold box.">
+  </picture>
 </p>
 
 A PX4 quadrotor (Raspberry Pi 5, IMX290 camera) flew the three sensing
