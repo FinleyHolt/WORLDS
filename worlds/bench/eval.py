@@ -53,9 +53,7 @@ def spl_pos_from_path(
     the flown xy path. A drone that never moves has ``L_agent = 0`` and scores
     its SR, so every scored episode carries a value.
 
-    This is the single source of truth for SPL: the live native scorer calls it,
-    and offline analysis backfills SPL through it from any record that stores the
-    executed pos trajectory but not a precomputed SPL.
+    The one definition of SPL: every scored row's ``spl_pos`` comes from here.
     """
     pts = [tuple(p) for p in pos_trajectory]
     l_opt = float(np.hypot(pts[0][0] - target_xy[0], pts[0][1] - target_xy[1]))
@@ -87,10 +85,11 @@ def score_goal_prediction_citynav_native(
         upstream's ``run_episodes_batch`` opens with the start pose; so
         ``pos_trajectory`` starts at the episode's start pose
 
-    Upstream ships **no SPL**; ``spl`` is emitted as ``None`` with an
-    ``eval_protocol`` stamp so it is quarantined, never a wrong number.
-    The canonical ``NE``/``SR``/``OSR`` keys mirror the ``pos_to_goal``
-    family so :func:`aggregate` produces a comparable summary.
+    Upstream ships **no SPL**; ``SPL`` is emitted as ``None`` with an
+    ``eval_protocol`` stamp so it is quarantined, never a wrong number, and
+    Anderson SPL rides as ``spl_pos``. The canonical ``NE``/``SR``/``OSR``
+    keys mirror the ``pos_to_goal`` family; ``SR`` is the bit every reader
+    scores.
     """
 
     def _d(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -111,8 +110,7 @@ def score_goal_prediction_citynav_native(
     # ships no SPL, so the byte-faithful ``SPL`` key stays ``None``; the
     # comparable Anderson value the CityNav paper and follow-ups report is
     # emitted under a separate, explicitly-named ``spl_pos`` key (see
-    # :func:`spl_pos_from_path`, the single source of truth offline analysis
-    # also backfills through).
+    # :func:`spl_pos_from_path`).
     spl_pos = spl_pos_from_path(target_xy, pos_traj, sr_pos)
 
     return {
@@ -126,7 +124,7 @@ def score_goal_prediction_citynav_native(
         "min_dist_pos_to_target_m": round(or_pos, 2),
         # Anderson SPL over the flown path (comparable to the CityNav paper).
         "spl_pos": spl_pos,
-        # Canonical mirrors (pos_to_goal family) so aggregate() summarises.
+        # Canonical mirrors of the pos_to_goal family: the keys the readers take.
         "NE": round(ne_pos, 2),
         "SR": sr_pos,
         "OSR": osr_pos,
@@ -135,55 +133,11 @@ def score_goal_prediction_citynav_native(
     }
 
 
-def _aggregate_flat(per_episode: list[dict]) -> dict:
-    """Macro-average episode-level metrics into a single summary dict."""
-    if not per_episode:
-        return {"n_episodes": 0}
-    n = len(per_episode)
-    keys_mean = [
-        "NE",
-        "SR",
-        "OSR",
-        "SPL",
-        "spl_pos",
-        "ne_pos_to_goal",
-        "ne_pred_to_goal",
-        "sr_pos_to_goal",
-        "sr_pred_to_goal",
-        "osr_pos_to_goal",
-        "osr_pred_to_goal",
-        "min_dist_pos_to_target_m",
-    ]
-    out: dict = {"n_episodes": n}
-    for k in keys_mean:
-        # Skip absent keys and quarantined ``None`` values (upstream
-        # citynav_native SPL) so a null never poisons the mean.
-        vals = [r[k] for r in per_episode if r.get(k) is not None]
-        if vals:
-            out[k] = round(float(np.mean(vals)), 4)
-    # CityNav reports SR/OSR/SPL as percentages.
-    for k in (
-        "SR",
-        "OSR",
-        "SPL",
-        "spl_pos",
-        "sr_pos_to_goal",
-        "sr_pred_to_goal",
-        "osr_pos_to_goal",
-        "osr_pred_to_goal",
-    ):
-        if k in out:
-            out[k + "_pct"] = round(out[k] * 100.0, 2)
-    return out
-
-
-# --- Referent subset slicing (the car-vs-building headline ablation) ---------
+# --- Referent buckets -----------------------------------------------------------
 #
-# Splitting SR by referent type is the headline ablation for the runtime-graph
-# contribution, so ``aggregate`` reports a per-subset breakdown alongside the
-# macro-average. ``classify_referent`` buckets each referring expression from
-# its surface words; the runner stamps the result onto every episode record as
-# ``referent_bucket`` before scoring.
+# ``classify_referent`` buckets each referring expression from its surface
+# words; the runner stamps the result onto every row as ``referent_bucket``,
+# and ``run_report`` prints SR by bucket.
 
 _CAR_PAT = re.compile(
     r"\b(car|cars|vehicle|truck|van|bus|taxi|suv|sedan|lorry)\b",
@@ -202,23 +156,3 @@ def classify_referent(description: str) -> str:
     if _BUILDING_PAT.search(description):
         return "building"
     return "other"
-
-
-def aggregate(per_episode: list[dict]) -> dict:
-    """Macro-average plus per-referent-subset aggregates.
-
-    This is the summary the ``worlds-bench`` CLI reports: the flat
-    macro-average over all episodes, with a ``by_referent`` map holding the
-    same summary computed on each ``referent_bucket`` subset.
-    """
-    overall = _aggregate_flat(per_episode)
-    buckets: dict[str, list[dict]] = {"car": [], "building": [], "other": []}
-    for row in per_episode:
-        bucket = row.get("referent_bucket", "other")
-        buckets.setdefault(bucket, []).append(row)
-    by_referent: dict[str, dict] = {}
-    for name, rows in buckets.items():
-        if rows:
-            by_referent[name] = _aggregate_flat(rows)
-    overall["by_referent"] = by_referent
-    return overall

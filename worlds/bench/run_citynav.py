@@ -2524,7 +2524,6 @@ def _dispatch_one(
     objects_by_map: dict,
     cfg: RunConfig,
     pred_fh,
-    per_episode: list[dict],
 ) -> tuple[dict | None, str | None]:
     """Run one episode and stream its result row.
 
@@ -2581,7 +2580,6 @@ def _dispatch_one(
         return None, type(e).__qualname__
     if rec is None:
         return None, "no_record"
-    per_episode.append(rec["metrics"])
     pred_fh.write(json.dumps(rec) + "\n")
     pred_fh.flush()
     m = rec["metrics"]
