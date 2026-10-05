@@ -2,7 +2,7 @@
 
 Splits the engine's turn output into two views:
 
-* ``info``: the dashboard-facing summary of a compile turn:
+* ``info``: the summary of a compile turn the run log prints:
   parsed-instruction string, resolver clause lines,
   ensemble counts, timing, unresolved anchors. Stable shape, JSON-safe
   values.
@@ -70,7 +70,7 @@ def extract_program_summary(result: dict) -> str:
 class CompileTurnResult:
     """Engine output of one ``update_compile`` call.
 
-    ``info`` is the dashboard-facing dict (stable keys, JSON-safe).
+    ``info`` is the summary dict (stable keys, JSON-safe).
     ``raw`` is the full compiler result; the harness passes it into the
     per-turn receipt writer and the summary logger.
     """
@@ -87,8 +87,8 @@ def build_compile_info(
 ) -> dict:
     """Assemble the ``info`` dict from a compiler ``result``.
 
-    Centralised so the engine and any out-of-loop tooling agree on the
-    dashboard-facing shape.
+    Centralised so the engine and any out-of-loop tooling agree on its
+    shape.
     """
     ensemble = result.get("ensemble") or {}
     return {

@@ -30,13 +30,12 @@ class DetectedObject:
     class_hint: str = "pois"  # Coarse class bucket for downstream graphs
     description: str | None = None  # Free-form descriptor (optional)
     embedding: list[float] | None = None  # Optional vector for dedup / re-id
-    source_tier: str = "synthetic"  # "synthetic" | "sam3_1_image" | ...
+    source_tier: str = "sam3_1_image"  # the perception tier that produced it
     metadata: dict = field(default_factory=dict)  # provenance, bbox, track_id, ...
     attributes: dict[str, str] = field(default_factory=dict)
     # Open-vocab semantic attributes per detection (color, material, text_span,
     # ...). Callers typically fold these into a graph node's
-    # semantic_attributes as {key: {value: 1}} counters. Synthetic perception
-    # leaves this empty; real adapters populate it.
+    # semantic_attributes as {key: {value: 1}} counters.
 
     # Optional segmentation mask, as a crop plus where it sits in the frame
     # (see ``worlds.util.mask_region``). Populated by segmentation-capable

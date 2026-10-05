@@ -894,9 +894,8 @@ class Stage1Output:
 class _StageToolHistory:
     """Cumulative ground-truth record of reasoner graph/SAM tool calls.
 
-    Populated by ``_dispatch_reasoner_tool_calls`` and consumed by the
-    dashboard, which surfaces the per-tool log alongside the reasoner
-    transcript. The orchestrator itself does not act on this record;
+    Populated by ``_dispatch_reasoner_tool_calls`` and persisted beside the
+    reasoner transcript. The orchestrator itself does not act on this record;
     it stores enough context (search args, returned ids, feature
     metadata) for downstream panels to attribute receipt bindings
     back to the calls that surfaced them.
@@ -2021,7 +2020,7 @@ def run_stages_2_3(
             # Validate the Question forest before the observations, since
             # the observation cleaner needs the (reasoner-prefixed) leaf
             # id set to filter ``question_ids``. Drops land on the
-            # transcript so the SPA can surface validator degradation.
+            # transcript, which records the validator's degradation.
             (
                 questions_payload,
                 question_drops,
@@ -2135,7 +2134,7 @@ def run_stages_2_3(
         # Collapse the split-arrays receipt (resolved_bindings +
         # unresolved_bindings) into the single ``bindings`` list shape
         # downstream consumers (tour synthesizer, runtime per-stop
-        # examiner, dashboard, SPA) expect.
+        # examiner) expect.
         receipt_payload = combine_split_bindings(receipt_payload)
 
         # Back-fill ``evidence_kind`` for any binding the reasoner committed

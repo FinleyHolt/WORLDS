@@ -86,7 +86,7 @@ _busy: dict[str, int] = {}
 _idle: dict[str, int] = {}
 _pick_lock = threading.Lock()
 # A replica passed over this many times is probed again: its estimate is stale
-# once the lanes that were queueing on it have moved on.
+# once the calls that were queueing on it have moved on.
 _PROBE_AFTER = 40
 
 
@@ -101,7 +101,7 @@ def _pick_url() -> str:
 
     Round-robin came first and it is what a mixed plane cannot afford: a SAHI
     stop fires its tiles concurrently and waits for the slowest, so one replica
-    queueing 16 s behind another lane's tiles (a card shared with a busy
+    queueing 16 s behind another run's tiles (a card shared with a busy
     reasoner) put 16 s on nearly every stop while the replicas answering in
     0.2 s sat under-used (GeoNav, 2026-09-16, 22 replicas over 8 cards).
     """
@@ -704,8 +704,7 @@ class SamDetectClient:
     # Client-side concurrency. Tile workers hide PNG encode + RTT behind the
     # server's serial GPU; decode workers parallelize the per-detection mask
     # decode / projection / color CPU. Both preserve serial output order
-    # exactly; 1 = serial semantics (fleet-side triage knob, settable via
-    # YAML sam:).
+    # exactly; 1 = serial semantics (settable via YAML sam:).
     #
     # None = track the replica count: fan-out saturates near replicas+1
     # (measured: width 4 over 3 replicas is 1.05 s against

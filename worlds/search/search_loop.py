@@ -416,7 +416,7 @@ class _State:
     # Debug-only audit map: canonical UUID -> ordered list of raw SAM
     # track ids that have ever aliased onto it. Each canonical UUID
     # represents exactly one physical object's lifetime, so in steady
-    # state the list is ``[raw_id]``. Useful for human log/SPA
+    # state the list is ``[raw_id]``. Useful for human log
     # correlation; NOT consumed by any control-flow path. Bounded at
     # 20 entries per UUID (oldest evicted) so long-running tracks
     # cannot grow it unboundedly.
@@ -473,8 +473,8 @@ class _State:
     # Per-reasoner status. Set to "alive" at compile-commit time
     # and stays "alive" for the whole episode: reasoners are
     # immortal across stops. ``reasoner_alive_rids`` is the
-    # canonical alive-set; this dict is retained as a tombstone
-    # surface for the SPA's compile-tab "status" column.
+    # canonical alive-set; the cross-pollination sweep walks the
+    # reasoners this dict marks alive.
     reasoner_status: dict[int, str] = field(default_factory=dict)
     # Per-reasoner stop history. One entry per stop the reasoner has
     # already seen. Used as a defensive idempotency check so the same
@@ -556,12 +556,12 @@ class _State:
 
 
 # ---------------------------------------------------------------------------
-# Per-stop reply serialisation for the SPA + post-mortem audit trail.
+# Per-stop reply serialisation for the post-mortem audit trail.
 # ---------------------------------------------------------------------------
 
 
 def _stop_reply_to_dict(reply: Any) -> dict:
-    """Serialise one :class:`AgentReply` for persistence + the SPA."""
+    """Serialise one :class:`AgentReply` for persistence."""
     from worlds.search.reasoning.reasoner_loop import (
         CarryOnReply,
         RecordEvidenceReply,
@@ -649,8 +649,8 @@ def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dic
 
 
 def _candidate_belief_to_dict(c: Any) -> dict:
-    """Serialise a CandidateBelief for persistence + the SPA + the
-    judge's prompt block. Single source of truth so the shape
+    """Serialise a CandidateBelief for persistence and the judge's
+    prompt block. Single source of truth so the shape
     matches every consumer.
     """
     return {
@@ -875,7 +875,7 @@ class SearchLoop:
 
         The deterministic fallback when the runtime archive has no
         committable target. Returns ``(fid, world_xy)``, or ``None`` only
-        when no alive reasoner carries any groundable CityRefer target
+        when no alive reasoner carries any groundable target
         at all (a catastrophic compile state, not the no-SAM-detection
         case).
 
@@ -883,11 +883,11 @@ class SearchLoop:
         binding candidate (the agents' ranked best first) whose fid
         grounds. Tier 2 is the guarantee: every alive reasoner is alive
         because its question forest carries at least one grounded leaf
-        ``referent_fid`` (a ``cityref_<id>`` potential target the broken
-        filter kept it for), so when no binding candidate grounds we
-        commit the lowest-rid reasoner's first groundable leaf referent.
-        Grounding is the prebake-aware :meth:`world_xy_for_node`, so a
-        prior cityref resolves whether or not it reached the runtime
+        ``referent_fid`` (a potential target the broken filter kept it
+        for), so when no binding candidate grounds we commit the
+        lowest-rid reasoner's first groundable leaf referent. Grounding is
+        the prebake-aware :meth:`world_xy_for_node`, so a prior feature
+        resolves whether or not it reached the runtime
         graph.
         """
         ordered = sorted(int(h) for h in preflight_alive_rids)
@@ -922,8 +922,7 @@ class SearchLoop:
         """Lowest-rid alive reasoner's first groundable leaf referent.
 
         Walks each alive reasoner's question forest in id order and
-        returns the first leaf ``referent_fid`` (a ``cityref_<id>``) the
-        prebake-aware :meth:`world_xy_for_node` can ground. This is the
+        returns the first leaf ``referent_fid`` the prebake-aware :meth:`world_xy_for_node` can ground. This is the
         pre-flight potential target every alive reasoner is guaranteed
         to carry, so it is the never-None backstop for the commit floor.
         """
@@ -1063,7 +1062,7 @@ class SearchLoop:
         binding candidates to the lowest-rid reasoner's first grounded
         question-tree leaf referent, and grounding is prebake-aware. So
         ``None`` returns only in a catastrophic state where no alive
-        reasoner carries any groundable CityRefer target at all.
+        reasoner carries any groundable target at all.
 
         Safe to call multiple times; once ``confirmed_target_xy`` is
         set the call returns immediately with ``"already_committed"``.
@@ -1932,10 +1931,8 @@ class SearchLoop:
         # detection ids over generic class-noun matching.
         committed_detected_ids: set[str] = set(s.committed_detected_ids or set())
 
-        # Adaptive paint TTL drop. Short-lived paint hints (open question
-        # prompts, cover-mode dilations) land on the dashboard via this
-        # list; the entries are short-lived so the SPA does not accumulate
-        # stale hints across stops.
+        # Adaptive paint TTL drop: the hints are short-lived, so stale ones
+        # do not accumulate across stops.
         s.adaptive_paint_layers = [
             lay
             for lay in s.adaptive_paint_layers
@@ -2238,7 +2235,7 @@ class SearchLoop:
     ) -> CompileTurnResult | None:
         """Run the parse-compile pass + per-turn artefact build.
 
-        Returns a ``CompileTurnResult`` (``.info`` for the dashboard,
+        Returns a ``CompileTurnResult`` (``.info`` for the run log,
         ``.raw`` for per-turn receipt + log summary), or ``None`` when
         compile raised, when the gating predicate skips the call, or
         when a re-entrant call hits the back-pressure flag.
@@ -3506,8 +3503,8 @@ class SearchLoop:
         # Persist per-stop artefacts under
         # ``compile/turn_<turn>/stop_<stop_seq>/`` and per-reasoner
         # evidence under ``flight/turns/turn_<turn>/h<rid>/evidence.json``.
-        # The ``flight/turns/.../evidence.json`` mirror is the SPA-facing
-        # rank-evolution surface the judge reads at tour end.
+        # The ``flight/turns/.../evidence.json`` mirror records how each
+        # reasoner's ranking evolved, stop by stop.
         if workdir is not None:
             try:
                 stop_dir = (
@@ -3539,9 +3536,9 @@ class SearchLoop:
                             "packet": packets_by_rid.get(rid, ""),
                         },
                     )
-                # SPA-facing evidence mirror. Overwrites per stop; this
-                # file's contents at tour end ARE the judge's view
-                # of each reasoner's current best candidate list.
+                # Evidence mirror. Overwrites per stop; this file's
+                # contents at tour end are each reasoner's current best
+                # candidate list, the list the judge reads from state.
                 with self._lock:
                     candidates_by_rid = {
                         int(rid): list(
@@ -3776,8 +3773,7 @@ class SearchLoop:
         # ``_find_track``'s primary exact-id match re-identifies the
         # object directly instead of relying on the per-frame world-IoU
         # fallback (which churns and folds thin diagonals together). Runs
-        # on whatever detections arrive (image-mode SAM, video, or
-        # synthetic); it is situation-agnostic.
+        # on whatever detections arrive; it is situation-agnostic.
         self._world_tracker.update(detections)
         # Reset per-frame raw-id -> detected_<N> map. With the world
         # tracker on, the raw id is the stable 'wt_<n>'; this map is the
@@ -3903,8 +3899,8 @@ class SearchLoop:
                 s.evidence_log.append(grounding_ev)
             s.evidence_log.append(ev)
             # ``world_xy_cloud`` is a numpy array; drop it before the
-            # per-step JSON sidecar, which is read by the dashboard and
-            # has no use for the raw per-pixel cloud.
+            # per-step JSON sidecar, which has no use for the raw per-pixel
+            # cloud.
             md_for_json = {
                 k: v for k, v in (det.metadata or {}).items() if k != "world_xy_cloud"
             }

@@ -183,7 +183,7 @@ _SECOND_PASS_VIEWPOINTS_RELAXED: dict[str, Any] = {
 
 # When extensions are still allowed the schema lets the call choose
 # between the two terminals via a top-level discriminator field.
-# ``rationale`` is required for both branches so the SPA / post-mortem
+# ``rationale`` is required for both branches so the pass record
 # always carries the reasoning prose. ``target_fid`` is required (with
 # minLength 1) because the runtime falls back to the rank-0 consensus
 # when it is empty / unknown anyway, so insisting on a non-empty value
@@ -618,10 +618,10 @@ def _bound_blocks_for_budget(
     """Trim the bulkiest judge blocks so the rendered prompt fits
     the deployed context window.
 
-    The Qwen3.6 server runs ``--max-model-len 65536``; a heavy cambridge
-    episode at high N can render a judge prompt past that, which
-    vLLM rejects with a hard 400 the repair loop cannot clear (identical
-    input every attempt), forcing the degraded rank-0 consensus fallback.
+    A heavy episode at high N can render a judge prompt past the served
+    window, which the serve rejects with a hard 400 the repair loop cannot
+    clear (identical input every attempt), forcing the degraded rank-0
+    consensus fallback.
     Trimming the oldest MLLM scene-scout visits first, then old runtime
     examiner verdicts, and finally capping the neighbours block keeps
     the reasoned commit alive. The candidate lists are never trimmed,

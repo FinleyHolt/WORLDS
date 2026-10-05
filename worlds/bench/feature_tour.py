@@ -73,8 +73,8 @@ class FeatureTour:
 
         Reads ``<workdir>/compile/turn_NNNN/tour.json`` (latest non-empty
         turn) and seeds the cursor with the synthesized stops. Each stop's
-        ``aggregate_value`` carries through as ``prob`` so the dashboard
-        and downstream scoring keep their value-by-stop attribution.
+        ``aggregate_value`` carries through as ``prob``, its value-by-stop
+        attribution.
         Returns an empty tour if no tour artefact is on disk yet.
         """
         if not workdir:

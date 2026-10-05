@@ -106,7 +106,7 @@ class MapObject:
     # instruction. The bake strips the field before it can reach the model
     # (worlds/bench/bake_osm_tiles.py), and worlds/search/llm/tools.py holds
     # the tool-surface wall in search_features and get_feature_context.
-    # New tools, new dashboards, and new evaluators all inherit this
+    # New tools and new evaluators inherit this
     # constraint: if a feature dict is going to an LLM, descriptions stays
     # behind. The field stays on MapObject so non-LLM consumers (audit,
     # ground-truth scoring, dataset analysis) can still read it.

@@ -154,8 +154,8 @@ class Observation:
     A single pose can carry multiple observations when its FOV covers
     multiple targets.
 
-    The mode (exploit / cover / discover) is a label the dashboard
-    derives from the observation shape:
+    The mode (exploit / cover / discover) is a label derived from the
+    observation shape:
 
       - one observation, ``target_fid`` resolves to a high-priority
         candidate -> exploit
@@ -194,9 +194,8 @@ class Observation:
     view_intent: Literal["top_down", "side", "any"] = "any"
     view_face: ViewFace = "any"
     view_from_fid: str | None = None
-    # Operator-facing label for the dashboard ("Building", "Willmore
-    # Road", "light blue car"). Used for marker colouring and the
-    # per-stop hover popup; not load-bearing for verification.
+    # Operator-facing label ("Building", "Willmore Road", "light blue
+    # car"); not load-bearing for verification.
     intel_target: str = ""
 
 
@@ -861,7 +860,7 @@ def _leaves_to_synthetic_observations(
     """Roll leaves grouped at one stop up to examiner observations.
 
     The synthetic observations preserve the reasoner's candidate intent
-    for examiner scoring and SPA / judge rendering. Prefer the owning
+    for examiner scoring and judge rendering. Prefer the owning
     observation's target_fid when present; fall back to the leaf
     referent for leaves that carry no target_fid and for anchor-only
     observations.
@@ -963,8 +962,7 @@ def dedup_and_aggregate_collective(
     single-pose path.
 
     Each stop's ``leaves`` is the authoritative payload the runtime
-    examiner fires against; ``observations`` is the rolled-up summary
-    that preserves the SPA contract.
+    examiner fires against; ``observations`` is the rolled-up summary.
     """
     leaf_entries = _per_leaf_entries(plans)
 
@@ -1464,8 +1462,8 @@ def synthesize_tour(
         )
         return []
     ordered = shortest_hamiltonian_path(aggregate, start_xy=start_xy)
-    # Renumber stop_ids in final walk order so dashboard / runtime see
-    # the executable sequence directly.
+    # Renumber stop_ids in final walk order so the runtime sees the
+    # executable sequence directly.
     for idx, stop in enumerate(ordered):
         stop.stop_id = f"stop_{idx:03d}"
     return ordered
@@ -1531,16 +1529,16 @@ def reasoner_plan_to_dict(
 ) -> dict:
     """Serialise a ReasonerPlan (observations + resolved poses).
 
-    ``target_noun`` is threaded in by the caller so the dashboard can
-    label each per-reasoner tile; the ``ReasonerPlan`` dataclass
-    does not carry it, but the Stage 1 plan does.
+    ``target_noun`` is threaded in by the caller to label each
+    per-reasoner plan; the ``ReasonerPlan`` dataclass does not carry it,
+    but the Stage 1 plan does.
 
     Each per-reasoner observation is paired with the lattice-snapped
     pose the resolver picks for it (the same pose the synthesizer
     bakes onto the observation's tour stop). When the resolver cannot
     place an observation (no matching node and no ``target_pose``),
-    ``resolved_pose`` is ``None`` and the observation is still listed
-    so the dashboard can show what the reasoner proposed.
+    ``resolved_pose`` is ``None`` and the observation is still listed,
+    a record of what the reasoner proposed.
     """
     ctx: _ResolverContext | None = None
     if (

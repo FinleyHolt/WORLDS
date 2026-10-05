@@ -57,8 +57,7 @@ class ProjectedMask:
     n_valid_pixels: int
     # Per-valid-mask-pixel world (x, y), shape ``(n_valid_pixels, 2)``,
     # float32. Used by callers that need to re-project the mask through
-    # a different 2D frame (e.g. the satellite ortho) for visualization
-    # at pixel fidelity. None means the caller asked the adapter to
+    # a different 2D frame for visualization at pixel fidelity. None means the caller asked the adapter to
     # skip computing it (default in the runtime hot path, where the
     # centroid + tile_cells are all the re-id matcher needs).
     world_xy_cloud: np.ndarray | None = None

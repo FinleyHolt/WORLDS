@@ -59,8 +59,8 @@ def compute_view_frames(
     ``centroids_rowcol`` is an iterable of ``(row, col)`` integer pairs. Returns
     a list of ``ViewFrame`` aligned with the input order. Grid row 0 is the
     south edge (= y_min) and col 0 is the west edge (= x_min); this matches
-    the bake and the satellite ingest (verified end-to-end against
-    CityRefer object positions). One matmul + a few comparisons per call;
+    the bake (verified end-to-end against CityRefer object positions). One
+    matmul + a few comparisons per call;
     sub-millisecond for thousands of nodes.
 
     ``grid_height`` is a reserved keyword accepted for a symmetric call

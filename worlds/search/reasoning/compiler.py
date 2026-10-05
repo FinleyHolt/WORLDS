@@ -44,7 +44,7 @@ Pipeline:
     ``submit_tour_plan`` carrying the resolved/unresolved bindings,
     the per-reasoner question forest, and the flat observations
     list. The reasoner cannot call SAM directly; pre-flight has no
-    detections (the satellite tile is not segmented before takeoff).
+    detections (nothing is segmented before takeoff).
 
   Broken filter (deterministic)
     ``tour_synth.is_reasoner_plan_broken`` drops any reasoner
@@ -748,7 +748,7 @@ class WorldsCompiler:
                 deadline_s=self.stage123_deadline_s,
             )
         # Preserve original parseable order so downstream HID-indexed lookups
-        # (timing arrays, grader, dashboard) don't shift.
+        # (timing arrays, grader) don't shift.
         ordered = [results_by_idx[i] for i in range(n_launch)]
         # Race summary keyed by parseable index; rewrite under reasoner_id
         # so downstream consumers don't need to know about the indirection.
@@ -1469,7 +1469,7 @@ class WorldsCompiler:
             )
 
             # Parallel per-reasoner target_noun list (for tour.json's
-            # per_reasoner_plans section + dashboard tile titles).
+            # per_reasoner_plans section).
             target_nouns_by_plan: list[str | None] = []
             for i, vh in enumerate(valid_finalized):
                 plan_dict = vh.get("plan") if isinstance(vh.get("plan"), dict) else None
@@ -1531,8 +1531,8 @@ class WorldsCompiler:
                 },
             )
             # Mirror the empty-tour signal onto the result dict as
-            # ``error_kind`` / ``reason`` so downstream (the episode row,
-            # SPA) can branch on a stable tag. Deliberately do NOT set
+            # ``error_kind`` / ``reason`` so downstream (the episode row)
+            # can branch on a stable tag. Deliberately do NOT set
             # ``error``: that key gates ``search_loop.py``'s ``last_intel_text``
             # update, so setting it on the
             # empty-tour path would force the next frame to re-compile

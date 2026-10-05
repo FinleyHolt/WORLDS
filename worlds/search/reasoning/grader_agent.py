@@ -26,9 +26,8 @@ Two step modes:
     ``{reasoning, alpha, flaw_code, unverified_predicates}`` after
     the tool loop ends.
 
-``transport_kind="grader"`` is set on every request body so the
-dashboard / flight log can attribute grader calls separately from
-reasoner / critic / scout calls.
+``transport_kind="grader"`` is set on every request so the flight log
+attributes grader calls apart from the reasoner's.
 """
 
 from __future__ import annotations
@@ -232,7 +231,7 @@ class GraderAgent:
         """One-shot structured-output reply against ``schema``.
 
         Mirrors ``Reasoner.step_structured`` byte-for-byte; only the
-        ``transport_kind`` tag differs so the dashboard can attribute
+        ``transport_kind`` tag differs so the flight log can attribute
         grader calls.
         """
         kwargs: dict[str, Any] = {

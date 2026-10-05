@@ -131,8 +131,7 @@ def clean_candidate_list(candidates: list[dict] | None) -> list[dict]:
 # turn, whether such a block was the model committing to a call or just
 # rehearsing options, so recovering it client-side could fire calls the
 # model never meant to commit. Instead we contract the boundary: the
-# model is told what counts as a real call. enable_thinking stays True;
-# Qwen3.6-A3B is natively agentic with interleaved think + tool calls.
+# model is told what counts as a real call. enable_thinking stays True.
 THINK_EMIT_CONTRACT = """\
 What counts as a real tool call.
 Inside <think> you may reason in any form — prose, sketches of arguments,
@@ -1069,8 +1068,7 @@ SUBMIT_RESOLUTION_RECEIPT_TOOL: dict = {
 
 # Stage-2 receipt JSON schema. Identical to the tool's parameters
 # block above; exposed as a top-level name so ``reasoner.step_structured``
-# can pass it to vLLM as ``response_format=json_schema`` directly.
-# Tool form retained for the dashboard's transcript renderer.
+# can pass it to the serve as ``response_format=json_schema`` directly.
 STAGE2_RECEIPT_SCHEMA: dict = SUBMIT_RESOLUTION_RECEIPT_TOOL["function"]["parameters"]
 
 
@@ -2682,8 +2680,8 @@ def combine_split_bindings(receipt: dict | None) -> dict:
     ``{bindings, unresolved}`` list downstream consumers read.
 
     The reasoner emits the schema's two non-nullable arrays; the rest of
-    the pipeline (tour synthesizer, runtime per-stop examiner,
-    dashboard, SPA) reads a single combined ``bindings`` list. Each
+    the pipeline (tour synthesizer, runtime per-stop examiner) reads a
+    single combined ``bindings`` list. Each
     resolved entry carries its ``candidates`` list verbatim, in the
     reasoner agent's order (index 0 = its best); unresolved entries
     carry no ``candidates`` key.
@@ -2757,8 +2755,7 @@ def combine_split_bindings(receipt: dict | None) -> dict:
     receipt["bindings"] = bindings
     receipt["unresolved"] = unresolved_names
     # Normalise open_questions: ensure the key exists as a list so
-    # downstream readers (reasoner_report builder, briefer, SPA)
-    # don't have to defensive-check for absence.
+    # downstream readers don't have to defensive-check for absence.
     oqs = receipt.get("open_questions") or []
     if not isinstance(oqs, list):
         oqs = []

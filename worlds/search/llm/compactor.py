@@ -154,7 +154,7 @@ class CompactionInvariantError(CompactionError):
 
 @dataclass(frozen=True)
 class CompactionEvent:
-    """One compaction event for logging / dashboards."""
+    """One compaction event, for the log."""
 
     site: str
     fired: bool

@@ -65,8 +65,8 @@ _PROBE_TIMEOUT_S = 15.0
 # negative (the 262144-assumption bug: 32768 - 40000 < 0).
 _OUTPUT_RESERVE_CAP = 40000
 
-# Defensive floor on the request ``max_tokens`` pin: a known Qwen3
-# thinking-completion size, so a small window cannot truncate a long
+# Defensive floor on the request ``max_tokens`` pin: a long thinking
+# completion's size, so a small window cannot truncate a long
 # thinking turn into a malformed/empty tool call. On windows >= 32768 the
 # floor equals ``window // 4`` and never binds.
 _MIN_OUTPUT_TOKENS = 8192
@@ -150,7 +150,7 @@ class EndpointSpec:
         where it meant "wrong on tiny windows".
 
         A no-op wherever the reserve already clears the floor, which is every
-        window at or above 32,768 and so every served model in the fleet.
+        window at or above 32,768.
         """
         return (self.max_model_len - self.max_output_tokens
                 - _WINDOW_MARGIN_TOKENS)

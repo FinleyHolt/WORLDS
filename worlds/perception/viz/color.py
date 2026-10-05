@@ -156,7 +156,7 @@ def color_from_mask_m6(rgb_crop, region) -> "dict | None":
     A wrong TYPE raises rather than joining the degenerate-input path below.
     The except is deliberately broad because a genuine failure here must not
     kill a flight, but that same breadth turned an un-migrated caller passing a
-    bare array into colour silently returning None fleet-wide — visible only as
+    bare array into colour silently returning None on every frame — visible only as
     "no colour anywhere". A signature mismatch is a programming error and has
     to fail at the call site."""
     if region is not None and not isinstance(region, MaskRegion):
@@ -198,7 +198,7 @@ def color_from_mask_m6(rgb_crop, region) -> "dict | None":
         # A degenerate/empty mask already returned None above (``sp is None``); a
         # failure THIS deep is SYSTEMATIC (missing data/w2c.txt, a cv2/numpy break)
         # and — now that BOTH detections and priors route color through M6 — would
-        # silently kill color fleet-wide, surfacing only as "no color anywhere".
+        # silently kill color on every frame, surfacing only as "no color anywhere".
         # Log rate-limited so it is VISIBLE, but never raise (color must not crash a
         # flight; the caller treats None as "no color this frame").
         global _M6_FAIL_N
