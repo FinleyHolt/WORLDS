@@ -120,9 +120,17 @@ def test_every_prior_node_is_osm(stem):
         assert node.tags.get("source") == "osm", (fid, node.tags)
         assert "cityref_id" not in node.tags, fid
         assert "object_type" not in node.tags, fid
-        assert not node.descriptions, fid
         assert node.class_name in CATEGORIES, (fid, node.class_name)
         assert node.class_name not in _PERCEPTION_ONLY, (fid, node.class_name)
+
+
+@needs_tiles
+@pytest.mark.parametrize("stem", _STEMS)
+def test_no_baked_node_record_carries_a_description(stem):
+    records = json.loads((TILES_DIR / f"{stem}_nodes.json").read_text())
+    assert records, stem
+    for fid, record in records.items():
+        assert not ({"description", "descriptions"} & set(record)), fid
 
 
 @needs_tiles

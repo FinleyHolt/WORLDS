@@ -75,7 +75,7 @@ class MapObject:
 
     Runtime fields (``provenance="detected"``) carry per-observation metadata
     so the orchestrator can trust-weight and age detected nodes independently
-    of prebaked OSM / CityRefer nodes.
+    of prebaked OSM nodes.
     """
 
     id: str  # "roads_5", "water_0", "pois_12", "detected_0"
@@ -91,27 +91,11 @@ class MapObject:
     boundary: list[list[float]] | None = None  # [[row, col, nr, nc], ...]
     area_m2: float = 0.0  # A_o; bake stamps cell_count × graph.cell_size_m²
     descriptors: list[str] = field(default_factory=list)  # c_o
-    # Natural-language descriptions of this object (CityRefer ships ~4-6 per
-    # object, e.g. "this is a building with a gray roof and red walls...").
-    # Prebaked datasets without per-object NL leave this empty.
-    #
-    # GROUND-TRUTH LABEL LEAK: do NOT surface this field to any runtime LLM
-    # agent (Stage 1 reasoner, Stage 2 tools reasoner, examiner, judge, or
-    # MLLM subagent). The per-object descriptions are the
-    # superset CityRefer drew the operator instruction from; the per-episode
-    # instruction is one item of this list. An agent that can read both can
-    # string-match its instruction back to the matching catalogue entry and
-    # recover ground-truth target id without ever looking at the world. The
-    # CityNav benchmark protocol provides only the single per-episode
-    # instruction. The bake strips the field before it can reach the model
-    # (worlds/bench/bake_osm_tiles.py), and worlds/search/llm/tools.py holds
-    # the tool-surface wall in search_features and get_feature_context.
-    # New tools and new evaluators inherit this
-    # constraint: if a feature dict is going to an LLM, descriptions stays
-    # behind. The field stays on MapObject so non-LLM consumers (audit,
-    # ground-truth scoring, dataset analysis) can still read it.
-    descriptions: list[str] = field(default_factory=list)
-    provenance: str = "prebaked"  # "prebaked" (OSM / CityRefer) | "detected"
+    # A node has no slot for a natural-language description: CityRefer's
+    # per-object descriptions are the superset the episode's instruction
+    # was drawn from, so a catalogue carrying them would let an agent
+    # string-match its instruction back to the target.
+    provenance: str = "prebaked"  # "prebaked" (OSM) | "detected"
     # In-view mask pixels behind the colour read stored on the node; a read
     # from a frame where the object subtended more pixels replaces it.
     best_view_px: int = 0

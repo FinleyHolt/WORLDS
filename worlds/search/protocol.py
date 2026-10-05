@@ -107,7 +107,7 @@ class CompilerInput:
     # do not share SAM cache or feature_id namespace.
     tile_name: str | None = None  # Stable key for cross-call graph caching
     graph: object | None = None  # The world-state ObjectGraph: the prebake
-    # seed (OSM / CityRefer) plus every in-flight detection upserted by the
+    # seed (OSM) plus every in-flight detection upserted by the
     # caller via ``upsert_detected``. One graph; nodes carry ``provenance``
     # so prior, runtime, and confirmed features are distinguishable without
     # a second instance. Skips O(n^2) build when supplied.

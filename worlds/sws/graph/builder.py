@@ -20,7 +20,7 @@ from worlds.sws.graph.model import (
 )
 
 # Keys in the ``features`` dict that carry non-feature metadata (not a
-# list of OSM / CityRefer features). ``build_object_graph`` skips them.
+# list of OSM features). ``build_object_graph`` skips them.
 _NON_FEATURE_KEYS: frozenset[str] = frozenset(
     {"bbox", "georef", "_tile_name", "nlcd_zones"}
 )
@@ -47,8 +47,9 @@ def _extract_tags(feat: dict) -> dict[str, str]:
         "lon",
         "orientation",
         "name",  # stored separately on MapObject
-        "descriptions",  # stored on MapObject.descriptions, not in tags
-        "cityref_id",  # explicitly added to tags below; skip generic scrape
+        # CityRefer's object-record fields: the answer key's, never a node's.
+        "descriptions",
+        "cityref_id",
         "object_type",
         "altitude_m",
         "height_m",
@@ -172,16 +173,7 @@ def _build_node(
     elif "lat" in feat and "lon" in feat:  # POIs use lat/lon directly
         geo = (feat["lat"], feat["lon"])
 
-    descriptions_raw = feat.get("descriptions") or []
-    descriptions = [str(d) for d in descriptions_raw if d]
-
     tags = _extract_tags(feat)
-    # CityRefer features carry these as scalar fields; surface them as tags
-    # so downstream code can read them without a special-case schema check.
-    if "cityref_id" in feat and feat["cityref_id"] is not None:
-        tags["cityref_id"] = str(feat["cityref_id"])
-    if "object_type" in feat and feat["object_type"]:
-        tags.setdefault("object_type", str(feat["object_type"]))
     if "altitude_m" in feat and feat["altitude_m"] is not None:
         tags["altitude_m"] = f"{float(feat['altitude_m']):.3f}"
     if "height_m" in feat and feat["height_m"] is not None:
@@ -199,7 +191,6 @@ def _build_node(
         orientation_confidence=confidence,
         geo=geo,
         area_m2=float(len(cells)) * float(cell_size_m) * float(cell_size_m),
-        descriptions=descriptions,
         cells=arr.astype(np.int32, copy=False),
     )
 
@@ -277,21 +268,7 @@ def build_object_graph(
         for i, feat in enumerate(feats):
             if not isinstance(feat, dict):
                 continue
-            # CityRefer features carry a stable dataset object id. Prefer
-            # `cityref_<id>` so the dataset's reference (used by episodes'
-            # ``object_ids``) is the canonical handle through the graph.
-            # OSM-shaped features fall back to ``<class>_<i>``.
-            cityref_id = feat.get("cityref_id")
-            if cityref_id is not None:
-                # str form supports block-namespaced ids in the city-level
-                # aggregate (``birmingham_block_0_3``); int is the per-block
-                # shape. Both pass through unchanged.
-                if isinstance(cityref_id, str):
-                    fid = f"cityref_{cityref_id}"
-                else:
-                    fid = f"cityref_{int(cityref_id)}"
-            else:
-                fid = f"{class_name}_{i}"
+            fid = f"{class_name}_{i}"
             node = _build_node(fid, class_name, feat, cell_size_m=cell_size_m)
             if node is not None:
                 if class_name == "buildings" and not node.name:

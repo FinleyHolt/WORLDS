@@ -175,25 +175,10 @@ def _build_feature_index(features: dict) -> dict[str, dict]:
     vocabulary. Non-list entries (``bbox``, ``georef``, ``_tile_name``,
     ``nlcd_zones``) are skipped.
 
-    Keying mirrors the graph builder's id scheme so
-    ``ctx._feature_index.get(graph_node_id)`` always resolves:
-      * CityRefer features (``feat["cityref_id"]`` set) → ``cityref_<cityref_id>``
-        (e.g. ``cityref_birmingham_block_0_3``). The cityref_id is
-        already block-namespaced in the city aggregate; per-block
-        bakes use the bare integer.
-      * OSM-derived features (no ``cityref_id``) → ``{category}_{i}``
-        (by-position fallback naming).
-
-    Without this matching, the graph carries cityref-id keys but the
-    feature index uses by-position keys; the whitelist + searchable-text
-    paths can't reach cityref features at all and the reasoner sees only
-    bare ``{id, category, name, cell_count}`` for them. Note that the
-    CityRefer ``descriptions`` list is deliberately stripped from the
-    bake and the runtime tool surface (see the denylist in
-    ``_extract_searchable_text``);
-    "rich catalogue text" here means OSM tags, names, object_type, etc.,
-    not the per-object NL descriptions the benchmark instruction was
-    drawn from.
+    Keying mirrors the graph builder's id scheme, ``{category}_{i}``, so
+    ``ctx._feature_index.get(graph_node_id)`` always resolves. Every
+    prior feature is tagged ``source_tier="osm_prebake"`` so
+    search_features results expose source provenance to the LLM.
     """
     index: dict[str, dict] = {}
     if not features:
@@ -206,17 +191,8 @@ def _build_feature_index(features: dict) -> dict[str, dict]:
         for i, feat in enumerate(items):
             if not isinstance(feat, dict):
                 continue
-            cityref_id = feat.get("cityref_id")
-            if cityref_id:
-                fid = f"cityref_{cityref_id}"
-                feat.setdefault("source_tier", "cityref_prebake")
-            else:
-                fid = f"{category}_{i}"
-                # Default OSM-derived features to the osm_prebake tier so
-                # search_features results expose source provenance to the LLM.
-                # SAM-derived feature dicts already carry source_tier from the
-                # bake/upsert path; setdefault preserves it.
-                feat.setdefault("source_tier", "osm_prebake")
+            fid = f"{category}_{i}"
+            feat.setdefault("source_tier", "osm_prebake")
             index[fid] = {"category": category, "feature": feat}
     return index
 
@@ -232,7 +208,7 @@ def _augment_index_with_detected(
     """Add runtime-detected graph nodes into the feature index in-place.
 
     Detected nodes live only in ``graph.nodes`` after ``upsert_detected``;
-    they never enter the OSM/CityRefer features dict. Without this, the
+    they never enter the OSM features dict. Without this, the
     executor's ``feature:NAME`` / ``features:ids=`` resolution and
     ``search_features`` text path cannot reach them. We inject a feature-shaped
     entry per detected node, with the centroid as a single cell so painters
@@ -300,18 +276,11 @@ _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
         "cell_count",
         # ``descriptions`` is hard-walled out of the search-ranking blob.
         # CityRefer ships ~4-6 NL descriptions per object; the per-episode
-        # operator instruction is one item of that list. Letting the
-        # ranker match on descriptions turns search_features into a
-        # label-matched GT oracle; the agent's query is its instruction
-        # verbatim, the ranker would return the cityref whose
-        # descriptions contain that instruction at rank 0. The bake
+        # operator instruction is one item of that list, so a ranker that
+        # matched on them would return the target at rank 0. The bake
         # (worlds/bench/bake_osm_tiles.py) writes OSM rows, which carry no
-        # ``descriptions`` at all, so this denylist entry is
-        # defence-in-depth, not the load-bearing wall.
-        # Keep both barriers; one upstream regression should not be
-        # enough to silently leak ground-truth labels into search
-        # ranking. See "Ground-truth
-        # labels stay out of the agent loop") for the full rule.
+        # ``descriptions`` at all; this entry keeps a regression there out
+        # of search ranking.
         "descriptions",
     }
 )
@@ -1232,8 +1201,8 @@ def search_features(
     # when a smaller named match competes with a large unrelated feature
     # sharing a common token. cell_count is a small tiebreaker only.
     # Within a relevance bucket (rounded to 0.01), prebake features
-    # (``cityref_*``, ``building_*``, ``road_*``; ``source_tier``
-    # ending in ``_prebake``) rank ABOVE runtime SAM detections. The
+    # (``buildings_*``, ``roads_*``; ``source_tier`` ending in
+    # ``_prebake``) rank ABOVE runtime SAM detections. The
     # bucketing is small enough that a genuine higher-relevance SAM hit
     # still wins; this only resolves indistinguishable ties in favor
     # of the geometric ground truth.
@@ -1466,17 +1435,7 @@ def _all_candidates(
 
 _SEARCH_FEATURES_PASTE_WHITELIST: tuple[str, ...] = (
     "name",
-    "cityref_id",
-    "object_type",
     "source_tier",
-    # ``descriptions`` is intentionally NOT here; surfacing 4-6 phrasings
-    # per node in broad search results blows the 16K return cap once the
-    # search hits ~30 catalogue candidates. Descriptions remain
-    # query-searchable via ``_extract_searchable_text`` (which reads the
-    # underlying feature dict directly during ranking, not the returned
-    # payload), and are surfaced on per-feature deep dives via
-    # ``get_feature_context``. Reasoners do "search to narrow, then context
-    # to confirm"; that's the right place for the long text.
 )
 
 
@@ -2570,15 +2529,9 @@ def get_feature_context(
             ]
     except Exception:
         pass
-    # ``descriptions`` deliberately NOT surfaced. Per CityNav protocol
-    # (Lee et al. 2024/2025), the agent receives one description per
-    # episode (the operator instruction). Surfacing the catalog's full
-    # ``descriptions`` list of any object is a label leak: the agent
-    # could string-match its single instruction back to the catalog
-    # entry whose descriptions contain it and recover GT position
-    # directly. The bake stops emitting ``descriptions`` upstream
-    # (``worlds/bench/bake_osm_tiles.py``); this comment
-    # records the contract for any future reader tempted to re-add it.
+    # No natural-language description is surfaced: per the CityNav protocol
+    # (Lee et al. 2024/2025) the agent receives one description per episode
+    # (the operator instruction), and a node carries none.
     # Long-axis derivations are cheap and small (4 scalars + 2 strings); always
     # emit them when the node is oriented so the resolver can pick a DIR for
     # exterior:DIR:REACH without re-deriving bearings.
@@ -3406,7 +3359,6 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "cardinal_direction_by_anchor",
         "geo",
         "source_tier",
-        "object_type",
         "_seen_at_turn",
     ),
 }

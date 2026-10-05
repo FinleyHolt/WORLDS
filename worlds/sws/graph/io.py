@@ -91,8 +91,6 @@ def _node_to_dict(node: MapObject) -> dict:
         nd["embedding"] = list(node.embedding)
     if node.evidence_refs:
         nd["evidence_refs"] = list(node.evidence_refs)
-    if node.descriptions:
-        nd["descriptions"] = list(node.descriptions)
     if node.semantic_attributes:
         nd["semantic_attributes"] = {
             k: dict(v) for k, v in node.semantic_attributes.items()
@@ -136,7 +134,6 @@ def _dict_to_node(nd: dict) -> MapObject:
         is_target_confidence=nd.get("is_target_confidence", 0.0),
         embedding=list(embedding_raw) if embedding_raw else None,
         evidence_refs=list(nd.get("evidence_refs", [])),
-        descriptions=list(nd.get("descriptions", [])),
         semantic_attributes={
             k: {str(val): int(cnt) for val, cnt in counts.items()}
             for k, counts in nd.get("semantic_attributes", {}).items()

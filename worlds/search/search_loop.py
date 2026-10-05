@@ -819,9 +819,9 @@ class SearchLoop:
         Caller MUST hold ``self._lock``. Tries the live runtime graph
         first, then the frozen prebake (prior) graph, so a pre-flight
         candidate still grounds when the runtime graph never carried
-        that prior node. The prebake graph carries every
-        catalogued CityRefer feature, so any fid the compiler bound from
-        the prior resolves here. Returns ``None`` only when the fid is in
+        that prior node. The prebake graph carries every OSM prior
+        feature, so any fid the compiler bound from the prior resolves
+        here. Returns ``None`` only when the fid is in
         neither graph or its centroid is missing.
         """
         s = self.state

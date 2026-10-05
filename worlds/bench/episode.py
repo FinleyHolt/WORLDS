@@ -27,7 +27,7 @@ __all__ = [
 class EpisodeState:
     pose_xy: tuple[float, float]
     altitude_m: float
-    graph: ObjectGraph  # frozen prior graph (prebaked OSM/CityRefer)
+    graph: ObjectGraph  # frozen prior graph (prebaked OSM)
     visited_xy: list[tuple[float, float]] = field(default_factory=list)
     step_idx: int = 0
     heading_deg: float = 0.0  # 0 = facing north (+y); derived from motion vector.
