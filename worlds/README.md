@@ -211,8 +211,10 @@ obvious from the yaml key or does something non-local:
 
 The `examiner`→`VERIFIER` / `judge`→`ADJUDICATOR` skews are wiring facts: the
 yaml uses the paper-facing name, the env var the code's internal role name.
-`SEARCH_SAMPLING_REASONING_EFFORT` sets the arm's reasoning effort (the
-paper's Fig. 3d sweep); unset, the served template's default applies.
+`reasoning_effort` (0.99 in every paper config) is exported as
+`SEARCH_SAMPLING_REASONING_EFFORT`, which a shell setting overrides (the
+paper's Fig. 3d sweep). Every reasoning call sends it; a call with no effort
+raises rather than ride the serve's default.
 
 ---
 

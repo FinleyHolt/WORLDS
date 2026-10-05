@@ -19,8 +19,9 @@ Open first:
   A served alias the table does not name samples under the same envelope.
 - `sampling.py`: the thinking-mode fields every call shares, flat at the top
   level of the request: temperature, the card's envelope,
-  `chat_template_kwargs.enable_thinking`, and `reasoning_effort` when the arm
-  (`SEARCH_SAMPLING_REASONING_EFFORT`) or the call sets one.
+  `chat_template_kwargs.enable_thinking`, and `reasoning_effort`: the call's
+  own, else the arm's (`SEARCH_SAMPLING_REASONING_EFFORT`, which the run
+  config sets). A call with neither raises.
 - `tokenizer.py`: the served model's HF tokenizer, from its card or
   `SEARCH_COMPACT_TOKENIZER_NAME`. Compaction sizes prompts with it, so
   discovery aborts when it cannot load.
