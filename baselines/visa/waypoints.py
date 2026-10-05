@@ -166,7 +166,3 @@ def plan_coverage(
         cell_m=cell,
         stats={"region_area_m2": float(region.area), "candidates": len(grid)},
     )
-
-
-def plan_waypoints(landmarks, bounds, start_xy, altitude_m, ground_z_m, **kw) -> list[tuple[float, float]]:
-    return plan_coverage(landmarks, bounds, start_xy, altitude_m, ground_z_m, **kw).waypoints
