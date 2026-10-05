@@ -204,18 +204,18 @@ seed-1234 shuffle of `test_unseen`:
 ```bash
 worlds-bench --workers 32 --out-dir output/full          # all 5,311 episodes
 
-SHARED="--sample-seed 1234 --sample-offset 2656 --limit 1000"
-worlds-bench --workers 32 $SHARED --config configs/abl/no_examiner.yaml --out-dir output/no_examiner
+SHARED=(--sample-seed 1234 --sample-offset 2656 --limit 1000)
+worlds-bench --workers 32 "${SHARED[@]}" --config configs/abl/no_examiner.yaml --out-dir output/no_examiner
 for k in 1 2 4 8; do
-  worlds-bench --workers 32 $SHARED --config configs/abl/reasoners_$k.yaml --out-dir output/reasoners_$k
+  worlds-bench --workers 32 "${SHARED[@]}" --config configs/abl/reasoners_$k.yaml --out-dir output/reasoners_$k
 done
-worlds-bench --workers 32 $SHARED --config configs/baseline_visa.yaml   --out-dir output/visa
-worlds-bench --workers 32 $SHARED --config configs/baseline_geonav.yaml --out-dir output/geonav
+worlds-bench --workers 32 "${SHARED[@]}" --config configs/baseline_visa.yaml   --out-dir output/visa
+worlds-bench --workers 32 "${SHARED[@]}" --config configs/baseline_geonav.yaml --out-dir output/geonav
 
 # the reasoning-effort sweep (Fig. 3d): every harness at each setting
 for e in 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9; do
   for h in worlds:citynav visa:baseline_visa geonav:baseline_geonav; do
-    SEARCH_SAMPLING_REASONING_EFFORT=$e worlds-bench --workers 32 $SHARED \
+    SEARCH_SAMPLING_REASONING_EFFORT=$e worlds-bench --workers 32 "${SHARED[@]}" \
       --config configs/${h#*:}.yaml --out-dir output/effort/${h%%:*}_$e
   done
 done
