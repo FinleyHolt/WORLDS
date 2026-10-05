@@ -6,7 +6,7 @@ reasoner whose observations reach no question-tree leaf with a
 non-empty ``referent_fid``; :func:`synthesize_tour` collapses the
 surviving per-reasoner observations onto unique ``(target_fid,
 target_pose, view_intent, view_face, view_from_fid)`` tuples via
-:func:`dedup_and_aggregate` and orders the resulting stops with
+:func:`dedup_and_aggregate_collective` and orders the resulting stops with
 :func:`shortest_hamiltonian_path` under straight-line distance.
 Every stop is visited; there is no prize, no skipping, no budget.
 
@@ -16,9 +16,9 @@ observation backend. The shipped backend is ``ortho`` ->
 ``OrthographicPicker``: it places a nadir overhead pose at the target
 centroid and sizes the altitude-driven view square from the ground
 datum, reading no voxel grid and no per-object height prior. The
-``voxel_picker_*`` config block and the request's ``view_intent`` /
-``view_face`` / ``view_from_fid`` / ``sensor`` fields are carried in
-the contract but have no consumer in the shipped picker. Per-component
+request's ``view_intent`` / ``view_face`` / ``view_from_fid`` /
+``sensor`` fields are carried in the contract but have no consumer in
+the shipped picker. Per-component
 score diag lands on each ``TourStop`` as ``pose_picker_diag`` and
 persists into ``tour.json``.
 
@@ -29,13 +29,11 @@ pose and captures one nadir orthographic frame there; the stop's
 
 from __future__ import annotations
 
-import concurrent.futures
 import itertools
 import json
 import logging
 import math
 import os
-import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Mapping, Sequence, cast
@@ -68,63 +66,21 @@ class TourSynthesizerConfig:
     agent_yaw_step_deg: float = 30.0
     agent_altitude_step_m: float = 2.0
 
-    # ── Voxel-grid pose picker knobs ─────────────────────────────────────
-    # Carried in the request contract; the shipped orthographic picker
-    # ignores all of these. See ``_pick_observation_pose``.
-    voxel_picker_altitude_m: float = 80.0
-    voxel_picker_headroom_m: float = 10.0
-    # Koopman 1-exp cumulative coverage rate. 0.02 saturates at ~150 hits.
-    voxel_picker_koopman_alpha: float = 0.02
-    # Composition: target should occupy ~25% of the frame with sigma 0.20.
-    voxel_picker_ideal_target_fraction: float = 0.25
-    voxel_picker_target_fraction_sigma: float = 0.20
-    # Diversity bonus saturates at 4 other features visible in frame.
-    voxel_picker_diversity_saturation: int = 4
-    # GSD-style range cap: drop the score sharply above this range so the
-    # Johnson knee can't reward a distant-but-just-resolvable target.
-    voxel_picker_max_useful_range_m: float = 200.0
-    voxel_picker_range_softness_m: float = 30.0
-    # Local-search refinement: after the coarse grid pick, sample N
-    # offsets in a small radius around the winner and keep the better
-    # pose if it scores higher.
-    voxel_picker_refine_n: int = 8
-    voxel_picker_refine_radius_m: float = 12.0
-    # Multi-altitude retry for the feasibility-first sampler. When the
-    # inverse-viewshed + airspace mask at the requested altitude is
-    # empty (cars in courtyards behind 50-70 m rims), the picker lifts
-    # the drone by ``altitude_lift_step_m`` (or jumps straight to the
-    # analytic min observer altitude derived from the chord-clearance
-    # bound, whichever is higher) and resamples. Hard ceiling at
-    # ``altitude_lift_max_m`` so a fully occluded target returns None.
-    voxel_picker_altitude_lift_step_m: float = 15.0
-    voxel_picker_altitude_lift_max_m: float = 100.0
-    # Annular sampler inside the feasible mask. ``sample_n`` draws 96
-    # candidate poses per target: enough to cover the ring densely
-    # while keeping per-target wall-time bounded.
-    # ``annulus_fraction`` is the +/- fraction of the composition-optimal
-    # slant range; widens automatically if the band underfills.
-    voxel_picker_viewshed_sample_n: int = 96
-    voxel_picker_viewshed_annulus_fraction: float = 0.5
+    # Altitude hint for the viewpoint picker when the caller supplies no
+    # start altitude.
+    altitude_m: float = 80.0
 
     # ── Collective-coverage planner (perception.viewpoint.planner) ───────
-    # When enabled, the synthesizer picks the shortest tour whose chosen
-    # poses jointly cover every dedup'd observation's target. One pose
-    # may serve multiple observations when its FOV / view square happens
-    # to include them. Default True per the SR-under-200-steps budget
-    # (project_citynav_compliance_audit.md): fewer stops directly reduce
-    # step count, which is the single biggest SR lever.
-    viewpoint_collective: bool = True
+    # The synthesizer picks the shortest tour whose chosen poses jointly
+    # cover every dedup'd observation's target. One pose may serve
+    # multiple observations when its FOV / view square happens to
+    # include them; fewer stops directly reduce step count.
     # CP-SAT primary, greedy weighted set-cover fallback. CP-SAT is
     # exact at this scale (5-15 reqs x 1 candidate / req under the v1
     # picker = small ILP). Greedy ships as the safety net (CP-SAT
     # INFEASIBLE / timeout / ortools missing).
     viewpoint_collective_solver: str = "cp_sat"
     viewpoint_collective_solver_timeout_s: float = 5.0
-    # Coverage-multiplier safety knob. Coverage threshold per req =
-    # ``mult * _JOHNSON_PX_BY_TASK[task(req)]``. Default 1.0 matches
-    # the picker's Johnson threshold exactly; raise above 1.0 to require
-    # a sturdier covering pose.
-    viewpoint_collective_coverage_mult: float = 1.0
     # Orthographic picker's view-square safety margin. Absorbs yaw-warp
     # jitter at the rotated square's edge.
     viewpoint_collective_ortho_margin_m: float = 5.0
@@ -375,135 +331,6 @@ class _ResolverContext:
     # picker never reads a per-object height prior. ``None`` for
     # backends that do not read it.
     ortho_ground_z_m: float | None = None
-    # Side-channel keyed by ``_observation_pose_key`` so the viewpoint
-    # picker can surface its per-component score breakdown to the stop
-    # record. The dedup_and_aggregate pass reads this back and attaches
-    # it to the TourStop after ``_resolve_observation_pose`` returns,
-    # so it lands in tour.json for post-mortem.
-    pose_picker_diags: dict[tuple, dict[str, Any]] = field(default_factory=dict)
-
-
-def _observation_pose_key(obs: "Observation") -> tuple:
-    """The 5-tuple the synthesiser uses to dedup observations.
-
-    ``dedup_and_aggregate`` and the pose cache both key on this exact
-    shape so a pose computed during pre-warming hits the cache when
-    the synthesiser later asks for it.
-    """
-    target_pose_key = (
-        (float(obs.target_pose[0]), float(obs.target_pose[1]))
-        if obs.target_pose is not None
-        else None
-    )
-    return (
-        obs.target_fid,
-        target_pose_key,
-        obs.view_intent,
-        obs.view_face,
-        obs.view_from_fid,
-    )
-
-
-class PoseCache:
-    """Thread-safe future-keyed cache for per-observation pose picks.
-
-    The compiler creates one of these per compile turn the moment
-    Stage 2/3 starts. Each reasoner's greedy-finalize hook calls
-    :meth:`prewarm` with that reasoner's observations; identical
-    tuples across reasoners dispatch a single underlying compute.
-    By the time the cross-grader returns and the tour synthesiser
-    fires, the cache is fully populated and ``synthesize_tour``
-    becomes pure lookup.
-
-    The shipped orthographic picker inside
-    :func:`_pick_observation_pose` is microseconds per pose, so
-    pre-warming is essentially free under ``ortho``. The
-    prewarm path remains because a heavier future backend (a voxel
-    raycast at ~150 ms per pose) would want it parallelised under the
-    grader wall.
-
-    Pose computation is deterministic in the 5-tuple
-    ``(target_fid, target_pose, view_intent, view_face, view_from_fid)``;
-    nothing the grader produces changes the picked pose, so the cache
-    is correct even though the prewarmer runs before grading.
-    """
-
-    def __init__(self, max_workers: int = 4) -> None:
-        self._cache: dict[tuple, concurrent.futures.Future] = {}
-        self._lock = threading.Lock()
-        self._executor = concurrent.futures.ThreadPoolExecutor(
-            max_workers=max(1, int(max_workers)),
-            thread_name_prefix="pose-prewarm",
-        )
-        self._closed = False
-
-    def prewarm(
-        self,
-        observations: list,
-        ctx: _ResolverContext,
-        cfg: TourSynthesizerConfig,
-    ) -> int:
-        """Submit one pose compute per *new* unique tuple. Returns the
-        number of compute calls actually dispatched (0 if every tuple
-        was already in the cache or the cache is closed)."""
-        if self._closed:
-            return 0
-        dispatched = 0
-        for obs in observations:
-            if not obs.target_fid and obs.target_pose is None:
-                continue
-            key = _observation_pose_key(obs)
-            with self._lock:
-                if key in self._cache:
-                    continue
-                fut = self._executor.submit(
-                    _resolve_observation_pose_uncached, obs, ctx, cfg
-                )
-                self._cache[key] = fut
-                dispatched += 1
-        return dispatched
-
-    def get_or_compute(
-        self,
-        obs: "Observation",
-        ctx: _ResolverContext,
-        cfg: TourSynthesizerConfig,
-    ) -> tuple[float, float, float, float] | None:
-        """Return the cached pose (waiting on an in-flight compute when
-        necessary) or fall through to a live compute on cache miss.
-
-        Miss path also stores the freshly-computed result so a later
-        identical lookup hits the cache. The miss path covers the
-        narrow case where the synthesiser sees an observation the
-        compiler never prewarmed (e.g., observations injected by a
-        grader-driven revision, or a compile path with no prewarming
-        thread).
-        """
-        key = _observation_pose_key(obs)
-        with self._lock:
-            fut = self._cache.get(key)
-        if fut is not None:
-            return cast("tuple[float, float, float, float] | None", fut.result())
-        pose = _resolve_observation_pose_uncached(obs, ctx, cfg)
-        done = concurrent.futures.Future()  # type: ignore[var-annotated]
-        done.set_result(pose)
-        with self._lock:
-            self._cache.setdefault(key, done)
-        return pose
-
-    def stats(self) -> dict:
-        """Snapshot for logging: how many tuples have landed."""
-        with self._lock:
-            n_total = len(self._cache)
-            n_done = sum(1 for f in self._cache.values() if f.done())
-        return {"n_total": n_total, "n_done": n_done}
-
-    def shutdown(self) -> None:
-        """Release the prewarm threadpool. Idempotent."""
-        if self._closed:
-            return
-        self._closed = True
-        self._executor.shutdown(wait=False, cancel_futures=False)
 
 
 def _runtime_graph_to_prior_features(
@@ -685,26 +512,9 @@ def _build_viewpoint_request(
         return None
 
     sensor = resolve_sensor(ctx.sensor_config) if ctx.sensor_config else None
-    # Perspective tuning bag. Inert for the orthographic picker (it
-    # reads ``altitude_hint_m`` + the collective-ortho knobs); kept
-    # opaque so adding a backend that wants other knobs doesn't
-    # perturb this signature.
+    # The orthographic picker's knobs: the view-square margin and the
+    # ground datum that sizes the square.
     picker_knobs: dict[str, Any] = {
-        "altitude_m": float(cfg.voxel_picker_altitude_m),
-        "headroom_m": float(cfg.voxel_picker_headroom_m),
-        "koopman_alpha": float(cfg.voxel_picker_koopman_alpha),
-        "ideal_target_fraction": float(cfg.voxel_picker_ideal_target_fraction),
-        "target_fraction_sigma": float(cfg.voxel_picker_target_fraction_sigma),
-        "diversity_saturation": int(cfg.voxel_picker_diversity_saturation),
-        "max_useful_range_m": float(cfg.voxel_picker_max_useful_range_m),
-        "range_softness_m": float(cfg.voxel_picker_range_softness_m),
-        "refine_n": int(cfg.voxel_picker_refine_n),
-        "refine_radius_m": float(cfg.voxel_picker_refine_radius_m),
-        "altitude_lift_step_m": float(cfg.voxel_picker_altitude_lift_step_m),
-        "altitude_lift_max_m": float(cfg.voxel_picker_altitude_lift_max_m),
-        "viewshed_sample_n": int(cfg.voxel_picker_viewshed_sample_n),
-        "viewshed_annulus_fraction": float(cfg.voxel_picker_viewshed_annulus_fraction),
-        "collective_coverage_mult": float(cfg.viewpoint_collective_coverage_mult),
         "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
         # Per-block upstream ground datum for the orthographic view-square
         # sizing (ortho). Defaults to 0 when the backend doesn't
@@ -717,7 +527,7 @@ def _build_viewpoint_request(
     altitude_hint_m = (
         float(ctx.start_altitude_m)
         if ctx.start_altitude_m is not None
-        else float(cfg.voxel_picker_altitude_m)
+        else float(cfg.altitude_m)
     )
 
     return ViewpointRequest(
@@ -787,14 +597,6 @@ def _pick_observation_pose(
         result.yaw_deg,
         result.diag.get("source"),
     )
-
-    # Stash the JSON-serialisable diag in the resolver-context side-
-    # channel keyed by the observation's dedup tuple. dedup_and_aggregate
-    # reads this back after _resolve_observation_pose returns and
-    # attaches it to the TourStop. Per-backend diag shape (perspective
-    # vs orthographic) lands as-is; the picker already coerced numpy
-    # scalars to Python types before returning.
-    ctx.pose_picker_diags[_observation_pose_key(obs)] = dict(result.diag)
     return (
         float(result.pose_xy[0]),
         float(result.pose_xy[1]),
@@ -803,7 +605,7 @@ def _pick_observation_pose(
     )
 
 
-def _resolve_observation_pose_uncached(
+def _resolve_observation_pose(
     obs: Observation,
     ctx: _ResolverContext,
     cfg: TourSynthesizerConfig,
@@ -829,7 +631,7 @@ def _resolve_observation_pose_uncached(
     picked_pose = _pick_observation_pose(obs, ctx, cfg)
     if picked_pose is None:
         log.warning(
-            "_resolve_observation_pose_uncached: viewpoint picker returned None "
+            "_resolve_observation_pose: viewpoint picker returned None "
             "for target=%s backend=%s view_from=%s view_intent=%s view_face=%s "
             "(see prior _pick_observation_pose warnings); dropping observation",
             obs.target_fid,
@@ -845,25 +647,6 @@ def _resolve_observation_pose_uncached(
         yaw_step_deg=cfg.agent_yaw_step_deg,
         alt_step_m=cfg.agent_altitude_step_m,
     )
-
-
-def _resolve_observation_pose(
-    obs: Observation,
-    ctx: _ResolverContext,
-    cfg: TourSynthesizerConfig,
-    *,
-    pose_cache: PoseCache | None = None,
-) -> tuple[float, float, float, float] | None:
-    """Cache-aware wrapper around :func:`_resolve_observation_pose_uncached`.
-
-    On cache hit, waits on the prewarmed compute (already done in most
-    cases since the prewarmer ran while the grader was still going).
-    On cache miss, computes live and stores the result so any later
-    identical lookup hits the cache.
-    """
-    if pose_cache is not None:
-        return pose_cache.get_or_compute(obs, ctx, cfg)
-    return _resolve_observation_pose_uncached(obs, ctx, cfg)
 
 
 def _is_pose_authoritative_leaf(node: Mapping[str, Any]) -> bool:
@@ -982,9 +765,7 @@ def _build_viewpoint_request_for_leaf(
 
     Structurally identical to :func:`_build_viewpoint_request` but
     reads pose constraints from the leaf's ``view_spec`` (band, face,
-    view_from_fid, range_hint_m). Adds ``range_hint_m`` to
-    ``picker_knobs`` as a soft preference; carried in the request, the
-    shipped orthographic picker ignores it.
+    view_from_fid).
     """
     target_fid = _entry_examiner_target_fid(entry)
     if not target_fid:
@@ -1036,41 +817,19 @@ def _build_viewpoint_request_for_leaf(
     view_face = str(spec.get("face", "any"))
     from_fid = str(spec.get("view_from_fid", "") or "").strip()
     view_from_fid = from_fid if from_fid else None
-    try:
-        range_hint = float(spec.get("range_hint_m", 0.0) or 0.0)
-    except (TypeError, ValueError):
-        range_hint = 0.0
 
     sensor = resolve_sensor(ctx.sensor_config) if ctx.sensor_config else None
     picker_knobs: dict[str, Any] = {
-        "altitude_m": float(cfg.voxel_picker_altitude_m),
-        "headroom_m": float(cfg.voxel_picker_headroom_m),
-        "koopman_alpha": float(cfg.voxel_picker_koopman_alpha),
-        "ideal_target_fraction": float(cfg.voxel_picker_ideal_target_fraction),
-        "target_fraction_sigma": float(cfg.voxel_picker_target_fraction_sigma),
-        "diversity_saturation": int(cfg.voxel_picker_diversity_saturation),
-        "max_useful_range_m": float(cfg.voxel_picker_max_useful_range_m),
-        "range_softness_m": float(cfg.voxel_picker_range_softness_m),
-        "refine_n": int(cfg.voxel_picker_refine_n),
-        "refine_radius_m": float(cfg.voxel_picker_refine_radius_m),
-        "altitude_lift_step_m": float(cfg.voxel_picker_altitude_lift_step_m),
-        "altitude_lift_max_m": float(cfg.voxel_picker_altitude_lift_max_m),
-        "viewshed_sample_n": int(cfg.voxel_picker_viewshed_sample_n),
-        "viewshed_annulus_fraction": float(cfg.voxel_picker_viewshed_annulus_fraction),
-        "collective_coverage_mult": float(cfg.viewpoint_collective_coverage_mult),
         "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
         "ortho_ground_z_m": (
             float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0
         ),
-        # Soft slant-range preference; 0.0 = no hint, picker uses
-        # its default ``max_useful_range_m`` behaviour unchanged.
-        "range_hint_m": float(range_hint),
     }
 
     altitude_hint_m = (
         float(ctx.start_altitude_m)
         if ctx.start_altitude_m is not None
-        else float(cfg.voxel_picker_altitude_m)
+        else float(cfg.altitude_m)
     )
 
     return ViewpointRequest(
@@ -1339,8 +1098,8 @@ def _per_leaf_fallback_stops(
     """One TourStop per leaf via the single-pose path.
 
     Used by ``dedup_and_aggregate_collective`` for leaves the
-    collective planner could not cover, and by the non-collective
-    ``dedup_and_aggregate`` path as the whole-tour synthesizer.
+    collective planner could not cover, and for every leaf when the
+    planner cannot be imported.
     """
     stops: list[TourStop] = []
     try:
@@ -1411,48 +1170,6 @@ def _per_leaf_fallback_stops(
                 pose_picker_diag=diag,
             )
         )
-    return stops
-
-
-def dedup_and_aggregate(
-    plans: list[ReasonerPlan],
-    ctx: _ResolverContext,
-    cfg: TourSynthesizerConfig,
-    *,
-    pose_cache: PoseCache | None = None,
-) -> list[TourStop]:
-    """Non-collective whole-tour synthesizer (leaf-grained).
-
-    Walks every alive plan's pose-authoritative leaves; one ``TourStop``
-    per leaf. Pose resolution runs through the per-leaf
-    ``_per_leaf_fallback_stops`` helper, which dispatches the
-    ``perception.viewpoint`` picker once per leaf. Used when
-    ``cfg.viewpoint_collective`` is False or when the collective
-    planner's import path fails.
-
-    ``pose_cache`` is accepted for API compatibility with the existing
-    compiler-side prewarming hook but is not consumed in the leaf-grained
-    rewrite. The picker runs in-process, one call per leaf.
-    """
-    del pose_cache  # leaf-grained path computes per-leaf; cache unused
-    leaf_entries = _per_leaf_entries(plans)
-    eligible: list[dict] = []
-    for entry in leaf_entries:
-        vp_req = _build_viewpoint_request_for_leaf(entry, ctx, cfg)
-        if vp_req is None:
-            continue
-        eligible.append({"entry": entry, "vp_req": vp_req})
-    stops = _per_leaf_fallback_stops(eligible, ctx, cfg)
-    stops.sort(
-        key=lambda s: (
-            -float(s.observations[0].priority) if s.observations else 0.0,
-            str(s.observations[0].target_fid or "") if s.observations else "",
-            s.observations[0].view_intent if s.observations else "",
-            s.observations[0].view_face if s.observations else "",
-        )
-    )
-    for idx, stop in enumerate(stops):
-        stop.stop_id = f"stop_{idx:03d}"
     return stops
 
 
@@ -1702,14 +1419,13 @@ def synthesize_tour(
     # picker, the gimbal-anchor attach, and the cell-size validation.
     height_map: np.ndarray | None = None,
     sensor_config: dict | str | None = None,
-    pose_cache: PoseCache | None = None,
     observation_backend: str,
     start_altitude_m: float | None = None,
     ortho_ground_z_m: float | None = None,
 ) -> list[TourStop]:
     """Two-stage tour build: dedup then exhaustive shortest path.
 
-    Stage 1 (dedup): :func:`dedup_and_aggregate` collapses the
+    Stage 1 (dedup): :func:`dedup_and_aggregate_collective` collapses the
     per-reasoner observation flood onto unique
     ``(target_fid, target_pose, view_intent, view_face, view_from_fid)``
     tuples. Broken reasoners (no observations or no grounded leaf
@@ -1736,10 +1452,7 @@ def synthesize_tour(
         start_altitude_m=start_altitude_m,
         ortho_ground_z_m=ortho_ground_z_m,
     )
-    if cfg.viewpoint_collective:
-        aggregate = dedup_and_aggregate_collective(plans, ctx, cfg, start_xy=start_xy)
-    else:
-        aggregate = dedup_and_aggregate(plans, ctx, cfg, pose_cache=pose_cache)
+    aggregate = dedup_and_aggregate_collective(plans, ctx, cfg, start_xy=start_xy)
     if not aggregate:
         broken = sum(1 for p in plans if is_reasoner_plan_broken(p))
         total = len(plans)
@@ -1964,7 +1677,6 @@ __all__ = [
     "Observation",
     "TourStop",
     "TourSynthesizerConfig",
-    "dedup_and_aggregate",
     "dedup_and_aggregate_collective",
     "reasoner_plan_to_dict",
     "read_tour_json",

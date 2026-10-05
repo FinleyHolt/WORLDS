@@ -124,8 +124,6 @@ class CompilerInput:
     cell_size_m: float | None = None  # grid cell size in metres; per-tile
     # value from the tile's ``_meta.json`` (also stored on
     # ``ObjectGraph.cell_size_m``).
-    tile_georef: dict | None = None  # optional {"bbox": {"corners_wgs84": ...}}
-    # consumed by ``point:``/``line:`` sources in feature_tour.
     step_idx: int = 0
     # Flight-step index of this compile turn. The compiler's checkpoint
     # store partitions on-disk artefacts under
