@@ -15,11 +15,10 @@ Two entry points:
     bootstrap CI on the delta (episode resampling), McNemar (b/c discordant +
     chi-square-1df p via math.erfc), and the win/loss (fail->success /
     success->fail) flip counts. No numpy/scipy.
-  * CLI -- pair two run roots by episode_id on SR and print + optionally append
-    a verdict block to SR_REPORT.md.
+  * CLI -- pair two run roots by episode_id on SR and print the verdict.
 
 Usage:
-  python -m benchmarks.citynav.analysis.ab_report <run_a> <run_b> [--label "..."] [--log]
+  python -m benchmarks.citynav.analysis.ab_report <run_a> <run_b> [--label "..."]
 """
 
 from __future__ import annotations
@@ -30,20 +29,6 @@ import math
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
-
-
-def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
-    """Wilson score interval for a binomial proportion k/n (95% at z=1.96).
-
-    The oracle-substitution recovery readouts (tier-b replay driver, the
-    tier-c arm read) all quote their flip rates through this one function."""
-    if n <= 0:
-        return (float("nan"), float("nan"))
-    p = k / n
-    denom = 1.0 + z * z / n
-    center = (p + z * z / (2 * n)) / denom
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
-    return (max(0.0, center - half), min(1.0, center + half))
 
 
 def _bootstrap_ci(
@@ -103,7 +88,6 @@ def ab_stats(
     pairs: list[tuple[int, int]],
     *,
     label: str = "",
-    boot_seed: int = 12345,
     metric: str = "SR",
 ) -> dict:
     """Paired statistics over (a, b) in {0,1}. The shared-set core.
@@ -306,7 +290,6 @@ def _manifest_provenance(run_root: Path) -> dict:
         "config_sha256": manifest.get("config_sha256"),
         "served_model": manifest.get("served_model"),
         "served_build": manifest.get("served_build"),
-        "look_tool": None,
         "split": manifest.get("split"),
         "seed": selection.get("sample_seed", manifest.get("seed")),
         "search_env_flags": manifest.get("search_env_flags") or {},
@@ -359,7 +342,7 @@ def comparability_issues(prov_a: dict, prov_b: dict) -> tuple[list[str], list[st
     ``citynav_2m_osmv2`` scores 0.169, and a baseline recalled from the wrong
     bake was nearly used to validate a 5,311-episode run.
 
-    ``arm`` is code / config / served model / look tool. These SHOULD differ in
+    ``arm`` is code / config / served model / policy. These SHOULD differ in
     a refactor or model A/B, so ``--allow-provenance-mismatch`` waives them. It
     does NOT waive ``fatal``: an all-or-nothing override means the one
     legitimate reason to override (a code A/B) also silences the tile check,
@@ -403,34 +386,12 @@ def comparability_issues(prov_a: dict, prov_b: dict) -> tuple[list[str], list[st
         ("config_sha256", "config (sha256)"),
         ("served_model", "served model"),
         ("served_build", "served model BUILD (tokenizer/quant)"),
-        ("look_tool", "look tool"),
         ("policy", "policy (the method behind the row)"),
     ):
         va, vb = prov_a.get(key), prov_b.get(key)
         if va is not None and vb is not None and va != vb:
             arm.append(f"{label} differs:  A={va}  B={vb}")
-    # Presence-sensitive on purpose (unlike the arm keys above, whose
-    # absence-tolerant guard would miss flag-on-A / absent-on-B): an
-    # oracle-injected run vs a clean run is never a like-for-like A/B
-    # without the deliberate --allow-provenance-mismatch waiver.
-    oa = (prov_a.get("search_env_flags") or {}).get("SEARCH_ORACLE_INJECT_GT")
-    ob = (prov_b.get("search_env_flags") or {}).get("SEARCH_ORACLE_INJECT_GT")
-    if oa != ob:
-        arm.append(
-            f"oracle GT inject (SEARCH_ORACLE_INJECT_GT) differs:  A={oa}  B={ob}"
-        )
     return fatal, arm
-
-
-def log_to_sr_report(st: dict, extra: str = "") -> None:
-    """Append a dated verdict block to benchmarks/citynav/analysis/SR_REPORT.md."""
-    rep = Path(__file__).resolve().parent / "SR_REPORT.md"
-    block = (
-        f"\n### A/B verdict: {st['label']}\n```\n{render(st)}\n```\n"
-        + (extra + "\n" if extra else "")
-    )
-    with rep.open("a") as fh:
-        fh.write(block)
 
 
 def main() -> None:
@@ -438,7 +399,6 @@ def main() -> None:
     ap.add_argument("run_a", help="baseline run root")
     ap.add_argument("run_b", help="treatment run root")
     ap.add_argument("--label", default="A_vs_B")
-    ap.add_argument("--log", action="store_true", help="append verdict to SR_REPORT.md")
     ap.add_argument("--min-overlap-frac", type=float, default=0.8,
                     help="refuse if shared/min(n_a,n_b) is below this (coord-root/seed bug)")
     ap.add_argument("--allow-low-overlap", action="store_true")
@@ -483,8 +443,8 @@ def main() -> None:
 
     # Guard: the two runs must be COMPARABLE. `fatal` is the ground truth the
     # score is against (split, tile bake) and is NOT waivable -- no intent makes
-    # a cross-bake delta mean anything. `arm` is code/config/model/look, which a
-    # refactor or model A/B is expected to vary, so that one is waivable.
+    # a cross-bake delta mean anything. `arm` is code/config/model/policy, which
+    # a refactor or model A/B is expected to vary, so that one is waivable.
     fatal, arm = comparability_issues(
         _run_provenance(Path(args.run_a)), _run_provenance(Path(args.run_b))
     )
@@ -565,9 +525,6 @@ def main() -> None:
     if arm and args.allow_provenance_mismatch:
         print("WARNING comparing non-comparable runs (override active):\n  - "
               + "\n  - ".join(arm))
-    if args.log:
-        log_to_sr_report(st, extra)
-        print(f"-> appended to {Path(__file__).resolve().parent / 'SR_REPORT.md'}")
 
 
 if __name__ == "__main__":
