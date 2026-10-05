@@ -394,8 +394,9 @@ def main(argv: list[str] | None = None) -> int:
         # Every episode failed. Without this the run prints n=0 and exits 0,
         # which reads as success. The usual cause is data the harness can open
         # but cannot use: tiles baked by a different pipeline, or a partial bake.
-        print(f"\nERROR: all {total} episode(s) failed; no rows were scored.\n"
-              "       Check the traceback above. If it names a missing key in a\n"
+        print(f"\nERROR: all {total} episode(s) failed; none flew to a scored end.\n"
+              "       Check the traceback above (a crashed row carries its own).\n"
+              "       If it names a missing key in a\n"
               "       tile archive, the tiles under SEARCH_CITYNAV_TILES were not\n"
               "       baked by this repo's scripts/bake_data.sh.")
         return 1
