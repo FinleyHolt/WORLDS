@@ -43,7 +43,7 @@ _BASE_MANIFEST = {
                   "tokenizer": "thinkingmachines/Inkling-Small-NVFP4"},
     "perception": {"tile_bake": "citynav_2m_osmv3_v1", "bake_sha256": "b" * 64},
     "prompts": {"prompt_sha256": "d" * 64},
-    "method": {"policy": "worlds", "reasoning_effort": "server_default", "replay_walk": "every_stop"},
+    "method": {"policy": "worlds", "reasoning_effort": "0.99", "replay_walk": "every_stop"},
     "search_env_flags": {"REASONER_COUNT": "5", "SEARCH_N_LAUNCH": "5", "SEARCH_STAGE2_KEEP_M": "3"},
 }
 
