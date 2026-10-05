@@ -26,15 +26,14 @@ def _no_ambient_sampling_env(monkeypatch) -> None:
 
 def test_thinking_sampling_kwargs_are_flat_top_level_keys() -> None:
     # The one deployed envelope, pinned exactly — a key added or removed
-    # here changes every reasoner call (and the pinned serve rejects
-    # min_p under speculative decoding). A nested envelope (extra_body)
+    # here changes every reasoner call. A nested envelope (extra_body)
     # is dropped wholesale by hosted OpenAI-compatible endpoints; flat
-    # top-level keys are the contract.
-    assert thinking_sampling_kwargs(temperature=0.6) == {
+    # top-level keys are the contract. Inkling's card declares no penalty
+    # term, so the request carries no presence_penalty key at all.
+    assert thinking_sampling_kwargs(temperature=0.6, model_id="inkling-small") == {
         "temperature": 0.6,
         "top_p": 0.95,
-        "presence_penalty": 1.5,
-        "top_k": 20,
+        "top_k": 64,
         "chat_template_kwargs": {"enable_thinking": True},
     }
 
@@ -49,30 +48,16 @@ def test_sampling_env_overrides_swap_only_their_field(monkeypatch) -> None:
     assert kwargs["temperature"] == 0.0
     assert kwargs["presence_penalty"] == 0.0
     assert kwargs["top_p"] == 0.95
-    assert kwargs["top_k"] == 20
-    assert kwargs["chat_template_kwargs"] == {"enable_thinking": True}
-
-
-def test_gemma_envelope_keys_off_model_id() -> None:
-    # The gemma family envelope is the gemma-4 card's recommended set:
-    # top_k 64, no penalty term at all — a presence_penalty key would be
-    # an off-card term the serve never saw validated.
-    assert thinking_sampling_kwargs(temperature=1.0, model_id="gemma4-26b-a4b") == {
-        "temperature": 1.0,
-        "top_p": 0.95,
-        "top_k": 64,
-        "chat_template_kwargs": {"enable_thinking": True},
-    }
-
-
-def test_gemma_presence_override_is_sweep_instrumentation(monkeypatch) -> None:
-    # An explicit SEARCH_SAMPLING_PRESENCE_PENALTY applies on gemma too —
-    # that is what an envelope sweep sets per cell.
-    monkeypatch.setenv("SEARCH_SAMPLING_PRESENCE_PENALTY", "0.5")
-    kwargs = thinking_sampling_kwargs(temperature=1.0, model_id="gemma4-26b-a4b")
-    assert kwargs["presence_penalty"] == 0.5
     assert kwargs["top_k"] == 64
     assert kwargs["chat_template_kwargs"] == {"enable_thinking": True}
+
+
+def test_an_unknown_alias_draws_the_inkling_envelope() -> None:
+    # The Inkling card is the fallback: an alias the cards do not name, and
+    # a process with no spec installed, sample exactly as the paper's model.
+    inkling = thinking_sampling_kwargs(temperature=1.0, model_id="inkling-small")
+    assert thinking_sampling_kwargs(temperature=1.0, model_id="some-other-model") == inkling
+    assert thinking_sampling_kwargs(temperature=1.0) == inkling
 
 
 def test_reasoning_effort_rides_as_a_string_when_the_arm_names_one(

@@ -21,27 +21,20 @@ except Exception:  # noqa: BLE001 (transformers absent or import-incompatible)
 
 log = logging.getLogger(__name__)
 
-# Wire ids that are not a served alias: a hosted endpoint names the model by
-# its vendor path. Every served alias resolves through its model card.
-_WIRE_ID_TO_HF_TOKENIZER: dict[str, str] = {
-    "qwen/qwen3.6-35b-a3b": "Qwen/Qwen3.6-35B-A3B",
-}
-
 _TOKENIZER_CACHE: dict[str, Any] = {}
 _TOKENIZER_LOAD_FAILURES: set[str] = set()
 
 
 def _hf_tokenizer_name(model: str) -> str:
     """Resolve the HF tokenizer repo: env override > the served alias's model
-    card > a hosted wire id > ``model`` itself."""
+    card > ``model`` itself."""
     env = os.environ.get("SEARCH_COMPACT_TOKENIZER_NAME", "").strip()
     if env:
         return env
-    alias = model.lower()
-    card = CARDS.get(alias)
+    card = CARDS.get(model.lower())
     if card is not None:
         return card["tokenizer"]
-    return _WIRE_ID_TO_HF_TOKENIZER.get(alias, model)
+    return model
 
 
 def _tokenizer(model: str):

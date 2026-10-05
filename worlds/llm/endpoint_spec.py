@@ -37,9 +37,9 @@ Escape hatches (explicit, never inferred):
       When the endpoint IS reachable the override's ``model_id`` is still
       cross-checked against the served ids — the override never bypasses
       the live check. A LoRA arm pins SGLang's ``<base>:<adapter>`` form
-      (e.g. ``qwen36-35b-a3b:qwen36-35b-a3b-lora:262144``): both
-      components must be served ids, and requests then carry the full
-      colon form, which is what routes them through the adapter.
+      (``<base>:<adapter>:<max_model_len>``): both components must be
+      served ids, and requests then carry the full colon form, which is
+      what routes them through the adapter.
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def parse_override(raw: str) -> EndpointOverride:
     if not sep or not model_id.strip() or not window.strip().isdigit():
         raise EndpointDiscoveryError(
             f"SEARCH_ENDPOINT_SPEC_OVERRIDE={raw!r} is malformed; expected "
-            f"'<model_id>:<max_model_len>' (e.g. 'qwen36-35b-a3b:131072')"
+            f"'<model_id>:<max_model_len>' (e.g. 'inkling-small:262144')"
         )
     return EndpointOverride(
         model_id=model_id.strip(), max_model_len=int(window.strip())

@@ -6,12 +6,9 @@ routes that span into ``message.reasoning_content``. Reasoner turns are
 native tool calls (``tools`` + ``tool_choice="auto"``, per-tool
 ``strict: true``); the thinking span stays unconstrained either way.
 
-The envelope is the served model's card-recommended thinking-mode set
+The envelope is the served model's thinking-mode set
 (``worlds.llm.model_cards``, keyed off the discovered
-``EndpointSpec.model_id``). Qwen3.6's card note: ``min_p=0.0`` official
-— measured 0 empty turns across 770 calls on the pinned serve over
-a 50-episode segment; the historical 0.05 floor
-addressed an empty-turn mode an earlier stack exhibited.
+``EndpointSpec.model_id``).
 """
 
 from __future__ import annotations
@@ -45,7 +42,7 @@ def thinking_sampling_kwargs(
 
     ``model_id`` selects the model card. ``None`` resolves the installed
     ``EndpointSpec.model_id`` (the discovered served alias); a process
-    with no spec installed takes the fleet-default card
+    with no spec installed takes the fallback card
     (``model_cards.card_for``).
 
     ``temperature``:
@@ -98,14 +95,5 @@ def thinking_sampling_kwargs(
         kwargs["presence_penalty"] = pp_override
     effort = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
     if effort:
-        # ponytail: the request key is spelled `reasoning_effort` for every
-        # card, and a card whose dial is spelled otherwise (muse-glimmer
-        # reads `reasoning_strength`; inkling's continuous ladder is a
-        # SERVE env var, `CARD_EFFORT_ENV`) takes this field and ignores
-        # it, while the row stamps an effort the template never saw. The
-        # upgrade path is the card: `model_cards` carries the key name and
-        # the accepted values the way it already carries the envelope, and
-        # this refuses a rung the card does not declare instead of handing
-        # the serve a field it discards.
         kwargs["reasoning_effort"] = effort
     return kwargs
