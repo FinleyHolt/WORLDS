@@ -1161,14 +1161,6 @@ def search_features(
     disagrees with the cue word on a large share of episodes, so a filter
     on it removes the answer from the candidate set.
     """
-    # Ablation A3: when SEARCH_DISABLE_WORLD_STATE is set, both
-    # catalogue-exposing tools early-return empty so the Stage-2 reasoner has
-    # no named-feature grounding signal. The Stage-2 broken-filter then
-    # drops the reasoner (no resolvable referent_fid) and synthesize_tour
-    # returns []; the runtime carries no tour and the episode lands on the
-    # graceful-degradation path (`fallback_mode=empty_after_synthesis`).
-    if os.environ.get("SEARCH_DISABLE_WORLD_STATE", "").strip() in ("1", "true", "True"):
-        return []
     has_filter = any(
         v is not None
         for v in [
@@ -2472,12 +2464,6 @@ def get_feature_context(
     Targeted neighbour lookup is via ``related_to`` (id or name). Short-side
     neighbour bucketing is opt-in via ``include_short_side_neighbors``.
     """
-    # Ablation A3: when SEARCH_DISABLE_WORLD_STATE is set, return a
-    # schema-shaped empty result so the LLM parses the reply cleanly but
-    # gains no catalogue grounding. Paired with ``search_features``'s
-    # early-return above.
-    if os.environ.get("SEARCH_DISABLE_WORLD_STATE", "").strip() in ("1", "true", "True"):
-        return {"feature_id": feature_id, "found": False, "relations": []}
     node = ctx.graph.nodes.get(feature_id) if ctx.graph else None
     edges_source = ctx.graph if node is not None else None
     if node is None or edges_source is None:
@@ -3331,137 +3317,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
 ]
 
-# Graph tool names used by the agent loop to dispatch
-GRAPH_TOOL_NAMES: set[str] = {s["name"] for s in TOOL_SCHEMAS}
-
 # OpenAI function-calling format for graph tools
 OPENAI_GRAPH_TOOLS: list[dict] = [_anthropic_to_openai(s) for s in TOOL_SCHEMAS]
-
-# Think and submit tools (OpenAI format, used by agent loop)
-THINK_TOOL: dict = {
-    "type": "function",
-    "function": {
-        "name": "think",
-        "description": "Record a reasoning step. Returns the thought unchanged.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "thought": {
-                    "type": "string",
-                    "description": "Your reasoning.",
-                },
-            },
-            "required": ["thought"],
-            "additionalProperties": False,
-        },
-    },
-}
-
-SUBMIT_TOOL: dict = {
-    "type": "function",
-    "function": {
-        "name": "submit",
-        "description": (
-            "Submit your final belief map. Set terrain_weights for target "
-            "affinity (how likely is the target on each terrain type?), then "
-            "define spatial layers to focus the search area. Use resolved "
-            "feature names from graph tools."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "terrain_weights": {
-                    "type": "object",
-                    "properties": {
-                        "open": {"type": "number"},
-                        "road": {"type": "number"},
-                        "building": {"type": "number"},
-                        "water": {"type": "number"},
-                    },
-                    "required": ["open", "road", "building", "water"],
-                    "additionalProperties": False,
-                    "description": (
-                        "Terrain affinity weights (0.01-1.0). How likely is "
-                        "this target on each terrain type? Applied as the "
-                        "baseline canvas before spatial layers multiply onto it."
-                    ),
-                },
-                "layers": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "source": {
-                                "type": "string",
-                                "description": (
-                                    "feature:<display_name>, "
-                                    "class:<scene_label>, "
-                                    "features:<key=value[,key=value]> "
-                                    "(keys: ids, category, query — union of "
-                                    "matching features), "
-                                    "point:<lat>,<lon>, "
-                                    "line:lat=<value> or line:lon=<value>, "
-                                    "or uniform."
-                                ),
-                            },
-                            "transforms": {
-                                "type": "array",
-                                "items": {"type": "string"},
-                                "description": (
-                                    "Colon-separated transform strings "
-                                    "applied sequentially. Empty array "
-                                    "for bare source. Ops: interior "
-                                    "(paint inside the source) and "
-                                    "exterior (paint a halo outside)."
-                                ),
-                            },
-                            "weight": {
-                                "type": "number",
-                                "description": (
-                                    "Multiplier applied inside the mask. "
-                                    "1.0 = no effect (don't use). "
-                                    ">1.0 = boost (2.0 = 2× more likely). "
-                                    "<1.0 = suppress (0.5 = half as likely)."
-                                ),
-                            },
-                        },
-                        "required": ["source"],
-                        "additionalProperties": False,
-                    },
-                },
-                "reasoning": {
-                    "type": "string",
-                    "description": (
-                        "Summarize your spatial reasoning: what features "
-                        "anchor the search, why you chose these transforms "
-                        "and weights, and why this layout matches the "
-                        "instruction. This is read by a grader that "
-                        "compares your spec against other agents."
-                    ),
-                },
-                "alpha": {
-                    "type": "number",
-                    "minimum": 0.0,
-                    "maximum": 1.0,
-                    "description": (
-                        "Your self-rated plausibility that this spec "
-                        "correctly locates the target, in [0,1]. Use 1.0 "
-                        "when the instruction uniquely determines the "
-                        "spec and all anchoring features resolved "
-                        "cleanly. Use 0.1-0.3 when anchors were weak or "
-                        "the instruction was ambiguous. This is the "
-                        "α_{n,i} in the mixture likelihood."
-                    ),
-                },
-            },
-            "required": ["terrain_weights", "layers", "reasoning", "alpha"],
-            "additionalProperties": False,
-        },
-    },
-}
-
-# Combined tool list for the agent loop
-ALL_TOOLS: list[dict] = OPENAI_GRAPH_TOOLS + [THINK_TOOL, SUBMIT_TOOL]
 
 
 # Per-tool hint shown in truncation summaries when a tool result exceeds

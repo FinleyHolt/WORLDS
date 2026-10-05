@@ -260,13 +260,6 @@ class RunConfig:
     # env, so the YAML keys translate to those env names via
     # ``_export_yaml_env`` when the config is loaded. Shell overrides win.
     ensemble: dict = field(default_factory=dict)
-    # Ablation A3: when True, sets SEARCH_DISABLE_WORLD_STATE=1 for the
-    # compiler workers so the Stage-2 reasoner's catalogue-exposing tools
-    # (``search_features`` / ``get_feature_context``) early-return empty.
-    # The Stage-2 broken-filter then drops most reasoners, the
-    # synthesizer produces an empty tour, and the episode lands on the
-    # graceful-degradation path. Default False (production).
-    disable_world_state: bool = False
 
 
 _COMPACT_YAML_TO_ENV: dict[str, str] = {
@@ -471,13 +464,6 @@ def _load_config(path: str | None) -> RunConfig:
             cfg = RunConfig(**data)
             _validate_required(cfg, str(p))
             _export_yaml_env(data)
-            # Ablation env exports. Each is a thin loud-fail toggle the
-            # production path never sets. Shell overrides win, matching
-            # the existing ensemble / compact env-export pattern.
-            if cfg.disable_world_state and not os.environ.get(
-                "SEARCH_DISABLE_WORLD_STATE"
-            ):
-                os.environ["SEARCH_DISABLE_WORLD_STATE"] = "1"
             return cfg
     raise FileNotFoundError(f"Config not found: tried {[str(p) for p in candidates]}")
 
