@@ -119,9 +119,8 @@ _REQUIRED = _Required()
 
 @dataclass
 class RunConfig:
-    # "sam" is the sensor; "gt_perfect" is the diagnostic perfect sensor
-    # (configs/citynav_gtperfect.yaml), never a headline; "none" flies blind.
-    perception: str = "none"  # "none" | "sam" | "gt_perfect"
+    # "sam" is the sensor; "none" flies blind.
+    perception: str = "none"  # "none" | "sam"
     # The method that fills the seam between "episode loaded" and "stops
     # flown, target committed" (worlds/README.md §7). "worlds" is the paper's
     # engine; a baseline name routes the episode to ``baselines/<name>``.
@@ -141,9 +140,6 @@ class RunConfig:
     # ``SamDetectClient`` (see ``_make_perception``). ``color_palette`` is
     # the exception: it selects a module-global colour calibration.
     sam: dict = field(default_factory=dict)
-    # gt_perfect knobs: color_table_path (the offline GT colour table,
-    # worlds/bench/build_gt_color_table.py), mask_px, min_blob_px.
-    gt_perfect: dict = field(default_factory=dict)
     # Sensor identity. String = registered sensor (see
     # ``perception.sensor_spec.list_sensors``); dict = inline override.
     # YAML-authoritative (see _REQUIRED). CityNav runs use
@@ -342,10 +338,6 @@ _REQUIRED_ENSEMBLE_KEYS: tuple[str, ...] = (
 )
 
 
-#: The one escape for a run that lets ground truth reach the model.
-_GT_DIAGNOSTIC_ACK_ENV = "SEARCH_ALLOW_GT_DIAGNOSTIC"
-
-
 # Every method the seam accepts. A name outside this tuple is a typo caught at
 # config load, never a policy discovered missing mid-run.
 _POLICIES = ("worlds", "geonav", "geonav_released", "visa")
@@ -375,23 +367,14 @@ def _validate_required(cfg: RunConfig, src: str) -> None:
             f"{src}: observation_backend={cfg.observation_backend!r} is not "
             "supported; this build ships 'ortho' only."
         )
-    if cfg.perception not in ("none", "sam", "gt_perfect"):
+    if cfg.perception not in ("none", "sam"):
         raise RuntimeError(
             f"{src}: perception={cfg.perception!r} is not supported; this "
-            "build ships 'sam' (plus 'gt_perfect' as a diagnostic, and 'none')."
+            "build ships 'sam' (and 'none')."
         )
     if cfg.policy not in _POLICIES:
         raise RuntimeError(
             f"{src}: policy={cfg.policy!r} is not one of {list(_POLICIES)}."
-        )
-    # GT isolation: the perfect sensor hands the model every ground-truth
-    # footprint, so a run on it is a deliberate diagnostic and says so.
-    # SEARCH_ALLOW_GT_DIAGNOSTIC=1 is the only escape; the run manifest is
-    # where it should be read back from.
-    if cfg.perception == "gt_perfect" and os.environ.get(_GT_DIAGNOSTIC_ACK_ENV) != "1":
-        raise RuntimeError(
-            f"{src}: perception: gt_perfect is a diagnostic upper bound, never "
-            f"a headline; set {_GT_DIAGNOSTIC_ACK_ENV}=1 to fly it deliberately."
         )
     if cfg.tile_scope is not _REQUIRED and cfg.tile_scope != "per_block":
         raise RuntimeError(
@@ -663,38 +646,23 @@ def _build_concept_provider(cfg: RunConfig) -> ReasonerUnionConceptProvider:
     return ReasonerUnionConceptProvider()
 
 
-def _make_perception(cfg: RunConfig, objects_for_map: list) -> PerceptionAdapter | None:
-    """Build the SAM 3.1 detect client for this run, or the gt_perfect
-    perfect sensor over this map's CityRefer objects.
+def _make_perception(cfg: RunConfig) -> PerceptionAdapter | None:
+    """Build the SAM 3.1 detect client for this run.
 
     ``cfg.sam`` is the YAML block verbatim, minus ``color_palette``, which
     names a module-global calibration rather than a per-client field: the
     detection path and the prior-percept enrichment path both read the
-    active palette, so it is activated here for the process, under either
-    tier, so the two arms differ by the sensor alone.
+    active palette, so it is activated here for the process.
     """
     if cfg.perception == "none":
         return None
-    if cfg.perception not in ("sam", "gt_perfect"):
+    if cfg.perception != "sam":
         raise ValueError(
             f"Unknown perception backend {cfg.perception!r}; this build "
-            "ships 'sam' (plus 'gt_perfect' as a diagnostic, and 'none')."
+            "ships 'sam' (and 'none')."
         )
     sam_kwargs = dict(cfg.sam)
     set_color_palette(sam_kwargs.pop("color_palette", None))
-    if cfg.perception == "gt_perfect":
-        from worlds.bench.perception_adapter import (
-            citynav_to_gt_perfect_objects,
-            load_gt_color_table,
-        )
-        from worlds.perception.synthetic import GTPerfectPerception
-
-        knobs = dict(cfg.gt_perfect)
-        map_name = objects_for_map[0].map_name if objects_for_map else ""
-        table = load_gt_color_table(knobs.pop("color_table_path", None), map_name)
-        return GTPerfectPerception(
-            objects=citynav_to_gt_perfect_objects(objects_for_map, table), **knobs
-        )
     return SamDetectClient(
         concept_provider=_build_concept_provider(cfg),
         **sam_kwargs,
@@ -1980,7 +1948,7 @@ def _run_episode(
         object_graph=graph,
     )
 
-    perception = _make_perception(cfg, objs_for_map)
+    perception = _make_perception(cfg)
     # SAM 3.1 Video owns cross-frame identity: its memory bank assigns a
     # stable object_id per tracked masklet which the adapter forwards into
     # MapObject.track_id. Reset per episode so a fresh session starts here

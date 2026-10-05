@@ -48,13 +48,6 @@ class ManifestIdentityError(RuntimeError):
 # run has to prove its bake, not read as "unrecorded".
 ARM_ENV_FLAGS = (
     "SEARCH_CITYNAV_TILES",
-    # The perfect sensor hands the model every ground-truth footprint, so a
-    # gt_perfect run is a diagnostic upper bound and never a headline. The
-    # config refuses to load without this flag (``run_citynav
-    # ._GT_DIAGNOSTIC_ACK_ENV``); stamping it here is what stops the resulting
-    # number from later being quoted as one, because the manifest is where the
-    # reader looks and a run that carries it says so in its own receipt.
-    "SEARCH_ALLOW_GT_DIAGNOSTIC",
     # A baseline flown from a fixed height above ground (baselines/seam.py):
     # a diagnostic arm, never comparable to the protocol band.
     "BASELINE_START_AGL_M",
@@ -81,7 +74,6 @@ AUDITED_ENV = (
     "BENCH_SAMPLE_SEED",
     "BENCH_SAMPLE_OFFSET",
     "CITYNAV_ROOT",
-    "SEARCH_ALLOW_GT_DIAGNOSTIC",
     "SEARCH_CITYNAV_DATA",
     "SEARCH_CITYNAV_RGBD_DIR",
     "SEARCH_CITYNAV_TILES",

@@ -103,21 +103,11 @@ def test_a_resumed_run_under_a_different_identity_is_refused(tmp_path):
     assert len(m["resumes"]) == 1
 
 
-def test_a_gt_diagnostic_run_says_so_in_its_own_receipt(monkeypatch):
-    """``perception: gt_perfect`` hands the model every ground-truth footprint,
-    so the number is a diagnostic upper bound and never a headline. The config
-    refuses to load without the acknowledgement flag; the manifest is where a
-    reader finds out afterwards which kind of run produced a number."""
-    monkeypatch.setenv("SEARCH_ALLOW_GT_DIAGNOSTIC", "1")
-    assert rm.arm_env_stamp().get("SEARCH_ALLOW_GT_DIAGNOSTIC") == "1"
-    assert rm._audited_env().get("SEARCH_ALLOW_GT_DIAGNOSTIC") == "1"
-
-
 def test_an_ordinary_run_carries_no_diagnostic_flag(monkeypatch):
     """Set-only: an unset flag stays absent rather than reading as a recorded
     'off', so the flag's presence is the signal."""
-    monkeypatch.delenv("SEARCH_ALLOW_GT_DIAGNOSTIC", raising=False)
-    assert "SEARCH_ALLOW_GT_DIAGNOSTIC" not in rm.arm_env_stamp()
+    monkeypatch.delenv("BASELINE_START_AGL_M", raising=False)
+    assert "BASELINE_START_AGL_M" not in rm.arm_env_stamp()
 
 
 def test_an_effort_arm_stamps_its_rung(monkeypatch):
