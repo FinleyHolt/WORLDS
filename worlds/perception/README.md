@@ -1,18 +1,40 @@
-# perception
+# worlds/perception: from a pose to world-located detections
 
-Turns a robot pose into a cropped observation and a set of world-located
-detections: the runtime "sensing" half of a WORLDS sensing tour, sitting
-between the flight model and the Structured World State (SWS) graph.
+Turns a pose into an observation and a set of world-located detections: the
+sensing half of a stop, between the vehicle's pose and the Structured World
+State (SWS) graph.
 
 ## Open these first
 
-- `detection.py`: the contract: `DetectedObject` + the `PerceptionAdapter` protocol every backend implements.
-- `observation.py`: pose to cropped `Observation` — the hole-free ortho over upstream's view square, at the ortho's native 0.1 m/px.
-- `ortho/`: the ortho itself: `camera_model.py` loads or bakes it, `ortho_fill.py` fills interior holes, `ground_level.py` is the per-block datum the view square is sized from, `detection_stamping.py` is the one paint pass after `detect`.
-- `sam/detect_client.py`: the shipped adapter: SAHI-tile the crop, POST each tile, get masks, emit `DetectedObject`s.
-- `geolocate.py`: pixel to world (x, y) projection over the orthographic view square.
-- `world_tracker.py`: world-plane Kalman tracker that stamps the stable cross-frame `track_id` the fold re-identifies by.
-- `synthetic.py`: the `gt_perfect` perfect sensor over ground-truth objects, a diagnostic upper bound and never a headline (`configs/citynav_gtperfect.yaml`).
+- `observation.py`: pose → `Observation`: the hole-free ortho cropped over upstream's view square (`view_square_corners_xy`) at native 0.1 m/px, resampled to the model input (`rgb_upscale_px`).
+- `frame_observation.py`: a camera frame as the same `Observation` (`live_observation`): the sensor's ground footprint at the fix's height, the frame turned north-up.
+- `ortho/`: the ortho itself: `camera_model.py` bakes it from a block's rasters and maps it into every process, `ortho_fill.py` fills interior holes and leaves boundary no-data black, `ground_level.py` is the per-block datum the view square is sized from, `detection_stamping.py` is the one paint pass after `detect`.
+- `sam/detect_client.py`: the segmentation client: SAHI-tiles a frame larger than SAM 3.1's 1008 px input into native 1008 px tiles, POSTs each, merges masks across the seams (`sahi_nms_iou`), splits merged instances, and projects every mask into the map frame as a `DetectedObject`.
+- `geolocate.py`: pixel → world over the view square's affine.
+- `world_tracker.py`: world-plane Kalman tracker that stamps the stable cross-frame `track_id` the graph upsert re-identifies by.
+- `concepts.py`: the episode's segmentation concepts, the Reasoners' union, frozen after the pre-flight compile (`ReasonerUnionConceptProvider`).
+- `examiner_view.py`: the Examiner's marked view: the candidate's footprint and the runtime masks on or beside it, outlined and numbered, with a legend binding each numeral to a graph id (`viz/mllm_overlay.py` draws the marks).
+- `sensor_spec.py`: the registered sensors; a sensor's `description` is patched into the Reasoner prompts, so changing it is a prompt change.
+- `detection.py`: the contract: `DetectedObject` and the `PerceptionAdapter` protocol.
 
-Paper anchor: the **sensing tour**; each stop yields one observation whose
-detections feed the SWS graph the Reasoners and Examiner then read.
+Also here: `class_hint.py` (a free-form label → its coarse class bucket, from
+`prompts/class_hint_map.json`), `target_spec.py` (the parser's structured
+target), `viz/color.py` (perceived colour from a mask's pixels, used for
+ordering, never as a filter).
+
+## The segmentation endpoint
+
+The tree ships no segmentation server. `SAM_SERVER_URL` names one or more
+replicas (comma-separated) of a stateless server that answers two requests:
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /health` | | JSON; a `service` field, when present, must contain `sam` |
+| `POST /segment` | `image_b64` (a 1008 × 1008 PNG), `concepts` (the episode's phrases), `score_threshold`, `min_area_px`, `max_per_image`, `resolution` | `image_shape_hw` and `detections`, each with `label` (its concept), `score`, `object_id`, and its mask as `pixel_bbox_rcrc`, `mask_shape`, `mask_zpacked_b64` (`worlds/util/mask_codec.py`) |
+
+One `/segment` call segments every concept on the image. The paper's server
+ran `facebook/sam3.1`; the client's thresholds are the config's `sam:` block.
+
+Paper anchor: perception at each **sensing stop**: the segmenter is prompted
+with the Reasoners' concepts and its masks are projected into the map frame,
+where they enter the SWS graph the Reasoners and the Examiner read.
