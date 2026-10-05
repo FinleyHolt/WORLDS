@@ -1,7 +1,8 @@
 """Validity-masked interior hole fill for baked 2D orthomosaics.
 
-A top-down ortho baked from a point cloud (``camera_model.bake_ortho_from_ply``)
-or a PDAL rasterize leaves empty 0.1 m cells as ``alpha=0`` (rendered black).
+A top-down ortho rasterized from a point cloud (the PDAL rasters
+``camera_model.bake_ortho_from_rasters`` reads) leaves empty 0.1 m cells as
+``alpha=0`` (rendered black).
 Two kinds of no-data coexist:
 
 - **interior speckle holes** — cells enclosed by real coverage (photogrammetry

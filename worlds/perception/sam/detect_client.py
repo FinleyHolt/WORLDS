@@ -772,7 +772,7 @@ class SamDetectClient:
         canonical caller, where the drone teleports between cursors and
         cross-frame tracking would just produce noise.
         """
-        del pose_xy  # obs.pose_xy + obs.yaw_deg + obs.sensor drive nadir projection
+        del pose_xy  # obs.ortho_view_corners_xy drives the nadir projection
         if obs.rgb is None:
             return []
         if obs.ortho_view_corners_xy is None:

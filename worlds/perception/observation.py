@@ -24,8 +24,6 @@ from pathlib import Path
 
 import numpy as np
 
-from worlds.perception.sensor_spec import SensorSpec
-
 # The rasters opened here are our own baked orthos, not untrusted uploads;
 # a whole-AOI map (~460 MP for a city at 0.3 m/px) exceeds PIL's
 # decompression-bomb ceiling (~178 MP), so lift it deliberately. Covers
@@ -76,9 +74,6 @@ class Observation:
     height: np.ndarray | None  # (h, w) float (None if no height raster)
     fov_m: float
     world_window: tuple[float, float, float, float]  # (x_min, y_min, x_max, y_max)
-    # Prompt-facing sensor identity. ``None`` on the ortho crop path, which
-    # projects through ``ortho_view_corners_xy`` and carries no frustum.
-    sensor: SensorSpec | None = None
     # The model-input crop the reasoner, SAM, and the examiner all consume:
     # the native-resolution ortho crop resampled to the model-input size
     # (rgb_upscale_px). Marks/labels are drawn on this single frame.
@@ -87,15 +82,6 @@ class Observation:
     depth: np.ndarray | None = (
         None  # (h, w) float32 meters (altitude − height on the ortho crop)
     )
-    seg_ids: np.ndarray | None = (
-        None  # (h, w) uint16 SensatUrban class ids; reserved (unused on the ortho path)
-    )
-    # Per-frame airframe tilt (roll/pitch deviation from level, degrees),
-    # composed on top of the static mount by ``perception.geolocate`` when
-    # projecting masks to world. Always 0 on the ortho-only build (level-airframe
-    # nadir assumption).
-    airframe_roll_deg: float = 0.0
-    airframe_pitch_deg: float = 0.0
     # Optional tile georef. When set, adapters project pixel masks to
     # tile-grid (row, col) cells via ``project_mask_to_tile_cells`` and
     # stamp ``metadata["tile_cells"]`` on each ``DetectedObject`` for the
@@ -110,9 +96,6 @@ class Observation:
     # (the upstream model is orthographic, so a perspective unprojection
     # does not apply).
     ortho_view_corners_xy: tuple | None = None
-    # Source video frame index; reserved for a video-based backend. ``None`` on
-    # the ortho-only build.
-    frame_idx: int | None = None
 
 
 def view_square_corners_xy(
@@ -147,7 +130,6 @@ def crop_ortho_observation(
     yaw_deg: float,
     ground_z: float,
     rgbd_dir: Path | str | None = None,
-    ply_path: Path | str | None = None,
     m_per_px: float = 0.10,
     max_px: int = 2048,
 ) -> dict:
@@ -155,8 +137,8 @@ def crop_ortho_observation(
     the view square.
 
     Warps ``rgb`` + ``height`` + ``validity`` from the canonical filled ortho
-    (:func:`camera_model.load_ortho_or_rasters` — baked npz or rasters, interior
-    holes filled), then derives ``depth = altitude_m - height``.
+    (:func:`camera_model.load_ortho_or_rasters`, built from the rasters with
+    interior holes filled), then derives ``depth = altitude_m - height``.
 
     The view rectangle is upstream CityNav's view square: ``side =
     2*(altitude_m - ground_z)``, yaw-rotated, corners ``[FL,FR,BR,BL]``,
@@ -172,14 +154,10 @@ def crop_ortho_observation(
 
     from worlds.perception.ortho.camera_model import load_ortho_or_rasters  # noqa: PLC0415
 
-    ortho = load_ortho_or_rasters(
-        map_name, ply_path=ply_path, rgbd_dir=rgbd_dir, m_per_px=m_per_px
-    )
+    ortho = load_ortho_or_rasters(map_name, rgbd_dir=rgbd_dir, m_per_px=m_per_px)
     if ortho is None:
         raise FileNotFoundError(
-            f"No ortho for {map_name!r}: pass rgbd_dir (0.1 m/px rasters) or a "
-            f"ply_path with a baked ortho npz "
-            f"(the ortho npz is built from the rasters on first load)."
+            f"No ortho for {map_name!r}: pass rgbd_dir (the 0.1 m/px rasters)."
         )
     rgb_map, height_map, alpha_map = ortho["rgb"], ortho["height"], ortho["alpha"]
     ox_min, oy_min, ppm = (
@@ -389,7 +367,6 @@ def crop_observation(
     altitude_m: float = 50.0,
     *,
     yaw_deg: float = 0.0,
-    ply_path: Path | str | None = None,
     rgbd_dir: Path | str | None = None,
     map_name: str | None = None,
     rgb_upscale_px: int | None = None,
@@ -406,13 +383,12 @@ def crop_observation(
     GROUND_LEVEL[map])``), ``depth = altitude_m − height``. ``obs.rgb`` is
     resampled to ``rgb_upscale_px`` square as model-input preprocessing. The
     warp is ORTHOGRAPHIC and pixel→world goes through the orthographic
-    geolocate path keyed off ``ortho_view_corners_xy``; ``obs.sensor`` stays
-    ``None`` (the crop carries no frustum, and the run's ``cfg.sensor`` is a
-    prompt-facing identity, not this crop's geometry). The belief-grid
-    semantic/height/alpha channels are still cropped from the 1 m/px raster
-    over the same axis-aligned bbox. The ortho is loaded from a baked npz (if
-    ``ply_path`` resolves one) or built + interior-filled from the 0.1 m/px
-    rasters under ``rgbd_dir``. No 3D / non-nadir render backend exists here.
+    geolocate path keyed off ``ortho_view_corners_xy`` (the crop carries no
+    frustum, and the run's ``cfg.sensor`` is a prompt-facing identity, not
+    this crop's geometry). The belief-grid semantic/height/alpha channels are
+    still cropped from the 1 m/px raster over the same axis-aligned bbox. The
+    ortho is built + interior-filled from the 0.1 m/px rasters under
+    ``rgbd_dir``. No 3D / non-nadir render backend exists here.
     """
     H, W = block.shape
 
@@ -435,7 +411,6 @@ def crop_observation(
         yaw_deg=yaw_deg,
         ground_z=float(GROUND_LEVEL[map_name]),
         rgbd_dir=rgbd_dir,
-        ply_path=ply_path,
     )
     # Belief-grid underlay (semantic/height/alpha) cropped over the same
     # world window — unchanged from the vendored path.

@@ -1,9 +1,8 @@
 """Robot-agnostic perception: observation crop + detection contract.
 
-The SAM engine and detect client are imported lazily by their consumers so
-that ``import worlds.perception`` stays lightweight (no torch, no model
-load): the runtime talks to a SAM 3.1 endpoint over HTTP via
-``sam.detect_client``.
+The SAM detect client is imported lazily by its consumers so that
+``import worlds.perception`` stays lightweight: the runtime talks to a SAM 3.1
+endpoint over HTTP via ``sam.detect_client``.
 """
 
 from worlds.perception.detection import DetectedObject, PerceptionAdapter
