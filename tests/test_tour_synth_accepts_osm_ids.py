@@ -58,4 +58,3 @@ def test_target_xy_resolves_by_fid():
     assert xy == (100.0 + (6 + 0.5) * _CELL_M, 200.0 + (20 + 0.5) * _CELL_M)
     assert _target_xy_from_features(feats, "detected_0", _BOUNDS, _CELL_M) is None
     assert _target_xy_from_features(feats, "cityref_7", _BOUNDS, _CELL_M) is None
-
