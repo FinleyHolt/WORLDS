@@ -1,12 +1,15 @@
 """The commit of an episode on disk: ``<workdir>/flight/commit_decision.json``.
 
-One artefact, whichever tier answered. The search loop overwrites it at
-every pass through the Judge (the per-pass audit copies live under
-``flight/judge/``), a baseline policy writes it once, and every ledger row
-reads it back (``benchmarks.citynav.run_benchmark.record.read_commit``), as
-do the flight harness and the analysis readers. The payload's ``decision``
+One artefact, whichever tier answered. The search loop writes it at every
+commit a pass through the Judge makes (every pass, commit or not, leaves its
+record under ``flight/judge/``), a baseline policy writes it once, and every
+ledger row reads it back (``benchmarks.citynav.run_benchmark.record.
+read_commit``), as does the flight harness. The payload's ``decision``
 carries:
 
+* ``terminal``: ``submit_final_target``. Only a decision that says so is a
+  commit (:func:`is_commit`); a second-pass request can name the candidate
+  it doubts, and that is not a commitment.
 * ``target_fid``: the graph object committed; absent or empty means no
   commit.
 * ``world_xy_resolved``: ``[x, y]`` where the fid grounds, ``None`` when
@@ -39,8 +42,21 @@ COMMIT_PATH_NONE = "none"
 COMMIT_PATH_CRASH = "crash"
 
 
+#: The terminal a decision commits under.
+COMMIT_TERMINAL = "submit_final_target"
+
+
 def commit_decision_path(workdir: Path | str) -> Path:
     return Path(workdir) / "flight" / "commit_decision.json"
+
+
+def is_commit(decision: dict[str, Any]) -> bool:
+    """A decision commits when its terminal is :data:`COMMIT_TERMINAL` and it
+    names a graph object."""
+    return (
+        decision.get("terminal") == COMMIT_TERMINAL
+        and bool(str(decision.get("target_fid") or "").strip())
+    )
 
 
 def stamp_commit_path(decision: dict[str, Any]) -> dict[str, Any]:

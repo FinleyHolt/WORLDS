@@ -20,7 +20,12 @@ from datetime import datetime
 from pathlib import Path
 
 from benchmarks.citynav import episodes, paths
-from worlds.search.commit_decision import COMMIT_PATH_CRASH, COMMIT_PATH_NONE, commit_decision_path
+from worlds.search.commit_decision import (
+    COMMIT_PATH_CRASH,
+    COMMIT_PATH_NONE,
+    commit_decision_path,
+    is_commit,
+)
 
 
 def _slug(s: str) -> str:
@@ -41,19 +46,19 @@ def mint_workdir(root: Path, episode_id: str) -> Path:
 def read_commit(workdir: Path) -> tuple[str | None, str]:
     """``(commit_fid, commit_path)`` off this attempt's commit decision.
 
-    Reads ``flight/commit_decision.json``, the rolling pointer the search loop
-    overwrites at every pass, and takes ``decision.commit_path`` as the writer
-    stamped it. No file, or a decision naming no fid, is no commit.
+    Reads ``flight/commit_decision.json``, which the search loop writes at
+    every commit, and takes ``decision.commit_path`` as the writer stamped
+    it. No file, or a decision that is not a commit (``is_commit``), is no
+    commit.
     """
     try:
         payload = json.loads(commit_decision_path(workdir).read_text())
     except (OSError, ValueError):
         return None, COMMIT_PATH_NONE
     decision = payload.get("decision") or {}
-    fid = decision.get("target_fid") or None
-    if fid is None:
+    if not is_commit(decision):
         return None, COMMIT_PATH_NONE
-    return str(fid), str(decision["commit_path"])
+    return str(decision["target_fid"]).strip(), str(decision["commit_path"])
 
 
 _BOUNDS_CACHE: dict[str, list[float] | None] = {}

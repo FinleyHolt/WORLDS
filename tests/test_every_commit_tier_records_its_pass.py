@@ -74,3 +74,24 @@ def test_every_tier_writes_the_judge_pass_record(tmp_path, monkeypatch, ranked, 
     assert record["decision"]["world_xy_resolved"] == [100.0 + 20.5 * 2.0, 200.0 + 10.5 * 2.0]
     rolling = json.loads((tmp_path / "flight" / "commit_decision.json").read_text())
     assert rolling == record
+
+
+def test_a_second_pass_naming_its_candidate_commits_nothing(tmp_path, monkeypatch):
+    """The Judge can ask for a second pass over the candidate it doubts. That
+    pass is recorded, and the row reads no commit from it."""
+    from benchmarks.citynav.run_benchmark import record
+
+    loop = _loop()
+    _ranked(loop)
+    monkeypatch.setattr(judge_mod, "run_judge", lambda **kw: {
+        "terminal": "request_second_pass", "target_fid": "buildings_1",
+        "reason": "the rationale named no discriminator",
+        "viewpoints_to_revisit": [{"target_fid": "buildings_1"}],
+    })
+    decision = loop.judge_tour_end(operator_intel="the red roof", workdir=tmp_path)
+    assert decision["terminal"] == "request_second_pass"
+    record_ = json.loads((tmp_path / "flight" / "judge" / "extension_00.json").read_text())
+    assert record_["decision"]["target_fid"] == "buildings_1"
+    assert not (tmp_path / "flight" / "commit_decision.json").exists()
+    assert record.read_commit(tmp_path) == (None, "none")
+    assert loop.snapshot().confirmed_target_xy is None

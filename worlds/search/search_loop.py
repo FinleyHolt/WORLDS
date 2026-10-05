@@ -40,6 +40,7 @@ import numpy as np
 
 from worlds.search.commit_decision import (
     commit_decision_path,
+    is_commit,
     stamp_commit_path,
     write_commit_decision,
 )
@@ -1741,9 +1742,10 @@ class SearchLoop:
         stamped on it (``fallback`` verbatim, else ``judge``), the blocks
         the pass read, and ``candidate_world_xy`` placing every ranked
         candidate. It lands as ``<workdir>/flight/judge/extension_<n>.json``,
-        one per pass, and as the rolling
+        one per pass, and, when the pass commits, as
         ``<workdir>/flight/commit_decision.json``, so a reader can attribute
-        every commitment to its tier and replay every pass.
+        every commitment to its tier and replay every pass. A second-pass
+        request never reaches the commit file, whatever candidate it names.
         """
         stamp_commit_path(decision)
         try:
@@ -1766,8 +1768,8 @@ class SearchLoop:
                 "decision": decision,
             }
             write_commit_decision(audit_dir / f"extension_{extension_idx:02d}.json", payload)
-            # Rolling pointer.
-            write_commit_decision(commit_decision_path(wd_path), payload)
+            if is_commit(decision):
+                write_commit_decision(commit_decision_path(wd_path), payload)
         except OSError as exc:
             log.warning("judge decision write failed: %s", exc)
 

@@ -41,7 +41,12 @@ from worlds.llm.vlm import build_vision_user_content
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.geolocate import TileFrame
 from worlds.perception.observation import Observation, crop_observation
-from worlds.search.commit_decision import commit_decision_path, stamp_commit_path, write_commit_decision
+from worlds.search.commit_decision import (
+    COMMIT_TERMINAL,
+    commit_decision_path,
+    stamp_commit_path,
+    write_commit_decision,
+)
 
 #: The request-side thinking dial each policy sends on every call. ``None``
 #: sends nothing, so the call rides the server default the headline arm flew:
@@ -697,6 +702,7 @@ def run_baseline_episode(
         {
             "policy": cfg.policy,
             "decision": stamp_commit_path({
+                "terminal": COMMIT_TERMINAL,
                 "target_fid": result.commit_label,
                 "world_xy_resolved": [commit_xy[0], commit_xy[1]],
                 "fallback": result.commit_tier,

@@ -45,7 +45,8 @@ def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
 
 def _land(root, episode_id, *, final_xy, target_xy, fallback=None, usage=None, wall_s=None):
     workdir = record.mint_workdir(root, episode_id)
-    decision = {"target_fid": "prior_17", "world_xy_resolved": list(final_xy)}
+    decision = {"terminal": commit_decision.COMMIT_TERMINAL, "target_fid": "prior_17",
+                "world_xy_resolved": list(final_xy)}
     if fallback is not None:
         decision["fallback"] = fallback
     commit_decision.write_commit_decision(
