@@ -279,6 +279,12 @@ class Reasoner:
         )
         if sub_id is not None:
             kwargs["transport_subagent_id"] = sub_id
+        if self.cancel_event is not None:
+            if self.cancel_event.is_set():
+                raise CallCancelled(
+                    "reasoner.step_structured: cancel_event set before dispatch"
+                )
+            kwargs["cancel_event"] = self.cancel_event
         kwargs["messages"] = compact_transcript(
             self.messages,
             target_input_tokens=budget_for("stage2_3"),
@@ -287,13 +293,8 @@ class Reasoner:
             api_key=self.api_key,
             site="reasoner.step_structured",
             transport_subagent_id=sub_id,
+            cancel_event=self.cancel_event,
         )
-        if self.cancel_event is not None:
-            if self.cancel_event.is_set():
-                raise CallCancelled(
-                    "reasoner.step_structured: cancel_event set before dispatch"
-                )
-            kwargs["cancel_event"] = self.cancel_event
 
         resp = _chat_completions_raw(
             self.vllm_url, self.api_key, **kwargs
@@ -366,6 +367,12 @@ class Reasoner:
         )
         if sub_id is not None:
             kwargs["transport_subagent_id"] = sub_id
+        if self.cancel_event is not None:
+            if self.cancel_event.is_set():
+                raise CallCancelled(
+                    "reasoner.step_tools: cancel_event set before dispatch"
+                )
+            kwargs["cancel_event"] = self.cancel_event
         kwargs["messages"] = compact_transcript(
             self.messages,
             target_input_tokens=budget_for("stage2_3"),
@@ -375,13 +382,8 @@ class Reasoner:
             tools=tools,
             site="reasoner.step_tools",
             transport_subagent_id=sub_id,
+            cancel_event=self.cancel_event,
         )
-        if self.cancel_event is not None:
-            if self.cancel_event.is_set():
-                raise CallCancelled(
-                    "reasoner.step_tools: cancel_event set before dispatch"
-                )
-            kwargs["cancel_event"] = self.cancel_event
 
         resp = _chat_completions_raw(
             self.vllm_url, self.api_key, **kwargs

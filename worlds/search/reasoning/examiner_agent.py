@@ -609,6 +609,7 @@ def score_one_candidate(
         timeout=timeout,
         seed=seed,
         reasoner_index=None,
+        cancel_event=cancel_event,
     )
     # Override the grader system prompt with the examiner's prompt.
     if agent.messages and agent.messages[0].get("role") == "system":
@@ -846,6 +847,7 @@ def score_one_candidate_vlm(
         timeout=timeout,
         seed=seed,
         reasoner_index=None,
+        cancel_event=cancel_event,
     )
     if agent.messages and agent.messages[0].get("role") == "system":
         agent.messages[0] = {

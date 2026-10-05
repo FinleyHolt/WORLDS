@@ -1072,10 +1072,11 @@ def _compliant_parallel_sweep(
         # so every reasoner sees the SAME completion sequence
         # (cross-reasoner coherent). Each per-rid Reasoner chain stays
         # strictly sequential (its persistent-transcript invariant).
-        # THE DEADLINE closes the round: a running thread cannot be
-        # cancelled, so the finalize and the Judge read what had landed when
-        # it fired, and a prep or round still in flight then is discarded
-        # when it lands and counted in ``late_results``.
+        # THE DEADLINE closes the round (``close_stop_round``): every call
+        # the round has in flight is cancelled on the wire, and a prep or
+        # Reasoner round still running writes nothing to the loop's state.
+        # The finalize and the Judge read what had landed when it fired; a
+        # result in flight then is discarded and counted in ``late_results``.
         phase_bc_t0 = time.perf_counter()
         if not hasattr(search_loop, "advance_at_stop_prep"):
             log.info("greedy C skipped: engine lacks advance_at_stop_prep")
@@ -1215,8 +1216,10 @@ def _compliant_parallel_sweep(
                         log.exception("greedy C worker raised; non-fatal")
                 # Close the round and read what landed. Waking any consumer
                 # parked on cv lets it observe the closure and exit rather
-                # than block forever.
+                # than block forever. The loop's round closes under cv, so no
+                # result lands between the two closures.
                 with cv:
+                    search_loop.close_stop_round()
                     closed[0] = True
                     producer_done[0] = True
                     cv.notify_all()

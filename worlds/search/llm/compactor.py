@@ -88,6 +88,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -723,6 +724,7 @@ def _call_summarizer(
     transport_subagent_id: str | None,
     max_model_len: int,
     safety_margin: int,
+    cancel_event: threading.Event | None,
 ) -> str:
     """Issue one chat-completions call to summarize ``middle``.
 
@@ -783,6 +785,8 @@ def _call_summarizer(
     }
     if transport_subagent_id is not None:
         kwargs["transport_subagent_id"] = transport_subagent_id
+    if cancel_event is not None:
+        kwargs["cancel_event"] = cancel_event
     resp = _chat_completions_raw(vllm_url, api_key, **kwargs)
     choice = resp.choices[0]
     text = choice.message.content or ""
@@ -893,6 +897,7 @@ def compact_transcript(
     site: str = "unknown",
     transport_subagent_id: str | None = None,
     log_fn: Callable[[CompactionEvent], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> list[dict]:
     """Return a possibly-compacted view of ``messages`` whose
     chat-templated input-token count is <= ``target_input_tokens``.
@@ -906,8 +911,8 @@ def compact_transcript(
 
     ``site`` identifies the call site for log lines (e.g.
     ``"reasoner.step_tools"``). ``transport_subagent_id`` is plumbed
-    into the summarizer's flight log so the dashboard can group its
-    calls per reasoner.
+    into the summarizer's flight log so its calls group per reasoner.
+    ``cancel_event`` is the caller's: setting it aborts the summary call.
 
     Raises ``CompactionInfeasible`` if the summary itself does not fit
     or if the middle slice is empty (transcript too small to compact
@@ -1011,6 +1016,7 @@ def compact_transcript(
         transport_subagent_id=transport_subagent_id,
         max_model_len=max_model_len,
         safety_margin=safety_margin_tokens,
+        cancel_event=cancel_event,
     )
     latency = time.time() - t0
     if not summary_text.strip():

@@ -33,6 +33,7 @@ def test_the_summarizer_call_turns_thinking_off_for_both_families(monkeypatch):
         middle=[{"role": "user", "content": "x"}], model="m", vllm_url="http://x/v1",
         api_key="EMPTY", summary_max_tokens=2048, timeout=60.0,
         transport_subagent_id=None, max_model_len=262144, safety_margin=1024,
+        cancel_event=None,
     )
     assert out == "a summary"
     assert seen["chat_template_kwargs"] == {"enable_thinking": False}   # Qwen's template

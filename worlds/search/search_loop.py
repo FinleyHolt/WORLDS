@@ -454,7 +454,12 @@ class _State:
     # The per-stop rounds already hand these records to the reasoners;
     # tour-end judgment reads the same evidence from here.
     _examiner_verdict_archive: list[dict] = field(default_factory=list)
-    _examiner_cancel: threading.Event = field(default_factory=threading.Event)
+    # The stop round in progress. Every call a stop's prep or Reasoner round
+    # makes watches this event, and every write they make to this state
+    # checks it under the lock; ``SearchLoop.close_stop_round`` sets it and
+    # installs a fresh one, so a call still out when its round closes is
+    # aborted on the wire and its late writes land nowhere.
+    stop_round_cancel: threading.Event = field(default_factory=threading.Event)
     # ----------------------------------------------------------------
     # Persistent reasoner state (per-stop conversations).
     # ----------------------------------------------------------------
@@ -2462,10 +2467,12 @@ class SearchLoop:
         *,
         stop_id: str,
         frame_idx: int,
+        cancel_event: threading.Event,
     ) -> int:
         """Walk every alive reasoner's atomic question pairs against the
         runtime graph and append sweep records to
-        ``_State.cross_pollinate_records``.
+        ``_State.cross_pollinate_records``, unless the stop's round
+        (``cancel_event``) closed first.
 
         Returns the number of records appended. The sweep is LLM-free;
         matching rules live in :mod:`worlds.search.reasoning.cross_pollinate`.
@@ -2562,6 +2569,8 @@ class SearchLoop:
         if not records:
             return 0
         with self._lock:
+            if cancel_event.is_set():
+                return 0
             self.state.cross_pollinate_records.extend(records)
         return len(records)
 
@@ -2575,6 +2584,7 @@ class SearchLoop:
         frame_idx: int,
         step_idx: int = 0,
         candidate_attributes_by_fid: dict[str, dict[str, dict[str, int]]] | None = None,
+        cancel_event: threading.Event,
     ) -> list[dict]:
         """Examiner fires on tour-stop arrival, one call per observation.
 
@@ -2586,10 +2596,10 @@ class SearchLoop:
         a multi-target waypoint (e.g. a pose covering buildings A + B)
         produces one verdict per target.
 
-        Returns a list of per-observation verdict dicts. Lock fires
-        (and updates ``confirmed_target_xy``) when ANY observation's
-        verdict satisfies the lock contract; the first one that
-        clears the threshold + required-questions wins.
+        Returns a list of per-observation verdict dicts, folded into the
+        examiner memory and the verdict archive. Every call watches
+        ``cancel_event``, the stop's round: when the round closes first,
+        the calls are aborted and nothing is folded or returned.
         """
         from worlds.search.reasoning.examiner_agent import (
             ExaminerBundle,
@@ -2606,8 +2616,6 @@ class SearchLoop:
 
                 s._examiner_memory = ExaminerMemory()
             memory = s._examiner_memory
-            memory.record_visit(stop_id)
-            cancel_event = s._examiner_cancel
 
         cfg = self._cfg
         attrs_map = candidate_attributes_by_fid or {}
@@ -2811,12 +2819,15 @@ class SearchLoop:
                 results_by_obs_idx[int(job["obs_idx"])] = _run_examiner_job(job)
 
         verdicts: list[dict] = []
-        for obs_idx in sorted(results_by_obs_idx):
-            result = results_by_obs_idx[obs_idx]
-            verdict = result["verdict"]
-            questions = list(result["questions"])
-            verdict_record = dict(result["record"])
-            with self._lock:
+        with self._lock:
+            if cancel_event.is_set():
+                # The round closed while the Examiner was out: its verdicts
+                # go with it.
+                return []
+            memory.record_visit(stop_id)
+            for obs_idx in sorted(results_by_obs_idx):
+                result = results_by_obs_idx[obs_idx]
+                verdict_record = dict(result["record"])
                 # Fold the verdict into the per-candidate cache so the
                 # next stop's examiner prompt can read the cross-stop
                 # predicate history. The serializable archive is what
@@ -2824,13 +2835,13 @@ class SearchLoop:
                 # use the same stop-start memory snapshot; updates are
                 # applied here in observation order for deterministic
                 # archive/memory state.
-                self.state._examiner_memory.update_from_verdict(
-                    verdict,
-                    required_predicates=questions,
+                memory.update_from_verdict(
+                    result["verdict"],
+                    required_predicates=list(result["questions"]),
                     step_idx=step_idx,
                 )
                 self.state._examiner_verdict_archive.append(dict(verdict_record))
-            verdicts.append(verdict_record)
+                verdicts.append(verdict_record)
 
         return verdicts
 
@@ -3156,8 +3167,11 @@ class SearchLoop:
         once per stop in deterministic tour order, never racing across
         concurrent stop threads. The returned record is immutable; the
         per-reasoner rounds read it without any further shared
-        per-stop work.
+        per-stop work. The prep belongs to the stop round open when it
+        starts; when that round closes first, it writes nothing.
         """
+        with self._lock:
+            cancel_event = self.state.stop_round_cancel
         # Step 1: examiner per observation (predicate verdicts). The
         # no-examiner arm (``configs/abl/no_examiner.yaml``) skips the
         # call: every observation pairs with an empty verdict, and the
@@ -3171,6 +3185,7 @@ class SearchLoop:
             frame_idx=frame_idx,
             step_idx=step_idx,
             candidate_attributes_by_fid=candidate_attributes_by_fid,
+            cancel_event=cancel_event,
         ) if self._cfg.examiner_enabled else []
 
         # Step 2: cross-pollination sweep. Walk every active atomic
@@ -3180,7 +3195,9 @@ class SearchLoop:
         # packet renderer and into the judge's atomic evidence
         # table.
         try:
-            self._run_cross_pollination_sweep(stop_id=stop_id, frame_idx=int(frame_idx))
+            self._run_cross_pollination_sweep(
+                stop_id=stop_id, frame_idx=int(frame_idx), cancel_event=cancel_event
+            )
         except Exception as exc:  # noqa: BLE001
             log.warning("cross_pollinate sweep raised (non-fatal): %s", exc)
 
@@ -3240,9 +3257,15 @@ class SearchLoop:
 
         Returns ``(reply, packet)``; ``(None, None)`` means the round
         was skipped (idempotency guard already saw this stop for this
-        rid, or the reasoner has no reasoner). The per-reasoner lock
-        serialises rounds against the SAME rid; distinct rids carry
-        independent ``Reasoner`` transcripts and run concurrently.
+        rid, or the reasoner has no reasoner) or its stop round closed
+        before it finished. The per-reasoner lock serialises rounds
+        against the SAME rid; distinct rids carry independent
+        ``Reasoner`` transcripts and run concurrently.
+
+        The round belongs to the stop round open when it starts, and its
+        calls watch that round's cancel event. When the stop round closes
+        first, the round is undone: its scores are never recorded, and
+        its stop and transcript turns are taken back.
         """
         from worlds.search.reasoning.stage_prompts import (
             build_stop_decision_packet,
@@ -3260,6 +3283,9 @@ class SearchLoop:
         ctx = prep_record.ctx
 
         with self._lock:
+            cancel_event = self.state.stop_round_cancel
+            if cancel_event.is_set():
+                return (None, None)
             reasoner = self.state.reasoners.get(rid)
             history_list = self.state.reasoner_stop_history.setdefault(rid, [])
             if stop_id in history_list:
@@ -3394,6 +3420,8 @@ class SearchLoop:
             _rid: int = captured_rid,
         ) -> None:
             with self._lock:
+                if cancel_event.is_set():
+                    return
                 bucket = self.state.reasoner_question_scores.setdefault(int(_rid), {})
                 for entry in scores or []:
                     if not isinstance(entry, dict):
@@ -3407,8 +3435,10 @@ class SearchLoop:
                     record["source"] = "agent"
                     bucket.setdefault(cand, []).append(record)
 
-        try:
-            with self._get_per_reasoner_lock(rid):
+        with self._get_per_reasoner_lock(rid):
+            reasoner.cancel_event = cancel_event
+            turns_before = len(reasoner.messages)
+            try:
                 reply = advance_reasoner_one_round(
                     reasoner=reasoner,
                     user_message=packet,
@@ -3422,17 +3452,22 @@ class SearchLoop:
                     ),
                     rid_tag=f"r{rid}",
                 )
-        except Exception as exc:  # noqa: BLE001
-            log.exception(
-                "advance_reasoner_one_round raised for h%d at %s",
-                rid,
-                stop_id,
-            )
-            from worlds.search.reasoning.reasoner_loop import (
-                CarryOnReply,
-            )
+            except Exception as exc:  # noqa: BLE001
+                log.exception(
+                    "advance_reasoner_one_round raised for h%d at %s",
+                    rid,
+                    stop_id,
+                )
+                from worlds.search.reasoning.reasoner_loop import (
+                    CarryOnReply,
+                )
 
-            reply = CarryOnReply(note=f"exception: {exc}")
+                reply = CarryOnReply(note=f"exception: {exc}")
+            with self._lock:
+                if cancel_event.is_set():
+                    del reasoner.messages[turns_before:]
+                    history_list.remove(stop_id)
+                    return (None, None)
         return (reply, packet)
 
     def advance_at_stop_finalize(
@@ -3553,6 +3588,19 @@ class SearchLoop:
                 log.exception("stop_round persistence write failed for %s", stop_id)
 
         return None
+
+    def close_stop_round(self) -> None:
+        """Close the stop round in progress and open the next.
+
+        Every call the round has in flight is cancelled on the wire, and a
+        prep or a Reasoner round still running finds its round closed when
+        it comes to write: its verdicts, sweep records, scores and
+        transcript turns land nowhere. A stop started after this belongs to
+        the next round.
+        """
+        with self._lock:
+            self.state.stop_round_cancel.set()
+            self.state.stop_round_cancel = threading.Event()
 
     def _get_per_reasoner_lock(self, rid: int) -> threading.Lock:
         """Lazily create + return the non-reentrant ``threading.Lock``

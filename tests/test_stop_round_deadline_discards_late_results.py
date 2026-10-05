@@ -1,10 +1,9 @@
 """Past the stop-round deadline, the finalize and the Judge read what had landed.
 
-A thread cannot be cancelled once it runs, so a Reasoner round still in
-flight at the deadline lands later, while the stops are being finalized.
-The finalize reads the stops and replies that had landed at the deadline,
-the round in flight then is discarded when it lands, and the sweep counts
-it. Here the round for the second stop is held past the deadline and
+A Reasoner round still in flight at the deadline can land later, while the
+stops are being finalized. The finalize reads the stops and replies that had
+landed at the deadline, the round in flight then is discarded when it lands,
+and the sweep counts it. Here the round for the second stop is held past the deadline and
 released from inside the first stop's finalize, so it lands while the
 finalize is still reading. Vacuity floor: both stops are finalized.
 """
@@ -44,6 +43,9 @@ class _Loop:
         if prep_record.stop_id == "stop_000":
             self.release.set()
             time.sleep(0.3)
+
+    def close_stop_round(self) -> None:
+        return None
 
     def judge_tour_end(self, **_kw):
         return None

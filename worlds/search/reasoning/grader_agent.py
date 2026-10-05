@@ -35,11 +35,12 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
 from worlds.search.llm.compactor import budget_for, compact_transcript
-from worlds.llm.http import _chat_completions_raw, reasoner_timeout_s
+from worlds.llm.http import CallCancelled, _chat_completions_raw, reasoner_timeout_s
 from worlds.llm.structured_json import parse_structured_json
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.vendor.qwen3coder_tool_parser import (
@@ -193,10 +194,20 @@ class GraderAgent:
     seed: int | None = None
     reasoner_index: int | None = None
     messages: list[dict] = field(default_factory=list)
+    #: Setting it aborts the call out and refuses the next.
+    cancel_event: threading.Event | None = None
 
     def __post_init__(self) -> None:
         if not self.messages:
             self.messages.append({"role": "system", "content": _GRADER_SYSTEM_PROMPT})
+
+    def _watch(self, kwargs: dict[str, Any], site: str) -> None:
+        """Hand the call the cancel event, or refuse it when already set."""
+        if self.cancel_event is None:
+            return
+        if self.cancel_event.is_set():
+            raise CallCancelled(f"{site}: cancel_event set before dispatch")
+        kwargs["cancel_event"] = self.cancel_event
 
     # ------------------------------------------------------------------
     # Message-history helpers
@@ -246,6 +257,7 @@ class GraderAgent:
         )
         if sub_id is not None:
             kwargs["transport_subagent_id"] = sub_id
+        self._watch(kwargs, "grader.step_structured")
         kwargs["messages"] = compact_transcript(
             self.messages,
             target_input_tokens=budget_for("grader"),
@@ -254,6 +266,7 @@ class GraderAgent:
             api_key=self.api_key,
             site="grader.step_structured",
             transport_subagent_id=sub_id,
+            cancel_event=self.cancel_event,
         )
 
         resp = _chat_completions_raw(
@@ -312,6 +325,7 @@ class GraderAgent:
         )
         if sub_id is not None:
             kwargs["transport_subagent_id"] = sub_id
+        self._watch(kwargs, "grader.step_tools")
         kwargs["messages"] = compact_transcript(
             self.messages,
             target_input_tokens=budget_for("grader"),
@@ -321,6 +335,7 @@ class GraderAgent:
             tools=tools,
             site="grader.step_tools",
             transport_subagent_id=sub_id,
+            cancel_event=self.cancel_event,
         )
 
         resp = _chat_completions_raw(
