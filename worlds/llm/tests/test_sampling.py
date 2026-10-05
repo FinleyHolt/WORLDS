@@ -24,7 +24,13 @@ def _no_ambient_sampling_env(monkeypatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def test_thinking_sampling_kwargs_are_flat_top_level_keys() -> None:
+@pytest.fixture
+def _arm_effort(monkeypatch) -> None:
+    """The effort a loaded run config exports."""
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
+
+
+def test_thinking_sampling_kwargs_are_flat_top_level_keys(_arm_effort) -> None:
     # The one deployed envelope, pinned exactly — a key added or removed
     # here changes every reasoner call. A nested envelope (extra_body)
     # is dropped wholesale by hosted OpenAI-compatible endpoints; flat
@@ -35,10 +41,11 @@ def test_thinking_sampling_kwargs_are_flat_top_level_keys() -> None:
         "top_p": 0.95,
         "top_k": 64,
         "chat_template_kwargs": {"enable_thinking": True},
+        "reasoning_effort": "0.99",
     }
 
 
-def test_sampling_env_overrides_swap_only_their_field(monkeypatch) -> None:
+def test_sampling_env_overrides_swap_only_their_field(monkeypatch, _arm_effort) -> None:
     # Envelope-sweep instrumentation: each override replaces exactly its
     # field — including to 0.0, the greedy end of the sweep — and leaves
     # the rest of the envelope (and thinking mode) untouched.
@@ -52,7 +59,7 @@ def test_sampling_env_overrides_swap_only_their_field(monkeypatch) -> None:
     assert kwargs["chat_template_kwargs"] == {"enable_thinking": True}
 
 
-def test_an_unknown_alias_draws_the_inkling_envelope() -> None:
+def test_an_unknown_alias_draws_the_inkling_envelope(_arm_effort) -> None:
     # The Inkling card is the fallback: an alias the cards do not name, and
     # a process with no spec installed, sample exactly as the paper's model.
     inkling = thinking_sampling_kwargs(temperature=1.0, model_id="inkling-small")
@@ -92,15 +99,17 @@ def test_reasoning_effort_is_never_parsed_into_a_number(monkeypatch) -> None:
         assert got == numeric and not isinstance(got, float)
 
 
-def test_unset_reasoning_effort_sends_no_key_at_all(monkeypatch) -> None:
-    # Unset means the request omits the field and the served chat
-    # template's own default applies. A default invented here would become
-    # the arm's identity without an arm having asked for it, and a card
-    # with no effort field would 400 on every request.
+def test_an_unset_reasoning_effort_refuses_the_call(monkeypatch) -> None:
+    # Unset, the request would omit the field and ride the served chat
+    # template's own default (Inkling's: 0.9), an effort no arm asked for
+    # and no manifest records. A default invented here would be the same
+    # silent arm, so the call is refused instead.
     monkeypatch.delenv("SEARCH_SAMPLING_REASONING_EFFORT", raising=False)
-    assert "reasoning_effort" not in thinking_sampling_kwargs(temperature=1.0)
-    # An empty export (the arm file's "declare it, leave it off" spelling)
-    # reads as unset, not as an empty-string effort the serve would refuse.
+    with pytest.raises(RuntimeError, match="reasoning_effort"):
+        thinking_sampling_kwargs(temperature=1.0)
+    # An empty export reads as unset, not as an empty-string effort.
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "")
-    assert "reasoning_effort" not in thinking_sampling_kwargs(temperature=1.0)
-
+    with pytest.raises(RuntimeError, match="reasoning_effort"):
+        thinking_sampling_kwargs(temperature=1.0)
+    # A call's own rung needs no arm effort: the reshape call sends "none".
+    assert thinking_sampling_kwargs(temperature=1.0, reasoning_effort="none")["reasoning_effort"] == "none"

@@ -7,11 +7,18 @@ wearing one id, which the manifest has to refuse rather than silently absorb.
 from __future__ import annotations
 
 import json
+import types
 
 import pytest
 
 import benchmarks
 from benchmarks.citynav import run_manifest as rm
+
+
+@pytest.fixture(autouse=True)
+def _the_configs_effort(monkeypatch):
+    """The effort a loaded run config exports, which every run has."""
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
 
 def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypatch):
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tmp_path / "tiles"))
@@ -44,9 +51,9 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
         "target_universe": "runtime_grounded",
         "examiner_view": "marked", "stop_packet": "detections_listed",
         "prior_match": "none", "prior_percept": "projected_footprint",
-        # The method behind the row and the thinking dial it sends: the
-        # headline arm is the paper's engine riding the server default.
-        "policy": "worlds", "reasoning_effort": "server_default",
+        # The method behind the row and the reasoning effort it sends: the
+        # headline arm is the paper's engine at the config's 0.99.
+        "policy": "worlds", "reasoning_effort": "0.99",
     }
     # Vacuity floor: the audited-env inventory and the prompt-source list are
     # derived scans, and an emptied one would pass every assertion above.
@@ -82,17 +89,16 @@ def test_a_resumed_run_under_a_different_identity_is_refused(tmp_path):
 def test_an_effort_arm_stamps_its_rung(monkeypatch):
     """The reasoning-effort ladder's one variable rides the request as
     ``SEARCH_SAMPLING_REASONING_EFFORT`` (``worlds.llm.sampling``), so the
-    arm stamp and the method field carry the rung, for the headline policy
-    and for a baseline alike; unset, a run rides the server default and says
-    so."""
+    arm stamp and the method field carry the rung the run sent, for the
+    headline policy and for a baseline alike; with none, no call could be
+    made, and no manifest is written."""
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.3")
     assert rm.arm_env_stamp().get("SEARCH_SAMPLING_REASONING_EFFORT") == "0.3"
-    assert rm._reasoning_effort_of("worlds") == "0.3"
-    assert rm._reasoning_effort_of("visa") == "0.3"
+    assert rm._method_section()["reasoning_effort"] == "0.3"
+    assert rm._method_section(types.SimpleNamespace(policy="visa"))["reasoning_effort"] == "0.3"
     monkeypatch.delenv("SEARCH_SAMPLING_REASONING_EFFORT")
-    assert "SEARCH_SAMPLING_REASONING_EFFORT" not in rm.arm_env_stamp()
-    assert rm._reasoning_effort_of("worlds") == "server_default"
-    assert rm._reasoning_effort_of("visa") == "server_default"
+    with pytest.raises(rm.ManifestIdentityError, match="reasoning_effort"):
+        rm._method_section()
 
 
 def test_every_text_a_model_is_served_moves_the_prompt_hash(tmp_path, monkeypatch):

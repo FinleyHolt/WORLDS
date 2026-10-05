@@ -101,6 +101,8 @@ def _compile(self, *, pose_xy, altitude_m, instruction, **_kw):
 
 def _fly_run(tmp_path, monkeypatch):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", "")
+    # As the run config's ``reasoning_effort`` exports it.
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     # The runner's inputs, local to this run: the bake, the split, the answer
     # key and the ortho rasters the manifest stamps and run_report verifies.
     bake = tmp_path / "bake_under_test"
@@ -201,7 +203,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert arm_table.main([str(root), "--json"]) == 0
     (arm,) = json.loads(capsys.readouterr().out)
     assert (arm["n"], arm["SR_pct"], arm["crashed"], arm["no_commit"], arm["infra"]) == (4, 50.0, 1, 1, 1)
-    assert arm["policy"] == "worlds"
+    assert arm["policy"] == "worlds" and arm["effort"] == "0.99"
 
     # A second arm: the same run under another root, as a paired reader sees it.
     twin = tmp_path / "twin"

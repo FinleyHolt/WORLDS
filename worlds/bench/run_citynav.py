@@ -148,6 +148,10 @@ class RunConfig:
     # warn and rebuild in-process.
     perception_resume_mask_cache: bool = True
     llm_model: str | None = None
+    # The reasoning effort every reasoning call sends, a named rung or a
+    # number (``0.99``). YAML-authoritative (see _REQUIRED); exported as
+    # ``SEARCH_SAMPLING_REASONING_EFFORT``, which a shell setting overrides.
+    reasoning_effort: str | float = _REQUIRED  # type: ignore[assignment]
     cell_size_m: float = 2.0
     # Which tile bundle to load. YAML-authoritative (see _REQUIRED).
     # ``per_block`` (the only scope this release ships) loads
@@ -279,6 +283,7 @@ _SCALAR_YAML_TO_ENV: dict[str, str] = {
     "agent_max_tool_turns_per_stop": "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     "runtime_examiner_max_concurrent": "SEARCH_VERIFIER_MAX_CONCURRENT",
     "rows_northward": "SEARCH_ROWS_NORTHWARD",
+    "reasoning_effort": "SEARCH_SAMPLING_REASONING_EFFORT",
 }
 
 
@@ -316,6 +321,7 @@ def _export_yaml_env(data: dict) -> None:
 # on ``RunConfig``; the YAML is the single source of truth for sim setup.
 _REQUIRED_SETUP_FIELDS: tuple[str, ...] = (
     "planner",
+    "reasoning_effort",
     "sensor",
     "tile_scope",
     "compliant_parallel",

@@ -204,18 +204,18 @@ def _policy_of(cfg) -> str:
     return str(getattr(cfg, "policy", None) or "worlds")
 
 
-def _reasoning_effort_of(policy: str) -> str:
-    """What the policy sends as ``reasoning_effort``; ``server_default`` when
-    it sends nothing. A serve-side dial is invisible to the argv, so the
-    request-side one is the manifest's to stamp."""
-    env = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
-    if policy == "worlds":
-        return env or "server_default"
-    from baselines.seam import REASONING_EFFORT
-
-    # A policy's own dial rides the arm's top-level field and names its calls'
-    # effort over the arm's rung (``thinking_sampling_kwargs``).
-    return REASONING_EFFORT.get(policy) or env or "server_default"
+def _reasoning_effort() -> str:
+    """The reasoning effort every reasoning call of the run sends: the config's
+    ``reasoning_effort`` as its load exported it, or the shell's override. A
+    serve-side default is invisible to the argv, so the request-side value is
+    the manifest's to stamp; with none, no call could be made."""
+    effort = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
+    if not effort:
+        raise ManifestIdentityError(
+            "SEARCH_SAMPLING_REASONING_EFFORT is unset: load the run config, which "
+            "declares `reasoning_effort`, before writing the manifest"
+        )
+    return effort
 
 
 def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:
@@ -374,8 +374,8 @@ def _method_section(cfg=None) -> dict:
         # The method behind the row. A baseline's number answers the
         # baseline's question, so two policies never pair as one arm.
         "policy": _policy_of(cfg),
-        # The request-side thinking dial the policy sends on every call.
-        "reasoning_effort": _reasoning_effort_of(_policy_of(cfg)),
+        # The reasoning effort every reasoning call sends.
+        "reasoning_effort": _reasoning_effort(),
     }
 
 

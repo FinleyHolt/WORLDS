@@ -48,11 +48,6 @@ from worlds.search.commit_decision import (
     write_commit_decision,
 )
 
-#: The request-side thinking dial each policy sends on every call. ``None``
-#: sends nothing, so the call rides the server default the headline arm flew:
-#: the controlled comparison holds the model AND its reasoning rung fixed.
-REASONING_EFFORT: dict[str, str | None] = {"geonav": None, "visa": None}
-
 #: Each paper's sampling temperature. GeoNav's code sends none, so it rode its
 #: server's default, 1.0 here; ViSA states 0.6.
 TEMPERATURE: dict[str, float] = {"geonav": 1.0, "visa": 0.6}
@@ -282,25 +277,27 @@ class BaselineHarness:
         timeout: float = 1800.0,
         attempts: int = 2,
     ) -> dict:
-        """One JSON answer at the policy's temperature and thinking dial.
+        """One JSON answer at the policy's temperature and the arm's reasoning effort.
 
         Two calls at most. The first carries no output grammar: on this serve
         a grammar applies from the first token and the reasoning span never
         opens (measured on a recorded GeoNav action call: 49 completion tokens
         and no reasoning under ``json_schema`` strict, 8,192 tokens of
         reasoning without it), so a constrained call would run every baseline
-        without thinking whatever the dial says. The model reasons, then
+        without thinking whatever the effort says. The model reasons, then
         answers, and the answer is parsed as JSON against the schema's
         required keys. An answer that is not that JSON goes through a second,
-        grammar-constrained call with the dial off that only reshapes it. A
+        grammar-constrained call with reasoning off that only reshapes it. A
         first call whose cap the reasoning exhausted (no answer) falls back
-        to the constrained call at the policy's dial and is counted under
-        ``reasoning_truncated``.
+        to the constrained call at the arm's effort and is counted under
+        ``reasoning_truncated``. The arm's effort is the run config's
+        ``reasoning_effort`` (``thinking_sampling_kwargs``), the headline
+        arm's: the controlled comparison holds the model AND its reasoning
+        rung fixed.
         """
         from worlds.llm.http import _chat_completions_raw
         from worlds.llm.sampling import thinking_sampling_kwargs
 
-        effort = REASONING_EFFORT.get(self.policy)
         base_url = endpoint_base_url()
         api_key = os.environ.get("LLM_API_KEY", "EMPTY")
         model = os.environ.get("LLM_MODEL") or self.cfg.llm_model
@@ -327,7 +324,7 @@ class BaselineHarness:
             for _ in range(max(1, attempts)):
                 try:
                     text, finish, usage = call(
-                        _with_answer_shape(messages, schema), dial=effort, cap=max_tokens or FREE_CALL_MAX_TOKENS,
+                        _with_answer_shape(messages, schema), dial=None, cap=max_tokens or FREE_CALL_MAX_TOKENS,
                     )
                     parsed = _extract_json(text)
                     if isinstance(parsed, dict) and all(k in parsed for k in required):
@@ -350,7 +347,7 @@ class BaselineHarness:
                         raise ValueError(f"{site}: the extraction call returned no schema JSON")
                     # No answer at all: the reasoning span ate the cap.
                     self.reasoning_truncated += 1
-                    shaped, finish3, usage3 = call(messages, dial=effort, cap=EXTRACTION_MAX_TOKENS, response_format=strict)
+                    shaped, finish3, usage3 = call(messages, dial=None, cap=EXTRACTION_MAX_TOKENS, response_format=strict)
                     parsed = _extract_json(shaped)
                     if isinstance(parsed, dict) and all(k in parsed for k in required):
                         self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish,
@@ -735,7 +732,6 @@ __all__ = [
     "endpoint_base_url",
     "landmark_distance",
     "match_landmarks",
-    "REASONING_EFFORT",
     "TEMPERATURE",
     "BaselineHarness",
     "BaselineResult",

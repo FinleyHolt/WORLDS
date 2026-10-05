@@ -30,6 +30,7 @@ def test_done_ids_carry_scored_rows_and_never_infra_ones(tmp_path):
 
 def test_the_manifest_records_the_carried_roots(tmp_path, monkeypatch):
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tmp_path / "tiles"))
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.delenv("CITYNAV_BENCH_RUN_ID", raising=False)
     cfg_path = tmp_path / "c.yaml"
     cfg_path.write_text("max_steps: 200\n")

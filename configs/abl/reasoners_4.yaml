@@ -116,6 +116,12 @@ rgb_upscale_px: 2016
 # heading either way.
 render_yaw: north_up
 llm_model: inkling-small
+# The reasoning effort every Reasoner, Examiner and Judge call sends (the
+# compaction call sends none). Inkling's chat template reads it as
+# ``reasoning_effort``, and a request without it rides the serve's own
+# default, 0.9. SEARCH_SAMPLING_REASONING_EFFORT overrides it (the effort
+# sweep); the run manifest stamps the value the run sent.
+reasoning_effort: 0.99
 ensemble:
   n_reasoners: 4
   n_launch: 4

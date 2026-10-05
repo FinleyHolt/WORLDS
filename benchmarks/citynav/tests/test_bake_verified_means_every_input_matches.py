@@ -38,6 +38,7 @@ def run_root(tmp_path, monkeypatch):
     monkeypatch.setattr(bench_paths, "split_path", lambda _split: split)
     monkeypatch.setattr(bench_paths, "OBJECTS_JSON", answer_key)
     monkeypatch.setattr(bench_paths, "CITYNAV_NATIVE_RGBD_DIR", rasters)
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     root = tmp_path / "run"
     root.mkdir()
     config = tmp_path / "citynav.yaml"

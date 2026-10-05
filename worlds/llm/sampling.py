@@ -57,16 +57,18 @@ def thinking_sampling_kwargs(
     presence_penalty key when the card declares no penalty term).
     Thinking mode is never overridable.
 
-    ``SEARCH_SAMPLING_REASONING_EFFORT`` is the arm's reasoning effort,
-    passed through VERBATIM as a top-level string. Unset sends no key and
-    the served chat template's own default applies; this layer holds no
-    default of its own, because a value invented here would become the
-    arm's identity without an arm having asked for it. What a card accepts
-    is the card's business — a named rung (``high``) or a raw float
-    spelled as a string (``0.99``) — and the wire type is a STRING either
-    way: a serve that takes the field refuses a JSON float for it
-    (``invalid type: floating point 0.99, expected a string``), so the
-    value is never parsed into a number here.
+    ``SEARCH_SAMPLING_REASONING_EFFORT`` is the arm's reasoning effort:
+    the run config's ``reasoning_effort``, exported when the config loads
+    (a shell setting wins, which is how the effort sweep sets each rung).
+    It is sent on every call, passed through VERBATIM as a top-level
+    string. Unset raises: a request without the field rides the serve's own
+    default (Inkling's template: 0.9), an effort no arm asked for and no
+    manifest records, and this layer holds no default of its own for the
+    same reason. What a card accepts is the card's business — a named rung
+    (``high``) or a raw float spelled as a string (``0.99``) — and the wire
+    type is a STRING either way: a serve that takes the field refuses a
+    JSON float for it (``invalid type: floating point 0.99, expected a
+    string``), so the value is never parsed into a number here.
 
     ``reasoning_effort`` is one call's own rung over the arm's, in the same
     top-level field: a call that only reshapes an answer into a schema
@@ -98,6 +100,11 @@ def thinking_sampling_kwargs(
     if pp_override is not None:
         kwargs["presence_penalty"] = pp_override
     effort = reasoning_effort or os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
-    if effort:
-        kwargs["reasoning_effort"] = effort
+    if not effort:
+        raise RuntimeError(
+            "SEARCH_SAMPLING_REASONING_EFFORT is unset, so this call would ride the "
+            "serve's default reasoning effort: load a run config (it declares "
+            "`reasoning_effort`) or set the variable"
+        )
+    kwargs["reasoning_effort"] = effort
     return kwargs

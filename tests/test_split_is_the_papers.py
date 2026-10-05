@@ -37,6 +37,7 @@ def _another_split(tmp_path, monkeypatch):
 
 def test_the_manifest_stamps_a_split_that_is_not_the_papers(tmp_path, monkeypatch):
     _another_split(tmp_path, monkeypatch)
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     out = tmp_path / "run"
     out.mkdir()
     cfg = tmp_path / "citynav.yaml"
