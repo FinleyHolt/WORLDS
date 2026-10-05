@@ -76,7 +76,6 @@ def test_each_stop_logs_its_phases_and_the_sweep_returns_the_sums(
     phase_s = rc._compliant_parallel_sweep(
         cfg=cfg, state=state, assets=assets, episode=episode, tile_frame=None,
         perception=_Sensor(), search_loop=_Loop(), feature_tour=tour,
-        flight_sim=None, t_start=0.0,
     )
 
     assert set(phase_s) == set(rc._STOP_PHASES)

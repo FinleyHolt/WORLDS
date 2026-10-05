@@ -37,7 +37,6 @@ def test_action_snap_contract_constants():
 def test_discrete_sim_emits_one_action_per_tick():
     cfg = FlightModelConfig(camera_hz=5.0)
     sim = DiscreteFlightSimulator(
-        waypoints=[],
         cfg=cfg,
         start_pose=(0.0, 0.0, 0.0),
         start_altitude_m=50.0,
@@ -65,7 +64,6 @@ def test_discrete_sim_emits_one_action_per_tick():
 def test_discrete_sim_turn_then_forward():
     cfg = FlightModelConfig()
     sim = DiscreteFlightSimulator(
-        waypoints=[],
         cfg=cfg,
         start_pose=(0.0, 0.0, 0.0),
         start_altitude_m=50.0,
@@ -87,7 +85,6 @@ def test_discrete_sim_turn_then_forward():
 def test_discrete_sim_altitude_change_via_descent():
     cfg = FlightModelConfig()
     sim = DiscreteFlightSimulator(
-        waypoints=[],
         cfg=cfg,
         start_pose=(0.0, 0.0, 0.0),
         start_altitude_m=50.0,
@@ -104,7 +101,6 @@ def test_discrete_sim_altitude_change_via_descent():
 def test_discrete_sim_hover_emits_stop():
     cfg = FlightModelConfig()
     sim = DiscreteFlightSimulator(
-        waypoints=[],
         cfg=cfg,
         start_pose=(0.0, 0.0, 0.0),
         start_altitude_m=50.0,
@@ -122,7 +118,6 @@ def test_discrete_sim_determinism():
 
     def collect():
         sim = DiscreteFlightSimulator(
-            waypoints=[],
             cfg=cfg,
             start_pose=(5.0, 10.0, 30.0),
             start_altitude_m=52.0,

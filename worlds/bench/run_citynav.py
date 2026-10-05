@@ -66,7 +66,6 @@ from worlds.search import (
     CompileTurnResult,
 )
 from worlds.search.reasoning.errors import CompileInfraError, is_cuda_oom
-from worlds.bench.action_snap import Pose
 from worlds.bench.adapter import CityNavEpisode, load_scene, parse_episode
 from worlds.bench.eval import WorldBounds
 from worlds.sws import GridDomain, LabelMask, WorldState
@@ -470,41 +469,6 @@ def _load_config(path: str | None) -> RunConfig:
 
 
 
-def _teleport_to(
-    flight_sim: "DiscreteFlightSimulator | None",
-    *,
-    x: float,
-    y: float,
-    heading_deg: float,
-    altitude_m: float,
-) -> None:
-    """Jump the simulator's current pose without lattice decomposition.
-
-    Mirrors the seed path the constructor uses for ``start_pose`` /
-    ``start_altitude_m`` but works on a live simulator: drops any queued
-    actions and writes the destination pose directly. The next
-    ``__next__()`` yields a ``FlightPose`` at the new pose because the
-    queue is empty (``DiscreteFlightSimulator`` falls back to
-    ``CityNavAction.STOP`` which is identity). ``flight_sim is None`` is
-    a no-op (no-flight mode skips the iterator entirely).
-    """
-    if flight_sim is None:
-        return
-    flight_sim._action_queue = []
-    flight_sim._pose = Pose(
-        x=float(x),
-        y=float(y),
-        altitude_m=float(altitude_m),
-        heading_deg=float(heading_deg) % 360.0,
-    )
-    flight_sim._dynamic_mode = True
-    flight_sim._done = False
-
-
-
-
-
-
 # ---------------------------------------------------------------------------
 # Block state caching
 # ---------------------------------------------------------------------------
@@ -887,8 +851,6 @@ def _compliant_parallel_sweep(
     perception,
     search_loop,
     feature_tour: "FeatureTour",
-    flight_sim,
-    t_start: float,
 ) -> dict[str, float]:
     """Phase A-D parallel COMPUTE sweep over the precomputed tour.
 
@@ -968,7 +930,7 @@ def _compliant_parallel_sweep(
             break
 
         # A1 collect: walk the new tour slice, one nadir frame per stop,
-        # set per-frame state side-effects (record_visit, teleport). No
+        # and set the per-frame state. No
         # render, no detect, no belief paint in this pass; render and
         # SAM both run as batched RPCs in A2/A3 against the triple list.
         triples: list[dict] = []
@@ -989,20 +951,12 @@ def _compliant_parallel_sweep(
                 if vp.heading_deg is not None
                 else float(state.heading_deg)
             )
+            # The sweep records no trajectory: _synthesize_compliant_trajectory
+            # rebuilds visited_xy from a deterministic discrete-action replay
+            # after the sweep.
             state.pose_xy = new_xy
             state.altitude_m = new_alt
             state.heading_deg = new_heading
-            # The sweep only positions the sim so the batched render
-            # captures the stop view; it does NOT record a trajectory.
-            # _synthesize_compliant_trajectory rebuilds visited_xy from a
-            # deterministic discrete-action replay after the sweep.
-            _teleport_to(
-                flight_sim,
-                x=new_xy[0],
-                y=new_xy[1],
-                heading_deg=new_heading,
-                altitude_m=new_alt,
-            )
 
             triples.append(
                 {
@@ -1560,7 +1514,6 @@ def _synthesize_compliant_trajectory(
     snap_xy_tol_m = float(cfg.flight_model.arrival_tol_m)
 
     synth_sim = DiscreteFlightSimulator(
-        waypoints=[],
         cfg=cfg.flight_model,
         start_pose=start_pose_xyh,
         start_altitude_m=float(start_alt),
@@ -2113,46 +2066,18 @@ def _run_episode(
 
     steps_taken = 0
 
-    # CityNav six-action contract (Lee et al. 2406.14240v3). Each
-    # simulator tick consumes one of {move_forward 5 m, turn_left 30 deg,
-    # turn_right 30 deg, ascend 2 m, descend 2 m, stop} so the trajectory
-    # log is submittable; ``max_steps`` counts discrete actions emitted.
-    # The tour planner starts with an empty waypoint list, hovers at
-    # start_pose, and lets ``set_next_target`` push each tour stop.
-    flight_sim: DiscreteFlightSimulator | None = None
+    # The replay starts from the spawn pose: CityNav's six-action contract
+    # (Lee et al. 2406.14240v3) is flown after the sweep, by
+    # ``_synthesize_compliant_trajectory``.
     _synth_start_pose_xyh = (
         float(state.pose_xy[0]),
         float(state.pose_xy[1]),
         float(state.heading_deg),
     )
     _synth_start_alt = float(state.altitude_m)
-    if cfg.flight_model is not None:
-        flight_sim = DiscreteFlightSimulator(
-            waypoints=[],
-            cfg=cfg.flight_model,
-            start_pose=_synth_start_pose_xyh,
-            start_altitude_m=float(state.altitude_m),
-        )
-        # Engage dynamic mode immediately so the simulator hovers
-        # rather than terminating on its first __next__ call. The
-        # planner pushes the first target after turn 0's compile.
-        flight_sim.set_next_target(
-            (float(state.pose_xy[0]), float(state.pose_xy[1]))
-        )
 
-    # Compile thread pool: a single worker runs ``update_compile`` so the
-    # main loop can keep walking the flight sim and writing step JSONs
-    # while the LLM call resolves. The runtime gates submission via
-    # ``SearchLoop.should_compile`` (operator-NL change); the engine's
-    # ``_active_compile`` flag is defense-in-depth against an overlapping
-    # worker-thread pass.
     def _drain_compile_result(turn_step: int, turn_result: CompileTurnResult | None):
-        """Apply a completed compile to the run log.
-
-        Mirrors the inline post-update_compile handling that ran when the
-        gate was synchronous; called from both the per-frame drain and
-        the post-loop shutdown drain.
-        """
+        """Apply a completed compile to the run log."""
         if turn_result is None:
             return
         nonlocal_state = search_loop.snapshot()
@@ -2171,11 +2096,10 @@ def _run_episode(
             ),
         )
 
-    # Pre-flight blocking compile. The flight sim hovers at spawn (dynamic
-    # mode engaged above via set_next_target) until the first compile
-    # finalises, so the drone never takes off into an uncompiled state.
-    # Skipped when there is no search_loop (smoke configs) or when a
-    # resume restore already populated ``state.last_intel_text``.
+    # Pre-flight blocking compile: the drone never takes off into an
+    # uncompiled state. Skipped when there is no search_loop (smoke
+    # configs) or when a resume restore already populated
+    # ``state.last_intel_text``.
     if search_loop is not None and search_loop.state.last_intel_text is None:
         log.info("Pre-flight: running blocking initial compile before takeoff")
         _t_pre_start = time.perf_counter()
@@ -2433,8 +2357,6 @@ def _run_episode(
             perception=perception,
             search_loop=search_loop,
             feature_tour=feature_tour,
-            flight_sim=flight_sim,
-            t_start=t_start,
         )
         # The sweep produced only the immutable commit. Rebuild a
         # genuine submittable trajectory + pred_xy from a deterministic

@@ -81,18 +81,17 @@ class DiscreteFlightSimulator:
     the emitted action name. The runner advances ``EpisodeState`` from
     those fields.
 
-    ``set_next_target`` / ``set_tour`` invoke ``snap_to_actions`` against
-    the current pose to enqueue the action sequence that drives the
-    drone to the planner's next viewpoint. Optional ``altitude_m`` lets
-    the caller request altitude changes that emit ``ascend`` /
-    ``descend`` actions; omitted altitude keeps the current AGL.
+    ``set_next_target`` invokes ``snap_to_actions`` against the current
+    pose to enqueue the action sequence that drives the drone to the
+    next waypoint. Optional ``altitude_m`` lets the caller request
+    altitude changes that emit ``ascend`` / ``descend`` actions; omitted
+    altitude keeps the current AGL.
     Dynamic-hover semantics: an exhausted queue yields ``stop`` actions
     until a new target lands.
     """
 
     def __init__(
         self,
-        waypoints: list[tuple[float, float]],
         cfg: FlightModelConfig,
         start_pose: tuple[float, float, float],
         *,
@@ -109,8 +108,6 @@ class DiscreteFlightSimulator:
         self._dynamic_mode = False
         self._done = False
         self._frame_idx = 0
-        if waypoints:
-            self.set_tour(list(waypoints))
 
     def _snap(self, target_xy: tuple[float, float], altitude_m: float | None) -> None:
         target = Pose(
@@ -136,75 +133,8 @@ class DiscreteFlightSimulator:
         self._dynamic_mode = True
         self._done = False
 
-    def set_tour(
-        self,
-        waypoints: list[tuple[float, float]],
-        *,
-        altitudes_m: list[float] | None = None,
-    ) -> None:
-        """Snap every hop in ``waypoints`` from the current pose forward.
-
-        ``altitudes_m`` is an optional per-waypoint AGL list; when
-        omitted the snap holds altitude across the tour. Empty
-        ``waypoints`` drops the queue and engages dynamic-hover.
-        """
-        self._action_queue = []
-        if not waypoints:
-            self._dynamic_mode = True
-            self._done = False
-            return
-        running = self._pose
-        for i, xy in enumerate(waypoints):
-            alt = self._pose.altitude_m
-            if altitudes_m is not None and i < len(altitudes_m):
-                alt = float(altitudes_m[i])
-            target = Pose(
-                x=float(xy[0]),
-                y=float(xy[1]),
-                altitude_m=alt,
-                heading_deg=running.heading_deg,
-            )
-            actions, achieved = snap_to_actions(running, target)
-            self._action_queue.extend(actions)
-            running = achieved
-        self._dynamic_mode = True
-        self._done = False
-
     def has_pending_target(self) -> bool:
         return bool(self._action_queue)
-
-    def current_target_xy(self) -> tuple[float, float] | None:
-        """Return the simulator's current target xy, or ``None`` when idle.
-
-        ``DiscreteFlightSimulator`` doesn't carry a waypoint list; it
-        owns a per-action queue snapped from the latest ``set_next_target``
-        / ``set_tour`` call. The final action in the queue lands at the
-        target snap, so we project it forward through the queue and
-        return the resulting xy. With an empty queue the simulator
-        hovers, so return ``None``.
-        """
-        if not self._action_queue:
-            return None
-        pose = self._pose
-        for action in self._action_queue:
-            pose = apply_action(pose, action)
-        return (float(pose.x), float(pose.y))
-
-    def lock_to_pose(self, xy: tuple[float, float]) -> None:
-        """Drop the queue and freeze at the current pose (no movement).
-
-        The runner uses this on commit to suppress further motion; the
-        discrete pose stays where the snap drove it.
-        """
-        self._action_queue = []
-        self._pose = Pose(
-            x=float(xy[0]),
-            y=float(xy[1]),
-            altitude_m=self._pose.altitude_m,
-            heading_deg=self._pose.heading_deg,
-        )
-        self._dynamic_mode = True
-        self._done = False
 
     def __iter__(self) -> Iterator[FlightPose]:
         return self
