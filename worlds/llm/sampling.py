@@ -6,9 +6,7 @@ routes that span into ``message.reasoning_content``. Reasoner turns are
 native tool calls (``tools`` + ``tool_choice="auto"``, per-tool
 ``strict: true``); the thinking span stays unconstrained either way.
 
-The envelope is the served model's thinking-mode set
-(``worlds.llm.model_cards``, keyed off the discovered
-``EndpointSpec.model_id``).
+The envelope is Inkling's thinking-mode set (``worlds.llm.model_card``).
 """
 
 from __future__ import annotations
@@ -16,8 +14,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from worlds.llm import endpoint_spec
-from worlds.llm.model_cards import envelope_kwargs
+from worlds.llm.model_card import SAMPLING_ENVELOPE
 
 
 def _env_float(name: str) -> float | None:
@@ -26,7 +23,7 @@ def _env_float(name: str) -> float | None:
 
 
 def thinking_sampling_kwargs(
-    *, temperature: float, model_id: str | None = None, reasoning_effort: str | None = None
+    *, temperature: float, reasoning_effort: str | None = None
 ) -> dict[str, Any]:
     """Build the sampling sub-kwargs for a thinking-mode call.
 
@@ -40,11 +37,6 @@ def thinking_sampling_kwargs(
     silently drops an ``extra_body`` object, which would take them with
     it. Flat is the shape both transports honour.
 
-    ``model_id`` selects the model card. ``None`` resolves the installed
-    ``EndpointSpec.model_id`` (the discovered served alias); a process
-    with no spec installed takes the fallback card
-    (``model_cards.card_for``).
-
     ``temperature``:
       - reasoner turns use ``1.0`` (model card creative default).
       - a lower value (e.g. ``0.6``, the model card precise default)
@@ -54,7 +46,7 @@ def thinking_sampling_kwargs(
     override the corresponding field for envelope-sweep measurement runs
     (a sweep sets them per cell; unset — the deployed default — leaves the
     envelope exactly as the card declares, including carrying NO
-    presence_penalty key when the card declares no penalty term).
+    presence_penalty key, since the card declares no penalty term).
     Thinking mode is never overridable.
 
     ``SEARCH_SAMPLING_REASONING_EFFORT`` is the arm's reasoning effort:
@@ -86,15 +78,11 @@ def thinking_sampling_kwargs(
     misspelled effort costs the arm every episode, and the ONE place that
     says why is the request summary in the log.
     """
-    if model_id is None:
-        model_id = (
-            endpoint_spec.spec().model_id if endpoint_spec.spec_installed() else ""
-        )
     temp_override = _env_float("SEARCH_SAMPLING_TEMPERATURE")
     pp_override = _env_float("SEARCH_SAMPLING_PRESENCE_PENALTY")
     kwargs: dict[str, Any] = {
         "temperature": temperature if temp_override is None else temp_override,
-        **envelope_kwargs(model_id),
+        **SAMPLING_ENVELOPE,
         "chat_template_kwargs": {"enable_thinking": True},
     }
     if pp_override is not None:

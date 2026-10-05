@@ -131,7 +131,7 @@ The paper's runs used:
 | --- | --- |
 | Model | `thinkingmachines/Inkling-Small-NVFP4` (276B total, 12B active), served as `inkling-small` |
 | Context | 262,144 tokens; up to 40,000 output tokens per reasoning request |
-| Sampling | temperature 1.0, top-p 0.95, top-k 64, no presence penalty ([`worlds/llm/model_cards.py`](worlds/llm/model_cards.py)) |
+| Sampling | temperature 1.0, top-p 0.95, top-k 64, no presence penalty ([`worlds/llm/model_card.py`](worlds/llm/model_card.py)) |
 | Reasoning effort | 0.99 on every Reasoner, Examiner, and Judge call; context compaction requests `none` |
 | Serving | SGLang 0.5.18 with the Inkling reasoning and tool-call parsers, one replica per B300 GPU |
 

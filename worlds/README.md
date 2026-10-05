@@ -8,8 +8,8 @@ the code calls things, and shows how to trace one episode through the source.
 The paper's model is Inkling-Small-NVFP4
 (`thinkingmachines/Inkling-Small-NVFP4`), served as `inkling-small`, the
 configs' `llm_model` label; the segmenter is SAM 3.1 (`facebook/sam3.1`).
-`worlds/llm/model_cards.py` holds Inkling's card, its tokenizer and sampling
-envelope, and a served alias the card table does not name samples under it.
+`worlds/llm/model_card.py` holds Inkling's tokenizer and sampling envelope;
+every call samples under that envelope, whatever alias the endpoint serves.
 
 ---
 

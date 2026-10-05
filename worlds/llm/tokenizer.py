@@ -12,7 +12,7 @@ import logging
 import os
 from typing import Any
 
-from worlds.llm.model_cards import CARDS
+from worlds.llm.model_card import INKLING_ALIAS, INKLING_TOKENIZER
 
 try:  # optional dep: tokenizer-only, never loads model weights
     from transformers import AutoTokenizer
@@ -26,14 +26,13 @@ _TOKENIZER_LOAD_FAILURES: set[str] = set()
 
 
 def _hf_tokenizer_name(model: str) -> str:
-    """Resolve the HF tokenizer repo: env override > the served alias's model
-    card > ``model`` itself."""
+    """Resolve the HF tokenizer repo: env override > Inkling's repo for its
+    served alias > ``model`` itself."""
     env = os.environ.get("SEARCH_COMPACT_TOKENIZER_NAME", "").strip()
     if env:
         return env
-    card = CARDS.get(model.lower())
-    if card is not None:
-        return card["tokenizer"]
+    if model.lower() == INKLING_ALIAS:
+        return INKLING_TOKENIZER
     return model
 
 

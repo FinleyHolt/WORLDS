@@ -1,5 +1,5 @@
-"""A served alias draws its tokenizer from its model card; discovery aborts
-the run when the served model's tokenizer cannot be named."""
+"""The paper's served alias draws Inkling's tokenizer repo, and the env
+override wins over it."""
 
 from worlds.llm.tokenizer import _hf_tokenizer_name
 

@@ -36,7 +36,7 @@ def test_thinking_sampling_kwargs_are_flat_top_level_keys(_arm_effort) -> None:
     # is dropped wholesale by hosted OpenAI-compatible endpoints; flat
     # top-level keys are the contract. Inkling's card declares no penalty
     # term, so the request carries no presence_penalty key at all.
-    assert thinking_sampling_kwargs(temperature=0.6, model_id="inkling-small") == {
+    assert thinking_sampling_kwargs(temperature=0.6) == {
         "temperature": 0.6,
         "top_p": 0.95,
         "top_k": 64,
@@ -59,14 +59,6 @@ def test_sampling_env_overrides_swap_only_their_field(monkeypatch, _arm_effort) 
     assert kwargs["chat_template_kwargs"] == {"enable_thinking": True}
 
 
-def test_an_unknown_alias_draws_the_inkling_envelope(_arm_effort) -> None:
-    # The Inkling card is the fallback: an alias the cards do not name, and
-    # a process with no spec installed, sample exactly as the paper's model.
-    inkling = thinking_sampling_kwargs(temperature=1.0, model_id="inkling-small")
-    assert thinking_sampling_kwargs(temperature=1.0, model_id="some-other-model") == inkling
-    assert thinking_sampling_kwargs(temperature=1.0) == inkling
-
-
 def test_reasoning_effort_rides_as_a_string_when_the_arm_names_one(
     monkeypatch,
 ) -> None:
@@ -76,7 +68,7 @@ def test_reasoning_effort_rides_as_a_string_when_the_arm_names_one(
     # 0.99, expected a string``), so the assertion is on the serialized
     # bytes — a str that json.dumps quotes — not merely on the dict value.
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
-    kwargs = thinking_sampling_kwargs(temperature=1.0, model_id="inkling-small")
+    kwargs = thinking_sampling_kwargs(temperature=1.0)
     assert kwargs["reasoning_effort"] == "0.99"
     assert isinstance(kwargs["reasoning_effort"], str)
     assert '"reasoning_effort": "0.99"' in json.dumps(kwargs)
