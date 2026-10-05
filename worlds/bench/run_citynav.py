@@ -43,7 +43,7 @@ import numpy as np
 from worlds.bench.episode import EpisodeState
 from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
 from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
-from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, rgbd_png, rgbd_tiff, tile_stem
+from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, REPO_ROOT, rgbd_png, rgbd_tiff, tile_stem
 from worlds.bench.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.detection import PerceptionAdapter
 from worlds.perception.observation import (
@@ -402,10 +402,10 @@ def _load_config(path: str | None) -> RunConfig:
         )
     candidates = [Path(path)]
     if not candidates[0].is_absolute():
-        # Resolve against cwd first, then against this module's directory
-        # so ``--config configs/citynav.yaml`` works from the repo root
-        # and from elsewhere.
-        candidates.append(Path(__file__).resolve().parent / path)
+        # Resolve against cwd first, then against the repo root so
+        # ``--config configs/citynav.yaml`` works from the root and from
+        # elsewhere.
+        candidates.append(REPO_ROOT / path)
     for p in candidates:
         if p.exists():
             import yaml  # lazy; only required for config runs
