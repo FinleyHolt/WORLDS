@@ -101,7 +101,7 @@ def test_run_report_scores_the_run_the_writer_produced(tmp_path, capsys):
     # excluded rather than counted as a miss.
     assert len(scored) == 2
     assert "SR = 1/2" in out
-    assert "infra(re-queued)=1" in out
+    assert "infra_attempts=1" in out
     assert "criterion: 20 m ring" in out or "ring" in out
     # The two commit tiers, each named.
     assert "judge=1" in out

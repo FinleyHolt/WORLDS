@@ -194,7 +194,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     out = capsys.readouterr().out
     assert "bake: verified " in out and "split, answer key and 1 ortho rasters match" in out
     assert ("scored=4  selected=5  attempts=5  replicates_discarded=0  "
-            "no_metrics=1  crashed=1  infra(re-queued)=1") in out
+            "no_metrics=1  crashed_attempts=1  infra_attempts=1") in out
     assert "SR = 2/4 (50.0%)" in out and "OSR = 2/4 (50.0%)" in out
     assert "aborted before takeoff (no commit, never flew; scored as failures) = 1" in out
     assert "crashed (scored as failures) = 1" in out

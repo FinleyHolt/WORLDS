@@ -377,12 +377,13 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
     selected = (read_manifest(root).get("selection") or {}).get("episodes_n")
     print(f"\n=== {root} ===")
     print(bake_line(root))
-    # ``attempts`` counts ATTEMPTS; ``scored`` counts EPISODES.
+    # ``scored`` and ``selected`` count EPISODES; every other field counts
+    # ATTEMPTS (ledger rows), superseded ones included.
     print(
         f"scored={n}  selected={selected if selected is not None else '?'}  "
         f"attempts={stats.rows}  replicates_discarded={replicates}  "
-        f"no_metrics={stats.no_metrics}  crashed={stats.crashed}  "
-        f"infra(re-queued)={stats.infra}"
+        f"no_metrics={stats.no_metrics}  crashed_attempts={stats.crashed}  "
+        f"infra_attempts={stats.infra}"
     )
     if only is not None:
         print(f"restricted: {n} scored of the {len(only)} episodes restricted to")

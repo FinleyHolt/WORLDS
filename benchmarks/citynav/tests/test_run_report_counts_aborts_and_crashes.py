@@ -33,7 +33,7 @@ def test_aborts_and_crashes_are_their_own_lines_and_stay_in_the_denominator(tmp_
     out = capsys.readouterr().out
     assert len(scored) == 6
     # The read counts the crashed attempt apart, inside the denominator.
-    assert "no_metrics=0  crashed=1  infra(re-queued)=0" in out
+    assert "no_metrics=0  crashed_attempts=1  infra_attempts=0" in out
     assert "SR = 2/6 (33.3%)" in out
     assert "OSR = 3/6 (50.0%)" in out
     assert "SPL = 0.233 (mean over 6; an unsuccessful episode scores 0)" in out
@@ -43,12 +43,18 @@ def test_aborts_and_crashes_are_their_own_lines_and_stay_in_the_denominator(tmp_
     assert "conversion(SR|OSR)=2/3 (66.7%)" in out
 
 
-def test_a_clean_attempt_supersedes_a_crashed_one(tmp_path):
+def test_a_clean_attempt_supersedes_a_crashed_one(tmp_path, capsys):
     episode(tmp_path, "e0", sr=0, status="crashed", stamp="20260101_000000")
     episode(tmp_path, "e0", sr=1, stamp="20260101_010000")
     picked, _ = rows.load_attempts(tmp_path)
     assert picked["e0"].metrics["SR"] == 1
     assert run_report.outcome_counts(picked)["crashed"] == 0
+    # The header counts the superseded crashed ATTEMPT; the outcome line counts
+    # crashed EPISODES, and the episode's result is the clean attempt.
+    run_report.report(tmp_path)
+    out = capsys.readouterr().out
+    assert "attempts=2  replicates_discarded=1  no_metrics=0  crashed_attempts=1" in out
+    assert "crashed (scored as failures) = 0" in out
 
 
 def test_a_success_without_spl_is_counted(tmp_path):
