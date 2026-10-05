@@ -11,7 +11,13 @@ object names, descriptions, types, or target positions.
 `citynav_2m_osmv3_v1/`: the Structured World State graph, mask cache, and
 scene per block. Each baked block stamps `bake.v1_graph.features_set_sha256`
 over these files; the paper's bake reads
-`0a69a5ffe1cff8a31da8f780d87e493b87e78ed79dabf7187a7108a0fe6b015d`.
+`0a69a5ffe1cff8a31da8f780d87e493b87e78ed79dabf7187a7108a0fe6b015d`
+(`tests/test_prior_is_osm_only.py` checks it).
+
+The field study's twin bakes the same way: `scripts/bake_stanford.sh` turns
+`roble/`, the OSM-only prior of Stanford's Roble Field district, into
+`roble_v1/`, which `configs/stanford.yaml` flies. Neither ships, and neither
+does that district's ortho.
 
 Map data © OpenStreetMap contributors, available under the
 [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
