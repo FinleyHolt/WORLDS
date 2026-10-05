@@ -1,24 +1,44 @@
-# worlds/llm: LLM transport layer
+# worlds/llm: the reasoning endpoint's client
 
-The OpenAI-compatible transport every reasoning call (Reasoner, Examiner,
-Judge) goes through to reach the served model.
+The OpenAI-compatible transport every model call (Reasoner, Examiner, Judge,
+compaction) goes through to reach the served model.
 
 Open first:
-- `http.py`: the `/chat/completions` client (retries, replica fan-out, the
-  `_Raw*` response wrappers exposing `message.{content,reasoning,tool_calls}`),
-  and the flight log: every call appends its request and response to
-  `<workdir>/flight/llm/transcript.jsonl`, the exact-I/O record the reviewer
-  dashboard composes a transcript from. `SEARCH_COMPILE_WORKDIR` names the
+- `endpoint_spec.py`: discovery, once per process at startup. `GET
+  /v1/models` names the served model and its window (`max_model_len`), and
+  every SAM replica must answer `GET /health`; anything amiss aborts the run
+  naming the URL. `SEARCH_REASONER_URL` is one URL: the serve balances its own
+  replicas behind it.
+- `http.py`: the `/chat/completions` client. It retries 5xx and transport
+  errors, aborts a call on the wire when its cancel event fires, books token
+  usage to the workdir the call started in (`episode_usage`), and keeps the
+  flight log: every call appends its request and response to
+  `<workdir>/flight/llm/transcript.jsonl`. `SEARCH_COMPILE_WORKDIR` names the
   workdir; no switch turns the recording off.
-- `sampling.py`: the thinking-mode sampling envelope every call shares,
-  flat on the wire, drawn from the served model's card in `model_cards.py`
-  (keyed off the discovered `EndpointSpec.model_id`).
-- `vendor/qwen3coder_tool_parser.py`: Apache-2.0 parser (vendored from vLLM)
-  that recovers tool-call envelopes the model emits inside `<think>`, which the
-  server-side parser never sees. Keep the attribution intact.
+- `model_cards.py`: Inkling's card, its tokenizer repo and sampling envelope.
+  A served alias the table does not name samples under the same envelope.
+- `sampling.py`: the thinking-mode fields every call shares, flat at the top
+  level of the request: temperature, the card's envelope,
+  `chat_template_kwargs.enable_thinking`, and `reasoning_effort` when the arm
+  (`SEARCH_SAMPLING_REASONING_EFFORT`) or the call sets one.
+- `tokenizer.py`: the served model's HF tokenizer, from its card or
+  `SEARCH_COMPACT_TOKENIZER_NAME`. Compaction sizes prompts with it, so
+  discovery aborts when it cannot load.
 
-Also here: `vlm.py` (vision content-parts for the multimodal Examiner) and
-`tokenizer.py` (optional HF tokenizer feeding transcript compaction only).
+Also here: `structured_json.py` (reads the JSON object a structured step asked
+for out of content that opens with a think block), `vlm.py` (image content
+parts for the multimodal Examiner), and `vendor/` (a tool-call parser vendored
+from vLLM).
 
-Paper anchor: the Find/Inspect tool calls this layer marshals are how each of
-the K Reasoners acts on the Structured World State.
+## What the endpoint must accept
+
+Any OpenAI-compatible server whose `/v1/models` lists exactly one model with
+its `max_model_len`. An endpoint that serves several models, or states no
+window, is pinned with `SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>`,
+which discovery still checks against the served ids. Requests carry `tools`
+with `tool_choice: "auto"`, `response_format` JSON schemas with `strict: true`,
+`top_k`, `chat_template_kwargs`, and the string `reasoning_effort`, all at the
+top level. Replies are read from `message.content`, `message.tool_calls`,
+`message.reasoning` (or `reasoning_content`), and `usage`.
+
+Paper anchor: every agent role in the paper is a call through this layer.
