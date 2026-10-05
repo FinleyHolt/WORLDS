@@ -26,7 +26,7 @@ def _env_float(name: str) -> float | None:
 
 
 def thinking_sampling_kwargs(
-    *, temperature: float, model_id: str | None = None
+    *, temperature: float, model_id: str | None = None, reasoning_effort: str | None = None
 ) -> dict[str, Any]:
     """Build the sampling sub-kwargs for a thinking-mode call.
 
@@ -68,6 +68,10 @@ def thinking_sampling_kwargs(
     (``invalid type: floating point 0.99, expected a string``), so the
     value is never parsed into a number here.
 
+    ``reasoning_effort`` is one call's own rung over the arm's, in the same
+    top-level field: a call that only reshapes an answer into a schema
+    sends ``"none"``. ``None`` leaves the arm's rung.
+
     A serve whose template has no such field, or that refuses the rung it
     was handed, answers 400 on EVERY request of the arm. What that costs
     is worth stating plainly, because it is deterministic in the request
@@ -93,7 +97,7 @@ def thinking_sampling_kwargs(
     }
     if pp_override is not None:
         kwargs["presence_penalty"] = pp_override
-    effort = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
+    effort = reasoning_effort or os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
     if effort:
         kwargs["reasoning_effort"] = effort
     return kwargs

@@ -165,8 +165,11 @@ def test_a_street_is_widened_to_its_carriageway_from_its_tags():
 
 
 def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
-    """The reshape call sets the dial on the flat request the sampling layer
-    builds; a stale nested key raised KeyError on every reshape."""
+    """The reshape call turns reasoning off the way every call sets its
+    effort: the top-level ``reasoning_effort`` the sampling layer builds,
+    which Inkling reads, over the arm's own rung. A dial nested under
+    ``chat_template_kwargs`` rode beside the arm's top-level rung, and the
+    reshape reasoned at the arm's effort."""
     from baselines.seam import BaselineHarness
     import worlds.llm.http as http
 
@@ -181,6 +184,7 @@ def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
 
     monkeypatch.setattr(http, "_chat_completions_raw", fake)
     monkeypatch.setenv("LLM_BASE_URL", "http://serve.example:8001/v1")
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.9")
     h = BaselineHarness.__new__(BaselineHarness)
     h.policy, h.cfg = "visa", SimpleNamespace(llm_model="inkling-small")
     h.llm_calls = h.reasoning_tokens = h.extraction_calls = h.reasoning_truncated = 0
@@ -188,5 +192,6 @@ def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
     schema = {"type": "object", "properties": {"pick": {"type": "integer"}}, "required": ["pick"]}
 
     assert h.llm_json([{"role": "user", "content": "which?"}], schema, "pick") == {"pick": 3}
-    assert "reasoning_effort" not in sent[0]["chat_template_kwargs"]
-    assert sent[1]["chat_template_kwargs"]["reasoning_effort"] == "none"
+    assert sent[0]["reasoning_effort"] == "0.9"
+    assert sent[1]["reasoning_effort"] == "none"
+    assert all("reasoning_effort" not in kw["chat_template_kwargs"] for kw in sent)

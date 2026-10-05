@@ -164,9 +164,9 @@ def _reasoning_effort_of(policy: str) -> str:
         return env or "server_default"
     from baselines.seam import REASONING_EFFORT
 
-    # The arm's rung rides every call as the top-level field, over a policy's
-    # own chat-template dial, so it is the effort the serve reads.
-    return env or REASONING_EFFORT.get(policy) or "server_default"
+    # A policy's own dial rides the arm's top-level field and names its calls'
+    # effort over the arm's rung (``thinking_sampling_kwargs``).
+    return REASONING_EFFORT.get(policy) or env or "server_default"
 
 
 def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:

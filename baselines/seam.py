@@ -305,9 +305,9 @@ class BaselineHarness:
         required = list(schema.get("required") or [])
 
         def call(msgs, *, dial, cap, response_format=None):
-            kw = thinking_sampling_kwargs(temperature=TEMPERATURE.get(self.policy, 1.0))
-            if dial:
-                kw["chat_template_kwargs"]["reasoning_effort"] = dial
+            kw = thinking_sampling_kwargs(
+                temperature=TEMPERATURE.get(self.policy, 1.0), reasoning_effort=dial,
+            )
             resp = _chat_completions_raw(
                 base_url, api_key, timeout=timeout, model=model, messages=msgs,
                 max_tokens=cap, response_format=response_format, transport_kind="reasoner", **kw,

@@ -570,15 +570,8 @@ def format_to_schema(
     transport_kind: str = "reasoner",
     cancel_event: threading.Event | None = None,
     max_tokens: int | None = None,
-    temperature: float = 1.0,
-    chat_template_kwargs: dict | None = None,
 ) -> dict:
     """Run a thinking-mode structured-output call against ``schema``.
-
-    ``temperature`` and ``chat_template_kwargs`` exist for the baselines
-    under ``baselines/``: a method's own sampling temperature, and the
-    request-level ``reasoning_effort`` the served template reads. The
-    paper's engine leaves both at their defaults.
 
     ``messages`` is the entire conversation the call sees. Sampling
     uses ``thinking_sampling_kwargs(temperature=1.0)``: the model
@@ -590,9 +583,7 @@ def format_to_schema(
 
     Raises ``ValueError`` on empty / non-JSON output (caller retries).
     """
-    _sampling = thinking_sampling_kwargs(temperature=temperature)
-    if chat_template_kwargs:
-        _sampling["chat_template_kwargs"].update(chat_template_kwargs)
+    _sampling = thinking_sampling_kwargs(temperature=1.0)
     kwargs: dict[str, Any] = {
         "timeout": timeout,
         "model": model,
