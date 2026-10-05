@@ -42,7 +42,7 @@ import numpy as np
 
 from worlds.bench.episode import EpisodeState
 from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
-from worlds.bench.eval import classify_referent, score_goal_prediction
+from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
 from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, rgbd_png, rgbd_tiff, tile_stem
 from worlds.bench.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.detection import PerceptionAdapter
@@ -1685,26 +1685,14 @@ def _build_provisional_rec(
         vp0 = feature_tour.viewpoints[0]
         binding_xy = (float(vp0.xy[0]), float(vp0.xy[1]))
 
-    if cfg.observation_backend == "ortho":
-        from worlds.bench.eval import score_goal_prediction_citynav_native
-
-        scores = score_goal_prediction_citynav_native(
-            final_pos_xy=binding_xy,
-            pred_xy=binding_xy,
-            target_xy=episode.target_xy,
-            pos_trajectory=[(float(start_xy[0]), float(start_xy[1])), binding_xy],
-            pred_trajectory=[binding_xy],
-            success_dist_m=cfg.success_radius_m,
-        )
-    else:
-        scores = score_goal_prediction(
-            pred_xy=binding_xy,
-            target_xy=episode.target_xy,
-            start_xy=episode.start_xy,
-            success_radius_m=cfg.success_radius_m,
-            agent_trajectory=[],
-            demo_trajectory=[],
-        )
+    scores = score_goal_prediction_citynav_native(
+        final_pos_xy=binding_xy,
+        pred_xy=binding_xy,
+        target_xy=episode.target_xy,
+        pos_trajectory=[(float(start_xy[0]), float(start_xy[1])), binding_xy],
+        pred_trajectory=[binding_xy],
+        success_dist_m=cfg.success_radius_m,
+    )
     scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = 0
     scores["compile_s"] = 0.0
@@ -1855,40 +1843,36 @@ def _finish_episode(
         if snap is not None and snap.confirmed_target_xy is not None
         else final_pos_xy
     )
-    record_pred_xy = final_pos_xy
 
     agent_traj = [(float(p[0]), float(p[1])) for p in state.visited_xy]
-    if cfg.observation_backend == "ortho":
-        # Upstream gsamllavanav/evaluate.py parity: 2D NE/SR/OSR with
-        # both pos_to_goal (final agent pose) and pred_to_goal
-        # (committed predicted target) families; no SPL upstream.
-        from worlds.bench.eval import score_goal_prediction_citynav_native
-
-        scores = score_goal_prediction_citynav_native(
-            final_pos_xy=final_pos_xy,
-            pred_xy=_pred_goal_xy,
-            target_xy=episode.target_xy,
-            pos_trajectory=agent_traj,
-            pred_trajectory=[_pred_goal_xy],
-            success_dist_m=cfg.success_radius_m,
+    # Upstream gsamllavanav/evaluate.py parity: 2D NE/SR/OSR with both
+    # pos_to_goal (final agent pose) and pred_to_goal (committed predicted
+    # target) families; no SPL upstream.
+    scores = score_goal_prediction_citynav_native(
+        final_pos_xy=final_pos_xy,
+        pred_xy=_pred_goal_xy,
+        target_xy=episode.target_xy,
+        pos_trajectory=agent_traj,
+        pred_trajectory=[_pred_goal_xy],
+        success_dist_m=cfg.success_radius_m,
+    )
+    # The record's pred_xy is the committed target (the predicted goal
+    # ne_pred/sr_pred are scored from), not the stop pose.
+    record_pred_xy = _pred_goal_xy
+    _ne_pred = scores.get("ne_pred_to_goal")
+    if _ne_pred is not None:
+        _inv = math.hypot(
+            record_pred_xy[0] - episode.target_xy[0],
+            record_pred_xy[1] - episode.target_xy[1],
         )
-        # The record's pred_xy is the committed target (the predicted goal
-        # ne_pred/sr_pred are scored from), not the stop pose.
-        record_pred_xy = _pred_goal_xy
-        _ne_pred = scores.get("ne_pred_to_goal")
-        if _ne_pred is not None:
-            _inv = math.hypot(
-                record_pred_xy[0] - episode.target_xy[0],
-                record_pred_xy[1] - episode.target_xy[1],
+        if abs(_inv - _ne_pred) > 0.5:
+            log.error(
+                "pred_xy invariant violated for %s: "
+                "dist(pred_xy,target)=%.2f != ne_pred_to_goal=%.2f",
+                episode.episode_id,
+                _inv,
+                _ne_pred,
             )
-            if abs(_inv - _ne_pred) > 0.5:
-                log.error(
-                    "pred_xy invariant violated for %s: "
-                    "dist(pred_xy,target)=%.2f != ne_pred_to_goal=%.2f",
-                    episode.episode_id,
-                    _inv,
-                    _ne_pred,
-                )
     scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = steps_taken
     scores["compile_s"] = round(compile_s, 2)
@@ -2210,12 +2194,7 @@ def _run_episode(
             # FAILURE (SR_pred=SR_pos=0, NE=start->target) instead of
             # returning None, so every completed episode carries metrics
             # and downstream scoring never has to treat a legitimate
-            # no-commit failure as missing/None. Mirrors the failure path
-            # in _a4_skip_runtime_finish.
-            from worlds.bench.eval import (
-                score_goal_prediction_citynav_native,
-            )
-
+            # no-commit failure as missing/None.
             _pred_xy = (float(episode.start_xy[0]), float(episode.start_xy[1]))
             _pos_traj = [_pred_xy, _pred_xy]
             _scores = score_goal_prediction_citynav_native(

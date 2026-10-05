@@ -12,14 +12,13 @@ from __future__ import annotations
 from benchmarks.citynav import episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis import run_report
-from benchmarks.citynav.eval import score_arrival
 from benchmarks.citynav.run_benchmark import record
+from worlds.bench.eval import score_goal_prediction_citynav_native
 from worlds.search import commit_decision
 
 
 def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
-    metrics = score_arrival(
-        criterion="ring",
+    metrics = score_goal_prediction_citynav_native(
         final_pos_xy=final_xy,
         pred_xy=final_xy,
         target_xy=target_xy,

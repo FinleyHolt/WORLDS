@@ -51,15 +51,7 @@ _CARDINAL_ORDER: tuple[str, ...] = (
     "south",
     "southeast",
 )
-_CARDINAL_TO_CODE: dict[str, int] = {name: i for i, name in enumerate(_CARDINAL_ORDER)}
 _CODE_TO_CARDINAL: dict[int, str] = {i: name for i, name in enumerate(_CARDINAL_ORDER)}
-
-
-def _cardinal_code(name: str | None) -> int:
-    """Encode an 8-cardinal string to int8; -1 means unset."""
-    if name is None:
-        return -1
-    return _CARDINAL_TO_CODE.get(name, -1)
 
 
 # ---------------------------------------------------------------------------
@@ -174,83 +166,6 @@ def _dict_to_node(nd: dict) -> MapObject:
 # ---------------------------------------------------------------------------
 # Binary format: npz edge columns + nodes.json
 # ---------------------------------------------------------------------------
-
-
-def save_graph_binary(graph: ObjectGraph, path_stem: str) -> None:
-    """Write ``{stem}_graph.npz`` + ``{stem}_nodes.json``.
-
-    Edge arrays are packed as 1-D numpy columns keyed by ``src`` index.
-    The loader walks the ``src`` column once to split edges back into
-    per-node lists in O(E) with no Python allocations during the write.
-    """
-    fids = list(graph.nodes.keys())
-    fid_to_idx = {fid: i for i, fid in enumerate(fids)}
-
-    total_edges = sum(len(v) for v in graph.edges.values())
-    src = np.empty(total_edges, dtype=np.int32)
-    dst = np.empty(total_edges, dtype=np.int32)
-    relation = np.empty(total_edges, dtype=np.int8)
-    cent_dir = np.empty(total_edges, dtype=np.int8)
-    avs_dir = np.empty(total_edges, dtype=np.int8)
-    avs_conf = np.full(total_edges, np.nan, dtype=np.float32)
-    cent_dist_m = np.full(total_edges, np.nan, dtype=np.float32)
-    overlap_frac = np.full(total_edges, np.nan, dtype=np.float32)
-    avs_dist_m = np.full(total_edges, np.nan, dtype=np.float32)
-
-    k = 0
-    for fid in fids:
-        src_idx = fid_to_idx[fid]
-        for e in graph.edges.get(fid, []):
-            tgt_idx = fid_to_idx.get(e.target_id)
-            if tgt_idx is None:
-                continue
-            src[k] = src_idx
-            dst[k] = tgt_idx
-            relation[k] = _RELATION_TO_CODE.get(e.relation, 0)
-            cent_dir[k] = _cardinal_code(e.centroid_direction)
-            avs_dir[k] = _cardinal_code(e.avs_direction)
-            if e.avs_confidence is not None:
-                avs_conf[k] = float(e.avs_confidence)
-            if e.centroid_distance_m is not None:
-                cent_dist_m[k] = float(e.centroid_distance_m)
-            if e.overlap_fraction is not None:
-                overlap_frac[k] = float(e.overlap_fraction)
-            if e.avs_distance_m is not None:
-                avs_dist_m[k] = float(e.avs_distance_m)
-            k += 1
-    if k < total_edges:
-        # A few edges may have been dropped (dangling target_id). Trim.
-        src = src[:k]
-        dst = dst[:k]
-        relation = relation[:k]
-        cent_dir = cent_dir[:k]
-        avs_dir = avs_dir[:k]
-        avs_conf = avs_conf[:k]
-        cent_dist_m = cent_dist_m[:k]
-        overlap_frac = overlap_frac[:k]
-        avs_dist_m = avs_dist_m[:k]
-
-    np.savez(
-        f"{path_stem}_graph.npz",
-        fids=np.array(fids, dtype=object),
-        src=src,
-        dst=dst,
-        relation=relation,
-        cent_dir=cent_dir,
-        avs_dir=avs_dir,
-        avs_conf=avs_conf,
-        cent_dist_m=cent_dist_m,
-        overlap_frac=overlap_frac,
-        avs_dist_m=avs_dist_m,
-        cell_size_m=np.float32(graph.cell_size_m),
-        step_index=np.int64(graph.step_index),
-        tau=np.float64(graph.tau if graph.tau is not None else np.nan),
-        schema_version=np.int32(GRAPH_SCHEMA_VERSION),
-    )
-
-    nodes_doc = {fid: _node_to_dict(node) for fid, node in graph.nodes.items()}
-    with open(f"{path_stem}_nodes.json", "w") as f:
-        _json.dump(nodes_doc, f, separators=(",", ":"))
 
 
 def save_graph_binary_from_columns(
@@ -583,33 +498,28 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
 def save_graph(graph: ObjectGraph, path_stem: str) -> None:
     """Write the graph to disk in the binary format.
 
-    When ``build_object_graph`` took the GPU columnar path the
-    ``SpatialEdge`` objects were never materialised; the
-    prebuilt numpy columns sit on ``graph._edge_columns``. We use those
-    directly to write the binary form without reconstructing
-    ``SpatialEdge`` objects first.
+    ``build_object_graph`` leaves its vectorised edge columns on
+    ``graph._edge_columns``; they are written directly, without
+    materialising ``SpatialEdge`` objects first.
     """
-    columns = graph.__dict__.get("_edge_columns")
-    if columns is not None:
-        save_graph_binary_from_columns(
-            path_stem=path_stem,
-            fids=columns["fids"],
-            nodes=graph.nodes,
-            src=columns["src"],
-            dst=columns["dst"],
-            relation=columns["relation"],
-            cent_dir=columns["cent_dir"],
-            avs_dir=columns["avs_dir"],
-            avs_conf=columns["avs_conf"],
-            cent_dist_m=columns["cent_dist_m"],
-            overlap_frac=columns["overlap_frac"],
-            avs_dist_m=columns["avs_dist_m"],
-            cell_size_m=float(graph.cell_size_m),
-            step_index=graph.step_index,
-            tau=graph.tau,
-        )
-        return
-    save_graph_binary(graph, path_stem)
+    columns = graph.__dict__["_edge_columns"]
+    save_graph_binary_from_columns(
+        path_stem=path_stem,
+        fids=columns["fids"],
+        nodes=graph.nodes,
+        src=columns["src"],
+        dst=columns["dst"],
+        relation=columns["relation"],
+        cent_dir=columns["cent_dir"],
+        avs_dir=columns["avs_dir"],
+        avs_conf=columns["avs_conf"],
+        cent_dist_m=columns["cent_dist_m"],
+        overlap_frac=columns["overlap_frac"],
+        avs_dist_m=columns["avs_dist_m"],
+        cell_size_m=float(graph.cell_size_m),
+        step_index=graph.step_index,
+        tau=graph.tau,
+    )
 
 
 def load_graph(path_stem: str) -> ObjectGraph:

@@ -1,8 +1,8 @@
 """CityNav Goal-Predictor scoring.
 
-Given a predicted target `(x, y)`, the ground-truth target, the episode
-start, and the agent's trajectory, returns CityNav's canonical metrics
-(NE / SR / OSR / SPL).
+Given the drone's final pose, the predicted target `(x, y)`, the
+ground-truth target, and the flown trajectory, returns CityNav's canonical
+metrics (NE / SR / OSR, plus Anderson SPL as ``spl_pos``).
 
 Coordinate convention:
   world XYZ with Z=up, metric
@@ -28,35 +28,6 @@ class WorldBounds:
     y_min: float
     x_max: float
     y_max: float
-
-    @property
-    def width_m(self) -> float:
-        return self.x_max - self.x_min
-
-    @property
-    def height_m(self) -> float:
-        return self.y_max - self.y_min
-
-
-
-
-
-
-def _segment_point_distance(
-    a: tuple[float, float], b: tuple[float, float], p: tuple[float, float]
-) -> float:
-    """Shortest distance from point p to line segment ab, metres."""
-    ax, ay = a
-    bx, by = b
-    px, py = p
-    abx, aby = bx - ax, by - ay
-    denom = abx * abx + aby * aby
-    if denom == 0.0:
-        return float(np.hypot(px - ax, py - ay))
-    t = ((px - ax) * abx + (py - ay) * aby) / denom
-    t = max(0.0, min(1.0, t))
-    cx, cy = ax + t * abx, ay + t * aby
-    return float(np.hypot(px - cx, py - cy))
 
 
 def _path_length(path: list[tuple[float, float]] | None) -> float:
@@ -93,80 +64,6 @@ def spl_pos_from_path(
     if l_opt > 0.0 and l_agent > 0.0:
         return round(float(sr_pos * l_opt / max(l_opt, l_agent)), 4)
     return float(sr_pos)
-
-
-def score_goal_prediction(
-    pred_xy: tuple[float, float],
-    target_xy: tuple[float, float],
-    start_xy: tuple[float, float],
-    success_radius_m: float = 20.0,
-    agent_trajectory: list[tuple[float, float]] | None = None,
-    demo_trajectory: list[tuple[float, float]] | None = None,
-) -> dict:
-    """Score one CityNav episode in the canonical protocol (Anderson SPL).
-
-    Returns:
-        NE                  Navigation error at FINAL pose, m
-        SR                  1 if NE <= success_radius_m, else 0
-        OSR                 1 if ANY pose on agent_trajectory is within
-                            success_radius_m of the true target (oracle
-                            success rate, trajectory-based per CityNav
-                            eval.py). Falls back to the start->pred
-                            straight-line check when agent_trajectory is
-                            not supplied.
-        SPL                 SR * L_demo / max(L_demo, L_agent), with both
-                            lengths summed along the pose sequences.
-                            Falls back to the start->target approximation
-                            when demo_trajectory is not supplied.
-    """
-    ne = float(np.hypot(pred_xy[0] - target_xy[0], pred_xy[1] - target_xy[1]))
-    sr = 1 if ne <= success_radius_m else 0
-
-    l_demo = _path_length(demo_trajectory)
-    l_agent = _path_length(agent_trajectory)
-    if l_demo > 0 and l_agent > 0:
-        spl = float(sr * l_demo / max(l_demo, l_agent))
-    else:
-        # Fires when path lengths are unavailable (no demo or agent
-        # trajectory): fall back to the start->target straight-line ratio.
-        d_opt = float(np.hypot(target_xy[0] - start_xy[0], target_xy[1] - start_xy[1]))
-        d_travel = float(np.hypot(pred_xy[0] - start_xy[0], pred_xy[1] - start_xy[1]))
-        spl = float(sr * d_opt / max(d_opt, d_travel, 1e-6)) if d_opt > 0 else float(sr)
-
-    if agent_trajectory and len(agent_trajectory) >= 1:
-        # CityNav OSR: fraction of episodes where ANY pose the agent
-        # occupied (along the executed trajectory OR at the final
-        # commit) came within R of the target. The runtime's
-        # ``visited_xy`` field captures flight poses only; in teleport
-        # mode the commit pose (``pred_xy``) is the post-tour landing
-        # site and is NOT in ``visited_xy``. Appending it here keeps
-        # the invariant OSR >= SR: any episode that scores SR=1 by
-        # virtue of pred_xy being within R must also have OSR=1.
-        pts = np.asarray(list(agent_trajectory) + [pred_xy], dtype=np.float64)
-        dx = pts[:, 0] - target_xy[0]
-        dy = pts[:, 1] - target_xy[1]
-        closest = float(np.min(np.hypot(dx, dy)))
-        osr = 1 if closest <= success_radius_m else 0
-    else:
-        # Fires when no agent_trajectory is supplied: fall back to the
-        # start->pred segment-to-target distance.
-        osr_dist = _segment_point_distance(start_xy, pred_xy, target_xy)
-        osr = 1 if osr_dist <= success_radius_m else 0
-
-    return {
-        "NE": round(ne, 2),
-        "SR": sr,
-        "OSR": osr,
-        "SPL": round(spl, 4),
-        "d_start_to_target_m": round(
-            float(np.hypot(target_xy[0] - start_xy[0], target_xy[1] - start_xy[1])), 2
-        ),
-        "d_start_to_pred_m": round(
-            float(np.hypot(pred_xy[0] - start_xy[0], pred_xy[1] - start_xy[1])), 2
-        ),
-        "agent_path_length_m": round(l_agent, 2),
-        "demo_path_length_m": round(l_demo, 2),
-    }
 
 
 def score_goal_prediction_citynav_native(
