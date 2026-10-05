@@ -15,6 +15,12 @@ first fully complete attempt, by start time); every reader selects through it,
 and every reader takes the success bit from the row's `metrics.SR` rather than
 recomputing it.
 
+The readers read what this tree's runner writes and nothing older: the ledger
+row `run_benchmark/record.py` lands, the root's `run_manifest.json`, and the
+attempt's `flight/commit_decision.json`, `flight/judge/extension_<n>.json`,
+`compile/turn_<n>/tour.json`, and `run/compliant_trajectory.json`. A root
+flown by an earlier revision of the runner is not read.
+
 ## Which reader derives which number in the paper
 
 | Paper quantity | Reader |

@@ -1,18 +1,19 @@
 """Which attempt is an episode's result — one definition, every reader.
 
 A run's ledger is ``<run>/episodes.jsonl``: one line per ATTEMPT, appended
-by the run-root owner when the attempt lands. Every row is flat -- the
-scored ``metrics`` dict, ``pred_xy`` / ``final_pos_xy`` / ``visited_xy``,
-``description``, ``provenance`` and ``search_env_flags`` sit at the top
-level -- and ``workdir`` is the attempt's directory RELATIVE to the
-directory holding the ledger. The runner's own copy of the row is
-``<workdir>/episode.json``.
+by the run-root owner when the attempt lands, in the shape
+``benchmarks.citynav.run_benchmark.record.ledger_row`` writes. Every row is
+flat: the scored ``metrics`` dict, ``pred_xy`` / ``final_pos_xy`` /
+``visited_xy``, ``description``, ``llm_usage``, and the commit keys
+``commit_fid`` / ``commit_path`` / ``sr_pred`` sit at the top level, and
+``workdir`` is the attempt's directory RELATIVE to the directory holding the
+ledger. The runner's own copy of the row is ``<workdir>/episode.json``; the
+run's identity (commit, config, bake, model, selection) is the root's
+``run_manifest.json``, never a row.
 
 An episode can be attempted more than once: an infra casualty is
-re-queued, and before ``f22e8fd`` the standalone dispatch took its claim
-cursor modulo the selection length, so it wrapped and a worker that
-finished early was handed a sibling's LIVE episode (one 4-worker /
-4-episode run produced nine attempts).
+re-queued, and a worker can land a second attempt of an episode another
+worker already flew.
 
 THE RULE, defined here and nowhere else: an episode's result is its
 FIRST FULLY COMPLETE attempt, ordered by attempt START time.
@@ -23,11 +24,9 @@ FIRST FULLY COMPLETE attempt, ordered by attempt START time.
 
 START, not completion. The ledger appends when an attempt FINISHES, so
 its order ranks a fast duplicate ahead of the slow attempt that was
-claimed first -- in one measured run, an episode's three attempts sit
-at file positions 4, 6, 7 with start stamps 132524, 133120, 133016. And because a duplicate is ALWAYS the
-later-STARTED attempt, first-by-start recovers the attempt the scheduler
-legitimately claimed, while completion order picks whichever replicate
-happened to run fastest.
+claimed first. A duplicate is always the later-STARTED attempt, so
+first-by-start recovers the attempt the scheduler claimed, where
+completion order picks whichever replicate ran fastest.
 
 ``status`` is the one verdict on a row, stamped by the producer:
 ``ok`` (scored, complete -- ``ended_by`` turn_cap / compaction_infeasible
@@ -40,15 +39,15 @@ time), ``flying`` (the pre-flight floor -- lives only in an
 ``episode.json``, and no owner appends one to a ledger).
 
 Fallbacks for an episode with no complete attempt, in order: the LAST
-attempt carrying metrics (an all-failure episode still reports, and a
-re-claimed retry still supersedes its earlier failure), then the LAST
-attempt at all (an ``ok`` row with no metrics is a no-commit miss and
-keeps its coverage slot instead of vanishing from the denominator).
+attempt carrying metrics (a timed-out or crashed episode still reports, and
+a re-claimed retry still supersedes its earlier failure), then the LAST
+attempt at all, so an episode with only unscored rows keeps its slot in the
+read rather than vanishing from it.
 
-Stdlib only, and imports nothing from this repo, so the benchmark driver
-(which writes summary.txt live from worker threads) and the analysis CLIs
-can both depend on it without a cycle. Deliberately NOT folded into
-``run_report``, a report CLI the driver must not import.
+Stdlib only, and imports nothing from this repo, so the batch driver
+(``worlds.bench.cli``, for its done-set) and the analysis CLIs can both
+depend on it without a cycle. It is not folded into ``run_report``, a
+report CLI the driver must not import.
 """
 
 from __future__ import annotations
@@ -113,15 +112,9 @@ def is_infra_abort(row: dict) -> bool:
     reasoner getting it wrong, and charging SR for it prices the
     cluster's weather as the model's skill.
 
-    THE DRIVER'S PREDICATE AND THIS ONE ARE THE SAME PREDICATE: the
-    batch driver's done-set delegates here. They were two
-    definitions of one question and they had already diverged: the driver
-    excluded a ``transient_failures`` row from its done-set and re-queued
-    the episode, while this reader scored the excluded attempt and
-    discarded the re-run as a replicate. Measured on the reasoning-effort
-    ladder, where 7 of one arm's 32 episodes went that way and the arm
-    re-queued them forever; and before that on a run where a serve OOM
-    storm forced 50 of 1022 episodes to SR 0.000.
+    The batch driver's done-set asks this same predicate (``done_qualify``),
+    so the episodes the driver re-queues are exactly the ones the readers
+    drop.
 
     What is NOT here, deliberately: ``turn_cap``, ``compaction_infeasible``
     and ``oversize_rejection`` stay ``ok``. Those are the algorithm
@@ -356,10 +349,6 @@ def done_qualify(row: dict) -> str | None:
     it has a string ``episode_id`` and is neither an infra casualty (the
     attempt never got a fair run; the next pass re-attempts it) nor the
     pre-flight floor. Excluded rows stay on disk as an audit trail.
-
-    Two copies of this question had already diverged once on
-    ``transient_failures`` -- one side re-queued the episode forever while the
-    other scored the row it had excluded.
     """
     eid = row.get("episode_id")
     if isinstance(eid, str) and not is_infra_abort(row) and not is_provisional(row):

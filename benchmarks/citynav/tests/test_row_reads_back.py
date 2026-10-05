@@ -106,6 +106,18 @@ def test_run_report_scores_the_run_the_writer_produced(tmp_path, capsys):
     assert "judge=1" in out
     assert "rank0_consensus=1" in out
     assert "sr_pred" in out
+    # The committed fid the writer read off flight/commit_decision.json is
+    # the one the provenance strata read.
+    assert "provenance prior: selected 2  SR = 1/2 (50.0%)" in out
+
+
+def test_arm_table_reads_the_run_the_writer_produced(tmp_path):
+    from benchmarks.citynav.analysis import arm_table
+
+    _land(tmp_path, "block::1#0", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0), wall_s=3600.0,
+          usage={"prompt_tokens": 1000, "completion_tokens": 100, "requests": 7})
+    row = arm_table.arm_row(tmp_path)
+    assert (row["n"], row["SR_pct"], row["no_commit"], row["requests"], row["worker_h"]) == (1, 100.0, 0, 7, 1)
 
 
 def test_the_provisional_floor_is_never_scored(tmp_path):
