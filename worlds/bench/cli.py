@@ -273,10 +273,6 @@ def main(argv: list[str] | None = None) -> int:
         return _check(args.config)
 
     assert_available()  # loud, recipe-bearing error when the data isn't fetched
-    # The split names itself in the env every worker inherits. A held-out
-    # guard cannot narrow to one split it has no way to read, and the pool
-    # forks after this line, so it is set before any worker exists.
-    os.environ["SEARCH_SPLIT"] = str(args.split)
     out_dir = Path(args.out_dir).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 

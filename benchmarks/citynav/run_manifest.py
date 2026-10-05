@@ -62,10 +62,6 @@ ARM_ENV_FLAGS = (
     "REASONER_COUNT",
     "SEARCH_N_LAUNCH",
     "SEARCH_STAGE2_KEEP_M",
-    "SEARCH_FREEZE_GRAPH",
-    "SEARCH_SKIP_RUNTIME",
-    "SEARCH_PRIOR_DROPOUT_FRAC",
-    "SEARCH_NAMES_ONLY_WORLD_STATE",
     "SEARCH_SAMPLING_TEMPERATURE",
     "SEARCH_SAMPLING_PRESENCE_PENALTY",
     "SEARCH_SAMPLING_REASONING_EFFORT",
@@ -85,7 +81,6 @@ AUDITED_ENV = (
     "BENCH_SAMPLE_SEED",
     "BENCH_SAMPLE_OFFSET",
     "CITYNAV_ROOT",
-    "SEARCH_AGENTIC_PYTHON",
     "SEARCH_ALLOW_GT_DIAGNOSTIC",
     "SEARCH_CITYNAV_DATA",
     "SEARCH_CITYNAV_RGBD_DIR",
@@ -94,10 +89,8 @@ AUDITED_ENV = (
     "SEARCH_ENDPOINT_SPEC_OVERRIDE",
     "SEARCH_REASONER_URL",
     "SAM_SERVER_URL",
-    "SAM_VIDEO_SERVER_URL",
     "LLM_BASE_URL",
     "LLM_MODEL",
-    "SITE_NAME",
     "SLURM_JOB_ID",
     "SLURM_JOB_NODELIST",
     "CUDA_VISIBLE_DEVICES",
@@ -267,9 +260,7 @@ def _perception_section() -> dict:
         # The prior's own identity: the sha over the source osm feature rows
         # the bake was built from, shared with the v2 bake it was baked from.
         "prior_sha256": prior_sha,
-        "sam_url": os.environ.get("SAM_SERVER_URL") or os.environ.get(
-            "SAM_VIDEO_SERVER_URL"
-        ),
+        "sam_url": os.environ.get("SAM_SERVER_URL"),
     }
 
 
@@ -303,12 +294,9 @@ def _method_section(cfg=None) -> dict:
         # north-up while the pose keeps its own heading for the replay. Read
         # off the run config, because the config is what the runner obeyed.
         "render_yaw": getattr(cfg, "render_yaw", "north_up"),
-        # How the Find/Inspect tools answer a relation. ``baked`` means the
-        # block's edges were built offline into the tile sidecars and the tools
-        # read them; ``call_time`` means the geometry is computed per call. The
-        # prior is the same either way and only the mechanism differs, but a
-        # number is not comparable across the two, so it rides the manifest.
-        "relations": os.environ.get("SEARCH_RELATIONS_MODE") or "baked",
+        # How the Find/Inspect tools answer a relation: the block's edges
+        # were built offline into the tile sidecars and the tools read them.
+        "relations": "baked",
         # The method behind the row. A baseline's number answers the
         # baseline's question, so two policies never pair as one arm.
         "policy": _policy_of(cfg),
