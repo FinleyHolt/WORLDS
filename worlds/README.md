@@ -8,45 +8,47 @@ the code calls things, and shows how to trace one episode through the source.
 The paper's model is Inkling-Small-NVFP4
 (`thinkingmachines/Inkling-Small-NVFP4`), served as `inkling-small`, the
 configs' `llm_model` label; the segmenter is SAM 3.1 (`facebook/sam3.1`).
-`worlds/llm/model_cards.py` holds each served model's tokenizer and sampling
-envelope.
+`worlds/llm/model_cards.py` holds Inkling's card, its tokenizer and sampling
+envelope, and a served alias the card table does not name samples under it.
 
 ---
 
 ## 1. Where things run
 
-Three processes. `worlds-bench` drives an episode and loads no model
-in-process, so it runs anywhere (CPU or GPU); it calls two HTTP servers: a
-SAM 3.1 segmentation server (needs a GPU) and any OpenAI-compatible LLM
-endpoint. The CityNav observation is upstream's own view square (`side =
-2*(altitude - GROUND_LEVEL[map])`, corners `[FL, FR, BR, BL]`), pinned against
-values captured from upstream's cropclient in
-[`tests/test_ortho_observation_geometry.py`](../tests/test_ortho_observation_geometry.py),
-and cropped from the hole-free 0.1 m/px ortho.
+`worlds-bench` drives an episode and loads no model in-process, so it runs on
+a CPU. It is a client of two HTTP endpoints you provide; the tree ships no
+server for either.
 
 ```
-  ┌────────────────────────────┐  HTTP  ┌──────────────────────────┐
-  │     worlds-bench process   │◄──────►│   SAM 3.1 server (GPU)   │
-  │  worlds/bench   (episode   │        │   serving/sam_server.py  │
-  │    loop, eval, flight)     │        │   facebook/sam3.1        │
-  │  worlds/search  (Reasoners,│        └──────────────────────────┘
-  │    Examiner, Judge, tour)  │  HTTP  ┌──────────────────────────┐
-  │  worlds/sws     (graph)    │◄──────►│  OpenAI-compatible LLM   │
-  │  worlds/perception (ortho, │        │  (sglang, or a hosted    │
-  │    SAM client)             │        │   endpoint)              │
-  │  benchmarks/citynav (rows, │        └──────────────────────────┘
+  ┌────────────────────────────┐  HTTP  ┌──────────────────────────────┐
+  │     worlds-bench process   │◄──────►│  SAM 3.1 segmentation        │
+  │  worlds/bench   (episode   │        │  POST /segment, GET /health  │
+  │    loop, replay, scoring)  │        └──────────────────────────────┘
+  │  worlds/search  (Reasoners,│  HTTP  ┌──────────────────────────────┐
+  │    Examiner, Judge, tour)  │◄──────►│  OpenAI-compatible chat      │
+  │  worlds/sws     (graph)    │        │  GET /v1/models,             │
+  │  worlds/perception (ortho, │        │  POST /v1/chat/completions   │
+  │    SAM client)             │        └──────────────────────────────┘
+  │  benchmarks/citynav (rows, │
   │    manifest, readers)      │
   └────────────────────────────┘
 ```
 
-Wiring (`.env.example`): `SEARCH_REASONER_URL` and `LLM_API_KEY` name the
-reasoning endpoint, one URL (the serve load-balances its own replicas). The SERVED
-MODEL is discovered from `/v1/models` at startup
-(`worlds/llm/endpoint_spec.py`), so the config's `llm_model` is a card label
-and two sites serving one set of weights under different names both run.
-`SAM_SERVER_URL` is the perception plane, a comma-list of replicas; the SAM
-service is `serving/sam_server.py`, started with
-`python -m serving.serve sam --port 8772` ([`serving/README.md`](../serving/README.md)).
+| Endpoint | Wiring (`.env.example`) | Client and contract |
+| --- | --- | --- |
+| Reasoners, Examiner, Judge | `SEARCH_REASONER_URL` (one URL), `LLM_API_KEY` | [`worlds/llm/`](llm/README.md) |
+| SAM 3.1 segmentation | `SAM_SERVER_URL`, a comma-list of replicas | [`worlds/perception/`](perception/README.md#the-segmentation-endpoint) |
+
+Discovery (`worlds/llm/endpoint_spec.py`) runs once at startup: the served
+model id and context window come off `/v1/models`, every SAM replica answers
+`/health`, and anything amiss aborts the run naming the URL. The config's
+`llm_model` is therefore a card label, not a wire id.
+
+The CityNav observation is upstream's own view square (`side =
+2*(altitude - GROUND_LEVEL[map])`, corners `[FL, FR, BR, BL]`), pinned against
+values captured from upstream's cropclient in
+[`tests/test_ortho_observation_geometry.py`](../tests/test_ortho_observation_geometry.py),
+and cropped from the hole-free 0.1 m/px ortho.
 
 ---
 
@@ -56,20 +58,24 @@ service is `serving/sam_server.py`, started with
 | --- | --- |
 | Structured World State (SWS) graph G=(O,E) | `worlds/sws/graph/model.py` (`ObjectGraph`, `MapObject`, `SpatialEdge`) |
 | Node provenance: prior / prior-confirmed / runtime | `worlds/sws/graph/provenance.py` |
+| Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
 | OSM-prior seeding + runtime detection merge | `worlds/sws/graph/runtime.py`, bake `worlds/bench/bake_osm_tiles.py` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_stage1`, `run_stages_2_3`) + `reasoner_agent.py` |
 | Stage prompts (INTEL / TOOLS / TOUR PLAN packets) | `worlds/search/reasoning/stage_prompts.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools.py`: `search_features` / `get_feature_context` |
 | Ask: view requests → tour plans | `worlds/search/reasoning/receipt_to_plan.py::plans_from_tour_plans`; protocol repair in `repair.py` |
-| Cross-reasoner concept union | `worlds/search/reasoning/concept_union.py` |
+| Launch L, keep the first M valid plans | `worlds/search/reasoning/race.py::wait_first_m_under_deadline`; validity is `tour_synth.py::is_reasoner_plan_broken` |
+| Cross-reasoner concept union, frozen for the episode | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py::ReasonerUnionConceptProvider` |
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |
-| Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py` |
+| Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py::plan_collective_tour` |
 | Open-path TSP stop ordering | `worlds/search/reasoning/tour_synth.py::shortest_hamiltonian_path` |
 | Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/` (`orthographic.py`, `dispatcher.py`) |
 | Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate_vlm`), invoked from `worlds/search/search_loop.py` |
+| The Examiner's marked view (Set-of-Marks) | `worlds/perception/examiner_view.py::render_marked_view` |
 | Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py` |
 | Judge | `worlds/search/reasoning/judge.py`, entered via `SearchLoop.judge_tour_end` (`worlds/search/search_loop.py`) |
-| SAM 3.1 detection (SAHI-tiled client + serving) | `worlds/perception/sam/detect_client.py`, `worlds/perception/sam/engine.py` |
+| Fallback when the Judge names no valid object | `SearchLoop.judge_tour_end` (§4, "The commit") |
+| SAM 3.1 detection (SAHI-tiled client) | `worlds/perception/sam/detect_client.py` |
 | Ortho nadir crop | `worlds/perception/ortho/`, `worlds/perception/observation.py`, `geolocate.py` |
 | 6-action contract + discrete executor | `worlds/bench/action_snap.py` + `worlds/bench/flight_model.py` |
 | Metrics (NE / SR / OSR; Anderson SPL under `spl_pos`) | `worlds/bench/eval.py` |
@@ -78,22 +84,21 @@ service is `serving/sam_server.py`, started with
 
 ## 3. What the code calls things
 
-Only the identifiers you actually meet in filenames or code, mapped to the
-paper term.
+Only the identifiers you meet in filenames or code, mapped to the paper term.
 
 | Code identifier | Paper term |
 | --- | --- |
 | `worlds/search/search_loop.py::SearchLoop` | the per-episode tour sweep loop |
 | `grader_agent.py::GraderAgent` | reused as the Examiner's LLM tool-loop transport (see note) |
 | `_phase_grade` in `compiler.py` (`plan_quality` in `grader_agent.py`) | pre-flight plan-quality grade (5-level ordinal), distinct from the Examiner |
-| `compactor.py` | transcript compaction to the call site's token budget, in the two modes `SEARCH_COMPACT_MODE` picks (`summarize`, the default, one LLM-summary call; `deterministic`, a shed-and-re-estimate ladder with no model call) |
+| `compactor.py` | transcript compaction to the call site's token budget: one LLM-summary call over the middle of the transcript, and a deterministic shed-and-re-estimate ladder when the summary comes back empty |
 | `n_launch` / `SEARCH_N_LAUNCH` | L, the Reasoners launched |
 | `stage2_keep_m` | M, the first valid plans retained (the control launches 5 and keeps 3) |
-| `n_reasoners` / `REASONER_COUNT` | K parallel Reasoners |
+| `n_reasoners` / `REASONER_COUNT` | the launch count when `n_launch` is unset; every config sets both |
 | `receipt` (Stage-2b commit) | grounded hypothesis binding referents to graph nodes |
 | `compliant_parallel` | the benchmark path: parallel sweep for compute, then discrete-action replay |
-| `detected_<N>` / `RUNTIME` node | a graph node created by runtime SAM detection |
-| `_VERIFIER_*` / `*ADJUDICATOR*` env names | internal role names for Examiner / Judge (see §5 skew) |
+| `detected_<N>` node (`provenance="detected"`) | a runtime node, created by SAM detection |
+| `_VERIFIER_*` / `*ADJUDICATOR*` names | internal role names for Examiner / Judge (see §5) |
 
 The Examiner and the plan-quality Grader are distinct components that share one
 class: `examiner_agent.py` borrows `GraderAgent` only as an LLM tool-loop
@@ -105,76 +110,134 @@ transport, with its system prompt overridden.
 
 The pipeline in source order (this is also the reading order):
 
-1. `worlds/bench/cli.py::main`: CLI entry; loads config, builds the compiler,
-   calls `_dispatch_one`.
-2. `worlds/bench/run_citynav.py::_dispatch_one`: loads episode assets and
-   drives the three stages (module docstring is the overview).
-3. `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`: pre-flight
-   grounding: fans out K Reasoners, unions concepts, grades, synthesises the tour.
-4. `reasoner_loop.py::run_stage1` + `run_stages_2_3`: the Interpret-Ground-Ask
+1. `worlds/bench/cli.py::main`: selects the episodes, discovers the endpoints,
+   writes `run_manifest.json`, and fans episodes over `--workers`.
+2. `benchmarks/citynav/run_benchmark/episode_runner.py::run_episode`: mints
+   the attempt directory, points `SEARCH_COMPILE_WORKDIR` at it, and lands the
+   row (`record.write_attempt`).
+3. `worlds/bench/run_citynav.py::_run_episode` → `_fly_episode`: loads the
+   block, hands a baseline policy to `baselines/seam.py`, and lands an
+   exception the method raises as a scored `crashed` row; only an
+   infrastructure fault re-queues the episode.
+4. `SearchLoop.update_compile` → `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`:
+   pre-flight grounding. It launches L Reasoners, unions their concepts, keeps
+   the first M whose tour plans reach a grounded question, grades them, and
+   synthesizes the tour. A compile with no valid plan aborts before takeoff
+   and scores SR, OSR and SPL of zero.
+5. `reasoner_loop.py::run_stage1` + `run_stages_2_3`: the Interpret-Ground-Ask
    loop each Reasoner runs (prompts in `stage_prompts.py`).
-5. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
+6. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
    sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
-6. `worlds/search/search_loop.py::SearchLoop`: the per-stop sweep: render + SAM
-   paint the graph, Examiner fan-out (`score_one_candidate_vlm`), per-stop
-   Reasoner rounds, `cross_pollinate.py` evidence reuse.
-7. `SearchLoop.judge_tour_end` → `judge.py`: commits the target or requests a
-   second pass.
-8. `run_citynav.py::_synthesize_compliant_trajectory`: replays the tour as a
-   discrete 6-action flight, then `worlds/bench/eval.py` scores it.
+7. `run_citynav.py::_compliant_parallel_sweep`: Phase A renders each stop's
+   ortho crop, segments it, and folds the masks into the graph. Phases B and C
+   run the Examiner on each stop's own frame (`SearchLoop.advance_at_stop_prep`
+   → `score_one_candidate_vlm`, with `cross_pollinate.py` evidence reuse) and
+   every Reasoner's round at that stop (`advance_at_stop_reasoner_for_rid`).
+   For each observation the stop carries (one object and its questions), one
+   Examiner call answers every question over that stop's marked views
+   (`SearchLoop._build_examiner_crops_locked`: one per sensor wedge that holds
+   marks, at most two; an ortho crop or a camera frame is one wedge), or from
+   text when nothing marks the object.
+   Phase D calls the Judge (`SearchLoop.judge_tour_end` → `judge.py`), which
+   commits, or appends stops over the objects it names
+   (`_apply_judge_extension`) for another pass, at most
+   `judge_max_extensions` times. An appended stop is examined like any other,
+   at the pose its frame was rendered from.
+8. `run_citynav.py::_synthesize_compliant_trajectory`: replays every stop in
+   tour order, then the commit leg aimed at the committed target, as a
+   discrete 6-action flight cut at `max_steps`; `_finish_episode` scores it
+   through `worlds/bench/eval.py`.
+
+### The commit
+
+The Judge commits any graph object with a world position. `judge_tour_end`
+runs the tiers below in order and stamps the one that answered on
+`flight/commit_decision.json` as `commit_path`; the row carries it and
+`run_report` histograms it beside SR.
+
+| Tier | Runs when | Picks | `commit_path` |
+| --- | --- | --- | --- |
+| Judge | always | the object the Judge names, if it grounds | `judge` |
+| Rank-0 consensus | the Judge call raises or returns no valid terminal | the object most Reasoners rank first (ties: more `strongly_supports` verdicts, then the lower Reasoner id, then the id) | `rank0_consensus` |
+| Constrained re-judge | the answer above is empty or does not ground | the Judge re-run with `target_fid` restricted to the groundable candidates | `<reason>:reasoned_constrained` |
+| Rank-0 consensus | the re-judge names nothing groundable | as above, if it grounds | `<reason>:rank0_consensus` |
+| Ground walk | still nothing | every Reasoner's rank 0, then every rank 1, …, then the objects the Examiner named; the first that grounds | `<reason>:rank0_then_groundwalk` |
+| Pre-flight | still nothing | the lowest-id Reasoner's first grounded binding candidate, else its first grounded question-tree leaf referent | `<reason>:preflight_last_resort` |
+
+`<reason>` is `judge_target_fid_ungroundable`, `no_rank0`, or
+`empty_target_fid`. A pass that has no runtime evidence at all (no Examiner
+verdict, sweep record, or ranked candidate) goes straight to the pre-flight
+tier and reads `empty_archive_and_no_candidates`. When nothing grounds, the
+episode records no commitment (`none`); an episode the method crashed on reads
+`crash`. While extensions remain, a commit with a vacuous rationale, or one
+resting on class-level support beside unresolved same-class neighbours, is
+turned into a request for another pass (`run_judge`,
+`SearchLoop._second_pass_if_weak_judge_commit`). When the sweep ends without
+a commit, `_fly_episode` calls the Judge once more with its extensions spent,
+after the replay, so that commit leaves the scored pose unchanged.
+
+The paper (§III, Adjudication) summarizes this ladder in three steps: the
+re-run under tighter constraints is the constrained re-judge; the candidate
+the Reasoners agree on most is rank-0 consensus and the ground walk; the
+best-ranked candidate before flight is the pre-flight tier.
 
 ---
 
 ## 5. Configuration
 
-`configs/citynav.yaml` is the shipped benchmark profile. `run_citynav.py` is
-YAML-authoritative: it fails loudly on missing required keys
-(`_REQUIRED_SETUP_FIELDS`, `_REQUIRED_ENSEMBLE_KEYS`) and rejects any
-`observation_backend` ≠ `ortho`, `planner` ≠ `tour`, or
-`compliant_parallel: false`. For any specific numeric value, read the yaml; it
-is not restated here.
+`configs/citynav.yaml` is the control. `run_citynav.py` is YAML-authoritative:
+it fails loudly on missing required keys (`_REQUIRED_SETUP_FIELDS`,
+`_REQUIRED_ENSEMBLE_KEYS`) and on unknown ones, and rejects any
+`observation_backend` other than `ortho`, `planner` other than `tour`, or
+`compliant_parallel: false`. For any specific numeric value, read the yaml;
+it is not restated here.
 
 Several consumers read env vars directly, so `_export_yaml_env` translates
-opaque yaml keys to env names at load; shell / `.env` overrides win
+yaml keys to env names at load; shell / `.env` overrides win
 (`os.environ.setdefault`). The rows below exist because the env name is not
 obvious from the yaml key or does something non-local:
 
 | YAML key | Env var | What it does |
 | --- | --- | --- |
-| `ensemble.n_reasoners` | `REASONER_COUNT` | K |
 | `ensemble.n_launch` | `SEARCH_N_LAUNCH` | L |
 | `ensemble.stage2_keep_m` | `SEARCH_STAGE2_KEEP_M` | M |
+| `ensemble.n_reasoners` | `REASONER_COUNT` | the launch count when `n_launch` is unset |
 | `agent_max_tool_turns_per_stop` | `SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP` | per-stop Reasoner tool-turn cap |
-| `compact.examiner_budget` | `SEARCH_COMPACT_VERIFIER_BUDGET` | name skew: `examiner_*` → `*VERIFIER*` |
+| `compact.stage2_3_budget` | `SEARCH_COMPACT_STAGE2_3_BUDGET` | the input-token budget the Reasoner's transcript compacts at |
+| `compact.grader_budget` | `SEARCH_COMPACT_GRADER_BUDGET` | the budget the plan-quality grade and the Examiner compact at (both run on `GraderAgent`) |
+| `examiner_enabled` | `SEARCH_EXAMINER` | the Examiner ablation (`configs/abl/no_examiner.yaml`) |
 | `runtime_examiner_max_concurrent` | `SEARCH_VERIFIER_MAX_CONCURRENT` | name skew: `examiner` → `VERIFIER` |
 | `judge_max_extensions` | `SEARCH_ADJUDICATOR_MAX_EXTENSIONS` | name skew: `judge` → `ADJUDICATOR` |
 
 The `examiner`→`VERIFIER` / `judge`→`ADJUDICATOR` skews are wiring facts: the
 yaml uses the paper-facing name, the env var the code's internal role name.
+`SEARCH_SAMPLING_REASONING_EFFORT` sets the arm's reasoning effort (the
+paper's Fig. 3d sweep); unset, the served template's default applies.
 
 ---
 
-## 6. Workdir handoff
+## 6. What an attempt leaves on disk
 
-`SEARCH_COMPILE_WORKDIR` names the per-episode compile-artefact tree. The
-compiler writes under `<workdir>/compile/turn_<step_idx:04d>/`
-(`worlds/search/reasoning/workdir.py`); `worlds/bench/feature_tour.py` reads it
-back (`from_env_workdir`).
+`--out-dir` is the run root; `SEARCH_COMPILE_WORKDIR` names one attempt's
+directory beneath it.
 
-* **`finalized/r{i}.json`**: one per Reasoner (`program`, `receipt`,
-  `questions`, `tour_plan_observations`, …); the executor rebuilds candidate
-  `cityref_*` anchors from `program.layers[].source`.
-* **`tour.json`**: the synthesised waypoint plan (per-stop pose / view intent),
-  written by `tour_synth.write_tour_json`, read by `read_tour_json`.
-* **`candidates.json`**: optional ranked-prior sidecar (`mask_id` → `prob`);
-  when absent, candidates are derived from the anchors in `finalized/*.json`.
+| Path | Written by | Contents |
+| --- | --- | --- |
+| `run_manifest.json` | `benchmarks/citynav/run_manifest.py` | the run's identity: git commit, config, served model, bake, split and answer-key hashes, the hash over every served prompt |
+| `episodes.jsonl` | `benchmarks/citynav/run_benchmark/record.py::write_attempt` | one row per attempt |
+| `<attempt>/episode.json` | the same | that attempt's row |
+| `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
+| `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/bench/feature_tour.py::FeatureTour.from_tour_json` |
+| `<attempt>/flight/commit_decision.json` | `worlds/search/commit_decision.py` | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
+| `<attempt>/flight/llm/transcript.jsonl` | `worlds/llm/http.py` | every LLM call's exact I/O |
+| `<attempt>/run/compliant_trajectory.json` | `run_citynav._synthesize_compliant_trajectory` | the replay |
 
-Beside the compile tree, `<workdir>/flight/llm/transcript.jsonl` is the
-exact-I/O flight log `worlds/llm/http.py` appends for every LLM call
-(Reasoner, Examiner, Judge, compactor): a `request` record before the POST
-(the thread's message delta, image parts as sha refs, params deduplicated by
-sha) and a `response` record after it, so every call an episode made can be
-read back exactly.
+The flight log takes a `request` record before each POST (the thread's
+message delta, image parts as sha refs, params deduplicated by sha) and a
+`response` record after it, for every Reasoner, Examiner, Judge and
+compaction call, so every call an episode made reads back exactly. Read the
+rest of the tree with the readers in
+[`benchmarks/citynav/analysis/`](../benchmarks/citynav/analysis/README.md).
 
 ---
 
@@ -190,18 +253,19 @@ stay byte-identical for every method the tree evaluates:
 | Observation: the hole-free ortho over upstream's view square | `worlds/perception/observation.py::crop_observation` |
 | Prior: the OSM tags-only bake | `tiles/citynav_2m_osmv3_v1` (`paths.TILES_DIR`) |
 | Flight: the six-action replay, every stop the reasoner saw and then the commit leg | `worlds/bench/flight_model.py`, `run_citynav._synthesize_compliant_trajectory` |
-| Budget | `configs/citynav.yaml` (200 actions), `configs/citynav_100.yaml` beside it |
-| Scoring: the 20 m ring on the drone's final replay pose | `benchmarks/citynav/eval.py::score_arrival` |
+| Budget | `max_steps` in `configs/citynav.yaml`; `benchmarks/citynav/analysis/replay_at_budget.py` re-flies a run's recorded decisions under another |
+| Scoring: the 20 m ring on the drone's final replay pose | `worlds/bench/eval.py::score_goal_prediction_citynav_native` |
 | Readers and pairing | `benchmarks/citynav/analysis/{run_report,ab_report}.py` |
 
 The policy seam is what runs between "episode loaded" and "stops flown,
-target committed": here `WorldsCompiler.compile` (the K Reasoners and the
+target committed": here `WorldsCompiler.compile` (the Reasoners and the
 tour) and `SearchLoop` (the Examiner, the Judge, the commit). A second
 method fills that seam and nothing else; its rows land in the same row
-format and pair against this method's run episode by episode (`ab_report`). `configs/*.yaml`
-name the method with `policy:` (`worlds`, or a package under `baselines/`),
-and `baselines/README.md` carries the two ports, GeoNav and ViSA, with every
-substitution each makes for this substrate.
+format and pair against this method's run episode by episode (`ab_report`).
+`configs/*.yaml` name the method with `policy:` (`worlds`, or a package under
+`baselines/`), and [`baselines/README.md`](../baselines/README.md) carries the
+two ports, GeoNav and ViSA, with every substitution each makes for this
+substrate.
 
 ---
 
@@ -216,19 +280,18 @@ policy seam of §7 is untouched.
 
 | Part | Where |
 | --- | --- |
-| The mission: compile, one stop at a time, recompile, Judge, commit | `benchmarks/flight/harness.py::FlightHarness` (`start` / `at_stop` / `tasking` / `end`) |
+| The mission: compile, one stop at a time, recompile, Judge, commit | `benchmarks/flight/harness.py::FlightHarness` (`start` / `at_stop` / `tasking` / `end`; `resume` reuses a recorded compile) |
 | The observation from a camera frame: the sensor's ground rectangle as the projection corners | `worlds/perception/frame_observation.py::live_observation` |
 | Another process as the vehicle (the aircraft's ground station): line-JSON on stdin/stdout | `benchmarks/flight/stdio_server.py` |
 | The twin: a kinematic vehicle over the ortho, a revision landing mid-leg, a recorded sortie's frames | `benchmarks/flight/twin.py` |
-| The campus missions (the paper's three field tasks are missions 2 to 4) and a mid-flight revision of mission 1 | `benchmarks/stanford/paper_flights.json`, `paths.LOCAL_SPLITS["stanford_paper"]` |
-| The campus twin in this tree's tile schema (its prior and ortho are not distributed) | `scripts/bake_stanford.sh` → `tiles/stanford_v1`, `configs/stanford.yaml` |
-| The red-SUV fixture: a car parked in the twin for mission 4 | `benchmarks/flight/prop.py` |
-| The prompt check: an instruction read against the bake before it is flown | `benchmarks/flight/prompt_check.py` |
+| The paper's three field tasks: an unnamed parking lot grounded through a named building, a pool, a red SUV absent from the map | `benchmarks/stanford/paper_flights.json` (the `stanford_paper` set, `paths.LOCAL_SPLITS`) |
+| The Roble twin in this tree's tile schema (its prior and ortho are not distributed) | `scripts/bake_stanford.sh` (`tiles/roble` → `tiles/roble_v1`), `configs/stanford.yaml` |
 
 What differs from the bench, on purpose: the vehicle perceives and grades
 one stop at a time, the segmenter's concept union grows with each compile
 instead of freezing after the first, and a revised instruction recompiles
-from the vehicle's pose and replaces the tour. Rows land through `record.write_attempt` under one
-`run_manifest.json` per out root, so `run_report` reads a flight as it reads
-a bench run; `metrics.ended_by` and `metrics.turns` say how the mission
-closed and how many operator turns it took.
+from the vehicle's pose and replaces the tour. Rows land through
+`record.write_attempt` under one `run_manifest.json` per out root, so
+`run_report` reads a flight as it reads a bench run; `metrics.ended_by` and
+`metrics.turns` say how the mission closed and how many operator turns it
+took.
