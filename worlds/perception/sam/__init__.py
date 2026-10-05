@@ -1,1 +1,1 @@
-"""SAM segmentation: the in-process engine and the HTTP detect client."""
+"""SAM segmentation: the HTTP detect client."""

@@ -1,10 +1,9 @@
-"""SAM 3.1 image adapter — server-only.
+"""SAM 3.1 image adapter: the client of a segmentation server's ``/segment``.
 
-Per-frame POST to the SAM 3.1 server's ``/segment`` endpoint
-(``serving/sam_server.py``). Every call runs the SAM 3.1
-batched ``model(batch)`` forward: the vision encoder runs once per image
-and every concept decoder runs inside that single forward. The client
-receives bbox + bit-packed mask, projects to world coords, and extracts
+Per-frame POST of one image and the episode's concept list to a SAM 3.1
+server's ``/segment`` endpoint, which segments every concept on that image
+in one forward. The client receives bbox + bit-packed mask
+(:mod:`worlds.util.mask_codec`), projects to world coords, and extracts
 visual attrs locally so the wire payload stays small. Stable object
 identity across an episode comes from the world-space tracker, not from
 a SAM session.
@@ -149,9 +148,9 @@ def tile_pool_width(n_tiles: int, configured: int | None) -> int:
     ``segment=1.4`` of a 3.5 s stop.
 
     Width costs threads, not GPU. Each one is a blocking HTTP call, and how
-    much SAM work actually runs at once is the servers' own admission gate
-    (``SAM_MAX_INFLIGHT``), not this number — so covering the tiles removes
-    the tail without asking the plane for more than it already bounds.
+    much SAM work actually runs at once is the servers' own admission
+    control, not this number — so covering the tiles removes the tail
+    without asking the plane for more than it already bounds.
 
     It cannot change what comes back: ``ex.map`` preserves bounds order, so
     tile order and per-tile wire order are the same at any width. A pinned

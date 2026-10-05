@@ -3,9 +3,8 @@
 One row per served model: the HF tokenizer repo (prompt sizing and
 response metering) and the card-recommended thinking-mode sampling
 envelope. The serve-side half of a model's facts (model path, parsers,
-TP, spec-decode composition) lives with the serve (``serving/README.md``
-for the paper's model) — serve and client run on different boxes, so each
-layer carries only the fields it consumes.
+TP, spec-decode composition) lives with the serve — serve and client run
+on different boxes, so each layer carries only the fields it consumes.
 
 Resolution: exact served-alias match, else family substring, else the
 Qwen card. ``presence_penalty: None`` means
