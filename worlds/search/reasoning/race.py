@@ -216,6 +216,11 @@ def wait_first_m_under_deadline(
     than ``keep_m`` were valid, ``reason="all_done"`` and no slots are
     cancelled.
 
+    Exactly the first ``keep_m`` valid finishers are kept. Workers that
+    finish together reach the orchestrator in one ``wait`` batch, so the
+    batch is taken in finish order (lowest index on a tie) and a valid
+    finisher past the quorum is culled like a pending slot.
+
     ``keep_m`` is clamped to ``[1, len(items)]``. Caller is responsible
     for routing to ``wait_all_under_deadline`` when the cull is off;
     this primitive does not interpret ``None``.
@@ -244,7 +249,14 @@ def wait_first_m_under_deadline(
     cancelled_idx: list[int] = []
     fut_to_idx: dict[Future, int] = {}
     cancel_events: dict[int, threading.Event] = {}
+    finished_at: dict[int, float] = {}
     cutoff_reason: str | None = None
+
+    def _timed(idx: int, item: Any, cancel_event: threading.Event) -> Any:
+        try:
+            return run_one(item, cancel_event)
+        finally:
+            finished_at[idx] = time.monotonic()
 
     log.info(
         "%s wait_first_m launching N=%d, keep_m=%d, deadline=%.0fs",
@@ -258,7 +270,7 @@ def wait_first_m_under_deadline(
     try:
         for idx, item in enumerate(items):
             cancel_events[idx] = threading.Event()
-            fut_to_idx[pool.submit(run_one, item, cancel_events[idx])] = idx
+            fut_to_idx[pool.submit(_timed, idx, item, cancel_events[idx])] = idx
         while fut_to_idx:
             timeout = max(0.0, hard_deadline_at - time.monotonic())
             done, _pending = wait(
@@ -276,26 +288,35 @@ def wait_first_m_under_deadline(
                     len(fut_to_idx),
                 )
                 break
-            for fut in done:
-                idx = fut_to_idx.pop(fut)
+            batch = sorted(
+                (fut_to_idx.pop(fut), fut) for fut in done
+            )
+            batch.sort(key=lambda pair: finished_at[pair[0]])
+            for idx, fut in batch:
                 item = items[idx]
                 try:
                     result = fut.result()
                 except Exception as e:  # noqa: BLE001 - delegated to caller
                     result = on_worker_error(item, e)
+                if not is_valid(result):
+                    results_by_idx[idx] = result
+                    continue
+                if len(durations) >= keep_m_clamped:
+                    cancelled_idx.append(idx)
+                    results_by_idx[idx] = on_cancel(item, "first_m")
+                    continue
                 results_by_idx[idx] = result
-                finisher_at = time.monotonic()
-                if is_valid(result):
-                    durations.append(finisher_at - race_t0)
-                    log.info(
-                        "%s wait_first_m took valid result idx=%d in %.0fms "
-                        "(%d/%d valid so far)",
-                        label,
-                        idx,
-                        (finisher_at - race_t0) * 1000.0,
-                        len(durations),
-                        keep_m_clamped,
-                    )
+                finisher_at = finished_at[idx]
+                durations.append(finisher_at - race_t0)
+                log.info(
+                    "%s wait_first_m took valid result idx=%d in %.0fms "
+                    "(%d/%d valid so far)",
+                    label,
+                    idx,
+                    (finisher_at - race_t0) * 1000.0,
+                    len(durations),
+                    keep_m_clamped,
+                )
             if cutoff_reason is None and len(durations) >= keep_m_clamped:
                 cutoff_reason = "first_m"
                 log.info(
