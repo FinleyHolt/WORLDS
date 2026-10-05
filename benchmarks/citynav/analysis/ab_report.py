@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from fractions import Fraction
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
@@ -60,28 +61,38 @@ def _bootstrap_ci(
 
 
 def _mcnemar(pairs: list[tuple[int, int]]) -> dict:
-    """Exact-ish McNemar over discordant pairs.
+    """McNemar's test over the discordant pairs.
 
-    b = A-success & B-fail (losses), c = A-fail & B-success (wins). With
-    continuity correction, chi2 = (|b-c|-1)^2 / (b+c) ~ chi2(1); the p-value of
-    chi2(1) is erfc(sqrt(chi2/2)) (stdlib). For small b+c report the exact
-    two-sided binomial p instead (more honest than the chi2 approx).
+    b = A-success & B-fail (losses), c = A-fail & B-success (wins). Under the
+    null each discordant pair is a fair coin, so b ~ Binomial(b + c, 1/2), and
+    the two-sided exact p is 2 * P(X <= min(b, c)), capped at 1. That is the
+    p reported, at every b + c (``method: exact_binomial``): the sum is done in
+    integers, so it is exact and cheap at any size a run produces, and it holds
+    at the small counts where the chi-square approximation does not.
+
+    The continuity-corrected chi-square rides beside it for reference:
+    ``chi2_cc = max(0, |b - c| - 1)^2 / (b + c)``, with its chi2(1) tail
+    ``erfc(sqrt(chi2_cc / 2))``. At a tie ``|b - c| - 1`` is negative, and the
+    max keeps the statistic at 0 rather than squaring the correction into
+    evidence against the null.
     """
     b = sum(1 for a, bb in pairs if a == 1 and bb == 0)  # success->fail
     c = sum(1 for a, bb in pairs if a == 0 and bb == 1)  # fail->success
     n = b + c
     if n == 0:
-        return {"b_loss": 0, "c_win": 0, "p_value": 1.0, "method": "none"}
-    if n <= 25:  # exact two-sided binomial (p=0.5)
-        k = min(b, c)
-        # P(X<=k) + P(X>=n-k), X~Binom(n,0.5); symmetric -> 2*sum_{i<=k} C(n,i)/2^n
-        tail = sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n)
-        p = min(1.0, 2 * tail)
-        return {"b_loss": b, "c_win": c, "p_value": round(p, 4), "method": "binomial_exact"}
-    chi2 = (abs(b - c) - 1) ** 2 / n
-    p = math.erfc(math.sqrt(chi2 / 2))
-    return {"b_loss": b, "c_win": c, "p_value": round(p, 4),
-            "chi2": round(chi2, 3), "method": "chi2_1df"}
+        return {"b_loss": 0, "c_win": 0, "p_value": 1.0, "method": "none",
+                "chi2_cc": 0.0, "chi2_cc_p": 1.0}
+    tail = Fraction(sum(math.comb(n, i) for i in range(min(b, c) + 1)), 2 ** n)
+    p = float(min(Fraction(1), 2 * tail))
+    chi2 = max(0, abs(b - c) - 1) ** 2 / n
+    return {
+        "b_loss": b,
+        "c_win": c,
+        "p_value": p,
+        "method": "exact_binomial",
+        "chi2_cc": round(chi2, 3),
+        "chi2_cc_p": math.erfc(math.sqrt(chi2 / 2)),
+    }
 
 
 def ab_stats(
@@ -198,7 +209,8 @@ def render(st: dict) -> str:
         f"Δ={st['delta']:+.3f}  95%CI[{ci[0]:+.3f},{ci[1]:+.3f}]\n"
         f"  wins(fail->success)={st['wins_fail_to_success']}  "
         f"losses(success->fail)={st['losses_success_to_fail']}  "
-        f"McNemar p={st['mcnemar']['p_value']} ({st['mcnemar']['method']}) -> {sig}"
+        f"McNemar p={st['mcnemar']['p_value']:.4g} ({st['mcnemar']['method']}; "
+        f"chi2_cc={st['mcnemar']['chi2_cc']} p={st['mcnemar']['chi2_cc_p']:.4g}) -> {sig}"
     )
 
 
