@@ -67,7 +67,7 @@ RGBD_DIR = Path(
     os.environ.get(
         "SEARCH_CITYNAV_RGBD_DIR",
         str(
-            Path(os.environ.get("CITYNAV_ROOT", "~/datasets/citynav-arxiv"))
+            Path(os.environ.get("CITYNAV_ROOT", "~/datasets/citynav"))
             / "data"
             / "rgbd_upstream"
         ),
