@@ -399,15 +399,8 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
         bs[b] += bool(m.get("SR"))
     print("by bucket: " + "   ".join(_label(k, bs[k], bt[k]) for k in _BUCKETS if bt[k]))
 
-    # Commit provenance off the committed fid: the belief engine mints every
-    # runtime detection as ``detected_<n>``, so that prefix is a detection,
-    # any other fid is a prior landmark, and no fid is a commit of nothing.
-    prov = Counter(
-        _fid_provenance(a.row.get("commit_fid"))
-        for a in picked.values()
-        if a.metrics
-    )
-    print("provenance: " + "  ".join(f"{k}={v}" for k, v in prov.most_common()))
+    for line in provenance_lines(picked):
+        print(line)
 
     # Among SCORED FAILS: was the committed xy itself within the success
     # radius? A stage fact, not a cause — why the commit landed where it
@@ -434,9 +427,38 @@ _BUCKETS = ("car", "building", "other", "?")
 
 
 def _fid_provenance(fid) -> str:
+    """``detected`` for a node perception added (the runtime graph mints every
+    detection ``detected_<n>``), ``prior`` for any other committed fid, ``none``
+    for an episode that committed nothing."""
     if not fid:
         return "none"
     return "detected" if str(fid).startswith("detected_") else "prior"
+
+
+def provenance_lines(picked: dict) -> list[str]:
+    """SR by the provenance of the node the episode selected.
+
+    One line per stratum over the scored episodes: how many selected such a
+    node, how many of those succeeded and at what rate, and that stratum's
+    share of ALL the run's successes. The strata describe the selected node's
+    origin and positional success; a detected node can coincide with an object
+    the prior also holds.
+    """
+    total: Counter = Counter()
+    wins: Counter = Counter()
+    for a in picked.values():
+        if not a.metrics:
+            continue
+        stratum = _fid_provenance(a.row.get("commit_fid"))
+        total[stratum] += 1
+        wins[stratum] += bool(a.metrics.get("SR"))
+    all_wins = sum(wins.values())
+    return [
+        f"provenance {k}: selected {total[k]}  SR = {_pct(wins[k], total[k])}  "
+        f"share of successes = {_pct(wins[k], all_wins)}"
+        for k in ("detected", "prior", "none")
+        if total[k]
+    ]
 
 
 def _label(name: str, suc: int, tot: int) -> str:

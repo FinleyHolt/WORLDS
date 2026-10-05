@@ -20,7 +20,7 @@ recomputing it.
 | Paper quantity | Reader |
 | --- | --- |
 | SR, OSR, SPL, preflight aborts (Table I) | `run_report <root>` |
-| Selected-node provenance: perception-added versus prior (Examiner ablation text) | `run_report <root>` |
+| Selected-node provenance: detected nodes selected in 1,787 of 5,311 episodes, 975 succeed (54.6% SR, 35.4% of all successes); prior 1,778 of 3,513 (50.6%) | `run_report <full_root>` (`provenance` lines) |
 | An arm read over another arm's episode set (the control on the 1,000 shared episodes) | `run_report <root> --episodes-of <arm_root>` |
 | Full-split cost: median prompt tokens and requests per episode over the episodes with a token record, summed worker hours | `run_report <root>` (`cost per episode`, `cost totals`) |
 | Paired Examiner contrast: 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI on the delta | `ab_report <full_root> <no_examiner_root>` |
