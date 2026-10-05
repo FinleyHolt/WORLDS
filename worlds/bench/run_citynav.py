@@ -178,7 +178,7 @@ class RunConfig:
     # ``SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP``.
     agent_max_tool_turns_per_stop: int = 6
     # Runtime examiner LLM calls in flight per tour stop. Forwarded as
-    # ``SEARCH_VERIFIER_MAX_CONCURRENT`` when the YAML sets it; shell / .env
+    # ``SEARCH_EXAMINER_MAX_CONCURRENT`` when the YAML sets it; shell / .env
     # overrides win. Unset, the loop's own default applies
     # (``SearchLoopConfig.runtime_examiner_max_concurrent``), mirrored here.
     runtime_examiner_max_concurrent: int = 3
@@ -188,7 +188,7 @@ class RunConfig:
     # End-of-tour judge: max ``request_second_pass`` returns
     # tolerated before the next call uses the forced-commit tool
     # surface (``submit_final_target`` only). Forwarded as
-    # ``SEARCH_ADJUDICATOR_MAX_EXTENSIONS``.
+    # ``SEARCH_JUDGE_MAX_EXTENSIONS``.
     judge_max_extensions: int = 2
     # Landing altitude used by the ``descend_to_land`` trajectory
     # synthesis variant (below).
@@ -218,12 +218,11 @@ class RunConfig:
 
 
 # The two budgets a call site reads: the Reasoner's transcript
-# (``stage2_3_budget``) and the grader's, which the Examiner's calls run under
-# (``grader_budget``).
+# (``stage2_3_budget``) and the Examiner's (``examiner_budget``).
 _COMPACT_YAML_TO_ENV: dict[str, str] = {
     "enable": "SEARCH_COMPACT_ENABLE",
     "stage2_3_budget": "SEARCH_COMPACT_STAGE2_3_BUDGET",
-    "grader_budget": "SEARCH_COMPACT_GRADER_BUDGET",
+    "examiner_budget": "SEARCH_COMPACT_EXAMINER_BUDGET",
     "tokenizer_name": "SEARCH_COMPACT_TOKENIZER_NAME",
 }
 
@@ -242,9 +241,9 @@ _ENSEMBLE_YAML_TO_ENV: dict[str, str] = {
 _SCALAR_YAML_TO_ENV: dict[str, str] = {
     "examiner_enabled": "SEARCH_EXAMINER",
     "examiner_timeout_s": "SEARCH_EXAMINER_TIMEOUT_S",
-    "judge_max_extensions": "SEARCH_ADJUDICATOR_MAX_EXTENSIONS",
+    "judge_max_extensions": "SEARCH_JUDGE_MAX_EXTENSIONS",
     "agent_max_tool_turns_per_stop": "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
-    "runtime_examiner_max_concurrent": "SEARCH_VERIFIER_MAX_CONCURRENT",
+    "runtime_examiner_max_concurrent": "SEARCH_EXAMINER_MAX_CONCURRENT",
     "rows_northward": "SEARCH_ROWS_NORTHWARD",
     "reasoning_effort": "SEARCH_SAMPLING_REASONING_EFFORT",
 }

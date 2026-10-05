@@ -6,7 +6,7 @@ asked to be or not, and no environment variable turns it off. The one
 un-recorded case, a bare transport with no workdir, says so once.
 
 These tests drive ``_chat_completions_raw`` itself against a mocked
-endpoint, so what they pin is the call every reasoner, grader, judge and
+endpoint, so what they pin is the call every reasoner, examiner, judge and
 compactor request goes through, not a helper beside it.
 """
 
@@ -98,7 +98,7 @@ def test_no_environment_variable_switches_recording_off(monkeypatch, tmp_path):
 def test_a_call_under_a_workdir_leaves_its_request_and_response(
     monkeypatch, tmp_path
 ):
-    """One call, the grader's shape: a vision part, a subagent tag. The
+    """One call, the examiner's shape: a vision part, a subagent tag. The
     wire body keeps the image and drops the tags; the transcript keeps the
     tags and drops the image to a sha ref; the response record carries the
     choice the caller was handed."""
@@ -113,7 +113,7 @@ def test_a_call_under_a_workdir_leaves_its_request_and_response(
     ]
     resp = _call(
         model="qwen", messages=messages, temperature=0.6,
-        transport_kind="grader", transport_subagent_id="0",
+        transport_kind="examiner", transport_subagent_id="0",
     )
     assert resp.choices[0].message.content == "the tower"
 
@@ -127,7 +127,7 @@ def test_a_call_under_a_workdir_leaves_its_request_and_response(
     params, request, response = recs
     assert params["params"] == {"model": "qwen", "temperature": 0.6}
     assert request["params_sha"] == params["sha"]
-    assert request["transport"] == {"kind": "grader", "subagent_id": "0"}
+    assert request["transport"] == {"kind": "examiner", "subagent_id": "0"}
     assert request["n_prefix"] == 0 and request["n_messages"] == 2
     part = request["new_messages"][1]["content"][1]
     assert part["type"] == "image_ref"

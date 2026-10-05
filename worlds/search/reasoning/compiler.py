@@ -4,9 +4,8 @@ Each reasoner runs the three-stage Interpret-Ground-Ask loop
 independently. There is no LLM critic in the loop: Stage 1 is a one-shot
 structured-output call, Stage 2 iterates read-only tools until the
 reasoner signals done, and deterministic validators police every
-structured commit. A single grader
-agent scores the finished plans, and the examiner reuses that same grader
-agent to score per-leaf observations.
+structured commit. A deterministic broken filter keeps the finished plans
+whose observations reach a grounded question.
 
 When the constructor is given a ``workdir`` (or ``SEARCH_COMPILE_WORKDIR``
 is set in the environment), the compiler streams the per-turn runner IPC
@@ -22,7 +21,7 @@ Pipeline:
     (operator instruction + tile summary + abstract catalogue) and
     emits a rough plan + a list of visual classes for SAM to segment
     in one structured-output call. There is no critic: a deterministic
-    gate validates each commit and a single grader agent scores the
+    gate validates each commit and the broken filter partitions the
     finished plans downstream.
 
   Stage 1.5 (cross-reasoner concept union, string-dedup only)
@@ -708,7 +707,7 @@ class WorldsCompiler:
         def _is_alive_finalized(result: dict) -> bool:
             # Short-m@k validity: ``keep_m`` retained reasoners must
             # produce real tour observations, not just structurally-valid
-            # dicts. Mirrors ``_phase_grade``'s lazy-imported broken filter.
+            # dicts. Mirrors ``_phase_broken_filter``.
             if not result or result.get("dropped") or result.get("error"):
                 return False
             from worlds.search.reasoning.receipt_to_plan import (
@@ -720,7 +719,7 @@ class WorldsCompiler:
 
             try:
                 plans = plans_from_tour_plans(finalized=[result])
-            except Exception:  # noqa: BLE001 - never block the race on grader churn
+            except Exception:  # noqa: BLE001 - never block the race on a malformed plan
                 return False
             if not plans:
                 return False
@@ -748,7 +747,7 @@ class WorldsCompiler:
                 deadline_s=self.stage123_deadline_s,
             )
         # Preserve original parseable order so downstream HID-indexed lookups
-        # (timing arrays, grader) don't shift.
+        # (timing arrays, the broken filter) don't shift.
         ordered = [results_by_idx[i] for i in range(n_launch)]
         # Race summary keyed by parseable index; rewrite under reasoner_id
         # so downstream consumers don't need to know about the indirection.
@@ -1252,14 +1251,14 @@ class WorldsCompiler:
         finalized.sort(key=lambda x: x["reasoner_id"])
 
         # ---- Phase: Broken filter (deterministic) ----
-        grade_t0 = time.monotonic()
-        grader_out = self._phase_grade(finalized=finalized)
-        grade_ms = (time.monotonic() - grade_t0) * 1000
-        timing_detail["grade"] = {"wall_ms": round(grade_ms, 1)}
+        filter_t0 = time.monotonic()
+        partition = self._phase_broken_filter(finalized=finalized)
+        filter_ms = (time.monotonic() - filter_t0) * 1000
+        timing_detail["broken_filter"] = {"wall_ms": round(filter_ms, 1)}
 
-        alive_rids = [int(h) for h in (grader_out.get("alive_rids") or [])]
+        alive_rids = [int(h) for h in (partition.get("alive_rids") or [])]
         broken_rids_set: set[int] = {
-            int(h) for h in (grader_out.get("broken_rids") or [])
+            int(h) for h in (partition.get("broken_rids") or [])
         }
         # Short-m@k culls land in broken_rids_set (their cancelled record
         # carries no observations), but they are a deliberate cancellation,
@@ -1336,7 +1335,7 @@ class WorldsCompiler:
                 "parse_phase": round(parse_phase_ms, 1),
                 "sam_phase": round(sam_phase_ms, 1),
                 "resolve_phase": round(resolve_phase_ms, 1),
-                "broken_filter": round(grade_ms, 1),
+                "broken_filter": round(filter_ms, 1),
                 "total": round(elapsed * 1000, 1),
             },
             "timing_detail": dict(timing_detail),
@@ -1598,7 +1597,7 @@ class WorldsCompiler:
 
         return union_result
 
-    def _phase_grade(self, *, finalized: list[dict]) -> dict:
+    def _phase_broken_filter(self, *, finalized: list[dict]) -> dict:
         """Deterministic alive/broken partition over the finalized reasoners.
 
         A reasoner is broken iff it has zero ``tour_plan_observations``

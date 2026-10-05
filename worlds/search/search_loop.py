@@ -181,7 +181,7 @@ class SearchLoopConfig:
                 "SEARCH_PAINT_MIN_ALPHA", base.paint_min_alpha, float
             ),
             judge_max_extensions=_env_override(
-                "SEARCH_ADJUDICATOR_MAX_EXTENSIONS",
+                "SEARCH_JUDGE_MAX_EXTENSIONS",
                 base.judge_max_extensions,
                 int,
             ),
@@ -191,7 +191,7 @@ class SearchLoopConfig:
                 int,
             ),
             runtime_examiner_max_concurrent=_env_override(
-                "SEARCH_VERIFIER_MAX_CONCURRENT",
+                "SEARCH_EXAMINER_MAX_CONCURRENT",
                 base.runtime_examiner_max_concurrent,
                 int,
             ),
@@ -2382,7 +2382,7 @@ class SearchLoop:
                     )
 
                 # Capture persistent reasoners + per-reasoner
-                # plans + grader weights for the per-stop rounds. Reset
+                # plans for the per-stop rounds. Reset
                 # the per-stop bookkeeping (status, history, queue) at
                 # every compile commit so a new compile turn restarts
                 # the conversation lineup.
@@ -3604,7 +3604,7 @@ class SearchLoop:
 
         Mirrors the per-reasoner context the Stage-2 reasoner used: the
         prebake graph + runtime graph (shared mutable reference), the
-        per-episode ``_scout_tool_cache`` (shared with the grader so
+        per-episode ``_scout_tool_cache`` (shared with the reasoners so
         examiner queries land on cache-hit), and the tile metadata for
         spatial filters. ``grid_shape`` is unused by the tool surface
         the examiner touches (``search_features`` /

@@ -44,7 +44,7 @@ class CallCancelled(Exception):
 # Caller-supplied attribution tags. They never go on the wire: the transport
 # pops them off the request kwargs and mirrors them into the flight log,
 # where they key each transcript thread (a reasoner by its index, the
-# grader, the judge, the compactor).
+# examiner, the judge, the compactor).
 _TRANSPORT_META_KEYS = (
     "transport_kind",
     "transport_subagent_id",
@@ -379,7 +379,7 @@ def _shutdown(sock: socket.socket) -> None:
 
 
 def reasoner_timeout_s() -> float:
-    """Per-call transport timeout of the Reasoner and grader agents, from
+    """Per-call transport timeout of the Reasoner and Examiner agents, from
     ``SEARCH_REASONER_TIMEOUT_S``.
 
     Unset or blank takes the default. A slower serve needs more: an effort

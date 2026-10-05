@@ -1,8 +1,8 @@
 """Autocompact for the parse-first reasoning engine.
 
-When the assembled prompt for any LLM call site (reasoner, critic, grader,
-concept-union, subagents, examiner) would exceed the call site's
-token budget, ``compact_transcript`` returns a shortened message list whose
+When the assembled prompt for an LLM call site (the Reasoner's or the
+Examiner's) would exceed the call site's token budget,
+``compact_transcript`` returns a shortened message list whose
 token count fits the budget: one LLM-summary call against the same reasoning
 endpoint over the middle of the transcript, assembling ``[head, summary,
 tail]``.
@@ -73,7 +73,7 @@ Environment overrides (read at call time):
 Per-role budget env vars (``budget_for``):
 
   ``SEARCH_COMPACT_STAGE2_3_BUDGET``     the Reasoner's transcript
-  ``SEARCH_COMPACT_GRADER_BUDGET``       the grader's, which the Examiner runs
+  ``SEARCH_COMPACT_EXAMINER_BUDGET``     the Examiner's
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ log = logging.getLogger(__name__)
 
 # Default minimum messages required before compaction is even attempted.
 # Below this, identity passthrough is unconditional. Avoids tokenizer load
-# on the small grader-6a / stage-1 first-call paths.
+# on the small first-call paths.
 _CHEAP_GATE_MSG_COUNT = 4
 
 
@@ -796,17 +796,16 @@ def _enabled() -> bool:
 
 # Per-role default budgets and matching env-var overrides. A call site
 # passes its role to ``budget_for`` and gets an int: the Reasoner's
-# transcript compacts at "stage2_3", the grader's (and so the Examiner's,
-# which runs on the grader agent) at "grader".
+# transcript compacts at "stage2_3", the Examiner's at "examiner".
 
 _DEFAULT_BUDGETS: dict[str, int] = {
     "stage2_3": 38000,
-    "grader": 38000,
+    "examiner": 38000,
 }
 
 _BUDGET_ENV_VARS: dict[str, str] = {
     "stage2_3": "SEARCH_COMPACT_STAGE2_3_BUDGET",
-    "grader": "SEARCH_COMPACT_GRADER_BUDGET",
+    "examiner": "SEARCH_COMPACT_EXAMINER_BUDGET",
 }
 
 

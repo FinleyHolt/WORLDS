@@ -287,7 +287,7 @@ def _rationale_is_vacuous(rationale: object) -> bool:
     return compact in {"na", "n/a", "none", "null", "tbd", "todo"}
 
 
-_ADJUDICATOR_SYSTEM_PROMPT = """\
+_JUDGE_SYSTEM_PROMPT = """\
 You are the end-of-tour judge. The drone has finished a tour of
 every candidate the parser proposed. Every alive reasoner fired a
 record_evidence at each tour stop, committing a ranked candidate list
@@ -603,8 +603,8 @@ def build_judge_user_message(
 # judge's own thinking span + structured-JSON output, plus a
 # render-vs-tokenizer slack margin. The bound below keeps the rendered
 # prompt under (max_model_len - reserve - margin).
-_ADJUDICATOR_OUTPUT_RESERVE = 8192
-_ADJUDICATOR_PROMPT_MARGIN = 1024
+_JUDGE_OUTPUT_RESERVE = 8192
+_JUDGE_PROMPT_MARGIN = 1024
 
 
 def _bound_blocks_for_budget(
@@ -636,13 +636,13 @@ def _bound_blocks_for_budget(
 
     cap = (
         _resolve_max_model_len(None)
-        - _ADJUDICATOR_OUTPUT_RESERVE
-        - _ADJUDICATOR_PROMPT_MARGIN
+        - _JUDGE_OUTPUT_RESERVE
+        - _JUDGE_PROMPT_MARGIN
     )
 
     def _tokens(b: JudgeBlocks) -> int | None:
         messages = [
-            {"role": "system", "content": _ADJUDICATOR_SYSTEM_PROMPT},
+            {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
             {
                 "role": "user",
                 "content": build_judge_user_message(
@@ -754,7 +754,7 @@ def run_judge(
         max_extensions=max_extensions,
     )
     messages = [
-        {"role": "system", "content": _ADJUDICATOR_SYSTEM_PROMPT},
+        {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
         {"role": "user", "content": user_message},
     ]
     if forced_target_enum is not None:

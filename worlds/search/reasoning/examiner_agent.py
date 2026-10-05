@@ -13,9 +13,8 @@ call:
      one world-state graph the Stage-2 reasoner used (``search_features``,
      ``get_feature_context``; runtime detections are part of that
      provenance-tagged surface). The per-episode ``tool_result_cache``
-     is shared with the reasoner and the cross-grader, so almost every
-     lookup lands on cache-hit; the examiner rarely fires more than
-     1-3 tool turns.
+     is shared with the reasoner, so almost every lookup lands on
+     cache-hit; the examiner rarely fires more than 1-3 tool turns.
   2. **Cross-stop memory.** :class:`ExaminerMemory` carries predicate
      confirmations / refutations from prior stops along the same tour.
      Stop N+2 sees "predicate P was confirmed at stop N-2 against
@@ -28,6 +27,10 @@ per-call tail (candidate fid, ROI, SAM attribute votes, predicates)
 lands at the bottom. The same APC cache-hit invariant the scout pool
 relies on transfers unchanged.
 
+Each call runs on an :class:`ExaminerAgent`: a fresh message history
+under the examiner's system prompt, driven through a tool loop and then
+one structured verdict.
+
 The examiner never commits a target. Each verdict folds into
 :class:`ExaminerMemory`'s per-candidate predicate cache; the
 end-of-tour judge (``SearchLoop.judge_tour_end``) reads
@@ -38,14 +41,19 @@ to pick the operator's target.
 from __future__ import annotations
 
 import dataclasses
+import json
 import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Any
 
+from worlds.llm.http import CallCancelled, _chat_completions_raw, reasoner_timeout_s
+from worlds.llm.sampling import thinking_sampling_kwargs
+from worlds.llm.structured_json import parse_structured_json
 from worlds.search._stage import stage as net_meter_stage
+from worlds.search.llm.compactor import budget_for, compact_transcript
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
-from worlds.search.reasoning.grader_agent import GraderAgent
+from worlds.search.reasoning.reasoner_agent import _recover_tool_calls_from_text
 from worlds.search.reasoning.stage_prompts import DONE_GRADING_TOOL
 from worlds.search.reasoning.repair import (
     RepairFinding,
@@ -56,7 +64,7 @@ from worlds.search.reasoning.repair import (
 log = logging.getLogger(__name__)
 
 
-_VERIFIER_SYSTEM_PROMPT = """\
+_EXAMINER_SYSTEM_PROMPT = """\
 You are the runtime examiner for the tour-based reasoning engine. The
 drone has arrived at a tour stop. Given the candidate under inspection,
 the operator's required + expected predicates, the per-frame SAM
@@ -118,7 +126,7 @@ confidence down.
 """
 
 
-_VL_VERIFIER_SYSTEM_PROMPT = """\
+_VL_EXAMINER_SYSTEM_PROMPT = """\
 You are the runtime examiner for the tour-based reasoning engine. The
 drone has arrived at a tour stop. You see one or more marked views of
 the candidate's ground: a nadir crop in which every segmented object
@@ -190,7 +198,7 @@ replace the graph tools when the predicate names absolute geometry.
 """
 
 
-_VERIFIER_VERDICT_SCHEMA: dict[str, Any] = {
+_EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
     "required": [
@@ -258,38 +266,294 @@ _VERIFIER_VERDICT_SCHEMA: dict[str, Any] = {
 # Cap on tool turns before the examiner is forced to commit (defensive
 # fence against pathological loops). Per-episode cache means typical
 # stops finish in 1-3 turns; 16 leaves plenty of headroom.
-MAX_VERIFIER_TOOL_TURNS: int = 16
-MAX_VERIFIER_EMPTY_RESPONSES: int = 3
+MAX_EXAMINER_TOOL_TURNS: int = 16
+MAX_EXAMINER_EMPTY_RESPONSES: int = 3
 
 
 # Examiner protocol-miss policies. Used by both ``score_one_candidate``
 # (text path) and ``score_one_candidate_vlm`` (vision path); the ``site``
 # differentiates the two.
-_VERIFIER_EMPTY_POLICY = RepairPolicy(
+_EXAMINER_EMPTY_POLICY = RepairPolicy(
     site="examiner_empty",
     max_attempts=1,
     template="empty-turn",
 )
-_VERIFIER_INVALID_TOOL_POLICY = RepairPolicy(
+_EXAMINER_INVALID_TOOL_POLICY = RepairPolicy(
     site="examiner_invalid_tool",
     max_attempts=1,
     template="protocol-shape",
 )
-_VERIFIER_VLM_EMPTY_POLICY = RepairPolicy(
+_EXAMINER_VLM_EMPTY_POLICY = RepairPolicy(
     site="examiner_vlm_empty",
     max_attempts=1,
     template="empty-turn",
 )
-_VERIFIER_VLM_INVALID_TOOL_POLICY = RepairPolicy(
+_EXAMINER_VLM_INVALID_TOOL_POLICY = RepairPolicy(
     site="examiner_vlm_invalid_tool",
     max_attempts=1,
     template="protocol-shape",
 )
 
 
+@dataclass
+class ExaminerAgent:
+    """The Examiner's LLM call: a fresh message history per candidate,
+    driven through two step modes the scoring loop owns.
+
+      - ``step_tools(tools)``: one tool-using turn against the graph tool
+        surface plus the terminal ``done_grading``; the loop dispatches
+        the results and calls ``step_tools`` again until ``done_grading``
+        fires.
+      - ``step_structured(schema)``: one structured reply against the
+        verdict schema, after the tool loop ends.
+
+    ``transport_kind="examiner"`` is set on every request so the flight
+    log attributes Examiner calls apart from the Reasoner's.
+    """
+
+    vllm_url: str
+    model: str
+    system_prompt: str
+    api_key: str = "EMPTY"
+    timeout: float = field(default_factory=reasoner_timeout_s)
+    seed: int | None = None
+    reasoner_index: int | None = None
+    messages: list[dict] = field(default_factory=list)
+    #: Setting it aborts the call out and refuses the next.
+    cancel_event: threading.Event | None = None
+
+    def __post_init__(self) -> None:
+        if not self.messages:
+            self.messages.append({"role": "system", "content": self.system_prompt})
+
+    def _watch(self, kwargs: dict[str, Any], site: str) -> None:
+        """Hand the call the cancel event, or refuse it when already set."""
+        if self.cancel_event is None:
+            return
+        if self.cancel_event.is_set():
+            raise CallCancelled(f"{site}: cancel_event set before dispatch")
+        kwargs["cancel_event"] = self.cancel_event
+
+    # ------------------------------------------------------------------
+    # Message-history helpers
+    # ------------------------------------------------------------------
+
+    def append_user(self, content: str) -> None:
+        """Append the candidate's bundle (or any user-role turn)."""
+        self.messages.append({"role": "user", "content": content})
+
+    def append_repair(self, message: str) -> None:
+        """Same shape as Reasoner.append_repair: signal a protocol miss."""
+        body = f"[Repair] {message.strip()}"
+        self.append_user(body)
+
+    # ------------------------------------------------------------------
+    # Step modes
+    # ------------------------------------------------------------------
+
+    def step_structured(
+        self, schema: dict, *, schema_name: str = "examiner_verdict"
+    ) -> dict:
+        """One-shot structured-output reply against ``schema``.
+
+        Mirrors ``Reasoner.step_structured`` byte-for-byte; only the
+        ``transport_kind`` tag differs so the flight log can attribute
+        Examiner calls.
+        """
+        kwargs: dict[str, Any] = {
+            "timeout": self.timeout,
+            "model": self.model,
+            "messages": self.messages,
+            **thinking_sampling_kwargs(temperature=1.0),
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "schema": schema,
+                    "strict": True,
+                },
+            },
+            "transport_kind": "examiner",
+        }
+        if self.seed is not None:
+            kwargs["seed"] = self.seed
+        sub_id = (
+            str(self.reasoner_index) if self.reasoner_index is not None else None
+        )
+        if sub_id is not None:
+            kwargs["transport_subagent_id"] = sub_id
+        self._watch(kwargs, "examiner.step_structured")
+        kwargs["messages"] = compact_transcript(
+            self.messages,
+            target_input_tokens=budget_for("examiner"),
+            model=self.model,
+            vllm_url=self.vllm_url,
+            api_key=self.api_key,
+            site="examiner.step_structured",
+            transport_subagent_id=sub_id,
+            cancel_event=self.cancel_event,
+        )
+
+        resp = _chat_completions_raw(
+            self.vllm_url, self.api_key, **kwargs
+        )
+        choice = resp.choices[0]
+        text = choice.message.content or ""
+        if not text.strip():
+            raise ValueError(
+                f"examiner structured step returned empty content "
+                f"(finish_reason={choice.finish_reason})"
+            )
+        try:
+            parsed = parse_structured_json(text)
+        except json.JSONDecodeError as e:
+            raise ValueError(
+                f"examiner structured step produced non-JSON: {e}; text={text[:500]!r}"
+            ) from e
+        reasoning_text = (
+            (choice.message.reasoning or "") if choice.message.reasoning else ""
+        )
+        self.messages.append(
+            {
+                "role": "assistant",
+                "content": text,
+                "reasoning_content": reasoning_text,
+            }
+        )
+        return parsed
+
+    def step_tools(
+        self,
+        tools: list[dict],
+        *,
+        tool_choice: str | dict = "auto",
+    ) -> dict:
+        """One tool-using turn. Same return shape as ``Reasoner.step_tools``.
+
+        Returned shape:
+            {"kind": "tool_call", "tool_calls": [...], "raw_message": {...}}
+            {"kind": "text", "content": "<assistant text>"}
+        """
+        kwargs: dict[str, Any] = {
+            "timeout": self.timeout,
+            "model": self.model,
+            "messages": self.messages,
+            **thinking_sampling_kwargs(temperature=1.0),
+            "tools": tools,
+            "tool_choice": tool_choice,
+            "transport_kind": "examiner",
+        }
+        if self.seed is not None:
+            kwargs["seed"] = self.seed
+        sub_id = (
+            str(self.reasoner_index) if self.reasoner_index is not None else None
+        )
+        if sub_id is not None:
+            kwargs["transport_subagent_id"] = sub_id
+        self._watch(kwargs, "examiner.step_tools")
+        kwargs["messages"] = compact_transcript(
+            self.messages,
+            target_input_tokens=budget_for("examiner"),
+            model=self.model,
+            vllm_url=self.vllm_url,
+            api_key=self.api_key,
+            tools=tools,
+            site="examiner.step_tools",
+            transport_subagent_id=sub_id,
+            cancel_event=self.cancel_event,
+        )
+
+        resp = _chat_completions_raw(
+            self.vllm_url, self.api_key, **kwargs
+        )
+        choice = resp.choices[0]
+        msg = choice.message
+        reasoning_text = msg.reasoning or ""
+        assistant_msg: dict[str, Any] = {
+            "role": "assistant",
+            "reasoning_content": reasoning_text,
+        }
+        registered = {
+            (t.get("function") or {}).get("name", "")
+            for t in tools
+            if (t.get("function") or {}).get("name")
+        }
+        if msg.tool_calls:
+            server_calls = [
+                {
+                    "id": tc.id,
+                    "type": tc.type or "function",
+                    "function": {
+                        "name": tc.function.name,
+                        "arguments": tc.function.arguments,
+                    },
+                }
+                for tc in msg.tool_calls
+            ]
+            if all(tc["function"]["name"] in registered for tc in server_calls):
+                assistant_msg["content"] = msg.content or ""
+                assistant_msg["tool_calls"] = server_calls
+                self.messages.append(assistant_msg)
+                return {
+                    "kind": "tool_call",
+                    "tool_calls": server_calls,
+                    "raw_message": assistant_msg,
+                }
+            log.info(
+                "examiner server returned %d tool_call(s) with unregistered "
+                "names, dropping and re-parsing transcript (names=%s)",
+                len(server_calls),
+                [tc["function"]["name"][:80] for tc in server_calls],
+            )
+        text = msg.content or ""
+        recovered = _recover_tool_calls_from_text(
+            reasoning_text, tools, registered
+        ) + _recover_tool_calls_from_text(text, tools, registered)
+        if recovered:
+            assistant_msg["content"] = text
+            assistant_msg["tool_calls"] = recovered
+            self.messages.append(assistant_msg)
+            log.info(
+                "examiner recovered %d tool_call(s) from reasoning (names=%s)",
+                len(recovered),
+                [tc["function"]["name"] for tc in recovered],
+            )
+            return {
+                "kind": "tool_call",
+                "tool_calls": recovered,
+                "raw_message": assistant_msg,
+                "recovered_from_reasoning": True,
+            }
+        assistant_msg["content"] = text
+        self.messages.append(assistant_msg)
+        return {"kind": "text", "content": text}
+
+    def append_tool_result(self, tool_call_id: str, name: str, result: Any) -> None:
+        """Append a tool-result message after dispatching a tool call.
+
+        Same contract as ``Reasoner.append_tool_result`` so
+        ``_dispatch_reasoner_tool_calls`` works against either agent.
+        """
+        if isinstance(result, str):
+            content = result
+        else:
+            try:
+                content = json.dumps(result, default=str)
+            except (TypeError, ValueError):
+                content = str(result)
+        self.messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": tool_call_id,
+                "name": name,
+                "content": content,
+            }
+        )
+
+
 def _commit_examiner_repair(
     *,
-    agent: GraderAgent,
+    agent: ExaminerAgent,
     policy: RepairPolicy,
     findings: list[RepairFinding],
 ) -> None:
@@ -503,7 +767,7 @@ def _build_verdict_commit_packet(
     ``done_grading`` fires.
 
     The agent reasons inside ``<think>...</think>`` over the tool-loop
-    evidence and commits a ``_VERIFIER_VERDICT_SCHEMA``-shaped JSON
+    evidence and commits a ``_EXAMINER_VERDICT_SCHEMA``-shaped JSON
     object after ``</think>``. xgrammar enforces the schema on the
     post-``</think>`` span.
     """
@@ -576,12 +840,12 @@ def score_one_candidate(
 ) -> ExaminerVerdict:
     """Run a tool-using examiner call against the candidate.
 
-    Reuses :class:`GraderAgent`. Tool surface: ``search_features``,
+    Runs on :class:`ExaminerAgent`. Tool surface: ``search_features``,
     ``get_feature_context`` over the one provenance-tagged world-state
     graph. Terminal: ``done_grading``. After the tool loop the agent
     commits one
     thinking + structured-output call against
-    :data:`_VERIFIER_VERDICT_SCHEMA`: the model reasons inside
+    :data:`_EXAMINER_VERDICT_SCHEMA`: the model reasons inside
     ``<think>...</think>`` over the tool-loop evidence and emits the
     schema-conformant JSON after ``</think>``.
 
@@ -593,25 +857,18 @@ def score_one_candidate(
     if cancel_event is not None and cancel_event.is_set():
         return _defensive_verdict(bundle, "cancelled before send")
 
-    grader_ctx = dataclasses.replace(ctx, tool_cache_counters={"hits": 0, "misses": 0})
+    examiner_ctx = dataclasses.replace(ctx, tool_cache_counters={"hits": 0, "misses": 0})
 
-    agent = GraderAgent(
+    agent = ExaminerAgent(
         vllm_url=vllm_url,
         model=model,
+        system_prompt=_EXAMINER_SYSTEM_PROMPT,
         api_key=api_key,
         timeout=timeout,
         seed=seed,
         reasoner_index=None,
         cancel_event=cancel_event,
     )
-    # Override the grader system prompt with the examiner's prompt.
-    if agent.messages and agent.messages[0].get("role") == "system":
-        agent.messages[0] = {
-            "role": "system",
-            "content": _VERIFIER_SYSTEM_PROMPT,
-        }
-    else:
-        agent.messages.insert(0, {"role": "system", "content": _VERIFIER_SYSTEM_PROMPT})
 
     agent.append_user(_render_bundle_user_message(bundle))
 
@@ -639,12 +896,12 @@ def score_one_candidate(
                 return _defensive_verdict(
                     bundle, "cancelled mid-loop", n_tool_turns=n_tool_turns
                 )
-            if n_tool_turns >= MAX_VERIFIER_TOOL_TURNS:
+            if n_tool_turns >= MAX_EXAMINER_TOOL_TURNS:
                 log.warning(
                     "%s tool-turn cap (%d) reached before done_grading; "
                     "committing partial verdict",
                     tag,
-                    MAX_VERIFIER_TOOL_TURNS,
+                    MAX_EXAMINER_TOOL_TURNS,
                 )
                 break
             try:
@@ -662,7 +919,7 @@ def score_one_candidate(
                 _dispatch_tool_calls(
                     agent,
                     result["tool_calls"],
-                    grader_ctx,
+                    examiner_ctx,
                     extra_dispatch=extra_dispatch,
                     history=None,
                     dispatch_history=None,
@@ -678,7 +935,7 @@ def score_one_candidate(
             text = (result.get("content") or "").strip()
             if not text:
                 empty_response_count += 1
-                cap_reached = empty_response_count >= MAX_VERIFIER_EMPTY_RESPONSES
+                cap_reached = empty_response_count >= MAX_EXAMINER_EMPTY_RESPONSES
                 empty_findings = [
                     RepairFinding(
                         kind="empty_turn",
@@ -694,7 +951,7 @@ def score_one_candidate(
                 ]
                 _commit_examiner_repair(
                     agent=agent,
-                    policy=_VERIFIER_EMPTY_POLICY,
+                    policy=_EXAMINER_EMPTY_POLICY,
                     findings=empty_findings,
                 )
                 if cap_reached:
@@ -713,7 +970,7 @@ def score_one_candidate(
             ]
             _commit_examiner_repair(
                 agent=agent,
-                policy=_VERIFIER_INVALID_TOOL_POLICY,
+                policy=_EXAMINER_INVALID_TOOL_POLICY,
                 findings=invalid_findings,
             )
 
@@ -729,7 +986,7 @@ def score_one_candidate(
             )
             with net_meter_stage("examiner_verdict"):
                 parsed = agent.step_structured(
-                    _VERIFIER_VERDICT_SCHEMA,
+                    _EXAMINER_VERDICT_SCHEMA,
                     schema_name="examiner_verdict",
                 )
         except Exception as exc:  # noqa: BLE001
@@ -743,7 +1000,7 @@ def score_one_candidate(
         log.exception("%s unhandled examiner error: %s", tag, exc)
         parsed = None
 
-    tool_cache = dict(grader_ctx.tool_cache_counters or {})
+    tool_cache = dict(examiner_ctx.tool_cache_counters or {})
     if not isinstance(parsed, dict):
         verdict = _defensive_verdict(
             bundle, "verdict missing or unparseable", n_tool_turns=n_tool_turns
@@ -831,26 +1088,18 @@ def score_one_candidate_vlm(
     if cancel_event is not None and cancel_event.is_set():
         return _defensive_verdict(bundle, "cancelled before send")
 
-    grader_ctx = dataclasses.replace(ctx, tool_cache_counters={"hits": 0, "misses": 0})
+    examiner_ctx = dataclasses.replace(ctx, tool_cache_counters={"hits": 0, "misses": 0})
 
-    agent = GraderAgent(
+    agent = ExaminerAgent(
         vllm_url=vllm_url,
         model=model,
+        system_prompt=_VL_EXAMINER_SYSTEM_PROMPT,
         api_key=api_key,
         timeout=timeout,
         seed=seed,
         reasoner_index=None,
         cancel_event=cancel_event,
     )
-    if agent.messages and agent.messages[0].get("role") == "system":
-        agent.messages[0] = {
-            "role": "system",
-            "content": _VL_VERIFIER_SYSTEM_PROMPT,
-        }
-    else:
-        agent.messages.insert(
-            0, {"role": "system", "content": _VL_VERIFIER_SYSTEM_PROMPT}
-        )
 
     text_body = (
         _render_bundle_user_message(bundle)
@@ -888,12 +1137,12 @@ def score_one_candidate_vlm(
                 return _defensive_verdict(
                     bundle, "cancelled mid-loop", n_tool_turns=n_tool_turns
                 )
-            if n_tool_turns >= MAX_VERIFIER_TOOL_TURNS:
+            if n_tool_turns >= MAX_EXAMINER_TOOL_TURNS:
                 log.warning(
                     "%s tool-turn cap (%d) reached before done_grading; "
                     "committing partial verdict",
                     tag,
-                    MAX_VERIFIER_TOOL_TURNS,
+                    MAX_EXAMINER_TOOL_TURNS,
                 )
                 break
             try:
@@ -911,7 +1160,7 @@ def score_one_candidate_vlm(
                 _dispatch_tool_calls(
                     agent,
                     result["tool_calls"],
-                    grader_ctx,
+                    examiner_ctx,
                     extra_dispatch=extra_dispatch,
                     history=None,
                     dispatch_history=None,
@@ -927,7 +1176,7 @@ def score_one_candidate_vlm(
             text = (result.get("content") or "").strip()
             if not text:
                 empty_response_count += 1
-                cap_reached = empty_response_count >= MAX_VERIFIER_EMPTY_RESPONSES
+                cap_reached = empty_response_count >= MAX_EXAMINER_EMPTY_RESPONSES
                 empty_findings = [
                     RepairFinding(
                         kind="empty_turn",
@@ -943,7 +1192,7 @@ def score_one_candidate_vlm(
                 ]
                 _commit_examiner_repair(
                     agent=agent,
-                    policy=_VERIFIER_VLM_EMPTY_POLICY,
+                    policy=_EXAMINER_VLM_EMPTY_POLICY,
                     findings=empty_findings,
                 )
                 if cap_reached:
@@ -962,7 +1211,7 @@ def score_one_candidate_vlm(
             ]
             _commit_examiner_repair(
                 agent=agent,
-                policy=_VERIFIER_VLM_INVALID_TOOL_POLICY,
+                policy=_EXAMINER_VLM_INVALID_TOOL_POLICY,
                 findings=invalid_findings,
             )
 
@@ -975,7 +1224,7 @@ def score_one_candidate_vlm(
             )
             with net_meter_stage("examiner_vl_verdict"):
                 parsed = agent.step_structured(
-                    _VERIFIER_VERDICT_SCHEMA,
+                    _EXAMINER_VERDICT_SCHEMA,
                     schema_name="examiner_verdict",
                 )
         except Exception as exc:  # noqa: BLE001
@@ -989,7 +1238,7 @@ def score_one_candidate_vlm(
         log.exception("%s unhandled examiner error: %s", tag, exc)
         parsed = None
 
-    tool_cache = dict(grader_ctx.tool_cache_counters or {})
+    tool_cache = dict(examiner_ctx.tool_cache_counters or {})
     if not isinstance(parsed, dict):
         verdict = _defensive_verdict(
             bundle, "verdict missing or unparseable", n_tool_turns=n_tool_turns
@@ -1012,7 +1261,8 @@ def score_one_candidate_vlm(
 
 
 __all__ = [
-    "MAX_VERIFIER_TOOL_TURNS",
+    "MAX_EXAMINER_TOOL_TURNS",
+    "ExaminerAgent",
     "ExaminerBundle",
     "ExaminerMemory",
     "ExaminerVerdict",

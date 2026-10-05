@@ -1077,8 +1077,8 @@ STAGE2_RECEIPT_SCHEMA: dict = SUBMIT_RESOLUTION_RECEIPT_TOOL["function"]["parame
 #
 # The tour synthesizer (``reasoning.tour_synth``) consumes the
 # observations array. Each observation is one (target, questions) goal
-# with a per-observation priority in [0, 1]. The cross-grader scores the
-# whole plan; the synthesizer's deterministic resolver picks a drone
+# with a per-observation priority in [0, 1]. The broken filter keeps the
+# plan or drops it whole; the synthesizer's deterministic resolver picks a drone
 # pose + gimbal target per observation and emits one tour stop per
 # observation. Every stop is visited; the synthesizer orders them by
 # a shortest straight-line path. ``obs.priority`` ranks importance

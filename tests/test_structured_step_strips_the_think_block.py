@@ -44,7 +44,7 @@ def test_no_object_still_raises(text: str):
 
 def test_both_structured_steps_use_the_parser():
     root = Path(__file__).resolve().parents[1] / "worlds" / "search" / "reasoning"
-    for name in ("reasoner_agent.py", "grader_agent.py"):
+    for name in ("reasoner_agent.py", "examiner_agent.py"):
         src = (root / name).read_text(encoding="utf-8")
         assert "parsed = parse_structured_json(text)" in src, name
         assert "parsed = json.loads(text)" not in src, name

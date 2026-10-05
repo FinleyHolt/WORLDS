@@ -138,4 +138,4 @@ landing_altitude_m: 5.0
 compact:
   enable: true
   stage2_3_budget: 38000
-  grader_budget: 38000
+  examiner_budget: 38000

@@ -65,7 +65,7 @@ ARM_ENV_FLAGS = (
     "SEARCH_EXAMINER_TIMEOUT_S",
     "SEARCH_STAGE1_DEADLINE_S",
     "SEARCH_STAGE123_DEADLINE_S",
-    "SEARCH_ADJUDICATOR_MAX_EXTENSIONS",
+    "SEARCH_JUDGE_MAX_EXTENSIONS",
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     "SEARCH_PAINT_MIN_ALPHA",
     "SEARCH_ROWS_NORTHWARD",
@@ -146,9 +146,8 @@ _PROMPT_SOURCES = (
     "worlds/search/reasoning/reasoner_agent.py",
     "worlds/search/reasoning/reasoner_loop.py",
     "worlds/search/reasoning/repair.py",
-    # The Examiner's transport, its crop captions and mark legends, the
-    # sweep rows in the stop packet, and the Judge's neighbours block.
-    "worlds/search/reasoning/grader_agent.py",
+    # The Examiner's crop captions and mark legends, the sweep rows in the
+    # stop packet, and the Judge's neighbours block.
     "worlds/search/search_loop.py",
     "worlds/search/reasoning/cross_pollinate.py",
     "worlds/search/reasoning/candidate_aggregator.py",

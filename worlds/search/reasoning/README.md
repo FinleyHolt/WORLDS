@@ -16,14 +16,13 @@ Open first:
   ordering, per-stop pose resolution.
 - `examiner_agent.py`: the multimodal Examiner: one call per observation at
   a stop (an object and its questions), Pass / Fail / Unknown per question
-  over the stop's marked views.
+  over the stop's marked views, each on a fresh `ExaminerAgent` (its
+  message history and tool loop).
 - `judge.py`: the end-of-tour Judge, its forced-commit schemas, and the
   rank-0 consensus fallback; `SearchLoop.judge_tour_end` runs the rest of the
   ladder (`worlds/README.md` §4).
 
-Supporting modules: `grader_agent.py` is the shared LLM tool-loop transport
-(the per-Reasoner plan-quality grade; the Examiner reuses the `GraderAgent`
-class as its transport). `receipt_to_plan.py` turns a Reasoner's submitted
+Supporting modules: `receipt_to_plan.py` turns a Reasoner's submitted
 tour plan into a `ReasonerPlan`, and `repair.py` sends a [Repair] turn for a
 reply that misses the wire protocol. `concept_union.py` unions the Reasoners'
 SAM concepts; `cross_pollinate.py` reuses evidence across Reasoners without a

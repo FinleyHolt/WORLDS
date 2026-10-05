@@ -16,9 +16,8 @@ this module exposes two entry points:
     final render spec, the receipt, and the full transcript.
 
 There is no LLM critic. Stage 1 is one structured-output call. Stage
-2 iterates tools until ``done_querying`` (the grader weighs silly
-query traces), then emits the tour plan as a schema-enforced JSON
-reply.
+2 iterates tools until ``done_querying``, then emits the tour plan as a
+schema-enforced JSON reply.
 
 The compiler-side glue:
 
@@ -1197,7 +1196,7 @@ class ReasonerDropped(Exception):
 
     ``reason`` is a structured short string
     (``<failure_kind>:<detail>``) recorded into the run log and
-    surfaced into the failed-reasoner dict so the grader and
+    surfaced into the failed-reasoner dict so the broken filter and
     fusion code can account for the missing slot.
     """
 
@@ -1322,9 +1321,9 @@ def _call_key(name: str, args: dict) -> str:
 class _DispatchTarget(Protocol):
     """Duck-typed interface the dispatcher reads off an agent.
 
-    Both ``Reasoner`` and ``GraderAgent`` satisfy this. Declaring it
+    Both ``Reasoner`` and ``ExaminerAgent`` satisfy this. Declaring it
     as a Protocol keeps the dispatcher agent-agnostic without forcing
-    a class hierarchy or a forward-reference into the grader module.
+    a class hierarchy or a forward-reference into the examiner module.
     """
 
     def append_tool_result(
@@ -2003,7 +2002,7 @@ def run_stages_2_3(
             # The tour-plan payload subsumes the receipt. Carry the
             # receipt-shaped slice (resolved + unresolved bindings +
             # open_questions) so the downstream collapsers, prebake-snap,
-            # candidate scorer, and grader continue to read the same shape
+            # and candidate scorer continue to read the same shape
             # they have always read. The observations array lives alongside
             # under ``tour_plan_payload["observations"]`` and is handed to
             # the tour synthesizer at finalize time.
@@ -2198,10 +2197,10 @@ def run_stages_2_3(
         }
 
 
-# Neutral alias for callers that aren't the Stage-2 reasoner (e.g. the
-# Stage-6a grader). The dispatcher only reads ``append_tool_result`` /
+# Neutral alias for callers that aren't the Stage-2 reasoner (the
+# Examiner). The dispatcher only reads ``append_tool_result`` /
 # ``append_repair`` from its first argument, both of which live on
-# ``GraderAgent`` as well as ``Reasoner``; nothing in the function
+# ``ExaminerAgent`` as well as ``Reasoner``; nothing in the function
 # body is reasoner-specific. Reusing the same body keeps intra-batch
 # dedup, the ``did_you_mean`` repair hint, and cross-turn caching in
 # lock-step across agents.

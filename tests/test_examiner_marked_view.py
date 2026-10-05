@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
-from worlds.search.reasoning.examiner_agent import _VERIFIER_VERDICT_SCHEMA, _clean_fid
+from worlds.search.reasoning.examiner_agent import _EXAMINER_VERDICT_SCHEMA, _clean_fid
 from worlds.search.reasoning.stage_prompts import _render_observation_verdict_block
 from worlds.search.search_loop import SearchLoop, StopPerception
 from worlds.util.mask_region import MaskRegion
@@ -105,8 +105,8 @@ def test_examiner_named_fid_leads_the_judges_candidates():
 
 
 def test_verdict_schema_requires_the_named_mark():
-    assert "satisfying_fid" in _VERIFIER_VERDICT_SCHEMA["required"]
-    assert _VERIFIER_VERDICT_SCHEMA["properties"]["satisfying_fid"]["type"] == ["string", "null"]
+    assert "satisfying_fid" in _EXAMINER_VERDICT_SCHEMA["required"]
+    assert _EXAMINER_VERDICT_SCHEMA["properties"]["satisfying_fid"]["type"] == ["string", "null"]
     assert _clean_fid("null") is None and _clean_fid("") is None and _clean_fid(" detected_4 ") == "detected_4"
 
 

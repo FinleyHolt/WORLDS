@@ -89,8 +89,8 @@ Only the identifiers you meet in filenames or code, mapped to the paper term.
 | Code identifier | Paper term |
 | --- | --- |
 | `worlds/search/search_loop.py::SearchLoop` | the per-episode tour sweep loop |
-| `grader_agent.py::GraderAgent` | reused as the Examiner's LLM tool-loop transport (see note) |
-| `_phase_grade` in `compiler.py` (`plan_quality` in `grader_agent.py`) | pre-flight plan-quality grade (5-level ordinal), distinct from the Examiner |
+| `examiner_agent.py::ExaminerAgent` | the Examiner's per-call message history and tool loop |
+| `_phase_broken_filter` in `compiler.py` | the deterministic filter that keeps the plans whose observations reach a grounded question (`tour_synth.is_reasoner_plan_broken`) |
 | `compactor.py` | transcript compaction to the call site's token budget: one LLM-summary call over the middle of the transcript, and a deterministic shed-and-re-estimate ladder when the summary comes back empty |
 | `n_launch` / `SEARCH_N_LAUNCH` | L, the Reasoners launched |
 | `stage2_keep_m` | M, the first valid plans retained (the control launches 5 and keeps 3) |
@@ -98,11 +98,6 @@ Only the identifiers you meet in filenames or code, mapped to the paper term.
 | `receipt` (Stage-2b commit) | grounded hypothesis binding referents to graph nodes |
 | `_compliant_parallel_sweep` | the benchmark path: parallel sweep for compute, then discrete-action replay |
 | `detected_<N>` node (`provenance="detected"`) | a runtime node, created by SAM detection |
-| `_VERIFIER_*` / `*ADJUDICATOR*` names | internal role names for Examiner / Judge (see §5) |
-
-The Examiner and the plan-quality Grader are distinct components that share one
-class: `examiner_agent.py` borrows `GraderAgent` only as an LLM tool-loop
-transport, with its system prompt overridden.
 
 ---
 
@@ -210,13 +205,11 @@ obvious from the yaml key or does something non-local:
 | `ensemble.n_reasoners` | `REASONER_COUNT` | the launch count when `n_launch` is unset |
 | `agent_max_tool_turns_per_stop` | `SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP` | per-stop Reasoner tool-turn cap |
 | `compact.stage2_3_budget` | `SEARCH_COMPACT_STAGE2_3_BUDGET` | the input-token budget the Reasoner's transcript compacts at |
-| `compact.grader_budget` | `SEARCH_COMPACT_GRADER_BUDGET` | the budget the plan-quality grade and the Examiner compact at (both run on `GraderAgent`) |
+| `compact.examiner_budget` | `SEARCH_COMPACT_EXAMINER_BUDGET` | the input-token budget the Examiner's calls compact at |
 | `examiner_enabled` | `SEARCH_EXAMINER` | the Examiner ablation (`configs/abl/no_examiner.yaml`) |
-| `runtime_examiner_max_concurrent` | `SEARCH_VERIFIER_MAX_CONCURRENT` | name skew: `examiner` → `VERIFIER` |
-| `judge_max_extensions` | `SEARCH_ADJUDICATOR_MAX_EXTENSIONS` | name skew: `judge` → `ADJUDICATOR` |
+| `runtime_examiner_max_concurrent` | `SEARCH_EXAMINER_MAX_CONCURRENT` | Examiner calls in flight per stop |
+| `judge_max_extensions` | `SEARCH_JUDGE_MAX_EXTENSIONS` | the Judge's second passes before it must commit |
 
-The `examiner`→`VERIFIER` / `judge`→`ADJUDICATOR` skews are wiring facts: the
-yaml uses the paper-facing name, the env var the code's internal role name.
 `reasoning_effort` (0.99 in every paper config) is exported as
 `SEARCH_SAMPLING_REASONING_EFFORT`, which a shell setting overrides (the
 paper's Fig. 3d sweep). Every reasoning call sends it; a call with no effort

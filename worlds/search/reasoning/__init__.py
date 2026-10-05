@@ -4,8 +4,8 @@ K parallel Reasoners each run the Interpret-Ground-Ask loop over the
 current tile, deterministic validators police every structured interface
 they commit, and the multimodal Examiner (``examiner_agent.py``) inspects
 the imagery behind each candidate and returns a per-(object, predicate)
-Pass/Fail/Unknown verdict. A Grader (``grader_agent.py``) assigns each
-reasoner's plan a 5-level ordinal quality, a Judge commits the final
-target, tour synthesis turns the accepted plan into a waypoint tour, and a
-Compactor distils the turn's evidence for the next turn.
+Pass/Fail/Unknown verdict. A deterministic broken filter keeps the plans
+whose observations reach a grounded question, tour synthesis turns the kept
+plans into one sensing tour, a Judge commits the final target, and a
+Compactor shortens a transcript that outgrows its call's budget.
 """
