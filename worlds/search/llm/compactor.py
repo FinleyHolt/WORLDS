@@ -70,15 +70,10 @@ Environment overrides (read at call time):
                                          alias's model card,
                                          ``worlds.llm.tokenizer``)
 
-Per-stage budget env vars (consumed by callers, not this module):
+Per-role budget env vars (``budget_for``):
 
-  ``SEARCH_COMPACT_STAGE1_BUDGET``
-  ``SEARCH_COMPACT_STAGE2_3_BUDGET``
-  ``SEARCH_COMPACT_CRITIC_BUDGET``
-  ``SEARCH_COMPACT_GRADER_BUDGET``
-  ``SEARCH_COMPACT_CONCEPT_UNION_BUDGET``
-  ``SEARCH_COMPACT_SUBAGENT_BUDGET``
-  ``SEARCH_COMPACT_VERIFIER_BUDGET``
+  ``SEARCH_COMPACT_STAGE2_3_BUDGET``     the Reasoner's transcript
+  ``SEARCH_COMPACT_GRADER_BUDGET``       the grader's, which the Examiner runs
 """
 
 from __future__ import annotations
@@ -799,29 +794,19 @@ def _enabled() -> bool:
     return raw not in ("0", "false", "no", "off")
 
 
-# Per-role default budgets and matching env-var overrides. Callers pass a
-# role string (e.g. "stage2_3") to ``budget_for`` and get an int. The
-# launcher / compiler can either set the env vars or call ``budget_for``
-# directly when assembling kwargs for the agents.
+# Per-role default budgets and matching env-var overrides. A call site
+# passes its role to ``budget_for`` and gets an int: the Reasoner's
+# transcript compacts at "stage2_3", the grader's (and so the Examiner's,
+# which runs on the grader agent) at "grader".
 
 _DEFAULT_BUDGETS: dict[str, int] = {
-    "stage1": 8000,
     "stage2_3": 38000,
-    "critic": 38000,
     "grader": 38000,
-    "concept_union": 20000,
-    "subagent": 20000,
-    "examiner": 8000,
 }
 
 _BUDGET_ENV_VARS: dict[str, str] = {
-    "stage1": "SEARCH_COMPACT_STAGE1_BUDGET",
     "stage2_3": "SEARCH_COMPACT_STAGE2_3_BUDGET",
-    "critic": "SEARCH_COMPACT_CRITIC_BUDGET",
     "grader": "SEARCH_COMPACT_GRADER_BUDGET",
-    "concept_union": "SEARCH_COMPACT_CONCEPT_UNION_BUDGET",
-    "subagent": "SEARCH_COMPACT_SUBAGENT_BUDGET",
-    "examiner": "SEARCH_COMPACT_VERIFIER_BUDGET",
 }
 
 

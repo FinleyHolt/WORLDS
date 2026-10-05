@@ -163,10 +163,5 @@ agent_max_tool_turns_per_stop: 6
 landing_altitude_m: 5.0
 compact:
   enable: true
-  stage1_budget: 8000
   stage2_3_budget: 38000
-  critic_budget: 38000
   grader_budget: 38000
-  concept_union_budget: 20000
-  subagent_budget: 20000
-  examiner_budget: 8000

@@ -252,15 +252,13 @@ class RunConfig:
     ensemble: dict = field(default_factory=dict)
 
 
+# The two budgets a call site reads: the Reasoner's transcript
+# (``stage2_3_budget``) and the grader's, which the Examiner's calls run under
+# (``grader_budget``).
 _COMPACT_YAML_TO_ENV: dict[str, str] = {
     "enable": "SEARCH_COMPACT_ENABLE",
-    "stage1_budget": "SEARCH_COMPACT_STAGE1_BUDGET",
     "stage2_3_budget": "SEARCH_COMPACT_STAGE2_3_BUDGET",
-    "critic_budget": "SEARCH_COMPACT_CRITIC_BUDGET",
     "grader_budget": "SEARCH_COMPACT_GRADER_BUDGET",
-    "concept_union_budget": "SEARCH_COMPACT_CONCEPT_UNION_BUDGET",
-    "subagent_budget": "SEARCH_COMPACT_SUBAGENT_BUDGET",
-    "examiner_budget": "SEARCH_COMPACT_VERIFIER_BUDGET",
     "tokenizer_name": "SEARCH_COMPACT_TOKENIZER_NAME",
 }
 
@@ -436,6 +434,15 @@ def _load_config(path: str | None) -> RunConfig:
                     "from an older release; remove them (this release ships "
                     "one profile, configs/citynav.yaml)."
                 )
+            # A block key no consumer reads would ride the config's sha into
+            # the manifest while changing nothing; name it instead.
+            for _block, _known in (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV)):
+                _stray = set(data.get(_block) or {}) - set(_known)
+                if _stray:
+                    raise RuntimeError(
+                        f"{p}: unknown {_block} key(s) {sorted(_stray)}; this "
+                        f"release reads {sorted(_known)}."
+                    )
             cfg = RunConfig(**data)
             _validate_required(cfg, str(p))
             _export_yaml_env(data)
