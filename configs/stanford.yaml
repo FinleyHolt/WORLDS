@@ -9,14 +9,15 @@
 # compliant_parallel, landing_altitude_m) satisfy the loader and are inert.
 #
 #   - altitude: z in the DSM datum. The pad is the Via Ortega Garage roof
-#     (786, 792) beside Roble Field, and the flights are flown at ~70 m
-#     AGL, so the band is GROUND_LEVEL + 70. The view square is
-#     2*(altitude - GROUND_LEVEL), the ground the Archer's 90 deg nadir
-#     camera sees at that height. Both numbers are the bake's, so
+#     (786, 792) beside Roble Field. altitude_m commands the twin's cruise
+#     at GROUND_LEVEL + 70, 70 m above the tile's ground datum; the field
+#     flights the paper reports flew at most 60.9 m above ground. The view
+#     square is 2*(altitude - GROUND_LEVEL), the ground the Archer's 90 deg
+#     nadir camera sees at that height. Both numbers are the bake's, so
 #     build_rgbd_ortho re-prints them whenever the tile is rebuilt and
 #     altitude_m below is re-derived from the printed GROUND_LEVEL.
-#     A different launch or a different AGL moves this number, not the
-#     method; the twin observes from where the aircraft flies.
+#     A different launch or a different height moves this number, not the
+#     method.
 #   - render_yaw: north_up, as CityNav's. The twin's crop renders north-up
 #     and a camera frame is turned by the heading before anything reads it
 #     (worlds/perception/frame_observation.py), so the model reads every

@@ -3,8 +3,9 @@
 #
 # The METHOD is the paper's: K parallel Reasoners over the Structured World
 # State, a compiled sensing tour, a per-stop Examiner, and a Judge that commits
-# a graph object. What differs from the release is the prior, the sensor, the
-# budget, and the replay -- each stamped in the run manifest.
+# a graph object, over an OSM-only prior, the hole-free ortho at native
+# resolution, a 200-action budget and a replay that flies every stop the
+# Reasoners saw -- each stamped in the run manifest.
 #
 #   - observation_backend: ortho, the hole-free 2 D ortho cropped over
 #     upstream's own view square. Orthographic, yaw-rotated,
@@ -20,12 +21,10 @@
 # (water-cookie/citynav, package gsamllavanav, Lee et al. arXiv 2406.14240,
 # MIT): the same scoring math, view-square geometry and altitude band.
 #
-#   - 200-action budget. The original CityNav budget is ~100 primitive actions
-#     (eval_max_timestep=20 x move_iteration=5, upstream gsamllavanav/parser.py).
-#     An audit measured 100 steps killing commits that would have scored
-#     mid-walk (~12% of losses had the correct answer attached; richer priors
-#     mean ~3x longer tours). 200 is the step budget GeoNav reports (arXiv
-#     2504.09587 §3); the inputs differ from GeoNav's native protocol.
+#   - 200-action budget, the step budget GeoNav reports (arXiv 2504.09587
+#     §3); the inputs differ from GeoNav's native protocol. Upstream
+#     CityNav's is ~100 primitive actions (eval_max_timestep=20 x
+#     move_iteration=5, gsamllavanav/parser.py).
 #
 #     The 100-action number is read off the same run's recorded tours and
 #     commits by benchmarks/citynav/analysis/replay_at_budget.py --budget 100.
@@ -101,7 +100,7 @@ perception: sam
 rgb_upscale_px: 2016
 # Heading the segmenter's frame is rendered at. north_up renders every
 # stop at yaw 0 so a row's orientation is the world's; heading renders
-# at the stop's own heading (the paper-era crop). The POSE keeps its
+# at the stop's own heading. The POSE keeps its
 # heading either way.
 render_yaw: north_up
 llm_model: inkling-small

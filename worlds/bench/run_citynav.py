@@ -187,8 +187,8 @@ class RunConfig:
     rgb_upscale_px: int | None = None
     # Heading the segmenter's frame is rendered at. ``north_up`` renders
     # every stop at yaw 0 so a row's orientation is the world's, not the
-    # tour's; ``heading`` renders at the stop's own heading, the paper-era
-    # crop. The POSE keeps its heading either way -- this turns the frame,
+    # tour's; ``heading`` renders at the stop's own heading. The POSE
+    # keeps its heading either way -- this turns the frame,
     # not the drone. Stamped in the run manifest.
     render_yaw: Literal["north_up", "heading"] = "north_up"
     # Kinematics for the discrete 6-action simulator that produces the
