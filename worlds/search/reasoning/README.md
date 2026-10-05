@@ -1,31 +1,38 @@
-# worlds/search/reasoning: the pre-flight reasoning engine
+# worlds/search/reasoning: the Reasoners, the tour, the Examiner, the Judge
 
-The pre-flight reasoning engine, the paper's contribution.
-`WorldsCompiler.compile` (`compiler.py`) fans out the K Reasoners, then tour
-synthesis merges the accepted plans into a sensing tour; the Examiner and Judge
-run at tour time.
+The paper's contribution. `WorldsCompiler.compile` (`compiler.py`) launches
+the Reasoners pre-flight, then tour synthesis merges the kept plans into one
+sensing tour; the Examiner and the Judge run at tour time.
 
 Open first:
 - `compiler.py`: `WorldsCompiler.compile`, the pre-flight orchestrator.
 - `reasoner_loop.py` + `reasoner_agent.py`: the Reasoner's Interpret-Ground-Ask
   loop and its per-call LLM message history.
-- `stage_prompts.py`: the frozen Stage 1 / 2 / 2b prompt surface (do not edit).
-- `tour_synth.py`: question forest → sensing tour: set-cover selection, TSP
+- `stage_prompts.py`: the Stage 1 / 2 / 2b prompt packets and schemas.
+- `race.py`: launch L Reasoners, keep the first M valid finishers in finish
+  order (`wait_first_m_under_deadline`), cancel the rest on the wire.
+- `tour_synth.py`: question forest → sensing tour: drops a plan that reaches
+  no grounded question (`is_reasoner_plan_broken`), set-cover selection, TSP
   ordering, per-stop pose resolution.
-- `examiner_agent.py`: the multimodal Examiner: per-leaf (object, predicate)
-  Pass / Fail / Unknown checks at tour time.
-- `judge.py`: the end-of-tour Judge that commits the target.
+- `examiner_agent.py`: the multimodal Examiner: one call per observation at
+  a stop (an object and its questions), Pass / Fail / Unknown per question
+  over the stop's marked views.
+- `judge.py`: the end-of-tour Judge, its forced-commit schemas, and the
+  rank-0 consensus fallback; `SearchLoop.judge_tour_end` runs the rest of the
+  ladder (`worlds/README.md` §4).
 
-Supporting modules: `grader_agent.py` is the shared LLM tool-loop transport (the
-per-Reasoner plan-quality grade; the Examiner reuses the `GraderAgent` class as
-its transport). `validators.py` / `receipt_to_plan.py` / `compiler.py` police and
-compile the question forest; `concept_union.py` unions the Reasoners' SAM
-concepts; `cross_pollinate.py` reuses evidence across Reasoners; `catalogue.py`,
-`race.py`, `workdir.py`, `errors.py`, `repair.py`, `candidate_aggregator.py` are
-the plumbing the loop calls into.
+Supporting modules: `grader_agent.py` is the shared LLM tool-loop transport
+(the per-Reasoner plan-quality grade; the Examiner reuses the `GraderAgent`
+class as its transport). `receipt_to_plan.py` turns a Reasoner's submitted
+tour plan into a `ReasonerPlan`, and `repair.py` sends a [Repair] turn for a
+reply that misses the wire protocol. `concept_union.py` unions the Reasoners'
+SAM concepts; `cross_pollinate.py` reuses evidence across Reasoners without a
+model call; `candidate_aggregator.py` renders the Judge's neighbours block;
+`catalogue.py`, `workdir.py`, and `errors.py` are the plumbing the loop calls
+into.
 
-Frozen (prompt bytes never change): `stage_prompts.py`, `examiner_agent.py`,
-`reasoner_agent.py`, `grader_agent.py`, `judge.py`, `repair.py`.
+Every module whose text reaches the model is a prompt source the run manifest
+hashes (`worlds/search/README.md`).
 
-Paper anchor: the Interpret-Ground-Ask loop, K Reasoners, the Examiner, and the
-Judge.
+Paper anchor: the Interpret-Ground-Ask loop, the parallel Reasoners, tour
+synthesis, the Examiner, and the Judge.
