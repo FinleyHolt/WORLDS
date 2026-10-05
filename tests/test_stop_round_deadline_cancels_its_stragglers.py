@@ -9,7 +9,9 @@ threads make finds the round closed and is dropped: the archive holds no
 verdict, the scores none, and the Reasoner's history and transcript read as
 if the round never ran. Here an Examiner call and a Reasoner round both block
 on their cancel event, so the test fails slowly if the deadline never sets it.
-Vacuity floor: both stragglers were in flight and saw their events set.
+A prep or a round handed its work just before the close and started just after
+finds its round closed too. Vacuity floor: both stragglers were in flight and
+saw their events set.
 """
 
 from __future__ import annotations
@@ -114,5 +116,23 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatc
     assert loop.state.reasoner_question_scores == {}
     assert loop.state.reasoner_stop_history[0] == []
     assert reasoner.messages == turns_before
-    # The next stop belongs to a fresh round.
-    assert not loop.state.stop_round_cancel.is_set()
+
+
+def test_work_started_after_its_round_closed_writes_nothing(monkeypatch):
+    """The event travels with the work, so a thread that picked a stop up
+    before the close and calls in after it is still the closed round's."""
+    calls: list[str] = []
+    monkeypatch.setattr(examiner_mod, "score_one_candidate_vlm",
+                        lambda **kw: calls.append("examiner") or ExaminerVerdict(candidate_fid="x"))
+    monkeypatch.setattr(reasoner_loop_mod, "advance_reasoner_one_round",
+                        lambda **kw: calls.append("round"))
+    loop = _loop()
+    closed = threading.Event()
+    closed.set()
+    prep = loop.advance_at_stop_prep(
+        stop_id="stop_001", pose_xy=(40.0, 50.0), alt_m=90.0, heading_deg=0.0,
+        observations=[ASKED], step_idx=1, frame_idx=1, cancel_event=closed,
+    )
+    assert loop.state._examiner_verdict_archive == [] and loop.state.cross_pollinate_records == []
+    assert loop.advance_at_stop_reasoner_for_rid(rid=0, prep_record=prep, cancel_event=closed) == (None, None)
+    assert "round" not in calls and loop.state.reasoner_stop_history.get(0, []) == []

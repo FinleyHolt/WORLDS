@@ -1032,11 +1032,12 @@ def _compliant_parallel_sweep(
         # so every reasoner sees the SAME completion sequence
         # (cross-reasoner coherent). Each per-rid Reasoner chain stays
         # strictly sequential (its persistent-transcript invariant).
-        # THE DEADLINE closes the round (``close_stop_round``): every call
-        # the round has in flight is cancelled on the wire, and a prep or
-        # Reasoner round still running writes nothing to the loop's state.
-        # The finalize and the Judge read what had landed when it fired; a
-        # result in flight then is discarded and counted in ``late_results``.
+        # THE DEADLINE closes the round: it sets the round's cancel event,
+        # which every call the round makes watches, so a call in flight is
+        # cancelled on the wire and a prep or Reasoner round still running
+        # writes nothing to the loop's state. The finalize and the Judge read
+        # what had landed when it fired; a result in flight then is discarded
+        # and counted in ``late_results``.
         phase_bc_t0 = time.perf_counter()
         if not hasattr(search_loop, "advance_at_stop_prep"):
             log.info("greedy C skipped: engine lacks advance_at_stop_prep")
@@ -1048,6 +1049,10 @@ def _compliant_parallel_sweep(
             except Exception:  # noqa: BLE001
                 alive_rids = []
 
+            # The round's cancel event, handed to every prep and Reasoner
+            # round with its work, so one that starts after the round closed
+            # finds it closed.
+            round_cancel = _threading.Event()
             ready: list[Any] = []  # StopPrep, completion order
             produced_cursors: list[int] = []
             results: dict[tuple[str, int], tuple[Any, str | None]] = {}
@@ -1080,6 +1085,7 @@ def _compliant_parallel_sweep(
                         step_idx=int(c),
                         frame_idx=frame_of_cursor[int(c)],
                         operator_intel=episode.description,
+                        cancel_event=round_cancel,
                     )
                 except Exception:  # noqa: BLE001
                     log.exception(
@@ -1140,7 +1146,7 @@ def _compliant_parallel_sweep(
                         in_flight.add((prep.stop_id, rid))
                     try:
                         reply, packet = search_loop.advance_at_stop_reasoner_for_rid(
-                            rid=rid, prep_record=prep
+                            rid=rid, prep_record=prep, cancel_event=round_cancel
                         )
                     except Exception:  # noqa: BLE001
                         log.exception(
@@ -1176,10 +1182,10 @@ def _compliant_parallel_sweep(
                         log.exception("greedy C worker raised; non-fatal")
                 # Close the round and read what landed. Waking any consumer
                 # parked on cv lets it observe the closure and exit rather
-                # than block forever. The loop's round closes under cv, so no
-                # result lands between the two closures.
+                # than block forever. The round's calls are cancelled under
+                # cv, so no result lands between the two closures.
                 with cv:
-                    search_loop.close_stop_round()
+                    round_cancel.set()
                     closed[0] = True
                     producer_done[0] = True
                     cv.notify_all()

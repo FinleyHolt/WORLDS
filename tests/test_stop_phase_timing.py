@@ -37,9 +37,6 @@ class _Loop:
     def advance_at_stop_finalize(self, **_kw) -> None:
         return None
 
-    def close_stop_round(self) -> None:
-        return None
-
     def judge_tour_end(self, **_kw):
         return None  # falls through to the post-loop forced commit
 

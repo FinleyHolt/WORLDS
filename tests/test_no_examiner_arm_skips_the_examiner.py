@@ -25,7 +25,7 @@ def _loop(examiner_enabled: bool, verdicts: list[dict]) -> tuple[SearchLoop, lis
     loop = SearchLoop.__new__(SearchLoop)
     loop._cfg = SimpleNamespace(examiner_enabled=examiner_enabled)
     loop._lock = threading.RLock()
-    loop._state = SimpleNamespace(stop_round_cancel=threading.Event(), cross_pollinate_records=[])
+    loop._state = SimpleNamespace(cross_pollinate_records=[])
     loop.verify_arrival = lambda **kw: (calls.append("examiner"), verdicts)[1]
     loop._run_cross_pollination_sweep = lambda **kw: calls.append("sweep") or 0
     loop._tool_ctx_for_examiner = lambda: None

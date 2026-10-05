@@ -33,7 +33,7 @@ class _Loop:
     def advance_at_stop_prep(self, *, stop_id, **_kw):
         return types.SimpleNamespace(stop_id=stop_id)
 
-    def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record):
+    def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record, cancel_event):
         if prep_record.stop_id == "stop_001":
             self.release.wait(5.0)
         return f"reply@{prep_record.stop_id}", None
@@ -43,9 +43,6 @@ class _Loop:
         if prep_record.stop_id == "stop_000":
             self.release.set()
             time.sleep(0.3)
-
-    def close_stop_round(self) -> None:
-        return None
 
     def judge_tour_end(self, **_kw):
         return None

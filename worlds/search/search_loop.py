@@ -459,12 +459,6 @@ class _State:
     # The per-stop rounds already hand these records to the reasoners;
     # tour-end judgment reads the same evidence from here.
     _examiner_verdict_archive: list[dict] = field(default_factory=list)
-    # The stop round in progress. Every call a stop's prep or Reasoner round
-    # makes watches this event, and every write they make to this state
-    # checks it under the lock; ``SearchLoop.close_stop_round`` sets it and
-    # installs a fresh one, so a call still out when its round closes is
-    # aborted on the wire and its late writes land nowhere.
-    stop_round_cancel: threading.Event = field(default_factory=threading.Event)
     # ----------------------------------------------------------------
     # Persistent reasoner state (per-stop conversations).
     # ----------------------------------------------------------------
@@ -926,7 +920,8 @@ class SearchLoop:
         """Lowest-rid alive reasoner's first groundable leaf referent.
 
         Walks each alive reasoner's question forest in id order and
-        returns the first leaf ``referent_fid`` the prebake-aware :meth:`world_xy_for_node` can ground. This is the
+        returns the first leaf ``referent_fid`` the prebake-aware
+        :meth:`world_xy_for_node` can ground. This is the
         pre-flight potential target every alive reasoner is guaranteed
         to carry, so it is the never-None backstop for the commit floor.
         """
@@ -3150,6 +3145,7 @@ class SearchLoop:
         parser_decomposition: str = "",
         frame_idx: int,
         candidate_attributes_by_fid: dict[str, dict[str, dict[str, int]]] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> "StopPrep":
         """Shared per-stop prep: examiner + cross-pollination + verdict
         pairing + tool context.
@@ -3162,11 +3158,14 @@ class SearchLoop:
         once per stop in deterministic tour order, never racing across
         concurrent stop threads. The returned record is immutable; the
         per-reasoner rounds read it without any further shared
-        per-stop work. The prep belongs to the stop round open when it
-        starts; when that round closes first, it writes nothing.
+        per-stop work.
+
+        ``cancel_event`` is the stop round's, the caller's to set when the
+        round closes (the sweep's deadline): every Examiner call watches it,
+        and once it is set the prep writes nothing to this state. ``None`` is
+        a round that never closes.
         """
-        with self._lock:
-            cancel_event = self.state.stop_round_cancel
+        cancel_event = cancel_event or threading.Event()
         # Step 1: examiner per observation (predicate verdicts). The
         # no-examiner arm (``configs/abl/no_examiner.yaml``) skips the
         # call: every observation pairs with an empty verdict, and the
@@ -3248,6 +3247,7 @@ class SearchLoop:
         *,
         rid: int,
         prep_record: "StopPrep",
+        cancel_event: threading.Event | None = None,
     ) -> tuple[Any | None, str | None]:
         """One persistent-reasoner round for ``rid`` against the
         immutable ``prep_record`` from :meth:`advance_at_stop_prep`.
@@ -3259,10 +3259,11 @@ class SearchLoop:
         against the SAME rid; distinct rids carry independent
         ``Reasoner`` transcripts and run concurrently.
 
-        The round belongs to the stop round open when it starts, and its
-        calls watch that round's cancel event. When the stop round closes
-        first, the round is undone: its scores are never recorded, and
-        its stop and transcript turns are taken back.
+        ``cancel_event`` is the stop round's, the caller's to set when the
+        round closes (the sweep's deadline), and every call of this round
+        watches it. When it is set first, the round is undone: its scores
+        are never recorded, and its stop and transcript turns are taken
+        back. ``None`` is a round that never closes.
         """
         from worlds.search.reasoning.stage_prompts import (
             build_stop_decision_packet,
@@ -3279,8 +3280,8 @@ class SearchLoop:
         observations_with_verdicts = prep_record.observations_with_verdicts
         ctx = prep_record.ctx
 
+        cancel_event = cancel_event or threading.Event()
         with self._lock:
-            cancel_event = self.state.stop_round_cancel
             if cancel_event.is_set():
                 return (None, None)
             reasoner = self.state.reasoners.get(rid)
@@ -3587,19 +3588,6 @@ class SearchLoop:
                 log.exception("stop_round persistence write failed for %s", stop_id)
 
         return None
-
-    def close_stop_round(self) -> None:
-        """Close the stop round in progress and open the next.
-
-        Every call the round has in flight is cancelled on the wire, and a
-        prep or a Reasoner round still running finds its round closed when
-        it comes to write: its verdicts, sweep records, scores and
-        transcript turns land nowhere. A stop started after this belongs to
-        the next round.
-        """
-        with self._lock:
-            self.state.stop_round_cancel.set()
-            self.state.stop_round_cancel = threading.Event()
 
     def _get_per_reasoner_lock(self, rid: int) -> threading.Lock:
         """Lazily create + return the non-reentrant ``threading.Lock``

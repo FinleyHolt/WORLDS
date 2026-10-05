@@ -53,14 +53,11 @@ class _Loop:
         self.preps.append(kw)
         return types.SimpleNamespace(stop_id=kw["stop_id"])
 
-    def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record):
+    def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record, cancel_event):
         self.rounds.append(prep_record.stop_id)
         return None, None
 
     def advance_at_stop_finalize(self, **_kw) -> None:
-        return None
-
-    def close_stop_round(self) -> None:
         return None
 
     def judge_tour_end(self, **_kw):
