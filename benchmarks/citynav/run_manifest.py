@@ -45,7 +45,9 @@ class ManifestIdentityError(RuntimeError):
 # Arm auditability: the load-bearing launcher pins must be readable off the
 # run itself, never inferred from side-effect artifacts. Set-only (an unset
 # flag stays absent), except the tile bake, which is RESOLVED -- a default-bake
-# run has to prove its bake, not read as "unrecorded".
+# run has to prove its bake, not read as "unrecorded". The config exports its
+# own keys to these names, and a shell setting wins over the config, so the
+# stamp is the arm as the run resolved it.
 ARM_ENV_FLAGS = (
     "SEARCH_CITYNAV_TILES",
     "SEARCH_EXAMINER",
@@ -55,11 +57,23 @@ ARM_ENV_FLAGS = (
     "SEARCH_SAMPLING_TEMPERATURE",
     "SEARCH_SAMPLING_PRESENCE_PENALTY",
     "SEARCH_SAMPLING_REASONING_EFFORT",
+    "SEARCH_SEED_BASE",
     # A call that outruns its timeout is re-sent and resampled, so the
-    # timeouts change what the reasoners answer on a slow serve.
+    # timeouts change what the reasoners answer on a slow serve; a stage
+    # deadline cuts the Reasoners still running.
     "SEARCH_REASONER_TIMEOUT_S",
     "SEARCH_EXAMINER_TIMEOUT_S",
+    "SEARCH_STAGE1_DEADLINE_S",
+    "SEARCH_STAGE123_DEADLINE_S",
+    "SEARCH_ADJUDICATOR_MAX_EXTENSIONS",
+    "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
+    "SEARCH_PAINT_MIN_ALPHA",
+    "SEARCH_ROWS_NORTHWARD",
+    "WORLDS_TOUR_SOLVER",
 )
+# The one arm flag that names a place rather than a setting: two hosts read
+# one bake at two paths, and ``perception.bake_sha256`` is its identity.
+_HOST_ARM_FLAGS = frozenset({"SEARCH_CITYNAV_TILES"})
 # Set keys under these prefixes join the stamp the same way: a compaction
 # budget changes what the reasoner sees, so it changes the arm.
 ARM_ENV_PREFIXES = ("SEARCH_COMPACT_",)
@@ -100,7 +114,11 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("selection", "selection_sha"),
     ("endpoints", "model_id"),
     ("perception", "bake_sha256"),
+    ("inputs", "split_sha256"),
+    ("inputs", "answer_key_sha256"),
+    ("inputs", "ortho_rasters"),
     ("prompts", "prompt_sha256"),
+    ("arm",),
     ("method", "replay_walk"),
     ("method", "phase_b"),
     ("method", "target_universe"),
@@ -108,7 +126,10 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("method", "stop_packet"),
     ("method", "prior_match"),
     ("method", "prior_percept"),
+    ("method", "render_yaw"),
+    ("method", "relations"),
     ("method", "policy"),
+    ("method", "reasoning_effort"),
 )
 
 # The modules whose bodies reach the model. Hashed as SOURCE, because the
@@ -121,7 +142,35 @@ _PROMPT_SOURCES = (
     "worlds/search/reasoning/stage_prompts.py",
     "worlds/search/reasoning/examiner_agent.py",
     "worlds/search/reasoning/judge.py",
+    # The Reasoner's system prompt, its stop-round tools and follow-on
+    # intel, and the repair turns a malformed answer draws.
+    "worlds/search/reasoning/reasoner_agent.py",
+    "worlds/search/reasoning/reasoner_loop.py",
+    "worlds/search/reasoning/repair.py",
+    # The Examiner's transport, its crop captions and mark legends, the
+    # sweep rows in the stop packet, and the Judge's neighbours block.
+    "worlds/search/reasoning/grader_agent.py",
+    "worlds/search/search_loop.py",
+    "worlds/search/reasoning/cross_pollinate.py",
+    "worlds/search/reasoning/candidate_aggregator.py",
+    # Find and Inspect: their schemas and the answers they render.
+    "worlds/search/llm/tools.py",
+    # The compaction call's prompt.
+    "worlds/search/llm/compactor.py",
 )
+
+
+def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
+    """The source files whose bodies reach the model under ``policy``.
+
+    A baseline's own prompts, the policy that assembles them, and the seam
+    that reshapes its answers take the engine's place.
+    """
+    if policy == "worlds":
+        return _PROMPT_SOURCES
+    from baselines.seam import PROMPT_SOURCES
+
+    return (PROMPT_SOURCES[policy], f"baselines/{policy}/policy.py", "baselines/seam.py")
 
 
 def arm_env_stamp() -> dict:
@@ -182,13 +231,7 @@ def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:
     from benchmarks.citynav.paths import REPO_ROOT
 
     h = hashlib.sha256()
-    if policy == "worlds":
-        sources: tuple[str, ...] = _PROMPT_SOURCES
-    else:
-        from baselines.seam import PROMPT_SOURCES
-
-        sources = (PROMPT_SOURCES[policy],)
-    for rel in sources:
+    for rel in prompt_sources(policy):
         h.update(rel.encode())
         h.update(b"\0")
         try:
@@ -250,6 +293,42 @@ def _perception_section() -> dict:
         # the bake was built from, shared with the v2 bake it was baked from.
         "prior_sha256": prior_sha,
         "sam_url": os.environ.get("SAM_SERVER_URL"),
+    }
+
+
+def _file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def inputs_section(split: str) -> dict:
+    """What the run scores against besides the bake, by content.
+
+    The episode split and the answer key are hashed: a different split
+    file selects different episodes under the same ``(seed, offset,
+    limit)``, and a different answer key moves every target. The ortho
+    rasters are too large to hash at every start, so each is named and
+    sized. Absent files read as ``None`` and an empty list, never as a
+    match.
+    """
+    from worlds.bench import paths as bench_paths
+
+    split_file = bench_paths.split_path(split)
+    rgbd = Path(bench_paths.CITYNAV_NATIVE_RGBD_DIR)
+    rasters = (
+        [{"name": f.name, "bytes": f.stat().st_size}
+         for f in sorted(rgbd.iterdir()) if f.is_file()]
+        if rgbd.is_dir() else []
+    )
+    return {
+        "split_file": str(split_file),
+        "split_sha256": _file_sha256(split_file),
+        "answer_key": str(bench_paths.OBJECTS_JSON),
+        "answer_key_sha256": _file_sha256(bench_paths.OBJECTS_JSON),
+        "ortho_rasters_dir": str(rgbd),
+        "ortho_rasters": rasters,
     }
 
 
@@ -351,11 +430,14 @@ def build_manifest(
         },
         "endpoints": endpoints,
         "perception": _perception_section(),
+        "inputs": inputs_section(split),
         "prompts": {
             "prompt_sha256": prompt_sha256(sensor_description, policy=_policy_of(cfg)),
-            "sources": list(_PROMPT_SOURCES),
+            "sources": list(prompt_sources(_policy_of(cfg))),
             "sensor_description": sensor_description or None,
         },
+        # The settings that define the arm, as the run resolved them.
+        "arm": {k: v for k, v in arm.items() if k not in _HOST_ARM_FLAGS},
         "method": _method_section(cfg),
         "env": _audited_env(),
         "resumes": [],

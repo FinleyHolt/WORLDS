@@ -93,3 +93,87 @@ def test_an_effort_arm_stamps_its_rung(monkeypatch):
     assert "SEARCH_SAMPLING_REASONING_EFFORT" not in rm.arm_env_stamp()
     assert rm._reasoning_effort_of("worlds") == "server_default"
     assert rm._reasoning_effort_of("visa") == "server_default"
+
+
+def test_every_text_a_model_is_served_moves_the_prompt_hash(tmp_path, monkeypatch):
+    """The tools' schemas, the compactor's prompt and the Reasoner's system
+    prompt are served on every run; an edit to any of them is a prompt change
+    the hash has to admit."""
+    import shutil
+
+    from benchmarks.citynav import paths
+
+    root = tmp_path / "repo"
+    shutil.copytree(paths.REPO_ROOT / "worlds", root / "worlds",
+                    ignore=shutil.ignore_patterns("__pycache__", "tests"))
+    monkeypatch.setattr(paths, "REPO_ROOT", root)
+    before = rm.prompt_sha256()
+    for rel, anchor in (
+        ("worlds/search/llm/tools.py", "TOOL_SCHEMAS"),
+        ("worlds/search/llm/compactor.py", "_COMPACT_SYSTEM_PROMPT = "),
+        ("worlds/search/reasoning/reasoner_agent.py", "_REASONER_SYSTEM_PROMPT = "),
+    ):
+        f = root / rel
+        text = f.read_text()
+        assert anchor in text, rel
+        f.write_text(text.replace(anchor, anchor + " ", 1))
+        after = rm.prompt_sha256()
+        assert after != before, rel
+        before = after
+
+
+def _identity_kw(tmp_path) -> dict:
+    out = tmp_path / "run"
+    out.mkdir(exist_ok=True)
+    cfg = tmp_path / "citynav.yaml"
+    cfg.write_text("max_steps: 200\n")
+    return dict(out_root=out, config_path=cfg, split="test_unseen", sample_seed=1234,
+                sample_offset=0, limit=0, workers=1, episode_ids=["x::1#0"],
+                log=lambda *_: None)
+
+
+@pytest.mark.parametrize("name, first, then", [
+    ("REASONER_COUNT", "5", "8"),
+    ("SEARCH_EXAMINER", "1", "0"),
+    ("SEARCH_SAMPLING_REASONING_EFFORT", "0.99", "0.9"),
+    ("SEARCH_ADJUDICATOR_MAX_EXTENSIONS", "2", "0"),
+])
+def test_a_resume_under_a_changed_arm_is_refused(tmp_path, monkeypatch, name, first, then):
+    """A shell setting wins over the config it overrides, so the config's
+    hash alone cannot see the arm change."""
+    kw = _identity_kw(tmp_path)
+    monkeypatch.setenv(name, first)
+    rm.build_manifest(**kw)
+    monkeypatch.setenv(name, then)
+    with pytest.raises(rm.ManifestIdentityError, match=name):
+        rm.build_manifest(**kw)
+
+
+def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
+    """The episode split and the answer key score the run as much as the
+    bake does; the ortho rasters are named and sized, not hashed."""
+    from worlds.bench import paths as bench_paths
+
+    split = tmp_path / "citynav_test_unseen.json"
+    split.write_text("[]")
+    objects = tmp_path / "objects.json"
+    objects.write_text("{}")
+    rgbd = tmp_path / "rgbd"
+    rgbd.mkdir()
+    (rgbd / "birmingham_block_1.png").write_bytes(b"0" * 10)
+    monkeypatch.setattr(bench_paths, "split_path", lambda name: split)
+    monkeypatch.setattr(bench_paths, "OBJECTS_JSON", objects)
+    monkeypatch.setattr(bench_paths, "CITYNAV_NATIVE_RGBD_DIR", rgbd)
+    kw = _identity_kw(tmp_path)
+    rm.build_manifest(**kw)
+    m = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
+    assert m["inputs"]["ortho_rasters"] == [{"name": "birmingham_block_1.png", "bytes": 10}]
+    for path, changed in ((objects, '{"a": 1}'), (split, '[{"a": 1}]')):
+        original = path.read_text()
+        path.write_text(changed)
+        with pytest.raises(rm.ManifestIdentityError, match="inputs"):
+            rm.build_manifest(**kw)
+        path.write_text(original)
+    (rgbd / "birmingham_block_1.png").write_bytes(b"0" * 11)
+    with pytest.raises(rm.ManifestIdentityError, match="ortho_rasters"):
+        rm.build_manifest(**kw)
