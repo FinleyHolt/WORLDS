@@ -32,6 +32,7 @@ from worlds.perception.geolocate import TileFrame
 class StubEngine:
     def __init__(self, workdir, decisions):
         self.calls: list[str] = []
+        self.observations: list[list[dict]] = []
         self.workdir = workdir
         self.decisions = list(decisions)
         self.state = SimpleNamespace(compile_seq=1, reasoner_alive_rids={0, 1}, judge_extension_count=0)
@@ -46,6 +47,7 @@ class StubEngine:
 
     def advance_at_stop_prep(self, **kw):
         self.calls.append(f"prep:{kw['stop_id']}:frame{kw['frame_idx']}")
+        self.observations.append(kw["observations"])
         return SimpleNamespace(observations_with_verdicts=[{"record": {
             "candidate_fid": "parking_3", "predicates_passed": ["rows"], "predicates_failed": [],
             "predicates_unknown": [], "confidence": 0.9}}])
@@ -107,7 +109,6 @@ def _harness(tmp_path, monkeypatch, decisions):
     fake_obs = SimpleNamespace(rgb=np.zeros((4, 4, 3), np.uint8), ortho_view_corners_xy=((0, 1), (1, 1), (1, 0), (0, 0)), tile=None)
     monkeypatch.setattr(H, "crop_observation", lambda *a, **k: fake_obs)
     monkeypatch.setattr(H, "project_and_stamp_ortho_detections", lambda *a, **k: {})
-    monkeypatch.setattr(H, "_stop_observations_from_tour", lambda *, cursor: [{"cursor": cursor}])
 
     def extend(*, search_loop, feature_tour, viewpoints, bounds_tuple, cell_size_m):
         for vp in viewpoints:
@@ -154,12 +155,11 @@ def test_a_revision_replaces_the_tour_from_the_new_turn(tmp_path, monkeypatch):
     assert engine.calls == ["delta:revised@(5.0, 6.0)"]
     assert [s.stop_id for s in tour.stops] == ["stop_new"] and tour.stops[0].z == 88.0
     assert h.mission.instruction == "revised" and h.mission.feature_tour.cursor == 0
-    seen: list[int] = []
-    monkeypatch.setattr(H, "_stop_observations_from_tour", lambda *, cursor: seen.append(cursor) or [])
     d = h.at_stop("stop_new", {"x": 70, "y": 80, "z": 88, "heading_deg": 10})
-    # The new tour's first stop reads stop 0 of the NEW tour.json, and the
+    # The new tour's first stop carries the NEW tour.json's questions, and the
     # frame counter keeps counting across the recompile.
-    assert seen == [0] and d.kind == "commit" and "prep:stop_new:frame0" in engine.calls
+    assert engine.observations == [[{"target_fid": "parking_3"}]]
+    assert d.kind == "commit" and "prep:stop_new:frame0" in engine.calls
 
 
 def test_end_stamps_how_the_mission_ended_on_the_decision(tmp_path, monkeypatch):

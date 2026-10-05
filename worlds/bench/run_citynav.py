@@ -662,40 +662,6 @@ def _make_perception(cfg: RunConfig) -> PerceptionAdapter | None:
 
 
 
-def _stop_observations_from_tour(*, cursor: int) -> list[dict]:
-    """Read this stop's observations list from the latest tour.json.
-
-    Returns the list of observation dicts (in tour.json shape) for the
-    cursor-th stop. Empty list when the file is absent, the cursor is
-    out of range, or the stop has no observations.
-    """
-    workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
-    if not workdir_env:
-        return []
-    try:
-        from pathlib import Path as _Path
-
-        compile_dir = _Path(workdir_env) / "compile"
-        if not compile_dir.is_dir():
-            return []
-        turn_dirs = sorted(compile_dir.glob("turn_*"), reverse=True)
-        for turn_dir in turn_dirs:
-            tour_path = turn_dir / "tour.json"
-            if not tour_path.is_file():
-                continue
-            payload = json.loads(tour_path.read_text())
-            stops = payload.get("stops") or []
-            if 0 <= cursor < len(stops):
-                stop = stops[cursor]
-                if isinstance(stop, dict):
-                    observations = stop.get("observations") or []
-                    return [o for o in observations if isinstance(o, dict)]
-            break
-    except Exception:
-        log.debug("tour.json observation lookup failed", exc_info=True)
-    return []
-
-
 def _apply_judge_extension(
     *,
     search_loop,
@@ -714,6 +680,12 @@ def _apply_judge_extension(
     fresh ``TourViewpoint``. Optional ``altitude_m`` / ``heading_deg``
     hints on the revisit dict carry through; otherwise the stop inherits
     the held pose at flight time.
+
+    An appended stop is examined like any other: it carries every question
+    the tour asked about its object (one observation naming the object when
+    the tour asked none) and the next ``stop_<NNN>`` id, so the
+    per-Reasoner idempotency guard never takes a second pass over an
+    object for the first.
 
     Returns the world xy of the last appended viewpoint, or ``None`` when
     no requested viewpoint resolved to a graph node (the caller then
@@ -767,13 +739,19 @@ def _apply_judge_extension(
             hdg = float(hdg_raw) if hdg_raw is not None else None
         except (TypeError, ValueError):
             hdg = None
+        asked: dict[str, dict] = {}
+        for stop in feature_tour.viewpoints:
+            for obs in stop.observations:
+                if obs.get("target_fid") == fid:
+                    asked.setdefault(json.dumps(obs, sort_keys=True), obs)
         feature_tour.viewpoints.append(
             TourViewpoint(
-                fid=fid,
+                fid=f"stop_{len(feature_tour.viewpoints):03d}",
                 xy=(x, y),
                 prob=0.0,
                 altitude_m=alt_m,
                 heading_deg=hdg,
+                observations=tuple(asked.values()) or ({"target_fid": fid, "question_ids": []},),
             )
         )
         added_xy = (x, y)
@@ -1111,7 +1089,6 @@ def _compliant_parallel_sweep(
 
             def _produce_stop(c: int) -> None:
                 vp_l = feature_tour.viewpoints[c]
-                stop_obs = _stop_observations_from_tour(cursor=c)
                 t0 = time.perf_counter()
                 try:
                     prep = search_loop.advance_at_stop_prep(
@@ -1127,7 +1104,7 @@ def _compliant_parallel_sweep(
                             if vp_l.heading_deg is not None
                             else 0.0
                         ),
-                        observations=stop_obs,
+                        observations=list(vp_l.observations),
                         step_idx=int(c),
                         frame_idx=frame_of_cursor[int(c)],
                         operator_intel=episode.description,

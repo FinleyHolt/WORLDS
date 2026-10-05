@@ -20,8 +20,8 @@ log = logging.getLogger(__name__)
 class TourViewpoint:
     """One waypoint on the feature tour.
 
-    ``fid`` is the prebake feature the viewpoint sits over; ``xy`` is
-    that feature's world centroid in tile UTM frame; ``prob`` is the
+    ``fid`` is the stop's id, unique within the tour (``stop_<NNN>``);
+    ``xy`` is the stop's world position in tile UTM frame; ``prob`` is the
     candidate prior (0.0 for anchor-only feature_ids).
     """
 
@@ -36,6 +36,10 @@ class TourViewpoint:
     # Per-stop drone heading (deg) the synth picked. ``None`` falls back
     # to the transit-bearing heading.
     heading_deg: float | None = None
+    # What the stop asks, in tour.json's observation shape: each names the
+    # object to look at and the ids of the leaf questions the Examiner
+    # grades about it there.
+    observations: tuple[dict, ...] = ()
 
 
 @dataclass
@@ -133,6 +137,9 @@ class FeatureTour:
                         prob=prob,
                         altitude_m=alt_m,
                         heading_deg=heading_deg,
+                        observations=tuple(
+                            o for o in stop.get("observations") or [] if isinstance(o, dict)
+                        ),
                     )
                 )
             if viewpoints:

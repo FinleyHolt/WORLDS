@@ -57,7 +57,6 @@ from worlds.bench.run_citynav import (
     _load_block_assets,
     _load_config,
     _make_perception,
-    _stop_observations_from_tour,
 )
 from worlds.llm.endpoint_spec import discover_and_install
 from worlds.llm.http import episode_usage
@@ -404,12 +403,11 @@ class FlightHarness:
         m.state.belief_snapshot = sl.snapshot()
         t = self._spend("fold", t)
 
-        # The stop's questions come from the tour being flown; a stop the
-        # Judge appended carries none, as in the bench.
-        stop_obs = _stop_observations_from_tour(cursor=cursor)
+        # The stop's questions ride on the stop, a Judge's appended stop's
+        # included, as in the bench.
         prep = sl.advance_at_stop_prep(
             stop_id=str(vp.fid), pose_xy=m.state.pose_xy, alt_m=m.state.altitude_m,
-            heading_deg=m.state.heading_deg, observations=stop_obs, step_idx=k,
+            heading_deg=m.state.heading_deg, observations=list(vp.observations), step_idx=k,
             operator_intel=m.instruction, frame_idx=k,
         )
         with sl._lock:
