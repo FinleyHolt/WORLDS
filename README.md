@@ -247,7 +247,8 @@ the paper's figures are means over the episode sets above, one run per arm.
 `ruff check .` and `pytest` are the gate. `pytest` checks the shipped prior
 without a bake: every feature OSM-sourced, no CityRefer field, counts matching
 the tile metadata. With a bake present, further tests check it against the
-prior.
+prior. The conventions the tree keeps and the choices every number stands on
+are in [`worlds/README.md`](worlds/README.md#conventions-and-load-bearing-choices).
 
 ## Citation
 

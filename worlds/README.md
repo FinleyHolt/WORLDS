@@ -2,7 +2,8 @@
 
 *Structured World-State Reasoning for Agentic Robotic Search*
 ([arXiv:2609.23841](https://arxiv.org/abs/2609.23841)) is the reference for the
-method. This document maps the paper's concepts onto the code, tells you what
+method. This document states the conventions the tree keeps and the choices
+its numbers stand on, maps the paper's concepts onto the code, tells you what
 the code calls things, and shows how to trace one episode through the source.
 
 The paper's model is Inkling-Small-NVFP4
@@ -10,6 +11,66 @@ The paper's model is Inkling-Small-NVFP4
 configs' `llm_model` label; the segmenter is SAM 3.1 (`facebook/sam3.1`).
 `worlds/llm/model_card.py` holds Inkling's tokenizer and sampling envelope;
 every call samples under that envelope, whatever alias the endpoint serves.
+
+---
+
+## Conventions and load-bearing choices
+
+**Working in the tree.** Run from the repo root. Three packages ship:
+`worlds` (the method), `benchmarks` (the CityNav and flight harnesses and
+their readers) and `baselines` (the adapted comparison policies). The gate is
+`ruff check .` and `pytest`; with a bake at `tiles/citynav_2m_osmv3_v1`, about
+140 more tests run against it, and they are the ones to run before touching
+the bake, the graph or the prior. A change replaces and deletes in the same
+commit and redirects every caller: no aliases, wrappers or compatibility
+flags. Names say what a thing does, never its history; prose describes the
+tree as it is, with no "currently", "new" or "now". A number lives in a table
+beside the reader that derives it.
+
+**What the numbers stand on.** Changing any of these changes what a number
+means.
+
+- The method is the paper's. L Reasoners launch and the first M whose tour
+  plans reach a grounded question are kept; each runs Interpret, Ground, Ask
+  over the Structured World State through two read-only tools,
+  `search_features` (Find) and `get_feature_context` (Inspect); a
+  deterministic planner compiles their view requests into one tour; at each
+  stop the Examiner grades every question about an object on that stop's own
+  marked frame, PASS/FAIL/UNKNOWN; the Judge commits a graph object or
+  requests another pass.
+- The commit is a graph object. Below the Judge's answer sit rank-0
+  consensus, a re-judge constrained to groundable candidates, a ground walk,
+  and the pre-flight binding (§4 gives their order). Every row stamps
+  `commit_path`. There is no nearest-to-pose binding and no candidate cap.
+- The prior is OSM tags, verbatim, and nothing else: `tiles/citynav_2m_osmv3`.
+  No CityRefer object, name, description or type reaches a bake, a tool or a
+  prompt; `objects.json` is the answer key, and
+  `tests/test_prior_is_osm_only.py` keeps it there. Footprint relations are
+  baked into the graph's edges and built for runtime detections at upsert;
+  distances and bearings come from centroids at tool-call time.
+- The sensor is the hole-free ortho at native resolution. The view square is
+  upstream's (`side = 2·(altitude − ground)`), resampled to `rgb_upscale_px`;
+  SAM 3.1 runs SAHI-tiled at 1008 px. Every frame a model reads is north-up,
+  whichever way the vehicle faces (`worlds/perception/frame_observation.py`).
+- The budget is 200 primitive actions. The replay flies every stop the
+  Reasoners saw, then the commit leg, and the budget cuts wherever it cuts;
+  SR is the 20 m ring on the final replay pose. No budget fact is served to
+  the model.
+- A failure of the method is a scored zero. A pre-flight abort scores SR, OSR
+  and SPL of zero and an exception the method raises lands as a `crashed`
+  row; only an infrastructure fault, or a map with no ground truth, leaves
+  the denominator.
+- Reasoning is never disabled or capped on the Reasoners; speed comes from
+  the serving layer.
+
+**Measuring.** Read a run with the canonical readers
+(`benchmarks/citynav/analysis/`), never by parsing `episodes.jsonl` by hand.
+Every number carries its run manifest (git commit, the resolved config and
+its sha, the bake's sha, the served model, the hash over every served prompt,
+the split and answer-key hashes): `run_report` prints `bake: verified` or the
+number is not comparable, and a resume under a changed arm or input is
+refused. A comparison is paired: both arms run on the same episode selection
+and `ab_report` reads them (McNemar, bootstrap CI, flip counts).
 
 ---
 
