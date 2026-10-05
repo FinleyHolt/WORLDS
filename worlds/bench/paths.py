@@ -137,47 +137,6 @@ def tile_stem(map_name: str) -> str:
     return str(TILES_DIR / map_name)
 
 
-# Healthy SensatUrban PLYs run ~30-90 MB; the corrupt stubs upstream
-# rasterize.py blacklists are 3-4 MB. 10 MB cleanly separates the two
-# (and admits cambridge_block_32 at ~37 MB, which the older 100 MB guard
-# was silently rejecting).
-_RAW_PLY_MIN_BYTES = 10_000_000
-
-# Mirrors the hardcoded skip in upstream CityNav rasterize.py:97. Of these
-# three, blocks 0 and 1 also fail the size guard (~3-4 MB), but block_34's
-# PLY weighs in at ~38 MB so it would otherwise be admitted. Listing all
-# three keeps the policy explicit and resilient to PLY-size drift.
-_RAW_PLY_BLACKLIST = frozenset(
-    {"cambridge_block_0", "cambridge_block_1", "cambridge_block_34"}
-)
-
-
-def raw_ply(map_name: str) -> Path | None:
-    """Return the raw SensatUrban coloured PLY for ``map_name`` if one exists.
-
-    CityNav's own demo videos render from these PLYs via Potree. Layout::
-
-        $CITYNAV_ROOT/raw_ply/<block>.ply
-        $CITYNAV_ROOT/raw_ply/<split>/<block>.ply
-        $CITYNAV_ROOT/raw_ply_fast/<block>.ply
-
-    Returns ``None`` when no complete file is on disk; partial ``.part``
-    stubs (mid-download) are ignored by the size guard.
-    """
-    if map_name in _RAW_PLY_BLACKLIST:
-        return None
-    candidates = [
-        CITYNAV_ROOT / "raw_ply" / f"{map_name}.ply",
-        CITYNAV_ROOT / "raw_ply" / "train" / f"{map_name}.ply",
-        CITYNAV_ROOT / "raw_ply" / "test" / f"{map_name}.ply",
-        CITYNAV_ROOT / "raw_ply_fast" / f"{map_name}.ply",
-    ]
-    for p in candidates:
-        if p.exists() and p.stat().st_size > _RAW_PLY_MIN_BYTES:
-            return p
-    return None
-
-
 def assert_available() -> None:
     """Fail loudly if the core CityNav JSONs aren't fetched.
 

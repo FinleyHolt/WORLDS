@@ -1012,24 +1012,12 @@ def _purge_edges_for_fid(graph: ObjectGraph, cache: MaskCache, fid: str) -> None
 _DEFAULT_Z_DEPTH = 200
 
 
-def _fine_grid_shape(
-    cache: MaskCache,
-    classmap: dict | None,
-) -> tuple[int, int, int]:
-    """Compute ``(D, H_fine, W_fine)`` for the 3D MaskBelief grid.
-
-    When a classmap is attached, take ``(H_fine, W_fine)`` from its fine
-    grid (``any_zmin_fine.shape``) so the lattice matches SAM voxel
-    coordinates exactly. Otherwise default to 4x the 2 m cache grid (the
-    canonical 2 m -> 0.5 m fine scale).
-    """
+def _fine_grid_shape(cache: MaskCache) -> tuple[int, int, int]:
+    """Compute ``(D, H_fine, W_fine)`` for the 3D MaskBelief grid: 4x the
+    2 m cache grid (the canonical 2 m -> 0.5 m fine scale)."""
     H, W = cache.grid_shape
     fine_scale = 4
-    Hf, Wf = H * fine_scale, W * fine_scale
-    if classmap is not None and "any_zmin_fine" in classmap:
-        cm_h, cm_w = classmap["any_zmin_fine"].shape
-        Hf, Wf = int(cm_h), int(cm_w)
-    return (_DEFAULT_Z_DEPTH, Hf, Wf)
+    return (_DEFAULT_Z_DEPTH, H * fine_scale, W * fine_scale)
 
 
 def upsert_tracked_detected(
@@ -1081,10 +1069,9 @@ def upsert_tracked_detected(
     # mask update), so the cached centroid kd-tree is stale.
     graph.invalidate_proximity_index()
 
-    classmap = _get_classmap(graph)
     track_match_info: dict = {}
     updated_belief: MaskBelief | None = None
-    fine_grid_shape = _fine_grid_shape(cache, classmap)
+    fine_grid_shape = _fine_grid_shape(cache)
 
     if voxel_set is not None and voxel_set.shape[0] > 0 and voxel_z_range is not None:
         # 3D voxel coverage path: matcher resolves the track, and the
@@ -1302,15 +1289,6 @@ def _node_voxels(node: MapObject) -> np.ndarray:
     if not raw_voxels:
         return np.empty((0, 3), dtype=np.int32)
     return np.asarray(raw_voxels, dtype=np.int32).reshape(-1, 3)
-
-
-def _get_classmap(graph: ObjectGraph) -> dict | None:
-    """Return the per-class heightmap installed on the graph by the
-    CityNav bootstrap (``search_loop.py`` calls ``load_classmap`` once per
-    episode and stashes it as ``graph.__dict__['_classmap']``). Returns
-    ``None`` when no classmap is attached, which routes callers to the
-    2D match path."""
-    return graph.__dict__.get("_classmap")
 
 
 def _find_track_3d(
@@ -1620,8 +1598,7 @@ def upsert_tracked_detected_batch(
         voxel_set = r.get("voxel_set")
         voxel_z_range = r.get("voxel_z_range")
         sam_label = r.get("sam_label")
-        classmap = _get_classmap(graph)
-        fine_grid_shape = _fine_grid_shape(cache, classmap)
+        fine_grid_shape = _fine_grid_shape(cache)
         updated_belief: MaskBelief | None = None
         if (
             voxel_set is not None

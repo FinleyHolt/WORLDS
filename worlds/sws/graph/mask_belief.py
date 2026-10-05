@@ -11,10 +11,9 @@ addition weighted by the detection's per-frame confidence.
 The belief is sparse, stored as ``(voxels: list[[z, r, c]], values:
 list[float])`` on :class:`~worlds.sws.graph.model.MapObject.mask_belief`,
 and materialised dense only at the boundaries where it matters
-(serialization roundtrip, debug rendering). The voxel lattice matches
-the classmap fine grid (``classmap.VOXEL_LENGTH_M = 0.5 m``) so the
-matcher's SAM voxels and prebake voxels share coordinates with the
-belief voxels.
+(serialization roundtrip, debug rendering). The voxel lattice is
+``classmap.VOXEL_LENGTH_M = 0.5 m``, so the matcher's SAM voxels share
+coordinates with the belief voxels.
 
 Model (per-voxel)::
 

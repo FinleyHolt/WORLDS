@@ -1,24 +1,15 @@
-"""LabelMask primitive and int-grid compatibility helpers.
+"""LabelMask primitive.
 
 A scene is an unordered ``list[LabelMask]``. Each ``LabelMask`` carries an
 open-vocabulary ``label``, a boolean ``mask`` on the grid, a ``source`` tag
 naming the ingest path or detector that produced it, and a free-form
 ``metadata`` dict. Multiple masks with the same label coexist, one per
 observed instance. Unlabelled cells are simply not covered by any mask.
-
-``scene_to_label_code_grid`` bridges the label+mask representation to the
-int-grid contract used by consumers outside ``worlds/sws`` and
-``worlds/search`` (the dashboard heatmap): it composites a scene into an
-int grid by looking up each mask's label in a caller-supplied
-``label -> code`` map, with higher ``priority_hint`` winning when masks
-overlap.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Mapping
-
 import numpy as np
 
 
@@ -26,8 +17,9 @@ import numpy as np
 class LabelMask:
     """A single labelled boolean region on the tile grid.
 
-    ``priority_hint`` is used only by the int-grid composition helpers
-    below; the belief renderer is render-spec-only and ignores it.
+    ``priority_hint`` rides the scene's on-disk format
+    (``worlds.bench.adapter.save_scene``); the belief renderer is
+    render-spec-only and ignores it.
     """
 
     label: str
@@ -49,30 +41,3 @@ class LabelMask:
     @property
     def cell_count(self) -> int:
         return int(self.mask.sum())
-
-
-def scene_to_label_code_grid(
-    scene: list[LabelMask],
-    label_code_map: Mapping[str, int],
-    grid_shape: tuple[int, int],
-    default: int = 0,
-) -> np.ndarray:
-    """Composite a scene into an int grid using a caller-supplied label map.
-
-    Masks are painted in ascending ``priority_hint`` order so higher-priority
-    labels overwrite lower-priority ones where they overlap. Labels absent
-    from ``label_code_map`` contribute nothing. Cells that no mask claims
-    keep ``default``.
-    """
-    grid = np.full(grid_shape, default, dtype=np.int32)
-    ordered = sorted(scene, key=lambda m: m.priority_hint)
-    for lm in ordered:
-        if lm.mask.shape != grid_shape:
-            raise ValueError(
-                f"LabelMask shape {lm.mask.shape} does not match grid {grid_shape}"
-            )
-        code = label_code_map.get(lm.label)
-        if code is None:
-            continue
-        grid[lm.mask] = code
-    return grid

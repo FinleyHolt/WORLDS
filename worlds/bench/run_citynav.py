@@ -168,16 +168,11 @@ class RunConfig:
     llm_model: str | None = None
     cell_size_m: float = 2.0
     # Which tile bundle to load. YAML-authoritative (see _REQUIRED).
-    # ``per_block`` (canonical for CityNav evaluation) loads
+    # ``per_block`` (the only scope this release ships) loads
     # ``<TILES_DIR>/<city>_block_<N>_*.{npz,json}``
     # for the episode's own block; ``<category>_<i>`` ids
-    # (``roads_3``), ~250 nodes for a typical block. ``city`` loads the
-    # city-wide aggregate (``<TILES_DIR>/<city>_*.{npz,json}``) so the drone
-    # can fly across block boundaries; useful for cross-block scout /
-    # debugging. Episode start_xy / target_xy live in the same
-    # world-meter frame either way (the loaded ``_meta.json`` carries
-    # the canonical bounds).
-    tile_scope: Literal["per_block", "city"] = _REQUIRED  # type: ignore[assignment]
+    # (``roads_3``), ~250 nodes for a typical block.
+    tile_scope: Literal["per_block"] = _REQUIRED  # type: ignore[assignment]
     success_radius_m: float = 20.0
     # Observation backend. "ortho" crops the hole-free 2 D ortho over
     # upstream's own view square (orthographic, yaw-rotated,
@@ -422,6 +417,11 @@ def _validate_required(cfg: RunConfig, src: str) -> None:
             f"{src}: perception: gt_perfect is a diagnostic upper bound, never "
             f"a headline; set {_GT_DIAGNOSTIC_ACK_ENV}=1 to fly it deliberately."
         )
+    if cfg.tile_scope is not _REQUIRED and cfg.tile_scope != "per_block":
+        raise RuntimeError(
+            f"{src}: tile_scope={cfg.tile_scope!r} is not supported; this "
+            "release ships the 'per_block' tile bundles only."
+        )
     if cfg.planner is not _REQUIRED and cfg.planner != "tour":
         raise RuntimeError(
             f"{src}: planner={cfg.planner!r} is not supported; this release "
@@ -543,13 +543,6 @@ class BlockAssets:
     grid_shape: tuple[int, int]
     base_features: dict  # Prebaked features dict, loaded once per block.
     raster: BlockObservation
-    # Per-block ground elevation lookup for AGL-aware FPV LOD selection.
-    # Subtile mode wires a constant; full mode uses a (city, bbox) → z
-    # lookup that walks the per-block roster. ``None`` falls back to the
-    # FPV path's default constant.
-    ground_z_for_pose: object = (
-        None  # Optional[Callable[[tuple[float, float]], float | None]]
-    )
 
 
 def _assert_descriptions_wall(features: object, source_path: str) -> None:
@@ -688,13 +681,6 @@ def _load_block_assets(
         px_per_m=raster_px_per_m,
         grid_shape=grid_shape,
     )
-    from worlds.bench.ground_levels import ground_level_for_block
-
-    block_ground_z = ground_level_for_block(map_name)
-
-    def _ground_z_subtile(_pose_xy: tuple[float, float]) -> float | None:
-        return block_ground_z
-
     return BlockAssets(
         map_name=map_name,
         bounds=bounds,
@@ -703,238 +689,6 @@ def _load_block_assets(
         grid_shape=grid_shape,
         base_features=base_features,
         raster=raster,
-        ground_z_for_pose=_ground_z_subtile,
-    )
-
-
-def _city_root_from_map_name(map_name: str) -> str:
-    """``"birmingham_block_3"`` -> ``"birmingham"``.
-
-    Episode JSONs name the block; the city-wide bake stems are the bare
-    city. A map_name that is already a city stem (no ``_block_``) returns
-    unchanged.
-    """
-    if "_block_" in map_name:
-        return map_name.split("_block_")[0]
-    return map_name
-
-
-def _scene_to_semantic_grid(
-    scene: list[LabelMask], grid_shape: tuple[int, int]
-) -> np.ndarray:
-    """Composite a scene's label masks into a single int (H, W) grid.
-
-    Used to populate ``BlockObservation.semantic`` for the city-wide
-    raster. Codes are assigned in label-discovery order, starting at 1
-    (0 means unlabelled). Unlabelled cells stay 0; the perception adapter
-    treats them as nodata for crops near the grid edge.
-    """
-    from worlds.sws import scene_to_label_code_grid
-
-    labels = sorted({m.label for m in scene})
-    label_code_map = {label: i + 1 for i, label in enumerate(labels)}
-    return scene_to_label_code_grid(scene, label_code_map, grid_shape)
-
-
-def _load_city_assets(
-    map_name: str,
-    objects_for_map: list,
-    cell_size_m: float,
-    observation_backend: str,
-) -> BlockAssets:
-    """Load city-wide bakes from ``<TILES_DIR>/<city>_*.{npz,json}``.
-
-    Returned ``BlockAssets`` covers the full city in a single grid; the
-    drone is free to fly across former block boundaries. The raster is a
-    cell-size-resolution semantic grid built from the city scene so the
-    perception adapter's crop window stays valid no matter where the
-    drone is.
-    """
-    city = _city_root_from_map_name(map_name)
-    stem = tile_stem(city)
-    meta_path = Path(f"{stem}_meta.json")
-    if not meta_path.exists():
-        raise FileNotFoundError(
-            f"Missing {meta_path}. Bake the city first or set tile_scope='per_block'."
-        )
-    meta = json.loads(meta_path.read_text())
-    bounds = WorldBounds(
-        x_min=meta["bounds"]["x_min"],
-        y_min=meta["bounds"]["y_min"],
-        x_max=meta["bounds"]["x_max"],
-        y_max=meta["bounds"]["y_max"],
-    )
-    H, W = meta["grid_shape"]
-    grid_shape = (int(H), int(W))
-
-    # Meta's cell_size_m is authoritative (matches the bake's
-    # bounds + grid_shape). cfg arg is a fallback for older bakes.
-    meta_cell_size = meta.get("cell_size_m")
-    if meta_cell_size is not None:
-        meta_cell_size = float(meta_cell_size)
-        if abs(meta_cell_size - cell_size_m) > 1e-6:
-            log.warning(
-                "  %s: meta cell_size_m=%.3f overrides cfg cell_size_m=%.3f",
-                city,
-                meta_cell_size,
-                cell_size_m,
-            )
-        cell_size_m = meta_cell_size
-
-    scene_path = Path(f"{stem}_scene.npz")
-    if not scene_path.exists():
-        raise FileNotFoundError(f"Missing {scene_path}. Bake the city scene first.")
-    scene, loaded_shape = load_scene(scene_path)
-    if loaded_shape != grid_shape:
-        grid_shape = loaded_shape
-
-    feat_path = Path(f"{stem}_features.json")
-    if not feat_path.exists():
-        raise FileNotFoundError(f"Missing {feat_path}. Bake the city features first.")
-    base_features = json.loads(feat_path.read_text())
-    _assert_descriptions_wall(base_features, str(feat_path))
-
-    # Prefer the prebaked 1 m/px city rgbd raster (built by
-    # ``bake_city_rgbd.py``) so the FPV underlay path has rgb + height
-    # spanning every block. The semantic grid stays at the scene's
-    # cell-size resolution and lives next to the rgb/height layers via
-    # nearest-neighbour resample so ``BlockObservation``'s shape contract
-    # holds. Falls back to the coarse scene-only raster when no prebake
-    # exists (older checkouts, custom cells).
-    rgbd_path = Path(f"{stem}_rgbd.npz")
-    if rgbd_path.exists():
-        rgbd = np.load(rgbd_path)
-        rgb_layer = np.asarray(rgbd["rgb"], dtype=np.uint8)
-        height_layer = np.asarray(rgbd["height"], dtype=np.float32)
-        alpha_layer = np.asarray(rgbd["alpha"], dtype=np.uint8)
-        rgbd_x_min = float(rgbd["x_min"])
-        rgbd_y_min = float(rgbd["y_min"])
-        rgbd_px_per_m = float(rgbd["px_per_m"])
-        # Resample the cell-size semantic onto the 1 m/px grid so all
-        # layers share a shape (BlockObservation requires it).
-        from PIL import Image as _PILImage
-
-        sem_at_cells = _scene_to_semantic_grid(scene, grid_shape)
-        H_rgb, W_rgb = rgb_layer.shape[:2]
-        sem_resized = np.asarray(
-            _PILImage.fromarray(sem_at_cells.astype(np.int32), mode="I").resize(
-                (W_rgb, H_rgb), resample=_PILImage.Resampling.NEAREST
-            ),
-            dtype=np.int32,
-        )
-        raster = BlockObservation(
-            map_name=city,
-            semantic=sem_resized,
-            height=height_layer,
-            x_min=rgbd_x_min,
-            y_min=rgbd_y_min,
-            px_per_m=rgbd_px_per_m,
-            rgb=rgb_layer,
-            alpha=alpha_layer,
-        )
-    elif observation_backend == "ortho":
-        # The compliant nadir-orthographic crop reads RGB straight off this
-        # raster. A coarse semantic-only fallback has no RGB, so every crop
-        # would be empty and the episode would silently score a grounding
-        # zero. Fail loud (mirrors the per-block geotransform guard) rather
-        # than degrade silently.
-        raise RuntimeError(
-            f"{city}: tile_scope=city + observation_backend=ortho "
-            f"requires the city rgbd prebake ({rgbd_path.name}) for the nadir "
-            f"RGB crop, but it is missing. Bake it or run tile_scope=per_block; "
-            f"the coarse semantic-only fallback would yield empty crops and "
-            f"silent zeros."
-        )
-    else:
-        log.warning(
-            "  %s: no city rgbd prebake at %s; falling back to coarse semantic-only "
-            "raster (FPV underlay will be empty in full mode)",
-            city,
-            rgbd_path,
-        )
-        semantic = _scene_to_semantic_grid(scene, grid_shape)
-        raster = BlockObservation(
-            map_name=city,
-            semantic=semantic,
-            height=None,
-            x_min=bounds.x_min,
-            y_min=bounds.y_min,
-            px_per_m=1.0 / cell_size_m,
-        )
-
-    log.info(
-        "loaded city assets: city=%s grid=%s bounds=(%.1f,%.1f)→(%.1f,%.1f) "
-        "labels=%d objs=%s",
-        city,
-        grid_shape,
-        bounds.x_min,
-        bounds.y_min,
-        bounds.x_max,
-        bounds.y_max,
-        len(meta.get("labels", [])),
-        meta.get("n_objects"),
-    )
-
-    # Per-block ground-Z lookup for full mode. Pre-compute each block's
-    # bbox + ground level once; the closure does a linear scan at crop
-    # time (~26 blocks max, ~µs).
-    from worlds.bench.ground_levels import (
-        ground_level_for_block,
-        ground_level_for_city,
-    )
-
-    block_ground_table: list[tuple[float, float, float, float, float]] = []
-    for block in meta.get("blocks", []):
-        bm = Path(f"{tile_stem(block)}_meta.json")
-        if not bm.exists():
-            continue
-        try:
-            bb = json.loads(bm.read_text()).get("bounds", {})
-            gz = ground_level_for_block(block)
-            if gz is None:
-                continue
-            block_ground_table.append(
-                (
-                    float(bb["x_min"]),
-                    float(bb["y_min"]),
-                    float(bb["x_max"]),
-                    float(bb["y_max"]),
-                    float(gz),
-                )
-            )
-        except (KeyError, json.JSONDecodeError):
-            continue
-    city_median_gz = ground_level_for_city(city)
-
-    def _ground_z_full(pose_xy: tuple[float, float]) -> float | None:
-        x, y = pose_xy
-        for x0, y0, x1, y1, gz in block_ground_table:
-            if x0 <= x <= x1 and y0 <= y <= y1:
-                return gz
-        return city_median_gz
-
-    return BlockAssets(
-        map_name=city,
-        bounds=bounds,
-        cell_size_m=cell_size_m,
-        scene=scene,
-        grid_shape=grid_shape,
-        base_features=base_features,
-        raster=raster,
-        ground_z_for_pose=_ground_z_full,
-    )
-
-
-def _load_episode_assets(
-    map_name: str,
-    objects_for_map: list,
-    cfg: "RunConfig",
-) -> BlockAssets:
-    """Dispatch on ``cfg.tile_scope`` to pick per-block vs city-wide bakes."""
-    if cfg.tile_scope == "per_block":
-        return _load_block_assets(map_name, objects_for_map, cfg.cell_size_m)
-    return _load_city_assets(
-        map_name, objects_for_map, cfg.cell_size_m, cfg.observation_backend
     )
 
 
@@ -944,36 +698,8 @@ def _load_episode_graph(
     assets: BlockAssets,
     map_name: str,
 ):
-    """Load the ObjectGraph for the episode.
-
-    In per_block scope this is just ``load_graph(<block>)``. In city scope the
-    monolithic city graph is preferred; setting
-    ``SEARCH_CITYNAV_GRAPH_MODE=concat`` switches to merging the per-block
-    graphs at runtime via ``worlds.sws.graph.io.concat_graphs`` (cheaper
-    memory hit when the city bake is huge, e.g. cambridge_graph.npz).
-    """
-    if cfg.tile_scope == "per_block":
-        return load_graph(stem)
-
-    if os.environ.get("SEARCH_CITYNAV_GRAPH_MODE") == "concat":
-        from worlds.sws.graph.io import concat_graphs
-
-        city = _city_root_from_map_name(map_name)
-        meta_path = Path(f"{tile_stem(city)}_meta.json")
-        meta = json.loads(meta_path.read_text())
-        block_graphs = []
-        for block in meta.get("blocks", []):
-            try:
-                block_graphs.append(load_graph(tile_stem(block)))
-            except FileNotFoundError:
-                log.warning("  %s: skipping concat (graph missing)", block)
-        if not block_graphs:
-            raise FileNotFoundError(
-                f"No per-block graphs found under {city}; cannot concat"
-            )
-        log.info("concatenating %d block graphs for %s", len(block_graphs), city)
-        return concat_graphs(block_graphs)
-
+    """Load the episode's ObjectGraph: the block's baked graph at ``stem``."""
+    del cfg, assets, map_name
     return load_graph(stem)
 
 
@@ -2281,12 +2007,8 @@ def _run_episode(
         log.warning("  skip %s: no CityRefer objects", episode.episode_id)
         return None
 
-    assets = _load_episode_assets(episode.map_name, objs_for_map, cfg)
-    graph_stem = (
-        tile_stem(episode.map_name)
-        if cfg.tile_scope == "per_block"
-        else tile_stem(_city_root_from_map_name(episode.map_name))
-    )
+    assets = _load_block_assets(episode.map_name, objs_for_map, cfg.cell_size_m)
+    graph_stem = tile_stem(episode.map_name)
     log.info(
         "tile_scope=%s tile_stem=%s map_name=%s",
         cfg.tile_scope,
@@ -2315,38 +2037,6 @@ def _run_episode(
         )
     if loaded_cache is None:
         attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
-
-    # Install the 0.5 m per-class heightmap on the graph so the 3D voxel
-    # track matcher (``_find_track_3d``) can voxelize objects on demand. Lazy-bakes from the raw
-    # SensatUrban PLY on first touch (~1 s/tile); subsequent runs load the
-    # cached ``<stem>_classmap.npz`` from disk in milliseconds. Per-block
-    # only: city scope needs a city-wide PLY union which the prebake
-    # pipeline does not currently produce. Matcher falls back to the 2D
-    # path under city scope.
-    if cfg.tile_scope == "per_block":
-        try:
-            from worlds.sws.graph.classmap import load_classmap
-
-            # The classmap is read from its baked sidecar only. A bench
-            # worker never builds one from the PLY: that is a bake step,
-            # and the OSM bake ships no classmap, so the matcher runs 2D.
-            graph.__dict__["_classmap"] = load_classmap(graph_stem, raw_ply_path=None)
-            log.info("classmap installed for %s", graph_stem)
-        except FileNotFoundError as exc:
-            log.warning(
-                "classmap unavailable for %s (%s); matcher falls back to 2D",
-                graph_stem,
-                exc,
-            )
-        except Exception:
-            log.exception(
-                "classmap install failed for %s; matcher 2D fallback", graph_stem
-            )
-    else:
-        log.info(
-            "classmap install skipped (tile_scope=%s); 3D matcher disabled",
-            cfg.tile_scope,
-        )
 
     start_xy = episode.start_xy
     start_alt_m, ortho_ground_z_m = _sample_start_altitude(cfg, episode)

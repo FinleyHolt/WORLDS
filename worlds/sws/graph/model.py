@@ -385,9 +385,7 @@ class WorldState:
     """W_n snapshot assembling the formal pieces in a single object.
 
     ``scene`` is the tile's semantic raster layer: an unordered list of
-    ``LabelMask`` records (one mask per label). Consumers that need the
-    dense int-grid contract call
-    ``worlds.sws.scene.scene_to_label_code_grid`` at the boundary.
+    ``LabelMask`` records (one mask per label).
     """
 
     grid_domain: GridDomain

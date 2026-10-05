@@ -251,7 +251,6 @@ dependencies:
   - pillow=12.3.0=py311hf88fc01_0
   - pip=26.1.2=pyh8b19718_0
   - pixman=0.46.4=h54a6638_2
-  - plyfile=1.1=pyhd8ed1ab_0
   - proj=9.7.1=he0df7b0_3
   - pthread-stubs=0.4=hb9d3cd8_1002
   - pugixml=1.15=h3f63f65_0

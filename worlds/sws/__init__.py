@@ -14,10 +14,7 @@ from worlds.sws.graph.model import (
     GridDomain,
     WorldState,
 )
-from worlds.sws.scene import (
-    LabelMask,
-    scene_to_label_code_grid,
-)
+from worlds.sws.scene import LabelMask
 
 __all__ = [
     "GeoreferencingTransform",
@@ -27,5 +24,4 @@ __all__ = [
     "ObjectGraph",
     "SpatialEdge",
     "WorldState",
-    "scene_to_label_code_grid",
 ]
