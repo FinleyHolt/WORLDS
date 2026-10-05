@@ -26,7 +26,6 @@ SAM service (serving/sam).
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import math
@@ -88,69 +87,6 @@ logging.basicConfig(
 log = logging.getLogger("run_citynav")
 
 
-class _ColdStartProfile:
-    """Per-process startup phase timer.
-
-    Records named phases via ``phase`` (context manager). ``dump(name,
-    workdir)`` flushes all records collected since the last dump to
-    ``<workdir>/<name>.txt`` and emits one labelled block to the log,
-    then clears the per-segment buffer so the next dump captures only
-    new work. ``t0`` stays anchored to process start so each block also
-    reports cumulative wall.
-
-    Used for two windows today: ``cold_start_budget`` (process start to
-    step-loop entry) and ``step0_budget`` (step-loop entry to end of
-    step 0, including first FlightSim render, first SAM call, and first
-    scout fanout).
-    """
-
-    def __init__(self) -> None:
-        self._records: list[tuple[str, float]] = []
-        self._t0 = time.perf_counter()
-        self._dumped: set[str] = set()
-
-    @contextlib.contextmanager
-    def phase(self, name: str):
-        t = time.perf_counter()
-        try:
-            yield
-        finally:
-            self._records.append((name, time.perf_counter() - t))
-
-    def mark(self, name: str, dt: float) -> None:
-        """Record an externally-timed interval (e.g. generator latency)."""
-        self._records.append((name, dt))
-
-    def dump(self, name: str, workdir: Path | None) -> None:
-        if name in self._dumped:
-            return
-        self._dumped.add(name)
-        total = time.perf_counter() - self._t0
-        width = max((len(n) for n, _ in self._records), default=20)
-        lines = [f"{name} (s):"]
-        for phase_name, dt in self._records:
-            lines.append(f"  {phase_name.ljust(width)}  {dt:7.3f}")
-        accounted = sum(dt for _, dt in self._records)
-        lines.append(f"  {'(sum accounted)'.ljust(width)}  {accounted:7.3f}")
-        lines.append(f"  {'(t0 -> dump)'.ljust(width)}  {total:7.3f}")
-        msg = "\n".join(lines)
-        log.info(msg)
-        if workdir is not None:
-            try:
-                Path(workdir).mkdir(parents=True, exist_ok=True)
-                (Path(workdir) / f"{name}.txt").write_text(msg + "\n")
-            except OSError as exc:
-                log.warning("%s write failed: %s", name, exc)
-        self._records.clear()
-
-
-_COLD_PROFILE = _ColdStartProfile()
-
-
-class VllmUnreachableError(RuntimeError):
-    """Raised when the vLLM warmup probe exhausts its retry budget."""
-
-
 def _write_pre_flight_health(workdir: Path | None, payload: dict) -> None:
     if workdir is None:
         return
@@ -162,308 +98,6 @@ def _write_pre_flight_health(workdir: Path | None, payload: dict) -> None:
         os.replace(tmp, target)
     except Exception as exc:
         log.warning("pre_flight_health.json write failed: %s", exc)
-
-
-def _vllm_warmup_grammar(
-    *,
-    base_url: str,
-    model: str,
-    api_key: str,
-    timeout_s: float = float(os.environ.get("SEARCH_VLLM_WARMUP_TIMEOUT_S", "600")),
-) -> None:
-    """Pre-pay the stage-1 cold-start: xgrammar grammar + decode CUDA graphs.
-
-    The connectivity ping (``max_tokens=1``, no schema) wakes the model
-    but exercises neither of the two costs that dominate the *first*
-    real compile: xgrammar compiling ``STAGE1_PLAN_SCHEMA``'s strict
-    grammar, and vLLM capturing decode CUDA graphs for the
-    multi-sequence batch the ``n_launch`` reasoner fan-out runs at.
-    The QUICK config's 120 s stage-1 deadline is tuned for a warm
-    server, so paying both on the first timed compile blows it
-    (observed: 0/5 reasoners, all cancelled mid-stream on a cold
-    server).
-
-    This fires ``n_launch`` concurrent requests that mirror the exact
-    stage-1 structured call: the same ``STAGE1_PLAN_SCHEMA`` object
-    (xgrammar keys its cache by the schema, so an identical object is a
-    guaranteed cache hit on the real call), the same thinking-sampling
-    envelope, and the same fan-out width (so the relevant batched-decode
-    graph shapes are captured), on a throwaway non-episode prompt
-    (never warm on the tested instruction).
-    Best-effort: connectivity was already proven by the ping, so any
-    failure here is logged and swallowed rather than aborting the run.
-    """
-    import concurrent.futures
-
-    import httpx
-
-    try:
-        from worlds.llm.sampling import thinking_sampling_kwargs
-        from worlds.search.reasoning.stage_prompts import STAGE1_PLAN_SCHEMA
-    except Exception as exc:
-        log.warning("grammar/cudagraph warmup skipped (import failed: %s)", exc)
-        return
-
-    n = int(
-        os.environ.get("SEARCH_N_LAUNCH") or os.environ.get("REASONER_COUNT") or 5
-    )
-    samp = thinking_sampling_kwargs(temperature=1.0)
-    url = base_url.rstrip("/") + "/chat/completions"
-    headers = {"Content-Type": "application/json"}
-    if api_key and api_key != "EMPTY":
-        headers["Authorization"] = f"Bearer {api_key}"
-    body = {
-        "model": model,
-        "messages": [
-            {
-                "role": "user",
-                "content": (
-                    "Warmup only. Think one short step, then emit a minimal "
-                    "object satisfying the response schema."
-                ),
-            }
-        ],
-        **samp,
-        # No max_tokens: a Qwen thinking call must be free to finish
-        # ``<think>`` and the post-``</think>`` JSON span where xgrammar
-        # engages; a cap can be spent inside ``<think>`` so the grammar
-        # is never exercised and the warm is wasted (and Qwen cuts off).
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "stage1_plan",
-                "schema": STAGE1_PLAN_SCHEMA,
-                "strict": True,
-            },
-        },
-    }
-
-    def _one(_i: int) -> str:
-        try:
-            r = httpx.post(url, headers=headers, json=body, timeout=timeout_s)
-            r.raise_for_status()
-            return "ok"
-        except (httpx.HTTPError, OSError) as exc:
-            return f"{type(exc).__name__}: {exc}"
-
-    t0 = time.perf_counter()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=n) as ex:
-        results = list(ex.map(_one, range(n)))
-    elapsed = time.perf_counter() - t0
-    ok = sum(1 for r in results if r == "ok")
-    if ok == n:
-        log.info(
-            "grammar/cudagraph warmup ok: %d/%d concurrent stage1-shaped "
-            "calls in %.1fs (schema=stage1_plan, n_launch=%d)",
-            ok,
-            n,
-            elapsed,
-            n,
-        )
-    else:
-        log.warning(
-            "grammar/cudagraph warmup partial: %d/%d ok in %.1fs; errors=%s "
-            "(run continues; first compile may pay the cold cost)",
-            ok,
-            n,
-            elapsed,
-            [r for r in results if r != "ok"][:3],
-        )
-
-    # Vision-path warm: mirror the per-leaf examiner call so the
-    # vision encoder and the image-bearing decode CUDA graph are paid
-    # before the first per-stop examiner. The per-leaf examiner emits
-    # free-text prose (no response_format), so this warmup also sends
-    # plain text, so no schema-grammar warm is needed.
-    try:
-        import base64 as _b64
-        import io as _io
-
-        from PIL import Image as _Image
-    except Exception as exc:
-        log.warning("vision warmup skipped (import failed: %s)", exc)
-        return
-    _buf = _io.BytesIO()
-    _Image.new("RGB", (1024, 1024), (127, 127, 127)).save(_buf, "JPEG", quality=85)
-    _img_b64 = _b64.b64encode(_buf.getvalue()).decode("ascii")
-    vbody = {
-        "model": model,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": (
-                            "Warmup only. Think one short step then emit a "
-                            "single sentence in prose after </think>."
-                        ),
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/jpeg;base64,{_img_b64}"},
-                    },
-                ],
-            }
-        ],
-        **samp,
-    }
-    vt0 = time.perf_counter()
-    try:
-        vr = httpx.post(url, headers=headers, json=vbody, timeout=timeout_s)
-        vr.raise_for_status()
-        log.info(
-            "vision/cudagraph warmup ok: 1 examiner-shaped image call "
-            "in %.1fs (free-text prose, no schema)",
-            time.perf_counter() - vt0,
-        )
-    except (httpx.HTTPError, OSError) as exc:
-        log.warning(
-            "vision warmup failed in %.1fs (%s); run continues, first "
-            "examiner may pay the cold vision cost",
-            time.perf_counter() - vt0,
-            exc,
-        )
-
-
-def _vllm_warmup_ping(
-    *,
-    base_url: str,
-    model: str,
-    api_key: str,
-    timeout_s: float = 30.0,
-    poll_every_s: float = 15.0,
-    total_wait_s: float = 0.0,
-    workdir: Path | None = None,
-) -> None:
-    """Probe vLLM until it answers; stand by while the tunnel is down.
-
-    A single 1-token chat-completion both wakes a cold server (model load,
-    prefix-cache bootstrap, first CUDA-graph capture) and confirms the SSH
-    tunnel to the HPC endpoint is live. Pre-flight compiles before this
-    probe succeeds have no chance of finalising, so the warmup blocks
-    rather than letting the drone race past it.
-
-    ``total_wait_s <= 0`` means wait indefinitely (operator can SIGINT
-    when they give up). A positive value caps the wait and raises
-    ``VllmUnreachableError`` on exhaustion. The outcome is stamped into
-    ``pre_flight_health.json`` so sweep post-mortem can attribute the
-    abort without grepping logs.
-    """
-    import httpx
-
-    # Dual-endpoint compute profile: LLM_BASE_URL is a comma-list.
-    # Warm each instance fully (connectivity + grammar + CUDA-graph
-    # capture) so neither pays a cold first-call mid-sweep. Each
-    # recursion sees a single URL, so the logic below is unchanged for
-    # the single-endpoint profile.
-    endpoints = [u.strip() for u in base_url.split(",") if u.strip()]
-    if len(endpoints) > 1:
-        for _ep in endpoints:
-            _vllm_warmup_ping(
-                base_url=_ep,
-                model=model,
-                api_key=api_key,
-                timeout_s=timeout_s,
-                poll_every_s=poll_every_s,
-                total_wait_s=total_wait_s,
-                workdir=workdir,
-            )
-        return
-
-    url = base_url.rstrip("/") + "/chat/completions"
-    body = {
-        "model": model,
-        "messages": [{"role": "user", "content": "ping"}],
-        "max_tokens": 1,
-        "temperature": 0.0,
-    }
-    headers = {"Content-Type": "application/json"}
-    if api_key and api_key != "EMPTY":
-        headers["Authorization"] = f"Bearer {api_key}"
-    bounded = float(total_wait_s) > 0.0
-    started_at = time.time()
-    t0 = time.perf_counter()
-    attempts = 0
-    last_error: BaseException | None = None
-    last_heartbeat_at = 0.0
-    while True:
-        attempts += 1
-        try:
-            r = httpx.post(url, headers=headers, json=body, timeout=timeout_s)
-            r.raise_for_status()
-        except (httpx.HTTPError, OSError) as exc:
-            last_error = exc
-            elapsed = time.perf_counter() - t0
-            if bounded and elapsed + poll_every_s > total_wait_s:
-                log.error(
-                    "vllm warmup unreachable after %.0fs / %d attempts; "
-                    "aborting pre-flight (last_error=%s)",
-                    elapsed,
-                    attempts,
-                    exc,
-                )
-                _write_pre_flight_health(
-                    workdir,
-                    {
-                        "kind": "vllm_warmup",
-                        "status": "down",
-                        "base_url": base_url,
-                        "model": model,
-                        "started_ts": started_at,
-                        "finished_ts": time.time(),
-                        "elapsed_s": round(elapsed, 3),
-                        "attempts": attempts,
-                        "poll_every_s": poll_every_s,
-                        "total_wait_s": total_wait_s,
-                        "last_error": f"{type(exc).__name__}: {exc}",
-                    },
-                )
-                raise VllmUnreachableError(
-                    f"vLLM warmup failed after {elapsed:.0f}s "
-                    f"({attempts} attempts); last_error={type(exc).__name__}: {exc}"
-                ) from exc
-            heartbeat_due = elapsed - last_heartbeat_at >= 60.0
-            if attempts <= 3 or heartbeat_due:
-                log.warning(
-                    "vllm warmup attempt %d failed (%s); retrying in %.0fs "
-                    "(elapsed=%.0fs%s; standing by for tunnel)",
-                    attempts,
-                    exc,
-                    poll_every_s,
-                    elapsed,
-                    f"/{total_wait_s:.0f}s" if bounded else "",
-                )
-                last_heartbeat_at = elapsed
-            time.sleep(poll_every_s)
-            continue
-        elapsed = time.perf_counter() - t0
-        log.info("vllm warmup ok in %.2fs (attempts=%d)", elapsed, attempts)
-        # Connectivity is proven; now pre-pay the stage-1 cold-start
-        # (xgrammar grammar compile + multi-seq decode CUDA-graph capture)
-        # so the first timed compile does not blow the QUICK stage-1
-        # deadline on a cold server.
-        _vllm_warmup_grammar(base_url=base_url, model=model, api_key=api_key)
-        payload = {
-            "kind": "vllm_warmup",
-            "status": "up",
-            "base_url": base_url,
-            "model": model,
-            "started_ts": started_at,
-            "finished_ts": time.time(),
-            "elapsed_s": round(elapsed, 3),
-            "attempts": attempts,
-            "poll_every_s": poll_every_s,
-            "total_wait_s": total_wait_s,
-        }
-        if last_error is not None:
-            payload["last_error"] = f"{type(last_error).__name__}: {last_error}"
-        _write_pre_flight_health(workdir, payload)
-        return
-
-
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -2657,8 +2291,7 @@ def _run_episode(
         log.warning("  skip %s: no CityRefer objects", episode.episode_id)
         return None
 
-    with _COLD_PROFILE.phase("episode:assets_load"):
-        assets = _load_episode_assets(episode.map_name, objs_for_map, cfg)
+    assets = _load_episode_assets(episode.map_name, objs_for_map, cfg)
     graph_stem = (
         tile_stem(episode.map_name)
         if cfg.tile_scope == "per_block"
@@ -2670,10 +2303,9 @@ def _run_episode(
         graph_stem,
         episode.map_name,
     )
-    with _COLD_PROFILE.phase("episode:graph_load"):
-        # The bake ships every block's graph; a missing one fails loud
-        # rather than rebuilding edges on a bench worker with no GPU.
-        graph = _load_episode_graph(graph_stem, cfg, assets, episode.map_name)
+    # The bake ships every block's graph; a missing one fails loud
+    # rather than rebuilding edges on a bench worker with no GPU.
+    graph = _load_episode_graph(graph_stem, cfg, assets, episode.map_name)
 
     # Attach a mask cache so runtime upserts produce the same
     # contains/overlaps/adjacent/None edge semantics as the tile bake.
@@ -2684,16 +2316,15 @@ def _run_episode(
     # skips the ~400ms rebuild when the prebake graph hasn't moved under
     # it. Hash mismatch just warns and falls back to the in-process
     # rebuild.
-    with _COLD_PROFILE.phase("episode:mask_cache"):
-        loaded_cache = None
-        if cfg.perception_resume_mask_cache:
-            loaded_cache = load_mask_cache(
-                tile_stem(episode.map_name),
-                graph,
-                expected_grid_shape=tuple(assets.grid_shape),
-            )
-        if loaded_cache is None:
-            attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
+    loaded_cache = None
+    if cfg.perception_resume_mask_cache:
+        loaded_cache = load_mask_cache(
+            tile_stem(episode.map_name),
+            graph,
+            expected_grid_shape=tuple(assets.grid_shape),
+        )
+    if loaded_cache is None:
+        attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
 
     # Install the 0.5 m per-class heightmap on the graph so the 3D voxel
     # track matcher (``_find_track_3d``) can voxelize objects on demand. Lazy-bakes from the raw
@@ -2702,31 +2333,30 @@ def _run_episode(
     # only: city scope needs a city-wide PLY union which the prebake
     # pipeline does not currently produce. Matcher falls back to the 2D
     # path under city scope.
-    with _COLD_PROFILE.phase("episode:classmap_load"):
-        if cfg.tile_scope == "per_block":
-            try:
-                from worlds.sws.graph.classmap import load_classmap
+    if cfg.tile_scope == "per_block":
+        try:
+            from worlds.sws.graph.classmap import load_classmap
 
-                # The classmap is read from its baked sidecar only. A bench
-                # worker never builds one from the PLY: that is a bake step,
-                # and the OSM bake ships no classmap, so the matcher runs 2D.
-                graph.__dict__["_classmap"] = load_classmap(graph_stem, raw_ply_path=None)
-                log.info("classmap installed for %s", graph_stem)
-            except FileNotFoundError as exc:
-                log.warning(
-                    "classmap unavailable for %s (%s); matcher falls back to 2D",
-                    graph_stem,
-                    exc,
-                )
-            except Exception:
-                log.exception(
-                    "classmap install failed for %s; matcher 2D fallback", graph_stem
-                )
-        else:
-            log.info(
-                "classmap install skipped (tile_scope=%s); 3D matcher disabled",
-                cfg.tile_scope,
+            # The classmap is read from its baked sidecar only. A bench
+            # worker never builds one from the PLY: that is a bake step,
+            # and the OSM bake ships no classmap, so the matcher runs 2D.
+            graph.__dict__["_classmap"] = load_classmap(graph_stem, raw_ply_path=None)
+            log.info("classmap installed for %s", graph_stem)
+        except FileNotFoundError as exc:
+            log.warning(
+                "classmap unavailable for %s (%s); matcher falls back to 2D",
+                graph_stem,
+                exc,
             )
+        except Exception:
+            log.exception(
+                "classmap install failed for %s; matcher 2D fallback", graph_stem
+            )
+    else:
+        log.info(
+            "classmap install skipped (tile_scope=%s); 3D matcher disabled",
+            cfg.tile_scope,
+        )
 
     start_xy = episode.start_xy
     start_alt_m, ortho_ground_z_m = _sample_start_altitude(cfg, episode)
@@ -2763,8 +2393,7 @@ def _run_episode(
         object_graph=graph,
     )
 
-    with _COLD_PROFILE.phase("episode:perception_ctor"):
-        perception = _make_perception(cfg, objs_for_map)
+    perception = _make_perception(cfg, objs_for_map)
     # SAM 3.1 Video owns cross-frame identity: its memory bank assigns a
     # stable object_id per tracked masklet which the adapter forwards into
     # MapObject.track_id. Reset per episode so a fresh session starts here
@@ -2790,22 +2419,20 @@ def _run_episode(
 
     search_loop: SearchLoop | None = None
     if compiler is not None:
-        with _COLD_PROFILE.phase("episode:engine_ctor"):
-            engine_cfg = SearchLoopConfig.from_env()
-            search_loop = SearchLoop(
-                engine_cfg,
-                world_state,
-                tile_origin_xy=(assets.bounds.x_min, assets.bounds.y_min),
-                tile_name=f"citynav::{assets.map_name}",
-                base_features=assets.base_features,
-                compiler=compiler,
-                sam_concept_setter=sam_concept_setter,
-                satellite_view=assets.satellite_view,
-                observation_backend=cfg.observation_backend,
-                ortho_ground_z_m=ortho_ground_z_m,
-            )
-        with _COLD_PROFILE.phase("episode:engine_start"):
-            search_loop.start(prebake_graph=graph, runtime_graph=graph)
+        engine_cfg = SearchLoopConfig.from_env()
+        search_loop = SearchLoop(
+            engine_cfg,
+            world_state,
+            tile_origin_xy=(assets.bounds.x_min, assets.bounds.y_min),
+            tile_name=f"citynav::{assets.map_name}",
+            base_features=assets.base_features,
+            compiler=compiler,
+            sam_concept_setter=sam_concept_setter,
+            satellite_view=assets.satellite_view,
+            observation_backend=cfg.observation_backend,
+            ortho_ground_z_m=ortho_ground_z_m,
+        )
+        search_loop.start(prebake_graph=graph, runtime_graph=graph)
         # Expose the engine on the EpisodeState for _summarize_turn so
         # the unresolved-queue field on the per-turn log line can be
         # rendered without leaking autonomy state through the harness.
@@ -3142,19 +2769,6 @@ def _run_episode(
             )
         except Exception as exc:  # noqa: BLE001
             log.warning("provisional prediction write failed (non-fatal): %s", exc)
-
-    # All cold-path setup is done. Dump the cold-start budget before the
-    # step loop fires so the first scout fanout's wall-clock can be read
-    # off runner.log timestamps independently. One-shot: subsequent
-    # episodes in the same process no-op. The file lands next to the
-    # dashboard workdir if SEARCH_COMPILE_WORKDIR is set; otherwise the
-    # block is log-only.
-    _cold_dump_dir = (
-        Path(os.environ["SEARCH_COMPILE_WORKDIR"])
-        if os.environ.get("SEARCH_COMPILE_WORKDIR")
-        else None
-    )
-    _COLD_PROFILE.dump("cold_start_budget", _cold_dump_dir)
 
     # Compliant-parallel branch: Phase A
     # batched render+SAM, Phase B parallel MLLM examiner fan-out, Phase C
