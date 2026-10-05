@@ -92,33 +92,3 @@ def test_the_reasoner_sweep_is_the_four_rungs():
     K-curve is drawn from exist, and nothing else wears the sweep's name."""
     ks = sorted(k for k in map(sweep_k, abl_configs()) if k is not None)
     assert ks == [1, 2, 4, 8], f"reasoner sweep rungs present: {ks}"
-
-
-def test_the_compaction_arm_is_the_deterministic_ladder():
-    """The one arm whose key is named here, because a derived scan cannot
-    notice its disappearance."""
-    arm = _load(ABL_DIR / "compact_deterministic.yaml")
-    assert arm["compact.mode"] == "deterministic"
-    assert _load(HEADLINE).get("compact.mode") is None
-
-
-def test_the_compaction_arm_can_actually_be_run():
-    """A yaml key no exporter carries flies the CONTROL under the arm's name.
-
-    ``compact.mode`` reaches the compactor only through
-    ``_COMPACT_YAML_TO_ENV``. Until that table carries it, the config's own
-    header must name the env var to export, so nobody launches the arm
-    believing the yaml alone is enough -- and once the table carries it, the
-    env name it maps to is pinned here.
-    """
-    from worlds.bench.run_citynav import _COMPACT_YAML_TO_ENV
-
-    header = (ABL_DIR / "compact_deterministic.yaml").read_text(encoding="utf-8")
-    if "mode" in _COMPACT_YAML_TO_ENV:
-        assert _COMPACT_YAML_TO_ENV["mode"] == "SEARCH_COMPACT_MODE"
-    else:
-        assert "SEARCH_COMPACT_MODE=deterministic" in header, (
-            "compact.mode is exported by nothing and the config does not say "
-            "so: a run against this file would fly the summarize control and "
-            "report it as the deterministic arm"
-        )

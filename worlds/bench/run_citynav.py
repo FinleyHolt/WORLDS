@@ -253,7 +253,6 @@ class RunConfig:
 
 _COMPACT_YAML_TO_ENV: dict[str, str] = {
     "enable": "SEARCH_COMPACT_ENABLE",
-    "mode": "SEARCH_COMPACT_MODE",
     "stage1_budget": "SEARCH_COMPACT_STAGE1_BUDGET",
     "stage2_3_budget": "SEARCH_COMPACT_STAGE2_3_BUDGET",
     "critic_budget": "SEARCH_COMPACT_CRITIC_BUDGET",

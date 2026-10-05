@@ -48,7 +48,6 @@ def test_an_empty_summary_falls_through_to_the_ladder(monkeypatch):
     the empty answer selected, not the only path."""
     from worlds.search.llm.tests import test_compactor_deterministic as D
 
-    monkeypatch.setenv("SEARCH_COMPACT_MODE", "summarize")
     monkeypatch.setattr(C, "_estimate_input_tokens", D._fake_estimate)
     msgs = D._transcript()
     budget = 9000

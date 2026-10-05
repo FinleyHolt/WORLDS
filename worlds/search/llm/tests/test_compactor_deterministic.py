@@ -1,10 +1,10 @@
 """The deterministic ladder sheds tokens without calling the model.
 
-``SEARCH_COMPACT_MODE=deterministic`` is an arm against the release's
-``summarize``, so what it must preserve is the transcript's SHAPE and the tool
-protocol, not any particular text: below budget it is the same object, above
-budget every ``role:"tool"`` still answers an earlier assistant turn, and no
-LLM call happens on the path at all.
+The ladder compacts a transcript when the summarizer answers with nothing, so
+what it must preserve is the transcript's SHAPE and the tool protocol, not any
+particular text: below budget it is the same object, above budget every
+``role:"tool"`` still answers an earlier assistant turn, and no LLM call
+happens on the ladder at all.
 
 The token estimator is replaced with a character count. The real one loads an
 HF tokenizer, which makes the ladder's arithmetic depend on a download; the
@@ -27,8 +27,10 @@ def _fake_estimate(messages, *, model, tools=None):
 
 
 @pytest.fixture(autouse=True)
-def _deterministic_mode(monkeypatch):
-    monkeypatch.setenv("SEARCH_COMPACT_MODE", "deterministic")
+def _empty_summary(monkeypatch):
+    """Reach the ladder the way a run does: a summarizer that answers with
+    nothing."""
+    monkeypatch.setattr(C, "_call_summarizer", lambda **_kw: "")
     monkeypatch.setattr(C, "_estimate_input_tokens", _fake_estimate)
 
 
@@ -340,14 +342,3 @@ def test_head_and_live_tail_over_budget_raises():
     msgs = _transcript(n_exchanges=8, rows=40)
     with pytest.raises(C.CompactionInfeasible):
         _compact(msgs, target=200, tail_count=6)
-
-
-def test_summarize_is_the_default(monkeypatch):
-    monkeypatch.delenv("SEARCH_COMPACT_MODE", raising=False)
-    assert C._mode() == "summarize"
-
-
-def test_a_misspelled_mode_raises(monkeypatch):
-    monkeypatch.setenv("SEARCH_COMPACT_MODE", "determinstic")
-    with pytest.raises(C.CompactionError):
-        C._mode()

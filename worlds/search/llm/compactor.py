@@ -1,18 +1,16 @@
-"""Autocompact for the parse-first reasoning engine, in two modes.
+"""Autocompact for the parse-first reasoning engine.
 
 When the assembled prompt for any LLM call site (reasoner, critic, grader,
 concept-union, subagents, examiner) would exceed the call site's
 token budget, ``compact_transcript`` returns a shortened message list whose
-token count fits the budget. ``SEARCH_COMPACT_MODE`` picks how:
+token count fits the budget: one LLM-summary call against the same reasoning
+endpoint over the middle of the transcript, assembling ``[head, summary,
+tail]``.
 
-``summarize`` (the default, and the release's method)
-    One LLM-summary call against the same reasoning endpoint over the middle of
-    the transcript, assembling ``[head, summary, tail]``.
-
-``deterministic``
-    The same transcript shape reached without calling the model at all, by a
-    ladder that sheds re-derivable text cheapest-first and re-estimates after
-    each step:
+A summarizer that answers with nothing does not end the call: a deterministic
+ladder compacts that one transcript instead, reaching the same transcript
+shape without calling the model at all. It sheds re-derivable text
+cheapest-first and re-estimates after each step:
 
       1. Fold every superseded byte-identical tool result to a one-line
          pointer at the copy that survives. The tools are read-only views over
@@ -37,9 +35,10 @@ token count fits the budget. ``SEARCH_COMPACT_MODE`` picks how:
     lines are deterministic bytes, so a second fire over the same transcript
     writes the same prompt.
 
-An arm switching mode changes what the reasoner reads, never what it is asked:
-the summariser's own call is the only LLM call either mode makes, and
-``deterministic`` makes none.
+The run log says when the ladder fired. Only the ladder's own step 4 is
+fatal, because that one is a real infeasibility rather than a serve returning
+an empty string -- an empty summary broke every reasoner holding the
+transcript.
 
 The summarizer call uses the Qwen3.6-35B-A3B sampling defaults the
 rest of the pipeline uses (``temperature=1.0``, ``top_p=0.95``,
@@ -53,12 +52,6 @@ for Qwen's template, ``reasoning_effort="none"`` for Inkling's, whose
 template never reads the former. Both ride flat at the top level of the
 request body, the one shape every serve reads. No determinism is imposed;
 runs vary turn-to-turn the same way the rest of the pipeline does.
-
-A summarizer that answers with nothing anyway does not end the call: the
-``deterministic`` ladder below compacts that one transcript instead, and the
-run log says it happened. Only the ladder's own step 4 is fatal, because
-that one is a real infeasibility rather than a serve returning an empty
-string -- an empty summary broke every reasoner holding the transcript.
 
 Below-budget calls return the input list unchanged (identity, same
 ``id()``), preserving byte-identical APC across the N parallel
@@ -74,8 +67,6 @@ than POST a request that will 400.
 Environment overrides (read at call time):
 
   ``SEARCH_COMPACT_ENABLE``              "1" / "0"; global on/off (default on)
-  ``SEARCH_COMPACT_MODE``                "summarize" / "deterministic"
-                                         (default "summarize")
   ``SEARCH_COMPACT_TOKENIZER_NAME``      HF tokenizer name (default: the served
                                          alias's model card,
                                          ``worlds.llm.tokenizer``)
@@ -434,7 +425,7 @@ def _validate_invariants(messages: list[dict]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Deterministic ladder (SEARCH_COMPACT_MODE=deterministic)
+# Deterministic ladder (the fallback when the summarizer answers with nothing)
 # ---------------------------------------------------------------------------
 
 
@@ -808,24 +799,6 @@ def _enabled() -> bool:
     return raw not in ("0", "false", "no", "off")
 
 
-_MODES = ("summarize", "deterministic")
-
-
-def _mode() -> str:
-    """Which ladder ``compact_transcript`` runs. Read at call time.
-
-    A misspelled mode RAISES rather than falling back to the default: an arm
-    that silently ran the control is an arm whose number is quoted as the
-    arm's. The value rides the manifest under ``SEARCH_COMPACT_``.
-    """
-    raw = os.environ.get("SEARCH_COMPACT_MODE", "summarize").strip().lower()
-    if raw not in _MODES:
-        raise CompactionError(
-            f"SEARCH_COMPACT_MODE={raw!r} is not one of {list(_MODES)}"
-        )
-    return raw
-
-
 # Per-role default budgets and matching env-var overrides. Callers pass a
 # role string (e.g. "stage2_3") to ``budget_for`` and get an int. The
 # launcher / compiler can either set the env vars or call ``budget_for``
@@ -925,12 +898,11 @@ def compact_transcript(
     chat-templated input-token count is <= ``target_input_tokens``.
 
     Below budget: returns ``messages`` unchanged (identity, same
-    ``id()``), in either mode. Above budget under the default
-    ``SEARCH_COMPACT_MODE=summarize``: issues one LLM-summary call against
+    ``id()``). Above budget: issues one LLM-summary call against
     ``vllm_url`` and returns
-    ``[*head, synthetic_summary_user_msg, *trimmed_tail]``. Above budget under
-    ``deterministic``: runs the ladder in ``_compact_deterministic`` and makes
-    no LLM call, so ``vllm_url`` and ``api_key`` go unused.
+    ``[*head, synthetic_summary_user_msg, *trimmed_tail]``; when the
+    summarizer answers with nothing, the ladder in ``_compact_deterministic``
+    compacts the transcript instead, with no further LLM call.
 
     ``site`` identifies the call site for log lines (e.g.
     ``"reasoner.step_tools"``). ``transport_subagent_id`` is plumbed
@@ -994,8 +966,8 @@ def compact_transcript(
     # 5. The deterministic ladder: same split, same invariants, no LLM call.
     #    It keeps the live tail's bytes, so it works from the untrimmed
     #    ``raw_tail`` -- the middle survives, so a tool result whose assistant
-    #    turn sits in the middle is not an orphan. Two callers: the mode, and
-    #    the summarize path when the summarizer answers with nothing.
+    #    turn sits in the middle is not an orphan. It runs when the
+    #    summarizer answers with nothing.
     def _ladder(t0: float) -> list[dict]:
         out, output_tokens, dropped = _compact_deterministic(
             head=head,
@@ -1023,9 +995,6 @@ def compact_transcript(
         else:
             log.info("%s", event.to_log_line())
         return out
-
-    if _mode() == "deterministic":
-        return _ladder(time.time())
 
     # 5b. Tail trim to closed boundary.
     tail = _trim_tail_to_closed_boundary(raw_tail)
