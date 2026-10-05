@@ -1828,7 +1828,9 @@ def _spatial_candidates_multi(
         if rc is not None:
             anchor_centroids[a] = rc
     results: list[dict[str, Any]] = []
-    for cid in common:
+    # By id, so a distance tie sorts the same in every process: ``common`` is
+    # a set of strings, whose order the interpreter's hash seed decides.
+    for cid in sorted(common):
         entry = dict(primary[cid])
         for other in by_id_each[1:]:
             entry = _merge_candidate_entries(entry, other.get(cid, {}))
@@ -1869,7 +1871,9 @@ def _proximity_candidates_multi(
         if rc is not None:
             anchor_centroids[a] = rc
     results: list[dict[str, Any]] = []
-    for cid in common:
+    # By id, so a distance tie sorts the same in every process: ``common`` is
+    # a set of strings, whose order the interpreter's hash seed decides.
+    for cid in sorted(common):
         entry = dict(primary[cid])
         for other in by_id_each[1:]:
             entry = _merge_candidate_entries(entry, other.get(cid, {}))

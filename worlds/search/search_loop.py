@@ -220,6 +220,9 @@ class StopPrep:
     elements are only ever read downstream (never appended/mutated), so
     the list identity is safe to share across the concurrent per-rid
     consumer threads. ``ctx`` is the examiner ``ToolContext`` snapshot.
+    ``sweep_records_seen`` is how many cross-pollination records existed
+    when this stop's prep finished: a Reasoner round on this stop reads
+    those and none a later stop's prep appends while the round runs.
     """
 
     stop_id: str
@@ -230,6 +233,7 @@ class StopPrep:
     heading_deg: float
     observations_with_verdicts: list[dict]
     ctx: object
+    sweep_records_seen: int
 
 
 @dataclass
@@ -3225,6 +3229,7 @@ class SearchLoop:
 
         with self._lock:
             ctx = self._tool_ctx_for_examiner()
+            sweep_records_seen = len(self.state.cross_pollinate_records)
 
         return StopPrep(
             stop_id=stop_id,
@@ -3235,6 +3240,7 @@ class SearchLoop:
             heading_deg=float(heading_deg),
             observations_with_verdicts=observations_with_verdicts,
             ctx=ctx,
+            sweep_records_seen=sweep_records_seen,
         )
 
     def advance_at_stop_reasoner_for_rid(
@@ -3320,10 +3326,11 @@ class SearchLoop:
             return (None, None)
 
         # Build the question-tree / atomic / sweep rollups for this
-        # reasoner's view of the stop. The block walks the live
-        # verdict + sweep archives so the reasoner sees what every
-        # prior stop has produced, grouped under each leaf in its
-        # Question forest.
+        # reasoner's view of the stop. The block walks the sweep archive
+        # as it stood when this stop's prep finished, so the reasoner sees
+        # what this stop and every prior one produced, grouped under each
+        # leaf in its Question forest, whatever a later stop's prep has
+        # appended since.
         questions_for_h = list(self.state.reasoner_questions.get(rid) or [])
         valid_leaf_ids_for_h: set[str] = {
             str(n.get("id"))
@@ -3345,7 +3352,8 @@ class SearchLoop:
                 fid = obs.get("target_fid")
                 if isinstance(fid, str) and fid and fid not in candidate_fids:
                     candidate_fids.append(fid)
-            for rec in self.state.cross_pollinate_records or []:
+            seen_records = self.state.cross_pollinate_records[: prep_record.sweep_records_seen]
+            for rec in seen_records:
                 if not isinstance(rec, dict):
                     continue
                 qid = rec.get("question_id") or ""
