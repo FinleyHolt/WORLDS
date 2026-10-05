@@ -46,10 +46,8 @@
 #     mean ~3x longer tours). 200 is the step budget GeoNav reports (arXiv
 #     2504.09587 §3); the inputs differ from GeoNav's native protocol.
 #
-#     DUAL-REPORT RULE: any headline compared to ViSA reports the
-#     configs/citynav_100.yaml arm on the SAME episodes beside it, with the
-#     delta. The two files differ by max_steps and nothing
-#     else, which tests/test_configs_differ_by_budget_only.py pins.
+#     The 100-action number is read off the same run's recorded tours and
+#     commits by benchmarks/citynav/analysis/replay_at_budget.py --budget 100.
 #   - start altitude band 100-150 m (paper §3.2), hard ceiling 200 m. Sampled
 #     per episode deterministically, seeded by episode_id.
 #   - success radius 20 m; NE/SR/OSR exactly as upstream
@@ -99,7 +97,7 @@
 compliant_parallel: true
 stop_round_deadline_s: 10800.0
 planner: tour
-# THE BUDGET. This is the ONLY key configs/citynav_100.yaml changes.
+# THE BUDGET, in primitive actions.
 max_steps: 200
 # The view square is altitude-driven (side = 2*(z - GROUND_LEVEL[map]));
 # fov_m only sizes planner-side geometry (the stop observe radius) and does
