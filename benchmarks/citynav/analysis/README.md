@@ -24,6 +24,7 @@ recomputing it.
 | Selected-node provenance: detected nodes selected in 1,787 of 5,311 episodes, 975 succeed (54.6% SR, 35.4% of all successes); prior 1,778 of 3,513 (50.6%) | `run_report <full_root>` (`provenance` lines) |
 | An arm read over another arm's episode set (the control on the 1,000 shared episodes) | `run_report <root> --episodes-of <arm_root>` |
 | Full-split cost: median prompt tokens and requests per episode over the episodes with a token record, summed worker hours | `run_report <root>` (`cost per episode`, `cost totals`) |
+| Fig. 2: 68.6% of trajectories enter the 20 m region, 51.8% finish there, 16.8% enter and leave, 31.4% never enter; the 890 that enter and leave split 675 / 125 / 29 / 22 / 39 (selected outside, fallback after motion, budget before and during the final transit, selected inside), so 75.8% wrong selection and 5.7% budget | `trajectory_outcomes <full_root>` |
 | Paired Examiner contrast: 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI on the delta | `ab_report <full_root> <no_examiner_root>` |
 | Fig. 3c, SR at 100 and 200 actions on the same 5,300 replayable episodes (44.0% and 51.9%), and on the full selection with the aborts as failures | `replay_at_budget --budget 100 <full_root>` |
 | Requested map objects and sensing stops per tour (Table II) | `tour_breadth <root> [...]` |

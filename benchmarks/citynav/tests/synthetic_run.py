@@ -66,6 +66,11 @@ def write_manifest(root: Path, m: dict) -> None:
     (root / MANIFEST_NAME).write_text(json.dumps(m))
 
 
+def workdir_of(root: Path, eid: str, stamp: str = "20260101_000000") -> Path:
+    """The attempt directory ``record.mint_workdir`` would name."""
+    return root / f"citynav_{stamp}_{eid.replace(':', '_').replace('#', '_')}"
+
+
 def episode(
     root: Path,
     eid: str,
@@ -88,7 +93,7 @@ def episode(
     metrics: dict | None = None,
 ) -> Path:
     """Append one attempt's ledger row and return its workdir (created)."""
-    workdir = root / f"citynav_{stamp}_{eid.replace(':', '_').replace('#', '_')}"
+    workdir = workdir_of(root, eid, stamp)
     workdir.mkdir(parents=True, exist_ok=True)
     m = {
         "SR": sr,
@@ -169,36 +174,51 @@ def flown_episode(
     pred: tuple[float, float] | None = None,
     **row_kw,
 ) -> Path:
-    """An episode whose row is what the shipped replay flies from its recorded
-    tour and commit: the trajectory and tour files on disk, and SR, OSR,
-    steps and the final pose computed from the re-fly. ``pred`` is the
-    committed target the row records (defaults to ``commit``); a commit made
-    after motion ended has ``commit=None`` and a ``pred``."""
+    """An episode flown by the shipped replay from a recorded tour and commit.
+
+    The replay itself writes ``run/compliant_trajectory.json`` into the
+    attempt directory, as it does in a run; the row's SR, OSR, steps and final
+    pose are the replay's. ``pred`` is the committed target the row records
+    (defaults to ``commit``); a commit made after motion ended has
+    ``commit=None`` and a ``pred``."""
     import math
+    import os
+    from types import SimpleNamespace
 
-    from benchmarks.citynav.analysis.replay import refly
+    from benchmarks.citynav.analysis.replay import ReplayState
+    from worlds.bench.run_citynav import _synthesize_compliant_trajectory
 
+    workdir = workdir_of(root, eid, row_kw.get("stamp", "20260101_000000"))
     alts = stop_alts or [alt] * len(stops)
-    traj = {
-        "episode_id": eid,
-        "tour_fids": [f"buildings_{i}" for i in range(len(stops))],
-        "tour_xy": [list(s) for s in stops],
-        "tour_alts": alts,
-        "descent_xy": list(commit) if commit else None,
-        "max_steps": int(cfg.max_steps),
-    }
-    steps, state = refly(cfg, int(cfg.max_steps), traj, start, alt)
+    state = ReplayState()
+    state.belief_snapshot = SimpleNamespace(committed_descent_xy=commit, confirmed_target_xy=None)
+    prior = os.environ.get("SEARCH_COMPILE_WORKDIR")
+    os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
+    try:
+        steps = _synthesize_compliant_trajectory(
+            cfg=cfg,
+            state=state,
+            episode=SimpleNamespace(episode_id=eid),
+            feature_tour=SimpleNamespace(viewpoints=[
+                SimpleNamespace(xy=xy, altitude_m=a, fid=f"buildings_{i}")
+                for i, (xy, a) in enumerate(zip(stops, alts))
+            ]),
+            start_pose_xyh=(start[0], start[1], 0.0),
+            start_alt=alt,
+        )
+    finally:
+        if prior is None:
+            os.environ.pop("SEARCH_COMPILE_WORKDIR", None)
+        else:
+            os.environ["SEARCH_COMPILE_WORKDIR"] = prior
     pose = (float(state.pose_xy[0]), float(state.pose_xy[1]))
     track = [start, *state.visited_xy]
     sr = int(math.dist(pose, target) <= 20.0)
     osr = int(min(math.dist(p, target) for p in track) <= 20.0)
     committed = pred if pred is not None else commit
     sr_pred = int(committed is not None and math.dist(committed, target) <= 20.0)
-    workdir = episode(
-        root, eid, sr=sr, osr=osr, sr_pred=sr_pred, steps=steps, target_xy=target,
-        final_xy=pose, **row_kw,
-    )
-    write_json(workdir / "run" / "compliant_trajectory.json", {**traj, "n_steps": steps})
+    episode(root, eid, sr=sr, osr=osr, sr_pred=sr_pred, steps=steps, target_xy=target,
+            final_xy=pose, **row_kw)
     write_json(workdir / "compile" / "turn_0000" / "tour.json",
                {"start_xy": list(start), "altitude_m": alt})
     return workdir
