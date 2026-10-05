@@ -24,8 +24,8 @@ and `visa/policy.py` are one method each.
 | replay and score | the visited stops and the commit through `_synthesize_compliant_trajectory`, the 20 m ring on the replay pose | `seam.run_baseline_episode` |
 | row | the headline row; `commit_path` is the policy's tier, the policy's own numbers ride as `metrics.<policy>_*` | `seam.run_baseline_episode`, `flight/commit_decision.json` |
 
-`configs/baseline_<policy>.yaml` is `configs/citynav.yaml` plus `policy:`;
-`tests/test_baseline_configs_differ_by_policy_only.py` pins that. The manifest
+`configs/baseline_<policy>.yaml` names `base: citynav.yaml` and sets only
+`policy:`; `tests/test_baseline_configs_differ_by_policy_only.py` pins that. The manifest
 stamps `method.policy` and `method.reasoning_effort`, and its prompt hash
 covers the policy's `prompts.py`, its `policy.py`, and `seam.py`.
 

@@ -41,7 +41,6 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-import yaml
 
 from benchmarks.citynav.analysis.run_report import load_run
 from benchmarks.citynav.run_manifest import MANIFEST_NAME, ManifestIdentityError, load_manifest
@@ -278,9 +277,9 @@ def _flatten(d, prefix: str = "") -> dict[str, object]:
 
 
 def config_key_diff(manifest_a: dict, manifest_b: dict) -> list[str]:
-    """``key: A -> B`` for every config key the two inlined configs disagree on."""
-    ca = _flatten(yaml.safe_load(manifest_a.get("config_yaml") or "") or {})
-    cb = _flatten(yaml.safe_load(manifest_b.get("config_yaml") or "") or {})
+    """``key: A -> B`` for every key the two runs' resolved configs disagree on."""
+    ca = _flatten(manifest_a.get("config_resolved") or {})
+    cb = _flatten(manifest_b.get("config_resolved") or {})
     absent = "<absent>"
     return [
         f"{k}: {ca.get(k, absent)!r} -> {cb.get(k, absent)!r}"

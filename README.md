@@ -217,9 +217,9 @@ The control on the shared 1,000 is the full run read over those episodes, not
 a separate run.
 
 **5. Read.** Every run root holds `episodes.jsonl`, one directory per attempt,
-and a `run_manifest.json` with the git commit, the config and its sha, the
-served model, the arm's settings, and the hashes of the bake, the split, and
-the answer key:
+and a `run_manifest.json` with the git commit, the config resolved through its
+`base:` chain and that resolved config's sha, the served model, the arm's
+settings, and the hashes of the bake, the split, and the answer key:
 
 ```bash
 python -m benchmarks.citynav.analysis.run_report output/full
@@ -239,7 +239,7 @@ the paper's figures are means over the episode sets above, one run per arm.
 | [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
 | `benchmarks/citynav/` | The CityNav row contract, run manifest, and offline readers. |
 | `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin over a recorded sortie. |
-| `configs/` | The control, its ablations, and the baselines; each differs from `citynav.yaml` by the keys its header names, and tests pin that. |
+| `configs/` | The control (`citynav.yaml`, every key), and its ablations, the baselines and the Stanford flight, each a `base: citynav.yaml` override holding only the keys it changes; tests pin that. |
 | [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |
 | `scripts/` | Data scaffolding and the bake. |
 | `third_party/citynav` | The upstream CityNav benchmark, pinned. |

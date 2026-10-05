@@ -13,6 +13,7 @@ import pytest
 
 import benchmarks
 from benchmarks.citynav import run_manifest as rm
+from worlds.bench import run_citynav as rc
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +37,11 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     m = json.loads((out / rm.MANIFEST_NAME).read_text())
 
     assert m["split"] == "test_unseen"
-    assert m["config_sha256"]
+    # The config is inlined as the settings the run obeys, with the files
+    # they came from; its sha is over those settings.
+    assert m["config_resolved"] == {"max_steps": 200}
+    assert m["config_chain"] == [str(cfg_path.resolve())]
+    assert m["config_sha256"] == rc.resolve_config(cfg_path).sha256
     assert m["selection"] == {
         "sample_seed": 4242, "sample_offset": 0, "limit": 500,
         "workers": 24, "episodes_n": 2,

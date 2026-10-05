@@ -68,16 +68,26 @@
 # The ensemble:/compact: blocks and the examiner/judge/agent knobs are exported
 # to the env vars their consumers read when the config loads (a shell-set env
 # var wins). Keys absent from this file keep their in-code defaults.
+#
+# Every other config names this file as its ``base:`` and holds only the keys
+# its arm changes; an override may change only a key declared here.
+# The method that fills the seam: ``worlds`` (this engine) or a baseline.
+policy: worlds
 stop_round_deadline_s: 10800.0
 # THE BUDGET, in primitive actions.
 max_steps: 200
 # Per-episode start altitude is sampled from start_altitude_band_m (100-150 m)
 # seeded by episode_id; altitude_m is the fallback for tour viewpoints that
-# carry none.
+# carry none. altitude_cap_m is the hard flight ceiling.
 altitude_m: 125.0
+start_altitude_band_m: [100.0, 150.0]
+altitude_cap_m: 200.0
 # Belief-grid cell size hint. The baked tile's _meta.json overrides this at
 # load time (the bake is 2 m), so it only matters for a tile with no meta.
 cell_size_m: 2.0
+# The CityNav bakes' rows grow southward, the image convention the compass
+# reads.
+rows_northward: false
 success_radius_m: 20.0
 # Model-input size for the ortho crop, before SAM / overlays / VLM.
 # 2016 is 2 x SAM 3.1's 1008 encoder input, so the SAHI tiler feeds a
@@ -122,6 +132,8 @@ examiner_jpeg_quality: 85
 examiner_timeout_s: 600.0
 judge_max_extensions: 2
 agent_max_tool_turns_per_stop: 6
+# Examiner calls in flight per tour stop.
+runtime_examiner_max_concurrent: 3
 landing_altitude_m: 5.0
 compact:
   enable: true

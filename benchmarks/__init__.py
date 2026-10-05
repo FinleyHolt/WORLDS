@@ -62,16 +62,6 @@ def _resolved_package_paths() -> dict:
     return out
 
 
-def sha256_file(path: str | pathlib.Path) -> str | None:
-    """Hex sha256 of a file's bytes (pins config identity). None on error."""
-    import hashlib
-
-    try:
-        return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def repo_provenance(
     *,
     config_path: str | pathlib.Path | None = None,
@@ -84,15 +74,20 @@ def repo_provenance(
 ) -> dict:
     """The full provenance record: git + resolved package paths + (optional)
     the run's config hash, split/seed/limit, flag set, and served model. Pure
-    data, so it embeds into a row as readily as it logs."""
+    data, so it embeds into a row as readily as it logs.
+
+    The config hash is over the settings the run obeys, its ``base:`` chain
+    merged in (``worlds.bench.run_citynav.ResolvedConfig.sha256``)."""
     prov: dict = {
         "repo_root": str(_REPO_ROOT),
         **_git_provenance(),
         "packages": _resolved_package_paths(),
     }
     if config_path is not None:
+        from worlds.bench.run_citynav import resolve_config
+
         prov["config"] = str(config_path)
-        prov["config_sha256"] = sha256_file(config_path)
+        prov["config_sha256"] = resolve_config(config_path).sha256
     if split is not None:
         prov["split"] = split
     if seed is not None:

@@ -326,7 +326,65 @@ def _validate_required(cfg: RunConfig, src: str) -> None:
         )
 
 
-def _load_config(path: str | None) -> RunConfig:
+@dataclass(frozen=True)
+class ResolvedConfig:
+    """A config file with its ``base:`` chain merged in: the settings the
+    run obeys, and the files they came from."""
+
+    mapping: dict
+    chain: tuple[Path, ...]  # the file, then each base it rests on
+
+    @property
+    def sha256(self) -> str:
+        """The run config's identity: a hash over the merged settings, so two
+        files that resolve to the same settings are one config."""
+        import hashlib
+
+        text = json.dumps(self.mapping, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _override(base: dict, over: dict, where: str) -> dict:
+    """``over`` merged onto ``base`` key by key, nested blocks included. A
+    key the base does not declare is refused: an override changes settings,
+    it never adds one, so a misspelt key cannot ride along unread."""
+    out = dict(base)
+    for key, value in over.items():
+        if key not in base:
+            raise RuntimeError(
+                f"{where}: key {key!r} is not in its base config; an override "
+                f"changes only the keys its base declares ({sorted(base)})."
+            )
+        if isinstance(value, dict) and isinstance(base[key], dict):
+            out[key] = _override(base[key], value, f"{where}: {key}")
+        else:
+            out[key] = value
+    return out
+
+
+def _read_config(p: Path, chain: tuple[Path, ...]) -> tuple[dict, tuple[Path, ...]]:
+    import yaml  # lazy; only required for config runs
+
+    if p in chain:
+        raise RuntimeError(f"{p}: base chain loops: {[str(c) for c in (*chain, p)]}")
+    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    base = data.pop("base", None)
+    if base is None:
+        return data, (*chain, p)
+    base_path = (p.parent / str(base)).resolve()
+    if not base_path.is_file():
+        raise FileNotFoundError(f"{p}: base config {base!r} not found at {base_path}")
+    base_data, full = _read_config(base_path, (*chain, p))
+    return _override(base_data, data, str(p)), full
+
+
+def resolve_config(path: str | Path | None) -> ResolvedConfig:
+    """Read a run config and every config its ``base:`` names.
+
+    A config either holds every key itself (``configs/citynav.yaml``, the
+    control) or names ``base: <path relative to this file>`` and holds only
+    the keys it changes. Bases chain; each override merges onto the base it
+    names, nested blocks key by key."""
     if not path:
         raise RuntimeError(
             "a --config YAML is required; sim setup is YAML-authoritative. "
@@ -342,48 +400,50 @@ def _load_config(path: str | None) -> RunConfig:
         candidates.append(REPO_ROOT / path)
     for p in candidates:
         if p.exists():
-            import yaml  # lazy; only required for config runs
-
-            data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-            # Name unknown keys explicitly (with the config path) so the
-            # dataclass splat does not raise a bare TypeError; the
-            # usual cause is a key from an older release of this repo.
-            fm_block = data.pop("flight_model", None)
-            if fm_block is not None:
-                _fm_unknown = set(fm_block) - {
-                    f.name for f in dataclasses.fields(FlightModelConfig)
-                }
-                if _fm_unknown:
-                    raise RuntimeError(
-                        f"{p}: unknown flight_model key(s) "
-                        f"{sorted(_fm_unknown)}; this release's "
-                        "FlightModelConfig accepts only "
-                        f"{sorted(f.name for f in dataclasses.fields(FlightModelConfig))}."
-                    )
-                data["flight_model"] = FlightModelConfig(**fm_block)
-            _unknown = set(data) - {f.name for f in dataclasses.fields(RunConfig)}
-            if _unknown:
-                raise RuntimeError(
-                    f"{p}: unknown config key(s) {sorted(_unknown)}; likely "
-                    "from an older release; remove them (this release ships "
-                    "one profile, configs/citynav.yaml)."
-                )
-            # A block key no consumer reads would ride the config's sha into
-            # the manifest while changing nothing; name it instead.
-            for _block, _known in (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV)):
-                _stray = set(data.get(_block) or {}) - set(_known)
-                if _stray:
-                    raise RuntimeError(
-                        f"{p}: unknown {_block} key(s) {sorted(_stray)}; this "
-                        f"release reads {sorted(_known)}."
-                    )
-            cfg = RunConfig(**data)
-            _validate_required(cfg, str(p))
-            _export_yaml_env(data)
-            return cfg
+            mapping, chain = _read_config(p.resolve(), ())
+            return ResolvedConfig(mapping=mapping, chain=chain)
     raise FileNotFoundError(f"Config not found: tried {[str(p) for p in candidates]}")
 
 
+def _load_config(path: str | Path | None) -> RunConfig:
+    resolved = resolve_config(path)
+    p = resolved.chain[0]
+    data = dict(resolved.mapping)
+    # Name unknown keys explicitly (with the config path) so the
+    # dataclass splat does not raise a bare TypeError.
+    fm_block = data.pop("flight_model", None)
+    if fm_block is not None:
+        _fm_unknown = set(fm_block) - {
+            f.name for f in dataclasses.fields(FlightModelConfig)
+        }
+        if _fm_unknown:
+            raise RuntimeError(
+                f"{p}: unknown flight_model key(s) "
+                f"{sorted(_fm_unknown)}; this release's "
+                "FlightModelConfig accepts only "
+                f"{sorted(f.name for f in dataclasses.fields(FlightModelConfig))}."
+            )
+        data["flight_model"] = FlightModelConfig(**fm_block)
+    _unknown = set(data) - {f.name for f in dataclasses.fields(RunConfig)}
+    if _unknown:
+        raise RuntimeError(
+            f"{p}: unknown config key(s) {sorted(_unknown)}; likely "
+            "from an older release; remove them (this release ships "
+            "one profile, configs/citynav.yaml)."
+        )
+    # A block key no consumer reads would ride the config's sha into
+    # the manifest while changing nothing; name it instead.
+    for _block, _known in (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV)):
+        _stray = set(data.get(_block) or {}) - set(_known)
+        if _stray:
+            raise RuntimeError(
+                f"{p}: unknown {_block} key(s) {sorted(_stray)}; this "
+                f"release reads {sorted(_known)}."
+            )
+    cfg = RunConfig(**data)
+    _validate_required(cfg, str(p))
+    _export_yaml_env(data)
+    return cfg
 
 
 # ---------------------------------------------------------------------------

@@ -1,69 +1,34 @@
 # The Stanford campus flight config: the campus missions
 # (benchmarks/stanford/paper_flights.json), flown by benchmarks.flight over the
-# Roble twin (tiles/roble_v1, the OSM-only bake of the Roble Field
-# district; rasters under $SEARCH_CITYNAV_DATA/data/rgbd_upstream).
+# Roble twin (tiles/roble_v1, the OSM-only bake of the Roble Field district;
+# rasters under $SEARCH_CITYNAV_DATA/data/rgbd_upstream).
 #
-# The METHOD and the perception plane are configs/citynav.yaml's, key for
-# key. What differs is the vehicle: a flight executor flies to each stop
-# and observes there, so the replay-only keys below (max_steps,
-# landing_altitude_m) satisfy the loader and are inert.
+# The METHOD and the perception plane are the control's. What differs is the
+# vehicle and the site: a flight executor flies to each stop and observes
+# there, so the control's replay-only keys (max_steps, landing_altitude_m) are
+# inert here. Every frame reads north-up, as CityNav's: the twin's crop renders
+# north-up and a camera frame is turned by the heading before anything reads
+# it (worlds/perception/frame_observation.py).
 #
-#   - altitude: z in the DSM datum. The pad is the Via Ortega Garage roof
-#     (786, 792) beside Roble Field. altitude_m commands the twin's cruise
-#     at GROUND_LEVEL + 70, 70 m above the tile's ground datum; the field
-#     flights the paper reports flew at most 60.9 m above ground. The view
-#     square is 2*(altitude - GROUND_LEVEL), the ground the Archer's 90 deg
-#     nadir camera sees at that height. Both numbers are the bake's, so
-#     build_rgbd_ortho re-prints them whenever the tile is rebuilt and
-#     altitude_m below is re-derived from the printed GROUND_LEVEL.
-#     A different launch or a different height moves this number, not the
-#     method.
-#   - every frame reads north-up, as CityNav's: the twin's crop renders
-#     north-up and a camera frame is turned by the heading before anything
-#     reads it (worlds/perception/frame_observation.py), so the model reads
-#     every frame like a map, whichever way the vehicle faces.
-#   - sensor: the Archer's IMX290 nadir camera; its description reaches the
-#     reasoner prompts, and its intrinsics size a live frame's footprint.
-stop_round_deadline_s: 10800.0
-max_steps: 200
-altitude_m: 104.85  # GROUND_LEVEL + 70; re-derive from build_rgbd_ortho's print after a re-bake
+# Altitude is z in the DSM datum. The pad is the Via Ortega Garage roof
+# (786, 792) beside Roble Field; the field flights the paper reports flew at
+# most 60.9 m above ground. The view square is 2*(altitude - GROUND_LEVEL),
+# the ground the Archer's 90 deg nadir camera sees at that height. Both
+# numbers are the bake's, so build_rgbd_ortho re-prints them whenever the tile
+# is rebuilt and altitude_m is re-derived from the printed GROUND_LEVEL. A
+# different launch or a different height moves these numbers, not the method.
+base: citynav.yaml
+# The twin's cruise, GROUND_LEVEL + 70 (re-derive after a re-bake).
+altitude_m: 104.85
+# The mission starts at cruise, not in CityNav's 100-150 m band.
 start_altitude_band_m: [104.85, 104.85]
+# The campus ceiling, a few metres over cruise.
 altitude_cap_m: 108.8
-cell_size_m: 2.0
-success_radius_m: 20.0
-rgb_upscale_px: 2016
-# The bake's rows follow the georef's y, so the compass reads a larger row as north.
+# The bake's rows follow the georef's y: a larger row is north.
 rows_northward: true
-llm_model: inkling-small
-# The reasoning effort every Reasoner, Examiner and Judge call sends (the
-# compaction call sends none). Inkling's chat template reads it as
-# ``reasoning_effort``, and a request without it rides the serve's own
-# default, 0.9. SEARCH_SAMPLING_REASONING_EFFORT overrides it (the effort
-# sweep); the run manifest stamps the value the run sent.
-reasoning_effort: 0.99
-ensemble:
-  n_reasoners: 5
-  n_launch: 5
-  stage2_keep_m: 3
-  stage1_deadline_s: 14400.0
-  stage123_deadline_s: 14400.0
-sam:
-  model_id: facebook/sam3.1
-  color_palette: citynav
-  score_threshold: 0.3
-  min_area_px: 32
-  max_per_step: 1024
-  sahi_overlap: 0.2
-  sahi_nms_iou: 0.5
+# The Archer's IMX290 nadir camera (a prompt input; sizes a live frame).
 sensor: archer_imx290_nadir
-examiner_enabled: true
-examiner_jpeg_quality: 85
-examiner_timeout_s: 600.0
-judge_max_extensions: 1  # one second pass at most: the flight day is legs, not laps
-agent_max_tool_turns_per_stop: 6
-runtime_examiner_max_concurrent: 6  # the reasoner serves this flight alone
-landing_altitude_m: 5.0
-compact:
-  enable: true
-  stage2_3_budget: 38000
-  grader_budget: 38000
+# One second pass at most: the flight day is legs, not laps.
+judge_max_extensions: 1
+# The serve runs this flight alone: more Examiner calls at once.
+runtime_examiner_max_concurrent: 6

@@ -14,7 +14,6 @@ import copy
 import json
 from pathlib import Path
 
-import yaml
 
 from benchmarks.citynav.run_manifest import MANIFEST_NAME, SCHEMA
 
@@ -52,7 +51,7 @@ def manifest(config: dict | None = None, **overrides) -> dict:
     """The control's manifest, with ``config`` inlined and top-level sections
     replaced or merged by ``overrides`` (a dict value merges into its section)."""
     m = copy.deepcopy(_BASE_MANIFEST)
-    m["config_yaml"] = yaml.safe_dump(config if config is not None else CONTROL_CONFIG)
+    m["config_resolved"] = copy.deepcopy(config if config is not None else CONTROL_CONFIG)
     for key, value in overrides.items():
         if isinstance(value, dict) and isinstance(m.get(key), dict):
             m[key].update(value)

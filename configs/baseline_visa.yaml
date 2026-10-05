@@ -1,67 +1,7 @@
-# The ViSA baseline (arXiv 2603.08007, no code release) under this harness:
-# configs/citynav.yaml with ``policy: visa`` and nothing else, so the sensor,
-# the OSM prior, the 200-action budget, the replay and the ring are the
-# headline arm's. The port is baselines/visa/; every substitution it makes is
-# a row in baselines/README.md.
-#
-# tests/test_baseline_configs_differ_by_policy_only.py pins the one-key delta.
+# The ViSA baseline (arXiv 2603.08007, no code release) under this harness: the
+# sensor, the OSM prior, the 200-action budget, the replay and the ring are
+# the control's. The port is baselines/visa/; every substitution it makes is a
+# row in baselines/README.md.
+base: citynav.yaml
+# The arm: the ViSA-inspired policy fills the seam.
 policy: visa
-stop_round_deadline_s: 10800.0
-# THE BUDGET, in primitive actions.
-max_steps: 200
-# Per-episode start altitude is sampled from start_altitude_band_m (100-150 m)
-# seeded by episode_id; altitude_m is the fallback for tour viewpoints that
-# carry none.
-altitude_m: 125.0
-# Belief-grid cell size hint. The baked tile's _meta.json overrides this at
-# load time (the bake is 2 m), so it only matters for a tile with no meta.
-cell_size_m: 2.0
-success_radius_m: 20.0
-# Model-input size for the ortho crop, before SAM / overlays / VLM.
-# 2016 is 2 x SAM 3.1's 1008 encoder input, so the SAHI tiler feeds a
-# 3x3 grid of NATIVE 1008 tiles 1:1 (no resample, no data discarded).
-# Native spans over birmingham_block_1: 1799 px at 100 m, 2048 (the
-# ortho cap) at 125 and 150 m. Geometry is untouched (pixel->world keys
-# off normalised coords).
-rgb_upscale_px: 2016
-llm_model: inkling-small
-# The reasoning effort every Reasoner, Examiner and Judge call sends (the
-# compaction call sends none). Inkling's chat template reads it as
-# ``reasoning_effort``, and a request without it rides the serve's own
-# default, 0.9. SEARCH_SAMPLING_REASONING_EFFORT overrides it (the effort
-# sweep); the run manifest stamps the value the run sent.
-reasoning_effort: 0.99
-ensemble:
-  n_reasoners: 5
-  n_launch: 5
-  stage2_keep_m: 3
-  stage1_deadline_s: 14400.0
-  stage123_deadline_s: 14400.0
-# SAM 3.1 detect client. It tiles the 2016 px frame into native 1008
-# tiles and IoU-NMSes across the seams, which is what recovers dense-lot
-# car recall the full-frame encoder loses to sub-pixel cars.
-# color_palette selects the perceived-RGB calibration for these nadir
-# rasters; colour is ORDERING-only and never a filter.
-sam:
-  model_id: facebook/sam3.1
-  color_palette: citynav
-  score_threshold: 0.3
-  min_area_px: 32
-  max_per_step: 1024
-  sahi_overlap: 0.2
-  sahi_nms_iou: 0.5
-# Sensor identity. LIVE even though the ortho observation ignores the
-# intrinsics: resolve_sensor(cfg.sensor).description is patched into the
-# reasoner/scout system prompts, so this key is a prompt input. Changing
-# it is a prompt change; the run manifest stamps the served bodies.
-sensor: nadir_1008_90
-examiner_enabled: true
-examiner_jpeg_quality: 85
-examiner_timeout_s: 600.0
-judge_max_extensions: 2
-agent_max_tool_turns_per_stop: 6
-landing_altitude_m: 5.0
-compact:
-  enable: true
-  stage2_3_budget: 38000
-  grader_budget: 38000

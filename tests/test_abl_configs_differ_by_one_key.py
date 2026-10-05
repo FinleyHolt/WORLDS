@@ -1,15 +1,15 @@
-"""Every ablation config is the headline arm plus ONE key.
+"""Every ablation config is the control plus ONE key.
 
 An arm answers a question only if it is a one-variable change. A second knob
-that drifts into an `configs/abl/` file turns a paired read into a
+that drifts into a `configs/abl/` file turns a paired read into a
 two-variable comparison with the same signature -- and the pair still gets
 quoted as "the <arm name> delta".
 
-The comparison is over the YAML itself, flattened to dotted key paths, not
-over the loaded ``RunConfig``: the knobs these arms move are exported to env
-vars by ``_export_yaml_env`` and sit inside ``compact:`` / ``ensemble:``
-dicts, where a whole-block diff would read as one key however many changed
-inside it.
+An arm file names ``base: ../citynav.yaml`` and holds only the keys it
+changes, so the file's own keys, flattened to dotted paths, ARE its
+difference from the control. The knobs these arms move sit inside the
+``ensemble:`` block, where a whole-block diff would read as one key however
+many changed inside it.
 """
 
 from __future__ import annotations
@@ -19,8 +19,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from worlds.bench.run_citynav import resolve_config
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-HEADLINE = _REPO_ROOT / "configs" / "citynav.yaml"
+CONTROL = _REPO_ROOT / "configs" / "citynav.yaml"
 ABL_DIR = _REPO_ROOT / "configs" / "abl"
 
 
@@ -36,8 +38,11 @@ def _flat(node, prefix: str = "") -> dict[str, object]:
     return out
 
 
-def _load(path: Path) -> dict[str, object]:
-    return _flat(yaml.safe_load(path.read_text(encoding="utf-8")))
+def _changes(path: Path) -> dict[str, object]:
+    """The arm's own keys: what it changes on its base."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert (path.parent / data.pop("base")).resolve() == CONTROL, path
+    return _flat(data)
 
 
 def abl_configs() -> list[Path]:
@@ -46,11 +51,11 @@ def abl_configs() -> list[Path]:
 
 def test_there_is_an_arm_to_check():
     """Vacuity floor: a glob that matched nothing would pass every case below,
-    and so would a headline config that parsed to nothing."""
+    and so would a control config that parsed to nothing."""
     assert abl_configs(), f"no ablation configs under {ABL_DIR}"
-    base = _load(HEADLINE)
-    assert len(base) >= 20, f"{HEADLINE} flattened to only {len(base)} key paths"
-    assert base["max_steps"] == 200
+    control = _flat(yaml.safe_load(CONTROL.read_text(encoding="utf-8")))
+    assert len(control) >= 20, f"{CONTROL} flattened to only {len(control)} key paths"
+    assert control["max_steps"] == 200
 
 
 #: The reasoner sweep's one variable is K, and K reaches the engine through
@@ -66,24 +71,23 @@ def sweep_k(path: Path) -> int | None:
 
 
 @pytest.mark.parametrize("path", abl_configs(), ids=lambda p: p.stem)
-def test_one_key_path_differs_from_the_headline(path: Path):
-    base, arm = _load(HEADLINE), _load(path)
-    differing = {k for k in base.keys() | arm.keys() if base.get(k) != arm.get(k)}
+def test_one_key_path_differs_from_the_control(path: Path):
+    arm = _changes(path)
+    control = _flat(resolve_config(CONTROL).mapping)
+    # Every key the arm names moves a value; a restated control value would
+    # read as a change that is none.
+    assert all(arm[k] != control[k] for k in arm), path.name
     k = sweep_k(path)
     if k is not None:
-        assert differing == SWEEP_KEYS, (
-            f"{path.name} differs from configs/citynav.yaml on {sorted(differing)}; "
-            "a reasoner-sweep arm moves the three ensemble keys and nothing else"
+        assert set(arm) == SWEEP_KEYS, (
+            f"{path.name} changes {sorted(arm)}; a reasoner-sweep arm moves "
+            "the three ensemble keys and nothing else"
         )
-        assert {arm[key] for key in SWEEP_KEYS} == {k}, (
-            f"{path.name} names K={k} but its ensemble keys read "
-            f"{ {key: arm[key] for key in sorted(SWEEP_KEYS)} }"
-        )
+        assert set(arm.values()) == {k}, f"{path.name} names K={k} but its ensemble keys read {arm}"
         return
-    assert len(differing) == 1, (
-        f"{path.name} differs from configs/citynav.yaml on {sorted(differing)}; "
-        "an ablation arm changes exactly one key path, or its delta answers "
-        "more than one question"
+    assert len(arm) == 1, (
+        f"{path.name} changes {sorted(arm)}; an ablation arm changes exactly "
+        "one key path, or its delta answers more than one question"
     )
 
 

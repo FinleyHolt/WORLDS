@@ -5,9 +5,9 @@ emitted at flight start -- after argv, endpoint discovery and episode selection
 have resolved, before the first episode flies -- and its identity fields are
 MEASURED, not copied from declarations: the served model and window come off
 ``/v1/models`` through the installed endpoint spec, the tile bake off its own
-bytes. The record is self-contained (the config YAML is inlined, every path
-resolved), so an appendix cites ``(manifest, git sha)`` and a reader chases
-nothing.
+bytes. The record is self-contained (the resolved config is inlined with the
+chain of files it came from, every path resolved), so an appendix cites
+``(manifest, git sha)`` and a reader chases nothing.
 
 Write-once semantics: the first emit writes the file; every re-entry into the
 same run root (a resume, a second shard) verifies the current resolution
@@ -395,8 +395,11 @@ def build_manifest(
     derived -- never a bare ambient copy; ambient values appear only in the
     ``env`` map.
     """
+    from worlds.bench.run_citynav import resolve_config
+
     arm = arm_env_stamp()
     endpoints = _endpoint_section()
+    config = resolve_config(config_path)
     ids = list(episode_ids or [])
     prov = repo_provenance(
         config_path=str(config_path),
@@ -407,10 +410,6 @@ def build_manifest(
         served_model=endpoints.get("model_id"),
         served_build=endpoints.get("tokenizer"),
     )
-    try:
-        config_yaml = Path(config_path).read_text(encoding="utf-8")
-    except OSError:
-        config_yaml = None
     manifest = {
         "schema": SCHEMA,
         "created_ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -419,7 +418,10 @@ def build_manifest(
         "run_id": run_id or Path(out_root).name,
         "out_root": str(out_root),
         **prov,
-        "config_yaml": config_yaml,
+        # The settings the run obeys, its base chain merged in, and the files
+        # they came from: the config's sha is over these settings.
+        "config_resolved": config.mapping,
+        "config_chain": [str(p) for p in config.chain],
         "selection": {
             "sample_seed": sample_seed,
             "sample_offset": sample_offset,
