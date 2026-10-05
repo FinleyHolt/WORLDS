@@ -28,7 +28,6 @@ dependencies = [
     # worlds/perception/viewpoint/planner.py -- keep that line, it is the
     # actual guard.
     "ortools>=9.11",
-    "tqdm>=4.65",
     # The served model's tokenizer: discovery loads it at startup and aborts
     # without it (worlds/llm/endpoint_spec.py::_require_tokenizer).
     "transformers>=4.38",
