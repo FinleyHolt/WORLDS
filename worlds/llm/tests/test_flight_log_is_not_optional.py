@@ -73,12 +73,12 @@ def _call(**kwargs):
 
 def test_a_workdir_is_all_it_takes_to_be_recorded(monkeypatch, tmp_path):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    assert llm_http._resolved_flight_log_dir() == tmp_path / "flight" / "llm"
+    assert llm_http._resolved_flight_log_dir(llm_http._request_workdir()) == tmp_path / "flight" / "llm"
 
 
 def test_the_workdir_is_expanded_like_any_other_path(monkeypatch):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", "~/runs/ep0")
-    resolved = llm_http._resolved_flight_log_dir()
+    resolved = llm_http._resolved_flight_log_dir(llm_http._request_workdir())
     assert "~" not in str(resolved)
     assert resolved == Path(os.path.expanduser("~/runs/ep0")) / "flight" / "llm"
 
@@ -92,7 +92,7 @@ def test_no_environment_variable_switches_recording_off(monkeypatch, tmp_path):
                  "SEARCH_LLM_NO_FLIGHT_LOG", "SEARCH_LLM_FLIGHT_LOG_OFF"):
         for value in ("", "0", "off", "/dev/null", str(tmp_path / "elsewhere")):
             monkeypatch.setenv(name, value)
-            assert llm_http._resolved_flight_log_dir() == expected
+            assert llm_http._resolved_flight_log_dir(llm_http._request_workdir()) == expected
 
 
 def test_a_call_under_a_workdir_leaves_its_request_and_response(

@@ -2,8 +2,8 @@
 
 ``wait_all_under_deadline`` fans out N workers and waits for every
 one to finish or for the hard deadline to fire. Stragglers past the
-deadline get their per-slot ``cancel_event`` set so the HTTP
-watchdog tears down their in-flight vLLM stream.
+deadline get their per-slot ``cancel_event`` set so the call's cancel
+watch (``worlds.llm.http``) aborts their in-flight request.
 
 ``wait_first_m_under_deadline`` is the short-m@k variant: same fan
 out and same cancellation semantics, but returns as soon as ``m``
@@ -80,9 +80,9 @@ def wait_all_under_deadline(
 
     Submits ``run_one(item, cancel_event)`` for every entry, waits for
     every future to finish, and on deadline expiry sets each pending
-    slot's ``cancel_event`` (the LLM HTTP watchdog in
-    ``llm_http._start_cancel_watchdog`` closes the in-flight client on
-    set, aborting the vLLM request server-side and freeing the KV slot)
+    slot's ``cancel_event`` (the call's cancel watch in
+    ``worlds.llm.http`` shuts its socket down on set, aborting the
+    request server-side and freeing the KV slot)
     and then records the slot via ``on_cancel(item, "deadline_reached")``.
     Worker exceptions go through ``on_worker_error(item, exc)`` and do
     not stop the orchestrator.
@@ -161,9 +161,9 @@ def wait_all_under_deadline(
                     )
         for fut, idx in list(fut_to_idx.items()):
             # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
-            # only aborts not-yet-started futures, so the watchdog spawned by
-            # ``_start_cancel_watchdog`` is the actual teardown mechanism for an
-            # in-flight vLLM stream.
+            # only aborts not-yet-started futures, so the call's cancel watch
+            # (``worlds.llm.http``) is the actual teardown mechanism for an
+            # in-flight request.
             cancel_events[idx].set()
             fut.cancel()
             cancelled_idx.append(idx)
@@ -208,8 +208,8 @@ def wait_first_m_under_deadline(
 
     Submits ``run_one(item, cancel_event)`` for every entry. As soon as
     ``keep_m`` results pass the caller's ``is_valid`` predicate, every
-    still-pending slot has its ``cancel_event`` set (the LLM HTTP
-    watchdog tears down the in-flight client) and is recorded via
+    still-pending slot has its ``cancel_event`` set (the call's cancel
+    watch aborts the in-flight request) and is recorded via
     ``on_cancel(item, "first_m")``. If the hard deadline fires before
     the quorum is reached, pending slots get ``on_cancel(item,
     "deadline_reached")`` instead. If every worker returns but fewer
@@ -330,9 +330,9 @@ def wait_first_m_under_deadline(
                 break
         for fut, idx in list(fut_to_idx.items()):
             # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
-            # only aborts not-yet-started futures, so the watchdog spawned by
-            # ``_start_cancel_watchdog`` is the actual teardown mechanism for an
-            # in-flight vLLM stream.
+            # only aborts not-yet-started futures, so the call's cancel watch
+            # (``worlds.llm.http``) is the actual teardown mechanism for an
+            # in-flight request.
             cancel_events[idx].set()
             fut.cancel()
             cancelled_idx.append(idx)

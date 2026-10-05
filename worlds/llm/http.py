@@ -14,7 +14,8 @@ the POST and one ``response`` record after it, with the conversation stored
 once (per-thread message deltas, params deduplicated by sha, image parts as
 sha refs), and every request reconstructs exactly from that stream;
 ``SEARCH_COMPILE_WORKDIR`` names the workdir and nothing switches the
-recording off.
+recording off. The workdir is read once, when the call starts, and the
+transcript and the cost both land there, however late the answer comes.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import json
 import logging
 import os
 import random
+import socket
 import threading
 import time
 import uuid
@@ -55,7 +57,18 @@ _TRANSPORT_META_KEYS = (
 # ---------------------------------------------------------------------------
 
 
-def _resolved_flight_log_dir() -> Path | None:
+def _request_workdir() -> str:
+    """The workdir a call belongs to, read once as the call starts.
+
+    The variable is process-global and a worker flies its episodes one after
+    another, so a call still out when the next episode starts would read the
+    next episode's workdir at its end. The call binds this value at its start
+    and carries it to its transcript and its cost.
+    """
+    return os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
+
+
+def _resolved_flight_log_dir(workdir: str) -> Path | None:
     """Where this mission's flight log goes: ``<workdir>/flight/llm``.
 
     Every chat-completions round-trip is mirrored into ``transcript.jsonl``
@@ -75,7 +88,6 @@ def _resolved_flight_log_dir() -> Path | None:
     mission is running" and "a mission is running unrecorded" are the two
     readings of an empty transcript and only one of them is fine.
     """
-    workdir = os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
     if not workdir:
         global _WARNED_NO_WORKDIR
         if not _WARNED_NO_WORKDIR:
@@ -325,6 +337,59 @@ def pick_vllm_endpoint(base_url: str) -> str:
 #: The per-call read timeout a reasoning call waits for its answer.
 REASONER_TIMEOUT_DEFAULT_S = 240.0
 
+#: How often an in-flight call's watch looks at its cancel event.
+_CANCEL_POLL_S = 0.25
+
+
+class _CancelWatch:
+    """Aborts one in-flight request the moment its cancel event is set.
+
+    The request runs on a blocking socket, and closing a client from another
+    thread does not wake a blocked read. The watch takes the socket off the
+    transport's ``trace`` extension as it connects and shuts it down on
+    cancel: the read returns at once and the serve sees the connection drop
+    and frees the slot.
+    """
+
+    def __init__(self, cancel_event: threading.Event) -> None:
+        self._cancel = cancel_event
+        self._done = threading.Event()
+        self._lock = threading.Lock()
+        self._sockets: list[socket.socket] = []
+        self._aborted = False
+        threading.Thread(target=self._watch, name="llm-cancel-watch", daemon=True).start()
+
+    def trace(self, name: str, info: dict) -> None:
+        if name not in ("connection.connect_tcp.complete", "connection.start_tls.complete"):
+            return
+        stream = info.get("return_value")
+        sock = stream.get_extra_info("socket") if stream is not None else None
+        if sock is None:
+            return
+        with self._lock:
+            self._sockets.append(sock)
+            if self._aborted:
+                _shutdown(sock)
+
+    def _watch(self) -> None:
+        while not self._done.is_set():
+            if self._cancel.wait(_CANCEL_POLL_S):
+                with self._lock:
+                    self._aborted = True
+                    for sock in self._sockets:
+                        _shutdown(sock)
+                return
+
+    def close(self) -> None:
+        self._done.set()
+
+
+def _shutdown(sock: socket.socket) -> None:
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # already closed
+
 
 def reasoner_timeout_s() -> float:
     """Per-call transport timeout of the Reasoner and grader agents, from
@@ -363,9 +428,15 @@ def _chat_completions_raw(
     Under a workdir the call leaves its request record in the flight log
     before the POST and its response record after; a call that fails stays
     a pending round there, which is what it was.
+
+    A ``cancel_event`` set while the call is out aborts it on the wire and
+    raises :class:`CallCancelled`; its result is never handed back. The
+    episode's usage counts it under ``cancelled``, and every attempt that
+    times out under ``timed_out``: neither reports tokens, and the row says
+    how many requests it could not price.
     """
     transport_meta = {k: kwargs.pop(k, None) for k in _TRANSPORT_META_KEYS}
-    kwargs.pop("cancel_event", None)
+    cancel_event: threading.Event | None = kwargs.pop("cancel_event", None)
     body = {k: v for k, v in kwargs.items() if v is not None}
 
     url = pick_vllm_endpoint(base_url).rstrip("/") + "/chat/completions"
@@ -373,16 +444,31 @@ def _chat_completions_raw(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    flight_dir = _resolved_flight_log_dir()
+    workdir = _request_workdir()
+    flight_dir = _resolved_flight_log_dir(workdir)
     request_id = uuid.uuid4().hex
     if flight_dir is not None:
         _flight_request_record(flight_dir, request_id, body, transport_meta)
 
     last_exc: Exception | None = None
     for attempt in range(max_retries + 1):
+        if cancel_event is not None and cancel_event.is_set():
+            _count_unpriced(workdir, "cancelled")
+            raise CallCancelled(f"cancelled before attempt {attempt + 1}")
+        watch = _CancelWatch(cancel_event) if cancel_event is not None else None
         try:
             with httpx.Client(timeout=timeout) as client:
-                r = client.post(url, headers=headers, json=body)
+                r = client.post(
+                    url, headers=headers, json=body,
+                    extensions={"trace": watch.trace} if watch is not None else None,
+                )
+            if cancel_event is not None and cancel_event.is_set():
+                # The answer landed as the caller gave up on it: it is spent,
+                # so its usage is booked, and it is never used.
+                if r.status_code < 400:
+                    _account_usage(r.json(), workdir)
+                _count_unpriced(workdir, "cancelled")
+                raise CallCancelled("cancelled as the answer landed")
             if 500 <= r.status_code < 600 and attempt < max_retries:
                 log.warning(
                     "LLM %d on attempt %d/%d; retrying in %.1fs",
@@ -395,10 +481,15 @@ def _chat_completions_raw(
             response_json = r.json()
             if flight_dir is not None:
                 _flight_response_record(flight_dir, request_id, response_json)
-            _account_usage(response_json)
+            _account_usage(response_json, workdir)
             return _RawResponse(response_json)
         except (httpx.RequestError, httpx.HTTPStatusError) as e:
             last_exc = e
+            if cancel_event is not None and cancel_event.is_set():
+                _count_unpriced(workdir, "cancelled")
+                raise CallCancelled("cancelled in flight") from e
+            if isinstance(e, httpx.TimeoutException):
+                _count_unpriced(workdir, "timed_out")
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500:
                 try:
                     detail = e.response.text[:1000]
@@ -419,39 +510,50 @@ def _chat_completions_raw(
                 attempt + 1, max_retries + 1, e, backoff_s * (2**attempt),
             )
             time.sleep(backoff_s * (2**attempt))
+        finally:
+            if watch is not None:
+                watch.close()
     assert last_exc is not None
     raise last_exc
 
 
 # --- per-episode token accounting -------------------------------------------
-# Every request's ``usage`` is summed under the episode's workdir
-# (``SEARCH_COMPILE_WORKDIR``, set per episode by the runner) so a row can
-# carry what the episode spent. The paper's cost numbers came from a request
-# log the release tree does not keep; this is the one place every reasoner,
-# Examiner, Judge, and compaction call passes through.
+# Every request's ``usage`` is summed under the workdir the request started in
+# (``SEARCH_COMPILE_WORKDIR``, set per episode by the runner, bound at the
+# call's start) so a row can carry what the episode spent. The paper's cost
+# numbers came from a request log the release tree does not keep; this is the
+# one place every reasoner, Examiner, Judge, and compaction call passes
+# through. ``requests`` counts the answers that reported usage; ``cancelled``
+# and ``timed_out`` count the requests that reported none.
 _USAGE_LOCK = threading.Lock()
 _USAGE: dict[str, dict[str, int]] = {}
+_NO_USAGE = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0, "cancelled": 0, "timed_out": 0}
 
 
-def _account_usage(body: object) -> None:
+def _account_usage(body: object, workdir: str) -> None:
     if not isinstance(body, dict):
         return
     u = body.get("usage")
     if not isinstance(u, dict) or not u:
         return
-    key = os.environ.get("SEARCH_COMPILE_WORKDIR") or ""
     with _USAGE_LOCK:
-        d = _USAGE.setdefault(key, {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0})
+        d = _USAGE.setdefault(workdir, dict(_NO_USAGE))
         d["requests"] += 1
         d["prompt_tokens"] += int(u.get("prompt_tokens") or 0)
         d["completion_tokens"] += int(u.get("completion_tokens") or 0)
 
 
+def _count_unpriced(workdir: str, outcome: str) -> None:
+    """Count one request that reported no usage: ``cancelled`` or ``timed_out``."""
+    with _USAGE_LOCK:
+        _USAGE.setdefault(workdir, dict(_NO_USAGE))[outcome] += 1
+
+
 def episode_usage(workdir: str | None = None, *, clear: bool = False) -> dict[str, int]:
     """The tokens spent under ``workdir`` so far (defaults to the current one)."""
-    key = workdir if workdir is not None else (os.environ.get("SEARCH_COMPILE_WORKDIR") or "")
+    key = workdir if workdir is not None else _request_workdir()
     with _USAGE_LOCK:
-        d = dict(_USAGE.get(key) or {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0})
+        d = dict(_USAGE.get(key) or _NO_USAGE)
         if clear:
             _USAGE.pop(key, None)
     return d
