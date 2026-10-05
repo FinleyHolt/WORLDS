@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://arxiv.org/abs/2609.23841"><img alt="arXiv" src="https://img.shields.io/badge/arXiv-2609.23841-b31b1b.svg"></a>
+  <a href="https://worlds-search.github.io/"><img alt="Project page" src="https://img.shields.io/badge/project-page-2a7ab9.svg"></a>
   <a href="https://github.com/FinleyHolt/WORLDS/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/FinleyHolt/WORLDS/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 </p>
@@ -62,7 +63,7 @@ executor, budget, and episode IDs fixed and varies only the policy; both
 adapted baselines are in [`baselines/`](baselines/README.md).
 
 <p align="center">
-  <img src="assets/results.png" width="100%" alt="Four panels on the shared 1,000 episodes. (a) Success rises from 46.7% at one Reasoner to 49.5, 51.4, and 51.8% at two, four, and eight. (b) The Examiner raises success from 44.1% to 50.0%. (c) The same recorded decisions score 44.0% at 100 actions and 51.9% at 200. (d) WORLDS keeps converting generated tokens into success from 11k to 130k tokens per episode; ViSA-inspired and adapted GeoNav plateau below 30%.">
+  <img src="assets/results.png" width="100%" alt="Four panels. (a) On the shared 1,000 episodes, success rises from 46.7% at one Reasoner to 49.5, 51.4, and 51.8% at two, four, and eight. (b) On the same episodes, the Examiner raises success from 44.1% to 50.0%. (c) On the 5,300 replayable full-split episodes, the same recorded decisions score 44.0% at 100 actions and 51.9% at 200. (d) On the shared 1,000, WORLDS keeps converting generated tokens into success from 11k to 130k tokens per episode; ViSA-inspired and adapted GeoNav plateau below 30%.">
 </p>
 
 Observation-based verification by the Examiner contributes 5.9 points (149
@@ -85,7 +86,8 @@ intended target in all three tasks: a parking lot grounded through its
 relation to a named building, a pool selected despite a contradicting
 directional cue, and a red SUV absent from the map that perception added to
 the graph. The aircraft's ground station drives the same engine through
-[`benchmarks/flight/stdio_server.py`](benchmarks/flight/stdio_server.py).
+[`benchmarks/flight/stdio_server.py`](benchmarks/flight/stdio_server.py); the
+campus prior and imagery are not distributed.
 
 ## Installation
 
@@ -95,18 +97,65 @@ micromamba create -y -f environment.yml && micromamba activate worlds
 pip install -e . --no-deps            # the worlds-bench CLI
 ```
 
-The benchmark process runs on the CPU and calls two HTTP services: SAM 3.1 on a
-GPU, and an OpenAI-compatible endpoint for the Reasoners, Examiner, and Judge.
-[`serving/README.md`](serving/README.md) sets up both, including the exact
-SGLang command for the paper's model.
+The benchmark runs on the CPU. It calls two HTTP endpoints that you provide
+(next section); this repository ships no model serving.
+
+## Endpoints
+
+Copy `.env.example` to `.env` and point it at both.
+
+**Reasoning: any OpenAI-compatible endpoint** (`SEARCH_REASONER_URL`,
+`LLM_API_KEY`). The Reasoners, Examiner, and Judge post to
+`/v1/chat/completions` with tool calls and a thinking channel. The served
+model is discovered from `/v1/models`, which must report its context window
+(`max_model_len`); `LLM_MODEL` overrides the discovered id, and
+`SEARCH_ENDPOINT_SPEC_OVERRIDE` supplies the window when the endpoint does not
+report it. The client loads the served model's tokenizer from Hugging Face at
+discovery to size prompts. Every config names its reasoning effort, which the
+client sends on every call; `SEARCH_SAMPLING_REASONING_EFFORT` overrides it.
+
+The paper's runs used:
+
+| Setting | Value |
+| --- | --- |
+| Model | `thinkingmachines/Inkling-Small-NVFP4` (276B total, 12B active), served as `inkling-small` |
+| Context | 262,144 tokens; up to 40,000 output tokens per reasoning request |
+| Sampling | temperature 1.0, top-p 0.95, top-k 64, no presence penalty ([`worlds/llm/model_cards.py`](worlds/llm/model_cards.py)) |
+| Reasoning effort | 0.99 on every Reasoner, Examiner, and Judge call; context compaction requests `none` |
+| Serving | SGLang 0.5.18 with the Inkling reasoning and tool-call parsers, one replica per B300 GPU |
+
+**Perception: a SAM 3.1 segmentation endpoint** (`SAM_SERVER_URL`, one URL
+per replica, comma-separated; the client round-robins and retries across
+them). Any server that speaks this contract works:
+
+- `GET /health` returns 2xx JSON. If the payload has a `service` field, it
+  contains `sam`.
+- `POST /segment` takes JSON `{image_b64, concepts, score_threshold,
+  min_area_px, max_per_image, resolution}`: a base64 lossless RGB PNG, always
+  1008 × 1008 (one SAHI tile, or a frame resized and letterboxed), the
+  episode's concept prompts, and the client's thresholds (0.3, 32 px, 1024,
+  1008).
+- The response is `{image_shape_hw, detections}`, each detection
+  `{label, score, object_id, pixel_bbox_rcrc, mask_shape, mask_zpacked_b64}`:
+  the concept string, its score, an id unique within the image, an inclusive
+  `[r0, c0, r1, c1]` box in the posted image, and the box crop's binary mask as
+  base64 of zlib of `numpy.packbits` over the row-major crop
+  ([`worlds/util/mask_codec.py`](worlds/util/mask_codec.py)). Empty masks are
+  omitted.
+- 502, 503, and 504 are retried; any other 4xx is not.
+
+The paper's server ran the `facebook/sam3.1` image model with every concept as
+one batched query at 1008 px, keeping masks with score ≥ 0.3 and area ≥ 32
+px, ordered by concept then descending score.
 
 ## Reproducing the CityNav results
 
 **1. Data.** Nothing downloads automatically. `scripts/fetch_upstream.sh`
-creates `$CITYNAV_ROOT` and prints where each source goes: the CityNav
-episode splits, CityRefer's `objects.json` (the scorer's answer key, which no
-model input reads), and the SensatUrban point clouds. SensatUrban access is
-granted by request form, so submit that first.
+creates `$CITYNAV_ROOT`, prints where each source goes (the CityNav episode
+splits, CityRefer's `objects.json`, which is the scorer's answer key and no
+model input reads, and the SensatUrban point clouds), and checks every file
+against the sha256 the paper's runs read. SensatUrban access is granted by
+request form, so submit that first.
 
 **2. Bake.** The OpenStreetMap prior the paper flew ships in
 [`tiles/citynav_2m_osmv3/`](tiles/README.md): 8,450 OSM objects over 34
@@ -119,87 +168,75 @@ micromamba create -y -f scripts/rasterize-environment.yml
 RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
 ```
 
-**3. Check.** Copy `.env.example` to `.env`, point it at the two services, and
-probe everything once:
+**3. Check.** Probe the config, the bake, the split file, every SAM replica,
+and the reasoning endpoint once:
 
 ```bash
 worlds-bench --check
 ```
 
-It checks the config, the bake, and every SAM replica, then discovers the
-reasoning endpoint the way a run does and prints the served model, its context
-window, and its tokenizer.
+It prints the served model, its context window, and its tokenizer, and fails
+if the episode split is not the paper's.
 
 **4. Run.** Each row of the paper's tables is one config over one episode
 selection. The shared 1,000 episodes are the 1,000 after the first 2,656 of a
-seed-1234 shuffle:
+seed-1234 shuffle of `test_unseen`:
 
 ```bash
 worlds-bench --workers 32 --out-dir output/full          # all 5,311 episodes
 
-# the shared 1,000: the control, then any arm
-worlds-bench --workers 32 --sample-seed 1234 --sample-offset 2656 --limit 1000 \
-    --out-dir output/control
-worlds-bench --workers 32 --sample-seed 1234 --sample-offset 2656 --limit 1000 \
-    --config configs/abl/no_examiner.yaml --out-dir output/no_examiner
+SHARED="--sample-seed 1234 --sample-offset 2656 --limit 1000"
+worlds-bench --workers 32 $SHARED --config configs/abl/no_examiner.yaml --out-dir output/no_examiner
+for k in 1 2 4 8; do
+  worlds-bench --workers 32 $SHARED --config configs/abl/reasoners_$k.yaml --out-dir output/reasoners_$k
+done
+worlds-bench --workers 32 $SHARED --config configs/baseline_visa.yaml   --out-dir output/visa
+worlds-bench --workers 32 $SHARED --config configs/baseline_geonav.yaml --out-dir output/geonav
+
+# the reasoning-effort sweep (Fig. 3d): every harness at each setting
+for e in 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9; do
+  for h in worlds:citynav visa:baseline_visa geonav:baseline_geonav; do
+    SEARCH_SAMPLING_REASONING_EFFORT=$e worlds-bench --workers 32 $SHARED \
+      --config configs/${h#*:}.yaml --out-dir output/effort/${h%%:*}_$e
+  done
+done
 ```
 
-| Paper result | Config or reader |
-| --- | --- |
-| Full split, control (Table I) | `configs/citynav.yaml` (the default) |
-| Examiner ablation | `configs/abl/no_examiner.yaml` |
-| Reasoner sweep (Fig. 3a, Table II) | `configs/abl/reasoners_{1,2,4,8}.yaml` |
-| Adapted baselines | `configs/baseline_geonav.yaml`, `configs/baseline_visa.yaml` |
-| 100-action budget (Fig. 3c) | `python -m benchmarks.citynav.analysis.replay_at_budget --budget 100 output/full` |
-| Reasoning-effort sweep (Fig. 3d) | the control config with `SEARCH_SAMPLING_REASONING_EFFORT=<setting>` |
+The control on the shared 1,000 is the full run read over those episodes, not
+a separate run.
 
 **5. Read.** Every run root holds `episodes.jsonl`, one directory per attempt,
-and a `run_manifest.json` with the git commit, config sha, bake sha, and
-served model:
+and a `run_manifest.json` with the git commit, the config and its sha, the
+served model, the arm's settings, and the hashes of the bake, the split, and
+the answer key:
 
 ```bash
 python -m benchmarks.citynav.analysis.run_report output/full
-python -m benchmarks.citynav.analysis.ab_report output/control output/no_examiner
+python -m benchmarks.citynav.analysis.ab_report output/full output/no_examiner
 ```
 
 [`benchmarks/citynav/analysis/`](benchmarks/citynav/analysis/README.md) maps
-each number in the paper to the reader that derives it. Reasoning calls sample
-at temperature 1.0, so a single episode can flip between runs; the paper's
-figures are means over the episode sets above, one run per arm.
-
-This release is the implementation the reasoning-effort sweep ran, plus one
-fix the paper's runs did not have: each stop is examined on its own frame.
-Every paper run drew the Examiner's marked view only while at most two stops
-had been flown, from the latest frame, and graded later stops from text; the
-paper describes it that way. A paired re-run on the 286 shared episodes the
-fix can change measured it at +0.4 points of SR (95% CI -5.6 to +6.3). Table I's runs used an earlier revision with
-three further differences, and every run manifest stamps its revision:
-
-- Sampling sent temperature 1.0, top-p 0.95, and presence penalty 1.5 (its
-  top-k and min-p rode an `extra_body` key that SGLang ignores); this release
-  sends Inkling's card values: top-p 0.95, top-k 64, no penalty.
-- Compaction summaries ran at the serve's 0.99 effort; this release requests
-  `none` for them.
-- A structured answer that followed a leaked reasoning block failed to parse;
-  this release reads it.
+every number in the paper to the reader and command that derive it. Reasoning
+calls sample at temperature 1.0, so a single episode can flip between runs;
+the paper's figures are means over the episode sets above, one run per arm.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| [`worlds/`](worlds/README.md) | The method: Structured World State, perception, Reasoners, Examiner, Judge, tour synthesis, and the episode runner. Its README maps the paper's concepts to code. |
+| [`worlds/`](worlds/README.md) | The method: Structured World State, perception client, Reasoners, Examiner, Judge, tour synthesis, and the episode runner. Its README maps the paper's concepts to code. |
 | [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
 | `benchmarks/citynav/` | The CityNav row contract, run manifest, and offline readers. |
-| `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin. |
+| `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin over a recorded sortie. |
 | `configs/` | The control, its ablations, and the baselines; each differs from `citynav.yaml` by the keys its header names, and tests pin that. |
-| [`serving/`](serving/README.md) | The SAM 3.1 server and the reasoning-model serve. |
 | [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |
 | `scripts/` | Data scaffolding and the bake. |
 | `third_party/citynav` | The upstream CityNav benchmark, pinned. |
 
-`ruff check .` and `pytest` are the gate. With a bake present, a further ~130
-tests check it against the prior: every node OSM-sourced, no CityRefer field,
-node counts matching the source rows.
+`ruff check .` and `pytest` are the gate. `pytest` checks the shipped prior
+without a bake: every feature OSM-sourced, no CityRefer field, counts matching
+the tile metadata. With a bake present, further tests check it against the
+prior.
 
 ## Citation
 
@@ -218,10 +255,13 @@ CityRefer; please cite them as well.
 
 ## License
 
-The code is MIT ([`LICENSE`](LICENSE)). The prior in `tiles/citynav_2m_osmv3/`
-is derived from OpenStreetMap, © OpenStreetMap contributors, and distributed
-under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). CityNav,
-CityRefer, and SensatUrban carry their own terms.
+The code is MIT ([`LICENSE`](LICENSE)). Code and data from other projects
+carry their own terms, listed in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The prior in
+`tiles/citynav_2m_osmv3/` is derived from OpenStreetMap, © OpenStreetMap
+contributors, and distributed under the
+[ODbL](https://opendatacommons.org/licenses/odbl/1-0/). CityNav, CityRefer,
+and SensatUrban carry their own terms.
 
 The authors thank the Naval Postgraduate School High Performance Computing team
 for their support.
