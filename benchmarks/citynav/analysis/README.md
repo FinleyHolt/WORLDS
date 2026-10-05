@@ -25,7 +25,7 @@ recomputing it.
 | An arm read over another arm's episode set (the control on the 1,000 shared episodes) | `run_report <root> --episodes-of <arm_root>` |
 | Full-split cost: median prompt tokens and requests per episode over the episodes with a token record, summed worker hours | `run_report <root>` (`cost per episode`, `cost totals`) |
 | Paired Examiner contrast: 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI on the delta | `ab_report <full_root> <no_examiner_root>` |
-| SR at 100 actions over the recorded decisions (Fig. 3c) | `replay_at_budget --budget 100 <root>` |
+| Fig. 3c, SR at 100 and 200 actions on the same 5,300 replayable episodes (44.0% and 51.9%), and on the full selection with the aborts as failures | `replay_at_budget --budget 100 <full_root>` |
 | Requested map objects and sensing stops per tour (Table II) | `tour_breadth <root> [...]` |
 | Candidate coverage at adjudication (Table II) | `candidate_ceiling <root> [...]` |
 | One row per arm across a sweep (Fig. 3a, 3d) | `arm_table <root> [...]` |

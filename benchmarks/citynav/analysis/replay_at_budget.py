@@ -1,34 +1,24 @@
 #!/usr/bin/env python3
-"""SR at a different action budget, by re-flying the shipped replay.
+"""SR at a different action budget, by re-flying the shipped replay (Fig. 3c).
 
-``max_steps`` reaches exactly one place in the flight path: the deterministic
-pure-kinematics replay ``_synthesize_compliant_trajectory``. It never reaches
-the model, the tour compiler, the Examiner, or the Judge, and
-``configs/citynav_100.yaml`` differs from ``configs/citynav.yaml`` by that one
-line. So a shorter-budget arm re-runs nothing expensive: the tour and the
-commit it would fly are the ones already on disk, and only the replay differs.
+The recorded tours and commits are re-flown through ``analysis.replay`` at the
+chosen budget; no model runs. Two readings per root, both printed:
 
-This module re-flies that replay at a chosen budget over each episode's
-recorded tour and commit, and rings the pose it ends on. It CALLS the shipped
-function rather than reimplementing it, so the budget arm cannot drift from the
-one the runner would produce.
+* the full selection: every scored episode. An episode that never flew (a
+  pre-takeoff abort, or a crash before the replay) did not move at any budget,
+  so it keeps its recorded outcome, a failure. At the run's own budget this
+  row's SR is ``run_report``'s SR.
+* the replayable episodes: the ones whose recorded tour re-flies, the set
+  Fig. 3c draws both budgets on (5,300 of the full split's 5,311, the 11
+  aborts excluded). Its SR at the run's own budget is the recorded SR restated
+  on that set.
 
-Self-check. Re-flying at the budget the run itself used must reproduce that
-run's ``steps_taken`` and land within ``--pose-tol`` metres of its
-``final_pos_xy``. An episode that does not reproduce was flown by a replay this
-tree no longer ships, so its shorter-budget pose would be this tree's answer to
-someone else's flight; it is excluded and counted, never silently re-flown.
-
-``--max-mismatch`` is the share of such episodes the read tolerates, default
-0.0: a run measured at this commit must reproduce exactly, and relaxing that for
-an older run is an explicit, counted decision rather than a rounding. Runs
-flown under an earlier grid compass do not fully reproduce.
-
-Inputs per episode, all persisted by the run:
-  ``run/compliant_trajectory.json``   tour_xy, tour_alts, tour_fids, descent_xy
-  ``compile/turn_0000/tour.json``     start_xy and cruise altitude, when a tour
-                                      was compiled; a baseline writes none
-  the row                             start_xy, target_xy, steps_taken, final_pos_xy
+Self-check. Re-flying at the run's own budget must reproduce the row's
+``steps_taken`` and land within ``--pose-tol`` metres of its ``final_pos_xy``.
+An episode that does not reproduce, or that flew but left no trajectory, is
+excluded from both readings and counted. ``--max-mismatch`` is the share of such
+episodes the read tolerates, default 0.0: a run measured at this commit
+reproduces exactly.
 
 Usage:
   python -m benchmarks.citynav.analysis.replay_at_budget <root>... --budget 100
@@ -37,84 +27,15 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import logging
-import json
 import math
 from pathlib import Path
-from types import SimpleNamespace
 
+from benchmarks.citynav.analysis.replay import episode_inputs, refly
 from benchmarks.citynav.analysis.rows import load_attempts, scored_episode_ids
-from worlds.bench.run_citynav import _load_config, _synthesize_compliant_trajectory
+from worlds.bench.run_citynav import _load_config
 
 RING_M = 20.0
-
-
-class _State:
-    """The replay's view of the drone: a pose it moves and a track it appends."""
-
-    def __init__(self) -> None:
-        self.pose_xy = (0.0, 0.0)
-        self.heading_deg = 0.0
-        self.altitude_m = 0.0
-        self.visited_xy: list[tuple[float, float]] = []
-        self.belief_snapshot: SimpleNamespace | None = None
-
-    def record_visit(self) -> None:
-        self.visited_xy.append((float(self.pose_xy[0]), float(self.pose_xy[1])))
-
-
-def _episode_inputs(root: Path, workdir: str, row: dict) -> tuple[dict, tuple, float] | None:
-    """The trajectory, start pose and start altitude for one episode.
-
-    ``tour.json`` carries the compiled start pose and cruise altitude, but a
-    baseline fills the seam without compiling a tour and writes none, so the
-    start falls back to the row's ``start_xy`` and the first leg's altitude.
-    A fallback that guesses wrong fails the self-check rather than shifting
-    the number.
-    """
-    tp = root / workdir / "run" / "compliant_trajectory.json"
-    if not tp.is_file():
-        return None
-    traj = json.loads(tp.read_text())
-    tour_p = root / workdir / "compile" / "turn_0000" / "tour.json"
-    tour = json.loads(tour_p.read_text()) if tour_p.is_file() else {}
-    start_xy = tour.get("start_xy") or row.get("start_xy")
-    alts = traj.get("tour_alts") or []
-    start_alt = tour.get("altitude_m")
-    if start_alt is None and alts:
-        start_alt = alts[0]
-    if start_xy is None or start_alt is None:
-        return None
-    return traj, tuple(start_xy), float(start_alt)
-
-
-def _refly(cfg, budget: int, traj: dict, start_xy, start_alt: float) -> tuple[int, _State]:
-    """Re-fly one episode's recorded tour and commit at ``budget`` actions: the
-    step count and the replay's final state (pose, flown track)."""
-    cfg = dataclasses.replace(cfg, max_steps=int(budget))
-    state = _State()
-    state.belief_snapshot = SimpleNamespace(
-        committed_descent_xy=(tuple(traj["descent_xy"]) if traj.get("descent_xy") else None),
-        confirmed_target_xy=None,
-    )
-    viewpoints = [
-        SimpleNamespace(xy=tuple(xy), altitude_m=alt, fid=fid)
-        for xy, alt, fid in zip(
-            traj.get("tour_xy") or [],
-            traj.get("tour_alts") or [],
-            traj.get("tour_fids") or [],
-        )
-    ]
-    steps = _synthesize_compliant_trajectory(
-        cfg=cfg,
-        state=state,
-        episode=SimpleNamespace(episode_id=traj.get("episode_id", "")),
-        feature_tour=SimpleNamespace(viewpoints=viewpoints),
-        start_pose_xyh=(float(start_xy[0]), float(start_xy[1]), 0.0),
-        start_alt=float(start_alt),
-    )
-    return steps, state
 
 
 def read(
@@ -122,74 +43,106 @@ def read(
     only: set[str] | None = None,
 ) -> dict:
     """SR at ``budget`` over ``root``. ``only`` restricts it to those episodes,
-    on the pick, so the shorter-budget column and the headline it sits beside
-    cover one set."""
+    on the pick, so both readings cover one set."""
     attempts, _ = load_attempts(root)
     if only is not None:
         attempts = {eid: a for eid, a in attempts.items() if eid in only}
-    n = checked = hit_b = sr = unreached = mismatch = sr_checked = 0
-    no_flight = not_pulled = 0
+    out = {
+        "root": root.name,
+        "own_budget": None,
+        "selected": 0,       # scored episodes
+        "sr_selected": 0,    # recorded SR over them
+        "never_flew": 0,     # no trajectory and zero steps
+        "aborted": 0,        # of never_flew: no commit
+        "sr_never_flew": 0,  # recorded SR over never_flew
+        "replayable": 0,     # reproduced at the run's own budget
+        "sr_replayable": 0,  # recorded SR over replayable
+        "hit_budget": 0,     # SR at ``budget`` over replayable
+        "unreached": 0,      # replayable whose pose at ``budget`` is outside the ring of its commit
+        "mismatch": 0,       # re-fly does not reproduce the row
+        "missing": 0,        # flew, but no trajectory on disk
+    }
     for a in attempts.values():
         if a.metrics.get("SR") is None:
             continue
-        found = _episode_inputs(root, a.row.get("workdir") or "", a.row)
+        sr = int(a.metrics["SR"])
+        out["selected"] += 1
+        out["sr_selected"] += sr
+        found = episode_inputs(root, a.row.get("workdir") or "", a.row)
         if found is None:
-            # A pre-flight abort committed through no path and never flew, so
-            # it has no replay to re-fly. Anything else is simply not pulled.
-            if (a.row.get("commit_path") or "") == "none":
-                no_flight += 1
-            else:
-                not_pulled += 1
+            if int(a.metrics.get("steps_taken") or 0) > 0:
+                out["missing"] += 1
+                continue
+            out["never_flew"] += 1
+            out["sr_never_flew"] += sr
+            out["aborted"] += (a.row.get("commit_path") or "none") == "none"
             continue
         traj, start_xy, start_alt = found
-        n += 1
-        sr += int(a.metrics["SR"])
-
-        # Self-check: the run's own budget must reproduce the run, or the
-        # episode is not this tree's to re-fly.
         own = int(traj.get("max_steps") or 0)
-        steps, own_state = _refly(cfg, own, traj, start_xy, start_alt)
-        pose = own_state.pose_xy
-        if steps != int(a.metrics["steps_taken"]) or math.dist(pose, a.row["final_pos_xy"]) > pose_tol:
-            mismatch += 1
-            continue
-        checked += 1
-        sr_checked += int(a.metrics["SR"])
+        if out["own_budget"] not in (None, own):
+            raise SystemExit(f"{root}: episodes flew under budgets {out['own_budget']} and {own}")
+        out["own_budget"] = own
 
-        pose_b = _refly(cfg, budget, traj, start_xy, start_alt)[1].pose_xy
-        hit_b += int(math.dist(pose_b, a.row["target_xy"]) <= radius)
-        # "Did the shorter budget deliver the drone to its own commit", in the
-        # units that decide the score. The approach deliberately overshoots by
-        # one arrival tolerance, so a tolerance-width test flags arrivals.
+        steps, own_state = refly(cfg, own, traj, start_xy, start_alt)
+        if (steps != int(a.metrics["steps_taken"])
+                or math.dist(own_state.pose_xy, a.row["final_pos_xy"]) > pose_tol):
+            out["mismatch"] += 1
+            continue
+        out["replayable"] += 1
+        out["sr_replayable"] += sr
+
+        pose_b = refly(cfg, budget, traj, start_xy, start_alt)[1].pose_xy
+        out["hit_budget"] += int(math.dist(pose_b, a.row["target_xy"]) <= radius)
         commit = traj.get("descent_xy")
         if commit and math.dist(pose_b, commit) > radius:
-            unreached += 1
+            out["unreached"] += 1
 
-    if not checked:
+    if not out["replayable"]:
         raise SystemExit(f"{root}: no episode carries a replayable trajectory; refusing.")
-    share = mismatch / (checked + mismatch)
+    excluded = out["mismatch"] + out["missing"]
+    share = excluded / (out["replayable"] + excluded)
     if share > max_mismatch:
         raise SystemExit(
-            f"{root}: {mismatch}/{checked + mismatch} ({100 * share:.1f}%) of episodes do not "
-            f"reproduce at their own budget, above --max-mismatch {max_mismatch}. These flew "
-            f"under a replay this tree no longer ships. Refusing."
+            f"{root}: {excluded}/{out['replayable'] + excluded} ({100 * share:.1f}%) of flown "
+            f"episodes do not re-fly ({out['mismatch']} do not reproduce, {out['missing']} left no "
+            f"trajectory), above --max-mismatch {max_mismatch}. Refusing."
         )
-    return {
-        "root": root.name,
-        "n": n,
-        "sr": sr,
-        "checked": checked,
-        "sr_checked": sr_checked,
-        "budget": hit_b,
-        "unreached": unreached,
-        "excluded": mismatch,
-        "no_flight": no_flight,
-        "not_pulled": not_pulled,
-    }
+    return out
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
+def _pct(num: int, den: int) -> str:
+    return f"{num}/{den} ({100 * num / den:.1f}%)" if den else f"{num}/0 (--)"
+
+
+def render(r: dict, budget: int) -> None:
+    own = r["own_budget"]
+    excluded = r["mismatch"] + r["missing"]
+    full_n = r["selected"] - excluded
+    full_own = r["sr_replayable"] + r["sr_never_flew"]
+    full_b = r["hit_budget"] + r["sr_never_flew"]
+    print(f"\n=== {r['root']} ===")
+    print(
+        f"scored {r['selected']}; replayable {r['replayable']}; never flew {r['never_flew']} "
+        f"(aborted before takeoff {r['aborted']}); excluded {excluded} "
+        f"({r['mismatch']} do not reproduce, {r['missing']} left no trajectory)"
+    )
+    print(
+        f"full selection (n={full_n}; an episode that never flew keeps its recorded outcome): "
+        f"SR@{own} = {_pct(full_own, full_n)}  SR@{budget} = {_pct(full_b, full_n)}"
+    )
+    rep = r["replayable"]
+    print(
+        f"replayable (n={rep}): SR@{own} = {_pct(r['sr_replayable'], rep)}  "
+        f"SR@{budget} = {_pct(r['hit_budget'], rep)}  "
+        f"delta {100 * (r['hit_budget'] - r['sr_replayable']) / rep:+.1f} points; "
+        f"commit not reached at {budget}: {r['unreached']}"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("roots", nargs="+", type=Path)
     ap.add_argument("--budget", type=int, default=100)
     ap.add_argument("--config", default="configs/citynav.yaml")
@@ -199,7 +152,7 @@ def main() -> None:
         "--max-mismatch",
         type=float,
         default=0.0,
-        help="share of non-reproducing episodes to tolerate and exclude (default 0.0)",
+        help="share of flown episodes that may fail to re-fly, excluded and counted (default 0.0)",
     )
     ap.add_argument(
         "--episodes-of",
@@ -207,31 +160,25 @@ def main() -> None:
         default=None,
         help="restrict every root to the episodes this run root scores",
     )
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     only = scored_episode_ids(args.episodes_of) if args.episodes_of else None
     if args.episodes_of and not only:
         raise SystemExit(f"--episodes-of {args.episodes_of}: scores no episode; refusing")
 
     # The replay narrates every truncation and every unreachable commit. A
     # shorter budget produces both by design, and the unreachable ones are
-    # counted into the table rather than read from the log.
+    # counted rather than read from the log.
     logging.disable(logging.ERROR)
 
     cfg = _load_config(args.config)
     print(f"SR at {args.budget} actions, re-flying the shipped replay (ring {args.radius:.0f} m)")
     if only is not None:
         print(f"over the {len(only)} episodes {args.episodes_of} scores")
-    print("SR and SR@budget are both over the episodes that reproduce, so the delta is one subset.")
-    print(f"{'root':46} {'kept':>5} {'SR':>15} {'SR@' + str(args.budget):>15} {'delta':>7} {'unreached':>10} {'excluded':>9}")
     for root in args.roots:
-        r = read(root, args.budget, cfg, args.radius, args.pose_tol, args.max_mismatch, only)
-        c = r["checked"]
-        pf, pb = 100 * r["sr_checked"] / c, 100 * r["budget"] / c
-        print(
-            f"{r['root'][:46]:46} {c:>5} {r['sr_checked']:>5} {pf:>8.1f}%"
-            f" {r['budget']:>5} {pb:>8.1f}% {pb - pf:>+6.1f} {r['unreached']:>10} {r['excluded']:>9}"
-        )
+        render(read(root, args.budget, cfg, args.radius, args.pose_tol, args.max_mismatch, only),
+               args.budget)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

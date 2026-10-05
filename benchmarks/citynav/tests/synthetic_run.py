@@ -137,3 +137,68 @@ def write_json(path: Path, payload: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload))
     return path
+
+
+def replay_cfg():
+    """The run config the replay readers re-fly under: the shipped flight model
+    at a 200-action budget and a 50 m cruise."""
+    from worlds.bench.flight_model import FlightModelConfig
+    from worlds.bench.run_citynav import RunConfig
+
+    cfg = RunConfig()
+    cfg.flight_model = FlightModelConfig()
+    cfg.max_steps = 200
+    cfg.altitude_m = 50.0
+    cfg.descend_to_land = False
+    cfg.landing_altitude_m = 5.0
+    cfg.success_radius_m = 20.0
+    return cfg
+
+
+def flown_episode(
+    root: Path,
+    eid: str,
+    cfg,
+    *,
+    stops: list[tuple[float, float]],
+    commit: tuple[float, float] | None,
+    target: tuple[float, float],
+    stop_alts: list[float] | None = None,
+    start: tuple[float, float] = (0.0, 0.0),
+    alt: float = 50.0,
+    pred: tuple[float, float] | None = None,
+    **row_kw,
+) -> Path:
+    """An episode whose row is what the shipped replay flies from its recorded
+    tour and commit: the trajectory and tour files on disk, and SR, OSR,
+    steps and the final pose computed from the re-fly. ``pred`` is the
+    committed target the row records (defaults to ``commit``); a commit made
+    after motion ended has ``commit=None`` and a ``pred``."""
+    import math
+
+    from benchmarks.citynav.analysis.replay import refly
+
+    alts = stop_alts or [alt] * len(stops)
+    traj = {
+        "episode_id": eid,
+        "tour_fids": [f"buildings_{i}" for i in range(len(stops))],
+        "tour_xy": [list(s) for s in stops],
+        "tour_alts": alts,
+        "descent_xy": list(commit) if commit else None,
+        "max_steps": int(cfg.max_steps),
+    }
+    steps, state = refly(cfg, int(cfg.max_steps), traj, start, alt)
+    pose = (float(state.pose_xy[0]), float(state.pose_xy[1]))
+    track = [start, *state.visited_xy]
+    sr = int(math.dist(pose, target) <= 20.0)
+    osr = int(min(math.dist(p, target) for p in track) <= 20.0)
+    committed = pred if pred is not None else commit
+    sr_pred = int(committed is not None and math.dist(committed, target) <= 20.0)
+    workdir = episode(
+        root, eid, sr=sr, osr=osr, sr_pred=sr_pred, steps=steps, target_xy=target,
+        final_xy=pose, **row_kw,
+    )
+    write_json(workdir / "run" / "compliant_trajectory.json", {**traj, "n_steps": steps})
+    write_json(workdir / "compile" / "turn_0000" / "tour.json",
+               {"start_xy": list(start), "altitude_m": alt})
+    return workdir

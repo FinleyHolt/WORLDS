@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from benchmarks.citynav.analysis import replay_at_budget, run_report
-from benchmarks.citynav.analysis.replay_at_budget import _refly
+from benchmarks.citynav.analysis.replay import refly
 from benchmarks.citynav.analysis.rows import scored_episode_ids
 from worlds.bench.flight_model import FlightModelConfig
 from worlds.bench.run_citynav import RunConfig
@@ -38,7 +38,7 @@ def _episode(root: Path, name: str, *, stop, commit, target, cfg) -> None:
         "episode_id": name, "tour_fids": ["prior_0"], "tour_xy": [list(stop)],
         "tour_alts": [50.0], "descent_xy": list(commit), "max_steps": 200,
     }
-    steps, state = _refly(cfg, 200, traj, (0.0, 0.0), 50.0)
+    steps, state = refly(cfg, 200, traj, (0.0, 0.0), 50.0)
     pose = [float(state.pose_xy[0]), float(state.pose_xy[1])]
     (wd / "run" / "compliant_trajectory.json").write_text(json.dumps({**traj, "n_steps": steps}))
     (wd / "compile" / "turn_0000" / "tour.json").write_text(
@@ -91,6 +91,6 @@ def test_both_readers_cover_exactly_the_episodes_restricted_to(tmp_path, capsys)
     assert "replicates_discarded=0" in out and "attempts=3" in out
 
     everything = replay_at_budget.read(control, 200, cfg, 20.0, 0.5)
-    assert everything["checked"] == 3 and everything["sr_checked"] == 2
+    assert everything["replayable"] == 3 and everything["sr_replayable"] == 2
     subset = replay_at_budget.read(control, 200, cfg, 20.0, 0.5, only=only)
-    assert subset["n"] == 2 and subset["checked"] == 2 and subset["sr_checked"] == 1
+    assert subset["selected"] == 2 and subset["replayable"] == 2 and subset["sr_replayable"] == 1

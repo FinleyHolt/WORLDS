@@ -1,0 +1,43 @@
+"""The shorter-budget reader reports the full selection, and its own-budget SR is run_report's.
+
+An episode that never flew (here a pre-takeoff abort) did not move at any
+budget, so it keeps its recorded failure in the full-selection reading. The
+replayable reading drops it and states how many remain, the set Fig. 3c draws
+both budgets on.
+"""
+
+from __future__ import annotations
+
+from benchmarks.citynav.analysis import replay_at_budget, run_report
+from benchmarks.citynav.tests.synthetic_run import episode, flown_episode, replay_cfg
+
+
+def test_the_full_selection_keeps_aborts_as_failures_and_matches_run_report(tmp_path, capsys):
+    cfg = replay_cfg()
+    # Reached well inside 100 actions.
+    flown_episode(tmp_path, "near", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 60.0))
+    # 650 m north: 130 forward moves, so 100 actions end short and 200 arrive.
+    flown_episode(tmp_path, "far", cfg, stops=[(0.0, 600.0)], commit=(0.0, 650.0), target=(0.0, 650.0))
+    flown_episode(tmp_path, "miss", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(300.0, 0.0))
+    episode(tmp_path, "abort", sr=0, osr=0, commit_path="none", commit_fid=None, steps=0)
+
+    r = replay_at_budget.read(tmp_path, 100, cfg, 20.0, 0.5)
+    assert (r["selected"], r["replayable"], r["never_flew"], r["aborted"]) == (4, 3, 1, 1)
+    assert (r["sr_replayable"], r["hit_budget"]) == (2, 1)
+
+    replay_at_budget.render(r, 100)
+    out = capsys.readouterr().out
+    assert "full selection (n=4; an episode that never flew keeps its recorded outcome): " \
+           "SR@200 = 2/4 (50.0%)  SR@100 = 1/4 (25.0%)" in out
+    assert "replayable (n=3): SR@200 = 2/3 (66.7%)  SR@100 = 1/3 (33.3%)" in out
+
+    run_report.report(tmp_path)
+    assert "SR = 2/4 (50.0%)" in capsys.readouterr().out
+
+
+def test_a_flown_episode_without_a_trajectory_is_excluded_and_counted(tmp_path):
+    cfg = replay_cfg()
+    flown_episode(tmp_path, "near", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 60.0))
+    episode(tmp_path, "lost", sr=1, steps=40)  # flew, but its trajectory is not on disk
+    r = replay_at_budget.read(tmp_path, 100, cfg, 20.0, 0.5, max_mismatch=0.5)
+    assert (r["selected"], r["replayable"], r["missing"]) == (2, 1, 1)
