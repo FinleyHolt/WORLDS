@@ -356,8 +356,7 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
         # the row's own record of it, which is the thing a later reader would
         # have to take on trust.
         print("  ^ this run predates the criterion stamp: the SR above is the "
-              "20 m ring, but the rows do not say so themselves. Re-score with "
-              "analysis.rescore_replay to stamp them.")
+              "20 m ring, but the rows do not say so themselves.")
 
     # OSR and the (OSR, SR) joint. SR alone cannot say whether a run got
     # WORSE at reaching the target or better at committing once it did:
@@ -457,7 +456,7 @@ def paired(root_a: Path, root_b: Path) -> None:
             f"INVALID pairing -- {root_a.name} is scored on "
             f"{_CRITERION_LABEL.get(crit_a, crit_a)} and {root_b.name} on "
             f"{_CRITERION_LABEL.get(crit_b, crit_b)}. The two numbers answer "
-            "different questions; re-score one with analysis.rescore_replay."
+            "different questions."
         )
     _key = "SR"
     print(

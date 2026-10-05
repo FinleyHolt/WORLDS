@@ -85,22 +85,6 @@ def episode_id(row: dict, m: dict | None = None) -> str | None:
     return str(eid) if eid else None
 
 
-def final_xy(row: dict) -> tuple[float, float] | None:
-    """Where this episode's flight ENDED, else ``None``.
-
-    The point ``SR`` was scored from, so anything re-scoring arrival offline
-    (:mod:`benchmarks.citynav.analysis.rescore_replay`) asks the same question of the
-    same point. ``pred_xy`` before ``final_pos_xy``: they are the same point
-    on a scored row, and ``pred_xy`` is the one the runner writes as the
-    prediction.
-    """
-    for key in ("pred_xy", "final_pos_xy"):
-        xy = row.get(key)
-        if isinstance(xy, (list, tuple)) and len(xy) >= 2:
-            return (float(xy[0]), float(xy[1]))
-    return None
-
-
 def is_provisional(row: dict) -> bool:
     """True for the pre-flight floor the runner writes to ``episode.json``
     before takeoff -- a stand-in for an episode whose flight then dies, not
