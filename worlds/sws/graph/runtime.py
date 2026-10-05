@@ -1263,21 +1263,6 @@ def _rules_match(frac_in_pb: float, frac_of_pb: float) -> bool:
     return inside_rule or covers_rule
 
 
-def _z_overlap_m(a: tuple[float, float], b: tuple[float, float]) -> float:
-    """Signed z-range overlap in metres.
-
-    Positive when the two ranges overlap (intersection length); negative
-    when they are disjoint (negation of the gap between them). Useful as
-    an auditable per-candidate field on the matcher's top-3 output so a
-    follow-up calibration pass can fit the z-gap gate from data.
-    """
-    lo = max(float(a[0]), float(b[0]))
-    hi = min(float(a[1]), float(b[1]))
-    if hi >= lo:
-        return float(hi - lo)
-    return float(hi - lo)
-
-
 def _node_voxels(node: MapObject) -> np.ndarray:
     """Extract the ``(N, 3) int32`` accumulated voxel set from a node's
     3D mask_belief, or ``(0, 3)`` if the node has no belief yet."""

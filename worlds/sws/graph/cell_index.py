@@ -5,8 +5,7 @@ array per row, with a coarse bucket index over the grid so a query
 returns only the rows that can possibly touch a given footprint.
 
 This is the representation the data already has: bakes ship cell lists
-in their ``*_nodes.json`` sidecars and ``mask_from_node`` rasterises from
-them. Storage here is O(occupied cells), which is O(area). The dense
+in their ``*_nodes.json`` sidecars. Storage here is O(occupied cells), which is O(area). The dense
 ``(N, H*W)`` uint8 form is O(area²): on the birmingham bake its 8,914
 footprints occupy 286,587 cells total, 1.15 MB as int32 cell lists
 against 3.92 GB dense.
@@ -61,12 +60,6 @@ class CellIndex:
     def __len__(self) -> int:
         return len(self._cells)
 
-    def copy(self) -> "CellIndex":
-        new = CellIndex((self.H, self.W), tile=self.tile)
-        new._cells = list(self._cells)  # row arrays are never mutated in place
-        new._buckets = {k: list(v) for k, v in self._buckets.items()}
-        return new
-
     def cells(self, idx: int) -> np.ndarray:
         """Sorted flat cell ids of one row."""
         return self._cells[idx]
@@ -90,17 +83,6 @@ class CellIndex:
         # repeated replaces of the same row. Unregister on replace if a
         # long session's bucket lists start dominating query time.
         self._register(idx, cells)
-
-    def rebuild(self, cells_per_row: list[np.ndarray]) -> None:
-        """Discard all rows and re-register ``cells_per_row`` in order.
-
-        Used when row indices are renumbered, which invalidates every
-        bucket entry at once.
-        """
-        self._cells = []
-        self._buckets = {}
-        for cells in cells_per_row:
-            self.add(cells)
 
     def _register(self, idx: int, cells: np.ndarray) -> None:
         if cells.size == 0:
@@ -183,58 +165,3 @@ class CellIndex:
             keep = rows < n_rows
             out[rows[keep]] = overlap[keep]
         return out
-
-    def iou_pairs(
-        self, rows: np.ndarray, cell_counts: np.ndarray, *, threshold: float
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Pairs within ``rows`` whose mask-IoU exceeds ``threshold``.
-
-        ``rows`` are row ids; ``cell_counts`` is the full row-space count
-        array. Returns ``(pair_i, pair_j, ious)`` as positions *within*
-        ``rows`` with ``pair_i < pair_j``, matching what the dense
-        pairwise-IoU kernel returned for a pre-sliced subset.
-
-        IoU is ``inter / (ca + cb - inter)`` evaluated in float32, and
-        the threshold comparison is strict, both as the dense kernel had
-        them.
-        """
-        rows = np.asarray(rows, dtype=np.int64).reshape(-1)
-        pos_of = {int(r): p for p, r in enumerate(rows.tolist())}
-        out_i: list[np.ndarray] = []
-        out_j: list[np.ndarray] = []
-        out_v: list[np.ndarray] = []
-        thr = np.float32(threshold)
-
-        for p, a in enumerate(rows.tolist()):
-            cand, overlap, _ = self.score(self._cells[int(a)])
-            if cand.size == 0:
-                continue
-            # Keep only later members of ``rows``, which gives i < j and
-            # visits each unordered pair once.
-            peer_pos = np.array(
-                [pos_of.get(int(c), -1) for c in cand.tolist()], dtype=np.int64
-            )
-            keep = (peer_pos > p) & (overlap > 0)
-            if not np.any(keep):
-                continue
-            peer_pos = peer_pos[keep]
-            inter = overlap[keep].astype(np.int64)
-            union = (
-                np.int64(cell_counts[int(a)]) + cell_counts[cand[keep]].astype(np.int64)
-            ) - inter
-            iou = inter.astype(np.float32) / np.maximum(union, 1).astype(np.float32)
-            high = (union > 0) & (iou > thr)
-            if not np.any(high):
-                continue
-            out_i.append(np.full(int(high.sum()), p, dtype=np.int64))
-            out_j.append(peer_pos[high])
-            out_v.append(iou[high])
-
-        if not out_i:
-            empty = np.empty((0,), dtype=np.int64)
-            return empty, empty.copy(), np.empty((0,), dtype=np.float32)
-        return (
-            np.concatenate(out_i),
-            np.concatenate(out_j),
-            np.concatenate(out_v),
-        )

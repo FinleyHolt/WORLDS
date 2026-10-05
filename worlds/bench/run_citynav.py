@@ -500,9 +500,7 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
     _walk(features, "")
 
 
-def _load_block_assets(
-    map_name: str, objects_for_map: list, cell_size_m: float
-) -> BlockAssets:
+def _load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
     stem = tile_stem(map_name)
     meta_path = Path(f"{stem}_meta.json")
     if not meta_path.exists():
@@ -1881,7 +1879,7 @@ def _run_episode(
         log.warning("  skip %s: no CityRefer objects", episode.episode_id)
         return None
 
-    assets = _load_block_assets(episode.map_name, objs_for_map, cfg.cell_size_m)
+    assets = _load_block_assets(episode.map_name, cfg.cell_size_m)
     graph_stem = tile_stem(episode.map_name)
     log.info(
         "tile_scope=%s tile_stem=%s map_name=%s",
@@ -1986,10 +1984,6 @@ def _run_episode(
             ortho_ground_z_m=ortho_ground_z_m,
         )
         search_loop.start(prebake_graph=graph, runtime_graph=graph)
-        # Expose the engine on the EpisodeState for _summarize_turn so
-        # the unresolved-queue field on the per-turn log line can be
-        # rendered without leaking autonomy state through the harness.
-        state._engine_ref = search_loop
 
     tile_frame = TileFrame(
         x_min=float(assets.bounds.x_min),
@@ -2228,7 +2222,7 @@ def _run_episode(
 
     # Compliant-parallel branch: Phase A
     # batched render+SAM, Phase B parallel MLLM examiner fan-out, Phase C
-    # parallel per-stop reasoner rounds (advance_at_stop overwrites only
+    # parallel per-stop reasoner rounds (each overwrites only
     # reasoner_candidates so the rounds are race-safe), Phase D one
     # judge_tour_end producing the commit. The sweep is COMPUTE
     # only; ``_synthesize_compliant_trajectory`` then rebuilds

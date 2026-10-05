@@ -41,66 +41,6 @@ class ConceptUnionResult:
     mutations: dict[str, dict[str, str]] = field(default_factory=dict)
     raw_to_canonical: dict[str, str] = field(default_factory=dict)
 
-    def to_dict(self) -> dict:
-        """JSON-safe view for run-checkpointing."""
-        return {
-            "union": list(self.union),
-            "union_specs": [
-                {
-                    "class": str(s.get("class") or ""),
-                    "roles": list(s.get("roles") or []),
-                }
-                for s in self.union_specs
-            ],
-            "mutations": {
-                str(tid): {str(k): str(v) for k, v in (per or {}).items()}
-                for tid, per in self.mutations.items()
-            },
-            "raw_to_canonical": {
-                str(k): str(v) for k, v in self.raw_to_canonical.items()
-            },
-        }
-
-    @classmethod
-    def from_dict(cls, payload: dict) -> "ConceptUnionResult":
-        union = [str(u) for u in (payload.get("union") or [])]
-        raw_specs = payload.get("union_specs")
-        if raw_specs:
-            union_specs = [
-                {
-                    "class": str(s.get("class") or ""),
-                    "roles": [str(r) for r in (s.get("roles") or [])],
-                }
-                for s in raw_specs
-                if isinstance(s, dict) and s.get("class")
-            ]
-        else:
-            # Payloads that omit role tags default to target.
-            union_specs = [{"class": c, "roles": ["target"]} for c in union]
-        return cls(
-            union=union,
-            union_specs=union_specs,
-            mutations={
-                str(tid): {str(k): str(v) for k, v in (per or {}).items()}
-                for tid, per in (payload.get("mutations") or {}).items()
-            },
-            raw_to_canonical={
-                str(k): str(v)
-                for k, v in (payload.get("raw_to_canonical") or {}).items()
-            },
-        )
-
-    def canonical_for(self, thread_id: str, raw_concept: str) -> str:
-        """Return the canonical form for a raw concept that ``thread_id`` proposed.
-
-        Falls back to the raw string when the thread or concept was not
-        in the proposals; callers should treat that as "no mutation."
-        """
-        per_thread = self.mutations.get(thread_id) or {}
-        if raw_concept in per_thread:
-            return per_thread[raw_concept]
-        return self.raw_to_canonical.get(raw_concept, raw_concept)
-
 
 def _normalize_concept(raw: str) -> str:
     """Case-fold and collapse whitespace; empty input returns ``""``."""

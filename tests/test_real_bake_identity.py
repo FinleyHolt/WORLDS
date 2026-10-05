@@ -26,7 +26,6 @@ from worlds.sws.graph.mask_cache import (
     MaskCache,
     build_mask_cache,
     cells_for_node,
-    mask_from_node,
 )
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
@@ -59,6 +58,25 @@ def _node(fid: str, raw: dict) -> MapObject:
     )
 
 
+def _rasterised(node: MapObject, grid, cells_hint=None) -> np.ndarray:
+    """The rasterise-then-scan route: paint the node's cells (``cells_hint``,
+    else ``node.cells``) into an (H, W) mask, or its clipped bbox when it has
+    none, and scan the mask back."""
+    H, W = grid
+    mask = np.zeros((H, W), dtype=bool)
+    src = cells_hint if cells_hint is not None else node.cells
+    cells = np.asarray(src if src is not None else [], dtype=np.int64).reshape(-1, 2)
+    if cells.size:
+        ok = (cells[:, 0] >= 0) & (cells[:, 0] < H) & (cells[:, 1] >= 0) & (cells[:, 1] < W)
+        mask[cells[ok, 0], cells[ok, 1]] = True
+    else:
+        r0, c0, r1, c1 = node.bbox
+        r0, c0, r1, c1 = max(0, r0), max(0, c0), min(H - 1, r1), min(W - 1, c1)
+        if r1 >= r0 and c1 >= c0:
+            mask[r0 : r1 + 1, c0 : c1 + 1] = True
+    return np.flatnonzero(mask.reshape(-1)).astype(np.int32)
+
+
 def _load(stem: str):
     nodes = json.loads((_TILE_DIR / f"{stem}_nodes.json").read_text())
     raw = [
@@ -79,15 +97,13 @@ def test_cells_for_node_matches_the_rasterised_mask(stem):
         node = _node(fid, raw)
         hint = raw.get("cells")
 
-        want = np.flatnonzero(
-            mask_from_node(node, grid, cells_hint=hint).reshape(-1)
-        ).astype(np.int32)
+        want = _rasterised(node, grid, cells_hint=hint)
         got = cells_for_node(node, grid, cells_hint=hint)
         np.testing.assert_array_equal(got, want, err_msg=f"{stem}/{fid} via hint")
 
         # The other route in: node.cells, as the runtime stamps it.
         node.cells = np.asarray(hint, dtype=np.int64) if hint else None
-        want2 = np.flatnonzero(mask_from_node(node, grid).reshape(-1)).astype(np.int32)
+        want2 = _rasterised(node, grid)
         np.testing.assert_array_equal(
             cells_for_node(node, grid), want2, err_msg=f"{stem}/{fid} via node.cells"
         )
@@ -114,10 +130,9 @@ def test_built_cache_matches_the_rasterising_build(stem):
 
     want = MaskCache(grid, cell_size_m=2.0, initial_capacity=max(64, len(graph_nodes)))
     for i, (fid, node) in enumerate(graph.nodes.items()):
-        mask = mask_from_node(node, grid, cells_hint=features["buildings"][i]["cells"])
         want.add(
             fid,
-            np.flatnonzero(mask.reshape(-1)).astype(np.int32),
+            _rasterised(node, grid, cells_hint=features["buildings"][i]["cells"]),
             centroid=(float(node.centroid[0]), float(node.centroid[1])),
             cell_count=int(node.cell_count),
         )

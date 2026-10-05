@@ -16,11 +16,7 @@ import numpy as np
 from scipy.ndimage import binary_dilation
 
 from worlds.sws.graph.cell_index import CellIndex, dilate_cells
-from worlds.sws.graph.mask_cache import (
-    _DILATION_STRUCT,
-    cells_for_node,
-    mask_from_node,
-)
+from worlds.sws.graph.mask_cache import _DILATION_STRUCT, cells_for_node
 from worlds.sws.graph.model import MapObject
 
 
@@ -89,30 +85,6 @@ def test_score_matches_dense_intersection():
 
         np.testing.assert_array_equal(got_ov, want_ov)
         np.testing.assert_array_equal(got_adj > 0, want_adj > 0)
-
-
-def test_iou_pairs_matches_dense_iou():
-    rng = np.random.default_rng(5)
-    H, W = 96, 96
-    cells = _random_blobs(rng, 120, H, W)
-    index = _index_of(cells, H, W)
-    counts = np.array([c.size for c in cells], dtype=np.int64)
-    M = _dense(cells, H, W)
-
-    rows = rng.permutation(120)[:40].astype(np.int64)  # scrambled, as classes arrive
-    threshold = 0.25
-
-    inter = M[rows] @ M[rows].T
-    union = counts[rows][:, None] + counts[rows][None, :] - inter
-    iou = inter.astype(np.float32) / np.maximum(union, 1).astype(np.float32)
-    iu, ju = np.triu_indices(rows.size, k=1)
-    high = iou[iu, ju] > np.float32(threshold)
-    want = sorted(zip(iu[high].tolist(), ju[high].tolist()))
-
-    pi, pj, pv = index.iou_pairs(rows, counts, threshold=threshold)
-    assert sorted(zip(pi.tolist(), pj.tolist())) == want
-    assert np.all(pi < pj)
-    np.testing.assert_array_equal(pv, iou[pi, pj])
 
 
 def _canon(d: dict) -> list[tuple]:
@@ -232,10 +204,27 @@ def _map_object(**kw) -> MapObject:
     return MapObject(**base)
 
 
+def _rasterised(node, grid, cells_hint=None) -> np.ndarray:
+    """The rasterise-then-scan route: paint the node's cells (``cells_hint``,
+    else ``node.cells``) into an (H, W) mask, or its clipped bbox when it has
+    none, and scan the mask back."""
+    H, W = grid
+    mask = np.zeros((H, W), dtype=bool)
+    src = cells_hint if cells_hint is not None else node.cells
+    cells = np.asarray(src if src is not None else [], dtype=np.int64).reshape(-1, 2)
+    if cells.size:
+        ok = (cells[:, 0] >= 0) & (cells[:, 0] < H) & (cells[:, 1] >= 0) & (cells[:, 1] < W)
+        mask[cells[ok, 0], cells[ok, 1]] = True
+    else:
+        r0, c0, r1, c1 = node.bbox
+        r0, c0, r1, c1 = max(0, r0), max(0, c0), min(H - 1, r1), min(W - 1, c1)
+        if r1 >= r0 and c1 >= c0:
+            mask[r0 : r1 + 1, c0 : c1 + 1] = True
+    return np.flatnonzero(mask.reshape(-1)).astype(np.int32)
+
+
 def _assert_cells_agree(node, grid, cells_hint=None):
-    want = np.flatnonzero(
-        mask_from_node(node, grid, cells_hint=cells_hint).reshape(-1)
-    ).astype(np.int32)
+    want = _rasterised(node, grid, cells_hint=cells_hint)
     got = cells_for_node(node, grid, cells_hint=cells_hint)
     np.testing.assert_array_equal(got, want)
     return got

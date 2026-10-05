@@ -9,7 +9,6 @@ import heapq
 import json as _json
 import logging
 import math
-import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -54,9 +53,6 @@ _GRAPH_CACHE: dict[str, ObjectGraph] = {}
 
 _log = logging.getLogger(__name__)
 
-_DEFAULT_VLLM_BASE_URL = "http://127.0.0.1:8001/v1"
-_DEFAULT_LLM_MODEL = "qwen36-35b-a3b"
-
 
 @dataclass
 class ToolContext:
@@ -76,15 +72,6 @@ class ToolContext:
     # any category key is allowed. Used by resolver tools and by the
     # executor's ``feature:<name>`` / ``features:ids=...`` source paths.
     tile_name: str | None = None  # stable key for cross-call caching
-    enrichment: dict | None = None  # prebaked enrichment (zones/places/corridors)
-    llm_base_url: str = field(
-        default_factory=lambda: os.environ.get(
-            "LLM_BASE_URL", _DEFAULT_VLLM_BASE_URL
-        )
-    )
-    llm_model: str = field(
-        default_factory=lambda: os.environ.get("LLM_MODEL", _DEFAULT_LLM_MODEL)
-    )
     _feature_index: dict = field(default_factory=dict, repr=False)
     graph: ObjectGraph | None = field(default=None, repr=False)
     # The one world-state graph: prebake seed plus every in-flight detection.
@@ -740,11 +727,6 @@ def _fuzzy_match_score_pre(q_data: tuple, candidate: str) -> float:
     ratio = total / len(qt)
     quality = (edit_sum / edit_matches) if edit_matches else 1.0
     return ratio * (0.4 + 0.6 * quality)
-
-
-def _fuzzy_match_score(query: str, candidate: str) -> float:
-    """Score how well a query matches a candidate string [0, 1]."""
-    return _fuzzy_match_score_pre(_fuzzy_prepare_query(query), candidate)
 
 
 _FUZZY_THRESHOLD = 0.45

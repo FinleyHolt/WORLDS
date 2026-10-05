@@ -5,8 +5,7 @@ Core types:
   SpatialEdge  : a directed spatial relationship (contains, overlaps, adjacent)
   ObjectGraph : dict-backed spatial graph with per-class object sets O_n^{(c)}
   GridDomain   : raster grid X = {1..H} × {1..W} in the object-tuple formalism
-  GeoreferencingTransform : the function g : X → R² (pixel → world)
-  WorldState   : W_n snapshot carrying (I, g, V_n, {M_n^c, O_n^c}_c) pieces
+  WorldState   : W_n snapshot carrying (I, V_n, {M_n^c, O_n^c}_c) pieces
 """
 
 from __future__ import annotations
@@ -62,26 +61,6 @@ class GridDomain:
     @property
     def shape(self) -> tuple[int, int]:
         return (self.height, self.width)
-
-
-@dataclass
-class GeoreferencingTransform:
-    """The function g : X → R² that maps pixel (row, col) to world coords.
-
-    ``bbox_utm`` is (west, south, east, north) in the tile's UTM frame;
-    ``crs_utm`` is a pyproj CRS string (e.g. "EPSG:32614"). Pixel center
-    corresponds to (row+0.5, col+0.5).
-    """
-
-    bbox_utm: tuple[float, float, float, float]
-    crs_utm: str
-    grid_dim: int
-
-    def pixel_to_utm(self, row: float, col: float) -> tuple[float, float]:
-        west, south, east, north = self.bbox_utm
-        utm_x = west + (col + 0.5) / self.grid_dim * (east - west)
-        utm_y = north - (row + 0.5) / self.grid_dim * (north - south)
-        return utm_x, utm_y
 
 
 @dataclass
@@ -391,7 +370,6 @@ class WorldState:
     grid_domain: GridDomain
     scene: list["LabelMask"] = field(default_factory=list)
     height_map: np.ndarray | None = None
-    georef: GeoreferencingTransform | None = None  # g
     object_graph: ObjectGraph | None = None
     utility_prompt: str | None = None  # U_n
     step_index: int = 0  # n

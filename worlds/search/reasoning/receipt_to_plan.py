@@ -114,15 +114,11 @@ def plans_from_tour_plans(
                     intel_target=str(o.get("intel_target") or "").strip(),
                 )
             )
-        receipt = (
-            h.get("stage2_receipt") if isinstance(h.get("stage2_receipt"), dict) else {}
-        )
         out.append(
             ReasonerPlan(
                 h_index=h_index,
                 observations=observations,
                 questions=questions,
-                bindings_receipt=receipt or {},
                 intel_text=intel_text,
             )
         )

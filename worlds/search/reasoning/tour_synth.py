@@ -214,7 +214,6 @@ class ReasonerPlan:
     h_index: int
     observations: list[Observation] = field(default_factory=list)
     questions: list[dict] = field(default_factory=list)
-    bindings_receipt: dict = field(default_factory=dict)
     intel_text: str = ""
 
 
@@ -1489,38 +1488,6 @@ def _observation_to_dict(obs: Observation) -> dict:
     }
 
 
-def _dict_to_observation(payload: dict) -> Observation:
-    tp = payload.get("target_pose")
-    target_pose: tuple[float, float] | None = None
-    if isinstance(tp, (list, tuple)) and len(tp) == 2:
-        try:
-            target_pose = (float(tp[0]), float(tp[1]))
-        except (TypeError, ValueError):
-            target_pose = None
-    raw_ids = payload.get("question_ids") or []
-    question_ids: list[str] = []
-    if isinstance(raw_ids, list):
-        seen: set[str] = set()
-        for qid in raw_ids:
-            if not isinstance(qid, str):
-                continue
-            qid = qid.strip()
-            if not qid or qid in seen:
-                continue
-            seen.add(qid)
-            question_ids.append(qid)
-    return Observation(
-        target_fid=payload.get("target_fid"),
-        target_pose=target_pose,
-        question_ids=question_ids,
-        priority=float(payload.get("priority") or 0.0),
-        view_intent=cast(ViewIntent, str(payload.get("view_intent", "any"))),
-        view_face=cast(ViewFace, str(payload.get("view_face", "any"))),
-        view_from_fid=payload.get("view_from_fid"),
-        intel_target=str(payload.get("intel_target", "")),
-    )
-
-
 def _stop_to_dict(stop: TourStop) -> dict:
     x, y, alt_m, heading = stop.pose
     out: dict = {
@@ -1539,31 +1506,6 @@ def _stop_to_dict(stop: TourStop) -> dict:
     if stop.pose_picker_diag is not None:
         out["pose_picker_diag"] = dict(stop.pose_picker_diag)
     return out
-
-
-def _dict_to_stop(payload: dict) -> TourStop:
-    pose = payload["pose"]
-    leaves_payload = payload.get("leaves") or []
-    leaves: list[dict] = [
-        dict(leaf) for leaf in leaves_payload if isinstance(leaf, dict)
-    ]
-    diag_payload = payload.get("pose_picker_diag")
-    return TourStop(
-        stop_id=str(payload["stop_id"]),
-        pose=(
-            float(pose["x"]),
-            float(pose["y"]),
-            float(pose["alt_m"]),
-            float(pose["heading_deg"]),
-        ),
-        observe_radius_m=float(payload.get("observe_radius_m", 15.0)),
-        observations=[
-            _dict_to_observation(o) for o in payload.get("observations") or []
-        ],
-        contributing_reasoners=list(payload.get("contributing_reasoners") or []),
-        leaves=leaves,
-        pose_picker_diag=dict(diag_payload) if isinstance(diag_payload, dict) else None,
-    )
 
 
 def _pose_to_dict(pose: tuple[float, float, float, float]) -> dict:
@@ -1657,19 +1599,6 @@ def write_tour_json(stops: list[TourStop], path: Path, header: dict) -> None:
     tmp.replace(path)
 
 
-def read_tour_json(path: Path) -> tuple[list[TourStop], dict]:
-    """Read a tour.json back into (stops, header).
-
-    The returned header excludes the ``stops`` array but preserves every
-    other top-level field, including ``schema_version`` and
-    ``synthesizer_version``.
-    """
-    payload = json.loads(path.read_text())
-    stops = [_dict_to_stop(s) for s in payload.get("stops") or []]
-    header = {k: v for k, v in payload.items() if k != "stops"}
-    return stops, header
-
-
 __all__ = [
     "TOUR_SCHEMA_VERSION",
     "TOUR_SYNTHESIZER_VERSION",
@@ -1679,7 +1608,6 @@ __all__ = [
     "TourSynthesizerConfig",
     "dedup_and_aggregate_collective",
     "reasoner_plan_to_dict",
-    "read_tour_json",
     "shortest_hamiltonian_path",
     "synthesize_tour",
     "write_tour_json",

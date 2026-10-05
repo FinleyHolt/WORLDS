@@ -404,21 +404,11 @@ class _State:
     # ``merged_concepts`` so the scout still sees every concept the
     # mask represents.
     _canonical_merged_labels: dict[str, set[str]] = field(default_factory=dict)
-    # Latest parser-resolution receipt (target_noun + clauses dict). The
-    # ``TargetSpec`` carries the digested view but drops fields the
-    # examiner/judge bundle builders read directly (per-clause anchor
-    # strings, the painter source token used). Stash the receipt verbatim
-    # so the Examiner/Judge block builders can populate the bundle's
-    # PARSER DECOMPOSITION block from the same source ``finalized/r*.json``
-    # captured.
-    _last_receipt: dict | None = None
     # SAM 3.1 video reuses integer track ids when the original physical
     # object exits the frame. ``_sam_track_alias`` maps a raw
     # ``sam3_1_<N>`` id to its currently-active canonical UUID. Every
     # downstream cache (verdicts, votes, snapshots, dispatch counts,
-    # in-flight pool keys) uses the canonical UUID; downstream lookups
-    # go through ``_effective_track_id`` which applies the alias
-    # (and mints a fresh UUID on first sighting). When SAM reuses a
+    # in-flight pool keys) uses the canonical UUID. When SAM reuses a
     # raw id for a brand-new physical object, ``_check_track_reuse``
     # mints a fresh UUID, retires the old one, and rewrites this map.
     _sam_track_alias: dict[str, str] = field(default_factory=dict)
@@ -461,7 +451,7 @@ class _State:
     # reset on ``SearchLoop.start``.
     _examiner_memory: Any = None
     # Append-only serializable view of runtime examiner verdicts.
-    # ``advance_at_stop`` already hands these records to the reasoners;
+    # The per-stop rounds already hand these records to the reasoners;
     # tour-end judgment reads the same evidence from here.
     _examiner_verdict_archive: list[dict] = field(default_factory=list)
     _examiner_cancel: threading.Event = field(default_factory=threading.Event)
@@ -521,13 +511,9 @@ class _State:
     judge_last_extension: dict | None = None
     # Monotonic counter for stop-round artefacts under
     # ``compile/turn_<NNNN>/stop_<NNN>/verdict.json``. Bumped once per
-    # ``advance_at_stop`` call. Reset at compile-commit so each new
-    # compile turn restarts the numbering.
+    # stop by ``advance_at_stop_finalize``. Reset at compile-commit so each
+    # new compile turn restarts the numbering.
     stop_round_seq: int = 0
-    # Last step_idx an advance_at_stop call observed. Used by the
-    # new-detection collector to scope ``new_detections`` to the
-    # interval since the previous stop.
-    last_stop_round_step_idx: int = -1
     # Each stop's perception keyed by the ``step_idx`` ``update_perception``
     # recorded it under. A pass perceives every stop before any is graded,
     # so the Examiner's marked view and the stop packet's detections look up
@@ -748,7 +734,7 @@ class SearchLoop:
         # rounds. Each
         # ``Reasoner`` carries its own conversation history; the lock
         # serialises rounds against the SAME reasoner (two concurrent
-        # ``advance_at_stop`` calls cannot interleave through the same
+        # stop rounds cannot interleave through the same
         # reasoner) while letting DIFFERENT reasoners interleave freely
         # because their transcripts are independent. The dict is lazily
         # populated by ``_get_per_reasoner_lock``; the meta-lock guards
@@ -2398,8 +2384,6 @@ class SearchLoop:
                     s.last_target_noun = str(receipt["target_noun"])
                 if receipt.get("target_habitat"):
                     s.last_target_habitat = str(receipt["target_habitat"])
-                if receipt:
-                    s._last_receipt = dict(receipt)
 
                 # Build target spec for the per-frame alignment scorer.
                 self._build_target_spec(result=result, instruction=instruction)
@@ -2414,7 +2398,7 @@ class SearchLoop:
                     )
 
                 # Capture persistent reasoners + per-reasoner
-                # plans + grader weights for ``advance_at_stop``. Reset
+                # plans + grader weights for the per-stop rounds. Reset
                 # the per-stop bookkeeping (status, history, queue) at
                 # every compile commit so a new compile turn restarts
                 # the conversation lineup.
@@ -2425,7 +2409,6 @@ class SearchLoop:
                 s.reasoner_alive_rids = set()
                 s.reasoner_observations = {}
                 s.stop_round_seq = 0
-                s.last_stop_round_step_idx = -1
                 ensemble_hyps = reasoners_payload
                 alive_rids_raw = set(int(h) for h in (ensemble.get("alive_rids") or []))
                 for h in ensemble_hyps:
@@ -2480,25 +2463,6 @@ class SearchLoop:
         finally:
             with self._lock:
                 s._active_compile = False
-
-    # ------------------------------------------------------------------ #
-    # Termination
-    # ------------------------------------------------------------------ #
-
-    def mark_terminated(self, step_idx: int, reason: dict | None = None) -> None:
-        """Record that the episode terminated at ``step_idx``, appending
-        ``reason`` to the termination-decision log when supplied."""
-        with self._lock:
-            s = self.state
-            s.terminate_step = int(step_idx)
-            if reason is not None:
-                s.termination_decisions.append(dict(reason))
-
-    def predicted_target_xy(self) -> tuple[float, float] | None:
-        """Return the committed target world-XY, or ``None`` before the
-        judge (or lock path) has confirmed one."""
-        with self._lock:
-            return self.state.confirmed_target_xy
 
     def _run_cross_pollination_sweep(
         self,
@@ -3174,83 +3138,6 @@ class SearchLoop:
     # Per-stop advance: prep -> reasoner -> finalize
     # ------------------------------------------------------------------ #
 
-    def advance_at_stop(
-        self,
-        *,
-        stop_id: str,
-        pose_xy: tuple[float, float],
-        alt_m: float,
-        heading_deg: float,
-        observations: list[dict],
-        step_idx: int,
-        operator_intel: str = "",
-        parser_decomposition: str = "",
-        frame_idx: int,
-        candidate_attributes_by_fid: dict[str, dict[str, dict[str, int]]] | None = None,
-        workdir: Path | str | None = None,
-    ) -> None:
-        """One round of the persistent-reasoner conversation on stop arrival.
-
-        Sequence:
-
-          1. Call :meth:`verify_arrival` to score the stop's observations
-             against the current runtime graph + SAM votes; the
-             per-observation verdicts feed the top half of the stop
-             decision packet.
-          2. Run the cross-pollination sweep so the next stop's decision
-             packet renders sibling-reasoner evidence alongside this
-             stop's MLLM verdicts.
-          3. For each alive reasoner build the stop decision
-             packet from the examiner verdicts and call
-             :func:`reasoner_loop.advance_reasoner_one_round`. The reasoner
-             commits one ``record_evidence`` (overwrites
-             ``_State.reasoner_candidates[rid]`` with the current
-             ranked list) or carries on (prior list stays in place).
-             Reasoners are immortal across stops; the tour is
-             immutable mid-flight.
-          4. Persist per-reasoner evidence under
-             ``compile/turn_<NNNN>/stop_<NNN>/`` for the SPA +
-             post-mortem and mirror the rank-0 narrative into
-             ``flight/turns/turn_<NNNN>/h<rid>/evidence.json`` for
-             post-mortem reads.
-
-        Returns ``None``: no per-stop commit fires. The runner calls
-        :meth:`judge_tour_end` at tour exhaustion to commit a
-        target across reasoners.
-        """
-        prep = self.advance_at_stop_prep(
-            stop_id=stop_id,
-            pose_xy=pose_xy,
-            alt_m=alt_m,
-            heading_deg=heading_deg,
-            observations=observations,
-            step_idx=step_idx,
-            operator_intel=operator_intel,
-            parser_decomposition=parser_decomposition,
-            frame_idx=frame_idx,
-            candidate_attributes_by_fid=candidate_attributes_by_fid,
-        )
-        with self._lock:
-            alive_h = sorted(self.state.reasoner_alive_rids or set())
-        replies: dict[int, Any] = {}
-        packets_by_rid: dict[int, str] = {}
-        for rid in alive_h:
-            reply, packet = self.advance_at_stop_reasoner_for_rid(
-                rid=rid, prep_record=prep
-            )
-            if packet is not None:
-                packets_by_rid[rid] = packet
-            if reply is not None:
-                replies[rid] = reply
-        self.advance_at_stop_finalize(
-            prep_record=prep,
-            alive_h=alive_h,
-            replies_by_rid=replies,
-            packets_by_rid=packets_by_rid,
-            workdir=workdir,
-        )
-        return None
-
     def advance_at_stop_prep(
         self,
         *,
@@ -3268,9 +3155,8 @@ class SearchLoop:
         """Shared per-stop prep: examiner + cross-pollination + verdict
         pairing + tool context.
 
-        Called exactly ONCE per stop, in tour order, by every caller
-        (the serial :meth:`advance_at_stop` composition and the
-        compliant-parallel dispatch). All ``_State`` mutation here,
+        Called exactly ONCE per stop, in tour order, by the
+        compliant-parallel dispatch. All ``_State`` mutation here,
         ``verify_arrival``'s ``ExaminerMemory`` updates + anchor-
         observation drain, and ``_run_cross_pollination_sweep``'s
         ``_State.cross_pollinate_records`` append, therefore fires
@@ -3592,7 +3478,6 @@ class SearchLoop:
                 if isinstance(reply, RecordEvidenceReply):
                     s.reasoner_candidates[int(rid)] = list(reply.candidates)
             s.stop_round_seq += 1
-            s.last_stop_round_step_idx = int(step_idx)
             stop_seq_idx = int(s.stop_round_seq - 1)
             compile_turn = int(s.compile_seq)
 
@@ -3716,8 +3601,6 @@ class SearchLoop:
             tile_name=self._tile_name,
             tile_origin_xy=self._tile_origin_xy,
             cell_size_m=cell_size_m,
-            llm_base_url=self._compiler.vllm_url,
-            llm_model=self._compiler.model,
             tool_result_cache=None,
             tool_cache_counters=None,
         )
@@ -3941,7 +3824,7 @@ class SearchLoop:
                 )
             # Per-frame raw_sam_id -> detected_<N> map. Every downstream
             # scout cache (votes, verdicts, snapshots, dispatch count) keys
-            # off detected_<N> directly; ``_effective_track_id`` reads this
+            # off detected_<N> directly; ``update_perception`` reads this
             # to translate a raw SAM-id-bearing detection back to its
             # runtime-graph node.
             raw_id = self._detection_id(det)
@@ -3953,28 +3836,6 @@ class SearchLoop:
                 # paths resolve to the same ``detected_<N>``. This map is a
                 # plain identity: ``detected_<N>`` -> ``detected_<N>``.
                 s._sam_to_detected[upserted_id] = upserted_id
-            # Persist this detection's depth-projected world (x, y)
-            # cloud onto the runtime graph keyed by ``detected_<N>`` so
-            # the dashboard briefer can render a pixel-fidelity outline
-            # at the location the drone actually saw, superseding where
-            # the pre-flight satellite SAM thought the object was. The
-            # latest observation wins; per-frame multi-wedge sees the
-            # same id and overwrites in order. Layering: the engine
-            # stays CityNav-agnostic, the cloud is in world metres; the
-            # compiler does the world -> satellite-pixel projection at
-            # briefer time.
-            md = det.metadata or {}
-            cloud = md.get("world_xy_cloud") if isinstance(md, dict) else None
-            if cloud is not None and isinstance(upserted_id, str):
-                bucket = s.runtime_graph.__dict__.setdefault(
-                    "_detected_world_clouds", {}
-                )
-                try:
-                    arr = np.asarray(cloud, dtype=np.float32)
-                    if arr.ndim == 2 and arr.shape[1] >= 2 and arr.shape[0] > 0:
-                        bucket[upserted_id] = arr[:, :2]
-                except (TypeError, ValueError):
-                    pass
             resolved = s.unresolved_queue.try_resolve_from_detection(
                 upserted_id, det.attributes, det.label
             )
@@ -4058,21 +3919,6 @@ class SearchLoop:
         label = str(getattr(det, "label", "?") or "?")
         xy = getattr(det, "world_xy", None) or (0.0, 0.0)
         return f"{label}@{float(xy[0]):.0f},{float(xy[1]):.0f}"
-
-    def _effective_track_id(self, det) -> str:
-        """Resolve a detection to its runtime-graph ``detected_<N>`` id.
-
-        World-state's ``upsert_tracked_detected`` / ``upsert_detected_batch``
-        already collapsed cross-frame SAM int-id churn onto a stable
-        ``detected_<N>`` via world-bbox IoU match. The engine just reads
-        that back here. If the upsert has not yet run for this frame
-        (e.g. tests that call ``_build_sam_delta`` without going through
-        ``_upsert_detections``), fall back to the raw SAM id so the
-        engine keeps a stable string handle.
-        """
-        raw = self._detection_id(det)
-        mapped = self.state._raw_to_detected.get(raw)
-        return mapped if mapped is not None else raw
 
     def _assemble_target_evidence(
         self,

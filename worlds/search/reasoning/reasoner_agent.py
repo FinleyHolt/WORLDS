@@ -240,26 +240,6 @@ class Reasoner:
         body = f"[Repair] {message.strip()}"
         self.append_user(body)
 
-    def last_assistant_text(self) -> str:
-        """Return the most recent assistant turn's content (or ``''``)."""
-        for msg in reversed(self.messages):
-            if msg.get("role") == "assistant":
-                content = msg.get("content")
-                if isinstance(content, str):
-                    return content
-                # OpenAI tool-call messages have content=None and tool_calls populated;
-                # surface the tool-call summary instead.
-                tcs = msg.get("tool_calls") or []
-                if tcs:
-                    parts = []
-                    for tc in tcs:
-                        fn = (tc.get("function") or {}).get("name") or "?"
-                        args = (tc.get("function") or {}).get("arguments") or ""
-                        parts.append(f"[tool_call:{fn}] {args}")
-                    return "\n".join(parts)
-                return ""
-        return ""
-
     # ------------------------------------------------------------------
     # Step modes
     # ------------------------------------------------------------------

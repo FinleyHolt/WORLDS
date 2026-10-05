@@ -32,45 +32,6 @@ _DILATION_STRUCT = np.ones((3, 3), dtype=bool)
 _INITIAL_CAPACITY = 64
 
 
-def _dilate_stack_g(stack_g):
-    """3x3 binary dilation on a device-resident ``(K, H, W)`` bool stack.
-
-    Returns a fresh device-resident bool array of the same shape; the
-    caller is responsible for freeing or reusing ``stack_g``.
-    """
-    import cupy as cp
-
-    out_g = stack_g.copy()
-    for dh in (-1, 0, 1):
-        for dw in (-1, 0, 1):
-            if dh == 0 and dw == 0:
-                continue
-            shifted = cp.roll(stack_g, shift=(dh, dw), axis=(1, 2))
-            if dh == -1:
-                shifted[:, -1, :] = False
-            elif dh == 1:
-                shifted[:, 0, :] = False
-            if dw == -1:
-                shifted[:, :, -1] = False
-            elif dw == 1:
-                shifted[:, :, 0] = False
-            out_g |= shifted
-    return out_g
-
-
-def dilate_masks_batch_g(masks_u8_3d: np.ndarray):
-    """Device-output dilation. Takes ``(K, H, W) uint8`` host (or device)
-    array and returns a ``(K, H, W) bool`` cupy array. Returns the device
-    stack directly (no D2H download), so the caller can pack straight from
-    the on-device dilated masks.
-    """
-    import worlds.sws.graph.edge_ops  # noqa: F401 - GPU probe
-    import cupy as cp
-
-    stack_g = cp.asarray(masks_u8_3d).astype(cp.bool_)
-    return _dilate_stack_g(stack_g)
-
-
 class MaskCache:
     """Holds the occupied cells of every node in an ``ObjectGraph``.
 
@@ -121,10 +82,6 @@ class MaskCache:
         # a footprint against its neighbourhood instead of against every
         # existing row.
         self._cell_index = CellIndex(self.grid_shape)
-        # Per-frame EDT pair cache: ``(fid_a, fid_b) -> nearest_distance_m``,
-        # keyed by sorted tuple. Cleared via ``clear_pair_cache`` once per
-        # runtime pump so detected-row mutations don't pollute the lookup.
-        self._pair_distance_cache: dict[tuple[str, str], float] = {}
         # Per-fid long/short extent cache. Prebake masks are immutable so
         # the value is reusable forever; detected nodes whose masks change
         # land in :meth:`replace`, which evicts the affected fid.
@@ -135,29 +92,6 @@ class MaskCache:
 
     def __contains__(self, fid: str) -> bool:
         return fid in self._fid_to_idx
-
-    def copy(self) -> "MaskCache":
-        """Snapshot the cache so a sibling caller can append independently.
-
-        Per-reasoner runtime graph clones each need their own detected-row
-        namespace. Sharing a cache by reference lets one reasoner's
-        ``cache.add(detected_0, ...)`` collide with another's, which silently
-        drops the second insert and corrupts the index space passed to
-        ``_apply_edge_columns``.
-        """
-        new = MaskCache.__new__(MaskCache)
-        new.H = self.H
-        new.W = self.W
-        new.grid_shape = self.grid_shape
-        new._hw = self._hw
-        new.fids = list(self.fids)
-        new._fid_to_idx = dict(self._fid_to_idx)
-        new._n = self._n
-        new._capacity = self._capacity
-        new._centroids_buf = self._centroids_buf.copy()
-        new._cell_counts_buf = self._cell_counts_buf.copy()
-        new._cell_index = self._cell_index.copy()
-        return new
 
     # ---- public views (slices into the capacity buffers) ------------------
 
@@ -358,33 +292,11 @@ class MaskCache:
             return np.empty((0,), dtype=np.int32)
         return self._cell_index.overlap_counts(cells_flat, self._n)
 
-    def overlap_with_batch(self, cells_list: list[np.ndarray]) -> np.ndarray:
-        """``(K, n)`` cell-intersection counts for K probe footprints.
-
-        Each probe is scored against its own grid neighbourhood, so cost
-        tracks the probes' footprints rather than the cache row count.
-        """
-        out = np.zeros((len(cells_list), self._n), dtype=np.int32)
-        for i, cells in enumerate(cells_list):
-            out[i] = self.overlap_with_cells(cells)
-        return out
-
     # ---- public mask-geometry API (used by runtime re-ID) --
 
     def cells_flat(self, idx: int) -> np.ndarray:
         """Sorted ``int32`` flat cell ids (``r * W + c``) for one row."""
         return self._cell_index.cells(idx)
-
-    def row_mask_2d(self, idx: int) -> np.ndarray:
-        """Materialise one row as an ``(H, W)`` bool mask.
-
-        For the few readers that genuinely need a raster, the EDT
-        distance helpers. Allocating one is O(grid), so callers that only
-        need cell membership should read :meth:`cells_flat` instead.
-        """
-        mask = np.zeros(self._hw, dtype=bool)
-        mask[self._cell_index.cells(idx)] = True
-        return mask.reshape(self.H, self.W)
 
     def read_cells(self, fid: str) -> np.ndarray:
         """Return ``(N, 2) int32`` row/col cells for ``fid``.
@@ -443,65 +355,6 @@ class MaskCache:
         )
         return out
 
-    def nearest_cell_distance_m(self, fid_a: str, fid_b: str) -> float:
-        """Mask-to-mask nearest-cell distance in metres (EDT-based).
-
-        Returns ``0.0`` when the masks overlap. Caches results per frame in
-        a sorted-key dict; call :meth:`clear_pair_cache` once per pump to
-        invalidate.
-        """
-        if fid_a == fid_b:
-            return 0.0
-        ia = self._fid_to_idx.get(fid_a)
-        ib = self._fid_to_idx.get(fid_b)
-        if ia is None or ib is None:
-            return float("inf")
-        key = (fid_a, fid_b) if fid_a < fid_b else (fid_b, fid_a)
-        cached = self._pair_distance_cache.get(key)
-        if cached is not None:
-            return cached
-        mask_a = self.row_mask_2d(ia)
-        mask_b = self.row_mask_2d(ib)
-        # Quick disjoint check; overlap means distance 0.
-        if bool(np.any(mask_a & mask_b)):
-            self._pair_distance_cache[key] = 0.0
-            return 0.0
-        d_cells = _mask_to_mask_distance_cells(mask_a, mask_b)
-        d_m = float(d_cells) * float(self.cell_size_m)
-        self._pair_distance_cache[key] = d_m
-        return d_m
-
-    def nearest_cell_distance_to_cells_m(self, fid: str, cells: np.ndarray) -> float:
-        """EDT-based nearest distance from ``fid``'s mask to a set of grid cells.
-
-        ``cells`` is an ``(N, 2) int32`` array of (row, col) positions. Out-of-
-        bounds entries are silently dropped. Returns ``0.0`` when any input
-        cell falls inside the fid's mask, ``inf`` when the cache is empty,
-        and the EDT minimum * cell_size_m otherwise.
-        """
-        idx = self._fid_to_idx.get(fid)
-        if idx is None or cells.size == 0:
-            return float("inf")
-        cells_arr = np.asarray(cells, dtype=np.int64).reshape(-1, 2)
-        in_bounds = (
-            (cells_arr[:, 0] >= 0)
-            & (cells_arr[:, 0] < self.H)
-            & (cells_arr[:, 1] >= 0)
-            & (cells_arr[:, 1] < self.W)
-        )
-        cells_arr = cells_arr[in_bounds]
-        if cells_arr.shape[0] == 0:
-            return float("inf")
-        mask = self.row_mask_2d(idx)
-        if bool(np.any(mask[cells_arr[:, 0], cells_arr[:, 1]])):
-            return 0.0
-        # Build the peer-cells mask and run the shared EDT helper. Cheaper
-        # than instantiating a dense N x 2 boolean indexer at city scale.
-        peer = np.zeros((self.H, self.W), dtype=bool)
-        peer[cells_arr[:, 0], cells_arr[:, 1]] = True
-        d_cells = _mask_to_mask_distance_cells(mask, peer)
-        return float(d_cells) * float(self.cell_size_m)
-
     def long_short_extent_m(self, fid: str) -> tuple[float, float]:
         """Long-side × short-side extent of the cached mask, in metres.
 
@@ -540,54 +393,6 @@ class MaskCache:
         self._extent_cache[fid] = value
         return value
 
-    def release_device_memory(self) -> None:
-        """Return any pooled CuPy blocks this cache's queries allocated.
-
-        Cache state is host-side, so there is nothing of the cache itself
-        to evict. The EDT distance helpers do allocate on the device, and
-        a long-lived multi-session server wants those blocks back rather
-        than held by the pool. A no-op when CuPy is unavailable.
-        """
-        try:
-            import cupy as cp
-        except Exception:  # noqa: BLE001 (GPU optional)
-            return
-        cp.get_default_memory_pool().free_all_blocks()
-
-    def clear_pair_cache(self) -> None:
-        """Invalidate the per-frame EDT pair cache.
-
-        Called once per runtime pump so detected-row mutations during the
-        frame don't return stale distances next frame.
-        """
-        self._pair_distance_cache.clear()
-
-
-def _mask_to_mask_distance_cells(mask_a: np.ndarray, mask_b: np.ndarray) -> float:
-    """Compute min-over-b of EDT(~A) sampled at b's cells, in cell units."""
-    try:
-        import cupy as cp
-        from cupyx.scipy.ndimage import distance_transform_edt as _cupy_edt
-
-        cp.cuda.runtime.getDeviceCount()
-        mask_a_g = cp.asarray(~mask_a)
-        edt_g = _cupy_edt(mask_a_g)
-        mask_b_g = cp.asarray(mask_b)
-        sampled = edt_g[mask_b_g]
-        if sampled.size == 0:
-            return float("inf")
-        return float(cp.asnumpy(sampled.min()))
-    except Exception:
-        from scipy.ndimage import distance_transform_edt as _cpu_edt
-
-        edt = _cpu_edt(~mask_a)
-        if isinstance(edt, tuple):
-            edt = edt[0]
-        sampled = edt[mask_b]  # type: ignore[index]
-        if sampled.size == 0:
-            return float("inf")
-        return float(sampled.min())
-
 
 def _cells_from_features(features: dict) -> dict[str, list[list[int]]]:
     """Flatten a features dict (class -> list of feature dicts) to a
@@ -606,51 +411,6 @@ def _cells_from_features(features: dict) -> dict[str, list[list[int]]]:
             if cells:
                 out[f"{class_name}_{i}"] = cells
     return out
-
-
-def mask_from_node(
-    node: MapObject,
-    grid_shape: tuple[int, int],
-    *,
-    cells_hint: list[list[int]] | None = None,
-) -> np.ndarray:
-    """Materialise a (H, W) bool mask for a node.
-
-    Priority order: explicit ``cells_hint`` (from a ``features.json``
-    sidecar) → ``node.cells`` (set by ``_detection_to_mapobject`` for
-    detected nodes whose perception adapter stamped ``tile_cells``) →
-    bbox fallback. The bbox path is a conservative convex-hull
-    approximation used when a node carries only a bbox and no cells;
-    it prevents a hard crash mid-flight when cell geometry is absent.
-
-    Vectorised: cells become a single ``np.asarray`` + bounds mask +
-    one fancy-indexed assignment.
-    """
-    H, W = grid_shape
-    mask = np.zeros((H, W), dtype=bool)
-    cells_src: object | None = cells_hint
-    if cells_src is None:
-        cells_src = node.cells
-    if cells_src is not None and not isinstance(cells_src, (list, tuple, np.ndarray)):
-        cells_src = None
-    if cells_src is not None and (
-        (isinstance(cells_src, np.ndarray) and cells_src.size)
-        or (not isinstance(cells_src, np.ndarray) and len(cells_src))
-    ):
-        cells_arr = np.asarray(cells_src, dtype=np.int64).reshape(-1, 2)
-        rs = cells_arr[:, 0]
-        cs = cells_arr[:, 1]
-        valid = (rs >= 0) & (rs < H) & (cs >= 0) & (cs < W)
-        mask[rs[valid], cs[valid]] = True
-        return mask
-    r0, c0, r1, c1 = node.bbox
-    r0 = max(0, int(r0))
-    c0 = max(0, int(c0))
-    r1 = min(H - 1, int(r1))
-    c1 = min(W - 1, int(c1))
-    if r1 >= r0 and c1 >= c0:
-        mask[r0 : r1 + 1, c0 : c1 + 1] = True
-    return mask
 
 
 def cells_from_source(
@@ -699,10 +459,9 @@ def cells_for_node(
 ) -> np.ndarray:
     """Sorted flat cell ids for a node, the cell-list form of a node mask.
 
-    Same priority order as :func:`mask_from_node`: explicit
-    ``cells_hint``, then ``node.cells``, then a filled-bbox fallback.
-    Returns exactly what ``np.flatnonzero`` of that function's output
-    would return.
+    Priority order: explicit ``cells_hint``, then ``node.cells``, then a
+    filled-bbox fallback. Returns exactly what ``np.flatnonzero`` of the
+    rasterised mask would return.
     """
     cells_src = cells_hint if cells_hint is not None else node.cells
     return cells_from_source(cells_src, node.bbox, grid_shape)

@@ -9,15 +9,10 @@ Open first: ``graph/model.py`` (``ObjectGraph``/``MapObject``/``SpatialEdge``,
 """
 
 from worlds.sws.graph import ObjectGraph, MapObject, SpatialEdge
-from worlds.sws.graph.model import (
-    GeoreferencingTransform,
-    GridDomain,
-    WorldState,
-)
+from worlds.sws.graph.model import GridDomain, WorldState
 from worlds.sws.scene import LabelMask
 
 __all__ = [
-    "GeoreferencingTransform",
     "GridDomain",
     "LabelMask",
     "MapObject",
