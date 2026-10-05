@@ -162,37 +162,6 @@ def test_a_street_is_widened_to_its_carriageway_from_its_tags():
     assert landmark_distance(by["Foot Path"], (50.0, 3.0)) > 0.5
 
 
-def test_the_agl_override_starts_the_episode_above_the_ground(tmp_path, monkeypatch):
-    """BASELINE_START_AGL_M=50 over ground 30 starts at 80 m, whatever the
-    protocol band sampled; the harness the policy sees carries it."""
-    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    monkeypatch.setenv("BASELINE_START_AGL_M", "50")
-    seen = {}
-
-    def run(h):
-        seen["alt"] = h.start_alt_m
-        return BaselineResult(stops=[], commit_xy=(0.0, 100.0), commit_label="x", commit_tier="stub:tier")
-
-    pkg = types.ModuleType("baselines.stub2")
-    pkg.__path__ = []
-    mod = types.ModuleType("baselines.stub2.policy")
-    mod.run_episode = run
-    sys.modules["baselines.stub2"] = pkg
-    sys.modules["baselines.stub2.policy"] = mod
-    cfg = _cfg()
-    cfg.policy = "stub2"
-    cfg.altitude_cap_m = 200.0
-    run_baseline_episode(
-        cfg=cfg,
-        episode=SimpleNamespace(episode_id="unit::2#0", map_name="unit_block_0", description="d", start_xy=(0.0, 0.0), target_xy=(0.0, 100.0)),
-        assets=SimpleNamespace(bounds=SimpleNamespace(x_min=-500.0, y_min=-500.0, x_max=500.0, y_max=500.0), cell_size_m=2.0, grid_shape=(500, 500), base_features={}, raster=None),
-        graph=SimpleNamespace(nodes={}),
-        start_alt_m=125.0,
-        ground_z_m=30.0,
-    )
-    assert seen["alt"] == 80.0
-
-
 def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
     """The reshape call sets the dial on the flat request the sampling layer
     builds; a stale nested key raised KeyError on every reshape."""

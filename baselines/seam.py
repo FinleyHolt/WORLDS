@@ -461,9 +461,6 @@ def _landmarks_from_rows(rows: list[dict]) -> list[Landmark]:
     return out
 
 
-#: The diagnostic start-altitude override, metres above the block's ground.
-START_AGL_ENV = "BASELINE_START_AGL_M"
-
 #: The free call's output cap: the headline arm's output reserve, so a
 #: baseline's reasoning span is bounded the way WORLDS's is.
 FREE_CALL_MAX_TOKENS = 40000
@@ -657,13 +654,6 @@ def run_baseline_episode(
 
     workdir = Path(os.environ.get("SEARCH_COMPILE_WORKDIR") or ".")
     start_xy = (float(episode.start_xy[0]), float(episode.start_xy[1]))
-    # A diagnostic knob, never a headline: BASELINE_START_AGL_M starts the
-    # episode that many metres above the block's ground instead of in the
-    # protocol's absolute band, the regime GeoNav's own harness flew (its
-    # 50 m is above ground). The manifest stamps it as an arm flag.
-    agl = os.environ.get(START_AGL_ENV)
-    if agl:
-        start_alt_m = min(float(cfg.altitude_cap_m), float(ground_z_m or 0.0) + float(agl))
     state = EpisodeState(pose_xy=start_xy, altitude_m=float(start_alt_m), graph=graph)
     state.record_visit()
 
