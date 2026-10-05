@@ -42,7 +42,7 @@ def _fly(tmp_path, monkeypatch, raising):
     assets = rc.BlockAssets(
         map_name="birmingham_block_1",
         bounds=WorldBounds(x_min=-100.0, y_min=-100.0, x_max=100.0, y_max=100.0),
-        cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={}, raster=None,
+        cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
     )
     monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: assets)
     monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
@@ -55,7 +55,7 @@ def _fly(tmp_path, monkeypatch, raising):
             raise _exc
         monkeypatch.setattr(rc, name, _raise)
     cfg = rc.RunConfig(
-        planner="tour", fov_m=0.0, sensor="nadir_1008_90", tile_scope="per_block",
+        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
         compliant_parallel=True, observation_backend="ortho", flight_model=FlightModelConfig(),
     )
     cfg.perception_resume_mask_cache = False

@@ -84,7 +84,7 @@ def _sweep(tmp_path, monkeypatch) -> tuple[_Loop, FeatureTour]:
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
     cfg = rc.RunConfig(
-        planner="tour", fov_m=0.0, sensor="nadir_1008_90", tile_scope="per_block",
+        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
         compliant_parallel=True, observation_backend="ortho", altitude_m=125.0,
     )
     tour = FeatureTour.from_tour_json(tmp_path)
@@ -93,7 +93,7 @@ def _sweep(tmp_path, monkeypatch) -> tuple[_Loop, FeatureTour]:
         pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0, step_idx=0, belief_snapshot=None,
     )
     assets = types.SimpleNamespace(
-        raster=None, bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0, x_max=200.0, y_max=200.0),
+        bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0, x_max=200.0, y_max=200.0),
         cell_size_m=2.0, grid_shape=(100, 100),
     )
     episode = types.SimpleNamespace(map_name="birmingham_block_1", description="the tall building")

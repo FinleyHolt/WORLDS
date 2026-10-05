@@ -195,9 +195,7 @@ class BaselineHarness:
         the 0.1 m/px ortho resampled to ``rgb_upscale_px``, north-up."""
         t0 = time.perf_counter()
         obs = crop_observation(
-            self.assets.raster,
             (float(pose_xy[0]), float(pose_xy[1])),
-            self.cfg.fov_m,
             altitude_m=float(altitude_m if altitude_m is not None else self.start_alt_m),
             yaw_deg=0.0,
             rgbd_dir=CITYNAV_NATIVE_RGBD_DIR,

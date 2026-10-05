@@ -18,13 +18,10 @@ from worlds.bench.paths import (  # noqa: F401  (re-export)
     DATA_DIR,
     OBJECTS_JSON,
     REPO_ROOT,
-    RGBD_DIR,
     SPLIT_FILES,
     SPLITS_DIR,
     TILES_DIR,
     assert_available,
-    rgbd_png,
-    rgbd_tiff,
     split_path,
     tile_stem,
 )

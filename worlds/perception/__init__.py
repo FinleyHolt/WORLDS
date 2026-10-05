@@ -7,21 +7,14 @@ endpoint over HTTP via ``sam.detect_client``.
 
 from worlds.perception.detection import DetectedObject, PerceptionAdapter
 from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS, Mark, render_marked_view
-from worlds.perception.observation import (
-    BlockObservation,
-    Observation,
-    crop_observation,
-    load_block_rasters,
-)
+from worlds.perception.observation import Observation, crop_observation
 
 __all__ = [
-    "BlockObservation",
     "DetectedObject",
     "MIN_VALID_MASK_PIXELS",
     "Mark",
     "Observation",
     "PerceptionAdapter",
     "crop_observation",
-    "load_block_rasters",
     "render_marked_view",
 ]

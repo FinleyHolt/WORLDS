@@ -40,14 +40,10 @@ DATA_DIR = CITYNAV_ROOT / "data"
 # Episode splits live under the canonical CityNav layout.
 SPLITS_DIR = (DATA_DIR / "citynav").resolve()
 OBJECTS_JSON = DATA_DIR / "cityrefer" / "objects.json"
-RGBD_DIR = DATA_DIR / "rgbd"
 
 # Upstream CityNav prebaked 0.1 m/px nadir rasters, the source the
-# ``observation_backend: ortho`` crop is built from. Kept in a SEPARATE dir from
-# ``RGBD_DIR`` because the upstream ``<map>.png`` (0.1 m/px RGB ortho) share
-# filenames with this repo's own ``RGBD_DIR/<map>.png`` placeholders
-# (1 m/px mean-RGB). Baked by ``scripts/bake_data.sh`` (step 1). Override
-# with ``SEARCH_CITYNAV_RGBD_DIR``.
+# ``observation_backend: ortho`` crop is built from. Baked by
+# ``scripts/bake_data.sh`` (step 1). Override with ``SEARCH_CITYNAV_RGBD_DIR``.
 CITYNAV_NATIVE_RGBD_DIR = (
     Path(
         os.environ.get(
@@ -130,16 +126,6 @@ def followups_path(split: str) -> Path:
     return p.with_name(p.stem + ".followups.json")
 
 
-def rgbd_png(map_name: str) -> Path:
-    """Rasterized top-down semantic ortho for a SensatUrban block."""
-    return RGBD_DIR / f"{map_name}.png"
-
-
-def rgbd_tiff(map_name: str) -> Path:
-    """Height-map (depth) ortho for a SensatUrban block."""
-    return RGBD_DIR / f"{map_name}.tiff"
-
-
 def tile_stem(map_name: str) -> str:
     """Stem path for the prebaked feature-graph sidecar (no suffix)."""
     return str(TILES_DIR / map_name)
@@ -148,11 +134,9 @@ def tile_stem(map_name: str) -> str:
 def assert_available() -> None:
     """Fail loudly if the core CityNav JSONs aren't fetched.
 
-    The rasterized RGBD tiles are optional for planning (the adapter falls
-    back to an open-terrain grid when absent), but the stepwise runner in
-    run_citynav.py needs them for observations. We only hard-require the
-    splits + objects.json here; observation.py enforces RGBD presence
-    lazily when loaded.
+    Only the splits and objects.json are required here; the observation
+    rasters under ``CITYNAV_NATIVE_RGBD_DIR`` are required when the first
+    frame is cropped (``worlds-bench --check`` probes them up front).
     """
     missing = [p for p in (SPLITS_DIR, OBJECTS_JSON) if not p.exists()]
     if missing:

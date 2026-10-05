@@ -68,7 +68,6 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
         cell_size_m=2.0,
         grid_shape=(500, 500),
         base_features={"prior": []},
-        raster=None,
     )
     rec = run_baseline_episode(
         cfg=_cfg(),

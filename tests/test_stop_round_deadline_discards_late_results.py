@@ -60,7 +60,7 @@ def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch)
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
     cfg = rc.RunConfig(
-        planner="tour", fov_m=0.0, sensor="nadir_1008_90", tile_scope="per_block",
+        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
         compliant_parallel=True, observation_backend="ortho", stop_round_deadline_s=0.2,
     )
     tour = types.SimpleNamespace(
@@ -74,7 +74,7 @@ def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch)
         pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0, step_idx=0, belief_snapshot=None,
     )
     assets = types.SimpleNamespace(
-        raster=None, bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0), cell_size_m=2.0, grid_shape=(10, 10),
+        bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0), cell_size_m=2.0, grid_shape=(10, 10),
     )
     loop = _Loop()
     _phase_s, late = rc._compliant_parallel_sweep(

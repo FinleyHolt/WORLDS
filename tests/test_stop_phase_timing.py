@@ -55,7 +55,7 @@ def test_each_stop_logs_its_phases_and_the_sweep_returns_the_sums(
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
     cfg = rc.RunConfig(
-        planner="tour", fov_m=0.0, sensor="nadir_1008_90", tile_scope="per_block",
+        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
         compliant_parallel=True, observation_backend="ortho",
     )
     tour = types.SimpleNamespace(
@@ -70,7 +70,7 @@ def test_each_stop_logs_its_phases_and_the_sweep_returns_the_sums(
         belief_snapshot=None,
     )
     assets = types.SimpleNamespace(
-        raster=None, bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0),
+        bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0),
         cell_size_m=2.0, grid_shape=(10, 10),
     )
     episode = types.SimpleNamespace(map_name="birmingham_block_0", description="x")

@@ -84,7 +84,7 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatc
     reasoner = loop.state.reasoners[0]
     turns_before = list(reasoner.messages)
     cfg = rc.RunConfig(
-        planner="tour", fov_m=0.0, sensor="nadir_1008_90", tile_scope="per_block",
+        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
         compliant_parallel=True, observation_backend="ortho", stop_round_deadline_s=0.3,
     )
     # The first stop asks nothing, so its prep lands and the Reasoner's round
@@ -96,7 +96,7 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatc
     ], cursor=0)
     state = types.SimpleNamespace(pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0,
                                   step_idx=0, belief_snapshot=None)
-    assets = types.SimpleNamespace(raster=None, bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0),
+    assets = types.SimpleNamespace(bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0),
                                    cell_size_m=2.0, grid_shape=(50, 50))
     _phase_s, late = rc._compliant_parallel_sweep(
         cfg=cfg, state=state, assets=assets,

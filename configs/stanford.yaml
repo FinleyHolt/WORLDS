@@ -27,7 +27,6 @@ compliant_parallel: true
 stop_round_deadline_s: 10800.0
 planner: tour
 max_steps: 200
-fov_m: 0.0
 altitude_m: 104.85  # GROUND_LEVEL + 70; re-derive from build_rgbd_ortho's print after a re-bake
 start_altitude_band_m: [104.85, 104.85]
 altitude_cap_m: 108.8

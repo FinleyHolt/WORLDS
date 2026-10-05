@@ -121,7 +121,7 @@ def _fly_run(tmp_path, monkeypatch):
     assets = rc.BlockAssets(
         map_name="birmingham_block_1",
         bounds=WorldBounds(x_min=-100.0, y_min=-100.0, x_max=100.0, y_max=100.0),
-        cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={}, raster=None,
+        cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
     )
     monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: assets)
     monkeypatch.setattr(rc, "load_graph", _graph)
@@ -150,7 +150,7 @@ def _fly_run(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "_compliant_parallel_sweep", _sweep)
 
     cfg = rc.RunConfig(
-        planner="tour", fov_m=0.0, sensor="nadir_1008_90", tile_scope="per_block",
+        planner="tour", sensor="nadir_1008_90", tile_scope="per_block",
         compliant_parallel=True, observation_backend="ortho", flight_model=FlightModelConfig(),
         max_steps=200,
     )

@@ -43,14 +43,10 @@ import numpy as np
 from worlds.bench.episode import EpisodeState
 from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
 from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
-from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, REPO_ROOT, rgbd_png, rgbd_tiff, tile_stem
+from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, REPO_ROOT, tile_stem
 from worlds.bench.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.detection import PerceptionAdapter
-from worlds.perception.observation import (
-    BlockObservation,
-    crop_observation,
-    load_block_rasters,
-)
+from worlds.perception.observation import crop_observation
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.ortho.detection_stamping import (
     project_and_stamp_ortho_detections,
@@ -134,7 +130,6 @@ class RunConfig:
     # budget); this dataclass default mirrors that published value so a
     # config that omits the key still runs at the shipped budget.
     max_steps: int = 100
-    fov_m: float = _REQUIRED  # type: ignore[assignment]  # YAML-authoritative
     altitude_m: float = 50.0
     # SAM 3.1 detect-client knobs, forwarded verbatim to
     # ``SamDetectClient`` (see ``_make_perception``). ``color_palette`` is
@@ -321,7 +316,6 @@ def _export_yaml_env(data: dict) -> None:
 # on ``RunConfig``; the YAML is the single source of truth for sim setup.
 _REQUIRED_SETUP_FIELDS: tuple[str, ...] = (
     "planner",
-    "fov_m",
     "sensor",
     "tile_scope",
     "compliant_parallel",
@@ -452,7 +446,7 @@ def _load_config(path: str | None) -> RunConfig:
 
 @dataclass
 class BlockAssets:
-    """Prebaked + rasterized state shared across episodes on the same block."""
+    """Prebaked state shared across episodes on the same block."""
 
     map_name: str
     bounds: WorldBounds
@@ -460,7 +454,6 @@ class BlockAssets:
     scene: list[LabelMask]
     grid_shape: tuple[int, int]
     base_features: dict  # Prebaked features dict, loaded once per block.
-    raster: BlockObservation
 
 
 def _assert_descriptions_wall(features: object, source_path: str) -> None:
@@ -553,50 +546,6 @@ def _load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
     base_features = json.loads(feat_path.read_text())
     _assert_descriptions_wall(base_features, str(feat_path))
 
-    png_path = rgbd_png(map_name)
-    tiff_path = rgbd_tiff(map_name)
-    # Infer the raster's geotransform from the height TIFF when possible.
-    # CityNav's rasterize.py writes at 10 px/m centred on the point cloud's
-    # extent, which can be offset from (and smaller than) the block's
-    # nominal bounds. Falling back to 1 px/m + bounds corner is fine for
-    # the synthetic-only path (no real PNG present).
-    raster_x_min = bounds.x_min
-    raster_y_min = bounds.y_min
-    raster_px_per_m = 1.0
-    if png_path.exists():
-        try:
-            import rasterio  # type: ignore[import-not-found]
-
-            with rasterio.open(str(tiff_path)) as ds:
-                t = ds.transform
-                raster_px_per_m = 1.0 / float(t.a)  # a = pixel x-size (m/px)
-                raster_x_min = float(t.c)  # c = upper-left x
-                # upper-left y − height × pixel_size_y (a.e is negative)
-                raster_y_min = float(t.f + ds.height * t.e)
-        except Exception as e:
-            # The real upstream raster is present (png_path.exists()), so the
-            # 1 px/m + bounds-corner default set above is the WRONG georef:
-            # rasterize.py writes 10 px/m at an offset origin, so the default
-            # mislocates every crop ~10x and the cropclient observation is
-            # garbage (detections never land on targets -> every episode
-            # no-commits). That default is only valid for the synthetic path
-            # (no PNG, which never enters this branch). Fail loud here to
-            # avoid silently producing broken observations.
-            raise RuntimeError(
-                f"{map_name}: upstream raster {png_path.name} is present but "
-                f"its TIFF geotransform could not be read ({e}). The "
-                f"ortho backend needs the true georef; install rasterio>=1.3."
-            ) from e
-
-    raster = load_block_rasters(
-        map_name=map_name,
-        png_path=png_path,
-        tiff_path=tiff_path,
-        x_min=raster_x_min,
-        y_min=raster_y_min,
-        px_per_m=raster_px_per_m,
-        grid_shape=grid_shape,
-    )
     return BlockAssets(
         map_name=map_name,
         bounds=bounds,
@@ -604,7 +553,6 @@ def _load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
         scene=scene,
         grid_shape=grid_shape,
         base_features=base_features,
-        raster=raster,
     )
 
 
@@ -914,9 +862,7 @@ def _compliant_parallel_sweep(
             t0 = time.perf_counter()
             obs_list.append(
                 crop_observation(
-                    assets.raster,
                     t["pose_xy"],
-                    cfg.fov_m,
                     altitude_m=t["altitude_m"],
                     yaw_deg=(
                         0.0

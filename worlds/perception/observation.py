@@ -1,16 +1,10 @@
-"""Pose → cropped semantic + height window.
-
-Given a prebuilt raster (semantic class-id PNG + optional height TIFF) and a
-world pose, produce a ``fov_m × fov_m`` crop centered on that pose. Out-of-
-bounds regions are zero-padded; the crop retains its world extent so the
-orthographic raster channels (semantic/height/alpha) stay axis-aligned to
-world NE.
+"""Pose → the nadir observation over the view square.
 
 ``obs.rgb`` comes from a yaw-rotated nadir warp of the hole-free ortho over
-the view square. ``obs.world_window`` describes the axis-aligned raster
-window; it does NOT describe the yaw-rotated RGB. Pixel -> world for the RGB
-lives in ``perception.geolocate.project_mask_to_world_ortho`` and inverts the
-view-square affine over ``obs.ortho_view_corners_xy``.
+the view square, ``obs.depth`` from the same warp of its height. Pixel ->
+world for the RGB lives in ``perception.geolocate.project_mask_to_world_ortho``
+and inverts the view-square affine over ``obs.ortho_view_corners_xy``;
+``obs.world_window`` is the square's axis-aligned extent.
 
 This module is raster-format agnostic: the caller resolves file paths for a
 given map / scene and passes them in. Perception never knows what a CityNav
@@ -24,44 +18,6 @@ from pathlib import Path
 
 import numpy as np
 
-# The rasters opened here are our own baked orthos, not untrusted uploads;
-# a whole-AOI map (~460 MP for a city at 0.3 m/px) exceeds PIL's
-# decompression-bomb ceiling (~178 MP), so lift it deliberately. Covers
-# ``load_block_rasters`` and the ``_read_height_tiff`` PIL fallback, whose
-# bomb error would otherwise degrade silently to ``height=None``.
-try:
-    from PIL import Image as _pil_image
-
-    _pil_image.MAX_IMAGE_PIXELS = None
-except ImportError:  # pragma: no cover - PIL is a hard dep in practice
-    pass
-
-
-@dataclass
-class BlockObservation:
-    """Cached per-scene rasters + world-to-pixel transform."""
-
-    map_name: str
-    semantic: np.ndarray  # (H, W) int — class id (or R channel of photo)
-    height: np.ndarray | None  # (H, W) float — ground elevation in meters
-    x_min: float
-    y_min: float
-    px_per_m: float  # GSD inverse; 1.0 for a 1 m/px raster
-    rgb: np.ndarray | None = None  # (H, W, 3) uint8 — photoreal when present
-    alpha: np.ndarray | None = None  # (H, W) uint8 — 0 = nodata
-
-    @property
-    def shape(self) -> tuple[int, int]:
-        return self.semantic.shape
-
-    def world_to_px(self, x: float, y: float) -> tuple[int, int]:
-        """Return (row, col) for a world (x, y). Row grows north-to-south."""
-        col = int(round((x - self.x_min) * self.px_per_m))
-        # Row 0 is at the top (north); y_min anchors the south edge.
-        H = self.semantic.shape[0]
-        row = H - 1 - int(round((y - self.y_min) * self.px_per_m))
-        return row, col
-
 
 @dataclass
 class Observation:
@@ -70,15 +26,12 @@ class Observation:
     pose_xy: tuple[float, float]
     altitude_m: float
     yaw_deg: float  # body heading, 0=N, CW-positive; matches worlds.sws.geometry
-    semantic: np.ndarray  # (h, w) int
-    height: np.ndarray | None  # (h, w) float (None if no height raster)
     fov_m: float
     world_window: tuple[float, float, float, float]  # (x_min, y_min, x_max, y_max)
     # The model-input crop the reasoner, SAM, and the examiner all consume:
     # the native-resolution ortho crop resampled to the model-input size
     # (rgb_upscale_px). Marks/labels are drawn on this single frame.
     rgb: np.ndarray | None = None  # (h, w, 3) uint8 when the block has photoreal data
-    alpha: np.ndarray | None = None  # (h, w) uint8 — 0 for nodata pixels
     depth: np.ndarray | None = (
         None  # (h, w) float32 meters (altitude − height on the ortho crop)
     )
@@ -242,99 +195,6 @@ def crop_ortho_observation(
     }
 
 
-def load_block_rasters(
-    *,
-    map_name: str,
-    png_path: Path,
-    tiff_path: Path | None,
-    x_min: float,
-    y_min: float,
-    px_per_m: float = 1.0,
-    grid_shape: tuple[int, int] | None = None,
-) -> BlockObservation:
-    """Open a semantic PNG (+ optional height TIFF) and build a BlockObservation.
-
-    If ``png_path`` is missing and ``grid_shape`` is set, returns a zero-filled
-    BlockObservation so crop_observation still produces a valid world window
-    for synthetic perception (which reads GT directly and ignores the raster).
-    Real perception tiers must ensure the PNG exists before calling.
-    """
-    try:
-        from PIL import Image
-    except ImportError as e:
-        raise RuntimeError("Pillow required to read perception rasters") from e
-
-    if not png_path.exists():
-        if grid_shape is None:
-            raise FileNotFoundError(
-                f"Missing rasterized tile: {png_path} and no grid_shape fallback"
-            )
-        return BlockObservation(
-            map_name=map_name,
-            semantic=np.zeros(grid_shape, dtype=np.int32),
-            height=None,
-            x_min=x_min,
-            y_min=y_min,
-            px_per_m=px_per_m,
-        )
-
-    img = Image.open(png_path)
-    arr = np.asarray(img)
-    rgb: np.ndarray | None = None
-    alpha: np.ndarray | None = None
-    if arr.ndim == 3 and arr.shape[2] >= 3:
-        rgb = arr[..., :3].astype(np.uint8)
-        if arr.shape[2] == 4:
-            alpha = arr[..., 3].astype(np.uint8)
-        semantic = arr[..., 0].astype(np.int32)
-    else:
-        semantic = arr.astype(np.int32)
-
-    height = None
-    if tiff_path is not None and tiff_path.exists():
-        height = _read_height_tiff(tiff_path)
-
-    return BlockObservation(
-        map_name=map_name,
-        semantic=semantic,
-        height=height,
-        x_min=x_min,
-        y_min=y_min,
-        px_per_m=px_per_m,
-        rgb=rgb,
-        alpha=alpha,
-    )
-
-
-def _read_height_tiff(path: Path) -> np.ndarray | None:
-    """Read a height-map TIFF, tolerating GeoTIFF + plain TIFF variants.
-
-    PIL refuses many scientific (float64, multi-sample) GeoTIFFs. tifffile
-    handles both; fall back to rasterio if tifffile missing. Returns None
-    if every reader declines.
-    """
-    try:
-        import tifffile
-
-        arr = tifffile.imread(str(path))
-        return np.asarray(arr).astype(np.float32)
-    except Exception:
-        pass
-    try:
-        import rasterio  # type: ignore[import-not-found]
-
-        with rasterio.open(str(path)) as ds:
-            return ds.read(1).astype(np.float32)
-    except Exception:
-        pass
-    try:
-        from PIL import Image
-
-        return np.asarray(Image.open(path)).astype(np.float32)
-    except Exception:
-        return None
-
-
 def resample_to_model_input(
     rgb: np.ndarray | None, rgb_upscale_px: int | None
 ) -> np.ndarray | None:
@@ -361,21 +221,15 @@ def resample_to_model_input(
 
 
 def crop_observation(
-    block: BlockObservation,
     pose_xy: tuple[float, float],
-    fov_m: float,
-    altitude_m: float = 50.0,
+    altitude_m: float,
     *,
     yaw_deg: float = 0.0,
     rgbd_dir: Path | str | None = None,
     map_name: str | None = None,
     rgb_upscale_px: int | None = None,
 ) -> Observation:
-    """Crop a `fov_m × fov_m` window centered on the pose.
-
-    Out-of-bounds regions are zero-padded. The orthographic raster
-    channels (``semantic``, ``height``, ``alpha``) are axis-aligned to
-    world NE; ``world_window`` describes their extent.
+    """The nadir observation at a pose.
 
     ``obs.rgb`` / ``obs.depth`` and the view geometry come from
     :func:`crop_ortho_observation` — the hole-free 2D ortho cropped over the
@@ -385,13 +239,10 @@ def crop_observation(
     warp is ORTHOGRAPHIC and pixel→world goes through the orthographic
     geolocate path keyed off ``ortho_view_corners_xy`` (the crop carries no
     frustum, and the run's ``cfg.sensor`` is a prompt-facing identity, not
-    this crop's geometry). The belief-grid semantic/height/alpha channels are
-    still cropped from the 1 m/px raster over the same axis-aligned bbox. The
-    ortho is built + interior-filled from the 0.1 m/px rasters under
-    ``rgbd_dir``. No 3D / non-nadir render backend exists here.
+    this crop's geometry). The ortho is built + interior-filled from the
+    0.1 m/px rasters under ``rgbd_dir``. No 3D / non-nadir render backend
+    exists here.
     """
-    H, W = block.shape
-
     if rgbd_dir is None or map_name is None:
         raise ValueError(
             "crop_observation requires rgbd_dir and map_name "
@@ -412,59 +263,13 @@ def crop_observation(
         ground_z=float(GROUND_LEVEL[map_name]),
         rgbd_dir=rgbd_dir,
     )
-    # Belief-grid underlay (semantic/height/alpha) cropped over the same
-    # world window — unchanged from the vendored path.
-    nx0, ny0, nx1, ny1 = oc["world_window"]
-    nr_top, nc_left = block.world_to_px(nx0, ny1)
-    nr_bot, nc_right = block.world_to_px(nx1, ny0)
-    nr_min, nr_max = sorted((nr_top, nr_bot))
-    nc_min, nc_max = sorted((nc_left, nc_right))
-    nsem = _safe_crop(block.semantic, nr_min, nr_max, nc_min, nc_max, H, W, fill=0)
-    nhgt = None
-    if block.height is not None:
-        nhgt = _safe_crop(
-            block.height, nr_min, nr_max, nc_min, nc_max, H, W, fill=0.0
-        )
-    nalpha = None
-    if block.alpha is not None:
-        nalpha = _safe_crop(
-            block.alpha, nr_min, nr_max, nc_min, nc_max, H, W, fill=0
-        )
     return Observation(
         pose_xy=pose_xy,
         altitude_m=altitude_m,
         yaw_deg=yaw_deg,
-        semantic=nsem,
-        height=nhgt,
         fov_m=oc["fov_m"],
         world_window=oc["world_window"],
         rgb=resample_to_model_input(oc["rgb"], rgb_upscale_px),
-        alpha=nalpha,
         depth=oc["depth"],
         ortho_view_corners_xy=tuple(oc["view_corners_xy"]),
     )
-
-
-
-def _safe_crop(
-    arr: np.ndarray,
-    r_min: int,
-    r_max: int,
-    c_min: int,
-    c_max: int,
-    H: int,
-    W: int,
-    *,
-    fill: float,
-) -> np.ndarray:
-    """Crop with zero-padding when the window extends outside the raster."""
-    out_shape = (r_max - r_min + 1, c_max - c_min + 1)
-    out = np.full(out_shape, fill, dtype=arr.dtype)
-    r0, r1 = max(0, r_min), min(H - 1, r_max)
-    c0, c1 = max(0, c_min), min(W - 1, c_max)
-    if r1 < r0 or c1 < c0:
-        return out
-    dr0, dr1 = r0 - r_min, r1 - r_min + 1
-    dc0, dc1 = c0 - c_min, c1 - c_min + 1
-    out[dr0:dr1, dc0:dc1] = arr[r0 : r1 + 1, c0 : c1 + 1]
-    return out

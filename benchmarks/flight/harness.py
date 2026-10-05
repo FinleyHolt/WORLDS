@@ -531,7 +531,7 @@ class FlightHarness:
         cfg = self.cfg
         if frame_rgb is None:
             obs = crop_observation(
-                m.assets.raster, m.state.pose_xy, cfg.fov_m,
+                m.state.pose_xy,
                 altitude_m=m.state.altitude_m,
                 yaw_deg=0.0 if cfg.render_yaw == "north_up" else float(m.state.heading_deg),
                 rgbd_dir=CITYNAV_NATIVE_RGBD_DIR, map_name=m.map_name,

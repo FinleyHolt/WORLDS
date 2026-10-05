@@ -45,8 +45,6 @@ def _observation() -> Observation:
         pose_xy=POSE_XY,
         altitude_m=125.0,
         yaw_deg=0.0,
-        semantic=np.zeros((8, 8), dtype=np.int32),
-        height=None,
         fov_m=2.0 * HALF_M,
         world_window=(POSE_XY[0] - HALF_M, POSE_XY[1] - HALF_M,
                       POSE_XY[0] + HALF_M, POSE_XY[1] + HALF_M),

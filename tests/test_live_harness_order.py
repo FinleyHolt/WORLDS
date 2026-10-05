@@ -92,14 +92,14 @@ def _harness(tmp_path, monkeypatch, decisions):
     engine = StubEngine(tmp_path, decisions)
     graph = SimpleNamespace(nodes={"parking_3": SimpleNamespace(name="the lot", class_name="parking", provenance="prebaked")})
     h = FlightHarness.__new__(FlightHarness)
-    h.cfg = SimpleNamespace(fov_m=0.0, render_yaw="heading", rgb_upscale_px=8, altitude_cap_m=90.0, success_radius_m=20.0)
+    h.cfg = SimpleNamespace(render_yaw="heading", rgb_upscale_px=8, altitude_cap_m=90.0, success_radius_m=20.0)
     h.out_root = tmp_path
     h.on_transcript = None
     state = EpisodeState(pose_xy=(0.0, 0.0), altitude_m=86.0, graph=graph)
     h.mission = _Mission(
         mission_id="m::1#0", map_name="stanford_block_0", instruction="go", workdir=tmp_path,
         target_xy=(31.0, 41.0), assets=SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
-                                                       cell_size_m=2.0, grid_shape=(50, 50), raster=None),
+                                                       cell_size_m=2.0, grid_shape=(50, 50)),
         graph=graph, state=state, perception=SimpleNamespace(detect=lambda obs, xy, instruction_hint=None: []),
         search_loop=engine, tile_frame=TileFrame(0.0, 0.0, 2.0, (50, 50)), sensor=None, ground_z=16.74, cruise_z=86.0,
         feature_tour=FeatureTour([TourViewpoint("stop_000", (10.0, 20.0), 0.5), TourViewpoint("stop_001", (30.0, 40.0), 0.5, 86.0, 45.0)]),
