@@ -199,12 +199,6 @@ class RunConfig:
     # Kinematics for the discrete 6-action simulator that produces the
     # submittable trajectory. See worlds/bench/flight_model.py.
     flight_model: FlightModelConfig | None = None
-    # Follow-on operator intel (failure-targeted eval). When set, a second
-    # operator instruction is fed to the compile gate after the pre-flight
-    # compile; ``should_compile`` sees changed intel and fires one more
-    # compile, producing the tour the executor flies. ``None`` (default)
-    # is the single-turn path.
-    follow_on_text: str | None = None
     # Examiner knobs, exported to the ``SEARCH_EXAMINER*`` env vars
     # ``SearchLoopConfig.from_env`` reads (see ``_export_yaml_env``).
     examiner_enabled: bool = True
@@ -2236,49 +2230,6 @@ def _run_episode(
                 "compliant_parallel": bool(cfg.compliant_parallel),
                 "metrics": _scores,
             }
-
-    # Follow-on operator intel (failure-targeted eval): a second operator
-    # instruction after the pre-flight compile is changed intel, so
-    # ``should_compile`` fires one more compile. The synthesizer rewrites
-    # ``tour.json``, which the feature-tour build below reads, so the
-    # compliant-parallel sweep flies the follow-on tour. No-op when
-    # ``follow_on_text`` is unset.
-    if (
-        cfg.follow_on_text
-        and search_loop is not None
-        and search_loop.should_compile(cfg.follow_on_text)
-    ):
-        log.info(
-            "Follow-on intel: recompiling on second operator turn: %r",
-            cfg.follow_on_text,
-        )
-        _fo_step = int(search_loop.state.compile_seq)
-        search_loop.begin_turn(t_s=time.time())
-        try:
-            fo_result = search_loop.update_compile_delta(
-                step_idx=_fo_step,
-                pose_xy=state.pose_xy,
-                altitude_m=state.altitude_m,
-                heading_deg=state.heading_deg,
-                instruction=cfg.follow_on_text,
-            )
-        except CompileInfraError as exc:
-            log.error(
-                "CITYNAV_EPISODE_OOM_ABORT episode_id=%s follow_on compile "
-                "FAILED on infrastructure: %s",
-                getattr(episode, "episode_id", "?"),
-                exc,
-            )
-            return None
-        except Exception as exc:
-            log.error("follow-on compile raised: %s", exc)
-            fo_result = None
-        _drain_compile_result(_fo_step, fo_result)
-        state.belief_snapshot = search_loop.snapshot()
-        log.info(
-            "Follow-on intel: recompile done (belief_snapshot=%s)",
-            "ready" if state.belief_snapshot is not None else "none",
-        )
 
     # Build the feature tour once, now that preflight compile has
     # finalised the per-turn artefacts the tour reads from: tour.json is
