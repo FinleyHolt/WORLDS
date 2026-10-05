@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -80,22 +79,6 @@ class WorldTrackerConfig:
     # ``n_init`` pruning are the tracker's own noise valve, not a second
     # admission gate.
     birth_score: float = 0.0  # spawn a track for every admitted detection
-
-    @classmethod
-    def from_env(cls) -> "WorldTrackerConfig":
-        def _f(key: str, default: float) -> float:
-            v = os.environ.get(key)
-            return float(v) if v not in (None, "") else default
-
-        return cls(
-            q_pos_var=_f("WORLD_TRACK_Q_M", 0.2) ** 2,
-            r_pos_var=_f("WORLD_TRACK_R_M", 1.0) ** 2,
-            p0_pos_var=_f("WORLD_TRACK_P0_M", 1.0) ** 2,
-            p_max_pos_var=_f("WORLD_TRACK_PMAX_M", 20.0) ** 2,
-            gate_chi2=_f("WORLD_TRACK_GATE_CHI2", _CHI2_2DOF_P99),
-            n_init=int(_f("WORLD_TRACK_N_INIT", 3)),
-            birth_score=_f("WORLD_TRACK_BIRTH_SCORE", 0.0),
-        )
 
 
 @dataclass

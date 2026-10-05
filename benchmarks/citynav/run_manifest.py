@@ -48,9 +48,6 @@ class ManifestIdentityError(RuntimeError):
 # run has to prove its bake, not read as "unrecorded".
 ARM_ENV_FLAGS = (
     "SEARCH_CITYNAV_TILES",
-    # A baseline flown from a fixed height above ground (baselines/seam.py):
-    # a diagnostic arm, never comparable to the protocol band.
-    "BASELINE_START_AGL_M",
     "SEARCH_EXAMINER",
     "REASONER_COUNT",
     "SEARCH_N_LAUNCH",

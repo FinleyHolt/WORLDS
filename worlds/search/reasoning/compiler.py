@@ -90,7 +90,7 @@ log = logging.getLogger(__name__)
 
 
 _DEFAULT_VLLM_BASE_URL = "http://127.0.0.1:8001/v1"
-_DEFAULT_LLM_MODEL = os.environ.get("LLM_MODEL", "qwen36-35b-a3b")
+_DEFAULT_LLM_MODEL = os.environ.get("LLM_MODEL", "inkling-small")
 
 
 # ---------------------------------------------------------------------------

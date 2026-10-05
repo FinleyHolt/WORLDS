@@ -62,9 +62,8 @@ class ViewpointRequest:
             verbatim.
         backend: observation backend string the runtime will use to
             crop frames at flight time. Dispatch key.
-        picker_knobs: opaque per-backend tuning bag (the
-            ``voxel_picker_*`` block from ``TourSynthesizerConfig``).
-            Carried in the request; the orthographic picker ignores it.
+        picker_knobs: per-backend tuning bag. The orthographic picker
+            reads ``collective_ortho_margin_m`` and ``ortho_ground_z_m``.
     """
 
     target_fid: str

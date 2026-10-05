@@ -79,13 +79,6 @@ def test_a_resumed_run_under_a_different_identity_is_refused(tmp_path):
     assert len(m["resumes"]) == 1
 
 
-def test_an_ordinary_run_carries_no_diagnostic_flag(monkeypatch):
-    """Set-only: an unset flag stays absent rather than reading as a recorded
-    'off', so the flag's presence is the signal."""
-    monkeypatch.delenv("BASELINE_START_AGL_M", raising=False)
-    assert "BASELINE_START_AGL_M" not in rm.arm_env_stamp()
-
-
 def test_an_effort_arm_stamps_its_rung(monkeypatch):
     """The reasoning-effort ladder's one variable rides the request as
     ``SEARCH_SAMPLING_REASONING_EFFORT`` (``worlds.llm.sampling``), so the

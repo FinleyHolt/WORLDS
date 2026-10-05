@@ -108,9 +108,8 @@ def voxelize_world_cloud(
     lattice with cell edge ``voxel_length_m`` (default 0.5 m, matching
     the classmap fine grid). The world z is mapped via
     ``floor(z / voxel_length_m)`` so z_idx 0 == world z ∈ [0, 0.5);
-    tile-grid row/col share the lattice with
-    :func:`worlds.sws.graph.classmap.voxelize_prebake` so SAM voxels and
-    prebake voxels can be intersected directly.
+    tile-grid row/col are tile-aligned, so voxel sets from different
+    frames can be intersected directly.
 
     The returned z-range is in world meters (not voxel indices) so the
     matcher's z gap gate operates in a uniform unit.

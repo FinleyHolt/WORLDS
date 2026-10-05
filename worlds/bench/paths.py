@@ -97,13 +97,12 @@ SPLIT_FILES: dict[str, str] = {
 }
 
 
-# Mission sets the tree ships: the paper's four Stanford flights. Resolved
-# before ``SPLITS_DIR`` so a set the repo owns needs no dataset root, and a
-# ``<stem>.followups.json`` beside one carries the operator's second turn.
+# The mission set the tree ships: the paper's three Stanford field flights.
+# Resolved before ``SPLITS_DIR`` so a set the repo owns needs no dataset
+# root, and a ``<stem>.followups.json`` beside one carries the operator's
+# second turn.
 LOCAL_SPLITS: dict[str, Path] = {
     "stanford_paper": REPO_ROOT / "benchmarks" / "stanford" / "paper_flights.json",
-    #: Candidate instructions measured before a paper row is chosen; never the paper's set.
-    "stanford_paper_variants": REPO_ROOT / "benchmarks" / "stanford" / "paper_flights_variants.json",
 }
 
 

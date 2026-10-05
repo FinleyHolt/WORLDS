@@ -79,7 +79,7 @@ def run_episode(
     rec, failed_oom = _dispatch_one(
         row=row, orig_idx=orig_idx, idx=idx, total=total, compiler=compiler,
         objects_by_map=objects_by_map, cfg=cfg,
-        profile_enabled=False, pred_fh=ProvisionalSink(workdir),
+        pred_fh=ProvisionalSink(workdir),
         per_episode=[],
     )
     if rec is None:

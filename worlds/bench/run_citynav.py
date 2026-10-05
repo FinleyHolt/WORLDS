@@ -20,8 +20,8 @@ Per episode:
      scored as the ``pred_to_goal`` family) that eval.py scores.
 
 Prereqs: CityNav data fetched + baked (scripts/fetch_upstream.sh +
-scripts/bake_data.sh), an OpenAI-compatible vision LLM endpoint, and the
-SAM service (serving/sam).
+scripts/bake_data.sh), an OpenAI-compatible vision LLM endpoint, and a
+SAM 3.1 segmentation server at ``SAM_SERVER_URL``.
 """
 
 from __future__ import annotations
@@ -339,7 +339,7 @@ _REQUIRED_ENSEMBLE_KEYS: tuple[str, ...] = (
 
 # Every method the seam accepts. A name outside this tuple is a typo caught at
 # config load, never a policy discovered missing mid-run.
-_POLICIES = ("worlds", "geonav", "geonav_released", "visa")
+_POLICIES = ("worlds", "geonav", "visa")
 
 
 def _validate_required(cfg: RunConfig, src: str) -> None:
@@ -604,17 +604,6 @@ def _load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
         base_features=base_features,
         raster=raster,
     )
-
-
-def _load_episode_graph(
-    stem: str,
-    cfg: "RunConfig",
-    assets: BlockAssets,
-    map_name: str,
-):
-    """Load the episode's ObjectGraph: the block's baked graph at ``stem``."""
-    del cfg, assets, map_name
-    return load_graph(stem)
 
 
 # ---------------------------------------------------------------------------
@@ -1870,7 +1859,6 @@ def _run_episode(
     objects_by_map: dict,
     cfg: RunConfig,
     row_index: int | None = None,
-    profile_enabled: bool = False,
     provisional_sink: Callable[[dict], None] | None = None,
 ) -> dict | None:
     episode = parse_episode(row, row_index=row_index)
@@ -1889,7 +1877,7 @@ def _run_episode(
     )
     # The bake ships every block's graph; a missing one fails loud
     # rather than rebuilding edges on a bench worker with no GPU.
-    graph = _load_episode_graph(graph_stem, cfg, assets, episode.map_name)
+    graph = load_graph(graph_stem)
 
     # Attach a mask cache so runtime upserts produce the same
     # contains/overlaps/adjacent/None edge semantics as the tile bake.
@@ -2040,7 +2028,6 @@ def _run_episode(
     if search_loop is not None and search_loop.state.last_intel_text is None:
         log.info("Pre-flight: running blocking initial compile before takeoff")
         _t_pre_start = time.perf_counter()
-        search_loop.begin_turn(t_s=time.time())
         try:
             pre_result = search_loop.update_compile(
                 step_idx=0,
@@ -2508,7 +2495,6 @@ def _dispatch_one(
     compiler: WorldsCompiler | None,
     objects_by_map: dict,
     cfg: RunConfig,
-    profile_enabled: bool,
     pred_fh,
     per_episode: list[dict],
 ) -> tuple[dict | None, bool]:
@@ -2539,7 +2525,6 @@ def _dispatch_one(
             objects_by_map,
             cfg,
             row_index=orig_idx,
-            profile_enabled=profile_enabled,
             provisional_sink=_provisional_sink,
         )
     except Exception as e:

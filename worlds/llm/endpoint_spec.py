@@ -456,8 +456,6 @@ def export_wire_env(spec: EndpointSpec) -> None:
     """
     os.environ["LLM_BASE_URL"] = spec.base_url
     os.environ.setdefault("LLM_MODEL", spec.model_id)
-    if spec.sam_url:
-        os.environ["SAM_VIDEO_SERVER_URL"] = spec.sam_url
 
 
 def discover_and_install() -> EndpointSpec:

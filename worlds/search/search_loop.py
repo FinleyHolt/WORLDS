@@ -720,7 +720,7 @@ class SearchLoop:
             WorldTrackerConfig,
         )
 
-        self._world_tracker = WorldTracker(WorldTrackerConfig.from_env())
+        self._world_tracker = WorldTracker(WorldTrackerConfig())
         self._graph: object | None = None  # frozen prebake graph
         self._state: _State | None = None
         # Re-entrant lock so the runner can submit ``update_compile`` to a
@@ -749,11 +749,6 @@ class SearchLoop:
             max_workers=8,
             thread_name_prefix="belief-scout",
         )
-        # Turn-window bookkeeping. A turn is one compile call. The boundary
-        # snapshot of detected ids + wall-clock t lets the compiler diff
-        # this turn's additions against the prior graph.
-        self._turn_start_detected_ids: set[str] | None = None
-        self._turn_start_t: float | None = None
 
     # ------------------------------------------------------------------ #
     # Lifecycle
@@ -1770,27 +1765,6 @@ class SearchLoop:
     def runtime_graph(self):
         """The live runtime ObjectGraph detections are upserted into."""
         return self.state.runtime_graph
-
-    # ------------------------------------------------------------------ #
-    # Turn boundary
-    # ------------------------------------------------------------------ #
-
-    def begin_turn(self, *, t_s: float | None = None) -> None:
-        """Snapshot the boundary state for the next compile window.
-
-        Call this at the start of each compile-tick step so the compiler
-        sees the pre-turn detected-id snapshot + wall-clock boundary
-        time, regardless of how many perception frames accumulated
-        inside the window.
-        """
-        with self._lock:
-            s = self.state
-            self._turn_start_detected_ids = {
-                nid
-                for nid, node in s.runtime_graph.nodes.items()
-                if getattr(node, "provenance", "prebaked") == "detected"
-            }
-            self._turn_start_t = float(t_s) if t_s is not None else time.time()
 
     # ------------------------------------------------------------------ #
     # Per-frame perception (graph upsert, target evidence accumulation)

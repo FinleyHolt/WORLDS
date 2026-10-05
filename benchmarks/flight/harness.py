@@ -56,7 +56,6 @@ from worlds.bench.run_citynav import (
     _build_compiler,
     _load_block_assets,
     _load_config,
-    _load_episode_graph,
     _make_perception,
     _stop_observations_from_tour,
 )
@@ -74,7 +73,7 @@ from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.commit_decision import commit_decision_path, write_commit_decision
 from worlds.search.reasoning.errors import CompileInfraError
 from worlds.sws import GridDomain, WorldState
-from worlds.sws.graph import attach_mask_cache
+from worlds.sws.graph import attach_mask_cache, load_graph
 from worlds.sws.graph.mask_cache import load_mask_cache
 
 log = logging.getLogger(__name__)
@@ -235,8 +234,8 @@ class FlightHarness:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-5s %(name)s: %(message)s"))
         logging.getLogger().addHandler(handler)
 
-        assets = _load_block_assets(map_name, [], cfg.cell_size_m)
-        graph = _load_episode_graph(tile_stem(map_name), cfg, assets, map_name)
+        assets = _load_block_assets(map_name, cfg.cell_size_m)
+        graph = load_graph(tile_stem(map_name))
         loaded = None
         if cfg.perception_resume_mask_cache:
             loaded = load_mask_cache(tile_stem(map_name), graph, expected_grid_shape=tuple(assets.grid_shape))
@@ -257,7 +256,7 @@ class FlightHarness:
             grid_domain=GridDomain(height=grid_h, width=grid_w, cell_size_m=float(assets.cell_size_m)),
             scene=assets.scene, object_graph=graph,
         )
-        perception = _make_perception(cfg, [])
+        perception = _make_perception(cfg)
         setter = None
         cp = getattr(perception, "concept_provider", None)
         if isinstance(cp, ReasonerUnionConceptProvider):
@@ -274,7 +273,6 @@ class FlightHarness:
             base_features=assets.base_features,
             compiler=self.compiler,
             sam_concept_setter=setter,
-            satellite_view=assets.satellite_view,
             observation_backend=cfg.observation_backend,
             ortho_ground_z_m=ground,
         )
@@ -495,7 +493,6 @@ class FlightHarness:
         m = self._open()
         sl = m.search_loop
         seq = 0 if first else int(sl.state.compile_seq)
-        sl.begin_turn(t_s=time.time())
         t0 = time.perf_counter()
         try:
             if first:

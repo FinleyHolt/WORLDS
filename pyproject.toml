@@ -59,7 +59,6 @@ worlds-bench = "worlds.bench.cli:main"
 
 [tool.setuptools.packages.find]
 # worlds (the method), benchmarks (the CityNav and flight harnesses and their
-# readers), baselines (the adapted comparison policies). serving/ runs in its
-# own GPU env and is never pip-installed; the repo root is the only sys.path
-# root.
+# readers), baselines (the adapted comparison policies); the repo root is the
+# only sys.path root.
 include = ["worlds*", "benchmarks*", "baselines*"]

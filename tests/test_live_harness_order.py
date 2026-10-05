@@ -75,9 +75,6 @@ class StubEngine:
     def should_compile(self, text):
         return text != "go"
 
-    def begin_turn(self, **kw):
-        self.calls.append("begin_turn")
-
     def update_compile_delta(self, **kw):
         self.calls.append(f"delta:{kw['instruction']}@{kw['pose_xy']}")
         turn = self.workdir / "compile" / f"turn_{kw['step_idx']:04d}"
@@ -154,7 +151,7 @@ def test_a_revision_replaces_the_tour_from_the_new_turn(tmp_path, monkeypatch):
     h, engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
     assert h.tasking("go", {"x": 5, "y": 5}) is None
     tour = h.tasking("revised", {"x": 5.0, "y": 6.0, "z": 86, "heading_deg": 12})
-    assert engine.calls == ["begin_turn", "delta:revised@(5.0, 6.0)"]
+    assert engine.calls == ["delta:revised@(5.0, 6.0)"]
     assert [s.stop_id for s in tour.stops] == ["stop_new"] and tour.stops[0].z == 88.0
     assert h.mission.instruction == "revised" and h.mission.feature_tour.cursor == 0
     seen: list[int] = []

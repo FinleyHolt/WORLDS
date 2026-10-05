@@ -4,8 +4,8 @@ The single paint pass every ortho perception site runs after ``detect``:
 per detection, project the pixel mask through the view-square affine,
 back-fill the native-precision ``world_contour``, and stamp the
 deterministic M6 color mixture. The benchmark sweep's Phase A and the
-retrospective (view{boost}) re-perception both call this — one body, no
-mirrored copies to keep in lockstep.
+flight harness's stop both call this — one body, no mirrored copies to keep
+in lockstep.
 """
 
 from __future__ import annotations
@@ -49,13 +49,8 @@ def project_and_stamp_ortho_detections(
         )
         # WORLD_CONTOUR (SAM ortho path): native-precision footprint
         # polygon from the pixel mask via the same view-square affine.
-        # Only for REAL segmentation tiers — gt_perfect stamps its own
-        # tightness-gated exact contour (its mask rasterizes the
-        # loose annotation hull, which must NOT be re-traced), and
-        # synthetic disc masks carry no real shape.
         if (
             tp is not None
-            and det.source_tier not in ("gt_perfect", "synthetic")
             and isinstance(det.metadata, dict)
             and not det.metadata.get("world_contour")
         ):
@@ -63,16 +58,13 @@ def project_and_stamp_ortho_detections(
             if wc:
                 det.metadata["world_contour"] = wc
         # COLOR MIXTURE (C3b): deterministic color on the real path is a
-        # mixture string, never an argmax word. Same gating as
-        # world_contour: REAL tiers only, never gt_perfect/synthetic. It
-        # SUPERSEDES the adapter's deterministic single-word median (same
-        # fidelity class -- ``color_rgb`` alongside ``color`` is that
-        # path's signature) but never overwrites a color set by a
-        # higher-fidelity source (a color WITHOUT color_rgb, e.g. a
-        # GT-table/vision fill).
+        # mixture string, never an argmax word. It SUPERSEDES the
+        # adapter's deterministic single-word median (same fidelity class
+        # -- ``color_rgb`` alongside ``color`` is that path's signature)
+        # but never overwrites a color set by another source (a color
+        # WITHOUT color_rgb).
         if (
             tp is not None
-            and det.source_tier not in ("gt_perfect", "synthetic")
             and isinstance(det.attributes, dict)
             and rgb is not None
             and (

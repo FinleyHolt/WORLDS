@@ -7,8 +7,6 @@ target-version = "py311"
 exclude = [
     # Vendored upstream tool-call parser, kept verbatim.
     "worlds/llm/vendor/",
-    # Per-block ground-level/bounds data table (long literal rows).
-    "worlds/bench/ground_levels.py",
     # Build artifacts
     "build",
     "__pycache__",
