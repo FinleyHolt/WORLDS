@@ -1,0 +1,63 @@
+"""run_report prints aborts and crashes on their own lines and scores both as failures.
+
+An abort committed nothing and never flew (``commit_path: none``, zero
+steps); a crash is an episode the runner landed as a scored failure
+(``status: crashed``). Both stay in every denominator. SPL is the mean over
+every scored episode with an unsuccessful one scoring 0, whatever its row
+carries; SR given entry is SR over OSR.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from benchmarks.citynav.analysis import rows, run_report
+from benchmarks.citynav.tests.synthetic_run import episode
+
+
+def _run(root) -> None:
+    episode(root, "hit_a", sr=1, spl=0.8)
+    episode(root, "hit_b", sr=1, spl=0.6)
+    episode(root, "entered_left", sr=0, osr=1)
+    # A pre-takeoff abort whose start sat inside the ring: SR is 0 and its
+    # stale spl_pos must not count.
+    episode(root, "abort", sr=0, osr=0, spl=1.0, commit_path="none", commit_fid=None, steps=0)
+    episode(root, "crash", sr=0, osr=0, status="crashed", commit_path="none", commit_fid=None,
+            steps=0, row={"error": "ValueError: boom"})
+    episode(root, "flew_no_commit", sr=0, osr=0, commit_path="none", commit_fid=None, steps=30)
+
+
+def test_aborts_and_crashes_are_their_own_lines_and_stay_in_the_denominator(tmp_path, capsys):
+    _run(tmp_path)
+    scored = run_report.report(tmp_path)
+    out = capsys.readouterr().out
+    assert len(scored) == 6
+    assert "SR = 2/6 (33.3%)" in out
+    assert "OSR = 3/6 (50.0%)" in out
+    assert "SPL = 0.233 (mean over 6; an unsuccessful episode scores 0)" in out
+    assert "aborted before takeoff (no commit, never flew; scored as failures) = 1" in out
+    assert "crashed (scored as failures) = 1" in out
+    assert "no commitment = 2 (aborted 1, flew without a commit 1)" in out
+    assert "conversion(SR|OSR)=2/3 (66.7%)" in out
+
+
+def test_a_clean_attempt_supersedes_a_crashed_one(tmp_path):
+    episode(tmp_path, "e0", sr=0, status="crashed", stamp="20260101_000000")
+    episode(tmp_path, "e0", sr=1, stamp="20260101_010000")
+    picked, _ = rows.load_attempts(tmp_path)
+    assert picked["e0"].metrics["SR"] == 1
+    assert run_report.outcome_counts(picked)["crashed"] == 0
+
+
+def test_a_success_without_spl_is_counted(tmp_path):
+    episode(tmp_path, "e0", sr=1, metrics={"spl_pos": None})
+    episode(tmp_path, "e1", sr=1, spl=0.5)
+    picked, _ = rows.load_attempts(tmp_path)
+    mean, missing = run_report.spl({k: a.metrics for k, a in picked.items()})
+    assert (mean, missing) == (0.25, 1)
+
+
+def test_a_row_without_the_criterion_stamp_refuses(tmp_path):
+    episode(tmp_path, "e0", sr=1, metrics={"success_criterion": None})
+    with pytest.raises(SystemExit, match="success_criterion"):
+        run_report.report(tmp_path)

@@ -1,30 +1,23 @@
-"""Canonical single-run / paired SR report for a run root.
+"""The headline report for one run root: Table I's SR, OSR and SPL, and what sits behind them.
 
-ONE trustworthy view so analysis stops hand-rolling reads against the
-wrong nesting. The authoritative per-episode record is the ledger row's
-``metrics`` dict (``episodes.jsonl``, read through ``analysis.rows``); the
-commit-provenance fields live at ``metrics.committed_fid``. The success
-bit is ``metrics.SR`` (the runner's authoritative score) -- do NOT
-recompute SR from ``pred_xy`` vs ``target_xy``.
+The per-episode record is the ledger row (``episodes.jsonl``, read through
+``analysis.rows``); its ``metrics`` dict carries the runner's own ``SR`` and
+``OSR``, which are never recomputed from poses. Which attempt represents an
+episode is ``analysis.rows``'s rule: the first fully complete attempt by start
+time.
 
-WHICH attempt represents an episode is decided in ``analysis.rows``: the
-FIRST fully complete attempt, ordered by attempt START time. Every reader
-in the tree shares that one rule. Read its module docstring before
-touching selection here.
+Beside the headline it prints, each on its own line: the episodes that
+aborted before takeoff (no commit, never flew) and the episodes that crashed,
+both scored as failures; SR given entry (``conversion(SR|OSR)``); the
+commit-tier histogram; SR by selected-node provenance; and the cost block
+(``Cost``).
 
-Rows with NO ``metrics`` are worker crashes and no-commit misses. They
-carry an episode_id but no result, so they are COUNTED and reported
-explicitly as ``no_metrics`` rather than silently dropped -- the
-denominator is never quietly inflated, and never quietly deflated either.
-
-``--episodes-of <root>`` reports one run over ANOTHER run's episodes, so a
-control that flew a whole split reads on the episodes an ablation drew. The
-restricting set is that root's own scored episodes (``rows.scored_episode_ids``),
-which makes the restricted denominator the ablation's denominator.
+``--episodes-of <root>`` reports one run over another run's scored episodes,
+so the full run reads on the 1,000 episodes an arm drew, and every figure is
+over that one set.
 
 Usage:
-    python -m benchmarks.citynav.analysis.run_report output/<run>
-    python -m benchmarks.citynav.analysis.run_report output/<run_a> output/<run_b>  # paired
+    python -m benchmarks.citynav.analysis.run_report <root> [<root> ...]
     python -m benchmarks.citynav.analysis.run_report <full root> --episodes-of <arm root>
 """
 
@@ -41,21 +34,11 @@ from benchmarks.citynav.analysis import rows as _rows
 
 
 def load_run(root: Path) -> tuple[dict[str, dict], int]:
-    """Return (episode_id -> that episode's scored metrics, no_metrics rows).
+    """``(episode_id -> its scored metrics, ledger rows carrying no metrics)``.
 
-    Selection is the shared rule (``rows.pick_attempts``): each episode's
-    result is its FIRST FULLY COMPLETE attempt, ordered by attempt START
-    time -- NOT the last row in the file. The ledger appends on
-    COMPLETION, so last-row-wins scored whichever replicate happened to
-    finish last, which under the pre-f22e8fd dispatch was a coin flip.
-
-    ``no_metrics`` is a ROW count: ledger rows carrying no metrics dict at
-    all. It is NOT a count of unscored episodes -- one episode can
-    contribute both a crash row and a scored row.
-
-    Episodes whose pick carries no metrics (an episode that never
-    committed) are absent from ``scored``, so the return contract is
-    unchanged and ``report`` / ``paired`` need no adaptation.
+    The pick is ``rows.pick_attempts``. An episode whose pick carries no
+    metrics is absent from the first map; the second count is of ROWS, not
+    episodes, since one episode can leave both an unscored and a scored row.
     """
     picked, stats = _rows.load_attempts(root)
     scored = {eid: a.metrics for eid, a in picked.items() if a.metrics}
@@ -66,31 +49,31 @@ def _pct(num: int, den: int) -> str:
     return f"{num}/{den} ({100 * num / den:.1f}%)" if den else f"{num}/0 (--)"
 
 
-#: How each criterion prints. ``None`` is a run flown before the rows carried
-#: the stamp -- named as unrecorded rather than guessed at.
-_CRITERION_LABEL = {
-    "ring": "the 20 m ring on the drone's final replay pose",
-    None: "UNRECORDED (a run flown before the stamp)",
-}
+#: How each criterion prints.
+_CRITERION_LABEL = {"ring": "the 20 m ring on the drone's final replay pose"}
 
 
-def run_criterion(metrics: list[dict]) -> str | None:
-    """The criterion these rows were scored under, or ``None`` if unstamped.
+def run_criterion(metrics: list[dict]) -> str:
+    """The one criterion these rows were scored under.
 
-    Read off the rows, never inferred from coverage. A run whose rows
-    disagree is a merged artifact and says so loudly rather than picking the
-    majority: two criteria in one report is exactly the confusion this key
-    exists to end.
+    Read off the rows (``record.ledger_row`` stamps ``success_criterion`` on
+    every row it writes). A row without the stamp was not written by this
+    runner, and rows that disagree are two runs merged into one tree: either
+    refuses, because no single SR speaks for them.
     """
     seen = {m.get("success_criterion") for m in metrics}
-    seen.discard(None)
+    if None in seen:
+        raise SystemExit(
+            "a scored row carries no success_criterion: these rows were not "
+            "written by benchmarks.citynav.run_benchmark.record"
+        )
     if len(seen) > 1:
         raise SystemExit(
-            f"run mixes success criteria {sorted(seen)} -- these rows were "
-            "not all scored on the same mask, so no single SR speaks for "
-            "them. Split the run tree by criterion and report each."
+            f"run mixes success criteria {sorted(seen)}: these rows were not "
+            "all scored on the same mask, so no single SR speaks for them. "
+            "Split the run tree by criterion and report each."
         )
-    return seen.pop() if seen else None
+    return seen.pop()
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -127,39 +110,24 @@ def _local_bake_dir(resolved: str | None) -> Path | None:
 def bake_line(root: Path) -> str:
     """One line saying whether this run's tile bake is the one on disk now.
 
-    Every other provenance check compares NAMES. Two bakes of the same
-    blocks live at the same path under the same name and pass all of them,
-    and the SR moves anyway (0.351 vs 0.169 on identical episodes). This
-    compares content.
-
-    WHICH bake to compare against is the run's own business, in this order:
-    the suffix it declared, else the tiles dir it recorded resolving. Only
-    a run that recorded neither falls back to this checkout's default bake
-    -- reaching for that default first is how a run over another map
-    reported a mismatch against CityNav tiles on every read.
-
-    Never raises and never refuses: a run flown before the stamp existed
-    has no hash to check, and saying so is the honest state. Missing tiles
-    are reported as unknown, not as a pass.
+    Names cannot tell two bakes of one block set apart; content can. The
+    manifest's ``perception.bake_sha256`` is compared against this checkout's
+    copy of the tiles dir the run recorded resolving (``tiles_dir_resolved``),
+    else the default bake. Never raises: a missing stamp or a missing bake is
+    reported as unverified or unknown, never as a pass.
     """
     from benchmarks.citynav import paths
 
     perception = _manifest(root).get("perception") or {}
     stamped = perception.get("bake_sha256")
-    suffix = perception.get("expect_tiles_suffix")
-    local = (
-        (_REPO_ROOT / suffix)
-        if suffix
-        else _local_bake_dir(perception.get("tiles_dir_resolved")) or paths.TILES_DIR
-    )
-
+    local = _local_bake_dir(perception.get("tiles_dir_resolved")) or paths.TILES_DIR
     if not stamped:
-        return f"bake: UNVERIFIED (run stamps no bake_sha256)  expect={suffix or '?'}"
+        return "bake: UNVERIFIED (the run stamps no bake_sha256)"
     here = paths.bake_sha256(local)
     if here is None:
         return f"bake: UNKNOWN (no bake at {local})  run={stamped[:12]}"
     if here == stamped:
-        return f"bake: verified {stamped[:12]} ({suffix or local})"
+        return f"bake: verified {stamped[:12]} ({local})"
     return (
         f"bake: *** MISMATCH *** run={stamped[:12]} local={here[:12]} at {local}. "
         f"The SR below was measured against a DIFFERENT bake of the same name; "
@@ -298,17 +266,71 @@ def phase_line(picked: dict) -> str | None:
     ) + f" (n={len(phases)})"
 
 
+def outcome_counts(picked: dict) -> dict[str, int]:
+    """The scored episodes that ended without a flown commit, by how.
+
+    ``crashed``: the runner's attempt raised outside the infrastructure and
+    landed as a scored failure (``status: crashed``). ``aborted``: no commit
+    and no flight, the pre-takeoff abort (``commit_path: none`` and zero
+    steps). ``no_commit``: every non-crashed episode that committed nothing,
+    aborted or flown; the K sweep's no-commitment count.
+    """
+    out = {"crashed": 0, "aborted": 0, "no_commit": 0}
+    for a in picked.values():
+        if not a.metrics:
+            continue
+        if _rows.is_crashed(a.row):
+            out["crashed"] += 1
+            continue
+        if (a.row.get("commit_path") or "none") == "none":
+            out["no_commit"] += 1
+            if not a.metrics.get("steps_taken"):
+                out["aborted"] += 1
+    return out
+
+
+def spl(scored: dict[str, dict]) -> tuple[float, int]:
+    """``(mean SPL over every scored episode, successes carrying no spl_pos)``.
+
+    SPL is ``SR * L_opt / max(L_opt, L_agent)``, so an unsuccessful episode
+    contributes 0 whatever its row carries, and the mean is over all scored
+    episodes, Table I's denominator. A success without ``spl_pos`` (a flight
+    of fewer than two poses) contributes 0 and is counted.
+    """
+    total = 0.0
+    missing = 0
+    for m in scored.values():
+        if not m.get("SR"):
+            continue
+        if isinstance(m.get("spl_pos"), (int, float)):
+            total += float(m["spl_pos"])
+        else:
+            missing += 1
+    return (total / len(scored) if scored else float("nan")), missing
+
+
+def llm_failure_line(picked: dict) -> str | None:
+    """Model requests that timed out or were cancelled, summed over the scored
+    episodes' ``llm_usage`` (keys ``timed_out`` and ``cancelled``); ``None``
+    when no row records either."""
+    usage = [a.row["llm_usage"] for a in picked.values()
+             if a.metrics and isinstance(a.row.get("llm_usage"), dict)]
+    if not any(k in u for u in usage for k in ("timed_out", "cancelled")):
+        return None
+    timed_out = sum(int(u.get("timed_out") or 0) for u in usage)
+    cancelled = sum(int(u.get("cancelled") or 0) for u in usage)
+    return f"llm requests: timed out={timed_out:,}  cancelled={cancelled:,}"
+
+
 def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
     """This run's headline. ``only`` restricts every figure to those episodes.
 
-    The restriction lands on the PICK, before a single number is derived, so
-    the SR, the commit-path histogram, the aborts and the route terms are all
-    one subset rather than a headline over one set and a histogram over
-    another.
+    The restriction lands on the pick, before a single number is derived, so
+    every line below covers one set.
     """
     picked, stats = _rows.load_attempts(root)
-    # Counted before the restriction: every counter on the read line below
-    # describes the ROOT's read, and a restriction discards no replicate.
+    # Counted before the restriction: the read line describes the ROOT's read,
+    # and a restriction discards no replicate.
     replicates = stats.keyed - len(picked)
     if only is not None:
         picked = {eid: a for eid, a in picked.items() if eid in only}
@@ -321,76 +343,55 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
             f"attempt rows: {stats.rows}, no_metrics: {stats.no_metrics}, "
             f"infra: {stats.infra})"
         )
-    sr = sum(1 for m in scored.values() if m.get("SR"))
-    _criterion = run_criterion(list(scored.values()))
+    criterion = run_criterion(list(scored.values()))
+    selected = (_manifest(root).get("selection") or {}).get("episodes_n")
     print(f"\n=== {root} ===")
-    print(f"source: {stats.tier} tier, {stats.files} file(s)")
     print(bake_line(root))
-    # ``rows`` counts ATTEMPTS; ``scored`` counts EPISODES. Their sum was
-    # never a total, which is what made the old rows_total misleading.
+    # ``attempts`` counts ATTEMPTS; ``scored`` counts EPISODES.
     print(
-        f"scored={n}  attempts={stats.rows}  "
-        f"replicates_discarded={replicates}  "
-        f"no_metrics(crash/no-commit)={stats.no_metrics}  "
-        f"timeouts(wall-clock)={stats.timed_out}  "
+        f"scored={n}  selected={selected if selected is not None else '?'}  "
+        f"attempts={stats.rows}  replicates_discarded={replicates}  "
+        f"no_metrics={stats.no_metrics}  timeouts(wall-clock)={stats.timed_out}  "
         f"infra(re-queued)={stats.infra}"
     )
     if only is not None:
-        # The counters above are the ROOT's; the scored count is the subset's.
         print(f"restricted: {n} scored of the {len(only)} episodes restricted to")
-    # WHICH CRITERION THIS RUN IS SCORED UNDER, read off the rows' own stamp.
-    # There is ONE number now -- ``SR`` is the verdict under the bench's mask,
-    # and ``success_criterion`` says which mask that was. The >=90%-of-rows-
-    # resolve-a-shape heuristic this replaces existed because nothing on a row
-    # said; it had already been copied to two other readers and diverged once.
-    print(f"criterion: {_CRITERION_LABEL.get(_criterion, _criterion)}")
+    print(f"criterion: {_CRITERION_LABEL.get(criterion, criterion)}")
+
+    sr = sum(1 for m in scored.values() if m.get("SR"))
+    osr = sum(1 for m in scored.values() if m.get("OSR"))
+    mean_spl, spl_missing = spl(scored)
     print(f"SR = {_pct(sr, n)}")
-    # The one route term on a scored row. Absent on a row that never flew.
-    spl = [float(m["spl_pos"]) for m in scored.values()
-           if isinstance(m.get("spl_pos"), (int, float))]
-    print(f"mean spl_pos = {sum(spl) / len(spl):.4f} (n={len(spl)})" if spl
-          else "mean spl_pos = -- (no scored row carries spl_pos)")
+    print(f"OSR = {_pct(osr, n)}")
+    print(f"SPL = {mean_spl:.3f} (mean over {n}; an unsuccessful episode scores 0"
+          + (f"; {spl_missing} successes carry no spl_pos and score 0)" if spl_missing else ")"))
+    outcomes = outcome_counts(picked)
+    print(f"aborted before takeoff (no commit, never flew; scored as failures) = {outcomes['aborted']}")
+    print(f"crashed (scored as failures) = {outcomes['crashed']}")
+    print(f"no commitment = {outcomes['no_commit']} "
+          f"(aborted {outcomes['aborted']}, flew without a commit "
+          f"{outcomes['no_commit'] - outcomes['aborted']})")
+    # SR given entry. OSR=0,SR=1 is impossible by construction (SR is the
+    # final pose inside R, OSR any pose inside R), so a nonzero count there
+    # means the two metrics came from different geometry.
+    joint = Counter((bool(m.get("OSR")), bool(m.get("SR"))) for m in scored.values())
+    print(
+        f"OSRxSR: entered+finished={joint[(True, True)]}  "
+        f"entered+left={joint[(True, False)]}  never_entered={joint[(False, False)]}  "
+        f"impossible(SR w/o OSR)={joint[(False, True)]}  "
+        f"conversion(SR|OSR)={_pct(joint[(True, True)], osr)}"
+    )
     print(sr_pred_line(picked))
     print(commit_path_line(picked))
+    for line in provenance_lines(picked):
+        print(line)
     for line in cost_lines(cost(picked)):
         print(line)
-    phases = phase_line(picked)
-    if phases:
-        print(phases)
-    if _criterion is None:
-        # A run flown before the rows carried the stamp. This bench declares
-        # one criterion, so the number above IS the ring -- what is missing is
-        # the row's own record of it, which is the thing a later reader would
-        # have to take on trust.
-        print("  ^ this run predates the criterion stamp: the SR above is the "
-              "20 m ring, but the rows do not say so themselves.")
+    for line in (phase_line(picked), llm_failure_line(picked)):
+        if line:
+            print(line)
 
-    # OSR and the (OSR, SR) joint. SR alone cannot say whether a run got
-    # WORSE at reaching the target or better at committing once it did:
-    # OSR fell 0.68 -> 0.64 on the default-frame arm while SR rose, and
-    # neither marginal shows that. Conversion = SR/OSR is the cell that
-    # moved. OSR=0,SR=1 is impossible by construction (SR is the final
-    # pose inside R, OSR the trajectory minimum inside R), so a nonzero
-    # count there means the two metrics came from different geometry.
-    #
-    # OSR is RING-basis and rides ring rows only. On a bench scored against
-    # the target's own shape the rows carry none, and printing 0/n there
-    # would put a total-failure-to-reach on the report of a run that never
-    # asked the question. The block is skipped instead of zeroed.
-    osr_rows = [m for m in scored.values() if "OSR" in m]
-    if osr_rows:
-        osr = sum(1 for m in osr_rows if m.get("OSR"))
-        joint = Counter((bool(m.get("OSR")), bool(m.get("SR"))) for m in osr_rows)
-        print(f"overall OSR = {_pct(osr, len(osr_rows))}")
-        print(
-            f"OSRxSR: reached+committed={joint[(True, True)]}  "
-            f"reached+missed={joint[(True, False)]}  "
-            f"never_reached={joint[(False, False)]}  "
-            f"impossible(SR w/o OSR)={joint[(False, True)]}  "
-            f"conversion(SR|OSR)={_pct(joint[(True, True)], osr)}"
-        )
-
-    # SR by referent bucket.
+    # SR by referent bucket (a text proxy for the target's class).
     bt: Counter = Counter()
     bs: Counter = Counter()
     for m in scored.values():
@@ -398,28 +399,6 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
         bt[b] += 1
         bs[b] += bool(m.get("SR"))
     print("by bucket: " + "   ".join(_label(k, bs[k], bt[k]) for k in _BUCKETS if bt[k]))
-
-    for line in provenance_lines(picked):
-        print(line)
-
-    # Among SCORED FAILS: was the committed xy itself within the success
-    # radius? A stage fact, not a cause — why the commit landed where it
-    # did takes reading the episode.
-    fails = [m for m in scored.values() if not m.get("SR")]
-    commit_in = sum(1 for m in fails if m.get("commit_would_score") is True)
-    commit_out = sum(1 for m in fails if m.get("commit_would_score") is False)
-    unk = len(fails) - commit_in - commit_out
-    print(
-        f"fails={len(fails)}: commit_within_R={commit_in}  "
-        f"commit_beyond_R={commit_out}  (no commit_xy={unk})"
-    )
-
-
-    # No failure-mode buckets here, deliberately. The retired _stage split
-    # keyed on OSR, which sorts misses by transit proximity while reading
-    # as mechanism; measured, the dominant funnel loss was the same on both
-    # sides of it. Mechanism takes
-    # a person or agent reading the episode's own record.
     return scored
 
 
@@ -465,50 +444,6 @@ def _label(name: str, suc: int, tot: int) -> str:
     return f"{name}:{suc}/{tot}({100 * suc / tot:.0f}%)" if tot else f"{name}:0"
 
 
-def paired(root_a: Path, root_b: Path) -> None:
-    """Paired SR on the shared scored episode set (apples-to-apples).
-
-    UNDER THE SAME CRITERION THE HEADLINE USES -- now by construction
-    rather than by two readers deriving it the same way. ``SR`` is the
-    verdict under whichever mask ran, so this pairs the same quantity
-    ``report`` printed. The criterion is still NAMED in the header so no
-    one has to infer which question moved, and a pairing ACROSS criteria
-    refuses: it would difference two different questions.
-    """
-    a, _ = load_run(root_a)
-    b, _ = load_run(root_b)
-    shared = sorted(set(a) & set(b))
-    crit_a = run_criterion([a[e] for e in shared])
-    crit_b = run_criterion([b[e] for e in shared])
-    if crit_a != crit_b:
-        raise SystemExit(
-            f"INVALID pairing -- {root_a.name} is scored on "
-            f"{_CRITERION_LABEL.get(crit_a, crit_a)} and {root_b.name} on "
-            f"{_CRITERION_LABEL.get(crit_b, crit_b)}. The two numbers answer "
-            "different questions."
-        )
-    _key = "SR"
-    print(
-        f"\n=== PAIRED on {len(shared)} shared episodes, "
-        f"{_CRITERION_LABEL.get(crit_a, crit_a)} "
-        f"({root_a.name} vs {root_b.name}) ==="
-    )
-    for name, D in ((root_a.name, a), (root_b.name, b)):
-        bt: Counter = Counter()
-        bs: Counter = Counter()
-        for eid in shared:
-            m = D[eid]
-            bk = m.get("referent_bucket") or "?"
-            bt["all"] += 1
-            bs["all"] += bool(m.get(_key))
-            bt[bk] += 1
-            bs[bk] += bool(m.get(_key))
-        line = "   ".join(
-            _label(k, bs[k], bt[k]) for k in ("all", *_BUCKETS) if bt[k]
-        )
-        print(f"{name:18s} {line}")
-
-
 def main(argv: list[str]) -> int:
     rest = list(argv[1:])
     only = only_from = None
@@ -531,10 +466,6 @@ def main(argv: list[str]) -> int:
         if only_from is not None:
             print(f"\nover the {len(only)} episodes {only_from} scores")
         report(root, only)
-    # A paired read restricted to a third root's episodes is a question this
-    # reader is not asked; the restriction takes the single-root path only.
-    if len(args) == 2 and only is None:
-        paired(args[0], args[1])
     return 0
 
 

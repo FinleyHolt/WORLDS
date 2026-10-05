@@ -33,10 +33,11 @@ happened to run fastest.
 ``ok`` (scored, complete -- ``ended_by`` turn_cap / compaction_infeasible
 / oversize_rejection are the algorithm spending its own budget and stay
 ``ok``), ``timed_out`` (scored, in the denominator, counted apart),
-``infra`` (never a fair run: serve death, OOM, ingest or SAM outage,
-spawn failure, crash; dropped at read time), ``flying`` (the pre-flight
-floor -- lives only in an ``episode.json``, and no owner appends one to
-a ledger).
+``crashed`` (the episode raised outside the infrastructure: a scored
+failure, in the denominator, counted apart), ``infra`` (never a fair run:
+serve death, OOM, ingest or SAM outage, spawn failure; dropped at read
+time), ``flying`` (the pre-flight floor -- lives only in an
+``episode.json``, and no owner appends one to a ledger).
 
 Fallbacks for an episode with no complete attempt, in order: the LAST
 attempt carrying metrics (an all-failure episode still reports, and a
@@ -75,9 +76,8 @@ def metrics(row: dict) -> dict:
 def episode_id(row: dict, m: dict | None = None) -> str | None:
     """This row's episode id, else None.
 
-    Metrics first, then the row's own key. A crash row carries no metrics
-    but DOES carry an episode_id: every one of the fourteen no-metrics
-    rows in ``citynav_val_seen_2026-07-23_16-56-19`` did.
+    Metrics first, then the row's own key: an infra row carries no metrics
+    but does carry an episode_id.
     """
     if m is None:
         m = metrics(row)
@@ -93,12 +93,19 @@ def is_provisional(row: dict) -> bool:
     return row.get("status") == "flying"
 
 
+def is_crashed(row: dict) -> bool:
+    """True when the episode raised outside the infrastructure and the producer
+    landed it as a scored failure (``status: crashed``). Not complete: a clean
+    attempt of the same episode wins over it."""
+    return row.get("status") == "crashed"
+
+
 def is_infra_abort(row: dict) -> bool:
     """True when the attempt never got a fair run.
 
     The PRODUCER stamps ``status: infra`` -- for a serve dying under the
     episode (``ended_by=transient_failures``), a CUDA/CuPy contention OOM,
-    an ingest or SAM outage, a warm-runner spawn failure, a crash. All are
+    an ingest or SAM outage, a warm-runner spawn failure. All are
     infra casualties rather than algorithm misses, so they are excluded
     from coverage and SR -- and dropped at READ time, not merely marked
     incomplete, so one can never represent its episode through the
