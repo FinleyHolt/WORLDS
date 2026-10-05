@@ -11,9 +11,10 @@ final pose inside it):
   never entered             OSR = 0
 
 An entered-and-left episode then lands in exactly one way of ending, read off
-its ``run/compliant_trajectory.json`` (the replay's own record: ``descent_xy``,
-``n_steps``, ``max_steps``, ``commit_reached``) and the row's ``sr_pred`` (the
-selected point inside the region):
+its ``run/compliant_trajectory.json`` (the replay's own record:
+``descent_xy``, ``n_steps``, ``walk_steps``, ``max_steps``,
+``commit_reached``) and the row's ``sr_pred`` (the selected point inside the
+region):
 
   selected outside     the final transit completed to a selected point
                        outside the region
@@ -27,11 +28,12 @@ selected point inside the region):
   selected inside      the final transit completed to a selected point inside
                        the region and the discrete approach finished outside
 
+An episode the method raised on after its replay (``status: crashed``) is
+counted apart, as is one with no trajectory or no ``sr_pred``.
+
 The transit "completed" when the budget did not cut it: it arrived, or the
-snap made no further progress. Telling the two budget cases apart takes the
-step at which the walk ended, which the trajectory does not record, so those
-episodes are re-flown without their commit leg through ``analysis.replay``;
-one whose full re-fly does not reproduce the row is counted apart. Incorrect
+snap made no further progress. The two budget cases are told apart by the
+actions the walk spent before the commit leg (``walk_steps``). Incorrect
 positional selection is the first way's share; movement-budget exhaustion is
 the two budget ways together.
 
@@ -42,12 +44,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
-import logging
 from pathlib import Path
 
-from benchmarks.citynav.analysis.replay import TRAJECTORY, episode_inputs, refly
-from benchmarks.citynav.analysis.rows import load_attempts, scored_episode_ids
+from benchmarks.citynav.analysis.replay import trajectory
+from benchmarks.citynav.analysis.rows import is_crashed, load_attempts, scored_episode_ids
 
 #: The ways an entered-and-left episode ends, in print order, with their labels.
 ENDINGS = (
@@ -56,38 +56,32 @@ ENDINGS = (
     ("budget_before_transit", "exhausted the budget before the final transit"),
     ("budget_during_transit", "exhausted the budget during the final transit"),
     ("selected_inside", "selected a point inside the region and finished outside"),
+    ("crashed", "raised after the replay (scored as a failure)"),
     ("unrecorded", "left no trajectory or no sr_pred to classify"),
-    ("not_reproduced", "re-flown, did not reproduce the row"),
 )
+#: Endings printed only when an episode lands in them.
+_RARE = ("crashed", "unrecorded")
 
 
-def ending(root: Path, row: dict, metrics: dict, cfg) -> str:
+def ending(root: Path, row: dict) -> str:
     """How one entered-and-left episode ended: a key of ``ENDINGS``."""
-    workdir = row.get("workdir") or ""
-    path = root / workdir / TRAJECTORY
-    if not workdir or not path.is_file():
+    if is_crashed(row):
+        return "crashed"
+    traj = trajectory(root, row.get("workdir") or "")
+    if traj is None:
         return "unrecorded"
-    traj = json.loads(path.read_text())
     if not traj.get("descent_xy"):
         return "fallback_after_motion"
     budget = int(traj["max_steps"])
-    cut = int(traj["n_steps"]) >= budget and not traj.get("commit_reached")
-    if cut:
-        found = episode_inputs(root, workdir, row)
-        if found is None:
-            return "unrecorded"
-        traj, start_xy, start_alt = found
-        if refly(cfg, budget, traj, start_xy, start_alt)[0] != int(metrics.get("steps_taken") or 0):
-            return "not_reproduced"
-        walk_steps = refly(cfg, budget, traj, start_xy, start_alt, commit=False)[0]
-        return "budget_before_transit" if walk_steps >= budget else "budget_during_transit"
+    if int(traj["n_steps"]) >= budget and not traj["commit_reached"]:
+        return "budget_before_transit" if int(traj["walk_steps"]) >= budget else "budget_during_transit"
     sr_pred = row.get("sr_pred")
     if sr_pred is None:
         return "unrecorded"
     return "selected_inside" if sr_pred else "selected_outside"
 
 
-def read(root: Path, cfg, only: set[str] | None = None) -> dict:
+def read(root: Path, only: set[str] | None = None) -> dict:
     """The Fig. 2 flows and the entered-and-left endings over ``root``'s scored
     episodes (restricted to ``only`` on the pick)."""
     picked, _ = load_attempts(root)
@@ -109,7 +103,7 @@ def read(root: Path, cfg, only: set[str] | None = None) -> dict:
             out["never_entered"] += 1
         else:
             out["entered_left"] += 1
-            way = ending(root, a.row, a.metrics, cfg)
+            way = ending(root, a.row)
             out[way] += 1
             if way == "fallback_after_motion" and (a.row.get("commit_path") or "none") == "none":
                 out["fallback_without_commit"] += 1
@@ -136,7 +130,7 @@ def render(root: Path, r: dict) -> None:
               "(OSR and SR came from different geometry) ***")
     print(f"entered and left, by how the episode ended (n={el}):")
     for key, label in ENDINGS:
-        if r[key] or key not in ("unrecorded", "not_reproduced"):
+        if r[key] or key not in _RARE:
             print(f"  {label:<72} {_pct(r[key], el)}")
     if r["fallback_without_commit"]:
         print(f"    (of the fallback-after-motion episodes, {r['fallback_without_commit']} "
@@ -151,21 +145,14 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("roots", nargs="+", type=Path)
-    ap.add_argument("--config", default="configs/citynav.yaml",
-                    help="the run config the replay re-flies under")
     ap.add_argument("--episodes-of", type=Path, default=None,
                     help="restrict every root to the episodes this run root scores")
     args = ap.parse_args(argv)
     only = scored_episode_ids(args.episodes_of) if args.episodes_of else None
     if args.episodes_of and not only:
         raise SystemExit(f"--episodes-of {args.episodes_of}: scores no episode; refusing")
-
-    from worlds.bench.run_citynav import _load_config
-
-    logging.disable(logging.ERROR)  # the replay narrates every cut leg
-    cfg = _load_config(args.config)
     for root in args.roots:
-        render(root, read(root, cfg, only))
+        render(root, read(root, only))
     return 0
 
 

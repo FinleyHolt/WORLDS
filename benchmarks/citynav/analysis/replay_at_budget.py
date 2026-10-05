@@ -58,7 +58,7 @@ def read(
         "replayable": 0,     # reproduced at the run's own budget
         "sr_replayable": 0,  # recorded SR over replayable
         "hit_budget": 0,     # SR at ``budget`` over replayable
-        "unreached": 0,      # replayable whose pose at ``budget`` is outside the ring of its commit
+        "unreached": 0,      # replayable with a commit the re-fly at ``budget`` did not arrive at
         "mismatch": 0,       # re-fly does not reproduce the row
         "missing": 0,        # flew, but no trajectory on disk
     }
@@ -93,8 +93,10 @@ def read(
 
         pose_b = refly(cfg, budget, traj, start_xy, start_alt)[1].pose_xy
         out["hit_budget"] += int(math.dist(pose_b, a.row["target_xy"]) <= radius)
+        # Arrived as the replay's own ``commit_reached`` counts it: within the
+        # flight model's arrival tolerance of the commit.
         commit = traj.get("descent_xy")
-        if commit and math.dist(pose_b, commit) > radius:
+        if commit and math.dist(pose_b, commit) > cfg.flight_model.arrival_tol_m:
             out["unreached"] += 1
 
     if not out["replayable"]:

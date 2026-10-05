@@ -31,10 +31,11 @@ def test_cut_and_unstarted_legs_are_counted_and_left_out(tmp_path, capsys):
     flown_episode(tmp_path, "off", cfg, stops=[OFF_GRID], stop_alts=[55.0], commit=TARGET, target=TARGET)
 
     r = la.read(tmp_path, cfg)
-    assert (r["episodes"], r["excluded"], len(r["completed"]), r["cut"], r["not_started"]) == (4, 0, 4, 2, 1)
+    assert (r["episodes"], len(r["completed"]), r["cut"], r["not_started"]) == (4, 4, 2, 1)
 
-    traj = {"tour_xy": [list(OFF_GRID)], "tour_alts": [55.0], "tour_fids": ["b"], "max_steps": 200}
-    state = refly(cfg, 200, traj, (0.0, 0.0), 50.0, commit=False)[1]
+    # Where the walk alone ends on the off-lattice stop: the replay with no commit.
+    traj = {"tour_xy": [list(OFF_GRID)], "tour_alts": [55.0], "tour_fids": ["b"]}
+    state = refly(cfg, 200, traj, (0.0, 0.0), 50.0)[1]
     off_h = math.dist(state.pose_xy, OFF_GRID)
     off_z = abs(state.altitude_m - 55.0)
     assert off_h > 0.0 and off_z > 0.0

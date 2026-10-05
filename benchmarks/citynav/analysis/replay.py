@@ -1,22 +1,25 @@
-"""Re-fly one episode's recorded tour and commit through the shipped replay.
+"""The replay's own record of an episode, and a re-fly of it under another budget.
 
-``max_steps`` reaches exactly one place in the flight path: the deterministic
-kinematic replay ``worlds.bench.run_citynav._synthesize_compliant_trajectory``.
-It never reaches the model, the tour compiler, the Examiner or the Judge. So a
-reader can re-fly what a run recorded under another budget, or stop it after
-any leg, without re-running anything expensive. This module CALLS the shipped
-function rather than reimplementing it, so a re-fly cannot drift from the
-replay that scored the run.
+``run/compliant_trajectory.json`` is what the shipped replay
+(``worlds.bench.run_citynav._synthesize_compliant_trajectory``) wrote when it
+scored the episode: the tour it flew (``tour_xy``, ``tour_alts``,
+``tour_fids``), the commit (``descent_xy``), the budget and the actions spent
+(``max_steps``, ``n_steps``), the actions the walk over the stops spent
+before the commit leg (``walk_steps``), where each leg it started ended
+(``leg_end_poses``, ``[x, y, altitude_m]``: the stops in tour order, then the
+commit leg), and whether the walk and the commit leg arrived
+(``stops_reached``, ``commit_reached``). A reader of how the flight went reads
+that record (:func:`trajectory`).
 
-The replay is sequential: each leg starts from the pose the previous one
-reached, and the state after leg ``i`` does not depend on the legs after it.
-Re-flying the first ``i`` stops with no commit leg therefore reproduces the
-pose the full replay held when leg ``i`` ended.
+``max_steps`` reaches exactly one place in the flight path: that replay. It
+never reaches the model, the tour compiler, the Examiner or the Judge. So a
+reader can re-fly what a run recorded under another budget without re-running
+anything expensive (:func:`refly`). This module CALLS the shipped function
+rather than reimplementing it, so a re-fly cannot drift from the replay that
+scored the run.
 
-Inputs per episode, all persisted by the run:
-  ``run/compliant_trajectory.json``   tour_xy, tour_alts, tour_fids, descent_xy,
-                                      max_steps, n_steps, stops_reached,
-                                      commit_reached
+Inputs to a re-fly, all persisted by the run:
+  ``run/compliant_trajectory.json``   the record above
   ``compile/turn_0000/tour.json``     start_xy and cruise altitude, when a tour
                                       was compiled; a baseline writes none
   the row                             start_xy
@@ -47,6 +50,25 @@ class ReplayState:
 
     def record_visit(self) -> None:
         self.visited_xy.append((float(self.pose_xy[0]), float(self.pose_xy[1])))
+
+
+#: What the replay records beyond the tour and the commit; a trajectory
+#: without them was flown by an earlier runner, which no reader reads.
+_FLIGHT_KEYS = ("max_steps", "n_steps", "walk_steps", "leg_end_poses", "commit_reached")
+
+
+def trajectory(root: Path, workdir: str) -> dict | None:
+    """The replay's record of one attempt, or ``None`` when the attempt left
+    none (it never reached the replay). Refuses a record missing the keys the
+    flight readers take, naming the file."""
+    tp = root / workdir / TRAJECTORY
+    if not workdir or not tp.is_file():
+        return None
+    traj = json.loads(tp.read_text())
+    missing = [k for k in _FLIGHT_KEYS if k not in traj]
+    if missing:
+        raise SystemExit(f"{tp}: no {', '.join(missing)}; flown by an earlier runner, not read")
+    return traj
 
 
 def episode_inputs(root: Path, workdir: str, row: dict) -> tuple[dict, tuple, float] | None:
@@ -81,19 +103,12 @@ def refly(
     traj: dict,
     start_xy,
     start_alt: float,
-    *,
-    stops: int | None = None,
-    commit: bool = True,
 ) -> tuple[int, ReplayState]:
-    """Re-fly a recorded tour and commit at ``budget`` actions.
-
-    ``stops`` keeps only the first ``stops`` tour stops and ``commit=False``
-    drops the commit leg, so a caller can read the state at the end of any
-    leg. Returns the step count and the replay's final state (pose, altitude,
-    flown track)."""
+    """Re-fly a recorded tour and commit at ``budget`` actions. Returns the
+    step count and the replay's final state (pose, altitude, flown track)."""
     cfg = dataclasses.replace(cfg, max_steps=int(budget))
     state = ReplayState()
-    descent = traj.get("descent_xy") if commit else None
+    descent = traj.get("descent_xy")
     state.belief_snapshot = SimpleNamespace(
         committed_descent_xy=(tuple(descent) if descent else None),
         confirmed_target_xy=None,
@@ -103,8 +118,6 @@ def refly(
         traj.get("tour_alts") or [],
         traj.get("tour_fids") or [],
     ))
-    if stops is not None:
-        legs = legs[:stops]
     viewpoints = [SimpleNamespace(xy=tuple(xy), altitude_m=alt, fid=fid) for xy, alt, fid in legs]
     # The shipped replay writes its trajectory under SEARCH_COMPILE_WORKDIR
     # when that is set; a reader never writes into a run, so the re-fly runs

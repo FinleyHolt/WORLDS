@@ -5,10 +5,13 @@ entered. An entered-and-left episode either completed its final transit (to a
 selected point outside the region, or inside it with the discrete approach
 finishing outside), carried no commit leg because the selection came after
 motion ended, or ran out of budget before or during the final transit. The
-budget cases are told apart by re-flying the walk without its commit leg.
+budget cases are told apart by the actions the replay recorded the walk
+spending.
 """
 
 from __future__ import annotations
+
+import pytest
 
 from benchmarks.citynav.analysis import trajectory_outcomes as to
 from benchmarks.citynav.tests.synthetic_run import (
@@ -40,15 +43,18 @@ def _root(tmp_path):
     # The selected point is inside the region; the approach finished outside.
     wd = episode(tmp_path, "sel_in", sr=0, osr=1, sr_pred=1, steps=50)
     write_json(wd / "run" / "compliant_trajectory.json",
-               {"descent_xy": [0.0, 119.0], "n_steps": 50, "max_steps": 200, "commit_reached": True})
+               {"descent_xy": [0.0, 119.0], "n_steps": 50, "max_steps": 200, "commit_reached": True,
+                "walk_steps": 30, "leg_end_poses": [[0.0, 100.0, 50.0], [0.0, 120.0, 50.0]]})
     episode(tmp_path, "no_trajectory", sr=0, osr=1)
-    return cfg
+    # Raised after its replay: counted apart, whatever its trajectory says.
+    flown_episode(tmp_path, "crashed", cfg, stops=[TARGET], commit=(0.0, 300.0), target=TARGET,
+                  status="crashed", commit_path="crash", commit_fid=None)
 
 
 def test_every_episode_lands_in_one_flow_and_one_ending(tmp_path, capsys):
-    cfg = _root(tmp_path)
-    r = to.read(tmp_path, cfg)
-    assert (r["n"], r["finished"], r["entered_left"], r["never_entered"]) == (9, 1, 7, 1)
+    _root(tmp_path)
+    r = to.read(tmp_path)
+    assert (r["n"], r["finished"], r["entered_left"], r["never_entered"]) == (10, 1, 8, 1)
     assert r["sr_without_entry"] == 0
     assert {key: r[key] for key, _ in to.ENDINGS} == {
         "selected_outside": 1,
@@ -56,20 +62,28 @@ def test_every_episode_lands_in_one_flow_and_one_ending(tmp_path, capsys):
         "budget_before_transit": 1,
         "budget_during_transit": 1,
         "selected_inside": 1,
+        "crashed": 1,
         "unrecorded": 1,
-        "not_reproduced": 0,
     }
     assert r["fallback_without_commit"] == 1
 
     to.render(tmp_path, r)
     out = capsys.readouterr().out
-    assert "entered                      8 ( 88.9%)" in out
-    assert "    entered and left           7 ( 77.8%)" in out
-    assert "  never entered                1 ( 11.1%)" in out
-    assert "incorrect positional selection 1 ( 14.3%); movement-budget exhaustion 2 ( 28.6%)" in out
+    assert "entered                      9 ( 90.0%)" in out
+    assert "    entered and left           8 ( 80.0%)" in out
+    assert "  never entered                1 ( 10.0%)" in out
+    assert "incorrect positional selection 1 ( 12.5%); movement-budget exhaustion 2 ( 25.0%)" in out
+
+
+def test_a_trajectory_an_earlier_runner_wrote_is_refused(tmp_path):
+    wd = episode(tmp_path, "old", sr=0, osr=1)
+    write_json(wd / "run" / "compliant_trajectory.json",
+               {"descent_xy": [0.0, 119.0], "n_steps": 200, "max_steps": 200, "commit_reached": False})
+    with pytest.raises(SystemExit, match="walk_steps"):
+        to.read(tmp_path)
 
 
 def test_a_restriction_covers_only_the_restricted_episodes(tmp_path):
-    cfg = _root(tmp_path)
-    r = to.read(tmp_path, cfg, only={"finished", "during"})
+    _root(tmp_path)
+    r = to.read(tmp_path, only={"finished", "during"})
     assert (r["n"], r["finished"], r["entered_left"], r["budget_during_transit"]) == (2, 1, 1, 1)
