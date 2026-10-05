@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "worlds"
 version = "1.0.0"
 description = "WORLDS: Structured World-State Reasoning for Agentic Robotic Search"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE", "LICENSES/*", "THIRD_PARTY_NOTICES.md"]
 authors = [
     { name = "Finley R. Holt" },
     { name = "Luis A. Pabon" },
@@ -15,14 +16,25 @@ authors = [
     { name = "Jonas Frey" },
     { name = "Marco Pavone" },
 ]
-requires-python = ">=3.10"
+# 3.14 is excluded: worlds/search/reasoning/race.py copies CPython's private
+# ThreadPoolExecutor._adjust_thread_count, whose 3.14 form differs.
+requires-python = ">=3.11,<3.14"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: POSIX :: Linux",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
     "opencv-python-headless>=4.8",
     "rasterio>=1.3",
     "shapely>=2.0",
-    "tifffile>=2023.7",
     "pillow>=10.0",
     "matplotlib>=3.8",
     "httpx>=0.27",
@@ -53,6 +65,12 @@ flight = ["pyproj>=3.6"]
 # workers are CPU-only: the mask ops import cupy lazily, and a bench host runs
 # episodes with no GPU visible.
 gpu = ["cupy-cuda12x>=13.0"]
+
+[dependency-groups]
+# The gate's tools at the versions the release was checked with:
+# `pip install --group test`. A group, not an extra, so installing it pulls no
+# runtime dependency over the conda env's own builds.
+test = ["pytest==9.1.1", "ruff==0.16.10"]
 
 [project.scripts]
 worlds-bench = "worlds.bench.cli:main"

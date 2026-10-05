@@ -102,8 +102,16 @@ campus prior and imagery are not distributed.
 ```bash
 git clone --recursive https://github.com/FinleyHolt/WORLDS.git && cd WORLDS
 micromamba create -y -f environment.lock.yml && micromamba activate worlds
-pip install -e . --no-deps            # the worlds-bench CLI
+pip install -e . --no-deps --no-build-isolation   # the worlds-bench CLI
+pip install --group test                         # pytest and ruff, for the gate
 ```
+
+The install is editable, into the env made for it. The code finds
+`configs/`, `tiles/` and `.env` relative to the repository root, and two of
+its top-level packages, `baselines` and `benchmarks`, have names generic
+enough to collide in a shared environment. `--no-deps --no-build-isolation`
+builds with the lock's own setuptools and fetches nothing, so the env stays
+exactly the lock's solve.
 
 `environment.lock.yml` pins every package for linux-64; `environment.yml` is
 the same environment as a portable spec for other platforms.

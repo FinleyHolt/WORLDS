@@ -1,7 +1,7 @@
 # The `worlds` env: the benchmark, the readers, and the tile bake.
 #
 #   micromamba create -y -f environment.yml && micromamba activate worlds
-#   pip install -e . --no-deps                # installs the `worlds-bench` CLI
+#   pip install -e . --no-deps --no-build-isolation   # the `worlds-bench` CLI
 #
 # Episodes run on the CPU. cupy is here for the bake's graph-edge step
 # (scripts/bake_data.sh step 2), which needs an NVIDIA driver; the
@@ -17,7 +17,6 @@ dependencies:
   - opencv>=4.8
   - rasterio>=1.3
   - shapely>=2.0
-  - tifffile>=2023.7
   - pillow>=10
   - matplotlib-base>=3.8  # contour rasterisation in the feature bake
   - pyyaml>=6
