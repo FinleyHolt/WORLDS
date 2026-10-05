@@ -81,6 +81,14 @@ def test_a_full_run_pairs_against_an_arm_nested_in_its_window(tmp_path, capsys):
     assert "n=10" in out and "only_a=2" in out
 
 
+def test_one_window_under_another_selection_hash_refuses(tmp_path):
+    # The same seed and window over a different split file selects other ids.
+    _arm(tmp_path / "a", manifest(), CONTROL)
+    _arm(tmp_path / "b", manifest(selection={"selection_sha": "0ther5p1it00"}), ARM)
+    with pytest.raises(SystemExit, match="selection"):
+        ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
+
+
 def test_windows_that_overlap_without_nesting_refuse(tmp_path):
     _arm(tmp_path / "a", manifest(selection={"sample_offset": 0, "limit": 3000,
                                              "selection_sha": "a1"}), CONTROL)

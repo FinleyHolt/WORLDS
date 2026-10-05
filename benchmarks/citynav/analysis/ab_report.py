@@ -319,16 +319,18 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
         else:
             out.shared[cls] = " ".join(_short(_get(manifest_a, kp)) for kp in keys)
 
-    # A nested window under one split and seed names a subset of the outer
-    # run's episodes, so the pairing covers the inner run's episodes and
-    # means one thing.
+    # A strictly nested window under one split and seed names a subset of the
+    # outer run's episodes, so the pairing covers the inner run's episodes and
+    # means one thing. The same window under a different selection hash is a
+    # different split file, and stays a mismatch.
     if "selection" in out.mismatched:
         same_draw = all(
             _get(manifest_a, kp) is not None and _get(manifest_a, kp) == _get(manifest_b, kp)
             for kp in (("split",), ("selection", "sample_seed"))
         )
         (a0, a1), (b0, b1) = _window(manifest_a), _window(manifest_b)
-        if same_draw and ((a0 <= b0 and b1 <= a1) or (b0 <= a0 and a1 <= b1)):
+        nests = (a0 <= b0 and b1 <= a1) or (b0 <= a0 and a1 <= b1)
+        if same_draw and nests and (a0, a1) != (b0, b1):
             inner = "B" if (a0 <= b0 and b1 <= a1) else "A"
             out.nested = (
                 f"{manifest_a.get('split')} seed {_get(manifest_a, ('selection', 'sample_seed'))}: "
