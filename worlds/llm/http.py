@@ -12,9 +12,9 @@ Every call also leaves its exact I/O under the episode's workdir:
 ``<workdir>/flight/llm/transcript.jsonl`` takes one ``request`` record before
 the POST and one ``response`` record after it, with the conversation stored
 once (per-thread message deltas, params deduplicated by sha, image parts as
-sha refs). The dashboard's reader composes the reviewer's transcript from
-that stream; ``SEARCH_COMPILE_WORKDIR`` names the workdir and nothing
-switches the recording off.
+sha refs), and every request reconstructs exactly from that stream;
+``SEARCH_COMPILE_WORKDIR`` names the workdir and nothing switches the
+recording off.
 """
 
 from __future__ import annotations
@@ -47,8 +47,6 @@ class CallCancelled(Exception):
 _TRANSPORT_META_KEYS = (
     "transport_kind",
     "transport_subagent_id",
-    "transport_clause_id",
-    "transport_agent_idx",
 )
 
 
@@ -63,8 +61,7 @@ def _resolved_flight_log_dir() -> Path | None:
     Every chat-completions round-trip is mirrored into ``transcript.jsonl``
     there, an append-only record stream that stores the conversation ONCE
     (per-call message deltas + params dedup + image parts as sha refs)
-    instead of a full re-serialization per call. It is what the dashboard's
-    ``scan_llm_dir`` reads and the reviewer's transcript is composed from.
+    instead of a full re-serialization per call.
 
     Recording is not optional and no environment variable turns it off. A
     run that records nothing looks exactly like a run with nothing to say,
@@ -156,8 +153,8 @@ def _append_flight_record(directory: Path, record: dict) -> None:
     """Append one record line to ``<directory>/transcript.jsonl``.
 
     Filesystem errors are logged at warning and swallowed: flight-log writes
-    must never fail an LLM call. The flush makes each line visible to the
-    dashboard's per-request reader immediately."""
+    must never fail an LLM call. The flush makes each line visible to a
+    reader immediately."""
     try:
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / "transcript.jsonl").open(
@@ -177,7 +174,7 @@ def _flight_request_record(
 ) -> None:
     """Append the params (if new) + request records for one dispatch.
 
-    The flight log's "pending" pre-write: the dashboard sees the round the
+    The flight log's "pending" pre-write: a reader sees the round the
     moment the call fires, before the response lands. ``new_messages`` is
     the delta against the same thread's previous call (write-time LCP over
     scrubbed-message digests); the reader reconstructs the full request as
@@ -192,8 +189,6 @@ def _flight_request_record(
                 if transport_meta else "",
                 "subagent_id": (transport_meta or {}).get(
                     "transport_subagent_id"),
-                "clause_id": (transport_meta or {}).get("transport_clause_id"),
-                "agent_idx": (transport_meta or {}).get("transport_agent_idx"),
             }
             params = {
                 k: v for k, v in body.items()
@@ -217,10 +212,7 @@ def _flight_request_record(
                 ).hexdigest()[:16]
                 for m in scrubbed
             ]
-            thread_key = (
-                str(directory), meta["kind"], meta["subagent_id"],
-                meta["clause_id"], meta["agent_idx"],
-            )
+            thread_key = (str(directory), meta["kind"], meta["subagent_id"])
             prev = _FLIGHT_THREAD_DIGESTS.get(thread_key) or []
             n_prefix = 0
             for a, b in zip(prev, digests):

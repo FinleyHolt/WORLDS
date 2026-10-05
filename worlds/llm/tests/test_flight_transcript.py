@@ -3,8 +3,8 @@
 ``worlds.llm.http`` appends three record kinds to
 ``flight/llm/transcript.jsonl``: ``params`` (one per distinct
 tools/schema/sampling body), ``request`` (per-thread message delta with
-``n_prefix``), ``response``. These tests pin the write-time contract the
-dashboard reader reconstructs from: exact prefix+delta round-trip, image
+``n_prefix``), ``response``. These tests pin the write-time contract a
+reader reconstructs from: exact prefix+delta round-trip, image
 parts scrubbed to sha refs, params dedup, pending-then-closed ordering, and
 compaction (a shrunken history yields a shorter prefix, never a mis-slice).
 """
@@ -22,8 +22,6 @@ from worlds.llm.vlm import build_image_part
 TRANSPORT = {
     "transport_kind": "reasoner",
     "transport_subagent_id": None,
-    "transport_clause_id": None,
-    "transport_agent_idx": None,
 }
 
 
@@ -40,8 +38,7 @@ def _reconstruct(records: list[dict]) -> dict[str, list]:
         if rec.get("kind") != "request":
             continue
         t = rec.get("transport") or {}
-        key = (t.get("kind"), t.get("subagent_id"), t.get("clause_id"),
-               t.get("agent_idx"))
+        key = (t.get("kind"), t.get("subagent_id"))
         prev = threads.get(key) or []
         msgs = prev[: rec["n_prefix"]] + list(rec["new_messages"])
         threads[key] = msgs
