@@ -108,27 +108,13 @@ MAP_BOUNDS = {
 # origin frame (meters) with a NAVD88 vertical datum, copied from each tile
 # build's cache/ground_level.json.
 # --------------------------------------------------------------------------
-# Edwards AFB blocks (NAIP + 3DEP, see benchmark/edwards). Ground levels are
-# NAVD88 meters -- placeholder MSL estimates per area; refresh each from the
-# build's cache/<map>_ground_level.json after build_rgbd_ortho runs. Bounds are
-# exact (deterministic from the block bbox via aoi.build_local_frame).
 _LOCAL_GROUND_LEVEL: dict[str, float] = {
     "stanford_block_0": 16.740608,
     "roble_block_0": 34.849851,
-    "edwards_block_0": 694.959717,  # main flightline (measured from DSM)
-    "edwards_block_1": 825.0,  # Rosamond
-    "edwards_block_2": 880.0,  # North Edwards
-    "edwards_block_3": 720.0,  # California City
-    "edwards_block_4": 760.0,  # Boron
 }
 _LOCAL_MAP_BOUNDS: dict[str, Bounds] = {
     "stanford_block_0": Bounds(0.0, 0.0, 1561.6342, 1167.6591),
     "roble_block_0": Bounds(0.0, 0.0, 1567.3106, 1167.4155),
-    "edwards_block_0": Bounds(0.0, 0.0, 5068.6797, 5034.7509),
-    "edwards_block_1": Bounds(0.0, 0.0, 5085.4703, 5048.8911),
-    "edwards_block_2": Bounds(0.0, 0.0, 5059.3143, 5032.1122),
-    "edwards_block_3": Bounds(0.0, 0.0, 5060.5415, 5040.1348),
-    "edwards_block_4": Bounds(0.0, 0.0, 5051.1500, 5022.9763),
 }
 
 GROUND_LEVEL.update(_LOCAL_GROUND_LEVEL)
