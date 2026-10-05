@@ -8,7 +8,9 @@
 
 ``episode.json`` holds what the runner knows: ``status`` is ``flying`` from
 the moment the directory opens (the pre-flight floor carries ``provisional:
-true``) until the attempt lands as ``ok`` or ``infra``. A ledger row is that
+true``) until the attempt lands as ``ok``, ``crashed`` (the method raised:
+a scored zero carrying its ``error`` and ``traceback``) or ``infra``. A
+ledger row is that
 row plus what only the owner knows -- ``workdir`` relative to the ledger's
 directory, ``worker_id``, ``oom_retries`` -- and the owner overrides
 ``status`` on its own kill paths (``timed_out``, ``infra``). A driver-killed
@@ -33,6 +35,7 @@ EPISODE_JSON = "episode.json"
 STATUS_FLYING = "flying"
 STATUS_OK = "ok"
 STATUS_TIMED_OUT = "timed_out"
+STATUS_CRASHED = "crashed"
 STATUS_INFRA = "infra"
 
 # Threads within one owner serialize here; owners in other processes (workers

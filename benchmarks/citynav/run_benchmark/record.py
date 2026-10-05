@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from benchmarks.citynav import episodes, paths
-from worlds.search.commit_decision import COMMIT_PATH_NONE, commit_decision_path
+from worlds.search.commit_decision import COMMIT_PATH_CRASH, COMMIT_PATH_NONE, commit_decision_path
 
 
 def _slug(s: str) -> str:
@@ -96,7 +96,11 @@ def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
     metrics = dict(rec.get("metrics") or {})
     metrics.setdefault("success_criterion", paths.SUCCESS_CRITERION)
     metrics.setdefault("scoring_basis", "final_pos_xy")
-    fid, commit_path = read_commit(workdir)
+    if status == episodes.STATUS_CRASHED:
+        # The scored pose is not a commit's, whatever reached disk.
+        fid, commit_path = None, COMMIT_PATH_CRASH
+    else:
+        fid, commit_path = read_commit(workdir)
     row = {
         **rec,
         "metrics": metrics,

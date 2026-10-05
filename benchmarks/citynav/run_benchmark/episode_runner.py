@@ -67,7 +67,8 @@ def run_episode(
     ``None`` for the row is an attempt that never got a fair run -- an infra
     abort (CUDA/CuPy contention, a serve that died under the episode) or an
     episode whose map carries no ground truth. It is excluded from SR and
-    re-queued; never a scored zero.
+    re-queued; never a scored zero. An episode the method raised on lands
+    scored, as ``crashed``: the engine's row carries its traceback.
     """
     if workdir is None:
         episode_id = parse_episode(row, row_index=orig_idx).episode_id
@@ -88,6 +89,6 @@ def run_episode(
         rec,
         workdir=workdir,
         out_root=out_root,
-        status=_episodes.STATUS_OK,
+        status=_episodes.STATUS_CRASHED if "traceback" in rec else _episodes.STATUS_OK,
     )
     return landed, False

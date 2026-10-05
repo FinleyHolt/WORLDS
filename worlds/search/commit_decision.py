@@ -34,6 +34,9 @@ from typing import Any
 COMMIT_PATH_JUDGE = "judge"
 #: No commit reached disk: the episode ended with no target. An honest zero.
 COMMIT_PATH_NONE = "none"
+#: The method raised before the episode was scored: whatever reached disk,
+#: no commit is credited, and the row is a scored zero.
+COMMIT_PATH_CRASH = "crash"
 
 
 def commit_decision_path(workdir: Path | str) -> Path:

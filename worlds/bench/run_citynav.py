@@ -1860,7 +1860,98 @@ def _run_episode(
     row_index: int | None = None,
     provisional_sink: Callable[[dict], None] | None = None,
 ) -> dict | None:
+    """Fly one episode and return its row; ``None`` when it never got a fair run.
+
+    An infrastructure failure (``_exc_is_infra``) propagates, and so does a
+    row that does not parse: neither is the method's doing, and the caller
+    re-queues the episode. Any other exception is the method failing on this
+    episode, and it lands as a scored failure (``_crashed_rec``) rather than
+    leaving the denominator.
+    """
     episode = parse_episode(row, row_index=row_index)
+    flown: list[tuple[float, float]] = []
+    try:
+        return _fly_episode(
+            episode, compiler, objects_by_map, cfg,
+            provisional_sink=provisional_sink, flown=flown,
+        )
+    except Exception as exc:  # noqa: BLE001 -- classified, never swallowed
+        if _exc_is_infra(exc):
+            raise
+        log.exception(
+            "episode %s raised %s; it lands as a scored failure",
+            episode.episode_id, type(exc).__name__,
+        )
+        return _crashed_rec(cfg=cfg, episode=episode, exc=exc, flown=flown)
+
+
+def _crashed_rec(
+    *,
+    cfg: RunConfig,
+    episode: CityNavEpisode,
+    exc: BaseException,
+    flown: list[tuple[float, float]],
+) -> dict:
+    """The row of an episode the method raised on: a scored failure.
+
+    SR and SPL are 0, and no commit is credited. ``flown`` is the replay's
+    track when the replay ran before the raise; OSR reads it, and with
+    nothing flown the drone stands at its start and OSR is 0, as for a
+    pre-flight abort. The error and its traceback ride on the row.
+    """
+    start = (float(episode.start_xy[0]), float(episode.start_xy[1]))
+    track = [(float(p[0]), float(p[1])) for p in flown] or [start]
+    final = track[-1]
+    scores = score_goal_prediction_citynav_native(
+        final_pos_xy=final,
+        pred_xy=final,
+        target_xy=episode.target_xy,
+        pos_trajectory=track,
+        pred_trajectory=[final],
+        success_dist_m=cfg.success_radius_m,
+    )
+    zeroed = ["SR", "sr_pos_to_goal", "sr_pred_to_goal", "osr_pred_to_goal"]
+    if not flown:
+        zeroed += ["OSR", "osr_pos_to_goal"]
+    for key in zeroed:
+        scores[key] = 0
+    scores["spl_pos"] = 0.0
+    scores["referent_bucket"] = classify_referent(episode.description)
+    scores["steps_taken"] = max(0, len(flown) - 1)
+    scores["compile_s"] = 0.0
+    scores["phase_s"] = dict.fromkeys(_STOP_PHASES, 0.0)
+    scores["detected_nodes"] = 0
+    scores["commit_step"] = None
+    scores["commit_fired"] = False
+    scores["terminate_step"] = None
+    return {
+        "episode_id": episode.episode_id,
+        "map_name": episode.map_name,
+        "description": episode.description,
+        "start_xy": list(episode.start_xy),
+        "target_xy": list(episode.target_xy),
+        "pred_xy": list(final),
+        "final_pos_xy": list(final),
+        "visited_xy": [list(p) for p in track],
+        "compliant_parallel": bool(cfg.compliant_parallel),
+        "metrics": scores,
+        "llm_usage": _episode_usage(clear=True),
+        "error": f"{type(exc).__name__}: {exc}",
+        "traceback": "".join(traceback.format_exception(exc)),
+    }
+
+
+def _fly_episode(
+    episode: CityNavEpisode,
+    compiler: WorldsCompiler | None,
+    objects_by_map: dict,
+    cfg: RunConfig,
+    *,
+    provisional_sink: Callable[[dict], None] | None,
+    flown: list[tuple[float, float]],
+) -> dict | None:
+    """The episode's flight and its row. ``flown`` takes the replay's track
+    as soon as the replay has flown it."""
     objs_for_map = objects_by_map.get(episode.map_name, [])
     if not objs_for_map:
         log.warning("  skip %s: no CityRefer objects", episode.episode_id)
@@ -2250,6 +2341,7 @@ def _run_episode(
             start_pose_xyh=_synth_start_pose_xyh,
             start_alt=_synth_start_alt,
         )
+        flown.extend(state.visited_xy)
     else:
         # Degenerate episode (empty tour / no live engine): nothing to
         # fly. Fall through with steps_taken = 0; the forced-choice net
@@ -2405,7 +2497,8 @@ def _summarize_turn(
 # OOM/ingest paths) it is excluded from the SR denominator and fully
 # re-queued, not recorded as a completed grounding zero. A genuine
 # algorithm bug (KeyError/assert/etc. in the worlds packages) is deliberately
-# NOT matched here: that is the algorithm's failure and stays visible.
+# NOT matched here: that is the algorithm's failure, and the episode lands
+# as a scored failure (``_crashed_rec``).
 # HTTP-client modules that ONLY talk to the shared inference services
 # (vLLM / SAM / FlightSim / ingest). An exception whose type lives in
 # one of these is a transport fault to a shared server: infra, never
@@ -2435,6 +2528,10 @@ _TRANSIENT_INFRA_MARKERS = (
 #: under the episode, which is the cluster's weather, not the model's skill, so
 #: the row is infra and the episode is re-queued rather than scored zero.
 _TRANSIENT_INFRA_TYPES = ("SamServerOutage",)
+#: HTTP statuses below 500 that are the serve's weather rather than a request
+#: the method built wrong: a request timeout and a rate limit. Any other 4xx
+#: (an oversize prompt, a malformed body) is the method's own failure.
+_INFRA_CLIENT_STATUSES = (408, 429)
 
 
 def _exc_is_transient_infra(exc: BaseException) -> bool:
@@ -2450,6 +2547,14 @@ def _exc_is_transient_infra(exc: BaseException) -> bool:
     while cur is not None and id(cur) not in seen:
         seen.add(id(cur))
         mod = (type(cur).__module__ or "").split(".", 1)[0]
+        status = getattr(getattr(cur, "response", None), "status_code", None)
+        if (
+            mod in _HTTP_CLIENT_MODULES
+            and isinstance(status, int)
+            and status < 500
+            and status not in _INFRA_CLIENT_STATUSES
+        ):
+            return False
         if (
             mod in _HTTP_CLIENT_MODULES
             or type(cur).__qualname__ in _TRANSIENT_INFRA_TYPES
@@ -2458,6 +2563,13 @@ def _exc_is_transient_infra(exc: BaseException) -> bool:
             return True
         cur = cur.__cause__ or cur.__context__
     return False
+
+
+def _exc_is_infra(exc: BaseException) -> bool:
+    """True iff the attempt never got a fair run: a CUDA/CuPy OOM or a
+    transient fault of a shared server. Everything else the method raises
+    is its own failure."""
+    return is_cuda_oom(exc) or _exc_is_transient_infra(exc)
 
 
 def _build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
@@ -2499,16 +2611,15 @@ def _dispatch_one(
     pred_fh,
     per_episode: list[dict],
 ) -> tuple[dict | None, bool]:
-    """Run one episode and stream its result row, shared by the batch
-    loop and the persistent episode server.
+    """Run one episode and stream its result row.
 
-    Behaviour is byte-identical to the original inline batch-loop body:
-    a per-episode exception is logged, the traceback is printed, the
-    CUDA/CuPy-OOM token is emitted when applicable, and the episode is
-    skipped (the original ``continue``). Returns ``(rec_or_None,
-    failed_oom)``; the batch loop ignores the tuple (same effect as the
-    old ``continue``), the server uses ``failed_oom`` to tear itself
-    down so its next episode gets a fresh CUDA context.
+    ``_run_episode`` lands the method's own failures as scored rows, so an
+    exception reaching here never got a fair run: an infrastructure fault
+    or a row that does not parse. It is logged with its traceback, the
+    CUDA/CuPy-OOM or infra token is emitted when it applies, and no row is
+    returned. Returns ``(rec_or_None, failed_oom)``; ``failed_oom`` marks
+    an infrastructure fault, which the runner records as ``infra`` and
+    re-queues.
     """
     failed_oom = False
 

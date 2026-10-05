@@ -322,6 +322,9 @@ def main(argv: list[str] | None = None) -> int:
     excluded = 0
     t0 = time.monotonic()
 
+    def _crashed() -> int:
+        return sum(1 for r in landed if r.get("status") == _episodes.STATUS_CRASHED)
+
     if args.workers <= 1:
         cfg = _load_config(args.config)
         objects_by_map = load_objects(OBJECTS_JSON)
@@ -357,18 +360,21 @@ def main(argv: list[str] | None = None) -> int:
                         r["metrics"]["SR"] for r in landed
                     ) / max(1, len(landed))
                     print(f"  ..{n_done}/{total} done  completed={len(landed)} "
-                          f"excluded={excluded}  running SR={sr:.1f}%  ({el:.0f}s)",
+                          f"(crashed={_crashed()}) excluded={excluded}  "
+                          f"running SR={sr:.1f}%  ({el:.0f}s)",
                           flush=True)
     wall_s = time.monotonic() - t0
 
+    crashed = _crashed()
     print(f"\nWORLDS CityNav [{args.split}]  n={len(landed)}"
+          f"{f' ({crashed} crashed, scored as failures)' if crashed else ''}"
           f"{f' (+{excluded} infra-excluded)' if excluded else ''}  ({wall_s:.0f}s)")
     print(f"  ledger: {out_dir / _episodes.EPISODES_JSONL}")
     # The ledger is the number. Quoting an SR from this loop's own in-memory
     # tally would be a second definition of a question the canonical reader
     # already answers, and the two would drift.
     print(f"  read it: python -m benchmarks.citynav.analysis.run_report {out_dir}")
-    if total and not landed:
+    if total and len(landed) == crashed:
         # Every episode failed. Without this the run prints n=0 and exits 0,
         # which reads as success. The usual cause is data the harness can open
         # but cannot use: tiles baked by a different pipeline, or a partial bake.
