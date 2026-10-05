@@ -16,7 +16,6 @@ stateless ``/segment`` calls across replicas. Default is
 from __future__ import annotations
 
 import base64
-import io
 import itertools
 import os
 import threading
@@ -56,15 +55,14 @@ _SAM_INPUT_SIZE = 1008
 class SamServerOutage(RuntimeError):
     """The SAM ``/segment`` server was UNREACHABLE for a whole detect call.
 
-    OUTAGE SENTINEL (real-stack pivot, blocker V5-F2). A raised
-    ``SamServerOutage`` means the segment server gave NO valid response at
-    all — a transport fault, a 5xx, or a terminal ``None`` after the client
-    exhausted its replica × retry budget (``_post_segment_avoid_stale_pool``
-    returns ``None``). It is DISTINCT from a valid ``200`` carrying zero
-    detections (a genuinely empty frame), which stays an empty list and is
-    never an outage. The flight-path caller escalates this to the same
-    infra-exclusion the compile/ingest outages use
-    (``run_benchmark._exc_is_sam_infra`` → ``CITYNAV_EPISODE_INFRA_ABORT``),
+    A raised ``SamServerOutage`` means the segment server gave NO valid
+    response at all — a transport fault, a 5xx, or a terminal ``None`` after
+    the client exhausted its replica × retry budget
+    (``_post_segment_avoid_stale_pool`` returns ``None``). It is DISTINCT from
+    a valid ``200`` carrying zero detections (a genuinely empty frame), which
+    stays an empty list and is never an outage. The episode runner escalates
+    this to the same infra-exclusion the compile/ingest outages use
+    (``run_citynav._TRANSIENT_INFRA_TYPES`` → ``CITYNAV_EPISODE_INFRA_ABORT``),
     so the episode RE-QUEUES instead of silently scoring a false SR=0.
     """
 
@@ -244,10 +242,9 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
 # ideal sRGB. A per-camera/environment calibration overrides the well-sampled
 # anchors with the median PERCEIVED car color measured on that imagery — the
 # ideal anchors are far too bright/saturated for dark, low-contrast aerial frames
-# (so "white"/"red" never fire). Select per run via the adapter's
-# ``color_palette`` field (YAML ``sam.color_palette``) /
-# ``set_color_palette`` / the ``SEARCH_COLOR_PALETTE`` env override; add a new
-# entry to calibrate a new camera.
+# (so "white"/"red" never fire). Select per run with the YAML's
+# ``sam.color_palette``, which the client's builder hands to
+# ``set_color_palette``; add a new entry to calibrate a new camera.
 _COLOR_PALETTE_DEFAULT: dict[str, tuple[int, int, int]] = {
     "white": (235, 235, 235), "black": (32, 32, 32), "gray": (128, 128, 128),
     "silver": (190, 192, 198), "red": (170, 40, 40), "blue": (45, 70, 160),
@@ -424,33 +421,6 @@ def _set_color_attr(attrs: dict, rgb, region) -> None:
         # graph folds it into semantic_attributes as {value:count} like every attr;
         # the model reads it back off the surface row.
         attrs["color_conf"] = f"{col[2]:.3f}"
-
-
-# C3b DETERMINISTIC COLOR MIXTURE (distill/SPEC_real_stack_pivot_2026-07-04.md).
-# On the REAL perception path deterministic color is a MIXTURE, never an argmax
-# word: erode the mask 2-3 px (pavement bleed), drop the darkest ~30% of the
-# remaining pixels by luminance (glass/shadow; plus an absolute floor so a
-# glass-only mask cannot pass its own darkness off as paint) and the brightest
-# ~5% (specular), classify the survivors PER-PIXEL against the ACTIVE palette
-# (the existing color vocabulary -- nearest anchor in HSV; palette MODE, never
-# a mean), and emit the top-2..3 components with fractions
-# ("red 0.45 / black 0.30"). confidence = dominant fraction x surviving-mask
-# fraction. The mixture feeds the soft ``color_<word>`` column sort only (the
-# geom_compute matcher scores the cue word against ANY component, weighted by
-# its fraction); it never gates, and the agent's look pixel-read stays the
-# authority on finalists.
-_MIX_ERODE_PX_SMALL = 2
-_MIX_ERODE_PX_LARGE = 3
-_MIX_ERODE_LARGE_AREA_PX = 900  # ~30x30 px mask and up -> the 3 px kernel
-_MIX_DARK_PCTL = 30.0  # drop darkest ~30% of eroded pixels (glass/shadow)
-_MIX_BRIGHT_PCTL = 95.0  # drop brightest ~5% (specular)
-_MIX_DARK_ABS_LUM = 50.0  # absolute glass/shadow luminance floor (0-255 luma)
-_MIX_MAX_COMPONENTS = 3  # emit top-2..3 components
-_MIX_MIN_COMPONENT_FRAC = 0.10  # a <10% component is mask noise, not a reading
-
-
-
-
 
 
 # Per-instance mask split. SAM 3.x emits ONE mask per DETR query with NO
@@ -718,15 +688,9 @@ class SamDetectClient:
 
     concept_provider: ConceptProvider
     model_id: str = "facebook/sam3.1"
-    device: str = "cuda"
     score_threshold: float = 0.3
     min_area_px: int = 16
     max_per_step: int = 64
-    dtype: str = "bfloat16"
-    # Named color calibration for this camera/environment (see _COLOR_PALETTES).
-    # None keeps the env/default palette; the CityNav configs set "citynav".
-    # _build_perception activates it module-globally after construction.
-    color_palette: "str | None" = None
     # Native-resolution SAHI tiling for the dense-small-object (ortho
     # ortho) path. When True, detect() tiles obs.rgb into
     # fixed _SAM_INPUT_SIZE (1008) tiles fed to SAM 1:1 (no resample), remap to
@@ -767,10 +731,8 @@ class SamDetectClient:
     ) -> list[DetectedObject]:
         """Stateless image-mode detection via ``POST /segment``.
 
-        No session_id, no masklet tracking. Use for disjoint frames —
-        the quick-parallel sweep over precomputed anchor cursors is the
-        canonical caller, where the drone teleports between cursors and
-        cross-frame tracking would just produce noise.
+        No session_id, no masklet tracking: cross-frame identity is the
+        world-space tracker's.
         """
         del pose_xy  # obs.ortho_view_corners_xy drives the nadir projection
         if obs.rgb is None:
@@ -1033,8 +995,6 @@ class SamDetectClient:
             pad_top=0,
             pad_left=0,
             orig_HW=(H, W),
-            source_tier="sam3_1_image",
-            frame_index_override=-1,
         )
 
     def _segment_image_via_server(
@@ -1042,14 +1002,8 @@ class SamDetectClient:
         obs: Observation,
         concepts: list[str],
     ) -> list[DetectedObject]:
-        """Stateless image-mode call to ``POST /segment``.
-
-        Wire format mirrors ``/detect``'s detections list (same
-        bbox+mask+label+score schema); the only protocol-level
-        difference is that ``/segment`` carries no session and returns
-        no ``frame_index``. Used by the quick-parallel sweep and any
-        other disjoint-frame caller.
-        """
+        """Stateless image-mode call to ``POST /segment`` for a frame that
+        fits the encoder input."""
         # Detect on obs.rgb -- the single model-input crop (native-resolution on
         # ortho, sensor render elsewhere). Masks invert to this frame's
         # shape and project via normalized ortho coords, so any input size is
@@ -1103,8 +1057,6 @@ class SamDetectClient:
             pad_top=pad_top,
             pad_left=pad_left,
             orig_HW=(orig_h, orig_w),
-            source_tier="sam3_1_image",
-            frame_index_override=-1,
         )
 
     def _decode_payload_to_detections(
@@ -1116,25 +1068,15 @@ class SamDetectClient:
         pad_top: int,
         pad_left: int,
         orig_HW: tuple[int, int],
-        source_tier: str,
-        frame_index_override: int | None,
     ) -> list[DetectedObject]:
-        """Shared decode for /segment and /detect wire payloads.
+        """Shared decode for the direct and the SAHI ``/segment`` payloads.
 
         Inverts the letterbox, projects each mask through obs.depth,
-        and packs the result into a ``DetectedObject``. Image-mode
-        callers pass ``frame_index_override=-1`` and
-        ``source_tier="sam3_1_image"``; other callers pass
-        ``None`` (read from payload) and ``"sam"``.
+        and packs the result into a ``DetectedObject``.
         """
         orig_h, orig_w = orig_HW
         wire_H, wire_W = payload.get(
             "image_shape_hw", [_SAM_INPUT_SIZE, _SAM_INPUT_SIZE]
-        )
-        frame_index = (
-            int(payload.get("frame_index", -1))
-            if frame_index_override is None
-            else int(frame_index_override)
         )
 
         # --- PASS 1: decode every mask once and collect, per class, (a) the
@@ -1206,8 +1148,7 @@ class SamDetectClient:
         # split falsifiable.
         def _pack(region, det_idx, obj_id, score, label, comp_idx, n_comp):
             """Project + color + pack one region into a DetectedObject, or None
-            if it fails depth-projection. Closes over sensor/obs/frame_index/
-            source_tier/self.
+            if it fails depth-projection. Closes over obs/self.
 
             No frame-sized array is built anywhere on this path: the region
             travels from the wire, through the split, into the projection and
@@ -1236,10 +1177,7 @@ class SamDetectClient:
             # re-stamps ``wt_<id>`` by world position, but keep the source id
             # unique so no pre-tracker consumer folds two split instances).
             suffix = f"_c{comp_idx}" if n_comp > 1 else ""
-            if source_tier == "sam3_1_image":
-                track_id = f"sam3_1_img_{det_idx}{suffix}"
-            else:
-                track_id = f"sam3_1_{obj_id}{suffix}"
+            track_id = f"sam3_1_img_{det_idx}{suffix}"
             metadata: dict[str, object] = {
                 "concept": label,
                 "sam3_1_object_id": obj_id,
@@ -1250,7 +1188,7 @@ class SamDetectClient:
                 "world_xy_cloud": projected.world_xy_cloud,
                 "mask_pixel_count": int(projected.n_valid_pixels),
                 "model_id": self.model_id,
-                "frame_index": frame_index,
+                "frame_index": -1,
             }
             if projected.tile_cells is not None and projected.tile_cells.size:
                 metadata["tile_cells"] = projected.tile_cells.astype(
@@ -1271,7 +1209,7 @@ class SamDetectClient:
                 label=label,
                 confidence=score,
                 class_hint=resolve_class_hint(label),
-                source_tier=source_tier,
+                source_tier="sam3_1_image",
                 metadata=metadata,
                 attributes=attrs,
                 mask=region,

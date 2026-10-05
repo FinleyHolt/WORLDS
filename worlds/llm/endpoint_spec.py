@@ -126,7 +126,6 @@ class EndpointSpec:
     tokenizer_name: str
     output_reserve: int
     sam_url: str = ""
-    sam_video_url: str = ""
     # Whether the endpoint reported its own ``max_model_len`` on
     # ``/v1/models``. That is the tell for a dedicated engine we
     # launched: a self-hosted vLLM declares its window, while a hosted
@@ -296,7 +295,6 @@ def _facts_from_endpoint(
 # reachability-checked only.
 _SERVICE_IDENTITY_TOKENS: dict[str, tuple[str, ...]] = {
     "sam": ("sam",),
-    "sam_video": ("sam",),
 }
 
 
@@ -361,7 +359,7 @@ def discover(
     single endpoint (serve-wrapper ``SERVE_DP``), so a comma-list is
     refused loud instead of routed client-side.
 
-    ``service_urls``: ``{"sam"|"sam_video": url}``; empty
+    ``service_urls``: ``{"sam": url}``; empty
     values are skipped, every non-empty one must answer ``/health`` with a
     matching identity (comma-lists of replicas tolerated).
 
@@ -410,7 +408,6 @@ def discover(
         tokenizer_name=tokenizer_name,
         output_reserve=output_reserve,
         sam_url=services.get("sam", ""),
-        sam_video_url=services.get("sam_video", ""),
         server_declared_window=server_declared_window,
     )
     # Checked off the SPEC, never off a second spelling of the arithmetic. This

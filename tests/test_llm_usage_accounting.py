@@ -1,7 +1,6 @@
 """Every LLM response's usage lands under the episode's workdir, and a read
 with clear=True hands the episode its total exactly once."""
 
-import os
 
 from worlds.llm import http as llm_http
 

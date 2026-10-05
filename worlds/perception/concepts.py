@@ -86,11 +86,6 @@ class ReasonerUnionConceptProvider:
             self._concepts,
         )
 
-    @property
-    def frozen(self) -> bool:
-        """Whether the concept list is locked against further updates."""
-        return self._frozen
-
     def concepts_for(
         self, obs: Observation | None = None, instruction_hint: str | None = None
     ) -> list[str]:

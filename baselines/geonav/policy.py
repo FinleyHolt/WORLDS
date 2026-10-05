@@ -12,14 +12,13 @@ describe are kept and marked ``# released:``.
 from __future__ import annotations
 
 import math
-from difflib import SequenceMatcher
 
 import numpy as np
 
 from baselines.geonav import prompts as P
 from baselines.geonav.cognitive_map import CognitiveMap, rgb_entropy
 from baselines.geonav.scene_graph import KnowledgeGraph, QueryEngine, ingest_subgraph, recursive_query
-from baselines.seam import BaselineHarness, BaselineResult, Landmark, landmark_distance, match_landmarks
+from baselines.seam import BaselineHarness, BaselineResult, landmark_distance, match_landmarks
 
 # gsamllavanav/parser.py: --eval_max_timestep 20 (one perceive + one decision each).
 MAX_TIMESTEPS = 20
@@ -200,7 +199,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         graph.add_geo_node(lm)
     engine = QueryEngine(graph)
     cmap = CognitiveMap((bounds.x_min, bounds.y_min, bounds.x_max, bounds.y_max), h.ground_z_m,
-                        matched, target_name, surroundings)
+                        matched, target_name)
 
     pose = (float(ep.start_xy[0]), float(ep.start_xy[1]))
     alt = h.start_alt_m  # released: altitude never changes

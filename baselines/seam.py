@@ -613,18 +613,6 @@ def endpoint_base_url() -> str:
     return "http://127.0.0.1:8001/v1"
 
 
-def _centroid(pts: list[tuple[float, float]]) -> tuple[float, float]:
-    try:
-        from shapely.geometry import Polygon
-
-        c = Polygon(pts).centroid
-        if not c.is_empty:
-            return (float(c.x), float(c.y))
-    except Exception:  # noqa: BLE001 -- a degenerate ring falls back to the mean
-        pass
-    return (float(sum(p[0] for p in pts) / len(pts)), float(sum(p[1] for p in pts) / len(pts)))
-
-
 def _jsonable(o: Any) -> Any:
     if isinstance(o, (np.floating, np.integer)):
         return o.item()
