@@ -40,18 +40,17 @@ fatal, because that one is a real infeasibility rather than a serve returning
 an empty string -- an empty summary broke every reasoner holding the
 transcript.
 
-The summarizer call uses the Qwen3.6-35B-A3B sampling defaults the
-rest of the pipeline uses (``temperature=1.0``, ``top_p=0.95``,
-``presence_penalty=1.5``, ``top_k=20``), pins ``min_p`` to ``0.0``, and
-turns thinking off because
-compression is not a reasoning task: with thinking on, the model can spend
-the entire ``max_tokens`` budget inside its reasoning channel and return
-``content=""``. Two families say this two ways and a serve reads only its
-own, so the call carries both -- ``chat_template_kwargs.enable_thinking=False``
-for Qwen's template, ``reasoning_effort="none"`` for Inkling's, whose
-template never reads the former. Both ride flat at the top level of the
-request body, the one shape every serve reads. No determinism is imposed;
-runs vary turn-to-turn the same way the rest of the pipeline does.
+The summarizer call samples from the served model's card envelope at
+``temperature=1.0`` through the one sampling helper the reasoning calls use
+(``worlds.llm.sampling.thinking_sampling_kwargs``), and turns thinking off
+because compression is not a reasoning task: with thinking on, the model can
+spend the entire ``max_tokens`` budget inside its reasoning channel and return
+``content=""``. Two template families say this two ways and a serve reads
+only its own, so the call carries both -- ``reasoning_effort="none"``, the
+rung Inkling's template reads, and ``chat_template_kwargs.enable_thinking=
+False`` for a template that reads that instead. Both ride flat at the top
+level of the request body, the one shape every serve reads. No determinism is
+imposed; runs vary turn-to-turn the same way the rest of the pipeline does.
 
 Below-budget calls return the input list unchanged (identity, same
 ``id()``), preserving byte-identical APC across the N parallel
@@ -94,6 +93,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from worlds.llm.http import _chat_completions_raw
+from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.tokenizer import _tokenizer
 
 log = logging.getLogger(__name__)
@@ -722,25 +722,26 @@ def _call_summarizer(
     summary_max_tokens: int,
     timeout: float,
     transport_subagent_id: str | None,
-    max_model_len: int,
+    max_model_len: int | None,
     safety_margin: int,
     cancel_event: threading.Event | None,
 ) -> str:
     """Issue one chat-completions call to summarize ``middle``.
 
-    Uses the Qwen3.6-35B-A3B "thinking" sampling defaults that the
-    reasoner/critic agents already use; the response is plain text,
+    Samples from the served model's card envelope with reasoning off (see
+    the module docstring); the response is plain text,
     ``<think>...</think>`` blocks are stripped defensively. If
     ``middle`` is so large that the summarizer call would itself exceed
-    ``max_model_len``, oldest middle messages are dropped until it
-    fits; a ``[Truncated N earliest messages]`` line is prepended to
+    the served window (``max_model_len``; ``None`` reads the window
+    endpoint discovery measured), oldest middle messages are dropped until
+    it fits; a ``[Truncated N earliest messages]`` line is prepended to
     the user text so the model knows the excerpt is not exhaustive.
     """
     kept_middle, dropped = _trim_middle_for_summarizer(
         middle,
         model=model,
         summary_max_tokens=summary_max_tokens,
-        max_model_len=max_model_len,
+        max_model_len=max_model_len if max_model_len is not None else _served_window(),
         safety_margin=safety_margin,
     )
     user_text = _render_compact_user(kept_middle)
@@ -760,27 +761,22 @@ def _call_summarizer(
     # <think>...</think> and return ``content=""``, which forces a
     # CompactionInfeasible.
     #
-    # TWO FAMILIES SAY THIS TWO WAYS, and the call carries both because a
-    # serve reads one and ignores the other. Qwen's template reads
-    # ``enable_thinking``; Inkling's never does, and its dial is the
-    # OpenAI ``reasoning_effort`` field, whose ``none`` rung is 0.0.
-    # Measured against Inkling-Small on a 900-turn transcript: as sent
-    # with ``enable_thinking`` alone, one call in three finished on
-    # ``length`` with 7,327 characters of reasoning and an empty content;
-    # with the rung, three of three returned a summary, 0 characters of
-    # reasoning, in 0.5 s against 4 to 10 s.
+    # TWO TEMPLATE FAMILIES SAY THIS TWO WAYS, and the call carries both
+    # because a serve reads one and ignores the other. Inkling's template
+    # never reads ``enable_thinking``; its dial is the OpenAI
+    # ``reasoning_effort`` field, whose ``none`` rung is 0.0. Measured
+    # against Inkling-Small on a 900-turn transcript: as sent with
+    # ``enable_thinking`` alone, one call in three finished on ``length``
+    # with 7,327 characters of reasoning and an empty content; with the
+    # rung, three of three returned a summary, 0 characters of reasoning,
+    # in 0.5 s against 4 to 10 s.
     kwargs: dict[str, Any] = {
         "timeout": timeout,
         "model": model,
         "messages": summarizer_messages,
-        "temperature": 1.0,
-        "top_p": 0.95,
-        "presence_penalty": 1.5,
-        "max_tokens": summary_max_tokens,
-        "top_k": 20,
-        "min_p": 0.0,
+        **thinking_sampling_kwargs(temperature=1.0, reasoning_effort="none"),
         "chat_template_kwargs": {"enable_thinking": False},
-        "reasoning_effort": "none",
+        "max_tokens": summary_max_tokens,
         "transport_kind": "compactor",
     }
     if transport_subagent_id is not None:
@@ -853,31 +849,18 @@ def budget_for(role: str, *, override: int | None = None) -> int:
     return _DEFAULT_BUDGETS[role]
 
 
-# The reference Qwen3.6-35B-A3B deployment runs ``--max-model-len 65536``.
-# The summarizer call is itself a chat
-# completion against that server, so its trim cap must be sized against
-# the *real* window, not a larger nominal one: a summarizer prompt that
-# fits a 131072 budget but exceeds 65536 is rejected with a hard 400 the
-# retry loop cannot clear (the input is identical every attempt), and the
-# reasoner loses its round. One knob, env-overridable so it tracks the
-# server's ``--max-model-len`` if that ever changes.
-_DEPLOYED_MAX_MODEL_LEN = 65536
+def _served_window() -> int:
+    """The window the serve answers in, as endpoint discovery measured it.
 
+    The summary call is itself a chat completion against that serve, so its
+    prompt is trimmed to fit the real window: a prompt past it is refused
+    with a hard 400 the retry loop cannot clear (the input is identical
+    every attempt), and the reasoner loses its round. Raises when no spec is
+    installed, as every reader of the spec does.
+    """
+    from worlds.llm.endpoint_spec import spec
 
-def _resolve_max_model_len(explicit: int | None) -> int:
-    if explicit is not None:
-        return explicit
-    raw = os.environ.get("SEARCH_COMPACT_MAX_MODEL_LEN", "").strip()
-    if raw:
-        try:
-            return int(raw)
-        except ValueError:
-            log.warning(
-                "ignoring non-integer SEARCH_COMPACT_MAX_MODEL_LEN=%r; using %d",
-                raw,
-                _DEPLOYED_MAX_MODEL_LEN,
-            )
-    return _DEPLOYED_MAX_MODEL_LEN
+    return int(spec().max_model_len)
 
 
 def compact_transcript(
@@ -913,6 +896,8 @@ def compact_transcript(
     ``"reasoner.step_tools"``). ``transport_subagent_id`` is plumbed
     into the summarizer's flight log so its calls group per reasoner.
     ``cancel_event`` is the caller's: setting it aborts the summary call.
+    ``max_model_len`` is the served window the summary prompt must fit;
+    ``None`` reads the window endpoint discovery measured.
 
     Raises ``CompactionInfeasible`` if the summary itself does not fit
     or if the middle slice is empty (transcript too small to compact
@@ -921,8 +906,6 @@ def compact_transcript(
     """
     if not _enabled():
         return messages
-
-    max_model_len = _resolve_max_model_len(max_model_len)
 
     # 1. Cheap gate.
     if len(messages) <= _CHEAP_GATE_MSG_COUNT:

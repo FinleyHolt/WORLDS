@@ -47,7 +47,7 @@ from benchmarks import stamp_repo_provenance
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.run_manifest import build_manifest
-from worlds.llm.endpoint_spec import discover_and_install
+from worlds.llm.endpoint_spec import discover_and_install, install_spec
 from benchmarks.citynav.run_benchmark import record
 from benchmarks.citynav.run_benchmark.episode_runner import run_episode
 from worlds.bench.adapter import load_objects, load_split, parse_episode
@@ -135,7 +135,10 @@ def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
 _W: dict = {}
 
 
-def _winit(config_path: str, out_dir_str: str) -> None:
+def _winit(config_path: str, out_dir_str: str, spec) -> None:
+    # The serve the run discovered, so a worker reads the same window and
+    # model card as the manifest records rather than probing on its own.
+    install_spec(spec)
     cfg = _load_config(config_path)
     _W["cfg"] = cfg
     _W["objects"] = load_objects(OBJECTS_JSON)
@@ -357,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         tasks = [(orig_idx, row, total) for orig_idx, row in indexed]
         n_done = 0
         with ctx.Pool(processes=args.workers, initializer=_winit,
-                      initargs=(args.config, str(out_dir))) as pool:
+                      initargs=(args.config, str(out_dir), spec)) as pool:
             for rec in pool.imap_unordered(_wtask, tasks, chunksize=1):
                 n_done += 1
                 if rec is not None:
