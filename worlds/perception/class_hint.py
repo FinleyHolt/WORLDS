@@ -1,7 +1,7 @@
 """Map free-form object labels to the open-vocab class_hint bucket.
 
-Perception adapters that consume open-vocabulary model outputs (SegFormer
-class names, SAM 3.1 concept labels) emit ``DetectedObject`` with a
+Perception adapters that consume open-vocabulary model outputs (SAM 3.1
+concept labels) emit ``DetectedObject`` with a
 coarse ``class_hint`` string. Downstream consumers (the sws graph,
 reasoning engine) group by ``class_hint``. The valid buckets are
 ``pois | buildings | water | roads | parking | natural | landuse``: an
@@ -12,8 +12,7 @@ The mapping itself lives in ``prompts/class_hint_map.json`` and ships as
 package-data, so it can be edited without a code change. The resolver
 normalises the query (lowercase, strip), tries an exact hit first, then
 falls back to ``difflib.get_close_matches`` with a tight cutoff so a
-SegFormer "buildings" vs "building" variant still lands in the right
-bucket.
+"buildings" vs "building" variant still lands in the right bucket.
 """
 
 from __future__ import annotations

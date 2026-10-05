@@ -13,8 +13,8 @@ Per episode:
      the per-leaf MLLM examiner; Phase C runs per-stop reasoner rounds;
      Phase D calls the tour-end judge to commit a target.
   3. ``_synthesize_compliant_trajectory`` replays the immutable tour +
-     committed transit as a discrete 6-action flight under the CityNav
-     ~100-action budget, yielding the submittable trajectory (the drone's
+     committed transit as a discrete 6-action flight under the action
+     budget (``max_steps``), yielding the submittable trajectory (the drone's
      stop pose ``final_pos_xy``, scored as the ``pos_to_goal`` family) and
      the committed predicted goal ``pred_xy`` (``snap.confirmed_target_xy``,
      scored as the ``pred_to_goal`` family) that eval.py scores.
@@ -126,10 +126,10 @@ class RunConfig:
     # Step budget per episode. Under the strict CityNav action space
     # (5m forward / 30deg turn / 2m altitude) an episode needs many
     # discrete steps to walk to several tour stops and descend. The
-    # shipped configs/citynav.yaml supplies 100 (the paper-comparable
-    # budget); this dataclass default mirrors that published value so a
-    # config that omits the key still runs at the shipped budget.
-    max_steps: int = 100
+    # shipped configs/citynav.yaml supplies 200; this dataclass default
+    # mirrors it so a config that omits the key still runs at the shipped
+    # budget.
+    max_steps: int = 200
     altitude_m: float = 50.0
     # SAM 3.1 detect-client knobs, forwarded verbatim to
     # ``SamDetectClient`` (see ``_make_perception``). ``color_palette`` is
@@ -209,7 +209,7 @@ class RunConfig:
     # overrides win. Unset, the loop's own default applies
     # (``SearchLoopConfig.runtime_examiner_max_concurrent``), mirrored here.
     runtime_examiner_max_concurrent: int = 3
-    #: The bake's rows grow with northing (tiles/stanford_v1), so the grid
+    #: The bake's rows grow with northing (tiles/roble_v1), so the grid
     #: compass reads a larger row as north; the image convention otherwise.
     rows_northward: bool = False
     # End-of-tour judge: max ``request_second_pass`` returns
@@ -397,8 +397,8 @@ def _load_config(path: str | None) -> RunConfig:
         raise RuntimeError(
             "a --config YAML is required; sim setup is YAML-authoritative. "
             "Pass --config configs/citynav.yaml (the shipped benchmark "
-            "profile: original-altitude 100-150 m + ~100-action budget over "
-            "the upstream observation, reproduces the paper number)."
+            "profile: the 100-150 m start band and the 200-action budget over "
+            "the upstream view square, the paper's headline arm)."
         )
     candidates = [Path(path)]
     if not candidates[0].is_absolute():
@@ -961,9 +961,8 @@ def _compliant_parallel_sweep(
                     if obs is not None and obs.rgb is not None
                     else None
                 )
-                # Return value (the step's detections) fed the deleted
-                # per-step recorder; only the belief-paint side effects
-                # matter now.
+                # Only the belief-paint side effects matter here; the
+                # step's detections it returns go unread.
                 t0 = time.perf_counter()
                 search_loop.update_perception(
                     step_idx=step_idx,
@@ -1396,7 +1395,7 @@ def _synthesize_compliant_trajectory(
     default -- ``cfg.descend_to_land``
     defaults to ``False`` because the CityNav SR/NE protocol is 2D (xy
     only), so dropping altitude never changes ``pred_xy``'s xy and only
-    burns 22-60 of the 100-action budget. The drone's final ``z`` is
+    burns 22-60 actions of the budget. The drone's final ``z`` is
     whatever the cruise leg left it at; the final pose ``state.pose_xy``
     is the only quantity scored. Set ``descend_to_land: true`` only for
     a benchmark variant that needs the drone to physically descend; do

@@ -26,7 +26,6 @@ import hashlib
 import json
 import logging
 import os
-import random
 import socket
 import threading
 import time
@@ -321,18 +320,6 @@ class _RawResponse:
         self.usage = _RawUsage(d.get("usage", {}) or {})
 
 
-def pick_vllm_endpoint(base_url: str) -> str:
-    """Resolve a possibly comma-separated base URL to ONE endpoint.
-
-    A comma-list spreads the call stream across replicas; ``random.choice`` is
-    fork-safe (no shared counter). A single URL is returned unchanged.
-    """
-    if "," not in base_url:
-        return base_url
-    urls = [u.strip() for u in base_url.split(",") if u.strip()]
-    return random.choice(urls) if urls else base_url
-
-
 
 #: The per-call read timeout a reasoning call waits for its answer.
 REASONER_TIMEOUT_DEFAULT_S = 240.0
@@ -439,7 +426,9 @@ def _chat_completions_raw(
     cancel_event: threading.Event | None = kwargs.pop("cancel_event", None)
     body = {k: v for k, v in kwargs.items() if v is not None}
 
-    url = pick_vllm_endpoint(base_url).rstrip("/") + "/chat/completions"
+    # One endpoint: discovery refuses a comma-list, and the serve balances
+    # its own replicas behind it.
+    url = base_url.rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"

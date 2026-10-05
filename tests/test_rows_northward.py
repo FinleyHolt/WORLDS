@@ -1,7 +1,7 @@
 """The grid compass follows the bake's row direction.
 
 The image convention reads a larger row as south; a bake whose rows grow
-with northing (``tiles/stanford_v1``) sets ``SEARCH_ROWS_NORTHWARD=1`` and
+with northing (``tiles/roble_v1``) sets ``SEARCH_ROWS_NORTHWARD=1`` and
 reads it as north. Vacuity floor: the two readings disagree on the same
 pair, and the Stanford pair is the one the map settles (Cagan Stadium is
 north of Sunken Diamond).
@@ -15,7 +15,7 @@ import pytest
 from worlds.search.llm import tools
 from worlds.sws import spatial
 
-DIAMOND_RC = (208.0, 416.7)  # leisure_156 in tiles/stanford_v1
+DIAMOND_RC = (208.0, 416.7)  # leisure_156 in tiles/roble_v1
 CAGAN_RC = (284.4, 446.8)  # leisure_150
 
 

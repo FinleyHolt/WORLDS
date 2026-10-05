@@ -18,11 +18,10 @@ open and answers three questions from the executor that owns the vehicle:
 Every call reuses the engine the bench runs (:mod:`worlds.search`) and the
 same phase order as the bench's sweep, one stop at a time, so a flight and
 a bench episode differ in the vehicle and in nothing the method does. The
-differences that are deliberate: the Examiner reads the marked frame of the
-stop it verifies (the sweep's batch order leaves it text-only past two
-stops), the segmenter's concept union grows with each compile instead of
-freezing after the first, and a revised instruction replaces the tour from
-the vehicle's pose instead of being flown pre-takeoff.
+differences that are deliberate: the segmenter's concept union grows with
+each compile instead of freezing after the first, and a revised instruction
+replaces the tour from the vehicle's pose instead of being flown
+pre-takeoff.
 
 Rows land through :mod:`benchmarks.citynav.run_benchmark.record` and one
 ``run_manifest.json`` per out root, so ``run_report`` reads a flight as it

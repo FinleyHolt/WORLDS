@@ -1,11 +1,9 @@
 """Viewpoint picker subpackage.
 
-Module-per-sensor split: each observation backend has one picker.
-``pick_viewpoint`` dispatches by ``ViewpointRequest.backend``.
-
-Primitives shared across pickers (voxel grid + raycast, CityRefer prior
-overlay) live alongside the pickers because they exist to serve picker
-scoring + the picker's MLLM-diagnostic overlay.
+Module-per-sensor split: each observation backend has one picker, and the
+orthographic one is the backend this tree ships. ``pick_viewpoint``
+dispatches by ``ViewpointRequest.backend``; ``planner`` solves the
+collective tour over the pickers' candidate poses.
 """
 
 from __future__ import annotations

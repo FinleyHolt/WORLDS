@@ -26,7 +26,7 @@ class StubHarness:
         self.out_root = workdir
         self.split = "stanford_paper"
         self.spec = SimpleNamespace(model_id="stub")
-        self.catalog = [{"episode_id": "m::1#0", "instruction": "go", "map": "stanford_block_0",
+        self.catalog = [{"episode_id": "m::1#0", "instruction": "go", "map": "roble_block_0",
                          "start_xy": [0.0, 0.0], "target_xy": [1.0, 1.0], "followups": ["later"]}]
         self.mission = None
         self.on_transcript = None
@@ -58,7 +58,7 @@ def test_every_command_answers_in_order(tmp_path):
     Image.fromarray(np.zeros((6, 8, 3), np.uint8)).save(frame)
     lines = [
         {"cmd": "catalog"},
-        {"cmd": "start", "instruction": "go", "map": "stanford_block_0", "start_xy": [0, 0], "episode_id": "m::1#0"},
+        {"cmd": "start", "instruction": "go", "map": "roble_block_0", "start_xy": [0, 0], "episode_id": "m::1#0"},
         {"cmd": "tasking", "text": "go", "pose": {"x": 1, "y": 2, "z": 86, "heading_deg": 5}},
         {"cmd": "tasking", "text": "revised", "pose": {"x": 1, "y": 2}},
         {"cmd": "at_stop", "stop_id": "stop_001", "pose": {"x": 30, "y": 40, "z": 86, "heading_deg": 0}, "frame": str(frame),

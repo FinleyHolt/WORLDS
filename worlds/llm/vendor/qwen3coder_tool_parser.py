@@ -15,9 +15,8 @@
 # list of OpenAI-format ``tools`` dicts and get back a list of
 # ``{"name": ..., "arguments": "<json>"}`` dicts.
 #
-# This module exists because installing the full ``vllm`` Python package
-# upgrades torch / transformers and would regress the perception stack;
-# vendoring the parser keeps the environment slim.
+# This module exists so the benchmark process needs no ``vllm`` package
+# (and the torch / transformers pins it brings) to re-parse a reply.
 
 """Non-streaming Qwen3-Coder tool-call parser (vendored from vLLM).
 

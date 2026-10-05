@@ -1,7 +1,7 @@
 # Per-block ground level (meters) + world bounds — the single source for both
 # the nadir ortho view-square sizing (``side = 2*(altitude - GROUND_LEVEL[map])``,
-# ``observation.crop_ortho_observation``) and the FPV above-ground-level used by
-# the voxel-LOD / splat-point-size selectors. The CityNav block values are the
+# ``observation.crop_ortho_observation``) and the flight harness's
+# above-ground-level. The CityNav block values are the
 # lowest-point-percentile ground extraction from each SensatUrban PLY, from
 # water-cookie/citynav ``gsamllavanav/mapdata.py`` (MIT, Copyright (c) 2024);
 # the local (fieldsite) blocks below are additive.
@@ -109,11 +109,9 @@ MAP_BOUNDS = {
 # build's cache/ground_level.json.
 # --------------------------------------------------------------------------
 _LOCAL_GROUND_LEVEL: dict[str, float] = {
-    "stanford_block_0": 16.740608,
     "roble_block_0": 34.849851,
 }
 _LOCAL_MAP_BOUNDS: dict[str, Bounds] = {
-    "stanford_block_0": Bounds(0.0, 0.0, 1561.6342, 1167.6591),
     "roble_block_0": Bounds(0.0, 0.0, 1567.3106, 1167.4155),
 }
 

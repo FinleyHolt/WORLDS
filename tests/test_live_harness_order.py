@@ -97,7 +97,7 @@ def _harness(tmp_path, monkeypatch, decisions):
     h.on_transcript = None
     state = EpisodeState(pose_xy=(0.0, 0.0), altitude_m=86.0, graph=graph)
     h.mission = _Mission(
-        mission_id="m::1#0", map_name="stanford_block_0", instruction="go", workdir=tmp_path,
+        mission_id="m::1#0", map_name="roble_block_0", instruction="go", workdir=tmp_path,
         target_xy=(31.0, 41.0), assets=SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
                                                        cell_size_m=2.0, grid_shape=(50, 50)),
         graph=graph, state=state, perception=SimpleNamespace(detect=lambda obs, xy, instruction_hint=None: []),

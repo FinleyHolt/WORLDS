@@ -11,7 +11,6 @@ serve was measured at.
 
 from __future__ import annotations
 
-import pytest
 
 from worlds.search.llm import compactor as C
 

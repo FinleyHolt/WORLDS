@@ -21,7 +21,7 @@ def row_sign() -> float:
     """Which way the grid's rows run, as the sign a row difference takes
     before it becomes a bearing. The compass here reads a larger row as
     further south, the image convention. ``SEARCH_ROWS_NORTHWARD=1`` says
-    this bake's rows grow with northing instead (``tiles/stanford_v1``,
+    this bake's rows grow with northing instead (``tiles/roble_v1``,
     whose rows follow the georef's y), so north is a smaller row
     difference negated. The CityNav bakes' rows grow with y as well and
     their georef puts y on northing; they keep the image reading until

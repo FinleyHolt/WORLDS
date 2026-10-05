@@ -17,7 +17,8 @@ The on-disk layout the runtime reads:
               the per-turn synthesized waypoint plan (schema owned by
               ``tour_synth.write_tour_json``)
 
-Both are read back by ``worlds.bench.feature_tour``. Live agents
+``tour.json`` is read back by ``worlds.bench.feature_tour`` and both by
+``SearchLoop.restore_from_workdir``. Live agents
 (``Reasoner``, ``ConceptUnionBuilder``, the Examiner bundle) are never
 serialized.
 """
