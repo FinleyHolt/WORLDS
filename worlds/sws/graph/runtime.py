@@ -502,8 +502,6 @@ def _apply_edge_columns(graph: ObjectGraph, cache: MaskCache, columns: dict) -> 
     Hot path at K=5000+ ingest: convert numpy columns to Python lists
     once so the per-row inner loop reads native ints/floats (~3x
     faster than per-iter ``int(col[i])`` numpy-scalar coercion).
-    Output is byte-identical to the per-row ``spatial_edge_from_column_row``
-    path; this is purely an interpreter-overhead fix.
     """
     n = int(columns["src"].size)
     if n == 0:

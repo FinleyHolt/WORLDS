@@ -1,14 +1,11 @@
-"""The sparse edge path must emit the same edges as the dense one.
+"""The sparse edge path must emit the same edges as a dense one.
 
-``sparse_edges_for_rows`` replaces the dense ``(N, H*W)`` mask matmul in
-``edges_for_new_rows`` with a bucketed cell-list intersection. Storage
-drops from O(area squared) to O(occupied cells) and per-insert cost stops
+``sparse_edges_for_rows`` scores footprints with a bucketed cell-list
+intersection instead of a dense ``(N, H*W)`` mask matmul. Storage drops
+from O(area squared) to O(occupied cells) and per-insert cost stops
 growing with the size of the mapped area, but the emitted edge set has to
-be unchanged: same relations, same cardinals, same overlap fractions.
-
-The cell-index checks below run anywhere. The dense comparison needs
-CuPy, which ``edge_ops`` requires for its GPU kernels, so it skips on a
-CPU-only host.
+be the dense product's: same relations, same cardinals, same overlap
+fractions.
 """
 
 from __future__ import annotations
@@ -16,7 +13,6 @@ from __future__ import annotations
 import math
 
 import numpy as np
-import pytest
 from scipy.ndimage import binary_dilation
 
 from worlds.sws.graph.cell_index import CellIndex, dilate_cells
@@ -26,15 +22,6 @@ from worlds.sws.graph.mask_cache import (
     mask_from_node,
 )
 from worlds.sws.graph.model import MapObject
-
-try:
-    import cupy  # noqa: F401
-
-    HAVE_CUPY = True
-except Exception:  # noqa: BLE001 (GPU optional)
-    HAVE_CUPY = False
-
-needs_gpu = pytest.mark.skipif(HAVE_CUPY is False, reason="edge_ops requires CuPy")
 
 
 def _random_blobs(rng, n, H, W, hi=8):
@@ -161,24 +148,19 @@ def _canon(d: dict) -> list[tuple]:
     )
 
 
-@needs_gpu
 def test_sparse_matches_dense_edge_columns():
     """Dense and sparse agree on all nine emitted columns.
 
-    The dense oracle walks the tile in batches, the way the runtime
-    upsert drives it, so each unordered pair is scored once. The sparse
+    The dense oracle scores every unordered pair once from the full mask
+    products, larger row first as the sparse walk visits it. The sparse
     side takes a single whole-tile call. Agreement therefore covers both
     the kernel and the pair-visiting rule.
     """
-    from worlds.sws.graph.edge_ops import (
-        concat_edge_columns,
-        edges_for_new_rows,
-        sparse_edges_for_rows,
-    )
+    from worlds.sws.graph.edge_ops import emit_edge_columns, sparse_edges_for_rows
 
     rng = np.random.default_rng(3)
     H, W = 96, 96
-    n, batch = 200, 64
+    n = 200
     cells = _random_blobs(rng, n, H, W, hi=6)
     centroids = np.asarray(
         [
@@ -189,30 +171,29 @@ def test_sparse_matches_dense_edge_columns():
     )
     counts = np.asarray([c.size for c in cells], dtype=np.int64)
 
-    M = np.zeros((n, H * W), dtype=np.uint8)
+    M = np.zeros((n, H * W), dtype=np.int64)
     Md = np.zeros_like(M)
     for i, c in enumerate(cells):
         M[i, c] = 1
         Md[i, dilate_cells(c, H, W)] = 1
 
-    chunks = []
-    for start in range(0, n, batch):
-        end = min(start + batch, n)
-        chunks.append(
-            edges_for_new_rows(
-                existing_M=M[:start],
-                existing_Md=Md[:start],
-                existing_centroids=centroids[:start],
-                existing_cell_counts=counts[:start],
-                new_M=M[start:end],
-                new_Md=Md[start:end],
-                new_centroids=centroids[start:end],
-                new_cell_counts=counts[start:end],
-                base_idx=start,
-                cell_size_m=2.0,
-            )
-        )
-    dense = concat_edge_columns(chunks)
+    overlap = M @ M.T
+    dilated_hit = np.maximum(Md @ M.T, M @ Md.T)
+    lo, hi = np.triu_indices(n, k=1)
+    dr = (centroids[lo, 0] - centroids[hi, 0]).astype(np.float32)
+    dc = (centroids[lo, 1] - centroids[hi, 1]).astype(np.float32)
+    dense = emit_edge_columns(
+        src_idx=hi.astype(np.int32),
+        dst_idx=lo.astype(np.int32),
+        overlap=overlap[hi, lo].astype(np.int32),
+        dilated_hit=dilated_hit[hi, lo].astype(np.int32),
+        ca=counts[hi],
+        cb=counts[lo],
+        dr=dr,
+        dc=dc,
+        cent_dist_m=np.sqrt(dr * dr + dc * dc).astype(np.float32) * np.float32(2.0),
+        emit_reverse=True,
+    )
 
     sparse = sparse_edges_for_rows(
         index=_index_of(cells, H, W),
