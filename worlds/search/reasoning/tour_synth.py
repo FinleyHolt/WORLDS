@@ -13,11 +13,10 @@ Every stop is visited; there is no prize, no skipping, no budget.
 Per-stop pose is picked by ``_pick_observation_pose`` →
 ``perception.viewpoint.pick_viewpoint``: a nadir overhead pose at the
 target centroid, with the altitude-driven view square sized from the
-ground datum, reading no voxel grid and no per-object height prior. The
-request's ``view_intent`` / ``view_face`` / ``view_from_fid`` /
-``sensor`` fields are carried in the contract but have no consumer in
-the picker. The picker's diag lands on each ``TourStop`` as
-``pose_picker_diag`` and persists into ``tour.json``.
+ground datum, reading no voxel grid and no per-object height prior. A
+view request's intent, face and view-from anchor have no consumer there: a
+nadir view has no facade to choose. The picker's diag lands on each
+``TourStop`` as ``pose_picker_diag`` and persists into ``tour.json``.
 
 The runtime executor (the compliant-parallel sweep) visits each stop's
 pose and captures one nadir orthographic frame there; the stop's
@@ -85,59 +84,6 @@ class TourSynthesizerConfig:
 
 ViewIntent = Literal["top_down", "side", "any"]
 ViewFace = Literal["north", "south", "east", "west", "principal", "any"]
-
-
-def rasterise_height_map(runtime_graph: Any, grid_shape: tuple[int, int]) -> np.ndarray:
-    """``(H, W) float32`` height-above-ground stamped from the graph.
-
-    Iterates every ``MapObject`` on ``runtime_graph.nodes``; reads its
-    ``tags["height_m"]`` (or ``tags["height"]``); rasterises that height
-    onto the node's ``cells`` (``(N, 2) int32`` row/col list) via a
-    per-cell ``max`` so taller buildings dominate overlapping
-    footprints. Nodes with no height tag or no cells are skipped.
-
-    Used by the visibility-driven pose resolver to threshold an
-    obstacle grid at a flight altitude. Pure NumPy, no GPU.
-    """
-    H, W = int(grid_shape[0]), int(grid_shape[1])
-    height_map = np.zeros((H, W), dtype=np.float32)
-    nodes = getattr(runtime_graph, "nodes", None)
-    if not isinstance(nodes, dict):
-        return height_map
-    for node in nodes.values():
-        tags = getattr(node, "tags", None)
-        if not isinstance(tags, dict):
-            continue
-        raw = tags.get("height_m")
-        if raw is None:
-            raw = tags.get("height")
-        if raw is None:
-            continue
-        try:
-            h = float(raw)
-        except (TypeError, ValueError):
-            continue
-        if not (h > 0.0):
-            continue
-        cells = getattr(node, "cells", None)
-        if cells is None:
-            continue
-        try:
-            cells_arr = np.asarray(cells, dtype=np.int64).reshape(-1, 2)
-        except (TypeError, ValueError):
-            continue
-        if cells_arr.size == 0:
-            continue
-        rs = cells_arr[:, 0]
-        cs = cells_arr[:, 1]
-        in_bounds = (rs >= 0) & (rs < H) & (cs >= 0) & (cs < W)
-        if not in_bounds.any():
-            continue
-        rs = rs[in_bounds]
-        cs = cs[in_bounds]
-        # np.maximum.at is the right primitive: scattered max-stamp.
-        np.maximum.at(height_map, (rs, cs), np.float32(h))
-    return height_map
 
 
 @dataclass
@@ -300,17 +246,14 @@ def _snap_to_lattice(
 class _ResolverContext:
     """Inputs the per-observation pose resolver needs.
 
-    Bundles ``runtime_graph``, ``bounds``, ``cell_size_m``,
-    optional ``height_map`` and ``sensor_config`` plus the altitude
-    hint and ground datum the viewpoint picker needs so call sites pass
-    one object instead of seven positional arguments.
+    Bundles ``runtime_graph``, ``bounds`` and ``cell_size_m`` (which
+    place a target fid in the world) plus the altitude hint and ground
+    datum the viewpoint picker needs.
     """
 
     runtime_graph: Any
     bounds: tuple[float, float, float, float] | None
     cell_size_m: float | None
-    height_map: np.ndarray | None
-    sensor_config: dict | str | None
     # Altitude hint the picker places every pose at.
     start_altitude_m: float | None = None
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) the
@@ -466,17 +409,7 @@ def _build_viewpoint_request(
             ctx.cell_size_m,
         )
         return None
-    try:
-        from worlds.perception.sensor_spec import resolve_sensor
-        from worlds.perception.viewpoint import ViewpointRequest
-    except Exception:  # noqa: BLE001
-        log.warning(
-            "_build_viewpoint_request: target=%s perception import failed; "
-            "returning None",
-            obs.target_fid,
-            exc_info=True,
-        )
-        return None
+    from worlds.perception.viewpoint import ViewpointRequest
 
     features = _runtime_graph_to_prior_features(ctx.runtime_graph)
     if not features:
@@ -498,9 +431,8 @@ def _build_viewpoint_request(
         )
         return None
 
-    sensor = resolve_sensor(ctx.sensor_config) if ctx.sensor_config else None
-    # The orthographic picker's knobs: the view-square margin and the
-    # ground datum that sizes the square.
+    # The picker's knobs: the view-square margin and the ground datum that
+    # sizes the square.
     picker_knobs: dict[str, Any] = {
         "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
         # Per-block upstream ground datum for the view-square sizing;
@@ -519,14 +451,6 @@ def _build_viewpoint_request(
     return ViewpointRequest(
         target_fid=obs.target_fid,
         target_xy=target_xy,
-        features=features,
-        bounds=ctx.bounds,
-        cell_size_m=float(ctx.cell_size_m),
-        height_map=ctx.height_map,
-        view_intent=str(obs.view_intent),
-        view_face=str(obs.view_face),
-        view_from_fid=obs.view_from_fid,
-        sensor=sensor,
         altitude_hint_m=altitude_hint_m,
         picker_knobs=picker_knobs,
     )
@@ -546,26 +470,9 @@ def _pick_observation_pose(
     req = _build_viewpoint_request(obs, ctx, cfg)
     if req is None:
         return None
-    try:
-        from worlds.perception.viewpoint import pick_viewpoint
-    except Exception:  # noqa: BLE001
-        log.warning(
-            "_pick_observation_pose: target=%s perception import failed; "
-            "returning None",
-            obs.target_fid,
-            exc_info=True,
-        )
-        return None
+    from worlds.perception.viewpoint import pick_viewpoint
 
     result = pick_viewpoint(req)
-    if result is None:
-        log.warning(
-            "_pick_observation_pose: target=%s view_from=%s "
-            "pick_viewpoint returned None; dropping observation",
-            obs.target_fid,
-            obs.view_from_fid,
-        )
-        return None
 
     log.info(
         "viewpoint pose target=%s view_from=%s "
@@ -594,27 +501,15 @@ def _resolve_observation_pose(
     """Pick a lattice-snapped drone pose for one observation.
 
     Returns ``None`` when the observation can't be resolved (its
-    ``target_fid`` has no node in the runtime graph and there is no
-    ``target_pose``). The caller drops unresolved observations.
+    ``target_fid`` has no prior node with a centroid in the runtime
+    graph). The caller drops unresolved observations.
     """
-    # The voxel-grid pose picker is the only path. It enforces the
-    # airspace check (drone xy not inside any feature's footprint with
-    # cell_top within ``headroom_m`` of drone altitude), the "drone on
-    # a line from any X-cell to any Y-cell, never over X" geometric
-    # constraint when ``view_from_fid`` is set, the Johnson +
-    # Massios-Fisher + Koopman + composition score with per-task face
-    # weights, and a local-search refinement around the winner.
-    # Returns None when the picker can't find any clear pose (target
-    # absent from the voxel grid, every candidate failed the airspace
-    # check, no rays hit the target). The caller drops the observation
-    # in that case -- matches the pre-existing "unresolvable
-    # observation" contract.
     picked_pose = _pick_observation_pose(obs, ctx, cfg)
     if picked_pose is None:
         log.warning(
-            "_resolve_observation_pose: viewpoint picker returned None "
+            "_resolve_observation_pose: no viewpoint request "
             "for target=%s view_from=%s view_intent=%s view_face=%s "
-            "(see prior _pick_observation_pose warnings); dropping observation",
+            "(see prior _build_viewpoint_request warnings); dropping observation",
             obs.target_fid,
             obs.view_from_fid,
             obs.view_intent,
@@ -744,8 +639,7 @@ def _build_viewpoint_request_for_leaf(
     """Build a ``ViewpointRequest`` from one leaf entry.
 
     Structurally identical to :func:`_build_viewpoint_request` but
-    reads pose constraints from the leaf's ``view_spec`` (band, face,
-    view_from_fid).
+    targets the leaf's owning observation (else its referent).
     """
     target_fid = _entry_examiner_target_fid(entry)
     if not target_fid:
@@ -759,16 +653,7 @@ def _build_viewpoint_request_for_leaf(
             ctx.cell_size_m,
         )
         return None
-    try:
-        from worlds.perception.sensor_spec import resolve_sensor
-        from worlds.perception.viewpoint import ViewpointRequest
-    except Exception:  # noqa: BLE001
-        log.warning(
-            "_build_viewpoint_request_for_leaf: leaf=%s perception import failed",
-            entry.get("leaf_id"),
-            exc_info=True,
-        )
-        return None
+    from worlds.perception.viewpoint import ViewpointRequest
 
     features = _runtime_graph_to_prior_features(ctx.runtime_graph)
     if not features:
@@ -792,13 +677,6 @@ def _build_viewpoint_request_for_leaf(
         )
         return None
 
-    spec = entry.get("view_spec") or {}
-    view_intent = str(spec.get("band", "any"))
-    view_face = str(spec.get("face", "any"))
-    from_fid = str(spec.get("view_from_fid", "") or "").strip()
-    view_from_fid = from_fid if from_fid else None
-
-    sensor = resolve_sensor(ctx.sensor_config) if ctx.sensor_config else None
     picker_knobs: dict[str, Any] = {
         "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
         "ortho_ground_z_m": (
@@ -815,14 +693,6 @@ def _build_viewpoint_request_for_leaf(
     return ViewpointRequest(
         target_fid=target_fid,
         target_xy=target_xy,
-        features=features,
-        bounds=ctx.bounds,
-        cell_size_m=float(ctx.cell_size_m),
-        height_map=ctx.height_map,
-        view_intent=view_intent,
-        view_face=view_face,
-        view_from_fid=view_from_fid,
-        sensor=sensor,
         altitude_hint_m=altitude_hint_m,
         picker_knobs=picker_knobs,
     )
@@ -1079,37 +949,12 @@ def _per_leaf_fallback_stops(
     collective planner could not cover, and for every leaf when the
     planner cannot be imported.
     """
+    from worlds.perception.viewpoint import pick_viewpoint
+
     stops: list[TourStop] = []
-    try:
-        from worlds.perception.viewpoint import pick_viewpoint
-    except Exception:  # noqa: BLE001
-        log.warning(
-            "_per_leaf_fallback_stops: perception import failed; "
-            "dropping %d leaves",
-            len(eligible),
-            exc_info=True,
-        )
-        return stops
     for bundle in eligible:
         entry = bundle["entry"]
-        req = bundle["vp_req"]
-        try:
-            result = pick_viewpoint(req)
-        except Exception:  # noqa: BLE001
-            log.warning(
-                "_per_leaf_fallback_stops: leaf=%s pick raised",
-                entry.get("leaf_id"),
-                exc_info=True,
-            )
-            continue
-        if result is None:
-            log.warning(
-                "_per_leaf_fallback_stops: leaf=%s referent=%s "
-                "pick_viewpoint returned None; dropping leaf",
-                entry.get("leaf_id"),
-                entry.get("referent_fid"),
-            )
-            continue
+        result = pick_viewpoint(bundle["vp_req"])
         snapped_pose = _snap_to_lattice(
             (
                 float(result.pose_xy[0]),
@@ -1337,47 +1182,6 @@ def shortest_hamiltonian_path(
     return [stops[idx - 1] for idx in order]
 
 
-def _validate_cell_size(
-    cfg_cell_size_m: float,
-    bounds: tuple[float, float, float, float],
-    height_map: np.ndarray | None,
-    *,
-    tolerance: float = 1e-3,
-) -> None:
-    """Raise if ``cfg.cell_size_m`` disagrees with the value implied by
-    ``bounds`` and the height map's shape.
-
-    A wrong cell size silently scales every world coordinate, which
-    points the pose resolver at the wrong cell on the grid. Catching
-    the mismatch at the synthesizer entry forces the caller to thread
-    the tile's actual cell size through (instead of relying on the
-    config dataclass default). Skips the check when ``height_map`` is
-    not supplied (offline callers that don't have a raster).
-    """
-    if height_map is None:
-        return
-    if cfg_cell_size_m <= 0.0:
-        raise ValueError(
-            f"TourSynthesizerConfig.cell_size_m must be positive, got "
-            f"{cfg_cell_size_m!r}"
-        )
-    H, W = int(height_map.shape[0]), int(height_map.shape[1])
-    x_min, y_min, x_max, y_max = (float(v) for v in bounds)
-    implied_x = (x_max - x_min) / max(W, 1)
-    implied_y = (y_max - y_min) / max(H, 1)
-    if (
-        abs(implied_x - float(cfg_cell_size_m)) > tolerance
-        or abs(implied_y - float(cfg_cell_size_m)) > tolerance
-    ):
-        raise ValueError(
-            "TourSynthesizerConfig.cell_size_m disagrees with the tile "
-            f"geometry: cfg={cfg_cell_size_m:.4f} m vs bounds-implied "
-            f"x={implied_x:.4f} y={implied_y:.4f} (bounds={bounds!r}, "
-            f"height_map.shape={height_map.shape!r}). Thread the meta "
-            f"cell_size_m through the synthesizer caller."
-        )
-
-
 # ---------------------------------------------------------------------------
 # Top-level entry: synthesize_tour
 # ---------------------------------------------------------------------------
@@ -1393,10 +1197,6 @@ def synthesize_tour(
     intel_text: str = "",
     utility_text: str = "",
     turn: int = 0,
-    # ``height_map`` + ``sensor_config`` drive the voxel-grid pose
-    # picker, the gimbal-anchor attach, and the cell-size validation.
-    height_map: np.ndarray | None = None,
-    sensor_config: dict | str | None = None,
     start_altitude_m: float | None = None,
     ortho_ground_z_m: float | None = None,
 ) -> list[TourStop]:
@@ -1418,13 +1218,10 @@ def synthesize_tour(
     observation.
     """
     del operator_text, intel_text, utility_text, turn
-    _validate_cell_size(cell_size_m, bounds, height_map)
     ctx = _ResolverContext(
         runtime_graph=runtime_graph,
         bounds=bounds,
         cell_size_m=cell_size_m,
-        height_map=height_map,
-        sensor_config=sensor_config,
         start_altitude_m=start_altitude_m,
         ortho_ground_z_m=ortho_ground_z_m,
     )
@@ -1502,8 +1299,6 @@ def reasoner_plan_to_dict(
     bounds: tuple[float, float, float, float] | None = None,
     cell_size_m: float | None = None,
     cfg: TourSynthesizerConfig | None = None,
-    height_map: np.ndarray | None = None,
-    sensor_config: dict | str | None = None,
 ) -> dict:
     """Serialise a ReasonerPlan (observations + resolved poses).
 
@@ -1529,8 +1324,6 @@ def reasoner_plan_to_dict(
             runtime_graph=runtime_graph,
             bounds=bounds,
             cell_size_m=cell_size_m,
-            height_map=height_map,
-            sensor_config=sensor_config,
         )
     observations_out: list[dict] = []
     for obs in plan.observations:

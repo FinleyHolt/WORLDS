@@ -1368,7 +1368,6 @@ class WorldsCompiler:
             from worlds.search.reasoning.tour_synth import (
                 TourSynthesizerConfig,
                 reasoner_plan_to_dict,
-                rasterise_height_map,
                 synthesize_tour,
             )
 
@@ -1444,22 +1443,6 @@ class WorldsCompiler:
                 if isinstance(plan_from_stage1, dict):
                     vh["plan"] = plan_from_stage1
 
-            # Rasterise a per-tile height map from the runtime graph so
-            # the resolver can occlusion-check viewpoints against the
-            # candidate's neighbours. Build is O(sum of node cell
-            # counts); typical block ~1 ms.
-            try:
-                height_map_for_resolver = rasterise_height_map(
-                    inp.graph, (grid_h, grid_w)
-                )
-            except Exception:
-                log.debug(
-                    "rasterise_height_map failed; visibility resolver "
-                    "will fall back to fixed-standoff geometry",
-                    exc_info=True,
-                )
-                height_map_for_resolver = None
-
             # Each alive reasoner's structured tour_plan_observations
             # (submit_tour_plan output); the broken filter admits no
             # reasoner without them.
@@ -1488,8 +1471,6 @@ class WorldsCompiler:
                 intel_text=instruction,
                 utility_text="",
                 turn=int(workdir.turn_id),
-                height_map=height_map_for_resolver,
-                sensor_config=sensor,
                 start_altitude_m=getattr(inp, "start_altitude_m", None),
                 ortho_ground_z_m=getattr(inp, "ortho_ground_z_m", None),
             )
@@ -1503,8 +1484,6 @@ class WorldsCompiler:
                     bounds=tile_bounds,
                     cell_size_m=float(cell_size_m),
                     cfg=tour_cfg,
-                    height_map=height_map_for_resolver,
-                    sensor_config=sensor,
                 )
                 for i, plan in enumerate(plans)
             ]
