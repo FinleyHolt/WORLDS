@@ -73,7 +73,7 @@ def test_each_stop_logs_its_phases_and_the_sweep_returns_the_sums(
     episode = types.SimpleNamespace(map_name="birmingham_block_0", description="x")
     caplog.set_level(logging.INFO, logger=rc.log.name)
 
-    phase_s = rc._compliant_parallel_sweep(
+    phase_s, _late = rc._compliant_parallel_sweep(
         cfg=cfg, state=state, assets=assets, episode=episode, tile_frame=None,
         perception=_Sensor(), search_loop=_Loop(), feature_tour=tour,
     )

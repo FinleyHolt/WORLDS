@@ -790,7 +790,8 @@ def _compliant_parallel_sweep(
     ``_synthesize_compliant_trajectory`` afterward to replay the
     determined immutable tour + committed descent as a deterministic
     discrete 6-action flight. Returns the per-episode phase sums
-    (``_STOP_PHASES`` -> seconds).
+    (``_STOP_PHASES`` -> seconds) and the count of stop results discarded
+    because they were in flight when a stop round's deadline fired.
     """
     import concurrent.futures as _cf
 
@@ -836,6 +837,7 @@ def _compliant_parallel_sweep(
     viewpoints_consumed = 0
     frame_counter = 0
     round_idx = 0
+    late_results = 0
     while True:
         round_t0 = time.perf_counter()
         current_total = len(feature_tour.viewpoints)
@@ -1070,6 +1072,10 @@ def _compliant_parallel_sweep(
         # so every reasoner sees the SAME completion sequence
         # (cross-reasoner coherent). Each per-rid Reasoner chain stays
         # strictly sequential (its persistent-transcript invariant).
+        # THE DEADLINE closes the round: a running thread cannot be
+        # cancelled, so the finalize and the Judge read what had landed when
+        # it fired, and a prep or round still in flight then is discarded
+        # when it lands and counted in ``late_results``.
         phase_bc_t0 = time.perf_counter()
         if not hasattr(search_loop, "advance_at_stop_prep"):
             log.info("greedy C skipped: engine lacks advance_at_stop_prep")
@@ -1084,9 +1090,11 @@ def _compliant_parallel_sweep(
             ready: list[Any] = []  # StopPrep, completion order
             produced_cursors: list[int] = []
             results: dict[tuple[str, int], tuple[Any, str | None]] = {}
-            results_lock = _threading.Lock()
+            # Guards ``ready``, ``results``, ``in_flight`` and the closure.
             cv = _threading.Condition()
             producer_done = [False]
+            closed = [False]
+            in_flight: set[tuple[str, int]] = set()
 
             remaining: dict[int, int] = {}
             for _f in captured:
@@ -1095,6 +1103,11 @@ def _compliant_parallel_sweep(
 
             def _produce_stop(c: int) -> None:
                 vp_l = feature_tour.viewpoints[c]
+                key = (str(vp_l.fid), -1)
+                with cv:
+                    if closed[0]:
+                        return
+                    in_flight.add(key)
                 t0 = time.perf_counter()
                 try:
                     prep = search_loop.advance_at_stop_prep(
@@ -1111,6 +1124,8 @@ def _compliant_parallel_sweep(
                     log.exception(
                         "greedy prep raised at stop %d (%s); skipping", c, vp_l.fid
                     )
+                    with cv:
+                        in_flight.discard(key)
                     return
                 finally:
                     _spent(c, "examine", t0)
@@ -1122,6 +1137,9 @@ def _compliant_parallel_sweep(
                         ),
                     )
                 with cv:
+                    in_flight.discard(key)
+                    if closed[0]:
+                        return
                     ready.append(prep)
                     produced_cursors.append(c)
                     cv.notify_all()
@@ -1155,9 +1173,10 @@ def _compliant_parallel_sweep(
                     with cv:
                         while i >= len(ready) and not producer_done[0]:
                             cv.wait()
-                        if i >= len(ready) and producer_done[0]:
+                        if closed[0] or (i >= len(ready) and producer_done[0]):
                             return
                         prep = ready[i]
+                        in_flight.add((prep.stop_id, rid))
                     try:
                         reply, packet = search_loop.advance_at_stop_reasoner_for_rid(
                             rid=rid, prep_record=prep
@@ -1169,8 +1188,11 @@ def _compliant_parallel_sweep(
                             prep.stop_id,
                         )
                         reply, packet = None, None
-                    if not (reply is None and packet is None):
-                        with results_lock:
+                    with cv:
+                        in_flight.discard((prep.stop_id, rid))
+                        if closed[0]:
+                            return
+                        if not (reply is None and packet is None):
                             results[(prep.stop_id, rid)] = (reply, packet)
                     i += 1
 
@@ -1191,21 +1213,29 @@ def _compliant_parallel_sweep(
                         fut.result()
                     except Exception:  # noqa: BLE001
                         log.exception("greedy C worker raised; non-fatal")
+                # Close the round and read what landed. Waking any consumer
+                # parked on cv lets it observe the closure and exit rather
+                # than block forever.
+                with cv:
+                    closed[0] = True
+                    producer_done[0] = True
+                    cv.notify_all()
+                    landed_stops = list(ready)
+                    landed_results = dict(results)
+                    round_late = len(in_flight)
+                late_results += round_late
                 if not_done:
                     log.warning(
                         "greedy B+C: %d workers did not finish within %.0fs; "
-                        "proceeding with %d produced stops",
+                        "proceeding with %d produced stops, discarding %d "
+                        "result(s) in flight",
                         len(not_done),
                         float(cfg.stop_round_deadline_s),
-                        len(ready),
+                        len(landed_stops),
+                        round_late,
                     )
                     for fut in not_done:
                         fut.cancel()
-                    # Wake any consumer parked on cv so it observes the
-                    # cancel and exits rather than blocking forever.
-                    with cv:
-                        producer_done[0] = True
-                        cv.notify_all()
             finally:
                 ex_bc.shutdown(wait=False, cancel_futures=True)
 
@@ -1215,7 +1245,7 @@ def _compliant_parallel_sweep(
                 "%d frames in %.1fs (hyp_concurrent=%d, "
                 "frames_with_detections=%d/%d, feed_order=%s)",
                 round_idx,
-                len(ready),
+                len(landed_stops),
                 len(alive_rids),
                 len(captured),
                 time.perf_counter() - phase_bc_t0,
@@ -1234,12 +1264,12 @@ def _compliant_parallel_sweep(
 
             # End-of-tour finalize: once per produced stop, in completion
             # order. Folds per-rid replies + bumps stop_round_seq.
-            for prep in ready:
+            for prep in landed_stops:
                 sid = prep.stop_id
                 replies_by_rid: dict[int, Any] = {}
                 packets_by_rid: dict[int, str] = {}
                 for rid in alive_rids:
-                    cell = results.get((sid, rid))
+                    cell = landed_results.get((sid, rid))
                     if cell is None:
                         continue
                     reply, packet = cell
@@ -1360,7 +1390,7 @@ def _compliant_parallel_sweep(
         frame_counter,
         " ".join(f"{k}={v:.2f}" for k, v in phase_s.items()),
     )
-    return phase_s
+    return phase_s, late_results
 
 
 def _synthesize_compliant_trajectory(
@@ -2195,8 +2225,9 @@ def _run_episode(
         and search_loop is not None
     )
     phase_s = dict.fromkeys(_STOP_PHASES, 0.0)
+    late_stop_results = 0
     if _compliant_parallel_active:
-        phase_s = _compliant_parallel_sweep(
+        phase_s, late_stop_results = _compliant_parallel_sweep(
             cfg=cfg,
             state=state,
             assets=assets,
@@ -2277,7 +2308,7 @@ def _run_episode(
 
     compile_s = time.monotonic() - t_start
 
-    return _finish_episode(
+    rec = _finish_episode(
         cfg=cfg,
         episode=episode,
         state=state,
@@ -2285,6 +2316,10 @@ def _run_episode(
         phase_s=phase_s,
         compile_s=compile_s,
     )
+    # Stop results the round deadline discarded: the evidence the Judge
+    # never read, counted so a deadline-bound run is visible on its rows.
+    rec["metrics"]["late_stop_results"] = late_stop_results
+    return rec
 
 
 
