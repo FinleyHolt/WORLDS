@@ -629,16 +629,9 @@ def _bound_blocks_for_budget(
     tokenizer cannot load (offline run), this is identity passthrough
     and the 400->fallback path still protects correctness.
     """
-    from worlds.search.llm.compactor import (
-        _estimate_input_tokens,
-        _resolve_max_model_len,
-    )
+    from worlds.search.llm.compactor import _estimate_input_tokens, _served_window
 
-    cap = (
-        _resolve_max_model_len(None)
-        - _JUDGE_OUTPUT_RESERVE
-        - _JUDGE_PROMPT_MARGIN
-    )
+    cap = _served_window() - _JUDGE_OUTPUT_RESERVE - _JUDGE_PROMPT_MARGIN
 
     def _tokens(b: JudgeBlocks) -> int | None:
         messages = [
