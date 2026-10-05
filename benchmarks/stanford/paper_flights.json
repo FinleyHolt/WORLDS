@@ -3,42 +3,6 @@
     "area": "roble",
     "block": "0",
     "descriptions": [
-      "Head out to Suites Field and look for activity around it."
-    ],
-    "ann_ids": [
-      1
-    ],
-    "object_ids": [
-      -1
-    ],
-    "target_positions": [
-      [
-        877.3,
-        598.9,
-        2.0
-      ]
-    ],
-    "marker_positions": [],
-    "trajectory": [
-      [
-        786.2,
-        792.3,
-        86.0
-      ],
-      [
-        877.3,
-        598.9,
-        2.0
-      ]
-    ],
-    "flight": 1,
-    "capability": "revised instruction mid-transit",
-    "target_name": "Roble Field"
-  },
-  {
-    "area": "roble",
-    "block": "0",
-    "descriptions": [
       "Fly to the long parking lot just west of Norcliffe."
     ],
     "ann_ids": [

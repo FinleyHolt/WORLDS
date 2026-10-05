@@ -6,8 +6,8 @@ aircraft, including a revision that lands mid-leg: the vehicle is
 interrupted where it is, the harness recompiles from that pose, and the
 next leg is the new tour's first stop.
 
-    python -m benchmarks.flight.twin --set stanford_paper            # the four flights, back to back
-    python -m benchmarks.flight.twin --mission stanford_paper:1      # flight 1 alone (0-based row)
+    python -m benchmarks.flight.twin --set stanford_paper            # the three flights, back to back
+    python -m benchmarks.flight.twin --mission stanford_paper:0      # one row alone (0-based)
     python -m benchmarks.flight.twin --instruction "..." --map stanford_block_0 --start 1204,395
 
 ``--tasking-at`` is when a mission's follow-up is spoken, in seconds of
