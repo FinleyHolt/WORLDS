@@ -99,3 +99,17 @@ def test_an_outage_is_an_infra_attempt_and_lands_no_score(tmp_path, monkeypatch,
     row, failed_infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": exc})
     assert row is None and failed_infra is True
     assert not (tmp_path / _episodes.EPISODES_JSONL).exists()
+
+
+def test_a_request_the_serve_refuses_is_the_methods_failure(tmp_path, monkeypatch):
+    """A 4xx is a request the method built wrong (an oversize prompt, a
+    malformed body): re-sending it fails the same way, so it is scored, not
+    re-queued forever."""
+    refused = httpx.HTTPStatusError(
+        "400 Bad Request", request=httpx.Request("POST", "http://serve.invalid/v1"),
+        response=httpx.Response(400),
+    )
+    row, failed_infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": refused})
+    assert failed_infra is False and row is not None
+    (landed,) = _ledger(tmp_path)
+    assert landed["status"] == "crashed" and landed["error"].startswith("HTTPStatusError")

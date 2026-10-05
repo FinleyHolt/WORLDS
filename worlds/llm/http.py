@@ -463,10 +463,7 @@ def _chat_completions_raw(
                     extensions={"trace": watch.trace} if watch is not None else None,
                 )
             if cancel_event is not None and cancel_event.is_set():
-                # The answer landed as the caller gave up on it: it is spent,
-                # so its usage is booked, and it is never used.
-                if r.status_code < 400:
-                    _account_usage(r.json(), workdir)
+                # The answer landed as the caller gave up on it: never used.
                 _count_unpriced(workdir, "cancelled")
                 raise CallCancelled("cancelled as the answer landed")
             if 500 <= r.status_code < 600 and attempt < max_retries:
