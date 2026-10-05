@@ -1515,12 +1515,23 @@ def _synthesize_compliant_trajectory(
                 break  # no progress from here, or arrived
         return _short_of(target_xy) <= snap_xy_tol_m
 
+    # Where each leg the replay started ended: the stops in tour order, then
+    # the commit leg.
+    leg_end_poses: list[list[float]] = []
+
+    def _leg_end() -> None:
+        leg_end_poses.append(
+            [float(state.pose_xy[0]), float(state.pose_xy[1]), float(state.altitude_m)]
+        )
+
     stops_reached = 0
     for wp, alt in zip(tour_wps, tour_alts):
         if steps >= max_frames:
             break  # a stop the walk never starts is not reached
         if _drive_to(wp, altitude_m=alt):
             stops_reached += 1
+        _leg_end()
+    walk_steps = steps
 
     commit_reached = False
     if descent_xy is not None:
@@ -1536,7 +1547,10 @@ def _synthesize_compliant_trajectory(
         # its goal (gsamllavanav/evaluate.py::move over
         # teacher/algorithm/lookahead.py): the snap stops at the action
         # lattice's nearest point to it.
+        started = steps < max_frames
         commit_reached = _drive_to(descent_xy, altitude_m=commit_alt)
+        if started:
+            _leg_end()
 
     short_m = _short_of(descent_xy) if descent_xy is not None else float("nan")
     if stops_reached < len(tour_wps):
@@ -1587,6 +1601,11 @@ def _synthesize_compliant_trajectory(
                         # commit to fly to.
                         "stops_reached": int(stops_reached),
                         "commit_reached": bool(commit_reached),
+                        # The actions the walk over the stops spent, before
+                        # the commit leg; and ``[x, y, altitude_m]`` where
+                        # each leg the replay started ended.
+                        "walk_steps": int(walk_steps),
+                        "leg_end_poses": leg_end_poses,
                     },
                     indent=2,
                 )

@@ -21,6 +21,7 @@ from worlds.bench.run_citynav import RunConfig, _synthesize_compliant_trajectory
 SIDECAR_KEYS = {
     "episode_id", "tour_fids", "tour_xy", "tour_alts", "descent_xy",
     "n_steps", "pred_xy", "max_steps", "stops_reached", "commit_reached",
+    "walk_steps", "leg_end_poses",
 }
 
 
@@ -108,6 +109,11 @@ def test_a_short_tour_reaches_every_stop_and_the_commit(tmp_path, monkeypatch):
     assert math.dist(state.pose_xy, (0.0, 43.0)) <= tol
     assert steps == traj["n_steps"] <= 100
     assert set(traj) == SIDECAR_KEYS
+    # The walk's share of the budget, and where each leg ended: the stop,
+    # then the commit leg at the scored pose.
+    assert 0 < traj["walk_steps"] < traj["n_steps"]
+    assert len(traj["leg_end_poses"]) == 2
+    assert traj["leg_end_poses"][-1][:2] == traj["pred_xy"]
 
 
 def test_the_final_approach_aims_at_the_commit(tmp_path, monkeypatch):
