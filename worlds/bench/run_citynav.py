@@ -1527,21 +1527,11 @@ def _synthesize_compliant_trajectory(
             if cfg.descend_to_land
             else float(state.altitude_m)
         )
-        # Final-approach overshoot, always. The approach stops anywhere within
-        # one arrival tolerance SHORT of the target, which biases every
-        # achieved position away from the commit and loses the knife edge at
-        # NE just past the radius. Aiming one tolerance PAST the commit centers
-        # the achieved position on it.
-        final_target = descent_xy
-        dx = descent_xy[0] - float(state.pose_xy[0])
-        dy = descent_xy[1] - float(state.pose_xy[1])
-        dist = math.hypot(dx, dy)
-        if dist > snap_xy_tol_m + 0.5:
-            final_target = (
-                descent_xy[0] + snap_xy_tol_m * dx / dist,
-                descent_xy[1] + snap_xy_tol_m * dy / dist,
-            )
-        commit_reached = _drive_to(final_target, altitude_m=commit_alt)
+        # The leg aims at the commit itself, as upstream's executor steers at
+        # its goal (gsamllavanav/evaluate.py::move over
+        # teacher/algorithm/lookahead.py): the snap stops at the action
+        # lattice's nearest point to it.
+        commit_reached = _drive_to(descent_xy, altitude_m=commit_alt)
 
     short_m = _short_of(descent_xy) if descent_xy is not None else float("nan")
     if stops_reached < len(tour_wps):
@@ -1588,8 +1578,8 @@ def _synthesize_compliant_trajectory(
                         # How far the budget carried the flight: the stops the
                         # walk arrived at within ``arrival_tol_m`` (a stop it
                         # never started is not reached), and whether the commit
-                        # leg arrived at its aim point, one tolerance past the
-                        # commit. False with no commit to fly to.
+                        # leg arrived within it of the commit. False with no
+                        # commit to fly to.
                         "stops_reached": int(stops_reached),
                         "commit_reached": bool(commit_reached),
                     },

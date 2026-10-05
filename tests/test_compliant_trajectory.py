@@ -110,18 +110,17 @@ def test_a_short_tour_reaches_every_stop_and_the_commit(tmp_path, monkeypatch):
     assert set(traj) == SIDECAR_KEYS
 
 
-def test_the_final_approach_overshoots_by_one_tolerance(tmp_path, monkeypatch):
-    """The approach stops anywhere within one tolerance SHORT of the target,
-    which biases every arrival away from the commit. Aiming one tolerance PAST
-    it centers the achieved position: the residual must not be systematically
-    on the near side."""
-    tol = FlightModelConfig().arrival_tol_m
-    state, _steps, _traj = _fly(
-        tmp_path, monkeypatch, max_steps=200, stops=[], target_xy=(0.0, 97.0)
+def test_the_final_approach_aims_at_the_commit(tmp_path, monkeypatch):
+    """Upstream's executor steers at the goal itself and stops within reach
+    of it (``gsamllavanav/evaluate.py::move`` over
+    ``teacher/algorithm/lookahead.py``). The snap already stops at the 5 m
+    lattice point nearest the aim, so a commit 96 m north ends at 95 m, 1 m
+    short; aiming one tolerance past it flew on to 100 m, 4 m long."""
+    state, _steps, traj = _fly(
+        tmp_path, monkeypatch, max_steps=200, stops=[], target_xy=(0.0, 96.0)
     )
-    # 97 m is not a whole number of 5 m advances, so a near-side stop is what
-    # the un-overshot approach would produce.
-    assert state.pose_xy[1] > 97.0 - tol
+    assert abs(state.pose_xy[1] - 95.0) < 1e-6
+    assert traj["commit_reached"] is True
 
 
 def test_a_stop_revisited_at_another_altitude_pays_its_altitude_actions(tmp_path, monkeypatch):

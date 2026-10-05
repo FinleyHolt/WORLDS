@@ -42,10 +42,7 @@ class FlightModelConfig:
     """
 
     camera_hz: float = 5.0
-    #: How close to a waypoint counts as arrived. Also the final-approach
-    #: overshoot: the approach stops anywhere within this distance SHORT of
-    #: the target, so aiming one tolerance PAST the commit centers the
-    #: achieved position on it instead of biasing every arrival away.
+    #: How close to a waypoint counts as arrived.
     arrival_tol_m: float = 2.5
 
     def __post_init__(self) -> None:
