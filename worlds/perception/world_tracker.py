@@ -101,12 +101,6 @@ class WorldTracker:
     _next_id: int = field(default=0, init=False)
     _frame: int = field(default=0, init=False)
 
-    def reset(self) -> None:
-        """Drop all tracks (call once per episode)."""
-        self._tracks = []
-        self._next_id = 0
-        self._frame = 0
-
     def update(self, detections: list[DetectedObject]) -> None:
         """Predict → Mahalanobis-assign → KF-update → lifecycle, then
         stamp a stable ``metadata['track_id']`` ('wt_<int>') in place on

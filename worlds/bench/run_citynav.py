@@ -789,7 +789,6 @@ def _compliant_parallel_sweep(
                 crop_observation(
                     t["pose_xy"],
                     altitude_m=t["altitude_m"],
-                    yaw_deg=0.0,
                     rgbd_dir=CITYNAV_NATIVE_RGBD_DIR,
                     map_name=episode.map_name,
                     rgb_upscale_px=cfg.rgb_upscale_px,

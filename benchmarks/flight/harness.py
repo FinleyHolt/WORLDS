@@ -529,7 +529,6 @@ class FlightHarness:
             obs = crop_observation(
                 m.state.pose_xy,
                 altitude_m=m.state.altitude_m,
-                yaw_deg=0.0,
                 rgbd_dir=CITYNAV_NATIVE_RGBD_DIR, map_name=m.map_name,
                 rgb_upscale_px=cfg.rgb_upscale_px,
             )

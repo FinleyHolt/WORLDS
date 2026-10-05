@@ -266,15 +266,13 @@ class _ResolverContext:
 def _runtime_graph_to_prior_features(
     runtime_graph: Any,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Adapt a runtime ObjectGraph into the per-class feature-dict shape
-    the viewpoint picker consumes.
+    """Index a runtime ObjectGraph's prior nodes by class, each as its
+    graph ``fid`` and grid centroid.
 
     Each prior node (a ``MapObject`` with ``provenance == "prebaked"``)
-    carries the fields the picker needs: ``cells`` (sparse (row, col)
-    array), ``centroid``, ``class_name``, and ``name``. Every feature
-    carries its graph ``fid`` so ``_target_xy_from_features`` resolves a
-    target by the id the reasoner bound. Detected nodes are skipped: the
-    feature dict is the prior layer, not a runtime layer.
+    with a non-empty footprint is listed, so ``_target_xy_from_features``
+    resolves a target by the id the reasoner bound. Detected nodes are
+    skipped: the feature dict is the prior layer, not a runtime layer.
     """
     out: dict[str, list[dict[str, Any]]] = {}
     nodes = getattr(runtime_graph, "nodes", None) or {}
@@ -316,24 +314,11 @@ def _runtime_graph_to_prior_features(
             int(round(arr[:, 0].mean())),
             int(round(arr[:, 1].mean())),
         )
-        tags = getattr(node, "tags", {}) or {}
-        try:
-            altitude_m = float(tags.get("altitude_m", 0.0))
-        except (TypeError, ValueError):
-            altitude_m = 0.0
-        try:
-            height_m = float(tags.get("height_m", 0.0))
-        except (TypeError, ValueError):
-            height_m = 0.0
         class_name = str(getattr(node, "class_name", "") or "unknown")
         feat = {
-            "name": getattr(node, "name", None) or "",
-            "cells": arr.tolist(),
             "centroid_row": int(centroid[0]),
             "centroid_col": int(centroid[1]),
             "fid": nid,
-            "altitude_m": altitude_m,
-            "height_m": height_m,
         }
         out.setdefault(class_name, []).append(feat)
     if not out:
@@ -355,11 +340,9 @@ def _target_xy_from_features(
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
 ) -> tuple[float, float] | None:
-    """Resolve a target fid's world (x, y) centroid from the feature dict.
-
-    Mirrors the centroid math in ``perception.viewpoint.perspective``
-    so the orthographic picker (which ignores the voxel raycast) can
-    still pin the drone over the target.
+    """Resolve a target fid's world (x, y) centroid (its grid cell's
+    centre) from the feature dict, so the picker can pin the drone over
+    the target.
     """
     bx0, by0 = float(bounds[0]), float(bounds[1])
     cs = float(cell_size_m)

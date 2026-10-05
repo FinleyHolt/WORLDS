@@ -1,22 +1,18 @@
-"""Perception contract: detection dataclass and adapter protocol.
+"""Perception contract: the detection dataclass.
 
-Perception layers convert an observation + pose (+ optional instruction hint)
-into a list of detected objects. Each detection carries enough metadata for a
-caller to promote it into a spatial graph, wrap it as evidence, or dedup it
-across steps (none of which is perception's job).
-
-All adapters are callable via ``adapter.detect(obs, pose_xy, instruction_hint)``.
-The shipped adapter (:class:`perception.sam.detect_client.SamDetectClient`)
-posts one crop per call to the SAM 3.1 service and returns masks with a stable
-``metadata["track_id"]`` the graph upsert uses to re-identify objects.
+The segmenter (:class:`perception.sam.detect_client.SamDetectClient`) converts
+an observation + pose (+ optional instruction hint) into a list of detected
+objects, via ``detect(obs, pose_xy, instruction_hint)``. Each detection
+carries enough metadata for a caller to promote it into a spatial graph, wrap
+it as evidence, or dedup it across steps (none of which is perception's job),
+including a stable ``metadata["track_id"]`` the graph upsert uses to
+re-identify objects.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
 
-from worlds.perception.observation import Observation
 from worlds.util.mask_region import MaskRegion
 
 
@@ -62,12 +58,3 @@ class DetectedObject:
     def pixel_bbox(self) -> tuple[int, int, int, int] | None:
         """Inclusive ``(row_min, col_min, row_max, col_max)`` in frame pixels."""
         return None if self.mask is None else self.mask.bbox
-
-
-class PerceptionAdapter(Protocol):
-    def detect(
-        self,
-        obs: Observation,
-        pose_xy: tuple[float, float],
-        instruction_hint: str | None = None,
-    ) -> list[DetectedObject]: ...

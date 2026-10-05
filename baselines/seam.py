@@ -187,7 +187,6 @@ class BaselineHarness:
         obs = crop_observation(
             (float(pose_xy[0]), float(pose_xy[1])),
             altitude_m=float(altitude_m if altitude_m is not None else self.start_alt_m),
-            yaw_deg=0.0,
             rgbd_dir=CITYNAV_NATIVE_RGBD_DIR,
             map_name=self.episode.map_name,
             rgb_upscale_px=self.cfg.rgb_upscale_px,

@@ -15,7 +15,7 @@ State (SWS) graph.
 - `concepts.py`: the episode's segmentation concepts, the Reasoners' union, frozen after the pre-flight compile (`ReasonerUnionConceptProvider`).
 - `examiner_view.py`: the Examiner's marked view: the candidate's footprint and the runtime masks on or beside it, outlined and numbered, with a legend binding each numeral to a graph id (`viz/mllm_overlay.py` draws the marks).
 - `sensor_spec.py`: the registered sensors; a sensor's `description` is patched into the Reasoner prompts, so changing it is a prompt change.
-- `detection.py`: the contract: `DetectedObject` and the `PerceptionAdapter` protocol.
+- `detection.py`: the contract: `DetectedObject`, what `detect` returns.
 
 Also here: `class_hint.py` (a free-form label → its coarse class bucket, from
 `prompts/class_hint_map.json`), `target_spec.py` (the parser's structured

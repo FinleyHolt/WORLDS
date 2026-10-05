@@ -224,12 +224,11 @@ def crop_observation(
     pose_xy: tuple[float, float],
     altitude_m: float,
     *,
-    yaw_deg: float = 0.0,
     rgbd_dir: Path | str | None = None,
     map_name: str | None = None,
     rgb_upscale_px: int | None = None,
 ) -> Observation:
-    """The nadir observation at a pose.
+    """The nadir observation at a pose, north-up.
 
     ``obs.rgb`` / ``obs.depth`` and the view geometry come from
     :func:`crop_ortho_observation` — the hole-free 2D ortho cropped over the
@@ -259,14 +258,14 @@ def crop_observation(
         map_name=map_name,
         pose_xy=pose_xy,
         altitude_m=altitude_m,
-        yaw_deg=yaw_deg,
+        yaw_deg=0.0,
         ground_z=float(GROUND_LEVEL[map_name]),
         rgbd_dir=rgbd_dir,
     )
     return Observation(
         pose_xy=pose_xy,
         altitude_m=altitude_m,
-        yaw_deg=yaw_deg,
+        yaw_deg=0.0,
         fov_m=oc["fov_m"],
         world_window=oc["world_window"],
         rgb=resample_to_model_input(oc["rgb"], rgb_upscale_px),

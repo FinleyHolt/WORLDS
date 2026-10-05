@@ -1,8 +1,8 @@
 """The tour resolves any prior fid the graph carries.
 
-The OSM bake mints ``<category>_<i>`` ids. The viewpoint picker's feature
-dict and the target lookup both address a prior by that fid; a filter on
-one id family here empties every tour.
+The OSM bake mints ``<category>_<i>`` ids. The prior feature index and the
+target lookup both address a prior by that fid; a filter on one id family
+here empties every tour.
 """
 
 from __future__ import annotations
