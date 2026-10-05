@@ -79,7 +79,7 @@ def run_criterion(metrics: list[dict]) -> str:
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def _manifest(root: Path) -> dict:
+def read_manifest(root: Path) -> dict:
     """The run's receipt, ``<root>/run_manifest.json``; ``{}`` when the root
     carries none."""
     try:
@@ -118,7 +118,7 @@ def bake_line(root: Path) -> str:
     """
     from benchmarks.citynav import paths
 
-    perception = _manifest(root).get("perception") or {}
+    perception = read_manifest(root).get("perception") or {}
     stamped = perception.get("bake_sha256")
     local = _local_bake_dir(perception.get("tiles_dir_resolved")) or paths.TILES_DIR
     if not stamped:
@@ -344,7 +344,7 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
             f"infra: {stats.infra})"
         )
     criterion = run_criterion(list(scored.values()))
-    selected = (_manifest(root).get("selection") or {}).get("episodes_n")
+    selected = (read_manifest(root).get("selection") or {}).get("episodes_n")
     print(f"\n=== {root} ===")
     print(bake_line(root))
     # ``attempts`` counts ATTEMPTS; ``scored`` counts EPISODES.

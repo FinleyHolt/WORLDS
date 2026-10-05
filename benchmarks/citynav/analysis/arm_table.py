@@ -1,173 +1,200 @@
-"""One metrics row per run root — the N-arm view a ladder is read with.
+"""One row per run root: the arms of a sweep side by side (Table III, Fig. 3a, 3b, 3d).
 
-``run_report`` speaks for one root or a pair. It does not print SR and NE
-side by side for a dozen arms, which is what a sweep over one knob produces.
+``run_report`` speaks for one root; a study reads several at once. This defines
+no metric of its own. The pick is ``rows.load_attempts``; SR and OSR are the
+rows' own bits; SPL, the no-commitment and crash counts, and the cost
+statistics are ``run_report``'s (``spl``, ``outcome_counts``, ``cost``), so a
+column here and the line ``run_report`` prints for the same root are one
+number.
 
-This defines NO metric. Every number comes from the canonical readers:
-``rows.load_attempts`` decides which attempt IS an episode's result (the
-first fully complete attempt by start time — the rule lives there and
-nowhere else), and ``eval.aggregate`` macro-averages. Its own work is
-labelling, sorting and the criterion guard.
+Per arm:
 
-The criterion is asserted IDENTICAL across every root and printed once. A
-Rows scored under different masks share no success key, so a table pooling
-them would be differencing two questions under one column heading.
+  arm        the root's name
+  policy     ``method.policy`` from the run manifest (worlds, geonav, visa)
+  K          the Reasoners launched / retained (``SEARCH_N_LAUNCH`` /
+             ``SEARCH_STAGE2_KEEP_M`` from the manifest's arm flags)
+  effort     ``method.reasoning_effort`` from the manifest
+  SR OSR SPL Table I's metrics over the arm's scored episodes
+  no-commit  episodes that committed nothing (Fig. 3a's 45/16/14/4 and 1)
+  crashed    episodes the runner landed as scored failures
+  input k, generated k   per-episode MEAN tokens over the episodes with a
+             token record (Table III), in thousands; ``usage`` counts them
+  generated M  the arm's total generated tokens, in millions (Fig. 3d's text)
+  requests   the per-episode MEDIAN model requests (Table III)
+  worker h   the SUM of the arm's episode wall clocks (Table III)
+
+``--episodes-of <root>`` restricts every arm to that root's scored episodes, so
+the full run reads as Table III's control row on the shared 1,000.
+``--frontier`` adds Fig. 3d's line: per policy, the rungs ordered by generated
+tokens per episode, each with the best SR any rung reaches at or below that
+spend. The success criterion is asserted identical across every root.
 
 Usage:
-    python -m benchmarks.citynav.analysis.arm_table <root> [<root> ...]
-    python -m benchmarks.citynav.analysis.arm_table --json <root> [...]
-
-An arm's label is its ``arm.json`` ``label`` (the ladder writes one), else
-the root's basename.
+    python -m benchmarks.citynav.analysis.arm_table <root> [<root> ...] [--episodes-of <root>]
+    python -m benchmarks.citynav.analysis.arm_table --frontier <rung roots> --episodes-of <root>
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import statistics
 import sys
 from pathlib import Path
 
-from benchmarks.citynav import eval as _eval
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.analysis.run_report import run_criterion
+from benchmarks.citynav.analysis.run_report import (
+    cost,
+    outcome_counts,
+    read_manifest,
+    run_criterion,
+    spl,
+)
 
-#: (json key, header, format). ``None`` values print as ``--`` rather than 0:
-#: a metric this bench does not resolve is absent, not zero.
+#: (key, header, format). ``None`` prints as ``--``: absent, not zero.
 COLUMNS = (
-    ("label", "arm", "{:<10}"),
-    ("effort", "effort", "{:>6}"),
+    ("label", "arm", "{:<24}"),
+    ("policy", "policy", "{:<7}"),
+    ("K", "K", "{:>5}"),
+    ("effort", "effort", "{:>14}"),
     ("n", "n", "{:>5}"),
-    ("SR_pct", "SR%", "{:>6}"),
-    ("SR_n", "SR", "{:>9}"),
-    ("sr_pred_pct", "sr_pred%", "{:>9}"),
-    ("commit_judge_pct", "judge%", "{:>7}"),
-    ("NE_mean", "NE_mean", "{:>8}"),
-    ("NE_med", "NE_med", "{:>7}"),
-    ("no_metrics", "nometr", "{:>7}"),
-    ("timed_out", "t/out", "{:>6}"),
-    ("infra", "infra", "{:>6}"),
+    ("SR_pct", "SR%", "{:>5}"),
+    ("OSR_pct", "OSR%", "{:>5}"),
+    ("SPL", "SPL", "{:>5}"),
+    ("no_commit", "no-commit", "{:>9}"),
+    ("crashed", "crashed", "{:>7}"),
+    ("usage_n", "usage", "{:>5}"),
+    ("input_k", "input k", "{:>9}"),
+    ("generated_k", "generated k", "{:>11}"),
+    ("generated_M", "generated M", "{:>11}"),
+    ("requests", "requests", "{:>8}"),
+    ("worker_h", "worker h", "{:>8}"),
 )
 
 
-#: Copied straight out of ``eval.aggregate``'s output, never recomputed.
-_AGG_KEYS = ("SR", "SR_pct")
-_METRIC_KEYS = (*_AGG_KEYS, "SR_n", "NE_mean", "NE_med",
-                "sr_pred_pct", "commit_judge_pct")
-
-
-def arm_row(root: Path) -> dict:
-    """One arm's summary, or a row saying plainly that it has no result.
-
-    A root with zero scored episodes is REPORTED, not skipped and not
-    raised on: in a ladder, an arm whose serve died is the finding, and
-    dropping its row would leave a table that looks complete.
-    """
+def arm_row(root: Path, only: set[str] | None = None) -> dict:
+    """One arm's row. An arm with no scored episode is reported with its
+    counts and empty metrics, never skipped: in a sweep, a dead arm is the
+    finding, and dropping its row would leave a table that looks complete."""
     picked, stats = _rows.load_attempts(root)
-    landed = [a for a in picked.values() if a.metrics]
-    scored = [a.metrics for a in landed]
-    meta = _arm_meta(root)
+    if only is not None:
+        picked = {eid: a for eid, a in picked.items() if eid in only}
+    scored = {eid: a.metrics for eid, a in picked.items() if a.metrics}
+    manifest = read_manifest(root)
+    method = manifest.get("method") or {}
+    flags = manifest.get("search_env_flags") or {}
+    launch, keep = flags.get("SEARCH_N_LAUNCH"), flags.get("SEARCH_STAGE2_KEEP_M")
     row: dict = {
         "root": str(root),
-        "label": meta.get("label") or root.name,
-        "effort": meta.get("effort"),
-        "criterion": run_criterion(scored) if scored else None,
+        "label": root.name,
+        "policy": method.get("policy"),
+        "K": f"{launch}/{keep}" if launch and keep else None,
+        "effort": method.get("reasoning_effort"),
+        "criterion": run_criterion(list(scored.values())) if scored else None,
         "n": len(scored),
-        "no_metrics": stats.no_metrics,
-        "timed_out": stats.timed_out,
         "infra": stats.infra,
-        "tier": stats.tier,
-        # Every row carries every metric key, absent ones as null. A dead
-        # arm's row and a live one's have the same shape, so a consumer
-        # never has to tell a missing key from a real zero.
-        **{k: None for k in _METRIC_KEYS},
+        **dict.fromkeys(("SR_pct", "OSR_pct", "SPL", "no_commit", "crashed", "usage_n",
+                         "input_k", "generated_k", "generated_M", "requests", "worker_h")),
     }
     if not scored:
         return row
-    agg = _eval.aggregate(scored)
-    row["SR_n"] = sum(1 for m in scored if m.get("SR"))
-    ne = [m["NE"] for m in scored if m.get("NE") is not None]
-    row["NE_med"] = round(statistics.median(ne), 2) if ne else None
-    row["NE_mean"] = agg.get("NE")
-    row.update({k: agg.get(k) for k in _AGG_KEYS})
-    # The budget-free reading beside the scored one, and the share of commits
-    # the Judge made itself. Both ride the ROW, not the metrics dict, because
-    # both are facts about the commit rather than about arrival.
-    preds = [a.row.get("sr_pred") for a in landed
-             if isinstance(a.row.get("sr_pred"), (int, float))]
-    if preds:
-        row["sr_pred_pct"] = round(100.0 * sum(preds) / len(preds), 2)
-    paths = [str(a.row.get("commit_path") or "") for a in landed]
-    known = [p for p in paths if p]
-    if known:
-        row["commit_judge_pct"] = round(
-            100.0 * sum(1 for p in known if p == "judge") / len(known), 2)
+    n = len(scored)
+    outcomes = outcome_counts(picked)
+    c = cost(picked)
+    row.update({
+        "SR_pct": round(100.0 * sum(1 for m in scored.values() if m.get("SR")) / n, 1),
+        "OSR_pct": round(100.0 * sum(1 for m in scored.values() if m.get("OSR")) / n, 1),
+        "SPL": round(spl(scored)[0], 3),
+        "no_commit": outcomes["no_commit"],
+        "crashed": outcomes["crashed"],
+        "usage_n": c.usage_n,
+        "input_k": round(c.prompt_mean / 1000, 1) if c.usage_n else None,
+        "generated_k": round(c.completion_mean / 1000, 1) if c.usage_n else None,
+        "generated_M": round(c.completion_total / 1e6, 1) if c.usage_n else None,
+        "requests": c.requests_median,
+        "worker_h": round(c.worker_h),
+    })
     return row
 
 
-def _arm_meta(root: Path) -> dict:
-    """The ladder's own receipt for this arm, if it wrote one."""
-    try:
-        meta = json.loads((root / "arm.json").read_text())
-    except (OSError, ValueError):
-        return {}
-    return meta if isinstance(meta, dict) else {}
-
-
-def _sort_key(row: dict) -> tuple[int, float, str]:
-    """Numeric label first (an effort ladder), then the rest by name."""
-    effort = row.get("effort")
-    try:
-        return (0, float(effort), row["label"])
-    except (TypeError, ValueError):
-        return (1, 0.0, row["label"])
-
-
-def table(roots: list[Path]) -> list[dict]:
-    """Every arm's row, criterion-checked across the whole set."""
-    rows = [arm_row(r) for r in roots]
+def table(roots: list[Path], only: set[str] | None = None) -> list[dict]:
+    """Every arm's row, in the order given, criterion-checked across the set."""
+    rows = [arm_row(r, only) for r in roots]
     seen = {r["criterion"] for r in rows if r["criterion"] is not None}
     if len(seen) > 1:
         raise SystemExit(
             f"arm_table: these roots mix success criteria {sorted(seen)}. "
-            "Arms scored under different masks answer different questions "
-            "and share no success key -- table them separately."
+            "Arms scored under different masks answer different questions."
         )
-    return sorted(rows, key=_sort_key)
+    return rows
+
+
+def frontier(rows: list[dict]) -> dict[str, list[dict]]:
+    """Fig. 3d's line, per policy: the rungs with a token record ordered by
+    generated tokens per episode, each carrying the best SR any rung of that
+    policy reaches at or below its spend."""
+    out: dict[str, list[dict]] = {}
+    for policy in dict.fromkeys(r["policy"] for r in rows):
+        rungs = sorted(
+            (r for r in rows if r["policy"] == policy and r["generated_k"] is not None),
+            key=lambda r: (r["generated_k"], r["label"]),
+        )
+        best = None
+        line = []
+        for r in rungs:
+            best = r["SR_pct"] if best is None else max(best, r["SR_pct"])
+            line.append({"label": r["label"], "effort": r["effort"],
+                         "generated_k": r["generated_k"], "SR_pct": r["SR_pct"],
+                         "best_SR_pct": best})
+        out[str(policy)] = line
+    return out
 
 
 def _cell(row: dict, key: str) -> str:
     value = row.get(key)
     if value is None:
         return "--"
-    if key == "SR_n":
-        return f"{value}/{row['n']}"
+    if isinstance(value, float) and value.is_integer() and key == "requests":
+        return str(int(value))
     return str(value)
 
 
-def render(rows: list[dict]) -> None:
+def render(rows: list[dict], *, with_frontier: bool = False) -> None:
     seen = {r["criterion"] for r in rows if r["criterion"] is not None}
-    criterion = seen.pop() if seen else None
-    print(f"criterion: {criterion or 'UNRECORDED (pre-cutover runs)'}   arms: {len(rows)}")
+    print(f"criterion: {seen.pop() if seen else '--'}   arms: {len(rows)}")
     print("  ".join(fmt.format(head) for _, head, fmt in COLUMNS))
     for row in rows:
         print("  ".join(fmt.format(_cell(row, key)) for key, _, fmt in COLUMNS))
+    if with_frontier:
+        for policy, line in frontier(rows).items():
+            print(f"\nfrontier, {policy}: best SR within a per-episode generated-token budget")
+            for p in line:
+                print(f"  {p['generated_k']:>9.1f}k  {p['label']:<24} effort {p['effort']!s:>14}  "
+                      f"SR {p['SR_pct']:5.1f}%  best {p['best_SR_pct']:5.1f}%")
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("roots", nargs="+", type=Path, help="run roots, one per arm")
-    ap.add_argument(
-        "--json", action="store_true", help="emit the rows as JSON instead of a table"
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
+    ap.add_argument("roots", nargs="+", type=Path, help="run roots, one per arm")
+    ap.add_argument("--episodes-of", type=Path, default=None,
+                    help="restrict every arm to the episodes this run root scores")
+    ap.add_argument("--frontier", action="store_true",
+                    help="add the best-SR-within-a-token-budget line per policy (Fig. 3d)")
+    ap.add_argument("--json", action="store_true", help="emit the rows as JSON")
     args = ap.parse_args(argv)
-    rows = table(args.roots)
+    only = _rows.scored_episode_ids(args.episodes_of) if args.episodes_of else None
+    if args.episodes_of and not only:
+        raise SystemExit(f"--episodes-of {args.episodes_of}: scores no episode; refusing")
+    rows = table(args.roots, only)
     if args.json:
-        json.dump(rows, sys.stdout, indent=2, sort_keys=True)
+        payload = {"arms": rows, "frontier": frontier(rows)} if args.frontier else rows
+        json.dump(payload, sys.stdout, indent=2, sort_keys=True)
         print()
     else:
-        render(rows)
+        if only is not None:
+            print(f"over the {len(only)} episodes {args.episodes_of} scores")
+        render(rows, with_frontier=args.frontier)
     return 0
 
 

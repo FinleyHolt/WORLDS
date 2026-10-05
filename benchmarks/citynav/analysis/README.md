@@ -30,7 +30,9 @@ recomputing it.
 | Fig. 3c, SR at 100 and 200 actions on the same 5,300 replayable episodes (44.0% and 51.9%), and on the full selection with the aborts as failures | `replay_at_budget --budget 100 <full_root>` |
 | Requested map objects and sensing stops per tour (Table II) | `tour_breadth <root> [...]` |
 | Candidate coverage at adjudication (Table II) | `candidate_ceiling <root> [...]` |
-| One row per arm across a sweep (Fig. 3a, 3d) | `arm_table <root> [...]` |
+| Table III: per arm SR, per-episode mean input and generated tokens (k) over the episodes with a token record, median requests, summed worker hours; the control row is the full run on the shared 1,000 | `arm_table <full_root> <arm_root> [...] --episodes-of <arm_root>` |
+| Fig. 3a, 3b: SR per arm; no-commitment episodes 45 / 16 / 14 / 4 at K = 1 / 2 / 4 / 8 against the control's 1 | `arm_table` (`SR%`, `no-commit`), same command |
+| Fig. 3d: SR and generated tokens per episode at every reasoning-effort rung, per harness, and the best SR within a per-episode token budget; the totals behind "38.3M generated tokens" | `arm_table <rung_root> [...] --frontier --episodes-of <arm_root>` (`generated M`) |
 | Re-fly recorded tours and commits under this tree's replay | `rescore_replay <root>` |
 
 Ground truth (`target_xy`, per-candidate distances) reaches these readers
