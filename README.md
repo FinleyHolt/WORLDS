@@ -9,7 +9,6 @@
 <p align="center">
   <a href="https://arxiv.org/abs/2609.23841"><img alt="arXiv" src="https://img.shields.io/badge/arXiv-2609.23841-b31b1b.svg"></a>
   <a href="https://worlds-search.github.io/"><img alt="Project page" src="https://img.shields.io/badge/project-page-2a7ab9.svg"></a>
-  <a href="https://github.com/FinleyHolt/WORLDS/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/FinleyHolt/WORLDS/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 </p>
 
@@ -102,9 +101,12 @@ campus prior and imagery are not distributed.
 
 ```bash
 git clone --recursive https://github.com/FinleyHolt/WORLDS.git && cd WORLDS
-micromamba create -y -f environment.yml && micromamba activate worlds
+micromamba create -y -f environment.lock.yml && micromamba activate worlds
 pip install -e . --no-deps            # the worlds-bench CLI
 ```
+
+`environment.lock.yml` pins every package for linux-64; `environment.yml` is
+the same environment as a portable spec for other platforms.
 
 The benchmark runs on the CPU. It calls two HTTP endpoints that you provide
 (next section); this repository ships no model serving.

@@ -4,8 +4,7 @@
 #
 # Why this exists alongside environment.yml: a conda lock is platform-specific,
 # so it cannot replace the portable spec. Use environment.yml to develop, this
-# file to reproduce. This lock is
-# what makes the image build reproducible.
+# file to reproduce.
 #
 # Provenance: solved 2026-07-27 inside
 # mambaorg/micromamba:2.0.5-ubuntu22.04, and verified to build and run one
