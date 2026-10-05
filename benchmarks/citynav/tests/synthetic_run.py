@@ -1,0 +1,139 @@
+"""Small run roots in the shape the runner writes, for the reader tests.
+
+A run root is ``run_manifest.json``, ``episodes.jsonl`` (one row per attempt,
+``workdir`` relative to the root), and one directory per attempt holding the
+artefacts the readers open: ``run/compliant_trajectory.json``,
+``compile/turn_<n>/tour.json``, ``flight/judge/extension_<n>.json``. Every
+helper writes exactly one of those, so a test states the statistic's inputs
+and nothing else.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import yaml
+
+from benchmarks.citynav.run_manifest import MANIFEST_NAME, SCHEMA
+
+CONTROL_CONFIG = {
+    "max_steps": 200,
+    "success_radius_m": 20.0,
+    "examiner_enabled": True,
+    "ensemble": {"n_reasoners": 5, "n_launch": 5, "stage2_keep_m": 3},
+}
+
+_BASE_MANIFEST = {
+    "schema": SCHEMA,
+    "git_commit": "c0ffee" * 6 + "c0ff",
+    "git_dirty": False,
+    "config_sha256": "a" * 64,
+    "split": "test_unseen",
+    "selection": {
+        "sample_seed": 1234,
+        "sample_offset": 2656,
+        "limit": 1000,
+        "workers": 32,
+        "episodes_n": 1000,
+        "selection_sha": "5e1ec7ed0000",
+    },
+    "endpoints": {"discovered": True, "model_id": "inkling-small",
+                  "tokenizer": "thinkingmachines/Inkling-Small-NVFP4"},
+    "perception": {"tile_bake": "citynav_2m_osmv3_v1", "bake_sha256": "b" * 64},
+    "prompts": {"prompt_sha256": "d" * 64},
+    "method": {"policy": "worlds", "reasoning_effort": "server_default", "replay_walk": "every_stop"},
+    "search_env_flags": {"REASONER_COUNT": "5", "SEARCH_N_LAUNCH": "5", "SEARCH_STAGE2_KEEP_M": "3"},
+}
+
+
+def manifest(config: dict | None = None, **overrides) -> dict:
+    """The control's manifest, with ``config`` inlined and top-level sections
+    replaced or merged by ``overrides`` (a dict value merges into its section)."""
+    m = copy.deepcopy(_BASE_MANIFEST)
+    m["config_yaml"] = yaml.safe_dump(config if config is not None else CONTROL_CONFIG)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(m.get(key), dict):
+            m[key].update(value)
+        else:
+            m[key] = value
+    return m
+
+
+def write_manifest(root: Path, m: dict) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / MANIFEST_NAME).write_text(json.dumps(m))
+
+
+def episode(
+    root: Path,
+    eid: str,
+    *,
+    sr: int,
+    osr: int | None = None,
+    spl: float | None = None,
+    commit_path: str = "judge",
+    commit_fid: str | None = "buildings_3",
+    sr_pred: int | None = None,
+    steps: int = 40,
+    usage: dict | None = None,
+    wall_s: float | None = 600.0,
+    status: str = "ok",
+    stamp: str = "20260101_000000",
+    target_xy: tuple[float, float] = (0.0, 100.0),
+    final_xy: tuple[float, float] | None = None,
+    map_name: str = "birmingham_block_0",
+    row: dict | None = None,
+    metrics: dict | None = None,
+) -> Path:
+    """Append one attempt's ledger row and return its workdir (created)."""
+    workdir = root / f"citynav_{stamp}_{eid.replace(':', '_').replace('#', '_')}"
+    workdir.mkdir(parents=True, exist_ok=True)
+    m = {
+        "SR": sr,
+        "OSR": sr if osr is None else osr,
+        "NE": 5.0 if sr else 80.0,
+        "ne_pos_to_goal": 5.0 if sr else 80.0,
+        "spl_pos": (0.8 if sr else 0.0) if spl is None else spl,
+        "sr_pred_to_goal": sr if sr_pred is None else sr_pred,
+        "steps_taken": steps,
+        "success_criterion": "ring",
+        "scoring_basis": "final_pos_xy",
+        "referent_bucket": "building",
+    }
+    if wall_s is not None:
+        m["compile_s"] = wall_s
+    m.update(metrics or {})
+    final = final_xy if final_xy is not None else (
+        (target_xy[0], target_xy[1] - 5.0) if sr else (target_xy[0], target_xy[1] - 80.0)
+    )
+    r = {
+        "episode_id": eid,
+        "map_name": map_name,
+        "description": "the grey building beside the lawn",
+        "start_xy": [0.0, 0.0],
+        "target_xy": list(target_xy),
+        "pred_xy": list(final),
+        "final_pos_xy": list(final),
+        "visited_xy": [[0.0, 0.0], list(final)],
+        "metrics": m,
+        "status": status,
+        "workdir": workdir.name,
+        "flew": bool(steps),
+        "commit_fid": commit_fid,
+        "commit_path": commit_path,
+        "sr_pred": m["sr_pred_to_goal"],
+    }
+    if usage is not None:
+        r["llm_usage"] = usage
+    r.update(row or {})
+    with (root / "episodes.jsonl").open("a") as fh:
+        fh.write(json.dumps(r) + "\n")
+    return workdir
+
+
+def write_json(path: Path, payload: dict) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload))
+    return path

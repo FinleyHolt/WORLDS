@@ -23,7 +23,7 @@ recomputing it.
 | Selected-node provenance: perception-added versus prior (Examiner ablation text) | `run_report <root>` |
 | An arm read over another arm's episode set (the control on the 1,000 shared episodes) | `run_report <root> --episodes-of <arm_root>` |
 | Tokens, model requests, worker hours (Table III) | `run_report <root>`: per-episode medians and run totals; Table III's token means are totals over episodes |
-| Paired deltas: McNemar, bootstrap CI, win/loss counts (Examiner ablation) | `ab_report <root_a> <root_b>` |
+| Paired Examiner contrast: 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI on the delta | `ab_report <full_root> <no_examiner_root>` |
 | SR at 100 actions over the recorded decisions (Fig. 3c) | `replay_at_budget --budget 100 <root>` |
 | Requested map objects and sensing stops per tour (Table II) | `tour_breadth <root> [...]` |
 | Candidate coverage at adjudication (Table II) | `candidate_ceiling <root> [...]` |
@@ -40,3 +40,10 @@ its sha, the served model, the bake's content sha, and the episode selection.
 `run_report` checks the bake against this checkout and prints
 `bake: verified` or names the mismatch. A number read from a run that does not
 verify is not comparable to the paper's.
+
+`ab_report` pairs two roots only when their manifests agree on the episode
+selection (identical, or one seed-1234 window nested in the other, as the
+1,000 shared episodes sit inside the full run), the tile bake, and the served
+model; `--allow-mismatch selection|bake|model` overrides one class by name.
+The config keys, arm flags, and code commit two arms differ in are printed
+beside the result, never refused.

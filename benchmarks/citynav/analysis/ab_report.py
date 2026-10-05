@@ -1,21 +1,32 @@
 #!/usr/bin/env python3
-"""Paired A/B SR report with a bootstrap CI on the delta, McNemar, and the
-success->fail regression guard -- the gate every SR/DeltaSR claim passes through.
+"""Paired A/B report: the delta, its bootstrap CI, McNemar, and the flip counts.
 
-WHY this exists: `run_report.paired` prints point SR for A and B but no CI on the
-*difference* and no flip count. The pose-lever work nearly shipped a phantom "+5"
-for exactly that reason (a stochastic verifier + thresholds overfit on n=298). A
-commit-protected override can only help in the oracle limit, but a *realistic*
-re-rank uses a fallible signal and can flip a SUCCESS to a FAIL -- so the
-success->fail count is the load-bearing safety number, not net SR.
+Every SR delta the paper states passes through here. ``run_report`` prints each
+arm's SR; this pairs the two arms episode by episode, so the delta carries an
+interval, the discordant pairs carry a test, and the success->fail count (the
+episodes the treatment lost) is printed beside the net.
 
 Two entry points:
-  * `ab_stats(pairs)` -- library core. `pairs` = list of (sr_a, sr_b) in {0,1}
-    over the SHARED episode set (already paired). Returns SR_a, SR_b, delta, a
-    bootstrap CI on the delta (episode resampling), McNemar (b/c discordant +
-    chi-square-1df p via math.erfc), and the win/loss (fail->success /
-    success->fail) flip counts. No numpy/scipy.
-  * CLI -- pair two run roots by episode_id on SR and print the verdict.
+  * ``ab_stats(pairs)``: the library core. ``pairs`` is a list of
+    ``(bit_a, bit_b)`` in {0, 1} over the shared episodes. Returns both rates,
+    the delta, a seeded percentile bootstrap CI on it, McNemar (exact binomial
+    p over the discordant pairs), and the four cells of the 2x2 table.
+  * the CLI: pair two run roots by episode id and print the verdict.
+
+What two arms must share, read off each root's ``run_manifest.json``:
+
+  selection  split, seed, offset, limit, and the hash of the selected ids.
+             Identical, or one window nested in the other under the same split
+             and seed (the full run against a 1,000-episode arm), in which case
+             the pairing covers the inner window's episodes.
+  bake       the tile bake's name and content hash.
+  model      the served model id and its tokenizer build.
+
+A mismatch in any of the three refuses, because the two numbers would answer
+different questions; ``--allow-mismatch <class>`` overrides one class and the
+report says so. What an arm comparison varies by design is printed, never
+refused: the config keys that differ (the arm itself), the arm env flags, the
+method stamp, and the code commit when the two arms ran at different commits.
 
 Usage:
   python -m benchmarks.citynav.analysis.ab_report <run_a> <run_b> [--label "..."]
@@ -26,10 +37,14 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-from benchmarks.citynav.analysis import rows as _rows
+import yaml
+
+from benchmarks.citynav.analysis.run_report import load_run
+from benchmarks.citynav.run_manifest import MANIFEST_NAME, ManifestIdentityError, load_manifest
 
 
 def _bootstrap_ci(
@@ -38,10 +53,9 @@ def _bootstrap_ci(
 ) -> tuple[float, float]:
     """Percentile bootstrap CI for the mean (or median) of per-episode (b - a).
 
-    Deterministic (seeded) so a re-run reproduces the interval. Pure stdlib:
-    a small LCG-free resampler via random.Random. ``stat="median"`` is for
-    the continuous metrics (NE), whose tail of 1 km misses drags a mean
-    far off the typical episode.
+    Deterministic (seeded) so a re-run reproduces the interval. Pure stdlib.
+    ``stat="median"`` is for the continuous metrics (NE), whose tail of 1 km
+    misses drags a mean far off the typical episode.
     """
     import random
     import statistics
@@ -103,11 +117,10 @@ def ab_stats(
 ) -> dict:
     """Paired statistics over (a, b) in {0,1}. The shared-set core.
 
-    ``metric`` names WHICH bit was paired (SR, OSR, ...). It is a label
-    only -- the arithmetic is identical -- but an OSR delta printed under
-    an ``SR_a=`` heading is the kind of mislabel that outlives the session
-    that made it. The dict keys stay ``SR_a``/``SR_b`` so every stored
-    ledger column and its readers keep parsing."""
+    ``metric`` names which bit was paired (SR, OSR). The arithmetic is the
+    same either way; the name keeps an OSR delta from printing under an SR
+    heading. The four cells are the paired 2x2 table: ``both_success`` and
+    ``both_fail`` beside the two discordant counts McNemar tests."""
     n = len(pairs)
     sr_a = sum(a for a, _ in pairs) / n if n else float("nan")
     sr_b = sum(b for _, b in pairs) / n if n else float("nan")
@@ -124,6 +137,8 @@ def ab_stats(
         "delta_ci95": [round(lo, 4), round(hi, 4)],
         "wins_fail_to_success": mc["c_win"],
         "losses_success_to_fail": mc["b_loss"],
+        "both_success": sum(1 for a, b in pairs if a == 1 and b == 1),
+        "both_fail": sum(1 for a, b in pairs if a == 0 and b == 0),
         "mcnemar": mc,
         "significant_95": bool(mc["p_value"] < 0.05),
     }
@@ -136,19 +151,16 @@ def paired_continuous(
     metric: str = "",
     boot_seed: int = 12345,
 ) -> dict:
-    """Paired Wilcoxon signed-rank on a CONTINUOUS metric (e.g. ``NE``).
+    """Paired Wilcoxon signed-rank on a CONTINUOUS metric (e.g. ``ne_pos_to_goal``).
 
-    WHY: a 20 m success cut throws away most of a distance's information,
-    so a run can move the distribution while SR barely moves. The
-    default-frame arm shifted mean NE 47.6 -> 44.4 m against +0.7 SR
-    points; only the continuous read can say whether that is real.
+    A 20 m success cut discards most of a distance's information, so a run can
+    move the distribution while SR barely moves; this reads the distance.
 
     The MEDIAN of the per-episode difference is the reported point (the
-    statistic Wilcoxon actually tests is the symmetry of the signed
-    ranks, and the mean is dragged by a handful of 1 km misses). Its CI
-    is the same seeded percentile bootstrap the SR delta uses, so the
-    two intervals are constructed the same way. scipy supplies only the
-    exact/normal signed-rank p."""
+    statistic Wilcoxon tests is the symmetry of the signed ranks, and the mean
+    is dragged by a handful of 1 km misses). Both the median and the mean carry
+    the same seeded percentile bootstrap CI the SR delta uses. scipy supplies
+    only the exact/normal signed-rank p."""
     import statistics
 
     from scipy.stats import wilcoxon
@@ -157,10 +169,6 @@ def paired_continuous(
     diffs = [float(b - a) for a, b in pairs]
     nz = [d for d in diffs if d != 0.0]
     med_lo, med_hi = _bootstrap_ci(diffs, seed=boot_seed, stat="median")
-    # The MEAN gets an interval too. A bare mean delta beside an
-    # interval-bearing median reads as the solid number and is the
-    # opposite: -3.21 m on the default-frame arm looked like a real gain
-    # until its own CI came back [-8.61,+2.00]. Never print one naked.
     mean_lo, mean_hi = _bootstrap_ci(diffs, seed=boot_seed)
     p = float(wilcoxon(diffs).pvalue) if nz else float("nan")
     med = statistics.median(diffs) if n else float("nan")
@@ -207,285 +215,236 @@ def render(st: dict) -> str:
         f"A/B paired ({st['label']}): n={st['n']}  "
         f"{m}_a={st['SR_a']:.3f}  {m}_b={st['SR_b']:.3f}  "
         f"Δ={st['delta']:+.3f}  95%CI[{ci[0]:+.3f},{ci[1]:+.3f}]\n"
-        f"  wins(fail->success)={st['wins_fail_to_success']}  "
-        f"losses(success->fail)={st['losses_success_to_fail']}  "
-        f"McNemar p={st['mcnemar']['p_value']:.4g} ({st['mcnemar']['method']}; "
+        f"  only A succeeds (losses)={st['losses_success_to_fail']}  "
+        f"only B succeeds (wins)={st['wins_fail_to_success']}  "
+        f"both succeed={st['both_success']}  neither={st['both_fail']}\n"
+        f"  McNemar p={st['mcnemar']['p_value']:.4g} ({st['mcnemar']['method']}; "
         f"chi2_cc={st['mcnemar']['chi2_cc']} p={st['mcnemar']['chi2_cc_p']:.4g}) -> {sig}"
     )
 
 
-# --- two-run CLI: pair by episode_id on SR --------------------------------------
+# --- what the two arms share ----------------------------------------------------
+
+#: The classes a pairing refuses on, each a list of manifest key paths.
+REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
+    "selection": (
+        ("split",),
+        ("selection", "sample_seed"),
+        ("selection", "sample_offset"),
+        ("selection", "limit"),
+        ("selection", "selection_sha"),
+    ),
+    "bake": (
+        ("perception", "tile_bake"),
+        ("perception", "bake_sha256"),
+    ),
+    "model": (
+        ("endpoints", "model_id"),
+        ("endpoints", "tokenizer"),
+    ),
+}
 
 
-def _iter_rows(run_root: Path):
-    """Every parsed ledger row under the run root, as ``(file, row)``, in
-    the canonical tier order (``rows.result_files``)."""
-    for f in _rows.result_files(run_root)[0]:
-        for r in _rows.iter_json_rows(f):
-            yield f, r
+def _get(d: dict, keypath: tuple[str, ...]):
+    cur = d
+    for k in keypath:
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(k)
+    return cur
 
 
-def _row_metrics(r: dict) -> tuple[str | None, dict]:
-    """``(episode_id, metrics)`` off a ledger row."""
-    eid = r.get("episode_id")
-    return (str(eid) if eid is not None else None), (r.get("metrics") or {})
+def _short(value) -> str:
+    """A value as printed: a hash to its first 12 characters."""
+    text = str(value)
+    return text[:12] if len(text) >= 32 and text.isalnum() else text
 
 
-def _sr_by_episode(run_root: Path, key: str = "SR") -> dict[str, int]:
-    """Binary metric bit per episode via the CANONICAL pick
-    (rows.load_attempts: first fully complete attempt by start time). The
-    prior last-row-wins walk here disagreed with every other reader on
-    duplicated episodes — on the oraclec matrix it flipped 2 episodes and
-    moved a pair's McNemar across 0.05 (2026-08-02 adversarial
-    verification). ``key`` selects which served bit (SR, OSR); it is
-    never recomputed from pred_xy vs target_xy."""
-    from benchmarks.citynav.analysis.run_report import load_run
+def _window(manifest: dict) -> tuple[int, float]:
+    """The ``[start, end)`` slice of the seeded shuffle a run drew."""
+    sel = manifest.get("selection") or {}
+    start = int(sel.get("sample_offset") or 0)
+    limit = int(sel.get("limit") or 0)
+    return start, (start + limit if limit > 0 else math.inf)
 
+
+def _flatten(d, prefix: str = "") -> dict[str, object]:
+    if not isinstance(d, dict):
+        return {prefix: d}
+    out: dict[str, object] = {}
+    for k, v in d.items():
+        out.update(_flatten(v, f"{prefix}.{k}" if prefix else str(k)))
+    return out
+
+
+def config_key_diff(manifest_a: dict, manifest_b: dict) -> list[str]:
+    """``key: A -> B`` for every config key the two inlined configs disagree on."""
+    ca = _flatten(yaml.safe_load(manifest_a.get("config_yaml") or "") or {})
+    cb = _flatten(yaml.safe_load(manifest_b.get("config_yaml") or "") or {})
+    absent = "<absent>"
+    return [
+        f"{k}: {ca.get(k, absent)!r} -> {cb.get(k, absent)!r}"
+        for k in sorted(set(ca) | set(cb))
+        if ca.get(k, absent) != cb.get(k, absent)
+    ]
+
+
+@dataclass
+class Comparison:
+    """How two runs relate, class by class."""
+
+    #: class -> the key paths that differ or are unrecorded on either side.
+    mismatched: dict[str, list[str]] = field(default_factory=dict)
+    #: One line per class saying what the two runs share.
+    shared: dict[str, str] = field(default_factory=dict)
+    #: Set when the selections differ only by one window nesting in the other.
+    nested: str | None = None
+    #: What an arm varies by design: printed, never refused.
+    listed: list[str] = field(default_factory=list)
+
+
+def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
+    """What the two runs share, what refuses, and what the arm varies."""
+    out = Comparison()
+    for cls, keys in REQUIRED.items():
+        bad = []
+        for kp in keys:
+            va, vb = _get(manifest_a, kp), _get(manifest_b, kp)
+            if va is None or vb is None:
+                bad.append(f"{'.'.join(kp)} unrecorded: A={va!r} B={vb!r}")
+            elif va != vb:
+                bad.append(f"{'.'.join(kp)}: A={va!r} B={vb!r}")
+        if bad:
+            out.mismatched[cls] = bad
+        else:
+            out.shared[cls] = " ".join(_short(_get(manifest_a, kp)) for kp in keys)
+
+    # A nested window under one split and seed names a subset of the outer
+    # run's episodes, so the pairing covers the inner run's episodes and
+    # means one thing.
+    if "selection" in out.mismatched:
+        same_draw = all(
+            _get(manifest_a, kp) is not None and _get(manifest_a, kp) == _get(manifest_b, kp)
+            for kp in (("split",), ("selection", "sample_seed"))
+        )
+        (a0, a1), (b0, b1) = _window(manifest_a), _window(manifest_b)
+        if same_draw and ((a0 <= b0 and b1 <= a1) or (b0 <= a0 and a1 <= b1)):
+            inner = "B" if (a0 <= b0 and b1 <= a1) else "A"
+            out.nested = (
+                f"{manifest_a.get('split')} seed {_get(manifest_a, ('selection', 'sample_seed'))}: "
+                f"A draws [{a0}, {a1}), B draws [{b0}, {b1}); "
+                f"the pairing covers {inner}'s episodes"
+            )
+            del out.mismatched["selection"]
+
+    if manifest_a.get("git_commit") != manifest_b.get("git_commit"):
+        out.listed.append(
+            f"code commit: A={manifest_a.get('git_commit')} B={manifest_b.get('git_commit')}"
+        )
+    for side, m in (("A", manifest_a), ("B", manifest_b)):
+        if m.get("git_dirty"):
+            out.listed.append(f"code: {side} ran from a dirty tree")
+    out.listed += [f"config {line}" for line in config_key_diff(manifest_a, manifest_b)]
+    for section, label in (("search_env_flags", "arm env"), ("method", "method")):
+        fa, fb = _flatten(manifest_a.get(section) or {}), _flatten(manifest_b.get(section) or {})
+        out.listed += [
+            f"{label} {k}: {fa.get(k)!r} -> {fb.get(k)!r}"
+            for k in sorted(set(fa) | set(fb))
+            if fa.get(k) != fb.get(k) and k != "SEARCH_CITYNAV_TILES"
+        ]
+    pa, pb = _get(manifest_a, ("prompts", "prompt_sha256")), _get(manifest_b, ("prompts", "prompt_sha256"))
+    if pa != pb:
+        out.listed.append(f"prompts sha256: A={str(pa)[:12]} B={str(pb)[:12]}")
+    return out
+
+
+def _manifest(root: Path) -> dict:
+    try:
+        return load_manifest(root / MANIFEST_NAME)
+    except (OSError, ValueError, ManifestIdentityError) as exc:
+        raise SystemExit(f"{root}: no readable {MANIFEST_NAME} ({exc}); nothing to compare") from exc
+
+
+def _bits(run_root: Path, key: str = "SR") -> dict[str, int]:
+    """Binary metric bit per scored episode, through the canonical pick. ``key``
+    names which served bit (SR, OSR); it is never recomputed from poses."""
     scored, _ = load_run(run_root)
     return {eid: int(bool(m.get(key))) for eid, m in scored.items()}
 
 
-def _continuous_by_episode(run_root: Path, key: str) -> dict[str, float]:
-    """Served continuous metric per episode, same canonical pick.
-
-    Episodes whose pick carries no value for ``key`` are ABSENT rather
-    than defaulted -- a 0.0 fill on a distance metric reads as a perfect
-    landing."""
-    from benchmarks.citynav.analysis.run_report import load_run
-
+def _continuous(run_root: Path, key: str) -> dict[str, float]:
+    """A served continuous metric per scored episode, same pick. An episode
+    whose pick carries no value is absent rather than defaulted: a 0.0 fill on
+    a distance reads as a perfect landing."""
     scored, _ = load_run(run_root)
-    return {eid: float(m[key]) for eid, m in scored.items()
-            if m.get(key) is not None}
+    return {eid: float(m[key]) for eid, m in scored.items() if m.get(key) is not None}
 
 
-def _cue_type_by_episode(run_root: Path) -> dict[str, str]:
-    """episode_id -> ``target_object_type``, the AUTHORITATIVE CityRefer class
-    of the GT target (stamped by episode_runner into metrics).
-    ``referent_bucket`` is a text-regex proxy that mislabels ~23% of building
-    targets -- never group on it."""
-    out: dict[str, str] = {}
-    for _f, r in _iter_rows(run_root):
-        eid, m = _row_metrics(r)
-        ct = m.get("target_object_type")
-        if eid is not None and ct:
-            out[eid] = str(ct)
-    return out
-
-
-def _run_provenance(run_root: Path) -> dict:
-    """The first row's provenance block (git/config/model identity) stamped
-    by run_benchmark, with the tile bake's own stamp attached. Empty if the
-    run predates provenance stamping."""
-    for _f, r in _iter_rows(run_root):
-        prov = r.get("provenance")
-        if prov:
-            bake = _bake_stamp(run_root)
-            if bake:
-                prov = {**prov, "bake_sha256": bake}
-            return prov
-    return _manifest_provenance(run_root)
-
-
-def _manifest_provenance(run_root: Path) -> dict:
-    """The run's identity from its manifest, in the shape a row's provenance
-    block carries: this runner stamps the manifest once and writes no
-    provenance on the rows."""
-    try:
-        manifest = json.loads((run_root / "run_manifest.json").read_text())
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(manifest, dict) or not manifest:
-        return {}
-    selection = manifest.get("selection") or {}
-    return {
-        "git_commit": manifest.get("git_commit"),
-        "config_sha256": manifest.get("config_sha256"),
-        "served_model": manifest.get("served_model"),
-        "served_build": manifest.get("served_build"),
-        "split": manifest.get("split"),
-        "seed": selection.get("sample_seed", manifest.get("seed")),
-        "search_env_flags": manifest.get("search_env_flags") or {},
-        "bake_sha256": (manifest.get("perception") or {}).get("bake_sha256"),
-        "method": manifest.get("method") or {},
-        "policy": (manifest.get("method") or {}).get("policy") or "worlds",
-    }
-
-
-def _bake_stamp(run_root: Path) -> str | None:
-    """The tile-bake CONTENT hash the run recorded, from its manifest.
-
-    The rows carry the bake's PATH; the manifest carries what was in it. Two
-    bakes of the same block set live at the same path under the same name
-    (`paths.bake_sha256`), which is exactly the case the path cannot see.
-    """
-    try:
-        manifest = json.loads((run_root / "run_manifest.json").read_text())
-    except (OSError, ValueError):
-        return None
-    return (manifest.get("perception") or {}).get("bake_sha256")
-
-
-def _ground_truth_keys(prov: dict) -> dict:
-    """The facts that decide WHAT was measured, not how well it scored.
-
-    The tile bake's identity is its NAME, not the absolute path: every site
-    mounts the same bake under its own root (a cross-site pool run mixes
-    those prefixes inside ONE run), while the retired bake differs exactly
-    in the name (citynav_2m vs citynav_2m_osmv2)."""
-    flags = prov.get("search_env_flags") or {}
-    tiles = flags.get("SEARCH_CITYNAV_TILES")
-    return {
-        "split": prov.get("split"),
-        "tiles": Path(tiles).name if tiles else None,
-        # Content, where the name cannot answer: two rebakes of one block
-        # set under one directory name differ only here.
-        "bake_sha256": prov.get("bake_sha256"),
-    }
-
-
-def comparability_issues(prov_a: dict, prov_b: dict) -> tuple[list[str], list[str]]:
-    """``(fatal, arm)`` -- two classes of mismatch, because they are not the
-    same kind of problem.
-
-    ``fatal`` is the ground truth the SR is a score AGAINST: the split and the
-    tile bake. Differ on those and the two numbers answer different questions,
-    so there is no A/B to run and no intent that makes one valid. Measured: the
-    retired ``citynav_2m`` bake scored the same episodes 0.351 where
-    ``citynav_2m_osmv2`` scores 0.169, and a baseline recalled from the wrong
-    bake was nearly used to validate a 5,311-episode run.
-
-    ``arm`` is code / config / served model / policy. These SHOULD differ in
-    a refactor or model A/B, so ``--allow-provenance-mismatch`` waives them. It
-    does NOT waive ``fatal``: an all-or-nothing override means the one
-    legitimate reason to override (a code A/B) also silences the tile check,
-    which is precisely how the incident above happens.
-
-    UNRECORDED ground truth is fatal too. A null that skips the comparison
-    turns the guard off exactly where it is blindest -- every pre-stamping
-    run read None on both sides and passed, which is how a cross-split
-    pairing would have sailed through. Comparing nothing must refuse, not
-    pass; arm keys keep their absence-tolerant guard (an old run without a
-    recorded model is still a legitimate baseline for a code A/B)."""
-    fatal: list[str] = []
-    ga, gb = _ground_truth_keys(prov_a), _ground_truth_keys(prov_b)
-    for key, label in (
-        ("split", "split"),
-        ("tiles", "tile bake (SEARCH_CITYNAV_TILES)"),
-    ):
-        va, vb = ga.get(key), gb.get(key)
-        if not va or not vb:
-            fatal.append(f"{label} unrecorded:  A={va}  B={vb}")
-        elif va != vb:
-            fatal.append(f"{label} differs:  A={va}  B={vb}")
-
-    # Bake CONTENT, checked only when both sides recorded it. Unrecorded is
-    # not fatal here, and that is not the loophole it looks like: the tiles
-    # check above already refuses an unrecorded bake, so ground truth is
-    # never compared against nothing. This key only ever TIGHTENS -- it
-    # catches the pair the name says is fine. Made fatal-on-absent instead,
-    # it would invalidate every column stamped before the manifest carried
-    # the hash, which is most of the ledger.
-    ba, bb = ga.get("bake_sha256"), gb.get("bake_sha256")
-    if ba and bb and ba != bb:
-        fatal.append(
-            f"tile bake CONTENT differs at the same name:  "
-            f"A={ba[:12]}  B={bb[:12]}"
-        )
-
-    arm: list[str] = []
-    for key, label in (
-        ("git_commit", "code (git_commit)"),
-        ("config_sha256", "config (sha256)"),
-        ("served_model", "served model"),
-        ("served_build", "served model BUILD (tokenizer/quant)"),
-        ("policy", "policy (the method behind the row)"),
-    ):
-        va, vb = prov_a.get(key), prov_b.get(key)
-        if va is not None and vb is not None and va != vb:
-            arm.append(f"{label} differs:  A={va}  B={vb}")
-    return fatal, arm
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("run_a", help="baseline run root")
-    ap.add_argument("run_b", help="treatment run root")
-    ap.add_argument("--label", default="A_vs_B")
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("run_a", type=Path, help="baseline run root")
+    ap.add_argument("run_b", type=Path, help="treatment run root")
+    ap.add_argument("--label", default=None)
+    ap.add_argument("--allow-mismatch", action="append", default=[], choices=sorted(REQUIRED),
+                    help="pair across a differing selection, bake or model (repeatable); "
+                         "the report names what differs")
     ap.add_argument("--min-overlap-frac", type=float, default=0.8,
                     help="refuse if shared/min(n_a,n_b) is below this (seed/limit mismatch)")
     ap.add_argument("--allow-low-overlap", action="store_true")
-    ap.add_argument("--allow-provenance-mismatch", action="store_true",
-                    help="permit comparing runs with different code/config/model (NOT a valid A/B)")
     ap.add_argument("--dump-flips", default=None, metavar="FILE",
-                    help="write the paired flip lists as JSON: "
-                         "{wins: [episode_id...], losses: [...]} — wins are "
-                         "fail(A)->success(B), losses success(A)->fail(B). "
-                         "The forensics entry point: every trace-level "
-                         "mechanism hunt starts from these ids.")
+                    help="write the flip lists as JSON: {wins: [...], losses: [...]}; "
+                         "wins are fail(A)->success(B), losses success(A)->fail(B)")
     ap.add_argument("--subset", default=None, metavar="FILE",
-                    help="episode-id list file (one per line): pair + test "
-                         "ONLY these episodes — the gated-lever discipline "
-                         "powers the McNemar on the FIRED subset where the "
-                         "effect concentrates, reported alongside the "
-                         "diluted full-set headline")
+                    help="episode-id list file (one per line): pair and test only these "
+                         "episodes, reported beside the full-set headline")
     ap.add_argument("--metric", default="SR", metavar="KEY",
-                    help="which SERVED binary metric to pair on (SR, OSR). "
-                         "OSR answers a different question than SR -- "
-                         "'did the flight path ever pass within R' vs 'did "
-                         "the commit land there' -- and an arm can move "
-                         "them in opposite directions.")
+                    help="which served binary metric to pair on (SR, OSR)")
     ap.add_argument("--continuous", default=None, metavar="KEY",
-                    help="ALSO run a paired Wilcoxon signed-rank on a "
-                         "continuous served metric (ne_pos_to_goal). A 20 m "
-                         "cut discards most of a distance's information, so "
-                         "the continuous read can resolve what the binary "
-                         "one cannot.")
-    ap.add_argument("--by-cue-type", action="store_true",
-                    help="also break the paired stats down by "
-                         "target_object_type (the authoritative CityRefer "
-                         "class stamped in metrics; referent_bucket is a "
-                         "noisy text proxy and is never used)")
-    args = ap.parse_args()
+                    help="also run a paired Wilcoxon signed-rank on a continuous served "
+                         "metric (ne_pos_to_goal)")
+    args = ap.parse_args(argv)
+    label = args.label or f"{args.run_a.name} vs {args.run_b.name}"
 
-    a = _sr_by_episode(Path(args.run_a), args.metric)
-    b = _sr_by_episode(Path(args.run_b), args.metric)
+    cmp = compare(_manifest(args.run_a), _manifest(args.run_b))
+    print(f"A: {args.run_a}\nB: {args.run_b}")
+    for cls in REQUIRED:
+        if cls in cmp.shared:
+            print(f"{cls}: identical ({cmp.shared[cls]})")
+    if cmp.nested:
+        print(f"selection: nested ({cmp.nested})")
+    refused = {c: v for c, v in cmp.mismatched.items() if c not in args.allow_mismatch}
+    for cls, lines in cmp.mismatched.items():
+        tag = "OVERRIDDEN" if cls in args.allow_mismatch else "MISMATCH"
+        print(f"{cls}: *** {tag} ***\n  - " + "\n  - ".join(lines))
+    if refused:
+        raise SystemExit(
+            "not a paired comparison: the runs differ in "
+            + ", ".join(sorted(refused))
+            + ", so the two numbers answer different questions "
+            "(--allow-mismatch <class> overrides one class)"
+        )
+    print("what the arms vary:" + ("".join(f"\n  - {line}" for line in cmp.listed) or " nothing"))
+
+    a = _bits(args.run_a, args.metric)
+    b = _bits(args.run_b, args.metric)
     shared = sorted(set(a) & set(b))
     if not shared:
         raise SystemExit("no shared scored episodes between the two runs")
 
-    # Guard: the two runs must be COMPARABLE. `fatal` is the ground truth the
-    # score is against (split, tile bake) and is NOT waivable -- no intent makes
-    # a cross-bake delta mean anything. `arm` is code/config/model/policy, which
-    # a refactor or model A/B is expected to vary, so that one is waivable.
-    fatal, arm = comparability_issues(
-        _run_provenance(Path(args.run_a)), _run_provenance(Path(args.run_b))
-    )
-    if fatal:
-        raise SystemExit(
-            "INVALID A/B -- the two runs score against different ground truth:\n  - "
-            + "\n  - ".join(fatal)
-            + "\nThis is not overridable: the numbers answer different questions."
-        )
-    if arm and not args.allow_provenance_mismatch:
-        raise SystemExit(
-            "INVALID A/B -- runs are not comparable:\n  - " + "\n  - ".join(arm)
-            + "\n(pass --allow-provenance-mismatch to override)"
-        )
-
-    # Guard: a low shared/total overlap means the seed/limit differed, not
-    # noise. Assessed on the FULL pairing, before any --subset narrowing: the
-    # subset is deliberate, so its size says nothing about seed health.
+    # A low shared/total overlap means the selections disagree, not noise.
+    # Assessed on the full pairing, before any --subset narrowing.
     min_n = min(len(a), len(b)) or 1
     if len(shared) < args.min_overlap_frac * min_n and not args.allow_low_overlap:
         raise SystemExit(
             f"low paired overlap shared={len(shared)} / min(n)={min_n} "
-            f"(< {args.min_overlap_frac:.0%}) -- seed/limit mismatch "
-            "suspected; pass --allow-low-overlap to override"
+            f"(< {args.min_overlap_frac:.0%}): the selections disagree; "
+            "pass --allow-low-overlap to override"
         )
 
     if args.subset:
-        want = {ln.strip() for ln in Path(args.subset).read_text().splitlines()
-                if ln.strip()}
+        want = {ln.strip() for ln in Path(args.subset).read_text().splitlines() if ln.strip()}
         n_before = len(shared)
         shared = [e for e in shared if e in want]
         print(f"subset filter: {len(shared)}/{n_before} shared episodes "
@@ -493,8 +452,7 @@ def main() -> None:
         if not shared:
             raise SystemExit("no shared scored episodes inside --subset")
 
-    pairs = [(a[e], b[e]) for e in shared]
-    st = ab_stats(pairs, label=args.label, metric=args.metric)
+    st = ab_stats([(a[e], b[e]) for e in shared], label=label, metric=args.metric)
     if args.dump_flips:
         flips = {
             "wins": [e for e in shared if a[e] == 0 and b[e] == 1],
@@ -503,40 +461,22 @@ def main() -> None:
         Path(args.dump_flips).write_text(json.dumps(flips, indent=1))
         print(f"-> flips dumped to {args.dump_flips} "
               f"(wins={len(flips['wins'])} losses={len(flips['losses'])})")
-    extra = (f"shared={len(shared)}  only_a={len(set(a) - set(b))}  "
-             f"only_b={len(set(b) - set(a))}")
     print(render(st))
-    print(extra)
+    print(f"shared={len(shared)}  only_a={len(set(a) - set(b))}  only_b={len(set(b) - set(a))}")
     if args.continuous:
-        ca = _continuous_by_episode(Path(args.run_a), args.continuous)
-        cb = _continuous_by_episode(Path(args.run_b), args.continuous)
+        ca = _continuous(args.run_a, args.continuous)
+        cb = _continuous(args.run_b, args.continuous)
         ids = [e for e in shared if e in ca and e in cb]
         if len(ids) < 0.9 * len(shared):
             raise SystemExit(
                 f"--continuous {args.continuous}: only {len(ids)}/{len(shared)} "
-                "shared episodes carry the key on BOTH sides — a paired test "
-                "over a silently shrunken set is not the test that was asked for"
+                "shared episodes carry the key on both sides; a paired test over a "
+                "silently shrunken set is not the test that was asked for"
             )
         print(render_continuous(paired_continuous(
-            [(ca[e], cb[e]) for e in ids],
-            label=args.label, metric=args.continuous)))
-    if args.by_cue_type:
-        # Treatment stamps the type; older baselines may predate it, so B
-        # fills first and A backfills. Both arms score the same GT object, so
-        # a disagreement is impossible and order is only about coverage.
-        ct = {**_cue_type_by_episode(Path(args.run_a)),
-              **_cue_type_by_episode(Path(args.run_b))}
-        groups: dict[str, list[str]] = {}
-        for e in shared:
-            groups.setdefault(ct.get(e, "unstamped"), []).append(e)
-        for cue in sorted(groups, key=lambda k: -len(groups[k])):
-            eps = groups[cue]
-            print(render(ab_stats([(a[e], b[e]) for e in eps],
-                                  label=f"{args.label}/{cue}")))
-    if arm and args.allow_provenance_mismatch:
-        print("WARNING comparing non-comparable runs (override active):\n  - "
-              + "\n  - ".join(arm))
+            [(ca[e], cb[e]) for e in ids], label=label, metric=args.continuous)))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

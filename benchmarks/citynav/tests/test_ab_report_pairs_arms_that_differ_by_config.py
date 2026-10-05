@@ -1,0 +1,104 @@
+"""An arm comparison pairs runs that differ in config and refuses runs that differ in what they score.
+
+Two arms of one study differ in config by design, so a config difference is
+printed key by key and never refused. A different episode selection, tile bake
+or served model makes the two numbers answer different questions: the pairing
+refuses unless that class is overridden by name, and a full run pairs against
+an arm whose window nests inside its own.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from benchmarks.citynav.analysis import ab_report
+from benchmarks.citynav.tests.synthetic_run import CONTROL_CONFIG, episode, manifest, write_manifest
+
+NO_EXAMINER = {**CONTROL_CONFIG, "examiner_enabled": False}
+
+
+def _arm(root, m, outcomes: dict[str, int]) -> None:
+    write_manifest(root, m)
+    for eid, sr in outcomes.items():
+        episode(root, eid, sr=sr)
+
+
+# 2x2 over ten episodes: both=3, only control=4, only arm=1, neither=2.
+CONTROL = {f"e{i}": sr for i, sr in enumerate([1, 1, 1, 1, 1, 1, 1, 0, 0, 0])}
+ARM = {f"e{i}": sr for i, sr in enumerate([1, 1, 1, 0, 0, 0, 0, 1, 0, 0])}
+
+
+def test_the_documented_examiner_pairing_exits_zero_and_names_the_config_key(tmp_path, capsys):
+    _arm(tmp_path / "control", manifest(), CONTROL)
+    _arm(tmp_path / "no_examiner", manifest(NO_EXAMINER, config_sha256="e" * 64), ARM)
+
+    assert ab_report.main([str(tmp_path / "control"), str(tmp_path / "no_examiner")]) == 0
+    out = capsys.readouterr().out
+    assert "selection: identical" in out and "bake: identical" in out and "model: identical" in out
+    assert "config examiner_enabled: True -> False" in out
+    assert "code commit" not in out  # one commit: nothing to list
+    assert "n=10" in out
+    assert "only A succeeds (losses)=4  only B succeeds (wins)=1  both succeed=3  neither=2" in out
+    assert "exact_binomial" in out
+
+
+@pytest.mark.parametrize(
+    ("cls", "override"),
+    [
+        ("model", {"endpoints": {"model_id": "another-model"}}),
+        ("bake", {"perception": {"bake_sha256": "f" * 64}}),
+        ("selection", {"selection": {"sample_seed": 99, "selection_sha": "0" * 12}}),
+    ],
+)
+def test_a_different_selection_bake_or_model_refuses_unless_overridden(tmp_path, capsys, cls, override):
+    _arm(tmp_path / "a", manifest(), CONTROL)
+    _arm(tmp_path / "b", manifest(**override), ARM)
+    with pytest.raises(SystemExit) as refused:
+        ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
+    assert cls in str(refused.value)
+    capsys.readouterr()
+
+    assert ab_report.main([str(tmp_path / "a"), str(tmp_path / "b"), "--allow-mismatch", cls]) == 0
+    assert f"{cls}: *** OVERRIDDEN ***" in capsys.readouterr().out
+
+
+def test_an_unrecorded_model_refuses(tmp_path):
+    _arm(tmp_path / "a", manifest(), CONTROL)
+    _arm(tmp_path / "b", manifest(endpoints={"model_id": None}), ARM)
+    with pytest.raises(SystemExit, match="model"):
+        ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
+
+
+def test_a_full_run_pairs_against_an_arm_nested_in_its_window(tmp_path, capsys):
+    full = {**CONTROL, "outside_0": 1, "outside_1": 0}
+    _arm(tmp_path / "full", manifest(selection={"sample_offset": 0, "limit": 0,
+                                                "selection_sha": "f00"}), full)
+    _arm(tmp_path / "arm", manifest(NO_EXAMINER), ARM)
+
+    assert ab_report.main([str(tmp_path / "full"), str(tmp_path / "arm")]) == 0
+    out = capsys.readouterr().out
+    assert "selection: nested" in out and "B draws [2656, 3656)" in out
+    assert "n=10" in out and "only_a=2" in out
+
+
+def test_windows_that_overlap_without_nesting_refuse(tmp_path):
+    _arm(tmp_path / "a", manifest(selection={"sample_offset": 0, "limit": 3000,
+                                             "selection_sha": "a1"}), CONTROL)
+    _arm(tmp_path / "b", manifest(), ARM)
+    with pytest.raises(SystemExit, match="selection"):
+        ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
+
+
+def test_a_different_code_commit_is_listed_not_refused(tmp_path, capsys):
+    _arm(tmp_path / "a", manifest(), CONTROL)
+    _arm(tmp_path / "b", manifest(git_commit="1" * 40), ARM)
+    assert ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")]) == 0
+    assert f"code commit: A={'c0ffee' * 6 + 'c0ff'} B={'1' * 40}" in capsys.readouterr().out
+
+
+def test_a_root_without_a_manifest_is_not_compared(tmp_path):
+    _arm(tmp_path / "a", manifest(), CONTROL)
+    (tmp_path / "b").mkdir()
+    episode(tmp_path / "b", "e0", sr=1)
+    with pytest.raises(SystemExit, match="run_manifest.json"):
+        ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
