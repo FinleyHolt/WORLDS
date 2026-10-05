@@ -1,0 +1,49 @@
+"""Leg accuracy is the median and max end-of-leg error over the completed sensing legs only.
+
+A leg the budget cut ends wherever the budget ran out, hundreds of metres
+short; a leg the budget never let start has no end. Both are counted and left
+out, so the distances describe where a flown leg puts the drone.
+"""
+
+from __future__ import annotations
+
+import math
+import statistics
+
+import pytest
+
+from benchmarks.citynav.analysis import leg_accuracy as la
+from benchmarks.citynav.analysis.replay import refly
+from benchmarks.citynav.tests.synthetic_run import flown_episode, replay_cfg
+
+TARGET = (0.0, 100.0)
+OFF_GRID = (13.0, 101.0)
+
+
+def test_cut_and_unstarted_legs_are_counted_and_left_out(tmp_path, capsys):
+    cfg = replay_cfg()
+    flown_episode(tmp_path, "two", cfg, stops=[(0.0, 100.0), (0.0, 200.0)], commit=TARGET, target=TARGET)
+    # The second leg is 1,300 m: the budget cuts it.
+    flown_episode(tmp_path, "cut", cfg, stops=[(0.0, 100.0), (0.0, 1500.0)], commit=TARGET, target=TARGET)
+    # The first leg is cut, so the second never starts.
+    flown_episode(tmp_path, "never", cfg, stops=[(0.0, 1500.0), (0.0, 100.0)], commit=TARGET, target=TARGET)
+    # Off the 5 m lattice and an odd altitude away: a nonzero error on both axes.
+    flown_episode(tmp_path, "off", cfg, stops=[OFF_GRID], stop_alts=[55.0], commit=TARGET, target=TARGET)
+
+    r = la.read(tmp_path, cfg)
+    assert (r["episodes"], r["excluded"], len(r["completed"]), r["cut"], r["not_started"]) == (4, 0, 4, 2, 1)
+
+    traj = {"tour_xy": [list(OFF_GRID)], "tour_alts": [55.0], "tour_fids": ["b"], "max_steps": 200}
+    state = refly(cfg, 200, traj, (0.0, 0.0), 50.0, commit=False)[1]
+    off_h = math.dist(state.pose_xy, OFF_GRID)
+    off_z = abs(state.altitude_m - 55.0)
+    assert off_h > 0.0 and off_z > 0.0
+    h = sorted(d for d, _ in r["completed"])
+    assert h == pytest.approx([0.0, 0.0, 0.0, off_h])
+    assert statistics.median(h) == 0.0  # the median, not the mean of 0.25 * off_h
+
+    la.render(tmp_path, r)
+    out = capsys.readouterr().out
+    assert "4 completed, 2 cut by the budget, 1 never started" in out
+    assert f"median 0.00 m, max {off_h:.2f} m" in out
+    assert f"altitude error: median 0.00 m, max {off_z:.2f} m" in out
