@@ -124,11 +124,9 @@ def render_marked_view(
     jpeg = render_look_overlay(
         crop,
         center_px=centres[0],
-        center_label=marks[0].fid,
         center_poly_px=rings[0],
         neighbor_px=centres[1:],
         neighbor_polys_px=rings[1:],
-        neighbor_digit_start=2,
         jpeg_quality=jpeg_quality,
     )
     legend = [f"mark {i} = {m.fid}: {m.caption}" for i, m in enumerate(marks, start=1)]
