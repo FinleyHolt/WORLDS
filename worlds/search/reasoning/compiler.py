@@ -829,7 +829,7 @@ class WorldsCompiler:
             )
 
             try:
-                plans = plans_from_tour_plans(finalized=[result], altitude_m=0.0)
+                plans = plans_from_tour_plans(finalized=[result])
             except Exception:  # noqa: BLE001 - never block the race on grader churn
                 return False
             if not plans:
@@ -973,7 +973,6 @@ class WorldsCompiler:
 
                 preview_plans = plans_from_tour_plans(
                     finalized=[finalized],
-                    altitude_m=float(tour_altitude_m),
                     intel_text=instruction,
                 )
                 # Aggressive pose pre-warm: fire pose resolution for
@@ -1714,15 +1713,12 @@ class WorldsCompiler:
             return result
 
         # Emit the synthesized tour artefact alongside the existing belief
-        # output. ``receipt_to_plan`` adapts each finalized reasoner's
-        # Stage 2 receipt into a ReasonerPlan with one waypoint per
-        # resolved candidate; the synthesizer then dedups + orders the
-        # merged waypoint set by a shortest straight-line path.
-        # plan_score is sourced from the
-        # grader's existing alpha until the grader prompt rewrite lands.
+        # output. ``plans_from_tour_plans`` adapts each alive reasoner's
+        # submit_tour_plan output into a ReasonerPlan; the synthesizer
+        # then dedups + orders the merged observation set by a shortest
+        # straight-line path.
         try:
             from worlds.search.reasoning.receipt_to_plan import (
-                plans_from_finalized,
                 plans_from_tour_plans,
             )
             from worlds.search.reasoning.tour_synth import (
@@ -1836,32 +1832,13 @@ class WorldsCompiler:
                 )
                 height_map_for_resolver = None
 
-            # Prefer the reasoner's structured tour_plan_observations
-            # (submit_tour_plan output) when present. When no finalized
-            # reasoner carries that structured output, fall back to the
-            # receipt-based adapter (plans_from_finalized).
-            has_tour_plan_observations = any(
-                isinstance(h.get("tour_plan_observations"), list)
-                and h.get("tour_plan_observations")
-                for h in valid_finalized
+            # Each alive reasoner's structured tour_plan_observations
+            # (submit_tour_plan output); the broken filter admits no
+            # reasoner without them.
+            plans = plans_from_tour_plans(
+                finalized=valid_finalized,
+                intel_text=instruction,
             )
-            if has_tour_plan_observations:
-                plans = plans_from_tour_plans(
-                    finalized=valid_finalized,
-                    altitude_m=tour_altitude_m,
-                    intel_text=instruction,
-                )
-            else:
-                plans = plans_from_finalized(
-                    finalized=valid_finalized,
-                    runtime_graph=inp.graph,
-                    bounds=tile_bounds,
-                    cell_size_m=float(cell_size_m),
-                    altitude_m=tour_altitude_m,
-                    intel_text=instruction,
-                    height_map=height_map_for_resolver,
-                    sensor_config=sensor,
-                )
 
             # Parallel per-reasoner target_noun list (for tour.json's
             # per_reasoner_plans section + dashboard tile titles).
@@ -1937,7 +1914,7 @@ class WorldsCompiler:
             # to completion; the empty tour is the result.
             if not tour_stops:
                 if not plans:
-                    detail = f"{len(valid_finalized)} finalized; receipt_to_plan yielded none"
+                    detail = f"{len(valid_finalized)} finalized; plans_from_tour_plans yielded none"
                 else:
                     from worlds.search.reasoning.tour_synth import (
                         is_reasoner_plan_broken,
@@ -2033,7 +2010,7 @@ class WorldsCompiler:
         from worlds.search.reasoning.receipt_to_plan import plans_from_tour_plans
         from worlds.search.reasoning.tour_synth import is_reasoner_plan_broken
 
-        plans = plans_from_tour_plans(finalized=finalized, altitude_m=0.0)
+        plans = plans_from_tour_plans(finalized=finalized)
         alive_rids: list[int] = []
         broken_rids: list[int] = []
         for h, plan in zip(finalized, plans):
