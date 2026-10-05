@@ -8,9 +8,8 @@ Provenance is the audit surface behind every SR number. Two packages ship
 (``worlds`` and ``benchmarks``), so an editable install can in principle bind
 them to different checkouts; ``stamp_repo_provenance()`` records each
 package's resolved path so cross-package skew is visible rather than silent.
-What it records is *which code ran*: the git commit (or the ``.eval_commit``
-rsync stamp), the resolved package paths, and the run's config hash / split /
-seed / served model. That triple -- ``(sha, run, config)`` -- is what lets any
+What it records is *which code ran*: the git commit, the resolved package
+paths, and the run's config hash / split / seed / served model. That triple -- ``(sha, run, config)`` -- is what lets any
 number be reproduced or contested.
 """
 
@@ -22,30 +21,10 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def _git_provenance() -> dict:
-    """Best-effort commit + dirty flag for this checkout. Never raises.
-
-    The deploy stamp outranks git, and the order matters more than it looks.
-    ``.eval_commit`` exists only because a deploy put this code here, so it
-    describes what is ON DISK; a ``.git`` on a deploy target describes a
-    checkout rsync has since written over, and the two disagree the moment the
-    clone falls behind. A site carries no ``.git`` at all, so git-first there
-    leaves every number provenance-less -- which is the same as unquotable.
-
-    A dev checkout has no stamp, so git still answers there, which is what
-    makes the precedence safe rather than merely different.
-
-    """
+    """Best-effort commit + dirty flag for this checkout. Never raises."""
     import subprocess
 
     out: dict = {"git_commit": None, "git_dirty": None}
-    try:
-        stamp = (_REPO_ROOT / ".eval_commit").read_text().strip()
-        if stamp:
-            out["git_commit"] = stamp
-            out["git_dirty"] = (_REPO_ROOT / ".eval_dirty").exists()
-            return out
-    except Exception:  # noqa: BLE001
-        pass
     try:
         commit = subprocess.run(
             ["git", "-C", str(_REPO_ROOT), "rev-parse", "HEAD"],

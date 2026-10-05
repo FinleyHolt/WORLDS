@@ -1,10 +1,7 @@
 """The manifest is the run's evidence, so its identity fields must be real.
 
-Two failure modes this pins. A deployed tree carries no ``.git``, so a
-git-first provenance read leaves every number on that site unattributable --
-which is the same as unquotable. And a resumed run under a different bake,
-model, config or selection is two runs wearing one id, which the manifest has
-to refuse rather than silently absorb.
+A resumed run under a different bake, model, config or selection is two runs
+wearing one id, which the manifest has to refuse rather than silently absorb.
 """
 
 from __future__ import annotations
@@ -15,27 +12,6 @@ import pytest
 
 import benchmarks
 from benchmarks.citynav import run_manifest as rm
-
-STAMP = "ce5bad92a631805e60d718baa2b6abdffbb7d2d2"
-
-
-@pytest.fixture
-def stamped_tree(tmp_path, monkeypatch):
-    """A tree shaped like a deploy target: a stamp, and no .git."""
-    (tmp_path / ".eval_commit").write_text(STAMP + "\n")
-    (tmp_path / ".eval_dirty").write_text("0\n")
-    monkeypatch.setattr(benchmarks, "_REPO_ROOT", tmp_path)
-    return tmp_path
-
-
-def test_a_deployed_tree_reports_the_deploy_stamp(stamped_tree):
-    """A site carries no ``.git``, so git-first provenance leaves every number
-    on it unattributable -- which is the same as unquotable. The deploy stamp
-    is what says which code ran there."""
-    prov = benchmarks._git_provenance()
-    assert prov["git_commit"] == STAMP
-    assert prov["git_dirty"] is not None
-
 
 def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypatch):
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tmp_path / "tiles"))
