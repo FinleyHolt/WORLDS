@@ -1,0 +1,141 @@
+"""Find returns what its filters admit, best first.
+
+``search_features`` (the graph tool a Reasoner calls as Find) composes its
+filters with AND: a category keeps only that category, open-vocab ("building"
+finds the tile's ``buildings``), on every path including an anchored one; an
+anchor keeps what stands in the asked relation to it (a weaker relation
+includes the stronger: ``adjacent`` includes ``overlaps`` and ``contains``),
+within a radius of it, or in a direction from it (a cardinal and the wedge on
+each side), and with several anchors only what satisfies every one, each row
+then placed from every anchor. A text query ranks: the exact name first,
+wherever the index holds it; a query no row carries every word of is tried
+fuzzily, and one nothing carries says which words matched nothing.
+
+The block is baked from features by the bake's own builder, so the relations
+are the bake's edges.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+
+import pytest
+
+from worlds.search.llm.tools import ToolContext, search_features
+from worlds.sws.graph import build_object_graph, load_graph, save_graph
+
+GRID = (60, 60)
+
+
+def _block(rows: range, cols: range) -> list[list[int]]:
+    return [[r, c] for r in rows for c in cols]
+
+
+#: Larger row is north. The lot spans rows and columns 20-35.
+FEATURES = {
+    "parking": [{"cells": _block(range(20, 36), range(20, 36)), "amenity": "parking"}],
+    "buildings": [
+        {"cells": _block(range(36, 42), range(24, 31)), "building": "yes", "name": "Oak House"},  # north of the lot, touching
+        {"cells": _block(range(26, 30), range(26, 30)), "building": "kiosk", "name": "Elm Kiosk"},  # inside the lot
+        {"cells": _block(range(25, 31), range(50, 56)), "building": "yes", "name": "Ash House"},  # far east
+        {"cells": _block(range(8, 13), range(40, 46)), "building": "garage", "name": "Garage Row Oak"},
+        {"cells": _block(range(2, 6), range(2, 6)), "building": "garage", "name": "Oak Garage Works"},
+        {"cells": _block(range(50, 54), range(50, 54)), "building": "garage", "name": "Oak Garage"},
+    ],
+    "roads": [{"cells": _block(range(19, 20), range(10, 56)), "highway": "residential", "name": "Oak Street"}],
+}
+
+
+@pytest.fixture
+def ctx(tmp_path) -> ToolContext:
+    """The block as a run reads it: baked, written, loaded back."""
+    stem = str(tmp_path / "block")
+    save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
+    graph = load_graph(stem)
+    # A tile name of its own: the token weights are this tile's alone.
+    return ToolContext(grid_shape=GRID, features=FEATURES, graph=graph,
+                       cell_size_m=2.0, tile_name=f"t::{uuid.uuid4().hex}")
+
+
+def _ids(rows: list[dict]) -> list[str]:
+    return [r["id"] for r in rows if "id" in r]
+
+
+def _named(ctx, name: str) -> str:
+    (fid,) = [f for f, n in ctx.graph.nodes.items() if n.name == name]
+    return fid
+
+
+def test_a_category_keeps_only_that_category_open_vocab(ctx):
+    every = set(ctx.graph.nodes)
+    buildings = {f for f in every if f.startswith("buildings_")}
+    assert set(_ids(search_features(ctx, category="buildings"))) == buildings
+    assert set(_ids(search_features(ctx, category="building"))) == buildings
+    assert _ids(search_features(ctx, category="Roads")) == ["roads_0"]
+    assert search_features(ctx, category="helipads") == []
+
+
+def test_an_anchor_keeps_its_relations_the_weaker_including_the_stronger(ctx):
+    oak, elm = _named(ctx, "Oak House"), _named(ctx, "Elm Kiosk")
+    adjacent = search_features(ctx, anchor_feature_id="parking_0", relation="adjacent")
+    assert set(_ids(adjacent)) == {oak, elm, "roads_0"}
+    assert {r["id"]: r["relation"] for r in adjacent}[elm] in ("contains", "overlaps")
+    assert _ids(search_features(ctx, anchor_feature_id="parking_0", relation="contains")) == [elm]
+    # The category holds on the anchored path too.
+    near = search_features(ctx, anchor_feature_id="parking_0", relation="adjacent", category="buildings")
+    assert set(_ids(near)) == {oak, elm}
+    assert _ids(search_features(ctx, anchor_feature_id="parking_0", relation="adjacent",
+                                direction="north")) == [oak]
+    assert search_features(ctx, anchor_feature_id="parking_0", relation="beside") == []
+
+
+def test_an_anchored_row_is_placed_from_the_anchor(ctx):
+    ash = _named(ctx, "Ash House")
+    east = {r["id"]: r for r in search_features(ctx, anchor_feature_id="parking_0", direction="east")}
+    assert ash in east and _named(ctx, "Oak House") not in east and "parking_0" not in east
+    row = east[ash]
+    assert row["cardinal_direction"] == "east" and 80.0 <= row["bearing_deg"] <= 100.0
+    lot, house = ctx.graph.nodes["parking_0"].centroid, ctx.graph.nodes[ash].centroid
+    want = round(((house[0] - lot[0]) ** 2 + (house[1] - lot[1]) ** 2) ** 0.5 * 2.0, 1)
+    assert row["distance_m"] == want
+
+
+def test_a_radius_keeps_what_stands_within_it_nearest_first(ctx):
+    rows = search_features(ctx, anchor_feature_id="parking_0", radius_m=30.0)
+    ids = _ids(rows)
+    assert "parking_0" not in ids and _named(ctx, "Elm Kiosk") in ids
+    assert _named(ctx, "Ash House") not in ids  # some 50 m east
+    assert all(r["distance_m"] <= 30.0 for r in rows)
+
+
+def test_several_anchors_keep_what_satisfies_every_one(ctx):
+    oak, elm, ash = _named(ctx, "Oak House"), _named(ctx, "Elm Kiosk"), _named(ctx, "Ash House")
+    garage_row = _named(ctx, "Garage Row Oak")
+    both = search_features(ctx, anchor_feature_id=["parking_0", ash], radius_m=50.0)
+    alone = _ids(search_features(ctx, anchor_feature_id="parking_0", radius_m=50.0))
+    assert set(alone) == {oak, elm, "roads_0", garage_row, ash}
+    # Nearest to the anchors on average first; neither anchor is its own neighbour.
+    assert _ids(both) == [elm, "roads_0", garage_row]
+    for row in both:
+        assert set(row["distance_m_by_anchor"]) == {"parking_0", ash}
+        assert all(d <= 50.0 for d in row["distance_m_by_anchor"].values())
+    # A list a model's serialiser quoted is the list; an unknown id is dropped.
+    quoted = search_features(ctx, anchor_feature_id=json.dumps(["parking_0", ash]), radius_m=50.0)
+    assert _ids(quoted) == _ids(both)
+    assert _ids(search_features(ctx, anchor_feature_id=["parking_0", "buildings_99"],
+                                relation="adjacent", direction="north")) == [oak]
+
+
+def test_the_exact_name_leads_wherever_the_index_holds_it(ctx):
+    ranked = _ids(search_features(ctx, query="oak garage"))
+    assert ranked[0] == _named(ctx, "Oak Garage")
+    assert set(ranked[1:3]) == {_named(ctx, "Oak Garage Works"), _named(ctx, "Garage Row Oak")}
+
+
+def test_a_query_no_row_carries_is_tried_fuzzily_then_named(ctx):
+    fuzzy = _ids(search_features(ctx, query="Oak Hause"))
+    assert fuzzy and fuzzy[0] == _named(ctx, "Oak House")
+    (note,) = search_features(ctx, query="zeppelin hangar")
+    assert note["note"] == "no feature carries every word of the query"
+    assert set(note["tokens_matching_nothing"]) == {"zeppelin", "hangar"}
