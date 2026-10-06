@@ -22,11 +22,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import hashlib
 import json
 import logging
 import os
 import socket
+import ssl
 import threading
 import time
 import uuid
@@ -413,6 +415,15 @@ _BACKOFF_BASE_S = 1.0
 _TIMEOUT_RETRIES = 2
 
 
+@functools.cache
+def _tls_context() -> ssl.SSLContext:
+    """httpx's default verification context (its CA bundle, with
+    ``SSL_CERT_FILE``/``SSL_CERT_DIR`` honoured), built at the first call and
+    handed to every client after: loading the bundle costs about 40 ms of CPU,
+    which every attempt of every call would otherwise pay."""
+    return httpx.create_ssl_context()
+
+
 def _back_off(delay_s: float, cancel_event: threading.Event | None) -> None:
     """Wait ``delay_s`` before a retry, waking at once if the call is cancelled."""
     if cancel_event is None:
@@ -479,7 +490,7 @@ def chat_completions_raw(
         delay_s = backoff_s * (2**attempt)
         watch = _CancelWatch(cancel_event) if cancel_event is not None else None
         try:
-            with httpx.Client(timeout=timeout) as client:
+            with httpx.Client(timeout=timeout, verify=_tls_context()) as client:
                 r = client.post(
                     url, headers=headers, json=body,
                     extensions={"trace": watch.trace} if watch is not None else None,
@@ -582,10 +593,19 @@ def _count(workdir: str, outcome: str) -> None:
 
 
 def episode_usage(workdir: str | None = None, *, clear: bool = False) -> dict[str, int]:
-    """The tokens spent under ``workdir`` so far (defaults to the current one)."""
+    """The tokens spent under ``workdir`` so far (defaults to the current one).
+
+    ``clear`` ends the episode's accounting: its usage, and its flight log's
+    write-time bookkeeping (each thread's last digests, the params written)."""
     key = workdir if workdir is not None else _request_workdir()
     with _USAGE_LOCK:
         d = dict(_USAGE.get(key) or _NO_USAGE)
         if clear:
             _USAGE.pop(key, None)
+    if clear and key:
+        directory = str(Path(key).expanduser() / "flight" / "llm")
+        with _FLIGHT_LOCK:
+            _FLIGHT_PARAMS_SEEN.pop(directory, None)
+            for thread in [t for t in _FLIGHT_THREAD_DIGESTS if t[0] == directory]:
+                del _FLIGHT_THREAD_DIGESTS[thread]
     return d
