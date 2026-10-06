@@ -39,6 +39,7 @@ import fcntl
 import logging
 import multiprocessing as mp
 import os
+import sys
 import time
 from collections import Counter, deque
 from collections.abc import Callable
@@ -50,7 +51,14 @@ from benchmarks import stamp_repo_provenance
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.dataset import load_objects, load_split, parse_episode
-from benchmarks.citynav.paths import REPO_ROOT, assert_available, load_env, objects_json, split_path
+from benchmarks.citynav.paths import (
+    REPO_ROOT,
+    assert_available,
+    load_env,
+    objects_json,
+    require_checkout,
+    split_path,
+)
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import load_config
 from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
@@ -249,6 +257,12 @@ def _check(config_path: str, split: str) -> int:
 
     rows: list[tuple[str, bool, str]] = []
 
+    def set_this(var: str) -> str:
+        """What an endpoint failure needs: the variable, and where it goes."""
+        if (REPO_ROOT / ".env").is_file():
+            return f"(set {var} in {REPO_ROOT / '.env'})"
+        return f"(set {var}; there is no .env: copy .env.example to .env)"
+
     # Config first: loading it exports the YAML knobs the rest read from env.
     try:
         load_config(config_path)
@@ -259,7 +273,7 @@ def _check(config_path: str, split: str) -> int:
     # Data: the splits assert_available covers, then the two baked artifacts it
     # deliberately does not (a skipped bake is the failure that surfaces late).
     try:
-        assert_available()
+        assert_available(split)
         if not any(tiles_dir().glob("*_graph.npz")):
             raise FileNotFoundError(
                 f"no *_graph.npz under {tiles_dir()}; run scripts/bake_data.sh "
@@ -297,7 +311,7 @@ def _check(config_path: str, split: str) -> int:
             r.raise_for_status()
             rows.append(("sam", True, f"{url} -> {r.json().get('model_id', '?')}"))
         except Exception as exc:  # noqa: BLE001
-            rows.append(("sam", False, f"{url}: {type(exc).__name__}: {exc}"))
+            rows.append(("sam", False, f"{url}: {type(exc).__name__}: {exc} {set_this('SAM_SERVER_URL')}"))
 
     # LLM: the same discovery a run does, so --check answers the question a
     # run will ask -- which model is actually served, at which window.
@@ -307,7 +321,7 @@ def _check(config_path: str, split: str) -> int:
                      f"{spec.base_url} -> {spec.model_id} "
                      f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})"))
     except Exception as exc:  # noqa: BLE001
-        rows.append(("llm", False, f"{type(exc).__name__}: {exc}"))
+        rows.append(("llm", False, f"{type(exc).__name__}: {exc} {set_this('SEARCH_REASONER_URL')}"))
 
     width = max(len(name) for name, _, _ in rows)
     for name, ok, detail in rows:
@@ -353,13 +367,19 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    require_checkout()
     load_env()
     args = _parser().parse_args(argv)
 
     if args.check:
         return _check(args.config, args.split)
 
-    assert_available()  # loud, recipe-bearing error when the data isn't fetched
+    try:
+        assert_available(args.split)
+    except FileNotFoundError as exc:
+        # The recipe is the whole message: what is missing and how to fetch it.
+        print(exc, file=sys.stderr)
+        return 1
     out_dir = Path(args.out_dir).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     lock = _hold_run_root(out_dir)

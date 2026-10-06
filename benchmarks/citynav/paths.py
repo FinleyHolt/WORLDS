@@ -3,7 +3,9 @@
 Every root that an environment variable can move is a function, resolved
 when it is called, so the repo's ``.env`` counts once an entry point's
 ``main()`` has called :func:`load_env`; importing this module reads no
-file. The variables:
+file. A relative value resolves against the repo root, wherever the command
+starts, as ``scripts/bake_data.sh`` (which runs from the root) resolves it.
+The variables:
 
 - ``CITYNAV_ROOT``: the dataset root ``scripts/fetch_upstream.sh`` creates
   (``data/citynav/*.json``, ``data/cityrefer/*``, ``raw_ply/*``); default
@@ -37,7 +39,30 @@ def load_env() -> None:
 
 
 def _env_path(name: str, default: Path) -> Path:
-    return Path(os.environ.get(name) or str(default)).expanduser().resolve()
+    """``$name`` as a path, else ``default``; a relative one is the repo
+    root's, never the working directory's."""
+    path = Path(os.environ.get(name) or str(default)).expanduser()
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    return path.resolve()
+
+
+def require_checkout() -> None:
+    """Refuse a tree that is no clone of the repository.
+
+    The code finds ``configs/``, ``tiles/`` and ``.env`` beside its packages
+    (:data:`REPO_ROOT`); a non-editable install puts the packages in
+    site-packages, where none of them is, and every default path then names
+    nothing. Each entry point asks this first.
+    """
+    if not (REPO_ROOT / "configs").is_dir():
+        raise SystemExit(
+            f"{REPO_ROOT} holds no configs/: this is not a clone of the repository (a "
+            "non-editable install puts the packages where configs/, tiles/ and .env are not), so "
+            "install editable from a clone: git clone --recursive "
+            "https://github.com/FinleyHolt/WORLDS.git && cd WORLDS && "
+            "pip install -e . --no-deps --no-build-isolation"
+        )
 
 
 def citynav_root() -> Path:
@@ -131,14 +156,18 @@ def tile_stem(map_name: str) -> str:
     return str(tiles_dir() / map_name)
 
 
-def assert_available() -> None:
-    """Fail loudly if the core CityNav JSONs aren't fetched.
+def assert_available(split: str | None = None) -> None:
+    """Fail loudly if the core CityNav JSONs aren't fetched: the ``split``'s
+    file (the splits directory when none is named) and objects.json.
+    ``scripts/fetch_upstream.sh`` creates the directories before it fetches
+    anything, so the files themselves are what is asked for. The
+    ``FileNotFoundError`` carries the recipe.
 
-    Only the splits and objects.json are required here; the observation
-    rasters under :func:`rgbd_dir` are required when the first frame is
-    cropped (``worlds-bench --check`` probes them up front).
+    The observation rasters under :func:`rgbd_dir` are required when the
+    first frame is cropped (``worlds-bench --check`` probes them up front).
     """
-    missing = [p for p in (splits_dir(), objects_json()) if not p.exists()]
+    split_file = split_path(split) if split is not None else splits_dir()
+    missing = [p for p in (split_file, objects_json()) if not p.exists()]
     if missing:
         recipe = (
             f"CityNav data not found under {citynav_root()}.\n"

@@ -86,7 +86,7 @@ def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch
     tiles, rgbd = _bake(tmp_path)
     _point_at(monkeypatch, tiles, rgbd)
     (tiles / f"{BLOCK}_graph.npz").unlink()
-    monkeypatch.setattr(cli, "assert_available", lambda: None)
+    monkeypatch.setattr(cli, "assert_available", lambda _split=None: None)
     monkeypatch.setattr(cli, "_selected", lambda *_a: [(0, citynav_row())])
     # The config's load exports its keys into the process env; this run
     # needs only its cell size.

@@ -39,10 +39,9 @@ from pathlib import Path
 import numpy as np
 
 from benchmarks.flight.harness import FlightHarness, Tour, bearing_deg
-from benchmarks.citynav.paths import load_env, tile_stem
+from benchmarks.citynav.paths import REPO_ROOT, load_env, require_checkout, tile_stem
 
 log = logging.getLogger(__name__)
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass
@@ -187,9 +186,11 @@ def _entries(harness: FlightHarness, args) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    require_checkout()
     load_env()
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("--config", default="configs/stanford.yaml")
+    # The repo's, wherever the twin starts.
+    ap.add_argument("--config", default=str(REPO_ROOT / "configs" / "stanford.yaml"))
     ap.add_argument("--out-root", default=None, help="default output/flight/<stamp>_<set>")
     ap.add_argument("--set", default="stanford_paper", help="the mission set (a split name)")
     ap.add_argument("--mission", default=None, help="one row of the set: SET:INDEX")

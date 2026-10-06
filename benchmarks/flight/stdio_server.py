@@ -40,7 +40,7 @@ import sys
 import numpy as np
 
 from benchmarks.flight.harness import FlightHarness
-from benchmarks.citynav.paths import load_env
+from benchmarks.citynav.paths import REPO_ROOT, load_env, require_checkout
 
 log = logging.getLogger(__name__)
 
@@ -132,10 +132,12 @@ def serve(harness: FlightHarness, inp, out) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    require_checkout()
     load_env()
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("--config", default="configs/stanford.yaml")
-    ap.add_argument("--out-root", default="output/flight/station")
+    # The repo's, wherever the station starts the process.
+    ap.add_argument("--config", default=str(REPO_ROOT / "configs" / "stanford.yaml"))
+    ap.add_argument("--out-root", default=str(REPO_ROOT / "output" / "flight" / "station"))
     ap.add_argument("--split", default="stanford_paper")
     args = ap.parse_args(argv)
     # The protocol owns the real stdout; everything else goes to stderr.
