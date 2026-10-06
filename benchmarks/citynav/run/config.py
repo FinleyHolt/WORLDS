@@ -64,16 +64,11 @@ class RunConfig:
     # shapes the prompts even though the ortho observation
     # ignores the intrinsics).
     sensor: str = _REQUIRED  # type: ignore[assignment]
-    # When True, load_graph attaches any co-located ``_mask_cache.npz``
-    # sidecar that passes schema + fid hash validation. Skipped sidecars
-    # warn and rebuild in-process.
-    perception_resume_mask_cache: bool = True
     llm_model: str | None = None
     # The reasoning effort every reasoning call sends, a named rung or a
     # number (``0.99``). YAML-authoritative (see _REQUIRED); exported as
     # ``SEARCH_SAMPLING_REASONING_EFFORT``, which a shell setting overrides.
     reasoning_effort: str | float = _REQUIRED  # type: ignore[assignment]
-    cell_size_m: float = 2.0
     success_radius_m: float = 20.0
     # Hard physical flight ceiling (paper caps at 200 m). The start altitude
     # (upstream's start z) and every stop's altitude are held to
@@ -107,16 +102,6 @@ class RunConfig:
     # surface (``submit_final_target`` only). Forwarded as
     # ``SEARCH_JUDGE_MAX_EXTENSIONS``.
     judge_max_extensions: int = 2
-    # Landing altitude used by the ``descend_to_land`` trajectory
-    # synthesis variant (below).
-    landing_altitude_m: float = 5.0
-    # CityNav SR is 2D (NE over x,y only), so descending the committed
-    # centroid to landing_altitude never changes pred_xy's xy -- it only
-    # burns step budget (~22 steps at 50 m, ~60 at 125 m). Default False:
-    # traverse to the committed centroid AT cruise altitude, leaving the
-    # whole budget for navigation. Set True for a benchmark variant that
-    # needs the drone to actually descend.
-    descend_to_land: bool = False
     # ``stop_round_deadline_s`` is a 3 h whole-Phase-C ceiling so a
     # legitimately long run isn't truncated; the per-call LLM timeout
     # is the inner-call gate.
@@ -141,7 +126,6 @@ _COMPACT_YAML_TO_ENV: dict[str, str] = {
     "enable": "SEARCH_COMPACT_ENABLE",
     "reasoner_budget": "SEARCH_COMPACT_REASONER_BUDGET",
     "examiner_budget": "SEARCH_COMPACT_EXAMINER_BUDGET",
-    "tokenizer_name": "SEARCH_COMPACT_TOKENIZER_NAME",
 }
 
 

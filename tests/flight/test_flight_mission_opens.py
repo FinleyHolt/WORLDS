@@ -26,7 +26,7 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch):
         bounds=WorldBounds(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
         cell_size_m=2.0, grid_shape=(50, 50), base_features={},
     )
-    monkeypatch.setattr(H, "load_block_assets", lambda map_name, cell_size_m: assets)
+    monkeypatch.setattr(H, "load_block_assets", lambda map_name: assets)
     monkeypatch.setattr(H, "load_graph", lambda stem: graph)
     monkeypatch.setattr(
         H, "make_perception",
@@ -41,7 +41,7 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch):
 
     h = FlightHarness.__new__(FlightHarness)
     h.cfg = SimpleNamespace(
-        cell_size_m=2.0, perception_resume_mask_cache=False, altitude_m=125.0,
+        altitude_m=125.0,
         altitude_cap_m=200.0, sensor=None,
         success_radius_m=20.0,
     )

@@ -26,9 +26,9 @@ BLOCK = "birmingham_block_13"
 
 
 def test_the_baked_features_pass_the_wall(on_tiny_bake):
-    assets = rc.load_block_assets(BLOCK, 2.0)
+    assets = rc.load_block_assets(BLOCK)
     assert sum(len(rows) for rows in assets.base_features.values()) == 5
-    assert rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True) == []
+    assert rc.block_asset_problems(BLOCK) == []
 
 
 @pytest.mark.parametrize("features, where", [
@@ -64,7 +64,7 @@ def leaked(tiny_bake, tmp_path, monkeypatch):
 
 
 def test_a_leaked_block_is_named_before_a_run_starts(leaked):
-    (problem,) = rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True)
+    (problem,) = rc.block_asset_problems(BLOCK)
     assert problem.startswith(f"{BLOCK}: meta/features:")
     assert "descriptions-wall REGRESSION" in problem and "/buildings[1]" in problem
 

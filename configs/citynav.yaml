@@ -35,11 +35,9 @@
 #     gsamllavanav/evaluate.py (2D .xy, pos_to_goal + pred_to_goal). Scoring is
 #     2D over (x, y) ONLY: SR = ||final_pos_xy - target_xy|| <= 20 m, measured
 #     at the drone's stop pose on the discrete replay.
-#     The drone does NOT descend: ``descend_to_land`` defaults to False, so
-#     after the tour it transits laterally to the committed centroid at cruise
-#     altitude and the final z is wherever cruise left it. This matches the
-#     upstream protocol -- ``stop`` ends the episode wherever the agent is --
-#     and descending would burn 22-60 actions for zero scoring benefit.
+#     The drone does not descend: after the tour it transits laterally to
+#     the committed centroid at cruise altitude. This matches the upstream
+#     protocol -- ``stop`` ends the episode wherever the agent is.
 #   - The replay flies every stop the reasoner saw, in tour order, then the
 #     commit leg; the budget cuts wherever it cuts and the drone is scored at
 #     the pose it stopped at. The manifest stamps ``replay_walk``.
@@ -78,13 +76,10 @@ policy: worlds
 stop_round_deadline_s: 10800.0
 # THE BUDGET, in primitive actions.
 max_steps: 200
-# altitude_m is the fallback for tour viewpoints that carry none.
-# altitude_cap_m is the hard flight ceiling.
+# altitude_m is the flight harness's cruise (benchmarks/flight); a CityNav
+# stop flies at the start altitude. altitude_cap_m is the hard flight ceiling.
 altitude_m: 125.0
 altitude_cap_m: 200.0
-# Belief-grid cell size hint. The baked tile's _meta.json overrides this at
-# load time (the bake is 2 m), so it only matters for a tile with no meta.
-cell_size_m: 2.0
 success_radius_m: 20.0
 # Model-input size for the ortho crop, before SAM / overlays / VLM.
 # 2016 is 2 x SAM 3.1's 1008 encoder input, so the SAHI tiler feeds a
@@ -133,7 +128,6 @@ judge_max_extensions: 2
 agent_max_tool_turns_per_stop: 6
 # Examiner calls in flight per tour stop.
 runtime_examiner_max_concurrent: 3
-landing_altitude_m: 5.0
 compact:
   enable: true
   reasoner_budget: 38000

@@ -17,7 +17,6 @@ with the episode (:mod:`benchmarks.citynav.run.episode_setup`).
 from __future__ import annotations
 
 import json
-import logging
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,8 +25,6 @@ import numpy as np
 
 from benchmarks.citynav.paths import rgbd_dir, tile_stem
 from worlds.sws.graph import load_graph
-
-log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -90,11 +87,11 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
     _walk(features, "")
 
 
-def load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
+def load_block_assets(map_name: str) -> BlockAssets:
     """A baked block's meta and features (the agent-facing catalogue,
     walled against CityRefer descriptions), loaded once per episode.
 
-    The bake's own ``cell_size_m`` wins over the config's. A missing sidecar
+    The cell size, bounds and grid are the bake's meta. A missing sidecar
     raises ``FileNotFoundError`` naming the bake to run; the runner and a
     flight's harness both load a block through here.
     """
@@ -113,23 +110,7 @@ def load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
     )
     H, W = meta["grid_shape"]
     grid_shape = (int(H), int(W))
-
-    # The tile's baked cell_size_m is authoritative; bounds + grid_shape
-    # in the meta are computed against it, so any cfg-supplied value that
-    # disagrees is a bug (would scale cell→world by the wrong factor and
-    # send the planner off-tile). Prefer meta; fall back to the cfg arg
-    # only when meta is missing the field (older bakes).
-    meta_cell_size = meta.get("cell_size_m")
-    if meta_cell_size is not None:
-        meta_cell_size = float(meta_cell_size)
-        if abs(meta_cell_size - cell_size_m) > 1e-6:
-            log.warning(
-                "  %s: meta cell_size_m=%.3f overrides cfg cell_size_m=%.3f",
-                map_name,
-                meta_cell_size,
-                cell_size_m,
-            )
-        cell_size_m = meta_cell_size
+    cell_size_m = float(meta["cell_size_m"])
 
     feat_path = Path(f"{stem}_features.json")
     if not feat_path.exists():
@@ -153,16 +134,14 @@ def load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
 BLOCK_ASSET_FAULTS = (OSError, EOFError, zipfile.BadZipFile, json.JSONDecodeError)
 
 
-def block_asset_problems(
-    map_name: str, cell_size_m: float, *, reads_mask_cache: bool
-) -> list[str]:
+def block_asset_problems(map_name: str) -> list[str]:
     """What an episode on ``map_name`` would fail to load, one line per
     piece; empty when the block is complete.
 
     The pieces are the ones an episode reads: the meta and features
     (``load_block_assets``), the graph, the mask-cache sidecar the bake
-    ships beside it when the config reads it (``reads_mask_cache``), and the
-    two ortho rasters the observation is cropped from. Each is opened, not
+    ships beside it, and the two ortho rasters the observation is cropped
+    from. Each is opened, not
     only found, so a truncated file is named too. A sidecar that opens but
     no longer matches the graph is no problem: the episode rebuilds it.
     """
@@ -175,19 +154,18 @@ def block_asset_problems(
     problems: list[str] = []
     stem = tile_stem(map_name)
     try:
-        load_block_assets(map_name, cell_size_m)
+        load_block_assets(map_name)
     except Exception as exc:  # a probe: every failure is reported, none swallowed
         problems.append(f"{map_name}: meta/features: {exc}")
     try:
         load_graph(stem)
     except Exception as exc:  # a probe
         problems.append(f"{map_name}: graph: {exc}")
-    if reads_mask_cache:
-        try:
-            with np.load(f"{stem}_mask_cache.npz", allow_pickle=True) as sidecar:
-                sidecar.files
-        except Exception as exc:  # a probe
-            problems.append(f"{map_name}: mask cache: {exc}")
+    try:
+        with np.load(f"{stem}_mask_cache.npz", allow_pickle=True) as sidecar:
+            sidecar.files
+    except Exception as exc:  # a probe
+        problems.append(f"{map_name}: mask cache: {exc}")
     rgbd = rgbd_dir()
     try:
         with Image.open(rgbd / f"{map_name}.png") as im:

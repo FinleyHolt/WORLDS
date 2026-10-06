@@ -5,8 +5,7 @@
 #
 # The METHOD and the perception plane are the control's. What differs is the
 # vehicle and the site: a flight executor flies to each stop and observes
-# there, so the control's replay-only keys (max_steps, landing_altitude_m) are
-# inert here. Every frame reads north-up, as CityNav's: the twin's crop renders
+# there, so the control's replay-only key (max_steps) is inert here. Every frame reads north-up, as CityNav's: the twin's crop renders
 # north-up and a camera frame is turned by the heading before anything reads
 # it (worlds/perception/frame_observation.py).
 #

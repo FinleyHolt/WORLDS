@@ -232,11 +232,9 @@ class FlightHarness:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-5s %(name)s: %(message)s"))
         logging.getLogger().addHandler(handler)
 
-        assets = load_block_assets(map_name, cfg.cell_size_m)
+        assets = load_block_assets(map_name)
         graph = load_graph(tile_stem(map_name))
-        loaded = None
-        if cfg.perception_resume_mask_cache:
-            loaded = load_mask_cache(tile_stem(map_name), graph, expected_grid_shape=tuple(assets.grid_shape))
+        loaded = load_mask_cache(tile_stem(map_name), graph, expected_grid_shape=tuple(assets.grid_shape))
         if loaded is None:
             attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
 

@@ -36,7 +36,6 @@ def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
 
         monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
         monkeypatch.setattr(SearchLoop, "judge_tour_end", judge)
-        replay_cfg.perception_resume_mask_cache = False
         row, infra = episode_runner.run_episode(
             citynav_row(), replay_cfg, SimpleNamespace(workdir=None),
             tmp_path, workdir=workdir,

@@ -34,7 +34,6 @@ def flown_start(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, cityn
         monkeypatch.setattr(SearchLoop, "update_compile",
                             lambda self, **kw: compiled.update(kw))
         monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
-        replay_cfg.perception_resume_mask_cache = False
         row = citynav_row()
         row["trajectory"][0][2] = z
         landed, infra = episode_runner.run_episode(

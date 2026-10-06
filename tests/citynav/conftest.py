@@ -133,7 +133,6 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
     monkeypatch.setattr(rc, "run_pass_sweep", _sweep)
 
     cfg = replay_cfg
-    cfg.perception_resume_mask_cache = False
     root = tmp_path / "run"
     root.mkdir()
     rows = [citynav_row(d, target=TARGET) for d in (COMMITS, SLOW, CRASHES, ABORTS, OUTAGE)]

@@ -86,7 +86,6 @@ def _run(tmp_path, monkeypatch, stub_block, cfg, row, served, *, compile_fn, exa
         return workdir
 
     monkeypatch.setattr(cli.record, "mint_workdir", _mint)
-    cfg.perception_resume_mask_cache = False
     compiler = SimpleNamespace(workdir=None, vllm_url=url, api_key="", model="m")
     rec = cli._run_one(compiler, cfg, root, 0, row, 0, 1)
     rows = [json.loads(line) for line in

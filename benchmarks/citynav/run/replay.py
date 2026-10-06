@@ -67,14 +67,11 @@ def synthesize_compliant_trajectory(
     is credited only after the flight that reached those stops; no stop is
     dropped to pay for the commit leg, and no leg is priced ahead of flying.
 
-    Final-leg altitude: the commit leg flies AT cruise altitude unless
-    ``cfg.descend_to_land`` is set. The CityNav SR/NE protocol is 2D, so
-    dropping altitude never changes the scored xy and only burns 22-60
-    actions of the budget; ``descend_to_land: true`` is for a benchmark
-    variant that needs the drone to physically descend, never for a
-    paper-comparable run.
+    The commit leg flies at the altitude the walk left the drone at: the
+    CityNav SR/NE protocol is 2D, so a descent would change no scored xy
+    and spend budget.
     """
-    tour_wps, tour_alts, tour_fids = _tour_legs(feature_tour, cfg)
+    tour_wps, tour_alts, tour_fids = _tour_legs(feature_tour)
     descent_xy = _commit_xy(state.belief_snapshot)
 
     flight = _Replay(
@@ -84,7 +81,7 @@ def synthesize_compliant_trajectory(
     walk_steps = flight.steps
     commit_reached = False
     if descent_xy is not None:
-        commit_reached = flight.fly_commit_leg(descent_xy, cfg=cfg)
+        commit_reached = flight.fly_commit_leg(descent_xy)
 
     _log_budget_cut(
         flight,
@@ -138,18 +135,17 @@ def synthesize_compliant_trajectory(
 
 
 def _tour_legs(
-    feature_tour: FeatureTour, cfg: RunConfig
+    feature_tour: FeatureTour,
 ) -> tuple[list[tuple[float, float]], list[float], list[str]]:
-    """Each stop's xy, altitude (the config's cruise for a stop that names
-    none) and id, in tour order."""
+    """Each stop's xy, altitude and id, in tour order. Every stop carries
+    the altitude its frame was rendered from (``perceive.place_stops``; a
+    baseline names each stop's)."""
     tour_wps: list[tuple[float, float]] = []
     tour_alts: list[float] = []
     tour_fids: list[str] = []
     for vp in feature_tour.viewpoints:
         tour_wps.append((float(vp.xy[0]), float(vp.xy[1])))
-        tour_alts.append(
-            float(vp.altitude_m) if vp.altitude_m is not None else float(cfg.altitude_m)
-        )
+        tour_alts.append(float(vp.altitude_m))
         tour_fids.append(str(vp.fid))
     return tour_wps, tour_alts, tour_fids
 
@@ -212,21 +208,15 @@ class _Replay:
             self.leg_end()
         return stops_reached
 
-    def fly_commit_leg(self, descent_xy: tuple[float, float], *, cfg: RunConfig) -> bool:
+    def fly_commit_leg(self, descent_xy: tuple[float, float]) -> bool:
         """Algorithm 1, line 17: the leg to the commit, aimed at the commit
         itself, as upstream's executor steers at its goal
         (gsamllavanav/evaluate.py::move over teacher/algorithm/lookahead.py):
         the snap stops at the action lattice's nearest point to it. SR is 2D,
-        so the leg stays at cruise unless ``descend_to_land`` is set (no
-        vertical budget spent for zero scoring benefit). Returns whether it
+        so the leg holds the altitude the walk ended at. Returns whether it
         arrived."""
-        commit_alt = (
-            float(cfg.landing_altitude_m)
-            if cfg.descend_to_land
-            else float(self.state.altitude_m)
-        )
         started = self.steps < self.max_frames
-        commit_reached = self.drive_to(descent_xy, altitude_m=commit_alt)
+        commit_reached = self.drive_to(descent_xy, altitude_m=float(self.state.altitude_m))
         if started:
             self.leg_end()
         return commit_reached

@@ -404,8 +404,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(args, out_dir: Path) -> int:
-    """The run, once its root is held: select, check the blocks, discover,
-    stamp the manifest, fly, sum up."""
+    """The run, once its root is held: load the config, select, check the
+    blocks, discover, stamp the manifest, fly, sum up."""
+    # First: loading the config exports the knobs every call reads, the
+    # reasoning effort discovery's probe sends among them.
+    cfg = load_config(args.config)
     selected = _selected(
         args.split, args.sample_seed, args.sample_offset, args.limit
     )
@@ -427,7 +430,7 @@ def _run(args, out_dir: Path) -> int:
 
     # Every block a pending episode flies over must load, or the run would
     # spend its episodes landing infra rows for a partial bake.
-    problems = _block_problems(args.config, indexed)
+    problems = _block_problems(indexed)
     if problems:
         print("refusing to fly: selected blocks are incomplete:\n  " + "\n  ".join(problems))
         return 1
@@ -452,14 +455,13 @@ def _run(args, out_dir: Path) -> int:
     # The manifest is the run's evidence, and a drifted resume is two runs
     # wearing one id -- so a failure to write it stops the run rather than
     # letting episodes fly unrecorded.
-    manifest_cfg = load_config(args.config)
     build_manifest(
         out_root=out_dir, config_path=Path(args.config), split=args.split,
         sample_seed=args.sample_seed, sample_offset=args.sample_offset,
         limit=args.limit, workers=args.workers,
         episode_ids=[parse_episode(r, row_index=i).episode_id for i, r in selected],
-        sensor_description=_sensor_description(manifest_cfg),
-        cfg=manifest_cfg,
+        sensor_description=_sensor_description(cfg),
+        cfg=cfg,
     )
 
     t0 = time.monotonic()
@@ -468,16 +470,13 @@ def _run(args, out_dir: Path) -> int:
                     persistent=_persistent_infra(out_dir, selected_ids, cap), cap=cap)
 
 
-def _block_problems(config_path: str, indexed: list[tuple[int, dict]]) -> list[str]:
+def _block_problems(indexed: list[tuple[int, dict]]) -> list[str]:
     """Every piece of every block the pending episodes fly over that would
     fail to load (``episode.block_asset_problems``), one line each."""
-    block_cfg = load_config(config_path)
     return [
         problem
         for block in sorted({parse_episode(r, row_index=i).map_name for i, r in indexed})
-        for problem in block_asset_problems(
-            block, block_cfg.cell_size_m, reads_mask_cache=block_cfg.perception_resume_mask_cache
-        )
+        for problem in block_asset_problems(block)
     ]
 
 

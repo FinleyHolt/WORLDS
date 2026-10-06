@@ -82,7 +82,7 @@ class EpisodeState:
 
 
 
-def load_block_graph(map_name: str, cfg: RunConfig) -> tuple[BlockAssets, ObjectGraph]:
+def load_block_graph(map_name: str) -> tuple[BlockAssets, ObjectGraph]:
     """The block's baked assets and its SWS graph G, with the mask cache
     a runtime upsert extends attached.
 
@@ -92,7 +92,7 @@ def load_block_graph(map_name: str, cfg: RunConfig) -> tuple[BlockAssets, Object
     graph_stem = tile_stem(map_name)
     log.info("tile_stem=%s map_name=%s", graph_stem, map_name)
     try:
-        assets = load_block_assets(map_name, cfg.cell_size_m)
+        assets = load_block_assets(map_name)
         # The bake ships every block's graph; a missing one fails loud
         # rather than rebuilding edges on a bench worker with no GPU.
         graph = load_graph(graph_stem)
@@ -102,17 +102,14 @@ def load_block_graph(map_name: str, cfg: RunConfig) -> tuple[BlockAssets, Object
         # Seeded from the per-tile features.json so prebake masks use their
         # precise cell lists; detected nodes extend the stack row by row.
         #
-        # Resume path: try a co-located ``_mask_cache.npz`` sidecar first;
-        # skips the ~400ms rebuild when the prebake graph hasn't moved under
-        # it. Hash mismatch just warns and falls back to the in-process
-        # rebuild.
-        loaded_cache = None
-        if cfg.perception_resume_mask_cache:
-            loaded_cache = load_mask_cache(
-                graph_stem,
-                graph,
-                expected_grid_shape=tuple(assets.grid_shape),
-            )
+        # The bake's ``_mask_cache.npz`` sidecar first: it skips the ~400 ms
+        # rebuild when the prebake graph has not moved under it. A sidecar
+        # that no longer matches warns and is rebuilt in-process.
+        loaded_cache = load_mask_cache(
+            graph_stem,
+            graph,
+            expected_grid_shape=tuple(assets.grid_shape),
+        )
         if loaded_cache is None:
             attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
     except BLOCK_ASSET_FAULTS as exc:

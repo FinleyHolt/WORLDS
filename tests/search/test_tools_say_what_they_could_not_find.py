@@ -39,7 +39,7 @@ def test_axis_ends_follow_the_orientation():
 def block_13(on_tiny_bake) -> ToolContext:
     """The tools' context over the tiny bake's ``birmingham_block_13``, built
     as the compiler builds it for a Reasoner."""
-    assets = rc.load_block_assets("birmingham_block_13", 2.0)
+    assets = rc.load_block_assets("birmingham_block_13")
     return ToolContext(
         grid_shape=assets.grid_shape, features=assets.base_features,
         graph=load_graph(tile_stem("birmingham_block_13")), tile_name="citynav::birmingham_block_13",

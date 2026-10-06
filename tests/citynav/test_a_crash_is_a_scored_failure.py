@@ -35,7 +35,6 @@ def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
             def _raise(*_a, _exc=exc, **_k):
                 raise _exc
             monkeypatch.setattr(rc, name, _raise)
-        replay_cfg.perception_resume_mask_cache = False
         return episode_runner.run_episode(
             citynav_row(), replay_cfg, SimpleNamespace(workdir=None),
             tmp_path, workdir=workdir,

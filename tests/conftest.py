@@ -140,7 +140,7 @@ def stub_block(monkeypatch):
             cell_size_m=2.0, grid_shape=(100, 100), base_features={},
         )
         graph_nodes = {n.id: n for n in nodes}
-        monkeypatch.setattr(episode_setup, "load_block_assets", lambda map_name, cell_size_m: assets)
+        monkeypatch.setattr(episode_setup, "load_block_assets", lambda map_name: assets)
         monkeypatch.setattr(episode_setup, "load_graph", lambda stem: ObjectGraph(
             nodes=dict(graph_nodes), edges={}, cell_size_m=2.0))
         monkeypatch.setattr(episode_setup, "attach_mask_cache", lambda *a, **k: None)

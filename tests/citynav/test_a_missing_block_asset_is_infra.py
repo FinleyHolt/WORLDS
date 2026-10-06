@@ -70,7 +70,7 @@ def _point_at(monkeypatch, tiles: Path, rgbd: Path) -> None:
 def test_a_complete_block_reports_nothing_and_each_missing_piece_is_named(tmp_path, monkeypatch):
     tiles, rgbd = _bake(tmp_path)
     _point_at(monkeypatch, tiles, rgbd)
-    assert rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True) == []
+    assert rc.block_asset_problems(BLOCK) == []
 
     for piece, name in (
         (tiles / f"{BLOCK}_mask_cache.npz", "mask cache"),
@@ -79,7 +79,7 @@ def test_a_complete_block_reports_nothing_and_each_missing_piece_is_named(tmp_pa
         (tiles / f"{BLOCK}_meta.json", "meta"),
     ):
         piece.unlink()
-        assert any(name in p for p in rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True)), name
+        assert any(name in p for p in rc.block_asset_problems(BLOCK)), name
 
 
 def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch, capsys, citynav_row):
@@ -88,10 +88,6 @@ def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch
     (tiles / f"{BLOCK}_graph.npz").unlink()
     monkeypatch.setattr(cli, "assert_available", lambda _split=None: None)
     monkeypatch.setattr(cli, "_selected", lambda *_a: [(0, citynav_row())])
-    # The config's load exports its keys into the process env; this run
-    # needs only its cell size.
-    monkeypatch.setattr(cli, "load_config", lambda _path: SimpleNamespace(
-        cell_size_m=2.0, perception_resume_mask_cache=True))
 
     def _no_discovery():
         raise AssertionError("the run discovered its serve before checking its blocks")
@@ -127,8 +123,7 @@ def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, sit
 
 def test_a_stale_mask_cache_is_rebuilt_not_refused(tmp_path, monkeypatch):
     """The episode rebuilds a sidecar that no longer matches the graph, so
-    only a missing or unreadable one is a missing piece, and only when the
-    config reads it."""
+    only a missing or unreadable one is a missing piece."""
     import numpy as np
 
     tiles, rgbd = _bake(tmp_path)
@@ -137,10 +132,9 @@ def test_a_stale_mask_cache_is_rebuilt_not_refused(tmp_path, monkeypatch):
     data = dict(np.load(sidecar, allow_pickle=True))
     data["dilation_struct_hash"] = np.asarray("stale")
     np.savez_compressed(sidecar, **data)
-    assert rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True) == []
+    assert rc.block_asset_problems(BLOCK) == []
     sidecar.unlink()
-    assert any("mask cache" in p for p in rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True))
-    assert rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=False) == []
+    assert any("mask cache" in p for p in rc.block_asset_problems(BLOCK))
 
 
 def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch, replay_cfg, citynav_row):

@@ -45,7 +45,6 @@ def test_the_row_counts_lost_rounds_and_failed_tiles(
     monkeypatch.setattr(SearchLoop, "update_compile", _compiled)
     monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
-    replay_cfg.perception_resume_mask_cache = False
     row, infra = episode_runner.run_episode(
         citynav_row(), replay_cfg, SimpleNamespace(workdir=None),
         tmp_path, workdir=workdir,
