@@ -15,23 +15,31 @@ number be reproduced or contested.
 
 from __future__ import annotations
 
+import functools
 import pathlib
+import subprocess
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-def _git_provenance() -> dict:
-    """Best-effort commit + dirty flag for this checkout. Never raises."""
-    import subprocess
-
-    out: dict = {"git_commit": None, "git_dirty": None}
+@functools.lru_cache(maxsize=1)
+def git_commit() -> str | None:
+    """This checkout's HEAD commit, read once per process; ``None`` outside a
+    git checkout. Never raises."""
     try:
         commit = subprocess.run(
             ["git", "-C", str(_REPO_ROOT), "rev-parse", "HEAD"],
             capture_output=True, text=True, timeout=5,
         )
-        if commit.returncode == 0:
-            out["git_commit"] = commit.stdout.strip()
+    except Exception:
+        return None
+    return commit.stdout.strip() if commit.returncode == 0 else None
+
+
+def _git_provenance() -> dict:
+    """Best-effort commit + dirty flag for this checkout. Never raises."""
+    out: dict = {"git_commit": git_commit(), "git_dirty": None}
+    try:
         status = subprocess.run(
             ["git", "-C", str(_REPO_ROOT), "status", "--porcelain"],
             capture_output=True, text=True, timeout=5,

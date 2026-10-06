@@ -22,9 +22,10 @@ import os
 import time
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
+from benchmarks import git_commit
 from benchmarks.citynav import episodes, paths
 from worlds.search.commit_decision import (
     COMMIT_PATH_CRASH,
@@ -67,7 +68,7 @@ def mint_workdir(root: Path, episode_id: str) -> Path:
     """``<root>/citynav_<YYYYmmdd_HHMMSS>_<slug>_<pid>-<nonce>``, this
     attempt's directory, created here.
 
-    The stamp is the attempt's START, and the readers order attempts of one
+    The stamp is the attempt's START, in UTC, and the readers order attempts of one
     episode by it (``analysis.rows.attempt_stamp`` parses the stamp off this
     name). The process id and a random nonce make it this attempt's alone:
     named to the second only, two attempts of one episode started in one
@@ -75,7 +76,7 @@ def mint_workdir(root: Path, episode_id: str) -> Path:
     created exclusively, so a retry is a new directory and never an
     overwrite.
     """
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     while True:
         workdir = Path(root) / (
             f"citynav_{stamp}_{_slug(episode_id)[:40]}_{os.getpid()}-{uuid.uuid4().hex[:8]}"
@@ -132,7 +133,7 @@ def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
     """The engine's record as a ledger row.
 
     Adds what only this layer knows: the attempt's ``status`` and ``workdir``,
-    the extent the coordinates live in, whether the drone flew, and the three
+    the commit of the code that ran it (``git_commit``), the extent the coordinates live in, whether the drone flew, and the three
     commit keys. The metrics dict gains ``success_criterion`` and
     ``scoring_basis`` when the engine did not already stamp them, so every row
     says which mask produced its ``SR``.
@@ -157,6 +158,7 @@ def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
         **rec,
         "metrics": metrics,
         "status": status,
+        "git_commit": git_commit(),
         "workdir": str(workdir),
         "flew": bool(metrics.get("steps_taken")),
         "commit_fid": fid,
@@ -212,6 +214,7 @@ def infra_row(
         "episode_id": episode_id,
         "status": episodes.STATUS_INFRA,
         "error": error,
+        "git_commit": git_commit(),
     }
     if llm_usage is not None:
         row["llm_usage"] = llm_usage
