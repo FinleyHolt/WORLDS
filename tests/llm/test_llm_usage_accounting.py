@@ -14,6 +14,7 @@ def test_usage_sums_per_workdir(monkeypatch):
     llm_http._account_usage({"usage": {"prompt_tokens": 1, "completion_tokens": 1}}, "/tmp/ep-b")
     assert llm_http.episode_usage("/tmp/ep-a") == {
         "requests": 2, "prompt_tokens": 150, "completion_tokens": 10, "cancelled": 0, "timed_out": 0,
+        "transport_retries": 0, "transport_failures": 0,
     }
     assert llm_http.episode_usage("/tmp/ep-a", clear=True)["requests"] == 2
     assert llm_http.episode_usage("/tmp/ep-a")["requests"] == 0

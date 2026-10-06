@@ -102,3 +102,38 @@ def test_the_backoff_wakes_when_the_call_is_cancelled(monkeypatch):
     with pytest.raises(llm_http.CallCancelled):
         _call(cancel_event=cancel)
     assert time.monotonic() - t0 < 1.0
+
+
+def _usage(monkeypatch, tmp_path) -> str:
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
+    return str(tmp_path)
+
+
+def test_a_ridden_out_restart_is_counted_on_the_episode(monkeypatch, delays, tmp_path):
+    """Every retried attempt is counted on the episode's ``llm_usage``, so a
+    run that rode out the serve's weather says how much it rode out."""
+    workdir = _usage(monkeypatch, tmp_path)
+    _serve(monkeypatch, [httpx.ConnectError("Connection refused")] * 2 + [503, 429])
+    assert _call().choices[0].message.content == "ok"
+    usage = llm_http.episode_usage(workdir, clear=True)
+    assert (usage["requests"], usage["transport_retries"], usage["transport_failures"]) == (1, 4, 0)
+
+
+@pytest.mark.parametrize("fault", [httpx.ConnectError("Connection refused"), 503],
+                         ids=["connect", "status_503"])
+def test_a_call_the_serve_outlasted_is_counted_as_a_transport_failure(monkeypatch, delays, tmp_path, fault):
+    workdir = _usage(monkeypatch, tmp_path)
+    _serve(monkeypatch, [fault] * 20)
+    with pytest.raises((httpx.ConnectError, httpx.HTTPStatusError)):
+        _call()
+    usage = llm_http.episode_usage(workdir, clear=True)
+    assert (usage["transport_retries"], usage["transport_failures"]) == (6, 1)
+
+
+def test_a_request_the_serve_refuses_is_no_transport_fault(monkeypatch, delays, tmp_path):
+    workdir = _usage(monkeypatch, tmp_path)
+    _serve(monkeypatch, [400])
+    with pytest.raises(httpx.HTTPStatusError):
+        _call()
+    usage = llm_http.episode_usage(workdir, clear=True)
+    assert (usage["transport_retries"], usage["transport_failures"]) == (0, 0)

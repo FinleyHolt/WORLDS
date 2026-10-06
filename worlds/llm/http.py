@@ -447,7 +447,10 @@ def chat_completions_raw(
     aborts it and raises :class:`CallCancelled`; its result is never handed
     back. The episode's usage counts it under ``cancelled``, and every
     attempt that times out under ``timed_out``: neither reports tokens, and
-    the row says how many requests it could not price.
+    the row says how many requests it could not price. It also counts the
+    serve's weather: every attempt retried on a transport error or a
+    retried status (``transport_retries``) and every call that raised one
+    after its retries (``transport_failures``).
     """
     transport_meta = {k: kwargs.pop(k, None) for k in _TRANSPORT_META_KEYS}
     cancel_event: threading.Event | None = kwargs.pop("cancel_event", None)
@@ -469,7 +472,7 @@ def chat_completions_raw(
     timed_out = 0
     for attempt in range(max_retries + 1):
         if cancel_event is not None and cancel_event.is_set():
-            _count_unpriced(workdir, "cancelled")
+            _count(workdir, "cancelled")
             raise CallCancelled(f"cancelled before attempt {attempt + 1}")
         delay_s = backoff_s * (2**attempt)
         watch = _CancelWatch(cancel_event) if cancel_event is not None else None
@@ -481,10 +484,11 @@ def chat_completions_raw(
                 )
             if cancel_event is not None and cancel_event.is_set():
                 # The answer landed as the caller gave up on it: never used.
-                _count_unpriced(workdir, "cancelled")
+                _count(workdir, "cancelled")
                 raise CallCancelled("cancelled as the answer landed")
             transient = r.status_code >= 500 or r.status_code in TRANSIENT_CLIENT_STATUSES
             if transient and attempt < max_retries:
+                _count(workdir, "transport_retries")
                 log.warning(
                     "LLM %d on attempt %d/%d; retrying in %.1fs",
                     r.status_code, attempt + 1, max_retries + 1, delay_s,
@@ -499,10 +503,10 @@ def chat_completions_raw(
             return _RawResponse(response_json)
         except (httpx.RequestError, httpx.HTTPStatusError) as e:
             if cancel_event is not None and cancel_event.is_set():
-                _count_unpriced(workdir, "cancelled")
+                _count(workdir, "cancelled")
                 raise CallCancelled("cancelled in flight") from e
             if isinstance(e, httpx.TimeoutException):
-                _count_unpriced(workdir, "timed_out")
+                _count(workdir, "timed_out")
                 timed_out += 1
             if (
                 isinstance(e, httpx.HTTPStatusError)
@@ -522,7 +526,9 @@ def chat_completions_raw(
                 )
                 raise  # the request's own fault; retrying won't help
             if attempt >= max_retries or timed_out > _TIMEOUT_RETRIES:
+                _count(workdir, "transport_failures")
                 raise
+            _count(workdir, "transport_retries")
             log.warning(
                 "LLM transport error on attempt %d/%d: %s; retrying in %.1fs",
                 attempt + 1, max_retries + 1, e, delay_s,
@@ -541,10 +547,15 @@ def chat_completions_raw(
 # numbers came from a request log the release tree does not keep; this is the
 # one place every reasoner, Examiner, Judge, and compaction call passes
 # through. ``requests`` counts the answers that reported usage; ``cancelled``
-# and ``timed_out`` count the requests that reported none.
+# and ``timed_out`` count the requests that reported none; ``transport_retries``
+# counts the attempts retried on the serve's weather and ``transport_failures``
+# the calls that raised it after their retries.
 _USAGE_LOCK = threading.Lock()
 _USAGE: dict[str, dict[str, int]] = {}
-_NO_USAGE = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0, "cancelled": 0, "timed_out": 0}
+_NO_USAGE = {
+    "requests": 0, "prompt_tokens": 0, "completion_tokens": 0, "cancelled": 0, "timed_out": 0,
+    "transport_retries": 0, "transport_failures": 0,
+}
 
 
 def _account_usage(body: object, workdir: str) -> None:
@@ -560,8 +571,10 @@ def _account_usage(body: object, workdir: str) -> None:
         d["completion_tokens"] += int(u.get("completion_tokens") or 0)
 
 
-def _count_unpriced(workdir: str, outcome: str) -> None:
-    """Count one request that reported no usage: ``cancelled`` or ``timed_out``."""
+def _count(workdir: str, outcome: str) -> None:
+    """Count one outcome under ``workdir``: a request that reported no usage
+    (``cancelled``, ``timed_out``), or the serve's weather
+    (``transport_retries``, ``transport_failures``)."""
     with _USAGE_LOCK:
         _USAGE.setdefault(workdir, dict(_NO_USAGE))[outcome] += 1
 
