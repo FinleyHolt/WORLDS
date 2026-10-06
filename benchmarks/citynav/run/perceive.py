@@ -286,8 +286,6 @@ def fold_stops(
         search_loop.update_perception(
             step_idx=frame.step_idx,
             pose_xy=state.pose_xy,
-            altitude_m=state.altitude_m,
-            heading_deg=state.heading_deg,
             detections=detections,
             projected_masks=tracked_projections,
             bounds_xy_min=(

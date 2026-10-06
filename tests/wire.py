@@ -632,7 +632,7 @@ def perceive_stop(loop, step_idx: int, masks, *, center_xy, half_m, tile, frame_
     detections, projected, rgb = segment_stop(masks, corners=corners, tile=tile,
                                               frame_px=frame_px, rgb=rgb, **kw)
     loop.update_perception(
-        step_idx=step_idx, pose_xy=tuple(center_xy), altitude_m=120.0, heading_deg=0.0,
+        step_idx=step_idx, pose_xy=tuple(center_xy),
         detections=detections, projected_masks=projected if project else {},
         bounds_xy_min=(tile.x_min, tile.y_min), cell_size_m=tile.cell_size_m,
         sensor_frames_rgb=[np.asarray(rgb)], view_corners_by_wedge=[corners],

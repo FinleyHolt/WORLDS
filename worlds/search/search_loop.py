@@ -564,8 +564,6 @@ class SearchLoop:
         *,
         step_idx: int,
         pose_xy: tuple[float, float],
-        altitude_m: float,
-        heading_deg: float,
         detections: list,
         projected_masks: dict[int, object] | None = None,
         bounds_xy_min: tuple[float, float] | None = None,
@@ -582,8 +580,6 @@ class SearchLoop:
         ``view_corners_by_wedge`` and each detection's mask, as the stop's
         :class:`StopPerception` until the stop is finalized. Entries may be
         ``None`` for wedges whose adapter did not render an RGB frame.
-        ``altitude_m`` and ``heading_deg`` say where the stop's frame was
-        rendered; the fold does not read them.
         """
         with self._lock:
             return perception_fold.fold_stop(
