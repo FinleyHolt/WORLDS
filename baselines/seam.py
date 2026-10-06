@@ -42,6 +42,7 @@ from benchmarks.citynav.run.episode import EpisodeState, finish_episode, make_pe
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 from worlds.llm.endpoint_spec import OUTPUT_RESERVE_CAP
 from worlds.llm.vlm import build_vision_user_content
+from worlds.perception.examiner_view import JPEG_QUALITY
 from worlds.perception.geolocate import TileFrame
 from worlds.perception.observation import Observation, crop_observation
 from worlds.search.feature_tour import TourViewpoint
@@ -251,7 +252,7 @@ class BaselineHarness:
     def jpeg(self, rgb: np.ndarray) -> bytes:
         buf = io.BytesIO()
         Image.fromarray(np.asarray(rgb, dtype=np.uint8)).save(
-            buf, format="JPEG", quality=int(self.cfg.examiner_jpeg_quality)
+            buf, format="JPEG", quality=JPEG_QUALITY
         )
         return buf.getvalue()
 

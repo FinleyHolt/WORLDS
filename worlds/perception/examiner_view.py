@@ -19,6 +19,8 @@ from worlds.util.mask_region import MaskRegion
 MIN_VALID_MASK_PIXELS = 16
 # Digit badges past this crowd the crop past reading (v2's SoM probe drew 25).
 MAX_MARKS = 25
+#: The JPEG quality of every frame a model reads, the baselines' included.
+JPEG_QUALITY = 85
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,7 @@ def render_marked_view(
     *,
     target_size: int = 768,
     padding_ratio: float = 1.3,
-    jpeg_quality: int = 85,
+    jpeg_quality: int = JPEG_QUALITY,
     max_extent_px: int = 1200,
 ) -> tuple[bytes, list[str]] | None:
     """Crop ``frame_rgb`` to the marks' joint extent, badge each mask, and

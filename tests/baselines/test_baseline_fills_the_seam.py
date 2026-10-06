@@ -225,3 +225,25 @@ def test_a_call_whose_prompt_asks_for_an_array_reads_the_array_under_its_key(scr
 
     assert h.llm_json(msgs, schema, "chain", array_key="operations") == {"operations": [{"method": "a"}, {"method": "b"}]}
     assert len(sent) == 1 and sent[0]["messages"] == msgs
+
+
+def test_the_baselines_encode_frames_at_the_examiners_jpeg_quality():
+    """One JPEG quality for every frame a model reads: the Examiner's
+    ``examiner_view.JPEG_QUALITY``; the seam read a config key the
+    Examiner never did."""
+    import inspect
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from baselines.seam import BaselineHarness
+    from worlds.perception import examiner_view
+
+    h = BaselineHarness.__new__(BaselineHarness)
+    h.cfg = SimpleNamespace()
+    rgb = np.random.default_rng(0).integers(0, 255, (64, 64, 3), dtype=np.uint8)
+    want = io.BytesIO()
+    Image.fromarray(rgb).save(want, format="JPEG", quality=examiner_view.JPEG_QUALITY)
+    assert h.jpeg(rgb) == want.getvalue()
+    assert inspect.signature(examiner_view.render_marked_view).parameters["jpeg_quality"].default == examiner_view.JPEG_QUALITY
