@@ -19,8 +19,8 @@ THE RULE, defined here and nowhere else: an episode's result is its
 FIRST FULLY COMPLETE attempt, ordered by attempt START time.
 
     fully complete  the row carries metrics and its ``status`` is ``ok``
-    start time      the ``citynav_<YYYYmmdd>_<HHMMSS>_<slug>`` stamp on
-                    the workdir the attempt was launched into
+    start time      the ``citynav_<YYYYmmdd>_<HHMMSS>_...`` stamp on the
+                    workdir the attempt was launched into
 
 START, not completion. The ledger appends when an attempt FINISHES, so
 its order ranks a fast duplicate ahead of the slow attempt that was
@@ -171,7 +171,8 @@ def is_complete(row: dict, m: dict | None = None) -> bool:
 # ---------------------------------------------------------------------------
 
 # The workdir every attempt is launched into: ``citynav_<YYYYmmdd>_
-# <HHMMSS>_<episode-slug>``, stamped at mkdir time by episode_workdir.
+# <HHMMSS>_<episode-slug>_<pid>-<nonce>``, stamped at mkdir time by
+# ``run.record.mint_workdir``.
 #
 # Deliberately narrow: it never matches a RUN-root name such as
 # ``citynav_<split>_<Y-m-d>_<H-M-S>``. A run root is not an attempt:

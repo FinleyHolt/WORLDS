@@ -3,7 +3,8 @@
     <run>/episodes.jsonl                    one line per ATTEMPT, appended by the
                                             run-root OWNER (the batch loop, the
                                             flight harness) when the attempt lands
-    <run>/citynav_<stamp>_<episode>/        the attempt's directory; its
+    <run>/citynav_<stamp>_<episode>_<pid>-<nonce>/
+                                            the attempt's directory; its
         episode.json                        runner's row, overwritten atomically
                                             as it moves
 

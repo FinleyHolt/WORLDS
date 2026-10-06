@@ -9,7 +9,8 @@ Outputs under ``--out-dir``, the run root:
 
     episodes.jsonl                       one row per ATTEMPT, appended under a
                                          flock so K workers share one ledger
-    citynav_<stamp>_<slug>/              one attempt's directory
+    citynav_<stamp>_<slug>_<pid>-<nonce>/
+                                         one attempt's directory
         episode.json                     that attempt's row
         flight/commit_decision.json      the commit, and which tier made it
         run/compliant_trajectory.json    the replay
