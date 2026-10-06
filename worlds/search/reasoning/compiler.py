@@ -72,7 +72,6 @@ from worlds.search.reasoning.race import wait_all_under_deadline, wait_first_m_u
 
 from worlds.search.protocol import EvidenceItem
 from worlds.llm.http import CallCancelled
-from worlds.search._stage import stage as net_meter_stage
 from worlds.search.llm.tools import ToolContext, get_graph_summary
 from worlds.search.reasoning.workdir import (
     CompileWorkdir,
@@ -204,73 +203,6 @@ def _normalize_concept_phrase(s: str) -> str:
     Collapsing internal whitespace handles double-spaced modifiers.
     """
     return " ".join((s or "").strip().lower().split())
-
-
-def _extract_reasoner_discriminators(plan: dict) -> list[tuple[str, str]]:
-    """Per-reasoner discriminator specs from the Stage-1 plan.
-
-    Reads ``discriminators`` from the Stage-1 plan. Each entry is
-    ``{"phrase": <as the operator wrote it>, "kind":
-    "attribute"|"spatial"|"named"}``. Returns ``(phrase, kind)``
-    tuples with whitespace-normalised phrases. ``kind`` is normalised
-    to lowercase; unknown kinds fall through as ``"attribute"`` (the
-    most permissive choice for the citation gate, which only reads
-    ``phrase``). Entries with empty or null phrases are dropped.
-    """
-    out: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for entry in plan.get("discriminators") or []:
-        if isinstance(entry, dict):
-            raw_phrase = entry.get("phrase")
-            raw_kind = entry.get("kind") or "attribute"
-        elif isinstance(entry, str):
-            raw_phrase = entry
-            raw_kind = "attribute"
-        else:
-            continue
-        if not isinstance(raw_phrase, str) or _is_null_token(raw_phrase):
-            continue
-        phrase = " ".join(raw_phrase.split())
-        if not phrase:
-            continue
-        kind = str(raw_kind).strip().lower()
-        if kind not in ("attribute", "spatial", "named"):
-            kind = "attribute"
-        key = phrase.lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append((phrase, kind))
-    return out
-
-
-_MAX_DISCRIMINATORS_UNION = 16
-
-
-def _build_discriminators_union(
-    parseable: list[dict],
-) -> list[dict]:
-    """Union per-reasoner discriminators into a single list.
-
-    Dedup is case-insensitive on the normalised phrase. When the
-    same phrase appears across reasoners with different ``kind``
-    tags, keep the first occurrence's kind (downstream consumers
-    only require the phrase substring; the kind is metadata for
-    future gates).
-    """
-    out: list[dict] = []
-    seen: set[str] = set()
-    for h in parseable:
-        plan = h.get("parse_tree") or {}
-        for phrase, kind in _extract_reasoner_discriminators(plan):
-            key = phrase.lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            out.append({"phrase": phrase, "kind": kind})
-            if len(out) >= _MAX_DISCRIMINATORS_UNION:
-                return out
-    return out
 
 
 def _extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
@@ -584,19 +516,18 @@ class WorldsCompiler:
             t0 = time.monotonic()
             seed = (seed_base + i) & 0x7FFFFFFF
             try:
-                with net_meter_stage(f"stage1_intel_h{i}", reasoner_idx=i):
-                    stage1 = run_stage1(
-                        instruction=instruction,
-                        tile_summary=tile_summary,
-                        vllm_url=self.vllm_url,
-                        reasoner_model=self.model,
-                        api_key=self.api_key,
-                        seed=seed,
-                        reasoner_index=i,
-                        evidence_brief=evidence_brief,
-                        sensor_description=self.sensor_description,
-                        cancel_event=cancel_event,
-                    )
+                stage1 = run_stage1(
+                    instruction=instruction,
+                    tile_summary=tile_summary,
+                    vllm_url=self.vllm_url,
+                    reasoner_model=self.model,
+                    api_key=self.api_key,
+                    seed=seed,
+                    reasoner_index=i,
+                    evidence_brief=evidence_brief,
+                    sensor_description=self.sensor_description,
+                    cancel_event=cancel_event,
+                )
             except Exception as e:
                 log.warning("reasoner %d stage 1 failed: %s", i, e)
                 if is_transient_infra(e):
@@ -877,15 +808,14 @@ class WorldsCompiler:
             ctx = ctxs_by_rid[rid]
             stage23_t0 = time.monotonic()
             try:
-                with net_meter_stage(f"stage2_3_h{rid}", reasoner_idx=rid):
-                    stages_out = run_stages_2_3(
-                        stage1,
-                        ctx=ctx,
-                        reasoner_id=rid,
-                        cancel_event=cancel_event,
-                        sam_concept_union=list(sam_concept_union or []),
-                        delta_intel=delta_intel,
-                    )
+                stages_out = run_stages_2_3(
+                    stage1,
+                    ctx=ctx,
+                    reasoner_id=rid,
+                    cancel_event=cancel_event,
+                    sam_concept_union=list(sam_concept_union or []),
+                    delta_intel=delta_intel,
+                )
             except CallCancelled:
                 # Short-m@k cull: ``wait_first_m_under_deadline`` reached
                 # ``keep_m`` non-broken tour plans (or hit the stage
@@ -1369,7 +1299,6 @@ class WorldsCompiler:
                 {"class": s.get("class"), "roles": list(s.get("roles") or [])}
                 for s in (union_result.union_specs or [])
             ],
-            "discriminators_union": _build_discriminators_union(parseable),
             "unresolved_anchors": [],
             "warnings": [],
             "timing_ms": {

@@ -719,7 +719,6 @@ def _commit_record_evidence_repair(
     )
 
 
-from worlds.search._stage import stage as net_meter_stage
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext, dispatch_tool
 from worlds.search.reasoning.stage_prompts import (
     DONE_QUERYING_TOOL,
@@ -1166,8 +1165,7 @@ def run_stage1(
     )
     reasoner.append_user(packet)
 
-    with net_meter_stage("stage1_reasoner"):
-        plan = reasoner.step_structured(STAGE1_PLAN_SCHEMA, schema_name="stage1_plan")
+    plan = reasoner.step_structured(STAGE1_PLAN_SCHEMA, schema_name="stage1_plan")
 
     transcript: list[dict] = [
         {"stage": "intel", "round": 0, "kind": "plan", "plan": plan},
@@ -1621,8 +1619,7 @@ def run_stages_2_3(
                 break
 
             try:
-                with net_meter_stage("stage2_tools"):
-                    result = reasoner.step_tools(stage2a_tools, tool_choice="auto")
+                result = reasoner.step_tools(stage2a_tools, tool_choice="auto")
             except _RETRIABLE_LLM_ERRORS as exc:
                 stage2_transient_failures += 1
                 log.warning(
@@ -1844,11 +1841,10 @@ def run_stages_2_3(
         grounded_fid_set: set[str] = set()
         while True:
             try:
-                with net_meter_stage("stage2_tour_plan"):
-                    tour_plan_payload = reasoner.step_structured(
-                        SUBMIT_TOUR_PLAN_SCHEMA,
-                        schema_name="stage2_tour_plan",
-                    )
+                tour_plan_payload = reasoner.step_structured(
+                    SUBMIT_TOUR_PLAN_SCHEMA,
+                    schema_name="stage2_tour_plan",
+                )
             except _RETRIABLE_LLM_ERRORS as exc:
                 stage2b_transient += 1
                 log.warning(
@@ -2248,14 +2244,11 @@ def advance_reasoner_one_round(
     reasoner: Reasoner,
     user_message: str,
     ctx: ToolContext,
-    tool_history: _StageToolHistory | None = None,
-    dispatch_history: _DispatchHistory | None = None,
     grounded_fids: set[str] | None = None,
     valid_leaf_ids: set[str] | None = None,
     id_remap: dict[str, str] | None = None,
     max_tool_turns: int = 8,
     rid_tag: str = "h?",
-    transcript: list[dict] | None = None,
 ) -> AgentReply:
     """One round of a persistent reasoner conversation.
 
@@ -2276,10 +2269,8 @@ def advance_reasoner_one_round(
     ``record_evidence`` payload feeds the end-of-tour cross-reasoner
     judge. Carry-on leaves the prior candidate list untouched.
     """
-    if tool_history is None:
-        tool_history = _StageToolHistory()
-    if dispatch_history is None:
-        dispatch_history = _DispatchHistory()
+    tool_history = _StageToolHistory()
+    dispatch_history = _DispatchHistory()
     grounded_fids = set(grounded_fids or [])
     valid_leaf_ids = set(valid_leaf_ids or [])
     id_remap = dict(id_remap or {})
@@ -2298,8 +2289,7 @@ def advance_reasoner_one_round(
 
     for turn_idx in range(max_tool_turns):
         try:
-            with net_meter_stage("stop_round_tools"):
-                result = reasoner.step_tools(tools, tool_choice="auto")
+            result = reasoner.step_tools(tools, tool_choice="auto")
         except _RETRIABLE_LLM_ERRORS as exc:
             transient_failures += 1
             log.warning(
@@ -2309,15 +2299,6 @@ def advance_reasoner_one_round(
                 MAX_ROUND_TRANSIENT,
                 _summarise_exc(exc),
             )
-            if transcript is not None:
-                transcript.append(
-                    {
-                        "stage": "stop_round",
-                        "kind": "transient_error",
-                        "attempt": transient_failures,
-                        "error": _summarise_exc(exc),
-                    }
-                )
             if transient_failures >= MAX_ROUND_TRANSIENT:
                 return CarryOnReply(note=f"transient_failures: {_summarise_exc(exc)}")
             time.sleep(min(15.0, 0.5 + 2.0 * transient_failures))
@@ -2353,7 +2334,7 @@ def advance_reasoner_one_round(
                     """Sanitise one candidate dict against the grounded
                     set and the leaf-id set. Returns None and appends a
                     ``drops`` row when the entry must be rejected so the
-                    demotion surfaces in the transcript and runner.log.
+                    demotion surfaces in runner.log.
                     """
                     fid_raw = str(entry.get("target_fid") or "").strip()
                     if not fid_raw:
@@ -2570,19 +2551,6 @@ def advance_reasoner_one_round(
                         len(grounded_summary),
                     )
 
-                if transcript is not None:
-                    transcript.append(
-                        {
-                            "stage": "stop_round",
-                            "kind": "terminal_record_evidence",
-                            "outcome": "ok",
-                            "rationale": rationale,
-                            "leader_fid": leader.target_fid,
-                            "alternative_count": len(alternatives),
-                            "drops": drops,
-                            "turn_idx": turn_idx,
-                        }
-                    )
                 return RecordEvidenceReply(
                     leader=leader,
                     alternatives=tuple(alternatives),
@@ -2596,15 +2564,6 @@ def advance_reasoner_one_round(
         # Text turn (no tool calls). Non-empty text -> CarryOn.
         text = (result.get("content") or "").strip()
         if text:
-            if transcript is not None:
-                transcript.append(
-                    {
-                        "stage": "stop_round",
-                        "kind": "carry_on_text",
-                        "content_head": text[:200],
-                        "turn_idx": turn_idx,
-                    }
-                )
             return CarryOnReply(note=text[:200])
 
         empty_turns += 1

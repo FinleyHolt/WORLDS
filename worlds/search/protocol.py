@@ -45,7 +45,6 @@ class RobotPose:
     y: float  # world north-positive metres
     z: float  # altitude metres
     yaw_deg: float
-    pitch_deg: float = 0.0
     timestamp: float | None = None
 
 

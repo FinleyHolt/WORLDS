@@ -805,206 +805,181 @@ phrase per conjunct, with proper-noun spellings preserved.
 
 
 # ---------------------------------------------------------------------------
-# Submit-resolution-receipt tool schema (used by the reasoner in Stage 2)
+# Stage-2 receipt bindings: the receipt half of the tour-plan schema
 # ---------------------------------------------------------------------------
-
-SUBMIT_RESOLUTION_RECEIPT_TOOL: dict = {
-    "type": "function",
-    "function": {
-        "name": "submit_resolution_receipt",
+#
+# The receipt is split into TWO non-nullable arrays (``resolved_bindings``
+# and ``unresolved_bindings``) rather than one bindings array with a
+# nullable payload. xgrammar's JSON-Schema decoder under-constrains
+# nullable union types (JSONSchemaBench arxiv 2501.10868), so a single
+# bindings array with a ``[object, null]`` payload lets the model drop the
+# binding to null even when the prose names it. Splitting the branches
+# makes the resolved-side payload a required object with a non-empty
+# ``candidates`` array, closing the failure channel at the schema level.
+# Each resolved binding carries an ORDERED LIST of candidate feature_ids
+# (index 0 = the reasoner agent's best); the runtime per-stop examiner and
+# the tour-end judge reason over that ranking and its per-candidate
+# justifications once perception evidence accumulates. Downstream
+# consumers receive a single combined ``bindings`` list via
+# ``combine_split_bindings``.
+_RECEIPT_BINDINGS_PROPERTIES: dict = {
+    "resolved_bindings": {
+        "type": "array",
         "description": (
-            "Terminal for Stage 2. Submit the per-anchor resolution receipt: "
-            "for each named anchor in the Stage-1 plan (plus target_noun), "
-            "either cite an ordered list of feature_id candidates you "
-            "grounded it to (best first) or mark it unresolved. Stage 2 "
-            "advances the moment this fires."
+            "One entry per anchor (and target_noun) the "
+            "reasoner grounded to one or more concrete "
+            "feature_ids via tool calls this stage. Each "
+            "entry carries an ordered ``candidates`` list "
+            "(best first); use only ids from the grounded "
+            "list. Leave this array empty if the reasoner "
+            "grounded nothing."
         ),
-        # Schema is split into TWO non-nullable arrays
-        # (``resolved_bindings`` and ``unresolved_bindings``) rather
-        # than one bindings array with a nullable payload.
-        # Background: xgrammar's JSON-Schema decoder under-constrains
-        # nullable union types (JSONSchemaBench arxiv 2501.10868), so
-        # a single bindings array with a ``[object, null]`` payload
-        # lets Qwen3 drop the binding to null even when the prose
-        # names it. Splitting the branches makes the resolved-side
-        # payload a required object with a non-empty ``candidates``
-        # array, closing the failure channel at the schema level.
-        # Each resolved binding carries an ORDERED LIST of candidate
-        # feature_ids (index 0 = the reasoner agent's best); the tour
-        # synthesizer schedules a stop per candidate, and the runtime
-        # per-stop examiner + tour-end judge reason over the
-        # agent's ranking and per-candidate justifications once
-        # perception evidence accumulates. Downstream consumers receive
-        # a single combined ``bindings`` list via
-        # ``combine_split_bindings``.
-        "parameters": {
+        "items": {
             "type": "object",
             "additionalProperties": False,
             "required": [
-                "resolved_bindings",
-                "unresolved_bindings",
+                "name",
+                "candidates",
+                "evidence_kind",
+                "reason",
             ],
             "properties": {
-                "resolved_bindings": {
-                    "type": "array",
+                "name": {
+                    "type": "string",
                     "description": (
-                        "One entry per anchor (and target_noun) the "
-                        "reasoner grounded to one or more concrete "
-                        "feature_ids via tool calls this stage. Each "
-                        "entry carries an ordered ``candidates`` list "
-                        "(best first); use only ids from the grounded "
-                        "list. Leave this array empty if the reasoner "
-                        "grounded nothing."
+                        "Anchor name from the Stage-1 plan or "
+                        "the target_noun string."
+                    ),
+                },
+                "candidates": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": (
+                        "Ordered list of feature_id candidates "
+                        "this anchor could be, ranked by your "
+                        "reasoned preference: index 0 is your "
+                        "best, later entries are progressively "
+                        "weaker alternatives. Emit ALL "
+                        "candidates the search returned that "
+                        "satisfy the operator's RESOLVED "
+                        "predicates. Rank only on the resolved "
+                        "predicates; do NOT order the list on "
+                        "predicates only perception can settle "
+                        "— those become leaf questions the "
+                        "Examiner answers at the stops. When "
+                        "two candidates are "
+                        "indistinguishable on the resolved "
+                        "predicates, still emit a strict order "
+                        "and set ``co_equal_with_prev: true`` on "
+                        "the later one. Single-candidate is the "
+                        "degenerate case: emit "
+                        "``[{feature_id, reason}]`` — never a "
+                        "single-fid string."
                     ),
                     "items": {
                         "type": "object",
                         "additionalProperties": False,
                         "required": [
-                            "name",
-                            "candidates",
-                            "evidence_kind",
+                            "feature_id",
                             "reason",
+                            "co_equal_with_prev",
                         ],
                         "properties": {
-                            "name": {
+                            "feature_id": {
                                 "type": "string",
                                 "description": (
-                                    "Anchor name from the Stage-1 plan or "
-                                    "the target_noun string."
-                                ),
-                            },
-                            "candidates": {
-                                "type": "array",
-                                "minItems": 1,
-                                "description": (
-                                    "Ordered list of feature_id candidates "
-                                    "this anchor could be, ranked by your "
-                                    "reasoned preference: index 0 is your "
-                                    "best, later entries are progressively "
-                                    "weaker alternatives. Emit ALL "
-                                    "candidates the search returned that "
-                                    "satisfy the operator's RESOLVED "
-                                    "predicates. Rank only on the resolved "
-                                    "predicates; do NOT order the list on "
-                                    "predicates only perception can settle "
-                                    "— those become leaf questions the "
-                                    "Examiner answers at the stops. When "
-                                    "two candidates are "
-                                    "indistinguishable on the resolved "
-                                    "predicates, still emit a strict order "
-                                    "and set ``co_equal_with_prev: true`` on "
-                                    "the later one. Single-candidate is the "
-                                    "degenerate case: emit "
-                                    "``[{feature_id, reason}]`` — never a "
-                                    "single-fid string."
-                                ),
-                                "items": {
-                                    "type": "object",
-                                    "additionalProperties": False,
-                                    "required": [
-                                        "feature_id",
-                                        "reason",
-                                        "co_equal_with_prev",
-                                    ],
-                                    "properties": {
-                                        "feature_id": {
-                                            "type": "string",
-                                            "description": (
-                                                "Feature id this candidate "
-                                                "refers to. MUST be a "
-                                                "non-empty string returned "
-                                                "by a tool call this stage."
-                                            ),
-                                        },
-                                        "reason": {
-                                            "type": "string",
-                                            "description": (
-                                                "Why this candidate sits at "
-                                                "this rank: what makes it "
-                                                "better than the entries "
-                                                "after it (e.g. 'SW corner, "
-                                                "71m from Willmore'), or why "
-                                                "it is co-equal with the "
-                                                "entry before it."
-                                            ),
-                                        },
-                                        "co_equal_with_prev": {
-                                            "type": "boolean",
-                                            "description": (
-                                                "True when the resolved "
-                                                "predicates cannot "
-                                                "distinguish this candidate "
-                                                "from the one immediately "
-                                                "before it, so the order "
-                                                "between them is arbitrary. "
-                                                "Default false. Never set on "
-                                                "the first candidate."
-                                            ),
-                                        },
-                                    },
-                                },
-                            },
-                            "evidence_kind": {
-                                "type": "string",
-                                "enum": ["sam", "prebake", "geometric"],
-                                "description": (
-                                    "How this binding was grounded. "
-                                    "'prebake' for OSM prebake "
-                                    "features (roads_*, buildings_*, "
-                                    "pois_*, named landmarks) — the "
-                                    "only option at preflight. 'geometric' "
-                                    "for intersection / corner / hull "
-                                    "anchors. 'sam' for runtime SAM "
-                                    "detections accumulated since takeoff "
-                                    "(detected_<N>); in-flight compile "
-                                    "turns only — never at preflight. "
-                                    "Shared across every candidate in the "
-                                    "list — they were grounded by the same "
-                                    "query class."
+                                    "Feature id this candidate "
+                                    "refers to. MUST be a "
+                                    "non-empty string returned "
+                                    "by a tool call this stage."
                                 ),
                             },
                             "reason": {
                                 "type": "string",
                                 "description": (
-                                    "Short narrative naming the RESOLVED "
-                                    "predicate this binding satisfied. "
-                                    "Describe the operator's predicate "
-                                    "abstractly. Do NOT include any "
-                                    "feature ids here — per-candidate "
-                                    "differentiation lives in each "
-                                    "candidate's own ``reason`` field."
+                                    "Why this candidate sits at "
+                                    "this rank: what makes it "
+                                    "better than the entries "
+                                    "after it (e.g. 'SW corner, "
+                                    "71m from Willmore'), or why "
+                                    "it is co-equal with the "
+                                    "entry before it."
+                                ),
+                            },
+                            "co_equal_with_prev": {
+                                "type": "boolean",
+                                "description": (
+                                    "True when the resolved "
+                                    "predicates cannot "
+                                    "distinguish this candidate "
+                                    "from the one immediately "
+                                    "before it, so the order "
+                                    "between them is arbitrary. "
+                                    "Default false. Never set on "
+                                    "the first candidate."
                                 ),
                             },
                         },
                     },
                 },
-                "unresolved_bindings": {
-                    "type": "array",
+                "evidence_kind": {
+                    "type": "string",
+                    "enum": ["sam", "prebake", "geometric"],
                     "description": (
-                        "One entry per anchor (or target_noun) the "
-                        "reasoner could not ground. The tour synthesizer "
-                        "schedules no stop that depends on an unresolved "
-                        "name."
+                        "How this binding was grounded. "
+                        "'prebake' for OSM prebake "
+                        "features (roads_*, buildings_*, "
+                        "pois_*, named landmarks) — the "
+                        "only option at preflight. 'geometric' "
+                        "for intersection / corner / hull "
+                        "anchors. 'sam' for runtime SAM "
+                        "detections accumulated since takeoff "
+                        "(detected_<N>); in-flight compile "
+                        "turns only — never at preflight. "
+                        "Shared across every candidate in the "
+                        "list — they were grounded by the same "
+                        "query class."
                     ),
-                    "items": {
-                        "type": "object",
-                        "additionalProperties": False,
-                        "required": ["name", "reason"],
-                        "properties": {
-                            "name": {
-                                "type": "string",
-                                "description": "Anchor name that could not be grounded.",
-                            },
-                            "reason": {
-                                "type": "string",
-                                "description": (
-                                    "Short explanation of why grounding failed "
-                                    "(e.g. 'no matching OSM feature on this "
-                                    "tile')."
-                                ),
-                            },
-                        },
-                    },
+                },
+                "reason": {
+                    "type": "string",
+                    "description": (
+                        "Short narrative naming the RESOLVED "
+                        "predicate this binding satisfied. "
+                        "Describe the operator's predicate "
+                        "abstractly. Do NOT include any "
+                        "feature ids here — per-candidate "
+                        "differentiation lives in each "
+                        "candidate's own ``reason`` field."
+                    ),
+                },
+            },
+        },
+    },
+    "unresolved_bindings": {
+        "type": "array",
+        "description": (
+            "One entry per anchor (or target_noun) the "
+            "reasoner could not ground. The tour synthesizer "
+            "schedules no stop that depends on an unresolved "
+            "name."
+        ),
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["name", "reason"],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Anchor name that could not be grounded.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": (
+                        "Short explanation of why grounding failed "
+                        "(e.g. 'no matching OSM feature on this "
+                        "tile')."
+                    ),
                 },
             },
         },
@@ -1012,10 +987,6 @@ SUBMIT_RESOLUTION_RECEIPT_TOOL: dict = {
 }
 
 
-# Stage-2 receipt JSON schema. Identical to the tool's parameters
-# block above; exposed as a top-level name so ``reasoner.step_structured``
-# can pass it to the serve as ``response_format=json_schema`` directly.
-STAGE2_RECEIPT_SCHEMA: dict = SUBMIT_RESOLUTION_RECEIPT_TOOL["function"]["parameters"]
 
 
 # ---------------------------------------------------------------------------
@@ -1272,78 +1243,58 @@ _OBSERVATION_SCHEMA: dict = {
 }
 
 
-SUBMIT_TOUR_PLAN_TOOL: dict = {
-    "type": "function",
-    "function": {
-        "name": "submit_tour_plan",
-        "description": (
-            "Terminal for Stage 2. Submit your complete tour plan: "
-            "grounded bindings, the forest of operator-clause questions "
-            "(each clause a tree of leaves and compositions), and a "
-            "flat list of observations whose question_ids point at the "
-            "leaves the examiner should grade at each stop. A "
-            "deterministic planner places a nadir view over each "
-            "leaf's object and covers them with the fewest stops; you "
-            "do not author poses. Stage 2 advances the moment this "
-            "fires."
-        ),
-        "parameters": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": [
-                "resolved_bindings",
-                "unresolved_bindings",
-                "questions",
-                "observations",
-            ],
-            "properties": {
-                "resolved_bindings": STAGE2_RECEIPT_SCHEMA["properties"][
-                    "resolved_bindings"
-                ],
-                "unresolved_bindings": STAGE2_RECEIPT_SCHEMA["properties"][
-                    "unresolved_bindings"
-                ],
-                "questions": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 80,
-                    "description": (
-                        "Forest of Question nodes. Each operator-intel "
-                        "clause yields one or more roots "
-                        "(``parent_id=null``); compound clauses nest "
-                        "as deeply as the operator's intent demands. "
-                        "Every leaf grounds against one referent_fid "
-                        "and is referenced by at least one "
-                        "observation's ``question_ids``. At each tour "
-                        "stop you read the forest with the evidence on "
-                        "every candidate."
-                    ),
-                    "items": _QUESTION_NODE_SCHEMA,
-                },
-                "observations": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 40,
-                    "description": (
-                        "Flat list of observations the examiner should "
-                        "answer. Each observation names ONE target "
-                        "(``target_fid`` for a graph feature, "
-                        "``target_pose`` for an area without a graph "
-                        "feature) and the ids of the leaf questions to "
-                        "grade about it. The planner places a nadir view "
-                        "over each leaf's object and covers them with the "
-                        "fewest stops, so one stop can serve several "
-                        "observations."
-                    ),
-                    "items": _OBSERVATION_SCHEMA,
-                },
-            },
+# The Stage-2 tour plan, committed as one structured-output reply
+# (``response_format``): the receipt bindings, the question forest and the
+# observations.
+SUBMIT_TOUR_PLAN_SCHEMA: dict = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "resolved_bindings",
+        "unresolved_bindings",
+        "questions",
+        "observations",
+    ],
+    "properties": {
+        **_RECEIPT_BINDINGS_PROPERTIES,
+        "questions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 80,
+            "description": (
+                "Forest of Question nodes. Each operator-intel "
+                "clause yields one or more roots "
+                "(``parent_id=null``); compound clauses nest "
+                "as deeply as the operator's intent demands. "
+                "Every leaf grounds against one referent_fid "
+                "and is referenced by at least one "
+                "observation's ``question_ids``. At each tour "
+                "stop you read the forest with the evidence on "
+                "every candidate."
+            ),
+            "items": _QUESTION_NODE_SCHEMA,
+        },
+        "observations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 40,
+            "description": (
+                "Flat list of observations the examiner should "
+                "answer. Each observation names ONE target "
+                "(``target_fid`` for a graph feature, "
+                "``target_pose`` for an area without a graph "
+                "feature) and the ids of the leaf questions to "
+                "grade about it. The planner places a nadir view "
+                "over each leaf's object and covers them with the "
+                "fewest stops, so one stop can serve several "
+                "observations."
+            ),
+            "items": _OBSERVATION_SCHEMA,
         },
     },
 }
 
 
-SUBMIT_TOUR_PLAN_SCHEMA: dict = SUBMIT_TOUR_PLAN_TOOL["function"]["parameters"]
 
 
 _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {

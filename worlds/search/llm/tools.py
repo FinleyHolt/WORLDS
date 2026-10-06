@@ -21,7 +21,6 @@ from worlds.sws.graph.model import (
     ObjectGraph,
     SpatialEdge,
 )
-from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.builder import NON_FEATURE_KEYS
 from worlds.sws.graph.mask_cache import get_mask_cache
 from worlds.sws.graph.provenance import PRIOR_CONFIRMED, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
@@ -51,9 +50,6 @@ def _anthropic_to_openai(schema: dict) -> dict:
 # Tool context
 # ---------------------------------------------------------------------------
 
-# Per-process graph cache; avoids redundant O(n²) graph builds for the same tile.
-_GRAPH_CACHE: dict[str, ObjectGraph] = {}
-
 _log = logging.getLogger(__name__)
 
 
@@ -62,10 +58,10 @@ class ToolContext:
     """Shared state holding tile data that all tools query against.
 
     ``scene`` is the tile's labelled-mask raster; ``grid_shape`` is the
-    ``(H, W)`` frame. The prior ObjectGraph is built once per tile
-    (cached by ``tile_name``) and supplies the feature index the
-    resolver searches against. Feature index construction iterates the
-    graph's ``objects_by_class``; no closed vocabulary is assumed.
+    ``(H, W)`` frame. ``graph`` is the one world-state graph every tool
+    reads (the caller always supplies it); the feature index comes from
+    the prior ``features`` plus the graph's detected nodes, with no
+    closed vocabulary assumed.
     """
 
     scene: list[LabelMask]  # tile-scale labelled masks
@@ -106,16 +102,9 @@ class ToolContext:
     # call. Keeps the ``ObjectGraph`` itself frozen; annotations live here.
 
     def __post_init__(self) -> None:
+        if self.graph is None:
+            raise ValueError("ToolContext needs the world-state graph")
         self._feature_index = _build_feature_index(self.features)
-        if self.graph is not None:
-            # Caller supplied a prior graph; use it as-is.
-            pass
-        elif self.tile_name and self.tile_name in _GRAPH_CACHE:
-            self.graph = _GRAPH_CACHE[self.tile_name]
-        else:
-            self.graph = build_object_graph(self.features)
-            if self.tile_name:
-                _GRAPH_CACHE[self.tile_name] = self.graph
         # Detected nodes already live in the one graph; fold them into the
         # feature index so text/id lookups, the executor's source
         # resolution, and search_features reach them alongside prebake

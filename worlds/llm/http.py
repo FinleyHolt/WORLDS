@@ -105,10 +105,9 @@ def _resolved_flight_log_dir(workdir: str) -> Path | None:
 _WARNED_NO_WORKDIR = False
 
 # The transcript is a SINGLE-PROCESS append stream: the K reasoners run as
-# threads of the runner process, so one module lock serializes lines.
-# ponytail: a second process appending to the same file would interleave
-# records undetected; a multi-process runner needs a per-process file plus
-# a merge, not a bigger lock.
+# threads of the runner process, so one module lock serializes lines. A
+# second process appending to the same file would interleave records
+# undetected; one episode's workdir belongs to one process.
 _FLIGHT_LOCK = threading.Lock()
 # (flight_dir, transport quadruple) -> the previous request's scrubbed-message
 # digests, for write-time delta encoding. Keyed by dir so sequential episodes
