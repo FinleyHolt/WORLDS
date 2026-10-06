@@ -407,10 +407,13 @@ _CHAIN_RELATIONS = [
 def recursive_query(engine: QueryEngine, operation_chain: list[dict]) -> list:
     """``GeonavAgent.recursive_query`` on one chain: the relation coercion,
     then the relaxation ladder."""
-    for op in operation_chain:
-        # released: this coercion speaks adjacent_to/near_corner, the
-        # engine's validator speaks overlaps/separates; both are kept.
-        if op.get("method") == "get_child_nodes" and "relation_type" in op.get("kwargs", {}):
-            if op["kwargs"]["relation_type"] not in _CHAIN_RELATIONS:
-                op["kwargs"]["relation_type"] = "contains"
-    return engine.robust_subgraph_query(operation_chain)
+    try:
+        for op in operation_chain:
+            # released: this coercion speaks adjacent_to/near_corner, the
+            # engine's validator speaks overlaps/separates; both are kept.
+            if op.get("method") == "get_child_nodes" and "relation_type" in op.get("kwargs", {}):
+                if op["kwargs"]["relation_type"] not in _CHAIN_RELATIONS:
+                    op["kwargs"]["relation_type"] = "contains"
+        return engine.robust_subgraph_query(operation_chain)
+    except Exception:  # released: an error in the query is no node
+        return []

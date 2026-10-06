@@ -336,3 +336,31 @@ def test_an_action_whose_every_try_failed_leaves_the_move_history_alone():
     stub = _Scripted(canned, [{"reason": "r", "movement": "north"}, None, {"reason": "r", "movement": "south"}])
     res = run_episode(stub)
     assert res.stops == [((100.0, 152.5), 125.0)]
+
+
+def test_a_chain_op_of_any_shape_is_absorbed_the_way_upstreams_query_absorbs_it():
+    """Upstream hands the chain to ``recursive_query`` as parsed; a
+    ``kwargs`` that is not an object or an ``args`` that is not a list
+    raises inside its try blocks, which keep the ladder's fallback (every
+    node, or the geo nodes) or answer no node. Never a crashed episode."""
+    from baselines.geonav.policy import _operation_chain
+    from baselines.geonav.scene_graph import recursive_query
+
+    g = KnowledgeGraph()
+    g.add_geo_node(_lm("Davey Road", 0.0, 0.0))
+    g.add_object_node_with_attrs((5.0, 0.0), {"obj_class": "vehicle", "confidence": 1.0})
+    every, geo = sorted(g.nodes), ["landmark_Davey Road"]
+    cases = [
+        ([{"method": "filter_by_class", "args": ["vehicle"], "kwargs": []}], every),
+        ([{"method": "filter_by_class", "args": ["vehicle"], "kwargs": ["x"]}], every),
+        ([{"method": "filter_by_class", "args": 5}], every),
+        ([{"method": "get_geonode_by_name", "args": 5}], every),
+        ([{"method": "get_child_nodes", "kwargs": "contains"}], geo),
+        ([{"method": "get_child_nodes", "kwargs": "relation_type"}], []),
+        ([{"method": "get_child_nodes", "kwargs": 7}], []),
+    ]
+    for ops, want in cases:
+        h = SimpleNamespace(llm_json=lambda *a, _o=ops, **k: {"operations": _o})
+        chain = _operation_chain(h, "goal")
+        assert sorted(n.id for n in recursive_query(QueryEngine(g), chain)) == want, ops
+    assert _operation_chain(SimpleNamespace(llm_json=lambda *a, **k: {"operations": 5}), "goal") == []

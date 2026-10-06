@@ -434,7 +434,10 @@ def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: lis
 
 def _operation_chain(h: BaselineHarness, goal: str) -> list[dict]:
     """``GeonavAgent.generate_operation_chain``: text-only, through call_response.
-    The prompt asks for a bare JSON array, read as ``{"operations": [...]}``."""
+    The prompt asks for a bare JSON array, read as ``{"operations": [...]}``.
+    Each op's ``args`` and ``kwargs`` reach the query as the reply states
+    them, whatever their shape; the query's try blocks absorb one it cannot
+    call, as upstream's do."""
     try:
         out = h.llm_json(
             [{"role": "user", "content": P.QUERY_OPERATION_CHAIN_PROMPT.format(instruction=goal)}],
@@ -442,15 +445,22 @@ def _operation_chain(h: BaselineHarness, goal: str) -> list[dict]:
         )
     except RuntimeError:
         return []  # released: one call; a reply that does not parse is no chain
+    ops = out.get("operations")
+    if not isinstance(ops, list):
+        return []
     chain = []
-    for op in out.get("operations") or []:
+    for op in ops:
         if not isinstance(op, dict):
             continue
         step: dict = {"method": str(op.get("method", ""))}
-        if op.get("args"):
-            step["args"] = list(op["args"])
-        rel = (op.get("kwargs") or {}).get("relation_type")
-        if rel:
-            step["kwargs"] = {"relation_type": rel}
+        if "args" in op:
+            step["args"] = op["args"]
+        kwargs = op.get("kwargs", {})
+        if isinstance(kwargs, dict):
+            # substitution: the reshape's schema states relation_type on
+            # every op, so an empty one is its filler, not an argument.
+            kwargs = {k: v for k, v in kwargs.items() if k != "relation_type" or v}
+        if kwargs != {}:
+            step["kwargs"] = kwargs
         chain.append(step)
     return chain
