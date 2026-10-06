@@ -9,10 +9,11 @@ finds the round closed and is dropped: the Judge reads no verdict and no
 ranking from the round (the Reasoner by its pre-flight ranking), and the
 Reasoner's history and transcript read as if the round never ran. Here the
 serve holds the Examiner's call and the Reasoner's round until the test is
-over, so only the deadline ends them. A prep or a round handed its work just
-before the close and started just after finds its round closed too. Vacuity
-floor: both calls were out on the wire when the round closed, and a stop
-graded afterwards reaches the serve.
+over, so only the deadline (two seconds, ample for both to be sent) ends
+them. A prep or a round handed its work just before the close and started
+just after finds its round closed too. Vacuity floor: both calls were out on
+the wire when the round closed, and a stop graded afterwards reaches the
+serve.
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(armed, eng
             TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
             TourViewpoint(fid="stop_001", xy=(41.0, 21.0), altitude_m=90.0, heading_deg=0.0,
                           observations=(ASKED,)),
-        ], description="the red roof", stop_round_deadline_s=1.0, grid_shape=(100, 100))
+        ], description="the red roof", stop_round_deadline_s=2.0, grid_shape=(100, 100))
         # The stragglers finish once cancelled; give them the moment to try to write.
         for t in threading.enumerate():
             if t.name.startswith("quick-par-bc"):

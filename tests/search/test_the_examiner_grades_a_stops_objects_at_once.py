@@ -45,13 +45,13 @@ def _loop(engine, concurrent: int):
 
 @pytest.fixture
 def timed(engine):
-    """The serve holds each grading until ``expect`` calls are out (or half
-    a second has passed), and (``first_last``) answers the first object's
+    """The serve holds each grading until ``expect`` calls are out (or
+    ``hold_s`` has passed), and (``first_last``) answers the first object's
     verdict only after the others'. Returns its state, ``most`` the most
     calls it saw in flight at once."""
     serve = engine.serve
     lock = threading.Lock()
-    state = {"in_flight": 0, "most": 0, "expect": 3, "first_last": True}
+    state = {"in_flight": 0, "most": 0, "expect": 3, "first_last": True, "hold_s": 10.0}
     all_out = threading.Event()
     others_done = {fid: threading.Event() for fid in FIDS[1:]}
     examine, verdict = serve.script["examine"], serve.script["verdict"]
@@ -62,7 +62,7 @@ def timed(engine):
             state["most"] = max(state["most"], state["in_flight"])
             if state["in_flight"] >= state["expect"]:
                 all_out.set()
-        all_out.wait(0.5)
+        all_out.wait(state["hold_s"])
         try:
             return examine(body)
         finally:
@@ -110,7 +110,8 @@ def test_a_stops_objects_are_graded_at_once_and_folded_in_order(engine, timed):
 
 def test_at_one_the_calls_run_one_at_a_time(engine, timed):
     loop = _loop(engine, concurrent=1)
-    timed["expect"], timed["first_last"] = 2, False  # never two out: each grading waits out its hold
+    # Never two out: each grading waits out a short hold, alone.
+    timed["expect"], timed["first_last"], timed["hold_s"] = 2, False, 0.3
     grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 41.0),
                                    observations=tuple(_asked(fid) for fid in FIDS[:2])), step_idx=0)
     assert timed["most"] == 1
