@@ -229,8 +229,8 @@ class _State:
     # as the drone observes from multiple angles.
     _track_voxel_sets: dict[str, dict] = field(default_factory=dict)
     # Per-frame raw detection id -> ``detected_<N>`` map populated by the
-    # upsert in ``_upsert_detections``; ``update_perception`` reads it to
-    # key each stop's masks by the runtime node they landed on.
+    # upsert in ``perception_fold.upsert_detections``; ``fold_stop`` reads it
+    # to key each stop's masks by the runtime node they landed on.
     _raw_to_detected: dict[str, str] = field(default_factory=dict)
     # Per-episode examiner memory. Carries predicate confirmations,
     # refutations, and consecutive-pass counters across tour stops so
@@ -264,7 +264,7 @@ class _State:
     # The finalized reasoner dicts the compiler produced this turn.
     # Keyed by reasoner_id; the value is the raw finalized dict so
     # the tour-end judge's degenerate fallback can read pre-flight
-    # bindings via :meth:`SearchLoop._forced_preflight_choice`.
+    # bindings via ``adjudication._forced_preflight_choice``.
     reasoner_finalized: dict[int, dict] = field(default_factory=dict)
     # Pre-flight broken filter: alive reasoner ids carried forward
     # into the runtime. Read by the tour-end judge and the

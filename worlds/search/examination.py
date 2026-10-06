@@ -16,7 +16,7 @@ checks (§III-B, Spatial relations: "the same geometry supplies the
 deterministic checks that accompany the Examiner's visual verdicts"): every
 alive Reasoner's spatial and class questions are answered from the runtime
 graph's centroids and the stop's segmented labels, LLM-free, by
-``reasoning/cross_pollinate.py``. Both run in every arm except that the
+``reasoning/cross_pollinate.py``. The checks run in every arm; the
 no-Examiner arm skips :func:`examine_stop` (``SearchLoop.advance_at_stop_prep``).
 
 Both watch the stop round's ``cancel_event``: a round that closes first
