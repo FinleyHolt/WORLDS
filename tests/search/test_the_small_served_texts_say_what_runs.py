@@ -34,10 +34,9 @@ def _flat(text: str) -> str:
 
 
 @pytest.fixture
-def _prompts_fit(monkeypatch):
+def _prompts_fit(monkeypatch, served_spec):
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 1_000)
-    monkeypatch.setattr(compactor, "served_window", lambda: 262_144)
 
 
 def _blocks() -> judge.JudgeBlocks:

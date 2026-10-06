@@ -69,13 +69,13 @@ class _Transport:
 
 
 @pytest.fixture(autouse=True)
-def _prompts_fit(monkeypatch):
-    """Every prompt here fits the served window (the sizing is the
-    compactor's own test's subject, not this file's), and every call sends
-    the control's reasoning effort, as a loaded run config exports it."""
+def _prompts_fit(monkeypatch, served_spec):
+    """The spec a run installs at startup is installed, every prompt here
+    fits its window (the sizing is the compactor's own test's subject, not
+    this file's), and every call sends the control's reasoning effort, as a
+    loaded run config exports it."""
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 1_000)
-    monkeypatch.setattr(compactor, "served_window", lambda: 262_144)
 
 
 # ---------------------------------------------------------------------------

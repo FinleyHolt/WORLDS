@@ -470,14 +470,6 @@ def build_judge_user_message(
     return "\n".join(parts)
 
 
-# Headroom reserved below the deployed context window for the
-# judge's own thinking span + structured-JSON output, plus a
-# render-vs-tokenizer slack margin. The bound below keeps the rendered
-# prompt under (max_model_len - reserve - margin).
-_JUDGE_OUTPUT_RESERVE = 8192
-_JUDGE_PROMPT_MARGIN = 1024
-
-
 def _bound_blocks_for_budget(
     blocks: JudgeBlocks,
     *,
@@ -487,8 +479,9 @@ def _bound_blocks_for_budget(
     max_extensions: int,
     commit_one_of: list[str] | None = None,
 ) -> JudgeBlocks:
-    """Trim the bulkiest judge blocks so the rendered prompt fits
-    the deployed context window.
+    """Trim the bulkiest judge blocks so the rendered prompt fits the
+    input budget every call is held to (``EndpointSpec.input_budget``: the
+    served window less the client's output reserve and a margin).
 
     A heavy episode at high N can render a judge prompt past the served
     window, which the serve rejects with a hard 400 the repair loop cannot
@@ -500,9 +493,10 @@ def _bound_blocks_for_budget(
     identity passthrough and the 400->ladder path still protects
     correctness.
     """
-    from worlds.search.llm.compactor import estimate_input_tokens, served_window
+    from worlds.llm.endpoint_spec import spec
+    from worlds.search.llm.compactor import estimate_input_tokens
 
-    cap = served_window() - _JUDGE_OUTPUT_RESERVE - _JUDGE_PROMPT_MARGIN
+    cap = spec().input_budget
 
     def _tokens(b: JudgeBlocks) -> int | None:
         messages = [
