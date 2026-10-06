@@ -26,8 +26,8 @@ method each, in the order Algorithm 1 states them:
      ``tour.json``.
 
 There is no LLM critic; deterministic validators police every structured
-commit. When the constructor is given a ``workdir`` (or
-``SEARCH_COMPILE_WORKDIR`` is set), each Reasoner's finalized record is
+commit. When the runner sets the compiler's ``workdir`` (each attempt's
+directory), each Reasoner's finalized record is
 written as soon as it finishes and the tour when it is built
 (:class:`CompileWorkdir`). A compile the infrastructure failed raises
 :class:`CompileInfraError`: one no Reasoner survives after the transport
@@ -80,9 +80,6 @@ from worlds.search.reasoning.tour_synth import (
 from worlds.search.reasoning.workdir import CompileWorkdir
 
 log = logging.getLogger(__name__)
-
-
-_DEFAULT_LLM_MODEL = os.environ.get("LLM_MODEL", "inkling-small")
 
 
 # ---------------------------------------------------------------------------
@@ -242,14 +239,15 @@ def _is_alive_finalized(result: dict) -> bool:
 def _build_instruction(mission: dict | None) -> str:
     if mission is None:
         return ""
-    return str(mission.get("instruction") or mission.get("goal") or "").strip()
+    return str(mission.get("instruction") or "").strip()
 
 
 def _resolve_vllm(model: str | None) -> tuple[str, str, str]:
-    """Resolve (model, base_url, api_key) from env defaults if not supplied."""
+    """Resolve (model, base_url, api_key) from the environment endpoint
+    discovery exports when not supplied."""
     base_url = os.environ.get("LLM_BASE_URL", DEFAULT_REASONER_URL)
     api_key = os.environ.get("LLM_API_KEY", "EMPTY")
-    resolved_model = model or _DEFAULT_LLM_MODEL
+    resolved_model = model or os.environ["LLM_MODEL"]
     return resolved_model, base_url, api_key
 
 
@@ -408,7 +406,6 @@ class WorldsCompiler:
         model: str | None = None,
         vllm_url: str | None = None,
         api_key: str | None = None,
-        workdir: Path | None = None,
         launch_l: int | None = None,
         interpret_deadline_s: float | None = None,
         ground_and_ask_deadline_s: float | None = None,
@@ -460,10 +457,8 @@ class WorldsCompiler:
             except (TypeError, ValueError):
                 raise ValueError(f"SEARCH_KEEP_M={keep_m_raw!r} is not an integer") from None
         self.sensor_description = sensor_description or ""
-        if workdir is None:
-            env_workdir = os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
-            workdir = Path(env_workdir) if env_workdir else None
-        self.workdir: Path | None = workdir
+        # The attempt directory the runner points each episode at.
+        self.workdir: Path | None = None
         self._last_ground_and_ask_race: dict | None = None
         self._last_interpret_race: dict | None = None
 
@@ -626,7 +621,7 @@ class WorldsCompiler:
             instruction=instruction,
             grid_shape=grid_shape,
             tile_origin_xy=inp.tile_origin_xy or (0.0, 0.0),
-            cell_size_m=inp.cell_size_m if inp.cell_size_m is not None else 5.0,
+            cell_size_m=float(inp.cell_size_m),
             # ``n`` is the launch count L (fresh-context reasoners spawned
             # for Interpret). Interpret, then Ground and Ask, each run their
             # own race over those workers, with their own deadline.

@@ -67,8 +67,6 @@ class FeatureTour:
     def from_tour_json(
         cls,
         workdir: Path | str | None,
-        *,
-        prefer_latest_turn: bool = True,
     ) -> "FeatureTour":
         """Build the cursor from the synthesizer's ``tour.json``.
 
@@ -86,8 +84,7 @@ class FeatureTour:
         turn_dirs = sorted(compile_dir.glob("turn_*"))
         if not turn_dirs:
             return cls.empty()
-        candidates = list(reversed(turn_dirs)) if prefer_latest_turn else turn_dirs
-        for turn_dir in candidates:
+        for turn_dir in reversed(turn_dirs):
             tour_path = turn_dir / "tour.json"
             if not tour_path.is_file():
                 continue

@@ -48,11 +48,7 @@ def compiler_input(
     and follow-on (delta) paths so both see the same live graph,
     world-state, and pose."""
     s = state
-    mission = {
-        "instruction": instruction,
-        "target_focus": "target",
-        "facts": {"named_locations": []},
-    }
+    mission = {"instruction": instruction}
     robot_pose = RobotPose(
         x=float(pose_xy[0]),
         y=float(pose_xy[1]),
