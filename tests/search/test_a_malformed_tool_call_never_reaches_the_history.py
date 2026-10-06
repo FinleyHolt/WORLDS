@@ -128,3 +128,13 @@ def test_the_examiner_sends_no_malformed_call_after_one_is_made(monkeypatch):
     assert len(transport.bodies) == 3
     assert all(_templatable(body) for body in transport.bodies[1:])
     assert out.predicates_passed == ["red?"] and out.n_tool_turns == 2
+
+
+def test_a_structured_reply_that_is_not_an_object_is_refused(monkeypatch):
+    """A structured step holds the reply to a JSON object, as the Judge's
+    history-free call does: an array is no plan."""
+    monkeypatch.setattr(chat_agent, "chat_completions_raw", _Transport([_reply("[1, 2]")]))
+    reasoner = Reasoner(vllm_url="u", model="m")
+    reasoner.append_user("plan")
+    with pytest.raises(ValueError, match="no JSON object"):
+        reasoner.step_structured({"type": "object"}, schema_name="stage1_plan")

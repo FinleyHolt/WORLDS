@@ -283,9 +283,8 @@ def run_ask(
 ) -> AskResult:
     """Ask for the tour plan and validate it until it is accepted.
 
-    Raises :class:`ReasonerDropped` when the reply is not an object, when
-    no question or no observation survives once the grounding repairs are
-    spent, or after :data:`MAX_ASK_TRANSIENT` transient errors in a row.
+    Raises :class:`ReasonerDropped` when no question or no observation
+    survives once the grounding repairs are spent, or after :data:`MAX_ASK_TRANSIENT` transient errors in a row.
     """
     reasoner.append_user(
         build_tour_plan_packet(
@@ -314,8 +313,6 @@ def run_ask(
             )
             continue
 
-        if not isinstance(payload, dict):
-            raise ReasonerDropped("ask_returned_non_dict")
         grounded_fids = set(grounded)
         checked = _validate(
             payload, grounded_fids=grounded_fids, rid_tag=rid_tag

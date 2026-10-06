@@ -26,7 +26,8 @@ LEAVES = [{"id": f"r0::q{i}", "kind": "leaf", "text": f"is buildings_{i} red?",
 def _graded(engine, observations):
     loop = engine([map_object(f"buildings_{i}", (10, 10 * i)) for i in (1, 2, 3)],
                   reasoners=[reasoner_record(0, target_noun="building", questions=LEAVES,
-                                             observations=list(observations))],
+                                             observations=[{k: o[k] for k in ("target_fid", "question_ids")}
+                                                           for o in observations])],
                   instruction="the red building")
     engine.serve.commit_fid = "buildings_1"
     prep, _ = grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 41.0), observations=tuple(observations)),

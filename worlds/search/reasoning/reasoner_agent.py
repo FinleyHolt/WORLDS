@@ -259,11 +259,6 @@ def format_to_schema(
         parsed = parse_structured_json(text)
     except json.JSONDecodeError as e:
         raise ValueError(f"{site}: non-JSON content: {e}; text={text[:500]!r}") from e
-    if not isinstance(parsed, dict):
-        raise ValueError(
-            f"{site}: top-level value is {type(parsed).__name__}, expected object; "
-            f"text={text[:500]!r}"
-        )
     return parsed
 
 
