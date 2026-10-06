@@ -4,12 +4,12 @@ Paper §III-B, Updates from perception: repeated detections of the same
 object across stops are merged into a single runtime node; unmatched ones
 instantiate new nodes. A re-sighting is matched by the world tracker's
 identity first (it follows an object across a position shift no footprint
-overlap would bridge), then by the 3D voxels it covers whatever it was
-labelled, then, with no voxels, by its footprint within its class; a
+overlap would bridge), then by the 3D voxels it covers within its class,
+whatever its label, then, with no voxels, by its footprint within its class; a
 detection the fold could not project onto the grid is matched by place. A
 merge counts the observation, keeps the confidence as the mean over them,
-takes the latest frame's footprint and track, and grows the node's 3D
-belief with the voxels it had not covered. Every sighting is also one
+takes the latest frame's footprint and track, and adds to the node's 3D
+voxels the ones it had not covered. Every sighting is also one
 evidence item, which the next compile reads.
 
 Each stop's frame is segmented and folded through the loop's own perception
@@ -43,14 +43,14 @@ def test_a_car_seen_from_two_stops_is_one_node_each_sighting_refines(engine):
     # The same car from two stops 10 m apart, seen longer from the second.
     perceive_stop(loop, 0, [("car", _box(46, 51, 48, 53), 0.9)], center_xy=(100.0, 100.0), **kw)
     (fid, node), = _detected(loop).items()
-    first_voxels = len(node.mask_belief[0])
+    first_voxels = len(node.voxels)
     perceive_stop(loop, 1, [("car", _box(43, 51, 58, 63), 0.5)], center_xy=(90.0, 100.0), **kw)
 
     assert list(_detected(loop)) == [fid]
     assert node.observation_count == 2 and node.confidence == 0.7
     assert node.bbox == (49, 49, 53, 51) and node.centroid == (51, 50)  # the latest frame's footprint
     assert len(node.evidence_refs) == 2
-    assert len(node.mask_belief[0]) > first_voxels  # the belief grew by the voxels newly seen
+    assert len(node.voxels) > first_voxels  # the voxels grew by the ones newly seen
 
     # Relabelled at a third stop: the tracker's class gate gives it a new
     # identity, and the voxels it covers find the node regardless.
@@ -83,7 +83,7 @@ def test_without_voxels_a_sighting_rematches_by_its_footprint(engine):
     perceive_stop(loop, 1, [("van", _box(46, 51, 50, 55), 0.5)], **kw)
 
     (node,) = _detected(loop).values()
-    assert node.observation_count == 2 and node.mask_belief is None
+    assert node.observation_count == 2 and node.voxels is None
     assert node.bbox == (49, 50, 51, 52)
 
 

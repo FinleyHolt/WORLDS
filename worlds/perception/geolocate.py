@@ -14,7 +14,7 @@ resolution costs:
   flat-ground fallback would be unreliable.
 - ``project_mask_to_tile_cells_ortho`` rasterises the same projected
   pixel cloud onto a tile grid, returning a ``TileProjectedMask`` for
-  the per-step belief upsert.
+  the per-step graph upsert.
 - ``world_contour_from_region`` traces the mask at native pixel
   precision through the same affine, for the sub-cell footprint polygon.
 """

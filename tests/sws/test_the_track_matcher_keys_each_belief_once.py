@@ -1,12 +1,12 @@
-"""The 3D track matcher builds each node's voxel keys once per belief.
+"""The 3D track matcher builds each node's voxel keys once per voxel set.
 
 ``_find_track_3d`` runs for every fresh detection at a stop against every
-runtime node of its class. A node's belief is replaced, never mutated, on
-each update, so its voxel count, z range and sorted keys are computed once
-per belief and reused by every later match; the detection's own keys are
+runtime node of its class. A node's ``voxels`` are replaced, never mutated,
+on each update, so their count, z range and sorted keys are computed once
+per voxel set and reused by every later match; the detection's own keys are
 built once per call. The matches are the ones the plain loop makes: a
 seeded multi-stop sequence, with churned track ids, overlapping objects of
-several classes and growing beliefs, matches identically call for call.
+several classes and growing voxel sets, matches identically call for call.
 """
 
 from __future__ import annotations
@@ -34,9 +34,9 @@ def _reference_find_track_3d(graph, track_id, *, class_name, voxel_set, voxel_z_
     for fid, node in graph.nodes.items():
         if node.provenance != "detected" or node.class_name != class_name:
             continue
-        if node.mask_belief is None or not node.mask_belief[0]:
+        if node.voxels is None or not node.voxels.shape[0]:
             continue
-        cand = np.asarray(node.mask_belief[0], dtype=np.int32).reshape(-1, 3)
+        cand = node.voxels
         if not classmap.z_ranges_compatible(voxel_z_range, classmap.voxel_z_range(cand),
                                             gap_max_m=z_gap_max_m):
             continue
@@ -113,7 +113,7 @@ def test_every_match_of_a_seeded_sequence_is_the_plain_loops(monkeypatch):
     assert len({n.class_name for n in graph.nodes.values()}) == 4
 
 
-def test_a_nodes_voxel_keys_are_built_once_per_belief(monkeypatch):
+def test_a_nodes_voxel_keys_are_built_once_per_voxel_set(monkeypatch):
     keyed: list[int] = []
     real = classmap.voxels_to_keys
 
@@ -123,15 +123,15 @@ def test_a_nodes_voxel_keys_are_built_once_per_belief(monkeypatch):
 
     monkeypatch.setattr(classmap, "voxels_to_keys", counting)
     monkeypatch.setattr(runtime_match, "voxels_to_keys", counting, raising=False)
-    beliefs: dict[int, object] = {}  # held, so no two beliefs share an id
+    sets: dict[int, object] = {}  # held, so no two voxel sets share an id
     calls = [0]
 
-    def count_beliefs(graph, track_id, kwargs, got):
+    def count_sets(graph, track_id, kwargs, got):
         calls[0] += 1
-        beliefs.update((id(n.mask_belief), n.mask_belief) for n in graph.nodes.values() if n.mask_belief)
+        sets.update((id(n.voxels), n.voxels) for n in graph.nodes.values() if n.voxels is not None)
 
-    graph = _fly(monkeypatch, count_beliefs)
+    graph = _fly(monkeypatch, count_sets)
     assert len(graph.nodes) > 20
-    # One keying per match call (the detection's) and one per belief a
+    # One keying per match call (the detection's) and one per voxel set a
     # match ever read, never one per candidate per call.
-    assert len(keyed) <= calls[0] + len(beliefs), (len(keyed), calls[0], len(beliefs))
+    assert len(keyed) <= calls[0] + len(sets), (len(keyed), calls[0], len(sets))

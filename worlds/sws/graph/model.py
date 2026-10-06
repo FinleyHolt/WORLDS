@@ -92,18 +92,12 @@ class MapObject:
     # tracking adapter that writes ``DetectedObject.metadata["track_id"]``)
     # when a detection is associated with a persistent masklet.
     track_id: str | None = None
-    # Sparse 3D mask belief: (list of (z, row, col), list of float in [0, 1])
-    # representing the posterior P(voxel ∈ object) on the 0.5 m fine grid,
-    # accumulated across the frames that have observed this track. Only
-    # populated for provenance="detected" nodes with a real segmentation
-    # mask. Sparse form so sidecars stay compact; dense (D, H, W) or 2D
-    # max-projection reconstruction happens at the rendering boundary.
-    mask_belief: tuple[list[list[int]], list[float]] | None = None
-    # World z range (z_min_m, z_max_m) of the accumulated 3D belief.
-    # Cached alongside mask_belief so the matcher can apply the z gap
-    # sanity gate without re-deriving from voxel indices on every match.
-    # None until the first 3D observation lands.
-    voxel_z_range: tuple[float, float] | None = None
+    # The node's 3D extent: ``(N, 3) int32`` unique ``(z, row, col)`` voxels
+    # on the 0.5 m lattice (``classmap.VOXEL_LENGTH_M``), the union of the
+    # voxels every frame that observed it saw. The 3D track matcher reads
+    # it. Runtime nodes with a 3D observation only; an update replaces the
+    # array, never mutates it.
+    voxels: np.ndarray | None = None
     # Open-vocab attributes observed on detected nodes: {attribute_key: {value: count}}.
     # Keys are not whitelisted (color, material, text_span, vlm_descriptor, …);
     # counts accumulate across upserts so repeated colour readings reinforce each other.

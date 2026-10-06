@@ -12,8 +12,8 @@ import numpy as np
 
 
 VOXEL_LENGTH_M = 0.5
-"""Canonical voxel edge length. SAM detection voxels and the 3D mask belief
-share this lattice."""
+"""Canonical voxel edge length. SAM detection voxels and a runtime node's
+``voxels`` share this lattice."""
 
 
 def voxel_z_range(voxels: np.ndarray, *, voxel_length_m: float = VOXEL_LENGTH_M) -> tuple[float, float]:

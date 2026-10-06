@@ -344,36 +344,24 @@ def _rules_match(frac_in_pb: float, frac_of_pb: float) -> bool:
     return inside_rule or covers_rule
 
 
-def _node_voxels(node: MapObject) -> np.ndarray:
-    """Extract the ``(N, 3) int32`` accumulated voxel set from a node's
-    3D mask_belief, or ``(0, 3)`` if the node has no belief yet."""
-    if node.mask_belief is None:
-        return np.empty((0, 3), dtype=np.int32)
-    raw_voxels, _values = node.mask_belief
-    if not raw_voxels:
-        return np.empty((0, 3), dtype=np.int32)
-    return np.asarray(raw_voxels, dtype=np.int32).reshape(-1, 3)
-
-
-def _belief_keys(graph: ObjectGraph, fid: str, node: MapObject) -> tuple[int, tuple[float, float], np.ndarray] | None:
+def _voxel_keys(graph: ObjectGraph, fid: str, node: MapObject) -> tuple[int, tuple[float, float], np.ndarray] | None:
     """A node's voxel count, voxel z range and sorted unique voxel keys, or
     ``None`` when it has no voxels.
 
-    Computed once per belief and kept on the graph: an update replaces a
-    node's ``mask_belief``, never mutates it, so the entry holds until the
-    belief it was read from is replaced. Every match at a stop reads every
+    Computed once per voxel set and kept on the graph: an update replaces a
+    node's ``voxels``, never mutates them, so the entry holds until the
+    array it was read from is replaced. Every match at a stop reads every
     candidate, so this keeps a stop's matching linear in the nodes.
     """
-    belief = node.mask_belief
-    if belief is None or not belief[0]:
+    voxels = node.voxels
+    if voxels is None or voxels.shape[0] == 0:
         return None
-    by_fid = graph.__dict__.setdefault("_belief_keys", {})
+    by_fid = graph.__dict__.setdefault("_voxel_keys", {})
     hit = by_fid.get(fid)
-    if hit is not None and hit[0] is belief:
+    if hit is not None and hit[0] is voxels:
         return hit[1]
-    voxels = _node_voxels(node)
     entry = (int(voxels.shape[0]), _voxel_set_z_range(voxels), np.unique(voxels_to_keys(voxels)))
-    by_fid[fid] = (belief, entry)
+    by_fid[fid] = (voxels, entry)
     return entry
 
 
@@ -407,7 +395,7 @@ def _find_track_3d(
     for fid, node in graph.nodes.items():
         if node.provenance != "detected" or not same_class(node, class_name):
             continue
-        cand = _belief_keys(graph, fid, node)
+        cand = _voxel_keys(graph, fid, node)
         if cand is None:
             continue
         n_cand, cand_z, cand_keys = cand
@@ -506,6 +494,6 @@ def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
 
 
 def has_voxels(voxel_set: np.ndarray | None, voxel_z_range: tuple[float, float] | None) -> bool:
-    """Whether a detection carries the 3D evidence the voxel matcher and
-    the mask belief read: a non-empty voxel set and its z range."""
+    """Whether a detection carries the 3D evidence the voxel matcher and a
+    node's ``voxels`` read: a non-empty voxel set and its z range."""
     return voxel_set is not None and voxel_set.shape[0] > 0 and voxel_z_range is not None

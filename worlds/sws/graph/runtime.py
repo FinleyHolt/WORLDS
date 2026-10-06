@@ -44,7 +44,6 @@ from typing import Iterable
 
 import numpy as np
 
-from worlds.sws.graph.mask_belief import MaskBelief, update_mask_belief
 from worlds.sws.graph.mask_cache import MaskCache, attach_mask_cache, cells_from_source, get_mask_cache, infer_grid_shape
 from worlds.sws.graph.model import MapObject, ObjectGraph
 from worlds.sws.graph.runtime_edges import emit_edges_for_rows, purge_edges
@@ -479,21 +478,6 @@ def _insert_detected_nodes(
 # ---------------------------------------------------------------------------
 
 
-# Z depth for the 3D MaskBelief grid_shape. 200 * 0.5 m = 100 m, covers
-# the tallest CityNav tile envelopes (Birmingham buildings, Cambridge
-# towers) with margin. The Bayesian update doesn't depend on grid_shape
-# (it works in bbox-local coordinates); this only sizes dense buffers.
-_DEFAULT_Z_DEPTH = 200
-
-
-def _fine_grid_shape(cache: MaskCache) -> tuple[int, int, int]:
-    """Compute ``(D, H_fine, W_fine)`` for the 3D MaskBelief grid: 4x the
-    2 m cache grid (the canonical 2 m -> 0.5 m fine scale)."""
-    H, W = cache.grid_shape
-    fine_scale = 4
-    return (_DEFAULT_Z_DEPTH, H * fine_scale, W * fine_scale)
-
-
 @dataclass(frozen=True)
 class _Footprint:
     """One frame's 2 m footprint of a detection: its flat cell ids (in the
@@ -525,33 +509,12 @@ def _footprint(grid_mask: np.ndarray, cache: MaskCache) -> _Footprint | None:
     )
 
 
-def _fold_voxels(
-    prior: tuple | None,
-    voxel_set: np.ndarray,
-    *,
-    confidence: float,
-    cache: MaskCache,
-    shrink_on_miss: bool,
-) -> MaskBelief:
-    """The node's 3D mask belief with this frame's voxels folded in
-    (:func:`update_mask_belief`); ``prior`` is the node's stored belief,
-    ``None`` for a first sighting."""
-    fine_grid_shape = _fine_grid_shape(cache)
-    prior_belief = (
-        MaskBelief.from_sparse_serializable(prior, fine_grid_shape) if prior is not None else None
-    )
-    return update_mask_belief(
-        prior_belief,
-        voxel_set,
-        confidence=confidence,
-        grid_shape=fine_grid_shape,
-        shrink_on_miss=shrink_on_miss,
-    )
-
-
-def _set_voxel_z_range(node: MapObject, voxel_z_range: tuple[float, float] | None) -> None:
-    if voxel_z_range is not None:
-        node.voxel_z_range = (float(voxel_z_range[0]), float(voxel_z_range[1]))
+def _voxel_union(prior: np.ndarray | None, voxel_set: np.ndarray) -> np.ndarray:
+    """The node's voxels with this frame's added: the union of the two, as
+    unique ``(z, row, col)`` rows."""
+    frame = np.asarray(voxel_set, dtype=np.int32).reshape(-1, 3)
+    both = frame if prior is None else np.concatenate([prior, frame], axis=0)
+    return np.unique(both, axis=0)
 
 
 def _insert_tracked_node(
@@ -564,8 +527,7 @@ def _insert_tracked_node(
     confidence: float,
     now: float,
     evidence_id: str | None,
-    belief: MaskBelief | None,
-    voxel_z_range: tuple[float, float] | None,
+    voxels: np.ndarray | None,
 ) -> str:
     """Insert: a track no runtime node holds becomes a new ``detected_<N>``
     node, its geometry and first evidence set from this frame, its row
@@ -583,9 +545,7 @@ def _insert_tracked_node(
     base_node.first_seen_t = now
     base_node.last_seen_t = now
     _add_evidence_ref(base_node, evidence_id)
-    if belief is not None:
-        base_node.mask_belief = belief.to_sparse_serializable()
-    _set_voxel_z_range(base_node, voxel_z_range)
+    base_node.voxels = voxels
     _add_to_graph(graph, fid, base_node)
 
     cache.add(
@@ -617,13 +577,13 @@ def _refresh_tracked_node(
     confidence: float,
     now: float,
     evidence_id: str | None,
-    belief: MaskBelief | None,
-    voxel_z_range: tuple[float, float] | None,
+    voxels: np.ndarray | None,
 ) -> None:
     """Merge: a re-observed track refines its node. The footprint is the
     latest frame's, the confidence a running mean over the observations,
     ``observed``'s attribute reads (its colour among them) join the node's
-    votes, and this frame's evidence and mask belief are added."""
+    votes, this frame's evidence is added, and ``voxels`` (the node's with
+    this frame's added) replace its own when the frame carried any."""
     node.centroid = footprint.centroid
     node.bbox = footprint.bbox
     node.cell_count = footprint.cell_count
@@ -637,9 +597,8 @@ def _refresh_tracked_node(
     node.last_seen_t = now
     _add_attribute_votes(node, observed)
     _add_evidence_ref(node, evidence_id)
-    if belief is not None:
-        node.mask_belief = belief.to_sparse_serializable()
-    _set_voxel_z_range(node, voxel_z_range)
+    if voxels is not None:
+        node.voxels = voxels
 
 
 def _replace_cache_row(cache: MaskCache, fid: str, footprint: _Footprint) -> None:
@@ -663,15 +622,14 @@ def upsert_tracked_detected(
     now: float | None = None,
     evidence_id: str | None = None,
     grid_shape: tuple[int, int] | None = None,
-    shrink_on_miss: bool = False,
     voxel_set: np.ndarray | None = None,
     voxel_z_range: tuple[float, float] | None = None,
 ) -> str:
     """Upsert a tracked detection with a full ground mask.
 
     Match: the track's runtime node by 3D voxel coverage when the
-    detection carries voxels (folding them into the Bayesian
-    :class:`MaskBelief`), else by track id then footprint IoU. Insert: a
+    detection carries voxels (which join the node's voxels), else by track
+    id then footprint IoU. Insert: a
     first sighting allocates a new ``detected_*`` node, pushes its mask
     into the ``MaskCache`` and builds its relations against the rest of
     the graph. Merge: a repeat sighting refines the existing node, replaces
@@ -698,7 +656,7 @@ def upsert_tracked_detected(
     # mask update), so the cached centroid kd-tree is stale.
     graph.invalidate_proximity_index()
 
-    belief: MaskBelief | None = None
+    voxels: np.ndarray | None = None
     if has_voxels(voxel_set, voxel_z_range):
         existing_fid = _find_track_3d(
             graph,
@@ -707,13 +665,11 @@ def upsert_tracked_detected(
             voxel_set=voxel_set,
             voxel_z_range=voxel_z_range,
         )
-        prior = graph.nodes[existing_fid].mask_belief if existing_fid is not None else None
-        belief = _fold_voxels(
-            prior, voxel_set, confidence=confidence, cache=cache, shrink_on_miss=shrink_on_miss
-        )
+        prior = graph.nodes[existing_fid].voxels if existing_fid is not None else None
+        voxels = _voxel_union(prior, voxel_set)
     else:
-        # A detection without 3D voxels produces no mask_belief; that
-        # field stays ``None`` on the node.
+        # A detection without 3D voxels adds none; the node's ``voxels``
+        # stay as they are (``None`` on a first sighting).
         existing_fid = _find_track(
             graph,
             track_id,
@@ -722,10 +678,10 @@ def upsert_tracked_detected(
         )
 
     # The MaskCache consumes the 2 m hard mask, independent of the 3D
-    # mask_belief: ``grid_mask`` is the frame's projection at the cache grid.
+    # voxels: ``grid_mask`` is the frame's projection at the cache grid.
     footprint = _footprint(grid_mask, cache)
     if footprint is None:
-        # Observation and belief both empty; nothing to upsert.
+        # An empty projection; nothing to upsert.
         return existing_fid or ""
 
     if existing_fid is None:
@@ -738,8 +694,7 @@ def upsert_tracked_detected(
             confidence=confidence,
             now=now,
             evidence_id=evidence_id,
-            belief=belief,
-            voxel_z_range=voxel_z_range,
+            voxels=voxels,
         )
 
     node = graph.nodes[existing_fid]
@@ -751,8 +706,7 @@ def upsert_tracked_detected(
         confidence=confidence,
         now=now,
         evidence_id=evidence_id,
-        belief=belief,
-        voxel_z_range=voxel_z_range,
+        voxels=voxels,
     )
     _replace_cache_row(cache, existing_fid, footprint)
     purge_edges(graph, cache, [existing_fid])
@@ -765,7 +719,6 @@ def upsert_tracked_detected_batch(
     replaces: list[dict],
     *,
     grid_shape: tuple[int, int] | None = None,
-    shrink_on_miss: bool = False,
 ) -> list[str]:
     """Apply multiple tracked-detection replaces as one edge-recompute pass.
 
@@ -803,15 +756,11 @@ def upsert_tracked_detected_batch(
     fresh, repeat = _match_tracks(graph, replaces)
     results: dict[int, str] = {}
     for idx in fresh:
-        results[idx] = _upsert_one_track(
-            graph, replaces[idx], grid_shape=grid_shape, shrink_on_miss=shrink_on_miss
-        )
+        results[idx] = _upsert_one_track(graph, replaces[idx], grid_shape=grid_shape)
     if not repeat:
         return [results[i] for i in range(len(replaces))]
 
-    replaced_indices, replaced_fids = _merge_repeat_tracks(
-        graph, cache, replaces, repeat, shrink_on_miss=shrink_on_miss
-    )
+    replaced_indices, replaced_fids = _merge_repeat_tracks(graph, cache, replaces, repeat)
     # One batched purge and one emit over every replaced row.
     purge_edges(graph, cache, replaced_fids)
     if replaced_indices:
@@ -840,9 +789,7 @@ def _match_tracks(graph: ObjectGraph, replaces: list[dict]) -> tuple[list[int], 
     return fresh, repeat
 
 
-def _upsert_one_track(
-    graph: ObjectGraph, r: dict, *, grid_shape: tuple[int, int] | None, shrink_on_miss: bool
-) -> str:
+def _upsert_one_track(graph: ObjectGraph, r: dict, *, grid_shape: tuple[int, int] | None) -> str:
     """One replace through the single-detection path."""
     return upsert_tracked_detected(
         graph,
@@ -853,7 +800,6 @@ def _upsert_one_track(
         now=r.get("now"),
         evidence_id=r.get("evidence_id"),
         grid_shape=grid_shape,
-        shrink_on_miss=shrink_on_miss,
         voxel_set=r.get("voxel_set"),
         voxel_z_range=r.get("voxel_z_range"),
     )
@@ -864,8 +810,6 @@ def _merge_repeat_tracks(
     cache: MaskCache,
     replaces: list[dict],
     repeat: list[int],
-    *,
-    shrink_on_miss: bool,
 ) -> tuple[list[int], list[str]]:
     """Merge: every repeat sighting refines its node and replaces its
     mask-cache row in place. Returns the replaced cache rows and their fids,
@@ -894,16 +838,11 @@ def _merge_repeat_tracks(
         now = now if now is not None else time.time()
 
         voxel_set = r.get("voxel_set")
-        voxel_z_range = r.get("voxel_z_range")
-        belief: MaskBelief | None = None
-        if has_voxels(voxel_set, voxel_z_range):
-            belief = _fold_voxels(
-                node.mask_belief,
-                voxel_set,
-                confidence=confidence,
-                cache=cache,
-                shrink_on_miss=shrink_on_miss,
-            )
+        voxels = (
+            _voxel_union(node.voxels, voxel_set)
+            if has_voxels(voxel_set, r.get("voxel_z_range"))
+            else None
+        )
         footprint = _footprint(grid_mask, cache)
         if footprint is None:
             continue
@@ -915,8 +854,7 @@ def _merge_repeat_tracks(
             confidence=confidence,
             now=now,
             evidence_id=r.get("evidence_id"),
-            belief=belief,
-            voxel_z_range=voxel_z_range,
+            voxels=voxels,
         )
         _replace_cache_row(cache, existing_fid, footprint)
         replaced_indices.append(cache._fid_to_idx[existing_fid])

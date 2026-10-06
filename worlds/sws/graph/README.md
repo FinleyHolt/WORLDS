@@ -19,8 +19,7 @@ Open first:
 Supporting: `edge_ops.py` (the relation rule table the bake and the upsert
 share), `io.py` (the binary graph format: `_graph.npz` edge columns plus
 `_nodes.json`), `cell_index.py` (sparse footprint cells), `mask_cache.py`
-(the footprint stack edges are computed against), `mask_belief.py` (the
-per-voxel belief over a tracked detection's footprint), `classmap.py`
+(the footprint stack edges are computed against), `classmap.py`
 (voxel-set helpers for the track matcher).
 
 Paper anchor: the Structured World State (SWS) graph; every node carries

@@ -589,7 +589,6 @@ class SearchLoop:
             return perception_fold.fold_stop(
                 self.state,
                 tracker=self._world_tracker,
-                shrink_on_miss=self._cfg.belief_shrink_on_miss,
                 step_idx=step_idx,
                 pose_xy=pose_xy,
                 detections=detections,

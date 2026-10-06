@@ -81,15 +81,6 @@ def _node_to_dict(node: MapObject) -> dict:
         }
     if node.track_id is not None:
         nd["track_id"] = node.track_id
-    if node.mask_belief is not None:
-        voxels, values = node.mask_belief
-        nd["mask_belief_voxels"] = [list(v) for v in voxels]
-        nd["mask_belief_values"] = [float(v) for v in values]
-    if node.voxel_z_range is not None:
-        nd["voxel_z_range"] = [
-            float(node.voxel_z_range[0]),
-            float(node.voxel_z_range[1]),
-        ]
     if node.cells is not None:
         nd["cells"] = [[int(r), int(c)] for r, c in node.cells]
     return nd
@@ -121,19 +112,6 @@ def _dict_to_node(nd: dict) -> MapObject:
             for k, counts in nd.get("semantic_attributes", {}).items()
         },
         track_id=nd.get("track_id"),
-        mask_belief=(
-            (
-                [list(v) for v in nd["mask_belief_voxels"]],
-                [float(v) for v in nd["mask_belief_values"]],
-            )
-            if "mask_belief_voxels" in nd and "mask_belief_values" in nd
-            else None
-        ),
-        voxel_z_range=(
-            (float(nd["voxel_z_range"][0]), float(nd["voxel_z_range"][1]))
-            if "voxel_z_range" in nd
-            else None
-        ),
         cells=(
             np.asarray(nd["cells"], dtype=np.int32).reshape(-1, 2)
             if "cells" in nd

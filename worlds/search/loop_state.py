@@ -77,8 +77,6 @@ class SearchLoopConfig:
     # independent examiner transcript; run them concurrently and fold
     # results back into memory in observation order.
     runtime_examiner_max_concurrent: int = 3
-    # graph upsert
-    belief_shrink_on_miss: bool = False
 
     @classmethod
     def from_env(cls) -> "SearchLoopConfig":

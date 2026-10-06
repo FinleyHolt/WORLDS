@@ -43,7 +43,6 @@ def fold_stop(
     state: Any,
     *,
     tracker: Any,
-    shrink_on_miss: bool,
     step_idx: int,
     pose_xy: tuple[float, float],
     detections: list,
@@ -67,7 +66,6 @@ def fold_stop(
         now=now,
         bounds_min=bounds_min,
         cell_size_m=cell_size_m,
-        shrink_on_miss=shrink_on_miss,
     )
 
     # Stash the per-wedge RGB frames + per-detection mask regions for
@@ -228,7 +226,6 @@ def upsert_detections(
     now: float,
     bounds_min: tuple[float, float],
     cell_size_m: float,
-    shrink_on_miss: bool,
 ) -> list[dict]:
     """Upsert one stop's detections into the runtime graph, log one
     evidence item each, and return the per-step detections record."""
@@ -272,11 +269,7 @@ def upsert_detections(
             bounds_min=bounds_min,
             cell_size_m=cell_size_m,
         )
-        fids_out = upsert_tracked_detected_batch(
-            s.runtime_graph,
-            batch_replaces,
-            shrink_on_miss=shrink_on_miss,
-        )
+        fids_out = upsert_tracked_detected_batch(s.runtime_graph, batch_replaces)
         for src_i, fid in zip(batch_index_map, fids_out):
             upsert_ids[src_i] = fid
         s.runtime_graph.step_index = step
@@ -437,9 +430,9 @@ def _accumulate_track_voxels(
 
 def _evict_stale_track_voxels(state: Any, *, current_frame: int) -> None:
     """Drop accumulator entries not refreshed in
-    ``ACCUMULATOR_MAX_AGE_FRAMES`` frames. The matcher folds the
-    accumulated voxel set onto the matched node's ``mask_belief``
-    every frame, so eviction loses no data; only stops a stale track
+    ``ACCUMULATOR_MAX_AGE_FRAMES`` frames. The upsert adds the
+    accumulated voxel set to the matched node's ``voxels`` every
+    frame, so eviction loses no data; only stops a stale track
     id from holding a hot voxel cloud against the next reincarnation
     of that id by SAM."""
     cutoff = current_frame - ACCUMULATOR_MAX_AGE_FRAMES
