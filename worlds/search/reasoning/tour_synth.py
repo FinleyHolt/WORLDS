@@ -182,21 +182,13 @@ def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
 
 @dataclass
 class TourStop:
-    """One stop on the synthesized tour.
-
-    Like ``ProposedWaypoint``, a stop is a pose plus observations.
-    """
+    """One stop on the synthesized tour: a pose and the observations the
+    Examiner grades there (an object and the ids of the questions asked of
+    it)."""
 
     stop_id: str
     pose: tuple[float, float, float, float]
     observations: list[Observation] = field(default_factory=list)
-    contributing_reasoners: list[dict] = field(default_factory=list)
-    # Authoritative per-leaf evidence payload the runtime examiner fires
-    # against. Each entry carries
-    # ``{req_key, leaf_id, h_index, obs_idx, referent_fid, question_text,
-    #   attribute_axis, priority, intel_target, obs_target_fid}``. Populated by the leaf-grained collective
-    # synthesizer (and its per-leaf fallback for a leaf the cover misses).
-    leaves: list[dict] = field(default_factory=list)
     # The picker's diag (source / target_xy / altitude, or the collective
     # cover's summary) so a post-mortem can read tour.json and see why
     # this pose won. ``None`` when no picker fired.
@@ -469,12 +461,9 @@ def dedup_and_aggregate_collective(
     inside its view square.
 
     Step 3: materialise one ``TourStop`` per selected
-    ``CandidatePose`` carrying the leaves its coverage set names. Every
-    leaf is covered: each request's own candidate, over its object,
-    covers it.
-
-    Each stop's ``leaves`` is the authoritative payload the runtime
-    examiner fires against; ``observations`` is the rolled-up summary.
+    ``CandidatePose`` whose observations ask the leaves its coverage set
+    names, rolled up by object. Every leaf is covered: each request's own
+    candidate, over its object, covers it.
     """
     leaf_entries = _per_leaf_entries(plans)
 
@@ -503,22 +492,12 @@ def dedup_and_aggregate_collective(
     stops: list[TourStop] = []
     for cand_idx, cand in enumerate(ordered_cands):
         leaves_at_stop: list[dict] = []
-        contributors: list[dict] = []
         per_leaf_diag: dict[str, dict[str, Any]] = {}
         for k in sorted(cand.coverage):
             entry = entry_by_key.get(k)
             if entry is None:
                 continue
             leaves_at_stop.append(dict(entry))
-            contributors.append(
-                {
-                    "h_index": int(entry["h_index"]),
-                    "priority": float(entry["priority"]),
-                    "target_fid": _entry_examiner_target_fid(entry),
-                    "leaf_id": entry["leaf_id"],
-                    "source": "tour_plan_leaf",
-                }
-            )
             per_leaf_diag[k] = {
                 "source": cand.diag.get("source"),
                 "score": float(cand.score),
@@ -556,8 +535,6 @@ def dedup_and_aggregate_collective(
                 stop_id="",
                 pose=snapped_pose,
                 observations=observations,
-                contributing_reasoners=contributors,
-                leaves=leaves_at_stop,
                 pose_picker_diag=diag,
             )
         )
@@ -838,8 +815,6 @@ def _stop_to_dict(stop: TourStop) -> dict:
             "heading_deg": float(heading),
         },
         "observations": [_observation_to_dict(o) for o in stop.observations],
-        "contributing_reasoners": list(stop.contributing_reasoners),
-        "leaves": [dict(leaf) for leaf in stop.leaves],
     }
     if stop.pose_picker_diag is not None:
         out["pose_picker_diag"] = dict(stop.pose_picker_diag)

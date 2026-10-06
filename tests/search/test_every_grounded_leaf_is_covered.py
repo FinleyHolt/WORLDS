@@ -1,12 +1,11 @@
-"""Every leaf with a grounded referent is covered by a tour stop.
+"""Every leaf with a grounded referent is asked at a tour stop.
 
 The sensor is a nadir, north-up view, so a leaf asks about an object and the
 planner places a top-down view over it; nothing about the view is the
-Reasoner's to choose. The Ask schema once made the model author a per-leaf
-``view_spec`` (band, cardinal face, view-from anchor, range hint) the
-planner never read, and a leaf whose spec was all sentinel was silently left
-without a stop. Vacuity floor: the two leaves sit 300 m apart, so one stop
-cannot cover both and each needs its own.
+Reasoner's to choose, and the Ask schema asks for no view request. Each
+grounded leaf is asked by a stop's observation, which the Examiner grades.
+Vacuity floor: the two leaves sit 300 m apart, so one stop cannot cover both
+and each needs its own.
 """
 
 from __future__ import annotations
@@ -59,7 +58,7 @@ def test_each_grounded_leaf_gets_a_stop_over_its_object():
         plans=[plan], runtime_graph=graph, start_xy=(0.0, 0.0), bounds=_BOUNDS,
         cell_size_m=_CELL_M, cfg=TourSynthesizerConfig(altitude_m=60.0), start_altitude_m=60.0,
     )
-    covered = sorted(leaf["leaf_id"] for stop in stops for leaf in stop.leaves)
+    covered = sorted(qid for stop in stops for o in stop.observations for qid in o.question_ids)
     assert covered == ["r0::q0", "r0::q1"] and len(stops) == 2
 
 
