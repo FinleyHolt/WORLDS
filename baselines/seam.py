@@ -26,7 +26,6 @@ import io
 import json
 import os
 import re
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -152,11 +151,6 @@ class BaselineHarness:
             Pose(float(episode.start_xy[0]), float(episode.start_xy[1]), self.start_alt_m,
                  float(episode.start_heading_deg)),
         )
-        # The same per-stop wall accounting the headline arm lands, so
-        # run_report's ``phase s median`` line reads a baseline the same way.
-        self.phase_s: dict[str, float] = {
-            "render": 0.0, "segment": 0.0, "project": 0.0, "fold": 0.0, "examine": 0.0,
-        }
         # One record per answered call: its site, how it was answered and
         # the first call's finish reason; landed as ``<policy>/calls.json``.
         self.calls: list[dict] = []
@@ -168,7 +162,6 @@ class BaselineHarness:
     def observe(self, pose_xy: tuple[float, float], altitude_m: float) -> Observation:
         """The headline arm's frame at this pose: upstream's view square,
         the 0.1 m/px ortho resampled to ``rgb_upscale_px``, north-up."""
-        t0 = time.perf_counter()
         obs = crop_observation(
             (float(pose_xy[0]), float(pose_xy[1])),
             altitude_m=float(altitude_m),
@@ -177,7 +170,6 @@ class BaselineHarness:
             rgb_upscale_px=self.cfg.rgb_upscale_px,
         )
         obs.tile = self.tile_frame
-        self.phase_s["render"] += time.perf_counter() - t0
         return obs
 
     def view_half_m(self, altitude_m: float) -> float:
@@ -198,11 +190,8 @@ class BaselineHarness:
         """SAM 3.1 over the frame for these open-vocabulary concepts."""
         if not concepts:
             return []
-        t0 = time.perf_counter()
         self._concepts.set_concepts(concepts)
-        out = self._sam.detect(obs)
-        self.phase_s["segment"] += time.perf_counter() - t0
-        return out
+        return self._sam.detect(obs)
 
     # -- the prior ----------------------------------------------------------
 
@@ -293,42 +282,38 @@ class BaselineHarness:
             return (choice.message.content or ""), choice.finish_reason
 
         strict = {"type": "json_schema", "json_schema": {"name": schema_name, "schema": schema, "strict": True}}
-        t0 = time.perf_counter()
         last: Exception | None = None
-        try:
-            for _ in range(attempts):
-                try:
-                    text, finish = call(
-                        messages if array_key else _with_answer_shape(messages, schema),
-                        dial=None, cap=FREE_CALL_MAX_TOKENS,
+        for _ in range(attempts):
+            try:
+                text, finish = call(
+                    messages if array_key else _with_answer_shape(messages, schema),
+                    dial=None, cap=FREE_CALL_MAX_TOKENS,
+                )
+                parsed = _extract_json(text, required, array_key=array_key)
+                if parsed is not None:
+                    self.calls.append({"site": site, "mode": "free", "finish": finish})
+                    return parsed
+                if text.strip():
+                    # The answer exists but is not the schema's JSON: reshape it.
+                    shaped, _ = call(
+                        [{"role": "user", "content": EXTRACTION_PROMPT.format(answer=text[-12000:])}],
+                        dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict,
                     )
-                    parsed = _extract_json(text, required, array_key=array_key)
-                    if parsed is not None:
-                        self.calls.append({"site": site, "mode": "free", "finish": finish})
-                        return parsed
-                    if text.strip():
-                        # The answer exists but is not the schema's JSON: reshape it.
-                        shaped, _ = call(
-                            [{"role": "user", "content": EXTRACTION_PROMPT.format(answer=text[-12000:])}],
-                            dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict,
-                        )
-                        parsed = _extract_json(shaped, required)
-                        if parsed is not None:
-                            self.calls.append({"site": site, "mode": "free+extract", "finish": finish})
-                            return parsed
-                        raise ValueError(f"{site}: the extraction call returned no schema JSON")
-                    # No answer at all: the reasoning span ate the cap.
-                    shaped, _ = call(messages, dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict)
                     parsed = _extract_json(shaped, required)
                     if parsed is not None:
-                        self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish})
+                        self.calls.append({"site": site, "mode": "free+extract", "finish": finish})
                         return parsed
-                    raise ValueError(f"{site}: no schema JSON after a truncated reasoning span")
-                except ValueError as exc:
-                    last = exc
-            raise RuntimeError(f"{site}: no JSON after {attempts} attempts") from last
-        finally:
-            self.phase_s["examine"] += time.perf_counter() - t0
+                    raise ValueError(f"{site}: the extraction call returned no schema JSON")
+                # No answer at all: the reasoning span ate the cap.
+                shaped, _ = call(messages, dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict)
+                parsed = _extract_json(shaped, required)
+                if parsed is not None:
+                    self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish})
+                    return parsed
+                raise ValueError(f"{site}: no schema JSON after a truncated reasoning span")
+            except ValueError as exc:
+                last = exc
+        raise RuntimeError(f"{site}: no JSON after {attempts} attempts") from last
 
     # -- the record ---------------------------------------------------------
 

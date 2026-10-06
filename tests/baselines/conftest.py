@@ -31,7 +31,7 @@ def scripted_llm(monkeypatch, served):
         monkeypatch.setenv("LLM_MODEL", "inkling-small")
         h = BaselineHarness.__new__(BaselineHarness)
         h.policy = policy
-        h.calls, h.phase_s = [], {"examine": 0.0}
+        h.calls = []
         return h, sent
 
     return make
