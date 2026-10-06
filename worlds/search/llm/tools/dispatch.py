@@ -4,10 +4,10 @@
 tool turn's dispatcher can split: :func:`tool_answer`, the raw answer,
 which the calls of one turn compute together, and
 :func:`render_tool_answer`, which the turn applies in the model's call
-order. The answer's keys come in a fixed order per tool
-(``_TOOL_KEY_ORDER``); an object an earlier call of the same reader returned
-is tagged ``_seen_at_turn`` (``ToolContext.dispatch_state``); the JSON is
-compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by a
+order. Its numbers are rounded (``_SERVED_DECIMALS``); its keys come in a
+fixed order per tool (``_TOOL_KEY_ORDER``); an object an earlier call of the
+same reader returned is tagged ``_seen_at_turn``
+(``ToolContext.dispatch_state``); the JSON is compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by a
 summary naming the tool, the size, the result's shape and how to narrow the
 call. The Reasoners of one compile pass share a cache of raw answers:
 the pass reads one graph state from one pose, so a repeat call is answered
@@ -117,6 +117,22 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
 }
 
 
+# The decimals a served number carries, by its key (a list's numbers carry
+# its key's); every other float, metres and degrees, carries
+# ``_DEFAULT_DECIMALS``. The render applies them, so the tools rank and sort
+# at full precision and the model never reads the float32 noise of a baked
+# edge (``18.399999618530273`` for 18.4 m).
+_SERVED_DECIMALS: dict[str, int] = {
+    "overlap_fraction": 3,
+    "orientation_confidence": 3,
+    "axis_confidence": 3,
+    "confidence": 3,
+    "score": 2,
+    "world_xy": 2,
+}
+_DEFAULT_DECIMALS = 1
+
+
 def _keys_hint(order: tuple[str, ...]) -> str:
     """``{k1, k2, ...}``: the data keys of a key order, its tags left out."""
     return "{" + ", ".join(k for k in order if not k.startswith("_")) + "}"
@@ -177,9 +193,9 @@ def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
 def render_tool_answer(ctx: ToolContext, name: str, args: dict, result: Any) -> str:
     """The JSON string the model reads for one call's raw answer.
 
-    Counts the call on this reader's dispatch state, tags objects an
-    earlier call of the reader returned with ``_seen_at_turn``, reorders
-    the keys (``_TOOL_KEY_ORDER``) and serialises compactly; past the 16 KB
+    Counts the call on this reader's dispatch state, rounds its numbers
+    (``_SERVED_DECIMALS``), tags objects an earlier call of the reader
+    returned with ``_seen_at_turn``, reorders the keys (``_TOOL_KEY_ORDER``) and serialises compactly; past the 16 KB
     cap the answer is a truncation summary that names the tool, the actual
     serialised size, a schema hint, and a tool-specific recall hint. It
     changes the reader's state, so a turn's calls render one at a time,
@@ -247,9 +263,10 @@ def _dispatch_tool_inner(ctx: ToolContext, name: str, args: dict) -> Any:
 
 
 def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
-    """Reorder dict keys and tag already-seen entities."""
+    """Round the numbers, reorder dict keys and tag already-seen entities."""
     if not isinstance(result, (dict, list)):
         return result
+    result = _rounded(result)
 
     state = ctx.dispatch_state
     seen: dict[str, int] = state["seen"]
@@ -272,6 +289,18 @@ def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
         _reorder_dict(item, item_order) if isinstance(item, dict) else item
         for item in result
     ]
+
+
+def _rounded(value: Any, key: str | None = None) -> Any:
+    """``value`` with every float rounded to its key's served decimals
+    (``_SERVED_DECIMALS``); a list's numbers take the list's key."""
+    if isinstance(value, float):
+        return round(value, _SERVED_DECIMALS.get(key or "", _DEFAULT_DECIMALS))
+    if isinstance(value, dict):
+        return {k: _rounded(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_rounded(v, key) for v in value]
+    return value
 
 
 def _tag_seen(result: Any, seen: dict[str, int]) -> None:
