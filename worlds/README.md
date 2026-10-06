@@ -81,9 +81,20 @@ Every number carries its run manifest (git commit, the resolved config and
 its sha, the bake's sha, the served model, the hash over every served prompt,
 the split and answer-key hashes): `run_report` prints `bake: verified` or the
 number is not comparable, and a resume under a changed arm or input is
-refused. A comparison is paired: both arms run on the same episode selection
-and `ab_report` reads them (McNemar, bootstrap CI, and the 2×2 cells: the
-episodes only A succeeds on, only B, both, neither).
+refused. The prompt hash is over source, by one rule
+(`benchmarks/citynav/run_manifest.py::prompt_sources`): every `.py` under
+`worlds/`, where every served text is built and which imports no harness,
+plus the four harness modules whose code decides what a model reads
+(`benchmarks/citynav/dataset.py`, which description is the instruction;
+`run/config.py`, which key reaches which knob a prompt reads;
+`run/episode.py`, which stops a pass serves, at which pose and step; and
+`benchmarks/flight/harness.py`, the same for a flight); a baseline's hash
+swaps `worlds/` for its own package, `baselines/seam.py` and the method trees
+it serves through (`worlds/llm`, `worlds/perception`, `worlds/util`). A test
+holds that every harness module handing the method or the transport a
+model's input is hashed. A comparison is paired: both arms run on the same
+episode selection and `ab_report` reads them (McNemar, bootstrap CI, and the
+2×2 cells: the episodes only A succeeds on, only B, both, neither).
 
 ---
 
