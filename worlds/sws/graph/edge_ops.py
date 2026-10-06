@@ -61,7 +61,6 @@ def emit_edge_columns(
     dr: np.ndarray,
     dc: np.ndarray,
     cent_dist_m: np.ndarray,
-    emit_reverse: bool,
 ) -> dict:
     """Classify each (src, dst) pair and emit edge columns.
 
@@ -76,8 +75,7 @@ def emit_edge_columns(
     Disjoint pairs are dropped; centroid-distance proximity flows through
     ``ObjectGraph.proximity()`` per call instead.
 
-    When ``emit_reverse=True`` we also emit the reverse (dst -> src)
-    edge for every kept pair, its direction the opposite one (four wedges
+    Every kept pair also emits its reverse (dst -> src) edge, its direction the opposite one (four wedges
     round) and its relation per the contains-asymmetric table.
     """
     is_overlap = overlap > 0
@@ -144,26 +142,17 @@ def emit_edge_columns(
 
     fwd_src = src_idx.astype(np.int32)
     fwd_dst = dst_idx.astype(np.int32)
-    if emit_reverse:
-        return {
-            "src": np.concatenate([fwd_src[keep_ij], fwd_dst[keep_ji]]),
-            "dst": np.concatenate([fwd_dst[keep_ij], fwd_src[keep_ji]]),
-            "relation": np.concatenate([rel_ij[keep_ij], rel_ji[keep_ji]]),
-            "cent_dir": np.concatenate([cent_dir_ij[keep_ij], cent_dir_ji[keep_ji]]),
-            "cent_dist_m": np.concatenate(
-                [cent_dist_arr[keep_ij], cent_dist_arr[keep_ji]]
-            ),
-            "overlap_frac": np.concatenate(
-                [overlap_frac[keep_ij], overlap_frac[keep_ji]]
-            ),
-        }
     return {
-        "src": fwd_src[keep_ij],
-        "dst": fwd_dst[keep_ij],
-        "relation": rel_ij[keep_ij],
-        "cent_dir": cent_dir_ij[keep_ij],
-        "cent_dist_m": cent_dist_arr[keep_ij],
-        "overlap_frac": overlap_frac[keep_ij],
+        "src": np.concatenate([fwd_src[keep_ij], fwd_dst[keep_ji]]),
+        "dst": np.concatenate([fwd_dst[keep_ij], fwd_src[keep_ji]]),
+        "relation": np.concatenate([rel_ij[keep_ij], rel_ji[keep_ji]]),
+        "cent_dir": np.concatenate([cent_dir_ij[keep_ij], cent_dir_ji[keep_ji]]),
+        "cent_dist_m": np.concatenate(
+            [cent_dist_arr[keep_ij], cent_dist_arr[keep_ji]]
+        ),
+        "overlap_frac": np.concatenate(
+            [overlap_frac[keep_ij], overlap_frac[keep_ji]]
+        ),
     }
 
 
@@ -239,5 +228,4 @@ def sparse_edges_for_rows(
         cent_dist_m=(np.sqrt(dr * dr + dc * dc) * np.float32(cell_size_m)).astype(
             np.float32
         ),
-        emit_reverse=True,
     )

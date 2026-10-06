@@ -297,9 +297,10 @@ def tiny_tokenizer(tmp_path_factory) -> Path:
 @pytest.fixture
 def served(tiny_tokenizer, monkeypatch):
     """``served(base_url="", window=262_144)``: the endpoint spec a run
-    installs at startup, installed through ``endpoint_spec``'s own
-    ``discover`` and ``install_spec`` for the loopback serve's model, its
-    ``window`` and its OpenAI root, the tokenizer the local one. Every prompt
+    installs at startup, installed through ``endpoint_spec.install_spec``
+    for the loopback serve's model, its ``window`` and its OpenAI root
+    (``/v1`` appended as discovery appends it), the tokenizer the local
+    one, loaded as discovery loads it. Every prompt
     sizer (the Judge's bound to the window, the compactor) then runs as it
     runs against the paper's serve; nothing is stubbed. ``served(None)`` is a
     process no discovery ran in. The process holds one spec, so the installed
@@ -313,8 +314,12 @@ def served(tiny_tokenizer, monkeypatch):
         monkeypatch.setattr(endpoint_spec, "_SPEC", None)
         if base_url is None:
             return None
-        return endpoint_spec.install_spec(endpoint_spec.discover(
-            base_url, offline=True, override=endpoint_spec.EndpointOverride(MODEL_ID, window)))
+        url = base_url.rstrip("/")
+        url = f"{url}/v1" if url and not url.endswith("/v1") else url
+        name, sha = endpoint_spec._require_tokenizer(MODEL_ID)
+        return endpoint_spec.install_spec(endpoint_spec.EndpointSpec(
+            base_url=url, model_id=MODEL_ID, max_model_len=window,
+            tokenizer_name=name, tokenizer_sha256=sha))
 
     return install
 

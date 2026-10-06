@@ -186,7 +186,6 @@ def bake_ortho_from_rasters(
     map_name: str,
     *,
     m_per_px: float = 0.10,
-    fill: bool = True,
 ) -> dict:
     """Build the canonical ortho dict from a co-registered 0.1 m/px RGB PNG +
     height GeoTIFF (``<map>.png`` + ``<map>.tif`` under ``rgbd_dir``).
@@ -215,12 +214,11 @@ def bake_ortho_from_rasters(
         )
     # Upstream nodata is literal 0 RGB; coverage = any nonzero channel.
     alpha = (rgb.max(axis=2) > 0).astype(np.uint8) * 255
-    if fill:
-        from worlds.perception.ortho.ortho_fill import fill_ortho_holes
+    from worlds.perception.ortho.ortho_fill import fill_ortho_holes
 
-        rgb, height, alpha = fill_ortho_holes(rgb, height, alpha)
-        height = height.copy()
-        height[alpha == 0] = 0.0  # boundary no-data: sentinel-clear height
+    rgb, height, alpha = fill_ortho_holes(rgb, height, alpha)
+    height = height.copy()
+    height[alpha == 0] = 0.0  # boundary no-data: sentinel-clear height
     return {
         "rgb": rgb,
         "height": height,
@@ -272,7 +270,7 @@ def load_ortho_or_rasters(
                 bake = _read_ortho_mmap(mm, m_per_px, stamp)
                 if bake is None:
                     bake = bake_ortho_from_rasters(
-                        rgbd_dir, map_name, m_per_px=m_per_px, fill=True
+                        rgbd_dir, map_name, m_per_px=m_per_px
                     )
                     _write_ortho_mmap(mm, bake, stamp)
         if len(_ORTHO_RASTER_CACHE) >= _ORTHO_CACHE_MAX_ENTRIES:

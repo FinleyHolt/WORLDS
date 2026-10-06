@@ -44,8 +44,6 @@ def _observation() -> Observation:
     return Observation(
         pose_xy=POSE_XY,
         altitude_m=125.0,
-        yaw_deg=0.0,
-        fov_m=2.0 * HALF_M,
         rgb=rgb,
         depth=np.full((FRAME_PX, FRAME_PX), 115.0, dtype=np.float32),
         ortho_view_corners_xy=tuple(

@@ -161,7 +161,6 @@ def test_sparse_matches_dense_edge_columns():
         dr=dr,
         dc=dc,
         cent_dist_m=np.sqrt(dr * dr + dc * dc).astype(np.float32) * np.float32(2.0),
-        emit_reverse=True,
     )
 
     sparse = sparse_edges_for_rows(

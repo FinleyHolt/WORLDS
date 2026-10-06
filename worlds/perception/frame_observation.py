@@ -93,7 +93,7 @@ def live_observation(
     segmenter tiles the larger frame at its native input size, so a car of
     thirty pixels becomes one of sixty and is found. The frame is turned
     north-up by the heading first (see the module docstring); the
-    observation then carries ``yaw_deg=0`` and the north-aligned corners.
+    observation then carries the north-aligned corners.
 
     ``corners_xy`` is the frame's own ground corners ``[FL, FR, BR, BL]``
     when the caller posed it through a chain this function does not hold
@@ -123,8 +123,6 @@ def live_observation(
         return Observation(
             pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
             altitude_m=float(altitude_m),
-            yaw_deg=float(yaw_deg),
-            fov_m=math.dist(given[0], given[1]),
             rgb=rgb,
             depth=np.full((h, w), height_m, dtype=np.float32),
             tile=tile,
@@ -139,17 +137,13 @@ def live_observation(
     ys = [p[1] for p in corners]
     h, w = rgb.shape[:2]
     depth = np.full((h, w), height_m, dtype=np.float32)
-    obs_yaw = float(yaw_deg)
     if abs(float(yaw_deg)) % 360.0 > 1e-9:
         rgb, depth = _turn_north_up(rgb, height_m, float(yaw_deg),
                                     m_per_px=(2.0 * half_across / w, 2.0 * half_along / h))
         corners = [(min(xs), max(ys)), (max(xs), max(ys)), (max(xs), min(ys)), (min(xs), min(ys))]
-        obs_yaw = 0.0
     return Observation(
         pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
         altitude_m=float(altitude_m),
-        yaw_deg=obs_yaw,
-        fov_m=max(xs) - min(xs),
         rgb=rgb,
         depth=depth,
         tile=tile,

@@ -465,8 +465,7 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m):
         tags={
             "label": det.label,
             "source_tier": det.source_tier,
-        }
-        | ({"description": det.description} if det.description else {}),
+        },
         centroid=centroid,
         bbox=bbox,
         cell_count=cell_count,
@@ -488,7 +487,6 @@ def _detection_to_evidence(det, now: float) -> EvidenceItem:
             "label": det.label,
             "world_xy": list(det.world_xy),
             "confidence": det.confidence,
-            "description": det.description,
             "source_tier": det.source_tier,
             **(det.metadata or {}),
         },

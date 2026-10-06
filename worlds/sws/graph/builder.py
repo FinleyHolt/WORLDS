@@ -480,7 +480,6 @@ def _edge_columns(
         dr=dr,
         dc=dc,
         cent_dist_m=np.sqrt(dr * dr + dc * dc) * np.float32(cell_size_m),
-        emit_reverse=True,
     )
     del overlap_h, dilated_overlap_h
 

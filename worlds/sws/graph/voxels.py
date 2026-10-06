@@ -51,7 +51,7 @@ def z_ranges_compatible(
     sam_range: tuple[float, float],
     candidate_range: tuple[float, float],
     *,
-    gap_max_m: float = 1.0,
+    gap_max_m: float,
 ) -> bool:
     """True when the two z ranges overlap or are within ``gap_max_m``.
 

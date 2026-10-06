@@ -24,8 +24,6 @@ class Observation:
 
     pose_xy: tuple[float, float]
     altitude_m: float
-    yaw_deg: float  # body heading, 0=N, CW-positive
-    fov_m: float
     # The model-input crop the reasoner, SAM, and the examiner all consume:
     # the native-resolution ortho crop resampled to the model-input size
     # (rgb_upscale_px). Marks/labels are drawn on this single frame.
@@ -261,8 +259,6 @@ def crop_observation(
     return Observation(
         pose_xy=pose_xy,
         altitude_m=altitude_m,
-        yaw_deg=0.0,
-        fov_m=oc["fov_m"],
         rgb=resample_to_model_input(oc["rgb"], rgb_upscale_px),
         depth=oc["depth"],
         ortho_view_corners_xy=tuple(oc["view_corners_xy"]),

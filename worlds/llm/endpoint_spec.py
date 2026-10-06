@@ -209,7 +209,6 @@ def discover(
     base_url: str,
     sam_url: str = "",
     *,
-    offline: bool = False,
     override: EndpointOverride | None = None,
 ) -> EndpointSpec:
     """Discover the endpoint facts, or raise :class:`EndpointDiscoveryError`.
@@ -217,8 +216,7 @@ def discover(
     ``base_url`` is the reasoning endpoint, one URL with or without its
     ``/v1`` root; the serve balances its own replicas behind it, so a
     comma-list is refused. ``sam_url`` is the SAM replicas' comma-list, each
-    probed when given. ``offline`` probes nothing and takes the model and its
-    window from ``override``.
+    probed when given.
     """
     url = str(base_url or "").strip().rstrip("/")
     if "," in url:
@@ -227,17 +225,10 @@ def discover(
             f"URL, and the serve balances its own replicas behind it")
     if url and not url.endswith("/v1"):
         url = f"{url}/v1"
-    sam_model_id = ""
-    if offline:
-        if override is None:
-            raise EndpointDiscoveryError("an offline discovery needs the model and window pinned")
-        model_id, max_model_len = override.model_id, override.max_model_len
-    else:
-        if not url:
-            raise EndpointDiscoveryError("no reasoning endpoint to probe: SEARCH_REASONER_URL is empty")
-        model_id, max_model_len = _served_model(url, override)
-        if sam_url.strip():
-            sam_model_id = _sam_model(sam_url)
+    if not url:
+        raise EndpointDiscoveryError("no reasoning endpoint to probe: SEARCH_REASONER_URL is empty")
+    model_id, max_model_len = _served_model(url, override)
+    sam_model_id = _sam_model(sam_url) if sam_url.strip() else ""
     tokenizer_name, tokenizer_sha256 = _require_tokenizer(model_id)
     found = EndpointSpec(
         base_url=url, model_id=model_id, max_model_len=max_model_len,

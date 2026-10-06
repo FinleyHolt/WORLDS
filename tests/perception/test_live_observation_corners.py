@@ -58,7 +58,6 @@ def test_a_square_frame_facing_north_is_the_view_square():
     assert len(obs.ortho_view_corners_xy) == 4
     for got, exp in zip(obs.ortho_view_corners_xy, want):
         assert np.allclose(got, exp, atol=1e-9)
-    assert obs.fov_m == pytest.approx(2.0 * H)
     assert obs.depth.shape == (1008, 1008) and float(obs.depth.min()) == pytest.approx(H)
 
 
@@ -137,7 +136,7 @@ def test_north_up_turns_the_frame_and_keeps_every_pixel_on_its_ground(yaw):
                                ground_z_m=GROUND, tile=tile, corners_xy=at_heading)
     north = live_observation(frame, pose_xy=pose, altitude_m=ALT, yaw_deg=yaw, sensor=ARCHER,
                              ground_z_m=GROUND, tile=tile)
-    assert north.yaw_deg == 0.0 and north.rgb.shape != heading.rgb.shape or yaw % 180 == 0
+    assert north.rgb.shape != heading.rgb.shape or yaw % 180 == 0
     fl, fr, br, bl = north.ortho_view_corners_xy
     assert fl[0] < fr[0] and fl[1] > bl[1] and fl[0] == bl[0] and fl[1] == fr[1]
     # The turned canvas's empty corners carry no depth (a quarter turn leaves none).
@@ -167,7 +166,6 @@ def test_given_corners_are_taken_as_the_frame_footprint():
     obs = live_observation(frame, pose_xy=pose, altitude_m=ALT, yaw_deg=111.0, sensor=ARCHER,
                            ground_z_m=GROUND, tile=tile, corners_xy=corners)
     assert obs.ortho_view_corners_xy == tuple(corners) and obs.rgb.shape == (600, 600, 3)
-    assert obs.fov_m == pytest.approx(120.0) and obs.yaw_deg == 111.0
     mask = np.zeros((600, 600), dtype=bool)
     mask[0:60, 0:60] = True  # the frame's top-left: the FL corner's ground
     proj = _project(MaskRegion.from_full(mask), obs, tile)
