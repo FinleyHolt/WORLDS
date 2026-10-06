@@ -72,16 +72,17 @@ from worlds.search.reasoning.race import wait_all_under_deadline, wait_first_m_u
 
 from worlds.search.protocol import EvidenceItem
 from worlds.llm.http import CallCancelled
-from worlds.search.llm.tools import ToolContext, get_graph_summary
+from worlds.search.llm.tools import ToolContext
 from worlds.search.reasoning.workdir import (
     CompileWorkdir,
 )
-from worlds.search.reasoning.concept_union import ConceptUnionResult
+from worlds.search.reasoning.concept_union import ConceptUnionResult, extract_reasoner_concepts
 from worlds.search.reasoning.errors import (
     CompileInfraError,
     is_cuda_oom,
     is_transient_infra,
 )
+from worlds.search.reasoning.interpret import build_tile_summary, render_evidence_brief
 from worlds.search.reasoning.reasoner_loop import (
     InterpretOutput,
     run_interpret,
@@ -94,157 +95,6 @@ log = logging.getLogger(__name__)
 
 _DEFAULT_VLLM_BASE_URL = "http://127.0.0.1:8001/v1"
 _DEFAULT_LLM_MODEL = os.environ.get("LLM_MODEL", "inkling-small")
-
-
-# ---------------------------------------------------------------------------
-# Tile summary (Interpret intel packet)
-# ---------------------------------------------------------------------------
-
-
-def _build_tile_summary(
-    *,
-    scene: list,
-    grid_shape: tuple[int, int],
-    inp_features: dict,
-    tile_name: str | None,
-    graph: object | None,
-    cell_size_m: float,
-) -> str:
-    """Render a compact tile-structure summary for the Interpret packet.
-
-    Two lines: grid shape + per-category named/total counts. The reasoner
-    uses the category line to decide whether ``features:category=`` is a
-    viable source for a reasoner; everything else (terrain mix,
-    spatial-structure prose, crossings) was eating context for nothing.
-    """
-    ctx = ToolContext(
-        scene=scene,
-        grid_shape=grid_shape,
-        features=inp_features,
-        tile_name=tile_name,
-        graph=graph,
-        cell_size_m=cell_size_m,
-    )
-    summary = get_graph_summary(ctx)
-    lines: list[str] = []
-    lines.append(
-        f"Tile: {summary['grid_size'][0]}x{summary['grid_size'][1]} cells, "
-        f"{summary.get('cell_size_m', '?')}m each"
-    )
-
-    if ctx.graph is not None:
-        cat_counts: dict[str, int] = {}
-        named_counts: dict[str, int] = {}
-        for node in ctx.graph.nodes.values():
-            cls = str(getattr(node, "class_name", "") or "")
-            if not cls:
-                continue
-            cat_counts[cls] = cat_counts.get(cls, 0) + 1
-            if getattr(node, "name", None):
-                named_counts[cls] = named_counts.get(cls, 0) + 1
-        if cat_counts:
-            ordered = sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0]))
-            parts = [
-                f"{cat}({named_counts.get(cat, 0)} named / {total} total)"
-                for cat, total in ordered
-            ]
-            lines.append("Categories: " + ", ".join(parts))
-
-    return "\n".join(lines)
-
-
-def _render_evidence_brief(evidence_log: list | None, max_items: int = 8) -> str:
-    """Compact multi-turn intel summary for the Interpret packet."""
-    if not evidence_log:
-        return ""
-    now = time.time()
-    items = list(evidence_log)[-max_items:]
-    out: list[str] = []
-    for ev in items:
-        kind = getattr(ev, "kind", "text")
-        tau = getattr(ev, "reference_time", now)
-        age = max(0.0, now - float(tau))
-        age_label = f"{int(age)}s ago" if age < 120 else f"{int(age // 60)}m ago"
-        meta = getattr(ev, "metadata", {}) or {}
-        source = meta.get("source", "?")
-        raw = getattr(ev, "raw", "")
-        if kind == "text":
-            body = str(raw).strip()
-        elif isinstance(raw, dict):
-            body = (
-                f"detection {raw.get('label', '?')!r} "
-                f"confidence={raw.get('confidence', '?')}"
-            )
-        else:
-            body = str(raw)
-        if len(body) > 240:
-            body = body[:237] + "..."
-        out.append(f"- [{kind}:{source} {age_label}] {body}")
-    return "\n".join(out)
-
-
-# ---------------------------------------------------------------------------
-# Concept union helpers (cross-reasoner SAM dedup)
-# ---------------------------------------------------------------------------
-
-
-_NULL_CONCEPT_TOKENS = frozenset({"none", "null", "n/a", "na"})
-
-
-def _is_null_token(s: str) -> bool:
-    return s.strip().lower() in _NULL_CONCEPT_TOKENS
-
-
-def _normalize_concept_phrase(s: str) -> str:
-    """Lowercase, strip, and collapse internal whitespace.
-
-    The case-fold normalization the union builder later assumes:
-    case variants of the same phrase map to one canonical form.
-    Collapsing internal whitespace handles double-spaced modifiers.
-    """
-    return " ".join((s or "").strip().lower().split())
-
-
-def _extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
-    """Role-tagged SAM concept specs for one reasoner.
-
-    Reads ``sam_concepts`` from the Interpret plan. Each entry is
-    ``{"class": <phrase>, "role": "target"|"anchor"}``.
-    Returns a list of ``(class_phrase, role)`` tuples. The class phrase is
-    case-folded + whitespace-collapsed before being fed to SAM.
-
-    Also accepts a bare ``list[str]`` shape (each string treated as
-    ``role="target"``) so plans and on-disk workdir artefacts that carry
-    only class phrases still load. Empty strings and placeholder
-    tokens ``"none"`` / ``"null"`` / ``"n/a"`` are dropped. Entries
-    are deduplicated by ``(class, role)``; first-occurrence order is
-    preserved.
-    """
-    out: list[tuple[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-    for entry in plan.get("sam_concepts") or []:
-        if isinstance(entry, dict):
-            raw_class = entry.get("class")
-            raw_role = entry.get("role") or "target"
-        elif isinstance(entry, str):
-            raw_class = entry
-            raw_role = "target"
-        else:
-            continue
-        if not isinstance(raw_class, str) or _is_null_token(raw_class):
-            continue
-        s = _normalize_concept_phrase(raw_class)
-        if not s:
-            continue
-        role = str(raw_role).strip().lower()
-        if role not in ("target", "anchor"):
-            role = "target"
-        key = (s, role)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(key)
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1015,7 +865,7 @@ class WorldsCompiler:
         )
 
         evidence_log = list(inp.evidence_log or [])
-        evidence_brief = _render_evidence_brief(evidence_log)
+        evidence_brief = render_evidence_brief(evidence_log)
         if evidence_log:
             log.info(
                 "Multi-turn context: %d prior evidence items folded into intel packet",
@@ -1059,7 +909,7 @@ class WorldsCompiler:
                 sorted(interpret_outputs.keys()),
             )
         else:
-            tile_summary = _build_tile_summary(
+            tile_summary = build_tile_summary(
                 scene=scene,
                 grid_shape=grid_shape,
                 inp_features=inp.features or {},
@@ -1535,7 +1385,7 @@ class WorldsCompiler:
         for telemetry.
         """
         per_reasoner_specs: dict[int, list[tuple[str, str]]] = {
-            h["reasoner_id"]: _extract_reasoner_concepts(h["parse_tree"])
+            h["reasoner_id"]: extract_reasoner_concepts(h["parse_tree"])
             for h in parseable
         }
         proposals: dict[str, list[tuple[str, str]]] = {

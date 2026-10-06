@@ -1,17 +1,19 @@
-"""Manager-level concept-union builder.
+"""The concept union, frozen for the episode (§III-C "Interpretation", Algorithm 1 line 4).
 
-Each persistent reasoner thread carries its own list of SAM 3.1 noun
-phrases (``ReasonerThread.sam_concepts``) seeded at parse time. When a
-turn dispatches SAM, we want a single segmentation pass over the union
-of every live thread's concepts rather than one pass per thread. That
-union must collapse trivial synonyms (case and whitespace variants of
-the same phrase) so SAM is not asked the same question twice.
+Each Reasoner's Interpret plan proposes short segmentation concepts (text
+prompts for the open-vocabulary segmenter, each tagged as the target or an
+anchor). Their union over the Reasoners is what perception segments at
+every stop, so it searches for exactly the objects the hypotheses refer to.
+:func:`extract_reasoner_concepts` reads one plan's concepts;
+:class:`ConceptUnionBuilder` unions every Reasoner's into one canonical set.
 
 The collapse is a deterministic case-fold + whitespace normalisation
 (case and whitespace variants of the same phrase fold to one canonical
-form). SAM 3.1 image-mode batches across concepts in one image-encoder
-pass and the per-concept text encode + decode is cheap, so heavier
-dedup is not worth a round trip.
+form), so the segmenter is never asked the same question twice. SAM 3.1
+image-mode batches across concepts in one image-encoder pass and the
+per-concept text encode + decode is cheap, so heavier dedup is not worth a
+round trip. No segmentation runs before takeoff; the union only travels to
+the runtime.
 """
 
 from __future__ import annotations
@@ -107,3 +109,52 @@ class ConceptUnionBuilder:
             mutations=mutations,
             raw_to_canonical=raw_to_canonical,
         )
+
+
+_NULL_CONCEPT_TOKENS = frozenset({"none", "null", "n/a", "na"})
+
+
+def _is_null_token(s: str) -> bool:
+    return s.strip().lower() in _NULL_CONCEPT_TOKENS
+
+
+def extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
+    """Role-tagged SAM concept specs for one reasoner.
+
+    Reads ``sam_concepts`` from the Interpret plan. Each entry is
+    ``{"class": <phrase>, "role": "target"|"anchor"}``.
+    Returns a list of ``(class_phrase, role)`` tuples. The class phrase is
+    case-folded + whitespace-collapsed before being fed to SAM.
+
+    Also accepts a bare ``list[str]`` shape (each string treated as
+    ``role="target"``) so plans and on-disk workdir artefacts that carry
+    only class phrases still load. Empty strings and placeholder
+    tokens ``"none"`` / ``"null"`` / ``"n/a"`` are dropped. Entries
+    are deduplicated by ``(class, role)``; first-occurrence order is
+    preserved.
+    """
+    out: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for entry in plan.get("sam_concepts") or []:
+        if isinstance(entry, dict):
+            raw_class = entry.get("class")
+            raw_role = entry.get("role") or "target"
+        elif isinstance(entry, str):
+            raw_class = entry
+            raw_role = "target"
+        else:
+            continue
+        if not isinstance(raw_class, str) or _is_null_token(raw_class):
+            continue
+        s = _normalize_concept(raw_class)
+        if not s:
+            continue
+        role = str(raw_role).strip().lower()
+        if role not in ("target", "anchor"):
+            role = "target"
+        key = (s, role)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(key)
+    return out
