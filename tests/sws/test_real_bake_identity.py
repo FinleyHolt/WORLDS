@@ -8,10 +8,9 @@ routes agree exactly. SR is a function of the graph, and the graph is a
 function of what lands in this cache.
 
 ``tests/sws/test_sparse_edges_identity.py`` pins the same guarantee on
-synthetic input. This file pins it on the shipped bake. ``tiles/`` is not
-distributed with the repo, so every case here skips when it is absent;
-bake ``tiles/citynav_2m_osmv3_v1/`` with ``worlds.bench.bake_osm_tiles``
-to run them.
+synthetic input. This file pins it on real bakes: the tiny bake of shipped
+blocks every run makes (``tiny_bake``), and the full bake under
+``tiles/citynav_2m_osmv3_v1/`` when it is on disk.
 """
 
 from __future__ import annotations
@@ -38,10 +37,22 @@ def _tile_stems() -> list[str]:
     return sorted(p.name[: -len("_nodes.json")] for p in _TILE_DIR.glob("*_nodes.json"))
 
 
-_STEMS = _tile_stems()
-needs_tiles = pytest.mark.skipif(
-    not _STEMS, reason="no baked tiles under tiles/citynav_2m_osmv3_v1/"
-)
+#: The ``tiny_bake`` fixture's blocks, and the full bake's when it is on disk.
+_BAKED = [("tiny", s) for s in ("birmingham_block_11", "birmingham_block_13")] + [
+    ("full", s) for s in _tile_stems()
+]
+
+
+@pytest.fixture
+def baked(request, tiny_bake):
+    """``(tiles dir, stem)`` for a ``_BAKED`` entry."""
+    which, stem = request.param
+    assert which == "full" or stem in tiny_bake.blocks, stem
+    return (tiny_bake.tiles if which == "tiny" else _TILE_DIR), stem
+
+
+def _ids(entry) -> str:
+    return f"{entry[0]}:{entry[1]}"
 
 
 def _node(fid: str, raw: dict) -> MapObject:
@@ -77,8 +88,8 @@ def _rasterised(node: MapObject, grid, cells_hint=None) -> np.ndarray:
     return np.flatnonzero(mask.reshape(-1)).astype(np.int32)
 
 
-def _load(stem: str):
-    nodes = json.loads((_TILE_DIR / f"{stem}_nodes.json").read_text())
+def _load(tiles, stem: str):
+    nodes = json.loads((tiles / f"{stem}_nodes.json").read_text())
     raw = [
         np.asarray(n["cells"], dtype=np.int64).reshape(-1, 2)
         for n in nodes.values()
@@ -89,10 +100,10 @@ def _load(stem: str):
     return nodes, (H, W)
 
 
-@needs_tiles
-@pytest.mark.parametrize("stem", _STEMS)
-def test_cells_for_node_matches_the_rasterised_mask(stem):
-    nodes, grid = _load(stem)
+@pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
+def test_cells_for_node_matches_the_rasterised_mask(baked):
+    stem = baked[1]
+    nodes, grid = _load(*baked)
     for fid, raw in nodes.items():
         node = _node(fid, raw)
         hint = raw.get("cells")
@@ -112,10 +123,9 @@ def test_cells_for_node_matches_the_rasterised_mask(stem):
         assert got.size == int(raw["cell_count"]), f"{stem}/{fid} cell_count"
 
 
-@needs_tiles
-@pytest.mark.parametrize("stem", _STEMS)
-def test_built_cache_matches_the_rasterising_build(stem):
-    nodes, grid = _load(stem)
+@pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
+def test_built_cache_matches_the_rasterising_build(baked):
+    nodes, grid = _load(*baked)
     graph_nodes, features = {}, {"buildings": []}
     for i, raw in enumerate(nodes.values()):
         graph_nodes[f"buildings_{i}"] = _node(f"buildings_{i}", raw)

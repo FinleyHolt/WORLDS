@@ -10,16 +10,27 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from worlds.bench.paths import REPO_ROOT
 
 #: The control config every run config here is read from.
 CONTROL_CONFIG = REPO_ROOT / "configs" / "citynav.yaml"
+
+#: The shipped prior the tiny bake is baked from.
+PRIOR_DIR = REPO_ROOT / "tiles" / "citynav_2m_osmv3"
+#: The blocks the tiny bake holds: two of the shipped prior's smallest, each
+#: about a second of CPU through the real baker.
+TINY_BLOCKS = ("birmingham_block_11", "birmingham_block_13")
+#: The blocks the synthetic ortho set adds beside them: the ones the
+#: view-square pins in tests/perception/test_ortho_observation_geometry.py crop.
+GEOMETRY_BLOCKS = ("birmingham_block_1", "cambridge_block_4")
 
 
 @pytest.fixture(autouse=True)
@@ -165,3 +176,72 @@ def bare_search_loop():
         return loop
 
     return make
+
+
+_ABSENT = object()
+
+
+def _write_ortho(rgbd: Path, block: str, bounds: tuple[float, float, float, float]) -> None:
+    """``<block>.png`` + ``<block>.tif`` at 0.1 m/px over ``bounds``, as
+    ``scripts/bake_data.sh`` step 1 lays them out: a grey ground, a darker
+    square in the middle (something a frame can show), and a flat height."""
+    import rasterio
+    from PIL import Image
+    from rasterio.transform import Affine
+
+    x0, y0, x1, y1 = bounds
+    w, h = int(round((x1 - x0) * 10)), int(round((y1 - y0) * 10))
+    rgb = np.full((h, w, 3), 120, np.uint8)
+    rgb[h // 3: 2 * h // 3, w // 3: 2 * w // 3] = (180, 40, 40)
+    Image.fromarray(rgb).save(rgbd / f"{block}.png")
+    with rasterio.open(
+        rgbd / f"{block}.tif", "w", driver="GTiff", height=h, width=w, count=1, dtype="float32",
+        transform=Affine(0.1, 0.0, x0, 0.0, -0.1, y1),
+    ) as dst:
+        dst.write(np.full((1, h, w), 12.0, np.float32))
+
+
+@pytest.fixture(scope="session")
+def tiny_bake(tmp_path_factory):
+    """A bake of ``TINY_BLOCKS`` from the shipped prior through the repo's own
+    bake entry point (``python -m worlds.bench.bake_osm_tiles``, its CPU
+    path), and a synthetic ortho raster set beside it: a ``<map>.png`` +
+    GeoTIFF over each baked block's extent and over ``GEOMETRY_BLOCKS``.
+
+    Returns ``tiles`` (the bake), ``rgbd`` (the rasters) and ``blocks``. The
+    directories are the session's; a test that changes a file copies first.
+    """
+    from worlds.bench import bake_osm_tiles
+
+    root = tmp_path_factory.mktemp("tiny_bake")
+    tiles, rgbd = root / "citynav_2m_osmv3_v1", root / "rgbd_upstream"
+    rgbd.mkdir()
+    # The CPU path, whatever the host has: an absent cupy is the numpy matmul.
+    # Only the one key is swapped, so every module the bake imports stays.
+    hidden = sys.modules.get("cupy", _ABSENT)
+    sys.modules["cupy"] = None
+    try:
+        for block in TINY_BLOCKS:
+            assert bake_osm_tiles.main(
+                ["--src", str(PRIOR_DIR), "--out", str(tiles), "--filter", block]
+            ) == 0
+    finally:
+        if hidden is _ABSENT:
+            del sys.modules["cupy"]
+        else:
+            sys.modules["cupy"] = hidden
+    for block in TINY_BLOCKS:
+        b = json.loads((tiles / f"{block}_meta.json").read_text())["bounds"]
+        _write_ortho(rgbd, block, (b["x_min"], b["y_min"], b["x_max"], b["y_max"]))
+    _write_ortho(rgbd, "birmingham_block_1", (150.0, 550.0, 260.0, 650.0))
+    _write_ortho(rgbd, "cambridge_block_4", (200.0, 1650.0, 300.0, 1750.0))
+    return SimpleNamespace(tiles=tiles, rgbd=rgbd, blocks=TINY_BLOCKS)
+
+
+@pytest.fixture
+def on_tiny_bake(tiny_bake, monkeypatch):
+    """The runner reads the tiny bake and its rasters: ``SEARCH_CITYNAV_TILES``
+    and ``SEARCH_CITYNAV_RGBD_DIR`` point at them for this test."""
+    monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiny_bake.tiles))
+    monkeypatch.setenv("SEARCH_CITYNAV_RGBD_DIR", str(tiny_bake.rgbd))
+    return tiny_bake

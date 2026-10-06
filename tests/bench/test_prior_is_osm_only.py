@@ -11,24 +11,26 @@ block's census matches its own ``_meta.json``; and the set is the prior the
 paper flew, 8,450 objects over 34 blocks under the features-set hash
 ``tiles/README.md`` names.
 
-The bake built from it, when one is on disk (``tiles/citynav_2m_osmv3_v1`` by
-default), is checked node by node: every node ``source: osm``, no CityRefer id
-or description, no class only perception can supply (car, bike, street
-furniture), and each block's node count within 10% of the OSM rows it was
-baked from.
+The bake built from it is checked node by node, on the tiny bake every run
+bakes (``tiny_bake``) and on the full bake when one is on disk
+(``tiles/citynav_2m_osmv3_v1`` by default): every node ``source: osm``, no
+CityRefer id or description, no class only perception can supply (car, bike,
+street furniture), and each block's node count within 10% of the OSM rows it
+was baked from. Only the full bake's coverage of every block needs the full
+bake.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 
 from worlds.bench.bake_osm_tiles import CATEGORIES, PROVENANCE_SIDECAR, features_set_sha256
-from worlds.bench.paths import tiles_dir
+from worlds.bench.paths import REPO_ROOT, tiles_dir
 from worlds.sws.graph import load_graph
-from worlds.bench.paths import REPO_ROOT
 
 _REPO_ROOT = REPO_ROOT
 PRIOR_DIR = _REPO_ROOT / "tiles" / "citynav_2m_osmv3"
@@ -89,31 +91,50 @@ def test_every_shipped_block_matches_its_meta(block):
 
 
 # ---------------------------------------------------------------------------
-# The bake, when one exists
+# The bake: the tiny bake in every run, and the full one when it is on disk
 # ---------------------------------------------------------------------------
 
 TILES_DIR = tiles_dir()
-_STEMS = (
+_REAL_STEMS = (
     sorted(p.name[: -len("_graph.npz")] for p in TILES_DIR.glob("*_graph.npz"))
     if TILES_DIR.is_dir()
     else []
 )
-needs_tiles = pytest.mark.skipif(not _STEMS, reason=f"no baked tiles under {TILES_DIR}")
+#: The blocks of the ``tiny_bake`` fixture, baked from this prior by the
+#: repo's own baker in every run.
+_TINY = ("birmingham_block_11", "birmingham_block_13")
+#: Every baked block a node test reads: the tiny bake's and the full bake's.
+_BAKED = [("tiny", stem) for stem in _TINY] + [("full", stem) for stem in _REAL_STEMS]
 
 # Classes the OSM prior never carries; a car on the map before flight is the
 # CityRefer prior leaking back in.
 _PERCEPTION_ONLY = frozenset({"car", "cars", "bike", "bikes", "street_furniture"})
 
 
-@needs_tiles
+@pytest.fixture
+def baked(request, tiny_bake):
+    """``(tiles dir, stem)`` for a ``_BAKED`` entry."""
+    which, stem = request.param
+    assert which == "full" or stem in tiny_bake.blocks, stem
+    return (tiny_bake.tiles if which == "tiny" else TILES_DIR), stem
+
+
+def _ids(entry) -> str:
+    return f"{entry[0]}:{entry[1]}"
+
+
 def test_bake_covers_the_benchmark_blocks():
-    assert len(_STEMS) >= 30, _STEMS
+    """The full bake holds every block the prior ships. Needs the full bake on
+    disk; a partial one is not it, so this skips rather than fails."""
+    if len(_REAL_STEMS) < PAPER_BLOCKS:
+        pytest.skip(f"no full bake under {TILES_DIR} ({len(_REAL_STEMS)} of {PAPER_BLOCKS} blocks)")
+    assert set(_REAL_STEMS) >= set(_PRIOR_BLOCKS), sorted(set(_PRIOR_BLOCKS) - set(_REAL_STEMS))
 
 
-@needs_tiles
-@pytest.mark.parametrize("stem", _STEMS)
-def test_every_prior_node_is_osm(stem):
-    graph = load_graph(str(TILES_DIR / stem))
+@pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
+def test_every_prior_node_is_osm(baked):
+    tiles, stem = baked
+    graph = load_graph(str(tiles / stem))
     assert graph.nodes, stem
     for fid, node in graph.nodes.items():
         assert not fid.startswith("cityref_"), fid
@@ -125,27 +146,27 @@ def test_every_prior_node_is_osm(stem):
         assert node.class_name not in _PERCEPTION_ONLY, (fid, node.class_name)
 
 
-@needs_tiles
-@pytest.mark.parametrize("stem", _STEMS)
-def test_no_baked_node_record_carries_a_description(stem):
-    records = json.loads((TILES_DIR / f"{stem}_nodes.json").read_text())
+@pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
+def test_no_baked_node_record_carries_a_description(baked):
+    tiles, stem = baked
+    records = json.loads((tiles / f"{stem}_nodes.json").read_text())
     assert records, stem
     for fid, record in records.items():
         assert not ({"description", "descriptions"} & set(record)), fid
 
 
-@needs_tiles
-@pytest.mark.parametrize("stem", _STEMS)
-def test_node_count_matches_the_osm_census(stem):
-    meta = json.loads((TILES_DIR / f"{stem}_meta.json").read_text())
+@pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
+def test_node_count_matches_the_osm_census(baked):
+    tiles, stem = baked
+    meta = json.loads((tiles / f"{stem}_meta.json").read_text())
     stamp = meta["bake"]["v1_graph"]
-    baked = json.loads((TILES_DIR / PROVENANCE_SIDECAR).read_text())["blocks"][stem]
-    src = _REPO_ROOT / baked["source_dir"] / f"{stem}_features.json"
+    source_dir = Path(json.loads((tiles / PROVENANCE_SIDECAR).read_text())["blocks"][stem]["source_dir"])
+    src = (source_dir if source_dir.is_absolute() else _REPO_ROOT / source_dir) / f"{stem}_features.json"
     if src.exists():
         n_rows = len(json.loads(src.read_text())["prior"])
         assert n_rows == int(stamp["n_rows"]), (stem, n_rows, stamp["n_rows"])
     else:
         n_rows = int(stamp["n_rows"])
-    graph = load_graph(str(TILES_DIR / stem))
+    graph = load_graph(str(tiles / stem))
     assert n_rows > 0
     assert abs(len(graph.nodes) - n_rows) <= 0.1 * n_rows, (stem, len(graph.nodes), n_rows)

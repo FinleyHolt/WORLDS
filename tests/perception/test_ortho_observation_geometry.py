@@ -17,14 +17,14 @@ Two things are pinned, and they are different claims:
   1799 / 2048 / 2048 px native -> 2016 px model input, which is what makes a
   4-6 px car a 35-50 px car.
 
-The resolution half needs the rasters; the geometry half does not, so a tree
-without ``$CITYNAV_ROOT`` still fails loudly if the view square moves.
+The geometry half needs no raster; the crop half reads 0.1 m/px rasters, and
+the synthetic set beside the tiny bake (``tiny_bake``) is one: what is pinned
+is where the crop lands and how many native pixels it spans, which the
+raster's georeference decides and its pixels do not.
 """
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -63,21 +63,6 @@ UPSTREAM_CORNERS: dict[tuple, list[tuple[float, float]]] = {
 DELIVERED_PX = {100.0: 1799, 125.0: 2048, 150.0: 2048}
 MODEL_INPUT_PX = 2016
 
-RGBD_DIR = Path(
-    os.environ.get(
-        "SEARCH_CITYNAV_RGBD_DIR",
-        str(
-            Path(os.environ.get("CITYNAV_ROOT", "~/datasets/citynav"))
-            / "data"
-            / "rgbd_upstream"
-        ),
-    )
-).expanduser()
-
-_HAVE_RASTERS = (RGBD_DIR / "birmingham_block_1.png").is_file()
-needs_rasters = pytest.mark.skipif(
-    not _HAVE_RASTERS, reason=f"no CityNav rasters under {RGBD_DIR}"
-)
 
 
 def test_view_square_corners_match_upstream() -> None:
@@ -104,8 +89,7 @@ def test_pinned_triples_cover_the_start_band_and_off_axis_yaws() -> None:
     assert len(blocks) >= 2
 
 
-@needs_rasters
-def test_crop_reproduces_upstream_corners_over_the_rasters() -> None:
+def test_crop_reproduces_upstream_corners_over_the_rasters(tiny_bake) -> None:
     """The rendered crop's corners are the pinned ones, not just the formula."""
     for (map_name, pose_xy, alt, yaw), want in UPSTREAM_CORNERS.items():
         oc = crop_ortho_observation(
@@ -114,7 +98,7 @@ def test_crop_reproduces_upstream_corners_over_the_rasters() -> None:
             altitude_m=alt,
             yaw_deg=yaw,
             ground_z=float(GROUND_LEVEL[map_name]),
-            rgbd_dir=RGBD_DIR,
+            rgbd_dir=tiny_bake.rgbd,
         )
         np.testing.assert_allclose(
             np.asarray(oc["view_corners_xy"], dtype=float),
@@ -126,8 +110,7 @@ def test_crop_reproduces_upstream_corners_over_the_rasters() -> None:
         )
 
 
-@needs_rasters
-def test_delivered_pixels_over_the_start_band() -> None:
+def test_delivered_pixels_over_the_start_band(tiny_bake) -> None:
     """Native span per altitude, and the model input every one normalises to."""
     for alt, want_px in DELIVERED_PX.items():
         oc = crop_ortho_observation(
@@ -136,7 +119,7 @@ def test_delivered_pixels_over_the_start_band() -> None:
             altitude_m=alt,
             yaw_deg=0.0,
             ground_z=float(GROUND_LEVEL["birmingham_block_1"]),
-            rgbd_dir=RGBD_DIR,
+            rgbd_dir=tiny_bake.rgbd,
         )
         rgb = oc["rgb"]
         assert rgb.shape[:2] == (want_px, want_px), (alt, rgb.shape)
