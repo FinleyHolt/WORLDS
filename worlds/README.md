@@ -268,10 +268,11 @@ The pipeline in source order (this is also the reading order):
    For each observation the stop carries (one object and its questions), one
    Examiner call answers every question over that stop's marked views
    (`examiner_marks.py::marked_views`: one per sensor wedge that holds
-   marks, at most two; an ortho crop or a camera frame is one wedge). A map
-   candidate's own footprint is drawn whenever it falls in the frame, then
-   the masks on or beside it; the call answers from text only when nothing
-   marks the object.
+   marks, at most two; an ortho crop or a camera frame is one wedge). The
+   candidate's own footprint is drawn whenever it falls in the frame (a map
+   candidate's map footprint, or a detection's mask from an earlier stop
+   when this stop did not segment it again), then the masks on or beside
+   it; the call answers from text only when nothing marks the object.
    Phase D (`run/adjudicate.py::judge_pass`) calls the Judge
    (`SearchLoop.judge_tour_end` → `adjudication.py` → `judge.py`), which
    commits, or appends stops over the objects it names (`extend_tour` →

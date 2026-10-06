@@ -250,11 +250,16 @@ def _examiner_job(
         if isinstance(qid, str) and qid in leaf_index
     ]
     resolved_leaves = [leaf_index[qid] for qid in question_ids]
-    questions = [
-        str(leaf.get("text") or leaf.get("question_text") or "").strip()
-        for leaf in resolved_leaves
-    ]
-    questions = [q for q in questions if q]
+    # One predicate per distinct question: Reasoners asking the same
+    # thing of the same object ask it once.
+    questions = list(dict.fromkeys(
+        q
+        for q in (
+            str(leaf.get("text") or leaf.get("question_text") or "").strip()
+            for leaf in resolved_leaves
+        )
+        if q
+    ))
     if not questions:
         return None
     key = _memory_key(target_fid, target_pose)

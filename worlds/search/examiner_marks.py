@@ -5,8 +5,10 @@ Execution and verification: the Examiner reads "up to two views in which the
 object's map footprint and the detected masks are drawn" (Set-of-Marks).
 This module chooses what is drawn and on which frame:
 
-* a map candidate's own footprint leads its view, projected into each wedge
-  that sees it (:func:`footprint_marks`);
+* the candidate's own footprint leads its view, projected into each wedge
+  that sees it: a map candidate's map footprint, or a detection's mask
+  footprint from an earlier stop when this stop did not segment it again
+  (:func:`footprint_marks`);
 * then the masks segmented on or beside it, its own first when the
   candidate is itself a detection, nearest its centroid first
   (:func:`marks_for_target`), each captioned with its label, colour votes,
@@ -85,11 +87,14 @@ def footprint_marks(
     runtime_graph: Any,
     tile_origin_xy: tuple[float, float],
     cell_size_m: float,
+    segmented: Any = (),
 ) -> dict[int, Any]:
-    """A map-feature candidate's own footprint, projected into each
-    wedge's frame, as the mark that leads its view. Empty for a
-    detection (its mask is already in the frame) and when the frames
-    carry no view corners."""
+    """The candidate's own footprint, projected into each wedge's frame,
+    as the mark that leads its view: a map feature's footprint, or a
+    detection's mask footprint from the graph when this stop did not
+    segment it again. Empty for a detection this stop segmented (its
+    mask in ``segmented``, this stop's masks, leads the view instead,
+    :func:`marks_for_target`) and when the frames carry no view corners."""
     from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS, Mark
     from worlds.perception.geolocate import footprint_region
     from worlds.sws.graph.mask_cache import get_mask_cache
@@ -97,7 +102,10 @@ def footprint_marks(
     graph = runtime_graph
     node = (getattr(graph, "nodes", None) or {}).get(target_fid)
     corners = corners or []
-    if node is None or getattr(node, "provenance", "prebaked") != "prebaked" or not corners:
+    if node is None or not corners:
+        return {}
+    is_map_feature = getattr(node, "provenance", "prebaked") == "prebaked"
+    if not is_map_feature and target_fid in segmented:
         return {}
     cache = get_mask_cache(graph)
     if cache is None:
@@ -115,8 +123,14 @@ def footprint_marks(
         )
         if region is None or region.area < MIN_VALID_MASK_PIXELS:
             continue
-        label = str(getattr(node, "name", None) or getattr(node, "class_name", "?"))
-        out[wedge_idx] = Mark(fid=target_fid, region=region, caption=f"the candidate's own map footprint ({label})")
+        if is_map_feature:
+            label = str(getattr(node, "name", None) or getattr(node, "class_name", "?"))
+            caption = f"the candidate's own map footprint ({label})"
+        else:
+            tags = getattr(node, "tags", None) or {}
+            label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
+            caption = f"the candidate's mask footprint from an earlier stop ({label})"
+        out[wedge_idx] = Mark(fid=target_fid, region=region, caption=caption)
     return out
 
 
@@ -178,6 +192,7 @@ def marked_views(
         runtime_graph=runtime_graph,
         tile_origin_xy=tile_origin_xy,
         cell_size_m=cell_size_m,
+        segmented=record.masks,
     )
     for wedge_idx, mark in own.items():
         by_wedge.setdefault(wedge_idx, []).append(mark)
@@ -196,7 +211,6 @@ def marked_views(
         )
     if not by_wedge:
         return []
-    question_hint = "+".join(q[:32] for q in questions[:2]) or "(no questions)"
     crops: list[tuple[str, bytes]] = []
     for wedge_idx, marks in sorted(by_wedge.items(), key=lambda kv: -len(kv[1]))[:2]:
         frame = frames[wedge_idx]
@@ -207,9 +221,8 @@ def marked_views(
             continue
         jpeg, legend = rendered
         label = (
-            f"marked view around candidate={target_fid} wedge={wedge_idx} "
-            f"q={question_hint!r}; each numbered badge sits beside an "
-            "outlined mask, legend:\n      " + "\n      ".join(legend)
+            f"marked view of candidate {target_fid}; each numbered badge "
+            "sits beside an outlined mask, legend:\n      " + "\n      ".join(legend)
         )
         crops.append((label, jpeg))
     return crops

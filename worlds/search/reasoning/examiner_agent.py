@@ -132,8 +132,9 @@ drone has arrived at a tour stop. You see one or more marked views of
 the candidate's ground: a nadir crop in which every segmented object
 on or beside the candidate is outlined and carries a numbered badge.
 The CROPS legend under the text maps each numeral to that object's
-fid, label, colour votes and position; numeral 1 is the candidate's
-own mask when it has one. Use the pixels under the marks together
+fid, label, colour votes and position; mark 1 is the candidate's own
+footprint (its map footprint, or a detection's mask) when it falls in
+the view. Use the pixels under the marks together
 with the operator's predicates, the cross-stop memory, and the graph
 tools to commit a verdict.
 Reason over the pixels for the questions that need sub-region
@@ -213,8 +214,9 @@ _EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": (
                 "Justification for the verdict. Name the evidence you "
-                "weighted (the marked views, graph query results, "
-                "memory entries) and the confidence number you chose. "
+                "weighted (the marked views when shown, graph query "
+                "results, memory entries) and the confidence number you "
+                "chose. "
                 "Use as much length as the reasoning genuinely needs; "
                 "the schema imposes no upper bound."
             ),
@@ -248,9 +250,9 @@ _EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
             "description": (
                 "The fid of the one object in evidence that IS what the "
                 "operator asked for, when that is a discrete object (a "
-                "vehicle, a person, a piece of equipment): a marked "
-                "detection's fid from the legend, or a runtime row from "
-                "search_features. null when the operator's target is a "
+                "vehicle, a person, a piece of equipment): a "
+                "detection's fid (from the legend when shown, or a runtime "
+                "row from search_features). null when the operator's target is a "
                 "place or structure, or when no object in evidence is it."
             ),
         },
@@ -450,8 +452,8 @@ class ExaminerBundle:
     # Optional pixel-grounded crops the VL examiner reads. List of
     # ``(label, jpeg_bytes)`` pairs in the order they should appear in
     # the user message. ``label`` is rendered into the text prefix so
-    # the model can reference each crop ("crop 1: candidate=detected_4
-    # observation=front facade"). Text-mode examiner ignores this field.
+    # the model can reference each crop ("crop 1: marked view of
+    # candidate detected_4; ..."). Text-mode examiner ignores this field.
     crops: list[tuple[str, bytes]] = field(default_factory=list)
 
 
@@ -519,7 +521,7 @@ def _build_verdict_commit_packet(
     else:
         req_block = "  (none)"
     return (
-        "You have finished querying. Reason inside "
+        "You have finished grading. Reason inside "
         "``<think>...</think>`` (concise drafts, ~5 words per step) "
         "over the tool-loop evidence, then after ``</think>`` emit "
         "ONE JSON object matching the verdict schema.\n\n"
@@ -528,7 +530,8 @@ def _build_verdict_commit_packet(
         f"{req_block}\n\n"
         "The schema requires ``reasoning`` (justification quoting "
         "the evidence), ``predicates_passed``, ``predicates_failed``, "
-        "``predicates_unknown``, and ``confidence`` in [0, 1]. 0.5 = "
+        "``predicates_unknown``, ``confidence`` in [0, 1], and "
+        "``satisfying_fid`` (a fid, or null). 0.5 = "
         "unsure; 0.9 = near certain. Interpolate; do "
         "not snap. Missing required predicates pull confidence "
         "down."
