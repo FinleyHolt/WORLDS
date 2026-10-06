@@ -24,8 +24,8 @@ never merged into prior features. Every upsert below runs those steps:
 
 The only tag that separates a runtime node from a prior one is
 ``MapObject.provenance="detected"`` plus its per-observation counters
-(``first_seen_t``, ``last_seen_t``, ``observation_count``, ``confidence``,
-``semantic_attributes`` running aggregates). The one write perception makes
+(``observation_count``, ``confidence``, ``semantic_attributes`` running
+aggregates). The one write perception makes
 to a prior node is its percept (:func:`upsert_prior_percept`): the colour
 read over its projected footprint, never its geometry.
 
@@ -37,7 +37,6 @@ so per-upsert cost does not grow with the size of the mapped area.
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -96,7 +95,6 @@ def upsert_prior_percept(
     attrs: dict,
     *,
     px: int = 0,
-    now: float | None = None,
 ) -> bool:
     """Merge a PERCEIVED attribute set onto a prebake node from the pixels.
 
@@ -104,8 +102,8 @@ def upsert_prior_percept(
     the same extractor a SAM detection gets. Colour keys obey the
     best-view rule (:func:`apply_best_view_color`); other keys accumulate
     as ``{value: count}``. Every non-empty sighting bumps
-    ``observation_count`` and the seen clocks, so the prior reads as
-    looked-at (``prior_confirmed``). The node's geometry is never
+    ``observation_count``, so the prior reads as looked-at
+    (``prior_confirmed``). The node's geometry is never
     touched. A missing fid, a non-prebake node, or empty ``attrs`` is a
     no-op that returns False.
     """
@@ -130,10 +128,6 @@ def upsert_prior_percept(
         touched = True
     if not touched:
         return False
-    now = now if now is not None else time.time()
-    if node.first_seen_t is None:
-        node.first_seen_t = now
-    node.last_seen_t = now
     node.observation_count += 1
     return True
 
@@ -205,8 +199,6 @@ def upsert_detected(
     *,
     dedup_radius_m: float = 3.0,
     iou_threshold: float = 0.3,
-    now: float | None = None,
-    step_index: int | None = None,
     grid_shape: tuple[int, int] | None = None,
     cells_hint: list[list[int]] | None = None,
 ) -> str:
@@ -219,8 +211,6 @@ def upsert_detected(
         [node],
         dedup_radius_m=dedup_radius_m,
         iou_threshold=iou_threshold,
-        now=now,
-        step_index=step_index,
         grid_shape=grid_shape,
         cells_hints=[cells_hint],
     )
@@ -233,8 +223,6 @@ def upsert_detected_batch(
     *,
     dedup_radius_m: float = 3.0,
     iou_threshold: float = 0.3,
-    now: float | None = None,
-    step_index: int | None = None,
     grid_shape: tuple[int, int] | None = None,
     cells_hints: list[list[list[int]] | None] | None = None,
 ) -> list[str]:
@@ -259,11 +247,7 @@ def upsert_detected_batch(
     hints = cells_hints or [None] * len(nodes_list)
     assert len(hints) == len(nodes_list), "cells_hints must align with nodes"
 
-    now = now if now is not None else time.time()
-    _stamp_sighting(nodes_list, now)
-    if step_index is not None:
-        graph.step_index = step_index
-        graph.tau = now
+    _stamp_sighting(nodes_list)
 
     cache = _ensure_mask_cache(graph, grid_shape=grid_shape)
 
@@ -289,7 +273,7 @@ def upsert_detected_batch(
             cache=cache,
         )
         if matched is not None:
-            _merge_observation(graph.nodes[matched], node, now)
+            _merge_observation(graph.nodes[matched], node)
             resolved_ids.append(matched)
             continue
         fid = _insert_detected_node(graph, node)
@@ -304,22 +288,19 @@ def upsert_detected_batch(
     return resolved_ids
 
 
-def _stamp_sighting(nodes: list[MapObject], now: float) -> None:
-    """Stamp each submitted node as seen at ``now``: its first sighting if
-    it has none, at least one observation. Only runtime nodes are accepted."""
+def _stamp_sighting(nodes: list[MapObject]) -> None:
+    """Count each submitted node as observed at least once. Only runtime
+    nodes are accepted."""
     for node in nodes:
         if node.provenance != "detected":
             raise ValueError(
                 "upsert_detected_batch only accepts provenance='detected' nodes"
             )
-        if node.first_seen_t is None:
-            node.first_seen_t = now
-        node.last_seen_t = now
         if node.observation_count == 0:
             node.observation_count = 1
 
 
-def _merge_observation(existing: MapObject, new: MapObject, now: float) -> None:
+def _merge_observation(existing: MapObject, new: MapObject) -> None:
     """Merge: fold a repeat observation of the same object into its node.
 
     Confidence is a running average so a single weak frame cannot collapse
@@ -327,7 +308,6 @@ def _merge_observation(existing: MapObject, new: MapObject, now: float) -> None:
     flake. ``observation_count`` counts merged frames so consumers can
     weigh ``confidence x observation_count`` as the true support strength.
     """
-    existing.last_seen_t = now
     existing.observation_count += 1
     n = existing.observation_count
     existing.confidence = (
@@ -446,7 +426,6 @@ def _insert_tracked_node(
     track_id: str,
     footprint: _Footprint,
     confidence: float,
-    now: float,
     voxels: np.ndarray | None,
 ) -> str:
     """Insert: a track no runtime node holds becomes a new ``detected_<N>``
@@ -462,8 +441,6 @@ def _insert_tracked_node(
     base_node.cell_count = footprint.cell_count
     base_node.confidence = float(confidence)
     base_node.observation_count = 1
-    base_node.first_seen_t = now
-    base_node.last_seen_t = now
     base_node.voxels = voxels
     _add_to_graph(graph, fid, base_node)
 
@@ -494,7 +471,6 @@ def _refresh_tracked_node(
     *,
     footprint: _Footprint,
     confidence: float,
-    now: float,
     voxels: np.ndarray | None,
 ) -> None:
     """Merge: a re-observed track refines its node. The footprint is the
@@ -512,7 +488,6 @@ def _refresh_tracked_node(
         if n_obs > 0
         else float(confidence)
     )
-    node.last_seen_t = now
     _add_attribute_votes(node, observed)
     if voxels is not None:
         node.voxels = voxels
@@ -536,7 +511,6 @@ def upsert_tracked_detected(
     base_node: MapObject,
     grid_mask: np.ndarray,
     confidence: float,
-    now: float | None = None,
     grid_shape: tuple[int, int] | None = None,
     voxel_set: np.ndarray | None = None,
     voxel_z_range: tuple[float, float] | None = None,
@@ -562,7 +536,6 @@ def upsert_tracked_detected(
         )
 
     cache = _ensure_mask_cache(graph, grid_shape=grid_shape)
-    now = now if now is not None else time.time()
     H, W = cache.grid_shape
 
     if grid_mask.shape != (H, W):
@@ -608,7 +581,6 @@ def upsert_tracked_detected(
             track_id=track_id,
             footprint=footprint,
             confidence=confidence,
-            now=now,
             voxels=voxels,
         )
 
@@ -619,7 +591,6 @@ def upsert_tracked_detected(
         base_node,
         footprint=footprint,
         confidence=confidence,
-        now=now,
         voxels=voxels,
     )
     _replace_cache_row(cache, existing_fid, footprint)
@@ -638,8 +609,7 @@ def upsert_tracked_detected_batch(
 
     ``replaces`` is a list of dicts, each with the kwargs that
     :func:`upsert_tracked_detected` consumes (``track_id``, ``base_node``,
-    ``grid_mask``, ``confidence``, ``now``, ``voxel_set``,
-    ``voxel_z_range``). The steps:
+    ``grid_mask``, ``confidence``, ``voxel_set``, ``voxel_z_range``). The steps:
 
     1. match every replace against the graph as it stood (``_match_tracks``);
     2. insert the first sightings one at a time through
@@ -711,7 +681,6 @@ def _upsert_one_track(graph: ObjectGraph, r: dict, *, grid_shape: tuple[int, int
         base_node=r["base_node"],
         grid_mask=r["grid_mask"],
         confidence=r["confidence"],
-        now=r.get("now"),
         grid_shape=grid_shape,
         voxel_set=r.get("voxel_set"),
         voxel_z_range=r.get("voxel_z_range"),
@@ -747,8 +716,6 @@ def _merge_repeat_tracks(
                 f"grid_mask shape {grid_mask.shape} != cache grid {(H, W)}"
             )
         confidence = float(r["confidence"])
-        now = r.get("now")
-        now = now if now is not None else time.time()
 
         voxel_set = r.get("voxel_set")
         voxels = (
@@ -765,7 +732,6 @@ def _merge_repeat_tracks(
             r["base_node"],
             footprint=footprint,
             confidence=confidence,
-            now=now,
             voxels=voxels,
         )
         _replace_cache_row(cache, existing_fid, footprint)

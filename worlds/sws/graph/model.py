@@ -67,8 +67,6 @@ class MapObject:
     # In-view mask pixels behind the colour read stored on the node; a read
     # from a frame where the object subtended more pixels replaces it.
     best_view_px: int = 0
-    first_seen_t: float | None = None  # wall-clock of first observation
-    last_seen_t: float | None = None
     observation_count: int = 0
     confidence: float = 1.0  # aggregated detection confidence [0,1]
     semantic_attributes: dict[str, dict[str, int]] = field(default_factory=dict)

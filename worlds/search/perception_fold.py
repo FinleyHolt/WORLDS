@@ -85,7 +85,6 @@ def fold_stop(
             corners=list(view_corners_by_wedge),
             bounds_min=bounds_min,
             cell_size_m=cell_size_m,
-            now=now,
         )
     if sensor_frames_rgb is not None:
         record.masks.update(_masks_by_runtime_node(detections, state._raw_to_detected))
@@ -148,7 +147,6 @@ def read_prior_percepts(
     corners: list,
     bounds_min: tuple[float, float],
     cell_size_m: float,
-    now: float,
     max_priors: int = 300,
 ) -> int:
     """Read each in-view prior's colour off the pixels under its
@@ -211,7 +209,7 @@ def read_prior_percepts(
                 "color_shade": mix.get("color_shade"),
                 "color_flag": mix.get("color_flag"),
             }
-            if upsert_prior_percept(graph, fid, attrs, px=int(region.area), now=now):
+            if upsert_prior_percept(graph, fid, attrs, px=int(region.area)):
                 touched += 1
     return touched
 
@@ -263,17 +261,13 @@ def upsert_detections(
             detections=detections,
             projected_masks=projected_masks,
             tracked_by_idx=tracked_by_idx,
-            evidence_by_idx=evidence_by_idx,
             step=step,
-            now=now,
             bounds_min=bounds_min,
             cell_size_m=cell_size_m,
         )
         fids_out = upsert_tracked_detected_batch(s.runtime_graph, batch_replaces)
         for src_i, fid in zip(batch_index_map, fids_out):
             upsert_ids[src_i] = fid
-        s.runtime_graph.step_index = step
-        s.runtime_graph.tau = now
         _evict_stale_track_voxels(s, current_frame=step)
 
     step_detections: list[dict] = []
@@ -282,17 +276,12 @@ def upsert_detections(
         if i in upsert_ids:
             upserted_id = upsert_ids[i]
         else:
-            node = _detection_to_mapobject(det, bounds_min, cell_size_m, now)
+            node = _detection_to_mapobject(det, bounds_min, cell_size_m)
             # Insurance: this else-branch is effectively dead in the
             # canonical gimbal config (the world tracker stamps a
             # track_id on every detection, so every det goes through
             # the batch above).
-            upserted_id = upsert_detected(
-                s.runtime_graph,
-                node,
-                now=now,
-                step_index=step,
-            )
+            upserted_id = upsert_detected(s.runtime_graph, node)
         # Per-frame raw_sam_id -> detected_<N> map: ``fold_stop`` reads it
         # to translate a raw SAM-id-bearing detection back to its
         # runtime-graph node.
@@ -311,9 +300,7 @@ def _tracked_batch(
     detections: list,
     projected_masks: dict[int, object],
     tracked_by_idx: dict[int, str],
-    evidence_by_idx: dict[int, EvidenceItem],
     step: int,
-    now: float,
     bounds_min: tuple[float, float],
     cell_size_m: float,
 ) -> tuple[list[dict], list[int]]:
@@ -328,7 +315,7 @@ def _tracked_batch(
         if track_id is None:
             continue
         det = detections[i]
-        base = _detection_to_mapobject(det, bounds_min, cell_size_m, now)
+        base = _detection_to_mapobject(det, bounds_min, cell_size_m)
         voxel_set_now = (det.metadata or {}).get("voxel_set")
         voxel_z_range_now = (det.metadata or {}).get("voxel_z_range")
         voxel_set_acc, voxel_z_range_acc = _accumulate_track_voxels(
@@ -340,8 +327,6 @@ def _tracked_batch(
                 "base_node": base,
                 "grid_mask": getattr(tp, "grid_mask", None),
                 "confidence": float(det.confidence),
-                "now": now,
-                "evidence_id": evidence_by_idx[i].id,
                 "voxel_set": voxel_set_acc,
                 "voxel_z_range": voxel_z_range_acc,
             }
@@ -470,7 +455,7 @@ def detection_id(det) -> str:
     return f"{label}@{float(xy[0]):.0f},{float(xy[1]):.0f}"
 
 
-def _detection_to_mapobject(det, bounds_min, cell_size_m, now):
+def _detection_to_mapobject(det, bounds_min, cell_size_m):
     import numpy as np
     from worlds.sws.graph.model import MapObject
 
@@ -526,8 +511,6 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m, now):
         orientation=None,
         orientation_confidence=0.0,
         provenance="detected",
-        first_seen_t=now,
-        last_seen_t=now,
         observation_count=1,
         confidence=float(det.confidence),
         semantic_attributes=semantic_attributes,
