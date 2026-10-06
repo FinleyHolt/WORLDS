@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from worlds.bench.bake_osm_tiles import CATEGORIES, features_set_sha256
+from worlds.bench.bake_osm_tiles import CATEGORIES, PROVENANCE_SIDECAR, features_set_sha256
 from worlds.bench.paths import tiles_dir
 from worlds.sws.graph import load_graph
 
@@ -139,7 +139,8 @@ def test_no_baked_node_record_carries_a_description(stem):
 def test_node_count_matches_the_osm_census(stem):
     meta = json.loads((TILES_DIR / f"{stem}_meta.json").read_text())
     stamp = meta["bake"]["v1_graph"]
-    src = _REPO_ROOT / stamp["source_dir"] / f"{stem}_features.json"
+    baked = json.loads((TILES_DIR / PROVENANCE_SIDECAR).read_text())["blocks"][stem]
+    src = _REPO_ROOT / baked["source_dir"] / f"{stem}_features.json"
     if src.exists():
         n_rows = len(json.loads(src.read_text())["prior"])
         assert n_rows == int(stamp["n_rows"]), (stem, n_rows, stamp["n_rows"])

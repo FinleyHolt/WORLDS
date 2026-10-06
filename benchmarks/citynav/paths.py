@@ -53,15 +53,22 @@ def bake_sha256(bake_dir: Path | None = None) -> str | None:
     disagreed over an unchanged prior and every report said MISMATCH.
 
     Hashes names and bytes, so a renamed, added, or dropped file changes the
-    result. Returns ``None`` when the directory does not exist -- an
-    unhashable bake is an unknown one, never a passing one.
+    result, and skips the bake's provenance sidecar (when, from where and at
+    which commit it ran), so two bakes of one prior hash equal. Returns
+    ``None`` when the directory does not exist -- an unhashable bake is an
+    unknown one, never a passing one.
     """
+    from worlds.bench.bake_osm_tiles import PROVENANCE_SIDECAR
+
     root = Path(bake_dir) if bake_dir is not None else tiles_dir()
     if not root.is_dir():
         return None
     h = hashlib.sha256()
     for f in sorted(p for p in root.rglob("*") if p.is_file()):
-        h.update(f.relative_to(root).as_posix().encode())
+        rel = f.relative_to(root).as_posix()
+        if rel == PROVENANCE_SIDECAR:
+            continue
+        h.update(rel.encode())
         h.update(b"\0")
         h.update(hashlib.sha256(f.read_bytes()).digest())
     return h.hexdigest()

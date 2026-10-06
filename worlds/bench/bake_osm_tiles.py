@@ -11,13 +11,18 @@ tile dir, everything ``worlds.bench.run_citynav`` reads per block:
   ``<block>_graph.npz`` + ``<block>_nodes.json``   the SWS graph (edges baked)
   ``<block>_mask_cache.npz``  the prebake footprints, for the runtime matcher
   ``<block>_scene.npz``       one label mask per category
-  ``<block>_meta.json``       the source meta plus ``bake.v1_graph`` provenance
+  ``<block>_meta.json``       the source meta plus the ``bake.v1_graph`` stamp
 
 Node ids are ``<category>_<i>`` (the row's index within its category list),
 so the graph, the runner's feature index, and the mask-cache hints key the
 same way by construction. The rows themselves are written verbatim; the
 prior's content is the source bake's, and ``bake.v1_graph`` stamps the
 sha over the source features set so a run can say which prior it flew.
+
+Everything above is a function of the source prior, so two bakes of one
+prior hash equal (``benchmarks.citynav.paths.bake_sha256``). When, from
+where and at which commit a block was baked is provenance, not content: it
+lands in ``bake_provenance.json`` beside the blocks, which the hash skips.
 
 Edges are computed on the GPU (cupy). Run inside the ``worlds`` env::
 
@@ -49,6 +54,10 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log = logging.getLogger("bake_osm_tiles")
+
+#: The bake's provenance sidecar: per block, when, from where and at which
+#: commit it was baked. Not content, so ``bake_sha256`` skips it.
+PROVENANCE_SIDECAR = "bake_provenance.json"
 
 # The category keys the tools and prompts name; ``search_features`` resolves
 # ``category=`` against these as graph class names.
@@ -144,7 +153,7 @@ def _scene_from_features(
 
 
 def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
-    """Bake one block's sidecars into ``out``. Returns the provenance stamp."""
+    """Bake one block's sidecars into ``out``. Returns the content stamp."""
     src_feat = src / f"{block}_features.json"
     src_meta = src / f"{block}_meta.json"
     meta = json.loads(src_meta.read_text())
@@ -178,15 +187,12 @@ def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
         raise RuntimeError(f"{block}: graph round-trip lost nodes")
 
     stamp = {
-        "source_dir": str(src),
         "features_set_sha256": set_sha,
         "features_sha256": _sha256_file(src_feat),
         "n_rows": len(rows),
         "n_nodes": len(graph.nodes),
         "n_edges": n_edges,
         "categories": {cat: len(v) for cat, v in features.items()},
-        "baked_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "bake_git_sha": _git_sha(),
     }
     meta.setdefault("bake", {})["v1_graph"] = stamp
     (out / f"{block}_meta.json").write_text(json.dumps(meta, indent=1))
@@ -224,23 +230,29 @@ def main(argv: list[str] | None = None) -> int:
 
     set_sha = features_set_sha256(src)
     log.info("baking %d blocks from %s into %s (features set %s)", len(blocks), src, out, set_sha[:12])
-    stamps: dict[str, dict] = {}
+    bake_path, provenance_path = out / "bake.json", out / PROVENANCE_SIDECAR
+    stamps: dict[str, dict] = (
+        json.loads(bake_path.read_text())["blocks"] if bake_path.is_file() else {}
+    )
+    provenance: dict[str, dict] = (
+        json.loads(provenance_path.read_text())["blocks"] if provenance_path.is_file() else {}
+    )
+    git_sha = _git_sha()
     t_start = time.monotonic()
     for i, block in enumerate(blocks, 1):
         log.info("[%d/%d] %s", i, len(blocks), block)
         stamps[block] = bake_block(block, src, out, set_sha=set_sha)
-    (out / "bake.json").write_text(
-        json.dumps(
-            {
-                "source_dir": str(src),
-                "features_set_sha256": set_sha,
-                "blocks": stamps,
-                "baked_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "bake_git_sha": _git_sha(),
-            },
-            indent=1,
-        )
+        provenance[block] = {
+            "source_dir": str(src),
+            "baked_at_utc": datetime.fromtimestamp(time.time(), timezone.utc).isoformat(
+                timespec="seconds"
+            ),
+            "bake_git_sha": git_sha,
+        }
+    bake_path.write_text(
+        json.dumps({"features_set_sha256": set_sha, "blocks": stamps}, indent=1, sort_keys=True)
     )
+    provenance_path.write_text(json.dumps({"blocks": provenance}, indent=1, sort_keys=True))
     log.info("done: %d blocks in %.1fs", len(blocks), time.monotonic() - t_start)
     return 0
 
