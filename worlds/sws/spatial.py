@@ -1,8 +1,9 @@
 """Shared spatial primitives for drone autonomy.
 
-Pure geometric functions used by the Find / Inspect tools (search/llm/tools/), renderer,
-feature enrichment, and case generation. No domain-specific imports;
-only numpy and scipy (lazy-loaded).
+Pure geometric functions used by the graph's bake and runtime edges, the
+Find / Inspect tools (search/llm/tools/), the projection
+(``perception/geolocate.py``) and every reader that names a direction. No
+domain-specific imports; only numpy and scipy (lazy-loaded).
 
 The compass. Every bake's rows grow with northing (``row = (y - y_min) /
 cell``, as ``worlds/perception/geolocate.py`` places a mask) and its columns

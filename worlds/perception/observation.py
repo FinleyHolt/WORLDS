@@ -31,12 +31,11 @@ class Observation:
     depth: np.ndarray | None = (
         None  # (h, w) float32 meters (altitude − height on the ortho crop)
     )
-    # Optional tile georef. When set, adapters project pixel masks to
-    # tile-grid (row, col) cells via ``project_mask_to_tile_cells`` and
-    # stamp ``metadata["tile_cells"]`` on each ``DetectedObject`` for the
-    # downstream mask-IoU re-identification path. ``None`` means the
-    # adapter falls back to ``project_mask_to_world``-only outputs
-    # (used by harnesses that have no tile, e.g. raw smoke tests).
+    # The block's tile georef, which every harness sets before ``detect``:
+    # the segmenter client projects each mask onto the tile's (row, col)
+    # cells (``geolocate.project_mask_to_world_ortho``) and voxelises it,
+    # stamping ``metadata["tile_cells"]`` and the voxel set on each
+    # ``DetectedObject`` for the graph upsert.
     tile: "object | None" = None  # perception.geolocate.TileFrame
     # Upstream CityNav (ortho backend) view-square ground corners
     # in world (x, y), order [FL, FR, BR, BL] == image [TL, TR, BR, BL].

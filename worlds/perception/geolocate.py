@@ -58,8 +58,8 @@ class ProjectedMask:
     # when the caller did not request 3D output.
     world_xyz_cloud: np.ndarray | None = None
     # Tile-grid (row, col) cells the mask rasterises into, ``(N, 2)
-    # int32``. Populated only when ``project_mask_to_world`` received a
-    # ``tile``; ``None`` otherwise (no-tile harnesses don't need it).
+    # int32``. ``None`` when no ``tile`` was given, or none of the mask's
+    # points falls on the tile.
     tile_cells: np.ndarray | None = None
 
 
@@ -249,11 +249,11 @@ def project_mask_to_world_ortho(
     return_xyz_cloud: bool = False,
     tile: TileFrame | None = None,
 ) -> ProjectedMask | None:
-    """Orthographic counterpart of :func:`project_mask_to_world`.
+    """A mask's world geometry over the view square.
 
     The ortho observation is an orthographic, yaw-rotated square warp (a
-    ground-plane projection, so there is no ``SensorSpec`` and the
-    perspective depth unprojection does not apply). Each mask pixel's world (x, y) is an exact affine
+    ground-plane projection, so there is no ``SensorSpec`` and no
+    depth unprojection). Each mask pixel's world (x, y) is an exact affine
     over the four view-square ground corners ``[FL, FR, BR, BL]``
     (== image ``[TL, TR, BR, BL]``): the inverse of upstream
     ``cropclient.crop_image``'s warp. The warp is a purely planar 2-D
@@ -268,12 +268,9 @@ def project_mask_to_world_ortho(
     each mask pixel's normalised ``(u, v)`` is sampled in the depth grid by
     nearest-neighbour.
 
-    Returns a ``ProjectedMask`` matching the perspective path's shape
-    (``world_xy``, optional ``world_xyz_cloud`` / ``tile_cells``). Drop semantics mirror
-    :func:`project_mask_to_world`: ``None`` when ``depth`` is absent or
-    fewer than ``min_valid_depth_pixels`` mask pixels have finite,
-    positive depth. There is no ``max_range_m`` gate (no sensor in the
-    orthographic path).
+    Returns a ``ProjectedMask`` (``world_xy``, optional ``world_xyz_cloud``
+    / ``tile_cells``), or ``None`` when ``depth`` is absent or fewer than
+    ``min_valid_depth_pixels`` mask pixels have finite, positive depth.
     """
     if depth is None:
         return None
