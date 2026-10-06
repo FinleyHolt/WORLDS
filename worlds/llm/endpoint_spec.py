@@ -62,7 +62,7 @@ _PROBE_TIMEOUT_S = 15.0
 
 # Output reserve cap: tokens held back for the current turn's thinking +
 # completion. ``min(cap, window // 4)`` keeps a small window from going
-# negative (the 262144-assumption bug: 32768 - 40000 < 0).
+# negative (a flat 40,000 on a 32,768 window would).
 _OUTPUT_RESERVE_CAP = 40000
 
 # Defensive floor on the request ``max_tokens`` pin: a long thinking
@@ -143,11 +143,10 @@ class EndpointSpec:
         Subtracts ``max_output_tokens``, which is what the request actually
         pins, NOT ``output_reserve``. The two differ below a 32,768 window,
         where the ``_MIN_OUTPUT_TOKENS`` floor exceeds ``maxlen // 4`` -- and
-        there the old arithmetic handed compaction a ceiling the server would
-        reject, so a transcript compacted exactly to budget 400s on length:
-        at 24,576, budget 17,408 plus a pinned 8,192 is 25,600 against a
-        24,576 window. The docstring said "modulo the floor on tiny windows"
-        where it meant "wrong on tiny windows".
+        there a budget taken off ``output_reserve`` hands compaction a ceiling
+        the server rejects, so a transcript compacted exactly to budget 400s
+        on length: at 24,576, budget 17,408 plus a pinned 8,192 is 25,600
+        against a 24,576 window.
 
         A no-op wherever the reserve already clears the floor, which is every
         window at or above 32,768.
@@ -423,12 +422,10 @@ def discover(
         sam_url=services.get("sam", ""),
         server_declared_window=server_declared_window,
     )
-    # Checked off the SPEC, never off a second spelling of the arithmetic. This
-    # guard used to recompute `max_model_len - output_reserve - margin` inline,
-    # which is the property's formula written twice -- and the two drifted the
-    # moment the property was corrected to subtract the pinned
-    # `max_output_tokens` instead. One source, so a fix cannot land in half the
-    # places that use it.
+    # Checked off the SPEC, never off a second spelling of the arithmetic: the
+    # property's formula written twice would drift the moment one copy
+    # changed. One source, so a fix cannot land in half the places that use
+    # it.
     if spec.input_budget < _MIN_INPUT_BUDGET:
         raise EndpointDiscoveryError(
             f"served window max_model_len={max_model_len} leaves "

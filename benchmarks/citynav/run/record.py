@@ -70,9 +70,10 @@ def mint_workdir(root: Path, episode_id: str) -> Path:
     The stamp is the attempt's START, and the readers order attempts of one
     episode by it (``analysis.rows.attempt_stamp`` parses the stamp off this
     name). The process id and a random nonce make it this attempt's alone:
-    named to the second, two attempts of one episode started in one second
-    (two processes, a fast retry) shared a directory. It is created
-    exclusively, so a retry is a new directory and never an overwrite.
+    named to the second only, two attempts of one episode started in one
+    second (two processes, a fast retry) would share a directory. It is
+    created exclusively, so a retry is a new directory and never an
+    overwrite.
     """
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     while True:

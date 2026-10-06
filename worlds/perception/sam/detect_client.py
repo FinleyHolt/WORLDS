@@ -117,11 +117,11 @@ def _pick_url() -> str:
     a stale estimate cannot retire a replica for good. Ties rotate, so an even
     plane still spreads a stop's tiles across its replicas.
 
-    Round-robin came first and it is what a mixed plane cannot afford: a SAHI
-    stop fires its tiles concurrently and waits for the slowest, so one replica
-    queueing 16 s behind another run's tiles (a card shared with a busy
-    reasoner) put 16 s on nearly every stop while the replicas answering in
-    0.2 s sat under-used (GeoNav, 2026-09-16, 22 replicas over 8 cards).
+    Round-robin is what a mixed plane cannot afford: a SAHI stop fires its
+    tiles concurrently and waits for the slowest, so one replica queueing
+    16 s behind another run's tiles (a card shared with a busy reasoner)
+    puts 16 s on nearly every stop while the replicas answering in 0.2 s sit
+    under-used (measured with 22 replicas over 8 cards).
     """
     eps = sam_endpoints()
     n = len(eps)
@@ -156,12 +156,12 @@ def _release_url(url: str, seconds: float) -> None:
 def tile_pool_width(n_tiles: int, configured: int | None) -> int:
     """How many SAHI tiles are in flight at once.
 
-    ONE THREAD PER TILE when nothing is configured. The pool used to size
-    itself off the replica list (``len(endpoints) + 1``), which leaves a TAIL
-    WAVE whenever there are more tiles than that: a 3x3-tiled stop fires 9
-    tiles at a width of 8, so the ninth waits for a whole wave of its own and
-    the stop pays two round trips to do one tile's work. Measured at
-    ``segment=1.4`` of a 3.5 s stop.
+    ONE THREAD PER TILE when nothing is configured. A pool sized off the
+    replica list alone (``len(endpoints) + 1``) leaves a TAIL WAVE whenever
+    there are more tiles than that: a 3x3-tiled stop fires 9 tiles at a width
+    of 8, so the ninth waits for a whole wave of its own and the stop pays
+    two round trips to do one tile's work (``segment=1.4`` of a 3.5 s stop,
+    measured).
 
     Width costs threads, not GPU. Each one is a blocking HTTP call, and how
     much SAM work actually runs at once is the servers' own admission
@@ -277,14 +277,14 @@ _COLOR_PALETTE_DEFAULT: dict[str, tuple[int, int, int]] = {
 # colors keep the ideal anchor — EXCEPT anchors the calibration shows are
 # INSIDE the calibrated cluster:
 #
-# "silver" is REMOVED here (2026-07-02). It was under-sampled (kept the bright
-# ideal (190,192,198)), which sits ABOVE the recalibrated white (175,183,191)
-# on this dark imagery — so ~2/3 of true white cars snapped to "silver"
-# (measured on 30 episodes / 1844 vehicle detections: 325 "silver" labels, ALL
-# 325 relabel to "white" without the anchor), a word CityNav cues essentially
-# never use, while the 8-unit white/silver margin crushed achromatic
-# color_conf. A genuine silver car labeled "white" still matches a "silver"
-# cue at 0.8 via the achromatic family — nothing is droppable by this change.
+# "silver" has no anchor here. Under-sampled, it would keep the bright ideal
+# (190,192,198), which sits ABOVE the recalibrated white (175,183,191) on this
+# dark imagery, so ~2/3 of true white cars would snap to "silver" (measured on
+# 30 episodes / 1844 vehicle detections: 325 "silver" labels, ALL 325 relabel
+# to "white" without the anchor), a word CityNav cues essentially never use,
+# while the 8-unit white/silver margin crushes achromatic color_conf. A
+# genuine silver car labeled "white" still matches a "silver" cue at 0.8 via
+# the achromatic family, so leaving the anchor out drops nothing.
 _COLOR_PALETTE_CITYNAV: dict[str, tuple[int, int, int]] = {
     k: v
     for k, v in {
@@ -1139,11 +1139,9 @@ class SamDetectClient:
                     n_lost += 1  # no valid depth anywhere — same as pre-split
             if hit_cap:
                 break
-        # ``hit_cap`` gets its own trigger, not a ride on the fallback counters.
-        # It used to print only when a fallback or a lost detection also fired,
-        # so a run could truncate every stop at max_per_step and say nothing,
-        # and the hit rate had to be recovered from the SAM server's own ndet
-        # log instead. A cap that
+        # ``hit_cap`` gets its own trigger, not a ride on the fallback counters:
+        # printed only beside a fallback or a lost detection, a run could
+        # truncate every stop at max_per_step and say nothing. A cap that
         # binds is the loudest thing this function knows.
         if n_union_fallback or n_lost or hit_cap:
             log.warning(

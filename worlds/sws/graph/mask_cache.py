@@ -154,11 +154,11 @@ class MaskCache:
     ) -> None:
         """Vectorised batch insert.
 
-        Replaces a K-row :meth:`add` loop + ``np.vstack`` with one
-        capacity grow + one block assignment. Per-row ``astype`` and
-        amortised-doubling ``_grow`` calls were ~1 s of unmeasured
-        overhead on the cambridge 'building' workload (3363 fresh
-        nodes); this collapses both into single C-level copies.
+        One capacity grow + one block assignment for K rows, where a
+        K-row :meth:`add` loop + ``np.vstack`` pays per-row ``astype``
+        and amortised-doubling ``_grow`` calls (~1 s on the cambridge
+        'building' workload, 3363 fresh nodes); this collapses both into
+        single C-level copies.
 
         Inputs:
           - ``fids``: K node ids, idempotent on duplicates (skipped).
@@ -225,9 +225,9 @@ class MaskCache:
     def _check_cells(self, cells_flat: np.ndarray) -> np.ndarray:
         """Coerce and bounds-check a flat cell-id array.
 
-        The guard is load-bearing: this argument used to be a rasterised
-        (H, W) mask, and a stale caller passing one would otherwise be
-        reinterpreted as cell ids and silently corrupt the row.
+        The guard is load-bearing: a caller passing a rasterised (H, W)
+        mask would otherwise have it reinterpreted as cell ids and silently
+        corrupt the row.
         """
         cells = np.asarray(cells_flat)
         if cells.ndim != 1 or not np.issubdtype(cells.dtype, np.integer):

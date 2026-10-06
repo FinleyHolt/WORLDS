@@ -348,8 +348,7 @@ def _run_examiner_job(
         # auto-falls-back to the text-only path internally when
         # ``bundle.crops`` is empty (prebake fids or
         # staleness-gated frames). One prompt surface, one
-        # schema, one tune. The examiner_mode toggle was retired
-        # on 2026-05-15.
+        # schema, one tune.
         verdict = score(
             bundle=bundle,
             ctx=job["ctx"],

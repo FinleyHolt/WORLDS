@@ -28,14 +28,11 @@ from worlds.sws.spatial import COMPASS_8
 # Relation / cardinal encoding for the binary format
 # ---------------------------------------------------------------------------
 
-# Version 2 emits no ``relation=null`` proximity edges. A tile baked at
-# version 1 can still carry them; on load we filter them out and log a
-# re-bake warning so no proximity edge leaks into ``graph.edges`` (the
-# resolver's tool surface assumes proximity flows through
-# ObjectGraph.proximity). Version 3 reads a larger row as further north in
+# Version 3 emits no ``relation=null`` proximity edges (proximity flows
+# through ObjectGraph.proximity), reads a larger row as further north in
 # every edge direction and node orientation, and codes a direction by its
-# index in ``COMPASS_8``; a version 2 bake mirrors north and south, so it is
-# refused rather than read.
+# index in ``COMPASS_8``. A bake at any other version is refused rather than
+# read (a version 2 bake mirrors north and south): re-bake it.
 GRAPH_SCHEMA_VERSION = 3
 
 # The relation codes are ``edge_ops``'s, the module that writes the

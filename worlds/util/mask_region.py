@@ -1,13 +1,12 @@
 """A detection mask as what it is: a crop, and where it sits in the frame.
 
-The SAM wire carries a bbox crop. The decode path used to paste that crop onto
-a full frame-sized canvas, at which point the mask's location was no longer
-carried anywhere — so every downstream stage rediscovered it by scanning the
-whole frame. Projection, colour, component labelling and the area count each
-paid for the same rediscovery, per detection, and the cost scaled with the
-SENSOR's resolution rather than with the object.
+The SAM wire carries a bbox crop. Pasted onto a full frame-sized canvas, the
+crop's location is carried nowhere, so every downstream stage (projection,
+colour, component labelling, the area count) would rediscover it by scanning
+the whole frame, per detection, at a cost that scales with the SENSOR's
+resolution rather than with the object.
 
-Passing ``(crop, bbox)`` as two arguments fixes the cost and introduces a
+Passing ``(crop, bbox)`` as two arguments avoids that cost and introduces a
 worse hazard: nothing checks that the box actually bounds the mask. A stale or
 mismatched box does not raise. It silently narrows a scan, so the detection
 keeps a plausible ``world_xy`` a few metres off with every count still

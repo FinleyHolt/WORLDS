@@ -1,10 +1,9 @@
 """A relative ``--config`` resolves against the repo root, wherever the run starts.
 
 The README's commands name ``configs/citynav.yaml`` and ``configs/abl/...``,
-which live at the repo root. Resolving a relative path against the loading
-module's own directory looked under the package (``worlds/bench/configs/``,
-where the loader then lived) instead, so a run started outside the root
-could not find its config. Vacuity floor: the
+which live at the repo root; resolved against the loading module's own
+directory, a relative path would look under the package instead, and a run
+started outside the root could not find its config. Vacuity floor: the
 loaded config carries the shipped budget.
 """
 

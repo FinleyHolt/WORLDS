@@ -201,16 +201,16 @@ def bake_sha256(bake_dir: Path | None = None) -> str | None:
 
     Two bakes of the same block set live at the same path under the same name
     and pass every suffix check a manifest makes, and a run flown against the
-    wrong one scores a different SR with nothing failing -- a retired bake once
-    scored the same episodes 0.351 where the current one scored 0.169. A run
-    stamps this so a later reader can say which bake produced the number
-    instead of trusting a directory name.
+    wrong one scores a different SR with nothing failing (two bakes have
+    scored the same episodes 0.351 and 0.169). A run stamps this so a later
+    reader can say which bake produced the number instead of trusting a
+    directory name.
 
     Whole-directory, which is sound only because the tile dir is IMMUTABLE
     during a run: the runner reads the bake's mask-cache sidecars and never
-    writes one back. It used to, and the write moved the directory's content
-    under the run reading it, so the manifest's hash and the reader's
-    disagreed over an unchanged prior and every report said MISMATCH.
+    writes one back. A write would move the directory's content under the
+    run reading it, so the manifest's hash and the reader's would disagree
+    over an unchanged prior and every report would say MISMATCH.
 
     Hashes names and bytes, so a renamed, added, or dropped file changes the
     result, and skips the bake's provenance sidecar (when, from where and at
