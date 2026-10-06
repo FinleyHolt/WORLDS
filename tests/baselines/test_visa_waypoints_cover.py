@@ -294,3 +294,15 @@ def test_a_null_stage_reads_as_an_empty_one(tmp_path):
           "verdict": "move", "target_mark": None, "guidance": "", "guidance_concepts": []}
     res = run_episode(_TwoMarks(d, vm))
     assert res.commit_tier == "visa:budget" and res.commit_label == "last_stop"
+
+
+def test_a_guided_move_is_counted_when_its_signal_reaches_the_next_waypoint(tmp_path):
+    """Every verdict "move" with guidance; the budget affords three of six
+    waypoints, so two signals reach a perception round. The signal of the
+    last waypoint flown was counted as a move that never happened."""
+    from baselines.visa.policy import run_episode
+
+    d = tmp_path / "visa"
+    d.mkdir()
+    res = run_episode(_StubHarness(d, ["move+g"] * 6))
+    assert res.extra_metrics["waypoints_visited"] == 3 and res.extra_metrics["guided_moves"] == 2

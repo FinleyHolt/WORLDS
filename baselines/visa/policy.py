@@ -62,7 +62,8 @@ def landmark_text(landmarks: list[Landmark], centre: tuple[float, float], half: 
 def detection_concepts(analysis: dict) -> list[str]:
     """The phrases the detector is prompted with: the paper's VPG proposed the
     instruction's own phrases ("red car"), so the attributed target phrase,
-    the surrounding phrases and the landmark nouns are prompted and the bare
+    the surrounding phrases, the landmark names as the instruction writes
+    them and the analysis call's concept phrases are prompted, and the bare
     class never is. A bare class returned every car in view, eighty marks on
     a car instruction, and the probe measured the verifier hitting twice as
     often on fifteen."""
@@ -243,6 +244,8 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         h.budget.move(wp, alt)
         stops.append(((float(wp[0]), float(wp[1])), alt))
         visited += 1
+        if guidance:
+            guided_moves += 1
         obs = h.observe(wp, alt)
         marked, marks = perceive(obs, guidance_concepts, "guided" if guidance else "initial")
         vm = verify(obs, marks, marked, guidance)
@@ -273,8 +276,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             break  # move: the next waypoint, the signal riding with it
         if commit_xy is not None:
             break
-        if guidance:
-            guided_moves += 1
     if commit_xy is None:
         # No stop verdict: the strongest pending candidate, else the last
         # stop. ``visa:budget`` stays when the budget ended the walk.
