@@ -17,8 +17,8 @@ Per arm:
   SR OSR SPL Table I's metrics over the arm's scored episodes
   no-commit  episodes that committed nothing (Fig. 3a's 45/16/14/4 and 1)
   crashed    episodes the runner landed as scored failures
-  input k, generated k   per-episode MEAN tokens over the episodes with a
-             token record (Table III), in thousands; ``usage`` counts them
+  input k, generated k   per-episode MEAN tokens over every scored episode
+             (Table III), in thousands
   generated M  the arm's total generated tokens, in millions (Fig. 3d's text)
   requests   the per-episode MEDIAN model requests (Table III)
   worker h   the SUM of the arm's episode wall clocks (Table III)
@@ -62,7 +62,6 @@ COLUMNS = (
     ("SPL", "SPL", "{:>5}"),
     ("no_commit", "no-commit", "{:>9}"),
     ("crashed", "crashed", "{:>7}"),
-    ("usage_n", "usage", "{:>5}"),
     ("input_k", "input k", "{:>9}"),
     ("generated_k", "generated k", "{:>11}"),
     ("generated_M", "generated M", "{:>11}"),
@@ -92,7 +91,7 @@ def arm_row(root: Path, only: set[str] | None = None) -> dict:
         "criterion": run_criterion(list(scored.values())) if scored else None,
         "n": len(scored),
         "infra": stats.infra,
-        **dict.fromkeys(("SR_pct", "OSR_pct", "SPL", "no_commit", "crashed", "usage_n",
+        **dict.fromkeys(("SR_pct", "OSR_pct", "SPL", "no_commit", "crashed",
                          "input_k", "generated_k", "generated_M", "requests", "worker_h")),
     }
     if not scored:
@@ -106,10 +105,9 @@ def arm_row(root: Path, only: set[str] | None = None) -> dict:
         "SPL": round(spl(scored)[0], 3),
         "no_commit": outcomes["no_commit"],
         "crashed": outcomes["crashed"],
-        "usage_n": c.usage_n,
-        "input_k": round(c.prompt_mean / 1000, 1) if c.usage_n else None,
-        "generated_k": round(c.completion_mean / 1000, 1) if c.usage_n else None,
-        "generated_M": round(c.completion_total / 1e6, 1) if c.usage_n else None,
+        "input_k": round(c.prompt_mean / 1000, 1),
+        "generated_k": round(c.completion_mean / 1000, 1),
+        "generated_M": round(c.completion_total / 1e6, 1),
         "requests": c.requests_median,
         "worker_h": round(c.worker_h),
     })
@@ -129,7 +127,7 @@ def table(roots: list[Path], only: set[str] | None = None) -> list[dict]:
 
 
 def frontier(rows: list[dict]) -> dict[str, list[dict]]:
-    """Fig. 3d's line, per policy: the rungs with a token record ordered by
+    """Fig. 3d's line, per policy: the rungs that scored an episode, ordered by
     generated tokens per episode, each carrying the best SR any rung of that
     policy reaches at or below its spend."""
     out: dict[str, list[dict]] = {}

@@ -65,6 +65,10 @@ def write_manifest(root: Path, m: dict) -> None:
     (root / MANIFEST_NAME).write_text(json.dumps(m))
 
 
+#: The ``llm_usage`` the runner lands for an episode that sent no request.
+NO_USAGE = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0, "cancelled": 0, "timed_out": 0}
+
+
 def workdir_of(root: Path, eid: str, stamp: str = "20260101_000000") -> Path:
     """The attempt directory ``record.mint_workdir`` would name."""
     return root / f"citynav_{stamp}_{eid.replace(':', '_').replace('#', '_')}"
@@ -91,7 +95,11 @@ def episode(
     row: dict | None = None,
     metrics: dict | None = None,
 ) -> Path:
-    """Append one attempt's ledger row and return its workdir (created)."""
+    """Append one attempt's ledger row and return its workdir (created).
+
+    ``usage`` is the row's ``llm_usage`` (the runner's zero record when
+    omitted); ``row`` overrides any top-level key, so ``row={"llm_usage":
+    None}`` writes a row this runner never lands."""
     workdir = workdir_of(root, eid, stamp)
     workdir.mkdir(parents=True, exist_ok=True)
     m = {
@@ -129,8 +137,7 @@ def episode(
         "commit_path": commit_path,
         "sr_pred": m["sr_pred_to_goal"],
     }
-    if usage is not None:
-        r["llm_usage"] = usage
+    r["llm_usage"] = {**NO_USAGE, **(usage or {})}
     r.update(row or {})
     with (root / "episodes.jsonl").open("a") as fh:
         fh.write(json.dumps(r) + "\n")

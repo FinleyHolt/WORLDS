@@ -1,8 +1,8 @@
 """arm_table prints Table III's statistics per arm and Fig. 3d's best-SR-within-budget line.
 
 Each arm's identity (policy, launched/retained Reasoners, reasoning effort) is
-read off its run manifest. Tokens are per-episode means over the episodes with
-a token record, requests the per-episode median, worker hours the sum of wall
+read off its run manifest. Tokens are per-episode means and requests the
+per-episode median over every scored episode, worker hours the sum of wall
 clocks, and every column is over the restricted episodes when the full run is
 read on an arm's episodes.
 """
@@ -28,8 +28,10 @@ def test_table_iii_columns_over_the_arms_episodes(tmp_path, capsys):
     episode(full, "outside", sr=1, usage=_usage(9_000_000, 900_000, 999), wall_s=36_000.0)
     episode(k1, "a", sr=1, usage=_usage(500_000, 40_000, 40), wall_s=1800.0)
     episode(k1, "b", sr=0, usage=_usage(700_000, 60_000, 50), wall_s=1800.0)
-    # A K=1 no-commit abort: no token record, no wall clock.
-    episode(k1, "c", sr=0, commit_path="none", commit_fid=None, steps=0, wall_s=None)
+    # A K=1 no-commit abort: its Reasoners spent tokens before no plan was
+    # valid, and the row carries them like any other.
+    episode(k1, "c", sr=0, commit_path="none", commit_fid=None, steps=0,
+            usage=_usage(300_000, 20_000, 30), wall_s=1800.0)
 
     assert arm_table.main([str(full), str(k1), "--episodes-of", str(k1)]) == 0
     out = capsys.readouterr().out
@@ -39,8 +41,9 @@ def test_table_iii_columns_over_the_arms_episodes(tmp_path, capsys):
     assert control["input_k"] == 3000.0  # (1M + 2M + 6M) / 3, the outside episode left out
     assert control["requests"] == 110  # the median, not the mean of 113.3
     assert control["worker_h"] == 3
-    assert (one["n"], one["K"], one["no_commit"], one["usage_n"]) == (3, "1/1", 1, 2)
-    assert one["input_k"] == 600.0 and one["requests"] == 45.0 and one["worker_h"] == 1
+    assert (one["n"], one["K"], one["no_commit"]) == (3, "1/1", 1)
+    # (500k + 700k + 300k) / 3 with the abort in the denominator; the median of 40, 50, 30.
+    assert one["input_k"] == 500.0 and one["requests"] == 40.0 and one["worker_h"] == 2
     assert "over the 3 episodes" in out
 
 

@@ -206,19 +206,20 @@ class Cost:
     """What an arm's scored episodes spent, in the statistics the paper reports.
 
     Table III and the full-split cost sentence read these fields and nothing
-    else: per-episode MEAN input and generated tokens over the episodes that
-    carry a token record, the MEDIAN requests (and tokens) over the same
-    episodes, and worker hours as the SUM of every scored episode's wall
-    clock. Worker hours are worker time, not elapsed: a run flies many
-    episodes at once, so no single clock reads that figure.
+    else, each over EVERY scored episode: per-episode MEAN input and generated
+    tokens, the MEDIAN requests (and tokens), and worker hours as the SUM of
+    the episodes' wall clocks. Worker hours are worker time, not elapsed: a run
+    flies many episodes at once, so no single clock reads that figure.
 
     ``llm_usage`` is the transport's per-episode sum of every response's
-    ``usage``. An episode whose row carries none is outside the token
-    statistics and counted by ``scored - usage_n``, never read as zero.
+    ``usage``, and ``metrics.compile_s`` the episode's wall clock. The runner
+    lands both on every row it scores, aborts and crashes included; an episode
+    that sent no request carries the zero record and spends zero. A scored row
+    without either was not written by this runner, and the read refuses it
+    rather than average over fewer episodes than it scores.
     """
 
     scored: int
-    usage_n: int
     prompt_total: int
     completion_total: int
     requests_total: int
@@ -228,15 +229,23 @@ class Cost:
     completion_median: float | None
     requests_median: float | None
     worker_h: float
-    wall_n: int
 
 
 def cost(picked: dict) -> Cost:
-    """The cost statistics over the scored picks (``rows.load_attempts``)."""
+    """The cost statistics over every scored pick (``rows.load_attempts``)."""
     landed = [a for a in picked.values() if a.metrics]
-    usage = [a.row["llm_usage"] for a in landed if isinstance(a.row.get("llm_usage"), dict)]
-    walls = [float(a.metrics["compile_s"]) for a in landed
-             if isinstance(a.metrics.get("compile_s"), (int, float))]
+    unrecorded = [a.episode_id for a in landed if not isinstance(a.row.get("llm_usage"), dict)]
+    unclocked = [a.episode_id for a in landed
+                 if not isinstance(a.metrics.get("compile_s"), (int, float))]
+    for ids, what in ((unrecorded, "an llm_usage record"), (unclocked, "a metrics.compile_s wall clock")):
+        if ids:
+            raise SystemExit(
+                f"cost: {len(ids)} of {len(landed)} scored episodes carry no {what} "
+                f"(first: {sorted(ids)[0]}); the runner lands one on every row it scores, "
+                "so these rows were not written by it, and a cost over fewer episodes "
+                "than the run scores is not the run's cost"
+            )
+    usage = [a.row["llm_usage"] for a in landed]
     prompt = [int(u.get("prompt_tokens") or 0) for u in usage]
     completion = [int(u.get("completion_tokens") or 0) for u in usage]
     requests = [int(u.get("requests") or 0) for u in usage]
@@ -249,7 +258,6 @@ def cost(picked: dict) -> Cost:
 
     return Cost(
         scored=len(landed),
-        usage_n=len(usage),
         prompt_total=sum(prompt),
         completion_total=sum(completion),
         requests_total=sum(requests),
@@ -258,19 +266,18 @@ def cost(picked: dict) -> Cost:
         prompt_median=_median(prompt),
         completion_median=_median(completion),
         requests_median=_median(requests),
-        worker_h=sum(walls) / 3600.0,
-        wall_n=len(walls),
+        worker_h=sum(float(a.metrics["compile_s"]) for a in landed) / 3600.0,
     )
 
 
 def cost_lines(c: Cost) -> list[str]:
-    """The cost block: who carries a token record, the per-episode statistics,
+    """The cost block: the per-episode statistics over every scored episode,
     and the totals."""
-    lines = [f"cost: token record on {c.usage_n} of {c.scored} scored episodes; "
-             f"wall clock on {c.wall_n}"]
-    if c.usage_n:
+    lines = []
+    if c.scored:
         lines.append(
-            f"cost per episode: mean input={c.prompt_mean / 1000:,.1f}k "
+            f"cost per episode (over all {c.scored} scored): "
+            f"mean input={c.prompt_mean / 1000:,.1f}k "
             f"generated={c.completion_mean / 1000:,.1f}k  "
             f"median input={c.prompt_median:,.0f} generated={c.completion_median:,.0f} "
             f"requests={c.requests_median:g}"
@@ -339,14 +346,10 @@ def spl(scored: dict[str, dict]) -> tuple[float, int]:
     return (total / len(scored) if scored else float("nan")), missing
 
 
-def llm_failure_line(picked: dict) -> str | None:
-    """Model requests that timed out or were cancelled, summed over the scored
-    episodes' ``llm_usage`` (keys ``timed_out`` and ``cancelled``); ``None``
-    when no row records either."""
-    usage = [a.row["llm_usage"] for a in picked.values()
-             if a.metrics and isinstance(a.row.get("llm_usage"), dict)]
-    if not any(k in u for u in usage for k in ("timed_out", "cancelled")):
-        return None
+def llm_failure_line(picked: dict) -> str:
+    """Model requests that timed out or were cancelled, summed over every
+    scored episode's ``llm_usage`` (keys ``timed_out`` and ``cancelled``)."""
+    usage = [a.row["llm_usage"] for a in picked.values() if a.metrics]
     timed_out = sum(int(u.get("timed_out") or 0) for u in usage)
     cancelled = sum(int(u.get("cancelled") or 0) for u in usage)
     return f"llm requests: timed out={timed_out:,}  cancelled={cancelled:,}"
@@ -418,9 +421,10 @@ def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
         print(line)
     for line in cost_lines(cost(picked)):
         print(line)
-    for line in (phase_line(picked), llm_failure_line(picked)):
-        if line:
-            print(line)
+    phases = phase_line(picked)
+    if phases:
+        print(phases)
+    print(llm_failure_line(picked))
 
     # SR by referent bucket (a text proxy for the target's class).
     bt: Counter = Counter()

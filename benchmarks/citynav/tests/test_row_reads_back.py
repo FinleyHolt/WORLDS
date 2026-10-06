@@ -15,6 +15,7 @@ from benchmarks.citynav import episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis import run_report
 from benchmarks.citynav.run_benchmark import record
+from benchmarks.citynav.tests.synthetic_run import NO_USAGE
 from worlds.bench.eval import score_goal_prediction_citynav_native
 from worlds.search import commit_decision
 
@@ -30,6 +31,7 @@ def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
     )
     metrics["steps_taken"] = steps
     metrics["referent_bucket"] = "car"
+    metrics["compile_s"] = 600.0
     return {
         "episode_id": episode_id,
         "map_name": "birmingham_block_5",
@@ -40,6 +42,7 @@ def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
         "final_pos_xy": list(final_xy),
         "visited_xy": [[0.0, 0.0], list(final_xy)],
         "metrics": metrics,
+        "llm_usage": dict(NO_USAGE),
     }
 
 
@@ -131,14 +134,9 @@ def test_the_provisional_floor_is_never_scored(tmp_path):
     assert _rows.is_provisional(json.loads((workdir / episodes.EPISODE_JSON).read_text()))
 
 
-def test_cost_totals_sum_only_the_rows_that_carry_a_token_record(tmp_path, capsys):
-    """An episode with no token record is outside the token sums and the line
-    says how many it covers.
-
-    Reading a missing record as zero understates an arm by however many
-    episodes went unmeasured, and nothing about the total would look wrong.
-    The wall is summed over every scored row either way.
-    """
+def test_cost_is_over_every_row_the_writer_produced(tmp_path, capsys):
+    """Every landed row carries a token record, so the cost is over every
+    scored episode: one that sent no request spends zero and counts."""
     _land(tmp_path, "block::1#0", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0), wall_s=1800.0,
           usage={"prompt_tokens": 1000, "completion_tokens": 100, "requests": 7})
     _land(tmp_path, "block::2#1", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0), wall_s=1800.0,
@@ -147,6 +145,5 @@ def test_cost_totals_sum_only_the_rows_that_carry_a_token_record(tmp_path, capsy
 
     run_report.report(tmp_path)
     out = capsys.readouterr().out
-    assert "cost: token record on 2 of 3 scored episodes; wall clock on 3" in out
-    assert "cost per episode: mean input=2.0k generated=0.1k" in out
+    assert "cost per episode (over all 3 scored): mean input=1.3k generated=0.1k" in out
     assert "cost totals: worker h=2  input=4,000  generated=300  requests=10" in out
