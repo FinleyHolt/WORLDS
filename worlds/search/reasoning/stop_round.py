@@ -30,7 +30,11 @@ import time
 from dataclasses import dataclass, field
 
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
-from worlds.search.reasoning.errors import RETRIABLE_LLM_ERRORS, summarise_exc
+from worlds.search.reasoning.errors import (
+    RETRIABLE_LLM_ERRORS,
+    is_transient_infra,
+    summarise_exc,
+)
 from worlds.search.reasoning.packets import RECORD_EVIDENCE_TOOL
 from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.search.reasoning.repair_turns import (
@@ -49,7 +53,9 @@ from worlds.search.reasoning.tool_dispatch import (
 
 log = logging.getLogger(__name__)
 
-#: Consecutive transient LLM errors that end the round as lost to the transport.
+#: Consecutive transport failures (each one call that outlasted the client's
+#: retries) that end the round as lost to the transport. They spend no tool
+#: turn: this is their own bound.
 MAX_ROUND_TRANSIENT: int = 6
 #: Consecutive empty turns that end the round.
 MAX_ROUND_EMPTY: int = STOP_EMPTY_POLICY.max_attempts
@@ -384,8 +390,14 @@ def advance_reasoner_one_round(
         list stays in place),
       - :data:`MAX_ROUND_EMPTY` empty turns in a row, or
         ``max_tool_turns`` turns -> returns :class:`CarryOnReply`,
-      - :data:`MAX_ROUND_TRANSIENT` transient LLM failures in a row ->
+      - :data:`MAX_ROUND_TRANSIENT` transport failures in a row ->
         returns :class:`CarryOnReply` marked ``lost_to_transport``.
+
+    A transport failure (``errors.is_transient_infra``: a call the serve's
+    weather outlasted) spends no tool turn, so a hiccup the round rides out
+    never caps a Reasoner short of its evidence; any other failed call (a
+    reply that does not parse, a request the serve refused) is the model's
+    turn, and spends it.
 
     There is no per-stop lock and no tour-tail revise. The reasoner is
     immortal across stops: every alive reasoner's last
@@ -405,10 +417,23 @@ def advance_reasoner_one_round(
 
     transient_failures = 0
     empty_turns = 0
-    for _ in range(max_tool_turns):
+    turns = 0
+    while turns < max_tool_turns:
         try:
             result = reasoner.step_tools(tools, tool_choice="auto")
         except RETRIABLE_LLM_ERRORS as exc:
+            if not is_transient_infra(exc):
+                # The model's own failed turn, not the serve's weather.
+                turns += 1
+                transient_failures = 0
+                log.warning(
+                    "%s stop_round LLM error on turn %d/%d: %s",
+                    rid_tag,
+                    turns,
+                    max_tool_turns,
+                    summarise_exc(exc),
+                )
+                continue
             transient_failures += 1
             log.warning(
                 "%s stop_round transient LLM error %d/%d: %s",
@@ -423,8 +448,9 @@ def advance_reasoner_one_round(
                     lost_to_transport=True,
                 )
             time.sleep(min(15.0, 0.5 + 2.0 * transient_failures))
-            continue
+            continue  # the serve's weather spends no tool turn
         transient_failures = 0
+        turns += 1
 
         if result["kind"] == "tool_call":
             dispatch_tool_calls(
