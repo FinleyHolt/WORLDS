@@ -1,0 +1,209 @@
+"""A tool turn's calls are answered in the model's order, once each, and
+what they read is what the Reasoner has grounded.
+
+``dispatch_tool_calls`` runs one turn of Find and Inspect calls against the
+block and answers every ``tool_call_id`` in the order the model made the
+calls. The read-only calls run together; a call repeated within the turn
+runs once and each of its ids gets the result; a call already made earlier
+in the stage is answered from the stage's cache, not run again, and one
+``[Repair]`` turn quotes it with the answer it already had. A terminal is
+never coalesced: each runs, in order, on the caller's thread. A tool that
+raises answers with the error. What Find returned and what Inspect read is
+the grounded set Ask is shown and holds a tour plan to.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import uuid
+
+import pytest
+
+from worlds.search.llm.tools import ToolContext
+from worlds.search.reasoning.tool_dispatch import DispatchHistory, GroundToolHistory, dispatch_tool_calls
+from worlds.sws.graph import build_object_graph, load_graph, save_graph
+
+GRID = (40, 40)
+FEATURES = {
+    "buildings": [
+        {"cells": [[r, c] for r in range(5, 9) for c in range(5, 9)], "building": "yes", "name": "Oak House"},
+        {"cells": [[r, c] for r in range(20, 24) for c in range(5, 9)], "building": "yes", "name": "Elm House"},
+        {"cells": [[r, c] for r in range(30, 34) for c in range(30, 34)], "building": "shed", "name": "Ash Shed"},
+    ],
+    "roads": [{"cells": [[12, c] for c in range(0, 40)], "highway": "residential", "name": "Birch Road"}],
+}
+
+
+@pytest.fixture
+def ctx(tmp_path) -> ToolContext:
+    stem = str(tmp_path / "block")
+    save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
+    return ToolContext(grid_shape=GRID, features=FEATURES, graph=load_graph(stem),
+                       cell_size_m=2.0, tile_name=f"t::{uuid.uuid4().hex}")
+
+
+class _Agent:
+    """What the dispatcher writes to: the transcript's tool results and repairs."""
+
+    def __init__(self) -> None:
+        self.turns: list[tuple] = []
+
+    def append_tool_result(self, tool_call_id: str, name: str, result) -> None:
+        self.turns.append(("tool", tool_call_id, name, result))
+
+    def append_repair(self, message: str) -> None:
+        self.turns.append(("repair", message))
+
+    def results(self) -> list[tuple[str, str, object]]:
+        return [t[1:] for t in self.turns if t[0] == "tool"]
+
+    def repairs(self) -> list[str]:
+        return [t[1] for t in self.turns if t[0] == "repair"]
+
+
+def _call(call_id: str, name: str, **args) -> dict:
+    return {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def _named(ctx, name: str) -> str:
+    (fid,) = [f for f, n in ctx.graph.nodes.items() if n.name == name]
+    return fid
+
+
+def _ids(payload) -> list[str]:
+    rows = json.loads(payload) if isinstance(payload, str) else payload
+    return [r["id"] for r in rows]
+
+
+def test_a_turn_is_answered_in_the_models_order_and_grounds_what_it_read(ctx):
+    agent, history = _Agent(), GroundToolHistory()
+    oak, ash = _named(ctx, "Oak House"), _named(ctx, "Ash Shed")
+    turn = [
+        _call("c1", "search_features", query="house"),
+        _call("c2", "get_feature_context", feature_id=ash),
+        _call("c3", "search_features", category="roads"),
+    ]
+    events, n_dup = dispatch_tool_calls(agent, turn, ctx, history=history)
+
+    assert [(cid, name) for cid, name, _ in agent.results()] == [
+        ("c1", "search_features"), ("c2", "get_feature_context"), ("c3", "search_features")]
+    houses = _ids(agent.results()[0][2])
+    assert oak in houses and set(houses) <= {f for f in ctx.graph.nodes if f.startswith("buildings_")}
+    assert json.loads(agent.results()[1][2])["id"] == ash
+    assert _ids(agent.results()[2][2]) == ["roads_0"]
+    assert (n_dup, agent.repairs()) == (0, [])
+    assert [(e["tool"], e["duplicate"]) for e in events] == [
+        ("search_features", False), ("get_feature_context", False), ("search_features", False)]
+
+    # Grounded: every id Find returned and the one Inspect read, nothing else.
+    assert history.grounded_feature_ids() == sorted({*houses, ash, "roads_0"})
+
+
+def test_an_inspect_of_an_id_nothing_returned_still_grounds_it(ctx):
+    history = GroundToolHistory()
+    elm = _named(ctx, "Elm House")
+    dispatch_tool_calls(_Agent(), [_call("c1", "get_feature_context", feature_id=elm,
+                                         include_relations=["adjacent"])], ctx, history=history)
+    assert history.grounded_feature_ids() == [elm]
+    dispatch_tool_calls(_Agent(), [_call("c2", "search_features", query="no such word anywhere")], ctx,
+                        history=history)
+    assert history.grounded_feature_ids() == [elm]
+
+
+def test_a_call_repeated_within_the_turn_runs_once_and_answers_each_id(ctx):
+    runs = []
+
+    def find(args):
+        runs.append(args)
+        return [{"id": "buildings_0", "name": "Oak House", "category": "buildings"}]
+
+    agent, history = _Agent(), GroundToolHistory()
+    turn = [_call("c1", "search_features", query="oak"), _call("c2", "search_features", query="oak"),
+            _call("c3", "search_features", query="elm")]
+    events, n_dup = dispatch_tool_calls(agent, turn, ctx, extra_dispatch={"search_features": find},
+                                        history=history, dispatch_history=DispatchHistory())
+    assert sorted(a["query"] for a in runs) == ["elm", "oak"]
+    (_, _, first), (_, _, second), _ = agent.results()
+    assert [cid for cid, _, _ in agent.results()] == ["c1", "c2", "c3"] and first == second
+    # A repeat inside one turn is no cross-turn duplicate: no repair, none counted.
+    assert (n_dup, agent.repairs()) == (0, []) and not any(e["duplicate"] for e in events)
+    assert history.grounded_feature_ids() == ["buildings_0"]
+
+
+def test_a_call_made_on_an_earlier_turn_is_answered_from_the_cache_with_one_repair(ctx):
+    runs = []
+
+    def find(args):
+        runs.append(args["query"])
+        return [{"id": f"buildings_{len(runs)}"}]
+
+    dispatch = DispatchHistory()
+    first = _Agent()
+    dispatch_tool_calls(first, [_call("c1", "search_features", query="oak")], ctx,
+                        extra_dispatch={"search_features": find}, dispatch_history=dispatch)
+    (_, _, answered) = first.results()[0]
+
+    again = _Agent()
+    turn = [_call("c2", "search_features", query="oak"), _call("c3", "search_features", query="elm"),
+            _call("c4", "search_features", query="oak")]
+    events, n_dup = dispatch_tool_calls(again, turn, ctx, extra_dispatch={"search_features": find},
+                                        dispatch_history=dispatch)
+    assert runs == ["oak", "elm"], "the repeat ran again"
+    results = again.results()
+    assert [cid for cid, _, _ in results] == ["c2", "c3", "c4"]
+    assert results[0][2] == results[2][2] == json.dumps(answered)
+    assert [e["duplicate"] for e in events] == [True, False, True]
+    # One repair for the turn, however many repeats it held, quoting the answer it had.
+    assert n_dup == 1
+    (repair,) = again.repairs()
+    assert "You re-issued tool call(s) you already executed this stage" in repair
+    assert repair.count('search_features({"query": "oak"})') == 2
+    assert f"cached result: {json.dumps(answered)}" in repair
+    assert again.turns[-1][0] == "repair", "the repair follows the results"
+
+
+def test_the_read_only_calls_of_a_turn_run_together(ctx):
+    """Four Finds that each wait for the other three: they meet only if they
+    run at once (a serial dispatch would break the barrier)."""
+    meet = threading.Barrier(4, timeout=10)
+
+    def find(args):
+        meet.wait()
+        return [{"id": args["query"]}]
+
+    agent = _Agent()
+    turn = [_call(f"c{i}", "search_features", query=f"buildings_{i}") for i in range(4)]
+    dispatch_tool_calls(agent, turn, ctx, extra_dispatch={"search_features": find})
+    assert [r for _, _, r in agent.results()] == [[{"id": f"buildings_{i}"}] for i in range(4)]
+
+
+def test_terminals_are_never_coalesced_and_run_in_order_on_the_callers_thread(ctx):
+    fired = []
+
+    def record_evidence(args):
+        fired.append((args["n"], threading.current_thread() is threading.main_thread()))
+        return {"ok": True}
+
+    agent, dispatch = _Agent(), DispatchHistory()
+    turn = [_call("c1", "record_evidence", n=1), _call("c2", "search_features", category="roads"),
+            _call("c3", "record_evidence", n=1), _call("c4", "record_evidence", n=2)]
+    for _ in range(2):  # the same terminals on a later turn are no duplicates either
+        events, n_dup = dispatch_tool_calls(agent, turn, ctx, extra_dispatch={"record_evidence": record_evidence},
+                                            dispatch_history=dispatch,
+                                            terminal_tool_names=frozenset({"record_evidence"}))
+    assert fired == [(1, True), (1, True), (2, True)] * 2
+    assert [e["duplicate"] for e in events] == [False, True, False, False]
+    # The stop round's terms: the repair for the repeated Find names its two answers.
+    (repair,) = agent.repairs()
+    assert "already executed at this stop" in repair and "record_evidence" in repair
+
+
+def test_a_tool_that_raises_answers_with_its_error(ctx):
+    def broken(args):
+        raise ValueError("no such feature: buildings_99")
+
+    agent = _Agent()
+    dispatch_tool_calls(agent, [_call("c1", "get_feature_context", feature_id="buildings_99")], ctx,
+                        extra_dispatch={"get_feature_context": broken})
+    assert agent.results() == [("c1", "get_feature_context", {"error": "ValueError: no such feature: buildings_99"})]
