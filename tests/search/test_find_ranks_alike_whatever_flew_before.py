@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from worlds.search.llm import tools
+from worlds.search.llm.tools import index
 from worlds.search.llm.tools import ToolContext, search_features
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
@@ -54,12 +54,12 @@ def _ranked(ctx: ToolContext) -> list[str]:
 
 @pytest.fixture(autouse=True)
 def _fresh_worker(monkeypatch):
-    monkeypatch.setattr(tools, "_TILE_IDF_CACHE", {})
+    monkeypatch.setattr(index, "_TILE_IDF_CACHE", {})
 
 
 def test_episode_b_ranks_the_same_alone_and_after_episode_a(monkeypatch):
     alone = _ranked(_ctx(n_brick_detections=0))
-    monkeypatch.setattr(tools, "_TILE_IDF_CACHE", {})
+    monkeypatch.setattr(index, "_TILE_IDF_CACHE", {})
     _ranked(_ctx(n_brick_detections=30))
     after_a = _ranked(_ctx(n_brick_detections=0))
     assert after_a == alone == ["buildings_0", "buildings_1"]
@@ -71,7 +71,7 @@ def test_the_weights_decide_the_order_of_the_two_rows():
     rows = {fid: ctx._feature_index[fid]["feature"] for fid in ("buildings_0", "buildings_1")}
 
     def order(idf):
-        score = {fid: tools._score_candidate(q, "brick garage", {"name": f["name"], "cell_count": 1}, f, idf)
+        score = {fid: index._score_candidate(q, "brick garage", {"name": f["name"], "cell_count": 1}, f, idf)
                  for fid, f in rows.items()}
         return sorted(score, key=score.get, reverse=True)
 

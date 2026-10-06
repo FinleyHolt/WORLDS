@@ -6,7 +6,7 @@ and becomes a ranking signal weighted by ``color_conf``.
 """
 from __future__ import annotations
 
-from worlds.search.llm.tools import _color_rank, _matches, _split_color_words
+from worlds.search.llm.tools.index import _color_rank, _matches, _split_color_words
 
 
 def test_colour_words_leave_the_text_filter():
