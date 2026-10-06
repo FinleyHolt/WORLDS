@@ -123,15 +123,31 @@ The benchmark runs on the CPU. It calls two HTTP endpoints that you provide
 
 Copy `.env.example` to `.env` and point it at both.
 
-**Reasoning: any OpenAI-compatible endpoint** (`SEARCH_REASONER_URL`,
-`LLM_API_KEY`). The Reasoners, Examiner, and Judge post to
-`/v1/chat/completions` with tool calls and a thinking channel. The served
-model is discovered from `/v1/models`, which must report its context window
-(`max_model_len`); `LLM_MODEL` overrides the discovered id, and
-`SEARCH_ENDPOINT_SPEC_OVERRIDE` supplies the window when the endpoint does not
-report it. The client loads the served model's tokenizer from Hugging Face at
-discovery to size prompts. Every config names its reasoning effort, which the
-client sends on every call; `SEARCH_SAMPLING_REASONING_EFFORT` overrides it.
+**Reasoning: an OpenAI-style chat endpoint** (`SEARCH_REASONER_URL`, one
+URL, and `LLM_API_KEY`). The Reasoners, Examiner, and Judge post to
+`/v1/chat/completions`, and the endpoint must accept more than the OpenAI
+fields: every request carries `top_k`, `chat_template_kwargs`
+(`{"enable_thinking": true}`), and `reasoning_effort` as a string, all at the
+top level; Reasoner and Examiner tool turns send `tools` with `tool_choice:
+"auto"`; structured steps send a `response_format` JSON schema with `strict:
+true`; and replies are read from `message.content`, `message.tool_calls`,
+`message.reasoning` (or `reasoning_content`), and `usage`
+([what the endpoint must accept](worlds/llm/README.md#what-the-endpoint-must-accept)).
+The paper's runs used SGLang. Every config names its reasoning effort, which
+the client sends on every call; `SEARCH_SAMPLING_REASONING_EFFORT` overrides
+it.
+
+Discovery reads `/v1/models`, which must list exactly one model with its
+context window (`max_model_len`). An endpoint that lists several, or reports no
+window, is pinned with `SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>`
+(for example `inkling-small:262144`; a served LoRA adapter is
+`<base>:<adapter>:<max_model_len>`): the id must be one the endpoint serves,
+and a window it does report must equal the pin. `LLM_MODEL` overrides the id
+requests are sent under. Discovery also loads the served model's tokenizer from
+Hugging Face to size prompts: `thinkingmachines/Inkling-Small-NVFP4` for the
+id `inkling-small`, otherwise the served id itself. When that names no loadable
+tokenizer (a local alias, an offline host), set `SEARCH_COMPACT_TOKENIZER_NAME`
+to the repo or local directory that carries it.
 
 The paper's runs used:
 
@@ -139,13 +155,16 @@ The paper's runs used:
 | --- | --- |
 | Model | `thinkingmachines/Inkling-Small-NVFP4` (276B total, 12B active), served as `inkling-small` |
 | Context | 262,144 tokens; up to 40,000 output tokens per reasoning request |
-| Sampling | temperature 1.0, top-p 0.95, top-k 64, no presence penalty ([`worlds/llm/model_card.py`](worlds/llm/model_card.py)) |
+| Sampling | temperature 1.0, passed where each call is built ([`worlds/llm/sampling.py`](worlds/llm/sampling.py)`::thinking_sampling_kwargs`; 0.6 for the ViSA-inspired baseline, `baselines/seam.py`); top-p 0.95 and top-k 64 ([`worlds/llm/model_card.py`](worlds/llm/model_card.py)); no presence penalty |
 | Reasoning effort | 0.99 on every Reasoner, Examiner, and Judge call; context compaction requests `none` |
 | Serving | SGLang 0.5.18 with the Inkling reasoning and tool-call parsers, one replica per B300 GPU |
 
 **Perception: a SAM 3.1 segmentation endpoint** (`SAM_SERVER_URL`, one URL
-per replica, comma-separated; the client round-robins and retries across
-them). Any server that speaks this contract works:
+per replica, comma-separated). Each `/segment` call goes to the replica with
+the least expected wait, its recent round trip times one more than the calls
+this process already has on it; a replica not yet measured, or passed over 40
+times, is tried next ([`detect_client.py`](worlds/perception/sam/detect_client.py)`::_pick_url`).
+Any server that speaks this contract works:
 
 - `GET /health` returns 2xx JSON. If the payload has a `service` field, it
   contains `sam`.
@@ -161,9 +180,15 @@ them). Any server that speaks this contract works:
   base64 of zlib of `numpy.packbits` over the row-major crop
   ([`worlds/util/mask_codec.py`](worlds/util/mask_codec.py)). Empty masks are
   omitted.
-- 502, 503, and 504 are retried; any other 4xx is not.
+- A connection or read error, or a 502, 503, or 504, is retried up to three
+  times at the same replica; any other 5xx, or those retries spent, moves the
+  call to a newly picked replica, three attempts in all. A 4xx fails the tile
+  at once. A frame whose tiles all fail ends the episode as `infra`, which a
+  resume flies again; a frame with some tiles failed keeps the rest and says
+  so in the log.
 
-The paper's server ran the `facebook/sam3.1` image model with every concept as
+The `facebook/sam3.1` weights are gated on Hugging Face: request access before
+downloading them. The paper's server ran that image model with every concept as
 one batched query at 1008 px, keeping masks with score ≥ 0.3 and area ≥ 32
 px, ordered by concept then descending score.
 
