@@ -2,35 +2,18 @@
 
 Stage 2 reasoners emit a ``submit_tour_plan`` tool call directly, and
 ``plans_from_tour_plans`` turns that structured output into
-``ReasonerPlan`` objects. The deterministic resolver picks poses
-downstream from each emitted ``Observation``; this adapter does not
-author poses.
+``ReasonerPlan`` objects. The planner places the poses downstream, a
+nadir view over each leaf's object; this adapter authors none.
 """
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 from worlds.search.reasoning.tour_synth import (
     ReasonerPlan,
     Observation,
-    ViewFace,
-    ViewIntent,
 )
-
-
-_ALLOWED_VIEW_INTENTS = {"top_down", "side", "any"}
-_ALLOWED_VIEW_FACES = {"north", "south", "east", "west", "principal", "any"}
-
-
-def _coerce_view_intent(value: Any) -> str:
-    s = str(value or "").strip().lower()
-    return s if s in _ALLOWED_VIEW_INTENTS else "any"
-
-
-def _coerce_view_face(value: Any) -> str:
-    s = str(value or "").strip().lower()
-    return s if s in _ALLOWED_VIEW_FACES else "any"
 
 
 def _coerce_optional_fid(value: Any) -> str | None:
@@ -106,11 +89,6 @@ def plans_from_tour_plans(
                     target_pose=target_pose,
                     question_ids=question_ids,
                     priority=max(0.0, min(1.0, obs_priority)),
-                    view_intent=cast(
-                        ViewIntent, _coerce_view_intent(o.get("view_intent"))
-                    ),
-                    view_face=cast(ViewFace, _coerce_view_face(o.get("view_face"))),
-                    view_from_fid=_coerce_optional_fid(o.get("view_from_fid")),
                     intel_target=str(o.get("intel_target") or "").strip(),
                 )
             )

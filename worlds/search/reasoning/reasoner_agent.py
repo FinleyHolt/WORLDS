@@ -137,7 +137,7 @@ Reply in the format the current packet asks for:
     required — the critic reads your tool history directly.
   - Stage 2 (TOUR PLAN): one structured-output call against
     ``submit_tour_plan`` carrying the resolved/unresolved bindings,
-    the question forest, and the per-observation view intent.
+    the question forest, and the observations.
 
 When reasoning inside <think> ... </think>, keep each thinking step to
 a minimum draft of about 5 words. Reach a decision quickly. Do not
@@ -170,13 +170,9 @@ Feature binding:
     the map feature. A standalone ``runtime``
     node is a valid binding when no map feature covers the referent.
 
-At Stage 2 (TOUR PLAN), classify each verification predicate by its
-required camera band before emitting observations. Group predicates
-per target by band and emit one observation per (target, band)
-bundle; the attribute-class table in the tour-plan packet is the
-canonical mapping. An observation whose ``view_intent`` disagrees
-with any of its questions cannot satisfy the disagreeing question
-at the resolved pose.
+At Stage 2 (TOUR PLAN), every stop sees its objects straight down,
+north-up: ask questions a top-down view can answer (the sensor rig
+says which).
 """
 
 

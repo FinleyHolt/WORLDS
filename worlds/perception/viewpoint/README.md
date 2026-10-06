@@ -8,8 +8,8 @@ Open first:
   value objects.
 - `orthographic.py`: the picker: a nadir pose over the target's centroid at
   the requested in-band altitude, yaw 0, for one request (`pick_viewpoint`)
-  or a coverage pool over a batch (`pick_viewpoint_set`). A view request's
-  intent and face never reach it: a top-down view has no facade to choose.
+  or a coverage pool over a batch (`pick_viewpoint_set`). A top-down view has
+  no facade or side to choose, so a request is only its target and altitude.
 - `planner.py`: the collective-coverage tour planner (`plan_collective_tour`):
   the candidate poses that cover every request with the shortest open path
   from the start through them, by CP-SAT (`add_circuit` plus a coverage

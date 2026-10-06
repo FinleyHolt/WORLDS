@@ -75,8 +75,6 @@ _RETRIABLE_LLM_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
-_OBSERVATION_VIEW_INTENTS = {"top_down", "side", "any"}
-_OBSERVATION_VIEW_FACES = {"north", "south", "east", "west", "principal", "any"}
 _QUESTION_ATTRIBUTE_AXES = {
     "colour",
     "class",
@@ -88,15 +86,6 @@ _QUESTION_ATTRIBUTE_AXES = {
     "other",
 }
 _QUESTION_COMPOSITION_RULES = {"AND", "OR", "WEIGHTED_AND"}
-
-_VIEW_SPEC_BANDS = {"top_down", "side", "any"}
-_VIEW_SPEC_FACES = {"north", "south", "east", "west", "principal", "any"}
-_VIEW_SPEC_SENTINEL: dict[str, _Any] = {
-    "band": "any",
-    "face": "any",
-    "view_from_fid": "",
-    "range_hint_m": 0.0,
-}
 
 # LLM-visible mid-mission follow-on operator-intel turn. Built on a live
 # path (the compiler forwards ``delta_intel`` here); ``{delta_intel}`` is
@@ -138,81 +127,6 @@ _DUP_DISPATCH_EXPLANATION_HEAD = (
 # observation-payload cleaning, dispatch/tool-history bookkeeping
 # (feeds all three stages below)
 # ---------------------------------------------------------------------------
-def _normalise_view_spec(
-    raw: _Any,
-    *,
-    kind: str,
-    grounded_fids: set[str],
-    nid: str,
-) -> tuple[dict, list[dict]]:
-    """Coerce a reasoner-authored ``view_spec`` into a clean dict.
-
-    Compositions always carry the all-sentinel shape regardless of
-    what the reasoner authored (compositions never drive pose). Leaves
-    validate the four required fields and coerce malformed pieces to
-    their sentinel values; ``view_from_fid`` is coerced to ``""`` when
-    it does not resolve in ``grounded_fids``.
-
-    Returns ``(view_spec, drops)``. Drops are diagnostic only; they
-    log the coercion but do not drop the leaf.
-    """
-    drops: list[dict] = []
-    if kind == "composition":
-        return dict(_VIEW_SPEC_SENTINEL), drops
-    spec: dict[str, _Any] = dict(_VIEW_SPEC_SENTINEL)
-    if not isinstance(raw, dict):
-        if raw is not None:
-            drops.append({"id": nid, "reason": "view_spec_not_dict", "raw": raw})
-        return spec, drops
-    band_raw = raw.get("band")
-    band = band_raw.strip() if isinstance(band_raw, str) else ""
-    if band in _VIEW_SPEC_BANDS:
-        spec["band"] = band
-    elif band:
-        drops.append({"id": nid, "reason": "view_spec_invalid_band", "band": band_raw})
-    face_raw = raw.get("face")
-    face = face_raw.strip() if isinstance(face_raw, str) else ""
-    if face in _VIEW_SPEC_FACES:
-        spec["face"] = face
-    elif face:
-        drops.append({"id": nid, "reason": "view_spec_invalid_face", "face": face_raw})
-    from_raw = raw.get("view_from_fid")
-    from_fid = from_raw.strip() if isinstance(from_raw, str) else ""
-    if from_fid and from_fid not in grounded_fids:
-        drops.append(
-            {
-                "id": nid,
-                "reason": "view_spec_view_from_fid_not_grounded",
-                "view_from_fid": from_fid,
-            }
-        )
-        from_fid = ""
-    spec["view_from_fid"] = from_fid
-    range_raw = raw.get("range_hint_m")
-    try:
-        range_hint = float(range_raw) if range_raw is not None else 0.0
-    except (TypeError, ValueError):
-        drops.append(
-            {
-                "id": nid,
-                "reason": "view_spec_invalid_range_hint_m",
-                "range_hint_m": range_raw,
-            }
-        )
-        range_hint = 0.0
-    if range_hint < 0.0:
-        drops.append(
-            {
-                "id": nid,
-                "reason": "view_spec_negative_range_hint_m",
-                "range_hint_m": range_hint,
-            }
-        )
-        range_hint = 0.0
-    spec["range_hint_m"] = range_hint
-    return spec, drops
-
-
 def _coerce_array_arg(raw: _Any) -> list:
     """Defensively coerce an LLM-emitted ``observations`` / ``questions``
     array argument back to a Python list.
@@ -436,14 +350,6 @@ def _validate_question_tree(
             node["objects_to_mask"] = mask_clean
             node["attribute_axis"] = axis
             node["expected_sam_classes"] = expected
-            spec, spec_drops = _normalise_view_spec(
-                node.get("view_spec"),
-                kind="leaf",
-                grounded_fids=grounded_fids,
-                nid=nid,
-            )
-            node["view_spec"] = spec
-            drops.extend(spec_drops)
             # Leaves carry sentinels for the composition-only fields;
             # downstream consumers treat None and the sentinel forms
             # equivalently.
@@ -495,14 +401,6 @@ def _validate_question_tree(
             node["objects_to_mask"] = []
             node["attribute_axis"] = None
             node["expected_sam_classes"] = []
-            spec, spec_drops = _normalise_view_spec(
-                node.get("view_spec"),
-                kind="composition",
-                grounded_fids=grounded_fids,
-                nid=nid,
-            )
-            node["view_spec"] = spec
-            drops.extend(spec_drops)
 
     # Pass 5: composition nodes must have at least one child.
     children_of = {nid: [] for nid in nodes_by_id}
@@ -643,25 +541,6 @@ def _clean_observations_payload(
             except (TypeError, ValueError):
                 priority = 0.5
         priority = max(0.0, min(1.0, priority))
-        view_intent_raw = str(entry.get("view_intent") or "any").strip().lower()
-        view_intent = (
-            view_intent_raw if view_intent_raw in _OBSERVATION_VIEW_INTENTS else "any"
-        )
-        view_face_raw = str(entry.get("view_face") or "any").strip().lower()
-        view_face = view_face_raw if view_face_raw in _OBSERVATION_VIEW_FACES else "any"
-        view_from_raw = entry.get("view_from_fid")
-        view_from_fid: str | None = None
-        if isinstance(view_from_raw, str):
-            v = view_from_raw.strip()
-            if v and v.lower() != "null":
-                if v in grounded_fids:
-                    view_from_fid = v
-                else:
-                    # Anchor cue points at an ungrounded fid; drop the
-                    # cue but keep the observation; the examiner can
-                    # still answer the leaves without the directional
-                    # prior.
-                    view_from_fid = None
         intel_target = str(entry.get("intel_target") or "").strip()
         clean.append(
             {
@@ -669,9 +548,6 @@ def _clean_observations_payload(
                 "target_pose": target_pose,
                 "question_ids": question_ids,
                 "priority": priority,
-                "view_intent": view_intent,
-                "view_face": view_face,
-                "view_from_fid": view_from_fid,
                 "intel_target": intel_target,
             }
         )

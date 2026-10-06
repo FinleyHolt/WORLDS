@@ -6,9 +6,9 @@ gimbal. The picker's job collapses to "fly directly over the target's
 centroid at the in-band altitude the runtime already sampled".
 
 Upstream CityNav itself has no view-pose optimisation; the agent moves
-toward predicted goal xy and looks nadir. ``view_intent``,
-``view_face``, ``view_from_fid``, and ``sensor`` are ignored here; the
-orthographic crop has no facade and no oblique angle to optimise.
+toward predicted goal xy and looks nadir. The orthographic crop has no
+facade and no oblique angle to optimise, so a request carries only the
+target and the altitude.
 
 Pure stdlib + Python primitives: the pick is plain arithmetic over the
 target centroid.

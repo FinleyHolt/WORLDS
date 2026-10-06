@@ -11,9 +11,9 @@ Three packets:
     rough plan + the visual concepts SAM should segment.
   - TOOLS: the tool loop + this reasoner's slice of the cross-reasoner
     SAM detections + a recap of the Stage-1 plan.
-  - TOUR PLAN: the resolved/unresolved bindings, the question forest
-    rubric, and the per-observation view-intent grammar, terminating in
-    one ``submit_tour_plan`` structured-output call.
+  - TOUR PLAN: the resolved/unresolved bindings and the question forest
+    and observations rubric, terminating in one ``submit_tour_plan``
+    structured-output call.
 
 The packet builders return plain strings. The reasoner's
 ``Reasoner`` appends them to its message history as a user-role
@@ -1077,13 +1077,13 @@ STAGE2_RECEIPT_SCHEMA: dict = SUBMIT_RESOLUTION_RECEIPT_TOOL["function"]["parame
 # The tour synthesizer (``reasoning.tour_synth``) consumes the
 # observations array. Each observation is one (target, questions) goal
 # with a per-observation priority in [0, 1]. The broken filter keeps the
-# plan or drops it whole; the synthesizer's deterministic resolver picks a drone
-# pose + gimbal target per observation and emits one tour stop per
-# observation. Every stop is visited; the synthesizer orders them by
-# a shortest straight-line path. ``obs.priority`` ranks importance
-# for cross-reasoner dedup, not visit order. The receipt block
-# stays on the same tool so a single structured call covers
-# everything downstream needs.
+# plan or drops it whole; the synthesizer places a nadir view over each
+# grounded leaf's object and covers them with the fewest stops. Every
+# stop is visited; the synthesizer orders them by a shortest
+# straight-line path. ``obs.priority`` ranks importance for
+# cross-reasoner dedup, not visit order. The receipt block stays on the
+# same tool so a single structured call covers everything downstream
+# needs.
 # ---------------------------------------------------------------------------
 
 
@@ -1107,7 +1107,6 @@ _QUESTION_NODE_SCHEMA: dict = {
         "expected_sam_classes",
         "composition_rule",
         "children_weights",
-        "view_spec",
     ],
     "properties": {
         "id": {
@@ -1244,48 +1243,6 @@ _QUESTION_NODE_SCHEMA: dict = {
                 "for leaves."
             ),
         },
-        "view_spec": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": ["band", "face", "view_from_fid", "range_hint_m"],
-            "properties": {
-                "band": {
-                    "type": "string",
-                    "enum": ["top_down", "side", "any"],
-                },
-                "face": {
-                    "type": "string",
-                    "enum": [
-                        "north",
-                        "south",
-                        "east",
-                        "west",
-                        "principal",
-                        "any",
-                    ],
-                },
-                "view_from_fid": {"type": "string"},
-                "range_hint_m": {"type": "number", "minimum": 0.0},
-            },
-            "description": (
-                "Per-leaf pose specification consumed by the tour "
-                "synthesizer. ``band`` picks the camera band the leaf "
-                "needs to be resolved (``top_down`` / ``side`` / "
-                "``any``); ``face`` picks the bearing onto the "
-                "referent (``north`` / ``south`` / ``east`` / "
-                "``west`` / ``principal`` / ``any``); "
-                "``view_from_fid`` names a viewing anchor for "
-                "spatial-relation cues (empty string ``\"\"`` "
-                "sentinel when none); ``range_hint_m`` is a soft "
-                "slant-range preference in metres (``0.0`` sentinel "
-                "when the intel has no range cue). For "
-                "kind=composition the reasoner emits the all-sentinel "
-                "shape "
-                "``{\"band\":\"any\",\"face\":\"any\",\"view_from_fid\":\"\",\"range_hint_m\":0.0}`` "
-                "and downstream consumers treat that as 'no view "
-                "spec'. Compositions never drive pose."
-            ),
-        },
     },
 }
 
@@ -1298,9 +1255,6 @@ _OBSERVATION_SCHEMA: dict = {
         "target_pose",
         "question_ids",
         "priority",
-        "view_intent",
-        "view_face",
-        "view_from_fid",
         "intel_target",
     ],
     # The "exactly one of target_fid / target_pose is non-null"
@@ -1359,41 +1313,6 @@ _OBSERVATION_SCHEMA: dict = {
                 "visited; this does not set visit order."
             ),
         },
-        "view_intent": {
-            "type": "string",
-            "enum": ["top_down", "side", "any"],
-            "description": (
-                "Stop-level summary of the camera band the leaves "
-                "grouped under this observation need. Render as a "
-                "faithful consensus across the leaves' "
-                "``view_spec.band`` values; the synthesizer reads "
-                "each leaf's ``view_spec`` for pose resolution and "
-                "does not consume this field."
-            ),
-        },
-        "view_face": {
-            "type": "string",
-            "enum": ["north", "south", "east", "west", "principal", "any"],
-            "description": (
-                "Stop-level summary of the bearing across the leaves "
-                "grouped here. Render as a faithful consensus across "
-                "the leaves' ``view_spec.face`` values; the "
-                "synthesizer reads each leaf's ``view_spec`` for pose "
-                "resolution and does not consume this field."
-            ),
-        },
-        "view_from_fid": {
-            "type": ["string", "null"],
-            "description": (
-                "Stop-level summary of the viewing-anchor cue across "
-                "the leaves grouped here. Render as a faithful "
-                "consensus across the leaves' "
-                "``view_spec.view_from_fid`` values (or ``null`` when "
-                "no leaf carries one); the synthesizer reads each "
-                "leaf's ``view_spec`` for pose resolution and does "
-                "not consume this field."
-            ),
-        },
         "intel_target": {
             "type": "string",
             "description": (
@@ -1414,10 +1333,11 @@ SUBMIT_TOUR_PLAN_TOOL: dict = {
             "grounded bindings, the forest of operator-clause questions "
             "(each clause a tree of leaves and compositions), and a "
             "flat list of observations whose question_ids point at the "
-            "leaves the examiner should grade at each stop. The "
-            "synthesizer's deterministic resolver picks a drone pose "
-            "and gimbal target per observation; you do not author "
-            "poses. Stage 2 advances the moment this fires."
+            "leaves the examiner should grade at each stop. A "
+            "deterministic planner places a nadir view over each "
+            "leaf's object and covers them with the fewest stops; you "
+            "do not author poses. Stage 2 advances the moment this "
+            "fires."
         ),
         "parameters": {
             "type": "object",
@@ -1464,11 +1384,11 @@ SUBMIT_TOUR_PLAN_TOOL: dict = {
                         "answer. Each observation names ONE target "
                         "(``target_fid`` for a graph feature, "
                         "``target_pose`` for an area without a graph "
-                        "feature), the ids of the leaf questions to "
-                        "grade at this stop, and view preferences. The "
-                        "resolver picks a drone pose and gimbal target "
-                        "per observation; each observation becomes its "
-                        "own tour stop."
+                        "feature) and the ids of the leaf questions to "
+                        "grade about it. The planner places a nadir view "
+                        "over each leaf's object and covers them with the "
+                        "fewest stops, so one stop can serve several "
+                        "observations."
                     ),
                     "items": _OBSERVATION_SCHEMA,
                 },
@@ -1873,12 +1793,11 @@ or ``composition``), and ``text``. Structural rules:
 
 Write the forest as one bullet per node in any traversal order so
 long as every ``parent_id`` resolves to a node that also appears in
-the list. Every node lists ALL eleven labels; sentinel values fill the
+the list. Every node lists ALL ten labels; sentinel values fill the
 slots the kind does not use (``referent_fid=""``,
 ``objects_to_mask=[]``, ``attribute_axis=none``,
 ``expected_sam_classes=[]`` on compositions, ``composition_rule=none``,
-``children_weights={}`` on leaves, and the all-sentinel
-``view_spec`` shape on compositions). Two bullet shapes:
+``children_weights={}`` on leaves). Two bullet shapes:
 
   * question <id>:
       parent_id=<parent_id_or_empty_string>
@@ -1890,7 +1809,6 @@ slots the kind does not use (``referent_fid=""``,
       expected_sam_classes=["<class_from_sam_union>", ...]
       composition_rule=none
       children_weights={}
-      view_spec={"band":"<top_down|side|any>","face":"<north|south|east|west|principal|any>","view_from_fid":"<fid_or_empty_string>","range_hint_m":<float >= 0.0>}
 
   * question <id>:
       parent_id=<parent_id_or_empty_string>
@@ -1902,7 +1820,6 @@ slots the kind does not use (``referent_fid=""``,
       expected_sam_classes=[]
       composition_rule=<AND|OR|WEIGHTED_AND>
       children_weights={"<child_id>": <weight>, ...}   # {} for AND / OR
-      view_spec={"band":"any","face":"any","view_from_fid":"","range_hint_m":0.0}
 
 Authoring rule for ``objects_to_mask`` on leaves: the examiner sees a
 marked view of the candidate's ground in which every segmented object
@@ -1935,95 +1852,18 @@ the children so the reasoner can compose correctly:
     load-bearing piece). Omit ``children_weights`` for ``AND`` /
     ``OR``.
 
-Authoring ``view_spec`` on every leaf. ``view_spec`` is the pose
-specification the tour synthesizer reads to pick a drone pose for
-this leaf. Each leaf carries its own ``view_spec``; the synthesizer
-clusters leaves whose specs are compatible into shared tour stops
-and falls back to a per-leaf stop when no shared pose serves them.
-You do not pick the flight pose itself; the synth's deterministic
-resolver does. You DO pick the pose constraints. Four fields:
-
-  - ``band`` (``top_down`` / ``side`` / ``any``): the camera band
-    the leaf needs. Use the attribute-axis-to-band table below to
-    pick the row that resolves the leaf's fact. ``any`` means
-    "either band works"; it is NOT a fallback for "I did not
-    classify the leaf". If a row above ``any`` fits the leaf,
-    use that row.
-  - ``face`` (``north`` / ``south`` / ``east`` / ``west`` /
-    ``principal`` / ``any``): the bearing onto the referent. Use
-    a cardinal ONLY when the operator explicitly names a face of
-    THIS leaf's referent — a wall, side, entrance, or facade
-    bound to a compass direction ("the east wall", "the north
-    entrance", "the side facing west"). The drone then stands on
-    that cardinal side of the referent and looks back at it.
-    Use ``principal`` to look down an elongated target's long
-    axis. Cardinals used as RELATIONS between two targets ("X
-    south of Y") are NOT face cues; leave ``face`` ``any`` and
-    let the relation come through ``view_from_fid`` and the
-    referent's geometry.
-  - ``view_from_fid`` (resolved feature_id, or empty string ``""``
-    sentinel): set to another graph feature when the operator
-    literally describes the view from there — "view the pharmacy
-    from the gas station", "looking at X from the rooftop opposite",
-    "approach the school from the park". The resolver places the
-    drone on the line from that anchor toward the referent. Leave
-    ``""`` when the operator only anchors a positional relation
-    ("X south of Y" — Y is a relation anchor, not a viewing
-    anchor).
-  - ``range_hint_m`` (non-negative float, ``0.0`` sentinel): set
-    non-zero when the operator's intel constrains stand-off
-    distance. Useful cues: "from across the road" ~ 20 m, "from
-    the courtyard" ~ 5-10 m, "from the rooftop opposite" ~ 30-50 m,
-    "from the far side of the park" ~ 80-150 m. The picker treats
-    this as a soft preference (Gaussian bonus around the hinted
-    range). Leave ``0.0`` when the intel has no range cue; the
-    picker uses its default.
-
-Attribute-axis -> camera band table for ``view_spec.band``.
-Canonical reference: the ``nadir_1008_90`` description in
-``worlds/perception/sensor_spec.py``. Pick the row your leaf fits.
-
-  roof colour / shape / material .................... top_down
-  footprint / outline / corner / overall shape ...... top_down
-  top-down spatial relation (north-of, south-of,
-    between, near, on-the-corner-of) ................ top_down
-  road-surface markings / lane stripes /
-    crosswalk ....................................... top_down
-  vegetation / ground-cover classification .......... top_down
-  storey count / building height .................... side
-  wall / facade colour .............................. side
-  windows / doors / facade signage / brick /
-    plaster ......................................... side
-  vertical extent of non-building features
-    (tree height, pole height) ...................... side
-  tree / planting species ........................... side
-  vehicle colour / class on a road .................. side
-  sign legibility on small signs .................... side
-                                                      (unreliable;
-                                                      treat absence
-                                                      as
-                                                      not-evidence)
-  anchor existence ("is there a road / building
-    here") .......................................... any
-  pure positional pin without an attribute .......... any
-
-Two leaves on the same referent whose bands differ become two
-separate tour stops at distinct poses. Author each leaf with the
-``view_spec.band`` it actually needs; do not collapse leaves
-under ``any`` to save stops — the synthesizer is allowed to
-collapse compatible specs itself.
+Every stop sees its objects from directly above: one nadir, north-up
+frame at the flight altitude (the sensor rig in the system message says
+what that view shows and what it cannot). The planner places that view
+over each leaf's ``referent_fid`` and covers all your leaves with the
+fewest stops; you do not pick poses. Ask what a top-down view can
+answer.
 
 OBSERVATIONS (after QUESTIONS, list one bullet per observation in
 your preferred visit order):
 
-An observation groups leaf questions under a target. Each leaf in
-``question_ids`` already carries its own ``view_spec``, and the
-tour synthesizer reads those leaf specs to pick a drone pose. The
-observation's ``view_intent`` / ``view_face`` / ``view_from_fid``
-fields are a stop-level summary (the consensus across the leaves
-grouped here) and are NOT read by the pose resolver in this
-release. Compose them as a faithful summary of the leaves; the
-leaves drive pose.
+An observation groups leaf questions under a target; the planner
+places a view over each leaf's referent.
 
 For each observation write a bullet of this exact shape (every
 label present, even when its value is ``null`` or empty):
@@ -2033,25 +1873,19 @@ label present, even when its value is ``null`` or empty):
       target_pose=<(x,y)_or_null>
       intel_target=<short label>
       priority=<float in [0,1]>
-      view_intent=<top_down|side|any>          # summary across the listed leaves
-      view_face=<north|south|east|west|principal|any>   # summary across the listed leaves
-      view_from_fid=<fid_or_null>              # summary across the listed leaves
       question_ids=["<leaf_id>", "<leaf_id>", ...]
 
 Every id in ``question_ids`` must reference a leaf you authored
 above. Mix leaves under different roots in one observation
-freely; the synthesizer reads each leaf's ``view_spec`` to decide
-which leaves share a pose and which need their own stop.
+freely; the planner decides which leaves share a stop.
 
 Per-target predicate grouping (do this BEFORE writing bullets):
 
   - For each candidate target, list the leaves whose
     ``referent_fid`` is this target (or whose ``referent_fid`` is
-    an anchor visible alongside this target). The synthesizer
-    clusters leaves with compatible ``view_spec`` values into
-    shared stops; you do not need to pre-split observations by
-    band. One observation per (target, intel) bundle is the
-    expected shape.
+    an anchor visible alongside this target). The planner puts
+    leaves whose objects one view covers into a shared stop; one
+    observation per (target, intel) bundle is the expected shape.
   - ``priority`` is your prior on observation importance. Spread
     importance across observations so the cross-reasoner dedup
     ranks the targets sensibly; do not stamp the same priority on
@@ -2090,11 +1924,9 @@ Observation field semantics:
   - ``priority`` in [0, 1] is your prior on observation importance.
     The synthesizer uses it to rank observations for
     cross-reasoner dedup, not to set visit order.
-  - You may emit 1-40 observations. The synthesizer clusters
-    leaves into stops via ``view_spec``; the resulting stop count
-    can be smaller than the observation count when leaves share a
-    pose, or larger when leaves on one target demand different
-    poses.
+  - You may emit 1-40 observations. The stop count can be smaller
+    than the observation count, since one view covers every object
+    inside it.
 
 Coordinate-frame note. The grid ``centroid`` returned by
 ``get_feature_context`` is in pixel (row, col) coordinates; the
@@ -2256,8 +2088,7 @@ def _render_question_tree_block(
     ``atomic_rollup_by_fid`` maps candidate_fid → leaf question_id →
     list of visit dicts (one per MLLM call that answered this leaf for
     this candidate). Each visit carries the MLLM's free-text
-    ``prose_answer`` along with the ``stop_id`` / ``view_band`` /
-    ``view_face`` the call ran under. ``sweep_by_fid`` maps
+    ``prose_answer`` along with the ``stop_id`` the call ran under. ``sweep_by_fid`` maps
     candidate_fid → list of sweep records, each carrying a
     ``question_id`` (the leaf the sweep evaluated).
     ``scene_scout_by_fid`` is an optional parameter that the per-leaf
@@ -2343,14 +2174,12 @@ def _render_question_tree_block(
                     src = visit.get("source") or "mllm"
                     prose = (visit.get("prose_answer") or "").strip()
                     stop_label = (visit.get("stop_id") or "?").strip() or "?"
-                    band = (visit.get("view_band") or "?").strip() or "?"
-                    face = (visit.get("view_face") or "?").strip() or "?"
                     if not prose:
                         prose = (visit.get("evidence") or "").strip() or "(no prose)"
                     lines.append(
                         f"{indent}      atom [{src}] qid={leaf_id} "
                         f"{q_text!r} ref={ref} axis={axis} "
-                        f"stop={stop_label} view={band}/{face} :: {prose}"
+                        f"stop={stop_label} :: {prose}"
                     )
             sweep_for_fid = (sweep_by_fid or {}).get(fid, [])
             leaf_set = set(leaves_under)
@@ -2406,8 +2235,7 @@ def _render_observation_verdict_block(
     Input shape:
         {
             "observation": Observation-like dict (target_fid, intel_target,
-                view_intent, view_face, view_from_fid, priority,
-                question_ids, resolved_leaves),
+                priority, question_ids, resolved_leaves),
             "verdict": {
                 "predicates_passed": list[str],
                 "predicates_failed": list[str],
@@ -2431,9 +2259,6 @@ def _render_observation_verdict_block(
     target_fid = obs.get("target_fid")
     target_pose = obs.get("target_pose")
     intel = obs.get("intel_target") or ""
-    view_intent = obs.get("view_intent") or "any"
-    view_face = obs.get("view_face") or "any"
-    view_from_fid = obs.get("view_from_fid")
     priority = obs.get("priority")
     question_ids = obs.get("question_ids") or []
     resolved_leaves = obs.get("resolved_leaves") or []
@@ -2447,11 +2272,7 @@ def _render_observation_verdict_block(
 
     lines: list[str] = []
     target_repr = target_fid if target_fid else _format_xy(target_pose)
-    lines.append(f"  target={target_repr} intel={intel!r}")
-    lines.append(
-        f"  view_intent={view_intent} view_face={view_face} "
-        f"view_from_fid={view_from_fid!r} priority={priority}"
-    )
+    lines.append(f"  target={target_repr} intel={intel!r} priority={priority}")
     if resolved_leaves:
         lines.append("  leaves:")
         for leaf in resolved_leaves:
@@ -2467,13 +2288,9 @@ def _render_observation_verdict_block(
                 for c in (leaf.get("expected_sam_classes") or [])
                 if isinstance(c, str) and c.strip()
             ]
-            spec = leaf.get("view_spec") or {}
-            spec_band = str(spec.get("band", "any")) if isinstance(spec, dict) else "any"
-            spec_face = str(spec.get("face", "any")) if isinstance(spec, dict) else "any"
             lines.append(
                 f"    - {lid}: {q_text}  [referent={ref}, axis={axis}, "
-                f"parent={parent}, expected_sam_classes={expected}, "
-                f"view_spec={spec_band}/{spec_face}]"
+                f"parent={parent}, expected_sam_classes={expected}]"
             )
             prose = evidence_map.get(str(lid))
             if isinstance(prose, str) and prose.strip():
@@ -2519,10 +2336,7 @@ def _render_prior_extension_request_block(
 
     Returns the empty string when no extension is in flight so round-0
     packets carry no extension block and keep their vLLM APC cache
-    hits. Each viewpoint dict carries
-    ``target_fid`` / ``view_intent`` / ``view_face`` / ``rationale``;
-    missing fields fall back to ``"any"`` (matching the judge
-    schema defaults) so the reasoner reads a stable shape.
+    hits. Each viewpoint dict carries ``target_fid`` and ``rationale``.
     """
     if not request:
         return ""
@@ -2543,12 +2357,8 @@ def _render_prior_extension_request_block(
         if not isinstance(vp, dict):
             continue
         fid = str(vp.get("target_fid") or "").strip() or "?"
-        intent = str(vp.get("view_intent") or "any").strip() or "any"
-        face = str(vp.get("view_face") or "any").strip() or "any"
         rationale = (vp.get("rationale") or "").strip()
-        lines.append(
-            f"    - target_fid={fid} | view_intent={intent} | view_face={face}"
-        )
+        lines.append(f"    - target_fid={fid}")
         if rationale:
             lines.append(f"      rationale: {rationale}")
     lines.append(

@@ -3,20 +3,19 @@
 Each Stage 2 reasoner emits a tour plan with per-observation priorities
 (``submit_tour_plan``); :func:`is_reasoner_plan_broken` drops any
 reasoner whose observations reach no question-tree leaf with a
-non-empty ``referent_fid``; :func:`synthesize_tour` collapses the
-surviving per-reasoner observations onto unique ``(target_fid,
-target_pose, view_intent, view_face, view_from_fid)`` tuples via
+non-empty ``referent_fid``; :func:`synthesize_tour` covers every
+surviving leaf's object with the fewest views via
 :func:`dedup_and_aggregate_collective` and orders the resulting stops with
 :func:`shortest_hamiltonian_path` under straight-line distance.
 Every stop is visited; there is no prize, no skipping, no budget.
 
-Per-stop pose is picked by ``_pick_observation_pose`` →
-``perception.viewpoint.pick_viewpoint``: a nadir overhead pose at the
-target centroid, with the altitude-driven view square sized from the
-ground datum, reading no voxel grid and no per-object height prior. A
-view request's intent, face and view-from anchor have no consumer there: a
-nadir view has no facade to choose. The picker's diag lands on each
-``TourStop`` as ``pose_picker_diag`` and persists into ``tour.json``.
+Every pose is a nadir, north-up view over a leaf's object
+(``perception.viewpoint``): the drone over the target centroid, with the
+altitude-driven view square sized from the ground datum, reading no voxel
+grid and no per-object height prior. A nadir view has no facade or side to
+choose, so a leaf carries no view request; its grounded ``referent_fid``
+alone places it. The picker's diag lands on each ``TourStop`` as
+``pose_picker_diag`` and persists into ``tour.json``.
 
 The runtime executor (the compliant-parallel sweep) visits each stop's
 pose and captures one nadir orthographic frame there; the stop's
@@ -31,7 +30,7 @@ import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Mapping, Sequence, cast
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 
@@ -53,8 +52,8 @@ _TIE_SLACK_M = 1e-6
 
 @dataclass
 class TourSynthesizerConfig:
-    """Knobs that govern per-observation pose resolution, the gimbal
-    sweep, and the shortest-path walk over the resulting tour stops.
+    """Knobs that govern per-leaf pose resolution, the stop cover, and
+    the shortest-path walk over the resulting tour stops.
     """
 
     fov_m: float = 120.0
@@ -85,10 +84,6 @@ class TourSynthesizerConfig:
     # The picker's view-square safety margin: a target this close to the
     # square's edge does not count as covered.
     viewpoint_collective_ortho_margin_m: float = 5.0
-
-
-ViewIntent = Literal["top_down", "side", "any"]
-ViewFace = Literal["north", "south", "east", "west", "principal", "any"]
 
 
 @dataclass
@@ -134,14 +129,6 @@ class Observation:
     # Reasoner's prior on importance of this observation, in [0, 1].
     # Aggregated across reasoners by the synthesizer.
     priority: float = 0.5
-    # View hints: which face of the target the examiner needs to see,
-    # which anchor the camera should look *from*, etc. Same semantics
-    # as the previous waypoint-level fields but per-target so the
-    # synthesizer's pose resolver can pick a pose that satisfies all
-    # observations on a waypoint.
-    view_intent: Literal["top_down", "side", "any"] = "any"
-    view_face: ViewFace = "any"
-    view_from_fid: str | None = None
     # Operator-facing label ("Building", "Willmore Road", "light blue
     # car"); not load-bearing for verification.
     intel_target: str = ""
@@ -153,9 +140,8 @@ class ReasonerPlan:
 
     The reasoner emits a Question forest (``questions``) and a flat
     ``observations`` list whose entries reference leaf ids on the
-    forest. The deterministic resolver translates each observation
-    into a drone pose and gimbal target; each observation becomes its
-    own ``TourStop``.
+    forest. The planner covers every leaf's object with nadir views;
+    one stop can serve several observations.
     """
 
     h_index: int
@@ -210,11 +196,10 @@ class TourStop:
     contributing_reasoners: list[dict] = field(default_factory=list)
     # Authoritative per-leaf evidence payload the runtime examiner fires
     # against. Each entry carries
-    # ``{leaf_id, h_index, obs_idx, anchor_fid, view_spec,
-    #   question_text, attribute_axis, referent_fid, objects_to_mask,
-    #   priority, intel_target}``. Populated by the leaf-grained
-    # collective synthesizer (and the per-obs fallback when collective
-    # coverage is disabled).
+    # ``{req_key, leaf_id, h_index, obs_idx, referent_fid, question_text,
+    #   attribute_axis, objects_to_mask, priority, intel_target,
+    #   obs_target_fid}``. Populated by the leaf-grained collective
+    # synthesizer (and its per-leaf fallback for a leaf the cover misses).
     leaves: list[dict] = field(default_factory=list)
     # The picker's diag (source / target_xy / altitude, or the collective
     # cover's summary) so a post-mortem can read tour.json and see why
@@ -382,10 +367,8 @@ def _build_viewpoint_request(
     if obs.target_fid is None:
         log.warning(
             "_build_viewpoint_request: obs.target_fid is None "
-            "(view_from=%s view_intent=%s view_face=%s); returning None",
-            obs.view_from_fid,
-            obs.view_intent,
-            obs.view_face,
+            "(target_pose=%s); returning None",
+            obs.target_pose,
         )
         return None
     if ctx.bounds is None or ctx.cell_size_m is None:
@@ -463,10 +446,8 @@ def _pick_observation_pose(
     result = pick_viewpoint(req)
 
     log.info(
-        "viewpoint pose target=%s view_from=%s "
-        "pose=(%.1f, %.1f, %.1f) yaw=%.1f source=%s",
+        "viewpoint pose target=%s pose=(%.1f, %.1f, %.1f) yaw=%.1f source=%s",
         obs.target_fid,
-        obs.view_from_fid,
         result.pose_xy[0],
         result.pose_xy[1],
         result.altitude_m,
@@ -495,13 +476,9 @@ def _resolve_observation_pose(
     picked_pose = _pick_observation_pose(obs, ctx, cfg)
     if picked_pose is None:
         log.warning(
-            "_resolve_observation_pose: no viewpoint request "
-            "for target=%s view_from=%s view_intent=%s view_face=%s "
+            "_resolve_observation_pose: no viewpoint request for target=%s "
             "(see prior _build_viewpoint_request warnings); dropping observation",
             obs.target_fid,
-            obs.view_from_fid,
-            obs.view_intent,
-            obs.view_face,
         )
         return None
     return _snap_to_lattice(
@@ -512,45 +489,20 @@ def _resolve_observation_pose(
     )
 
 
-def _is_pose_authoritative_leaf(node: Mapping[str, Any]) -> bool:
-    """Return True when a leaf's view_spec drives pose.
-
-    A leaf whose ``view_spec`` is the all-sentinel composition shape
-    (band=any, face=any, view_from_fid="", range_hint_m=0.0) has no
-    pose authority on its own and should not contribute a per-leaf
-    stop; the examiner still fires under a sibling leaf's pose when
-    one exists at this anchor.
-    """
-    if node.get("kind") != "leaf":
-        return False
-    spec = node.get("view_spec") or {}
-    if not isinstance(spec, dict):
-        return False
-    band = str(spec.get("band", "any"))
-    face = str(spec.get("face", "any"))
-    from_fid = str(spec.get("view_from_fid", "") or "").strip()
-    try:
-        range_hint = float(spec.get("range_hint_m", 0.0) or 0.0)
-    except (TypeError, ValueError):
-        range_hint = 0.0
-    return not (
-        band == "any" and face == "any" and not from_fid and range_hint == 0.0
-    )
-
-
 def _per_leaf_entries(
     plans: list["ReasonerPlan"],
 ) -> list[dict]:
-    """Walk every alive plan and emit one entry per pose-authoritative leaf.
+    """Walk every alive plan and emit one entry per grounded leaf.
 
-    Each entry carries everything the picker, the examiner, and the
-    runtime need: the leaf's id, owning reasoner + observation
-    indices, ``referent_fid`` (the picker target), ``view_spec``,
-    question text + axis + ``objects_to_mask``, plus the owning
-    observation's priority and intel_target. Returns entries in a
-    stable iteration order (by reasoner index, then observation
-    index, then leaf id) so cross-process planner runs land identical
-    req-key sequences.
+    Every leaf an observation lists whose ``referent_fid`` is non-empty
+    gets an entry, so the cover places a view over its object. Each
+    entry carries everything the picker, the examiner, and the runtime
+    need: the leaf's id, owning reasoner + observation indices,
+    ``referent_fid``, question text + axis + ``objects_to_mask``, plus
+    the owning observation's priority, intel_target and target_fid.
+    Returns entries in a stable iteration order (by reasoner index, then
+    observation index, then leaf id) so cross-process planner runs land
+    identical req-key sequences.
     """
     entries: list[dict] = []
     for plan in plans:
@@ -577,12 +529,9 @@ def _per_leaf_entries(
                 leaf = leaves_by_id.get(qid)
                 if leaf is None:
                     continue
-                if not _is_pose_authoritative_leaf(leaf):
-                    continue
                 referent = (leaf.get("referent_fid") or "").strip()
                 if not referent:
                     continue
-                spec = dict(leaf.get("view_spec") or {})
                 req_key = (
                     f"r{int(plan.h_index)}__obs{obs_idx:03d}__leaf__{qid}"
                 )
@@ -593,7 +542,6 @@ def _per_leaf_entries(
                         "obs_idx": obs_idx,
                         "leaf_id": qid,
                         "referent_fid": referent,
-                        "view_spec": spec,
                         "question_text": str(leaf.get("text") or ""),
                         "attribute_axis": str(leaf.get("attribute_axis") or "other"),
                         "objects_to_mask": [
@@ -603,9 +551,6 @@ def _per_leaf_entries(
                         ],
                         "priority": float(obs.priority),
                         "intel_target": str(obs.intel_target or ""),
-                        "obs_view_intent": str(obs.view_intent or "any"),
-                        "obs_view_face": str(obs.view_face or "any"),
-                        "obs_view_from_fid": obs.view_from_fid,
                         "obs_target_fid": obs.target_fid,
                     }
                 )
@@ -704,11 +649,8 @@ def _leaves_to_synthetic_observations(
     referent for leaves that carry no target_fid and for anchor-only
     observations.
     Each target at the stop becomes one Observation whose
-    ``question_ids`` is the union of the leaves' ids on that target,
-    whose ``view_intent`` / ``view_face`` / ``view_from_fid`` summarise
-    across the leaves' view_specs (consensus when uniform, ``"any"`` /
-    ``None`` when mixed), and whose ``priority`` is the max across the
-    contributing leaves.
+    ``question_ids`` is the union of the leaves' ids on that target and
+    whose ``priority`` is the max across the contributing leaves.
     """
     by_target: dict[str, dict] = {}
     for leaf in leaves_at_stop:
@@ -723,9 +665,6 @@ def _leaves_to_synthetic_observations(
                 "seen_ids": set(),
                 "max_priority": 0.0,
                 "intel_target": "",
-                "bands": set(),
-                "faces": set(),
-                "from_fids": set(),
             }
             by_target[target] = bucket
         leaf_id = str(leaf.get("leaf_id") or "")
@@ -741,34 +680,15 @@ def _leaves_to_synthetic_observations(
         intel = str(leaf.get("intel_target") or "")
         if intel and not bucket["intel_target"]:
             bucket["intel_target"] = intel
-        spec = leaf.get("view_spec") or {}
-        bucket["bands"].add(str(spec.get("band", "any")))
-        bucket["faces"].add(str(spec.get("face", "any")))
-        from_fid = str(spec.get("view_from_fid", "") or "").strip()
-        bucket["from_fids"].add(from_fid if from_fid else "")
 
     out: list[Observation] = []
     for _target, b in by_target.items():
-        bands = b["bands"]
-        view_intent: Literal["top_down", "side", "any"] = (
-            cast(Literal["top_down", "side", "any"], next(iter(bands)))
-            if len(bands) == 1
-            else "any"
-        )
-        faces = b["faces"]
-        face = next(iter(faces)) if len(faces) == 1 else "any"
-        view_face_cast = cast(ViewFace, face)
-        from_fids = {f for f in b["from_fids"] if f}
-        from_fid: str | None = next(iter(from_fids)) if len(from_fids) == 1 else None
         out.append(
             Observation(
                 target_fid=str(b["target_fid"]),
                 target_pose=None,
                 question_ids=list(b["question_ids"]),
                 priority=float(b["max_priority"]),
-                view_intent=view_intent,
-                view_face=view_face_cast,
-                view_from_fid=from_fid,
                 intel_target=str(b["intel_target"]),
             )
         )
@@ -785,15 +705,14 @@ def dedup_and_aggregate_collective(
 ) -> list[TourStop]:
     """Leaf-grained collective-coverage tour planner.
 
-    Stage 1: walk every alive plan's pose-authoritative leaves
-    (composition leaves and view_spec-sentinel leaves are skipped),
-    build one ``ViewpointRequest`` per leaf keyed by
+    Stage 1: walk every alive plan's grounded leaves (each leaf an
+    observation lists, with a non-empty ``referent_fid``) and build one
+    ``ViewpointRequest`` per leaf keyed by
     ``r{i}__obs{j}__leaf__{leaf_id}``.
 
     Stage 2: call ``plan_collective_tour`` to pick the minimum-cost
-    ordered cover. Compatible leaf specs collapse onto one
-    ``CandidatePose``; incompatible specs (different bands or faces
-    on the same anchor) get separate poses.
+    ordered cover: one nadir pose serves every leaf whose object falls
+    inside its view square.
 
     Stage 3: materialise one ``TourStop`` per selected
     ``CandidatePose`` carrying the leaves its coverage set names.
@@ -858,11 +777,8 @@ def dedup_and_aggregate_collective(
                     "source": "tour_plan_leaf",
                 }
             )
-            pixels = (cand.diag.get("per_req_pixels") or {}).get(k, {})
             per_leaf_diag[k] = {
                 "source": cand.diag.get("source"),
-                "coverage_pixels": int(pixels.get("target_pixels", 0)),
-                "view_from_pixels": int(pixels.get("view_from_pixels", 0)),
                 "score": float(cand.score),
                 "covered_by_pose_idx": cand_idx,
             }
@@ -917,8 +833,6 @@ def dedup_and_aggregate_collective(
         key=lambda s: (
             -float(s.observations[0].priority) if s.observations else 0.0,
             str(s.observations[0].target_fid or "") if s.observations else "",
-            s.observations[0].view_intent if s.observations else "",
-            s.observations[0].view_face if s.observations else "",
         )
     )
     return stops
@@ -1191,11 +1105,9 @@ def synthesize_tour(
 ) -> list[TourStop]:
     """Two-stage tour build: dedup then exhaustive shortest path.
 
-    Stage 1 (dedup): :func:`dedup_and_aggregate_collective` collapses the
-    per-reasoner observation flood onto unique
-    ``(target_fid, target_pose, view_intent, view_face, view_from_fid)``
-    tuples. Broken reasoners (no observations or no grounded leaf
-    referent) contribute no stops.
+    Stage 1 (cover): :func:`dedup_and_aggregate_collective` covers every
+    grounded leaf's object with the fewest nadir views. Broken reasoners
+    (no observations or no grounded leaf referent) contribute no stops.
 
     Stage 2 (path): :func:`shortest_hamiltonian_path` orders the
     deduplicated stops by minimising total straight-line distance.
@@ -1243,9 +1155,6 @@ def _observation_to_dict(obs: Observation) -> dict:
         ),
         "question_ids": [str(qid) for qid in obs.question_ids if isinstance(qid, str)],
         "priority": float(obs.priority),
-        "view_intent": obs.view_intent,
-        "view_face": obs.view_face,
-        "view_from_fid": obs.view_from_fid,
         "intel_target": obs.intel_target,
     }
 
