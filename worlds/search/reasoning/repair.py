@@ -19,9 +19,8 @@ required field, malformed JSON) routes through one driver here:
 Two cross-site rules govern the design:
 
 1. **Revoke is a terminal-site concern.** Sites that dispatched a
-   terminal tool the orchestrator demoted (``record_evidence``,
-   ``submit_tour_plan``, ``submit_final_target``) revoke the
-   assistant + tool-result pair
+   terminal tool the orchestrator demoted (``record_evidence``)
+   revoke the assistant + tool-result pair
    before the [Repair] turn so the next ``step_tools`` walks a clean
    history. Sites whose error already lives in a tool-result (graph
    dispatch error, parser error) leave history alone because the error

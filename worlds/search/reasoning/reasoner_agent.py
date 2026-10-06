@@ -40,16 +40,16 @@ from worlds.search.reasoning.repair import (
 _REASONER_SYSTEM_PROMPT = """\
 You are one of several reasoners interpreting a drone search
 instruction. Each reasoner is a different reading of the same
-instruction, run on its own context. Two stages: INTEL, then TOOLS +
-TOUR PLAN (graph lookups followed by a structured tour-plan commit).
+instruction, run on its own context. Three stages: INTERPRET, GROUND
+(graph lookups), then ASK (a structured tour-plan commit).
 The orchestrator advances you from stage to stage: the next packet
 arrives as a user turn, and a reply that misses the format a packet
 asks for gets a [Repair] turn naming what to fix.
 
 Reply in the format the current packet asks for:
 
-  - Stage 1: one structured JSON object matching the requested schema.
-  - Stage 2 (TOOLS): tool calls in waves. Reasoning lives inside
+  - Stage 1 (INTERPRET): one JSON object matching the requested schema.
+  - Stage 2 (GROUND): tool calls in waves. Reasoning lives inside
     <think>. On the visible channel emit a parallel ``tool_calls``
     array — wave 1: every plan-determined search at once; wave 2:
     every context lookup on the returned ids at once — or, when
@@ -57,9 +57,11 @@ Reply in the format the current packet asks for:
     lone call whose arguments were already knowable from your Stage-1
     plan is a wasted round-trip. Prose between tool calls is not
     required.
-  - Stage 2 (TOUR PLAN): one structured-output call against
-    ``submit_tour_plan`` carrying the resolved/unresolved bindings,
-    the question forest, and the observations.
+  - Stage 3 (ASK): one JSON object matching the requested schema,
+    carrying the resolved/unresolved bindings, the question forest,
+    and the observations.
+  - At each stop a STOP DECISION packet is answered with
+    record_evidence or a one-line text reply (carry on).
 
 When reasoning inside <think> ... </think>, keep each thinking step to
 a minimum draft of about 5 words. Reach a decision quickly. Do not
@@ -92,7 +94,7 @@ Feature binding:
     the map feature. A standalone ``runtime``
     node is a valid binding when no map feature covers the referent.
 
-At Stage 2 (TOUR PLAN), every stop sees its objects straight down,
+At Stage 3 (ASK), every stop sees its objects straight down,
 north-up: ask questions a top-down view can answer (the sensor rig
 says which).
 """

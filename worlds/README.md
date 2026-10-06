@@ -150,7 +150,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class); the upserts in `worlds/sws/graph/runtime.py` (merge, insert), over `runtime_match.py` (match by track id, then by footprint IoU within the class or, for a detection with voxels, 3D coverage of any runtime node; never a prior node) and `runtime_edges.py` (the relation update); bake `benchmarks/citynav/bake_osm_tiles.py` |
 | Updates from perception: a stop's detections into the graph | `worlds/search/perception_fold.py::fold_stop` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_ground_and_ask`: Ground, then Ask), one module per stage (`interpret.py`, `ground.py`, `ask.py`); the conversation is `reasoner_agent.py`, on the chat turn it shares with the Examiner (`chat_agent.py`) |
-| The Reasoner's packets (INTEL for Interpret, TOOLS for Ground, TOUR PLAN for Ask; the stop packet) | `worlds/search/reasoning/packets.py` |
+| The Reasoner's packets (one per stage, headed "Stage 1 of 3: INTERPRET", "Stage 2 of 3: GROUND", "Stage 3 of 3: ASK"; the stop packet) | `worlds/search/reasoning/packets.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools/` (its `__init__` lists the modules): `find.py::search_features` / `inspect_feature.py::get_feature_context`; `schemas.py` serves them, `dispatch.py::dispatch_tool` runs a call |
 | Find's filters: name and tag text, class, provenance, size; spatial relation to anchors | `worlds/search/llm/tools/index.py` (text index, IDF ranking), `fuzzy.py` (fallback), `find.py`; `anchors.py` (relation, radius or direction from each anchor) |
 | The eight compass directions every reader reports (a larger row is further north) | `worlds/sws/spatial.py` (`COMPASS_8`, `compass_bearing_deg`) |
@@ -178,11 +178,10 @@ and cropped from the hole-free 0.1 m/px ortho.
 
 ## 3. Glossary: the paper's terms in the code
 
-The code names each step after the paper. Two names are older than the
-paper's and stand because the model reads them: the served packets still
-head Interpret's turn "Stage 1" and Ground's and Ask's "Stage 2", and the
-served schema names are `stage1_plan` and `stage2_tour_plan`. Changing them
-would change what the paper's runs were served.
+The code names each step after the paper, and so do the served packets
+("Stage 1 of 3: INTERPRET", "Stage 2 of 3: GROUND", "Stage 3 of 3: ASK").
+The response-format names, `stage1_plan` and `stage2_tour_plan`, are
+identifiers older than the paper's names.
 
 | Paper term | Code name | File |
 | --- | --- | --- |
@@ -194,10 +193,10 @@ would change what the paper's runs were served.
 | Reasoner | `Reasoner` (one persistent conversation per Reasoner) | `worlds/search/reasoning/reasoner_agent.py` |
 | L, the Reasoners launched | `ensemble.launch_l` / `SEARCH_LAUNCH_L`; `WorldsCompiler.launch_l` | `configs/citynav.yaml`, `worlds/search/reasoning/compiler.py` |
 | M, the first valid plans retained | `ensemble.keep_m` / `SEARCH_KEEP_M`; `race.wait_first_m_under_deadline` | `compiler.py`, `worlds/search/reasoning/race.py` |
-| Interpret | `run_interpret` → `InterpretOutput`; packet `build_intel_packet` (INTEL), schema `INTERPRET_PLAN_SCHEMA`; the race (`_phase_interpret`) under `interpret_deadline_s` | `worlds/search/reasoning/interpret.py`, `packets.py`, `compiler.py` |
+| Interpret | `run_interpret` → `InterpretOutput`; packet `build_intel_packet`, schema `INTERPRET_PLAN_SCHEMA`; the race (`_phase_interpret`) under `interpret_deadline_s` | `worlds/search/reasoning/interpret.py`, `packets.py`, `compiler.py` |
 | the concept union, frozen for the episode | `ConceptUnionBuilder`; `ReasonerUnionConceptProvider` | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py` |
-| Ground | `run_ground`, the tool loop until `done_querying`, capped at `MAX_GROUND_TOOL_TURNS`; packet `build_tools_packet` (TOOLS) | `worlds/search/reasoning/ground.py`, `tool_dispatch.py`, `packets.py` |
-| Ask | `run_ask`, the tour-plan commit (`submit_tour_plan`: bindings, the question forest, observations; its `tour_plan_receipt`), held to `QUESTION_TREE_RULES` and `clean_observations`; packet `build_tour_plan_packet` (TOUR PLAN), schema `SUBMIT_TOUR_PLAN_SCHEMA` | `worlds/search/reasoning/ask.py`, `question_tree.py`, `packets.py`, `receipt_to_plan.py` |
+| Ground | `run_ground`, the tool loop until `done_querying`, capped at `MAX_GROUND_TOOL_TURNS`; packet `build_tools_packet` | `worlds/search/reasoning/ground.py`, `tool_dispatch.py`, `packets.py` |
+| Ask | `run_ask`, the tour-plan commit (one JSON object: bindings, the question forest, observations; its `tour_plan_receipt`), held to `QUESTION_TREE_RULES` and `clean_observations`; packet `build_tour_plan_packet`, schema `SUBMIT_TOUR_PLAN_SCHEMA` | `worlds/search/reasoning/ask.py`, `question_tree.py`, `packets.py`, `receipt_to_plan.py` |
 | the Ground-and-Ask race | `_phase_ground_and_ask` → `_race_ground_and_ask` under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |
 | a valid plan | not `tour_synth.is_reasoner_plan_broken` (`_phase_broken_filter`) | `worlds/search/reasoning/tour_synth.py`, `compiler.py` |
 | tour synthesis: set cover, open path | `plan_collective_tour`; `shortest_hamiltonian_path` | `worlds/perception/viewpoint/planner.py`, `tour_synth.py` |

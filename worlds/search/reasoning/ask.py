@@ -1,9 +1,9 @@
 """Ask: a Reasoner commits its tour plan (§III-C "Question–viewpoint proposal", Algorithm 1 line 3).
 
-Once Ground ends, the Reasoner is handed the TOUR PLAN packet: the anchor
+Once Ground ends, the Reasoner is handed the Ask packet: the anchor
 names its receipt must cover, the feature ids it grounded, and the
-observations rubric. It replies with one structured ``submit_tour_plan``
-(``packets.SUBMIT_TOUR_PLAN_SCHEMA``): its resolved and unresolved bindings,
+observations rubric. It replies with one JSON object against
+``packets.SUBMIT_TOUR_PLAN_SCHEMA``: its resolved and unresolved bindings,
 the question forest (yes/no questions about specific graph objects) and
 the observations that would answer them. :func:`run_ask` validates the
 plan (``question_tree``) against the set Ground grounded; a plan that keeps
@@ -53,7 +53,7 @@ def expected_anchor_names(plan: dict) -> list[str]:
 
     ``target_noun`` first, then every ``anchors[*].name_or_concept``,
     then every ``sam_concepts[*].class`` whose ``role == "anchor"``.
-    De-duplicated and stripped; the TOUR PLAN packet quotes them back to
+    De-duplicated and stripped; the Ask packet quotes them back to
     the reasoner.
 
     SAM-segmented concepts that the operator named for spatial

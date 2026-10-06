@@ -6,16 +6,16 @@ orchestrator appends a stage prompt packet at each stage transition. Each
 packet is one user message that tells the reasoner what's expected of it
 next, with the information it needs to do that work.
 
-Three packets, one per stage of the paper's Interpret, Ground, Ask (the
-prompts themselves still say Stage 1 and Stage 2, the wording the paper's
-runs were served):
-  - INTEL (Interpret): the operator instruction + a tile summary + a
-    request for a rough plan + the visual concepts SAM should segment.
-  - TOOLS (Ground): the tool loop + this reasoner's slice of the
-    cross-reasoner SAM detections + a recap of the Interpret plan.
-  - TOUR PLAN (Ask): the resolved/unresolved bindings and the question
-    forest and observations rubric, terminating in one
-    ``submit_tour_plan`` structured-output call.
+Three packets, one per stage of the paper's Interpret, Ground, Ask, each
+headed with its stage ("Stage 1 of 3: INTERPRET", "Stage 2 of 3: GROUND",
+"Stage 3 of 3: ASK"):
+  - Interpret: the operator instruction + a tile summary + a request for
+    a rough plan + the visual concepts SAM should segment.
+  - Ground: the tool loop over Find and Inspect, until ``done_querying``.
+  - Ask: the resolved/unresolved bindings and the question forest and
+    observations rubric, answered by one JSON object against
+    ``SUBMIT_TOUR_PLAN_SCHEMA`` (the ``stage2_tour_plan`` response
+    format).
 
 At every stop of the sweep, the stop packet
 (:func:`build_stop_decision_packet`) opens the Reasoner's stop round. The
@@ -57,7 +57,7 @@ not happened — emit it through the tool channel."""
 # ---------------------------------------------------------------------------
 
 _INTEL_PREAMBLE = """\
-Stage 1 of 3: INTEL.
+Stage 1 of 3: INTERPRET.
 
 Goal: produce a rough plan of what the operator wants and which visual
 classes the open-vocabulary segmentation model should segment over the
@@ -189,7 +189,7 @@ Reply with a JSON object holding these fields:
     Attributes the rig cannot surface at all (text on signs,
     brand / function / ownership labels, temporal predicates)
     belong in ``discriminators``, not in ``sam_concepts``: the
-    segmenter cannot see them, and your Stage-2 questions carry
+    segmenter cannot see them, and your Stage-3 questions carry
     them to the examiner.
 
     Form of the class string.
@@ -213,7 +213,7 @@ Reply with a JSON object holding these fields:
     "attribute"|"spatial"|"named"}``.
 
     This list is your own record of what separates the target from
-    its siblings: the leaf questions you ask in Stage 2 test these
+    its siblings: the leaf questions you ask in Stage 3 test these
     phrases, so include EVERY phrase that distinguishes the target.
     A phrase missing here is a question you will not think to ask,
     and a same-class sibling that shares the other attributes then
@@ -272,7 +272,7 @@ def build_intel_packet(
 # ---------------------------------------------------------------------------
 
 _TOOLS_PREAMBLE = """\
-Stage 2 of 3: TOOLS.
+Stage 2 of 3: GROUND.
 
 You now have tools to ground or revise your Stage-1 plan against the
 one world-state surface. It is a single set of nodes; each node carries
@@ -512,12 +512,12 @@ def build_tools_packet() -> str:
 # ---------------------------------------------------------------------------
 
 _RECEIPT_PREAMBLE = """\
-Stage 2 tour plan — commit one structured JSON object after thinking.
+Stage 3 of 3: ASK — commit one JSON object matching the requested schema.
 
 You signalled ``done_querying``. Reason inside
 ``<think>...</think>`` (concise drafts, ~5 words per step), then
 after ``</think>`` emit ONE JSON object matching the
-``submit_tour_plan`` schema. xgrammar enforces the schema on the
+requested schema. xgrammar enforces the schema on the
 post-``</think>`` span; the JSON must come AFTER ``</think>`` and
 contain nothing else.
 
@@ -886,7 +886,7 @@ _QUESTION_NODE_SCHEMA: dict = {
             "description": (
                 "Stable identifier this node carries inside its "
                 "reasoner. The orchestrator prefixes every id with "
-                "``r{i}::`` after Stage-2 finalisation so the runtime "
+                "``r{i}::`` after Stage 3 so the runtime "
                 "addresses every node globally. Each id is unique "
                 "inside one reasoner's forest."
             ),
@@ -1333,7 +1333,7 @@ Core decomposition rules:
     intersection; every building of the operator's class near a
     named road), bind ALL of them as ``candidates`` on the target
     role and let the runtime examiner disambiguate at flight time.
-    Narrowing to one candidate at Stage 2 forfeits the runtime
+    Narrowing to one candidate at Stage 3 forfeits the runtime
     tour's diagnostic power: if the wrong fid sits as the binding's
     sole candidate, the tour observes only it, the examiner scores
     only it, and the judge at tour-end has no alternative to
@@ -1384,7 +1384,7 @@ or ``composition``), and ``text``. Structural rules:
     each parent.
   - Choose ids that are short and meaningful inside this reasoner
     (e.g. ``q_attr_root``, ``q_<predicate>_<n>``). The orchestrator
-    prefixes every id with this reasoner's tag after Stage-2
+    prefixes every id with this reasoner's tag after Stage 3
     finalises, so collisions across reasoners are impossible.
 
 Write the forest as one bullet per node in any traversal order so
@@ -2107,7 +2107,7 @@ INTERPRET_PLAN_SCHEMA: dict = {
             "type": "array",
             "description": (
                 "Short phrases the operator used to single this "
-                "target out from same-class siblings. Your Stage-2 "
+                "target out from same-class siblings. Your Stage-3 "
                 "questions test them, so include EVERY "
                 "distinguishing phrase the operator "
                 "uses — appearance attributes, spatial relations "

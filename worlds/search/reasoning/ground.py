@@ -1,6 +1,6 @@
 """Ground: a Reasoner resolves its reading in the graph (§III-C "Map grounding", Algorithm 1 line 2).
 
-After Interpret, each Reasoner is handed the TOOLS packet and resolves its
+After Interpret, each Reasoner is handed the Ground packet and resolves its
 anchors to graph objects and enumerates candidate targets with Find and
 Inspect (``search_features`` / ``get_feature_context``, read-only, over the
 one Structured World State). :func:`run_ground` is that tool loop: it runs
@@ -123,7 +123,7 @@ def run_ground(
     return its record of Find and Inspect.
 
     ``delta_intel`` (a follow-on operator report) is appended, before the
-    TOOLS packet, to the live Reasoner's prior-turn conversation. Raises
+    Ground packet, to the live Reasoner's prior-turn conversation. Raises
     :class:`ReasonerDropped` after :data:`MAX_EMPTY_RESPONSES` empty turns
     in a row or :data:`MAX_GROUND_TRANSIENT` transient errors in a row.
     """
