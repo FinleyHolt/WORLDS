@@ -3,7 +3,8 @@
 Built from a block's co-registered 0.1 m/px RGB PNG + height GeoTIFF
 (``bake_ortho_from_rasters``) and published as a memory-mapped cache beside
 the rasters (``load_ortho_or_rasters``), so every process on a node maps one
-copy.
+copy. The cache records the rasters and code it was built from and is rebuilt
+when either changes.
 
 The ortho is the single hole-free 2D source of truth: interior holes (cells
 enclosed by coverage — photogrammetry gaps under canopy) are filled by
@@ -18,6 +19,10 @@ World frame convention (matches ``perception/observation.py``):
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import functools
+import hashlib
 import json
 import logging
 import os
@@ -54,13 +59,37 @@ def _mmap_dir(rgbd_dir, map_name: str, m_per_px: float) -> Path:
     return Path(rgbd_dir) / "ortho" / f"{map_name}_m{_res_tag(m_per_px)}.mmap"
 
 
+@functools.lru_cache(maxsize=1)
+def _bake_code_sha256() -> str:
+    """sha256 of the code that builds the ortho (this module and the hole
+    fill), so a cache built by other code is rebuilt."""
+    from worlds.perception.ortho import ortho_fill
+
+    digest = hashlib.sha256()
+    for path in (__file__, ortho_fill.__file__):
+        digest.update(Path(path).read_bytes())
+    return digest.hexdigest()
+
+
+def _source_stamp(rgbd_dir, map_name: str) -> dict:
+    """What the published cache must have been built from: each raster's
+    byte size and mtime, and the building code's hash. A raster rewritten in
+    place changes its mtime, so its stale cache is rebuilt."""
+    rasters = {}
+    for name in (f"{map_name}.png", f"{map_name}.tif"):
+        st = (Path(rgbd_dir) / name).stat()
+        rasters[name] = [int(st.st_size), int(st.st_mtime_ns)]
+    return {"rasters": rasters, "code_sha256": _bake_code_sha256()}
+
+
 # The three arrays that carry the pixels. Everything else in the bake dict is
 # a scalar and rides in ``meta.json`` beside them.
 _MMAP_ARRAYS = ("rgb", "height", "alpha")
 
 
-def _read_ortho_mmap(d: Path, m_per_px: float) -> dict | None:
-    """The bake, memory-mapped. ``None`` when the cache is absent or partial.
+def _read_ortho_mmap(d: Path, m_per_px: float, stamp: dict) -> dict | None:
+    """The bake, memory-mapped. ``None`` when the cache is absent, partial,
+    or built from other rasters or code than ``stamp`` names.
 
     ``mmap_mode="r"`` is the point twice over. The arrays never enter this
     process's heap, so N bench workers on one node share ONE page-cache copy
@@ -72,6 +101,8 @@ def _read_ortho_mmap(d: Path, m_per_px: float) -> dict | None:
         return None
     try:
         meta = json.loads(meta_path.read_text())
+        if meta.get("source") != stamp:
+            return None
         bake: dict = {
             k: np.load(d / f"{k}.npy", mmap_mode="r") for k in _MMAP_ARRAYS
         }
@@ -86,8 +117,9 @@ def _read_ortho_mmap(d: Path, m_per_px: float) -> dict | None:
     return bake
 
 
-def _write_ortho_mmap(d: Path, bake: dict) -> None:
-    """Publish ``bake`` so the next process maps it instead of building it.
+def _write_ortho_mmap(d: Path, bake: dict, stamp: dict) -> None:
+    """Publish ``bake``, built from what ``stamp`` names, so the next
+    process maps it instead of building it.
 
     Written to a sibling temp dir and RENAMED. The readers are other bench
     workers starting at the same moment, and a half-written ``rgb.npy`` sitting
@@ -110,10 +142,8 @@ def _write_ortho_mmap(d: Path, bake: dict) -> None:
         tmp.mkdir(parents=True, exist_ok=True)
         for k in _MMAP_ARRAYS:
             np.save(tmp / f"{k}.npy", np.ascontiguousarray(bake[k]))
-        (tmp / "meta.json").write_text(
-            json.dumps({k: float(bake[k])
-                        for k in ("x_min", "y_min", "px_per_m")})
-        )
+        meta = {k: float(bake[k]) for k in ("x_min", "y_min", "px_per_m")}
+        (tmp / "meta.json").write_text(json.dumps({**meta, "source": stamp}))
         if d.exists():
             os.replace(d, old)
         os.replace(tmp, d)
@@ -122,6 +152,28 @@ def _write_ortho_mmap(d: Path, bake: dict) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
     finally:
         shutil.rmtree(old, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def _build_lock(d: Path):
+    """Hold an exclusive lock on ``<d>.lock`` across processes, so of the
+    workers that find no cache at once the first builds and publishes it and
+    the rest wait, then map it. A directory that cannot hold the lock file
+    (read-only, or a filesystem without ``flock``) builds unlocked: each
+    process pays the build, and the atomic publish keeps every reader whole.
+    """
+    fd = None
+    try:
+        d.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(d.with_name(f"{d.name}.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError as exc:
+        log.warning("ortho build lock unavailable beside %s: %s", d, exc)
+    try:
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 # A flight crops one map, so two entries cover it. Entry size scales with the
@@ -191,8 +243,9 @@ def load_ortho_or_rasters(
     m_per_px: float = 0.10,
 ) -> dict | None:
     """Return the canonical filled ortho dict for ``map_name``: the mapped
-    cache beside the rasters if one is published, else built + filled from the
-    0.1 m/px rasters. This is the ONE 2D source-of-truth loader the
+    cache beside the rasters if one was published from these rasters by this
+    code (:func:`_source_stamp`), else built + filled from the 0.1 m/px
+    rasters and published. This is the ONE 2D source-of-truth loader the
     observation crops from. Cached (LRU) so repeated crops of a block are
     cheap.
     """
@@ -202,30 +255,26 @@ def load_ortho_or_rasters(
     cached = _ORTHO_RASTER_CACHE.get(key)
     if cached is not None:
         return cached
-    # Serialize the miss path per process. Two threads that reach here on a
-    # cold cache unlocked both build and both write the SAME PID-keyed tmp dir
-    # in _write_ortho_mmap: one thread's os.replace(tmp, d) pulls the dir out
-    # from under the other's np.save, and a reader's mmap outlives a writer's
-    # rmtree -- a SIGSEGV that killed the station mid-flight. Under the lock the
-    # first builds and publishes; the waiter re-reads the cache and maps it.
+    # The miss path is serialised across threads here (two builds in one
+    # process would share the PID-keyed tmp dir _write_ortho_mmap writes) and,
+    # around a build, across processes (_build_lock). Of the callers that find
+    # no cache, the first builds and publishes it and the rest map it: one
+    # page-cache copy the node shares, and one build, not one per worker.
     with _ORTHO_RASTER_BUILD_LOCK:
         cached = _ORTHO_RASTER_CACHE.get(key)
         if cached is not None:
             return cached
-        # MAP IT IF SOMEONE ALREADY BUILT IT. Building this from rasters is ~20 s
-        # for a ~460 MP city-wide map and every process pays it: measured on a
-        # 48-worker arm, 47 cold builds cost 936 s, more than the 435 warm stops
-        # in the same window put together. The result is a pure function of the
-        # rasters, so the first process to build it publishes it and the rest map
-        # it -- which also collapses N heap copies of a ~3.6 GB map into one
-        # page-cache copy the whole node shares.
         mm = _mmap_dir(rgbd_dir, map_name, m_per_px)
-        bake = _read_ortho_mmap(mm, m_per_px)
+        stamp = _source_stamp(rgbd_dir, map_name)
+        bake = _read_ortho_mmap(mm, m_per_px, stamp)
         if bake is None:
-            bake = bake_ortho_from_rasters(
-                rgbd_dir, map_name, m_per_px=m_per_px, fill=True
-            )
-            _write_ortho_mmap(mm, bake)
+            with _build_lock(mm):
+                bake = _read_ortho_mmap(mm, m_per_px, stamp)
+                if bake is None:
+                    bake = bake_ortho_from_rasters(
+                        rgbd_dir, map_name, m_per_px=m_per_px, fill=True
+                    )
+                    _write_ortho_mmap(mm, bake, stamp)
         if len(_ORTHO_RASTER_CACHE) >= _ORTHO_CACHE_MAX_ENTRIES:
             _ORTHO_RASTER_CACHE.pop(next(iter(_ORTHO_RASTER_CACHE)))
         _ORTHO_RASTER_CACHE[key] = bake
