@@ -8,8 +8,9 @@ runs once and each of its ids gets the result; a call already made earlier
 in the stage is answered from the stage's cache, not run again, and one
 ``[Repair]`` turn quotes it with the answer it already had. A terminal is
 never coalesced: each runs, in order, on the caller's thread. A tool that
-raises answers with the error. What Find returned and what Inspect read is
-the grounded set Ask is shown and holds a tour plan to.
+raises answers with the error. Every id Find returned, the id Inspect read
+and every id its answer surfaced is the grounded set Ask is shown and holds
+a tour plan to.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import uuid
 import pytest
 
 from worlds.search.llm.tools import ToolContext
+from worlds.search.reasoning.question_tree import clean_observations, validate_question_tree
 from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 
@@ -109,6 +111,44 @@ def test_an_inspect_of_an_id_nothing_returned_still_grounds_it(ctx):
     dispatch_tool_calls(_Agent(), [_call("c2", "search_features", query="no such word anywhere")], ctx,
                         grounded=grounded)
     assert sorted(grounded) == [elm]
+
+
+def test_every_id_an_inspect_answer_surfaces_is_grounded_and_ask_takes_it(ctx):
+    """An Inspect answer surfaces ids beyond the one it read: the neighbours
+    within a radius, those ``related_to`` names, those across a long axis,
+    those placed in a frame and the object the frame faces. Each is grounded,
+    so an Ask observation over one stands."""
+    oak, elm, ash = _named(ctx, "Oak House"), _named(ctx, "Elm House"), _named(ctx, "Ash Shed")
+
+    def inspect(**args) -> tuple[dict, set[str]]:
+        grounded, agent = set(), _Agent()
+        dispatch_tool_calls(agent, [_call("c1", "get_feature_context", **args)], ctx, grounded=grounded)
+        return json.loads(agent.results()[0][2]), grounded
+
+    answer, grounded = inspect(feature_id=oak, within_m=40, related_to=["Ash Shed"])
+    assert {n["neighbor"] for n in answer["proximity"]} == {elm, "roads_0"}
+    assert answer["related"]["Ash Shed"]["neighbor"] == ash
+    assert grounded == {oak, elm, ash, "roads_0"}
+
+    answer, grounded = inspect(feature_id="roads_0", include_across_neighbors=True)
+    across = {n["neighbor"] for side in answer["across_neighbors"].values() for n in side}
+    assert across == {oak, elm, ash} and grounded == {"roads_0", *across}
+
+    answer, grounded = inspect(feature_id=elm, include_relations=["contains"], frame_facing="Ash Shed")
+    assert answer["frame_meta"]["facing_ref"] == ash
+    assert grounded == {elm, ash, *(n["neighbor"] for n in answer["frame_neighbors"])}
+
+    # Ask holds its plan to the grounded set: a leaf and an observation over
+    # an object only Inspect surfaced stand.
+    _, grounded = inspect(feature_id=oak, within_m=40)
+    leaves, drops, remap = validate_question_tree(
+        [{"id": "q1", "kind": "leaf", "text": "a car beside it?", "referent_fid": elm}],
+        grounded_fids=grounded, rid_tag="r0")
+    assert drops == []
+    observations, drops = clean_observations(
+        [{"target_fid": elm, "question_ids": ["q1"]}], grounded_fids=grounded,
+        valid_leaf_ids={n["id"] for n in leaves}, id_remap=remap, rid_tag="r0")
+    assert ([o["target_fid"] for o in observations], drops) == ([elm], [])
 
 
 def test_every_id_a_find_returns_is_grounded(ctx):

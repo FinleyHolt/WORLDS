@@ -16,8 +16,8 @@ run through :func:`dispatch_tool_calls`:
      so which call finished first changes no byte; the terminals serially
      on the caller's thread (their callbacks mutate the caller's state);
   3. deliver each result in the order the model made the calls, adding
-     what Find returned and Inspect read to the stage's grounded set
-     (:func:`grounded_by`).
+     every id Find returned, the id Inspect read and every id its answer
+     surfaced to the stage's grounded set (:func:`grounded_by`).
 """
 
 from __future__ import annotations
@@ -39,10 +39,12 @@ from worlds.search.reasoning.repair_turns import (
 
 
 def grounded_by(name: str, args: dict, result: object) -> list[str]:
-    """The feature ids one call grounds: every id a Find returned, and the
-    id an Inspect read (none when it answered with an error); any other
-    tool grounds nothing. ``result`` is the call's answer, the JSON string
-    a graph tool returns or the raw value an ``extra_dispatch`` callable
+    """The feature ids one call grounds: every id a Find returned; the id an
+    Inspect read and every id its answer surfaced, each ``neighbor`` (its
+    relations, proximity, related, across and frame rows) and the object its
+    frame faces (none when it answered with an error); any other tool
+    grounds nothing. ``result`` is the call's answer, the JSON string a
+    graph tool returns or the raw value an ``extra_dispatch`` callable
     returns."""
     if isinstance(result, str):
         try:
@@ -53,9 +55,30 @@ def grounded_by(name: str, args: dict, result: object) -> list[str]:
         return [str(r["id"]) for r in result if isinstance(r, dict) and r.get("id")]
     if name == "get_feature_context":
         fid = args.get("feature_id")
-        if fid and not (isinstance(result, dict) and "error" in result):
-            return [str(fid)]
+        if not fid or (isinstance(result, dict) and "error" in result):
+            return []
+        surfaced = [str(fid)]
+        _collect_neighbours(result, surfaced)
+        frame = result.get("frame_meta") if isinstance(result, dict) else None
+        if isinstance(frame, dict) and frame.get("facing_ref") and not str(
+            frame.get("frame_basis") or ""
+        ).startswith("cardinal:"):
+            surfaced.append(str(frame["facing_ref"]))
+        return surfaced
     return []
+
+
+def _collect_neighbours(answer: object, out: list[str]) -> None:
+    """Every ``neighbor`` id anywhere in an Inspect answer, in order."""
+    if isinstance(answer, dict):
+        for key, value in answer.items():
+            if key == "neighbor" and isinstance(value, str) and value:
+                out.append(value)
+            else:
+                _collect_neighbours(value, out)
+    elif isinstance(answer, list):
+        for item in answer:
+            _collect_neighbours(item, out)
 
 
 def call_key(name: str, args: dict) -> str:
