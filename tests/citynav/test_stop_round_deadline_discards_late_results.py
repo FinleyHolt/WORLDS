@@ -3,9 +3,10 @@
 A Reasoner round still in flight at the deadline can land later, while the
 stops are being finalized. The finalize reads the stops and replies that had
 landed at the deadline, the round in flight then is discarded when it lands,
-and the sweep counts it. Here the round for the second stop is held past the deadline and
-released from inside the first stop's finalize, so it lands while the
-finalize is still reading. Vacuity floor: both stops are finalized.
+and the sweep counts it. Here the round for the second stop is held past
+the deadline and released from inside the first stop's finalize, which
+waits for it to land and its thread to end before it returns. Vacuity
+floor: both stops are finalized.
 
 A thread still in flight at the deadline outlives its round, and the next
 pass runs a round of its own; the straggler can reach only its own, closed
@@ -15,7 +16,6 @@ round, so it lands nothing in the next one and takes none of its stops.
 from __future__ import annotations
 
 import threading
-import time
 import types
 
 from worlds.search.feature_tour import TourViewpoint
@@ -26,25 +26,30 @@ def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch,
         def __init__(self) -> None:
             super().__init__(alive={0})
             self.release = threading.Event()
+            self.straggler: threading.Thread | None = None
             self.finalized: list[tuple[str, dict]] = []
 
         def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record, cancel_event):
             if prep_record.stop_id == "stop_001":
+                self.straggler = threading.current_thread()
                 self.release.wait(5.0)
             return f"reply@{prep_record.stop_id}", None
 
         def advance_at_stop_finalize(self, *, prep_record, replies_by_rid, **_kw) -> None:
             self.finalized.append((prep_record.stop_id, dict(replies_by_rid)))
             if prep_record.stop_id == "stop_000":
+                # The straggler lands its result, and its thread ends, while
+                # the finalize is still reading.
                 self.release.set()
-                time.sleep(0.3)
+                self.straggler.join(5.0)
+                assert not self.straggler.is_alive()
 
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     loop = Loop()
     _phase_s, late = sweep(loop, [
         TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
         TourViewpoint(fid="stop_001", xy=(40.0, 50.0), altitude_m=90.0, heading_deg=0.0),
-    ], stop_round_deadline_s=0.2, grid_shape=(10, 10))
+    ], stop_round_deadline_s=1.0, grid_shape=(10, 10))
     assert loop.finalized == [("stop_000", {0: "reply@stop_000"}), ("stop_001", {})]
     assert late == 1
 
@@ -68,6 +73,7 @@ def test_a_straggler_from_one_round_takes_nothing_from_the_next(monkeypatch, swe
                 "buildings_2": types.SimpleNamespace(centroid=(30.0, 40.0)),
             })
             self.release = threading.Event()
+            self.straggler: threading.Thread | None = None
             self.straggler_back = threading.Event()
             self.lock = threading.Lock()
             self.events: list[threading.Event] = []
@@ -98,10 +104,14 @@ def test_a_straggler_from_one_round_takes_nothing_from_the_next(monkeypatch, swe
             with self.lock:
                 self.rounds.append((prep_record.stop_id, n))
             if prep_record.stop_id == "stop_000":
+                self.straggler = threading.current_thread()
                 self.release.wait(5.0)  # deaf to its cancel: held past the deadline
                 self.straggler_back.set()
             elif prep_record.stop_id == "stop_002":
-                time.sleep(0.3)  # the second round is still open behind its last stop
+                # The second round stays open behind its last stop until the
+                # straggler has landed and its thread ended.
+                self.straggler.join(5.0)
+                assert not self.straggler.is_alive()
             return f"reply@{prep_record.stop_id}", None
 
         def advance_at_stop_finalize(self, *, prep_record, replies_by_rid, **_kw) -> None:

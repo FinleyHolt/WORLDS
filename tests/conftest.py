@@ -180,6 +180,33 @@ def bare_search_loop():
     return make
 
 
+@pytest.fixture
+def finish_in_order():
+    """``finish_in_order(order)`` returns ``finish_in(i)``, for a race's
+    workers to call first thing: worker ``i`` returns from it once the worker
+    before it in ``order`` has ended, its thread joined. The race then stamps
+    their finishes in ``order`` whatever the scheduler does, with no sleep
+    spacing them apart."""
+
+    def make(order: list[int]):
+        threads: dict[int, threading.Thread] = {}
+        started = {i: threading.Event() for i in order}
+
+        def finish_in(i: int) -> None:
+            threads[i] = threading.current_thread()
+            started[i].set()
+            k = order.index(i)
+            if k:
+                before = order[k - 1]
+                assert started[before].wait(5.0)
+                threads[before].join(5.0)
+                assert not threads[before].is_alive()
+
+        return finish_in
+
+    return make
+
+
 _ABSENT = object()
 
 

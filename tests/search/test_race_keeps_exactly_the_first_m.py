@@ -4,25 +4,27 @@ Workers that finish together reach the orchestrator in one ``wait`` batch;
 counting the quorum per batch kept every valid finisher in it, so the
 control (launch 5, keep 3) could retain 4 or 5. The batch is forced here by
 waiting for every worker before the race looks, and the workers finish in
-reverse launch order, so the three kept are the last three launched.
+reverse launch order (each waits for the one before it to end), so the three
+kept are the last three launched.
 """
 
 from __future__ import annotations
 
 import concurrent.futures as cf
-import time
 
 import worlds.search.reasoning.race as race
 
 
-def test_a_batch_past_the_quorum_keeps_only_the_first_m(monkeypatch):
+def test_a_batch_past_the_quorum_keeps_only_the_first_m(monkeypatch, finish_in_order):
     monkeypatch.setattr(
         race, "wait",
         lambda fs, timeout, return_when: cf.wait(fs, timeout=timeout, return_when=cf.ALL_COMPLETED),
     )
 
+    finish_in = finish_in_order([4, 3, 2, 1, 0])
+
     def run_one(i, cancel_event):
-        time.sleep(0.05 * (4 - i))
+        finish_in(i)
         return {"idx": i, "valid": True}
 
     results, summary = race.wait_first_m_under_deadline(

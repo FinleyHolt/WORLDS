@@ -7,7 +7,8 @@ keep-first-M race, or past its stage deadline) is aborted on the wire and
 its result is never used, and a call that times out never reports usage:
 both are counted on the row, by number, so the cost table admits the
 requests it could not price. The endpoint below is a local socket that
-sleeps before answering. Vacuity floor: the slow endpoint was reached.
+holds every request until the test is over, so only a cancel or a timeout
+ends a call. Vacuity floor: the slow endpoint was reached.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -38,17 +40,20 @@ def _call(**kwargs):
 
 @pytest.fixture
 def slow_endpoint():
-    """A local chat endpoint that answers after ``delay_s``; yields its URL
-    and the list of requests it received."""
+    """A local chat endpoint that holds every request until the test is
+    over; yields its URL, the arrival time of each request it received, and
+    the events set once a request has been recorded and once one has been
+    answered."""
     received: list[float] = []
+    arrived, answered, release = threading.Event(), threading.Event(), threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
-        delay_s = 3.0
-
         def do_POST(self):  # http.server's name
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
             received.append(time.monotonic())
-            time.sleep(self.delay_s)
+            arrived.set()
+            release.wait(30.0)
+            answered.set()
             body = json.dumps(RESPONSE).encode()
             try:
                 self.send_response(200)
@@ -65,7 +70,9 @@ def slow_endpoint():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": POLL_INTERVAL_S},
                      daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}/v1", received
+    yield SimpleNamespace(url=f"http://127.0.0.1:{server.server_address[1]}/v1",
+                          received=received, arrived=arrived, answered=answered)
+    release.set()
     server.shutdown()
     server.server_close()
 
@@ -91,23 +98,24 @@ def test_a_call_in_flight_across_an_episode_boundary_books_to_its_own(monkeypatc
 
 
 def test_a_cancelled_call_is_aborted_unused_and_counted(monkeypatch, tmp_path, slow_endpoint):
-    url, received = slow_endpoint
+    """Cancelled once the serve holds the request: the call is aborted while
+    the serve still has not answered, so its result never comes back."""
+    serve = slow_endpoint
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     cancel = threading.Event()
-    threading.Timer(0.3, cancel.set).start()
-    t0 = time.monotonic()
+    threading.Thread(target=lambda: serve.arrived.wait(30.0) and cancel.set(), daemon=True).start()
     with pytest.raises(llm_http.CallCancelled):
-        _call(base_url=url, max_retries=0, cancel_event=cancel)
-    assert time.monotonic() - t0 < 2.0 and len(received) == 1
+        _call(base_url=serve.url, max_retries=0, cancel_event=cancel)
+    assert not serve.answered.is_set() and len(serve.received) == 1
     usage = llm_http.episode_usage(str(tmp_path), clear=True)
     assert (usage["requests"], usage["prompt_tokens"], usage["cancelled"]) == (0, 0, 1)
 
 
 def test_every_timed_out_attempt_is_counted(monkeypatch, tmp_path, slow_endpoint):
-    url, received = slow_endpoint
+    serve = slow_endpoint
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     with pytest.raises(httpx.TimeoutException):
-        _call(base_url=url, timeout=0.3, max_retries=1, backoff_s=0.0)
-    assert len(received) == 2
+        _call(base_url=serve.url, timeout=0.3, max_retries=1, backoff_s=0.0)
+    assert len(serve.received) == 2 and not serve.answered.is_set()
     usage = llm_http.episode_usage(str(tmp_path), clear=True)
     assert (usage["requests"], usage["timed_out"]) == (0, 2)

@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 import math
 import random
+import sys
 import time
 
 from worlds.search.reasoning.tour_synth import TourStop, shortest_hamiltonian_path
@@ -73,11 +74,33 @@ def test_lattice_ties_break_like_the_permutation_oracle():
         _check(rng.randint(2, 7), lattice)
 
 
-def test_eleven_and_sixteen_stops_order_in_well_under_a_second_each():
+def _calls_and_cpu_s(fn) -> tuple[int, float]:
+    """How many Python and C calls ``fn`` makes, and the CPU it spends:
+    the work it does, read the same whatever else the machine is running."""
+    calls = [0]
+
+    def count(_frame, event, _arg):
+        if event in ("call", "c_call"):
+            calls[0] += 1
+
+    t0 = time.process_time()
+    sys.setprofile(count)
+    try:
+        fn()
+    finally:
+        sys.setprofile(None)
+    return calls[0], time.process_time() - t0
+
+
+def test_eleven_and_sixteen_stops_order_in_bounded_work():
+    """The exact order is a table fill over subsets plus one walk down it,
+    not a search over orders: a few hundred calls per stop count, whatever
+    the instance (a permutation scan of 11 stops makes forty million), and
+    well under the CPU seconds a flight could spare."""
     rng = random.Random(2)
-    for n in (11, 16):
+    for n, max_calls in ((11, 2_000), (16, 4_000)):
         stops = _stops([(rng.uniform(-400, 400), rng.uniform(-400, 400)) for _ in range(n)])
-        t0 = time.monotonic()
-        got = shortest_hamiltonian_path(stops, start_xy=(0.0, 0.0))
-        assert time.monotonic() - t0 < 2.0
+        got: list = []
+        calls, cpu_s = _calls_and_cpu_s(lambda: got.extend(shortest_hamiltonian_path(stops, start_xy=(0.0, 0.0))))
+        assert calls < max_calls and cpu_s < 5.0, (n, calls, cpu_s)
         assert sorted(s.stop_id for s in got) == sorted(s.stop_id for s in stops)

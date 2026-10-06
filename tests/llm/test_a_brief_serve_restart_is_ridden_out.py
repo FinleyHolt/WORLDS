@@ -94,14 +94,33 @@ def test_a_timed_out_attempt_is_retried_at_most_twice(monkeypatch, delays):
     assert len(attempts) == 3 and delays == [1.0, 2.0]
 
 
+class _BackoffWatched(threading.Event):
+    """A cancel event that tells when a call backs off on it: the transport's
+    own cancel watch polls it briefly, a backoff waits on it for its whole
+    delay."""
+
+    def __init__(self, backoff_s: float) -> None:
+        super().__init__()
+        self.backoff_s = backoff_s
+        self.backing_off = threading.Event()
+
+    def wait(self, timeout=None):
+        if timeout is not None and timeout >= self.backoff_s:
+            self.backing_off.set()
+        return super().wait(timeout)
+
+
 def test_the_backoff_wakes_when_the_call_is_cancelled(monkeypatch):
-    _serve(monkeypatch, [httpx.ConnectError("Connection refused")] * 20)
-    cancel = threading.Event()
-    threading.Timer(0.3, cancel.set).start()
+    """Cancelled while it sits out a minute of backoff after the serve
+    refused it, the call wakes at once, before a second attempt."""
+    attempts = _serve(monkeypatch, [httpx.ConnectError("Connection refused")] * 20)
+    cancel = _BackoffWatched(60.0)
+    threading.Thread(target=lambda: (cancel.backing_off.wait(30.0), cancel.set()), daemon=True).start()
     t0 = time.monotonic()
     with pytest.raises(llm_http.CallCancelled):
-        _call(cancel_event=cancel)
-    assert time.monotonic() - t0 < 1.0
+        _call(cancel_event=cancel, backoff_s=60.0)
+    assert time.monotonic() - t0 < 30.0
+    assert cancel.backing_off.is_set() and len(attempts) == 1
 
 
 def _usage(monkeypatch, tmp_path) -> str:

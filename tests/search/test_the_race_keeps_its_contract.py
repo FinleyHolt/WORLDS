@@ -8,7 +8,9 @@ with the reason the race ended, the harvested and cancelled indices
 partition the launch, an invalid result never counts toward the quorum, and
 the valid durations are milliseconds from the race's start. Workers here are
 real threads; one that blocks waits on its own cancel event, so a race that
-never set it would hold the test for its full five seconds.
+never set it would hold the test for its full five seconds. Where the order
+workers finish in matters, each waits for the one before it to end, not on
+a sleep.
 """
 
 from __future__ import annotations
@@ -22,6 +24,9 @@ import worlds.search.reasoning.race as race
 
 #: How long a blocking worker waits on its cancel event before giving up.
 BLOCK_S = 5.0
+#: A deadline a worker that returns at once beats on a loaded machine, and
+#: one a blocked worker never does.
+DEADLINE_S = 0.5
 
 
 def _callbacks(seen_cancel: dict):
@@ -32,8 +37,10 @@ def _callbacks(seen_cancel: dict):
     )
 
 
-def _worker(plan: dict, events: dict):
-    """``plan[i]``: ("ok", sleep_s) | ("invalid", sleep_s) | ("block",) | ("raise",)."""
+def _worker(plan: dict, events: dict, finish_in=None):
+    """``plan[i]``: ("ok", sleep_s) | ("invalid", sleep_s) | ("block",) | ("raise",).
+    With ``finish_in`` (the ``finish_in_order`` fixture's), the finishers end
+    in its order before they sleep."""
 
     def run_one(i, cancel_event):
         events[i] = cancel_event
@@ -43,6 +50,8 @@ def _worker(plan: dict, events: dict):
             return {"idx": i, "valid": True, "late": True}
         if kind == "raise":
             raise KeyError(i)
+        if finish_in is not None:
+            finish_in(i)
         time.sleep(arg[0])
         return {"idx": i, "valid": kind == "ok"}
 
@@ -87,9 +96,9 @@ def test_wait_all_cancels_a_straggler_at_the_deadline():
     t0 = time.monotonic()
     results, summary = race.wait_all_under_deadline(
         label="t", items=[0, 1], run_one=_worker({0: ("ok", 0.0), 1: ("block",)}, events),
-        deadline_s=0.2, **_callbacks(cancelled),
+        deadline_s=DEADLINE_S, **_callbacks(cancelled),
     )
-    assert time.monotonic() - t0 < 0.9  # the deadline, not the straggler, ended it
+    assert time.monotonic() - t0 < BLOCK_S  # the deadline, not the straggler, ended it
     assert events[1].is_set() and not events[0].is_set()
     assert summary["reason"] == "deadline_reached"
     assert (summary["harvested_indices"], summary["cancelled_indices"]) == ([0], [1])
@@ -98,11 +107,12 @@ def test_wait_all_cancels_a_straggler_at_the_deadline():
 
 
 @pytest.mark.parametrize("keep_m, kept", [(0, 1), (1, 1), (2, 2), (9, 3)])
-def test_keep_m_is_clamped_to_one_and_the_launch(keep_m, kept):
+def test_keep_m_is_clamped_to_one_and_the_launch(keep_m, kept, finish_in_order):
     events: dict = {}
     results, summary = race.wait_first_m_under_deadline(
         label="t", items=[0, 1, 2],
-        run_one=_worker({0: ("ok", 0.0), 1: ("ok", 0.15), 2: ("ok", 0.3)}, events),
+        run_one=_worker({0: ("ok", 0.0), 1: ("ok", 0.0), 2: ("ok", 0.0)}, events,
+                        finish_in_order([0, 1, 2])),
         deadline_s=30.0, keep_m=keep_m, **_callbacks({}),
     )
     assert summary["keep_m"] == kept
@@ -121,12 +131,13 @@ def test_a_single_launch_is_raced_not_skipped():
     assert (summary["n_launch"], summary["keep_m"], summary["reason"]) == (1, 1, "first_m")
 
 
-def test_an_invalid_finisher_never_counts_toward_the_quorum():
+def test_an_invalid_finisher_never_counts_toward_the_quorum(finish_in_order):
     events: dict = {}
     cancelled: dict = {}
     results, summary = race.wait_first_m_under_deadline(
         label="t", items=[0, 1, 2],
-        run_one=_worker({0: ("invalid", 0.0), 1: ("ok", 0.15), 2: ("block",)}, events),
+        run_one=_worker({0: ("invalid", 0.0), 1: ("ok", 0.15), 2: ("block",)}, events,
+                        finish_in_order([0, 1])),
         deadline_s=30.0, keep_m=1, **_callbacks(cancelled),
     )
     assert results[0] == {"idx": 0, "valid": False}  # kept as returned, not culled
@@ -144,9 +155,9 @@ def test_first_m_cancels_its_stragglers_at_the_deadline_with_that_reason():
     results, summary = race.wait_first_m_under_deadline(
         label="t", items=[0, 1, 2],
         run_one=_worker({0: ("ok", 0.0), 1: ("block",), 2: ("block",)}, events),
-        deadline_s=0.2, keep_m=2, **_callbacks(cancelled),
+        deadline_s=DEADLINE_S, keep_m=2, **_callbacks(cancelled),
     )
-    assert time.monotonic() - t0 < 0.9
+    assert time.monotonic() - t0 < BLOCK_S
     assert summary["reason"] == "deadline_reached"
     assert (summary["harvested_indices"], summary["cancelled_indices"]) == ([0], [1, 2])
     assert all(events[i].is_set() for i in (1, 2))
