@@ -237,7 +237,8 @@ def _examiner_job(
 ) -> dict | None:
     """One observation's Examiner call, ready to run: its resolved
     questions, memory key and bundle (anchor context, cached verdicts,
-    marked views), or ``None`` when it asks no question the forests hold."""
+    marked views), or ``None`` when it asks no question the forests hold
+    and is not a Judge's look (``judge_asked``)."""
     from worlds.search.reasoning.examiner_agent import ExaminerBundle
 
     if not isinstance(obs, dict):
@@ -260,6 +261,14 @@ def _examiner_job(
         )
         if q
     ))
+    if not questions and "judge_asked" in obs:
+        # A stop the Judge appended over an object no Reasoner asked
+        # about (``feature_tour.apply_judge_extension``): its predicates
+        # are the Judge's reason for the look and the operator's words.
+        questions = list(dict.fromkeys(
+            q for q in (str(obs.get("judge_asked") or "").strip(), operator_intel.strip()) if q
+        ))
+        question_ids = [q for q in obs.get("question_ids") or [] if isinstance(q, str)]
     if not questions:
         return None
     key = _memory_key(target_fid, target_pose)

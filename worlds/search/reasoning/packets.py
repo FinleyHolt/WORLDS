@@ -1797,7 +1797,11 @@ def _render_observation_verdict_block(
 
     lines: list[str] = []
     target_repr = target_fid if target_fid else _format_xy(target_pose)
-    lines.append(f"  target={target_repr} intel={intel!r} priority={priority}")
+    judges = "judge_asked" in obs
+    if judges:
+        lines.append(f"  target={target_repr} (the Judge asked for this look)")
+    else:
+        lines.append(f"  target={target_repr} intel={intel!r} priority={priority}")
     if resolved_leaves:
         lines.append("  leaves:")
         for leaf in resolved_leaves:
@@ -1817,7 +1821,7 @@ def _render_observation_verdict_block(
                 f"    - {lid}: {q_text}  [referent={ref}, axis={axis}, "
                 f"parent={parent}, expected_sam_classes={expected}]"
             )
-    elif question_ids:
+    elif question_ids and not judges:
         lines.append(f"  question_ids: {list(question_ids)!r}")
     if not with_verdict:
         return "\n".join(lines)

@@ -64,7 +64,10 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
             "rationale": {
                 "type": "string",
                 "description": (
-                    "1 sentence on what this viewpoint would resolve."
+                    "1 sentence on what this viewpoint would resolve. "
+                    "Over an object no Reasoner asked about, the "
+                    "Examiner grades this sentence and the instruction "
+                    "at the appended stop."
                 ),
             },
         },

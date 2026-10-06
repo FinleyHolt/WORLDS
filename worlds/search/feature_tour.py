@@ -165,10 +165,13 @@ def apply_judge_extension(
     inherits the held pose at flight time.
 
     An appended stop is examined like any other: it carries every question
-    the tour asked about its object (one observation naming the object when
-    the tour asked none) and the next ``stop_<NNN>`` id, so the
+    the tour asked about its object and the next ``stop_<NNN>`` id, so the
     per-Reasoner idempotency guard never takes a second pass over an
-    object for the first.
+    object for the first. Over an object the tour asked nothing about, the
+    stop carries one observation of the Judge's: its question id
+    ``judge::<fid>`` and, as ``judge_asked``, the Judge's stated reason for
+    the look (the viewpoint's ``rationale``), which the Examiner grades
+    with the operator's instruction (``examination._examiner_job``).
 
     Returns the world xy of the last appended viewpoint, or ``None`` when
     no requested viewpoint resolved to a graph node (the caller then
@@ -217,11 +220,16 @@ def apply_judge_extension(
             for obs in stop.observations:
                 if obs.get("target_fid") == fid:
                     asked.setdefault(json.dumps(obs, sort_keys=True), obs)
+        judges = {
+            "target_fid": fid,
+            "question_ids": [f"judge::{fid}"],
+            "judge_asked": str(vp.get("rationale") or "").strip(),
+        }
         feature_tour.viewpoints.append(
             TourViewpoint(
                 fid=f"stop_{len(feature_tour.viewpoints):03d}",
                 xy=(x, y),
-                observations=tuple(asked.values()) or ({"target_fid": fid, "question_ids": []},),
+                observations=tuple(asked.values()) or (judges,),
             )
         )
         added_xy = (x, y)

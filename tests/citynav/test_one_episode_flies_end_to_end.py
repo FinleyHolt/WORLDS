@@ -211,6 +211,45 @@ def test_a_judge_whose_answer_does_not_parse_takes_the_ladder(wire, judge, commi
     assert row["metrics"]["SR"] == 1
 
 
+RATIONALE = "Is detected_0 the red car parked beside the Timet building?"
+
+
+def _second_pass_then_commit(serve):
+    """A Judge that first asks to look again at the detection beside the
+    building, an object no Reasoner asked about, then commits."""
+
+    def answer(body: dict) -> dict:
+        if len(serve.bodies("judge")) > 1:
+            return serve.judge(body)
+        request = {"terminal": "request_second_pass", "target_fid": "buildings_1",
+                   "rationale": "the car beside the building was never graded",
+                   "viewpoints_to_revisit": [{"target_fid": "detected_0", "rationale": RATIONALE}],
+                   "reason": "look at the car"}
+        return {"role": "assistant", "content": json.dumps(request), "reasoning_content": "look"}
+
+    return answer
+
+
+def test_a_judge_extension_over_an_object_nobody_asked_about_is_graded(wire):
+    """The Examiner grades, at the appended stop, the Judge's reason for the
+    look and the operator's instruction, and the Judge's next pass reads the
+    verdict like any other."""
+    wire.serve.script["judge"] = _second_pass_then_commit(wire.serve)
+    assert wire.run() == 0
+    (row,) = _ledger(wire.out)
+    assert wire.serve.roles().count("judge") == 2
+    asked = [b for b in wire.serve.bodies("examine")
+             if "CANDIDATE: detected_0" in json.dumps(b["messages"][1]["content"])]
+    assert asked, "the Examiner was not called over the Judge's object"
+    message = json.dumps(asked[0]["messages"][1]["content"])
+    predicates = message.split("REQUIRED PREDICATES:", 1)[1]
+    assert RATIONALE in predicates and INSTRUCTION in predicates
+    verdicts = _judge_message(wire.serve).split("RUNTIME EXAMINER VERDICTS", 1)[1]
+    verdicts = verdicts.split("RUNTIME NEIGHBOURS:", 1)[0]
+    assert "candidate detected_0 @ stop_" in verdicts and RATIONALE in verdicts
+    assert (row["status"], row["commit_path"]) == ("ok", "judge")
+
+
 def test_a_serve_that_stops_answering_lands_an_infra_row(wire, monkeypatch):
     """Discovery reaches the serve, then nothing does: every connection is
     refused. The attempt never got a fair run, so it lands ``infra``, out of

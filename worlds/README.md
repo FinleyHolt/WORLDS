@@ -280,7 +280,9 @@ The pipeline in source order (this is also the reading order):
    `judge_max_extensions` times; a request that names no object the graph
    places adds no stop, and the Judge's forced pass answers it at once, so
    its commit is flown. An appended stop is examined like any other, at the
-   pose its frame was rendered from.
+   pose its frame was rendered from; over an object no Reasoner asked
+   about, the Examiner grades the Judge's stated reason for the look
+   (the viewpoint's `rationale`) and the instruction.
 8. `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory`: replays every stop in
    tour order, then the commit leg aimed at the committed target, as a
    discrete 6-action flight cut at `max_steps`; `run/finish.py::finish_episode`
