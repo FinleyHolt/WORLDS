@@ -228,10 +228,10 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
 
 
 def _wtask(item: tuple) -> tuple[dict | None, str | None]:
-    orig_idx, row, total = item
+    orig_idx, row, idx, total = item
     return _attempt(
         _W["compiler"], _W["objects"], _W["cfg"], _W["out_dir"],
-        orig_idx, row, 0, total,
+        orig_idx, row, idx, total,
     )
 
 
@@ -527,7 +527,7 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
     def on_lost(item: tuple, exc: BaseException) -> bool:
         # The worker never landed this attempt: a dead worker took it (the
         # pool broke under it), or its row landing failed past its retries.
-        orig_idx, row, _total = item
+        orig_idx, row, _idx, _total = item
         error = type(exc).__qualname__
         _land_lost(out_dir, orig_idx, row, error)
         infra_errors.append(error)
@@ -539,7 +539,7 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
         return isinstance(exc, BrokenProcessPool) and infra_tries[eid] < cap
 
     _run_pool(
-        deque((orig_idx, row, total) for orig_idx, row in indexed),
+        deque((orig_idx, row, i, total) for i, (orig_idx, row) in enumerate(indexed)),
         workers=args.workers, task=_wtask, initializer=_winit,
         initargs=(args.config, str(out_dir), spec),
         on_result=on_result, on_lost=on_lost,
