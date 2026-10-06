@@ -86,8 +86,8 @@ def test_table_ii_pairs_the_arms_on_planned_and_judged_episodes(tmp_path, tiles,
     # e4: two Judge passes; the second ranks the building on the target.
     _attempt(k1, "e4", fids=[["a_1"]], stops=1, candidates=["buildings_1"], passes=2)
     _attempt(k2, "e4", fids=[["a_1"]], stops=1, candidates=["buildings_0"], passes=2)
-    finish_run(k1, manifest(search_env_flags={"SEARCH_STAGE2_KEEP_M": "1"}))
-    finish_run(k2, manifest(search_env_flags={"SEARCH_STAGE2_KEEP_M": "2"}))
+    finish_run(k1, manifest(search_env_flags={"SEARCH_KEEP_M": "1"}))
+    finish_run(k2, manifest(search_env_flags={"SEARCH_KEEP_M": "2"}))
 
     t = cc.table([k1, k2], tiles)
     assert (t["shared"], t["paired"]) == (5, 4)

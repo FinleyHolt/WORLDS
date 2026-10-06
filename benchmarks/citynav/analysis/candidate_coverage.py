@@ -28,7 +28,7 @@ as uncovered; the share is printed beside the coverage. A bake missing the
 block's features or meta is refused, never read as every prior candidate
 unplaceable.
 
-Each arm's label is its retained Reasoner count, ``SEARCH_STAGE2_KEEP_M`` in
+Each arm's label is its retained Reasoner count M, ``SEARCH_KEEP_M`` in
 the run manifest's arm flags. An arm that scores fewer episodes than it
 selected is refused unless ``--allow-partial``. ``--json`` prints the table as
 JSON.
@@ -173,7 +173,7 @@ def table(roots: list[Path], tiles: Path, *, allow_partial: bool = False) -> dic
         cov = [coverage(arm[e][2], arm[e][0], tiles, radius) for e in paired]
         rows.append({
             "root": root.name,
-            "K": flags.get("SEARCH_STAGE2_KEEP_M"),
+            "K": flags.get("SEARCH_KEEP_M"),
             "selection": _rows.selection_line(read),
             "planned_and_judged": len(arm),
             "objects": sum(arm[e][1]["objects"] for e in paired) / len(paired),

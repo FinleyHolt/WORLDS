@@ -164,9 +164,8 @@ Only the identifiers you meet in filenames or code, mapped to the paper term.
 | `examiner_agent.py::ExaminerAgent` | the Examiner's per-call message history and tool loop |
 | `_phase_broken_filter` in `compiler.py` | the deterministic filter that keeps the plans whose observations reach a grounded question (`tour_synth.is_reasoner_plan_broken`) |
 | `compactor.py` | transcript compaction to the call site's token budget: one LLM-summary call over the middle of the transcript, and a deterministic shed-and-re-estimate ladder when the summary comes back empty |
-| `n_launch` / `SEARCH_N_LAUNCH` | L, the Reasoners launched |
-| `stage2_keep_m` | M, the first valid plans retained (the control launches 5 and keeps 3) |
-| `n_reasoners` / `REASONER_COUNT` | the launch count when `n_launch` is unset; every config sets both |
+| `launch_l` / `SEARCH_LAUNCH_L` | L, the Reasoners launched |
+| `keep_m` / `SEARCH_KEEP_M` | M, the first valid plans retained (the control launches 5 and keeps 3) |
 | `receipt` (Stage-2b commit) | grounded hypothesis binding referents to graph nodes |
 | `_compliant_parallel_sweep` | the benchmark path: parallel sweep for compute, then discrete-action replay |
 | `detected_<N>` node (`provenance="detected"`) | a runtime node, created by SAM detection |
@@ -283,9 +282,8 @@ obvious from the yaml key or does something non-local:
 
 | YAML key | Env var | What it does |
 | --- | --- | --- |
-| `ensemble.n_launch` | `SEARCH_N_LAUNCH` | L |
-| `ensemble.stage2_keep_m` | `SEARCH_STAGE2_KEEP_M` | M |
-| `ensemble.n_reasoners` | `REASONER_COUNT` | the launch count when `n_launch` is unset |
+| `ensemble.launch_l` | `SEARCH_LAUNCH_L` | L |
+| `ensemble.keep_m` | `SEARCH_KEEP_M` | M |
 | `agent_max_tool_turns_per_stop` | `SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP` | per-stop Reasoner tool-turn cap |
 | `compact.stage2_3_budget` | `SEARCH_COMPACT_STAGE2_3_BUDGET` | the input-token budget the Reasoner's transcript compacts at |
 | `compact.examiner_budget` | `SEARCH_COMPACT_EXAMINER_BUDGET` | the input-token budget the Examiner's calls compact at |

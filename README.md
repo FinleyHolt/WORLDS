@@ -288,8 +288,8 @@ It was served by six B300 replicas of the model across two GB300 nodes.
 
 `--workers` is how many episodes fly at once, one process each. While an
 episode compiles it keeps one reasoning request in flight per launched
-Reasoner (`n_launch`: 5 in the control, K in the K-sweep); during the sweep,
-one per kept Reasoner (`stage2_keep_m`: 3) plus up to
+Reasoner (L, `launch_l`: 5 in the control, K in the K-sweep); during the
+sweep, one per kept Reasoner (M, `keep_m`: 3) plus up to
 `runtime_examiner_max_concurrent` Examiner calls (3); then one Judge call. A
 worker therefore holds up to 6 requests at once in the control and 11 at
 K = 8, and a stop's SAHI tiles go to the SAM replicas together. Size

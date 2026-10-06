@@ -34,7 +34,7 @@ def test_table_iii_columns_over_the_arms_episodes(tmp_path, capsys):
     episode(k1, "c", sr=0, commit_path="none", commit_fid=None, steps=0,
             usage=_usage(300_000, 20_000, 30), wall_s=1800.0)
     finish_run(full, manifest(selection={"sample_offset": 0, "limit": 0}))
-    finish_run(k1, manifest(search_env_flags={"SEARCH_N_LAUNCH": "1", "SEARCH_STAGE2_KEEP_M": "1"}))
+    finish_run(k1, manifest(search_env_flags={"SEARCH_LAUNCH_L": "1", "SEARCH_KEEP_M": "1"}))
 
     assert arm_table.main([str(full), str(k1), "--episodes-of", str(k1)]) == 0
     out = capsys.readouterr().out
@@ -83,7 +83,7 @@ def test_a_path_that_is_not_a_run_root_refuses(tmp_path):
 
 def test_k_is_a_worlds_arms_alone(tmp_path):
     # A baseline's config inherits the Reasoner flags it never reads.
-    flags = {"SEARCH_N_LAUNCH": "5", "SEARCH_STAGE2_KEEP_M": "3"}
+    flags = {"SEARCH_LAUNCH_L": "5", "SEARCH_KEEP_M": "3"}
     for policy in ("worlds", "visa", "geonav"):
         episode(tmp_path / policy, "e0", sr=1)
         finish_run(tmp_path / policy, manifest(method={"policy": policy}, search_env_flags=flags))

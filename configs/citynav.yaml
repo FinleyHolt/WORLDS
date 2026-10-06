@@ -104,10 +104,11 @@ llm_model: inkling-small
 # default, 0.9. SEARCH_SAMPLING_REASONING_EFFORT overrides it (the effort
 # sweep); the run manifest stamps the value the run sent.
 reasoning_effort: 0.99
+# L Reasoners launch; the first M whose tour plans reach a grounded question
+# are kept (the paper's L and M).
 ensemble:
-  n_reasoners: 5
-  n_launch: 5
-  stage2_keep_m: 3
+  launch_l: 5
+  keep_m: 3
   stage1_deadline_s: 14400.0
   stage123_deadline_s: 14400.0
 # SAM 3.1 detect client. It tiles the 2016 px frame into native 1008

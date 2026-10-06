@@ -21,7 +21,7 @@ CONTROL_CONFIG = {
     "max_steps": 200,
     "success_radius_m": 20.0,
     "examiner_enabled": True,
-    "ensemble": {"n_reasoners": 5, "n_launch": 5, "stage2_keep_m": 3},
+    "ensemble": {"launch_l": 5, "keep_m": 3},
 }
 
 _BASE_MANIFEST = {
@@ -44,7 +44,7 @@ _BASE_MANIFEST = {
     "inputs": {"split_sha256": "5" * 64, "answer_key_sha256": "0b" * 32},
     "prompts": {"prompt_sha256": "d" * 64},
     "method": {"policy": "worlds", "reasoning_effort": "0.99", "replay_walk": "every_stop"},
-    "search_env_flags": {"REASONER_COUNT": "5", "SEARCH_N_LAUNCH": "5", "SEARCH_STAGE2_KEEP_M": "3"},
+    "search_env_flags": {"SEARCH_LAUNCH_L": "5", "SEARCH_KEEP_M": "3"},
 }
 
 

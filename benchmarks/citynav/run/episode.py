@@ -1652,10 +1652,10 @@ def _summarize_turn(
     ensemble = result.get("ensemble") or {}
     alive_rids = list(ensemble.get("alive_rids") or [])
     broken_rids = list(ensemble.get("broken_rids") or [])
-    n_hyp = int(ensemble.get("n_reasoners") or 0)
+    launch_l = int(ensemble.get("launch_l") or 0)
     target_noun = receipt.get("target_noun") or "?"
     llm_summary = (
-        f"target={target_noun!r} reasoners={len(alive_rids)}/{n_hyp} "
+        f"target={target_noun!r} reasoners={len(alive_rids)}/{launch_l} "
         f"alive={alive_rids} broken={broken_rids}"
     )
     return (

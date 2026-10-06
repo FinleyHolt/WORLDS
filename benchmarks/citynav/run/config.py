@@ -136,8 +136,8 @@ class RunConfig:
     # env vars at startup so every LLM call site sees them; CLI / shell
     # overrides win because env vars are not overwritten when already set.
     compact: dict = field(default_factory=dict)
-    # Reasoner-wait knobs. The compiler reads ``REASONER_COUNT`` /
-    # ``SEARCH_N_LAUNCH`` / ``SEARCH_STAGE{1,123}_DEADLINE_S`` directly from
+    # Reasoner-wait knobs. The compiler reads ``SEARCH_LAUNCH_L`` /
+    # ``SEARCH_KEEP_M`` / ``SEARCH_STAGE{1,123}_DEADLINE_S`` directly from
     # env, so the YAML keys translate to those env names via
     # ``_export_yaml_env`` when the config is loaded. Shell overrides win.
     ensemble: dict = field(default_factory=dict)
@@ -153,12 +153,12 @@ _COMPACT_YAML_TO_ENV: dict[str, str] = {
 }
 
 
+# L and M (the Reasoners launched and kept), and the deadlines on their races.
 _ENSEMBLE_YAML_TO_ENV: dict[str, str] = {
-    "n_reasoners": "REASONER_COUNT",
-    "n_launch": "SEARCH_N_LAUNCH",
+    "launch_l": "SEARCH_LAUNCH_L",
+    "keep_m": "SEARCH_KEEP_M",
     "stage1_deadline_s": "SEARCH_STAGE1_DEADLINE_S",
     "stage123_deadline_s": "SEARCH_STAGE123_DEADLINE_S",
-    "stage2_keep_m": "SEARCH_STAGE2_KEEP_M",
 }
 
 
@@ -184,8 +184,8 @@ def _fmt_env(value) -> str:
 def _export_yaml_env(data: dict) -> None:
     """Export YAML-set knobs to the env vars their consumers read.
 
-    The compiler (``REASONER_COUNT`` / ``SEARCH_STAGE*``), the compactor
-    (``SEARCH_COMPACT_*``) and ``SearchLoopConfig.from_env`` read env
+    The compiler (``SEARCH_LAUNCH_L``, ``SEARCH_KEEP_M`` and the deadlines),
+    the compactor (``SEARCH_COMPACT_*``) and ``SearchLoopConfig.from_env`` read env
     vars directly, so the YAML values must land in the environment
     before the compiler / loop are built. ``setdefault`` preserves the
     shell-overrides-win contract. Only keys explicitly present in the
@@ -215,9 +215,8 @@ _REQUIRED_SETUP_FIELDS: tuple[str, ...] = (
 # these map to (see ``_ENSEMBLE_YAML_TO_ENV``); the ``ensemble:`` YAML block
 # is the single source of truth, so every key must be present.
 _REQUIRED_ENSEMBLE_KEYS: tuple[str, ...] = (
-    "n_reasoners",
-    "n_launch",
-    "stage2_keep_m",
+    "launch_l",
+    "keep_m",
     "stage1_deadline_s",
     "stage123_deadline_s",
 )

@@ -377,7 +377,7 @@ def _empty_result(
     return {
         "reasoners": [],
         "ensemble": {
-            "n_reasoners": 0,
+            "launch_l": 0,
             "alive_rids": [],
             "broken_rids": [],
         },
@@ -409,7 +409,8 @@ class WorldsCompiler:
     ingest are flight-time, per tour stop), then drops broken
     reasoners via :func:`tour_synth.is_reasoner_plan_broken`. Alive
     reasoners' observations feed the deterministic tour synthesizer.
-    ``n_reasoners`` is the test-time-compute knob (default 5).
+    ``launch_l`` (the paper's L, default 5) is the test-time-compute knob;
+    ``keep_m`` (M) is how many plans the Ground-and-Ask race keeps.
     """
 
     def __init__(
@@ -417,12 +418,11 @@ class WorldsCompiler:
         model: str | None = None,
         vllm_url: str | None = None,
         api_key: str | None = None,
-        n_reasoners: int | None = None,
         workdir: Path | None = None,
-        n_launch: int | None = None,
+        launch_l: int | None = None,
         stage1_deadline_s: float | None = None,
         stage123_deadline_s: float | None = None,
-        stage2_keep_m: int | None = None,
+        keep_m: int | None = None,
         sensor_description: str = "",
     ) -> None:
         self.model, resolved_url, resolved_key = _resolve_vllm(model)
@@ -431,22 +431,21 @@ class WorldsCompiler:
         # falls back to the LLM_API_KEY resolved from the environment instead of
         # masking it with a truthy placeholder.
         self.api_key = api_key or resolved_key
-        self.n_reasoners = n_reasoners or int(os.environ.get("REASONER_COUNT", "5"))
-        # Each stage launches ``n_launch`` reasoner workers and waits for
-        # every one to finish or for the hard ``deadline_s`` ceiling to
-        # fire. Stragglers past the deadline get their HTTP stream torn
-        # down by the cancel-event watchdog.
-        env_launch = os.environ.get("SEARCH_N_LAUNCH")
+        # Each stage launches ``launch_l`` reasoner workers (the paper's L)
+        # and waits for every one to finish or for the hard ``deadline_s``
+        # ceiling to fire. Stragglers past the deadline get their HTTP
+        # stream torn down by the cancel-event watchdog.
+        env_launch = os.environ.get("SEARCH_LAUNCH_L")
         env_stage1_deadline = os.environ.get("SEARCH_STAGE1_DEADLINE_S")
         env_stage123_deadline = os.environ.get("SEARCH_STAGE123_DEADLINE_S")
-        env_stage2_keep_m = os.environ.get("SEARCH_STAGE2_KEEP_M")
-        self.n_launch = int(
-            n_launch
-            if n_launch is not None
-            else (env_launch if env_launch is not None else self.n_reasoners)
+        env_keep_m = os.environ.get("SEARCH_KEEP_M")
+        self.launch_l = int(
+            launch_l
+            if launch_l is not None
+            else (env_launch if env_launch is not None else 5)
         )
-        if self.n_launch < 1:
-            self.n_launch = 1
+        if self.launch_l < 1:
+            self.launch_l = 1
         self.stage1_deadline_s = float(
             stage1_deadline_s
             if stage1_deadline_s is not None
@@ -457,22 +456,23 @@ class WorldsCompiler:
             if stage123_deadline_s is not None
             else (env_stage123_deadline if env_stage123_deadline is not None else 900.0)
         )
-        # Short-m@k cull at the Stage 2 commitment boundary (arXiv 2505.17813).
-        # When set, ``_race_stages_2_3`` returns as soon as ``stage2_keep_m``
-        # reasoners commit a non-broken tour plan; the remaining slots get
-        # their HTTP stream torn down. ``None`` keeps the baseline wait-all
-        # behaviour. Empty / non-integer env values fall through to ``None``.
-        keep_m_raw = stage2_keep_m if stage2_keep_m is not None else env_stage2_keep_m
-        self.stage2_keep_m: int | None
+        # Short-m@k cull at the Stage 2 commitment boundary (arXiv 2505.17813),
+        # the paper's M. When set, ``_race_stages_2_3`` returns as soon as
+        # ``keep_m`` reasoners commit a non-broken tour plan; the remaining
+        # slots get their HTTP stream torn down. ``None`` keeps the baseline
+        # wait-all behaviour. Empty / non-integer env values fall through to
+        # ``None``.
+        keep_m_raw = keep_m if keep_m is not None else env_keep_m
+        self.keep_m: int | None
         if keep_m_raw is None or (
             isinstance(keep_m_raw, str) and not keep_m_raw.strip()
         ):
-            self.stage2_keep_m = None
+            self.keep_m = None
         else:
             try:
-                self.stage2_keep_m = int(keep_m_raw)
+                self.keep_m = int(keep_m_raw)
             except (TypeError, ValueError):
-                self.stage2_keep_m = None
+                self.keep_m = None
         self.sensor_description = sensor_description or ""
         if workdir is None:
             env_workdir = os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
@@ -480,7 +480,7 @@ class WorldsCompiler:
         self.workdir: Path | None = workdir
         self._last_stage123_race: dict | None = None
         self._last_stage1_race: dict | None = None
-        # Short-m@k summary, populated only when ``stage2_keep_m`` is set.
+        # Short-m@k summary, populated only when ``keep_m`` is set.
         # Shape mirrors ``stage123_race`` plus a ``keep_m`` field; lands in
         # the returned ``timing_detail`` under ``stage2_first_m``.
         self._last_stage2_first_m: dict | None = None
@@ -681,7 +681,7 @@ class WorldsCompiler:
                 return False
             return not is_reasoner_plan_broken(plans[0])
 
-        if self.stage2_keep_m is not None:
+        if self.keep_m is not None:
             results_by_idx, race_summary = wait_first_m_under_deadline(
                 label="stage2_3",
                 items=list(parseable),
@@ -690,7 +690,7 @@ class WorldsCompiler:
                 on_worker_error=_on_worker_error,
                 is_valid=_is_alive_finalized,
                 deadline_s=self.stage123_deadline_s,
-                keep_m=int(self.stage2_keep_m),
+                keep_m=int(self.keep_m),
             )
         else:
             results_by_idx, race_summary = wait_all_under_deadline(
@@ -716,7 +716,7 @@ class WorldsCompiler:
             for i in race_summary.get("cancelled_indices", [])
         ]
         self._last_stage123_race = race_summary
-        if self.stage2_keep_m is not None:
+        if self.keep_m is not None:
             self._last_stage2_first_m = dict(race_summary)
         else:
             self._last_stage2_first_m = None
@@ -997,7 +997,7 @@ class WorldsCompiler:
         # race over those workers; the cutoffs are set independently per
         # stage because Stage 2/3 has much higher per-reasoner variance
         # than Stage 1.
-        n = max(1, int(self.n_launch))
+        n = max(1, int(self.launch_l))
 
         workdir = CompileWorkdir(self.workdir, int(inp.step_idx))
         # Per-phase timing, accumulated as each phase finishes and returned
@@ -1280,7 +1280,7 @@ class WorldsCompiler:
         result: dict = {
             "reasoners": finalized,
             "ensemble": {
-                "n_reasoners": n,
+                "launch_l": n,
                 "alive_rids": list(alive_rids),
                 "broken_rids": sorted(broken_rids_set),
                 "best_reasoner_id": best["reasoner_id"],

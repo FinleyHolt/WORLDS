@@ -31,7 +31,7 @@ ARMS = {
     "full": {},
     "no_examiner": {"config_sha256": "e" * 64, "config_resolved": {"examiner_enabled": False}},
     **{f"reasoners_{k}": {"config_sha256": f"{k}" * 64, "search_env_flags": {
-        "SEARCH_N_LAUNCH": str(k), "SEARCH_STAGE2_KEEP_M": str(k)}} for k in (1, 2, 4, 8)},
+        "SEARCH_LAUNCH_L": str(k), "SEARCH_KEEP_M": str(k)}} for k in (1, 2, 4, 8)},
     "visa": {"method": {"policy": "visa"}},
     "geonav": {"method": {"policy": "geonav"}},
     **{f"effort/{policy}_{effort}": {"method": {"policy": policy, "reasoning_effort": effort}}

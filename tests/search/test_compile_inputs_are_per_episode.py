@@ -69,11 +69,11 @@ def _compile_inputs(monkeypatch, compiler: WorldsCompiler, pose_xy) -> list[dict
 
 def _compiler() -> WorldsCompiler:
     return WorldsCompiler(model="inkling-small", vllm_url="http://unreachable.invalid",
-                          api_key="x", n_reasoners=1, n_launch=1)
+                          api_key="x", launch_l=1)
 
 
 def test_an_episode_after_another_on_its_block_compiles_as_it_would_alone(monkeypatch):
-    monkeypatch.delenv("SEARCH_STAGE2_KEEP_M", raising=False)
+    monkeypatch.delenv("SEARCH_KEEP_M", raising=False)
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     alone = _compile_inputs(monkeypatch, _compiler(), (90.0, 10.0))
     shared = _compiler()

@@ -35,7 +35,7 @@ def closed_port_url(monkeypatch):
     port = sock.getsockname()[1]
     sock.close()
     monkeypatch.setattr(llm_http, "_back_off", lambda delay_s, cancel_event: None)
-    monkeypatch.delenv("SEARCH_STAGE2_KEEP_M", raising=False)
+    monkeypatch.delenv("SEARCH_KEEP_M", raising=False)
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     return f"http://127.0.0.1:{port}/v1"
 
@@ -55,7 +55,7 @@ def _input() -> CompilerInput:
 
 
 def _compiler(url: str, n: int = 3) -> WorldsCompiler:
-    return WorldsCompiler(model="m", vllm_url=url, api_key="x", n_reasoners=n, n_launch=n)
+    return WorldsCompiler(model="m", vllm_url=url, api_key="x", launch_l=n)
 
 
 def test_every_stage1_reasoner_losing_the_serve_raises_infra(monkeypatch, closed_port_url):

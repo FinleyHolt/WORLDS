@@ -144,7 +144,7 @@ def _identity_kw(tmp_path) -> dict:
 
 
 @pytest.mark.parametrize("name, first, then", [
-    ("REASONER_COUNT", "5", "8"),
+    ("SEARCH_LAUNCH_L", "5", "8"),
     ("SEARCH_EXAMINER", "1", "0"),
     ("SEARCH_SAMPLING_REASONING_EFFORT", "0.99", "0.9"),
     ("SEARCH_JUDGE_MAX_EXTENSIONS", "2", "0"),

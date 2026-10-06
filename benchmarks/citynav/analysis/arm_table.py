@@ -11,8 +11,8 @@ Per arm:
 
   arm        the root's name
   policy     ``method.policy`` from the run manifest (worlds, geonav, visa)
-  K          the Reasoners launched / retained (``SEARCH_N_LAUNCH`` /
-             ``SEARCH_STAGE2_KEEP_M`` from the manifest's arm flags), for a
+  K          the Reasoners launched / retained, L / M (``SEARCH_LAUNCH_L`` /
+             ``SEARCH_KEEP_M`` from the manifest's arm flags), for a
              ``worlds`` arm only: a baseline launches no Reasoners, whatever
              flags its config inherits
   effort     ``method.reasoning_effort`` from the manifest
@@ -84,7 +84,7 @@ def arm_row(root: Path, only: set[str] | None = None, *, allow_partial: bool = F
     manifest = read.manifest
     method = manifest.get("method") or {}
     flags = manifest.get("search_env_flags") or {}
-    launch, keep = flags.get("SEARCH_N_LAUNCH"), flags.get("SEARCH_STAGE2_KEEP_M")
+    launch, keep = flags.get("SEARCH_LAUNCH_L"), flags.get("SEARCH_KEEP_M")
     policy = method.get("policy")
     row: dict = {
         "root": str(root),

@@ -60,9 +60,9 @@ def test_there_is_an_arm_to_check():
 
 
 #: The reasoner sweep's one variable is K, and K reaches the engine through
-#: three keys that must move together: launch K, keep K (the race clamps
-#: keep to wait-all), count K. Any other combination is a second variable.
-SWEEP_KEYS = {"ensemble.n_reasoners", "ensemble.n_launch", "ensemble.stage2_keep_m"}
+#: two keys that must move together: launch L = K and keep M = K (the race
+#: clamps keep to wait-all). Any other combination is a second variable.
+SWEEP_KEYS = {"ensemble.launch_l", "ensemble.keep_m"}
 
 
 def sweep_k(path: Path) -> int | None:
@@ -82,7 +82,7 @@ def test_one_key_path_differs_from_the_control(path: Path):
     if k is not None:
         assert set(arm) == SWEEP_KEYS, (
             f"{path.name} changes {sorted(arm)}; a reasoner-sweep arm moves "
-            "the three ensemble keys and nothing else"
+            "the two ensemble keys and nothing else"
         )
         assert set(arm.values()) == {k}, f"{path.name} names K={k} but its ensemble keys read {arm}"
         return

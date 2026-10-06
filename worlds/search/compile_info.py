@@ -96,7 +96,7 @@ def build_compile_info(
         "parsed_instruction": extract_program_summary(result),
         "resolver_clauses": extract_resolver_clauses(result),
         "instruction": instruction,
-        "ensemble_n": int(ensemble.get("n_reasoners") or 0),
+        "launch_l": int(ensemble.get("launch_l") or 0),
         "ensemble_valid": int(ensemble.get("n_valid") or 0),
         "alive_rids": list(ensemble.get("alive_rids") or []),
         "broken_rids": list(ensemble.get("broken_rids") or []),

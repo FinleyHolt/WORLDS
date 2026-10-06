@@ -1,12 +1,11 @@
 # The K-reasoners arm, K=1. One variable moves, the number of parallel
 # Reasoners whose Interpret-Ground-Ask plans reach the tour: every launched
-# Reasoner is kept (stage2_keep_m equals the launch count), so the arm
+# Reasoner is kept (keep_m equals launch_l), so the arm
 # measures K and nothing else. The control's short-m cull (launch 5, keep the
 # first 3) is a latency device the sweep does not carry. reasoners_{1,2,4,8}
 # run on the same episodes and pair episode by episode.
 base: ../citynav.yaml
 # The arm: K = 1 Reasoners launched, all 1 kept.
 ensemble:
-  n_reasoners: 1
-  n_launch: 1
-  stage2_keep_m: 1
+  launch_l: 1
+  keep_m: 1
