@@ -848,9 +848,9 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
 # observations array. Each observation is one (target, questions) goal
 # with a per-observation priority in [0, 1]. The broken filter keeps the
 # plan or drops it whole; the synthesizer places a nadir view over each
-# grounded leaf's object and covers them with the fewest stops. Every
-# stop is visited; the synthesizer orders them by a shortest
-# straight-line path. ``obs.priority`` ranks importance for
+# grounded leaf's object and covers them all along the shortest open
+# path from the start. Every stop is visited; the synthesizer orders
+# them by a shortest straight-line path. ``obs.priority`` ranks importance for
 # cross-reasoner dedup, not visit order. The receipt block stays on the
 # same tool so a single structured call covers everything downstream
 # needs.
@@ -1092,8 +1092,8 @@ SUBMIT_TOUR_PLAN_SCHEMA: dict = {
                 "(its ``target_fid``) and the ids of the leaf "
                 "questions to grade about it. The planner places a "
                 "nadir view over each observation's target and covers them "
-                "with the fewest stops, so one stop can serve "
-                "several observations."
+                "all along the shortest open path from the start, so one "
+                "stop can serve several observations."
             ),
             "items": _OBSERVATION_SCHEMA,
         },
@@ -1403,8 +1403,8 @@ Every stop sees its objects from directly above: one nadir, north-up
 frame at the flight altitude (the sensor rig in the system message says
 what that view shows and what it cannot). The planner places that view
 over the object each observation names (its ``target_fid``) and covers
-all your leaves with the fewest stops; you do not pick poses. Ask what
-a top-down view can answer.
+all your leaves along the shortest open path from the start; you do not
+pick poses. Ask what a top-down view can answer.
 
 OBSERVATIONS (the ``observations`` array, after the questions):
 

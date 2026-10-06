@@ -21,8 +21,8 @@ method each, in the order Algorithm 1 states them:
      broken (``tour_synth.is_reasoner_plan_broken``); with none alive the
      runtime aborts before flight.
   5. Tour synthesis (:meth:`~WorldsCompiler._phase_tour_synthesis`, line 5):
-     the alive plans' observations, covered by the fewest views and
-     ordered as an open path (``tour_synth.synthesize_tour``), written to
+     the alive plans' observations, covered along the shortest open path
+     and ordered as one (``tour_synth.synthesize_tour``), written to
      ``tour.json``.
 
 There is no LLM critic; deterministic validators police every structured
@@ -1187,9 +1187,8 @@ class WorldsCompiler:
         ``error_kind="no_resolvable_observation"``.
 
         ``plans_from_tour_plans`` adapts each alive reasoner's tour plan
-        into a ``ReasonerPlan``; the synthesizer
-        covers their observations with the fewest views and orders the
-        stops by a shortest open path. A failure here raises: a CUDA
+        into a ``ReasonerPlan``; the synthesizer covers their observations
+        along the shortest open path and orders the stops as one. A failure here raises: a CUDA
         out-of-memory as the infrastructure's (``CompileInfraError``), a host
         fault (a full disk under ``tour.json``) as it is, which the runner
         re-queues, and any other exception as the method's defect. Caught

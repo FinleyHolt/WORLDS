@@ -4,7 +4,7 @@ Each reasoner's Ask commits a tour plan with per-observation priorities
 (``ask.py``); :func:`is_reasoner_plan_broken` drops any
 reasoner whose observations reach no question-tree leaf with a
 non-empty ``referent_fid``; :func:`synthesize_tour` covers every
-surviving leaf's object with the fewest views via
+surviving leaf's object along the shortest open path via
 :func:`dedup_and_aggregate_collective` and orders the resulting stops with
 :func:`shortest_hamiltonian_path` under straight-line distance.
 Every stop is visited; there is no prize, no skipping, no budget.
@@ -734,7 +734,7 @@ def synthesize_tour(
     """Two-stage tour build: dedup then exhaustive shortest path.
 
     Step 1 (cover): :func:`dedup_and_aggregate_collective` covers every
-    grounded leaf's object with the fewest nadir views. Broken reasoners
+    grounded leaf's object with nadir views along the shortest open path. Broken reasoners
     (no observations or no grounded leaf referent) contribute no stops.
 
     Step 2 (path): :func:`shortest_hamiltonian_path` orders the

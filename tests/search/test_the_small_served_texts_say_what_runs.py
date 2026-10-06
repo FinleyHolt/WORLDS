@@ -186,3 +186,14 @@ def test_the_examiner_is_told_its_views_are_north_up_and_its_memory_names_no_sto
     assert "stop" not in memory.cache_view("buildings_2")
     for prompt in (ex._EXAMINER_SYSTEM_PROMPT, ex._VL_EXAMINER_SYSTEM_PROMPT):
         assert "cache replays" not in _flat(prompt) and "stop N-2" not in prompt
+
+
+def test_ask_says_the_tour_covers_every_leaf_along_the_shortest_open_path():
+    """The cover's CP-SAT model minimises the open path's length with every
+    request covered; it does not minimise the stop count."""
+    ask = _flat(packets.build_tour_plan_packet(
+        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"])
+        + json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA))
+    assert "fewest" not in ask
+    assert "covers all your leaves along the shortest open path from the start" in ask
+    assert "covers them all along the shortest open path from the start" in ask
