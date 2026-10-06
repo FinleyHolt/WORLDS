@@ -4,8 +4,11 @@ The compile is the slow half of a mission and the field has the least time
 and the worst link to spend on it. Every compile turn already writes
 ``compile/turn_<NNNN>/finalized/r*.json`` beside ``tour.json``;
 ``SearchLoop.restore_from_workdir`` reads those records back, rebuilds the
-concept union, re-arms the Reasoners and marks the instruction compiled. The
-records here are written by the engine's own writers
+concept union as a fresh compile does (``extract_reasoner_concepts``,
+placeholders dropped), re-arms exactly the Reasoners a fresh compile keeps (a
+plan that reaches a grounded question, ``compiler._is_alive_finalized``;
+never a culled, dropped or broken one) and marks the instruction compiled.
+The records here are written by the engine's own writers
 (``compiler._finalize_reasoner`` through ``CompileWorkdir``), so a schema the
 writer changes and the reader does not follow fails here.
 """
@@ -150,3 +153,38 @@ def test_a_resumed_flight_reads_the_receipt_as_a_fresh_compile_does(tmp_path, lo
     loop.state.cross_pollinate_records = [{"candidate_fid": "parking_0", "question_id": "r0::q1"}]
     loop.judge_tour_end(operator_intel=INSTRUCTION, workdir=None)
     assert f"red SUV; {habitat}" in seen["message"]
+
+
+LEAF = {"id": "q1", "kind": "leaf", "text": "is it red?", "referent_fid": "parking_0"}
+
+
+def _record(rid: int, concepts, **over) -> dict:
+    rec = _finalize_reasoner(rid, _plan(concepts), [], t_start=time.monotonic(), parse_ms=1.0, seed=rid)
+    rec["tour_plan_observations"] = [{"target_fid": "parking_0", "question_ids": [f"r{rid}::q1"]}]
+    rec["questions"] = [dict(LEAF, id=f"r{rid}::q1")]
+    rec.update(over)
+    return rec
+
+
+def test_a_resume_rearms_only_the_reasoners_a_compile_keeps(tmp_path: Path, loop):
+    out = CompileWorkdir(tmp_path, 0)
+    concepts = [("red SUV", "target")]
+    for rec in (
+        _record(0, concepts),
+        _record(1, concepts, tour_plan_observations=[]),  # the broken filter's reject
+        _record(2, concepts, dropped=True, dropped_reason="first_m", error="dropped: first_m",
+                tour_plan_observations=None),  # the race's cull
+    ):
+        out.write_one_finalized(rec)
+    out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION})
+    summary = loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
+    assert summary["reasoners_armed"] == [0] and loop.state.reasoner_alive_rids == {0}
+
+
+@pytest.mark.parametrize("placeholder", ["none", "N/A", "null"])
+def test_a_resumed_union_drops_the_placeholders_a_fresh_one_drops(tmp_path: Path, loop, placeholder):
+    out = CompileWorkdir(tmp_path, 0)
+    out.write_one_finalized(_record(0, [("red SUV", "target"), (placeholder, "anchor")]))
+    out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION})
+    summary = loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
+    assert summary["sam_concepts"] == ["red suv"]

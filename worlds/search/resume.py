@@ -8,9 +8,10 @@ compile. Every compile turn already lands
 ``compile/turn_<NNNN>/finalized/r*.json`` beside ``tour.json``;
 :func:`restore_from_workdir` reads one turn back into the loop's state as
 lines 1-5 would have left it: the concept union rebuilt by the same builder
-a fresh compile uses (and pushed to the segmenter), every Reasoner that
-proposed a concept re-armed with its observations and question forest, the
-target noun, and the instruction marked compiled.
+a fresh compile uses (and pushed to the segmenter), every Reasoner a fresh
+compile keeps (a plan that reaches a grounded question) re-armed with its
+observations and question forest, the target noun, and the instruction
+marked compiled.
 
 A rebuilt Reasoner has no round-0 transcript, and the per-stop packet never
 repeats the instruction, so each is seeded with one user turn naming the
@@ -27,6 +28,9 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from worlds.search.reasoning.compiler import _is_alive_finalized
+from worlds.search.reasoning.concept_union import extract_reasoner_concepts
 
 log = logging.getLogger(__name__)
 
@@ -56,17 +60,13 @@ def restore_from_workdir(
     records = _turn_records(compile_root, turn)
     sam_concepts = _concept_union(records, compile_root, turn)
 
-    # Restore the reasoners, not only their concepts. The Judge grounds a
-    # commit on an ALIVE reasoner's binding candidates; a restore that
-    # rehydrated the union alone left none armed, and the flight reached
-    # the stop, segmented correctly and then ended with no commit.
-    restored: dict[int, dict] = {}
-    for rec in records:
-        rid = rec.get("reasoner_id")
-        if not isinstance(rid, int) or rec.get("canceled") or rec.get("error"):
-            continue
-        if _record_concepts(rec):
-            restored[int(rid)] = dict(rec)
+    # Restore the reasoners a fresh compile keeps, not only their concepts:
+    # the Judge grounds a commit on a kept reasoner's binding candidates.
+    restored: dict[int, dict] = {
+        int(rec["reasoner_id"]): dict(rec)
+        for rec in records
+        if isinstance(rec.get("reasoner_id"), int) and _is_alive_finalized(rec)
+    }
 
     with lock:
         _arm_restored(
@@ -97,17 +97,11 @@ def restore_from_workdir(
     return summary
 
 
-def _record_concepts(rec: dict) -> list:
-    """The role-tagged SAM concepts a finalized record carries."""
-    if not isinstance(rec, dict):
-        return []
+def _record_concepts(rec: dict) -> list[tuple[str, str]]:
+    """The role-tagged SAM concepts a finalized record's parse tree
+    carries, read as a fresh compile reads them."""
     tree = rec.get("parse_tree")
-    raw = (tree or {}).get("sam_concepts") if isinstance(tree, dict) else None
-    out = []
-    for c in raw or []:
-        if isinstance(c, dict) and str(c.get("class") or "").strip():
-            out.append((str(c["class"]).strip(), str(c.get("role") or "target")))
-    return out
+    return extract_reasoner_concepts(tree) if isinstance(tree, dict) else []
 
 
 def _turn_records(compile_root: Path, idx: int) -> list[dict]:

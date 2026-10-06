@@ -17,7 +17,8 @@ from worlds.search import SearchLoopConfig
 
 def _reasoner(rid: int) -> dict:
     leaf = {"id": f"r{rid}::q1", "kind": "leaf", "text": "is the roof red?", "referent_fid": "buildings_1"}
-    return reasoner_record(rid, target_noun="building", questions=[leaf])
+    return reasoner_record(rid, target_noun="building", questions=[leaf],
+                           observations=[{"target_fid": "buildings_1", "question_ids": [leaf["id"]]}])
 
 
 def test_spending_raises_the_count_to_the_cap_and_never_lowers_it(engine):

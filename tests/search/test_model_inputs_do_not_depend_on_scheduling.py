@@ -125,9 +125,12 @@ def _round_reads(engine, loop, order: list[int]) -> dict[int, list[str]]:
 
 
 def _loop(engine, rids):
+    def leaf(rid: int) -> dict:
+        return {"id": f"r{rid}::q1", "kind": "leaf", "text": "is it a hall?", "referent_fid": "buildings_0"}
+
     return engine(features=FEATURES, grid_shape=(64, 64), cfg=SearchLoopConfig(examiner_enabled=False),
-                  reasoners=[reasoner_record(rid, target_noun="hall", observations=[
-                      {"target_fid": "buildings_0", "question_ids": []}]) for rid in rids])
+                  reasoners=[reasoner_record(rid, target_noun="hall", questions=[leaf(rid)], observations=[
+                      {"target_fid": "buildings_0", "question_ids": [f"r{rid}::q1"]}]) for rid in rids])
 
 
 def test_a_tool_turns_answers_read_alike_whichever_call_finishes_first(engine, monkeypatch):
