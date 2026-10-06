@@ -215,7 +215,7 @@ class BaselineHarness:
             return []
         t0 = time.perf_counter()
         self._concepts.set_concepts(concepts)
-        out = self._sam.detect(obs, obs.pose_xy if hasattr(obs, "pose_xy") else (0.0, 0.0))
+        out = self._sam.detect(obs, obs.pose_xy)
         self.phase_s["segment"] += time.perf_counter() - t0
         return out
 
@@ -295,7 +295,7 @@ class BaselineHarness:
 
         base_url = endpoint_base_url()
         api_key = os.environ.get("LLM_API_KEY", "EMPTY")
-        model = os.environ.get("LLM_MODEL") or self.cfg.llm_model
+        model = os.environ["LLM_MODEL"]  # the served id discovery exports
         site = f"{self.policy}:{schema_name}"
         required = list(schema.get("required") or [])
 

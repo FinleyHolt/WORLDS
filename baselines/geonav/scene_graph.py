@@ -443,27 +443,18 @@ _CHAIN_RELATIONS = [
 ]
 
 
-def recursive_query(engine: QueryEngine, operation_chain, max_depth=5, current_depth=0):
-    if current_depth >= max_depth or not operation_chain:
-        return []
-    if isinstance(operation_chain, list) and operation_chain and isinstance(operation_chain[0], list):
-        # A list of chains runs in order and the first non-empty answer wins;
-        # upstream's multi-step variant was not reachable through its prompt.
-        for chain in operation_chain:
-            found = recursive_query(engine, chain, max_depth, current_depth + 1)
-            if found:
-                return found
+def recursive_query(engine: QueryEngine, operation_chain: list[dict]) -> list:
+    """``GeonavAgent.recursive_query`` on one chain: the relation coercion,
+    then the relaxation ladder."""
+    if not operation_chain:
         return []
     try:
         for op in operation_chain:
-            if not isinstance(op, dict):
-                continue
             # released: this coercion speaks adjacent_to/near_corner, the
             # engine's validator speaks overlaps/separates; both are kept.
             if op.get("method") == "get_child_nodes" and "relation_type" in op.get("kwargs", {}):
                 if op["kwargs"]["relation_type"] not in _CHAIN_RELATIONS:
                     op["kwargs"]["relation_type"] = "contains"
-        current_nodes = engine.robust_subgraph_query(operation_chain, fallback=True, min_results=1)
-        return current_nodes or None
+        return engine.robust_subgraph_query(operation_chain, fallback=True, min_results=1)
     except Exception:
-        return None
+        return []

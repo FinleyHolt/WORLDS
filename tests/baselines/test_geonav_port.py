@@ -234,7 +234,7 @@ def test_the_chain_call_sends_the_verbatim_prompt_and_reads_its_bare_array(scrip
              ' {"method": "get_child_nodes", "kwargs": {"relation_type": "contains"}},\n'
              ' {"method": "filter_by_class", "args": ["vehicle"]}\n]\n```')
     h, sent = scripted_llm("geonav", [reply])
-    chain = _operation_chain(h, "the red car on Davey Road", 3)
+    chain = _operation_chain(h, "the red car on Davey Road")
     assert chain == [
         {"method": "get_geonode_by_name", "args": ["Davey Road"]},
         {"method": "get_child_nodes", "kwargs": {"relation_type": "contains"}},

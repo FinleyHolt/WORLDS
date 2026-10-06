@@ -280,7 +280,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         if strategy == "Search" and (
             t - last_vlm_t >= VLM_DETECTION_INTERVAL or _dist(pose, last_vlm_pos) >= VLM_DETECTION_DISTANCE_M
         ):
-            sub = _understand(h, frame, instruction, [target_name] + surroundings, t, frame_px=obs.rgb.shape[:2])
+            sub = _understand(h, frame, instruction, [target_name] + surroundings, frame_px=obs.rgb.shape[:2])
             landed = ingest_subgraph(
                 graph, sub, t,
                 lambda bbox, _o=obs: _bbox_corners_world(h, _o, bbox[1], bbox[0], bbox[3], bbox[2]),
@@ -325,11 +325,11 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             # released: the complex path raises on a return-shape mismatch
             # and falls through to this chain path, so the chain path is
             # the only one that ever resolves.
-            chain = _operation_chain(h, task["goal"], t)
-            nodes = recursive_query(engine, chain, max_depth=5, current_depth=0)
+            chain = _operation_chain(h, task["goal"])
+            nodes = recursive_query(engine, chain)
             h.record(f"{t:02d}_locate_query", {"goal": task["goal"], "complex_query": complex_query,
                                                "operation_chain": chain,
-                                               "result_ids": [n.id for n in nodes] if nodes else []})
+                                               "result_ids": [n.id for n in nodes]})
             if nodes:
                 best = max(nodes, key=lambda n: getattr(n, "confidence", 0))
                 target_pos = best.position
@@ -417,7 +417,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
     )
 
 
-def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: list[str], t: int, frame_px=(2016, 2016)) -> dict:
+def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: list[str], frame_px=(2016, 2016)) -> dict:
     """``LLMController.understand``: the scene-graph extractor over the raw frame."""
     text = P.LOCAL_GRAPH_PROMPT.format(instruction=instruction, objects=objects)
     # substitution: the frame's pixel size, stated ahead of the verbatim prompt,
@@ -434,7 +434,7 @@ def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: lis
         return {"nodes": [], "edges": []}  # released: two failed tries yield an empty graph
 
 
-def _operation_chain(h: BaselineHarness, goal: str, t: int) -> list[dict]:
+def _operation_chain(h: BaselineHarness, goal: str) -> list[dict]:
     """``GeonavAgent.generate_operation_chain``: text-only, through call_response.
     The prompt asks for a bare JSON array, read as ``{"operations": [...]}``."""
     try:

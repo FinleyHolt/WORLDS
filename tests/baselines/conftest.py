@@ -29,8 +29,9 @@ def scripted_llm(monkeypatch, served):
         monkeypatch.setattr(http, "chat_completions_raw", fake)
         served("http://serve.example:8001")
         monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.9")
+        monkeypatch.setenv("LLM_MODEL", "inkling-small")
         h = BaselineHarness.__new__(BaselineHarness)
-        h.policy, h.cfg = policy, SimpleNamespace(llm_model="inkling-small")
+        h.policy = policy
         h.llm_calls = h.reasoning_tokens = h.extraction_calls = h.reasoning_truncated = 0
         h.calls, h.phase_s = [], {"examine": 0.0}
         return h, sent
