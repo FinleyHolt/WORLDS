@@ -184,28 +184,6 @@ def emit_edge_columns(
     }
 
 
-def concat_edge_columns(chunks: list[dict]) -> dict:
-    """Concatenate multiple edge-column dicts produced by ``emit_edge_columns``."""
-    keys = (
-        "src",
-        "dst",
-        "relation",
-        "cent_dir",
-        "avs_dir",
-        "avs_conf",
-        "cent_dist_m",
-        "overlap_frac",
-        "avs_dist_m",
-    )
-    non_empty = [c for c in chunks if c["src"].size > 0]
-    if not non_empty:
-        return empty_edge_columns()
-    out: dict = {}
-    for k in keys:
-        out[k] = np.concatenate([c[k] for c in non_empty])
-    return out
-
-
 # ---------------------------------------------------------------------------
 # Sparse cell-list edge construction
 # ---------------------------------------------------------------------------

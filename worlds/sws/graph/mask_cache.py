@@ -208,9 +208,8 @@ class MaskCache:
         """Swap an existing node's footprint in place.
 
         Used by the tracked-upsert path when a detection's projected
-        footprint shifts frame-to-frame. The row index stays stable so
-        downstream ``_edge_columns`` src/dst arrays do not need a
-        relocation pass; only the row's edges are re-emitted.
+        footprint shifts frame-to-frame. The row index stays stable; only
+        the row's edges are re-emitted.
         """
         idx = self._fid_to_idx.get(fid)
         if idx is None:

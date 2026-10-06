@@ -266,10 +266,7 @@ def upsert_detected_batch(
     Matches each node against the current graph (match), folds a match
     into its node (merge) or enters the node as a new one (insert), then
     adds the new nodes' footprints to the mask cache as one batch and
-    builds their relations (relation update). Edges land both in
-    ``graph.edges`` (dict-of-lists for consumer queries) and
-    ``graph._edge_columns`` (packed form so ``save_graph`` can persist the
-    session to disk).
+    builds their relations (relation update) in ``graph.edges``.
 
     Prebake nodes are never mutated; dedup matches only detected nodes
     of the same class, so repeat observations merge onto their own
@@ -709,7 +706,7 @@ def upsert_tracked_detected(
         voxels=voxels,
     )
     _replace_cache_row(cache, existing_fid, footprint)
-    purge_edges(graph, cache, [existing_fid])
+    purge_edges(graph, [existing_fid])
     emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[existing_fid]]))
     return existing_fid
 
@@ -762,7 +759,7 @@ def upsert_tracked_detected_batch(
 
     replaced_indices, replaced_fids = _merge_repeat_tracks(graph, cache, replaces, repeat)
     # One batched purge and one emit over every replaced row.
-    purge_edges(graph, cache, replaced_fids)
+    purge_edges(graph, replaced_fids)
     if replaced_indices:
         emit_edges_for_rows(graph, cache, np.array(replaced_indices, dtype=np.int32))
     # A repeat lands on the node it matched, its mask empty or not.
