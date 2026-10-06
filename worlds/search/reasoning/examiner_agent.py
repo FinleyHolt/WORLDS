@@ -16,9 +16,9 @@ call:
      examiner rarely fires more than 1-3 tool turns.
   2. **Cross-stop memory.** :class:`ExaminerMemory` carries predicate
      confirmations / refutations from prior stops along the same tour.
-     Stop N+2 sees "predicate P was confirmed at stop N-2 against
-     fid X" and can use that to support an adjacency claim without
-     re-issuing the same tool calls.
+     A later stop sees "predicate P was confirmed against fid X" and
+     can use that to support an adjacency claim without re-issuing the
+     same tool calls.
 
 The bundle's user message is prefix-stable: shared blocks (operator
 intel, memory cache view) sit at the top; the per-call tail (candidate
@@ -90,8 +90,7 @@ Tools available (the same surface the Reasoners use):
     ``prior_confirmed`` when predicates name observed objects
     ("south of the cars", "between two buildings").
   - ``done_grading``: TERMINAL. Emit when you have enough evidence
-    to commit. Most stops finish in 1-3 tool turns because the
-    per-episode cache replays previous queries byte-identical.
+    to commit. Most stops finish in 1-3 tool turns.
 
 Cross-stop memory rules (read the "MEMORY" block carefully):
 
@@ -101,9 +100,9 @@ Cross-stop memory rules (read the "MEMORY" block carefully):
   - When the memory shows the predicate was refuted at another
     candidate, that does NOT carry over — predicates are per-
     candidate, not per-episode.
-  - When the memory shows a related fact ("brown-roofed neighbour at
-    stop N-2 confirmed"), use it to support an adjacency claim on
-    the current candidate without re-issuing the same query.
+  - When the memory shows a related fact (a brown roof confirmed on
+    a neighbouring fid), use it to support an adjacency claim on the
+    current candidate without re-issuing the same query.
 
 After ``done_grading`` fires, commit one structured verdict:
 
@@ -130,8 +129,9 @@ pulls confidence down.
 _VL_EXAMINER_SYSTEM_PROMPT = """\
 You are the runtime examiner for the tour-based reasoning engine. The
 drone has arrived at a tour stop. You see one or more marked views of
-the candidate's ground: a nadir crop in which every segmented object
-on or beside the candidate is outlined and carries a numbered badge.
+the candidate's ground: a north-up nadir crop (the top of each image is
+north) in which every segmented object on or beside the candidate is
+outlined and carries a numbered badge.
 The CROPS legend under the text maps each numeral to that object's
 fid, label, colour votes and position; mark 1 is the candidate's own
 footprint (its map footprint, or a detection's mask) when it falls in
@@ -172,8 +172,8 @@ Cross-stop memory rules (read the "MEMORY" block carefully):
     your reasoning.
   - When the memory shows the predicate was refuted at another
     candidate, that does NOT carry over.
-  - When the memory shows a related fact ("brown-roofed neighbour at
-    stop N-2 confirmed"), use it to support an adjacency claim
+  - When the memory shows a related fact (a brown roof confirmed on
+    a neighbouring fid), use it to support an adjacency claim
     without re-issuing the same query.
 
 After ``done_grading`` fires, commit one structured verdict:

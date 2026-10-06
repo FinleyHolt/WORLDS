@@ -168,3 +168,21 @@ def test_the_tile_summary_counts_only_a_building_the_map_names():
     summary = build_tile_summary(grid_shape=(40, 40), inp_features=features, tile_name="t::named",
                                  graph=graph, cell_size_m=2.0)
     assert "buildings(1 named / 3 total)" in summary and "roads(1 named / 1 total)" in summary
+
+
+def test_the_examiner_is_told_its_views_are_north_up_and_its_memory_names_no_stop():
+    """The marked views are crops of the stop's north-up nadir frame. The
+    memory block lists each candidate's predicates, never a stop; and no
+    cache replays the Examiner's queries."""
+    from worlds.search.reasoning import examiner_agent as ex
+
+    assert "a north-up nadir crop (the top of each image is north)" in _flat(
+        ex._VL_EXAMINER_SYSTEM_PROMPT)
+    memory = ex.ExaminerMemory()
+    memory.update_from_verdict(ex.ExaminerVerdict(
+        candidate_fid="buildings_1", predicates_passed=["brown roof?"], predicates_failed=[],
+        predicates_unknown=[], confidence=0.8, reasoning="seen"),
+        required_predicates=["brown roof?"], step_idx=2)
+    assert "stop" not in memory.cache_view("buildings_2")
+    for prompt in (ex._EXAMINER_SYSTEM_PROMPT, ex._VL_EXAMINER_SYSTEM_PROMPT):
+        assert "cache replays" not in _flat(prompt) and "stop N-2" not in prompt
