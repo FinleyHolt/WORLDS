@@ -17,11 +17,6 @@ from typing import Any
 from worlds.llm.model_card import SAMPLING_ENVELOPE
 
 
-def _env_float(name: str) -> float | None:
-    raw = os.environ.get(name, "").strip()
-    return float(raw) if raw else None
-
-
 def thinking_sampling_kwargs(
     *, temperature: float, reasoning_effort: str | None = None
 ) -> dict[str, Any]:
@@ -42,12 +37,9 @@ def thinking_sampling_kwargs(
       - a lower value (e.g. ``0.6``, the model card precise default)
         suits a more deterministic, less exploratory commit.
 
-    ``SEARCH_SAMPLING_TEMPERATURE`` / ``SEARCH_SAMPLING_PRESENCE_PENALTY``
-    override the corresponding field for envelope-sweep measurement runs
-    (a sweep sets them per cell; unset — the deployed default — leaves the
-    envelope exactly as the card declares, including carrying NO
-    presence_penalty key, since the card declares no penalty term).
-    Thinking mode is never overridable.
+    The envelope is exactly the card's, with NO presence_penalty key,
+    since the card declares no penalty term. Thinking mode is never
+    overridable.
 
     ``SEARCH_SAMPLING_REASONING_EFFORT`` is the arm's reasoning effort:
     the run config's ``reasoning_effort``, exported when the config loads
@@ -81,15 +73,11 @@ def thinking_sampling_kwargs(
     arm every episode, and the ONE place that says why is the request
     summary in the log.
     """
-    temp_override = _env_float("SEARCH_SAMPLING_TEMPERATURE")
-    pp_override = _env_float("SEARCH_SAMPLING_PRESENCE_PENALTY")
     kwargs: dict[str, Any] = {
-        "temperature": temperature if temp_override is None else temp_override,
+        "temperature": temperature,
         **SAMPLING_ENVELOPE,
         "chat_template_kwargs": {"enable_thinking": True},
     }
-    if pp_override is not None:
-        kwargs["presence_penalty"] = pp_override
     effort = reasoning_effort or os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
     if not effort:
         raise RuntimeError(

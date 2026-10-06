@@ -11,17 +11,12 @@ from worlds.llm.sampling import thinking_sampling_kwargs
 def _no_ambient_sampling_env(monkeypatch) -> None:
     """The envelope pins below measure the CODE, not the shell.
 
-    All three of these are arm-file exports, and a shell that sourced an
-    arm and then ran pytest fails the exact-equality pins with a diff that
-    names the arm's own value — which reads as a broken envelope rather
-    than a polluted environment. Each test that wants one sets it back.
+    The effort is an arm-file export, and a shell that sourced an arm and
+    then ran pytest fails the exact-equality pins with a diff that names the
+    arm's own value — which reads as a broken envelope rather than a
+    polluted environment. Each test that wants one sets it back.
     """
-    for name in (
-        "SEARCH_SAMPLING_TEMPERATURE",
-        "SEARCH_SAMPLING_PRESENCE_PENALTY",
-        "SEARCH_SAMPLING_REASONING_EFFORT",
-    ):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("SEARCH_SAMPLING_REASONING_EFFORT", raising=False)
 
 
 @pytest.fixture
@@ -43,20 +38,6 @@ def test_thinking_sampling_kwargs_are_flat_top_level_keys(_arm_effort) -> None:
         "chat_template_kwargs": {"enable_thinking": True},
         "reasoning_effort": "0.99",
     }
-
-
-def test_sampling_env_overrides_swap_only_their_field(monkeypatch, _arm_effort) -> None:
-    # Envelope-sweep instrumentation: each override replaces exactly its
-    # field — including to 0.0, the greedy end of the sweep — and leaves
-    # the rest of the envelope (and thinking mode) untouched.
-    monkeypatch.setenv("SEARCH_SAMPLING_TEMPERATURE", "0.0")
-    monkeypatch.setenv("SEARCH_SAMPLING_PRESENCE_PENALTY", "0")
-    kwargs = thinking_sampling_kwargs(temperature=1.0)
-    assert kwargs["temperature"] == 0.0
-    assert kwargs["presence_penalty"] == 0.0
-    assert kwargs["top_p"] == 0.95
-    assert kwargs["top_k"] == 64
-    assert kwargs["chat_template_kwargs"] == {"enable_thinking": True}
 
 
 def test_reasoning_effort_rides_as_a_string_when_the_arm_names_one(
