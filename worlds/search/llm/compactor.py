@@ -113,22 +113,26 @@ results. Your job is to produce a faithful, dense summary so the conversation
 can continue with the older turns dropped.
 
 Preserve, in priority order:
-  1. Every resolved feature_id binding the agent has surfaced (id + the
+  1. The operator instruction verbatim.
+  2. Every resolved feature_id binding the agent has surfaced (id + the
      short label/category from the tool result), as a bulleted list.
-  2. The agent's current plan and stage, and its latest commit (a tour
+  3. The leaf ids with text and referent_fid of the question forest the
+     agent committed, one bullet each.
+  4. The SAM concept union, verbatim.
+  5. The agent's current plan and stage, and its latest commit (a tour
      plan, an evidence record, a verdict).
-  3. The most recent tool calls and their results (tool name + canonicalized
+  6. The most recent tool calls and their results (tool name + canonicalized
      args + result summary), one bullet each.
-  4. Any partial drafts of the questions or observations the agent has
+  7. Any partial drafts of the questions or observations the agent has
      emitted.
-  5. Constraints inferred from the user's instruction or earlier turns
+  8. Constraints inferred from the user's instruction or earlier turns
      that bound the still-open question.
 
 Do not invent. Do not fabricate feature_ids. If a binding is uncertain in the
 source, mark it [uncertain] in the output. Output plain text under 1200 words,
-structured as bulleted sections with the headings: "Resolved bindings",
-"Plan and stage", "Latest commit", "Tool history", "Partial drafts",
-"Constraints".
+structured as bulleted sections with the headings: "Operator instruction",
+"Resolved bindings", "Question leaves", "SAM concept union", "Plan and
+stage", "Latest commit", "Tool history", "Partial drafts", "Constraints".
 """
 
 

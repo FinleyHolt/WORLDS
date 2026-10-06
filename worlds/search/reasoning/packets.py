@@ -524,12 +524,12 @@ The schema requires ``resolved_bindings``, ``unresolved_bindings``,
 
 Rules for the receipt portion (resolved_bindings, unresolved_bindings):
 
-  - Cover every anchor in your Stage-1 plan PLUS target_noun. Each
+  - Cover every name under "Names to cover" below. Each
     one becomes either a ``resolved_bindings`` entry (with a
     non-empty ordered candidates list) or an ``unresolved_bindings``
     entry.
-  - ``resolved_bindings[i].name`` is the verbatim anchor name from
-    Stage 1 (preserve case, punctuation, internal whitespace).
+  - ``resolved_bindings[i].name`` is the verbatim name from that
+    list (preserve case, punctuation, internal whitespace).
   - ``resolved_bindings[i].candidates`` is an ordered list, your best
     first. Include EVERY candidate the tool calls returned that
     satisfies the operator's resolved predicates, ranked by your
@@ -557,14 +557,17 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
     the binding satisfied (e.g. "corner of roads_10 and
     roads_3"). Do NOT cite feature ids in this reason — the ids
     live on the candidate entries.
-  - ``unresolved_bindings[i].name`` is the verbatim anchor name.
+  - ``unresolved_bindings[i].name`` is the verbatim name from that
+    list.
     ``unresolved_bindings[i].reason`` MUST document what you tried
     before punting — which query shapes you attempted (name
     search, category filter, proximity to grounded anchor, runtime
     detections), and what each returned. A thin reason like "no
     match found" loses signal the runtime stages read.
 
-Anchor names from your Stage-1 plan (cover each one):
+Names to cover: target_noun, your Stage-1 anchors, and your role=anchor
+sam_concepts. A segmentation class with no map feature at preflight goes
+in unresolved_bindings ('segmentation class; observed at the stops').
 {expected_anchors_block}
 
 Feature ids you grounded in Stage 2 (use only these as
@@ -585,8 +588,9 @@ def build_receipt_packet(
     ``SUBMIT_TOUR_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
     xgrammar enforces the schema on the post-``</think>`` span.
 
-    ``expected_anchors`` are the names from the Interpret plan
-    (target_noun + anchors[*].name_or_concept). ``grounded_feature_ids``
+    ``expected_anchors`` are the names to cover from the Interpret plan
+    (``ask.expected_anchor_names``: target_noun, anchors[*].name_or_concept,
+    the role=anchor sam_concepts classes). ``grounded_feature_ids``
     are the ids that surfaced via the Ground tool loop. Both are
     quoted back to the reasoner so the receipt is a labeling task rather
     than a recall task.
@@ -594,7 +598,7 @@ def build_receipt_packet(
     if expected_anchors:
         anchors_block = "\n".join(f"  - {n!r}" for n in expected_anchors)
     else:
-        anchors_block = "  (none — Stage-1 plan listed no anchors)"
+        anchors_block = "  (none — the Stage-1 plan named no target or anchor)"
     if grounded_feature_ids:
         ids_block = "\n".join(f"  - {fid}" for fid in grounded_feature_ids)
     else:
@@ -717,8 +721,9 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                 "name": {
                     "type": "string",
                     "description": (
-                        "Anchor name from the Stage-1 plan or "
-                        "the target_noun string."
+                        "A name from the Names to cover list: "
+                        "target_noun, a Stage-1 anchor, or a "
+                        "role=anchor sam_concepts class."
                     ),
                 },
                 "candidates": {
@@ -822,7 +827,7 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
             "properties": {
                 "name": {
                     "type": "string",
-                    "description": "Anchor name that could not be grounded.",
+                    "description": "A name from the Names to cover list that could not be grounded.",
                 },
                 "reason": {
                     "type": "string",
@@ -1487,8 +1492,9 @@ Observation field semantics:
     UNKNOWN per leaf, with a confidence. You read those verdicts at
     each stop when ranking candidates.
   - For ``attribute_axis=spatial_relation`` leaves the sweep scores
-    the candidate's position against the referent's for the
-    relation the leaf's text names. ``expected_sam_classes`` on a
+    the cardinal direction (north, south, east or west of) between
+    the candidate's and the referent's graph positions against the
+    one the leaf's text names. ``expected_sam_classes`` on a
     relation leaf lowers that score when none of the classes is
     segmented on the referent.
   - ``priority`` in [0, 1] is your prior on observation importance.
@@ -1888,7 +1894,7 @@ def _render_prior_extension_request_block(
         if rationale:
             lines.append(f"      rationale: {rationale}")
     lines.append(
-        "  Focus your reading of this stop on resolving the question(s) above."
+        "  Focus your reading of this stop on the viewpoints above."
     )
     return "\n".join(lines)
 
@@ -1907,9 +1913,10 @@ def _render_detections_in_view_block(rows: list[dict] | None) -> str:
             f"conf={float(r.get('confidence') or 0.0):.2f} world_xy={r.get('world_xy')} "
             f"{float(r.get('distance_m') or 0.0):.0f} m at {float(r.get('bearing_deg') or 0.0):.0f} deg from the stop"
         )
+        row = " ".join(bits)
         if r.get("ground"):
-            bits.append(f"ground: {r['ground']}")
-        lines.append("  " + " ".join(bits))
+            row += f"; ground: {r['ground']}"
+        lines.append("  " + row)
     return "\n".join(lines)
 
 
@@ -2074,10 +2081,9 @@ INTERPRET_PLAN_SCHEMA: dict = {
                     "class": {
                         "type": "string",
                         "description": (
-                            "One natural-language phrase: head noun "
-                            "plus any modifiers folded into the same "
-                            "string. SAM-segmentable visual class "
-                            "only; never a proper name."
+                            "One noun phrase: a head noun with at most "
+                            "one modifier; SAM-segmentable; never a "
+                            "proper name."
                         ),
                     },
                     "role": {

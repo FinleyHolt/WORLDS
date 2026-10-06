@@ -1,0 +1,137 @@
+"""The smaller served texts say what runs.
+
+The constrained re-judge read "Extension cap reached (0/0)" and was never
+told its ``target_fid`` is closed to the listed fids; the Judge labelled
+Reasoners ``h1`` while their question ids read ``r1::``; Inspect's
+description promised a ``bbox`` it does not return and left out
+``world_xy``; a stop packet's detection row ran "from the stop ground:";
+the Judge's extension block asked the Reasoner to resolve "the
+question(s) above" over a list of viewpoints; the Interpret schema let a
+concept fold "any modifiers" into one string while its rubric allowed one;
+Ask quoted the role=anchor segmentation classes it adds to the names to
+cover as "Anchor names from your Stage-1 plan"; the summarizer was not
+told to keep the instruction, the leaves or the concept union, which live
+in packets it summarizes; and Ask said the sweep scores "the relation the
+leaf's text names" where it scores a cardinal direction.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import worlds.search.reasoning.reasoner_agent as reasoner_agent
+from worlds.llm.http import _RawResponse
+from worlds.search.llm import compactor
+from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS
+from worlds.search.reasoning import judge, packets
+from worlds.search.reasoning.ask import expected_anchor_names
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+@pytest.fixture
+def _prompts_fit(monkeypatch):
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
+    monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 1_000)
+    monkeypatch.setattr(compactor, "served_window", lambda: 262_144)
+
+
+def _blocks() -> judge.JudgeBlocks:
+    c = {"target_fid": "buildings_1", "rank": 0, "prose_belief": "red",
+         "question_verdicts": [{"question_id": "r1::q1", "verdict": "strongly_supports",
+                                "evidence": "seen"}]}
+    d = dict(c, question_verdicts=[{"question_id": "r1::q1", "verdict": "weakly_contradicts",
+                                    "evidence": "not seen"}])
+    return judge.JudgeBlocks(operator_intel="the red roof", parser_decomposition="",
+                             neighbours_block="", alive_reasoner_candidates={1: [c], 2: [d]})
+
+
+def test_the_constrained_rejudge_is_told_its_target_is_closed(monkeypatch, _prompts_fit):
+    bodies: list[dict] = []
+
+    def transport(_url, _key, **body):
+        bodies.append(body)
+        return _RawResponse({"choices": [{"message": {"content": json.dumps(
+            {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})},
+            "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+
+    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
+    judge.run_judge(blocks=_blocks(), vllm_url="u", api_key="k", model="m", allow_extension=False,
+                    extensions_so_far=0, max_extensions=0, forced_target_enum=["buildings_2", "buildings_1"])
+    message = _flat(bodies[0]["messages"][1]["content"])
+    assert "Extension cap reached (0/0)" not in message
+    assert "commit one of the listed fids: buildings_1, buildings_2" in message
+
+
+def test_the_judge_labels_a_reasoner_as_its_question_ids_do():
+    message = judge.build_judge_user_message(
+        _blocks(), allow_extension=True, extensions_so_far=0, max_extensions=2)
+    assert "  r1:" in message and "    r2: weakly_contradicts" in message
+    assert "  h1:" not in message and "h2:" not in message
+    assert "If h0 says" not in judge._JUDGE_SYSTEM_PROMPT
+
+
+def test_inspects_description_names_what_it_returns():
+    (inspect,) = [t for t in OPENAI_GRAPH_TOOLS if t["function"]["name"] == "get_feature_context"]
+    description = inspect["function"]["description"]
+    assert "bbox" not in description and "`world_xy`" in description
+
+
+def _stop(rows=None, request=None) -> str:
+    return packets.build_stop_decision_packet(
+        stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, heading_deg=0.0, step_idx=3,
+        observations_with_verdicts=[], detections_in_view=rows, prior_extension_request=request)
+
+
+def test_a_detection_rows_ground_reads_as_its_own_clause():
+    packet = _stop(rows=[{"fid": "detected_0", "label": "car", "confidence": 0.9,
+                          "world_xy": (1.0, 2.0), "distance_m": 6.0, "bearing_deg": 0.0,
+                          "ground": "beside roads_1 11 m east"}])
+    assert "0 deg from the stop; ground: beside roads_1 11 m east" in packet
+
+
+def test_the_extension_block_names_viewpoints_not_questions():
+    packet = _stop(request={"round": 1, "reason": "look",
+                            "viewpoints_to_revisit": [{"target_fid": "detected_0", "rationale": "red?"}]})
+    assert "question(s) above" not in packet
+    assert "Focus your reading of this stop on the viewpoints above." in packet
+
+
+def test_a_concept_is_one_noun_phrase_with_at_most_one_modifier():
+    item = packets.INTERPRET_PLAN_SCHEMA["properties"]["sam_concepts"]["items"]
+    assert item["properties"]["class"]["description"] == (
+        "One noun phrase: a head noun with at most one modifier; SAM-segmentable; "
+        "never a proper name.")
+
+
+def test_ask_names_where_each_name_to_cover_comes_from():
+    plan = {"target_noun": "red car", "anchors": [{"name_or_concept": "Holford Drive"}],
+            "sam_concepts": [{"class": "red car", "role": "target"},
+                             {"class": "parking garage", "role": "anchor"}]}
+    names = expected_anchor_names(plan)
+    assert names == ["red car", "Holford Drive", "parking garage"]
+    ask = _flat(packets.build_tour_plan_packet(
+        expected_anchors=names, grounded_feature_ids=["buildings_1"], sam_concept_union=["red car"]))
+    assert "Anchor names from your Stage-1 plan" not in ask
+    assert ("Names to cover: target_noun, your Stage-1 anchors, and your role=anchor "
+            "sam_concepts.") in ask
+    assert ("A segmentation class with no map feature at preflight goes in "
+            "unresolved_bindings ('segmentation class; observed at the stops').") in ask
+
+
+def test_the_summarizer_keeps_what_the_packets_it_summarizes_carry():
+    prompt = _flat(compactor._COMPACT_SYSTEM_PROMPT).lower()
+    for kept in ("the operator instruction verbatim",
+                 "the leaf ids with text and referent_fid", "the sam concept union"):
+        assert kept in prompt, kept
+
+
+def test_ask_says_the_sweep_scores_a_cardinal_direction():
+    ask = _flat(packets.build_tour_plan_packet(
+        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"]))
+    assert "for the relation the leaf's text names" not in ask
+    assert "cardinal direction" in ask and "graph positions" in ask

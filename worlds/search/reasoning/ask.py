@@ -54,7 +54,7 @@ def expected_anchor_names(plan: dict) -> list[str]:
     ``target_noun`` first, then every ``anchors[*].name_or_concept``,
     then every ``sam_concepts[*].class`` whose ``role == "anchor"``.
     De-duplicated and stripped; the Ask packet quotes them back to
-    the reasoner.
+    the reasoner under "Names to cover", naming the three sources.
 
     SAM-segmented concepts that the operator named for spatial
     grounding are first-class anchors regardless of whether they

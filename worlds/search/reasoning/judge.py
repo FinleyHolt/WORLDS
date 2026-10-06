@@ -232,8 +232,8 @@ Decision rule:
     yes, EITHER submit_final_target on the neighbour (when the
     evidence already covers it) OR request_second_pass with
     viewpoints on the neighbour.
-  - Trust the disagreement table. If h0 says "strongly_supports red
-    walls on buildings_12" and h1 says "weakly_contradicts red walls on
+  - Trust the disagreement table. If r0 says "strongly_supports red
+    walls on buildings_12" and r1 says "weakly_contradicts red walls on
     buildings_12", the evidence is contested. Read both evidence
     sentences; the side the observed evidence supports wins.
   - If one fid wins rank-0 across most reasoners AND no contested
@@ -313,8 +313,13 @@ def build_judge_user_message(
     allow_extension: bool,
     extensions_so_far: int,
     max_extensions: int,
+    commit_one_of: list[str] | None = None,
 ) -> str:
     """Render the judge's single user-turn prompt body.
+
+    ``commit_one_of`` is the closed set the constrained re-judge's
+    ``target_fid`` is held to (``run_judge``'s ``forced_target_enum``);
+    the policy block lists it in place of the extension count.
 
     Block order: OPERATOR INTEL, REASONERS' READING, ALIVE
     HYPOTHESES' RANKED CANDIDATE LISTS, CROSS-HYPOTHESIS VERDICT
@@ -343,11 +348,11 @@ def build_judge_user_message(
     for rid in sorted(blocks.alive_reasoner_candidates):
         cands = blocks.alive_reasoner_candidates[rid]
         if not cands:
-            parts.append(f"  h{rid}: (no candidate ranking available)")
+            parts.append(f"  r{rid}: (no candidate ranking available)")
             continue
         is_preflight = any((c.get("source") == "preflight_resolution") for c in cands)
         tag = " [preflight resolution]" if is_preflight else ""
-        parts.append(f"  h{rid}:{tag}")
+        parts.append(f"  r{rid}:{tag}")
         for c in sorted(cands, key=lambda x: int(x.get("rank") or 0)):
             fid = c.get("target_fid") or "(?)"
             rank = int(c.get("rank") or 0)
@@ -369,7 +374,7 @@ def build_judge_user_message(
         for (fid, qid), entries in disagreements.items():
             parts.append(f"  ({fid}, {qid}):")
             for rid, verdict, evidence in entries:
-                parts.append(f"    h{rid}: {verdict} :: {evidence}")
+                parts.append(f"    r{rid}: {verdict} :: {evidence}")
     else:
         parts.append(
             "CROSS-HYPOTHESIS VERDICT DISAGREEMENTS: "
@@ -429,7 +434,12 @@ def build_judge_user_message(
     parts.append("")
 
     parts.append("EXTENSION POLICY:")
-    if allow_extension:
+    if commit_one_of is not None:
+        parts.append(
+            "  submit_final_target is your only option; commit one of the "
+            f"listed fids: {', '.join(sorted(set(commit_one_of)))}."
+        )
+    elif allow_extension:
         remaining = max_extensions - extensions_so_far
         parts.append(
             f"  Extensions used: {extensions_so_far}/{max_extensions}. "
@@ -475,6 +485,7 @@ def _bound_blocks_for_budget(
     allow_extension: bool,
     extensions_so_far: int,
     max_extensions: int,
+    commit_one_of: list[str] | None = None,
 ) -> JudgeBlocks:
     """Trim the bulkiest judge blocks so the rendered prompt fits
     the deployed context window.
@@ -503,6 +514,7 @@ def _bound_blocks_for_budget(
                     allow_extension=allow_extension,
                     extensions_so_far=extensions_so_far,
                     max_extensions=max_extensions,
+                    commit_one_of=commit_one_of,
                 ),
             },
         ]
@@ -597,6 +609,13 @@ def run_judge(
     """
     from worlds.search.reasoning.reasoner_agent import format_to_schema_with_repair
 
+    # The constrained re-judge's closed set, as its schema states it
+    # (empty when nothing grounds: the schema is then the plain forced one).
+    commit_one_of = (
+        build_forced_commit_schema(forced_target_enum)["properties"]["target_fid"].get("enum")
+        if forced_target_enum is not None
+        else None
+    )
     if forced_target_enum is not None:
         schema = build_forced_commit_schema(forced_target_enum)
     elif allow_extension:
@@ -613,12 +632,14 @@ def run_judge(
             allow_extension=allow_extension,
             extensions_so_far=extensions_so_far,
             max_extensions=max_extensions,
+            commit_one_of=commit_one_of,
         )
         user_message = build_judge_user_message(
             blocks,
             allow_extension=allow_extension,
             extensions_so_far=extensions_so_far,
             max_extensions=max_extensions,
+            commit_one_of=commit_one_of,
         )
         messages = [
             {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
