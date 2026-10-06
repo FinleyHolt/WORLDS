@@ -4,7 +4,7 @@ Among orders of equal length (summed leg by leg from the start, in floating
 point) the lexicographically first stop order wins, so a tie never depends
 on the solver. Stop poses sit on the 5 m action lattice, where equal-length
 orders are common; the oracle is every permutation, scanned in
-lexicographic order.
+lexicographic order. Past twenty stops the order is a 2-opt local optimum.
 """
 
 from __future__ import annotations
@@ -104,3 +104,19 @@ def test_eleven_and_sixteen_stops_order_in_bounded_work():
         calls, cpu_s = _calls_and_cpu_s(lambda: got.extend(shortest_hamiltonian_path(stops, start_xy=(0.0, 0.0))))
         assert calls < max_calls and cpu_s < 5.0, (n, calls, cpu_s)
         assert sorted(s.stop_id for s in got) == sorted(s.stop_id for s in stops)
+
+
+def test_past_twenty_stops_the_order_is_one_no_reversal_shortens():
+    """Above the exact solver's ceiling (twenty stops) the order is a
+    nearest-neighbour seed improved by 2-opt: every stop is visited once, and
+    reversing any run of the path does not shorten it."""
+    rng = random.Random(5)
+    stops = _stops([(rng.uniform(-400, 400), rng.uniform(-400, 400)) for _ in range(24)])
+    got = shortest_hamiltonian_path(stops, start_xy=(0.0, 0.0))
+    assert sorted(s.stop_id for s in got) == sorted(s.stop_id for s in stops)
+    assert [s.stop_id for s in shortest_hamiltonian_path(stops, start_xy=(0.0, 0.0))] == [s.stop_id for s in got]
+    length = _length((0.0, 0.0), got)
+    for i in range(len(got)):
+        for k in range(i + 1, len(got)):
+            reversed_run = got[:i] + got[i:k + 1][::-1] + got[k + 1:]
+            assert _length((0.0, 0.0), reversed_run) >= length - 1e-6, (i, k)
