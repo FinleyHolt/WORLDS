@@ -42,15 +42,13 @@ from typing import Iterable
 
 import numpy as np
 
-from worlds.sws.graph.mask_cache import MaskCache, attach_mask_cache, cells_from_source, get_mask_cache, infer_grid_shape
+from worlds.sws.graph.mask_cache import MaskCache, cells_from_source, get_mask_cache
 from worlds.sws.graph.model import MapObject, ObjectGraph
 from worlds.sws.graph.runtime_edges import emit_edges_for_rows, purge_edges
 from worlds.sws.graph.runtime_match import (
     DedupClassBucket,
-    _find_track,
     _find_track_3d,
     find_existing_track,
-    has_voxels,
     match_detection,
 )
 
@@ -137,22 +135,13 @@ def upsert_prior_percept(
 # ---------------------------------------------------------------------------
 
 
-def _ensure_mask_cache(
-    graph: ObjectGraph, *, grid_shape: tuple[int, int] | None
-) -> MaskCache:
-    """Return the graph's mask cache, building one lazily if missing.
-
-    The runner and bake should call ``attach_mask_cache`` with the exact
-    ``grid_shape`` and ``features`` dict. Tests and tools without those
-    in hand fall through to a bbox-inferred cache: correct for point
-    detections and good enough for approximate overlap against prebake
-    bboxes.
-    """
+def _mask_cache(graph: ObjectGraph) -> MaskCache:
+    """The graph's mask cache, which episode setup attaches to every block
+    (``attach_mask_cache``, or the bake's sidecar)."""
     cache = get_mask_cache(graph)
-    if cache is not None:
-        return cache
-    shape = grid_shape if grid_shape is not None else infer_grid_shape(graph)
-    return attach_mask_cache(graph, shape)
+    if cache is None:
+        raise RuntimeError("the graph has no mask cache attached (attach_mask_cache)")
+    return cache
 
 
 def _next_detected_id(graph: ObjectGraph) -> str:
@@ -189,7 +178,7 @@ def _add_to_graph(graph: ObjectGraph, fid: str, node: MapObject) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Untracked detections: one frame's batch
+# Untracked detections: geolocated, on none of the tile's cells
 # ---------------------------------------------------------------------------
 
 
@@ -199,22 +188,12 @@ def upsert_detected(
     *,
     dedup_radius_m: float = 3.0,
     iou_threshold: float = 0.3,
-    grid_shape: tuple[int, int] | None = None,
-    cells_hint: list[list[int]] | None = None,
 ) -> str:
-    """Insert or merge a single detected node. Returns the resolved id.
-
-    Convenience wrapper that forwards to :func:`upsert_detected_batch`.
-    """
-    ids = upsert_detected_batch(
-        graph,
-        [node],
-        dedup_radius_m=dedup_radius_m,
-        iou_threshold=iou_threshold,
-        grid_shape=grid_shape,
-        cells_hints=[cells_hint],
-    )
-    return ids[0]
+    """Insert or merge one detected node; returns the id it resolved to
+    (:func:`upsert_detected_batch`)."""
+    return upsert_detected_batch(
+        graph, [node], dedup_radius_m=dedup_radius_m, iou_threshold=iou_threshold
+    )[0]
 
 
 def upsert_detected_batch(
@@ -223,15 +202,17 @@ def upsert_detected_batch(
     *,
     dedup_radius_m: float = 3.0,
     iou_threshold: float = 0.3,
-    grid_shape: tuple[int, int] | None = None,
-    cells_hints: list[list[list[int]] | None] | None = None,
 ) -> list[str]:
-    """Upsert one frame's worth of detections.
+    """Upsert one frame's worth of geolocated detections that carry no
+    tracked footprint: those whose mask covers none of the tile's cells (a
+    live frame reaching past the tile's edge). Each still enters the
+    Structured World State, at the cell its world position names.
 
     Matches each node against the current graph (match), folds a match
     into its node (merge) or enters the node as a new one (insert), then
-    adds the new nodes' footprints to the mask cache as one batch and
-    builds their relations (relation update) in ``graph.edges``.
+    adds the new nodes' footprints (``node.cells``, else the bbox) to the
+    mask cache as one batch and builds their relations (relation update)
+    in ``graph.edges``.
 
     Prebake nodes are never mutated; dedup matches only detected nodes
     of the same class, so repeat observations merge onto their own
@@ -244,12 +225,8 @@ def upsert_detected_batch(
     # centroids, so the cached centroid kd-tree on the graph is stale. Force
     # a rebuild on the next ``graph.proximity()`` query.
     graph.invalidate_proximity_index()
-    hints = cells_hints or [None] * len(nodes_list)
-    assert len(hints) == len(nodes_list), "cells_hints must align with nodes"
-
     _stamp_sighting(nodes_list)
-
-    cache = _ensure_mask_cache(graph, grid_shape=grid_shape)
+    cache = _mask_cache(graph)
 
     # Every centroid-radius match of this upsert is decided up front: one
     # ``cKDTree.query`` per class against the nodes already present, and one
@@ -261,8 +238,8 @@ def upsert_detected_batch(
     within_batch = dedup.prepare_within_batch(nodes_list, dedup_radius_m=dedup_radius_m)
 
     resolved_ids: list[str] = []
-    fresh: list[tuple[MapObject, list[list[int]] | None]] = []
-    for batch_idx, (node, hint) in enumerate(zip(nodes_list, hints)):
+    fresh: list[MapObject] = []
+    for batch_idx, node in enumerate(nodes_list):
         matched = match_detection(
             dedup,
             node,
@@ -277,7 +254,7 @@ def upsert_detected_batch(
             resolved_ids.append(matched)
             continue
         fid = _insert_detected_node(graph, node)
-        fresh.append((node, hint))
+        fresh.append(node)
         resolved_ids.append(fid)
         # Later nodes of this batch can re-identify against this one by
         # mask IoU; within-batch centroid dedup is already decided above.
@@ -342,13 +319,10 @@ def _insert_detected_node(graph: ObjectGraph, node: MapObject) -> str:
     return fid
 
 
-def _insert_detected_nodes(
-    graph: ObjectGraph, cache: MaskCache, fresh: list[tuple[MapObject, list[list[int]] | None]]
-) -> None:
-    """The batch's new nodes, each with its footprint hint, into the mask
-    cache, then their relations.
+def _insert_detected_nodes(graph: ObjectGraph, cache: MaskCache, fresh: list[MapObject]) -> None:
+    """The batch's new nodes into the mask cache, then their relations.
 
-    Footprints are cell lists, from the hint else the bbox, by the rule the
+    Footprints are cell lists, ``node.cells`` else the bbox, by the rule the
     rasterising version used (the ``(K, H, W)`` bool buffer it built cost
     ~800 MB of zero-init for one 'vegetation' concept at city scale). The
     rows go into the cache in one vectorised block (capacity grows once),
@@ -358,19 +332,19 @@ def _insert_detected_nodes(
     none of what its row is built from (footprint, centroid, cell count).
     """
     shape = cache.grid_shape
-    cells = [cells_from_source(hint, node.bbox, shape) for node, hint in fresh]
+    cells = [cells_from_source(node.cells, node.bbox, shape) for node in fresh]
     # The first index the batch will occupy.
     n0 = cache._n
     cache.add_batch(
-        [node.id for node, _ in fresh],
+        [node.id for node in fresh],
         cells,
-        np.asarray([(float(n.centroid[0]), float(n.centroid[1])) for n, _ in fresh], dtype=np.float32),
-        np.asarray([int(n.cell_count) for n, _ in fresh], dtype=np.int64),
+        np.asarray([(float(n.centroid[0]), float(n.centroid[1])) for n in fresh], dtype=np.float32),
+        np.asarray([int(n.cell_count) for n in fresh], dtype=np.int64),
     )
     emit_edges_for_rows(graph, cache, np.arange(n0, n0 + len(fresh)))
     # Seed empty edge lists for any newly inserted nodes that did not
     # pick up any neighbours; keeps ``graph.edges[fid]`` defined.
-    for node, _ in fresh:
+    for node in fresh:
         graph.edges.setdefault(node.id, [])
 
 
@@ -426,7 +400,7 @@ def _insert_tracked_node(
     track_id: str,
     footprint: _Footprint,
     confidence: float,
-    voxels: np.ndarray | None,
+    voxels: np.ndarray,
 ) -> str:
     """Insert: a track no runtime node holds becomes a new ``detected_<N>``
     node, its geometry and first reads set from this frame, its row
@@ -471,13 +445,13 @@ def _refresh_tracked_node(
     *,
     footprint: _Footprint,
     confidence: float,
-    voxels: np.ndarray | None,
+    voxels: np.ndarray,
 ) -> None:
     """Merge: a re-observed track refines its node. The footprint is the
     latest frame's, the confidence a running mean over the observations,
     ``observed``'s attribute reads (its colour among them) join the node's
     votes, and ``voxels`` (the node's with this frame's added) replace its
-    own when the frame carried any."""
+    own."""
     node.centroid = footprint.centroid
     node.bbox = footprint.bbox
     node.cell_count = footprint.cell_count
@@ -489,8 +463,7 @@ def _refresh_tracked_node(
         else float(confidence)
     )
     _add_attribute_votes(node, observed)
-    if voxels is not None:
-        node.voxels = voxels
+    node.voxels = voxels
 
 
 def _replace_cache_row(cache: MaskCache, fid: str, footprint: _Footprint) -> None:
@@ -511,15 +484,14 @@ def upsert_tracked_detected(
     base_node: MapObject,
     grid_mask: np.ndarray,
     confidence: float,
-    grid_shape: tuple[int, int] | None = None,
-    voxel_set: np.ndarray | None = None,
-    voxel_z_range: tuple[float, float] | None = None,
+    voxel_set: np.ndarray,
+    voxel_z_range: tuple[float, float],
 ) -> str:
-    """Upsert a tracked detection with a full ground mask.
+    """Upsert a tracked detection with a full ground mask and its voxels.
 
-    Match: the track's runtime node by 3D voxel coverage when the
-    detection carries voxels (which join the node's voxels), else by track
-    id then footprint IoU. Insert: a
+    Match: the track's runtime node by track id, then 3D voxel coverage
+    (:func:`_find_track_3d`); the detection's voxels join the node's.
+    Insert: a
     first sighting allocates a new ``detected_*`` node, pushes its mask
     into the ``MaskCache`` and builds its relations against the rest of
     the graph. Merge: a repeat sighting refines the existing node, replaces
@@ -535,7 +507,7 @@ def upsert_tracked_detected(
             "upsert_tracked_detected only accepts provenance='detected' nodes"
         )
 
-    cache = _ensure_mask_cache(graph, grid_shape=grid_shape)
+    cache = _mask_cache(graph)
     H, W = cache.grid_shape
 
     if grid_mask.shape != (H, W):
@@ -545,26 +517,15 @@ def upsert_tracked_detected(
     # mask update), so the cached centroid kd-tree is stale.
     graph.invalidate_proximity_index()
 
-    voxels: np.ndarray | None = None
-    if has_voxels(voxel_set, voxel_z_range):
-        existing_fid = _find_track_3d(
-            graph,
-            track_id,
-            class_name=base_node.class_name,
-            voxel_set=voxel_set,
-            voxel_z_range=voxel_z_range,
-        )
-        prior = graph.nodes[existing_fid].voxels if existing_fid is not None else None
-        voxels = _voxel_union(prior, voxel_set)
-    else:
-        # A detection without 3D voxels adds none; the node's ``voxels``
-        # stay as they are (``None`` on a first sighting).
-        existing_fid = _find_track(
-            graph,
-            track_id,
-            cells=getattr(base_node, "cells", None),
-            class_name=base_node.class_name,
-        )
+    existing_fid = _find_track_3d(
+        graph,
+        track_id,
+        class_name=base_node.class_name,
+        voxel_set=voxel_set,
+        voxel_z_range=voxel_z_range,
+    )
+    prior = graph.nodes[existing_fid].voxels if existing_fid is not None else None
+    voxels = _voxel_union(prior, voxel_set)
 
     # The MaskCache consumes the 2 m hard mask, independent of the 3D
     # voxels: ``grid_mask`` is the frame's projection at the cache grid.
@@ -602,8 +563,6 @@ def upsert_tracked_detected(
 def upsert_tracked_detected_batch(
     graph: ObjectGraph,
     replaces: list[dict],
-    *,
-    grid_shape: tuple[int, int] | None = None,
 ) -> list[str]:
     """Apply multiple tracked-detection replaces as one edge-recompute pass.
 
@@ -635,12 +594,12 @@ def upsert_tracked_detected_batch(
     # cached centroid kd-tree.
     graph.invalidate_proximity_index()
 
-    cache = _ensure_mask_cache(graph, grid_shape=grid_shape)
+    cache = _mask_cache(graph)
 
     fresh, repeat = _match_tracks(graph, replaces)
     results: dict[int, str] = {}
     for idx in fresh:
-        results[idx] = _upsert_one_track(graph, replaces[idx], grid_shape=grid_shape)
+        results[idx] = _upsert_one_track(graph, replaces[idx])
     if not repeat:
         return [results[i] for i in range(len(replaces))]
 
@@ -673,7 +632,7 @@ def _match_tracks(graph: ObjectGraph, replaces: list[dict]) -> tuple[list[int], 
     return fresh, repeat
 
 
-def _upsert_one_track(graph: ObjectGraph, r: dict, *, grid_shape: tuple[int, int] | None) -> str:
+def _upsert_one_track(graph: ObjectGraph, r: dict) -> str:
     """One replace through the single-detection path."""
     return upsert_tracked_detected(
         graph,
@@ -681,9 +640,8 @@ def _upsert_one_track(graph: ObjectGraph, r: dict, *, grid_shape: tuple[int, int
         base_node=r["base_node"],
         grid_mask=r["grid_mask"],
         confidence=r["confidence"],
-        grid_shape=grid_shape,
-        voxel_set=r.get("voxel_set"),
-        voxel_z_range=r.get("voxel_z_range"),
+        voxel_set=r["voxel_set"],
+        voxel_z_range=r["voxel_z_range"],
     )
 
 
@@ -717,12 +675,7 @@ def _merge_repeat_tracks(
             )
         confidence = float(r["confidence"])
 
-        voxel_set = r.get("voxel_set")
-        voxels = (
-            _voxel_union(node.voxels, voxel_set)
-            if has_voxels(voxel_set, r.get("voxel_z_range"))
-            else None
-        )
+        voxels = _voxel_union(node.voxels, r["voxel_set"])
         footprint = _footprint(grid_mask, cache)
         if footprint is None:
             continue

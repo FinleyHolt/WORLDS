@@ -585,7 +585,7 @@ def view_square(center_xy: tuple[float, float], half_m: float) -> tuple:
 
 
 def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float = 120.0,
-                 height_m: float = 1.5, rgb=None, voxels: bool = True):
+                 height_m: float = 1.5, rgb=None):
     """The detections one ortho frame yields, as the segmenter client packs
     them, and the grid masks the sweep projects them onto.
 
@@ -595,8 +595,7 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
     the segmenter's own ortho geometry onto ``tile`` (a ``TileFrame``) at
     ``height_m`` above the ground, voxelised, and packed the way
     ``SamDetectClient`` packs it (``tile_cells``, ``voxel_set``, a per-frame
-    ``sam3_1_img_<i>`` track id; ``voxels=False`` packs no voxel set, as a
-    frame with no tile does); then projected and stamped as
+    ``sam3_1_img_<i>`` track id); then projected and stamped as
     ``perceive.fold_stops`` does. Returns ``(detections, projected, rgb)``
     for ``SearchLoop.update_perception``."""
     from worlds.perception.class_hint import resolve_class_hint
@@ -616,9 +615,7 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
         pm = project_mask_to_world_ortho(region, depth=depth, altitude_m=altitude_m,
                                          view_corners_xy=corners, return_xyz_cloud=True, tile=tile)
         metadata = {"concept": label, "track_id": f"sam3_1_img_{i}", "tile_cells": pm.tile_cells}
-        voxel_set, z_range = voxelize_world_cloud(pm.world_xyz_cloud, tile)
-        if voxels and voxel_set.shape[0]:
-            metadata["voxel_set"], metadata["voxel_z_range"] = voxel_set, z_range
+        metadata["voxel_set"], metadata["voxel_z_range"] = voxelize_world_cloud(pm.world_xyz_cloud, tile)
         detections.append(DetectedObject(
             world_xy=pm.world_xy, label=label, confidence=float(conf),
             class_hint=resolve_class_hint(label), metadata=metadata, mask=region))

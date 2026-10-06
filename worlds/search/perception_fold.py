@@ -228,17 +228,16 @@ def upsert_detections(
     s = state
     # World-space tracker: assign a STABLE cross-frame ``track_id``
     # ('wt_<n>') in place on each detection BEFORE the upsert, so
-    # ``_find_track``'s primary exact-id match re-identifies the
-    # object directly instead of relying on the per-frame world-IoU
-    # fallback (which churns and folds thin diagonals together). Runs
-    # on whatever detections arrive; it is situation-agnostic.
+    # ``_find_track_3d``'s primary exact-id match re-identifies the
+    # object directly, before its voxel-coverage fallback. Runs on
+    # whatever detections arrive; it is situation-agnostic.
     tracker.update(detections)
     # Reset per-frame raw-id -> detected_<N> map. With the world
     # tracker on, the raw id is the stable 'wt_<n>'; this map is the
     # by-product ``fold_stop`` keys the stop's masks by.
     s._raw_to_detected = {}
     # Pass the raw SAM track id straight through to the world-state
-    # upsert. ``_find_track`` falls back to world-bbox IoU when the
+    # upsert. ``_find_track_3d`` falls back to voxel coverage when the
     # raw id has churned, so cross-frame re-ID is preserved without a
     # parallel canonical-UUID layer.
     tracked_by_idx: dict[int, str] = {
@@ -271,11 +270,10 @@ def upsert_detections(
         if i in upsert_ids:
             upserted_id = upsert_ids[i]
         else:
+            # A geolocated detection whose mask covers none of the tile's
+            # cells (a live frame reaching past the tile's edge): it still
+            # enters the graph, at the cell its world position names.
             node = _detection_to_mapobject(det, bounds_min, cell_size_m)
-            # Insurance: this else-branch is effectively dead in the
-            # canonical gimbal config (the world tracker stamps a
-            # track_id on every detection, so every det goes through
-            # the batch above).
             upserted_id = upsert_detected(s.runtime_graph, node)
         # Per-frame raw_sam_id -> detected_<N> map: ``fold_stop`` reads it
         # to translate a raw SAM-id-bearing detection back to its
@@ -398,10 +396,10 @@ def detection_id(det) -> str:
 
     Precedence: the world tracker's stable id ('wt_<n>') wins when
     present; it is the canonical cross-frame identity authority for
-    ``_find_track``'s exact-id match. A FRAME-LOCAL INDEX IS NEVER A
+    ``_find_track_3d``'s exact-id match. A FRAME-LOCAL INDEX IS NEVER A
     RE-ID KEY: a ``sam3_1_<object_id>`` fallback is the per-frame
     post-NMS index, so stop N's detection 3 exact-matches stop N+1's
-    unrelated detection 3 and ``_find_track`` re-homes the node 300 m
+    unrelated detection 3 and ``_find_track_3d`` re-homes the node 300 m
     away. With ``birth_score=0`` every SAM
     detection carries ``wt_``; a non-churning adapter track id still
     rides, and everything else keys on label@xy, a per-frame identity

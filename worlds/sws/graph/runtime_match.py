@@ -13,14 +13,14 @@ node (``tests/sws/test_no_detection_folds_into_a_prior.py``).
 Prior nodes are never candidates, so only that vocabulary is compared, and
 :func:`same_class` is the one rule every matcher applies.
 
-A *tracked* detection (one the world-space tracker stamped with a stable
-``track_id``) is matched by :func:`_find_track_3d` when it carries a voxel
-set (the exact track id, then 3D voxel coverage of a runtime node of its
-class), else by :func:`_find_track`: the exact track id first, then
-footprint overlap within its class. An *untracked* batch is matched by
-:class:`DedupClassBucket`: mask IoU within the class, else the nearest
-same-class centroid inside the dedup radius, earlier members of the same
-batch included.
+A *tracked* detection (one with a footprint on the tile's cells, which the
+world-space tracker stamped with a stable ``track_id`` and which carries
+its voxel set) is matched by :func:`_find_track_3d`: the exact track id,
+then 3D voxel coverage of a runtime node of its class. A geolocated
+detection that covers none of the tile's cells (a live frame reaching past
+the tile's edge) is matched by :class:`DedupClassBucket`: mask IoU within
+the class, else the nearest same-class centroid inside the dedup radius,
+earlier members of the same batch included.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from worlds.sws.graph.voxels import (
     voxels_to_keys,
     z_ranges_compatible,
 )
-from worlds.sws.graph.mask_cache import cells_from_source, get_mask_cache
+from worlds.sws.graph.mask_cache import cells_from_source
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 
@@ -406,90 +406,14 @@ def _find_track_3d(
     return best_fid
 
 
-def _find_track(
-    graph: ObjectGraph,
-    track_id: str,
-    *,
-    cells: np.ndarray | None = None,
-    class_name: str | None = None,
-    iou_threshold: float = 0.3,
-) -> str | None:
-    """Locate the detected node for ``track_id``.
-
-    Primary: exact ``track_id`` match. Fallback, when ``cells`` is given:
-    footprint IoU against the runtime nodes of ``class_name``, the
-    re-identification signal for an object the tracker re-bore under a new
-    id (cells, not an AABB, which swallows thin diagonals like roads).
-    Returns ``None`` when no candidate clears the IoU threshold either.
-    """
-    for fid, node in graph.nodes.items():
-        if node.provenance != "detected":
-            continue
-        if node.track_id == track_id:
-            return fid
-    if cells is None:
-        return None
-    cache = get_mask_cache(graph)
-    if cache is None or len(cache) == 0:
-        return None
-    cells_arr = np.asarray(cells, dtype=np.int64).reshape(-1, 2)
-    valid = (
-        (cells_arr[:, 0] >= 0)
-        & (cells_arr[:, 0] < cache.H)
-        & (cells_arr[:, 1] >= 0)
-        & (cells_arr[:, 1] < cache.W)
-    )
-    if not np.any(valid):
-        return None
-    det_cells = np.unique(
-        (cells_arr[valid, 0] * cache.W + cells_arr[valid, 1]).astype(np.int32)
-    )
-    all_iou = cache.iou_against_cells(det_cells)
-    best_fid: str | None = None
-    best_iou = float(iou_threshold)
-    for fid, node in graph.nodes.items():
-        if node.provenance != "detected":
-            continue
-        if class_name is not None and not same_class(node, class_name):
-            continue
-        idx = cache._fid_to_idx.get(fid)
-        if idx is None:
-            continue
-        iou = float(all_iou[idx])
-        if iou >= best_iou:
-            best_iou = iou
-            best_fid = fid
-    return best_fid
-
-
 def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
-    """The runtime node a tracked detection re-observes, or ``None``.
-
-    ``replace`` holds :func:`~worlds.sws.graph.runtime.upsert_tracked_detected`'s
-    arguments. A detection with a voxel set is matched in 3D
-    (:func:`_find_track_3d`, by track id then voxel coverage within its
-    class); one without, by track id then footprint IoU within its class
-    (:func:`_find_track`).
-    """
-    voxel_set = replace.get("voxel_set")
-    voxel_z_range = replace.get("voxel_z_range")
-    if has_voxels(voxel_set, voxel_z_range):
-        return _find_track_3d(
-            graph,
-            replace["track_id"],
-            class_name=replace["base_node"].class_name,
-            voxel_set=voxel_set,
-            voxel_z_range=voxel_z_range,
-        )
-    return _find_track(
+    """The runtime node a tracked detection re-observes, or ``None``:
+    :func:`_find_track_3d` over ``replace``, which holds
+    :func:`~worlds.sws.graph.runtime.upsert_tracked_detected`'s arguments."""
+    return _find_track_3d(
         graph,
         replace["track_id"],
-        cells=getattr(replace["base_node"], "cells", None),
         class_name=replace["base_node"].class_name,
+        voxel_set=replace["voxel_set"],
+        voxel_z_range=replace["voxel_z_range"],
     )
-
-
-def has_voxels(voxel_set: np.ndarray | None, voxel_z_range: tuple[float, float] | None) -> bool:
-    """Whether a detection carries the 3D evidence the voxel matcher and a
-    node's ``voxels`` read: a non-empty voxel set and its z range."""
-    return voxel_set is not None and voxel_set.shape[0] > 0 and voxel_z_range is not None

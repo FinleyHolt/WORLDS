@@ -432,26 +432,6 @@ def cells_for_node(
     return cells_from_source(cells_src, node.bbox, grid_shape)
 
 
-def infer_grid_shape(graph: ObjectGraph) -> tuple[int, int]:
-    """Best-effort grid shape from the graph's node bboxes.
-
-    Used only when a caller hasn't explicitly passed ``grid_shape``. Takes
-    the maximum row/col across all node bboxes and adds one-cell padding so
-    the dilated masks fit.
-    """
-    if not graph.nodes:
-        return (1, 1)
-    max_r = 0
-    max_c = 0
-    for node in graph.nodes.values():
-        _, _, r1, c1 = node.bbox
-        if int(r1) > max_r:
-            max_r = int(r1)
-        if int(c1) > max_c:
-            max_c = int(c1)
-    return (max_r + 2, max_c + 2)
-
-
 def build_mask_cache(
     graph: ObjectGraph,
     grid_shape: tuple[int, int],

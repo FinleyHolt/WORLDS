@@ -90,9 +90,8 @@ class SearchLoop:
         self._ortho_ground_z_m = ortho_ground_z_m
         # World-space tracker (UCMCTrack-core, constant-position). Assigns
         # a stable cross-frame ``track_id`` to per-frame detections so
-        # ``_find_track``'s primary exact-id match collapses duplicates
-        # instead of the per-frame world-IoU re-id fallback. One
-        # instance per episode (SearchLoop is per-episode).
+        # ``_find_track_3d``'s primary exact-id match collapses
+        # duplicates. One instance per episode (SearchLoop is per-episode).
         from worlds.perception.world_tracker import (
             WorldTracker,
             WorldTrackerConfig,

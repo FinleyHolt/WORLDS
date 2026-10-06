@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from worlds.search import SearchLoop, SearchLoopConfig
@@ -76,9 +77,9 @@ def world(tmp_path_factory):
     car = MapObject(
         id="sam_pending_1", class_name="pois", name="car", tags={"label": "car"},
         centroid=(30, 22), bbox=(30, 21, 31, 22), cell_count=4, orientation=None,
-        provenance="detected", confidence=0.9,
+        provenance="detected", confidence=0.9, cells=np.asarray(_block(30, 32, 21, 23), dtype=np.int32),
     )
-    (det,) = upsert_detected_batch(graph, [car], grid_shape=GRID, cells_hints=[_block(30, 32, 21, 23)])
+    (det,) = upsert_detected_batch(graph, [car])
     ws = WorldState(grid_domain=GridDomain(height=GRID[0], width=GRID[1], cell_size_m=CELL_M))
     loop = SearchLoop(SearchLoopConfig(), ws, tile_origin_xy=ORIGIN, tile_name="t",
                       base_features=FEATURES, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))

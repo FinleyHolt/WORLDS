@@ -7,6 +7,8 @@ and confirms nothing.
 """
 from __future__ import annotations
 
+import numpy as np
+
 from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, upsert_detected_batch
 from worlds.sws.graph.provenance import PRIOR, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
 
@@ -27,9 +29,9 @@ def test_a_car_on_a_lot_is_its_own_row():
         id="sam_pending_1", class_name="pois", name="white car", tags={"label": "white car"},
         centroid=(20, 20), bbox=(19, 19, 21, 22), cell_count=12, orientation=None,
         provenance="detected", confidence=0.9, semantic_attributes={"sam_label": {"white car": 1}},
+        cells=np.asarray([[r, c] for r in range(19, 22) for c in range(19, 23)], dtype=np.int32),
     )
-    cells = [[r, c] for r in range(19, 22) for c in range(19, 23)]
-    ids = upsert_detected_batch(graph, [car], grid_shape=(50, 50), cells_hints=[cells])
+    ids = upsert_detected_batch(graph, [car])
     assert len(ids) == 1 and ids[0].startswith("detected_")
     node = graph.nodes[ids[0]]
     assert node.provenance == "detected" and not hasattr(node, "matched_prebake_id")

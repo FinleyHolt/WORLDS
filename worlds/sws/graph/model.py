@@ -73,7 +73,7 @@ class MapObject:
     # Tracker-assigned stable identity across frames: the world tracker's
     # ``wt_<n>`` (``perception/world_tracker.py``), stamped on
     # ``DetectedObject.metadata["track_id"]``. None for prebake nodes and for
-    # untracked point detections.
+    # detections on none of the tile's cells (``runtime.upsert_detected``).
     track_id: str | None = None
     # The node's 3D extent: ``(N, 3) int32`` unique ``(z, row, col)`` voxels
     # on the 0.5 m lattice (``graph/voxels.py::VOXEL_LENGTH_M``), the union of the

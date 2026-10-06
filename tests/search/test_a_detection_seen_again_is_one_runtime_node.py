@@ -5,8 +5,8 @@ object across stops are merged into a single runtime node; unmatched ones
 instantiate new nodes. A re-sighting is matched by the world tracker's
 identity first (it follows an object across a position shift no footprint
 overlap would bridge), then by the 3D voxels it covers within its class,
-whatever its label, then, with no voxels, by its footprint within its class; a
-detection the fold could not project onto the grid is matched by place. A
+whatever its label; a geolocated detection on none of the tile's cells is
+matched by place. A
 merge counts the observation, keeps the confidence as the mean over them,
 takes the latest frame's footprint and track, and adds to the node's 3D
 voxels the ones it had not covered. Every sighting is also one
@@ -70,20 +70,6 @@ def test_a_small_object_the_tracker_follows_across_a_shift_is_one_node(engine):
 
     (node,) = _detected(loop).values()
     assert node.observation_count == 2
-
-
-def test_without_voxels_a_sighting_rematches_by_its_footprint(engine):
-    """A frame with no voxels: a re-sighting the tracker gives a new
-    identity (relabelled) is matched by its footprint's overlap within its
-    class."""
-    loop = _a_lot(engine)
-    kw = dict(center_xy=(100.0, 100.0), half_m=50.0, tile=engine.tile, voxels=False)
-    perceive_stop(loop, 0, [("car", _box(46, 51, 48, 53), 0.9)], **kw)
-    perceive_stop(loop, 1, [("van", _box(46, 51, 50, 55), 0.5)], **kw)
-
-    (node,) = _detected(loop).values()
-    assert node.observation_count == 2 and node.voxels is None
-    assert node.bbox == (49, 50, 51, 52)
 
 
 def test_a_sighting_the_fold_could_not_project_merges_by_place(engine):
