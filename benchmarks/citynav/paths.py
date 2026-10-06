@@ -97,22 +97,10 @@ def tiles_dir() -> Path:
     return _env_path("SEARCH_CITYNAV_TILES", REPO_ROOT / DEFAULT_TILE_BAKE)
 
 
+#: The CityNav split files a run can select from: the paper's runs read
+#: ``test_unseen`` alone.
 SPLIT_FILES: dict[str, str] = {
-    # CityNav ships no test_seen split. Easy/medium/hard are difficulty tiers
-    # within each test_unseen / val_* split, pre-partitioned by trajectory length.
-    "train_seen": "citynav_train_seen.json",
-    "val_seen": "citynav_val_seen.json",
-    "val_seen_easy": "citynav_val_seen_easy.json",
-    "val_seen_medium": "citynav_val_seen_medium.json",
-    "val_seen_hard": "citynav_val_seen_hard.json",
-    "val_unseen": "citynav_val_unseen.json",
-    "val_unseen_easy": "citynav_val_unseen_easy.json",
-    "val_unseen_medium": "citynav_val_unseen_medium.json",
-    "val_unseen_hard": "citynav_val_unseen_hard.json",
     "test_unseen": "citynav_test_unseen.json",
-    "test_unseen_easy": "citynav_test_unseen_easy.json",
-    "test_unseen_medium": "citynav_test_unseen_medium.json",
-    "test_unseen_hard": "citynav_test_unseen_hard.json",
 }
 
 #: sha256 of the split files the paper's selections were drawn from, as
