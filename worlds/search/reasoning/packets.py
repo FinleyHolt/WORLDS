@@ -417,15 +417,15 @@ the words its note row named or spatially constrained against a
 grounded anchor, those are cheap Wave-2 calls you have not made yet —
 make them before declaring unresolved.
 
-Declaring ``status=unresolved`` is the last resort. When you do,
+Declaring an ``unresolved_bindings`` entry is the last resort. When you do,
 the ``reason`` field MUST document what you tried so the trail
 stays visible to the runtime stages. Write "searched X by name,
 by category, by proximity to Y; all empty" — not a bare "no
 match found."
 
 A predicate naming a sub-feature you genuinely cannot ground at
-preflight (evidence the map does not carry) becomes a
-``status=unresolved`` binding, and the property it names becomes a
+preflight (evidence the map does not carry) becomes an
+``unresolved_bindings`` entry, and the property it names becomes a
 leaf question about a grounded object, which the Examiner answers at
 a stop.
 

@@ -56,3 +56,11 @@ def test_the_node_shapes_the_packet_shows_are_the_schemas_fields():
     ask = _ask()
     for field in node_fields | obs_fields:
         assert f'"{field}":' in ask, field
+
+
+def test_an_unresolved_binding_is_named_as_the_schema_names_it():
+    """The schema has no ``status`` field: a binding is unresolved by being
+    an ``unresolved_bindings`` entry."""
+    tools = " ".join(packets.build_tools_packet().split())
+    assert "status=unresolved" not in tools
+    assert "Declaring an ``unresolved_bindings`` entry is the last resort." in tools
