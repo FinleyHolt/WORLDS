@@ -9,8 +9,6 @@ a fake episode's record through ``record.write_attempt`` and asks
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from benchmarks.citynav import episodes
@@ -131,14 +129,30 @@ def test_arm_table_reads_the_run_the_writer_produced(tmp_path):
     assert (row["n"], row["SR_pct"], row["no_commit"], row["requests"], row["worker_h"]) == (1, 100.0, 0, 7, 1)
 
 
-def test_the_provisional_floor_is_never_scored(tmp_path):
+def test_a_flying_row_is_no_readers_result_and_the_done_set_reflies_it(tmp_path, capsys):
+    """The pre-flight floor (``status: flying``) is no result. The batch
+    loop's done-set re-flies the episode it names, and every reader drops it
+    the same way, so the two never disagree on what the run answered: here
+    the floor sits inside the ring, and a reader that scored it would count a
+    success the episode never flew."""
+    from worlds.bench import cli
+
+    _land(tmp_path, "block::1#0", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0))
     workdir = record.mint_workdir(tmp_path, "block::9#9")
-    workdir.mkdir(parents=True, exist_ok=True)
     floor = _rec("block::9#9", final_xy=(0.0, 0.0), target_xy=(0.0, 0.0), steps=0)
-    floor["status"] = episodes.STATUS_FLYING
-    floor["provisional"] = True
+    floor.update(status=episodes.STATUS_FLYING, provisional=True, workdir=workdir.name)
+    assert floor["metrics"]["SR"] == 1
     episodes.write_episode_json(workdir, floor)
-    assert _rows.is_provisional(json.loads((workdir / episodes.EPISODE_JSON).read_text()))
+    episodes.append_row(tmp_path, floor)
+    finish_run(tmp_path)
+
+    assert cli._done_ids(tmp_path) == {"block::1#0"}
+    with pytest.raises(SystemExit, match="scores 1 of the 2 episodes its manifest selects"):
+        run_report.main([str(tmp_path)])
+    read = _rows.load_scored(tmp_path, allow_partial=True)
+    assert set(read.episodes) == {"block::1#0"}
+    assert run_report.main([str(tmp_path), "--allow-partial"]) == 0
+    assert "SR = 1/1 (100.0%)" in capsys.readouterr().out
 
 
 def test_cost_is_over_every_row_the_writer_produced(tmp_path, capsys):

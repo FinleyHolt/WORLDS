@@ -265,7 +265,10 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
     Infra rows are counted and DROPPED -- they never got a fair run, so
     they must not represent their episode even through the last-resort
     fallback. Rows with no derivable episode_id cannot be keyed and are
-    dropped too, but still count in ``rows`` and ``no_metrics``.
+    dropped too, but still count in ``rows`` and ``no_metrics``, and so is
+    a ``flying`` row (the pre-flight floor, which no owner appends; one that
+    reached a ledger would otherwise represent its episode through the
+    metrics-bearing fallback while the done-set re-flies it).
     """
     attempts: list[Attempt] = []
     rows = no_metrics = crashed = infra = 0
@@ -284,7 +287,9 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
             if eid:
                 infra_episodes.add(eid)
             continue
-        if not eid:
+        if not eid or is_provisional(row):
+            # The pre-flight floor is no attempt's result: the done-set
+            # re-flies its episode, so the read must not score it either.
             continue
         attempts.append(
             Attempt(
