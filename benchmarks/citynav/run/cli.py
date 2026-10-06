@@ -35,6 +35,7 @@ subset. With ``--workers 1`` the loop is byte-identical to the serial path.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import logging
 import multiprocessing as mp
 import os
@@ -63,6 +64,35 @@ _DEFAULT_CONFIG = REPO_ROOT / "configs" / "citynav.yaml"
 #: How many infra attempts an episode gets before a resume leaves it out
 #: (``--max-infra-attempts``).
 _DEFAULT_MAX_INFRA_ATTEMPTS = 3
+#: The run root's lock file, held exclusively for a run's lifetime.
+RUN_LOCK_NAME = ".worlds-bench.lock"
+
+
+def _hold_run_root(out_dir: Path):
+    """Take the run root's exclusive lock for this run's lifetime; the open
+    file holding it, or ``None`` when another run holds it.
+
+    Two runs into one root fly the same episodes twice, and the pick lets a
+    later ``ok`` supersede an earlier ``crashed``: the duplicates would turn
+    crashes into successes. The lock is ``flock``'d, so it lifts with the
+    process that held it, however it ended.
+    """
+    lock = (out_dir / RUN_LOCK_NAME).open("a+")
+    try:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.seek(0)
+        holder = lock.read().strip() or "unknown"
+        lock.close()
+        print(f"refusing to fly: another worlds-bench run holds {out_dir} ({holder}). Two runs "
+              "into one root fly the same episodes twice; wait for it to end, or give this "
+              "one its own --out-dir.")
+        return None
+    lock.seek(0)
+    lock.truncate()
+    lock.write(f"pid {os.getpid()} on {os.uname().nodename}\n")
+    lock.flush()
+    return lock
 
 
 def _sensor_description(cfg) -> str:
@@ -328,7 +358,18 @@ def main(argv: list[str] | None = None) -> int:
     assert_available()  # loud, recipe-bearing error when the data isn't fetched
     out_dir = Path(args.out_dir).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    lock = _hold_run_root(out_dir)
+    if lock is None:
+        return 1
+    try:
+        return _run(args, out_dir)
+    finally:
+        lock.close()  # the flock lifts with it
 
+
+def _run(args, out_dir: Path) -> int:
+    """The run, once its root is held: select, check the blocks, discover,
+    stamp the manifest, fly, sum up."""
     selected = _selected(
         args.split, args.sample_seed, args.sample_offset, args.limit
     )

@@ -315,7 +315,8 @@ attempt never got a fair run: an endpoint fault, a CUDA out-of-memory), up to
 `--max-infra-attempts` (3) of them; past that the episode is left out and
 reported as persistent infra with its errors, by the run and by
 `run_report`, until the cap is raised. Each attempt gets its own directory
-and earlier ones stay on disk. Before any episode flies, the run compares itself with the root's
+and earlier ones stay on disk. A run holds its root for its lifetime
+(`.worlds-bench.lock`), and a second run into the same root is refused. Before any episode flies, the run compares itself with the root's
 `run_manifest.json` and refuses, naming each key, if the resolved config,
 the split or selection, the served model, the bake, the split's or answer
 key's hash, the ortho rasters, the served prompts, the arm's environment

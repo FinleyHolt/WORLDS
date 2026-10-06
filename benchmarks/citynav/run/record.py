@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
+import uuid
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -62,14 +64,26 @@ def _slug(s: str) -> str:
 
 
 def mint_workdir(root: Path, episode_id: str) -> Path:
-    """``<root>/citynav_<YYYYmmdd_HHMMSS>_<slug>``, this attempt's directory.
+    """``<root>/citynav_<YYYYmmdd_HHMMSS>_<slug>_<pid>-<nonce>``, this
+    attempt's directory, created here.
 
     The stamp is the attempt's START, and the readers order attempts of one
-    episode by it (``analysis.rows.attempt_stamp`` parses this exact name), so
-    a retry is a new directory and never an overwrite.
+    episode by it (``analysis.rows.attempt_stamp`` parses the stamp off this
+    name). The process id and a random nonce make it this attempt's alone:
+    named to the second, two attempts of one episode started in one second
+    (two processes, a fast retry) shared a directory. It is created
+    exclusively, so a retry is a new directory and never an overwrite.
     """
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return Path(root) / f"citynav_{stamp}_{_slug(episode_id)[:40]}"
+    while True:
+        workdir = Path(root) / (
+            f"citynav_{stamp}_{_slug(episode_id)[:40]}_{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        )
+        try:
+            workdir.mkdir(parents=True)
+        except FileExistsError:
+            continue
+        return workdir
 
 
 def read_commit(workdir: Path) -> tuple[str | None, str]:
