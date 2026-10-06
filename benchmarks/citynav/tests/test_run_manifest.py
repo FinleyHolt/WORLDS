@@ -62,9 +62,9 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     # Vacuity floor: the audited-env inventory and the prompt-source list are
     # derived scans, and an emptied one would pass every assertion above.
     assert len(rm.AUDITED_ENV) >= 10
-    assert len(rm._PROMPT_SOURCES) >= 3
+    assert len(rm.prompt_sources()) >= 3
     assert all(
-        (rm.Path(benchmarks._REPO_ROOT) / rel).is_file() for rel in rm._PROMPT_SOURCES
+        (rm.Path(benchmarks._REPO_ROOT) / rel).is_file() for rel in rm.prompt_sources()
     ), "a prompt source the hash names is not on disk — the freeze claim is empty"
     # No secret ever reaches the record.
     assert not (set(m["env"]) & rm.SECRET_ENV)

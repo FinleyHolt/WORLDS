@@ -130,44 +130,27 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("method", "reasoning_effort"),
 )
 
-# The modules whose bodies reach the model. Hashed as SOURCE, because the
-# packets are assembled by code rather than declared as constants: a change
-# anywhere in these files is a change the freeze claim has to admit.
-# ponytail: file-granular, so an unrelated edit in one of these moves the hash.
-# It never reports "unchanged" for a changed prompt, which is the direction
-# that matters; narrow it by extracting the packets into data if the churn bites.
-_PROMPT_SOURCES = (
-    "worlds/search/reasoning/stage_prompts.py",
-    "worlds/search/reasoning/examiner_agent.py",
-    "worlds/search/reasoning/judge.py",
-    # The Reasoner's system prompt, its stop-round tools and follow-on
-    # intel, and the repair turns a malformed answer draws.
-    "worlds/search/reasoning/reasoner_agent.py",
-    "worlds/search/reasoning/reasoner_loop.py",
-    "worlds/search/reasoning/repair.py",
-    # The Examiner's crop captions and mark legends, the sweep rows in the
-    # stop packet, and the Judge's neighbours block.
-    "worlds/search/search_loop.py",
-    "worlds/search/reasoning/cross_pollinate.py",
-    "worlds/search/reasoning/candidate_aggregator.py",
-    # Find and Inspect: their schemas and the answers they render.
-    "worlds/search/llm/tools.py",
-    # The compaction call's prompt.
-    "worlds/search/llm/compactor.py",
-)
-
-
 def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
-    """The source files whose bodies reach the model under ``policy``.
+    """The source files whose bodies can reach the model under ``policy``.
 
-    A baseline's own prompts, the policy that assembles them, and the seam
-    that reshapes its answers take the engine's place.
+    Hashed as SOURCE, because the packets are assembled by code rather than
+    declared as constants, and the rule is the simplest one that cannot miss
+    a file: every ``.py`` under ``worlds/`` for the engine; every ``.py``
+    under ``baselines/<policy>/`` plus ``baselines/seam.py`` for a baseline,
+    whose own prompts, the policy that assembles them and the seam that
+    reshapes its answers take the engine's place. A change anywhere in these
+    files is a change the freeze claim has to admit; an unrelated edit moves
+    the hash too, which is the safe direction.
     """
-    if policy == "worlds":
-        return _PROMPT_SOURCES
-    from baselines.seam import PROMPT_SOURCES
+    from benchmarks.citynav.paths import REPO_ROOT
 
-    return (PROMPT_SOURCES[policy], f"baselines/{policy}/policy.py", "baselines/seam.py")
+    root = REPO_ROOT / ("worlds" if policy == "worlds" else f"baselines/{policy}")
+    if not root.is_dir():
+        raise ValueError(f"policy {policy!r} has no source tree at {root}")
+    files = sorted(p.relative_to(REPO_ROOT).as_posix() for p in root.rglob("*.py"))
+    if policy != "worlds":
+        files.append("baselines/seam.py")
+    return tuple(files)
 
 
 def arm_env_stamp() -> dict:
@@ -216,10 +199,8 @@ def _reasoning_effort() -> str:
 
 
 def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:
-    """One hash over every prompt body the model is served this run.
-
-    A baseline's prompts live in ``baselines/<policy>/prompts.py`` and are
-    hashed in place of the engine's.
+    """One hash over every source file that can shape a prompt this run
+    (:func:`prompt_sources`), and the sensor string patched into them.
 
     Prompts change in this fork -- the sensor string and the OSM prior packet
     both differ from the release -- so the freeze claim is a stamped hash, not
