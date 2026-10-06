@@ -4,8 +4,9 @@
 The prior is the tags-verbatim OSM bake: one ``<block>_features.json`` per
 block holding ``{"prior": [row, ...]}`` with the raw OSM tags flat on each
 row. This baker groups those rows by tag family into the nine category lists
-``worlds.sws.graph.build_object_graph`` consumes and writes, into a sibling
-tile dir, everything ``worlds.bench.run_citynav`` reads per block:
+``worlds.sws.graph.build_object_graph`` consumes (``worlds.sws.osm_prior``)
+and writes, into a sibling tile dir, everything ``worlds.bench.run_citynav``
+reads per block:
 
   ``<block>_features.json``   the same rows, grouped by category
   ``<block>_graph.npz`` + ``<block>_nodes.json``   the SWS graph (edges baked)
@@ -41,12 +42,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import numpy as np
-
-from worlds.bench.adapter import save_scene
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 from worlds.sws.graph.mask_cache import build_mask_cache, save_mask_cache
-from worlds.sws.scene import LabelMask
+from worlds.sws.osm_prior import scene_from_features, split_by_category
+from worlds.sws.scene import save_scene
 
 logging.basicConfig(
     level=logging.INFO,
@@ -58,54 +57,6 @@ log = logging.getLogger("bake_osm_tiles")
 #: The bake's provenance sidecar: per block, when, from where and at which
 #: commit it was baked. Not content, so ``bake_sha256`` skips it.
 PROVENANCE_SIDECAR = "bake_provenance.json"
-
-# The category keys the tools and prompts name; ``search_features`` resolves
-# ``category=`` against these as graph class names.
-CATEGORIES: tuple[str, ...] = (
-    "buildings",
-    "roads",
-    "water",
-    "parking",
-    "natural",
-    "man_made",
-    "leisure",
-    "landuse",
-    "pois",
-)
-
-
-def category_of(row: dict) -> str:
-    """The category a tags-verbatim OSM row files under, by tag family.
-
-    First match wins, in the order listed: a ``building=*`` row that also
-    carries ``parking=*`` is a building.
-    """
-    if "building" in row:
-        return "buildings"
-    if "highway" in row:
-        return "roads"
-    if row.get("natural") == "water" or "waterway" in row or "water" in row:
-        return "water"
-    if row.get("amenity") == "parking" or "parking" in row:
-        return "parking"
-    if "natural" in row:
-        return "natural"
-    if "man_made" in row:
-        return "man_made"
-    if "leisure" in row:
-        return "leisure"
-    if "landuse" in row:
-        return "landuse"
-    return "pois"
-
-
-def split_by_category(rows: list[dict]) -> dict[str, list[dict]]:
-    """Group rows into ``{category: [row, ...]}``, source order kept."""
-    out: dict[str, list[dict]] = {}
-    for row in rows:
-        out.setdefault(category_of(row), []).append(row)
-    return out
-
 
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -131,25 +82,6 @@ def _git_sha() -> str | None:
         ).decode().strip()
     except (OSError, subprocess.SubprocessError):
         return None
-
-
-def _scene_from_features(
-    features: dict[str, list[dict]], grid_shape: tuple[int, int]
-) -> list[LabelMask]:
-    H, W = grid_shape
-    scene: list[LabelMask] = []
-    for cat in CATEGORIES:
-        rows = features.get(cat) or []
-        if not rows:
-            continue
-        mask = np.zeros((H, W), dtype=bool)
-        for row in rows:
-            for r, c in row.get("cells") or []:
-                if 0 <= r < H and 0 <= c < W:
-                    mask[r, c] = True
-        if mask.any():
-            scene.append(LabelMask(label=cat, mask=mask, source="osm"))
-    return scene
 
 
 def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
@@ -179,7 +111,7 @@ def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
     cache = build_mask_cache(graph, (H, W), features=features)
     save_mask_cache(out_stem, cache)
     (out / f"{block}_features.json").write_text(json.dumps(features))
-    save_scene(out / f"{block}_scene.npz", _scene_from_features(features, (H, W)), (H, W))
+    save_scene(out / f"{block}_scene.npz", scene_from_features(features, (H, W)), (H, W))
 
     # The written graph must read back as the graph that was built.
     reloaded = load_graph(out_stem)

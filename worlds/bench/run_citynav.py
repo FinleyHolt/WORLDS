@@ -67,7 +67,8 @@ from worlds.search.reasoning.errors import (
     is_infra_fault,
     is_transient_infra,
 )
-from worlds.bench.adapter import CityNavEpisode, load_scene, parse_episode
+from worlds.bench.adapter import CityNavEpisode, parse_episode
+from worlds.sws.scene import load_scene
 from worlds.bench.eval import WorldBounds
 from worlds.sws import GridDomain, LabelMask, WorldState
 from worlds.sws.graph import attach_mask_cache, load_graph

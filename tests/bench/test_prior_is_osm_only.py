@@ -28,7 +28,8 @@ from pathlib import Path
 
 import pytest
 
-from worlds.bench.bake_osm_tiles import CATEGORIES, PROVENANCE_SIDECAR, features_set_sha256
+from worlds.bench.bake_osm_tiles import PROVENANCE_SIDECAR, features_set_sha256
+from worlds.sws.osm_prior import CATEGORIES
 from worlds.bench.paths import REPO_ROOT, tiles_dir
 from worlds.sws.graph import load_graph
 

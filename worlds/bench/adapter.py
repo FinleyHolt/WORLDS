@@ -16,9 +16,7 @@ The CityNav data schema mirrors upstream ``gsamllavanav/dataset/...``:
 
 ``objects.json`` is the bench's answer key: ``load_objects`` feeds scoring
 and the split adapter, and nothing here turns a CityRefer object into a
-prior. The prior is the OSM bake (``worlds.bench.bake_osm_tiles``); the
-scene I/O below reads and writes its ``_scene.npz`` sidecar, one
-``LabelMask`` per category.
+prior. The prior is the OSM bake (``worlds.bench.bake_osm_tiles``).
 """
 
 from __future__ import annotations
@@ -30,7 +28,6 @@ from typing import Iterable
 
 import numpy as np
 
-from worlds.sws.scene import LabelMask
 
 
 # ---------------------------------------------------------------------------
@@ -178,58 +175,3 @@ def parse_episode(row: dict, row_index: int | None = None) -> CityNavEpisode:
         marker_positions=markers,
         raw=row,
     )
-
-
-# ---------------------------------------------------------------------------
-# Scene I/O: _scene.npz sidecar
-# ---------------------------------------------------------------------------
-
-
-def save_scene(path: Path, scene: list[LabelMask], grid_shape: tuple[int, int]) -> None:
-    """Persist a ``list[LabelMask]`` as a ``.npz`` file.
-
-    Layout: ``labels`` (U-array), ``masks`` ((N, H, W) bool), ``sources``
-    (U-array), ``priority_hints`` (float32), ``grid_shape`` (2,).
-    """
-    H, W = grid_shape
-    if scene:
-        labels = np.array([lm.label for lm in scene], dtype=object)
-        masks = np.stack([lm.mask for lm in scene], axis=0).astype(bool)
-        sources = np.array([lm.source for lm in scene], dtype=object)
-        priorities = np.array([lm.priority_hint for lm in scene], dtype=np.float32)
-    else:
-        labels = np.array([], dtype=object)
-        masks = np.zeros((0, H, W), dtype=bool)
-        sources = np.array([], dtype=object)
-        priorities = np.zeros((0,), dtype=np.float32)
-    np.savez_compressed(
-        path,
-        labels=labels,
-        masks=masks,
-        sources=sources,
-        priority_hints=priorities,
-        grid_shape=np.array([H, W], dtype=np.int32),
-    )
-
-
-def load_scene(path: Path) -> tuple[list[LabelMask], tuple[int, int]]:
-    """Load a ``_scene.npz`` sidecar back into a ``list[LabelMask]`` + grid shape."""
-    data = np.load(path, allow_pickle=True)
-    H, W = (int(v) for v in data["grid_shape"])
-    labels = [str(x) for x in data["labels"]]
-    masks = np.asarray(data["masks"], dtype=bool)
-    sources = [str(x) for x in data["sources"]]
-    priorities = [float(x) for x in data["priority_hints"]]
-    scene = [
-        LabelMask(
-            label=labels[i],
-            mask=masks[i],
-            source=sources[i],
-            metadata={},
-            priority_hint=priorities[i],
-        )
-        for i in range(len(labels))
-    ]
-    return scene, (H, W)
-
-
