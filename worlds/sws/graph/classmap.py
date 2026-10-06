@@ -2,7 +2,7 @@
 
 SAM detections are voxelized on a 0.5 m lattice
 (``worlds.perception.geolocate.voxelize_world_cloud``); the runtime matcher
-(``worlds.sws.graph.runtime._find_track_3d``) compares voxel sets by
+(``worlds.sws.graph.runtime_match._find_track_3d``) compares voxel sets by
 coverage and z range with the helpers below.
 """
 
