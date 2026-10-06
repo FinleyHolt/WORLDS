@@ -54,7 +54,7 @@ from worlds.search.loop_state import (
 )
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.sws.spatial import cell_centre_xy
-from worlds.search.protocol import CompilerInput
+from worlds.search.protocol import CompilerInput, RobotPose
 
 
 log = logging.getLogger(__name__)
@@ -571,6 +571,9 @@ class SearchLoop:
         a round that never closes.
         """
         cancel_event = cancel_event or threading.Event()
+        # The drone hovers over the stop: Inspect measures from_drone from it.
+        pose = RobotPose(x=float(pose_xy[0]), y=float(pose_xy[1]), z=float(alt_m),
+                         yaw_deg=float(heading_deg))
         # Step 1: examiner per observation (predicate verdicts). The
         # no-examiner arm (``configs/abl/no_examiner.yaml``) skips the
         # call: every observation pairs with an empty verdict, and the
@@ -578,6 +581,7 @@ class SearchLoop:
         # graph tools.
         verdicts = self.verify_arrival(
             stop_id=stop_id,
+            pose=pose,
             observations=observations,
             operator_intel=operator_intel,
             frame_idx=frame_idx,
@@ -600,7 +604,7 @@ class SearchLoop:
         observations_with_verdicts = stop_round.pair_with_verdicts(observations, verdicts)
 
         with self._lock:
-            ctx = self._tool_ctx()
+            ctx = self._tool_ctx(pose)
             sweep_records_seen = len(self.state.cross_pollinate_records)
 
         return StopPrep(
@@ -619,6 +623,7 @@ class SearchLoop:
         self,
         *,
         stop_id: str,
+        pose: RobotPose,
         observations: list[dict],
         operator_intel: str = "",
         frame_idx: int,
@@ -629,7 +634,8 @@ class SearchLoop:
         (:func:`examination.examine_stop`).
 
         Returns a list of per-observation verdict dicts, folded into the
-        examiner memory and the verdict archive. Every call watches
+        examiner memory and the verdict archive. The Examiner's tools read
+        the graph from ``pose``, the drone's over the stop. Every call watches
         ``cancel_event``, the stop's round: when the round closes first,
         the calls are aborted and nothing is folded or returned.
         """
@@ -640,7 +646,7 @@ class SearchLoop:
             endpoint=self._compiler,
             world_xy=self._world_xy_for_node_locked,
             marked_views=self._build_examiner_crops_locked,
-            tool_ctx=self._tool_ctx,
+            tool_ctx=lambda: self._tool_ctx(pose),
             stop_id=stop_id,
             observations=observations,
             operator_intel=operator_intel,
@@ -692,13 +698,14 @@ class SearchLoop:
             world_xy=self.world_xy_for_node,
         )
 
-    def _tool_ctx(self):
+    def _tool_ctx(self, pose: RobotPose):
         """A :class:`ToolContext` over the graph as it stands, for the
         Examiner's grading and the Reasoners' rounds at a stop: the graph
-        (a shared mutable reference) and the tile metadata for spatial
-        filters. ``grid_shape`` is unused by the tool surface
-        (``search_features`` / ``get_feature_context`` read graph-only), so
-        (0, 0) stands in.
+        (a shared mutable reference), the tile metadata for spatial
+        filters, and the drone's ``pose`` over the stop, which Inspect's
+        ``from_drone`` is measured from. ``grid_shape`` is unused by the
+        tool surface (``search_features`` / ``get_feature_context`` read
+        graph-only), so (0, 0) stands in.
         """
         from worlds.search.llm.tools import ToolContext
 
@@ -711,6 +718,7 @@ class SearchLoop:
             tile_name=self._tile_name,
             tile_origin_xy=self._tile_origin_xy,
             cell_size_m=cell_size_m,
+            robot_pose=pose,
             tool_result_cache=None,
             tool_cache_counters=None,
         )
