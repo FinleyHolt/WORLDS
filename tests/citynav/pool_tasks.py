@@ -40,6 +40,41 @@ def always_killed(task: tuple[int, str]) -> tuple[int, None]:
     return _finish(item, marks, 0.2)
 
 
+def killed_once_beside_a_sibling(task: tuple[int, str]) -> tuple[int, None]:
+    """Item 2 kills its worker the first time it runs, once item 3 is running
+    on the other worker: the break takes both. Items 0 and 1 land first, so
+    both workers are up before it (a pool notices a worker's death only once
+    it watches that worker)."""
+    item, marks = task
+    killed, running = Path(marks) / "killed_2", Path(marks) / "running_3"
+    if item == 3 and not killed.exists():
+        running.write_text("")
+        time.sleep(30.0)  # the break ends it
+    if item == 2 and not killed.exists():
+        deadline = time.monotonic() + 30.0
+        while not running.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        killed.write_text("")
+        os.kill(os.getpid(), signal.SIGKILL)
+    return _finish(item, marks, 0.2)
+
+
+def no_init(*_args: object) -> None:
+    """A worker initializer with nothing to build."""
+
+
+def killer_attempt(item: tuple) -> tuple[dict, None]:
+    """``cli._wtask``'s stand-in: the episode at row ``KILLER_ROW`` kills its
+    worker every time it flies, as a deterministic out-of-memory does; the
+    rest fly a while and land."""
+    orig_idx = item[0]
+    if orig_idx == int(os.environ.get("KILLER_ROW", "-1")):
+        time.sleep(0.3)
+        os.kill(os.getpid(), signal.SIGKILL)
+    time.sleep(1.5)
+    return {"status": "ok", "SR": 1}, None
+
+
 def stale_write(task: tuple[int, str]) -> tuple[int, None]:
     """Item 0's row landing fails on a stale NFS handle; its siblings are
     mid-flight and must land."""

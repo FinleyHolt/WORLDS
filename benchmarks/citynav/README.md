@@ -96,9 +96,12 @@ again, as does one whose only rows are `infra` (the attempt never got a fair
 run: an endpoint fault, a CUDA out-of-memory), up to `--max-infra-attempts`
 (3) of them; past that the episode is left out and reported as persistent
 infra with its errors, by the run and by `run_report`, until the cap is
-raised. Each attempt gets its own directory and earlier ones stay on disk. A
-run holds its root for its lifetime (`.worlds-bench.lock`), and a second run
-into the same root is refused. Before any episode flies, the run compares
+raised. The cap counts every infra row but `BrokenProcessPool`, which a
+worker's death lands on every episode in flight in its pool, whichever of
+them killed it; at the fourth such break the run stops and names the
+episodes in flight at every break. Each attempt gets its own directory and
+earlier ones stay on disk. A run holds its root for its lifetime
+(`.worlds-bench.lock`), and a second run into the same root is refused. Before any episode flies, the run compares
 itself with the root's `run_manifest.json` and refuses, naming each key, if
 the resolved config, the split or selection, the served model, the bake, the
 split's hash, the ortho rasters, the served prompts, the

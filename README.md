@@ -302,8 +302,9 @@ under another value is refused), and watch `llm_usage.timed_out` and
 `llm_usage.transport_retries` in the first hundred or so rows before raising
 `--workers`. Budget about 1 to 1.5 GB of host memory per worker, plus
 headroom: a worker the kernel kills for memory takes its pool's in-flight
-episodes with it (they land infra and fly again). Each worker runs its
-BLAS, OpenCV and tokenizer thread pools on one thread. The raster directory
+episodes with it (they land infra and fly again; at the fourth such break
+the run stops and names the episodes in flight at every one). Each worker
+runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster directory
 (`SEARCH_CITYNAV_RGBD_DIR`) must be writable: the first worker to need a
 block builds its filled ortho there once, and every worker maps it.
 

@@ -25,11 +25,12 @@ forever.
 compiler; an episode is orchestration plus HTTP calls with no in-process model,
 so the workers do not contend for a GPU), at most K in flight
 (:func:`_run_pool`). A worker that dies (a cgroup OOM's SIGKILL) breaks the
-pool: the episodes in flight then land infra, go back on the queue while
-under the infra cap, and a fresh pool flies on; nothing hangs. ``--sample-seed`` shuffles the split
-BEFORE ``--sample-offset``/``--limit``, so a given (seed, offset, limit) names
-the same episodes on every site and two sites carve disjoint slices of one
-subset. ``--workers 1`` flies the episodes in this process, one at a time.
+pool: the episodes in flight then land infra, go back on the queue at random
+places, and a fresh pool flies on; nothing hangs, and past three breaks the
+run stops, naming the episodes in flight at every break. ``--sample-seed``
+shuffles the split BEFORE ``--sample-offset``/``--limit``, so a given (seed,
+offset, limit) names the same episodes on every site and two sites carve
+disjoint slices of one subset. ``--workers 1`` flies the episodes in this process, one at a time.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ import fcntl
 import logging
 import multiprocessing as mp
 import os
+import random
 import sys
 import time
 from collections import Counter, deque
@@ -153,18 +155,30 @@ def _ledger_rows(out_dir: Path) -> list[dict]:
     return rows
 
 
+#: The error an attempt lands under when a worker's death broke the pool
+#: under it.
+_POOL_BREAK_ERROR = BrokenProcessPool.__qualname__
+
+
 def _persistent_infra(out_dir: Path, episode_ids, cap: int) -> dict[str, Counter]:
     """Of ``episode_ids``, the ones not done whose infra attempts reached
     ``cap``, each with its errors counted: the episodes a resume leaves out
-    rather than fly forever."""
+    rather than fly forever.
+
+    An attempt a broken pool took counts toward no episode's cap: the parent
+    cannot tell which of the episodes in flight killed the worker, and
+    charging all of them would leave the killer's healthy siblings out of SR
+    (:data:`_MAX_POOL_BREAKS` stops a run that keeps breaking).
+    """
     rows = _ledger_rows(out_dir)
     done = {eid for eid in map(_rows.done_qualify, rows) if eid is not None}
     history = _rows.infra_history(rows)
-    return {
-        eid: history[eid]
-        for eid in episode_ids
-        if eid not in done and sum(history.get(eid, Counter()).values()) >= cap
-    }
+
+    def charged(eid: str) -> int:
+        return sum(n for error, n in history.get(eid, Counter()).items()
+                   if error != _POOL_BREAK_ERROR)
+
+    return {eid: history[eid] for eid in episode_ids if eid not in done and charged(eid) >= cap}
 
 
 def _persistent_infra_line(persistent: dict[str, Counter], cap: int) -> str:
@@ -394,6 +408,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         return _run(args, out_dir)
+    except PoolGaveUp as exc:
+        print(f"stopping: {exc}", flush=True)
+        return 1
     finally:
         lock.close()  # the flock lifts with it
 
@@ -505,10 +522,6 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
             else:
                 infra_errors.append(str(infra))
         return landed, infra_errors
-    infra_tries = {
-        eid: sum(hist.values()) for eid, hist in _rows.infra_history(_ledger_rows(out_dir)).items()
-    }
-    cap = max(1, int(getattr(args, "max_infra_attempts", _DEFAULT_MAX_INFRA_ATTEMPTS)))
     n_done = 0
 
     def progress() -> None:
@@ -530,25 +543,22 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
             infra_errors.append(str(infra))
         progress()
 
-    def on_lost(item: tuple, exc: BaseException) -> bool:
+    def on_lost(item: tuple, exc: BaseException) -> None:
         # The worker never landed this attempt: a dead worker took it (the
-        # pool broke under it), or its row landing failed past its retries.
+        # pool broke under it, and it flies again), or its row landing failed
+        # past its retries.
         orig_idx, row, _idx, _total = item
         error = type(exc).__qualname__
         _land_lost(out_dir, orig_idx, row, error)
         infra_errors.append(error)
         progress()
-        eid = parse_episode(row, row_index=orig_idx).episode_id
-        infra_tries[eid] = infra_tries.get(eid, 0) + 1
-        # A sibling of the episode that killed its worker is flown again in
-        # this run, under the same cap a resume keeps.
-        return isinstance(exc, BrokenProcessPool) and infra_tries[eid] < cap
 
     _run_pool(
         deque((orig_idx, row, i, total) for i, (orig_idx, row) in enumerate(indexed)),
         workers=args.workers, task=_wtask, initializer=_winit,
         initargs=(args.config, str(out_dir), spec),
         on_result=on_result, on_lost=on_lost,
+        name=lambda item: parse_episode(item[1], row_index=item[0]).episode_id,
     )
     return landed, infra_errors
 
@@ -561,9 +571,15 @@ def _land_lost(out_dir: Path, orig_idx: int, row: dict, error: str) -> None:
     record.infra_row(episode_id, workdir=None, out_root=out_dir, error=error)
 
 
-#: Pools in a row that may break before any task of theirs finished: past it,
-#: the workers die starting up (an initializer that fails), not at random.
-_MAX_BARREN_POOLS = 3
+#: Pool breaks one run rides out; at the next it stops. An episode that kills
+#: its worker every time, or a worker that dies starting up, would otherwise
+#: break pool after pool; the episodes in flight at every break name such an
+#: episode.
+_MAX_POOL_BREAKS = 3
+
+
+class PoolGaveUp(RuntimeError):
+    """The worker pool broke more than :data:`_MAX_POOL_BREAKS` times."""
 
 
 def _run_pool(
@@ -572,21 +588,26 @@ def _run_pool(
     workers: int,
     task: Callable,
     on_result: Callable[[object, object], None],
-    on_lost: Callable[[object, BaseException], bool],
+    on_lost: Callable[[object, BaseException], None],
     initializer: Callable | None = None,
     initargs: tuple = (),
+    name: Callable[[object], str] = str,
+    rng: random.Random | None = None,
 ) -> None:
     """Run ``task`` over ``queue`` on ``workers`` spawned processes, at most
     ``workers`` in flight, until the queue is empty.
 
     ``on_result(item, result)`` takes each answer. ``on_lost(item, exc)``
-    takes each item whose task raised instead, and returns whether to put
-    it back on the queue: an exception escaping one task loses that item
-    only, and a worker that dies (SIGKILLed by a cgroup OOM) breaks the pool,
-    every item in flight then lost with ``BrokenProcessPool``, after which a
-    fresh pool takes the rest. ``multiprocessing.Pool`` hung forever on a
-    dead worker's task, and terminated every sibling on one escaped
-    exception.
+    takes each item whose task raised instead. An exception escaping one
+    task loses that item only. A worker that dies (SIGKILLed by a cgroup
+    OOM) breaks the pool: every item in flight is lost with
+    ``BrokenProcessPool`` and goes back on the queue at a random place
+    (``rng``), so an item that kills its worker every time meets other
+    siblings at its next flight, and a fresh pool takes the rest. Past
+    :data:`_MAX_POOL_BREAKS` breaks it raises :class:`PoolGaveUp`, naming
+    (``name(item)``) the items in flight at every break.
+    ``multiprocessing.Pool`` hung forever on a dead worker's task, and
+    terminated every sibling on one escaped exception.
 
     spawn, not fork: a CUDA context cannot survive fork(), and a worker that
     inherits one dies on "cudaErrorInitializationError" at its first device
@@ -595,14 +616,30 @@ def _run_pool(
     per worker at startup.
     """
     ctx = mp.get_context("spawn")
-    barren = 0
+    rng = rng or random.Random()
+    breaks = finished = 0
+    in_every_break: set[str] | None = None
     while queue:
         pool = ProcessPoolExecutor(
             max_workers=workers, mp_context=ctx, initializer=initializer, initargs=initargs,
         )
         in_flight: dict[Future, object] = {}
-        finished = 0
         broken = False
+        lost_to_break: list = []
+
+        def collect(fut: Future) -> None:
+            nonlocal finished, broken
+            item = in_flight.pop(fut)
+            exc = fut.exception()
+            if exc is None:
+                finished += 1
+                on_result(item, fut.result())
+                return
+            on_lost(item, exc)
+            if isinstance(exc, BrokenProcessPool):
+                broken = True
+                lost_to_break.append(item)
+
         try:
             while (queue or in_flight) and not broken:
                 while queue and len(in_flight) < workers:
@@ -617,39 +654,35 @@ def _run_pool(
                     break
                 done, _ = wait(list(in_flight), return_when=FIRST_COMPLETED)
                 for fut in done:
-                    item = in_flight.pop(fut)
-                    exc = fut.exception()
-                    if exc is None:
-                        finished += 1
-                        on_result(item, fut.result())
-                        continue
-                    broken = broken or isinstance(exc, BrokenProcessPool)
-                    if on_lost(item, exc):
-                        queue.append(item)
+                    collect(fut)
             if broken:
                 # Every future still in flight fails with the pool; collect them.
                 done, _ = wait(list(in_flight))
                 for fut in done:
-                    item = in_flight.pop(fut)
-                    exc = fut.exception()
-                    if exc is None:
-                        finished += 1
-                        on_result(item, fut.result())
-                    elif on_lost(item, exc):
-                        queue.append(item)
+                    collect(fut)
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
         if not broken:
             continue
-        barren = barren + 1 if finished == 0 else 0
+        for item in lost_to_break:
+            queue.insert(rng.randrange(len(queue) + 1), item)
+        breaks += 1
+        lost_names = {name(item) for item in lost_to_break}
+        in_every_break = lost_names if in_every_break is None else in_every_break & lost_names
         log.error("a worker process died and broke the pool; %d episode(s) left to fly on a "
                   "fresh pool", len(queue))
         print(f"  !! a worker died (BrokenProcessPool): its pool's in-flight episodes landed "
-              f"infra; {len(queue)} left to fly on a fresh pool", flush=True)
-        if barren >= _MAX_BARREN_POOLS:
-            raise RuntimeError(
-                f"{barren} worker pools in a row broke before any episode finished: the "
-                "workers die starting up, not under an episode; see the worker log above"
+              f"infra and went back on the queue; {len(queue)} left to fly on a fresh pool",
+              flush=True)
+        if breaks > _MAX_POOL_BREAKS:
+            raise PoolGaveUp(
+                f"the worker pool broke {breaks} times; in flight at every break: "
+                f"{', '.join(sorted(in_every_break)) or 'none'}; {len(queue)} episode(s) left "
+                "to fly. "
+                + ("" if finished else "No episode finished on any pool: the workers may die "
+                   "starting up (see the worker log above). ")
+                + "Give the workers more memory, or fly the named episodes alone, then resume "
+                "into the same --out-dir: a resume flies every episode a break took"
             )
 
 
