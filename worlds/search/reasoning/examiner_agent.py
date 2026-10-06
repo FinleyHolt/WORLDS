@@ -1,4 +1,4 @@
-"""Per-candidate examiner for the tour-based runtime.
+"""The Examiner: one grading call per observed object at a stop (§III-C, Algorithm 1 line 9).
 
 The examiner fires once per tour-stop arrival. Given the candidate
 under inspection, the operator's required predicates, the stop's marked
@@ -27,8 +27,10 @@ fid, anchor context, predicates) lands at the bottom, for the serve's
 prefix cache.
 
 Each call runs on an :class:`ExaminerAgent`: a fresh message history
-under the examiner's system prompt, driven through a tool loop and then
-one structured verdict.
+under the examiner's system prompt, taking the chat turn it shares with
+the Reasoners (``chat_agent.ChatAgent``) through one grading loop
+(:func:`_grade`, the same for the text and the marked-view call): a tool
+loop, then one structured verdict.
 
 The examiner never commits a target. Each verdict folds into
 :class:`ExaminerMemory`'s per-candidate predicate cache, which the next
@@ -56,6 +58,7 @@ from worlds.search.llm.compactor import CompactionInfeasible
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.packets import DONE_GRADING_TOOL
+from worlds.search.reasoning.reasoner_loop import _dispatch_tool_calls as dispatch_tool_calls
 from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,
@@ -329,16 +332,6 @@ class ExaminerAgent(ChatAgent):
         return super().step_structured(schema, schema_name=schema_name)
 
 
-def _commit_examiner_repair(
-    *,
-    agent: ExaminerAgent,
-    policy: RepairPolicy,
-    findings: list[RepairFinding],
-) -> None:
-    """Examiner sites share one shape across text + vlm paths."""
-    agent.append_repair(render_repair_message(policy=policy, findings=findings))
-
-
 # ---------------------------------------------------------------------------
 # Cross-stop memory
 # ---------------------------------------------------------------------------
@@ -583,57 +576,53 @@ def _refused(exc: httpx.HTTPStatusError) -> bool:
     return status < 500 and status not in TRANSIENT_CLIENT_STATUSES
 
 
-def score_one_candidate(
-    *,
-    bundle: ExaminerBundle,
-    ctx: ToolContext,
-    model: str,
-    vllm_url: str,
-    api_key: str = "EMPTY",
-    timeout: float = 120.0,
-    seed: int | None = None,
-    cancel_event: threading.Event | None = None,
-) -> ExaminerVerdict:
-    """Run a tool-using examiner call against the candidate.
-
-    Runs on :class:`ExaminerAgent`. Tool surface: ``search_features``,
-    ``get_feature_context`` over the one provenance-tagged world-state
-    graph. Terminal: ``done_grading``. After the tool loop the agent
-    commits one
-    thinking + structured-output call against
-    :data:`_EXAMINER_VERDICT_SCHEMA`: the model reasons inside
-    ``<think>...</think>`` over the tool-loop evidence and emits the
-    schema-conformant JSON after ``</think>``.
-
-    Returns :class:`ExaminerVerdict`. A reply that does not parse, a
-    transcript no compaction fits under the Examiner's budget, or a
-    request the serve refuses (a 4xx other than a timeout or rate limit)
-    is the defensive "all unknown, confidence 0.0" fallback, which the
-    Judge reads as no evidence either way; a
-    cancelled call is the same fallback, discarded by the closed round. A
-    transport failure that outlasts the client's retries raises: the
-    serve is down and the episode is infrastructure's, not the method's.
-    """
-    if cancel_event is not None and cancel_event.is_set():
-        return _defensive_verdict(bundle, "cancelled before send")
-
-    examiner_ctx = dataclasses.replace(ctx, tool_cache_counters={"hits": 0, "misses": 0})
-
-    agent = ExaminerAgent(
-        vllm_url=vllm_url,
-        model=model,
-        system_prompt=_EXAMINER_SYSTEM_PROMPT,
-        api_key=api_key,
-        timeout=timeout,
-        seed=seed,
-        reasoner_index=None,
-        cancel_event=cancel_event,
+#: The repair turns the grading loop sends (the same text on both paths).
+_EMPTY_TURN_FINDINGS = [
+    RepairFinding(
+        kind="empty_turn",
+        context={
+            "suggested_next_action": (
+                "emit a real tool call (search_features / "
+                "get_feature_context) or "
+                "``done_grading`` if you have enough "
+                "evidence to commit the verdict"
+            ),
+        },
     )
+]
+_TEXT_TURN_FINDINGS = [
+    RepairFinding(
+        kind="invalid_tool_name",
+        explanation=(
+            "Examiner expects a tool call. Emit a "
+            "world-state query or ``done_grading`` when you "
+            "have enough evidence."
+        ),
+    )
+]
 
-    agent.append_user(_render_bundle_user_message(bundle))
 
-    from worlds.search.reasoning.reasoner_loop import _dispatch_tool_calls
+def _grade(
+    agent: ExaminerAgent,
+    bundle: ExaminerBundle,
+    examiner_ctx: ToolContext,
+    *,
+    cancel_event: threading.Event | None,
+    tag: str,
+    empty_policy: RepairPolicy,
+    invalid_policy: RepairPolicy,
+) -> ExaminerVerdict:
+    """The Examiner's turn once its bundle is in the history: graph tools
+    until ``done_grading`` (at most :data:`MAX_EXAMINER_TOOL_TURNS`), then one
+    structured verdict against :data:`_EXAMINER_VERDICT_SCHEMA`.
 
+    An empty turn and a text turn each get a ``[Repair]`` turn; the third
+    empty turn in a row ends the tool loop. A step the serve refuses (a 4xx
+    other than its weather), a reply that does not parse, or a transcript
+    no compaction fits ends the tool loop and still commits; the same at the
+    commit is the defensive verdict. A cancelled call is the defensive
+    verdict; any other transport failure raises.
+    """
     examiner_tools = OPENAI_GRAPH_TOOLS + [DONE_GRADING_TOOL]
     done_signal: list[bool] = [False]
 
@@ -647,7 +636,6 @@ def score_one_candidate(
 
     n_tool_turns = 0
     empty_response_count = 0
-    tag = f"examiner.{bundle.candidate_fid}"
 
     parsed: dict | None = None
     try:
@@ -680,7 +668,7 @@ def score_one_candidate(
                 break
 
             if result["kind"] == "tool_call":
-                _dispatch_tool_calls(
+                dispatch_tool_calls(
                     agent,
                     result["tool_calls"],
                     examiner_ctx,
@@ -696,46 +684,17 @@ def score_one_candidate(
                     break
                 continue
 
-            text = (result.get("content") or "").strip()
-            if not text:
+            if not (result.get("content") or "").strip():
                 empty_response_count += 1
-                cap_reached = empty_response_count >= MAX_EXAMINER_EMPTY_RESPONSES
-                empty_findings = [
-                    RepairFinding(
-                        kind="empty_turn",
-                        context={
-                            "suggested_next_action": (
-                                "emit a real tool call (search_features / "
-                                "get_feature_context) or "
-                                "``done_grading`` if you have enough "
-                                "evidence to commit the verdict"
-                            ),
-                        },
-                    )
-                ]
-                _commit_examiner_repair(
-                    agent=agent,
-                    policy=_EXAMINER_EMPTY_POLICY,
-                    findings=empty_findings,
+                agent.append_repair(
+                    render_repair_message(policy=empty_policy, findings=_EMPTY_TURN_FINDINGS)
                 )
-                if cap_reached:
+                if empty_response_count >= MAX_EXAMINER_EMPTY_RESPONSES:
                     break
                 continue
 
-            invalid_findings = [
-                RepairFinding(
-                    kind="invalid_tool_name",
-                    explanation=(
-                        "Examiner expects a tool call. Emit a "
-                        "world-state query or ``done_grading`` when you "
-                        "have enough evidence."
-                    ),
-                )
-            ]
-            _commit_examiner_repair(
-                agent=agent,
-                policy=_EXAMINER_INVALID_TOOL_POLICY,
-                findings=invalid_findings,
+            agent.append_repair(
+                render_repair_message(policy=invalid_policy, findings=_TEXT_TURN_FINDINGS)
             )
 
         # Verdict commit: one thinking + structured-output call against
@@ -784,6 +743,64 @@ def score_one_candidate(
         raw=parsed,
         n_tool_turns=n_tool_turns,
         tool_cache=tool_cache,
+    )
+
+
+def score_one_candidate(
+    *,
+    bundle: ExaminerBundle,
+    ctx: ToolContext,
+    model: str,
+    vllm_url: str,
+    api_key: str = "EMPTY",
+    timeout: float = 120.0,
+    seed: int | None = None,
+    cancel_event: threading.Event | None = None,
+) -> ExaminerVerdict:
+    """Run a tool-using examiner call against the candidate.
+
+    Runs on :class:`ExaminerAgent`. Tool surface: ``search_features``,
+    ``get_feature_context`` over the one provenance-tagged world-state
+    graph. Terminal: ``done_grading``. After the tool loop the agent
+    commits one
+    thinking + structured-output call against
+    :data:`_EXAMINER_VERDICT_SCHEMA`: the model reasons inside
+    ``<think>...</think>`` over the tool-loop evidence and emits the
+    schema-conformant JSON after ``</think>``.
+
+    Returns :class:`ExaminerVerdict`. A reply that does not parse, a
+    transcript no compaction fits under the Examiner's budget, or a
+    request the serve refuses (a 4xx other than a timeout or rate limit)
+    is the defensive "all unknown, confidence 0.0" fallback, which the
+    Judge reads as no evidence either way; a
+    cancelled call is the same fallback, discarded by the closed round. A
+    transport failure that outlasts the client's retries raises: the
+    serve is down and the episode is infrastructure's, not the method's.
+    """
+    if cancel_event is not None and cancel_event.is_set():
+        return _defensive_verdict(bundle, "cancelled before send")
+
+    examiner_ctx = dataclasses.replace(ctx, tool_cache_counters={"hits": 0, "misses": 0})
+
+    agent = ExaminerAgent(
+        vllm_url=vllm_url,
+        model=model,
+        system_prompt=_EXAMINER_SYSTEM_PROMPT,
+        api_key=api_key,
+        timeout=timeout,
+        seed=seed,
+        reasoner_index=None,
+        cancel_event=cancel_event,
+    )
+    agent.append_user(_render_bundle_user_message(bundle))
+    return _grade(
+        agent,
+        bundle,
+        examiner_ctx,
+        cancel_event=cancel_event,
+        tag=f"examiner.{bundle.candidate_fid}",
+        empty_policy=_EXAMINER_EMPTY_POLICY,
+        invalid_policy=_EXAMINER_INVALID_TOOL_POLICY,
     )
 
 
@@ -877,156 +894,14 @@ def score_one_candidate_vlm(
         text_body, [jpeg for _label, jpeg in bundle.crops]
     )
     agent.messages.append({"role": "user", "content": vision_content})
-
-    from worlds.search.reasoning.reasoner_loop import _dispatch_tool_calls
-
-    examiner_tools = OPENAI_GRAPH_TOOLS + [DONE_GRADING_TOOL]
-    done_signal: list[bool] = [False]
-
-    def _capture_done(args: dict) -> dict:
-        del args
-        done_signal[0] = True
-        return {"acknowledged": True}
-
-    extra_dispatch = {"done_grading": _capture_done}
-    terminal_names = frozenset({"done_grading"})
-
-    n_tool_turns = 0
-    empty_response_count = 0
-    tag = f"examiner_vl.{bundle.candidate_fid}"
-
-    parsed: dict | None = None
-    try:
-        while True:
-            if cancel_event is not None and cancel_event.is_set():
-                return _defensive_verdict(
-                    bundle, "cancelled mid-loop", n_tool_turns=n_tool_turns
-                )
-            if n_tool_turns >= MAX_EXAMINER_TOOL_TURNS:
-                log.warning(
-                    "%s tool-turn cap (%d) reached before done_grading; "
-                    "committing partial verdict",
-                    tag,
-                    MAX_EXAMINER_TOOL_TURNS,
-                )
-                break
-            try:
-                result = agent.step_tools(examiner_tools, tool_choice="auto")
-            except httpx.HTTPStatusError as exc:
-                if not _refused(exc):
-                    raise
-                log.warning(
-                    "%s step_tools refused (%d); committing partial verdict",
-                    tag,
-                    exc.response.status_code,
-                )
-                break
-            except (ValueError, CompactionInfeasible) as exc:
-                log.warning("%s step_tools failed (%s); committing partial verdict", tag, exc)
-                break
-
-            if result["kind"] == "tool_call":
-                _dispatch_tool_calls(
-                    agent,
-                    result["tool_calls"],
-                    examiner_ctx,
-                    extra_dispatch=extra_dispatch,
-                    history=None,
-                    dispatch_history=None,
-                    terminal_tool_names=terminal_names,
-                )
-                n_tool_turns += 1
-                empty_response_count = 0
-                if done_signal[0]:
-                    log.info("%s done_grading after %d tool turns", tag, n_tool_turns)
-                    break
-                continue
-
-            text = (result.get("content") or "").strip()
-            if not text:
-                empty_response_count += 1
-                cap_reached = empty_response_count >= MAX_EXAMINER_EMPTY_RESPONSES
-                empty_findings = [
-                    RepairFinding(
-                        kind="empty_turn",
-                        context={
-                            "suggested_next_action": (
-                                "emit a real tool call (search_features / "
-                                "get_feature_context) or "
-                                "``done_grading`` if you have enough "
-                                "evidence to commit the verdict"
-                            ),
-                        },
-                    )
-                ]
-                _commit_examiner_repair(
-                    agent=agent,
-                    policy=_EXAMINER_VLM_EMPTY_POLICY,
-                    findings=empty_findings,
-                )
-                if cap_reached:
-                    break
-                continue
-
-            invalid_findings = [
-                RepairFinding(
-                    kind="invalid_tool_name",
-                    explanation=(
-                        "Examiner expects a tool call. Emit a "
-                        "world-state query or ``done_grading`` when you "
-                        "have enough evidence."
-                    ),
-                )
-            ]
-            _commit_examiner_repair(
-                agent=agent,
-                policy=_EXAMINER_VLM_INVALID_TOOL_POLICY,
-                findings=invalid_findings,
-            )
-
-        try:
-            agent.append_user(
-                _build_verdict_commit_packet(
-                    candidate_fid=bundle.candidate_fid,
-                    required_predicates=list(bundle.required_predicates),
-                )
-            )
-            parsed = agent.step_structured(
-                _EXAMINER_VERDICT_SCHEMA,
-                schema_name="examiner_verdict",
-            )
-        except (ValueError, CompactionInfeasible) as exc:
-            log.warning("%s verdict unparseable (%s); emitting fallback verdict", tag, exc)
-        except httpx.HTTPStatusError as exc:
-            if not _refused(exc):
-                raise
-            log.warning(
-                "%s verdict commit refused (%d); emitting fallback verdict",
-                tag,
-                exc.response.status_code,
-            )
-    except CallCancelled:
-        return _defensive_verdict(bundle, "cancelled in flight", n_tool_turns=n_tool_turns)
-
-    tool_cache = dict(examiner_ctx.tool_cache_counters or {})
-    if not isinstance(parsed, dict):
-        verdict = _defensive_verdict(
-            bundle, "verdict missing or unparseable", n_tool_turns=n_tool_turns
-        )
-        verdict.tool_cache = tool_cache
-        return verdict
-
-    return ExaminerVerdict(
-        candidate_fid=bundle.candidate_fid,
-        predicates_passed=[str(p) for p in parsed.get("predicates_passed") or []],
-        predicates_failed=[str(p) for p in parsed.get("predicates_failed") or []],
-        predicates_unknown=[str(p) for p in parsed.get("predicates_unknown") or []],
-        confidence=_clamp_confidence(parsed.get("confidence")),
-        satisfying_fid=_clean_fid(parsed.get("satisfying_fid")),
-        reasoning=str(parsed.get("reasoning") or ""),
-        raw=parsed,
-        n_tool_turns=n_tool_turns,
-        tool_cache=tool_cache,
+    return _grade(
+        agent,
+        bundle,
+        examiner_ctx,
+        cancel_event=cancel_event,
+        tag=f"examiner_vl.{bundle.candidate_fid}",
+        empty_policy=_EXAMINER_VLM_EMPTY_POLICY,
+        invalid_policy=_EXAMINER_VLM_INVALID_TOOL_POLICY,
     )
 
 
