@@ -392,15 +392,29 @@ def _file_sha256(path: Path) -> str | None:
 RASTER_SUMS = "SHA256SUMS"
 
 
-def ortho_raster_sums(rgbd: Path) -> dict[str, str]:
+def blocks_of(episode_ids) -> set[str]:
+    """The blocks ``episode_ids`` fly over (``<block>::<ann>#<row>``)."""
+    return {str(eid).split("::", 1)[0] for eid in episode_ids}
+
+
+def ortho_raster_sums(rgbd: Path, blocks: set[str] | None = None) -> dict[str, str]:
     """Each raster's sha256 by file name, read off :data:`RASTER_SUMS` in
     ``rgbd`` (the rasters run to gigabytes, so they are hashed once, when
-    step 1 writes them). ``{}`` when ``rgbd`` holds no raster.
+    step 1 writes them): the rasters of ``blocks``, every raster when
+    ``None``. A raster of another block (the Stanford block's, written into
+    the same directory) is no input of the run. ``{}`` when ``rgbd`` holds
+    no such raster.
 
-    Raises :class:`ManifestIdentityError` when ``rgbd`` holds rasters and no
-    sums, or sums that do not list exactly the rasters beside them.
+    Raises :class:`ManifestIdentityError` when ``rgbd`` holds such rasters
+    and no sums, or sums that do not list exactly those rasters.
     """
-    rasters = sorted(f.name for f in rgbd.iterdir() if f.suffix in (".png", ".tif")) if rgbd.is_dir() else []
+
+    def counted(name: str) -> bool:
+        return blocks is None or Path(name).stem in blocks
+
+    rasters = sorted(
+        f.name for f in rgbd.iterdir() if f.suffix in (".png", ".tif") and counted(f.name)
+    ) if rgbd.is_dir() else []
     if not rasters:
         return {}
     sums_file = rgbd / RASTER_SUMS
@@ -415,8 +429,9 @@ def ortho_raster_sums(rgbd: Path) -> dict[str, str]:
     sums = {}
     for line in lines:
         digest, _, name = line.strip().partition(" ")
-        if digest:
-            sums[name.strip().lstrip("*")] = digest
+        name = name.strip().lstrip("*")
+        if digest and counted(name):
+            sums[name] = digest
     unlisted, gone = sorted(set(rasters) - set(sums)), sorted(set(sums) - set(rasters))
     if unlisted or gone:
         raise ManifestIdentityError(
@@ -425,13 +440,14 @@ def ortho_raster_sums(rgbd: Path) -> dict[str, str]:
     return dict(sorted(sums.items()))
 
 
-def inputs_section(split: str, *, strict: bool = False) -> dict:
+def inputs_section(split: str, *, blocks: set[str] | None = None, strict: bool = False) -> dict:
     """What the run scores against besides the bake, by content.
 
     The episode split is hashed: a different split file selects different
     episodes under the same ``(seed, offset, limit)`` and places their
-    targets. The ortho rasters are named by the checksums step 1 wrote
-    beside them (:func:`ortho_raster_sums`). An absent split reads as
+    targets. The ortho rasters of ``blocks`` (every one when ``None``) are
+    named by the checksums step 1 wrote beside them
+    (:func:`ortho_raster_sums`). An absent split reads as
     ``None``, never as a match; rasters without sums are ``None`` too, or
     refused when ``strict``, as the manifest's writer asks.
     """
@@ -442,7 +458,7 @@ def inputs_section(split: str, *, strict: bool = False) -> dict:
     upstream_sha = paths.UPSTREAM_SPLIT_SHA256.get(split)
     rgbd = paths.rgbd_dir()
     try:
-        rasters = ortho_raster_sums(rgbd)
+        rasters = ortho_raster_sums(rgbd, blocks)
     except ManifestIdentityError:
         if strict:
             raise
@@ -514,9 +530,9 @@ def build_manifest(
     from benchmarks.citynav.run.config import resolve_config
 
     config = resolve_config(config_path)
-    split_check = inputs_section(split, strict=True)
-    git = repo_provenance()
     ids = list(episode_ids or [])
+    split_check = inputs_section(split, blocks=blocks_of(ids), strict=True)
+    git = repo_provenance()
     manifest = {
         "schema": SCHEMA,
         "created_ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

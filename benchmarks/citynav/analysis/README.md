@@ -120,7 +120,7 @@ Its identity keys (`run_manifest.IDENTITY_KEYS`) are the resolved config's
 sha, the scoring hash, the split and selection, the served model, the id
 requests are sent under, the served window, the tokenizer's sha256, the SAM
 model, the ortools and OpenCV versions, the bake's sha, the split's hash, the
-ortho rasters' checksums, the prompt hash, the arm's flags and the method
+checksums of the selected blocks' ortho rasters, the prompt hash, the arm's flags and the method
 stamp: a resume that differs on any of them is refused, and
 one that differs elsewhere is recorded in `resumes`. Where a host keeps the
 bake or the tokenizer (`SEARCH_CITYNAV_TILES`, `SEARCH_COMPACT_TOKENIZER_NAME`)

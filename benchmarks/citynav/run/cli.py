@@ -323,10 +323,11 @@ def _check(config_path: str, split: str) -> int:
             raise FileNotFoundError(f"no rasters under {rgbd_dir()}; run {rasterize}")
         # The manifest names the rasters by the checksums step 1 writes
         # beside them, and a run is refused without them.
-        ortho_raster_sums(rgbd_dir())
+        flown = _selected(split, 0, 0, 0)
+        ortho_raster_sums(rgbd_dir(), {parse_episode(r, row_index=i).map_name for i, r in flown})
         # The run refuses a block it would fail to load (a graph of another
         # schema, a missing raster): the same check, over the whole split.
-        problems = _block_problems(_selected(split, 0, 0, 0))
+        problems = _block_problems(flown)
         if problems:
             n_raster = sum(": raster " in problem for problem in problems)
             recipes = ([f"re-bake: {bake}"] if n_raster < len(problems) else []) + (

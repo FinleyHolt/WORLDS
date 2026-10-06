@@ -108,10 +108,16 @@ def test_a_tree_with_no_configs_is_no_clone_and_is_refused(tmp_path, monkeypatch
 
 def test_check_fails_on_rasters_without_their_checksums(fetched_root, tmp_path, monkeypatch, capsys):
     """The manifest names the rasters by the ``SHA256SUMS`` step 1 writes
-    beside them, and refuses a run without it; ``--check`` says so first."""
+    beside them, and refuses a run without it; ``--check`` says so first,
+    for the rasters of the blocks the split flies over."""
+    import json
+
+    from tests.citynav.conftest import _bench_row
     from tests.conftest import write_sha256sums
 
-    (fetched_root / "data" / "citynav" / "citynav_test_unseen.json").write_text("[]")
+    (fetched_root / "data" / "citynav" / "citynav_test_unseen.json").write_text(
+        json.dumps([_bench_row(0, block="1")]))
+    monkeypatch.setattr(cli, "_block_problems", lambda indexed: [])
     tiles, rgbd = tmp_path / "tiles", tmp_path / "rgbd"
     tiles.mkdir()
     rgbd.mkdir()
@@ -132,7 +138,6 @@ def test_check_fails_on_rasters_without_their_checksums(fetched_root, tmp_path, 
     assert data_line().startswith("FAIL")
     write_sha256sums(rgbd)
     assert data_line().startswith("OK")
-
 
 
 def _restamp_schema(npz, version: int) -> None:

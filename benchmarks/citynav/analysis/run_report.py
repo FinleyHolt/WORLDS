@@ -79,7 +79,7 @@ def bake_line(root: Path) -> str:
     unverified or unknown, never as a pass.
     """
     from benchmarks.citynav import paths
-    from benchmarks.citynav.run_manifest import inputs_section
+    from benchmarks.citynav.run_manifest import blocks_of, inputs_section
 
     manifest = _rows.read_manifest(root)
     perception = manifest.get("perception") or {}
@@ -99,7 +99,8 @@ def bake_line(root: Path) -> str:
             f"The SR below was measured against a DIFFERENT bake of the same name; "
             f"it is not comparable to a number measured against this one."
         )
-    ours = inputs_section(str(manifest.get("split") or ""))
+    ids = (manifest.get("selection") or {}).get("episode_ids") or []
+    ours = inputs_section(str(manifest.get("split") or ""), blocks=blocks_of(ids))
     absent = [label for key, label in _INPUT_KEYS if not ours.get(key)]
     if absent:
         return (f"bake: UNKNOWN (bake {stamped[:12]} matches; no local "

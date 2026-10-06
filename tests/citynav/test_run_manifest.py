@@ -81,7 +81,7 @@ def test_a_resumed_run_under_a_different_identity_is_refused(tmp_path):
     b = tmp_path / "b.yaml"
     b.write_text("max_steps: 100\n")
     kw = dict(out_root=out, split="test_unseen", sample_seed=1234,
-              sample_offset=0, limit=0, episode_ids=["x::1#0"],
+              sample_offset=0, limit=0, episode_ids=["birmingham_block_1::1#0"],
               log=lambda *_: None)
     rm.build_manifest(config_path=a, **kw)
     # Same out-root, same selection, DIFFERENT config: two runs, one id.
@@ -141,7 +141,7 @@ def _identity_kw(tmp_path) -> dict:
     cfg = tmp_path / "citynav.yaml"
     cfg.write_text("max_steps: 200\n")
     return dict(out_root=out, config_path=cfg, split="test_unseen", sample_seed=1234,
-                sample_offset=0, limit=0, episode_ids=["x::1#0"],
+                sample_offset=0, limit=0, episode_ids=["birmingham_block_1::1#0"],
                 log=lambda *_: None)
 
 
@@ -231,6 +231,22 @@ def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
         rm.build_manifest(**kw)
 
 
+
+def test_the_rasters_of_blocks_the_run_never_flies_are_no_input(tmp_path, monkeypatch):
+    """A raster beside the selected blocks' (the Stanford block's, which
+    ``scripts/bake_stanford.sh`` writes into the same directory) neither
+    refuses the run nor, summed in, its resume."""
+    _split, rgbd = _inputs(tmp_path, monkeypatch)
+    write_sha256sums(rgbd)
+    kw = {**_identity_kw(tmp_path), "episode_ids": ["birmingham_block_1::1#0"]}
+    rm.build_manifest(**kw)
+    (rgbd / "roble_block_0.png").write_bytes(b"r")
+    rm.build_manifest(**kw)
+    write_sha256sums(rgbd)
+    rm.build_manifest(**kw)
+    manifest = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
+    assert list(manifest["inputs"]["ortho_rasters"]) == ["birmingham_block_1.png"]
+
 def test_the_answer_key_is_no_input_of_the_run(tmp_path, monkeypatch):
     """The scorer reads each episode's target off its split row, so CityRefer's
     ``objects.json`` neither names the run nor refuses its resume."""
@@ -262,10 +278,10 @@ def test_the_rasters_are_named_by_their_checksums(tmp_path, monkeypatch):
     assert "sha256sum" in str(refused.value) and str(rgbd) in str(refused.value)
     assert not (kw["out_root"] / rm.MANIFEST_NAME).exists()
     write_sha256sums(rgbd)
-    (rgbd / "birmingham_block_2.tif").write_bytes(b"1")
-    with pytest.raises(rm.ManifestIdentityError, match="birmingham_block_2.tif"):
+    (rgbd / "birmingham_block_1.tif").write_bytes(b"1")
+    with pytest.raises(rm.ManifestIdentityError, match="birmingham_block_1.tif"):
         rm.build_manifest(**kw)
-    (rgbd / "birmingham_block_2.tif").unlink()
+    (rgbd / "birmingham_block_1.tif").unlink()
     rm.build_manifest(**kw)
     m = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
     assert m["inputs"]["ortho_rasters"] == {
