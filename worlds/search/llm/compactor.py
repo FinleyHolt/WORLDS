@@ -83,7 +83,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from worlds.llm.http import chat_completions_raw
 from worlds.llm.sampling import thinking_sampling_kwargs
@@ -154,10 +154,9 @@ class CompactionInvariantError(CompactionError):
 
 @dataclass(frozen=True)
 class CompactionEvent:
-    """One compaction event, for the log."""
+    """One compaction, for the log."""
 
     site: str
-    fired: bool
     input_tokens: int
     output_tokens: int
     summary_tokens: int
@@ -166,11 +165,6 @@ class CompactionEvent:
     latency_s: float
 
     def to_log_line(self) -> str:
-        if not self.fired:
-            return (
-                f"[compactor] passthrough site={self.site} "
-                f"input_tokens={self.input_tokens}"
-            )
         return (
             f"[compactor] fired site={self.site} "
             f"input_tokens={self.input_tokens} output_tokens={self.output_tokens} "
@@ -731,7 +725,6 @@ def _call_summarizer(
     summary_max_tokens: int,
     timeout: float,
     transport_subagent_id: str | None,
-    max_model_len: int | None,
     safety_margin: int,
     cancel_event: threading.Event | None,
 ) -> str:
@@ -741,8 +734,8 @@ def _call_summarizer(
     the module docstring); the response is plain text,
     ``<think>...</think>`` blocks are stripped defensively. If
     ``middle`` is so large that the summarizer call would itself exceed
-    the served window (``max_model_len``; ``None`` reads the window
-    endpoint discovery measured), oldest middle messages are dropped until
+    the served window endpoint discovery measured, oldest middle messages
+    are dropped until
     it fits; a ``[Truncated N earliest messages]`` line is prepended to
     the user text so the model knows the excerpt is not exhaustive.
     """
@@ -750,7 +743,7 @@ def _call_summarizer(
         middle,
         model=model,
         summary_max_tokens=summary_max_tokens,
-        max_model_len=max_model_len if max_model_len is not None else served_window(),
+        max_model_len=served_window(),
         safety_margin=safety_margin,
     )
     user_text = _render_compact_user(kept_middle)
@@ -823,16 +816,14 @@ _BUDGET_ENV_VARS: dict[str, str] = {
 }
 
 
-def budget_for(role: str, *, override: int | None = None) -> int:
+def budget_for(role: str) -> int:
     """Return the per-role compaction budget in input tokens.
 
-    Resolution order: ``override`` > env var (``_BUDGET_ENV_VARS[role]``)
-    > the default in ``_DEFAULT_BUDGETS``. Unknown ``role`` strings fall
+    Resolution order: env var (``_BUDGET_ENV_VARS[role]``) > the default
+    in ``_DEFAULT_BUDGETS``. Unknown ``role`` strings fall
     back to the ``reasoner`` default (the safest large budget) with a
     one-line warning.
     """
-    if override is not None:
-        return int(override)
     env_var = _BUDGET_ENV_VARS.get(role)
     if env_var:
         raw = os.environ.get(env_var, "").strip()
@@ -873,11 +864,9 @@ def compact_transcript(
     tail_count: int = 6,
     summary_max_tokens: int = 2048,
     summarizer_timeout: float = 240.0,
-    max_model_len: int | None = None,
     safety_margin_tokens: int = 1024,
     site: str = "unknown",
     transport_subagent_id: str | None = None,
-    log_fn: Callable[[CompactionEvent], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> list[dict]:
     """Return a possibly-compacted view of ``messages`` whose
@@ -894,8 +883,7 @@ def compact_transcript(
     ``"reasoner.step_tools"``). ``transport_subagent_id`` is plumbed
     into the summarizer's flight log so its calls group per reasoner.
     ``cancel_event`` is the caller's: setting it aborts the summary call.
-    ``max_model_len`` is the served window the summary prompt must fit;
-    ``None`` reads the window endpoint discovery measured.
+    The summary prompt fits the window endpoint discovery measured.
 
     Raises ``CompactionInfeasible`` if the summary itself does not fit
     or if the middle slice is empty (transcript too small to compact
@@ -918,19 +906,6 @@ def compact_transcript(
 
     # 3. Budget check.
     if input_tokens <= target_input_tokens:
-        if log_fn is not None:
-            log_fn(
-                CompactionEvent(
-                    site=site,
-                    fired=False,
-                    input_tokens=input_tokens,
-                    output_tokens=input_tokens,
-                    summary_tokens=0,
-                    middle_msg_count=0,
-                    tail_msg_count=0,
-                    latency_s=0.0,
-                )
-            )
         return messages
 
     # 4. Split.
@@ -968,7 +943,6 @@ def compact_transcript(
         _validate_invariants(out)
         event = CompactionEvent(
             site=site,
-            fired=True,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             summary_tokens=0,
@@ -976,10 +950,7 @@ def compact_transcript(
             tail_msg_count=len(raw_tail),
             latency_s=time.time() - t0,
         )
-        if log_fn is not None:
-            log_fn(event)
-        else:
-            log.info("%s", event.to_log_line())
+        log.info("%s", event.to_log_line())
         return out
 
     # 5b. Tail trim to closed boundary.
@@ -995,7 +966,6 @@ def compact_transcript(
         summary_max_tokens=summary_max_tokens,
         timeout=summarizer_timeout,
         transport_subagent_id=transport_subagent_id,
-        max_model_len=max_model_len,
         safety_margin=safety_margin_tokens,
         cancel_event=cancel_event,
     )
@@ -1043,31 +1013,15 @@ def compact_transcript(
     if summary_only_tokens is None:
         summary_only_tokens = -1
 
-    if log_fn is not None:
-        log_fn(
-            CompactionEvent(
-                site=site,
-                fired=True,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                summary_tokens=summary_only_tokens,
-                middle_msg_count=len(middle),
-                tail_msg_count=len(tail),
-                latency_s=latency,
-            )
-        )
-    else:
-        log.info(
-            "[compactor] fired site=%s input_tokens=%d output_tokens=%d "
-            "summary_tokens=%d middle_msgs=%d tail_msgs=%d latency_s=%.2f",
-            site,
-            input_tokens,
-            output_tokens,
-            summary_only_tokens,
-            len(middle),
-            len(tail),
-            latency,
-        )
+    log.info("%s", CompactionEvent(
+        site=site,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        summary_tokens=summary_only_tokens,
+        middle_msg_count=len(middle),
+        tail_msg_count=len(tail),
+        latency_s=latency,
+    ).to_log_line())
     return out
 
 
