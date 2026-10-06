@@ -2,7 +2,8 @@
 
 An abort committed nothing and never flew (``commit_path: none``, zero
 steps); a crash is an episode the runner landed as a scored failure
-(``status: crashed``). Both stay in every denominator. SPL is the mean over
+(``status: crashed``). A ``<reason>:none`` commit path (the post-replay Judge
+lost to the transport) committed nothing too. Both stay in every denominator. SPL is the mean over
 every scored episode with an unsuccessful one scoring 0, whatever its row
 carries; SR given entry is SR over OSR.
 """
@@ -25,6 +26,9 @@ def _run(root) -> None:
     episode(root, "crash", sr=0, osr=0, status="crashed", commit_path="crash", commit_fid=None,
             steps=0, row={"error": "ValueError: boom"})
     episode(root, "flew_no_commit", sr=0, osr=0, commit_path="none", commit_fid=None, steps=30)
+    # The post-replay Judge lost to the transport: flown, scored, nothing committed.
+    episode(root, "judge_lost", sr=0, osr=0, commit_path="judge_lost_to_transport:none",
+            commit_fid=None, steps=30)
     finish_run(root)
 
 
@@ -32,15 +36,15 @@ def test_aborts_and_crashes_are_their_own_lines_and_stay_in_the_denominator(tmp_
     _run(tmp_path)
     assert run_report.main([str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert "scored=6 " in out
+    assert "scored=7 " in out
     # The read counts the crashed attempt apart, inside the denominator.
     assert "no_metrics=0  crashed_attempts=1  infra_attempts=0" in out
-    assert "SR = 2/6 (33.3%)" in out
-    assert "OSR = 3/6 (50.0%)" in out
-    assert "SPL = 0.233 (mean over 6; an unsuccessful episode scores 0)" in out
+    assert "SR = 2/7 (28.6%)" in out
+    assert "OSR = 3/7 (42.9%)" in out
+    assert "SPL = 0.200 (mean over 7; an unsuccessful episode scores 0)" in out
     assert "aborted before takeoff (no commit, never flew; scored as failures) = 1" in out
     assert "crashed (scored as failures) = 1" in out
-    assert "no commitment = 2 (aborted 1, flew without a commit 1)" in out
+    assert "no commitment = 3 (aborted 1, flew without a commit 2)" in out
     assert "conversion(SR|OSR)=2/3 (66.7%)" in out
 
 

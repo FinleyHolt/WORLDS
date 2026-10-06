@@ -10,7 +10,8 @@ budget-free reading of that commit (``sr_pred``).
 made itself: the search loop stamps it on the decision it writes to
 ``flight/commit_decision.json`` (``worlds.search.commit_decision``), and it
 is carried here verbatim. An episode with no decision on disk committed
-nothing and reads ``none``.
+nothing and reads ``none``, or the engine's own reason for it when its row
+names one (``judge_lost_to_transport:none``, ``run/adjudicate.py``).
 """
 
 from __future__ import annotations
@@ -106,6 +107,9 @@ def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
         fid, commit_path = None, COMMIT_PATH_CRASH
     else:
         fid, commit_path = read_commit(workdir)
+        if fid is None and rec.get("commit_path"):
+            # Nothing committed, and the engine says why.
+            commit_path = str(rec["commit_path"])
     row = {
         **rec,
         "metrics": metrics,

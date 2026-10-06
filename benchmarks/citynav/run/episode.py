@@ -324,8 +324,9 @@ def _fly_episode(
     )
     flown.extend(state.visited_xy)
     # Line 15 when the sweep committed nothing: after the replay, so that
-    # commit leaves the scored pose unchanged.
-    judge_after_replay(search_loop=search_loop, state=state)
+    # commit leaves the scored pose unchanged (and a transport fault there
+    # is recorded, not re-queued).
+    lost_judge_path = judge_after_replay(search_loop=search_loop, state=state)
 
     # Line 18: the reached pose scored.
     rec = finish_episode(
@@ -336,6 +337,8 @@ def _fly_episode(
         phase_s=phase_s,
         compile_s=time.monotonic() - t_start,
     )
+    if lost_judge_path is not None:
+        rec["commit_path"] = lost_judge_path
     return stamp_engine_costs(
         rec,
         late_stop_results=late_stop_results,

@@ -319,7 +319,8 @@ crashed on reads `crash`. A commit the Judge names stands whenever it
 grounds. When the sweep ends without a commit,
 `run/adjudicate.py::judge_after_replay` calls the Judge once more with its
 extensions spent, after the replay, so that commit leaves the scored pose
-unchanged.
+unchanged; a transport fault in that call is recorded as
+`judge_lost_to_transport:none` and the episode is scored, not re-queued.
 
 The paper (§III, Adjudication) summarizes this ladder in three steps: the
 re-run under tighter constraints is the constrained re-judge; the candidate

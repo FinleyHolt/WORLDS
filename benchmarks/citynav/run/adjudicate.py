@@ -19,7 +19,10 @@ asked for (:func:`extend_tour`), and, when the sweep ended with no commit,
 asking it once more with its extensions spent after the replay
 (:func:`judge_after_replay`), so that commit leaves the scored pose
 unchanged (§IV-A, "Trajectory scoring": a later fallback selection leaves
-the scored pose unchanged).
+the scored pose unchanged). A transport fault in that last call cannot have
+cost the episode its scored pose, so it is recorded
+(:data:`COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT`) and the episode is scored;
+re-queued as infra, a resume would re-roll exactly those episodes.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import time
 from typing import TYPE_CHECKING
 
 from worlds.search.feature_tour import apply_judge_extension
+from worlds.search.reasoning.errors import is_transient_infra
 
 if TYPE_CHECKING:
     from benchmarks.citynav.dataset import CityNavEpisode
@@ -38,6 +42,10 @@ if TYPE_CHECKING:
     from worlds.search.feature_tour import FeatureTour
 
 log = logging.getLogger(__name__)
+
+#: The ``commit_path`` of an episode whose post-replay Judge the transport
+#: lost: in the ladder's ``<reason>:<tier>`` form, no tier committed.
+COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT = "judge_lost_to_transport:none"
 
 
 def judge_pass(
@@ -157,18 +165,34 @@ def extend_tour(
     return pre_ext_len
 
 
-def judge_after_replay(*, search_loop, state: EpisodeState) -> None:
+def judge_after_replay(*, search_loop, state: EpisodeState) -> str | None:
     """Algorithm 1, line 15, when the sweep ended without a committed target
     (nothing the ladder could ground): the Judge is asked once more with
     its extensions spent. It runs after the replay, so its commit lands on
-    the row but leaves the scored pose unchanged."""
+    the row but leaves the scored pose unchanged.
+
+    Returns ``None``, or the ``commit_path`` the row records when the
+    transport lost that call (:data:`COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT`):
+    the pose is already scored, so the episode is, with nothing committed.
+    Any other exception raises (a defect lands ``crashed``)."""
     if state.belief_snapshot is not None and state.belief_snapshot.confirmed_target_xy is not None:
-        return
+        return None
     search_loop.spend_judge_extensions()
-    decision = search_loop.judge_tour_end(
-        operator_intel="",
-        workdir=os.environ.get("SEARCH_COMPILE_WORKDIR"),
-    )
+    try:
+        decision = search_loop.judge_tour_end(
+            operator_intel="",
+            workdir=os.environ.get("SEARCH_COMPILE_WORKDIR"),
+        )
+    except Exception as exc:  # classified: only the transport's is absorbed
+        if not is_transient_infra(exc):
+            raise
+        log.warning(
+            "post-loop Judge lost to the transport after the replay; the episode "
+            "is scored on the pose the replay reached, nothing committed: %s",
+            exc,
+            exc_info=True,
+        )
+        return COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT
     state.belief_snapshot = search_loop.snapshot()
     if decision is not None and state.belief_snapshot.confirmed_target_xy is not None:
         log.info(
@@ -177,3 +201,4 @@ def judge_after_replay(*, search_loop, state: EpisodeState) -> None:
             state.belief_snapshot.confirmed_target_xy,
             state.pose_xy,
         )
+    return None

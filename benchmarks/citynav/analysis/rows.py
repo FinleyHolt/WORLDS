@@ -567,6 +567,13 @@ def pct(num: int | float, den: int) -> str:
     return f"{num}/{den} ({100 * num / den:.1f}%)" if den else f"{num}/0 (--)"
 
 
+def commits_nothing(row: dict) -> bool:
+    """The episode committed no target: ``commit_path`` ``none`` (or absent),
+    or a ``<reason>:none`` naming why no tier committed (the post-replay
+    Judge lost to the transport, ``judge_lost_to_transport:none``)."""
+    return str(row.get("commit_path") or "none").rsplit(":", 1)[-1] == "none"
+
+
 def done_qualify(row: dict) -> str | None:
     """The episode this row ANSWERS, or ``None`` when it answers none.
 

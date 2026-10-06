@@ -279,14 +279,15 @@ def outcome_counts(episodes: dict) -> dict[str, int]:
     landed as a scored failure (``status: crashed``). ``aborted``: no commit
     and no flight, the pre-takeoff abort (``commit_path: none`` and zero
     steps). ``no_commit``: every non-crashed episode that committed nothing,
-    aborted or flown; the K sweep's no-commitment count.
+    aborted or flown (``rows.commits_nothing``); the K sweep's no-commitment
+    count.
     """
     out = {"crashed": 0, "aborted": 0, "no_commit": 0}
     for a in episodes.values():
         if _rows.is_crashed(a.row):
             out["crashed"] += 1
             continue
-        if (a.row.get("commit_path") or "none") == "none":
+        if _rows.commits_nothing(a.row):
             out["no_commit"] += 1
             if not a.metrics.get("steps_taken"):
                 out["aborted"] += 1
