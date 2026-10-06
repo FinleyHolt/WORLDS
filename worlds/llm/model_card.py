@@ -10,7 +10,7 @@ different boxes, so each layer carries only the fields it consumes.
 
 from __future__ import annotations
 
-#: The served alias the paper's runs discovered (the configs' ``llm_model``).
+#: The served alias the paper's runs discovered.
 INKLING_ALIAS = "inkling-small"
 #: The HF tokenizer repo behind that alias.
 INKLING_TOKENIZER = "thinkingmachines/Inkling-Small-NVFP4"

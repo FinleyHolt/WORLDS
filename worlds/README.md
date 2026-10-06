@@ -7,8 +7,8 @@ its numbers stand on, maps the paper's concepts onto the code, tells you what
 the code calls things, and shows how to trace one episode through the source.
 
 The paper's model is Inkling-Small-NVFP4
-(`thinkingmachines/Inkling-Small-NVFP4`), served as `inkling-small`, the
-configs' `llm_model` label; the segmenter is SAM 3.1 (`facebook/sam3.1`).
+(`thinkingmachines/Inkling-Small-NVFP4`), served as `inkling-small`; the
+segmenter is SAM 3.1 (`facebook/sam3.1`).
 `worlds/llm/model_card.py` holds Inkling's tokenizer and sampling envelope;
 every call samples under that envelope, whatever alias the endpoint serves.
 
@@ -63,8 +63,8 @@ means.
   `commit_path`. There is no nearest-to-pose binding and no candidate cap.
 - The prior is OSM tags, verbatim, and nothing else: `tiles/citynav_2m_osmv3`.
   No CityRefer object, name, description or type reaches a bake, a tool or a
-  prompt; `objects.json` is the answer key, and
-  `tests/citynav/test_prior_is_osm_only.py` keeps it there. Footprint relations are
+  prompt, and `tests/citynav/test_prior_is_osm_only.py` keeps it there; the
+  scorer reads each target off the split row (`target_positions`). Footprint relations are
   baked into the graph's edges and built for runtime detections at upsert;
   distances and bearings come from centroids at tool-call time.
 - The sensor is the hole-free ortho at native resolution. The view square is
@@ -128,8 +128,7 @@ server for either.
 
 Discovery (`worlds/llm/endpoint_spec.py`) runs once at startup: the served
 model id and context window come off `/v1/models`, every SAM replica answers
-`/health`, and anything amiss aborts the run naming the URL. The config's
-`llm_model` is therefore a card label, not a wire id.
+`/health`, and anything amiss aborts the run naming the URL.
 
 The CityNav observation is upstream's own view square (`side =
 2*(altitude - GROUND_LEVEL[map])`, corners `[FL, FR, BR, BL]`), pinned against
@@ -334,8 +333,7 @@ best-ranked candidate before flight is the two pre-flight tiers.
 ## 5. Configuration
 
 `configs/citynav.yaml` is the control and declares every key an override may
-set; a key it leaves out (`descend_to_land`, `perception_resume_mask_cache`,
-`flight_model`) keeps `run/config.py::RunConfig`'s default. Every other config
+set; a key it leaves out keeps `run/config.py::RunConfig`'s default. Every other config
 names `base: <path relative to the file>` and holds only the keys its arm
 changes, each commented with what the arm is; `run/config.py::resolve_config`
 merges an override onto its base key by key (nested blocks included, bases
@@ -393,7 +391,6 @@ directory beneath it.
 | --- | --- | --- |
 | `run_manifest.json` | `benchmarks/citynav/run_manifest.py` | the run's identity ([what it records](../benchmarks/citynav/analysis/README.md#provenance)) |
 | `episodes.jsonl` | `benchmarks/citynav/run/record.py::write_attempt` | one row per attempt |
-| `<attempt>/episode.json` | the same | that attempt's row |
 | `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
 | `<attempt>/compile/turn_<NNNN>/race.json` | the same | the turn's Interpret and Ground-and-Ask races: the Reasoners each kept and cancelled, the order they finished in, and why it ended |
 | `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json` |
