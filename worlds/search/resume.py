@@ -224,7 +224,6 @@ def _arm_restored(
     # disk. A bare rebuilt reasoner would be cue-blind, so each is
     # seeded with the instruction and its own committed intel.
     s.reasoners = {}
-    s.reasoner_status = {}
     s.reasoner_stop_history = {}
     for rid, d in restored.items():
         seed = d.get("seed")
@@ -248,7 +247,6 @@ def _arm_restored(
             f"sam_concepts: {', '.join(sam_concepts)}"
         )
         s.reasoners[rid] = reasoner
-        s.reasoner_status[rid] = "alive"
         s.reasoner_stop_history[rid] = []
 
     # The target noun and habitat, read off the receipt a fresh compile

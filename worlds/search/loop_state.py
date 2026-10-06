@@ -252,12 +252,6 @@ class _State:
     # SAME conversation that ran Ground and Ask (APC discount on the shared
     # prefix). Keyed by reasoner_id.
     reasoners: dict[int, Any] = field(default_factory=dict)
-    # Per-reasoner status. Set to "alive" at compile-commit time
-    # and stays "alive" for the whole episode: reasoners are
-    # immortal across stops. ``reasoner_alive_rids`` is the
-    # canonical alive-set; the cross-pollination sweep walks the
-    # reasoners this dict marks alive.
-    reasoner_status: dict[int, str] = field(default_factory=dict)
     # Per-reasoner stop history. One entry per stop the reasoner has
     # already seen. Used as a defensive idempotency check so the same
     # reasoner never sees the same stop_id twice in one episode.
@@ -267,10 +261,9 @@ class _State:
     # the tour-end judge's degenerate fallback can read pre-flight
     # bindings via ``adjudication._forced_preflight_choice``.
     reasoner_finalized: dict[int, dict] = field(default_factory=dict)
-    # Pre-flight broken filter: alive reasoner ids carried forward
-    # into the runtime. Read by the tour-end judge and the
-    # degenerate ``_forced_preflight_choice`` fallback. Broken
-    # reasoners are not entered here.
+    # The kept Reasoners: the first M whose plans passed the broken
+    # filter. The stop rounds, the sweep and the Judge read this set;
+    # a rejected Reasoner is never entered here.
     reasoner_alive_rids: set[int] = field(default_factory=set)
     # Per-reasoner observation list authored at Ask. Initialised
     # from each finalized's ``tour_plan_observations`` at compile

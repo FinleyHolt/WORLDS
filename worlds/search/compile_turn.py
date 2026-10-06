@@ -143,17 +143,14 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
 
     record_target(s, result.get("receipt"))
 
-    # Capture persistent reasoners + per-reasoner
-    # plans for the per-stop rounds. Reset
-    # the per-stop bookkeeping (status, history) at
-    # every compile commit so a new compile turn restarts
-    # the conversation lineup.
+    # Every compile commit replaces the lineup: each Reasoner's
+    # conversation, plans, question forest and stop history.
     s.reasoners = {}
-    s.reasoner_status = {}
     s.reasoner_stop_history = {}
     s.reasoner_finalized = {}
     s.reasoner_alive_rids = set()
     s.reasoner_observations = {}
+    s.reasoner_questions = {}
     s.stop_round_seq = 0
     ensemble_hyps = reasoners_payload
     alive_rids_raw = set(int(h) for h in (ensemble.get("alive_rids") or []))
@@ -168,7 +165,6 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
         if reasoner is None:
             continue
         s.reasoners[rid] = reasoner
-        s.reasoner_status[rid] = "alive"
         s.reasoner_stop_history[rid] = []
         s.reasoner_finalized[rid] = dict(h)
         if rid in alive_rids_raw:

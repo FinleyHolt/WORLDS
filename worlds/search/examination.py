@@ -426,9 +426,7 @@ def sweep_stop(
     with lock:
         s = state
         runtime_graph = s.runtime_graph
-        alive_h = sorted(
-            h for h, status in s.reasoner_status.items() if status == "alive"
-        )
+        alive_h = sorted(s.reasoner_alive_rids)
         obs_by_h = {
             h: list(s.reasoner_observations.get(h) or []) for h in alive_h
         }
