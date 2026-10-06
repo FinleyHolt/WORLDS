@@ -234,12 +234,9 @@ def _snap_to_lattice(
 
 @dataclass
 class _ResolverContext:
-    """Inputs the per-observation pose resolver needs.
-
-    Bundles ``runtime_graph``, ``bounds`` and ``cell_size_m`` (which
-    place a target fid in the world) plus the altitude hint and ground
-    datum the viewpoint picker needs.
-    """
+    """What a leaf's viewpoint request reads: ``runtime_graph``,
+    ``bounds`` and ``cell_size_m`` (which place a target fid in the world)
+    plus the altitude hint and ground datum the viewpoint picker needs."""
 
     runtime_graph: Any
     bounds: tuple[float, float, float, float] | None
@@ -269,132 +266,6 @@ def _target_xy(
     return (
         float(bounds[0]) + (float(centroid[1]) + 0.5) * float(cell_size_m),
         float(bounds[1]) + (float(centroid[0]) + 0.5) * float(cell_size_m),
-    )
-
-
-def _build_viewpoint_request(
-    obs: Observation,
-    ctx: _ResolverContext,
-    cfg: TourSynthesizerConfig,
-) -> Any | None:
-    """Build a ``perception.viewpoint.ViewpointRequest`` for one observation.
-
-    Shared by the single-pose path (``_pick_observation_pose``) and the
-    collective-coverage path (``_collective_resolve``) so both feed the
-    same picker request shape. Returns ``None`` when the observation
-    can't be turned into a request (no target_fid, missing context,
-    perception import failure, features empty, centroid missing).
-    """
-    if obs.target_fid is None:
-        log.warning(
-            "_build_viewpoint_request: obs.target_fid is None "
-            "(target_pose=%s); returning None",
-            obs.target_pose,
-        )
-        return None
-    if ctx.bounds is None or ctx.cell_size_m is None:
-        log.warning(
-            "_build_viewpoint_request: target=%s missing ctx "
-            "(bounds=%r cell_size=%r); returning None",
-            obs.target_fid,
-            ctx.bounds,
-            ctx.cell_size_m,
-        )
-        return None
-    from worlds.perception.viewpoint import ViewpointRequest
-
-    target_xy = _target_xy(ctx.runtime_graph, obs.target_fid, ctx.bounds, ctx.cell_size_m)
-    if target_xy is None:
-        log.warning(
-            "_build_viewpoint_request: target=%s not in the graph; returning None",
-            obs.target_fid,
-        )
-        return None
-
-    # The picker's knobs: the view-square margin and the ground datum that
-    # sizes the square.
-    picker_knobs: dict[str, Any] = {
-        "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
-        # Per-block upstream ground datum for the view-square sizing;
-        # 0 when the caller supplies none.
-        "ortho_ground_z_m": (
-            float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0
-        ),
-    }
-
-    altitude_hint_m = (
-        float(ctx.start_altitude_m)
-        if ctx.start_altitude_m is not None
-        else float(cfg.altitude_m)
-    )
-
-    return ViewpointRequest(
-        target_fid=obs.target_fid,
-        target_xy=target_xy,
-        altitude_hint_m=altitude_hint_m,
-        picker_knobs=picker_knobs,
-    )
-
-
-def _pick_observation_pose(
-    obs: Observation,
-    ctx: _ResolverContext,
-    cfg: TourSynthesizerConfig,
-) -> tuple[float, float, float, float] | None:
-    """Per-observation pose picker (``perception.viewpoint.pick_viewpoint``).
-
-    Returns the canonical ``(x, y, altitude_m, heading_deg)`` tuple
-    ``_snap_to_lattice`` consumes, or ``None`` when the picker finds
-    no clear pose (caller drops the observation).
-    """
-    req = _build_viewpoint_request(obs, ctx, cfg)
-    if req is None:
-        return None
-    from worlds.perception.viewpoint import pick_viewpoint
-
-    result = pick_viewpoint(req)
-
-    log.info(
-        "viewpoint pose target=%s pose=(%.1f, %.1f, %.1f) yaw=%.1f source=%s",
-        obs.target_fid,
-        result.pose_xy[0],
-        result.pose_xy[1],
-        result.altitude_m,
-        result.yaw_deg,
-        result.diag.get("source"),
-    )
-    return (
-        float(result.pose_xy[0]),
-        float(result.pose_xy[1]),
-        float(result.altitude_m),
-        float(result.yaw_deg),
-    )
-
-
-def _resolve_observation_pose(
-    obs: Observation,
-    ctx: _ResolverContext,
-    cfg: TourSynthesizerConfig,
-) -> tuple[float, float, float, float] | None:
-    """Pick a lattice-snapped drone pose for one observation.
-
-    Returns ``None`` when the observation can't be resolved (the graph
-    holds no node ``target_fid``). The caller drops unresolved
-    observations.
-    """
-    picked_pose = _pick_observation_pose(obs, ctx, cfg)
-    if picked_pose is None:
-        log.warning(
-            "_resolve_observation_pose: no viewpoint request for target=%s "
-            "(see prior _build_viewpoint_request warnings); dropping observation",
-            obs.target_fid,
-        )
-        return None
-    return _snap_to_lattice(
-        picked_pose,
-        forward_step_m=cfg.agent_forward_step_m,
-        yaw_step_deg=cfg.agent_yaw_step_deg,
-        alt_step_m=cfg.agent_altitude_step_m,
     )
 
 
@@ -473,11 +344,8 @@ def _build_viewpoint_request_for_leaf(
     ctx: _ResolverContext,
     cfg: TourSynthesizerConfig,
 ) -> Any | None:
-    """Build a ``ViewpointRequest`` from one leaf entry.
-
-    Structurally identical to :func:`_build_viewpoint_request` but
-    targets the leaf's owning observation (else its referent).
-    """
+    """A ``ViewpointRequest`` over one leaf entry's object: its owning
+    observation's target, else its referent."""
     target_fid = _entry_examiner_target_fid(entry)
     if not target_fid:
         return None
@@ -606,9 +474,9 @@ def dedup_and_aggregate_collective(
     inside its view square.
 
     Step 3: materialise one ``TourStop`` per selected
-    ``CandidatePose`` carrying the leaves its coverage set names.
-    Uncovered leaves get per-leaf fallback stops via the per-obs
-    single-pose path.
+    ``CandidatePose`` carrying the leaves its coverage set names. Every
+    leaf is covered: each request's own candidate, over its object,
+    covers it.
 
     Each stop's ``leaves`` is the authoritative payload the runtime
     examiner fires against; ``observations`` is the rolled-up summary.
@@ -638,7 +506,6 @@ def dedup_and_aggregate_collective(
     )
 
     stops: list[TourStop] = []
-    covered_keys: set[str] = set()
     for cand_idx, cand in enumerate(ordered_cands):
         leaves_at_stop: list[dict] = []
         contributors: list[dict] = []
@@ -662,7 +529,6 @@ def dedup_and_aggregate_collective(
                 "score": float(cand.score),
                 "covered_by_pose_idx": cand_idx,
             }
-            covered_keys.add(k)
         if not leaves_at_stop:
             continue
         leaves_at_stop.sort(
@@ -702,74 +568,12 @@ def dedup_and_aggregate_collective(
             )
         )
 
-    # Fallback: per-leaf single-pose stops for any leaf the planner
-    # could not cover (empty candidate pool, INFEASIBLE, missed by
-    # CP-SAT + greedy).
-    uncovered = [e for e in eligible if e["entry"]["req_key"] not in covered_keys]
-    if uncovered:
-        stops.extend(_per_leaf_fallback_stops(uncovered, cfg, planner_summary=summary))
-
     stops.sort(
         key=lambda s: (
             -float(s.observations[0].priority) if s.observations else 0.0,
             str(s.observations[0].target_fid or "") if s.observations else "",
         )
     )
-    return stops
-
-
-def _per_leaf_fallback_stops(
-    eligible: list[dict],
-    cfg: TourSynthesizerConfig,
-    *,
-    planner_summary: dict | None = None,
-) -> list[TourStop]:
-    """One TourStop per leaf via the single-pose path, for the leaves the
-    collective planner could not cover."""
-    from worlds.perception.viewpoint import pick_viewpoint
-
-    stops: list[TourStop] = []
-    for bundle in eligible:
-        entry = bundle["entry"]
-        result = pick_viewpoint(bundle["vp_req"])
-        snapped_pose = _snap_to_lattice(
-            (
-                float(result.pose_xy[0]),
-                float(result.pose_xy[1]),
-                float(result.altitude_m),
-                float(result.yaw_deg),
-            ),
-            forward_step_m=cfg.agent_forward_step_m,
-            yaw_step_deg=cfg.agent_yaw_step_deg,
-            alt_step_m=cfg.agent_altitude_step_m,
-        )
-        leaves_at_stop = [dict(entry)]
-        observations = _leaves_to_synthetic_observations(leaves_at_stop)
-        diag = {
-            "schema": "fallback_singleton_leaf",
-            "originating_planner_summary": dict(planner_summary or {}),
-            "leaf_id": entry.get("leaf_id"),
-            "picker_diag": dict(result.diag),
-        }
-        stops.append(
-            TourStop(
-                stop_id="",
-                pose=snapped_pose,
-                observe_radius_m=0.5 * float(cfg.fov_m),
-                observations=observations,
-                contributing_reasoners=[
-                    {
-                        "h_index": int(entry["h_index"]),
-                        "priority": float(entry["priority"]),
-                        "target_fid": _entry_examiner_target_fid(entry),
-                        "leaf_id": entry["leaf_id"],
-                        "source": "tour_plan_leaf_fallback",
-                    }
-                ],
-                leaves=leaves_at_stop,
-                pose_picker_diag=diag,
-            )
-        )
     return stops
 
 
@@ -1054,67 +858,15 @@ def _stop_to_dict(stop: TourStop) -> dict:
     return out
 
 
-def _pose_to_dict(pose: tuple[float, float, float, float]) -> dict:
-    return {
-        "x": float(pose[0]),
-        "y": float(pose[1]),
-        "alt_m": float(pose[2]),
-        "heading_deg": float(pose[3]),
-    }
-
-
-def reasoner_plan_to_dict(
-    plan: ReasonerPlan,
-    target_noun: str | None = None,
-    *,
-    runtime_graph: Any | None = None,
-    bounds: tuple[float, float, float, float] | None = None,
-    cell_size_m: float | None = None,
-    cfg: TourSynthesizerConfig | None = None,
-) -> dict:
-    """Serialise a ReasonerPlan (observations + resolved poses).
-
-    ``target_noun`` is threaded in by the caller to label each
-    per-reasoner plan; the ``ReasonerPlan`` dataclass does not carry it,
-    but the Interpret plan does.
-
-    Each per-reasoner observation is paired with the lattice-snapped
-    pose the resolver picks for it (the same pose the synthesizer
-    bakes onto the observation's tour stop). When the resolver cannot
-    place an observation (no matching node and no ``target_pose``),
-    ``resolved_pose`` is ``None`` and the observation is still listed,
-    a record of what the reasoner proposed.
-    """
-    ctx: _ResolverContext | None = None
-    if (
-        cfg is not None
-        and runtime_graph is not None
-        and bounds is not None
-        and cell_size_m is not None
-    ):
-        ctx = _ResolverContext(
-            runtime_graph=runtime_graph,
-            bounds=bounds,
-            cell_size_m=cell_size_m,
-        )
-    observations_out: list[dict] = []
-    for obs in plan.observations:
-        resolved_pose: tuple[float, float, float, float] | None = None
-        if ctx is not None and cfg is not None:
-            resolved_pose = _resolve_observation_pose(obs, ctx, cfg)
-        observations_out.append(
-            {
-                "observation": _observation_to_dict(obs),
-                "resolved_pose": (
-                    _pose_to_dict(resolved_pose) if resolved_pose is not None else None
-                ),
-            }
-        )
+def reasoner_plan_to_dict(plan: ReasonerPlan, target_noun: str | None = None) -> dict:
+    """Serialise one kept Reasoner's plan for ``tour.json``: its
+    observations and question forest, labelled with the Interpret plan's
+    ``target_noun`` (the ``ReasonerPlan`` does not carry it)."""
     return {
         "h_index": int(plan.h_index),
         "target_noun": target_noun,
         "intel_text": plan.intel_text,
-        "observations": observations_out,
+        "observations": [{"observation": _observation_to_dict(obs)} for obs in plan.observations],
         "questions": [dict(n) for n in plan.questions if isinstance(n, dict)],
     }
 

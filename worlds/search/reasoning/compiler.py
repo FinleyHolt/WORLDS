@@ -1459,10 +1459,6 @@ class WorldsCompiler:
                     target_noun=target_nouns_by_plan[i]
                     if i < len(target_nouns_by_plan)
                     else None,
-                    runtime_graph=turn.inp.graph,
-                    bounds=tile_bounds,
-                    cell_size_m=float(turn.cell_size_m),
-                    cfg=tour_cfg,
                 )
                 for i, plan in enumerate(plans)
             ]
