@@ -128,8 +128,8 @@ pulls confidence down.
 
 _VL_EXAMINER_SYSTEM_PROMPT = """\
 You are the runtime examiner for the tour-based reasoning engine. The
-drone has arrived at a tour stop. You see one or more marked views of
-the candidate's ground: a north-up nadir crop (the top of each image is
+drone has arrived at a tour stop. You see a marked view of the
+candidate's ground: a north-up nadir crop (the top of each image is
 north) in which every segmented object on or beside the candidate is
 outlined and carries a numbered badge.
 The CROPS legend under the text maps each numeral to that object's

@@ -156,16 +156,14 @@ class StopPrep:
 class StopPerception:
     """One stop's perception, as ``update_perception`` recorded it.
 
-    ``frames`` are the per-wedge RGB frames (an entry is ``None`` for a
-    wedge with no RGB render), ``corners`` their view-square ground corners
-    [FL, FR, BR, BL], and ``masks`` the per-detection pixel masks keyed by
-    the runtime ``detected_<N>`` id with the wedge that produced each,
-    in the image space of ``frames[wedge_idx]``, and the SAM label it was
-    segmented under.
+    ``frame`` is the stop's RGB frame, ``corners`` its view-square ground
+    corners [FL, FR, BR, BL], and ``masks`` the per-detection pixel masks
+    keyed by the runtime ``detected_<N>`` id, in the frame's image space,
+    each with the SAM label it was segmented under.
     """
 
-    frames: list | None
-    corners: list | None
+    frame: Any
+    corners: Any
     masks: dict[str, dict[str, Any]]
 
 

@@ -62,7 +62,7 @@ def test_sweep_reads_the_lot_red_off_the_frame():
     frame = np.full((200, 200, 3), 40, dtype=np.uint8)
     frame[50:100, 50:100] = (220, 30, 30)  # the lot's cells 5..9 at 0.2 m/px
     n = read_prior_percepts(
-        graph, frames=[frame], corners=[VIEW], bounds_min=(0.0, 0.0), cell_size_m=2.0
+        graph, frame=frame, corners=VIEW, bounds_min=(0.0, 0.0), cell_size_m=2.0
     )
     assert n == 1
     assert lot.observation_count == 1 and lot.best_view_px > 0
@@ -74,7 +74,7 @@ def test_sweep_reads_the_lot_red_off_the_frame():
     assert build_confirmed_set(graph) == {"parking_0"}
     # the same view again bumps the sighting but keeps the read
     read_prior_percepts(
-        graph, frames=[frame], corners=[VIEW], bounds_min=(0.0, 0.0), cell_size_m=2.0
+        graph, frame=frame, corners=VIEW, bounds_min=(0.0, 0.0), cell_size_m=2.0
     )
     assert lot.observation_count == 2
 

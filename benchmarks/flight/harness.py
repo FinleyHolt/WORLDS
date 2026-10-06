@@ -346,8 +346,8 @@ class FlightHarness:
             detections=detections, projected_masks=tracked,
             bounds_xy_min=(float(m.assets.bounds.x_min), float(m.assets.bounds.y_min)),
             cell_size_m=float(m.assets.cell_size_m),
-            sensor_frames_rgb=[np.asarray(obs.rgb)],
-            view_corners_by_wedge=[obs.ortho_view_corners_xy],
+            frame_rgb=np.asarray(obs.rgb),
+            view_corners=obs.ortho_view_corners_xy,
         )
         m.state.belief_snapshot = sl.snapshot()
 

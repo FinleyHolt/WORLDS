@@ -168,7 +168,7 @@ def test_inspects_frames(world):
 def test_the_stop_packets_bearing(world):
     loop = world.loop
     loop.state.perception_by_step = {0: StopPerception(
-        frames=None, corners=None, masks={world.det: {"wedge_idx": 0, "mask": None, "label": "car"}})}
+        frame=None, corners=None, masks={world.det: {"mask": None, "label": "car"}})}
     stop_xy = loop.world_xy_for_node(A)
     (row,) = detections_in_view(loop.state, frame_idx=0, pose_xy=stop_xy, world_xy=loop.world_xy_for_node)
     assert (row["distance_m"], row["bearing_deg"]) == (16.0, 0)

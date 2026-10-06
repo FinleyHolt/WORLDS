@@ -279,8 +279,8 @@ def fold_stops(
                 float(assets.bounds.y_min),
             ),
             cell_size_m=float(assets.cell_size_m),
-            sensor_frames_rgb=[np.asarray(obs.rgb)],
-            view_corners_by_wedge=[obs.ortho_view_corners_xy],
+            frame_rgb=np.asarray(obs.rgb),
+            view_corners=obs.ortho_view_corners_xy,
         )
         clock.spent(frame.cursor, "fold", t0)
         state.belief_snapshot = search_loop.snapshot()

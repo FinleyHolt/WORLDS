@@ -12,7 +12,7 @@ follow-on compile reads.
 Two more things are read off the stop's frame here. Each prior the frame
 covers gets the colour under its own map footprint
 (:func:`read_prior_percepts`), so a map feature carries a percept without
-any detection. And the stop's frames, view corners and per-node masks are
+any detection. And the stop's frame, view corners and per-node masks are
 kept as its :class:`StopPerception`, which the Examiner's marked views and
 the stop packet read until the stop is finalized.
 
@@ -49,8 +49,8 @@ def fold_stop(
     projected_masks: dict[int, object],
     bounds_min: tuple[float, float],
     cell_size_m: float,
-    sensor_frames_rgb: list[np.ndarray | None] | None,
-    view_corners_by_wedge: list[tuple | None] | None,
+    frame_rgb: np.ndarray | None,
+    view_corners: tuple | None,
 ) -> None:
     """Fold one stop's detections into the graph and record the stop's
     perception for its grading."""
@@ -67,25 +67,21 @@ def fold_stop(
         cell_size_m=cell_size_m,
     )
 
-    # Stash the per-wedge RGB frames + per-detection mask regions for
-    # the VL examiner crop pipeline. The mapping keys on the
-    # runtime-graph ``detected_<N>`` id so the Examiner can look up an
-    # observation's mask by target_fid. ``_raw_to_detected`` is populated
-    # by ``upsert_detections`` above; read it AFTER the upsert call.
-    record = StopPerception(
-        frames=list(sensor_frames_rgb) if sensor_frames_rgb else None,
-        corners=list(view_corners_by_wedge) if view_corners_by_wedge else None,
-        masks={},
-    )
-    if sensor_frames_rgb and view_corners_by_wedge:
+    # Keep the frame + per-detection mask regions for the Examiner's
+    # marked view. The mapping keys on the runtime-graph ``detected_<N>``
+    # id so the Examiner can look up an observation's mask by target_fid.
+    # ``_raw_to_detected`` is populated by ``upsert_detections`` above;
+    # read it AFTER the upsert call.
+    record = StopPerception(frame=frame_rgb, corners=view_corners, masks={})
+    if frame_rgb is not None and view_corners is not None:
         read_prior_percepts(
             getattr(state, "runtime_graph", None),
-            frames=list(sensor_frames_rgb),
-            corners=list(view_corners_by_wedge),
+            frame=frame_rgb,
+            corners=view_corners,
             bounds_min=bounds_min,
             cell_size_m=cell_size_m,
         )
-    if sensor_frames_rgb is not None:
+    if frame_rgb is not None:
         record.masks.update(_masks_by_runtime_node(detections, state._raw_to_detected))
     state.perception_by_step[int(step_idx)] = record
     log.info(
@@ -102,8 +98,7 @@ def _masks_by_runtime_node(
     detections: list, raw_to_detected: dict[str, str]
 ) -> dict[str, dict[str, Any]]:
     """Each detection's pixel mask keyed by the runtime node it landed on,
-    with the wedge that produced it and the SAM label it was segmented
-    under."""
+    with the SAM label it was segmented under."""
     masks: dict[str, dict[str, Any]] = {}
     for det in detections:
         mask_region = getattr(det, "mask", None)
@@ -113,12 +108,7 @@ def _masks_by_runtime_node(
         detected_id = raw_to_detected.get(raw_id)
         if detected_id is None:
             continue
-        meta = getattr(det, "metadata", None) or {}
-        wedge_idx = (
-            int(meta.get("wedge_idx", 0)) if isinstance(meta, dict) else 0
-        )
         masks[detected_id] = {
-            "wedge_idx": wedge_idx,
             "mask": mask_region,
             "label": str(getattr(det, "label", "") or ""),
         }
@@ -141,13 +131,14 @@ def grid_boxes_meet(
 def read_prior_percepts(
     graph: Any,
     *,
-    frames: list,
-    corners: list,
+    frame: Any,
+    corners: Any,
     bounds_min: tuple[float, float],
     cell_size_m: float,
     max_priors: int = 300,
 ) -> int:
-    """Read each in-view prior's colour off the pixels under its
+    """Read each prior in the stop's ``frame`` (its view square
+    ``corners``) for its colour, off the pixels under its
     projected footprint, the same extractor a detection gets, and
     fold it onto the prior (:func:`upsert_prior_percept`). Returns the
     number of priors touched.
@@ -170,43 +161,38 @@ def read_prior_percepts(
     if cache is None or not nodes:
         return 0
     touched = 0
-    for frame, view in zip(frames, corners):
-        if frame is None or view is None:
+    rgb = np.asarray(frame)
+    h, w = rgb.shape[:2]
+    xs = [float(c[0]) for c in corners]
+    ys = [float(c[1]) for c in corners]
+    c0 = int((min(xs) - bounds_min[0]) / cell_size_m) - 1
+    c1 = int((max(xs) - bounds_min[0]) / cell_size_m) + 1
+    r0 = int((min(ys) - bounds_min[1]) / cell_size_m) - 1
+    r1 = int((max(ys) - bounds_min[1]) / cell_size_m) + 1
+    in_view = [
+        fid
+        for fid, node in nodes.items()
+        if getattr(node, "provenance", "prebaked") == "prebaked"
+        and getattr(node, "bbox", None) is not None
+        and grid_boxes_meet(tuple(node.bbox), (r0, c0, r1, c1), 0)
+    ][:max_priors]
+    for fid in in_view:
+        try:
+            cells = cache.read_cells(fid)
+        except KeyError:
             continue
-        rgb = np.asarray(frame)
-        if rgb.ndim != 3:
+        region = footprint_region(cells, bounds_min, cell_size_m, corners, (h, w))
+        if region is None or region.area < MIN_VALID_MASK_PIXELS:
             continue
-        h, w = rgb.shape[:2]
-        xs = [float(c[0]) for c in view]
-        ys = [float(c[1]) for c in view]
-        c0 = int((min(xs) - bounds_min[0]) / cell_size_m) - 1
-        c1 = int((max(xs) - bounds_min[0]) / cell_size_m) + 1
-        r0 = int((min(ys) - bounds_min[1]) / cell_size_m) - 1
-        r1 = int((max(ys) - bounds_min[1]) / cell_size_m) + 1
-        in_view = [
-            fid
-            for fid, node in nodes.items()
-            if getattr(node, "provenance", "prebaked") == "prebaked"
-            and getattr(node, "bbox", None) is not None
-            and grid_boxes_meet(tuple(node.bbox), (r0, c0, r1, c1), 0)
-        ][:max_priors]
-        for fid in in_view:
-            try:
-                cells = cache.read_cells(fid)
-            except KeyError:
-                continue
-            region = footprint_region(cells, bounds_min, cell_size_m, view, (h, w))
-            if region is None or region.area < MIN_VALID_MASK_PIXELS:
-                continue
-            mix = color_from_mask_bounded(rgb, region)
-            if not mix:
-                continue
-            attrs = {
-                "color": mix.get("color"),
-                "color_conf": f"{float(mix.get('color_conf') or 0.0):.3f}",
-            }
-            if upsert_prior_percept(graph, fid, attrs, px=int(region.area)):
-                touched += 1
+        mix = color_from_mask_bounded(rgb, region)
+        if not mix:
+            continue
+        attrs = {
+            "color": mix.get("color"),
+            "color_conf": f"{float(mix.get('color_conf') or 0.0):.3f}",
+        }
+        if upsert_prior_percept(graph, fid, attrs, px=int(region.area)):
+            touched += 1
     return touched
 
 

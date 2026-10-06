@@ -1,21 +1,20 @@
 """The marks the Examiner's view of a candidate carries.
 
 Algorithm 1 line 9, "Examiner grades each observed object", and §III-C,
-Execution and verification: the Examiner reads "up to two views in which the
-object's map footprint and the detected masks are drawn" (Set-of-Marks).
-This module chooses what is drawn and on which frame:
+Execution and verification: the Examiner reads a view in which the
+object's map footprint and the detected masks are drawn (Set-of-Marks).
+This module chooses what is drawn on the stop's frame:
 
-* the candidate's own footprint leads its view, projected into each wedge
-  (one frame of the stop's sensor: an ortho crop or a camera frame) that
-  sees it: a map candidate's map footprint, or a detection's mask
+* the candidate's own footprint leads its view, projected into the frame
+  when it sees it: a map candidate's map footprint, or a detection's mask
   footprint from an earlier stop when this stop did not segment it again
-  (:func:`footprint_marks`);
+  (:func:`footprint_mark`);
 * then the masks segmented on or beside it, its own first when the
   candidate is itself a detection, nearest its centroid first
   (:func:`marks_for_target`), each captioned with its label, colour votes,
   confidence and place (:func:`mark_caption`);
-* one view per wedge that holds marks, the two fullest, drawn on the
-  frame of the stop being graded (:func:`marked_views`).
+* one view holding those marks, drawn on the frame of the stop being
+  graded (:func:`marked_views`).
 
 A candidate nothing marks gets no view, and the Examiner answers from text.
 The drawing itself is ``worlds/perception/examiner_view.py``. Every function
@@ -80,59 +79,54 @@ def marks_for_target(
     return marks
 
 
-def footprint_marks(
+def footprint_mark(
     target_fid: str,
-    frames: list,
-    corners: list,
+    frame: Any,
+    corners: Any,
     *,
     runtime_graph: Any,
     tile_origin_xy: tuple[float, float],
     cell_size_m: float,
     segmented: Any = (),
-) -> dict[int, Any]:
-    """The candidate's own footprint, projected into each wedge's frame,
-    as the mark that leads its view: a map feature's footprint, or a
+) -> Any:
+    """The candidate's own footprint, projected into the stop's frame, as
+    the mark that leads its view: a map feature's footprint, or a
     detection's mask footprint from the graph when this stop did not
-    segment it again. Empty for a detection this stop segmented (its
+    segment it again. ``None`` for a detection this stop segmented (its
     mask in ``segmented``, this stop's masks, leads the view instead,
-    :func:`marks_for_target`) and when the frames carry no view corners."""
+    :func:`marks_for_target`), when the frame carries no view corners, and
+    when the footprint falls outside it."""
     from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS, Mark
     from worlds.perception.geolocate import footprint_region
     from worlds.sws.graph.mask_cache import get_mask_cache
 
     graph = runtime_graph
     node = (getattr(graph, "nodes", None) or {}).get(target_fid)
-    corners = corners or []
-    if node is None or not corners:
-        return {}
+    if node is None or corners is None:
+        return None
     is_map_feature = getattr(node, "provenance", "prebaked") == "prebaked"
     if not is_map_feature and target_fid in segmented:
-        return {}
+        return None
     cache = get_mask_cache(graph)
     if cache is None:
-        return {}
+        return None
     try:
         cells = cache.read_cells(target_fid)
     except KeyError:
-        return {}
-    out: dict[int, Any] = {}
-    for wedge_idx, (frame, view) in enumerate(zip(frames, corners)):
-        if frame is None or view is None:
-            continue
-        region = footprint_region(
-            cells, tile_origin_xy, cell_size_m, view, tuple(np.asarray(frame).shape[:2])
-        )
-        if region is None or region.area < MIN_VALID_MASK_PIXELS:
-            continue
-        if is_map_feature:
-            label = str(getattr(node, "name", None) or getattr(node, "class_name", "?"))
-            caption = f"the candidate's own map footprint ({label})"
-        else:
-            tags = getattr(node, "tags", None) or {}
-            label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
-            caption = f"the candidate's mask footprint from an earlier stop ({label})"
-        out[wedge_idx] = Mark(fid=target_fid, region=region, caption=caption)
-    return out
+        return None
+    region = footprint_region(
+        cells, tile_origin_xy, cell_size_m, corners, tuple(np.asarray(frame).shape[:2])
+    )
+    if region is None or region.area < MIN_VALID_MASK_PIXELS:
+        return None
+    if is_map_feature:
+        label = str(getattr(node, "name", None) or getattr(node, "class_name", "?"))
+        caption = f"the candidate's own map footprint ({label})"
+    else:
+        tags = getattr(node, "tags", None) or {}
+        label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
+        caption = f"the candidate's mask footprint from an earlier stop ({label})"
+    return Mark(fid=target_fid, region=region, caption=caption)
 
 
 def mark_caption(
@@ -169,58 +163,47 @@ def marked_views(
     cell_size_m: float,
     world_xy: Callable[[str], tuple[float, float] | None],
 ) -> list[tuple[str, bytes]]:
-    """Return the marked views backing the observation, or ``[]``.
+    """Return the marked view backing the observation as a one-item list,
+    or ``[]``.
 
-    One view per wedge (one frame of the stop's sensor) that holds marks
-    (the two fullest), each
-    labelled with its legend, drawn on the frames of the stop's perception
-    ``record`` (a :class:`StopPerception` that carries frames): a map
-    candidate's own footprint first, then the masks on or beside it. When
-    nothing marks the candidate there is no view, and the examiner falls
-    back to the text path inside ``score_one_candidate_vlm``.
+    The view is drawn on the frame of the stop's perception ``record`` (a
+    :class:`StopPerception` that carries a frame) and labelled with its
+    legend: a map candidate's own footprint first, then the masks on or
+    beside it. When nothing marks the candidate there is no view, and the
+    examiner falls back to the text path inside ``score_one_candidate_vlm``.
     """
     from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 
-    frames = record.frames
     runtime_nodes = getattr(runtime_graph, "nodes", None) or {}
-    by_wedge: dict[int, list[Mark]] = {}
-    own = footprint_marks(
+    own = footprint_mark(
         target_fid,
-        frames,
+        record.frame,
         record.corners,
         runtime_graph=runtime_graph,
         tile_origin_xy=tile_origin_xy,
         cell_size_m=cell_size_m,
         segmented=record.masks,
     )
-    for wedge_idx, mark in own.items():
-        by_wedge.setdefault(wedge_idx, []).append(mark)
+    marks: list[Mark] = [own] if own is not None else []
     for fid, entry in marks_for_target(
         target_fid,
         record.masks,
         runtime_nodes=runtime_nodes,
     ):
-        wedge_idx = int(entry.get("wedge_idx", 0))
         region = entry.get("mask")
-        if region is None or not (0 <= wedge_idx < len(frames)):
+        if region is None:
             continue
-        by_wedge.setdefault(wedge_idx, []).append(
+        marks.append(
             Mark(fid=fid, region=region, caption=mark_caption(fid, runtime_nodes=runtime_nodes, world_xy=world_xy))
         )
-    if not by_wedge:
+    if not marks:
         return []
-    crops: list[tuple[str, bytes]] = []
-    for wedge_idx, marks in sorted(by_wedge.items(), key=lambda kv: -len(kv[1]))[:2]:
-        frame = frames[wedge_idx]
-        if frame is None:
-            continue
-        rendered = render_marked_view(frame, marks[:MAX_MARKS])
-        if rendered is None:
-            continue
-        jpeg, legend = rendered
-        label = (
-            f"marked view of candidate {target_fid}; each numbered badge "
-            "sits beside an outlined mask, legend:\n      " + "\n      ".join(legend)
-        )
-        crops.append((label, jpeg))
-    return crops
+    rendered = render_marked_view(record.frame, marks[:MAX_MARKS])
+    if rendered is None:
+        return []
+    jpeg, legend = rendered
+    label = (
+        f"marked view of candidate {target_fid}; each numbered badge "
+        "sits beside an outlined mask, legend:\n      " + "\n      ".join(legend)
+    )
+    return [(label, jpeg)]

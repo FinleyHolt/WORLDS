@@ -220,3 +220,12 @@ def test_the_stop_packet_says_it_lists_every_observation_at_the_stop():
         for claim in ("YOU asked about", "YOU planned", "on your observations", "Your observations"):
             assert claim not in packet, claim
         assert "every object observed at this stop" in packet
+
+
+def test_the_examiner_is_told_it_sees_one_marked_view():
+    """A stop keeps one frame, so the Examiner is shown at most one view."""
+    from worlds.search.reasoning import examiner_agent as ex
+
+    prompt = _flat(ex._VL_EXAMINER_SYSTEM_PROMPT)
+    assert "one or more marked views" not in prompt
+    assert "You see a marked view of the candidate's ground" in prompt

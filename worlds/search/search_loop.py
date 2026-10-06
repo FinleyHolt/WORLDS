@@ -507,16 +507,15 @@ class SearchLoop:
         projected_masks: dict[int, object] | None = None,
         bounds_xy_min: tuple[float, float] | None = None,
         cell_size_m: float | None = None,
-        sensor_frames_rgb: list[np.ndarray | None] | None = None,
-        view_corners_by_wedge: list[tuple | None] | None = None,
+        frame_rgb: np.ndarray | None = None,
+        view_corners: tuple | None = None,
     ) -> None:
         """Fold one stop's detections into the graph and record the stop's
         perception for its grading (:func:`perception_fold.fold_stop`).
 
-        ``sensor_frames_rgb`` is the per-wedge RGB frame list kept, with
-        ``view_corners_by_wedge`` and each detection's mask, as the stop's
-        :class:`StopPerception` until the stop is finalized. Entries may be
-        ``None`` for wedges whose adapter did not render an RGB frame.
+        ``frame_rgb`` is the stop's RGB frame, kept with ``view_corners``
+        (its view square) and each detection's mask as the stop's
+        :class:`StopPerception` until the stop is finalized.
         """
         with self._lock:
             perception_fold.fold_stop(
@@ -528,8 +527,8 @@ class SearchLoop:
                 projected_masks=projected_masks or {},
                 bounds_min=bounds_xy_min or self._tile_origin_xy,
                 cell_size_m=float(cell_size_m or self._world_state.grid_domain.cell_size_m),
-                sensor_frames_rgb=sensor_frames_rgb,
-                view_corners_by_wedge=view_corners_by_wedge,
+                frame_rgb=frame_rgb,
+                view_corners=view_corners,
             )
 
     # ------------------------------------------------------------------ #
@@ -660,12 +659,12 @@ class SearchLoop:
         target_fid: str,
         frame_idx: int,
     ) -> list[tuple[str, bytes]]:
-        """The Examiner's marked views of ``target_fid`` on the frames of the
+        """The Examiner's marked view of ``target_fid`` on the frame of the
         stop ``frame_idx`` names (:func:`examiner_marks.marked_views`), or
         ``[]`` when that stop has no perception record. Caller must already
         hold ``self._lock``."""
         record = self.state.perception_by_step.get(int(frame_idx))
-        if record is None or record.frames is None:
+        if record is None or record.frame is None:
             return []
         return examiner_marks.marked_views(
             record,
