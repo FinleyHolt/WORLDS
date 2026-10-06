@@ -363,34 +363,22 @@ def _find_track_3d(
     voxel_set: np.ndarray,
     voxel_z_range: tuple[float, float],
     z_gap_max_m: float = Z_GAP_MAX_M,
-) -> tuple[str | None, dict]:
+) -> str | None:
     """Locate the detected node for ``track_id`` via 3D voxel coverage.
 
     Primary: exact ``track_id`` match. Fallback: dual-rule asymmetric 3D
     coverage (:func:`_rules_match`) against every detected node of
-    ``class_name`` (:func:`same_class`), with the z gap gate. Returns
-    ``(fid, info)`` where
-    ``info`` is a debug dict carrying the match score, intersection count,
-    and the best near-miss candidate so callers can stamp a dedup record.
+    ``class_name`` (:func:`same_class`) that passes the z gap gate; of the
+    nodes a rule fires on, the one sharing the most voxels. ``None`` when
+    neither finds a node.
     """
-    info: dict = {"match_score": 0.0, "best_near_miss": None, "candidates": []}
     for fid, node in graph.nodes.items():
-        if node.provenance != "detected":
-            continue
-        if node.track_id == track_id:
-            info["match_score"] = 1.0
-            info["primary"] = "track_id"
-            return fid, info
+        if node.provenance == "detected" and node.track_id == track_id:
+            return fid
     if voxel_set.shape[0] == 0:
-        return None, info
+        return None
     best_inter = -1
-    best_frac_in = 0.0
-    best_frac_of = 0.0
     best_fid: str | None = None
-    best_node_voxels: np.ndarray = np.empty((0, 3), dtype=np.int32)
-    near_inter = 0
-    near_frac_in = 0.0
-    near_fid: str | None = None
     for fid, node in graph.nodes.items():
         if node.provenance != "detected" or not same_class(node, class_name):
             continue
@@ -401,42 +389,10 @@ def _find_track_3d(
         if not z_ranges_compatible(voxel_z_range, cand_z, gap_max_m=z_gap_max_m):
             continue
         inter, frac_in, frac_of = coverage_metrics(voxel_set, cand_voxels)
-        if inter == 0:
-            continue
-        info["candidates"].append(
-            {
-                "fid": fid,
-                "inter": inter,
-                "frac_in_sam": float(frac_in),
-                "frac_of_cand": float(frac_of),
-            }
-        )
         if _rules_match(frac_in, frac_of) and inter > best_inter:
             best_inter = inter
-            best_frac_in = frac_in
-            best_frac_of = frac_of
             best_fid = fid
-            best_node_voxels = cand_voxels
-        elif inter > near_inter:
-            near_inter = inter
-            near_frac_in = frac_in
-            near_fid = fid
-    if best_fid is not None:
-        info["match_score"] = float(best_frac_in)
-        info["primary"] = "voxel_coverage"
-        info["inter"] = int(best_inter)
-        info["frac_in_sam"] = float(best_frac_in)
-        info["frac_of_cand"] = float(best_frac_of)
-        info["candidate_voxel_count"] = int(best_node_voxels.shape[0])
-        return best_fid, info
-    if near_fid is not None:
-        info["best_near_miss"] = {
-            "fid": near_fid,
-            "inter": int(near_inter),
-            "frac_in_sam": float(near_frac_in),
-            "reason": "neither inside_rule nor covers_rule fired",
-        }
-    return None, info
+    return best_fid
 
 
 def _find_track(
@@ -503,22 +459,19 @@ def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
     ``replace`` holds :func:`~worlds.sws.graph.runtime.upsert_tracked_detected`'s
     arguments. A detection with a voxel set is matched in 3D
     (:func:`_find_track_3d`, by track id then voxel coverage within its
-    class, whose debug record is stamped on ``replace`` as ``_track_info``);
-    one without, by track id then footprint IoU within its class
+    class); one without, by track id then footprint IoU within its class
     (:func:`_find_track`).
     """
     voxel_set = replace.get("voxel_set")
     voxel_z_range = replace.get("voxel_z_range")
     if has_voxels(voxel_set, voxel_z_range):
-        existing, track_info = _find_track_3d(
+        return _find_track_3d(
             graph,
             replace["track_id"],
             class_name=replace["base_node"].class_name,
             voxel_set=voxel_set,
             voxel_z_range=voxel_z_range,
         )
-        replace["_track_info"] = track_info
-        return existing
     return _find_track(
         graph,
         replace["track_id"],

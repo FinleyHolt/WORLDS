@@ -700,7 +700,7 @@ def upsert_tracked_detected(
 
     belief: MaskBelief | None = None
     if has_voxels(voxel_set, voxel_z_range):
-        existing_fid, _ = _find_track_3d(
+        existing_fid = _find_track_3d(
             graph,
             track_id,
             class_name=base_node.class_name,
