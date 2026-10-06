@@ -159,7 +159,7 @@ def oriented_frame(
     anchor_orientation_conf: float = 0.0,
     candidate_centroid_rc: tuple[float, float] | None = None,
     *,
-    min_axis_conf: float = 0.35,
+    min_axis_conf: float,
 ) -> dict:
     """Resolve a from→to oriented frame over ANY anchor feature.
 

@@ -142,7 +142,9 @@ def test_inspects_frames(world):
     a_rc, b_rc = world.graph.nodes[A].centroid, world.graph.nodes[B].centroid
     assert project_in_frame(0.0, a_rc, b_rc, CELL_M) == {"forward_m": 10.0, "left_m": 0.0}
     assert project_in_frame(90.0, a_rc, b_rc, CELL_M) == {"forward_m": 0.0, "left_m": 10.0}
-    assert oriented_frame(a_rc, b_rc)["forward_bearing_deg"] == 0.0
+    assert oriented_frame(a_rc, b_rc, min_axis_conf=0.35)["forward_bearing_deg"] == 0.0
+    with pytest.raises(TypeError, match="min_axis_conf"):
+        oriented_frame(a_rc, b_rc)  # the caller names its axis threshold
 
     def frame(facing: str) -> dict:
         out = get_feature_context(_ctx(world), A, frame_facing=facing)
