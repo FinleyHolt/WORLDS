@@ -130,15 +130,15 @@ Copy `.env.example` to `.env` and point it at both.
 URL, and `LLM_API_KEY`). The Reasoners, Examiner, and Judge post to
 `/v1/chat/completions`, and the endpoint must accept more than the OpenAI
 fields: every request carries `top_k`, `chat_template_kwargs`
-(`{"enable_thinking": true}`), and `reasoning_effort` as a string, all at the
-top level; Reasoner and Examiner tool turns send `tools` with `tool_choice:
+(`enable_thinking`), and `reasoning_effort` as a string, all at the top
+level; Reasoner and Examiner tool turns send `tools` with `tool_choice:
 "auto"`; structured steps send a `response_format` JSON schema with `strict:
 true`; and replies are read from `message.content`, `message.tool_calls`,
 `message.reasoning` (or `reasoning_content`), and `usage`
 ([what the endpoint must accept](worlds/llm/README.md#what-the-endpoint-must-accept)).
 The paper's runs used SGLang. Every config names its reasoning effort, which
-the client sends on every call; `SEARCH_SAMPLING_REASONING_EFFORT` overrides
-it.
+the client sends on every Reasoner, Examiner, and Judge call;
+`SEARCH_SAMPLING_REASONING_EFFORT` overrides it.
 
 Discovery reads `/v1/models`, which must list exactly one model with its
 context window (`max_model_len`). An endpoint that lists several, or reports no
@@ -157,7 +157,7 @@ The paper's runs used:
 | Setting | Value |
 | --- | --- |
 | Model | `thinkingmachines/Inkling-Small-NVFP4` (276B total, 12B active), served as `inkling-small` |
-| Context | 262,144 tokens; up to 40,000 output tokens per reasoning request |
+| Context | 262,144 tokens. Reasoner, Examiner, and Judge requests send no `max_tokens`, so the serve bounds an answer (at most the window less the prompt); the client's output reserve, 40,000 tokens at this window, is recorded in the manifest and caps each baseline call; compaction calls cap at 2,048 |
 | Sampling | temperature 1.0, passed where each call is built ([`worlds/llm/sampling.py`](worlds/llm/sampling.py)`::thinking_sampling_kwargs`; 0.6 for the ViSA-inspired baseline, `baselines/seam.py`); top-p 0.95 and top-k 64 ([`worlds/llm/model_card.py`](worlds/llm/model_card.py)); no presence penalty |
 | Reasoning effort | 0.99 on every Reasoner, Examiner, and Judge call; context compaction requests `none` |
 | Serving | SGLang 0.5.18 with the Inkling reasoning and tool-call parsers, one replica per B300 GPU |

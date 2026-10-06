@@ -3,7 +3,7 @@
 The projector inverts an affine over four ground corners; the bench's ortho
 crop hands it the view square, a live frame hands it the sensor's rectangle.
 A 90 degree square sensor must reproduce the view square corner for corner,
-the Archer's 4:3 frame must shorten the along-track half-side by its
+the PX4 quadrotor's 4:3 frame must shorten the along-track half-side by its
 aspect, and a mask drawn on the frame must land on the tile cells the
 corners say it covers. Vacuity floor: the projection returns cells, and
 more than a handful of them.

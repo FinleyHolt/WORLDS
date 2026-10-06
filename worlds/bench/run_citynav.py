@@ -1625,12 +1625,12 @@ def _sample_start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[flo
     same seeded 100-150 m band the headline arm does; the manifest's
     comparability class stands on it.
     """
-    # Start altitude: the upstream 100-150 m band (paper SS3.2), sampled
-    # per episode, deterministic (seeded by episode_id) so a run is
-    # reproducible and parallel-safe. The block's upstream ground datum is
-    # threaded to the viewpoint picker so it sizes the view square from the
-    # same scalar the crop uses (``side = 2 * (alt - ground)``) instead of
-    # any per-object height prior.
+    # Start altitude: CityNav's 100-150 m band (Lee et al., arXiv
+    # 2406.14240, §3.2), sampled per episode, deterministic (seeded by
+    # episode_id) so a run is reproducible and parallel-safe. The block's
+    # upstream ground datum is threaded to the viewpoint picker so it sizes
+    # the view square from the same scalar the crop uses
+    # (``side = 2 * (alt - ground)``) instead of any per-object height prior.
     import hashlib as _hashlib
 
     from worlds.perception.ortho.ground_level import (

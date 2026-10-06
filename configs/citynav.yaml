@@ -28,7 +28,8 @@
 #
 #     The 100-action number is read off the same run's recorded tours and
 #     commits by benchmarks/citynav/analysis/replay_at_budget.py --budget 100.
-#   - start altitude band 100-150 m (paper §3.2), hard ceiling 200 m. Sampled
+#   - start altitude band 100-150 m (CityNav's task definition: Lee et al.,
+#     arXiv 2406.14240, §3.2), hard ceiling 200 m. Sampled
 #     per episode deterministically, seeded by episode_id.
 #   - success radius 20 m; NE/SR/OSR exactly as upstream
 #     gsamllavanav/evaluate.py (2D .xy, pos_to_goal + pred_to_goal). Scoring is

@@ -26,4 +26,8 @@ run manifest's `prompts.prompt_sha256`
 makes a run that does not match the paper's prompts and a resume that is
 refused.
 
-Vocabulary term to hold onto: the SWS graph carries `provenance` (prior / prior-confirmed / runtime) on every node.
+Vocabulary term to hold onto: every SWS graph node carries a `provenance`
+field, `prebaked` (an OSM prior row) or `detected` (a SAM detection), and
+`worlds/sws/graph/provenance.py` derives three states from it at read time:
+prior (a map feature not yet looked at), prior-confirmed (one a percept has
+landed on, `observation_count > 0`), and runtime (a detected node).

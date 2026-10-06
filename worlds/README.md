@@ -19,13 +19,10 @@ every call samples under that envelope, whatever alias the endpoint serves.
 **Working in the tree.** Run from the repo root. Three packages ship:
 `worlds` (the method), `benchmarks` (the CityNav and flight harnesses and
 their readers) and `baselines` (the adapted comparison policies). The gate is
-`ruff check .` and `pytest`; with a bake at `tiles/citynav_2m_osmv3_v1`, about
-140 more tests run against it, and they are the ones to run before touching
-the bake, the graph or the prior. A change replaces and deletes in the same
-commit and redirects every caller: no aliases, wrappers or compatibility
-flags. Names say what a thing does, never its history; prose describes the
-tree as it is, with no "currently", "new" or "now". A number lives in a table
-beside the reader that derives it.
+`ruff check .` and `pytest`. With a bake at `tiles/citynav_2m_osmv3_v1`, five
+more tests run per baked block and one over the whole bake, checking it
+against the prior; the fetched rasters and split enable three more. A number
+lives in a table beside the reader that derives it.
 
 **What the numbers stand on.** Changing any of these changes what a number
 means.
@@ -60,8 +57,12 @@ means.
   and SPL of zero and an exception the method raises lands as a `crashed`
   row; only an infrastructure fault, or a map with no ground truth, leaves
   the denominator.
-- Reasoning is never disabled or capped on the Reasoners; speed comes from
-  the serving layer.
+- Every Reasoner, Examiner and Judge call thinks at the arm's reasoning
+  effort and sends no `max_tokens`, so only the serve bounds an answer (at
+  most the window less the prompt). The client's output reserve,
+  min(40,000, window/4), is recorded in the manifest and caps each baseline
+  call; a compaction call, which only summarizes, thinks at `none` and caps
+  at 2,048 tokens. Speed comes from the serving layer.
 
 **Measuring.** Read a run with the canonical readers
 (`benchmarks/citynav/analysis/`), never by parsing `episodes.jsonl` by hand.
