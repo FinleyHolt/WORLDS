@@ -39,11 +39,9 @@ class GridDomain:
 class MapObject:
     """A feature in the spatial graph.
 
-    Formal object tuple o = (M_o, μ_o, A_o, c_o) in the object-tuple formalism:
+    Formal object tuple o = (M_o, μ_o) in the object-tuple formalism:
       μ_o   : ``centroid`` (row, col)
-      A_o   : ``area_m2`` (derived from cell_count × cell_size_m²)
       M_o   : materialized on demand from ``cells``/``boundary``
-      c_o   : ``descriptors`` (eastmost, nearest road, riverside, …)
 
     Runtime fields (``provenance="detected"``) carry per-observation metadata
     so the orchestrator can trust-weight and age detected nodes independently
@@ -61,8 +59,6 @@ class MapObject:
     orientation_confidence: float = 0.0  # 0=round/ambiguous, 1=clearly linear
     geo: tuple[float, float] | None = None  # (lat, lon) WGS84 centroid
     boundary: list[list[float]] | None = None  # [[row, col, nr, nc], ...]
-    area_m2: float = 0.0  # A_o; bake stamps cell_count × graph.cell_size_m²
-    descriptors: list[str] = field(default_factory=list)  # c_o
     # A node has no slot for a natural-language description: CityRefer's
     # per-object descriptions are the superset the episode's instruction
     # was drawn from, so a catalogue carrying them would let an agent
@@ -75,13 +71,6 @@ class MapObject:
     last_seen_t: float | None = None
     observation_count: int = 0
     confidence: float = 1.0  # aggregated detection confidence [0,1]
-    # P(this node is the instruction's referent | observations). Default 0.0
-    # so unscored nodes bias the planner zero (the visibility multiplier is
-    # 1 + lambda * field). Populated at runtime by the node-betting subagent.
-    is_target_confidence: float = 0.0
-    evidence_refs: list[str] = field(
-        default_factory=list
-    )  # stable EvidenceItem.id back-links
     semantic_attributes: dict[str, dict[str, int]] = field(default_factory=dict)
     # Tracker-assigned stable identity across frames: the world tracker's
     # ``wt_<n>`` (``perception/world_tracker.py``), stamped on
@@ -129,17 +118,11 @@ class SpatialEdge:
 
 @dataclass
 class ObjectGraph:
-    """Pre-computed spatial relationship graph over tile features.
-
-    ``objects_by_class`` materializes the per-class object sets
-    O_n^{(c)} from the spec: keys are category strings, values are dicts
-    from feature id to MapObject restricted to that category.
-    """
+    """Pre-computed spatial relationship graph over tile features."""
 
     nodes: dict[str, MapObject]  # id -> node
     edges: dict[str, list[SpatialEdge]]  # id -> [edges]
     cell_size_m: float  # metres per grid cell; sourced from the tile's _meta.json
-    objects_by_class: dict[str, dict[str, MapObject]] = field(default_factory=dict)
     step_index: int = 0  # n in W_n, bumped by upsert_detected when threaded
     tau: float | None = None  # τ_n, wall-clock seconds of the latest update
     # Lazy proximity index: ``(fids, cKDTree)`` over node centroids in grid
@@ -151,15 +134,6 @@ class ObjectGraph:
     _proximity_index: object | None = field(
         default=None, init=False, repr=False, compare=False
     )
-
-    def objects(self, category: str) -> dict[str, MapObject]:
-        """Return O_n^{(c)} for a single class. Empty dict if absent."""
-        return self.objects_by_class.get(category, {})
-
-    @property
-    def classes(self) -> frozenset[str]:
-        """V_n: live set of classes currently present in the graph."""
-        return frozenset(self.objects_by_class.keys())
 
     def invalidate_proximity_index(self) -> None:
         """Drop the cached centroid kd-tree. Mutators must call this after
@@ -283,15 +257,5 @@ class WorldState:
     """W_n snapshot assembling the formal pieces in a single object."""
 
     grid_domain: GridDomain
-    height_map: np.ndarray | None = None
     object_graph: ObjectGraph | None = None
-    utility_prompt: str | None = None  # U_n
     step_index: int = 0  # n
-    tau: float | None = None  # τ_n
-
-    @property
-    def classes(self) -> frozenset[str]:
-        """V_n: live class set, sourced from the feature graph."""
-        if self.object_graph is None:
-            return frozenset()
-        return self.object_graph.classes

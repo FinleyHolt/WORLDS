@@ -71,10 +71,6 @@ def _node_to_dict(node: MapObject) -> dict:
         nd["observation_count"] = node.observation_count
     if node.confidence != 1.0:
         nd["confidence"] = node.confidence
-    if node.is_target_confidence != 0.0:
-        nd["is_target_confidence"] = node.is_target_confidence
-    if node.evidence_refs:
-        nd["evidence_refs"] = list(node.evidence_refs)
     if node.semantic_attributes:
         nd["semantic_attributes"] = {
             k: dict(v) for k, v in node.semantic_attributes.items()
@@ -105,8 +101,6 @@ def _dict_to_node(nd: dict) -> MapObject:
         last_seen_t=nd.get("last_seen_t"),
         observation_count=nd.get("observation_count", 0),
         confidence=nd.get("confidence", 1.0),
-        is_target_confidence=nd.get("is_target_confidence", 0.0),
-        evidence_refs=list(nd.get("evidence_refs", [])),
         semantic_attributes={
             k: {str(val): int(cnt) for val, cnt in counts.items()}
             for k, counts in nd.get("semantic_attributes", {}).items()
@@ -408,8 +402,6 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
     if tau_arr is not None:
         tau_val = float(tau_arr)
         graph.tau = None if np.isnan(tau_val) else tau_val
-    for fid, node in nodes.items():
-        graph.objects_by_class.setdefault(node.class_name, {})[fid] = node
     return graph
 
 

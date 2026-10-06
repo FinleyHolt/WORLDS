@@ -13,8 +13,8 @@ never merged into prior features. Every upsert below runs those steps:
                    never candidates.
   merge            a re-observation refines its node: footprint, running
                    confidence, observation count, attribute votes (its
-                   colour among them), evidence references
-                   (:func:`_merge_observation`, :func:`_refresh_tracked_node`).
+                   colour among them) (:func:`_merge_observation`,
+                   :func:`_refresh_tracked_node`).
   insert           an unmatched detection becomes a new ``detected_<N>``
                    node (:func:`_insert_detected_nodes`,
                    :func:`_insert_tracked_node`).
@@ -37,7 +37,6 @@ so per-upsert cost does not grow with the size of the mapped area.
 
 from __future__ import annotations
 
-import contextlib
 import time
 from dataclasses import dataclass
 from typing import Iterable
@@ -191,23 +190,8 @@ def _next_detected_id(graph: ObjectGraph) -> str:
 
 
 def _add_to_graph(graph: ObjectGraph, fid: str, node: MapObject) -> None:
-    """Enter ``node`` into G under ``fid``, and into its class's index when
-    the graph keeps one."""
+    """Enter ``node`` into G under ``fid``."""
     graph.nodes[fid] = node
-    if graph.objects_by_class:
-        graph.objects_by_class.setdefault(node.class_name, {})[fid] = node
-
-
-def _add_evidence_ref(node: MapObject, evidence_id: str | None) -> None:
-    """Reference the observation that saw ``node``, once."""
-    if evidence_id is not None and evidence_id not in node.evidence_refs:
-        node.evidence_refs.append(evidence_id)
-
-
-def _count(out_stats: dict | None, key: str, n: int) -> None:
-    """Add ``n`` to the caller's ``out_stats[key]``, when it asked for stats."""
-    if out_stats is not None:
-        out_stats[key] = int(out_stats.get(key, 0)) + n
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +207,6 @@ def upsert_detected(
     iou_threshold: float = 0.3,
     now: float | None = None,
     step_index: int | None = None,
-    evidence_id: str | None = None,
     grid_shape: tuple[int, int] | None = None,
     cells_hint: list[list[int]] | None = None,
 ) -> str:
@@ -238,7 +221,6 @@ def upsert_detected(
         iou_threshold=iou_threshold,
         now=now,
         step_index=step_index,
-        evidence_ids=[evidence_id],
         grid_shape=grid_shape,
         cells_hints=[cells_hint],
     )
@@ -253,10 +235,8 @@ def upsert_detected_batch(
     iou_threshold: float = 0.3,
     now: float | None = None,
     step_index: int | None = None,
-    evidence_ids: list[str | None] | None = None,
     grid_shape: tuple[int, int] | None = None,
     cells_hints: list[list[list[int]] | None] | None = None,
-    out_stats: dict | None = None,
 ) -> list[str]:
     """Upsert one frame's worth of detections.
 
@@ -271,58 +251,12 @@ def upsert_detected_batch(
     """
     nodes_list: list[MapObject] = list(nodes)
     if not nodes_list:
-        if out_stats is not None:
-            out_stats.setdefault("n_submitted", 0)
-            out_stats.setdefault("n_inserted", 0)
-            out_stats.setdefault("n_deduped", 0)
         return []
-    # Thread safety: when multiple callers ingest into the same shared
-    # runtime graph, a caller can install ``graph.__dict__["_upsert_lock"]``
-    # before fanning out; it is acquired here so every mutation of
-    # ``graph.nodes`` / ``edges`` / the mask cache is serialised. With no
-    # lock present (single-threaded callers, tests, the perception path)
-    # this is a no-op via nullcontext.
-    lock = graph.__dict__.get("_upsert_lock")
-    cm = lock if lock is not None else contextlib.nullcontext()
-    with cm:
-        return _upsert_detected_batch_locked(
-            graph,
-            nodes_list,
-            dedup_radius_m=dedup_radius_m,
-            iou_threshold=iou_threshold,
-            now=now,
-            step_index=step_index,
-            evidence_ids=evidence_ids,
-            grid_shape=grid_shape,
-            cells_hints=cells_hints,
-            out_stats=out_stats,
-        )
-
-
-def _upsert_detected_batch_locked(
-    graph: ObjectGraph,
-    nodes_list: list[MapObject],
-    *,
-    dedup_radius_m: float,
-    iou_threshold: float,
-    now: float | None,
-    step_index: int | None,
-    evidence_ids: list[str | None] | None,
-    grid_shape: tuple[int, int] | None,
-    cells_hints: list[list[list[int]] | None] | None,
-    out_stats: dict | None,
-) -> list[str]:
-    """Body of :func:`upsert_detected_batch`, run under the optional
-    ``_upsert_lock``: match, merge or insert each node in batch order,
-    then the relation update for every node inserted."""
-    _count(out_stats, "n_submitted", len(nodes_list))
     # Any path that adds or merges nodes through this function moves
     # centroids, so the cached centroid kd-tree on the graph is stale. Force
     # a rebuild on the next ``graph.proximity()`` query.
     graph.invalidate_proximity_index()
-    evs = evidence_ids or [None] * len(nodes_list)
     hints = cells_hints or [None] * len(nodes_list)
-    assert len(evs) == len(nodes_list), "evidence_ids must align with nodes"
     assert len(hints) == len(nodes_list), "cells_hints must align with nodes"
 
     now = now if now is not None else time.time()
@@ -344,8 +278,7 @@ def _upsert_detected_batch_locked(
 
     resolved_ids: list[str] = []
     fresh: list[tuple[MapObject, list[list[int]] | None]] = []
-    n_deduped = 0
-    for batch_idx, (node, ev, hint) in enumerate(zip(nodes_list, evs, hints)):
+    for batch_idx, (node, hint) in enumerate(zip(nodes_list, hints)):
         matched = match_detection(
             dedup,
             node,
@@ -356,13 +289,10 @@ def _upsert_detected_batch_locked(
             cache=cache,
         )
         if matched is not None:
-            existing = graph.nodes[matched]
-            _merge_observation(existing, node, now)
-            _add_evidence_ref(existing, ev)
+            _merge_observation(graph.nodes[matched], node, now)
             resolved_ids.append(matched)
-            n_deduped += 1
             continue
-        fid = _insert_detected_node(graph, node, ev)
+        fid = _insert_detected_node(graph, node)
         fresh.append((node, hint))
         resolved_ids.append(fid)
         # Later nodes of this batch can re-identify against this one by
@@ -371,8 +301,6 @@ def _upsert_detected_batch_locked(
 
     if fresh:
         _insert_detected_nodes(graph, cache, fresh)
-    _count(out_stats, "n_inserted", len(fresh))
-    _count(out_stats, "n_deduped", n_deduped)
     return resolved_ids
 
 
@@ -424,13 +352,12 @@ def _add_attribute_votes(existing: MapObject, new: MapObject) -> None:
             bucket[value] = bucket.get(value, 0) + 1
 
 
-def _insert_detected_node(graph: ObjectGraph, node: MapObject, evidence_id: str | None) -> str:
+def _insert_detected_node(graph: ObjectGraph, node: MapObject) -> str:
     """Insert: enter an unmatched detection into G as a new runtime node,
     ``detected_<N>``. Its footprint and relations follow, for the whole
     batch at once (:func:`_insert_detected_nodes`)."""
     fid = _next_detected_id(graph)
     node.id = fid
-    _add_evidence_ref(node, evidence_id)
     _add_to_graph(graph, fid, node)
     return fid
 
@@ -520,11 +447,10 @@ def _insert_tracked_node(
     footprint: _Footprint,
     confidence: float,
     now: float,
-    evidence_id: str | None,
     voxels: np.ndarray | None,
 ) -> str:
     """Insert: a track no runtime node holds becomes a new ``detected_<N>``
-    node, its geometry and first evidence set from this frame, its row
+    node, its geometry and first reads set from this frame, its row
     added to the mask cache and its relations built against the rest of
     the graph. Returns the new id."""
     fid = _next_detected_id(graph)
@@ -538,7 +464,6 @@ def _insert_tracked_node(
     base_node.observation_count = 1
     base_node.first_seen_t = now
     base_node.last_seen_t = now
-    _add_evidence_ref(base_node, evidence_id)
     base_node.voxels = voxels
     _add_to_graph(graph, fid, base_node)
 
@@ -570,14 +495,13 @@ def _refresh_tracked_node(
     footprint: _Footprint,
     confidence: float,
     now: float,
-    evidence_id: str | None,
     voxels: np.ndarray | None,
 ) -> None:
     """Merge: a re-observed track refines its node. The footprint is the
     latest frame's, the confidence a running mean over the observations,
     ``observed``'s attribute reads (its colour among them) join the node's
-    votes, this frame's evidence is added, and ``voxels`` (the node's with
-    this frame's added) replace its own when the frame carried any."""
+    votes, and ``voxels`` (the node's with this frame's added) replace its
+    own when the frame carried any."""
     node.centroid = footprint.centroid
     node.bbox = footprint.bbox
     node.cell_count = footprint.cell_count
@@ -590,7 +514,6 @@ def _refresh_tracked_node(
     )
     node.last_seen_t = now
     _add_attribute_votes(node, observed)
-    _add_evidence_ref(node, evidence_id)
     if voxels is not None:
         node.voxels = voxels
 
@@ -614,7 +537,6 @@ def upsert_tracked_detected(
     grid_mask: np.ndarray,
     confidence: float,
     now: float | None = None,
-    evidence_id: str | None = None,
     grid_shape: tuple[int, int] | None = None,
     voxel_set: np.ndarray | None = None,
     voxel_z_range: tuple[float, float] | None = None,
@@ -687,7 +609,6 @@ def upsert_tracked_detected(
             footprint=footprint,
             confidence=confidence,
             now=now,
-            evidence_id=evidence_id,
             voxels=voxels,
         )
 
@@ -699,7 +620,6 @@ def upsert_tracked_detected(
         footprint=footprint,
         confidence=confidence,
         now=now,
-        evidence_id=evidence_id,
         voxels=voxels,
     )
     _replace_cache_row(cache, existing_fid, footprint)
@@ -718,8 +638,8 @@ def upsert_tracked_detected_batch(
 
     ``replaces`` is a list of dicts, each with the kwargs that
     :func:`upsert_tracked_detected` consumes (``track_id``, ``base_node``,
-    ``grid_mask``, ``confidence``, ``now``, ``evidence_id``,
-    ``voxel_set``, ``voxel_z_range``). The steps:
+    ``grid_mask``, ``confidence``, ``now``, ``voxel_set``,
+    ``voxel_z_range``). The steps:
 
     1. match every replace against the graph as it stood (``_match_tracks``);
     2. insert the first sightings one at a time through
@@ -792,7 +712,6 @@ def _upsert_one_track(graph: ObjectGraph, r: dict, *, grid_shape: tuple[int, int
         grid_mask=r["grid_mask"],
         confidence=r["confidence"],
         now=r.get("now"),
-        evidence_id=r.get("evidence_id"),
         grid_shape=grid_shape,
         voxel_set=r.get("voxel_set"),
         voxel_z_range=r.get("voxel_z_range"),
@@ -847,7 +766,6 @@ def _merge_repeat_tracks(
             footprint=footprint,
             confidence=confidence,
             now=now,
-            evidence_id=r.get("evidence_id"),
             voxels=voxels,
         )
         _replace_cache_row(cache, existing_fid, footprint)

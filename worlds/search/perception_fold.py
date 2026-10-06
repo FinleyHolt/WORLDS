@@ -292,7 +292,6 @@ def upsert_detections(
                 node,
                 now=now,
                 step_index=step,
-                evidence_id=ev.id,
             )
         # Per-frame raw_sam_id -> detected_<N> map: ``fold_stop`` reads it
         # to translate a raw SAM-id-bearing detection back to its

@@ -49,7 +49,6 @@ def test_a_car_seen_from_two_stops_is_one_node_each_sighting_refines(engine):
     assert list(_detected(loop)) == [fid]
     assert node.observation_count == 2 and node.confidence == 0.7
     assert node.bbox == (49, 49, 53, 51) and node.centroid == (51, 50)  # the latest frame's footprint
-    assert len(node.evidence_refs) == 2
     assert len(node.voxels) > first_voxels  # the voxels grew by the ones newly seen
 
     # Relabelled at a third stop: the tracker's class gate gives it a new
@@ -117,7 +116,7 @@ class _RecordingCompiler:
 
 def test_every_sighting_is_evidence_a_follow_on_compile_reads(engine):
     """Each detection folded lands one sensor-update evidence item, which the
-    next compile's input carries; the node keeps a reference to each."""
+    next compile's input carries."""
     compiler = _RecordingCompiler()
     loop = engine([map_object("parking_0", (50, 50), cls="parking", half=8)], compiler=compiler)
     kw = dict(center_xy=(100.0, 100.0), half_m=50.0, tile=engine.tile)
@@ -129,5 +128,3 @@ def test_every_sighting_is_evidence_a_follow_on_compile_reads(engine):
     (seen,) = compiler.inputs
     items = [e for e in seen.evidence_log if e.kind == "sensor_update"]
     assert [e.raw["label"] for e in items] == ["car", "van", "car"]
-    car = next(n for n in loop.runtime_graph.nodes.values() if n.name == "car")
-    assert set(car.evidence_refs) == {items[0].id, items[2].id}

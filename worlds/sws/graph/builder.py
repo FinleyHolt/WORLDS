@@ -155,7 +155,7 @@ def _compute_bbox(cells: list[list[int]]) -> tuple[int, int, int, int]:
 
 
 def _build_node(
-    fid: str, class_name: str, feat: dict, *, cell_size_m: float
+    fid: str, class_name: str, feat: dict
 ) -> MapObject | None:
     """Build a MapObject from a feature dict. Returns None if no cells."""
     cells = _get_cells(feat)
@@ -196,7 +196,6 @@ def _build_node(
         orientation=angle,
         orientation_confidence=confidence,
         geo=geo,
-        area_m2=float(len(cells)) * float(cell_size_m) * float(cell_size_m),
         cells=arr.astype(np.int32, copy=False),
     )
 
@@ -240,7 +239,7 @@ def build_object_graph(
             if not isinstance(feat, dict):
                 continue
             fid = f"{class_name}_{i}"
-            node = _build_node(fid, class_name, feat, cell_size_m=cell_size_m)
+            node = _build_node(fid, class_name, feat)
             if node is not None:
                 if class_name == "buildings" and not node.name:
                     node.name = f"Building [{fid}]"
@@ -271,11 +270,6 @@ def build_object_graph(
         cell_size_m=cell_size_m,
     )
 
-    # Per-class object sets O_n^{(c)}.
-    objects_by_class: dict[str, dict[str, MapObject]] = {}
-    for fid, node in nodes.items():
-        objects_by_class.setdefault(node.class_name, {})[fid] = node
-
     # ``edges`` stays a dict of empty lists so in-memory consumers use the
     # LazyEdgeDict on load.
     total_edges = int(columns["src"].shape[0])
@@ -284,7 +278,6 @@ def build_object_graph(
         nodes=nodes,
         edges={fid: [] for fid in nodes},
         cell_size_m=float(cell_size_m),
-        objects_by_class=objects_by_class,
     )
     graph.__dict__["_edge_columns"] = columns
     return graph

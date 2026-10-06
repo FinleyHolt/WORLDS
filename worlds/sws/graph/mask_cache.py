@@ -302,28 +302,6 @@ class MaskCache:
             axis=1,
         )
 
-    def iou(self, fid_a: str, fid_b: str) -> float:
-        """Intersection-over-union of two cached masks; 0.0 if either is unknown."""
-        ia = self._fid_to_idx.get(fid_a)
-        ib = self._fid_to_idx.get(fid_b)
-        if ia is None or ib is None:
-            return 0.0
-        inter = int(
-            np.intersect1d(
-                self._cell_index.cells(ia),
-                self._cell_index.cells(ib),
-                assume_unique=True,
-            ).size
-        )
-        if inter == 0:
-            return 0.0
-        ca = int(self._cell_counts_buf[ia])
-        cb = int(self._cell_counts_buf[ib])
-        union = ca + cb - inter
-        if union <= 0:
-            return 0.0
-        return float(inter) / float(union)
-
     def iou_against_cells(self, cells_flat: np.ndarray) -> np.ndarray:
         """Per-cached-row IoU against an arbitrary footprint.
 
