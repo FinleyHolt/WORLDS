@@ -19,6 +19,7 @@ import os
 
 import numpy as np
 
+from worlds.sws.graph.edge_ops import CARDINAL_ORDER, CODE_TO_RELATION
 from worlds.sws.graph.model import ObjectGraph, MapObject, SpatialEdge
 
 
@@ -33,25 +34,9 @@ from worlds.sws.graph.model import ObjectGraph, MapObject, SpatialEdge
 # ObjectGraph.proximity).
 GRAPH_SCHEMA_VERSION = 2
 
-_RELATION_TO_CODE: dict[str | None, int] = {
-    None: 0,
-    "contains": 1,
-    "overlaps": 2,
-    "adjacent": 3,
-}
-_CODE_TO_RELATION: dict[int, str | None] = {v: k for k, v in _RELATION_TO_CODE.items()}
-
-_CARDINAL_ORDER: tuple[str, ...] = (
-    "east",
-    "northeast",
-    "north",
-    "northwest",
-    "west",
-    "southwest",
-    "south",
-    "southeast",
-)
-_CODE_TO_CARDINAL: dict[int, str] = {i: name for i, name in enumerate(_CARDINAL_ORDER)}
+# The relation and direction codes are ``edge_ops``'s, the module that
+# writes the columns.
+_CODE_TO_CARDINAL: dict[int, str] = dict(enumerate(CARDINAL_ORDER))
 
 
 # ---------------------------------------------------------------------------
@@ -87,8 +72,6 @@ def _node_to_dict(node: MapObject) -> dict:
         nd["confidence"] = node.confidence
     if node.is_target_confidence != 0.0:
         nd["is_target_confidence"] = node.is_target_confidence
-    if node.embedding is not None:
-        nd["embedding"] = list(node.embedding)
     if node.evidence_refs:
         nd["evidence_refs"] = list(node.evidence_refs)
     if node.semantic_attributes:
@@ -113,7 +96,6 @@ def _node_to_dict(node: MapObject) -> dict:
 
 def _dict_to_node(nd: dict) -> MapObject:
     geo_raw = nd.get("geo")
-    embedding_raw = nd.get("embedding")
     return MapObject(
         id=nd["id"],
         class_name=nd["category"],
@@ -132,7 +114,6 @@ def _dict_to_node(nd: dict) -> MapObject:
         observation_count=nd.get("observation_count", 0),
         confidence=nd.get("confidence", 1.0),
         is_target_confidence=nd.get("is_target_confidence", 0.0),
-        embedding=list(embedding_raw) if embedding_raw else None,
         evidence_refs=list(nd.get("evidence_refs", [])),
         semantic_attributes={
             k: {str(val): int(cnt) for val, cnt in counts.items()}
@@ -302,7 +283,7 @@ class LazyEdgeDict(dict):
         cent_dist_list = self._cent_dist_m[start:end].tolist()
         overlap_list = self._overlap_frac[start:end].tolist()
         avs_dist_list = self._avs_dist_m[start:end].tolist()
-        relation_map = _CODE_TO_RELATION
+        relation_map = CODE_TO_RELATION
         cardinal_map = _CODE_TO_CARDINAL
         isnan = math.isnan
         return [

@@ -76,12 +76,10 @@ class CellIndex:
         """Rebind row ``idx`` to a new footprint."""
         cells = np.unique(np.asarray(cells_flat, dtype=np.int32))
         self._cells[idx] = cells
-        # ponytail: bucket entries for the row's previous footprint are
-        # left behind rather than unregistered. A stale entry only ever
-        # widens a candidate set, and the exact scorer rejects it, so
-        # output is unaffected; the cost is a slow bucket-list leak under
-        # repeated replaces of the same row. Unregister on replace if a
-        # long session's bucket lists start dominating query time.
+        # Bucket entries for the row's previous footprint stay
+        # registered. A stale entry only widens a candidate set and the
+        # exact scorer rejects it, so output is unaffected; the bucket
+        # lists grow with repeated replaces of one row.
         self._register(idx, cells)
 
     def _register(self, idx: int, cells: np.ndarray) -> None:

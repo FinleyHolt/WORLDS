@@ -20,8 +20,8 @@ from worlds.sws.graph.model import (
 )
 
 # Keys in the ``features`` dict that carry non-feature metadata (not a
-# list of OSM features). ``build_object_graph`` skips them.
-_NON_FEATURE_KEYS: frozenset[str] = frozenset(
+# list of OSM features). Every reader of a features dict skips them.
+NON_FEATURE_KEYS: frozenset[str] = frozenset(
     {"bbox", "georef", "_tile_name", "nlcd_zones"}
 )
 
@@ -261,7 +261,7 @@ def build_object_graph(
     masks: dict[str, np.ndarray] = {}  # bool masks on (H, W) grid
 
     for class_name, feats in features.items():
-        if class_name in _NON_FEATURE_KEYS:
+        if class_name in NON_FEATURE_KEYS:
             continue
         if not isinstance(feats, list):
             continue

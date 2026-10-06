@@ -392,11 +392,11 @@ def _cells_from_features(features: dict) -> dict[str, list[list[int]]]:
     """Flatten a features dict (class -> list of feature dicts) to a
     fid -> cells mapping.
     """
-    from worlds.sws.graph.builder import _NON_FEATURE_KEYS, _get_cells
+    from worlds.sws.graph.builder import NON_FEATURE_KEYS, _get_cells
 
     out: dict[str, list[list[int]]] = {}
     for class_name, feats in features.items():
-        if class_name in _NON_FEATURE_KEYS or not isinstance(feats, list):
+        if class_name in NON_FEATURE_KEYS or not isinstance(feats, list):
             continue
         for i, feat in enumerate(feats):
             if not isinstance(feat, dict):

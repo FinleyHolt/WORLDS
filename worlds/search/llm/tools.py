@@ -22,6 +22,7 @@ from worlds.sws.graph.model import (
     SpatialEdge,
 )
 from worlds.sws.graph import build_object_graph
+from worlds.sws.graph.builder import NON_FEATURE_KEYS
 from worlds.sws.graph.mask_cache import get_mask_cache
 from worlds.sws.graph.provenance import PRIOR_CONFIRMED, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
 from worlds.sws.scene import LabelMask
@@ -185,7 +186,7 @@ def _build_feature_index(features: dict) -> dict[str, dict]:
     if not features:
         return index
     for category, items in features.items():
-        if category in _NON_FEATURE_KEYS:
+        if category in NON_FEATURE_KEYS:
             continue
         if not isinstance(items, list):
             continue
@@ -197,10 +198,6 @@ def _build_feature_index(features: dict) -> dict[str, dict]:
             index[fid] = {"category": category, "feature": feat}
     return index
 
-
-_NON_FEATURE_KEYS: frozenset[str] = frozenset(
-    {"bbox", "georef", "_tile_name", "nlcd_zones"}
-)
 
 
 def _augment_index_with_detected(
@@ -445,7 +442,7 @@ def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
     df: dict[str, int] = {}
     n_docs = 0
     for category, items in ctx.features.items():
-        if category in _NON_FEATURE_KEYS or not isinstance(items, list):
+        if category in NON_FEATURE_KEYS or not isinstance(items, list):
             continue
         for feat in items:
             if not isinstance(feat, dict):
@@ -757,7 +754,7 @@ def _build_fuzzy_tile_cache(tile_name: str, features: dict) -> _FuzzyTileCache:
     tri_to_idx: dict[str, list[int]] = {}
 
     for cat, items in features.items():
-        if cat in _NON_FEATURE_KEYS or not isinstance(items, list):
+        if cat in NON_FEATURE_KEYS or not isinstance(items, list):
             continue
         for i, feat in enumerate(items):
             if not isinstance(feat, dict):
@@ -1040,7 +1037,7 @@ def _fuzzy_search_features_uncached(
         categories = tuple(
             k
             for k, v in ctx.features.items()
-            if k not in _NON_FEATURE_KEYS and isinstance(v, list)
+            if k not in NON_FEATURE_KEYS and isinstance(v, list)
         )
     candidates: list[dict[str, Any]] = []
     for cat in categories:
@@ -2193,7 +2190,7 @@ def get_graph_summary(ctx: ToolContext) -> dict[str, Any]:
 
     cat_counts: dict[str, int] = {}
     for cat, items in ctx.features.items():
-        if cat in _NON_FEATURE_KEYS or not isinstance(items, list):
+        if cat in NON_FEATURE_KEYS or not isinstance(items, list):
             continue
         cat_counts[cat] = len(items)
 

@@ -137,8 +137,15 @@ try:
 except Exception:  # advisory probe; real ops have a CPU fallback
     _CUPY_PROBE_OK = False
 
-# Canonical cardinal ordering, matches ``io._CARDINAL_ORDER`` so bake and
-# runtime write byte-identical columns.
+# The edge columns' encodings: the bake and the runtime upsert write them
+# here, and ``io`` and the runtime read them back. A relation is a code (0
+# is never emitted: the half of a pair with no canonical name in its
+# direction is dropped); a direction is the index of its 45-degree bucket,
+# counter-clockwise from east.
+RELATION_CODES: dict[str, int] = {"contains": 1, "overlaps": 2, "adjacent": 3}
+CODE_TO_RELATION: dict[int, str | None] = {0: None} | {
+    code: name for name, code in RELATION_CODES.items()
+}
 CARDINAL_ORDER: tuple[str, ...] = (
     "east",
     "northeast",
@@ -149,13 +156,6 @@ CARDINAL_ORDER: tuple[str, ...] = (
     "south",
     "southeast",
 )
-
-_REL_CODE_TO_NAME: dict[int, str | None] = {
-    0: None,
-    1: "contains",
-    2: "overlaps",
-    3: "adjacent",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -240,17 +240,18 @@ def emit_edge_columns(
     # carry rel=0 (no canonical name in that direction); the reverse half
     # records the real ``contains`` relation. After this filter every
     # emitted edge has rel ∈ {1, 2, 3}.
+    contains = RELATION_CODES["contains"]
     rel_ij = np.zeros(n_kept, dtype=np.int8)
-    rel_ij[a_contains_b] = 1
-    rel_ij[mutual] = 1
-    rel_ij[partial] = 2
-    rel_ij[is_adjacent] = 3
+    rel_ij[a_contains_b] = contains
+    rel_ij[mutual] = contains
+    rel_ij[partial] = RELATION_CODES["overlaps"]
+    rel_ij[is_adjacent] = RELATION_CODES["adjacent"]
 
     rel_ji = np.zeros(n_kept, dtype=np.int8)
-    rel_ji[b_contains_a] = 1
-    rel_ji[mutual] = 1
-    rel_ji[partial] = 2
-    rel_ji[is_adjacent] = 3
+    rel_ji[b_contains_a] = contains
+    rel_ji[mutual] = contains
+    rel_ji[partial] = RELATION_CODES["overlaps"]
+    rel_ji[is_adjacent] = RELATION_CODES["adjacent"]
 
     keep_ij = rel_ij != 0
     keep_ji = rel_ji != 0

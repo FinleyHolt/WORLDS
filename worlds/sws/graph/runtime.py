@@ -31,7 +31,7 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
-from worlds.sws.graph.edge_ops import CARDINAL_ORDER, _REL_CODE_TO_NAME, concat_edge_columns, sparse_edges_for_rows
+from worlds.sws.graph.edge_ops import CARDINAL_ORDER, CODE_TO_RELATION, concat_edge_columns, sparse_edges_for_rows
 from worlds.sws.graph.classmap import (
     coverage_metrics,
     voxel_z_range as _voxel_set_z_range,
@@ -145,15 +145,6 @@ def _cells_for_detected_node(node: MapObject, H: int, W: int) -> np.ndarray:
     return cells_from_source(None, node.bbox, (H, W))
 
 
-def _cosine(a: list[float], b: list[float]) -> float:
-    num = sum(x * y for x, y in zip(a, b))
-    da = math.sqrt(sum(x * x for x in a))
-    db = math.sqrt(sum(y * y for y in b))
-    if da == 0.0 or db == 0.0:
-        return 0.0
-    return num / (da * db)
-
-
 def _merge_observation(existing: MapObject, new: MapObject, now: float) -> None:
     """Fold a repeat observation of the same object into the existing node.
 
@@ -170,8 +161,6 @@ def _merge_observation(existing: MapObject, new: MapObject, now: float) -> None:
         if n > 0
         else new.confidence
     )
-    if existing.embedding is None and new.embedding is not None:
-        existing.embedding = list(new.embedding)
     for key, observed in new.semantic_attributes.items():
         bucket = existing.semantic_attributes.setdefault(key, {})
         if isinstance(observed, dict):
@@ -207,25 +196,16 @@ class _DedupClassBucket:
     construction (the *static* bucket) live in a precomputed
     :class:`scipy.spatial.cKDTree`, so per-new-node lookup is one
     O(log N) tree query instead of an O(N) ``np.linalg.norm`` scan.
-    Within-batch fresh inserts (siblings appended via :meth:`add`
-    during the upsert pass) accumulate in a small linear-scan list
-    that the matcher checks alongside the tree, giving the matcher
-    order-sensitive semantics (earliest sibling wins on a tie).
+    Within-batch siblings are matched by :meth:`prepare_within_batch`
+    (earliest sibling wins on a tie), and every insert joins its class's
+    mask-IoU bucket through :meth:`add`.
     """
 
     def __init__(self, graph: ObjectGraph) -> None:
         self._cell_size_m: float = float(graph.cell_size_m)
         # Static bucket (filled once at __init__).
-        self._static_cents: dict[str, np.ndarray] = {}
         self._static_fids: dict[str, list[str]] = {}
         self._static_trees: dict[str, Any] = {}
-        # Fresh-within-batch bucket (appended during ``add``).
-        self._fresh_cents: dict[str, list[tuple[float, float]]] = {}
-        self._fresh_fids: dict[str, list[str]] = {}
-        # Cache embedding-bearing detected entries per class for the
-        # rare embedding-similarity merge path. Most detections have
-        # ``embedding=None`` so this stays small.
-        self._embeds: dict[str, list[tuple[str, list[float]]]] = {}
         # Class-bucketed detected-fid list for mask-IoU re-identification.
         # ``match_by_iou`` rasterises the new node's cells into a flat
         # mask and asks the MaskCache for IoU against every cached row;
@@ -233,9 +213,9 @@ class _DedupClassBucket:
         # incompatible-class overlap doesn't get folded.
         self._class_to_detected_fids: dict[str, list[str]] = {}
         # Pre-batched static-side match cache, populated by
-        # :meth:`prepare_static`. Keyed by ``id(node)`` so the
-        # per-detection :meth:`match` hot path is a dict lookup
-        # instead of a tree query. ``(fid_or_None, d_cells_or_inf)``.
+        # :meth:`prepare_static`. Keyed by ``id(node)`` so the upsert
+        # loop's static-side match is a dict lookup instead of a tree
+        # query. ``(fid_or_None, d_cells_or_inf)``.
         self._static_match_cache: dict[int, tuple[str | None, float]] = {}
         per_class_cents: dict[str, list[tuple[float, float]]] = {}
         for fid, n in graph.nodes.items():
@@ -246,8 +226,6 @@ class _DedupClassBucket:
                 (float(n.centroid[0]), float(n.centroid[1]))
             )
             self._static_fids.setdefault(cls, []).append(fid)
-            if n.embedding is not None:
-                self._embeds.setdefault(cls, []).append((fid, list(n.embedding)))
             self._class_to_detected_fids.setdefault(cls, []).append(fid)
         # Build per-class kdtrees. ``cKDTree`` is the C-implemented
         # variant; ~1 ms for a few thousand points and dominates the
@@ -258,7 +236,6 @@ class _DedupClassBucket:
             _cKDTree = None  # type: ignore[assignment]
         for cls, cents in per_class_cents.items():
             arr = np.asarray(cents, dtype=np.float32)
-            self._static_cents[cls] = arr
             self._static_trees[cls] = (
                 _cKDTree(arr) if _cKDTree is not None and arr.size else None
             )
@@ -270,7 +247,7 @@ class _DedupClassBucket:
         node in one batched ``cKDTree.query`` per class.
 
         Called once by :func:`_upsert_detected_batch_locked` before the
-        per-node loop so that the inner :meth:`match` is a dict lookup.
+        per-node loop so that its static-side match is a dict lookup.
         Each ``cKDTree.query(targets, k=1, distance_upper_bound=r)``
         runs in C and replaces ``len(nodes)`` Python tree calls with one
         per class. Empirically ~15x faster on the building/gray-building
@@ -359,49 +336,6 @@ class _DedupClassBucket:
                     out[jg] = (ig, d)
         return out
 
-    def match(
-        self,
-        node: MapObject,
-        *,
-        dedup_radius_m: float,
-        embedding_sim_thresh: float | None,
-    ) -> str | None:
-        cls = node.class_name
-        radius_cells = float(dedup_radius_m) / self._cell_size_m
-        best_fid: str | None = None
-
-        # Static bucket: O(1) dict lookup if the caller pre-batched via
-        # :meth:`prepare_static`, otherwise fall back to a single-node
-        # tree query.
-        cached = self._static_match_cache.get(id(node))
-        if cached is not None:
-            best_fid, _ = cached
-        else:
-            tree = self._static_trees.get(cls)
-            if tree is not None:
-                target = np.asarray(node.centroid, dtype=np.float32)
-                d, i = tree.query(target, k=1, distance_upper_bound=radius_cells)
-                d_f = float(d)
-                if np.isfinite(d_f):
-                    idx = int(i)
-                    if 0 <= idx < len(self._static_fids[cls]):
-                        best_fid = self._static_fids[cls][idx]
-
-        if best_fid is not None:
-            return best_fid
-
-        # Embedding-similarity fallback (rare path; embeddings are
-        # mostly None on SAM detections).
-        if embedding_sim_thresh is None or node.embedding is None:
-            return None
-        emb_rows = self._embeds.get(cls)
-        if not emb_rows:
-            return None
-        for fid, emb in emb_rows:
-            if _cosine(emb, list(node.embedding)) >= embedding_sim_thresh:
-                return fid
-        return None
-
     def match_by_iou(
         self,
         node: MapObject,
@@ -441,15 +375,11 @@ class _DedupClassBucket:
         return best_fid
 
     def add(self, fid: str, node: MapObject) -> None:
-        """Bookkeeping for the rare embedding-similarity fallback path
-        and the IoU re-identification path. Within-batch centroid dedup
-        is pre-baked at the start of the upsert via
-        :meth:`prepare_within_batch`, so this path does not maintain a
-        per-class ``_fresh_cents`` list; maintaining one would make each
-        ``match`` O(N_fresh) and dominate the 'building' fold."""
-        if node.embedding is not None:
-            cls = node.class_name
-            self._embeds.setdefault(cls, []).append((fid, list(node.embedding)))
+        """Bookkeeping for the IoU re-identification path. Within-batch
+        centroid dedup is pre-baked at the start of the upsert via
+        :meth:`prepare_within_batch`, so no per-class fresh-centroid list
+        is kept; one would make each match O(N_fresh) and dominate the
+        'building' fold."""
         self._class_to_detected_fids.setdefault(node.class_name, []).append(fid)
 
 
@@ -518,7 +448,7 @@ def _apply_edge_columns(graph: ObjectGraph, cache: MaskCache, columns: dict) -> 
     avs_dists = columns["avs_dist_m"].tolist()
 
     isnan = math.isnan
-    rel_lookup = _REL_CODE_TO_NAME
+    rel_lookup = CODE_TO_RELATION
     edges = graph.edges
     for i in range(n):
         src_fid = fids[src_idx[i]]
@@ -605,7 +535,6 @@ def upsert_detected(
     node: MapObject,
     *,
     dedup_radius_m: float = 3.0,
-    embedding_sim_thresh: float | None = 0.9,
     iou_threshold: float = 0.3,
     now: float | None = None,
     step_index: int | None = None,
@@ -621,7 +550,6 @@ def upsert_detected(
         graph,
         [node],
         dedup_radius_m=dedup_radius_m,
-        embedding_sim_thresh=embedding_sim_thresh,
         iou_threshold=iou_threshold,
         now=now,
         step_index=step_index,
@@ -637,7 +565,6 @@ def upsert_detected_batch(
     nodes: Iterable[MapObject],
     *,
     dedup_radius_m: float = 3.0,
-    embedding_sim_thresh: float | None = 0.9,
     iou_threshold: float = 0.3,
     now: float | None = None,
     step_index: int | None = None,
@@ -680,7 +607,6 @@ def upsert_detected_batch(
             graph,
             nodes_list,
             dedup_radius_m=dedup_radius_m,
-            embedding_sim_thresh=embedding_sim_thresh,
             iou_threshold=iou_threshold,
             now=now,
             step_index=step_index,
@@ -696,7 +622,6 @@ def _upsert_detected_batch_locked(
     nodes_list: list[MapObject],
     *,
     dedup_radius_m: float,
-    embedding_sim_thresh: float | None,
     iou_threshold: float,
     now: float | None,
     step_index: int | None,
@@ -797,14 +722,6 @@ def _upsert_detected_batch_locked(
                     matched = static_fid
             else:
                 matched = static_fid
-        if matched is None:
-            # Embedding-similarity fallback (rare; embeddings are
-            # mostly None on SAM detections).
-            matched = dedup.match(
-                node,
-                dedup_radius_m=dedup_radius_m,
-                embedding_sim_thresh=embedding_sim_thresh,
-            )
         if matched is not None:
             existing = graph.nodes[matched]
             _merge_observation(existing, node, now)
@@ -829,8 +746,8 @@ def _upsert_detected_batch_locked(
         fresh_centroids.append((float(node.centroid[0]), float(node.centroid[1])))
         fresh_evs.append(ev)
         resolved_ids.append(fid)
-        # Bookkeeping for the embedding-similarity fallback only;
-        # within-batch centroid dedup is already pre-baked above.
+        # Later nodes of this batch can re-identify against this one by
+        # mask IoU; within-batch centroid dedup is already pre-baked above.
         dedup.add(fid, node)
 
     # Footprints as cell lists, from the same hint-or-bbox rule the
@@ -1047,7 +964,7 @@ def upsert_tracked_detected(
     replace the ``MaskCache`` row in place, purge the node's stale edges,
     and re-emit fresh ones against the current graph state.
 
-    ``base_node`` carries the class/tags/label/embedding for fresh
+    ``base_node`` carries the class/tags/label for fresh
     inserts; its centroid and mask are overwritten from ``cells`` so the
     caller doesn't have to pre-populate them.
     """
