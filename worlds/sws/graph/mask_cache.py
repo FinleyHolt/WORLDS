@@ -217,6 +217,7 @@ class MaskCache:
             self._insert_row(fid, cells_flat, centroid=centroid, cell_count=cell_count)
             return
         cells, cell_count, centroid = self._row_fields(cells_flat, cell_count, centroid)
+        self._extent_cache.pop(fid, None)
         self._cell_index.replace(idx, cells)
         self._centroids_buf[idx, 0] = float(centroid[0])
         self._centroids_buf[idx, 1] = float(centroid[1])

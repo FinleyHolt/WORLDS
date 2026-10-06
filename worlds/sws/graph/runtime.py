@@ -12,7 +12,8 @@ never merged into prior features. Every upsert below runs those steps:
                    (:mod:`worlds.sws.graph.runtime_match`); prior nodes are
                    never candidates.
   merge            a re-observation refines its node: footprint, running
-                   confidence, observation count, evidence references
+                   confidence, observation count, attribute votes (its
+                   colour among them), evidence references
                    (:func:`_merge_observation`, :func:`_refresh_tracked_node`).
   insert           an unmatched detection becomes a new ``detected_<N>``
                    node (:func:`_insert_detected_nodes`,
@@ -413,6 +414,13 @@ def _merge_observation(existing: MapObject, new: MapObject, now: float) -> None:
         if n > 0
         else new.confidence
     )
+    _add_attribute_votes(existing, new)
+
+
+def _add_attribute_votes(existing: MapObject, new: MapObject) -> None:
+    """Add the new view's attribute reads to the node's ``{value: count}``
+    votes, its colour mix among them, which ``colour_reading`` averages over
+    the views."""
     for key, observed in new.semantic_attributes.items():
         bucket = existing.semantic_attributes.setdefault(key, {})
         if isinstance(observed, dict):
@@ -603,6 +611,7 @@ def _adopt_track(node: MapObject, track_id: str, base_node: MapObject) -> None:
 
 def _refresh_tracked_node(
     node: MapObject,
+    observed: MapObject,
     *,
     footprint: _Footprint,
     confidence: float,
@@ -613,7 +622,8 @@ def _refresh_tracked_node(
 ) -> None:
     """Merge: a re-observed track refines its node. The footprint is the
     latest frame's, the confidence a running mean over the observations,
-    and this frame's evidence and mask belief are added."""
+    ``observed``'s attribute reads (its colour among them) join the node's
+    votes, and this frame's evidence and mask belief are added."""
     node.centroid = footprint.centroid
     node.bbox = footprint.bbox
     node.cell_count = footprint.cell_count
@@ -625,6 +635,7 @@ def _refresh_tracked_node(
         else float(confidence)
     )
     node.last_seen_t = now
+    _add_attribute_votes(node, observed)
     _add_evidence_ref(node, evidence_id)
     if belief is not None:
         node.mask_belief = belief.to_sparse_serializable()
@@ -735,6 +746,7 @@ def upsert_tracked_detected(
     _adopt_track(node, track_id, base_node)
     _refresh_tracked_node(
         node,
+        base_node,
         footprint=footprint,
         confidence=confidence,
         now=now,
@@ -912,6 +924,7 @@ def _merge_repeat_tracks(
 
         _refresh_tracked_node(
             node,
+            r["base_node"],
             footprint=footprint,
             confidence=confidence,
             now=now,
