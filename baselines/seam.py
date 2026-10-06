@@ -266,8 +266,6 @@ class BaselineHarness:
         schema: dict,
         schema_name: str,
         *,
-        max_tokens: int | None = None,
-        timeout: float = 1800.0,
         attempts: int = 2,
         array_key: str | None = None,
     ) -> dict:
@@ -306,7 +304,7 @@ class BaselineHarness:
                 temperature=TEMPERATURE.get(self.policy, 1.0), reasoning_effort=dial,
             )
             resp = chat_completions_raw(
-                base_url, api_key, timeout=timeout, model=model, messages=msgs,
+                base_url, api_key, timeout=CALL_TIMEOUT_S, model=model, messages=msgs,
                 max_tokens=cap, response_format=response_format, transport_kind="reasoner", **kw,
             )
             choice = resp.choices[0]
@@ -322,7 +320,7 @@ class BaselineHarness:
                 try:
                     text, finish, usage = call(
                         messages if array_key else _with_answer_shape(messages, schema),
-                        dial=None, cap=max_tokens or FREE_CALL_MAX_TOKENS,
+                        dial=None, cap=FREE_CALL_MAX_TOKENS,
                     )
                     parsed = _extract_json(text, required, array_key=array_key)
                     if parsed is not None:
@@ -464,6 +462,8 @@ def _landmarks_from_rows(rows: list[dict]) -> list[Landmark]:
 FREE_CALL_MAX_TOKENS = OUTPUT_RESERVE_CAP
 #: The reshaping call only restates an answer; it never reasons.
 EXTRACTION_MAX_TOKENS = 4096
+#: Each call's read timeout: a free call may spend the whole free-call cap.
+CALL_TIMEOUT_S = 1800.0
 
 EXTRACTION_PROMPT = (
     "Restate the answer below as one JSON object matching the schema you are "

@@ -72,6 +72,7 @@ The port follows the released code, `Xhtshr/geonav-official` (commit
 `925fe1a76c096d89d35a9736f4a98efe1c9c92ce`, 2026-07-06, MIT), not the paper's
 prose where the two differ; each such place
 is marked `# released:` at the line. Substitutions are marked `# substitution:`.
+The prompts the released loop sends are in `geonav/prompts.py`, byte for byte.
 
 | upstream | this port | why |
 | --- | --- | --- |
