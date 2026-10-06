@@ -51,8 +51,7 @@ class Pose:
 FORWARD_STEP_M: float = 5.0
 TURN_STEP_DEG: float = 30.0
 ALTITUDE_STEP_M: float = 2.0
-#: How close to a leg's target counts as arrived: the snap stops a leg
-#: within it, and the replay counts a leg reached within it.
+#: The distance to a leg's target inside which the snap stops the leg.
 ARRIVAL_TOL_M: float = 2.5
 
 
@@ -112,8 +111,14 @@ ALIGN_TOL_DEG: float = 15.0
 #: and forward down the whole leg.
 CRUISE_TOL_DEG: float = 29.0
 #: Distance to the target inside which a leg aligns at :data:`ALIGN_TOL_DEG`
-#: again, so it ends within ``xy_tol_m / cos(15 deg)`` of the target.
+#: again, so it ends within :data:`ARRIVAL_BOUND_M` of the target.
 NEAR_M: float = 10.0
+#: How close to a leg's target counts as arrived: within
+#: :data:`ARRIVAL_TOL_M`, or at the action lattice's closest point to a
+#: target no 30-degree heading aligns with, which the final approach leaves
+#: within ``ARRIVAL_TOL_M / cos(ALIGN_TOL_DEG)``. The replay counts a leg
+#: reached within it.
+ARRIVAL_BOUND_M: float = ARRIVAL_TOL_M / math.cos(math.radians(ALIGN_TOL_DEG))
 
 
 def snap_to_actions(
@@ -197,6 +202,7 @@ def snap_to_actions(
 
 __all__ = [
     "ALTITUDE_STEP_M",
+    "ARRIVAL_BOUND_M",
     "ARRIVAL_TOL_M",
     "FORWARD_STEP_M",
     "TURN_STEP_DEG",

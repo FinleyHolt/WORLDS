@@ -5,8 +5,8 @@ The paper states it as: completed sensing legs end a median 1.44 m and at most
 2.59 m from the requested centres, with altitude error below 1 m. A sensing leg
 is the replay's flight from wherever the previous leg ended to one tour stop's
 requested centre (``tour_xy``) and altitude (``tour_alts``). It COMPLETED when
-the action budget did not cut it: it arrived within the arrival tolerance
-(``action_snap.ARRIVAL_TOL_M``), or the snap made no further progress before
+the action budget did not cut it: it arrived within the arrival bound
+(``action_snap.ARRIVAL_BOUND_M``), or the snap made no further progress before
 the budget ran out. A
 leg the budget cut, and a leg the budget never let start, are counted and left
 out of the distances.
@@ -36,7 +36,7 @@ from pathlib import Path
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
 from benchmarks.citynav.paths import load_env
-from benchmarks.citynav.run.action_snap import ARRIVAL_TOL_M
+from benchmarks.citynav.run.action_snap import ARRIVAL_BOUND_M
 
 
 def legs(traj: dict) -> list[dict]:
@@ -59,7 +59,7 @@ def legs(traj: dict) -> list[dict]:
             continue
         x, y, z = ends[i]
         horizontal = math.dist((x, y), xy)
-        cut = i == started - 1 and walk >= budget and horizontal > ARRIVAL_TOL_M
+        cut = i == started - 1 and walk >= budget and horizontal > ARRIVAL_BOUND_M
         out.append({
             "status": "cut" if cut else "completed",
             "horizontal_m": horizontal,

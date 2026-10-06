@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from benchmarks.citynav.episodes import write_json_atomic
-from benchmarks.citynav.run.action_snap import ARRIVAL_TOL_M, Pose
+from benchmarks.citynav.run.action_snap import ARRIVAL_BOUND_M, ARRIVAL_TOL_M, Pose
 from benchmarks.citynav.run.flight_model import DiscreteFlightSimulator
 
 if TYPE_CHECKING:
@@ -107,7 +107,7 @@ def synthesize_compliant_trajectory(
             "descent_xy": descent_xy,
             "n_steps": flight.steps,
             "max_steps": int(cfg.max_steps),
-            # Whether the commit leg arrived within ``ARRIVAL_TOL_M`` of the
+            # Whether the commit leg arrived within ``ARRIVAL_BOUND_M`` of the
             # commit; False with no commit to fly to.
             "commit_reached": bool(commit_reached),
             # The actions the walk over the stops spent, before
@@ -227,10 +227,12 @@ class _Replay:
 
     def drive_to(self, target_xy: tuple[float, float], *, altitude_m: float) -> bool:
         """Fly to one point, re-snapping from the pose actually reached, until
-        the drone is within one arrival tolerance of it, the snap yields no
+        the drone is within ``ARRIVAL_TOL_M`` of it, the snap yields no
         progress, or the budget is spent. A stop already under the drone still
         snaps once, so its altitude leg is flown and paid for: a tour can
-        revisit one xy at two altitudes. Returns True on arrival."""
+        revisit one xy at two altitudes. Returns True on arrival, within
+        ``ARRIVAL_BOUND_M``: the lattice's closest point to a target no
+        heading aligns with is as arrived as the leg can get."""
         while self.steps < self.max_frames:
             self.sim.set_next_target(target_xy, altitude_m=altitude_m)
             if not self.sim.has_pending_target():
@@ -239,7 +241,7 @@ class _Replay:
             self.drain()
             if self.steps == before or self.short_of(target_xy) <= ARRIVAL_TOL_M:
                 break  # no progress from here, or arrived
-        return self.short_of(target_xy) <= ARRIVAL_TOL_M
+        return self.short_of(target_xy) <= ARRIVAL_BOUND_M
 
     def leg_end(self) -> None:
         """Record where the leg just flown ended."""

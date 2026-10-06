@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from benchmarks.citynav.run.action_snap import ALTITUDE_STEP_M, ARRIVAL_TOL_M
+from benchmarks.citynav.run.action_snap import ALTITUDE_STEP_M, ARRIVAL_BOUND_M, ARRIVAL_TOL_M
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 
 SIDECAR_KEYS = {
@@ -28,8 +28,8 @@ SIDECAR_KEYS = {
 
 
 def _stops_reached(traj: dict) -> int:
-    """The stops whose leg ended within the arrival tolerance of them."""
-    return sum(math.dist(end[:2], xy) <= ARRIVAL_TOL_M
+    """The stops whose leg ended within the arrival bound of them."""
+    return sum(math.dist(end[:2], xy) <= ARRIVAL_BOUND_M
                for end, xy in zip(traj["leg_end_poses"], traj["tour_xy"]))
 
 
