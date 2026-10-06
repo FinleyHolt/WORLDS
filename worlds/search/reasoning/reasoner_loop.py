@@ -37,7 +37,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -46,10 +45,27 @@ from typing import Any as _Any, Protocol
 
 import httpx
 
-from worlds.search.reasoning.repair import (
-    RepairFinding,
-    RepairPolicy,
-    render_repair_message,
+from worlds.search.reasoning.repair_turns import (
+    ASK_GROUNDING_POLICY,
+    GROUND_DUP_DISPATCH_POLICY,
+    GROUND_EMPTY_POLICY,
+    GROUND_INVALID_TOOL_POLICY,
+    GROUND_NUDGE_POLICY,
+    GROUND_PROSE_POLICY,
+    GROUND_TEXT_TURN_FINDINGS,
+    STOP_EMPTY_FINDINGS,
+    STOP_EMPTY_POLICY,
+    ask_grounding_findings,
+    commit_record_evidence_repair,
+    commit_repair,
+    duplicate_dispatch_findings,
+    format_dup_event,
+    ground_empty_findings,
+    ground_nudge_findings,
+    ground_prose_findings,
+    leader_invalid_findings,
+    missing_leader_or_rationale_findings,
+    prose_call_hits,
 )
 
 # Transient LLM-side errors. Treated as retry rounds rather than
@@ -103,23 +119,6 @@ _FOLLOW_ON_INTEL_TEMPLATE = (
     "covering the updated belief."
 )
 
-# LLM-visible duplicate-dispatch repair explanation. Rendered verbatim
-# into the ``protocol-shape`` repair template (no interpolation); the
-# per-event ``body`` produced by ``_format_dup_event`` is appended after
-# it. Kept as a module-level constant so the static prose is frozen
-# wholesale by the prompt-freeze guard (T1), the same way the follow-on
-# intel turn above is pinned.
-_DUP_DISPATCH_EXPLANATION_HEAD = (
-    "You re-issued tool call(s) you already executed this stage "
-    "with identical arguments. The cached result is shown below; "
-    "you already have this information. Read the cached result, "
-    "act on what it tells you (call ``done_querying`` and commit "
-    "the tour plan with the feature_id you found, or declare the "
-    "binding unresolved if the result is empty), or move to a "
-    "different query (different feature_id, different concept, "
-    "different anchor). Do not re-issue the same call.\n\n"
-    "Duplicate calls and their cached results:\n"
-)
 
 
 # ---------------------------------------------------------------------------
@@ -566,159 +565,6 @@ def _summarise_exc(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def _ask_grounding_findings(
-    *,
-    question_drops: list[dict],
-    observation_drops: list[dict],
-    grounded_fids: set[str],
-) -> list[RepairFinding]:
-    """Build :class:`RepairFinding` list from Ask validator drops.
-
-    Covers four predicate classes:
-
-      - ``leaf_referent_fid_not_grounded``: leaf's ``referent_fid`` was
-        a string but not in the grounded set.
-      - ``target_fid_not_grounded``: observation's ``target_fid`` was a
-        string but not in the grounded set.
-      - ``leaf_missing_referent_fid``: leaf carried no
-        ``referent_fid`` at all (closes the h0 case that slipped past
-        the original "not grounded" gate).
-      - ``observation_target_unset``: observation submitted with both
-        ``target_fid`` and ``target_pose`` null (the synthesizer
-        cannot place such a stop).
-    """
-    findings: list[RepairFinding] = []
-    grounded_list = sorted(grounded_fids)
-    for d in question_drops:
-        reason = d.get("reason")
-        leaf_id = str(d.get("id") or "")
-        if reason == "leaf_referent_fid_not_grounded":
-            ref = d.get("referent_fid")
-            if isinstance(ref, str) and ref:
-                findings.append(
-                    RepairFinding(
-                        kind="leaf_referent_fid_not_grounded",
-                        offender_id=leaf_id,
-                        offender_value=ref,
-                        explanation=(
-                            f"leaf {leaf_id!r} referent_fid={ref!r} is not "
-                            "in the grounded set"
-                        ),
-                        context={"grounded": grounded_list},
-                    )
-                )
-        elif reason == "leaf_missing_referent_fid":
-            findings.append(
-                RepairFinding(
-                    kind="leaf_missing_referent_fid",
-                    offender_id=leaf_id,
-                    offender_value="",
-                    explanation=(f"leaf {leaf_id!r} is missing a ``referent_fid``"),
-                    context={"grounded": grounded_list},
-                )
-            )
-    for d in observation_drops:
-        reason = d.get("reason")
-        if reason == "target_fid_not_grounded":
-            tgt = d.get("target_fid")
-            if isinstance(tgt, str) and tgt:
-                findings.append(
-                    RepairFinding(
-                        kind="target_fid_not_grounded",
-                        offender_id="",
-                        offender_value=tgt,
-                        explanation=(
-                            f"observation target_fid={tgt!r} is not in the grounded set"
-                        ),
-                        context={"grounded": grounded_list},
-                    )
-                )
-        elif reason == "both_target_fid_and_target_pose_null":
-            findings.append(
-                RepairFinding(
-                    kind="observation_target_unset",
-                    offender_id="",
-                    offender_value="",
-                    explanation=(
-                        "observation has neither ``target_fid`` nor ``target_pose`` set"
-                    ),
-                    context={"grounded": grounded_list},
-                )
-            )
-    return findings
-
-
-_STOP_RECORD_EVIDENCE_POLICY = RepairPolicy(
-    # Per-stop record_evidence demotion. Outer
-    # ``advance_reasoner_one_round`` for-loop owns the retry budget via
-    # ``max_tool_turns`` (default 8); the driver fires once per outer
-    # turn so max_attempts here is the bookkeeping cap on a single
-    # demotion event.
-    site="stop_record_evidence",
-    max_attempts=1,
-    template="by-finding",
-)
-
-# Ground tool-loop policies. The outer ``while ground_tool_turns <
-# MAX_GROUND_TOOL_TURNS`` loop owns the turn budget; each site validates
-# once per turn (max_attempts=1) and the next iteration carries the
-# repair forward.
-_GROUND_DUP_DISPATCH_POLICY = RepairPolicy(
-    site="ground_dup_dispatch",
-    max_attempts=1,
-    template="protocol-shape",
-)
-_GROUND_NUDGE_POLICY = RepairPolicy(
-    site="ground_nudge",
-    max_attempts=1,
-    template="protocol-shape",
-)
-_GROUND_EMPTY_POLICY = RepairPolicy(
-    site="ground_empty",
-    max_attempts=1,
-    template="empty-turn",
-)
-_GROUND_PROSE_POLICY = RepairPolicy(
-    site="ground_prose",
-    max_attempts=1,
-    template="protocol-shape",
-)
-_GROUND_INVALID_TOOL_POLICY = RepairPolicy(
-    site="ground_invalid_tool",
-    max_attempts=1,
-    template="protocol-shape",
-)
-
-
-def _commit_ground_repair(
-    *,
-    reasoner: Reasoner,
-    policy: RepairPolicy,
-    findings: list[RepairFinding],
-) -> None:
-    """Ground sites all share the same shape: render template, append
-    to reasoner.
-    """
-    reasoner.append_repair(render_repair_message(policy=policy, findings=findings))
-
-
-def _commit_record_evidence_repair(
-    *,
-    reasoner: Reasoner,
-    revoked_id: str,
-    findings: list[RepairFinding],
-) -> None:
-    """Revoke the demoted record_evidence pair, append the [Repair] turn.
-    Symmetric across the ``missing_leader_or_rationale`` and
-    ``leader_invalid`` branches.
-    """
-    if revoked_id:
-        reasoner.revoke_last_tool_call(revoked_id)
-    reasoner.append_repair(
-        render_repair_message(policy=_STOP_RECORD_EVIDENCE_POLICY, findings=findings)
-    )
-
-
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext, dispatch_tool
 from worlds.search.reasoning.packets import (
     DONE_QUERYING_TOOL,
@@ -901,50 +747,6 @@ class _GroundToolHistory:
 # less thinking, more emit") rather than drop the reasoner on the
 # first miss; ``MAX_EMPTY_RESPONSES`` is the safety net.
 
-# Prose-style call detection: a function-name token followed by an
-# opening paren in the assistant's post-</think> content, when the model
-# was supposed to emit a real tool call instead. Tool names are
-# extracted from the live tool list at the call site so this stays
-# open-vocabulary; the regex just enforces the ``name(`` shape.
-_PROSE_CALL_NAME_RE = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(")
-
-
-def _prose_call_hits(text: str, registered_tools: list[dict]) -> list[tuple[str, str]]:
-    """Like ``_names_called_in_prose`` but also returns a quoted snippet.
-
-    Each tuple is ``(name, snippet)`` where ``snippet`` is a short window
-    of the prose around the offending ``name(...)`` substring (including
-    a few characters before and the parenthesised tail, capped). The
-    snippet is what the [Repair] message quotes back to the model so the
-    model knows exactly which sentence it wrote that did not commit the
-    call.
-    """
-    if not text:
-        return []
-    registered = {
-        (t.get("function") or {}).get("name") or "" for t in registered_tools or []
-    }
-    registered.discard("")
-    if not registered:
-        return []
-    out: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for m in _PROSE_CALL_NAME_RE.finditer(text):
-        name = m.group(1)
-        if name not in registered or name in seen:
-            continue
-        seen.add(name)
-        start = max(0, m.start() - 24)
-        end = min(len(text), m.end() + 96)
-        window = text[start:end].replace("\n", " ").strip()
-        if start > 0:
-            window = "..." + window
-        if end < len(text):
-            window = window + "..."
-        out.append((name, window))
-    return out
-
-
 def _did_you_mean_features(
     ctx: ToolContext,
     query: str,
@@ -986,36 +788,6 @@ def _did_you_mean_features(
         {"id": fid, "category": cat, "name": name, "similarity": round(r, 2)}
         for r, fid, cat, name in scored[:top_k]
     ]
-
-
-def _format_dup_event(
-    *,
-    name: str,
-    args: dict,
-    cached_result: str | None,
-    max_arg_len: int = 200,
-    max_result_len: int = 400,
-) -> str:
-    """Render one duplicate-dispatch event for the [Repair] message.
-
-    The model failed to recognise it had already executed this exact
-    call. Quoting the args and a preview of the cached result inline
-    forces the model to see the answer it already has, instead of
-    re-issuing the same query.
-    """
-    try:
-        args_blob = json.dumps(args, sort_keys=True, default=str)
-    except (TypeError, ValueError):
-        args_blob = str(args)
-    if len(args_blob) > max_arg_len:
-        args_blob = args_blob[:max_arg_len] + "..."
-    body = [f"  - {name}({args_blob})"]
-    if cached_result is not None:
-        preview = cached_result.strip()
-        if len(preview) > max_result_len:
-            preview = preview[:max_result_len] + "..."
-        body.append(f"    cached result: {preview}")
-    return "\n".join(body)
 
 
 @dataclass
@@ -1326,7 +1098,7 @@ def _dispatch_reasoner_tool_calls(
             cached = dispatch_history.lookup(name, args)
         if cached is not None:
             dup_details.append(
-                _format_dup_event(name=name, args=args, cached_result=cached)
+                format_dup_event(name=name, args=args, cached_result=cached)
             )
             if name not in duplicates_seen_this_batch:
                 duplicates_seen_this_batch.add(name)
@@ -1472,23 +1244,10 @@ def _dispatch_reasoner_tool_calls(
         }
 
     if duplicates:
-        # Quote the offending (name, args) and the cached result inline
-        # so the model literally sees the answer it already has. The
-        # previous generic message ("vary the call") often produced
-        # byte-identical re-issues because the model never recognised
-        # it had the answer.
-        body = "\n".join(dup_details) if dup_details else ""
-        explanation = _DUP_DISPATCH_EXPLANATION_HEAD + body
-        findings = [
-            RepairFinding(
-                kind="duplicate_dispatch",
-                explanation=explanation,
-            )
-        ]
-        reasoner.append_repair(
-            render_repair_message(
-                policy=_GROUND_DUP_DISPATCH_POLICY, findings=findings
-            )
+        commit_repair(
+            reasoner=reasoner,
+            policy=GROUND_DUP_DISPATCH_POLICY,
+            findings=duplicate_dispatch_findings(dup_details),
         )
     return events, duplicates  # type: ignore[return-value]
 
@@ -1674,34 +1433,12 @@ def run_ground_and_ask(
                 # model to commit ``done_querying`` rather than have
                 # the hard cap force the transition.
                 if not nudged and ground_tool_turns >= GROUND_NUDGE_AT_TURN:
-                    grounded = tool_history.grounded_feature_ids()
-                    grounded_line = ""
-                    if grounded:
-                        shown = ", ".join(grounded[:8])
-                        suffix = " ..." if len(grounded) > 8 else ""
-                        grounded_line = (
-                            f"\n\nFeature ids you have already grounded: "
-                            f"{shown}{suffix}."
-                        )
-                    nudge_findings = [
-                        RepairFinding(
-                            kind="ground_nudge",
-                            explanation=(
-                                f"You have issued {ground_tool_turns} queries "
-                                "this stage. If you have grounded every "
-                                "Stage-1 anchor (or established that an anchor "
-                                "is not in the tile), call ``done_querying`` "
-                                "now and the orchestrator will move you to "
-                                "the receipt commit. Each additional query "
-                                "costs latency for this reasoner without "
-                                "buying more grounding." + grounded_line
-                            ),
-                        )
-                    ]
-                    _commit_ground_repair(
+                    commit_repair(
                         reasoner=reasoner,
-                        policy=_GROUND_NUDGE_POLICY,
-                        findings=nudge_findings,
+                        policy=GROUND_NUDGE_POLICY,
+                        findings=ground_nudge_findings(
+                            ground_tool_turns, tool_history.grounded_feature_ids()
+                        ),
                     )
                     nudged = True
                 continue
@@ -1713,33 +1450,10 @@ def run_ground_and_ask(
             text = (result.get("content") or "").strip()
             if not text:
                 empty_response_count += 1
-                grounded = tool_history.grounded_feature_ids()
-                grounded_hint = ""
-                if grounded:
-                    shown = ", ".join(grounded[:8])
-                    suffix = " ..." if len(grounded) > 8 else ""
-                    grounded_hint = (
-                        f"Feature ids you have already grounded this run: "
-                        f"{shown}{suffix}. Use these directly; do not look "
-                        "them up again."
-                    )
-                empty_findings = [
-                    RepairFinding(
-                        kind="empty_turn",
-                        context={
-                            "suggested_next_action": (
-                                "emit a real tool_call (search_features, "
-                                "get_feature_context) or ``done_querying`` "
-                                "if you have grounded everything you can"
-                            ),
-                            "grounded_hint": grounded_hint,
-                        },
-                    )
-                ]
-                _commit_ground_repair(
+                commit_repair(
                     reasoner=reasoner,
-                    policy=_GROUND_EMPTY_POLICY,
-                    findings=empty_findings,
+                    policy=GROUND_EMPTY_POLICY,
+                    findings=ground_empty_findings(tool_history.grounded_feature_ids()),
                 )
                 if empty_response_count >= MAX_EMPTY_RESPONSES:
                     raise ReasonerDropped("ground_no_progress")
@@ -1749,49 +1463,19 @@ def run_ground_and_ask(
             # Prose-as-call detection: post-</think> output names a
             # registered tool with a paren but did not actually emit a
             # tool_call envelope. Repair via the [Repair] channel.
-            prose_hits = _prose_call_hits(text, ground_tools)
+            prose_hits = prose_call_hits(text, ground_tools)
             if prose_hits:
-                prose_findings = [
-                    RepairFinding(
-                        kind="prose_call_hit",
-                        offender_id=name,
-                        offender_value=snippet,
-                        explanation=(
-                            "Your post-</think> output described tool calls "
-                            "in prose without emitting them on the tool_call "
-                            "channel. The calls did not happen; the "
-                            "dispatcher only sees real tool_call envelopes "
-                            "(the OpenAI function-calling shape the chat "
-                            "completion API uses), not prose like 'I should "
-                            "call X(...)'. Re-emit each call now through "
-                            "the tool_call channel, with concrete arguments. "
-                            "If you no longer need the call, emit "
-                            "``done_querying`` instead."
-                        ),
-                    )
-                    for name, snippet in prose_hits
-                ]
-                _commit_ground_repair(
+                commit_repair(
                     reasoner=reasoner,
-                    policy=_GROUND_PROSE_POLICY,
-                    findings=prose_findings,
+                    policy=GROUND_PROSE_POLICY,
+                    findings=ground_prose_findings(prose_hits),
                 )
                 continue
 
-            invalid_findings = [
-                RepairFinding(
-                    kind="invalid_tool_name",
-                    explanation=(
-                        "Stage 2 expects a tool call. Emit a world-state "
-                        "query (search_features, get_feature_context) or "
-                        "``done_querying`` if you are finished."
-                    ),
-                )
-            ]
-            _commit_ground_repair(
+            commit_repair(
                 reasoner=reasoner,
-                policy=_GROUND_INVALID_TOOL_POLICY,
-                findings=invalid_findings,
+                policy=GROUND_INVALID_TOOL_POLICY,
+                findings=GROUND_TEXT_TURN_FINDINGS,
             )
 
         # --------------------------------------------------------------
@@ -1826,7 +1510,7 @@ def run_ground_and_ask(
         # mismatch, and ask the reasoner to re-emit the payload with the
         # offending ids explicitly named.
         MAX_ASK_TRANSIENT = 12  # see MAX_GROUND_TRANSIENT
-        MAX_ASK_GROUNDING_REPAIR = 2
+        MAX_ASK_GROUNDING_REPAIR = ASK_GROUNDING_POLICY.max_attempts
         ask_transient = 0
         ask_grounding_repair = 0
         questions_payload: list[dict] = []
@@ -1938,7 +1622,7 @@ def run_ground_and_ask(
             # with both target_fid and target_pose null, ask it to
             # re-emit. The grounded set is exactly
             # ``tool_history.grounded_feature_ids()``.
-            findings = _ask_grounding_findings(
+            findings = ask_grounding_findings(
                 question_drops=question_drops,
                 observation_drops=observation_drops,
                 grounded_fids=grounded_fid_set,
@@ -1950,18 +1634,9 @@ def run_ground_and_ask(
                 and ask_grounding_repair < MAX_ASK_GROUNDING_REPAIR
             ):
                 ask_grounding_repair += 1
-                _ask_grounding_policy = RepairPolicy(
-                    site="ask_grounding",
-                    # Two attempts: tour_empty is a hard failure state,
-                    # so two informative fix attempts are the budget
-                    # before dropping the reasoner.
-                    max_attempts=MAX_ASK_GROUNDING_REPAIR,
-                    template="by-finding",
+                commit_repair(
+                    reasoner=reasoner, policy=ASK_GROUNDING_POLICY, findings=findings
                 )
-                message = render_repair_message(
-                    policy=_ask_grounding_policy, findings=findings
-                )
-                reasoner.append_repair(message)
                 continue
 
             if not valid_leaf_ids:
@@ -2287,7 +1962,7 @@ def advance_reasoner_one_round(
     transient_failures = 0
     MAX_ROUND_TRANSIENT = 6
     empty_turns = 0
-    MAX_ROUND_EMPTY = 2
+    MAX_ROUND_EMPTY = STOP_EMPTY_POLICY.max_attempts
 
     for _ in range(max_tool_turns):
         try:
@@ -2466,27 +2141,14 @@ def advance_reasoner_one_round(
                         isinstance(leader_raw, dict),
                         bool(rationale),
                     )
-                    findings = [
-                        RepairFinding(
-                            kind="missing_leader_or_rationale",
-                            offender_id="record_evidence",
-                            explanation=(
-                                f"has_rationale={bool(rationale)}, "
-                                f"has_leader={isinstance(leader_raw, dict)}"
-                            ),
-                            context={
-                                "grounded": list(grounded_summary),
-                                "suggested_action_if_any": (
-                                    "carry on with a short visible-channel "
-                                    "acknowledgement"
-                                ),
-                            },
-                        )
-                    ]
-                    _commit_record_evidence_repair(
+                    commit_record_evidence_repair(
                         reasoner=reasoner,
                         revoked_id=revoked_id,
-                        findings=findings,
+                        findings=missing_leader_or_rationale_findings(
+                            has_rationale=bool(rationale),
+                            has_leader=isinstance(leader_raw, dict),
+                            grounded=grounded_summary,
+                        ),
                     )
                     captured["terminal"] = None
                     captured["args"] = None
@@ -2501,33 +2163,12 @@ def advance_reasoner_one_round(
                         drops,
                         len(grounded_summary),
                     )
-                    rejected_leader_fid = ""
-                    for d in drops:
-                        if d.get("role") == "leader":
-                            cand = d.get("target_fid")
-                            if isinstance(cand, str):
-                                rejected_leader_fid = cand
-                            break
-                    findings = [
-                        RepairFinding(
-                            kind="leader_target_fid_not_grounded",
-                            offender_id="record_evidence_leader",
-                            offender_value=rejected_leader_fid,
-                            explanation=(
-                                "record_evidence leader rejected; the "
-                                "leader's target_fid must be in the "
-                                "grounded set"
-                            ),
-                            context={
-                                "grounded": list(grounded_summary),
-                                "drops": list(drops),
-                            },
-                        )
-                    ]
-                    _commit_record_evidence_repair(
+                    commit_record_evidence_repair(
                         reasoner=reasoner,
                         revoked_id=revoked_id,
-                        findings=findings,
+                        findings=leader_invalid_findings(
+                            drops=drops, grounded=grounded_summary
+                        ),
                     )
                     # Retry within the same stop. The outer
                     # ``max_tool_turns`` loop owns the retry budget.
@@ -2569,32 +2210,10 @@ def advance_reasoner_one_round(
             return CarryOnReply(note=text[:200])
 
         empty_turns += 1
-        cap_reached = empty_turns >= MAX_ROUND_EMPTY
-        findings = [
-            RepairFinding(
-                kind="empty_turn",
-                explanation=("no content and no tool_call on the visible channel"),
-                context={
-                    "suggested_next_action": (
-                        "fire ``record_evidence`` with your current best "
-                        "ranked candidates, call a graph tool, or commit "
-                        "a short visible-channel acknowledgement as carry "
-                        "on"
-                    ),
-                },
-            )
-        ]
-        _stop_empty_policy = RepairPolicy(
-            site="stop_empty",
-            # MAX_ROUND_EMPTY=2: two informative attempts to drag the
-            # reasoner out of <think> before yielding the stop.
-            max_attempts=MAX_ROUND_EMPTY,
-            template="empty-turn",
-        )
-        if cap_reached:
+        if empty_turns >= MAX_ROUND_EMPTY:
             return CarryOnReply(note="empty_turns_capped")
-        reasoner.append_repair(
-            render_repair_message(policy=_stop_empty_policy, findings=findings)
+        commit_repair(
+            reasoner=reasoner, policy=STOP_EMPTY_POLICY, findings=STOP_EMPTY_FINDINGS
         )
 
     return CarryOnReply(note="max_tool_turns_capped")
