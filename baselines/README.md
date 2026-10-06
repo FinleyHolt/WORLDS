@@ -50,13 +50,13 @@ and mark set the policy produced, so a row can be read back call by call.
 
 `BaselineHarness.llm_json` sends every call free of grammar first, as upstream
 GeoNav's planner, action and chain calls go out and as its parser reads the
-JSON out of the reply text: the model reasons, then answers in the JSON shape
-the prompt asks for, which
-one appended sentence names (`seam._with_answer_shape`; a prompt that asks
-for a bare array keeps its own words, and the array is read under the
-schema's one key). The answer is the reply's last JSON object that carries
-the schema's required keys. An answer that is not that JSON is reshaped by a
-second, constrained call with reasoning off. A first call whose cap the reasoning exhausted falls back to
+JSON out of the reply text. The model reasons, then answers in the JSON shape
+the prompt asks for, which one appended sentence names
+(`seam._with_answer_shape`); a prompt that asks for a bare array keeps its
+own words, and the array is read under the schema's one key. The answer is
+the reply's last JSON object that carries the schema's required keys. An
+answer that is not that JSON is reshaped by a second, constrained call with
+reasoning off. A first call whose cap the reasoning exhausted falls back to
 the constrained call. `<policy>/calls.json` records which of the three
 answered each call, and the attempt's `flight/llm/transcript.jsonl` holds
 each call's reply, its `reasoning_content` included.
