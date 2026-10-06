@@ -206,9 +206,6 @@ class _State:
     # call returns at least one alive reasoner. Collapsed turns (no
     # alive rids) do not bump it.
     compile_seq: int = 0
-    # The harness's ``SensorSpec`` (set by the run's episode setup, or the
-    # flight harness); its ``.name`` becomes ``CompilerInput.sensor_config``.
-    sensor_spec: Any = None
     # Reasoner stop rounds whose retries the serve's weather outlasted: the
     # round ends with no ranking and the episode goes on. The row counts them.
     stop_rounds_lost_to_transport: int = 0

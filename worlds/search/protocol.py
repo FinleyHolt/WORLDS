@@ -9,7 +9,7 @@ alive reasoners contribute observations to the tour synth.
 CompilerInput fields:
   mission          natural-language query, under ``mission['instruction']``
   grid_shape       (H, W) of the tile
-  sensor_config    sensor / platform config at step n
+  start_altitude_m the altitude the tour's views are placed at
   evidence_log     accumulated evidence items from prior turns
 
 Two contract-carried value objects live here alongside CompilerInput:
@@ -29,10 +29,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Literal, TYPE_CHECKING, Union
-
-if TYPE_CHECKING:
-    from worlds.sws import WorldState
+from typing import Any, Literal
 
 
 @dataclass(frozen=True)
@@ -92,6 +89,10 @@ class CompilerInput:
 
     mission: dict  # Carries Q under mission["instruction"]
     grid_shape: tuple[int, int]  # (H, W) of the tile
+    # The altitude every tour pose is placed at: the runner's current
+    # altitude, so the picker emits poses at the in-band altitude the
+    # drone is already flying at.
+    start_altitude_m: float
     features: dict | None = None  # the tile's prior features (the OSM
     # bake), keyed by open-vocab class name (e.g. "roads", "buildings",
     # "pois"); every Reasoner's tool context indexes them beside the
@@ -102,11 +103,7 @@ class CompilerInput:
     # caller via ``upsert_detected``. One graph; nodes carry ``provenance``
     # so prior, runtime, and confirmed features are distinguishable without
     # a second instance. Skips O(n^2) build when supplied.
-    sensor_config: dict | str | None = None
     evidence_log: list[EvidenceItem] = field(default_factory=list)
-    world_state: Union["WorldState", None] = (
-        None  # W_n snapshot; preferred over loose fields
-    )
     robot_pose: RobotPose | None = None  # the drone's pose at compile time
     tile_origin_xy: tuple[float, float] | None = None  # (x_min, y_min) of the
     # tile in the same world frame as ``robot_pose``; needed to convert the
@@ -118,10 +115,6 @@ class CompilerInput:
     # Flight-step index of this compile turn. The compiler's checkpoint
     # store partitions on-disk artefacts under
     # ``<workdir>/compile/turn_<step_idx:04d>/``.
-    start_altitude_m: float | None = None
-    # Altitude hint for the viewpoint picker. Caller passes the current
-    # runtime altitude_m so the picker emits poses at the in-band altitude
-    # the drone is already flying at.
     ortho_ground_z_m: float | None = None
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) for the
     # viewpoint picker. The picker sizes the altitude-driven view square

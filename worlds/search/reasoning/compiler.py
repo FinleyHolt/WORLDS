@@ -364,30 +364,6 @@ def _tile_bounds(turn: _Turn) -> tuple[float, float, float, float]:
     )
 
 
-def _tour_altitude_m(inp: CompilerInput) -> float:
-    """The tour's altitude: the sensor config's ``altitude_m`` (the
-    input's own, else its world state's), else the input's
-    ``start_altitude_m`` (the runner's, via ``SearchLoop.update_compile``),
-    else 50 m. A value that is not a number is skipped."""
-    tour_altitude_m = 50.0
-    start_alt = getattr(inp, "start_altitude_m", None)
-    if start_alt is not None:
-        try:
-            tour_altitude_m = float(start_alt)
-        except (TypeError, ValueError):
-            pass
-    sensor = getattr(inp, "sensor_config", None)
-    if sensor is None:
-        ws = getattr(inp, "world_state", None)
-        sensor = getattr(ws, "sensor_config", None) if ws is not None else None
-    if isinstance(sensor, dict) and "altitude_m" in sensor:
-        try:
-            tour_altitude_m = float(sensor["altitude_m"])
-        except (TypeError, ValueError):
-            pass
-    return tour_altitude_m
-
-
 def _tour_start_xy(
     inp: CompilerInput, tile_bounds: tuple[float, float, float, float]
 ) -> tuple[float, float]:
@@ -1195,7 +1171,7 @@ class WorldsCompiler:
         """
         try:
             tile_bounds = _tile_bounds(turn)
-            tour_altitude_m = _tour_altitude_m(turn.inp)
+            tour_altitude_m = float(turn.inp.start_altitude_m)
             tour_cfg = TourSynthesizerConfig(altitude_m=float(tour_altitude_m))
             start_xy_for_tour = _tour_start_xy(turn.inp, tile_bounds)
 
@@ -1233,7 +1209,7 @@ class WorldsCompiler:
                 bounds=tile_bounds,
                 cell_size_m=float(turn.cell_size_m),
                 cfg=tour_cfg,
-                start_altitude_m=getattr(turn.inp, "start_altitude_m", None),
+                start_altitude_m=float(turn.inp.start_altitude_m),
                 ortho_ground_z_m=getattr(turn.inp, "ortho_ground_z_m", None),
             )
             per_reasoner_plans = [

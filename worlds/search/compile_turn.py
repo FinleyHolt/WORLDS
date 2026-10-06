@@ -59,12 +59,6 @@ def compiler_input(
         z=float(altitude_m),
         yaw_deg=float(heading_deg),
     )
-    sensor_spec_for_input = s.sensor_spec
-    compiler_sensor_config: Any
-    if sensor_spec_for_input is not None:
-        compiler_sensor_config = getattr(sensor_spec_for_input, "name", None)
-    else:
-        compiler_sensor_config = None
     return CompilerInput(
         mission=mission,
         grid_shape=(
@@ -75,11 +69,9 @@ def compiler_input(
         tile_name=tile_name,
         graph=s.runtime_graph,
         evidence_log=list(s.evidence_log),
-        world_state=world_state,
         robot_pose=robot_pose,
         tile_origin_xy=tile_origin_xy,
         cell_size_m=float(world_state.grid_domain.cell_size_m),
-        sensor_config=compiler_sensor_config,
         step_idx=int(step_idx),
         start_altitude_m=float(altitude_m),
         ortho_ground_z_m=ortho_ground_z_m,

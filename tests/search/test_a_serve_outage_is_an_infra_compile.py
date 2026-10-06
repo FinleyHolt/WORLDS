@@ -50,7 +50,7 @@ def _post(url: str) -> None:
 
 def _input() -> CompilerInput:
     return CompilerInput(
-        mission={"instruction": "the red car"}, grid_shape=(10, 10), features={},
+        mission={"instruction": "the red car"}, grid_shape=(10, 10), start_altitude_m=120.0, features={},
         tile_name="citynav::birmingham_block_1",
         graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0),
         robot_pose=RobotPose(x=5.0, y=5.0, z=120.0, yaw_deg=0.0),
