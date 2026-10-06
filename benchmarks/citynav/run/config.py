@@ -1,6 +1,7 @@
 """The run config: one YAML, its ``base:`` chain merged, read once per process.
 
-``configs/citynav.yaml`` is the control and holds every key; every other
+``configs/citynav.yaml`` is the control and declares every key an override
+may set; a key it leaves out keeps :class:`RunConfig`'s default. Every other
 config names ``base: <path relative to the file>`` and holds only the keys its
 arm changes (:func:`resolve_config`). :func:`load_config` refuses a key nothing
 reads and a required key the chain does not supply, and exports the keys the
@@ -56,14 +57,14 @@ class RunConfig:
     # ``SamDetectClient`` (see ``episode.make_perception``). ``color_palette`` is
     # the exception: it selects a module-global colour calibration.
     sam: dict = field(default_factory=dict)
-    # Sensor identity. String = registered sensor (see
-    # ``perception.sensor_spec.list_sensors``); dict = inline override.
+    # Sensor identity: a registered sensor's name (see
+    # ``perception.sensor_spec.list_sensors``).
     # YAML-authoritative (see _REQUIRED). CityNav runs use
     # ``nadir_1008_90``; its ``description`` is patched into the
     # Reasoner system prompts by ``episode.build_compiler`` (LIVE; it
     # shapes the prompts even though the ortho observation
     # ignores the intrinsics).
-    sensor: str | dict = _REQUIRED  # type: ignore[assignment]
+    sensor: str = _REQUIRED  # type: ignore[assignment]
     # When True, load_graph attaches any co-located ``_mask_cache.npz``
     # sidecar that passes schema + fid hash validation. Skipped sidecars
     # warn and rebuild in-process.
@@ -312,7 +313,7 @@ def _read_config(p: Path, chain: tuple[Path, ...]) -> tuple[dict, tuple[Path, ..
 def resolve_config(path: str | Path | None) -> ResolvedConfig:
     """Read a run config and every config its ``base:`` names.
 
-    A config either holds every key itself (``configs/citynav.yaml``, the
+    A config either declares its keys itself (``configs/citynav.yaml``, the
     control) or names ``base: <path relative to this file>`` and holds only
     the keys it changes. Bases chain; each override merges onto the base it
     names, nested blocks key by key."""
@@ -365,9 +366,9 @@ def load_config(path: str | Path | None) -> RunConfig:
     _unknown = set(data) - {f.name for f in dataclasses.fields(RunConfig)}
     if _unknown:
         raise RuntimeError(
-            f"{p}: unknown config key(s) {sorted(_unknown)}; likely "
-            "from an older release; remove them (this release ships "
-            "one profile, configs/citynav.yaml)."
+            f"{p}: unknown config key(s) {sorted(_unknown)}; RunConfig "
+            "(benchmarks/citynav/run/config.py) reads none of them, so "
+            "remove them."
         )
     # A block key no consumer reads would ride the config's sha into
     # the manifest while changing nothing; name it instead.

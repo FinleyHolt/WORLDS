@@ -332,34 +332,50 @@ best-ranked candidate before flight is the two pre-flight tiers.
 
 ## 5. Configuration
 
-`configs/citynav.yaml` is the control and holds every key. Every other config
+`configs/citynav.yaml` is the control and declares every key an override may
+set; a key it leaves out (`descend_to_land`, `perception_resume_mask_cache`,
+`flight_model`) keeps `run/config.py::RunConfig`'s default. Every other config
 names `base: <path relative to the file>` and holds only the keys its arm
 changes, each commented with what the arm is; `run/config.py::resolve_config`
 merges an override onto its base key by key (nested blocks included, bases
 chaining) and refuses a key the base does not declare, so a file's own keys
 are its whole difference from the control. `run/config.py::load_config` is
 YAML-authoritative: it fails loudly on missing required keys
-(`_REQUIRED_SETUP_FIELDS`, `_REQUIRED_ENSEMBLE_KEYS`) and on unknown ones. The observation (the ortho
-crop, north-up), the perception (SAM 3.1, SAHI-tiled), the tour planner and
-the compliant-parallel executor are the tree's only ones, so no key selects
-them. For any specific numeric value, read the yaml; it is not restated
-here.
+(`_REQUIRED_SETUP_FIELDS`, `_REQUIRED_ENSEMBLE_KEYS`) and on unknown ones. The
+observation (the ortho crop, north-up), the perception (SAM 3.1, SAHI-tiled),
+the tour planner and the discrete six-action executor are the tree's only
+ones, so no config key selects them; `WORLDS_TOUR_SOLVER` picks the planner's
+solver and is stamped as an arm flag. For any specific numeric value, read
+the yaml; it is not restated here.
 
 Several consumers read env vars directly, so `_export_yaml_env` translates
 yaml keys to env names at load; shell / `.env` overrides win
-(`os.environ.setdefault`). The rows below exist because the env name is not
-obvious from the yaml key or does something non-local:
+(`os.environ.setdefault`). The rows below are the variables that change what
+a run does. The manifest stamps each one set as an arm flag
+(`run_manifest.ARM_ENV_FLAGS`, and every `SEARCH_COMPACT_*`), except
+`SEARCH_EXAMINER_MAX_CONCURRENT`, which only the config's sha records, and
+`PERCEPTION_MIN_VALID_DEPTH_PIXELS`, which it records among the audited
+environment:
 
 | YAML key | Env var | What it does |
 | --- | --- | --- |
 | `ensemble.launch_l` | `SEARCH_LAUNCH_L` | L |
 | `ensemble.keep_m` | `SEARCH_KEEP_M` | M |
+| `ensemble.interpret_deadline_s` | `SEARCH_INTERPRET_DEADLINE_S` | the Interpret race's wall-clock deadline |
+| `ensemble.ground_and_ask_deadline_s` | `SEARCH_GROUND_AND_ASK_DEADLINE_S` | the Ground-and-Ask race's wall-clock deadline |
 | `agent_max_tool_turns_per_stop` | `SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP` | per-stop Reasoner tool-turn cap |
+| `compact.enable` | `SEARCH_COMPACT_ENABLE` | context compaction on or off |
 | `compact.reasoner_budget` | `SEARCH_COMPACT_REASONER_BUDGET` | the input-token budget the Reasoner's transcript compacts at |
 | `compact.examiner_budget` | `SEARCH_COMPACT_EXAMINER_BUDGET` | the input-token budget the Examiner's calls compact at |
 | `examiner_enabled` | `SEARCH_EXAMINER` | the Examiner ablation (`configs/abl/no_examiner.yaml`) |
+| `examiner_timeout_s` | `SEARCH_EXAMINER_TIMEOUT_S` | how long one Examiner call waits for its answer |
 | `runtime_examiner_max_concurrent` | `SEARCH_EXAMINER_MAX_CONCURRENT` | Examiner calls in flight per stop |
 | `judge_max_extensions` | `SEARCH_JUDGE_MAX_EXTENSIONS` | the Judge's second passes before it must commit |
+| `reasoning_effort` | `SEARCH_SAMPLING_REASONING_EFFORT` | the effort every Reasoner, Examiner and Judge call sends (below) |
+| | `SEARCH_REASONER_TIMEOUT_S` | how long one Reasoner call waits for its answer (240 s) |
+| | `SEARCH_SEED_BASE` | the base each Reasoner's sampling seed is counted from; unset, the clock picks it per compile |
+| | `WORLDS_TOUR_SOLVER` | the set-cover solver, `cp_sat` (the default) or `greedy` |
+| | `PERCEPTION_MIN_VALID_DEPTH_PIXELS` | the valid depth samples a detection's mask needs before it is projected into the world (16) |
 
 `reasoning_effort` (0.99 in every paper config) is exported as
 `SEARCH_SAMPLING_REASONING_EFFORT`, which a shell setting overrides (the
@@ -438,7 +454,7 @@ policy seam of §7 is untouched.
 | The mission: compile, one stop at a time, recompile, Judge, commit | `benchmarks/flight/harness.py::FlightHarness` (`start` / `at_stop` / `tasking` / `end`; `resume` reuses a recorded compile) |
 | The observation from a camera frame: the sensor's ground rectangle as the projection corners | `worlds/perception/frame_observation.py::live_observation` |
 | Another process as the vehicle (the aircraft's ground station): line-JSON on stdin/stdout | `benchmarks/flight/stdio_server.py` |
-| The twin: a kinematic vehicle over the ortho, a revision landing mid-leg, a recorded sortie's frames (`--frames` needs `pyproj`, which the lock does not carry: `pip install pyproj`) | `benchmarks/flight/twin.py` |
+| The twin: a kinematic vehicle over the ortho, a revision landing mid-leg, a recorded sortie's frames (`--frames` needs `pyproj`, the `flight` extra's one package, which the lock does not carry: `pip install 'pyproj>=3.6'`) | `benchmarks/flight/twin.py` |
 | The paper's three field tasks: an unnamed parking lot grounded through a named building, a pool, a red SUV absent from the map | `benchmarks/stanford/paper_flights.json` (the `stanford_paper` set, `paths.LOCAL_SPLITS`) |
 | The Roble twin in this tree's tile schema (its prior and ortho are not distributed) | `scripts/bake_stanford.sh` (`tiles/roble` → `tiles/roble_v1`), `configs/stanford.yaml` |
 

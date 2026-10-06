@@ -68,10 +68,11 @@
 #
 # The ensemble:/compact: blocks and the examiner/judge/agent knobs are exported
 # to the env vars their consumers read when the config loads (a shell-set env
-# var wins). Keys absent from this file keep their in-code defaults.
+# var wins).
 #
-# Every other config names this file as its ``base:`` and holds only the keys
-# its arm changes; an override may change only a key declared here.
+# This file declares every key an override may set; a key it leaves out keeps
+# RunConfig's default (benchmarks/citynav/run/config.py). Every other config
+# names this file as its ``base:`` and holds only the keys its arm changes.
 # The method that fills the seam: ``worlds`` (this engine) or a baseline.
 policy: worlds
 stop_round_deadline_s: 10800.0
