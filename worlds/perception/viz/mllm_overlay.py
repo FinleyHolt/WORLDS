@@ -190,11 +190,10 @@ def render_look_overlay(
     (digits over mixed ids) and 2604.12371's measured VLM glyph floor
     (~10-12 px):
     - TRUE MASK OUTLINE, achromatic (white stroke + dark halo), NO fill —
-      the mark IS the object's recorded footprint polygon (the fine
-      SAM-derived world_contour where one exists, else the mask's boundary
-      loop as ingested), clipped to the frame and drawn as open arcs so a
-      shape larger than its window shows the part you can see and nothing
-      along the cut. Center = 3 px, neighbors = 1 px.
+      the mark IS the object's mask boundary loop, clipped to the frame
+      and drawn as open arcs so a shape larger than its window shows the
+      part you can see and nothing along the cut. Center = 3 px,
+      neighbors = 1 px.
       No circles, no corner brackets, no filled masks.
     - A mark whose object carries NO mask polygon gets its numbered badge,
       a leader line, and a small fixed-radius RING at the point — no

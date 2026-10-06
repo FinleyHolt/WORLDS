@@ -136,17 +136,15 @@ def test_detect_returns_one_car_in_frame_coordinates(client) -> None:
 
 
 def test_paint_pass_projects_and_stamps(client) -> None:
-    """The A4 seam: one pass gives tile cells, a world contour and a colour."""
+    """One pass gives each detection its footprint on the tile and its colour."""
     obs = _observation()
     dets = client.detect(obs)
     tracked = project_and_stamp_ortho_detections(
-        dets, view_corners_xy=obs.ortho_view_corners_xy, rgb=obs.rgb, tile=obs.tile
+        dets, rgb=obs.rgb, tile=obs.tile
     )
     assert set(tracked) == {0}
     footprint = {tuple(int(v) for v in rc) for rc in np.argwhere(tracked[0].grid_mask)}
     assert footprint == {tuple(int(v) for v in rc) for rc in dets[0].metadata["tile_cells"]}
-    contour = dets[0].metadata["world_contour"]
-    assert contour[0] == contour[-1] and len(contour) >= 4
 
 
 def test_a_tile_that_never_answers_is_counted_and_logged(monkeypatch, caplog) -> None:

@@ -270,7 +270,6 @@ def fold_stops(
             t0 = time.perf_counter()
             tracked_projections = project_and_stamp_ortho_detections(
                 detections,
-                view_corners_xy=obs.ortho_view_corners_xy,
                 rgb=obs.rgb,
                 tile=tile_frame,
             )

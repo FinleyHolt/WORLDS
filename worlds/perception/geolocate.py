@@ -13,8 +13,6 @@ resolution costs:
   has fewer than ``min_valid_depth_pixels`` valid samples is dropped
   entirely, since synthesising its world coordinates from a flat-ground
   fallback would be unreliable.
-- ``world_contour_from_region`` traces the mask at native pixel
-  precision through the same affine, for the sub-cell footprint polygon.
 - ``frame_px_of_world`` / ``footprint_region`` run the affine the other
   way, for a map feature's footprint on the frame.
 
@@ -333,74 +331,3 @@ def project_mask_to_world_ortho(
         world_xyz_cloud=xyz_cloud,
         tile_cells=tile_cells,
     )
-
-
-def world_contour_from_region(
-    region: MaskRegion,
-    view_corners_xy: tuple,
-    *,
-    max_vertices: int = 16,
-    epsilon_frac: float = 0.015,
-) -> list[list[float]] | None:
-    """WORLD_CONTOUR from a native-res crop-pixel mask — ORTHO path only.
-
-    The fine (sub-cell) counterpart of the tile-cell rasterisation:
-    instead of rasterising onto the 2 m tile grid (which quantises a car's
-    orientation to 0/90 garbage), trace the mask's largest external contour at
-    NATIVE pixel precision, simplify it (``cv2.approxPolyDP``, epsilon ~1.5% of
-    the perimeter), and map crop-px -> world metres via the SAME exact
-    view-square affine the ortho projector uses (``world = FL + u*(FR-FL) +
-    v*(BL-FL)``, u = col/(w-1), v = row/(h-1)); the square's axis-aligned
-    extent alone is NOT sufficient because the crop may be yaw-rotated. Decimated to ``max_vertices`` (uniform stride), rounded to
-    2 dp, and returned CLOSED — the chain ends on the vertex it started from,
-    which is how a reader tells a ring from a way.
-
-    Returns ``None`` when cv2 is unavailable (graceful degrade: ``cells`` still
-    flow, the node just gets no fine contour), when the mask/corners are
-    degenerate, or when the simplified contour has < 3 vertices.
-    """
-    try:
-        import cv2
-    except ImportError:
-        return None
-
-    if view_corners_xy is None:
-        return None
-    if not region.crop.any():
-        return None
-
-    # Trace the CROP and shift back. cv2's contour is translation-invariant
-    # and its border handling matches, so this is the same polygon, found
-    # without touching the frame.
-    contours, _hier = cv2.findContours(
-        region.crop.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-    )
-    if not contours:
-        return None
-    largest = max(contours, key=cv2.contourArea)
-    if len(largest) < 3:
-        return None
-    eps = float(epsilon_frac) * cv2.arcLength(largest, True)
-    approx = cv2.approxPolyDP(largest, eps, True).reshape(-1, 2)
-    if approx.shape[0] < 3:
-        return None
-    if approx.shape[0] > max_vertices:
-        stride = int(np.ceil(approx.shape[0] / max_vertices))
-        approx = approx[::stride]
-        if approx.shape[0] < 3:
-            return None
-
-    # Normalised by the FRAME, which is why a region carries its frame shape.
-    # cv2 contour points are (x=col, y=row), crop-relative until shifted.
-    r0, c0 = region.bbox[0], region.bbox[1]
-    xs, ys = frame_px_to_world(
-        approx[:, 1].astype(np.float64) + r0,
-        approx[:, 0].astype(np.float64) + c0,
-        region.frame_shape,
-        view_corners_xy,
-    )
-    ring = [[round(float(x), 2), round(float(y), 2)] for x, y in zip(xs, ys)]
-    # A traced mask boundary ENCLOSES, and the chain says so by returning to
-    # its first vertex — the one rule that tells a ring from a way, so nothing
-    # downstream has to know this contour came from a pixel mask.
-    return ring + [list(ring[0])]

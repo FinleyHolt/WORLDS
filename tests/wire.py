@@ -618,7 +618,7 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
         detections.append(DetectedObject(
             world_xy=pm.world_xy, label=label, confidence=float(conf),
             class_hint=resolve_class_hint(label), metadata=metadata, mask=region))
-    projected = project_and_stamp_ortho_detections(detections, view_corners_xy=corners, rgb=rgb, tile=tile)
+    projected = project_and_stamp_ortho_detections(detections, rgb=rgb, tile=tile)
     return detections, projected, rgb
 
 
