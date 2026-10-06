@@ -30,8 +30,8 @@ from typing import Any, Iterable
 import numpy as np
 
 from worlds.sws.graph.classmap import (
-    coverage_metrics,
     voxel_z_range as _voxel_set_z_range,
+    voxels_to_keys,
     z_ranges_compatible,
 )
 from worlds.sws.graph.mask_cache import cells_from_source, get_mask_cache
@@ -355,6 +355,28 @@ def _node_voxels(node: MapObject) -> np.ndarray:
     return np.asarray(raw_voxels, dtype=np.int32).reshape(-1, 3)
 
 
+def _belief_keys(graph: ObjectGraph, fid: str, node: MapObject) -> tuple[int, tuple[float, float], np.ndarray] | None:
+    """A node's voxel count, voxel z range and sorted unique voxel keys, or
+    ``None`` when it has no voxels.
+
+    Computed once per belief and kept on the graph: an update replaces a
+    node's ``mask_belief``, never mutates it, so the entry holds until the
+    belief it was read from is replaced. Every match at a stop reads every
+    candidate, so this keeps a stop's matching linear in the nodes.
+    """
+    belief = node.mask_belief
+    if belief is None or not belief[0]:
+        return None
+    by_fid = graph.__dict__.setdefault("_belief_keys", {})
+    hit = by_fid.get(fid)
+    if hit is not None and hit[0] is belief:
+        return hit[1]
+    voxels = _node_voxels(node)
+    entry = (int(voxels.shape[0]), _voxel_set_z_range(voxels), np.unique(voxels_to_keys(voxels)))
+    by_fid[fid] = (belief, entry)
+    return entry
+
+
 def _find_track_3d(
     graph: ObjectGraph,
     track_id: str,
@@ -370,26 +392,29 @@ def _find_track_3d(
     coverage (:func:`_rules_match`) against every detected node of
     ``class_name`` (:func:`same_class`) that passes the z gap gate; of the
     nodes a rule fires on, the one sharing the most voxels. ``None`` when
-    neither finds a node.
+    neither finds a node. The coverage fractions divide the shared voxels by
+    the detection's voxel count (inside rule) and the node's (covers rule).
     """
     for fid, node in graph.nodes.items():
         if node.provenance == "detected" and node.track_id == track_id:
             return fid
     if voxel_set.shape[0] == 0:
         return None
+    n_sam = float(voxel_set.shape[0])
+    sam_keys = np.unique(voxels_to_keys(voxel_set))
     best_inter = -1
     best_fid: str | None = None
     for fid, node in graph.nodes.items():
         if node.provenance != "detected" or not same_class(node, class_name):
             continue
-        cand_voxels = _node_voxels(node)
-        if cand_voxels.shape[0] == 0:
+        cand = _belief_keys(graph, fid, node)
+        if cand is None:
             continue
-        cand_z = _voxel_set_z_range(cand_voxels)
+        n_cand, cand_z, cand_keys = cand
         if not z_ranges_compatible(voxel_z_range, cand_z, gap_max_m=z_gap_max_m):
             continue
-        inter, frac_in, frac_of = coverage_metrics(voxel_set, cand_voxels)
-        if _rules_match(frac_in, frac_of) and inter > best_inter:
+        inter = int(np.intersect1d(sam_keys, cand_keys, assume_unique=True).size)
+        if _rules_match(inter / n_sam, inter / n_cand) and inter > best_inter:
             best_inter = inter
             best_fid = fid
     return best_fid

@@ -47,42 +47,6 @@ def voxels_to_keys(voxels: np.ndarray) -> np.ndarray:
     return ((v[:, 0] & mask) << 42) | ((v[:, 1] & mask) << 21) | (v[:, 2] & mask)
 
 
-def coverage_metrics(
-    sam_voxels: np.ndarray,
-    candidate_voxels: np.ndarray,
-) -> tuple[int, float, float]:
-    """Compute both asymmetric coverage fractions for a SAM vs candidate
-    voxel set.
-
-    Returns ``(inter_count, frac_in_pb, frac_of_pb)`` where
-    ``frac_in_pb = inter / |sam|`` (what fraction of the SAM detection
-    lies inside the candidate) and ``frac_of_pb = inter / |candidate|``
-    (what fraction of the candidate is covered by the SAM detection).
-
-    Both fractions matter for matching:
-
-    - ``frac_in_pb`` answers "is this SAM detection mostly *inside* the
-      candidate?"; handles partial-side observations where SAM only sees
-      a sliver of a much larger prebake.
-    - ``frac_of_pb`` answers "does this SAM detection *cover* most of the
-      candidate?"; handles wide SAM masks spanning several small
-      prebakes (a row of townhomes segmented as one building).
-    """
-    if sam_voxels.shape[0] == 0 or candidate_voxels.shape[0] == 0:
-        return 0, 0.0, 0.0
-    sam_keys = voxels_to_keys(sam_voxels)
-    cand_keys = voxels_to_keys(candidate_voxels)
-    inter = np.intersect1d(sam_keys, cand_keys, assume_unique=False)
-    n = int(inter.size)
-    return (
-        n,
-        n / float(sam_voxels.shape[0]),
-        n / float(candidate_voxels.shape[0]),
-    )
-
-
-
-
 def z_ranges_compatible(
     sam_range: tuple[float, float],
     candidate_range: tuple[float, float],
