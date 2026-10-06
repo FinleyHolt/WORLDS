@@ -42,10 +42,9 @@ dependencies = [
     "urllib3>=2.0",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
-    # A range, not a pin: the CP-SAT worker-thread crash an exact pin once
-    # guarded is mitigated by num_search_workers=1 in
-    # worlds/perception/viewpoint/planner.py -- keep that line, it is the
-    # actual guard.
+    # environment.lock.yml pins 9.11.4210. CP-SAT's crash when Solve() runs on
+    # a Python worker thread is guarded by num_search_workers=1 in
+    # worlds/perception/viewpoint/planner.py, not by the version.
     "ortools>=9.11",
     # The served model's tokenizer: discovery loads it at startup and aborts
     # without it (worlds/llm/endpoint_spec.py::_require_tokenizer).
@@ -63,8 +62,9 @@ Repository = "https://github.com/FinleyHolt/WORLDS"
 flight = ["pyproj>=3.6"]
 # GPU acceleration for the world-state mask ops on the box that BAKES. Bench
 # workers are CPU-only: the mask ops import cupy lazily, and a bench host runs
-# episodes with no GPU visible.
-gpu = ["cupy-cuda12x>=13.0"]
+# episodes with no GPU visible. The CUDA 13 build, as environment.lock.yml
+# pins it (cupy 14.1.1), so it needs a driver of the R580 branch or newer.
+gpu = ["cupy-cuda13x>=14.1"]
 
 [dependency-groups]
 # The gate's tools at the versions the release was checked with:

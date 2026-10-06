@@ -113,8 +113,11 @@ enough to collide in a shared environment. `--no-deps --no-build-isolation`
 builds with the lock's own setuptools and fetches nothing, so the env stays
 exactly the lock's solve.
 
-`environment.lock.yml` pins every package for linux-64; `environment.yml` is
-the same environment as a portable spec for other platforms.
+`environment.lock.yml` pins every package for linux-64; `environment.yml`
+states the same packages as ranges, for a fresh solve. Both are for Linux
+x86-64 (cupy, which the bake uses, has no macOS build), and the bake's GPU
+step needs an NVIDIA driver of the R580 branch or newer for the lock's CUDA 13
+runtime. Episodes need no GPU.
 
 The benchmark runs on the CPU. It calls two HTTP endpoints that you provide
 (next section); this repository ships no model serving.
