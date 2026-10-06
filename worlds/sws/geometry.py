@@ -21,6 +21,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from worlds.sws.spatial import cell_centre_xy
+
 
 @dataclass(frozen=True)
 class ViewFrame:
@@ -67,11 +69,7 @@ def compute_view_frames(
         return []
     rows = arr[:, 0]
     cols = arr[:, 1]
-    x0, y0 = tile_origin_xy
-    # Cell-centre world coords from tile origin. Forward affine in both
-    # axes: row 0 is south (= y_min), col 0 is west (= x_min).
-    cell_world_x = x0 + (cols + 0.5) * cell_size_m
-    cell_world_y = y0 + (rows + 0.5) * cell_size_m
+    cell_world_x, cell_world_y = cell_centre_xy(rows, cols, tile_origin_xy, cell_size_m)
     dx = cell_world_x - drone_x_m
     dy = cell_world_y - drone_y_m
     yaw_rad = math.radians(yaw_deg)

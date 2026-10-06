@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from worlds.sws.spatial import cell_centre_xy
 from worlds.util.mask_region import MaskRegion
 
 
@@ -180,8 +181,9 @@ def footprint_region(
     side_u = float(np.hypot(frx - flx, fry - fly)) or 1.0
     side_v = float(np.hypot(blx - flx, bly - fly)) or 1.0
     half = max(1.0, min(cell_size_m * (w - 1) / side_u, cell_size_m * (h - 1) / side_v) / 2.0)
-    wx = bounds_min[0] + (cells[:, 1].astype(np.float64) + 0.5) * cell_size_m
-    wy = bounds_min[1] + (cells[:, 0].astype(np.float64) + 0.5) * cell_size_m
+    wx, wy = cell_centre_xy(
+        cells[:, 0].astype(np.float64), cells[:, 1].astype(np.float64), bounds_min, cell_size_m
+    )
     try:
         rows, cols = frame_px_of_world(view_corners_xy, frame_shape, wx, wy)
     except np.linalg.LinAlgError:
@@ -266,8 +268,9 @@ def project_mask_to_tile_cells_ortho(
     gr_rows, gr_cols = np.where(grid_mask)
     centroid_row = int(round(float(gr_rows.mean())))
     centroid_col = int(round(float(gr_cols.mean())))
-    world_cx = tile.x_min + (centroid_col + 0.5) * tile.cell_size_m
-    world_cy = tile.y_min + (centroid_row + 0.5) * tile.cell_size_m
+    world_cx, world_cy = cell_centre_xy(
+        centroid_row, centroid_col, (tile.x_min, tile.y_min), tile.cell_size_m
+    )
     cells = [[int(r), int(c)] for r, c in zip(gr_rows.tolist(), gr_cols.tolist())]
     return TileProjectedMask(
         grid_mask=grid_mask,

@@ -159,7 +159,7 @@ def apply_judge_extension(
     The cross-reasoner judge emits ``viewpoints_to_revisit``, a list of
     dicts each naming a ``target_fid`` to fly back over. Each named
     feature is resolved to its world centroid on the search loop's
-    runtime graph (the same ``grid_to_world_xy`` projection the preflight
+    runtime graph (the same ``cell_centre_xy`` projection the preflight
     tour uses) and appended to ``feature_tour.viewpoints`` as a fresh
     ``TourViewpoint`` that names no altitude or heading, so the stop
     inherits the held pose at flight time.
@@ -180,7 +180,7 @@ def apply_judge_extension(
     if not viewpoints:
         return None
 
-    from worlds.search.reasoning.catalogue import grid_to_world_xy
+    from worlds.sws.spatial import cell_centre_xy
 
     rg = getattr(search_loop, "runtime_graph", None)
     if rg is None:
@@ -214,7 +214,7 @@ def apply_judge_extension(
             gc = float(centroid[1])
         except (TypeError, ValueError):
             continue
-        x, y = grid_to_world_xy(gr, gc, bounds_tuple, float(cell_size_m))
+        x, y = (float(v) for v in cell_centre_xy(gr, gc, bounds_tuple[:2], float(cell_size_m)))
         asked: dict[str, dict] = {}
         for stop in feature_tour.viewpoints:
             for obs in stop.observations:

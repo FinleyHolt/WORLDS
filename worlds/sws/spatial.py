@@ -7,7 +7,8 @@ only numpy and scipy (lazy-loaded).
 The compass. Every bake's rows grow with northing (``row = (y - y_min) /
 cell``, as ``worlds/perception/geolocate.py`` places a mask) and its columns
 with easting, and every reader places a grid centroid in the world the same
-way (``x = x0 + (col + 0.5) * cell``, ``y = y0 + (row + 0.5) * cell``). So a
+way (:func:`cell_centre_xy`: ``x = x0 + (col + 0.5) * cell``,
+``y = y0 + (row + 0.5) * cell``). So a
 larger row is further north and a larger column further east, and a
 bearing is degrees clockwise from north, ``atan2(d_east, d_north)``, whether
 the offset is in grid cells or world metres. Everything that names a
@@ -50,6 +51,17 @@ CARDINAL_BEARING_DEG: dict[str, float] = {d: 45.0 * k for k, d in enumerate(COMP
 DIRECTION_GROUPS: dict[str, frozenset[str]] = {
     d: frozenset({COMPASS_8[k - 1], d, COMPASS_8[(k + 1) % 8]}) for k, d in enumerate(COMPASS_8)
 }
+
+
+def cell_centre_xy(row, col, origin_xy: tuple[float, float], cell_size_m: float):
+    """World ``(x, y)`` of the centre of grid cell ``(row, col)``, given the
+    grid's ``(x_min, y_min)`` origin: ``x0 + (col + 0.5) * cell`` east,
+    ``y0 + (row + 0.5) * cell`` north. Elementwise on arrays; a fractional
+    ``(row, col)``, such as a centroid, maps the same way."""
+    return (
+        origin_xy[0] + (col + 0.5) * cell_size_m,
+        origin_xy[1] + (row + 0.5) * cell_size_m,
+    )
 
 
 def compass_bearing_deg(d_north: float, d_east: float) -> float:

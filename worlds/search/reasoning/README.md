@@ -43,7 +43,7 @@ sent for a reply that misses the wire protocol, which `repair.py` renders.
 `concept_union.py` unions the Reasoners' SAM concepts; `cross_pollinate.py`
 reuses evidence across Reasoners without a model call;
 `candidate_aggregator.py` renders the Judge's neighbours block;
-`catalogue.py` and `workdir.py` are the plumbing the loop calls into, and
+`workdir.py` is the plumbing the loop calls into, and
 `errors.py` holds `is_infra_fault`, the one test of whether a failure was the
 infrastructure's (re-queued) or the method's (scored), which the compiler and
 the runner share, and `ReasonerDropped`, a Reasoner a stage gave up on.
