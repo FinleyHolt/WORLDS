@@ -24,12 +24,10 @@ sample is the same along both axes, so the grown canvas maps to that box
 by one affine), and the canvas the rotation left empty carries zero depth,
 which the projector drops, so nothing is placed from it.
 
-ponytail: flat ground at the tile floor under a level airframe. The
-projector inverts a planar affine, so depth is ``altitude - GROUND_LEVEL``
-everywhere and a rooftop's pixels land where its ground would; warp the
-DSM over the corners and fold the receiver's attitude into the yaw and the
-corners when rooftop z or the tilt residual at 70 m AGL (h·tan tilt) is
-measured to matter.
+The ground is flat at the tile floor under a level airframe: the projector
+inverts a planar affine, so depth is ``altitude - GROUND_LEVEL`` everywhere
+and a rooftop's pixels land where its ground would, and the airframe's tilt
+is not folded into the corners.
 """
 
 from __future__ import annotations

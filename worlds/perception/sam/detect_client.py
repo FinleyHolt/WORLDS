@@ -1088,8 +1088,8 @@ class SamDetectClient:
             )
             return packs, fallback
 
-        # ponytail: speculative pack past the cap; gate per-det submission
-        # on cap if profiles show waste.
+        # Every detection is packed, past the cap too; the ordered replay
+        # below applies the cap.
         with ThreadPoolExecutor(
             max_workers=n_workers, thread_name_prefix="sam-pack"
         ) as ex:

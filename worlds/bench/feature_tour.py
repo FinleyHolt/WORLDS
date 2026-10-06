@@ -72,10 +72,9 @@ class FeatureTour:
         """Build the cursor from the synthesizer's ``tour.json``.
 
         Reads ``<workdir>/compile/turn_NNNN/tour.json`` (latest non-empty
-        turn) and seeds the cursor with the synthesized stops. Each stop's
-        ``aggregate_value`` carries through as ``prob``, its value-by-stop
-        attribution.
-        Returns an empty tour if no tour artefact is on disk yet.
+        turn) and seeds the cursor with the synthesized stops, each keyed
+        by its ``stop_id``. Returns an empty tour if no tour artefact is on
+        disk yet.
         """
         if not workdir:
             return cls.empty()
@@ -125,16 +124,11 @@ class FeatureTour:
                     )
                 except (TypeError, ValueError):
                     heading_deg = None
-                fid = str(stop.get("candidate_fid") or stop.get("stop_id") or "?")
-                try:
-                    prob = float(stop.get("aggregate_value") or 0.0)
-                except (TypeError, ValueError):
-                    prob = 0.0
                 viewpoints.append(
                     TourViewpoint(
-                        fid=fid,
+                        fid=str(stop.get("stop_id") or "?"),
                         xy=(x, y),
-                        prob=prob,
+                        prob=0.0,
                         altitude_m=alt_m,
                         heading_deg=heading_deg,
                         observations=tuple(
