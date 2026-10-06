@@ -8,7 +8,7 @@ per-service ``GET {url}/health``) exactly once per process, at startup,
 before any inference or perception call. Client-side guesses (a YAML
 model name, a hardcoded window constant, an env pin) do not exist; the
 only human inputs are the URLs themselves (WHERE to connect) and — for
-offline/replay or a non-vLLM endpoint — an explicit, loud pin funneled
+offline/replay or an endpoint that reports no window — an explicit, loud pin funneled
 through the same type.
 
 Any divergence raises :class:`EndpointDiscoveryError` at process start,
@@ -88,7 +88,7 @@ class EndpointDiscoveryError(RuntimeError):
 
 @dataclass(frozen=True)
 class EndpointOverride:
-    """Explicit model pin for offline/replay or a non-vLLM endpoint.
+    """Explicit model pin for offline/replay or an endpoint that reports no window.
 
     Canonical env form: ``SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>``
     (parsed by :func:`parse_override`)."""
@@ -128,7 +128,7 @@ class EndpointSpec:
     sam_url: str = ""
     # Whether the endpoint reported its own ``max_model_len`` on
     # ``/v1/models``. That is the tell for a dedicated engine we
-    # launched: a self-hosted vLLM declares its window, while a hosted
+    # launched: a self-hosted serve (SGLang) declares its window, while a hosted
     # multi-tenant endpoint does not (which is the whole reason
     # ``SEARCH_ENDPOINT_SPEC_OVERRIDE`` exists). Callers read it to
     # decide whether a first call pays engine cold-start cost worth
@@ -291,8 +291,8 @@ def _facts_from_endpoint(
     if not max_model_len:
         raise EndpointDiscoveryError(
             f"{_models_url(base_url)} reports no max_model_len for "
-            f"{model_id!r} — cannot derive a token budget. If this is a "
-            f"non-vLLM endpoint, set SEARCH_ENDPOINT_SPEC_OVERRIDE="
+            f"{model_id!r} — cannot derive a token budget. If the endpoint "
+            f"reports no window, set SEARCH_ENDPOINT_SPEC_OVERRIDE="
             f"'<model_id>:<max_model_len>'"
         )
     return model_id, int(max_model_len), True

@@ -10,8 +10,8 @@ or asks for another pass over the objects it names (up to
 ``max_extensions`` returns).
 
 Single-pass call: thinking enabled, response_format JSON schema
-strict. The qwen3 reasoning parser routes the ``<think>...</think>``
-span into ``message.reasoning_content``; xgrammar engages on the
+strict. The serve's reasoning parser routes the ``<think>...</think>``
+span into ``message.reasoning_content``; the grammar engages on the
 post-``</think>`` JSON span. Sampling uses
 ``thinking_sampling_kwargs(temperature=1.0)``. The system prompt
 carries a Chain-of-Draft rail (concise short-draft thinking) so the

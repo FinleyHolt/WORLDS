@@ -50,11 +50,11 @@ def _normalize_tool_call_arguments(tc: dict) -> dict:
     """Return a copy of ``tc`` whose ``function.arguments`` parses as a JSON
     mapping.
 
-    The Qwen3 chat template renders ``tool_call.arguments|items``; vLLM's
-    ``chat_utils._postprocess_messages`` ``json.loads``-es a non-empty
-    arguments string into a dict before templating, then raises if the
-    JSON is malformed and 400s when the decoded value is not a mapping.
-    ``tool_choice="auto"`` does not engage xgrammar, so the model can
+    A chat template that renders ``tool_call.arguments|items`` needs a
+    mapping: the serve ``json.loads``-es a non-empty arguments string into
+    a dict before templating, then raises if the JSON is malformed and
+    400s when the decoded value is not a mapping.
+    ``tool_choice="auto"`` engages no grammar, so the model can
     emit envelopes whose ``arguments`` body is malformed JSON, valid
     JSON of the wrong shape, or a JSON-decoded scalar. Normalising at
     the point of history append keeps every subsequent dispatch's
@@ -81,15 +81,14 @@ def _recover_tool_calls_from_text(
 ) -> list[dict]:
     """Recover qwen3_coder XML tool-call envelopes from ``text``.
 
-    Uses the vendored upstream qwen3_coder parser (vLLM /
-    Qwen3-Coder-30B-A3B's Apache-2.0 ``qwen3coder_tool_parser.py``,
-    trimmed to non-streaming). vLLM 0.19's reasoning parser captures
-    everything before ``</think>`` into ``reasoning_content``; the
-    server-side tool parser only sees post-``</think>``. When the
-    model emits a tool_call envelope inside ``<think>``, the call
-    surfaces as ``content=""``, ``tool_calls=[]``. We re-parse the
-    full reasoning + content here with the same parser the server
-    uses. See vLLM #39056 and Qwen3 #1817.
+    Uses the upstream qwen3_coder parser, vendored from vLLM /
+    Qwen3-Coder-30B-A3B's Apache-2.0 ``qwen3coder_tool_parser.py`` and
+    trimmed to non-streaming (``worlds/llm/vendor/README.md``). A serve's
+    reasoning parser captures everything before ``</think>`` into
+    ``reasoning_content``; the server-side tool parser only sees
+    post-``</think>``. When the model emits a tool_call envelope inside
+    ``<think>``, the call surfaces as ``content=""``, ``tool_calls=[]``.
+    We re-parse the full reasoning + content here.
 
     Only envelopes whose function name is in ``registered_names`` are
     returned; the dispatcher must not invoke a tool the reasoner was
@@ -178,9 +177,9 @@ says which).
 
 def _format_sensor_system_message(description: str) -> str:
     """Return the per-run sensor-rig block appended to the constant reasoner
-    system prompt. vLLM's Qwen3 chat-template wrapper rejects requests
-    with more than one ``role=system`` message ("System message must be
-    at the beginning"), so this block is fused into the single system
+    system prompt. A chat template may reject requests with more than
+    one ``role=system`` message ("System message must be at the
+    beginning"), so this block is fused into the single system
     message at ``Reasoner`` construction time rather than appended as
     a second turn."""
     return (
@@ -309,13 +308,12 @@ class Reasoner:
                 f"reasoner structured step produced non-JSON: {e}; text={text[:500]!r}"
             ) from e
         # Round-trip the reasoning channel back to the model on the next
-        # request, matching OpenCode's `interleaved` pattern: prior
-        # thinking is preserved on the assistant turn so vLLM's Qwen3
-        # chat template renders it as `<think>...</think>` in the next
-        # prompt. Empty string (rather than absent key) keeps the field
-        # shape stable across turns and across models that require it
-        # (e.g. DeepSeek). Field name matches vLLM's chat-completions
-        # extension key.
+        # request (interleaved thinking): prior thinking is preserved on
+        # the assistant turn so the chat template renders it as
+        # `<think>...</think>` in the next prompt. Empty string (rather
+        # than absent key) keeps the field shape stable across turns and
+        # across models that require it. The field name is the
+        # chat-completions extension key the serve reads.
         reasoning_text = (
             (choice.message.reasoning or "") if choice.message.reasoning else ""
         )
@@ -389,7 +387,7 @@ class Reasoner:
         # Reconstruct the assistant message dict for history. The
         # `reasoning_content` field is preserved on every assistant
         # turn so the next request body carries prior thinking back to
-        # vLLM's Qwen3 chat template (OpenCode's `interleaved` pattern).
+        # the chat template (interleaved thinking).
         # Empty string when the model returned none; keeps the field
         # shape stable across turns.
         reasoning_text = msg.reasoning or ""
@@ -425,7 +423,7 @@ class Reasoner:
                     "tool_calls": server_calls,
                     "raw_message": assistant_msg,
                 }
-            # vLLM's tool parser sometimes returns malformed function
+            # The serve's tool parser sometimes returns malformed function
             # names that are fragments of the XML envelope itself
             # (e.g. ``query_runtime_graph</parameter<detection_id``).
             # Treat any unregistered name as a parser failure and fall
@@ -439,13 +437,13 @@ class Reasoner:
                 [tc["function"]["name"][:80] for tc in server_calls],
             )
         text = msg.content or ""
-        # vLLM's reasoning parser strips everything before </think> into
-        # ``message.reasoning_content``; the tool parser only sees
-        # post-</think>. When the model emitted a Qwen-native
+        # The serve's reasoning parser strips everything before </think>
+        # into ``message.reasoning_content``; the tool parser only sees
+        # post-</think>. When the model emitted a
         # <tool_call>...</tool_call> envelope inside <think>, or when
         # the server-side tool parser dropped a malformed envelope,
         # recover it here so the call still fires instead of surfacing
-        # as an empty turn. See vLLM #39056.
+        # as an empty turn.
         recovered = _recover_tool_calls_from_text(
             reasoning_text, tools, registered
         ) + _recover_tool_calls_from_text(text, tools, registered)
@@ -546,10 +544,10 @@ class Reasoner:
 # Structured-output helper
 # ---------------------------------------------------------------------------
 #
-# One call to vLLM with ``response_format`` set to a strict JSON schema.
-# The qwen3 reasoning parser routes the ``<think>...</think>`` span into
-# ``message.reasoning_content`` so xgrammar's strict-mode grammar engages
-# only on the post-``</think>`` JSON span. The model reasons freely
+# One call to the serve with ``response_format`` set to a strict JSON schema.
+# The serve's reasoning parser routes the ``<think>...</think>`` span into
+# ``message.reasoning_content`` so the strict-mode grammar engages only on
+# the post-``</think>`` JSON span. The model reasons freely
 # inside ``<think>``, then commits the schema-conformant JSON.
 
 

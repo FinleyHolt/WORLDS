@@ -120,7 +120,7 @@ except Exception:  # GPU optional; the bake falls back to numpy
 # allocate GPU memory fatally or hard-require a free device. A runner
 # whose world-state ingest is serverized does no in-process cupy, yet it
 # still imports this module (transitively, via worlds.sws.graph); when
-# that runner is co-resident with a full GPU (e.g. a vLLM node) the probe
+# that runner is co-resident with a full GPU (e.g. a model-serving node) the probe
 # would OOM on a 512-byte alloc and crash the whole process at import.
 # The bake's matmul (``builder``) degrades to numpy on any cupy failure,
 # so a failed probe is non-fatal: in-process callers fall back to CPU,

@@ -1,7 +1,7 @@
 """OpenAI-compatible chat-completions client.
 
 A thin HTTP client over the ``/chat/completions`` endpoint, preserving the
-``extra_body`` nesting vLLM and other OpenAI-compatible servers expect. The
+``extra_body`` nesting OpenAI-compatible servers (the paper's SGLang) expect. The
 reasoner, Examiner, and Judge all reach the model through this one call.
 
 The response is wrapped in light ``_Raw*`` objects so callers can use the
@@ -284,8 +284,8 @@ class _RawChoiceMessage:
 
     def __init__(self, d: dict):
         self.content = d.get("content")
-        # vLLM >=0.21 emits ``reasoning``; older builds and some backends emit
-        # ``reasoning_content``. Read the new name first, fall back to the old.
+        # Serves name the reasoning channel ``reasoning`` or
+        # ``reasoning_content``. Read the first, fall back to the second.
         self.reasoning = d.get("reasoning") or d.get("reasoning_content")
         self.model_extra = d
         self.tool_calls = [_RawToolCall(tc) for tc in (d.get("tool_calls") or [])]

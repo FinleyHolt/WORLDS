@@ -123,9 +123,9 @@ def clean_candidate_list(candidates: list[dict] | None) -> list[dict]:
 # Think/emit contract; appended to every tool-using packet
 # ---------------------------------------------------------------------------
 #
-# vLLM issue #39056: tool_call XML emitted inside <think> is invisible to
-# the qwen3_coder tool parser (the qwen3 reasoning parser strips the
-# whole <think> region into reasoning_content first). We can't tell, per
+# A tool-call envelope emitted inside <think> is invisible to the serve's
+# tool parser (the reasoning parser strips the whole <think> region into
+# reasoning_content first). We can't tell, per
 # turn, whether such a block was the model committing to a call or just
 # rehearsing options, so recovering it client-side could fire calls the
 # model never meant to commit. Instead we contract the boundary: the
@@ -338,7 +338,7 @@ def build_intel_packet(
     (grid size + category list with named-feature counts).
     ``evidence_brief``, when non-empty, is the prior-turn intel
     summary. The same string is shown to every reasoner in a turn, so
-    the shared head stays byte-identical for vLLM's prefix cache.
+    the shared head stays byte-identical for the serve's prefix cache.
 
     Interpret is one thinking + structured-output call: the model
     reasons inside ``<think>...</think>`` and commits a
@@ -1178,8 +1178,8 @@ _OBSERVATION_SCHEMA: dict = {
     # The "exactly one of target_fid / target_pose is non-null"
     # invariant is enforced by the rubric prose + a Python
     # post-validation step on the structured-output payload, not by
-    # JSON schema. vLLM's strict-json-schema decoder short-circuits on
-    # ``anyOf`` and silently drops the outer ``required`` fields,
+    # JSON schema. A strict-json-schema decoder that short-circuits on
+    # ``anyOf`` silently drops the outer ``required`` fields,
     # which causes the reasoner to emit truncated observations.
     "properties": {
         "target_fid": {
@@ -2065,7 +2065,7 @@ def _render_prior_extension_request_block(
     """Render the judge's prior ``request_second_pass`` payload, if any.
 
     Returns the empty string when no extension is in flight so round-0
-    packets carry no extension block and keep their vLLM APC cache
+    packets carry no extension block and keep their prefix-cache
     hits. Each viewpoint dict carries ``target_fid`` and ``rationale``.
     """
     if not request:
@@ -2142,7 +2142,7 @@ def build_stop_decision_packet(
       3. (optional) Judge extension request block when the cross-
          reasoner judge emitted ``request_second_pass`` on the
          prior round. Omitted entirely on the first pass so round-0
-         packets carry no extension block and the vLLM APC cache hits.
+         packets carry no extension block and the prefix cache hits.
       3b. (block "0." in the header) The objects segmented at this stop: one runtime row each,
          with label, colour votes, position, and the ground it sits
          on. Every one is a legal candidate.

@@ -54,8 +54,8 @@ def render_look_overlay(
     around the object's actual segmentation mask, never a proxy shape —
     every circle/ellipse heuristic deleted; badge + legend mechanics keep
     their V2 lit grounding — OmniParser 2408.00203 digit-badge + text
-    legend +23.3pp; STVG-R1 2602.11730 digits >> mixed ids; 2604.12371
-    Qwen glyph floor ~10-12 px):
+    legend +23.3pp; STVG-R1 2602.11730 digits >> mixed ids; 2604.12371's
+    measured VLM glyph floor ~10-12 px):
     - TRUE MASK OUTLINE, achromatic (white stroke + dark halo), NO fill —
       the mark IS the object's recorded footprint polygon (the fine
       SAM-derived world_contour where one exists, else the mask's boundary
@@ -102,7 +102,7 @@ def render_look_overlay(
     def _badge(cx_, cy_, ax_, ay_, digit):
         # Single-digit pill at the least-crowded of 4 diagonal offsets
         # OUTSIDE the mark, screen-upright. Glyph ~24 px DELIVERED
-        # (~one Qwen 28-32 px grid cell — the measured character floor;
+        # (~one 28-32 px VLM patch-grid cell — the measured character floor;
         # frozen absolute, independent of crop upscale). A badge whose
         # gap to its mark exceeds ~12 px gets a LEADER LINE so the
         # binding is geometric, not proximal (VP-Bench arrows 82.6%).

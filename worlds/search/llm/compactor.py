@@ -182,13 +182,13 @@ def _messages_for_tokenization(messages: list[dict]) -> list[dict]:
     """Return a copy of ``messages`` with tool_calls.function.arguments
     parsed to a dict.
 
-    OpenAI / vLLM send ``arguments`` as a JSON string on the wire; the
-    Qwen3 chat template's ``tool_call.arguments | items`` filter expects
-    a dict and raises ``TypeError: Can only get item pairs from a
-    mapping`` on raw strings. vLLM's server-side templating parses the
-    string before rendering; the local HF tokenizer does not. We mirror
-    that fix-up here for token estimation only; the original messages
-    list is unchanged and still flows out to vLLM with arguments as
+    The OpenAI wire sends ``arguments`` as a JSON string; a chat
+    template whose ``tool_call.arguments | items`` filter expects a dict
+    raises ``TypeError: Can only get item pairs from a mapping`` on raw
+    strings. The serve's own templating parses the string before
+    rendering; the local HF tokenizer does not. We mirror that fix-up
+    here for token estimation only; the original messages list is
+    unchanged and still flows out to the serve with arguments as
     strings.
     """
     out: list[dict] = []
@@ -221,13 +221,13 @@ def estimate_input_tokens(
     model: str,
     tools: list[dict] | None = None,
 ) -> int | None:
-    """Estimate the chat-templated input-token count vLLM will see.
+    """Estimate the chat-templated input-token count the serve will see.
 
     Uses ``tokenizer.apply_chat_template(... add_generation_prompt=True,
     tokenize=True)`` so the count matches the production token sequence.
     Tool-call ``arguments`` are pre-parsed to dicts (see
-    ``_messages_for_tokenization``) because the Qwen3 chat template
-    expects a mapping there, not a JSON string. Some tokenizer.json
+    ``_messages_for_tokenization``) because a chat template may expect
+    a mapping there, not a JSON string. Some tokenizer.json
     bundles do not accept the ``tools`` kwarg; we fall back to omitting
     it in that case.
 
@@ -277,10 +277,10 @@ def estimate_input_tokens(
 def _strip_thinking(text: str) -> str:
     """Drop any `<think>...</think>` block from ``text``.
 
-    vLLM's qwen3 reasoning parser already extracts thinking into
+    The serve's reasoning parser already extracts thinking into
     ``message.reasoning``, so production responses arrive with
     ``content`` already stripped. This guard catches replay fixtures and
-    older vLLM builds where the parser is not enabled.
+    a serve whose reasoning parser is not enabled.
     """
     return _THINK_BLOCK_RE.sub("", text).strip()
 
@@ -355,7 +355,7 @@ def _render_compact_user(middle: list[dict]) -> str:
     """Flatten ``middle`` to a plain-text excerpt for the summarizer.
 
     Verbatim string content per message; tool-call args printed
-    raw (already JSON strings from the OpenAI/vLLM contract). No
+    raw (already JSON strings from the OpenAI wire contract). No
     re-serialization of message dicts.
     """
     lines: list[str] = ["=== Excerpt to summarize ==="]

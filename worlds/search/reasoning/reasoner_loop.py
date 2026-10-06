@@ -54,8 +54,8 @@ from worlds.search.reasoning.repair import (
 
 # Transient LLM-side errors. Treated as retry rounds rather than
 # reasoner kills:
-#   - HTTPStatusError: vLLM returned a non-2xx (typically 400 from
-#     xgrammar refusing a malformed args envelope, or 429 backpressure).
+#   - HTTPStatusError: the serve returned a non-2xx (typically 400 from
+#     the grammar refusing a malformed args envelope, or 429 backpressure).
 #   - ConnectError / ReadError / ReadTimeout: tunnel flap, SSH drop,
 #     LLM worker restart. Retrying after a short backoff lets the
 #     reasoner recover instead of marking it unresolved.
@@ -66,8 +66,8 @@ _RETRIABLE_LLM_ERRORS: tuple[type[BaseException], ...] = (
     httpx.ReadTimeout,
     httpx.RemoteProtocolError,
     # ValueError covers ``step_structured`` raising when the response
-    # is empty or non-JSON. Most often this is a vLLM /
-    # xgrammar / qwen3-reasoning-parser interaction (the parser
+    # is empty or non-JSON. Most often this is a grammar /
+    # reasoning-parser interaction on the serve (the parser
     # mis-splits reasoning_content from content and the visible
     # channel contains fragments of the model's <think> drafts);
     # a fresh generation usually sticks.
@@ -892,9 +892,9 @@ class _GroundToolHistory:
         return sorted(ids)
 
 
-# Empty-response counters are telemetry-driven nudges. An empty Qwen3
+# Empty-response counters are telemetry-driven nudges. An empty
 # reply usually means the model spent its output-token budget inside
-# ``<think>...</think>``: the qwen3 reasoning parser strips that region
+# ``<think>...</think>``: the serve's reasoning parser strips that region
 # into ``reasoning_content`` and what's left of ``content`` is empty.
 # The model did generate output, just didn't commit anything the
 # dispatcher can act on. The right answer is to nudge it ("commit now,
@@ -1553,7 +1553,7 @@ def run_ground_and_ask(
         # --------------------------------------------------------------
         # Read-only world-state queries iterate until the reasoner signals
         # ``done_querying``. The signal is an explicit no-arg tool
-        # call rather than an empty turn so Qwen3's "ran out of <think>
+        # call rather than an empty turn so the model's "ran out of <think>
         # budget" empty-content failure mode does not get confused with
         # deliberate completion.
         log.info(
@@ -1707,7 +1707,7 @@ def run_ground_and_ask(
                 continue
 
             # Text turn (no tool call this step). Empty content is
-            # almost always Qwen3 burning <think> budget; repair the
+            # almost always the model burning <think> budget; repair the
             # protocol miss but keep iterating until the reasoner commits
             # a real tool call (or done_querying).
             text = (result.get("content") or "").strip()
@@ -2098,7 +2098,7 @@ _dispatch_tool_calls = _dispatch_reasoner_tool_calls
 #   - or carry on (text turn with no terminal; the prior candidate
 #     list stays in place).
 #
-# vLLM strict tool-call mode enforces the terminal schema, so the
+# Strict tool-call mode on the serve enforces the terminal schema, so the
 # reasoner's tool_call envelope IS the structured payload. The candidate
 # list is sanitised against the caller's grounded-fid set.
 
@@ -2442,11 +2442,11 @@ def advance_reasoner_one_round(
                         question_verdicts=tuple(parsed_verdicts),
                     )
 
-                # ``tool_choice="auto"`` does not engage vLLM xgrammar
-                # enforcement on tool arguments, so the reasoner can emit a
+                # ``tool_choice="auto"`` engages no grammar enforcement on
+                # tool arguments, so the reasoner can emit a
                 # ``record_evidence`` envelope with missing or malformed
-                # args (the qwen3_xml parser extracts whatever XML
-                # parameters it sees and serialises them verbatim).
+                # args (the tool parser extracts whatever XML parameters
+                # it sees and serialises them verbatim).
                 # Backstop both invariants (non-empty rationale, leader
                 # object) before parsing. When the call is rejected,
                 # revoke the dispatched assistant + tool turn pair from

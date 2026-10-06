@@ -32,7 +32,7 @@ def thinking_sampling_kwargs(
     ``tool_choice``, ``response_format``, ``transport_kind``, etc.
 
     ``top_k`` and ``chat_template_kwargs`` ride at the top level rather
-    than nested under ``extra_body``. vLLM reads them either way; a
+    than nested under ``extra_body``. A self-hosted serve may read them either way; a
     hosted OpenAI-compatible endpoint reads only the flat form and
     silently drops an ``extra_body`` object, which would take them with
     it. Flat is the shape both transports honour.

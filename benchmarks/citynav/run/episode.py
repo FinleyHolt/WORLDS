@@ -1696,8 +1696,8 @@ def build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
     # A shell/.env LLM_MODEL is the wire id sent to the endpoint and wins over
     # the yaml served-model-name, matching the setdefault (env-wins) contract
     # every other knob uses (see _export_yaml_env) and the .env.example docs.
-    # The yaml llm_model is the fallback served-model-name for keyless
-    # self-hosted vLLM when LLM_MODEL is unset.
+    # The yaml llm_model is the fallback served-model-name for a keyless
+    # self-hosted serve when LLM_MODEL is unset.
     model = os.environ.get("LLM_MODEL") or cfg.llm_model
     if model:
         return WorldsCompiler(

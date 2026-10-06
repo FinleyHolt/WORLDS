@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 def _start_on_daemon_thread(name: str, fn: Callable[..., Any], *args: Any) -> Future:
     """Run ``fn(*args)`` on a fresh daemon thread; the Future carries its outcome.
 
-    The race abandons a wedged worker once it is cancelled (a remote vLLM
+    The race abandons a wedged worker once it is cancelled (a remote
     stream may keep flowing server-side, but the local thread is forfeit).
     A ``ThreadPoolExecutor`` worker is non-daemon and joined at interpreter
     exit, so it would block runner exit; a daemon thread outside any

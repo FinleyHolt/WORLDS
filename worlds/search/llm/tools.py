@@ -1645,7 +1645,7 @@ def _normalize_anchor_ids(
     strings. Anchors not present in ``ctx.graph.nodes`` are dropped with a
     single logger warning per call; the remaining ids preserve input order.
 
-    Quirk handling: Qwen tool-call serialisation under a ``oneOf`` schema
+    Quirk handling: a model's tool-call serialisation under a ``oneOf`` schema
     sometimes encodes the list as a JSON-quoted string
     (``'["a","b"]'`` instead of ``["a","b"]``). When the raw value is a
     string that JSON-decodes to a list of strings, accept that shape too.
@@ -3247,7 +3247,7 @@ OPENAI_GRAPH_TOOLS: list[dict] = [_anthropic_to_openai(s) for s in TOOL_SCHEMAS]
 # Per-tool hint shown in truncation summaries when a tool result exceeds
 # ``_DISPATCH_MAX_CHARS``. Hints are tool-specific so the model can re-call with
 # the correct levers; future regressions surface as a logged truncation summary
-# instead of a vLLM 400 (the prior failure mode on dense tiles like
+# instead of a 400 from the serve (the prior failure mode on dense tiles like
 # ``birmingham_block_3::0#326``, where ``get_feature_context`` returned 2.1 MB).
 _DISPATCH_MAX_CHARS = 16384
 
