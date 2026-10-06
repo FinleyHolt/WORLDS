@@ -10,7 +10,12 @@ edge columns.
 
 from __future__ import annotations
 
+import ctypes
+import glob
 import logging
+import os
+import sys
+from pathlib import Path
 
 import numpy as np
 from worlds.sws.spatial import compute_orientation as _compute_orientation
@@ -285,6 +290,91 @@ def build_object_graph(
     return graph
 
 
+def _ensure_cupy_headers() -> None:
+    """Prepend the active conda/micromamba env's CUDA headers onto CPATH
+    so cupy's NVRTC JIT can find ``cuda_fp16.h``.
+
+    Sets the header path in-process so callers don't need to source a
+    shell helper before importing this module. Detection walks up from
+    ``sys.executable`` looking for the standard
+    ``targets/x86_64-linux/include/cuda_fp16.h`` layout the conda
+    ``cuda-cudart-dev`` / ``cuda-nvrtc-dev`` packages drop.
+    """
+    existing = os.environ.get("CPATH", "")
+    for entry in existing.split(os.pathsep):
+        if entry and (Path(entry) / "cuda_fp16.h").is_file():
+            return
+    candidates: list[Path] = []
+    exe = Path(sys.executable).resolve()
+    for parent in [exe.parent, *exe.parents]:
+        candidates.append(parent / "targets" / "x86_64-linux" / "include")
+        if (parent / "envs").is_dir():
+            for env in (parent / "envs").iterdir():
+                candidates.append(env / "targets" / "x86_64-linux" / "include")
+    inc_dir: Path | None = None
+    for c in candidates:
+        if (c / "cuda_fp16.h").is_file():
+            inc_dir = c
+            break
+    if inc_dir is None:
+        return
+    inc_str = str(inc_dir)
+    cuda_root = str(inc_dir.parent)
+    sep = os.pathsep
+    os.environ["CPATH"] = inc_str + (sep + existing if existing else "")
+    for var in ("C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH"):
+        prev = os.environ.get(var, "")
+        os.environ[var] = inc_str + (sep + prev if prev else "")
+    if not os.environ.get("CUDA_PATH"):
+        os.environ["CUDA_PATH"] = cuda_root
+    nvcc_prev = os.environ.get("NVCC_PREPEND_FLAGS", "")
+    flag = f"-I{inc_str}"
+    if flag not in nvcc_prev:
+        os.environ["NVCC_PREPEND_FLAGS"] = f"{flag} {nvcc_prev}" if nvcc_prev else flag
+
+
+def _ensure_cupy_runtime_libs() -> None:
+    """Preload CUDA runtime .so files shipped by PyPI ``nvidia-*-cu12`` wheels.
+
+    The ``cuda_nvrtc`` / ``cuda_runtime`` / ``cublas`` wheels drop their .so
+    files under ``site-packages/nvidia/<name>/lib/`` rather than on the
+    system loader path, so a plain ``import cupy`` fails with
+    ``OSError: libnvrtc.so.12: cannot open shared object file``. PyTorch
+    handles this internally; CuPy does not. We dlopen each library by
+    absolute path with ``RTLD_GLOBAL`` so subsequent CuPy ``dlopen()`` of
+    the same SONAME finds the already-loaded image.
+    """
+    needed = (
+        "libnvrtc.so.12",
+        "libcudart.so.12",
+        "libcublas.so.12",
+        "libcublasLt.so.12",
+    )
+    for site in sys.path:
+        if not site or "site-packages" not in site:
+            continue
+        for soname in needed:
+            for hit in glob.glob(os.path.join(site, "nvidia", "*", "lib", soname)):
+                try:
+                    ctypes.CDLL(hit, mode=ctypes.RTLD_GLOBAL)
+                except OSError:
+                    continue
+                break
+
+
+def _import_cupy():
+    """The cupy module for the edge matmul, or ``None`` (numpy computes the
+    same counts). CuPy is pointed at the env's CUDA headers and runtime
+    libraries first, so a PyPI-wheel install finds them."""
+    _ensure_cupy_headers()
+    _ensure_cupy_runtime_libs()
+    try:
+        import cupy
+    except Exception:  # GPU optional; the numpy matmul is bit-identical
+        return None
+    return cupy
+
+
 def _streamed_matmul(A_host: np.ndarray, B_host: np.ndarray, cp) -> np.ndarray:
     """Compute A @ B.T as int32 with CPU-persistent operands; ``cp`` is the
     cupy module, or ``None`` for numpy alone.
@@ -354,10 +444,7 @@ def _edge_columns(
         logging.info("  edge build: n=%d, skipping (no pairs)", n)
         return {"fids": fids, **empty_edge_columns()}
 
-    try:
-        import cupy as cp
-    except Exception:  # GPU optional; numpy fallback below
-        cp = None
+    cp = _import_cupy()
 
     H, W = next(iter(masks.values())).shape
     hw = H * W

@@ -12,130 +12,15 @@ holds the single source of truth for:
 * :func:`sparse_edges_for_rows` : incremental entry used by the runtime
   upserts. Scores rows against a :class:`CellIndex` of occupied cells and
   emits every touching pair once, with its reverse.
-
-Importing this module points CuPy at the active env's CUDA headers and
-runtime libraries and runs an advisory NVRTC probe-compile, so the GPU
-bake (:mod:`worlds.sws.graph.builder`) finds a working CuPy and a
-half-installed one surfaces at import rather than mid-bake.
 """
 
 from __future__ import annotations
-
-import ctypes
-import glob
-import logging
-import os
-import sys
-from pathlib import Path
 
 import numpy as np
 
 from worlds.sws.graph.cell_index import CellIndex
 from worlds.sws.spatial import offset_compass_indices
 
-log = logging.getLogger(__name__)
-
-
-def _ensure_cupy_headers() -> None:
-    """Prepend the active conda/micromamba env's CUDA headers onto CPATH
-    so cupy's NVRTC JIT can find ``cuda_fp16.h``.
-
-    Sets the header path in-process so callers don't need to source a
-    shell helper before importing this module. Detection walks up from
-    ``sys.executable`` looking for the standard
-    ``targets/x86_64-linux/include/cuda_fp16.h`` layout the conda
-    ``cuda-cudart-dev`` / ``cuda-nvrtc-dev`` packages drop.
-    """
-    existing = os.environ.get("CPATH", "")
-    for entry in existing.split(os.pathsep):
-        if entry and (Path(entry) / "cuda_fp16.h").is_file():
-            return
-    candidates: list[Path] = []
-    exe = Path(sys.executable).resolve()
-    for parent in [exe.parent, *exe.parents]:
-        candidates.append(parent / "targets" / "x86_64-linux" / "include")
-        if (parent / "envs").is_dir():
-            for env in (parent / "envs").iterdir():
-                candidates.append(env / "targets" / "x86_64-linux" / "include")
-    inc_dir: Path | None = None
-    for c in candidates:
-        if (c / "cuda_fp16.h").is_file():
-            inc_dir = c
-            break
-    if inc_dir is None:
-        return
-    inc_str = str(inc_dir)
-    cuda_root = str(inc_dir.parent)
-    sep = os.pathsep
-    os.environ["CPATH"] = inc_str + (sep + existing if existing else "")
-    for var in ("C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH"):
-        prev = os.environ.get(var, "")
-        os.environ[var] = inc_str + (sep + prev if prev else "")
-    if not os.environ.get("CUDA_PATH"):
-        os.environ["CUDA_PATH"] = cuda_root
-    nvcc_prev = os.environ.get("NVCC_PREPEND_FLAGS", "")
-    flag = f"-I{inc_str}"
-    if flag not in nvcc_prev:
-        os.environ["NVCC_PREPEND_FLAGS"] = f"{flag} {nvcc_prev}" if nvcc_prev else flag
-
-
-def _ensure_cupy_runtime_libs() -> None:
-    """Preload CUDA runtime .so files shipped by PyPI ``nvidia-*-cu12`` wheels.
-
-    The ``cuda_nvrtc`` / ``cuda_runtime`` / ``cublas`` wheels drop their .so
-    files under ``site-packages/nvidia/<name>/lib/`` rather than on the
-    system loader path, so a plain ``import cupy`` fails with
-    ``OSError: libnvrtc.so.12: cannot open shared object file``. PyTorch
-    handles this internally; CuPy does not. We dlopen each library by
-    absolute path with ``RTLD_GLOBAL`` so subsequent CuPy ``dlopen()`` of
-    the same SONAME finds the already-loaded image.
-    """
-    needed = (
-        "libnvrtc.so.12",
-        "libcudart.so.12",
-        "libcublas.so.12",
-        "libcublasLt.so.12",
-    )
-    for site in sys.path:
-        if not site or "site-packages" not in site:
-            continue
-        for soname in needed:
-            for hit in glob.glob(os.path.join(site, "nvidia", "*", "lib", soname)):
-                try:
-                    ctypes.CDLL(hit, mode=ctypes.RTLD_GLOBAL)
-                except OSError:
-                    continue
-                break
-
-
-_ensure_cupy_headers()
-_ensure_cupy_runtime_libs()
-try:
-    import cupy as cp  # must follow the loader-path setup above
-except Exception:  # GPU optional; the bake falls back to numpy
-    cp = None  # type: ignore[assignment]
-
-# Best-effort GPU warm-probe: a tiny NVRTC compile so a header-missing
-# env surfaces early. ADVISORY ONLY: importing this module must NEVER
-# allocate GPU memory fatally or hard-require a free device. A runner
-# whose world-state ingest is serverized does no in-process cupy, yet it
-# still imports this module (transitively, via worlds.sws.graph); when
-# that runner is co-resident with a full GPU (e.g. a model-serving node) the probe
-# would OOM on a 512-byte alloc and crash the whole process at import.
-# The bake's matmul (``builder``) degrades to numpy on any cupy failure,
-# so a failed probe is non-fatal: in-process callers fall back to CPU,
-# serverized callers never touch cupy at all. ``_CUPY_PROBE_OK`` records
-# the outcome for diagnostics.
-_CUPY_PROBE_OK = False
-try:
-    if cp.cuda.runtime.getDeviceCount() >= 1:
-        _probe_a = cp.asarray(np.ones((2, 2), dtype=np.uint8)).astype(cp.float32)
-        _probe_b = cp.asarray(np.ones((2, 2), dtype=np.uint8)).astype(cp.float32)
-        _ = cp.asnumpy((_probe_a @ _probe_b.T).astype(cp.int32))
-        del _probe_a, _probe_b
-        _CUPY_PROBE_OK = True
-except Exception:  # advisory probe; real ops have a CPU fallback
-    _CUPY_PROBE_OK = False
 
 # The edge columns' encodings: the bake and the runtime upsert write them
 # here, and ``io`` and the runtime read them back. A relation is a code (0
