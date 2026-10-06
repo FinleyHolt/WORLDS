@@ -8,16 +8,12 @@ aborts naming the repo when it cannot (``endpoint_spec._require_tokenizer``).
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 from typing import Any
 
 from worlds.llm.model_card import INKLING_ALIAS, INKLING_TOKENIZER
-
-try:  # optional dep: tokenizer-only, never loads model weights
-    from transformers import AutoTokenizer
-except Exception:  # transformers absent or import-incompatible
-    AutoTokenizer = None  # type: ignore[assignment]
 
 log = logging.getLogger(__name__)
 
@@ -36,13 +32,27 @@ def _hf_tokenizer_name(model: str) -> str:
     return model
 
 
+@functools.cache
+def _auto_tokenizer():
+    """``transformers.AutoTokenizer`` (tokenizer-only, never model weights),
+    imported on first use: a process that never sizes a prompt
+    (``worlds-bench --help``, the readers) never imports transformers.
+    ``None`` when transformers is absent or will not import."""
+    try:
+        from transformers import AutoTokenizer
+    except Exception:  # transformers absent or import-incompatible
+        return None
+    return AutoTokenizer
+
+
 def _tokenizer(model: str):
     """Return a cached HuggingFace tokenizer, or ``None`` if unavailable.
 
     ``None`` (cached) when ``transformers`` is absent or the repo cannot be
     loaded; the caller then skips compaction. First failure logs a WARNING.
     """
-    if AutoTokenizer is None:
+    auto_tokenizer = _auto_tokenizer()
+    if auto_tokenizer is None:
         return None
     hf_name = _hf_tokenizer_name(model)
     cached = _TOKENIZER_CACHE.get(hf_name)
@@ -51,7 +61,7 @@ def _tokenizer(model: str):
     if hf_name in _TOKENIZER_LOAD_FAILURES:
         return None
     try:
-        tok = AutoTokenizer.from_pretrained(hf_name)
+        tok = auto_tokenizer.from_pretrained(hf_name)
     except Exception as exc:
         _TOKENIZER_LOAD_FAILURES.add(hf_name)
         log.warning(
