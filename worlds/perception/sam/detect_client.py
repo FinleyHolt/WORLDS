@@ -70,6 +70,21 @@ class SamServerOutage(RuntimeError):
     """
 
 
+class SamRequestRefused(RuntimeError):
+    """The segmenter refused the request this client built: a 4xx other
+    than the serve's weather (408, 429). The same request to any replica is
+    refused the same way, so it is the method's failure, raised at once, and
+    the episode lands ``crashed`` (scored); counted as tiles that failed it
+    read as a whole-frame :class:`SamServerOutage`, infra re-queued forever.
+    """
+
+
+#: 4xx statuses that are the serve's weather, not a request built wrong: a
+#: request timeout and a rate limit. They move the call to another replica
+#: like a 5xx (``worlds.llm.http.TRANSIENT_CLIENT_STATUSES``, the same two).
+_SAM_TRANSIENT_CLIENT_STATUSES = (408, 429)
+
+
 def sam_endpoints() -> list[str]:
     """``SAM_SERVER_URL`` as a list of replica base URLs.
 
@@ -179,9 +194,10 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
 
     On top of that, ``Retry`` is configured to retry POST (``urllib3``'s
     default ``allowed_methods`` excludes POST, which is what causes the
-    3-retry loop above to fail identically across attempts). 4xx surfaces
-    immediately (client bug); transport errors and 5xx fail over to a
-    fresh replica via ``picker()``.
+    3-retry loop above to fail identically across attempts). A 4xx other
+    than 408 or 429 raises :class:`SamRequestRefused` at once (the request
+    the client built, refused); transport errors, 5xx, 408 and 429 fail over
+    to a fresh replica via ``picker()``.
 
     Returns the parsed JSON payload, or ``None`` on terminal failure.
     """
@@ -212,11 +228,14 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
                 s.mount("http://", adapter)
                 s.mount("https://", adapter)
                 resp = s.post(url, json=json_body, headers=headers, timeout=120)
-                if 400 <= resp.status_code < 500:
-                    log.error(
-                        "/segment %d at %s: %s", resp.status_code, url, resp.text[:200]
+                if (
+                    400 <= resp.status_code < 500
+                    and resp.status_code not in _SAM_TRANSIENT_CLIENT_STATUSES
+                ):
+                    raise SamRequestRefused(
+                        f"/segment refused the request: HTTP {resp.status_code} at {url}: "
+                        f"{resp.text[:200]}"
                     )
-                    return None
                 resp.raise_for_status()
                 return resp.json()
         except requests.exceptions.RequestException as e:

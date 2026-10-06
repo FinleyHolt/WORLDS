@@ -185,11 +185,13 @@ Any server that speaks this contract works:
   ([`worlds/util/mask_codec.py`](worlds/util/mask_codec.py)). Empty masks are
   omitted.
 - A connection or read error, or a 502, 503, or 504, is retried up to three
-  times at the same replica; any other 5xx, or those retries spent, moves the
-  call to a newly picked replica, three attempts in all. A 4xx fails the tile
-  at once. A frame whose tiles all fail ends the episode as `infra`, which a
-  resume flies again; a frame with some tiles failed keeps the rest and says
-  so in the log.
+  times at the same replica; any other 5xx, a 408 or 429, or those retries
+  spent, moves the call to a newly picked replica, three attempts in all. Any
+  other 4xx is the client's own request refused: the episode lands
+  `crashed`, scored. A frame whose tiles all fail ends the episode as
+  `infra`, which a resume flies again; a frame with some tiles failed keeps
+  the rest, says so in the log, and counts them on the row
+  (`metrics.sam_tiles_failed`).
 
 The `facebook/sam3.1` weights are gated on Hugging Face: request access before
 downloading them. The paper's server ran that image model with every concept as
