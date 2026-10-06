@@ -24,8 +24,8 @@ mask's pixels, used for ordering, never as a filter).
 ## The segmentation endpoint
 
 The tree ships no segmentation server. `SAM_SERVER_URL` names one or more
-replicas (comma-separated) of a stateless server that answers two requests;
-any server that speaks this contract works:
+replicas (comma-separated; unset, `http://127.0.0.1:8772`) of a stateless
+server that answers two requests; any server that speaks this contract works:
 
 - `GET /health` returns 2xx JSON. If the payload has a `service` field, it
   contains `sam`.

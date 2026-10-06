@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.wire import MODEL_ID, ScriptedServe, answer
+from tests.wire import MODEL_ID, ScriptedServe, SegmentServe, answer
 from worlds.llm import endpoint_spec
 from worlds.llm import http as llm_http
 from worlds.llm.endpoint_spec import EndpointDiscoveryError
@@ -26,15 +26,16 @@ from worlds.llm.endpoint_spec import EndpointDiscoveryError
 @pytest.fixture
 def serve(served, monkeypatch):
     served(None)  # no spec installed yet; the tokenizer is the local one
-    chat = ScriptedServe()
-    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE", "SAM_SERVER_URL",
-                 "LLM_API_KEY"):
+    chat, sam = ScriptedServe(), SegmentServe()
+    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE", "LLM_API_KEY"):
         monkeypatch.setenv(name, "")  # restored at teardown, whatever discovery exports
         monkeypatch.delenv(name)
     monkeypatch.setenv("SEARCH_REASONER_URL", chat.url)
+    monkeypatch.setenv("SAM_SERVER_URL", f"http://127.0.0.1:{sam.port}")
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     yield chat
     chat.close()
+    sam.close()
 
 
 def test_a_serve_that_reasons_before_the_schema_is_installed(serve):

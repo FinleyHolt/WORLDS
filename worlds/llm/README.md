@@ -6,7 +6,8 @@ compaction) goes through to reach the served model.
 Open first:
 - `endpoint_spec.py`: discovery, once per process at startup. `GET
   /v1/models` names the served model and its window (`max_model_len`), every
-  SAM replica must answer `GET /health` naming one model, the tokenizer must
+  SAM replica the segmenter posts to (`SAM_SERVER_URL`, else its default)
+  must answer `GET /health` naming one model, the tokenizer must
   load, and one strict `json_schema` request must come back with its
   reasoning and the schema's object; anything amiss aborts the run naming
   the URL. Each GET is tried three times, and the probe rides the

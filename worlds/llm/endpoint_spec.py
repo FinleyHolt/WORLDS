@@ -5,8 +5,9 @@ and its ``--check``, the flight harness) before the first episode:
 
 - ``GET <SEARCH_REASONER_URL>/models`` names the served model and its context
   window (``max_model_len``);
-- every SAM replica (``SAM_SERVER_URL``, a comma-list) answers ``GET /health``
-  as a SAM service, all naming one model;
+- every SAM replica the segmenter posts to (``SAM_SERVER_URL``, a
+  comma-list, else its default) answers ``GET /health`` as a SAM service,
+  all naming one model;
 - the served model's tokenizer loads, since compaction sizes prompts with it;
 - one strict ``json_schema`` request comes back with its reasoning and the
   schema's object (:func:`probe_reasoning`).
@@ -335,16 +336,19 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
 def discover_and_install() -> EndpointSpec:
     """Discover, probe, install, and publish: what every process entry point calls.
 
-    Reads ``SEARCH_REASONER_URL``, ``SAM_SERVER_URL`` and the override, sends
-    the reasoning probe under the id every request is sent under, installs
-    the spec, and exports the serve's root (``LLM_BASE_URL``) and the served
-    id (``LLM_MODEL``) the transport reads. An ``LLM_MODEL`` already set wins:
+    Reads ``SEARCH_REASONER_URL``, the SAM replicas the segmenter posts to
+    (``detect_client.sam_endpoints``) and the override, sends the reasoning
+    probe under the id every request is sent under, installs the spec, and
+    exports the serve's root (``LLM_BASE_URL``) and the served id
+    (``LLM_MODEL``) the transport reads. An ``LLM_MODEL`` already set wins:
     an operator naming the id by hand.
     """
+    from worlds.perception.sam.detect_client import sam_endpoints
+
     override = os.environ.get("SEARCH_ENDPOINT_SPEC_OVERRIDE", "").strip()
     found = discover(
         os.environ.get("SEARCH_REASONER_URL", DEFAULT_REASONER_URL),
-        os.environ.get("SAM_SERVER_URL", ""),
+        ",".join(sam_endpoints()),
         override=parse_override(override) if override else None,
     )
     probe_reasoning(found.base_url, os.environ.get("LLM_MODEL") or found.model_id)
