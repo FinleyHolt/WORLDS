@@ -21,12 +21,10 @@ from pathlib import Path
 
 import numpy as np
 
-from worlds.sws.graph.cell_index import CellIndex
+from worlds.sws.graph.cell_index import DILATION_STRUCT, CellIndex
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 log = logging.getLogger("mask_cache")
-
-_DILATION_STRUCT = np.ones((3, 3), dtype=bool)
 
 
 _INITIAL_CAPACITY = 64
@@ -540,14 +538,15 @@ def get_mask_cache(graph: ObjectGraph) -> MaskCache | None:
 # lets successive runs reuse the accumulated detection history.
 #
 # Schema guard: every sidecar carries ``schema_version``, ``grid_shape``, a
-# SHA of ``_DILATION_STRUCT``, and a SHA of the loaded graph's ``fid`` list. On
+# SHA of ``cell_index.DILATION_STRUCT`` (the dilation its rows were
+# scored with), and a SHA of the loaded graph's ``fid`` list. On
 # load, any mismatch warns and the caller falls back to the in-process rebuild.
 
 SCHEMA_VERSION = 2
 
 
 def _dilation_struct_hash() -> str:
-    return hashlib.sha256(_DILATION_STRUCT.tobytes()).hexdigest()
+    return hashlib.sha256(DILATION_STRUCT.tobytes()).hexdigest()
 
 
 def _graph_fid_hash(fids: list[str]) -> str:

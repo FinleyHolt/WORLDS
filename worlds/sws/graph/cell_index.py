@@ -10,13 +10,23 @@ in their ``*_nodes.json`` sidecars. Storage here is O(occupied cells), which is 
 footprints occupy 286,587 cells total, 1.15 MB as int32 cell lists
 against 3.92 GB dense.
 
-Pure numpy on purpose. ``edge_ops`` requires CuPy at import; nothing
-here does, so the store stays usable on hosts without a GPU.
+Pure numpy on purpose, like every module the runtime upsert runs: the
+store needs no GPU.
+
+``DILATION_STRUCT`` is what "adjacent" means everywhere: the bake dilates
+each footprint mask by it (``builder``), the runtime's cell-list walk
+reproduces that dilation (:func:`dilate_cells`), and the mask-cache
+sidecar's guard hashes it (``mask_cache``).
 """
 
 from __future__ import annotations
 
 import numpy as np
+
+#: The one-cell, 8-connected dilation an ``adjacent`` relation is measured by.
+DILATION_STRUCT = np.ones((3, 3), dtype=bool)
+# Its (row, col) offsets about the centre cell.
+_DILATION_OFFSETS = np.argwhere(DILATION_STRUCT) - np.array(DILATION_STRUCT.shape) // 2
 
 # Cells per side of a bucket. 64 cells is 128 m on the 2 m CityNav grid,
 # which holds ~80 objects at the measured 4,253 nodes/km². Bucket size
@@ -27,18 +37,19 @@ TILE = 64
 
 
 def dilate_cells(cells: np.ndarray, H: int, W: int) -> np.ndarray:
-    """Flat cell ids of the 8-connected one-cell dilation of ``cells``.
+    """Flat cell ids of the dilation of ``cells`` by ``DILATION_STRUCT``.
 
-    Matches ``binary_dilation(mask, np.ones((3, 3)))`` exactly. Clipping
-    at the grid border only re-emits a cell that is already in the input
-    set, so the clip introduces no spurious cell.
+    Matches ``binary_dilation(mask, DILATION_STRUCT)`` exactly. Clipping
+    at the grid border turns an offset that leaves the grid into the one
+    that stops at the border, which the full 3x3 block also holds, so the
+    clip introduces no spurious cell.
     """
     if cells.size == 0:
         return cells
     r, c = np.divmod(cells, W)
-    rr = np.clip(np.stack((r - 1, r, r + 1)), 0, H - 1)  # (3, n)
-    cc = np.clip(np.stack((c - 1, c, c + 1)), 0, W - 1)  # (3, n)
-    return np.unique((rr[:, None, :] * W + cc[None, :, :]).ravel())
+    rr = np.clip(r[None, :] + _DILATION_OFFSETS[:, :1], 0, H - 1)  # (k, n)
+    cc = np.clip(c[None, :] + _DILATION_OFFSETS[:, 1:], 0, W - 1)  # (k, n)
+    return np.unique((rr * W + cc).ravel())
 
 
 class CellIndex:
@@ -91,7 +102,7 @@ class CellIndex:
             self._buckets.setdefault(int(b), []).append(idx)
 
     def candidates(self, cells: np.ndarray) -> np.ndarray:
-        """Row ids that could lie within one cell of ``cells``.
+        """Row ids that could touch the dilation of ``cells``.
 
         A superset: every row whose footprint touches the dilation of
         ``cells`` shares a bucket with it, so nothing adjacent is missed.
@@ -101,9 +112,9 @@ class CellIndex:
         if cells.size == 0 or not self._buckets:
             return np.empty((0,), dtype=np.int64)
         r, c = np.divmod(cells, self.W)
-        rt = np.clip(np.stack((r - 1, r, r + 1)), 0, self.H - 1) // self.tile
-        ct = np.clip(np.stack((c - 1, c, c + 1)), 0, self.W - 1) // self.tile
-        ids = np.unique((rt[:, None, :] * self._tile_cols + ct[None, :, :]).ravel())
+        rt = np.clip(r[None, :] + _DILATION_OFFSETS[:, :1], 0, self.H - 1) // self.tile
+        ct = np.clip(c[None, :] + _DILATION_OFFSETS[:, 1:], 0, self.W - 1) // self.tile
+        ids = np.unique((rt * self._tile_cols + ct).ravel())
         hits = [self._buckets[b] for b in ids.tolist() if b in self._buckets]
         if not hits:
             return np.empty((0,), dtype=np.int64)

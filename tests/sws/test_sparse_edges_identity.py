@@ -15,8 +15,8 @@ import math
 import numpy as np
 from scipy.ndimage import binary_dilation
 
-from worlds.sws.graph.cell_index import CellIndex, dilate_cells
-from worlds.sws.graph.mask_cache import _DILATION_STRUCT, cells_for_node
+from worlds.sws.graph.cell_index import DILATION_STRUCT, CellIndex, dilate_cells
+from worlds.sws.graph.mask_cache import cells_for_node
 from worlds.sws.graph.model import MapObject
 
 
@@ -58,7 +58,7 @@ def test_dilate_cells_matches_binary_dilation():
 
     flat = np.flatnonzero(mask.reshape(-1)).astype(np.int32)
     want = np.flatnonzero(
-        binary_dilation(mask, structure=_DILATION_STRUCT).reshape(-1)
+        binary_dilation(mask, structure=DILATION_STRUCT).reshape(-1)
     ).astype(np.int32)
     np.testing.assert_array_equal(dilate_cells(flat, H, W), want)
 

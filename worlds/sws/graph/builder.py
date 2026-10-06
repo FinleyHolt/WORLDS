@@ -15,6 +15,7 @@ import logging
 import numpy as np
 from worlds.sws.spatial import compute_orientation as _compute_orientation
 
+from worlds.sws.graph.cell_index import DILATION_STRUCT
 from worlds.sws.graph.edge_ops import emit_edge_columns, empty_edge_columns
 from worlds.sws.graph.model import (
     ObjectGraph,
@@ -26,8 +27,6 @@ from worlds.sws.graph.model import (
 NON_FEATURE_KEYS: frozenset[str] = frozenset(
     {"bbox", "georef", "_tile_name", "nlcd_zones"}
 )
-
-_DILATION_STRUCT = np.ones((3, 3), dtype=bool)  # 1-cell dilation in all 8 directions
 
 
 def _extract_tags(feat: dict) -> dict[str, str]:
@@ -251,10 +250,10 @@ def build_object_graph(
     n = len(fids)
     logging.info("Building graph: %d features", n)
 
-    # 2. Dilated masks for adjacency (1-cell dilation in all 8 dirs)
+    # 2. Dilated masks for adjacency (``DILATION_STRUCT``)
     dilated_masks: dict[str, np.ndarray] = {}
     for fid in fids:
-        dilated_masks[fid] = binary_dilation(masks[fid], structure=_DILATION_STRUCT)
+        dilated_masks[fid] = binary_dilation(masks[fid], structure=DILATION_STRUCT)
     logging.info("Dilated masks computed for %d features", n)
 
     # 3. Edges, as the columns ``save_graph`` writes.
