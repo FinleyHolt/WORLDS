@@ -290,7 +290,6 @@ def _examiner_job(
         if target_fid:
             crops = marked_views(
                 target_fid=target_fid,
-                questions=questions,
                 frame_idx=int(frame_idx),
             )
 

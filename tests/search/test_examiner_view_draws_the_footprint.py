@@ -41,7 +41,7 @@ def test_a_stop_with_no_mask_still_draws_the_candidates_footprint():
 
     with loop._lock:
         views = loop._build_examiner_crops_locked(
-            target_fid="parking_0", questions=["is the lot full?"], frame_idx=3,
+            target_fid="parking_0", frame_idx=3,
         )
 
     assert len(views) == 1

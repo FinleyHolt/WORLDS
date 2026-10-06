@@ -165,7 +165,6 @@ def marked_views(
     record: Any,
     *,
     target_fid: str,
-    questions: list[str],
     runtime_graph: Any,
     prebake_graph: Any,
     tile_origin_xy: tuple[float, float],

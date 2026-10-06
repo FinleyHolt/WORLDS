@@ -79,7 +79,7 @@ def test_the_caption_names_the_candidate_and_the_badges():
     loop = _loop_with_a_detection()
     with loop._lock:
         (view,) = loop._build_examiner_crops_locked(
-            target_fid="parking_0", questions=["is the lot full?"], frame_idx=3)
+            target_fid="parking_0", frame_idx=3)
     label, _jpeg = view
     assert label.startswith("marked view of candidate parking_0; each numbered badge")
     assert "wedge=" not in label and "q=" not in label
@@ -89,7 +89,7 @@ def test_a_detection_the_stop_did_not_segment_leads_with_its_own_footprint():
     loop = _loop_with_a_detection()
     with loop._lock:
         views = loop._build_examiner_crops_locked(
-            target_fid="detected_0", questions=["is it red?"], frame_idx=3)
+            target_fid="detected_0", frame_idx=3)
     assert len(views) == 1
     label, jpeg = views[0]
     assert jpeg[:2] == b"\xff\xd8"

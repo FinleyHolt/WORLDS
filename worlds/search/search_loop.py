@@ -720,7 +720,6 @@ class SearchLoop:
         self,
         *,
         target_fid: str,
-        questions: list[str],
         frame_idx: int,
     ) -> list[tuple[str, bytes]]:
         """The Examiner's marked views of ``target_fid`` on the frames of the
@@ -733,7 +732,6 @@ class SearchLoop:
         return examiner_marks.marked_views(
             record,
             target_fid=target_fid,
-            questions=questions,
             runtime_graph=getattr(self.state, "runtime_graph", None),
             prebake_graph=self._graph,
             tile_origin_xy=self._tile_origin_xy,

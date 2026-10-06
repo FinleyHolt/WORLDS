@@ -44,7 +44,7 @@ def test_the_first_of_ten_stops_keeps_its_view_until_finalized():
 
     with loop._lock:
         views = loop._build_examiner_crops_locked(
-            target_fid="parking_0", questions=["is the lot full?"], frame_idx=0,
+            target_fid="parking_0", frame_idx=0,
         )
     assert len(views) == 1
 

@@ -149,9 +149,9 @@ def test_each_stop_is_graded_on_its_own_frame(_loop):
         1: StopPerception(frames=[np.full((*shape, 3), 210, np.uint8)], corners=None, masks={}),
     }
     with loop._lock:
-        own = loop._build_examiner_crops_locked(target_fid="detected_car", questions=["red?"], frame_idx=0)
-        later = loop._build_examiner_crops_locked(target_fid="detected_car", questions=["red?"], frame_idx=1)
-        unseen = loop._build_examiner_crops_locked(target_fid="detected_car", questions=["red?"], frame_idx=9)
+        own = loop._build_examiner_crops_locked(target_fid="detected_car", frame_idx=0)
+        later = loop._build_examiner_crops_locked(target_fid="detected_car", frame_idx=1)
+        unseen = loop._build_examiner_crops_locked(target_fid="detected_car", frame_idx=9)
     assert len(own) == 1 and later == [] and unseen == []
     px = np.asarray(Image.open(io.BytesIO(own[0][1])).convert("L")).astype(int)
     assert np.median(px) < 120, "the view is drawn on stop 1's bright frame"
