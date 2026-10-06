@@ -763,9 +763,7 @@ def runtime_examiner_candidate_fids(records: list[dict]) -> list[str]:
             continue
         for key in ("satisfying_fid", "candidate_fid", "target_fid", "memory_key"):
             fid = str(rec.get(key) or "").strip()
-            if not fid or fid == "free_look" or fid.startswith("pose::"):
-                continue
-            if fid in seen:
+            if not fid or fid in seen:
                 continue
             seen.add(fid)
             out.append(fid)

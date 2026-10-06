@@ -141,13 +141,10 @@ def detections_in_view(
 
 def _evidence_fid(fid: object) -> str | None:
     """``fid`` as a graph object a verdict or check names, or ``None`` for
-    a pose key, a free look or nothing."""
+    nothing."""
     if not isinstance(fid, str):
         return None
-    clean = fid.strip()
-    if not clean or clean == "free_look" or clean.startswith("pose::"):
-        return None
-    return clean
+    return fid.strip() or None
 
 
 def _binding_fids(finalized: dict) -> set[str]:
