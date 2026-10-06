@@ -5,8 +5,8 @@ seed, and retains the first M whose plans are valid; independent sampling
 diversifies the hypotheses, and the race bounds the compile's wall clock.
 
 ``wait_all_under_deadline`` fans out N workers and waits for every
-one to finish or for the hard deadline to fire (Interpret, and Ground and
-Ask when M is not set). Stragglers past the deadline get their per-slot
+one to finish or for the hard deadline to fire (Interpret). Stragglers
+past the deadline get their per-slot
 ``cancel_event`` set so the call's cancel watch (``worlds.llm.http``)
 aborts their in-flight request.
 
@@ -279,9 +279,7 @@ def wait_first_m_under_deadline(
     batch is taken in finish order (lowest index on a tie) and a valid
     finisher past the quorum is culled like a pending slot.
 
-    ``keep_m`` is clamped to ``[1, len(items)]``. Caller is responsible
-    for routing to ``wait_all_under_deadline`` when the cull is off;
-    this primitive does not interpret ``None``.
+    ``keep_m`` is clamped to ``[1, len(items)]``.
 
     Returns ``(results_by_index, summary)`` where ``summary["reason"]``
     is in ``{"first_m", "deadline_reached", "all_done", "empty"}``.

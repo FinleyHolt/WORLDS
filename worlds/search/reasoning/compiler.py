@@ -501,12 +501,12 @@ class WorldsCompiler:
         )
         # The keep-first-M cull at the tour-plan commitment boundary, the
         # paper's M (short-m@k, arXiv 2505.17813: of k samples run in
-        # parallel, keep the first m to finish). When set, ``_race_ground_and_ask`` returns as soon as
-        # ``keep_m`` reasoners commit a non-broken tour plan; the remaining
-        # slots get their HTTP stream torn down. ``None`` keeps the baseline
-        # wait-all behaviour; a value that is not an integer raises.
+        # parallel, keep the first m to finish): ``_race_ground_and_ask``
+        # returns as soon as ``keep_m`` reasoners commit a non-broken tour
+        # plan, and the remaining slots get their HTTP stream torn down.
+        # Unset, M is L; a value that is not an integer raises.
         keep_m_raw = keep_m if keep_m is not None else env_keep_m
-        self.keep_m: int | None = None
+        self.keep_m: int = self.launch_l
         if keep_m_raw is not None:
             try:
                 self.keep_m = int(keep_m_raw)
@@ -519,10 +519,6 @@ class WorldsCompiler:
         self.workdir: Path | None = workdir
         self._last_ground_and_ask_race: dict | None = None
         self._last_interpret_race: dict | None = None
-        # Short-m@k summary, populated only when ``keep_m`` is set.
-        # Shape mirrors ``ground_and_ask_race`` plus a ``keep_m`` field;
-        # lands in the returned ``timing_detail`` under ``keep_m_race``.
-        self._last_keep_m_race: dict | None = None
 
     # ------------------------------------------------------------------
     # Public entrypoint
@@ -724,7 +720,6 @@ class WorldsCompiler:
         cache_enabled = os.environ.get("SEARCH_COMPILE_CACHE", "1") != "0"
         self._last_ground_and_ask_race = None
         self._last_interpret_race = None
-        self._last_keep_m_race = None
         env_seed_base = os.environ.get("SEARCH_SEED_BASE")
         if env_seed_base is not None:
             seed_base = int(env_seed_base) & 0xFFFFFFFF
@@ -1067,8 +1062,6 @@ class WorldsCompiler:
         }
         if self._last_ground_and_ask_race is not None:
             turn.timing_detail["ground_and_ask_race"] = dict(self._last_ground_and_ask_race)
-        if self._last_keep_m_race is not None:
-            turn.timing_detail["keep_m_race"] = dict(self._last_keep_m_race)
 
         # A Reasoner with no parse tree never entered the race; it gets a
         # stub.
@@ -1088,7 +1081,7 @@ class WorldsCompiler:
     def _culled_rids(self) -> set[int]:
         """The Reasoners the keep-first-M race cancelled, read off its
         summary."""
-        race = self._last_keep_m_race or self._last_ground_and_ask_race or {}
+        race = self._last_ground_and_ask_race or {}
         return {
             int(r)
             for r in (race.get("cancelled_reasoners") or race.get("cancelled_indices") or [])
@@ -1192,62 +1185,33 @@ class WorldsCompiler:
         run_one,
         on_cancel,
     ) -> list[dict]:
-        """Run the Ground and Ask workers under the hard deadline: the first
-        ``keep_m`` valid plans (:func:`_is_alive_finalized`) when M is set,
-        else every worker to completion.
+        """Run the Ground and Ask workers under the hard deadline, keeping
+        the first ``keep_m`` valid plans (:func:`_is_alive_finalized`).
 
         Worker shape: ``run_one(h) -> finalized_dict`` with ``reasoner_id``
         and ``dropped`` / ``valid`` fields. Workers still running when the
         race ends get their HTTP stream torn down via ``cancel_event``.
         Returns the records in ``parseable`` order.
         """
-        n_launch = len(parseable)
-        if n_launch == 0:
-            self._last_ground_and_ask_race = {
-                "label": "ground_and_ask",
-                "n_launch": 0,
-                "deadline_s": float(self.ground_and_ask_deadline_s),
-                "harvested_indices": [],
-                "cancelled_indices": [],
-                "reason": "empty",
-            }
-            return []
 
         def _on_worker_error(h: dict, exc: BaseException) -> dict:
             # The worker keeps every failure that is one Reasoner's; what
             # reaches here is the episode's, and it leaves the compile.
             raise exc
 
-        def _is_valid(result: dict) -> bool:
-            # A result is structurally valid for the race-harvest path iff
-            # it did not raise and was not dropped. The broken filter
-            # downstream owns the alive/broken partition.
-            return not result.get("dropped") and not result.get("error")
-
-        if self.keep_m is not None:
-            results_by_idx, race_summary = wait_first_m_under_deadline(
-                label="ground_and_ask",
-                items=list(parseable),
-                run_one=run_one,
-                on_cancel=lambda h, reason: on_cancel(h, reason),
-                on_worker_error=_on_worker_error,
-                is_valid=_is_alive_finalized,
-                deadline_s=self.ground_and_ask_deadline_s,
-                keep_m=int(self.keep_m),
-            )
-        else:
-            results_by_idx, race_summary = wait_all_under_deadline(
-                label="ground_and_ask",
-                items=list(parseable),
-                run_one=run_one,
-                on_cancel=lambda h, reason: on_cancel(h, reason),
-                on_worker_error=_on_worker_error,
-                is_valid=_is_valid,
-                deadline_s=self.ground_and_ask_deadline_s,
-            )
+        results_by_idx, race_summary = wait_first_m_under_deadline(
+            label="ground_and_ask",
+            items=list(parseable),
+            run_one=run_one,
+            on_cancel=lambda h, reason: on_cancel(h, reason),
+            on_worker_error=_on_worker_error,
+            is_valid=_is_alive_finalized,
+            deadline_s=self.ground_and_ask_deadline_s,
+            keep_m=int(self.keep_m),
+        )
         # Preserve original parseable order so downstream HID-indexed lookups
         # (timing arrays, the broken filter) don't shift.
-        ordered = [results_by_idx[i] for i in range(n_launch)]
+        ordered = [results_by_idx[i] for i in range(len(parseable))]
         # Race summary keyed by parseable index; rewrite under reasoner_id
         # so downstream consumers don't need to know about the indirection.
         race_summary["harvested_reasoners"] = [
@@ -1262,10 +1226,6 @@ class WorldsCompiler:
             int(parseable[i]["reasoner_id"]) for i in race_summary["finish_order"]
         ]
         self._last_ground_and_ask_race = race_summary
-        if self.keep_m is not None:
-            self._last_keep_m_race = dict(race_summary)
-        else:
-            self._last_keep_m_race = None
         return ordered
 
     # ------------------------------------------------------------------
