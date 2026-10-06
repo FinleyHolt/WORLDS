@@ -19,9 +19,10 @@ and are recorded via the caller's ``on_cancel`` callback.
 
 Each worker runs on its own daemon thread (``_start_on_daemon_thread``),
 so a cancelled straggler never keeps the orchestrator alive past its main
-flow and the interpreter's exit join never waits on one. A race that leaves
-on an exception (a caller's ``on_worker_error`` re-raising a worker's
-defect) sets every slot's cancel event first.
+flow and the interpreter's exit join never waits on one. A worker's
+exception leaves the race (each caller's worker keeps every failure that is
+one Reasoner's, so what escapes is the episode's), and every slot's cancel
+event is set first.
 """
 
 from __future__ import annotations
@@ -150,7 +151,6 @@ def wait_all_under_deadline(
     items: list,
     run_one: Callable[[Any, threading.Event], Any],
     on_cancel: Callable[[Any, str], Any],
-    on_worker_error: Callable[[Any, BaseException], Any],
     is_valid: Callable[[Any], bool],
     deadline_s: float,
 ) -> tuple[dict[int, Any], dict[str, Any]]:
@@ -162,9 +162,8 @@ def wait_all_under_deadline(
     ``worlds.llm.http`` shuts its socket down on set, aborting the
     request server-side and freeing the KV slot)
     and then records the slot via ``on_cancel(item, "deadline_reached")``.
-    Worker exceptions go through ``on_worker_error(item, exc)`` and do
-    not stop the orchestrator, unless it raises: the race then sets every
-    slot's cancel event and the exception leaves it.
+    A worker's exception sets every slot's cancel event and leaves the
+    race.
 
     Returns ``(results_by_index, summary)`` where ``summary["reason"]``
     is in ``{"all_done", "deadline_reached"}``. Empty ``items`` returns
@@ -211,11 +210,7 @@ def wait_all_under_deadline(
             batch = sorted((fut_to_idx.pop(fut), fut) for fut in done)
             batch.sort(key=lambda pair: finished_at[pair[0]])
             for idx, fut in batch:
-                item = items[idx]
-                try:
-                    result = fut.result()
-                except Exception as e:  # noqa: BLE001 - delegated to caller
-                    result = on_worker_error(item, e)
+                result = fut.result()
                 results_by_idx[idx] = result
                 finish_order.append(idx)
                 finisher_at = finished_at[idx]
@@ -257,7 +252,6 @@ def wait_first_m_under_deadline(
     items: list,
     run_one: Callable[[Any, threading.Event], Any],
     on_cancel: Callable[[Any, str], Any],
-    on_worker_error: Callable[[Any, BaseException], Any],
     is_valid: Callable[[Any], bool],
     deadline_s: float,
     keep_m: int,
@@ -332,18 +326,14 @@ def wait_first_m_under_deadline(
             )
             batch.sort(key=lambda pair: finished_at[pair[0]])
             for idx, fut in batch:
-                item = items[idx]
-                try:
-                    result = fut.result()
-                except Exception as e:  # noqa: BLE001 - delegated to caller
-                    result = on_worker_error(item, e)
+                result = fut.result()
                 finish_order.append(idx)
                 if not is_valid(result):
                     results_by_idx[idx] = result
                     continue
                 if len(durations) >= keep_m_clamped:
                     cancelled_idx.append(idx)
-                    results_by_idx[idx] = on_cancel(item, "first_m")
+                    results_by_idx[idx] = on_cancel(items[idx], "first_m")
                     continue
                 results_by_idx[idx] = result
                 finisher_at = finished_at[idx]

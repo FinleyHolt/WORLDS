@@ -30,7 +30,6 @@ def test_a_batch_past_the_quorum_keeps_only_the_first_m(monkeypatch, finish_in_o
     results, summary = race.wait_first_m_under_deadline(
         label="t", items=list(range(5)), run_one=run_one,
         on_cancel=lambda i, reason: {"idx": i, "valid": False, "culled": reason},
-        on_worker_error=lambda i, e: {"idx": i, "valid": False},
         is_valid=lambda r: r["valid"], deadline_s=30.0, keep_m=3,
     )
     kept = sorted(i for i, r in results.items() if r["valid"])
@@ -71,27 +70,8 @@ def test_workers_are_daemon_threads_outside_the_executor_registry(monkeypatch):
     results, summary = race.wait_first_m_under_deadline(
         label="t", items=list(range(3)), run_one=run_one,
         on_cancel=lambda i, reason: {"idx": i, "valid": False, "culled": reason},
-        on_worker_error=lambda i, e: {"idx": i, "valid": False},
         is_valid=lambda r: r["valid"], deadline_s=30.0, keep_m=2,
     )
     assert sorted(i for i, r in results.items() if r["valid"]) == [1, 2]
     assert summary["cancelled_indices"] == [0] and results[0]["culled"] == "first_m"
     assert seen and all(daemon and not registered for daemon, registered in seen.values())
-
-
-def test_a_worker_exception_reaches_the_callback():
-    def run_one(i, cancel_event):
-        if i == 1:
-            raise KeyError("boom")
-        return {"idx": i, "valid": True}
-
-    errors = []
-    results, summary = race.wait_all_under_deadline(
-        label="t", items=list(range(3)), run_one=run_one,
-        on_cancel=lambda i, reason: {"idx": i, "valid": False},
-        on_worker_error=lambda i, e: errors.append((i, type(e))) or {"idx": i, "valid": False},
-        is_valid=lambda r: r["valid"], deadline_s=30.0,
-    )
-    assert errors == [(1, KeyError)]
-    assert summary["reason"] == "all_done"
-    assert sorted(i for i, r in results.items() if r["valid"]) == [0, 2]

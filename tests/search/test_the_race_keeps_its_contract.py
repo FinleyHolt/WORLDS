@@ -32,13 +32,12 @@ DEADLINE_S = 0.5
 def _callbacks(seen_cancel: dict):
     return dict(
         on_cancel=lambda i, reason: seen_cancel.setdefault(i, {"idx": i, "valid": False, "culled": reason}),
-        on_worker_error=lambda i, e: {"idx": i, "valid": False, "error": type(e).__name__},
         is_valid=lambda r: bool(r and r.get("valid")),
     )
 
 
 def _worker(plan: dict, events: dict, finish_in=None):
-    """``plan[i]``: ("ok", sleep_s) | ("invalid", sleep_s) | ("block",) | ("raise",).
+    """``plan[i]``: ("ok", sleep_s) | ("invalid", sleep_s) | ("block",).
     With ``finish_in`` (the ``finish_in_order`` fixture's), the finishers end
     in its order before they sleep."""
 
@@ -48,8 +47,6 @@ def _worker(plan: dict, events: dict, finish_in=None):
         if kind == "block":
             cancel_event.wait(BLOCK_S)
             return {"idx": i, "valid": True, "late": True}
-        if kind == "raise":
-            raise KeyError(i)
         if finish_in is not None:
             finish_in(i)
         time.sleep(arg[0])
@@ -60,7 +57,7 @@ def _worker(plan: dict, events: dict, finish_in=None):
 
 @pytest.mark.parametrize("wait", ["all", "first_m"])
 def test_no_items_is_an_empty_race(wait):
-    kw = dict(label="t", items=[], run_one=None, on_cancel=None, on_worker_error=None,
+    kw = dict(label="t", items=[], run_one=None, on_cancel=None,
               is_valid=None, deadline_s=7.0)
     if wait == "all":
         results, summary = race.wait_all_under_deadline(**kw)
@@ -78,13 +75,13 @@ def test_wait_all_harvests_every_finisher_and_counts_only_the_valid():
     t0 = time.monotonic()
     results, summary = race.wait_all_under_deadline(
         label="t", items=[0, 1, 2, 3],
-        run_one=_worker({0: ("ok", 0.05), 1: ("invalid", 0.0), 2: ("raise",), 3: ("ok", 0.1)}, events),
+        run_one=_worker({0: ("ok", 0.05), 1: ("invalid", 0.0), 2: ("invalid", 0.0), 3: ("ok", 0.1)}, events),
         deadline_s=30.0, **_callbacks(cancelled),
     )
     wall_ms = (time.monotonic() - t0) * 1000.0
     assert summary["reason"] == "all_done" and summary["n_launch"] == 4
     assert summary["harvested_indices"] == [0, 1, 2, 3] and summary["cancelled_indices"] == []
-    assert results[2] == {"idx": 2, "valid": False, "error": "KeyError"} and cancelled == {}
+    assert results[2] == {"idx": 2, "valid": False} and cancelled == {}
     durations = summary["valid_durations_ms"]
     assert len(durations) == 2 and all(40.0 <= d <= wall_ms + 1.0 for d in durations)
     assert not any(e.is_set() for e in events.values())
@@ -214,9 +211,9 @@ def test_a_valid_duration_is_milliseconds_from_the_start_to_one_decimal(monkeypa
 
 
 @pytest.mark.parametrize("wait", ["all", "first_m"])
-def test_an_error_the_caller_raises_cancels_every_slot_first(wait):
-    """A worker's failure the caller does not absorb (a defect, not a
-    Reasoner's own) leaves the race at once, and every slot still running
+def test_a_worker_error_cancels_every_slot_first(wait):
+    """A worker's failure (the caller's worker keeps every Reasoner's own,
+    so one that escapes is a defect) leaves the race at once, and every slot still running
     has its cancel event set first: no straggler keeps calling the serve for
     an episode that has already ended."""
     events: dict = {}
@@ -230,11 +227,8 @@ def test_an_error_the_caller_raises_cancels_every_slot_first(wait):
         cancel_event.wait(BLOCK_S)
         return {"idx": i, "valid": True}
 
-    def reraise(_i, exc):
-        raise exc
-
     kw = dict(label="t", items=[0, 1, 2], run_one=run_one, on_cancel=lambda i, r: None,
-              on_worker_error=reraise, is_valid=lambda r: True, deadline_s=30.0)
+              is_valid=lambda r: True, deadline_s=30.0)
     t0 = time.monotonic()
     with pytest.raises(KeyError):
         if wait == "all":

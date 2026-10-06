@@ -807,17 +807,11 @@ class WorldsCompiler:
         def _on_cancel(idx: int, reason: str) -> tuple[int, None, dict]:
             return idx, None, _interpret_row(idx, _seed(idx), None, error=reason)
 
-        def _on_worker_error(idx: int, exc: BaseException) -> tuple[int, None, dict]:
-            # ``_run_one`` keeps every failure that is one Reasoner's; what
-            # reaches here is the episode's, and it leaves the compile.
-            raise exc
-
         race_results, race_summary = wait_all_under_deadline(
             label="interpret",
             items=list(range(n)),
             run_one=_run_one,
             on_cancel=_on_cancel,
-            on_worker_error=_on_worker_error,
             is_valid=lambda r: r[1] is not None,
             deadline_s=self.interpret_deadline_s,
         )
@@ -1030,17 +1024,11 @@ class WorldsCompiler:
         Returns the records in ``parseable`` order.
         """
 
-        def _on_worker_error(h: dict, exc: BaseException) -> dict:
-            # The worker keeps every failure that is one Reasoner's; what
-            # reaches here is the episode's, and it leaves the compile.
-            raise exc
-
         results_by_idx, race_summary = wait_first_m_under_deadline(
             label="ground_and_ask",
             items=list(parseable),
             run_one=run_one,
             on_cancel=lambda h, reason: on_cancel(h, reason),
-            on_worker_error=_on_worker_error,
             is_valid=_is_alive_finalized,
             deadline_s=self.ground_and_ask_deadline_s,
             keep_m=int(self.keep_m),
