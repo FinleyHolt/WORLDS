@@ -14,6 +14,7 @@ nothing answers with one row naming the query words no object carries.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from worlds.search.llm.tools.anchors import (
@@ -81,156 +82,161 @@ def search_features(
     disagrees with the cue word on a large share of episodes, so a filter
     on it removes the answer from the candidate set.
     """
-    has_filter = any(
-        v is not None
-        for v in [
-            query,
-            category,
-            orientation_min,
-            orientation_max,
-            min_orientation_confidence,
-            min_cell_count,
-            max_cell_count,
-            anchor_feature_id,
-            relation,
-            direction,
-            radius_m,
+    if all(
+        v is None
+        for v in (
+            query, category, orientation_min, orientation_max, min_orientation_confidence,
+            min_cell_count, max_cell_count, anchor_feature_id, relation, direction, radius_m,
             provenance_filter,
-        ]
-    )
-    if not has_filter:
+        )
+    ):
         return [{"error": "Provide at least one filter parameter."}]
 
     anchors = _normalize_anchor_ids(ctx, anchor_feature_id)
     text_query, q_colors = _split_color_words(query) if query else ("", frozenset())
+    shape = _ShapeFilter(
+        orientation_min, orientation_max, min_orientation_confidence, min_cell_count, max_cell_count
+    )
 
-    # Phase 1: candidate generation
+    candidates = _candidates(ctx, anchors, relation, radius_m, direction, category, provenance_filter)
+    # Category filter, open-vocab: the user's requested label may differ
+    # from the tile's actual class name (plural/singular/case/partial), so a
+    # row matches the resolved tuple, not the raw label. Colour words are
+    # out of the text filter: they order, never drop.
+    resolved_categories = _resolve_category_label(ctx, category) if category else None
+    results = [
+        cand
+        for cand in candidates
+        if (not category or cand.get("category") in resolved_categories)
+        and (not text_query or _carries_every_word(ctx, cand["id"], text_query))
+        and shape.admits(ctx, cand)
+    ]
+    if query:
+        _rank_by_relevance(ctx, results, query, q_colors)
+    results = results[:_MAX_RESULTS]
+
+    # A text query with no anchor that kept nothing is tried fuzzily, under
+    # the same orientation and size filters.
+    if not results and query and not anchors:
+        fuzzy = _fuzzy_search_features(ctx, query, category)
+        results = [cand for cand in fuzzy if shape.admits(ctx, cand)][:_MAX_RESULTS]
+
+    tagged = _tag_provenance(ctx, results, provenance_filter)
+    if not tagged and text_query:
+        return [_no_feature_carries(ctx, query, text_query)]
+    return tagged
+
+
+def _candidates(
+    ctx: ToolContext,
+    anchors: tuple[str, ...],
+    relation: str | None,
+    radius_m: float | None,
+    direction: str | None,
+    category: str | None,
+    provenance_filter: str | None,
+) -> list[dict[str, Any]]:
+    """The rows Find filters: those in the requested relation, radius or
+    direction from every anchor, or with no anchor every object (of the
+    class and provenance state asked for)."""
     if anchors and relation:
-        candidates = _spatial_candidates_multi(ctx, anchors, relation, direction)
+        return _spatial_candidates_multi(ctx, anchors, relation, direction)
     elif anchors and radius_m is not None:
-        candidates = _proximity_candidates_multi(ctx, anchors, radius_m)
+        return _proximity_candidates_multi(ctx, anchors, radius_m)
     elif anchors and direction:
-        candidates = _direction_candidates_multi(ctx, anchors, direction)
+        return _direction_candidates_multi(ctx, anchors, direction)
     elif anchors:
         # Anchor(s) without relation/radius/direction; default to within 200m
-        candidates = _proximity_candidates_multi(ctx, anchors, 200.0)
-    else:
-        candidates = _all_candidates(ctx, category, provenance_filter)
+        return _proximity_candidates_multi(ctx, anchors, 200.0)
+    return _all_candidates(ctx, category, provenance_filter)
 
-    # Phase 2: filter pipeline (AND composition)
-    resolved_categories: tuple[str, ...] | None = (
-        _resolve_category_label(ctx, category) if category else None
-    )
-    results: list[dict[str, Any]] = []
-    for cand in candidates:
+
+def _carries_every_word(ctx: ToolContext, fid: str, text_query: str) -> bool:
+    """Whether the index row of ``fid`` carries every word of ``text_query``;
+    a candidate with no index row carries none."""
+    feat_info = ctx._feature_index.get(fid)
+    if not feat_info:
+        return False
+    return _matches(text_query, _extract_searchable_text(feat_info["feature"]))
+
+
+@dataclass(frozen=True)
+class _ShapeFilter:
+    """Find's orientation and size filters, which the fuzzy fallback's rows
+    pass as well."""
+
+    orientation_min: float | None
+    orientation_max: float | None
+    min_orientation_confidence: float | None
+    min_cell_count: int | None
+    max_cell_count: int | None
+
+    def admits(self, ctx: ToolContext, cand: dict[str, Any]) -> bool:
         node = ctx.graph.nodes.get(cand["id"]) if ctx.graph else None
-
-        # Category filter, open-vocab: the user's requested label may
-        # differ from the tile's actual class name (plural/singular/case/
-        # partial). Match against the resolved tuple, not by raw equality.
-        if category:
-            if not resolved_categories:
-                continue
-            if cand.get("category") not in resolved_categories:
-                continue
-
-        # Text filter (colour words excluded: they order, never drop)
-        if text_query:
-            feat_info = ctx._feature_index.get(cand["id"])
-            if feat_info:
-                searchable = _extract_searchable_text(feat_info["feature"])
-                if not _matches(text_query, searchable):
-                    continue
-            else:
-                continue
-
-        # Orientation filter
         if not _orientation_matches(
             node.orientation if node else None,
             node.orientation_confidence if node else 0.0,
-            orientation_min,
-            orientation_max,
-            min_orientation_confidence,
+            self.orientation_min,
+            self.orientation_max,
+            self.min_orientation_confidence,
         ):
-            continue
-
-        # Size filter
+            return False
         cc = cand.get("cell_count") or (node.cell_count if node else 0)
-        if min_cell_count is not None and cc < min_cell_count:
-            continue
-        if max_cell_count is not None and cc > max_cell_count:
-            continue
+        if self.min_cell_count is not None and cc < self.min_cell_count:
+            return False
+        if self.max_cell_count is not None and cc > self.max_cell_count:
+            return False
+        return True
 
-        results.append(cand)
 
-    # Rank by field-weighted token coverage with IDF; see _score_candidate.
-    # The deterministic ranker surfaces the right feature at the top even
-    # when a smaller named match competes with a large unrelated feature
-    # sharing a common token. cell_count is a small tiebreaker only.
-    # Within a relevance bucket (rounded to 0.01), prebake features
-    # (``buildings_*``, ``roads_*``; ``source_tier`` ending in
-    # ``_prebake``) rank ABOVE runtime SAM detections. The
-    # bucketing is small enough that a genuine higher-relevance SAM hit
-    # still wins; this only resolves indistinguishable ties in favor
-    # of the geometric ground truth.
-    if query:
-        q_norm = " ".join(str(query).lower().split())
-        q_tokens = _tokenize(q_norm)
-        idf = _tile_idf(ctx)
+def _rank_by_relevance(
+    ctx: ToolContext, rows: list[dict[str, Any]], query: str, colors: frozenset[str]
+) -> None:
+    """Sort ``rows`` in place, best first.
 
-        def _rank(cand: dict) -> float:
-            fid = cand.get("id")
-            info = ctx._feature_index.get(fid) if fid else None
-            feat = info.get("feature") if isinstance(info, dict) else None
-            return _score_candidate(q_tokens, q_norm, cand, feat, idf)
+    Rows whose perceived colour carries a queried colour word come first
+    (``_color_rank``). Then field-weighted token coverage with IDF
+    (``_score_candidate``): the deterministic ranker surfaces the right
+    feature at the top even when a smaller named match competes with a large
+    unrelated feature sharing a common token; cell_count is a small
+    tiebreaker only. Within a relevance bucket (rounded to 0.01), prebake
+    features (``buildings_*``, ``roads_*``; ``source_tier`` ending in
+    ``_prebake``) rank ABOVE runtime SAM detections. The bucketing is small
+    enough that a genuine higher-relevance SAM hit still wins; this only
+    resolves indistinguishable ties in favor of the geometric ground truth.
+    """
+    q_norm = " ".join(str(query).lower().split())
+    q_tokens = _tokenize(q_norm)
+    idf = _tile_idf(ctx)
 
-        def _is_prebake(cand: dict) -> int:
-            tier = str(cand.get("source_tier") or "").lower()
-            return 1 if tier.endswith("_prebake") else 0
+    def feature(cand: dict) -> dict | None:
+        fid = cand.get("id")
+        info = ctx._feature_index.get(fid) if fid else None
+        return info.get("feature") if isinstance(info, dict) else None
 
-        def _color(cand: dict) -> float:
-            info = ctx._feature_index.get(cand.get("id"))
-            feat = info.get("feature") if isinstance(info, dict) else None
-            return _color_rank(q_colors, feat)
+    def is_prebake(cand: dict) -> int:
+        tier = str(cand.get("source_tier") or "").lower()
+        return 1 if tier.endswith("_prebake") else 0
 
-        def _sort_key(cand: dict) -> tuple[float, float, int, float]:
-            s = _rank(cand)
-            return (_color(cand), round(s, 2), _is_prebake(cand), s)
+    def sort_key(cand: dict) -> tuple[float, float, int, float]:
+        feat = feature(cand)
+        s = _score_candidate(q_tokens, q_norm, cand, feat, idf)
+        return (_color_rank(colors, feat), round(s, 2), is_prebake(cand), s)
 
-        results.sort(key=_sort_key, reverse=True)
+    rows.sort(key=sort_key, reverse=True)
 
-    results = results[:_MAX_RESULTS]
 
-    # Phase 3: fuzzy fallback for text queries with no spatial anchor
-    if not results and query and not anchors:
-        fuzzy = _fuzzy_search_features(ctx, query, category)
-        # Re-apply non-text filters on fuzzy results
-        for cand in fuzzy:
-            node = ctx.graph.nodes.get(cand["id"]) if ctx.graph else None
-            if not _orientation_matches(
-                node.orientation if node else None,
-                node.orientation_confidence if node else 0.0,
-                orientation_min,
-                orientation_max,
-                min_orientation_confidence,
-            ):
-                continue
-            cc = cand.get("cell_count") or (node.cell_count if node else 0)
-            if min_cell_count is not None and cc < min_cell_count:
-                continue
-            if max_cell_count is not None and cc > max_cell_count:
-                continue
-            results.append(cand)
-        results = results[:_MAX_RESULTS]
-
-    # Provenance post-pass (covers the spatial / proximity / direction
-    # paths that build candidates outside _all_candidates): tag every
-    # row, then apply the optional provenance filter.
+def _tag_provenance(
+    ctx: ToolContext, rows: list[dict[str, Any]], provenance_filter: str | None
+) -> list[dict[str, Any]]:
+    """Stamp every row's ``provenance_state`` and keep the rows in the state
+    ``provenance_filter`` asks for. Covers the spatial / proximity /
+    direction paths, which build candidates outside ``_all_candidates``."""
     graph = ctx.graph
     confirmed = ctx._prebake_confirmed
     want_state = (provenance_filter or "").strip().lower() or None
     tagged: list[dict[str, Any]] = []
-    for cand in results:
+    for cand in rows:
         if "error" in cand:
             tagged.append(cand)
             continue
@@ -243,25 +249,27 @@ def search_features(
             continue
         cand["provenance_state"] = state
         tagged.append(cand)
-    if not tagged and text_query:
-        texts = (
-            _extract_searchable_text(info["feature"])
-            for info in ctx._feature_index.values()
-            if isinstance(info, dict) and isinstance(info.get("feature"), dict)
-        )
-        unmatched = unmatched_query_tokens(text_query, texts)
-        return [
-            {
-                "note": "no feature carries every word of the query",
-                "query": query,
-                "tokens_matching_nothing": unmatched,
-                "hint": (
-                    "drop those words and search again, or filter by category= "
-                    "and anchor_feature_id= instead of by words"
-                ),
-            }
-        ]
     return tagged
+
+
+def _no_feature_carries(ctx: ToolContext, query: str, text_query: str) -> dict[str, Any]:
+    """The one row an empty text search answers with: the query words no
+    object's searchable text carries, which the caller drops and retries."""
+    texts = (
+        _extract_searchable_text(info["feature"])
+        for info in ctx._feature_index.values()
+        if isinstance(info, dict) and isinstance(info.get("feature"), dict)
+    )
+    unmatched = unmatched_query_tokens(text_query, texts)
+    return {
+        "note": "no feature carries every word of the query",
+        "query": query,
+        "tokens_matching_nothing": unmatched,
+        "hint": (
+            "drop those words and search again, or filter by category= "
+            "and anchor_feature_id= instead of by words"
+        ),
+    }
 
 
 def _all_candidates(
