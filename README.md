@@ -277,8 +277,9 @@ the sum of episode wall clocks under parallel serving):
 | GeoNav (adapted) | 27.7 | 33.6 | 42.3 | 13 | 266 |
 
 The full split recorded a median 1.63M prompt tokens and 114 requests per
-episode over all 5,311 scored episodes, and 1,936 worker hours.
-It was served by six B300 replicas of the model across two GB300 nodes.
+episode, and 1,936 worker hours; `run_report` takes each over every scored
+episode. It was served by six B300 replicas of the model across two GB300
+nodes.
 
 `--workers` is how many episodes fly at once, one process each. While an
 episode compiles it keeps one reasoning request in flight per launched
@@ -292,6 +293,19 @@ SAM replicas together. Size `--workers` so that many requests are served
 without queueing past the call timeouts
 ([`benchmarks/citynav/README.md`](benchmarks/citynav/README.md#timeouts));
 the commands above use 32.
+
+Behind one `SEARCH_REASONER_URL`, front several model replicas with a
+prefix-cache-aware router (for example sglang-router's `cache_aware`
+policy), so a Reasoner's turns keep reaching the replica that holds its
+prefix. Set `SEARCH_REASONER_TIMEOUT_S` before the first episode (a resume
+under another value is refused), and watch `llm_usage.timed_out` and
+`llm_usage.transport_retries` in the first hundred or so rows before raising
+`--workers`. Budget about 1 to 1.5 GB of host memory per worker, plus
+headroom: a worker the kernel kills for memory takes its pool's in-flight
+episodes with it (they land infra and fly again). Each worker runs its
+BLAS, OpenCV and tokenizer thread pools on one thread. The raster directory
+(`SEARCH_CITYNAV_RGBD_DIR`) must be writable: the first worker to need a
+block builds its filled ortho there once, and every worker maps it.
 
 Fly one episode end to end before a campaign:
 
@@ -316,8 +330,9 @@ tighter than two such numbers side by side: `ab_report` pairs two arms
 episode by episode and prints the delta with a seeded percentile-bootstrap
 95% CI and McNemar's exact p. For the Examiner contrast (149 episodes
 succeed only with it, 90 only without), `ab_report output/full
-output/no_examiner` prints B − A = −5.9 points, 95% CI −8.9 to −2.9, where
-differencing two unpaired runs of 1,000 would give ±4.4.
+output/no_examiner` prints `Δ (B - A)=-0.059  95%CI[-0.089,-0.029]` (−5.9
+points, CI −8.9 to −2.9), where differencing two unpaired runs of 1,000
+would give ±4.4.
 
 ## Citation
 
