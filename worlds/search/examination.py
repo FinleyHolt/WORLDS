@@ -54,7 +54,7 @@ def examine_stop(
 
     ``observations`` is the list of ``Observation`` dicts (in tour.json
     shape) the executor wants answered at this pose. Each observation =
-    ``(target_fid | target_pose, questions[], priority, ...)``. The examiner
+    ``(target_fid, questions[], priority, ...)``. The examiner
     answers each observation separately so memory can track per-target
     predicate state, and a multi-target waypoint (e.g. a pose covering
     buildings A + B) produces one verdict per target.
@@ -203,23 +203,6 @@ def _leaf_index(reasoner_questions: dict | None) -> dict[str, dict]:
     return leaf_index
 
 
-def _memory_key(target_fid: Any, target_pose: Any) -> str:
-    """Key for the examiner memory: the target_fid when set, otherwise a
-    deterministic pose-derived key (so multiple arrivals at the same area
-    aggregate the same way)."""
-    if target_fid:
-        return str(target_fid)
-    if isinstance(target_pose, (list, tuple)) and len(target_pose) == 2:
-        try:
-            return (
-                f"pose::{int(round(float(target_pose[0])))}::"
-                f"{int(round(float(target_pose[1])))}"
-            )
-        except (TypeError, ValueError):
-            return "free_look"
-    return "free_look"
-
-
 def _examiner_job(
     state: Any,
     lock: Any,
@@ -244,7 +227,6 @@ def _examiner_job(
     if not isinstance(obs, dict):
         return None
     target_fid = obs.get("target_fid")
-    target_pose = obs.get("target_pose")
     question_ids = [
         qid
         for qid in (obs.get("question_ids") or [])
@@ -271,7 +253,7 @@ def _examiner_job(
         question_ids = [q for q in obs.get("question_ids") or [] if isinstance(q, str)]
     if not questions:
         return None
-    key = _memory_key(target_fid, target_pose)
+    key = str(target_fid)
 
     # Anchor context from the graph: the object's class, its name
     # when it has one, and where it stands in the world frame.
@@ -313,7 +295,6 @@ def _examiner_job(
     return {
         "obs_idx": int(obs_idx),
         "target_fid": target_fid,
-        "target_pose": target_pose,
         "question_ids": list(question_ids),
         "resolved_leaves": [dict(leaf) for leaf in resolved_leaves],
         "questions": list(questions),
@@ -376,7 +357,6 @@ def _run_examiner_job(
         "step_idx": int(step_idx),
         "candidate_fid": job["key"],
         "target_fid": job["target_fid"],
-        "target_pose": job["target_pose"],
         "questions": list(questions),
         "question_ids": list(job["question_ids"]),
         "resolved_leaves": list(job["resolved_leaves"]),

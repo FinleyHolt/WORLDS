@@ -50,7 +50,7 @@ def test_each_object_is_asked_once_per_stop_and_the_runner_reads_it_back(tmp_pat
         ReasonerPlan(rid=1, observations=[
             Observation(target_fid="buildings_0", question_ids=["r1::q2"], priority=0.3),
             Observation(target_fid="buildings_1", question_ids=["r1::q3"], priority=0.5),
-            Observation(target_fid=None, target_pose=(321.0, 321.0), question_ids=["r1::q4"], priority=0.7),
+            Observation(target_fid=None, question_ids=["r1::q4"], priority=0.7),
         ], questions=[_leaf("r1::q2", "buildings_0"), _leaf("r1::q3", "buildings_1"),
                       _leaf("r1::q4", "buildings_1")]),
     ]
@@ -72,5 +72,5 @@ def test_each_object_is_asked_once_per_stop_and_the_runner_reads_it_back(tmp_pat
     assert [vp.xy for vp in flown.viewpoints] == [(s.pose[0], s.pose[1]) for s in stops]
     assert [vp.altitude_m for vp in flown.viewpoints] == [60.0, 60.0]
     assert list(flown.viewpoints[0].observations) == [{
-        "target_fid": "buildings_0", "target_pose": None, "question_ids": ["r0::q1", "r0::q0", "r1::q2"],
+        "target_fid": "buildings_0", "question_ids": ["r0::q1", "r0::q0", "r1::q2"],
         "priority": 0.9, "intel_target": "the red one"}]

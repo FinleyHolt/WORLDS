@@ -90,37 +90,20 @@ class Observation:
     """One (target, leaf-question-ids) pair the reasoner wants to resolve at a pose.
 
     Every waypoint carries a list of observations. Each observation
-    names what the examiner should *look at* (a graph feature, a
-    runtime detection, or a target pose for free-form discovery) and
-    the ids of the leaf questions the examiner should grade about it.
-    A single pose can carry multiple observations when its FOV covers
-    multiple targets.
-
-    The mode (exploit / cover / discover) is a label derived from the
-    observation shape:
-
-      - one observation, ``target_fid`` resolves to a high-priority
-        candidate -> exploit
-      - several observations spanning an anchor's neighbours -> cover
-      - observations with ``target_fid`` and ``target_pose`` both
-        ``None`` -> discover
+    names what the examiner should *look at* (a graph feature or a
+    runtime detection) and the ids of the leaf questions the examiner
+    should grade about it. A single pose can carry multiple
+    observations when its view covers multiple targets.
 
     ``question_ids`` references leaf Question nodes that live on the
     contributing reasoner's Question forest. The runtime resolves
     the leaf payload at examiner time.
     """
 
-    # The thing to observe. Exactly one of ``target_fid`` /
-    # ``target_pose`` is typically set:
-    #   - ``target_fid``: feature_id from the runtime graph
-    #     (roads_<N>, buildings_<N>, detected_<N>, ...).
-    #   - ``target_pose``: world (x, y) when the observation is an
-    #     area / region without a discrete graph feature (discovery
-    #     mode, lawnmower coverage of an open space).
-    # When both are ``None``, the observation is "look around at this
-    # pose and answer the listed leaves about whatever is visible".
+    # The thing to observe: a feature_id from the runtime graph
+    # (roads_<N>, buildings_<N>, detected_<N>, ...). ``None`` places each
+    # leaf's view over its ``referent_fid``.
     target_fid: str | None = None
-    target_pose: tuple[float, float] | None = None
     # Ids of leaf Question nodes the examiner should grade at this
     # observation. Resolved against the contributing reasoner's
     # Question forest at runtime.
@@ -432,7 +415,6 @@ def _leaves_to_synthetic_observations(
         out.append(
             Observation(
                 target_fid=str(b["target_fid"]),
-                target_pose=None,
                 question_ids=list(b["question_ids"]),
                 priority=float(b["max_priority"]),
                 intel_target=str(b["intel_target"]),
@@ -793,11 +775,6 @@ def synthesize_tour(
 def _observation_to_dict(obs: Observation) -> dict:
     return {
         "target_fid": obs.target_fid,
-        "target_pose": (
-            [float(obs.target_pose[0]), float(obs.target_pose[1])]
-            if obs.target_pose is not None
-            else None
-        ),
         "question_ids": [str(qid) for qid in obs.question_ids if isinstance(qid, str)],
         "priority": float(obs.priority),
         "intel_target": obs.intel_target,

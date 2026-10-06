@@ -1008,40 +1008,18 @@ _OBSERVATION_SCHEMA: dict = {
     "additionalProperties": False,
     "required": [
         "target_fid",
-        "target_pose",
         "question_ids",
         "priority",
         "intel_target",
     ],
-    # The "exactly one of target_fid / target_pose is non-null"
-    # invariant is enforced by the rubric prose + a Python
-    # post-validation step on the structured-output payload, not by
-    # JSON schema. A strict-json-schema decoder that short-circuits on
-    # ``anyOf`` silently drops the outer ``required`` fields,
-    # which causes the reasoner to emit truncated observations.
     "properties": {
         "target_fid": {
-            "type": ["string", "null"],
+            "type": "string",
+            "minLength": 1,
             "description": (
                 "Feature_id of the thing this observation is looking at "
-                "(roads_*, buildings_*, pois_*, detected_*). Null "
-                "when ``target_pose`` carries an area target. Exactly "
-                "one of ``target_fid`` and ``target_pose`` must be "
-                "non-null."
+                "(roads_*, buildings_*, pois_*, detected_*)."
             ),
-        },
-        "target_pose": {
-            "type": ["array", "null"],
-            "description": (
-                "World (x, y) the observation is looking at when no "
-                "graph feature exists (e.g. a region you want to sweep "
-                "for evidence). Null when ``target_fid`` carries a "
-                "concrete feature. Exactly one of ``target_fid`` and "
-                "``target_pose`` must be non-null."
-            ),
-            "items": {"type": "number"},
-            "minItems": 2,
-            "maxItems": 2,
         },
         "question_ids": {
             "type": "array",
@@ -1116,11 +1094,9 @@ SUBMIT_TOUR_PLAN_SCHEMA: dict = {
             "description": (
                 "Flat list of observations the examiner should "
                 "answer. Each observation names ONE target "
-                "(``target_fid`` for a graph feature, "
-                "``target_pose`` for an area without a graph "
-                "feature) and the ids of the leaf questions to "
-                "grade about it. The planner places a nadir view "
-                "over each observation's target and covers them "
+                "(its ``target_fid``) and the ids of the leaf "
+                "questions to grade about it. The planner places a "
+                "nadir view over each observation's target and covers them "
                 "with the fewest stops, so one stop can serve "
                 "several observations."
             ),
@@ -1431,9 +1407,9 @@ names the relationship between the children:
 Every stop sees its objects from directly above: one nadir, north-up
 frame at the flight altitude (the sensor rig in the system message says
 what that view shows and what it cannot). The planner places that view
-over the object each observation names (its ``target_fid``, else each
-leaf's ``referent_fid``) and covers all your leaves with the fewest
-stops; you do not pick poses. Ask what a top-down view can answer.
+over the object each observation names (its ``target_fid``) and covers
+all your leaves with the fewest stops; you do not pick poses. Ask what
+a top-down view can answer.
 
 OBSERVATIONS (the ``observations`` array, after the questions):
 
@@ -1441,10 +1417,9 @@ An observation groups leaf questions under a target; the planner
 places a view over that target.
 
 Write each observation as one JSON object of this exact shape (every
-field present, ``null`` where it has no value):
+field present):
 
-  {"target_fid": "<feature_id>" or null,
-   "target_pose": [<x_m>, <y_m>] or null,
+  {"target_fid": "<feature_id>",
    "intel_target": "<short label>",
    "priority": <number in [0, 1]>,
    "question_ids": ["<leaf_id>", "<leaf_id>", ...]}
@@ -1469,10 +1444,7 @@ Observation field semantics:
 
   - ``target_fid`` is the feature_id of the thing to look at: a
     resolved road / building / poi, or a runtime
-    ``detected_<N>``. Set it null and supply ``target_pose`` as
-    ``[x_m, y_m]`` when the thing is an area with no graph
-    feature. Exactly one of ``target_fid`` and ``target_pose``
-    must be set.
+    ``detected_<N>``.
   - ``referent_fid`` on a leaf is what the examiner grounds against
     (the target's own fid for facts about it, or the anchor's fid
     for facts about the anchor in a relation). The runtime graph
@@ -1502,10 +1474,6 @@ Observation field semantics:
   - You may emit 1-40 observations. The stop count can be smaller
     than the observation count, since one view covers every object
     inside it.
-
-Coordinate-frame note. The ``centroid`` returned by
-``get_feature_context`` is a grid cell (row, col); copy ``world_xy``
-into ``target_pose``.
 """
 
 
@@ -1788,7 +1756,6 @@ def _render_observation_verdict_block(
     obs = obs_with_verdict.get("observation") or {}
     verdict = obs_with_verdict.get("verdict") or {}
     target_fid = obs.get("target_fid")
-    target_pose = obs.get("target_pose")
     intel = obs.get("intel_target") or ""
     priority = obs.get("priority")
     question_ids = obs.get("question_ids") or []
@@ -1801,12 +1768,11 @@ def _render_observation_verdict_block(
     reasoning = (verdict.get("reasoning") or "").strip()
 
     lines: list[str] = []
-    target_repr = target_fid if target_fid else _format_xy(target_pose)
     judges = "judge_asked" in obs
     if judges:
-        lines.append(f"  target={target_repr} (the Judge asked for this look)")
+        lines.append(f"  target={target_fid} (the Judge asked for this look)")
     else:
-        lines.append(f"  target={target_repr} intel={intel!r} priority={priority}")
+        lines.append(f"  target={target_fid} intel={intel!r} priority={priority}")
     if resolved_leaves:
         lines.append("  leaves:")
         for leaf in resolved_leaves:

@@ -402,17 +402,6 @@ def _target_fid(entry: dict) -> str | None:
     return None
 
 
-def _target_pose(entry: dict) -> list[float] | None:
-    """The observation's ``[x, y]`` pose when both parse as numbers."""
-    raw = entry.get("target_pose")
-    if isinstance(raw, (list, tuple)) and len(raw) == 2:
-        try:
-            return [float(raw[0]), float(raw[1])]
-        except (TypeError, ValueError):
-            return None
-    return None
-
-
 def _question_ids(
     entry: dict, *, id_remap: dict[str, str], valid_leaf_ids: set[str]
 ) -> list[str]:
@@ -461,12 +450,12 @@ def clean_observations(
     """Post-validate the reasoner's ``observations`` array.
 
     An observation names its object (``target_fid``, which must be
-    grounded) or a pose, and the leaves it would answer: its
-    ``question_ids`` are rewritten through ``id_remap`` (reasoner-local
-    ids -> reasoner-prefixed ids) and kept when they name a leaf the
-    forest kept. An observation with no object and no pose, an ungrounded
-    object, or no surviving question drops. Returns
-    ``(clean_observations, drop_records)``.
+    grounded) and the leaves it would answer: its ``question_ids`` are
+    rewritten through ``id_remap`` (reasoner-local ids ->
+    reasoner-prefixed ids) and kept when they name a leaf the forest
+    kept. An observation with no object, an ungrounded object, or no
+    surviving question drops. Returns ``(clean_observations,
+    drop_records)``.
     """
     clean: list[dict] = []
     drops: list[dict] = []
@@ -478,17 +467,10 @@ def clean_observations(
             drops.append({"index": idx, "reason": "non_dict_entry", "entry": entry})
             continue
         target_fid = _target_fid(entry)
-        target_pose = _target_pose(entry)
-        if target_fid is None and target_pose is None:
-            drops.append(
-                {
-                    "index": idx,
-                    "reason": "both_target_fid_and_target_pose_null",
-                    "entry": entry,
-                }
-            )
+        if target_fid is None:
+            drops.append({"index": idx, "reason": "no_target_fid", "entry": entry})
             continue
-        if target_fid is not None and target_fid not in grounded_fids:
+        if target_fid not in grounded_fids:
             drops.append(
                 {
                     "index": idx,
@@ -505,7 +487,6 @@ def clean_observations(
         clean.append(
             {
                 "target_fid": target_fid,
-                "target_pose": target_pose,
                 "question_ids": question_ids,
                 "priority": _priority(entry),
                 "intel_target": str(entry.get("intel_target") or "").strip(),

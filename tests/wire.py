@@ -391,7 +391,7 @@ class ScriptedServe(_Server):
                 "expected_sam_classes": self.concepts[:1], "composition_rule": "none",
                 "children_weights": {},
             }],
-            "observations": [{"target_fid": fid, "target_pose": None, "question_ids": ["q1"],
+            "observations": [{"target_fid": fid, "question_ids": ["q1"],
                               "priority": 0.9, "intel_target": self.target_query}],
         }
         return {"role": "assistant", "content": json.dumps(plan), "reasoning_content": "plan"}

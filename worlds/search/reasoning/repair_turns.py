@@ -306,9 +306,8 @@ def ask_grounding_findings(
         string but not in the grounded set.
       - ``leaf_missing_referent_fid``: leaf carried no
         ``referent_fid`` at all.
-      - ``observation_target_unset``: observation submitted with both
-        ``target_fid`` and ``target_pose`` null (the synthesizer
-        cannot place such a stop).
+      - ``observation_target_unset``: observation submitted with no
+        ``target_fid`` (the synthesizer cannot place such a stop).
     """
     findings: list[RepairFinding] = []
     grounded_list = sorted(grounded_fids)
@@ -356,15 +355,13 @@ def ask_grounding_findings(
                         context={"grounded": grounded_list},
                     )
                 )
-        elif reason == "both_target_fid_and_target_pose_null":
+        elif reason == "no_target_fid":
             findings.append(
                 RepairFinding(
                     kind="observation_target_unset",
                     offender_id="",
                     offender_value="",
-                    explanation=(
-                        "observation has neither ``target_fid`` nor ``target_pose`` set"
-                    ),
+                    explanation="observation has no ``target_fid``",
                     context={"grounded": grounded_list},
                 )
             )

@@ -68,21 +68,13 @@ def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
                     continue
                 seen.add(qid)
                 question_ids.append(qid)
-            tp = o.get("target_pose")
-            target_pose: tuple[float, float] | None = None
-            if isinstance(tp, (list, tuple)) and len(tp) == 2:
-                try:
-                    target_pose = (float(tp[0]), float(tp[1]))
-                except (TypeError, ValueError):
-                    target_pose = None
             target_fid = _coerce_optional_fid(o.get("target_fid"))
-            if target_fid is None and target_pose is None:
+            if target_fid is None:
                 # Schema-required invariant; defensive on input drift.
                 continue
             observations.append(
                 Observation(
                     target_fid=target_fid,
-                    target_pose=target_pose,
                     question_ids=question_ids,
                     priority=max(0.0, min(1.0, obs_priority)),
                     intel_target=str(o.get("intel_target") or "").strip(),

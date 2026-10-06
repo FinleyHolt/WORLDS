@@ -75,7 +75,6 @@ def _answers(verdict: dict, obs: dict) -> bool:
         bool(asked)
         and isinstance(verdict, dict)
         and verdict.get("target_fid") == obs.get("target_fid")
-        and verdict.get("target_pose") == obs.get("target_pose")
         and set(verdict.get("question_ids") or []) <= asked
     )
 

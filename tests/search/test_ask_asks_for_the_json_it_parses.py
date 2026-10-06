@@ -29,7 +29,7 @@ def test_the_ask_packet_asks_for_json_not_bullets():
     for stale in ("bullet", "parent_id=<", "target_pose=<", "(x,y)", "kind=leaf",
                   "question <id>:", "observation <i>:", "nine labels"):
         assert stale not in ask, stale
-    assert '"parent_id": ""' in ask and '"target_pose": [<x_m>, <y_m>] or null' in ask
+    assert '"parent_id": ""' in ask and '{"target_fid": "<feature_id>", "intel_target"' in ask
 
 
 def test_every_root_is_an_empty_string_and_every_flag_is_required():
@@ -47,7 +47,17 @@ def test_every_root_is_an_empty_string_and_every_flag_is_required():
 def test_the_coordinate_note_names_only_what_the_tools_return():
     ask = _ask()
     assert "pixel" not in ask and "tile_origin_xy" not in ask
-    assert "is a grid cell (row, col); copy ``world_xy`` into ``target_pose``" in ask
+
+
+def test_an_observation_names_its_object_by_feature_id_and_no_pose():
+    """The planner places each view over the observation's object; a pose
+    nothing reads is neither asked for nor offered."""
+    observation = packets.SUBMIT_TOUR_PLAN_SCHEMA["properties"]["observations"]["items"]
+    assert observation["properties"]["target_fid"] == {
+        "type": "string", "minLength": 1,
+        "description": observation["properties"]["target_fid"]["description"]}
+    served = _ask() + json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA)
+    assert "target_pose" not in served
 
 
 def test_the_node_shapes_the_packet_shows_are_the_schemas_fields():
