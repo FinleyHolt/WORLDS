@@ -99,8 +99,9 @@ def test_related_by_id_or_by_name_within_the_radius(ctx):
 
 def test_the_neighbours_across_each_short_side(ctx):
     sides = _inspect(ctx, include_short_side_neighbors=True)["short_side_neighbors"]
-    assert _ids(sides["south"]) == ["roads_0", FAR_OAK]
-    assert _ids(sides["north"]) == ["parking_0", NEAR_OAK]
+    # Each neighbour once: the lot both touches the warehouse and stands near it.
+    assert [r["neighbor"] for r in sides["south"]] == ["roads_0", FAR_OAK]
+    assert [r["neighbor"] for r in sides["north"]] == ["parking_0", NEAR_OAK]
     assert SHED not in _ids(sides["south"] + sides["north"])  # off an end, not across
 
 

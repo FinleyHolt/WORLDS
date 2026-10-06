@@ -551,7 +551,8 @@ def _short_side_neighbours(
 
     Pulls from the canonical buckets first, then proximity hits within
     ``_GFC_SHORT_SIDE_RADIUS_M`` from the graph's lazy KD-tree (relation=null
-    edges are not stored). Proximity neighbours reach here only when the
+    edges are not stored); a neighbour in both is listed once, as its
+    relation lists it. Proximity neighbours reach here only when the
     caller opted in to short-side neighbours; they are NOT exposed by
     default.
     """
@@ -559,14 +560,15 @@ def _short_side_neighbours(
         short_a_dir: [],
         short_b_dir: [],
     }
-    candidate_pool: list[dict[str, Any]] = []
+    candidate_pool: dict[str, dict[str, Any]] = {}
     for items in relations.values():
-        candidate_pool.extend(items)
+        for rel in items:
+            candidate_pool.setdefault(rel["neighbor"], rel)
     for hit in graph.proximity(feature_id, max_m=_GFC_SHORT_SIDE_RADIUS_M):
         if not hit.get("direction"):
             continue
-        candidate_pool.append(_as_neighbour(hit))
-    for rel in candidate_pool:
+        candidate_pool.setdefault(hit["neighbor_id"], _as_neighbour(hit))
+    for rel in candidate_pool.values():
         rd = rel.get("direction")
         if not rd:
             continue
