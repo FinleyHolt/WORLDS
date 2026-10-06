@@ -45,7 +45,12 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
   `tool_choice: "auto"`; structured steps send a `response_format` JSON
   schema with `strict: true`.
 - **Replies.** Read from `message.content`, `message.tool_calls`,
-  `message.reasoning` (or `reasoning_content`) and `usage`.
+  `message.reasoning` (or `reasoning_content`) and `usage`. A reply to a
+  strict `json_schema` request must carry its reasoning: discovery sends one
+  at the run's effort and refuses a serve whose `reasoning_content` comes back
+  empty (its grammar applies from the first token, so the structured calls
+  would not reason). `usage.reasoning_tokens` cannot show this; SGLang counts
+  every token up to the first end-of-message.
 - **Discovery.** `GET /v1/models` must list exactly one model with its
   context window (`max_model_len`). An endpoint that lists several, or
   reports no window, is pinned with

@@ -198,7 +198,8 @@ def _last_user_text(messages: list[dict]) -> str:
 def classify(body: dict) -> str:
     """The pipeline role a chat request plays, read off the request alone.
 
-    ``interpret`` (Interpret, the plan schema), ``ground`` (Ground, the graph
+    ``probe`` (discovery's reasoning probe), ``interpret`` (Interpret, the
+    plan schema), ``ground`` (Ground, the graph
     tools and ``done_querying``), ``ask`` (Ask, the tour plan schema), ``examine``
     (the Examiner's tool turn, ``done_grading``), ``verdict`` (the Examiner's
     structured verdict), ``stop_round`` (a Reasoner's round at a stop,
@@ -208,6 +209,8 @@ def classify(body: dict) -> str:
     """
     name = _schema_name(body)
     tools = _tool_names(body)
+    if name == "reasoning_probe":
+        return "probe"
     if name == "stage1_plan":
         return "interpret"
     if name == "stage2_tour_plan":
@@ -257,10 +260,10 @@ class ScriptedServe(_Server):
     ``script`` maps a role (``classify``) to a callable ``(body) -> message``
     returning the assistant message dict, or an int HTTP status to answer
     with instead. Every request lands in ``requests`` as ``(role, body)``.
-    The default script grounds ``target_query`` with ``search_features``
-    then ``get_feature_context``, asks one question about the object it
-    found, has the Examiner pass it, every Reasoner record it as leader, and
-    the Judge commit it.
+    The default script reasons before it answers discovery's probe, grounds
+    ``target_query`` with ``search_features`` then ``get_feature_context``,
+    asks one question about the object it found, has the Examiner pass it,
+    every Reasoner record it as leader, and the Judge commit it.
     """
 
     def __init__(self, *, target_query: str = "", question: str = "", concepts: list[str] = ()) -> None:
@@ -270,6 +273,7 @@ class ScriptedServe(_Server):
         self.requests: list[tuple[str, dict]] = []
         self.lock = threading.Lock()
         self.script: dict = {
+            "probe": lambda body: answer({"answer": 30}),
             "interpret": self.interpret,
             "ground": self.ground,
             "ask": self.ask,

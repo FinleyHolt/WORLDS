@@ -1,10 +1,11 @@
 """Centralised sampling kwargs for reasoner thinking calls.
 
 Every LLM call in the compiler runs in thinking mode: the model reasons
-before it commits a structured answer, and the serve's reasoning parser
-routes that span into ``message.reasoning_content``. Reasoner turns are
-native tool calls (``tools`` + ``tool_choice="auto"``, per-tool
-``strict: true``); the thinking span stays unconstrained either way.
+before it commits an answer, and the serve's reasoning parser routes that
+span into ``message.reasoning_content``. Reasoner turns are native tool
+calls (``tools`` + ``tool_choice="auto"``); structured steps send a strict
+``json_schema``, which a serve must apply only after the reasoning
+(``endpoint_spec.probe_reasoning`` refuses one that does not).
 
 The envelope is Inkling's thinking-mode set (``worlds.llm.model_card``).
 """

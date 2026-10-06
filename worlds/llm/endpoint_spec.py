@@ -178,31 +178,37 @@ def _split_urls(raw: str | Sequence[str]) -> tuple[str, ...]:
     return tuple(u.strip().rstrip("/") for u in parts if u.strip())
 
 
-def _get_json(url: str, *, bearer: str | None = None) -> object:
-    """GET ``url`` and parse the JSON body; raise EndpointDiscoveryError on
-    transport failure, non-200, or a non-JSON body. ``bearer`` rides an
-    Authorization header — hosted OpenAI-compatible endpoints auth their
-    /v1/models route, mirroring the chat path's bearer."""
+def _get_json(
+    url: str,
+    *,
+    bearer: str | None = None,
+    post: dict | None = None,
+    timeout: float = _PROBE_TIMEOUT_S,
+) -> object:
+    """GET ``url`` (or POST the JSON ``post``) and parse the JSON body; raise
+    EndpointDiscoveryError on transport failure, an HTTP error, or a non-JSON
+    body. ``bearer`` rides an Authorization header — hosted
+    OpenAI-compatible endpoints auth their /v1 routes, mirroring the chat
+    path's bearer."""
+    method = "GET" if post is None else "POST"
     try:
-        req = urllib.request.Request(url)
+        req = urllib.request.Request(
+            url, data=None if post is None else json.dumps(post).encode("utf-8"))
+        if post is not None:
+            req.add_header("Content-Type", "application/json")
         if bearer:
             req.add_header("Authorization", f"Bearer {bearer}")
-        with urllib.request.urlopen(req, timeout=_PROBE_TIMEOUT_S) as resp:
-            status = resp.status
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read()
     except (urllib.error.URLError, OSError, ValueError, TimeoutError) as exc:
         raise EndpointDiscoveryError(
-            f"endpoint unreachable: GET {url} failed ({exc})"
+            f"endpoint unreachable: {method} {url} failed ({exc})"
         ) from exc
-    if not (200 <= status < 300):
-        raise EndpointDiscoveryError(
-            f"endpoint unhealthy: GET {url} returned HTTP {status}"
-        )
     try:
         return json.loads(body)
     except ValueError as exc:
         raise EndpointDiscoveryError(
-            f"endpoint returned non-JSON: GET {url} -> {body[:120]!r}"
+            f"endpoint returned non-JSON: {method} {url} -> {body[:120]!r}"
         ) from exc
 
 
@@ -468,14 +474,76 @@ def export_wire_env(spec: EndpointSpec) -> None:
     os.environ.setdefault("LLM_MODEL", spec.model_id)
 
 
+#: Discovery's one structured request: a question a model answers after a
+#: short thought, held to a strict schema as Interpret, Ask, the Examiner's
+#: verdict and the Judge hold theirs.
+_REASONING_PROBE = {
+    "messages": [{"role": "user", "content": (
+        "Three spiders and a beetle sit on a leaf. How many legs are on the "
+        "leaf? Reply with the JSON object the schema asks for.")}],
+    "response_format": {"type": "json_schema", "json_schema": {
+        "name": "reasoning_probe",
+        "strict": True,
+        "schema": {"type": "object", "properties": {"answer": {"type": "integer"}},
+                   "required": ["answer"], "additionalProperties": False},
+    }},
+}
+
+
+def probe_reasoning(base_url: str, model_id: str) -> None:
+    """Refuse a serve whose strict ``json_schema`` answer carries no reasoning.
+
+    Sends :data:`_REASONING_PROBE` once, as the run's structured calls are
+    sent: thinking on, at the run's reasoning effort, no ``max_tokens``. A
+    serve that lets the model reason before the schema's grammar applies
+    (SGLang 0.5.18 with ``--reasoning-parser inkling``) returns the thought
+    in ``message.reasoning_content``. A serve whose grammar applies from the
+    first token returns none, and would run Interpret, Ask, the Examiner's
+    verdict and the Judge without thinking. ``usage.reasoning_tokens`` cannot
+    tell the two apart: SGLang counts every token up to the first
+    end-of-message, whatever the block held.
+    """
+    from worlds.llm.http import reasoner_timeout_s
+    from worlds.llm.sampling import thinking_sampling_kwargs
+
+    sampling = thinking_sampling_kwargs(temperature=1.0)
+    url = f"{base_url}/chat/completions"
+    reply = _get_json(
+        url,
+        bearer=os.environ.get("LLM_API_KEY") or None,
+        post={"model": model_id, **_REASONING_PROBE, **sampling},
+        timeout=reasoner_timeout_s(),
+    )
+    choices = reply.get("choices") if isinstance(reply, dict) else None
+    message = (choices[0] or {}).get("message") if choices else None
+    message = message if isinstance(message, dict) else {}
+    reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
+    if not str(reasoning).strip():
+        raise EndpointDiscoveryError(
+            f"POST {url} (model {model_id!r}) answered a strict json_schema "
+            f"request at reasoning_effort={sampling['reasoning_effort']} with an "
+            f"empty message.reasoning_content: this serve applies the schema's "
+            f"grammar from the first token, so Interpret, Ask, the Examiner's "
+            f"verdict and the Judge would answer without reasoning. Serve with "
+            f"a reasoning parser that lets the model think first (SGLang 0.5.18: "
+            f"--reasoning-parser inkling)"
+        )
+
+
 def discover_and_install() -> EndpointSpec:
-    """Discover, install, and publish: what every process entry point calls.
+    """Discover, probe, install, and publish: what every process entry point
+    calls.
 
     One probe per process, at startup, before the first episode -- so an
-    unreachable serve or an unloadable tokenizer aborts the run with the
-    endpoint named, instead of surfacing minutes later from inside an episode.
+    unreachable serve, an unloadable tokenizer or a serve whose structured
+    answers carry no reasoning (:func:`probe_reasoning`, skipped offline)
+    aborts the run with the endpoint named, instead of surfacing minutes
+    later from inside an episode.
     """
-    installed = install_spec(discover_from_env())
+    found = discover_from_env()
+    if os.environ.get("SEARCH_ENDPOINT_OFFLINE", "").strip() != "1":
+        probe_reasoning(found.base_url, os.environ.get("LLM_MODEL") or found.model_id)
+    installed = install_spec(found)
     export_wire_env(installed)
     return installed
 

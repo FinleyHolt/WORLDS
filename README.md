@@ -160,7 +160,11 @@ Copy `.env.example` to `.env` and point it at both.
 **Reasoning: an OpenAI-style chat endpoint** (`SEARCH_REASONER_URL`, one
 URL, and `LLM_API_KEY`). The Reasoners, Examiner, and Judge post to
 `/v1/chat/completions` with fields beyond OpenAI's, and discovery reads the
-served model, its context window and its tokenizer at startup;
+served model, its context window and its tokenizer at startup. It also
+refuses a serve whose answer to one strict `json_schema` request at the run's
+reasoning effort carries no `reasoning_content`, since Interpret, Ask, the
+Examiner's verdict and the Judge would then answer without reasoning (SGLang
+0.5.18 with `--reasoning-parser inkling` passes).
 [`worlds/llm/README.md`](worlds/llm/README.md#what-the-endpoint-must-accept)
 states what the endpoint must accept, and when to pin the model with
 `SEARCH_ENDPOINT_SPEC_OVERRIDE` or name its tokenizer with

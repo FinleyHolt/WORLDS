@@ -237,7 +237,7 @@ def test_a_baseline_policy_flies_the_same_wire(wire):
     assert wire.run("--config", str(REPO_ROOT / "configs" / "baseline_visa.yaml")) == 0
     (row,) = _ledger(wire.out)
     roles = set(wire.serve.roles())
-    assert roles == {"baseline"}  # no engine role ran
+    assert roles == {"probe", "baseline"}  # discovery's probe, then no engine role
     assert wire.sam.requests
     # The verifier stopped on the one mark it was shown: the red mask the
     # segmenter found, which is the car beside the building, not the building.

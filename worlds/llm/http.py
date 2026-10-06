@@ -306,8 +306,9 @@ class _RawUsage:
         self.prompt_tokens = d.get("prompt_tokens", 0)
         self.completion_tokens = d.get("completion_tokens", 0)
         self.total_tokens = d.get("total_tokens", 0)
-        # The reasoning span's share of completion_tokens, where the serve
-        # reports it (sglang's inkling parser does); 0 elsewhere.
+        # The serve's own count, 0 where it reports none. SGLang counts every
+        # token up to the first end-of-message, so a count does not show the
+        # model reasoned; ``message.reasoning_content`` does.
         self.reasoning_tokens = d.get("reasoning_tokens", 0) or 0
 
 
