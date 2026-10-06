@@ -1,8 +1,9 @@
 """OpenAI-compatible chat-completions client.
 
-A thin HTTP client over the ``/chat/completions`` endpoint, preserving the
-``extra_body`` nesting OpenAI-compatible servers (the paper's SGLang) expect. The
-reasoner, Examiner, and Judge all reach the model through this one call.
+A thin HTTP client over the ``/chat/completions`` endpoint, posting the
+request body as its caller builds it (every field flat at the top level,
+``worlds.llm.sampling``). The reasoner, Examiner, and Judge all reach the
+model through this one call.
 
 The response is wrapped in light ``_Raw*`` objects so callers can use the
 familiar ``resp.choices[0].message.{content,reasoning,tool_calls}`` accessors
@@ -300,24 +301,11 @@ class _RawChoice:
         self.finish_reason = d.get("finish_reason", "")
 
 
-class _RawUsage:
-    __slots__ = ("completion_tokens", "reasoning_tokens")
-
-    def __init__(self, d: dict):
-        self.completion_tokens = d.get("completion_tokens", 0)
-        # The serve's own count, 0 where it reports none. SGLang counts every
-        # token up to the first end-of-message, so a count does not show the
-        # model reasoned; ``message.reasoning_content`` does.
-        self.reasoning_tokens = d.get("reasoning_tokens", 0) or 0
-
-
 class _RawResponse:
-    __slots__ = ("choices", "usage")
+    __slots__ = ("choices",)
 
     def __init__(self, d: dict):
         self.choices = [_RawChoice(c) for c in d.get("choices", [])]
-        self.usage = _RawUsage(d.get("usage", {}) or {})
-
 
 
 #: The per-call read timeout a reasoning call waits for its answer.
@@ -444,8 +432,8 @@ def chat_completions_raw(
     """POST a chat completion through :func:`post_chat_completion`, recorded
     and booked to the workdir the call starts in.
 
-    ``extra_body`` nesting is preserved as-is. The long timeout only kills a
-    truly hung call; the pipeline's stage deadlines are the real ceiling.
+    The body is posted as built. The long timeout only kills a truly hung
+    call; the pipeline's stage deadlines are the real ceiling.
 
     Under a workdir the call leaves its request record in the flight log
     before the POST and its response record after; a call that fails stays
