@@ -2173,7 +2173,6 @@ class RecordEvidenceReply:
     leader: CandidateBelief
     alternatives: tuple[CandidateBelief, ...]
     rationale: str
-    raw_payload: dict
     kind: str = field(default="record_evidence", init=False)
 
     @property
@@ -2287,7 +2286,7 @@ def advance_reasoner_one_round(
     empty_turns = 0
     MAX_ROUND_EMPTY = 2
 
-    for turn_idx in range(max_tool_turns):
+    for _ in range(max_tool_turns):
         try:
             result = reasoner.step_tools(tools, tool_choice="auto")
         except _RETRIABLE_LLM_ERRORS as exc:
@@ -2555,7 +2554,6 @@ def advance_reasoner_one_round(
                     leader=leader,
                     alternatives=tuple(alternatives),
                     rationale=rationale,
-                    raw_payload=args,
                 )
             # Graph-tool calls only this turn; continue the loop.
             empty_turns = 0

@@ -943,7 +943,6 @@ def upsert_tracked_detected(
     grid_mask: np.ndarray,
     cells: list[list[int]],
     confidence: float,
-    frame_idx: int,
     now: float | None = None,
     evidence_id: str | None = None,
     grid_shape: tuple[int, int] | None = None,
@@ -984,14 +983,13 @@ def upsert_tracked_detected(
     # mask update), so the cached centroid kd-tree is stale.
     graph.invalidate_proximity_index()
 
-    track_match_info: dict = {}
     updated_belief: MaskBelief | None = None
     fine_grid_shape = _fine_grid_shape(cache)
 
     if voxel_set is not None and voxel_set.shape[0] > 0 and voxel_z_range is not None:
         # 3D voxel coverage path: matcher resolves the track, and the
         # observed voxel set folds into the Bayesian mask_belief.
-        existing_fid, track_match_info = _find_track_3d(
+        existing_fid, _ = _find_track_3d(
             graph,
             track_id,
             voxel_set=voxel_set,
@@ -1343,8 +1341,7 @@ def upsert_tracked_detected_batch(
 
     ``replaces`` is a list of dicts, each with the kwargs that
     :func:`upsert_tracked_detected` consumes (``track_id``, ``base_node``,
-    ``grid_mask``, ``cells``, ``confidence``, ``frame_idx``, ``now``,
-    ``evidence_id``). First-sight tracks (no existing fid) fall through to
+    ``grid_mask``, ``cells``, ``confidence``, ``now``, ``evidence_id``). First-sight tracks (no existing fid) fall through to
     the single-path code; they need per-track edge emission anyway and
     the edge cost is K=1 regardless. Repeat-sight tracks share one
     batched ``sparse_edges_for_rows`` call over all replaced rows, which
@@ -1424,7 +1421,6 @@ def upsert_tracked_detected_batch(
                 grid_mask=r["grid_mask"],
                 cells=r["cells"],
                 confidence=r["confidence"],
-                frame_idx=r["frame_idx"],
                 now=r.get("now"),
                 evidence_id=r.get("evidence_id"),
                 grid_shape=grid_shape,
@@ -1465,7 +1461,6 @@ def upsert_tracked_detected_batch(
                 grid_mask=r["grid_mask"],
                 cells=r["cells"],
                 confidence=r["confidence"],
-                frame_idx=r["frame_idx"],
                 now=r.get("now"),
                 evidence_id=r.get("evidence_id"),
                 grid_shape=grid_shape,
