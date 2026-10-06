@@ -519,8 +519,8 @@ def split_into_instances(
       car, even if the mask is only a rough sliver: a candidate near the car
       beats none).
 
-    Never returns empty (the largest component is always kept). v1 does NOT
-    re-merge near components."""
+    Never returns empty (the largest component is always kept), and never
+    re-merges near components."""
     comps = _connected_components(region)
     if len(comps) <= 1:
         return comps
@@ -544,19 +544,15 @@ def split_into_instances(
     return kept
 
 
-# zlib effort for the PNG that carries a frame to SAM. PIL defaults to 6,
-# which costs 259 ms on a real 1008x1008 native tile against 79 ms at level 1,
-# for 0.4% more bytes (1811.8 -> 1819.1 KB, measured on the birmingham_block_1
-# upstream raster). A SAHI stop encodes 9 tiles, so the default was 2.40 s of
-# client CPU per stop against 0.71 s, inside a ~7.4 s stop whose SAM service
-# time is only ~1.3 s.
+# zlib effort for the PNG that carries a frame to SAM. Level 1 costs 79 ms on
+# a 1008x1008 native tile against 259 ms at PIL's default 6, for 0.4% more
+# bytes (birmingham_block_1's upstream raster), and a SAHI stop encodes 9
+# tiles.
 #
 # Level, not format. Every PNG level is LOSSLESS, so SAM sees identical pixels
-# and detections cannot move. JPEG would be ~20x faster still and was measured
-# on the same tiles: SAM is bit-deterministic (a PNG re-run matches 734/734 at
-# 0.00 px), and against that control JPEG q95 changed 12% of detections and
-# 7.4% of cars. Lossy encode on this wire needs a paired SR read, not a
-# latency argument.
+# and detections cannot move. JPEG is faster still but lossy: SAM is
+# bit-deterministic on a PNG (734/734 detections at 0.00 px on a re-run),
+# and JPEG q95 moves 12% of detections and 7.4% of cars on the same tiles.
 _PNG_WIRE_LEVEL = 1
 
 

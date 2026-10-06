@@ -62,7 +62,7 @@ from worlds.sws.graph.runtime_match import (
 # ---------------------------------------------------------------------------
 
 
-# The colour keys one M6 read produces; they move together.
+# The colour keys one colour read (``viz/color.py``) produces; they move together.
 _BEST_VIEW_COLOR_KEYS = ("color", "color_conf", "color_shade", "color_flag")
 
 
@@ -101,7 +101,7 @@ def upsert_prior_percept(
 ) -> bool:
     """Merge a PERCEIVED attribute set onto a prebake node from the pixels.
 
-    ``attrs`` is the M6 colour read over the prior's projected footprint,
+    ``attrs`` is the colour read over the prior's projected footprint,
     the same extractor a SAM detection gets. Colour keys obey the
     best-view rule (:func:`apply_best_view_color`); other keys accumulate
     as ``{value: count}``. Every non-empty sighting bumps
@@ -165,12 +165,9 @@ def _ensure_mask_cache(
 def _next_detected_id(graph: ObjectGraph) -> str:
     """Return the next ``detected_<idx>`` id for ``graph``.
 
-    Uses a monotonic counter cached on the graph instead of rescanning
-    the full node dict every call. The old O(N) scan was the dominant
-    Python cost in city-scale ingest: at K_fresh=4000 against n0=30k it
-    burned ~18 s per concept doing nothing but building sets of existing
-    ids. The counter is initialised lazily from the current graph state
-    (so existing IDs from disk are respected) and bumped on every issue.
+    A counter cached on the graph, initialised once from the highest
+    ``detected_<N>`` id the graph holds and bumped on every issue, so an id
+    costs no scan of the node dict.
     """
     counter = graph.__dict__.get("_next_detected_idx")
     if counter is None:
@@ -558,9 +555,9 @@ def _insert_tracked_node(
 
 def _adopt_track(node: MapObject, track_id: str, base_node: MapObject) -> None:
     """Pin the current frame's ``track_id`` and projected cells on the node
-    a track re-identified to. SAM 3.1 video churns its integer ids and the
-    IoU fallback may have matched under a churned id; pinning the latest id
-    keeps the next frame's exact-match fast path live."""
+    a track re-identified to. A node the voxel or footprint matcher found
+    under a new track id (the tracker re-bore the object) takes that id, so
+    the next frame's exact-id match lands on it."""
     node.track_id = track_id
     if getattr(base_node, "cells", None) is not None:
         node.cells = base_node.cells

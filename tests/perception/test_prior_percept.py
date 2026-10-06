@@ -2,7 +2,7 @@
 
 No detection confirms a map feature; the frame does. Each in-view prior's
 mask-cache cells are projected into the frame through the inverse of the
-view affine, the M6 extractor reads the pixels under them, and the read
+view affine, the colour extractor reads the pixels under them, and the read
 lands on the prior under the best-view rule.
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from worlds.perception.geolocate import footprint_region, frame_px_of_world
-from worlds.perception.viz.color import color_from_mask_m6, color_from_mask_m6_bounded
+from worlds.perception.viz.color import color_from_mask, color_from_mask_bounded
 from worlds.search.perception_fold import read_prior_percepts
 from worlds.util.mask_region import MaskRegion
 from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, upsert_prior_percept
@@ -97,8 +97,8 @@ def test_bounded_read_agrees_with_the_full_read_on_a_large_footprint():
     full_mask[100:500, 100:500] = True
     region = MaskRegion.from_full(full_mask)
     assert region.area == 160000
-    a = color_from_mask_m6(frame, region)
-    b = color_from_mask_m6_bounded(frame, region, max_pixels=2000)
+    a = color_from_mask(frame, region)
+    b = color_from_mask_bounded(frame, region, max_pixels=2000)
     assert a and b and "red" in a["color"] and "red" in b["color"]
     small = MaskRegion.from_full(full_mask[:, :] & np.pad(np.ones((20, 20), bool), ((100, 480), (100, 480))))
-    assert color_from_mask_m6_bounded(frame, small, max_pixels=2000) == color_from_mask_m6(frame, small)
+    assert color_from_mask_bounded(frame, small, max_pixels=2000) == color_from_mask(frame, small)

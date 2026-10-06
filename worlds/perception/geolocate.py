@@ -103,7 +103,7 @@ def voxelize_world_cloud(
     Returns ``(voxels, (z_min_m, z_max_m))`` where ``voxels`` is
     ``(N, 3) int32`` rows of ``(z_idx, row, col)`` on a tile-aligned
     lattice with cell edge ``voxel_length_m`` (default 0.5 m, matching
-    the classmap fine grid). The world z is mapped via
+    the graph's voxel lattice, ``sws/graph/voxels.py``). The world z is mapped via
     ``floor(z / voxel_length_m)`` so z_idx 0 == world z ∈ [0, 0.5);
     tile-grid row/col are tile-aligned, so voxel sets from different
     frames can be intersected directly.
@@ -266,8 +266,9 @@ def project_mask_to_world_ortho(
     (== image ``[TL, TR, BR, BL]``): the inverse of upstream
     ``cropclient.crop_image``'s warp. The warp is a purely planar 2-D
     affine (the square is a parallelogram, no z-perspective skew), so
-    the bilinear map below is exact to floating-point precision; the
-    corner/yaw invariants were verified against the upstream warp.
+    the bilinear map below is exact to floating-point precision; its corner
+    and yaw conventions are upstream's
+    (``tests/perception/test_ortho_observation_geometry.py``).
 
     World z comes from depth: the crop stores ``depth = altitude − height``,
     so ``world_z = altitude_m − depth`` recovers the raster height. Depth

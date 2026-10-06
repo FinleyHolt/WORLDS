@@ -152,7 +152,7 @@ def read_prior_percepts(
     max_priors: int = 300,
 ) -> int:
     """Read each in-view prior's colour off the pixels under its
-    projected footprint, the same M6 extractor a detection gets, and
+    projected footprint, the same extractor a detection gets, and
     fold it onto the prior (:func:`upsert_prior_percept`). Returns the
     number of priors touched.
 
@@ -165,7 +165,7 @@ def read_prior_percepts(
     """
     from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS
     from worlds.perception.geolocate import footprint_region
-    from worlds.perception.viz.color import color_from_mask_m6_bounded
+    from worlds.perception.viz.color import color_from_mask_bounded
     from worlds.sws.graph.mask_cache import get_mask_cache
     from worlds.sws.graph.runtime import upsert_prior_percept
 
@@ -202,7 +202,7 @@ def read_prior_percepts(
             region = footprint_region(cells, bounds_min, cell_size_m, view, (h, w))
             if region is None or region.area < MIN_VALID_MASK_PIXELS:
                 continue
-            mix = color_from_mask_m6_bounded(rgb, region)
+            mix = color_from_mask_bounded(rgb, region)
             if not mix:
                 continue
             attrs = {
@@ -454,7 +454,7 @@ def detection_id(det) -> str:
     RE-ID KEY: a ``sam3_1_<object_id>`` fallback is the per-frame
     post-NMS index, so stop N's detection 3 exact-matches stop N+1's
     unrelated detection 3 and ``_find_track`` re-homes the node 300 m
-    (140#138's GT lot, four runs). With ``birth_score=0`` every SAM
+    away. With ``birth_score=0`` every SAM
     detection carries ``wt_``; a non-churning adapter track id still
     rides, and everything else keys on label@xy, a per-frame identity
     that collides only when two sightings are genuinely co-located.

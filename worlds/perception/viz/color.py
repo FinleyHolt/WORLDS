@@ -4,11 +4,11 @@ Owns color for the runtime detection path, read from pixels only (color is
 ORDERING-only, never a filter or gate). The w2c color lattice lives in
 ``data/w2c.txt``.
 
-``color_from_mask_m6(rgb_crop, region)`` returns the runtime dict
+``color_from_mask(rgb_crop, region)`` returns the runtime dict
   {"color": "<word> <frac> / ...", "color_conf": float, "color_shade": "dk"|"mid"|"lt",
    "color_flag": "" | "look"}
-where color_shade drives the dk/lt prefix on the compact surface render and
-color_flag=='look' is the uncertain '?' that routes to a viewpoint.
+where ``color_conf`` ranks a queried colour in Find, ``color_shade`` is the
+read's lightness and ``color_flag`` marks a chroma near the achromatic gate.
 Returns ``None`` on an empty/degenerate mask; any other failure raises.
 
 Body pixels are selected by an erode plus a luminance drop, so the reported
@@ -37,7 +37,7 @@ _MIX_ERODE_LARGE_AREA_PX = 900
 _MIX_DARK_PCTL = 30.0
 _MIX_BRIGHT_PCTL = 95.0
 _MIX_DARK_ABS_LUM = 50.0
-# M6 blend parameters -- the source of truth for the runtime and offline paths
+# Blend parameters
 _CMID = 15.0
 _CSCALE = 4.0
 _CLO = 10.0
@@ -117,8 +117,8 @@ def _median_lab(surv):
     return L, (a * a + b * b) ** 0.5
 
 
-def color_from_mask_m6_bounded(rgb, region, *, max_pixels: int = 2000) -> "dict | None":
-    """:func:`color_from_mask_m6` over a footprint downscaled so it carries
+def color_from_mask_bounded(rgb, region, *, max_pixels: int = 2000) -> "dict | None":
+    """:func:`color_from_mask` over a footprint downscaled so it carries
     at most ``max_pixels`` set pixels: the frame window and the mask shrink
     together (area / nearest), so a map feature's colour costs the same
     whether it subtends a car's worth of pixels or a block's."""
@@ -128,7 +128,7 @@ def color_from_mask_m6_bounded(rgb, region, *, max_pixels: int = 2000) -> "dict 
         return None
     area = int(region.area)
     if area <= max_pixels:
-        return color_from_mask_m6(rgb, region)
+        return color_from_mask(rgb, region)
     k = int(math.ceil(math.sqrt(area / float(max_pixels))))
     r0, c0, r1, c1 = region.bbox
     window = np.asarray(rgb)[r0 : r1 + 1, c0 : c1 + 1, :3]
@@ -139,18 +139,19 @@ def color_from_mask_m6_bounded(rgb, region, *, max_pixels: int = 2000) -> "dict 
     small = MaskRegion.from_full(small_mask)
     if small is None:
         return None
-    return color_from_mask_m6(small_rgb, small)
+    return color_from_mask(small_rgb, small)
 
 
-def color_from_mask_m6(rgb_crop, region) -> "dict | None":
-    """M6 runtime color extraction. See module docstring for the returned dict.
+def color_from_mask(rgb_crop, region) -> "dict | None":
+    """The colour mixture read over a mask's body pixels. See the module
+    docstring for the returned dict.
     ``None`` on empty or degenerate input; any other failure raises.
 
     ``region`` is a ``MaskRegion``: the crop and where it sits, so the read
     never touches the frame."""
     if region is not None and not isinstance(region, MaskRegion):
         raise TypeError(
-            f"color_from_mask_m6 takes a MaskRegion, got {type(region).__name__}"
+            f"color_from_mask takes a MaskRegion, got {type(region).__name__}"
         )
     sp = _survivors(rgb_crop, region)
     if sp is None or sp[2] == 0:
@@ -190,7 +191,7 @@ def colour_reading(votes: object) -> str:
     voted.
 
     ``votes`` is ``semantic_attributes["color"]``: each key a view's mix as
-    :func:`color_from_mask_m6` writes it (``"red 0.73 / orange 0.17"``, or a
+    :func:`color_from_mask` writes it (``"red 0.73 / orange 0.17"``, or a
     bare colour word, its whole share), each value how many views read
     that mix. Each colour's share is its fraction averaged over the views;
     the two largest are printed. ``""`` when nothing voted. The Reasoner's

@@ -29,7 +29,7 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from worlds.sws.graph.classmap import (
+from worlds.sws.graph.voxels import (
     voxel_z_range as _voxel_set_z_range,
     voxels_to_keys,
     z_ranges_compatible,
@@ -56,8 +56,7 @@ def _cells_for_detected_node(node: MapObject, H: int, W: int) -> np.ndarray:
     Detected nodes that arrive with the perception adapter's
     ``tile_cells`` populated give a tight footprint; nodes carrying only
     a bbox give the filled rectangle (conservative). A cell list whose
-    entries all fall outside the grid falls through to the bbox, which
-    is what the rasterising version it replaced did.
+    entries all fall outside the grid falls through to the bbox.
     """
     cells = getattr(node, "cells", None)
     if cells is not None:
@@ -332,9 +331,8 @@ Z_GAP_MAX_M = (
     2.0  # SAM and candidate z ranges must overlap or be within this many meters
 )
 # 2.0 m absorbs depth-noise jitter at building bases and SAM mask boundary
-# wobble that pushes voxels a meter or two outside the prebake's labelled
-# z range. 1.0 m was too strict; a low-altitude oblique view of a
-# building facade was getting rejected.
+# wobble, which push voxels a metre or two outside an object's z range (a
+# low-altitude oblique view of a facade, say).
 
 
 def _rules_match(frac_in_pb: float, frac_of_pb: float) -> bool:
@@ -418,13 +416,11 @@ def _find_track(
 ) -> str | None:
     """Locate the detected node for ``track_id``.
 
-    Primary: exact ``track_id`` match. Fallback: mask IoU within
-    ``class_name`` bucket when ``cells`` is provided. SAM 3.1 video's
-    integer track ids churn every few frames, so the raw id is only a
-    frame-local hint; the cross-frame re-identification signal is
-    mask-cell overlap (an AABB swallows thin diagonals like roads and
-    folds unrelated detections together). Returns ``None`` when no
-    candidate clears the IoU threshold either.
+    Primary: exact ``track_id`` match. Fallback, when ``cells`` is given:
+    footprint IoU against the runtime nodes of ``class_name``, the
+    re-identification signal for an object the tracker re-bore under a new
+    id (cells, not an AABB, which swallows thin diagonals like roads).
+    Returns ``None`` when no candidate clears the IoU threshold either.
     """
     for fid, node in graph.nodes.items():
         if node.provenance != "detected":

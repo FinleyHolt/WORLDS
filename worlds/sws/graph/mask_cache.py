@@ -1,15 +1,13 @@
-"""Per-graph rasterized-mask cache used by the unified edge builder.
+"""Per-graph footprint cache the runtime relation update scores against.
 
-``build_object_graph`` has all cell masks in hand while constructing a tile,
-so the bake path can compute overlap / adjacency against the full (N, H*W)
-stack in one streamed matmul. When we add a detected node at runtime, we need
-the same operand (an existing-nodes mask stack plus the new node's mask)
-to compute identical edge semantics. The mask stack is not persisted to disk;
-we rebuild it at episode startup from the per-tile ``features.json`` cells
-(when available), falling back to the node's bounding box otherwise.
-
-Callers attach a cache via :func:`attach_mask_cache`; :func:`upsert_detected`
-then extends the stack with the new node each time a detection lands.
+Every node's occupied cells, in a :class:`~worlds.sws.graph.cell_index.CellIndex`,
+so a runtime upsert scores a new or moved footprint against its grid
+neighbourhood by the bake's rule table (:mod:`worlds.sws.graph.edge_ops`)
+and gets the bake's edges. The bake writes the prior's cache as a sidecar
+beside the graph (:func:`save_mask_cache`); an episode loads it
+(:func:`load_mask_cache`) or builds it from the features' cells, falling
+back to a node's bounding box (:func:`attach_mask_cache`). Every upsert then
+adds or replaces the rows of the nodes it touches.
 """
 
 from __future__ import annotations
@@ -532,10 +530,8 @@ def get_mask_cache(graph: ObjectGraph) -> MaskCache | None:
 # ---------------------------------------------------------------------------
 # Sidecar persistence
 # ---------------------------------------------------------------------------
-# An episode ends with a MaskCache holding every prebake mask plus every
-# runtime detected-node mask. Rebuilding that from scratch at session start
-# takes ~400 ms on birmingham_block_0; persisting it cuts startup latency and
-# lets successive runs reuse the accumulated detection history.
+# The bake writes the prior's cache beside the graph, so an episode loads it
+# instead of rebuilding it from the features (~400 ms on birmingham_block_0).
 #
 # Schema guard: every sidecar carries ``schema_version``, ``grid_shape``, a
 # SHA of ``cell_index.DILATION_STRUCT`` (the dilation its rows were

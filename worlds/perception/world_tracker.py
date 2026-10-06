@@ -1,12 +1,11 @@
 """World-space multi-object tracker (UCMCTrack core, static-scene variant).
 
 Assigns a stable cross-frame ``track_id`` to per-frame
-``DetectedObject``s so the belief engine's re-identification
-(``worlds.sws.graph.runtime_match._find_track`` primary exact-id match)
-becomes a trivial exact-id lookup on a stable world-space track_id.
+``DetectedObject``s, so the graph upsert's re-identification
+(``worlds.sws.graph.runtime_match``'s exact-id match) is a lookup on a
+stable world-space track id.
 
-Why this algorithm (literature-grounded, 2024-2026 SOTA review):
-UCMCTrack (AAAI 2024, arXiv:2312.08952) is a recent motion-only,
+Why this algorithm: UCMCTrack (AAAI 2024, arXiv:2312.08952) is a motion-only,
 appearance-free tracker that beats ByteTrack
 (+2.7 HOTA MOT17, +16.3 HOTA DanceTrack) by associating on the
 ground/world plane with a Kalman filter and a Mapped Mahalanobis
@@ -74,10 +73,8 @@ class WorldTrackerConfig:
     # detector's job (score_threshold); a birth floor ABOVE it opens a
     # dead band whose detections get no ``wt_`` id, key on a per-frame
     # index downstream, and re-home each other's graph nodes across a
-    # pass (140#138's GT lot at conf 0.41 was minted and destroyed by
-    # every later stop, four runs in a row). Provisional births plus
-    # ``n_init`` pruning are the tracker's own noise valve, not a second
-    # admission gate.
+    # pass. Provisional births plus ``n_init`` pruning are the tracker's
+    # own noise valve, not a second admission gate.
     birth_score: float = 0.0  # spawn a track for every admitted detection
 
 

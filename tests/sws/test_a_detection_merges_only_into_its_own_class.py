@@ -2,10 +2,10 @@
 
 Paper §III-B: repeated detections of the same object are "matched by class
 and position". Every matcher in ``worlds.sws.graph.runtime_match`` gates on
-the graph category a detection carries (``class_name``, the
-category ``resolve_class_hint`` files its label under): a car parked on a lot stays its
-own node beside the lot's, and a car seen again under a new track id folds
-into the node it already has.
+the graph category a detection carries (``class_name``, the category
+``resolve_class_hint`` files its label under): a car parked on a lot stays
+its own node beside the lot's, and a car seen again under a new track id
+folds into the node it already has.
 """
 
 from __future__ import annotations

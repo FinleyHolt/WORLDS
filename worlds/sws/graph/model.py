@@ -83,13 +83,13 @@ class MapObject:
         default_factory=list
     )  # stable EvidenceItem.id back-links
     semantic_attributes: dict[str, dict[str, int]] = field(default_factory=dict)
-    # Tracker-assigned stable identity across frames. None for prebake nodes
-    # and for untracked point detections; set by SAM 3.1 Video (or any
-    # tracking adapter that writes ``DetectedObject.metadata["track_id"]``)
-    # when a detection is associated with a persistent masklet.
+    # Tracker-assigned stable identity across frames: the world tracker's
+    # ``wt_<n>`` (``perception/world_tracker.py``), stamped on
+    # ``DetectedObject.metadata["track_id"]``. None for prebake nodes and for
+    # untracked point detections.
     track_id: str | None = None
     # The node's 3D extent: ``(N, 3) int32`` unique ``(z, row, col)`` voxels
-    # on the 0.5 m lattice (``classmap.VOXEL_LENGTH_M``), the union of the
+    # on the 0.5 m lattice (``graph/voxels.py::VOXEL_LENGTH_M``), the union of the
     # voxels every frame that observed it saw. The 3D track matcher reads
     # it. Runtime nodes with a 3D observation only; an update replaces the
     # array, never mutates it.

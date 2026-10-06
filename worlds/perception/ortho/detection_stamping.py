@@ -3,8 +3,8 @@
 The single paint pass every ortho perception site runs after ``detect``:
 per detection, the footprint the graph upsert folds (the tile cells its mask
 pixels with valid depth cover, ``metadata["tile_cells"]``, as a grid mask)
-and the deterministic M6 colour mixture. The benchmark sweep's Phase A and the flight harness's stop both
-call this, one body.
+and the deterministic colour mixture. The benchmark sweep's Phase A and the
+flight harness's stop both call this, one body.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import numpy as np
 
 from worlds.perception.detection import DetectedObject
 from worlds.perception.geolocate import TileFrame, TileProjectedMask
-from worlds.perception.viz.color import color_from_mask_m6
+from worlds.perception.viz.color import color_from_mask
 
 
 def _footprint(det: DetectedObject, tile: TileFrame) -> TileProjectedMask | None:
@@ -49,7 +49,7 @@ def project_and_stamp_ortho_detections(
             continue
         region = det.mask
         tp = _footprint(det, tile)
-        # The colour: the M6 mixture string (``viz/color.py``). It replaces
+        # The colour: the mixture string (``viz/color.py``). It replaces
         # the segmenter's nearest-palette word (the read that carries
         # ``color_rgb``) and keeps a colour any other source set.
         if (
@@ -61,7 +61,7 @@ def project_and_stamp_ortho_detections(
                 or "color_rgb" in det.attributes
             )
         ):
-            mix = color_from_mask_m6(np.asarray(rgb), region)
+            mix = color_from_mask(np.asarray(rgb), region)
             if mix:
                 det.attributes["color"] = mix["color"]
                 det.attributes["color_conf"] = f"{mix['color_conf']:.3f}"

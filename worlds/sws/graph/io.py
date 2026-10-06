@@ -5,7 +5,7 @@ The on-disk format is ``{stem}_graph.npz`` + ``{stem}_nodes.json``
 (src/dst indices, relation code, direction codes, distances, overlap
 fraction). A per-node JSON carries the ``MapObject`` metadata. Writes
 are fast and files are 10–30x smaller than nested dicts for dense
-mosaics.
+blocks.
 
 The archive deserializes into the ``ObjectGraph`` shape the resolver
 queries, so downstream tool calls see byte-identical results.
@@ -196,8 +196,8 @@ class LazyEdgeDict(dict):
     just land in the dict directly and shadow the columns forever.
 
     Tool-call access patterns (``graph.edges[fid]``) pay only the cost of
-    materialising the nodes they actually touch; Cambridge at 301M edges
-    loads in under a second because nothing is built until queried.
+    materialising the nodes they actually touch: nothing is built until
+    queried, so a load costs the same whatever the edge count.
     """
 
     def __init__(
@@ -329,16 +329,14 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
     """
     npz_path = f"{path_stem}_graph.npz"
     nodes_path = f"{path_stem}_nodes.json"
-    # mmap_mode='r' so the 2+ GB edge columns never load into RAM at
-    # startup; row-slices are paged in on demand when the resolver
-    # queries individual nodes. Cambridge's 7.6 GB graph would otherwise
-    # cost ~30+ s and ~8 GB of RAM per process just to import.
+    # mmap_mode='r' so the edge columns never load into RAM at startup;
+    # row-slices are paged in on demand when the resolver queries
+    # individual nodes.
     try:
         data = np.load(npz_path, allow_pickle=True, mmap_mode="r")
     except TypeError:
         # Tolerate numpy builds whose ``np.load`` rejects ``mmap_mode`` for
-        # npz archives: fall back to an eager load (tiny tiles work fine;
-        # citynav mosaics will be slow).
+        # npz archives: fall back to an eager load.
         data = np.load(npz_path, allow_pickle=True)
     with open(nodes_path) as f:
         nodes_doc = _json.load(f)

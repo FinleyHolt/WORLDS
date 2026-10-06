@@ -52,4 +52,4 @@ def test_a_colour_read_that_fails_raises(monkeypatch):
     monkeypatch.setattr(color, "_posterior", broken)
     rgb = np.full((8, 8, 3), (200, 30, 30), np.uint8)
     with pytest.raises(ValueError, match="colour table unreadable"):
-        color.color_from_mask_m6(rgb, MaskRegion.from_full(np.ones((8, 8), bool)))
+        color.color_from_mask(rgb, MaskRegion.from_full(np.ones((8, 8), bool)))

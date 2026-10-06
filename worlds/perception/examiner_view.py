@@ -17,7 +17,7 @@ from worlds.util.mask_region import MaskRegion
 
 # A mask below this many set pixels is a fleck the crop cannot show.
 MIN_VALID_MASK_PIXELS = 16
-# Digit badges past this crowd the crop past reading (v2's SoM probe drew 25).
+# Digit badges past this crowd the crop past reading.
 MAX_MARKS = 25
 #: The JPEG quality of every frame a model reads, the baselines' included.
 JPEG_QUALITY = 85

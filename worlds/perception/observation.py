@@ -147,11 +147,9 @@ def crop_ortho_observation(
     )
     M = cv2.getPerspectiveTransform(corners_px, dst)
     # Warp from the window's own neighbourhood of the map, never the whole
-    # map. A city-wide raster of 34,035 x 44,853 x 3 is past the 2^31
-    # elements one OpenCV Mat addresses, and a warp handed the whole of it
-    # read the wrong memory: a black crop with a sliver of picture and
-    # validity 255 throughout. The
-    # neighbourhood is the corners' box plus INTER_LINEAR's neighbours, and
+    # map: a raster past 2^31 elements is more than one OpenCV Mat
+    # addresses. The neighbourhood is the corners' box plus INTER_LINEAR's
+    # neighbours, and
     # the transform is M composed with the box's offset, so an in-raster
     # window samples exactly the pixels the whole-map warp did; the
     # off-raster remainder is the constant border either way.

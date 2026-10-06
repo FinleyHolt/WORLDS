@@ -14,7 +14,8 @@ from __future__ import annotations
 import numpy as np
 
 from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, runtime, runtime_match
-from worlds.sws.graph import classmap, upsert_tracked_detected_batch
+from worlds.sws.graph import upsert_tracked_detected_batch
+from worlds.sws.graph import voxels as vox
 
 H = W = 80
 _Z_TOP_M = {"pois": 2.0, "buildings": 15.0, "parking": 0.5, "natural": 8.0}
@@ -30,17 +31,17 @@ def _reference_find_track_3d(graph, track_id, *, class_name, voxel_set, voxel_z_
     if voxel_set.shape[0] == 0:
         return None
     best_inter, best_fid = -1, None
-    sam_keys = classmap.voxels_to_keys(voxel_set)
+    sam_keys = vox.voxels_to_keys(voxel_set)
     for fid, node in graph.nodes.items():
         if node.provenance != "detected" or node.class_name != class_name:
             continue
         if node.voxels is None or not node.voxels.shape[0]:
             continue
         cand = node.voxels
-        if not classmap.z_ranges_compatible(voxel_z_range, classmap.voxel_z_range(cand),
+        if not vox.z_ranges_compatible(voxel_z_range, vox.voxel_z_range(cand),
                                             gap_max_m=z_gap_max_m):
             continue
-        inter = int(np.intersect1d(sam_keys, classmap.voxels_to_keys(cand)).size)
+        inter = int(np.intersect1d(sam_keys, vox.voxels_to_keys(cand)).size)
         frac_in, frac_of = inter / voxel_set.shape[0], inter / cand.shape[0]
         if runtime_match._rules_match(frac_in, frac_of) and inter > best_inter:
             best_inter, best_fid = inter, fid
@@ -63,7 +64,7 @@ def _sighting(rng: np.random.Generator, obj: dict) -> dict:
     r0, c0 = r0 + dr, c0 + dc
     mask = np.zeros((H, W), dtype=bool)
     mask[r0 : r0 + h, c0 : c0 + w] = True
-    z_top = int(_Z_TOP_M[obj["cls"]] / classmap.VOXEL_LENGTH_M)
+    z_top = int(_Z_TOP_M[obj["cls"]] / vox.VOXEL_LENGTH_M)
     rr, cc = np.meshgrid(np.arange(r0 * 4, (r0 + h) * 4), np.arange(c0 * 4, (c0 + w) * 4), indexing="ij")
     zz = rng.integers(0, max(1, z_top), size=rr.size)
     voxels = np.stack([zz, rr.ravel(), cc.ravel()], axis=1).astype(np.int32)
@@ -76,7 +77,7 @@ def _sighting(rng: np.random.Generator, obj: dict) -> dict:
     )
     return {
         "track_id": obj["track"], "base_node": base, "grid_mask": mask, "confidence": 0.8,
-        "voxel_set": voxels, "voxel_z_range": classmap.voxel_z_range(voxels),
+        "voxel_set": voxels, "voxel_z_range": vox.voxel_z_range(voxels),
     }
 
 
@@ -115,13 +116,13 @@ def test_every_match_of_a_seeded_sequence_is_the_plain_loops(monkeypatch):
 
 def test_a_nodes_voxel_keys_are_built_once_per_voxel_set(monkeypatch):
     keyed: list[int] = []
-    real = classmap.voxels_to_keys
+    real = vox.voxels_to_keys
 
     def counting(voxels):
         keyed.append(int(voxels.shape[0]))
         return real(voxels)
 
-    monkeypatch.setattr(classmap, "voxels_to_keys", counting)
+    monkeypatch.setattr(vox, "voxels_to_keys", counting)
     monkeypatch.setattr(runtime_match, "voxels_to_keys", counting, raising=False)
     sets: dict[int, object] = {}  # held, so no two voxel sets share an id
     calls = [0]
