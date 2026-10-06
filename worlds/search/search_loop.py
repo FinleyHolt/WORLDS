@@ -42,6 +42,7 @@ from worlds.search.commit_decision import (
     write_commit_decision,
 )
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
+from worlds.sws.spatial import row_sign
 from worlds.search.protocol import EvidenceItem
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.protocol import RobotPose
@@ -2391,7 +2392,10 @@ class SearchLoop:
                     "confidence": float(getattr(node, "confidence", 0.0) or 0.0),
                     "world_xy": (round(float(xy[0]), 1), round(float(xy[1]), 1)),
                     "distance_m": round(math.hypot(dx, dy), 1),
-                    "bearing_deg": round((math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0),
+                    # The graph's compass, as ``proximity`` reads ``ground``.
+                    "bearing_deg": round(
+                        (math.degrees(math.atan2(dx, -row_sign() * dy)) + 360.0) % 360.0
+                    ),
                     "ground": ground,
                 }
             )
