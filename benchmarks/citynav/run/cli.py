@@ -217,6 +217,12 @@ def _attempt(compiler, cfg, out_dir: Path, orig_idx: int,
     return rec, None
 
 
+def _outcome(rec: dict | None) -> dict | None:
+    """What the run keeps of a landed row: its status and SR, for the
+    progress line and the summary. The row itself is on the ledger."""
+    return None if rec is None else {"status": rec["status"], "SR": rec["metrics"]["SR"]}
+
+
 # --- worker-process state (one compiler per process; built post-fork) ---
 _W: dict = {}
 
@@ -233,10 +239,11 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
 
 def _wtask(item: tuple) -> tuple[dict | None, str | None]:
     orig_idx, row, idx, total = item
-    return _attempt(
+    rec, infra = _attempt(
         _W["compiler"], _W["cfg"], _W["out_dir"],
         orig_idx, row, idx, total,
     )
+    return _outcome(rec), infra
 
 
 def _check(config_path: str, split: str) -> int:
@@ -477,8 +484,8 @@ def _n_crashed(landed: list[dict]) -> int:
 
 def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> tuple[list[dict], list[str]]:
     """Fly every pending episode, serially or over ``--workers`` processes.
-    Returns the landed rows and the error of each attempt that landed none
-    (infra, re-queued)."""
+    Returns each landed row's status and SR (:func:`_outcome`) and the error
+    of each attempt that landed none (infra, re-queued)."""
     total = len(indexed)
     landed: list[dict] = []
     infra_errors: list[str] = []
@@ -498,7 +505,7 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
                 _land_lost(out_dir, orig_idx, row, infra)
                 rec = None
             if rec is not None:
-                landed.append(rec)
+                landed.append(_outcome(rec))
             else:
                 infra_errors.append(str(infra))
         return landed, infra_errors
@@ -513,7 +520,7 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
         n_done += 1
         if n_done % 10 == 0 or n_done == total:
             el = time.monotonic() - t0
-            sr = 100.0 * sum(r["metrics"]["SR"] for r in landed) / max(1, len(landed))
+            sr = 100.0 * sum(r["SR"] for r in landed) / max(1, len(landed))
             print(f"  ..{n_done} attempts  completed={len(landed)}/{total} "
                   f"(crashed={_n_crashed(landed)}) excluded={len(infra_errors)}  "
                   f"running SR={sr:.1f}%  ({el:.0f}s)",
