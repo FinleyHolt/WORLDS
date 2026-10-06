@@ -8,7 +8,9 @@ Open first:
 - `compiler.py`: `WorldsCompiler.compile`, the pre-flight orchestrator.
 - `reasoner_loop.py` + `reasoner_agent.py`: the Reasoner's Interpret-Ground-Ask
   loop and its per-call LLM message history.
-- `packets.py`: the Interpret, Ground and Ask prompt packets (served as "Stage 1" and "Stage 2"), the stop packet, and their schemas.
+- `packets.py`: the Interpret, Ground and Ask prompt packets (they still
+  head their turns "Stage 1" and "Stage 2", the wording the paper's runs
+  were served), the stop packet, and their schemas.
 - `race.py`: launch L Reasoners, keep the first M valid finishers in finish
   order (`wait_first_m_under_deadline`), cancel the rest on the wire.
 - `tour_synth.py`: question forest → sensing tour: drops a plan that reaches

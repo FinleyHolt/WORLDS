@@ -132,7 +132,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Node provenance: prior / prior-confirmed / runtime | `worlds/sws/graph/provenance.py` |
 | Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
 | OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class), `worlds/sws/graph/runtime.py`; bake `benchmarks/citynav/bake_osm_tiles.py` |
-| Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_stage1`, `run_stages_2_3`) + `reasoner_agent.py` |
+| Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_interpret`, `run_ground_and_ask`) + `reasoner_agent.py` |
 | The Reasoner's packets (INTEL for Interpret, TOOLS for Ground, TOUR PLAN for Ask; the stop packet) | `worlds/search/reasoning/packets.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools.py`: `search_features` / `get_feature_context` |
 | Ask: view requests → tour plans | `worlds/search/reasoning/receipt_to_plan.py::plans_from_tour_plans`; protocol repair in `repair.py` |
@@ -154,21 +154,38 @@ and cropped from the hole-free 0.1 m/px ortho.
 
 ---
 
-## 3. What the code calls things
+## 3. Glossary: the paper's terms in the code
 
-Only the identifiers you meet in filenames or code, mapped to the paper term.
+The code names each step after the paper. Two names are older than the
+paper's and stand because the model reads them: the served packets still
+head Interpret's turn "Stage 1" and Ground's and Ask's "Stage 2", and the
+served schema names are `stage1_plan` and `stage2_tour_plan`. Changing them
+would change what the paper's runs were served.
 
-| Code identifier | Paper term |
-| --- | --- |
-| `worlds/search/search_loop.py::SearchLoop` | the per-episode tour sweep loop |
-| `examiner_agent.py::ExaminerAgent` | the Examiner's per-call message history and tool loop |
-| `_phase_broken_filter` in `compiler.py` | the deterministic filter that keeps the plans whose observations reach a grounded question (`tour_synth.is_reasoner_plan_broken`) |
-| `compactor.py` | transcript compaction to the call site's token budget: one LLM-summary call over the middle of the transcript, and a deterministic shed-and-re-estimate ladder when the summary comes back empty |
-| `launch_l` / `SEARCH_LAUNCH_L` | L, the Reasoners launched |
-| `keep_m` / `SEARCH_KEEP_M` | M, the first valid plans retained (the control launches 5 and keeps 3) |
-| `receipt` (Stage-2b commit) | grounded hypothesis binding referents to graph nodes |
-| `_compliant_parallel_sweep` | the benchmark path: parallel sweep for compute, then discrete-action replay |
-| `detected_<N>` node (`provenance="detected"`) | a runtime node, created by SAM detection |
+| Paper term | Code name | File |
+| --- | --- | --- |
+| Structured World State (SWS), G = (O, E) | `ObjectGraph`, `MapObject`, `SpatialEdge`; `WorldState` | `worlds/sws/graph/model.py` |
+| prior / runtime node | `provenance` `prebaked` / `detected` (a runtime node is `detected_<N>`); prior, prior-confirmed, runtime read off it | `worlds/sws/graph/provenance.py` |
+| the class an OSM prior row becomes | `category_of`, `CATEGORIES` | `worlds/sws/osm_prior.py` |
+| Find / Inspect | `search_features` / `get_feature_context` | `worlds/search/llm/tools.py` |
+| Reasoner | `Reasoner` (one persistent conversation per Reasoner) | `worlds/search/reasoning/reasoner_agent.py` |
+| L, the Reasoners launched | `ensemble.launch_l` / `SEARCH_LAUNCH_L`; `WorldsCompiler.launch_l` | `configs/citynav.yaml`, `worlds/search/reasoning/compiler.py` |
+| M, the first valid plans retained | `ensemble.keep_m` / `SEARCH_KEEP_M`; `race.wait_first_m_under_deadline` | `compiler.py`, `worlds/search/reasoning/race.py` |
+| Interpret | `run_interpret` → `InterpretOutput`; packet `build_intel_packet` (INTEL), schema `INTERPRET_PLAN_SCHEMA`; the race's `interpret_deadline_s` | `worlds/search/reasoning/reasoner_loop.py`, `packets.py` |
+| the concept union, frozen for the episode | `ConceptUnionBuilder`; `ReasonerUnionConceptProvider` | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py` |
+| Ground | the tool loop of `run_ground_and_ask` until `done_querying`, capped at `MAX_GROUND_TOOL_TURNS`; packet `build_tools_packet` (TOOLS) | `reasoner_loop.py`, `packets.py` |
+| Ask | the tour-plan commit of `run_ground_and_ask` (`submit_tour_plan`: bindings, the question forest, observations; its `tour_plan_receipt`); packet `build_tour_plan_packet` (TOUR PLAN), schema `SUBMIT_TOUR_PLAN_SCHEMA` | `reasoner_loop.py`, `packets.py`, `receipt_to_plan.py` |
+| the Ground-and-Ask race | `_race_ground_and_ask` under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |
+| a valid plan | not `tour_synth.is_reasoner_plan_broken` (`_phase_broken_filter`) | `worlds/search/reasoning/tour_synth.py`, `compiler.py` |
+| tour synthesis: set cover, open path | `plan_collective_tour`; `shortest_hamiltonian_path` | `worlds/perception/viewpoint/planner.py`, `tour_synth.py` |
+| a pass; an extension's stops | the sweep's rounds; `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/episode.py`, `worlds/search/feature_tour.py` |
+| Examiner | `ExaminerAgent`, `score_one_candidate_vlm` | `worlds/search/reasoning/examiner_agent.py` |
+| the Reasoners update evidence and rankings | the stop round: `advance_reasoner_one_round`, `record_evidence` | `reasoner_loop.py` |
+| Judge; its fallback ladder | `run_judge`; `SearchLoop.judge_tour_end` and the `commit_path` tiers (§4) | `worlds/search/reasoning/judge.py`, `worlds/search/search_loop.py` |
+| the per-episode loop | `SearchLoop` | `worlds/search/search_loop.py` |
+| context compaction | `compact.reasoner_budget`, `compact.examiner_budget`, `budget_for` | `worlds/search/llm/compactor.py` |
+| contract κ; budget B | `crop_observation`, `snap_to_actions`, `DiscreteFlightSimulator`; `max_steps` | `worlds/perception/observation.py`, `benchmarks/citynav/run/` |
+| scoring the reached pose | `synthesize_compliant_trajectory` (the replay), `score_goal_prediction_citynav_native` | `benchmarks/citynav/run/replay.py`, `benchmarks/citynav/scoring.py` |
 
 ---
 
@@ -195,7 +212,7 @@ The pipeline in source order (this is also the reading order):
    the first M whose tour plans reach a grounded question, grades them, and
    synthesizes the tour. A compile with no valid plan aborts before takeoff
    and scores SR, OSR and SPL of zero.
-5. `reasoner_loop.py::run_stage1` + `run_stages_2_3`: the Interpret-Ground-Ask
+5. `reasoner_loop.py::run_interpret` + `run_ground_and_ask`: the Interpret-Ground-Ask
    loop each Reasoner runs (prompts in `packets.py`).
 6. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
    sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
