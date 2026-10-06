@@ -12,8 +12,9 @@ workers have produced a valid result (per the caller's
 ``cancel_event`` set and are recorded via the caller's
 ``on_cancel`` callback.
 
-Worker threads run in ``_DaemonThreadPoolExecutor`` so cancelled
-stragglers never keep the orchestrator alive past its main flow.
+Each worker runs on its own daemon thread (``_start_on_daemon_thread``),
+so a cancelled straggler never keeps the orchestrator alive past its main
+flow and the interpreter's exit join never waits on one.
 """
 
 from __future__ import annotations
@@ -21,49 +22,36 @@ from __future__ import annotations
 import logging
 import threading
 import time
-import weakref
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from concurrent.futures import thread as _futures_thread
+from concurrent.futures import FIRST_COMPLETED, Future, wait
 from typing import Any, Callable
 
 log = logging.getLogger(__name__)
 
 
-class _DaemonThreadPoolExecutor(ThreadPoolExecutor):
-    """ThreadPoolExecutor whose workers are disposable daemon threads.
+def _start_on_daemon_thread(name: str, fn: Callable[..., Any], *args: Any) -> Future:
+    """Run ``fn(*args)`` on a fresh daemon thread; the Future carries its outcome.
 
-    The race calls ``shutdown(wait=False, cancel_futures=True)`` so the
-    orchestrator stops awaiting wedged workers (a remote vLLM stream may
-    keep flowing server-side, but the local thread is forfeit). Stock
-    ``ThreadPoolExecutor`` workers are non-daemon and join at interpreter
-    shutdown, blocking runner exit. Daemonic workers, plus skipping the
-    atexit-join registry, keep cooperatively-cancelled workers from
-    outliving the orchestrator.
+    The race abandons a wedged worker once it is cancelled (a remote vLLM
+    stream may keep flowing server-side, but the local thread is forfeit).
+    A ``ThreadPoolExecutor`` worker is non-daemon and joined at interpreter
+    exit, so it would block runner exit; a daemon thread outside any
+    executor is not. Every worker starts at launch, so ``Future.cancel``
+    reaches only a worker whose thread has not yet entered ``fn``.
     """
+    fut: Future = Future()
 
-    def _adjust_thread_count(self) -> None:
-        if self._idle_semaphore.acquire(timeout=0):
+    def _run() -> None:
+        if not fut.set_running_or_notify_cancel():
             return
+        try:
+            result = fn(*args)
+        except BaseException as exc:  # noqa: BLE001 - the Future carries it to the orchestrator
+            fut.set_exception(exc)
+        else:
+            fut.set_result(result)
 
-        def weakref_cb(_, q=self._work_queue) -> None:
-            q.put(None)
-
-        num_threads = len(self._threads)
-        if num_threads < self._max_workers:
-            thread_name = f"{self._thread_name_prefix or self}_{num_threads}"
-            t = threading.Thread(
-                name=thread_name,
-                target=_futures_thread._worker,
-                args=(
-                    weakref.ref(self, weakref_cb),
-                    self._work_queue,
-                    self._initializer,
-                    self._initargs,
-                ),
-                daemon=True,
-            )
-            t.start()
-            self._threads.add(t)
+    threading.Thread(target=_run, name=name, daemon=True).start()
+    return fut
 
 
 def wait_all_under_deadline(
@@ -119,66 +107,63 @@ def wait_all_under_deadline(
         float(deadline_s),
     )
 
-    pool = _DaemonThreadPoolExecutor(max_workers=max(1, n))
-    try:
-        for idx, item in enumerate(items):
-            cancel_events[idx] = threading.Event()
-            fut_to_idx[pool.submit(run_one, item, cancel_events[idx])] = idx
-        while fut_to_idx:
-            timeout = max(0.0, hard_deadline_at - time.monotonic())
-            done, _pending = wait(
-                list(fut_to_idx.keys()),
-                timeout=timeout,
-                return_when=FIRST_COMPLETED,
-            )
-            if not done:
-                cutoff_reason = "deadline_reached"
-                log.info(
-                    "%s wait_all deadline reached; harvested=%d, cancelling=%d",
-                    label,
-                    len(durations),
-                    len(fut_to_idx),
-                )
-                break
-            for fut in done:
-                idx = fut_to_idx.pop(fut)
-                item = items[idx]
-                try:
-                    result = fut.result()
-                except Exception as e:  # noqa: BLE001 - delegated to caller
-                    result = on_worker_error(item, e)
-                results_by_idx[idx] = result
-                finisher_at = time.monotonic()
-                if is_valid(result):
-                    durations.append(finisher_at - race_t0)
-                    log.info(
-                        "%s wait_all took valid result idx=%d in %.0fms "
-                        "(%d valid so far)",
-                        label,
-                        idx,
-                        (finisher_at - race_t0) * 1000.0,
-                        len(durations),
-                    )
-        for fut, idx in list(fut_to_idx.items()):
-            # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
-            # only aborts not-yet-started futures, so the call's cancel watch
-            # (``worlds.llm.http``) is the actual teardown mechanism for an
-            # in-flight request.
-            cancel_events[idx].set()
-            fut.cancel()
-            cancelled_idx.append(idx)
-            results_by_idx[idx] = on_cancel(
-                items[idx], cutoff_reason or "deadline_reached"
-            )
-        if cancelled_idx:
+    for idx, item in enumerate(items):
+        cancel_events[idx] = threading.Event()
+        fut = _start_on_daemon_thread(f"{label}_{idx}", run_one, item, cancel_events[idx])
+        fut_to_idx[fut] = idx
+    while fut_to_idx:
+        timeout = max(0.0, hard_deadline_at - time.monotonic())
+        done, _pending = wait(
+            list(fut_to_idx.keys()),
+            timeout=timeout,
+            return_when=FIRST_COMPLETED,
+        )
+        if not done:
+            cutoff_reason = "deadline_reached"
             log.info(
-                "%s wait_all cancelling %s; reason=%s",
+                "%s wait_all deadline reached; harvested=%d, cancelling=%d",
                 label,
-                cancelled_idx,
-                cutoff_reason or "deadline_reached",
+                len(durations),
+                len(fut_to_idx),
             )
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+            break
+        for fut in done:
+            idx = fut_to_idx.pop(fut)
+            item = items[idx]
+            try:
+                result = fut.result()
+            except Exception as e:  # noqa: BLE001 - delegated to caller
+                result = on_worker_error(item, e)
+            results_by_idx[idx] = result
+            finisher_at = time.monotonic()
+            if is_valid(result):
+                durations.append(finisher_at - race_t0)
+                log.info(
+                    "%s wait_all took valid result idx=%d in %.0fms "
+                    "(%d valid so far)",
+                    label,
+                    idx,
+                    (finisher_at - race_t0) * 1000.0,
+                    len(durations),
+                )
+    for fut, idx in list(fut_to_idx.items()):
+        # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
+        # only aborts not-yet-started futures, so the call's cancel watch
+        # (``worlds.llm.http``) is the actual teardown mechanism for an
+        # in-flight request.
+        cancel_events[idx].set()
+        fut.cancel()
+        cancelled_idx.append(idx)
+        results_by_idx[idx] = on_cancel(
+            items[idx], cutoff_reason or "deadline_reached"
+        )
+    if cancelled_idx:
+        log.info(
+            "%s wait_all cancelling %s; reason=%s",
+            label,
+            cancelled_idx,
+            cutoff_reason or "deadline_reached",
+        )
 
     harvested_idx = [i for i in range(n) if i not in cancelled_idx]
     summary = {
@@ -266,86 +251,83 @@ def wait_first_m_under_deadline(
         float(deadline_s),
     )
 
-    pool = _DaemonThreadPoolExecutor(max_workers=max(1, n))
-    try:
-        for idx, item in enumerate(items):
-            cancel_events[idx] = threading.Event()
-            fut_to_idx[pool.submit(_timed, idx, item, cancel_events[idx])] = idx
-        while fut_to_idx:
-            timeout = max(0.0, hard_deadline_at - time.monotonic())
-            done, _pending = wait(
-                list(fut_to_idx.keys()),
-                timeout=timeout,
-                return_when=FIRST_COMPLETED,
-            )
-            if not done:
-                cutoff_reason = "deadline_reached"
-                log.info(
-                    "%s wait_first_m deadline reached; valid=%d/%d, cancelling=%d",
-                    label,
-                    len(durations),
-                    keep_m_clamped,
-                    len(fut_to_idx),
-                )
-                break
-            batch = sorted(
-                (fut_to_idx.pop(fut), fut) for fut in done
-            )
-            batch.sort(key=lambda pair: finished_at[pair[0]])
-            for idx, fut in batch:
-                item = items[idx]
-                try:
-                    result = fut.result()
-                except Exception as e:  # noqa: BLE001 - delegated to caller
-                    result = on_worker_error(item, e)
-                if not is_valid(result):
-                    results_by_idx[idx] = result
-                    continue
-                if len(durations) >= keep_m_clamped:
-                    cancelled_idx.append(idx)
-                    results_by_idx[idx] = on_cancel(item, "first_m")
-                    continue
-                results_by_idx[idx] = result
-                finisher_at = finished_at[idx]
-                durations.append(finisher_at - race_t0)
-                log.info(
-                    "%s wait_first_m took valid result idx=%d in %.0fms "
-                    "(%d/%d valid so far)",
-                    label,
-                    idx,
-                    (finisher_at - race_t0) * 1000.0,
-                    len(durations),
-                    keep_m_clamped,
-                )
-            if cutoff_reason is None and len(durations) >= keep_m_clamped:
-                cutoff_reason = "first_m"
-                log.info(
-                    "%s wait_first_m quorum reached (%d valid >= keep_m=%d); "
-                    "cancelling %d pending",
-                    label,
-                    len(durations),
-                    keep_m_clamped,
-                    len(fut_to_idx),
-                )
-                break
-        for fut, idx in list(fut_to_idx.items()):
-            # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
-            # only aborts not-yet-started futures, so the call's cancel watch
-            # (``worlds.llm.http``) is the actual teardown mechanism for an
-            # in-flight request.
-            cancel_events[idx].set()
-            fut.cancel()
-            cancelled_idx.append(idx)
-            results_by_idx[idx] = on_cancel(items[idx], cutoff_reason or "first_m")
-        if cancelled_idx:
+    for idx, item in enumerate(items):
+        cancel_events[idx] = threading.Event()
+        fut = _start_on_daemon_thread(f"{label}_{idx}", _timed, idx, item, cancel_events[idx])
+        fut_to_idx[fut] = idx
+    while fut_to_idx:
+        timeout = max(0.0, hard_deadline_at - time.monotonic())
+        done, _pending = wait(
+            list(fut_to_idx.keys()),
+            timeout=timeout,
+            return_when=FIRST_COMPLETED,
+        )
+        if not done:
+            cutoff_reason = "deadline_reached"
             log.info(
-                "%s wait_first_m cancelling %s; reason=%s",
+                "%s wait_first_m deadline reached; valid=%d/%d, cancelling=%d",
                 label,
-                cancelled_idx,
-                cutoff_reason or "first_m",
+                len(durations),
+                keep_m_clamped,
+                len(fut_to_idx),
             )
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+            break
+        batch = sorted(
+            (fut_to_idx.pop(fut), fut) for fut in done
+        )
+        batch.sort(key=lambda pair: finished_at[pair[0]])
+        for idx, fut in batch:
+            item = items[idx]
+            try:
+                result = fut.result()
+            except Exception as e:  # noqa: BLE001 - delegated to caller
+                result = on_worker_error(item, e)
+            if not is_valid(result):
+                results_by_idx[idx] = result
+                continue
+            if len(durations) >= keep_m_clamped:
+                cancelled_idx.append(idx)
+                results_by_idx[idx] = on_cancel(item, "first_m")
+                continue
+            results_by_idx[idx] = result
+            finisher_at = finished_at[idx]
+            durations.append(finisher_at - race_t0)
+            log.info(
+                "%s wait_first_m took valid result idx=%d in %.0fms "
+                "(%d/%d valid so far)",
+                label,
+                idx,
+                (finisher_at - race_t0) * 1000.0,
+                len(durations),
+                keep_m_clamped,
+            )
+        if cutoff_reason is None and len(durations) >= keep_m_clamped:
+            cutoff_reason = "first_m"
+            log.info(
+                "%s wait_first_m quorum reached (%d valid >= keep_m=%d); "
+                "cancelling %d pending",
+                label,
+                len(durations),
+                keep_m_clamped,
+                len(fut_to_idx),
+            )
+            break
+    for fut, idx in list(fut_to_idx.items()):
+        # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
+        # only aborts not-yet-started futures, so the call's cancel watch
+        # (``worlds.llm.http``) is the actual teardown mechanism for an
+        # in-flight request.
+        cancel_events[idx].set()
+        fut.cancel()
+        cancelled_idx.append(idx)
+        results_by_idx[idx] = on_cancel(items[idx], cutoff_reason or "first_m")
+    if cancelled_idx:
+        log.info(
+            "%s wait_first_m cancelling %s; reason=%s",
+            label,
+            cancelled_idx,
+            cutoff_reason or "first_m",
+        )
 
     harvested_idx = [i for i in range(n) if i not in cancelled_idx]
     summary = {
