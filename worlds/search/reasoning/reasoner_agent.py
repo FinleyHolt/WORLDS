@@ -2,7 +2,7 @@
 
 The reasoner is one persistent message history per reasoner. Stage
 transitions are driven entirely by the orchestrator: it appends a stage
-prompt packet at each transition (see ``stage_prompts.py``) and, when a
+prompt packet at each transition (see ``packets.py``) and, when a
 reply misses the wire protocol, a deterministic ``[Repair]`` turn (see
 ``repair.py``). There is no separate critic agent; the shipped Ground
 loop just iterates ``step_tools`` until the reasoner emits

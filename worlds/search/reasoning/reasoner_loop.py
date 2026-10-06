@@ -720,7 +720,7 @@ def _commit_record_evidence_repair(
 
 
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext, dispatch_tool
-from worlds.search.reasoning.stage_prompts import (
+from worlds.search.reasoning.packets import (
     DONE_QUERYING_TOOL,
     RECORD_EVIDENCE_TOOL,
     INTERPRET_PLAN_SCHEMA,
@@ -2087,7 +2087,7 @@ _dispatch_tool_calls = _dispatch_reasoner_tool_calls
 # The ``Reasoner`` instance that ran Ground and Ask stays alive across the whole
 # episode. At each tour-stop arrival the runtime hands it a
 # stop_decision packet (rendered by
-# ``stage_prompts.build_stop_decision_packet``) and one round of
+# ``packets.build_stop_decision_packet``) and one round of
 # tool calls; ``advance_reasoner_one_round`` is that round.
 # The reasoner can:
 #

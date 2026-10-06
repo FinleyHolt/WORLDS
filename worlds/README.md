@@ -133,7 +133,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
 | OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class), `worlds/sws/graph/runtime.py`; bake `benchmarks/citynav/bake_osm_tiles.py` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_stage1`, `run_stages_2_3`) + `reasoner_agent.py` |
-| Stage prompts (INTEL / TOOLS / TOUR PLAN packets) | `worlds/search/reasoning/stage_prompts.py` |
+| The Reasoner's packets (INTEL for Interpret, TOOLS for Ground, TOUR PLAN for Ask; the stop packet) | `worlds/search/reasoning/packets.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools.py`: `search_features` / `get_feature_context` |
 | Ask: view requests → tour plans | `worlds/search/reasoning/receipt_to_plan.py::plans_from_tour_plans`; protocol repair in `repair.py` |
 | Launch L, keep the first M valid plans | `worlds/search/reasoning/race.py::wait_first_m_under_deadline`; validity is `tour_synth.py::is_reasoner_plan_broken` |
@@ -196,7 +196,7 @@ The pipeline in source order (this is also the reading order):
    synthesizes the tour. A compile with no valid plan aborts before takeoff
    and scores SR, OSR and SPL of zero.
 5. `reasoner_loop.py::run_stage1` + `run_stages_2_3`: the Interpret-Ground-Ask
-   loop each Reasoner runs (prompts in `stage_prompts.py`).
+   loop each Reasoner runs (prompts in `packets.py`).
 6. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
    sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
 7. `episode.py::_compliant_parallel_sweep`: Phase A renders each stop's

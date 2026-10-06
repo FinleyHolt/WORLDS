@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from worlds.search.reasoning.stage_prompts import build_stop_decision_packet
+from worlds.search.reasoning.packets import build_stop_decision_packet
 from worlds.search.search_loop import StopPerception
 
 

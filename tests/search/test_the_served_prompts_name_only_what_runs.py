@@ -11,35 +11,35 @@ from __future__ import annotations
 
 import json
 
-from worlds.search.reasoning import stage_prompts
+from worlds.search.reasoning import packets
 
 
 def _tour_plan_served() -> str:
-    return json.dumps(stage_prompts.SUBMIT_TOUR_PLAN_SCHEMA) + stage_prompts.build_tour_plan_packet(
+    return json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA) + packets.build_tour_plan_packet(
         expected_anchors=["the red car"], grounded_feature_ids=["buildings_0"], sam_concept_union=["car"],
     )
 
 
 def test_the_ask_has_no_open_questions_and_no_scout():
-    served = _tour_plan_served() + stage_prompts.build_tools_packet()
+    served = _tour_plan_served() + packets.build_tools_packet()
     assert "open_questions" not in served
     assert "scout" not in served
-    assert "open_questions" not in json.dumps(stage_prompts.DONE_GRADING_TOOL)
+    assert "open_questions" not in json.dumps(packets.DONE_GRADING_TOOL)
 
 
 def test_the_intel_packet_names_no_citation_gate():
-    packet = stage_prompts.build_intel_packet("find the red car", "grid 10x10")
-    schema = json.dumps(stage_prompts.INTERPRET_PLAN_SCHEMA)
+    packet = packets.build_intel_packet("find the red car", "grid 10x10")
+    schema = json.dumps(packets.INTERPRET_PLAN_SCHEMA)
     for text in (packet, schema):
         assert "citation gate" not in text and "scout" not in text
 
 
 def test_the_tools_packet_names_no_legacy_field():
-    assert "candidate_mask_ids" not in stage_prompts.build_tools_packet()
+    assert "candidate_mask_ids" not in packets.build_tools_packet()
 
 
 def test_the_ask_and_the_stop_packet_describe_the_examiner_that_runs():
-    stop = stage_prompts.build_stop_decision_packet(
+    stop = packets.build_stop_decision_packet(
         stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=120.0, heading_deg=0.0, step_idx=0,
         observations_with_verdicts=[],
     )

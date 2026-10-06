@@ -2741,7 +2741,7 @@ class SearchLoop:
         and transcript turns are taken back. ``None`` is a round that never
         closes.
         """
-        from worlds.search.reasoning.stage_prompts import (
+        from worlds.search.reasoning.packets import (
             build_stop_decision_packet,
         )
         from worlds.llm.http import CallCancelled

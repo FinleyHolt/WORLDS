@@ -10,7 +10,7 @@ the packet names no other call.
 from __future__ import annotations
 
 from worlds.search.reasoning import reasoner_loop
-from worlds.search.reasoning.stage_prompts import build_stop_decision_packet
+from worlds.search.reasoning.packets import build_stop_decision_packet
 
 
 class _Reasoner:

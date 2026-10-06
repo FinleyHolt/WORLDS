@@ -17,7 +17,7 @@ from PIL import Image
 
 from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 from worlds.search.reasoning.examiner_agent import _EXAMINER_VERDICT_SCHEMA, _clean_fid
-from worlds.search.reasoning.stage_prompts import _render_observation_verdict_block
+from worlds.search.reasoning.packets import _render_observation_verdict_block
 from worlds.search.search_loop import SearchLoop, StopPerception
 from worlds.util.mask_region import MaskRegion
 

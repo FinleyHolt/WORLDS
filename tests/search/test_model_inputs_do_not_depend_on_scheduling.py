@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 import worlds.search.reasoning.reasoner_loop as reasoner_loop_mod
-import worlds.search.reasoning.stage_prompts as stage_prompts_mod
+import worlds.search.reasoning.packets as packets_mod
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.llm import tools
 from worlds.search.reasoning.reasoner_agent import Reasoner
@@ -74,7 +74,7 @@ def test_a_stop_round_reads_the_sweep_as_its_prep_left_it(monkeypatch):
         return "packet"
 
     monkeypatch.setattr(SearchLoop, "_run_cross_pollination_sweep", _sweep)
-    monkeypatch.setattr(stage_prompts_mod, "build_stop_decision_packet", _packet)
+    monkeypatch.setattr(packets_mod, "build_stop_decision_packet", _packet)
     monkeypatch.setattr(reasoner_loop_mod, "advance_reasoner_one_round", lambda **kw: SimpleNamespace())
 
     def _prep(stop_id: str, step: int):

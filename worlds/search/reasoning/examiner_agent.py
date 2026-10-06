@@ -59,7 +59,7 @@ from worlds.llm.structured_json import parse_structured_json
 from worlds.search.llm.compactor import CompactionInfeasible, budget_for, compact_transcript
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.reasoner_agent import _recover_tool_calls_from_text
-from worlds.search.reasoning.stage_prompts import DONE_GRADING_TOOL
+from worlds.search.reasoning.packets import DONE_GRADING_TOOL
 from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,

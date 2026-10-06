@@ -1,4 +1,4 @@
-"""Pre-written stage prompts the orchestrator hands the reasoner each stage.
+"""The prompt packets the orchestrator hands the reasoner at each stage.
 
 The reasoner is one persistent LLM context per reasoner. It does not
 hold a system prompt with all of the rules up front; instead the

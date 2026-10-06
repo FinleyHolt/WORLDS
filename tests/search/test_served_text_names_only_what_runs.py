@@ -56,7 +56,7 @@ def test_the_judges_served_text_names_only_what_runs():
 def test_the_stop_packet_takes_only_the_blocks_the_loop_fills():
     import inspect
 
-    from worlds.search.reasoning.stage_prompts import build_stop_decision_packet
+    from worlds.search.reasoning.packets import build_stop_decision_packet
 
     params = set(inspect.signature(build_stop_decision_packet).parameters)
     assert not params & {"atomic_rollup_by_fid", "scene_scout_by_fid", "mllm_evidence_by_leaf"}
