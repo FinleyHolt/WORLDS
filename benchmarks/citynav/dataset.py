@@ -35,9 +35,6 @@ class CityNavEpisode:
     #: every altitude here is).
     start_z: float
     target_xy: tuple[float, float]  # mean of target_positions (xy)
-    target_object_ids: list[int]
-    marker_positions: list[tuple[float, float, float]]
-    raw: dict  # underlying JSON row for provenance
     #: Upstream's start yaw, as this tree's heading (degrees clockwise from
     #: north); ``None`` when the row's start pose carries none
     #: (:func:`start_heading_deg`).
@@ -105,11 +102,6 @@ def parse_episode(row: dict, row_index: int | None = None) -> CityNavEpisode:
         raise ValueError(f"Episode {episode_id} has no trajectory")
     start_xy = (float(trajectory[0][0]), float(trajectory[0][1]))
 
-    markers = [
-        (float(p[0]), float(p[1]), float(p[2]))
-        for p in (row.get("marker_positions") or [])
-    ]
-
     return CityNavEpisode(
         map_name=map_name,
         episode_id=episode_id,
@@ -117,8 +109,5 @@ def parse_episode(row: dict, row_index: int | None = None) -> CityNavEpisode:
         start_xy=start_xy,
         start_z=float(trajectory[0][2]),
         target_xy=(tx, ty),
-        target_object_ids=list(row.get("object_ids") or []),
-        marker_positions=markers,
-        raw=row,
         start_heading_deg=start_heading_deg(trajectory[0]),
     )
