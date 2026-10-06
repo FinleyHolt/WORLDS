@@ -925,29 +925,27 @@ def write_judge_decision(
     ``<workdir>/flight/commit_decision.json``, so a reader can attribute
     every commitment to its tier and replay every pass. A second-pass
     request never reaches the commit file, whatever candidate it names.
+    A write the host cannot make raises (``errors.is_infra_fault``).
     """
     stamp_commit_path(decision)
-    try:
-        wd_path = Path(workdir)
-        audit_dir = wd_path / "flight" / "judge"
-        audit_dir.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "extension_idx": int(extension_idx),
-            "operator_intel": blocks.operator_intel,
-            "parser_decomposition": blocks.parser_decomposition,
-            "neighbours_block": blocks.neighbours_block,
-            "alive_reasoner_candidates": {
-                str(h): cands
-                for h, cands in blocks.alive_reasoner_candidates.items()
-            },
-            "runtime_examiner_verdicts": list(
-                getattr(blocks, "runtime_examiner_verdicts", [])
-            ),
-            "candidate_world_xy": candidate_world_xy,
-            "decision": decision,
-        }
-        write_commit_decision(audit_dir / f"extension_{extension_idx:02d}.json", payload)
-        if is_commit(decision):
-            write_commit_decision(commit_decision_path(wd_path), payload)
-    except OSError as exc:
-        log.warning("judge decision write failed: %s", exc)
+    wd_path = Path(workdir)
+    audit_dir = wd_path / "flight" / "judge"
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "extension_idx": int(extension_idx),
+        "operator_intel": blocks.operator_intel,
+        "parser_decomposition": blocks.parser_decomposition,
+        "neighbours_block": blocks.neighbours_block,
+        "alive_reasoner_candidates": {
+            str(h): cands
+            for h, cands in blocks.alive_reasoner_candidates.items()
+        },
+        "runtime_examiner_verdicts": list(
+            getattr(blocks, "runtime_examiner_verdicts", [])
+        ),
+        "candidate_world_xy": candidate_world_xy,
+        "decision": decision,
+    }
+    write_commit_decision(audit_dir / f"extension_{extension_idx:02d}.json", payload)
+    if is_commit(decision):
+        write_commit_decision(commit_decision_path(wd_path), payload)
