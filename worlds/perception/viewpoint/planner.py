@@ -55,9 +55,9 @@ def plan_collective_tour(
     union covers every req's target.
 
     Returns ``(ordered_candidates, summary_dict)``. The summary names
-    the solver used, the pool size, the selected count, and any reqs
-    the planner could not cover (the caller falls back to single-pose
-    ``pick_viewpoint(req)`` for those).
+    the solver used, its status, the pool size and the selected count.
+    Every req is coverable: the pool holds a pose over each req's own
+    target (:func:`pick_viewpoint_set`).
 
     ``req_keys`` defaults to stringified indices ``["0", "1", ...]``
     so the caller can use them as stable identifiers for the planner's
@@ -71,13 +71,7 @@ def plan_collective_tour(
     clock.
     """
     if not reqs:
-        return [], {
-            "solver": "noop",
-            "n_reqs": 0,
-            "n_candidates_pool": 0,
-            "n_selected": 0,
-            "fallback_singletons": [],
-        }
+        return [], {"solver": "noop", "n_reqs": 0, "n_candidates_pool": 0, "n_selected": 0}
 
     if req_keys is None:
         keys: list[str] = [str(i) for i in range(len(reqs))]
@@ -95,33 +89,14 @@ def plan_collective_tour(
         "n_reqs": len(reqs),
         "n_candidates_pool": len(pool),
         "n_selected": 0,
-        "fallback_singletons": [],
     }
-
-    if not pool:
-        summary["solver_status"] = "EMPTY_POOL"
-        summary["fallback_singletons"] = list(keys)
-        log.warning("plan_collective_tour: empty candidate pool; n_reqs=%d", len(reqs))
-        return [], summary
-
-    # Reqs whose target has zero covering candidates are not coverable
-    # by ANY pose in this pool. Drop them from the cover constraint;
-    # the runner caller falls back to single-pose pick for each.
-    uncoverable: list[str] = []
-    coverable_keys: list[str] = []
-    for k in keys:
-        if any(k in cand.coverage for cand in pool):
-            coverable_keys.append(k)
-        else:
-            uncoverable.append(k)
-    summary["fallback_singletons"] = uncoverable
 
     selected: list[CandidatePose] = []
     cp_sat_status = "skipped"
-    if coverable_keys and solver == "cp_sat":
+    if solver == "cp_sat":
         result = _solve_cp_sat(
             pool,
-            coverable_keys,
+            keys,
             start_xy,
             deterministic_time=solver_deterministic_time,
         )
@@ -131,7 +106,7 @@ def plan_collective_tour(
             summary["solver_status"] = cp_sat_status
             summary["solver_objective_mm"] = result["objective"]
 
-    if coverable_keys and not selected:
+    if not selected:
         # Greedy fallback (CP-SAT skipped, or no solution within its budget)
         if solver == "cp_sat":
             log.info(
@@ -139,21 +114,18 @@ def plan_collective_tour(
                 "(status=%s); falling back to greedy",
                 cp_sat_status,
             )
-        selected = _solve_greedy(pool, coverable_keys, start_xy)
+        selected = _solve_greedy(pool, keys, start_xy)
         summary["solver_status"] = "greedy"
         summary["solver"] = "greedy"
 
     summary["n_selected"] = len(selected)
     log.info(
-        "plan_collective_tour: solver=%s status=%s reqs=%d coverable=%d "
-        "pool=%d selected=%d uncoverable=%d",
+        "plan_collective_tour: solver=%s status=%s reqs=%d pool=%d selected=%d",
         summary["solver"],
         summary.get("solver_status"),
         len(reqs),
-        len(coverable_keys),
         len(pool),
         len(selected),
-        len(uncoverable),
     )
     return selected, summary
 
@@ -179,20 +151,12 @@ def _solve_cp_sat(
     from ortools.sat.python import cp_model
 
     n_cands = len(pool)
-    if n_cands == 0:
-        return None
-
     model = cp_model.CpModel()
     x = [model.NewBoolVar(f"x_{c}") for c in range(n_cands)]
 
-    # Coverage constraints.
+    # Coverage constraints: every req has a covering candidate, its own.
     for r_key in req_keys:
-        covering = [x[c] for c in range(n_cands) if r_key in pool[c].coverage]
-        if not covering:
-            # Should not reach here (caller filters uncoverable reqs out);
-            # defensive check.
-            return None
-        model.Add(sum(covering) >= 1)
+        model.Add(sum(x[c] for c in range(n_cands) if r_key in pool[c].coverage) >= 1)
 
     # add_circuit arcs:
     #   - self-loop (c+1, c+1, x[c].Not())  "skip if not selected"
