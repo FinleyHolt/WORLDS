@@ -1842,7 +1842,8 @@ def _render_question_tree_block(
                 q_text = (r.get("question_text") or "").strip()
                 ref = r.get("referent_fid") or "-"
                 axis = r.get("attribute_axis") or "other"
-                match = float(r.get("match_score") or 0.5)
+                score = r.get("match_score")
+                match = 0.5 if score is None else float(score)
                 vis = float(r.get("visibility") or 0.0)
                 ev = (r.get("evidence_summary") or "").strip()
                 lines.append(
