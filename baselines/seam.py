@@ -104,26 +104,20 @@ class Budget:
     def remaining(self) -> int:
         return self.max_steps - self.used
 
-    def _end(self, xy: tuple[float, float], altitude_m: float | None) -> Pose:
-        return Pose(
-            float(xy[0]),
-            float(xy[1]),
-            float(altitude_m) if altitude_m is not None else self.pose.altitude_m,
-            self.pose.heading_deg,
-        )
+    def _end(self, xy: tuple[float, float], altitude_m: float) -> Pose:
+        return Pose(float(xy[0]), float(xy[1]), float(altitude_m), self.pose.heading_deg)
 
-    def price(self, xy: tuple[float, float], altitude_m: float | None = None) -> int:
+    def price(self, xy: tuple[float, float], altitude_m: float) -> int:
         actions, _ = snap_to_actions(self.pose, self._end(xy, altitude_m))
         return len(actions)
 
-    def affords(self, xy: tuple[float, float], altitude_m: float | None = None) -> bool:
+    def affords(self, xy: tuple[float, float], altitude_m: float) -> bool:
         return self.price(xy, altitude_m) <= self.remaining
 
-    def move(self, xy: tuple[float, float], altitude_m: float | None = None) -> int:
+    def move(self, xy: tuple[float, float], altitude_m: float) -> None:
         actions, reached = snap_to_actions(self.pose, self._end(xy, altitude_m))
         self.used += len(actions)
         self.pose = reached
-        return len(actions)
 
 
 class BaselineHarness:
@@ -145,9 +139,8 @@ class BaselineHarness:
         self.assets = assets
         self.start_alt_m = float(start_alt_m)
         self.ground_z_m = float(ground_z_m)
-        self.workdir = Path(workdir)
         self.policy = policy
-        self.log_dir = self.workdir / policy
+        self.log_dir = Path(workdir) / policy
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.tile_frame = TileFrame(
             x_min=float(assets.bounds.x_min),
@@ -176,13 +169,13 @@ class BaselineHarness:
 
     # -- the sensor ---------------------------------------------------------
 
-    def observe(self, pose_xy: tuple[float, float], altitude_m: float | None = None) -> Observation:
+    def observe(self, pose_xy: tuple[float, float], altitude_m: float) -> Observation:
         """The headline arm's frame at this pose: upstream's view square,
         the 0.1 m/px ortho resampled to ``rgb_upscale_px``, north-up."""
         t0 = time.perf_counter()
         obs = crop_observation(
             (float(pose_xy[0]), float(pose_xy[1])),
-            altitude_m=float(altitude_m if altitude_m is not None else self.start_alt_m),
+            altitude_m=float(altitude_m),
             rgbd_dir=rgbd_dir(),
             map_name=self.episode.map_name,
             rgb_upscale_px=self.cfg.rgb_upscale_px,
@@ -191,10 +184,9 @@ class BaselineHarness:
         self.phase_s["render"] += time.perf_counter() - t0
         return obs
 
-    def view_half_m(self, altitude_m: float | None = None) -> float:
+    def view_half_m(self, altitude_m: float) -> float:
         """Half the view-square side: ``altitude - ground``."""
-        alt = float(altitude_m if altitude_m is not None else self.start_alt_m)
-        return max(1.0, alt - self.ground_z_m)
+        return max(1.0, float(altitude_m) - self.ground_z_m)
 
     def pixel_to_world(self, obs: Observation, row: float, col: float) -> tuple[float, float]:
         """A frame pixel's ground point, through the crop's own corners."""
@@ -252,9 +244,9 @@ class BaselineHarness:
         )
         return buf.getvalue()
 
-    def user_message(self, text: str, images: list[np.ndarray | bytes] | None = None) -> dict:
+    def user_message(self, text: str, images: list[np.ndarray | bytes]) -> dict:
         """One user turn: the text, then each image as a JPEG data URI."""
-        jpegs = [im if isinstance(im, bytes) else self.jpeg(im) for im in (images or [])]
+        jpegs = [im if isinstance(im, bytes) else self.jpeg(im) for im in images]
         return {"role": "user", "content": build_vision_user_content(text, jpegs)}
 
     def llm_json(
@@ -345,19 +337,13 @@ class BaselineHarness:
 
     # -- the record ---------------------------------------------------------
 
-    def record(self, name: str, payload: Any) -> Path:
+    def record(self, name: str, payload: Any) -> None:
         """Land one JSON artefact under ``<workdir>/<policy>/``."""
-        p = self.log_dir / f"{name}.json"
-        p.write_text(json.dumps(payload, indent=1, default=_jsonable))
-        return p
+        (self.log_dir / f"{name}.json").write_text(json.dumps(payload, indent=1, default=_jsonable))
 
-    def save_image(self, name: str, rgb: np.ndarray | bytes) -> Path:
-        p = self.log_dir / (f"{name}.jpg" if isinstance(rgb, bytes) else f"{name}.png")
-        if isinstance(rgb, bytes):
-            p.write_bytes(rgb)
-        else:
-            Image.fromarray(np.asarray(rgb, dtype=np.uint8)).save(p)
-        return p
+    def save_image(self, name: str, jpeg: bytes) -> None:
+        """Land one JPEG under ``<workdir>/<policy>/``."""
+        (self.log_dir / f"{name}.jpg").write_bytes(jpeg)
 
 
 # A point feature (a bus stop, a shop node) is given a 10 m disc so "beside
@@ -541,7 +527,11 @@ def _distinctive(name: str) -> tuple[list[str], bool]:
     return (kept, True) if kept else (tokens, False)
 
 
-def match_landmarks(names: list[str], landmarks: list[Landmark], *, floor: float = 0.6) -> list[Landmark]:
+#: The distinctive-token ratio below which a named place is left unmatched.
+MATCH_FLOOR = 0.6
+
+
+def match_landmarks(names: list[str], landmarks: list[Landmark]) -> list[Landmark]:
     """The instruction's named places, each to the OSM landmark it names.
 
     Both papers took their landmark strings from a curated file and matched
@@ -573,7 +563,7 @@ def match_landmarks(names: list[str], landmarks: list[Landmark], *, floor: float
                     r = max(r, 0.8)
             if (r, full) > best_key:
                 best, best_key = lm, (r, full)
-        if best is not None and best_key[0] >= floor and best.name not in seen:
+        if best is not None and best_key[0] >= MATCH_FLOOR and best.name not in seen:
             out.append(best)
             seen.add(best.name)
     return out

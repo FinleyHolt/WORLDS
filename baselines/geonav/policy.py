@@ -404,7 +404,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
     )
 
 
-def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: list[str], frame_px=(2016, 2016)) -> dict:
+def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: list[str], frame_px: tuple[int, int]) -> dict:
     """``LLMController.understand``: the scene-graph extractor over the raw frame."""
     text = P.LOCAL_GRAPH_PROMPT.format(instruction=instruction, objects=objects)
     # substitution: the frame's pixel size, stated ahead of the verbatim prompt,
