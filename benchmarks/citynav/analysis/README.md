@@ -75,14 +75,53 @@ deliberately and never reaches a model-facing path.
 
 ## Provenance
 
-Every run writes `run_manifest.json` at flight start: git commit, the config
-resolved through its `base:` chain, the chain, and the resolved config's sha,
-the served model, the bake's content sha, the episode selection, and
-the inputs it is scored against (the split's and the answer key's sha256, each
-ortho raster's name and size). `run_report` checks the bake and those inputs
-against this checkout and prints `bake: verified` only when every one matches,
-else names the mismatch or what it could not check. A number read from a run
-that does not verify is not comparable to the paper's.
+Every run writes `run_manifest.json` at flight start
+(`benchmarks/citynav/run_manifest.py`), the one place a run's identity is
+listed:
+
+- the git commit, the host and the start time;
+- the config resolved through its `base:` chain, the chain, and the resolved
+  config's sha;
+- the episode selection: the split, `--sample-seed`, `--sample-offset`,
+  `--limit`, every selected episode id and their hash, and `--workers`;
+- the served model, its context window, its tokenizer and the client's
+  output reserve, as discovery measured them;
+- the bake's name and content sha;
+- the inputs it is scored against: the split's and the answer key's sha256,
+  each ortho raster's name and size;
+- the prompt hash, `prompts.prompt_sha256`, over every source that can build
+  a served text (below) and the sensor description;
+- the arm's environment flags (`run_manifest.ARM_ENV_FLAGS`, and every set
+  `SEARCH_COMPACT_*`) and the method stamp (the policy, the reasoning effort,
+  the replay walk);
+- the audited ambient environment, and every resume.
+
+Its identity keys (`run_manifest.IDENTITY_KEYS`) are the resolved config's
+sha, the split and selection, the served model, the bake's sha, the split's
+and answer key's hashes, the ortho rasters, the prompt hash, the arm's flags
+and the method stamp: a resume that differs on any of them is refused, and a
+different git commit, host or `--workers` is recorded in `resumes`.
+
+The prompt hash is over source, by one rule
+(`run_manifest.py::prompt_sources`): every `.py` under `worlds/`, where every
+served text is built and which imports no harness, plus the harness modules
+whose code decides what a model reads (`benchmarks/citynav/dataset.py`, which
+description is the instruction; `run/config.py`, which key reaches which knob
+a prompt reads; `run/block.py`, which of a block's features the tools read;
+the episode's phases, `run/episode.py`, `run/episode_setup.py`,
+`run/preflight.py`, `run/pass_sweep.py`, `run/perceive.py`,
+`run/stop_round.py` and `run/adjudicate.py`, which stops a pass serves, at
+which pose and step, through which search loop; and
+`benchmarks/flight/harness.py`, the same for a flight). A baseline's hash
+swaps `worlds/` for its own package, `baselines/seam.py` and the method trees
+it serves through (`worlds/llm`, `worlds/perception`, `worlds/util`). A test
+holds that every harness module handing the method or the transport a
+model's input is hashed.
+
+`run_report` checks the bake and the inputs against this checkout and prints
+`bake: verified` only when every one matches, else names the mismatch or
+what it could not check. A number read from a run that does not verify is
+not comparable to the paper's.
 
 `ab_report` pairs two roots only when their manifests agree on the episode
 selection (identical, or one seed-1234 window nested in the other, as the

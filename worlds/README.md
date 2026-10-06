@@ -12,6 +12,17 @@ configs' `llm_model` label; the segmenter is SAM 3.1 (`facebook/sam3.1`).
 `worlds/llm/model_card.py` holds Inkling's tokenizer and sampling envelope;
 every call samples under that envelope, whatever alias the endpoint serves.
 
+**Contents.**
+[Conventions and load-bearing choices](#conventions-and-load-bearing-choices) ·
+[1. Where things run](#1-where-things-run) ·
+[2. Paper concept → code](#2-paper-concept--code) ·
+[3. Glossary](#3-glossary-the-papers-terms-in-the-code) ·
+[4. Following one episode](#4-following-one-episode-in-the-source) ·
+[5. Configuration](#5-configuration) ·
+[6. What an attempt leaves on disk](#6-what-an-attempt-leaves-on-disk) ·
+[7. A second method](#7-a-second-method-under-the-same-harness) ·
+[8. Flown by a vehicle](#8-the-same-method-flown-by-a-vehicle)
+
 ---
 
 ## Conventions and load-bearing choices
@@ -28,10 +39,11 @@ its policy table holds instead of importing it
 `ruff check .` and `pytest`, over the one `tests/` tree. Every `pytest` bakes
 two shipped blocks on the CPU and flies one episode end to end on them
 against loopback stand-ins for the two endpoints
-(`tests/citynav/test_one_episode_flies_end_to_end.py`); with the full bake at
-`tiles/citynav_2m_osmv3_v1`, the bake checks also run over every baked block
-and one more checks it holds them all, and the fetched split enables one
-more. A number lives in a table beside the reader that derives it.
+(`tests/citynav/test_one_episode_flies_end_to_end.py`). With the full bake
+at `tiles/citynav_2m_osmv3_v1`, the bake checks run over every block and a
+further test checks that all 34 are present; with the split fetched,
+`tests/citynav/test_split_is_the_papers.py` also checks it is the paper's. A
+number lives in a table beside the reader that derives it.
 
 **What the numbers stand on.** Changing any of these changes what a number
 means.
@@ -45,9 +57,9 @@ means.
   Examiner grades every question about an object on that stop's own
   marked frame, PASS/FAIL/UNKNOWN; the Judge commits a graph object or
   requests another pass.
-- The commit is a graph object. Below the Judge's answer sit rank-0
-  consensus, a re-judge constrained to groundable candidates, a ground walk,
-  and the pre-flight binding (§4 gives their order). Every row stamps
+- The commit is a graph object. Below the Judge's answer sit, in order, a
+  re-judge constrained to groundable candidates, rank-0 consensus, a ground
+  walk, and the pre-flight binding and leaf (§4). Every row stamps
   `commit_path`. There is no nearest-to-pose binding and no candidate cap.
 - The prior is OSM tags, verbatim, and nothing else: `tiles/citynav_2m_osmv3`.
   No CityRefer object, name, description or type reaches a bake, a tool or a
@@ -79,27 +91,14 @@ means.
 
 **Measuring.** Read a run with the canonical readers
 (`benchmarks/citynav/analysis/`), never by parsing `episodes.jsonl` by hand.
-Every number carries its run manifest (git commit, the resolved config and
-its sha, the bake's sha, the served model, the hash over every served prompt,
-the split and answer-key hashes): `run_report` prints `bake: verified` or the
-number is not comparable, and a resume under a changed arm or input is
-refused. The prompt hash is over source, by one rule
-(`benchmarks/citynav/run_manifest.py::prompt_sources`): every `.py` under
-`worlds/`, where every served text is built and which imports no harness,
-plus the harness modules whose code decides what a model reads
-(`benchmarks/citynav/dataset.py`, which description is the instruction;
-`run/config.py`, which key reaches which knob a prompt reads;
-`run/block.py`, which of a block's features the tools read; the episode's
-phases, `run/episode.py`, `episode_setup.py`, `preflight.py`,
-`pass_sweep.py`, `perceive.py`, `stop_round.py` and `adjudicate.py`, which
-stops a pass serves, at which pose and step, through which search loop; and
-`benchmarks/flight/harness.py`, the same for a flight); a baseline's hash
-swaps `worlds/` for its own package, `baselines/seam.py` and the method trees
-it serves through (`worlds/llm`, `worlds/perception`, `worlds/util`). A test
-holds that every harness module handing the method or the transport a
-model's input is hashed. A comparison is paired: both arms run on the same
-episode selection and `ab_report` reads them (McNemar, bootstrap CI, and the
-2×2 cells: the episodes only A succeeds on, only B, both, neither).
+Every number carries its run manifest, whose contents, identity keys and
+prompt-hash rule
+[`benchmarks/citynav/analysis/README.md`](../benchmarks/citynav/analysis/README.md#provenance)
+states: `run_report` prints `bake: verified` or the number is not
+comparable, and a resume under a changed arm or input is refused. A
+comparison is paired: both arms run on the same episode selection and
+`ab_report` reads them (McNemar, bootstrap CI, and the 2×2 cells: the
+episodes only A succeeds on, only B, both, neither).
 
 ---
 
@@ -376,7 +375,7 @@ directory beneath it.
 
 | Path | Written by | Contents |
 | --- | --- | --- |
-| `run_manifest.json` | `benchmarks/citynav/run_manifest.py` | the run's identity: git commit, config, served model, bake, split and answer-key hashes, the hash over every served prompt |
+| `run_manifest.json` | `benchmarks/citynav/run_manifest.py` | the run's identity ([what it records](../benchmarks/citynav/analysis/README.md#provenance)) |
 | `episodes.jsonl` | `benchmarks/citynav/run/record.py::write_attempt` | one row per attempt |
 | `<attempt>/episode.json` | the same | that attempt's row |
 | `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
