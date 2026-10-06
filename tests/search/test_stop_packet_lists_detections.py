@@ -1,16 +1,20 @@
 """The stop packet lists the objects segmented at this stop.
 
 A reasoner can only rank a detection it has seen; the packet lists every
-runtime row perceived at the stop it serves, with label, colour votes,
-position and the ground it sits on.
+runtime row perceived at the stop it serves, surest first, with label,
+colour votes, position, range and bearing from the stop and the ground it
+sits on. The rows are read off the Reasoner's request to the loopback
+serve, the stops' frames folded through the loop's own perception step.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
+import re
 
+import numpy as np
+
+from tests.wire import grade_stop, map_object, perceive_stop, reasoner_record
+from worlds.search.feature_tour import TourViewpoint
 from worlds.search.reasoning.packets import build_stop_decision_packet
-from worlds.search.loop_state import StopPerception
-from worlds.search.stop_round import detections_in_view
 
 
 def test_packet_renders_the_rows():
@@ -36,34 +40,43 @@ def test_packet_renders_the_rows():
     assert "(none)" in empty
 
 
-def test_rows_come_from_this_stops_masks_with_their_ground(bare_search_loop):
-    nodes = {
-        "detected_3": SimpleNamespace(name="white car", tags={"label": "white car"}, centroid=(10, 15),
-                                      semantic_attributes={"color": {"white": 4, "gray": 1}}, confidence=0.91,
-                                      provenance="detected"),
-        "detected_8": SimpleNamespace(name="gray roof", tags={}, centroid=(2, 2), semantic_attributes={},
-                                      confidence=0.5, provenance="detected"),
-        "parking_0": SimpleNamespace(name=None, tags={}, centroid=(11, 15), semantic_attributes={},
-                                     confidence=1.0, provenance="prebaked"),
-    }
-    def proximity(fid, max_m, *, top_k=None, categories=None):
-        return [{"neighbor_id": "detected_8", "distance_m": 3.0, "direction": "N"},
-                {"neighbor_id": "parking_0", "distance_m": 2.0, "direction": "S"}]
-    loop = bare_search_loop(state=SimpleNamespace(
-        runtime_graph=SimpleNamespace(nodes=nodes, proximity=proximity),
-        perception_by_step={
-            0: StopPerception(frames=None, corners=None, masks={"detected_3": {}, "detected_8": {}, "ghost": {}}),
-            1: StopPerception(frames=None, corners=None, masks={"parking_0": {}}),
-        },
-    ))
-    rows, later, unseen = (
-        detections_in_view(loop.state, frame_idx=k, pose_xy=(0.0, 0.0), world_xy=loop.world_xy_for_node)
-        for k in (0, 1, 7)
-    )
-    # stop 0's packet lists stop 0's detections after stop 1 was perceived
-    assert [r["fid"] for r in later] == ["parking_0"] and unseen == []
-    assert [r["fid"] for r in rows] == ["detected_3", "detected_8"]
-    car = rows[0]
-    assert car["label"] == "white car" and car["colour"] == "white 80%, gray 20% over 5 views"
-    assert car["world_xy"] == (31.0, 21.0) and car["ground"] == "beside parking_0 2 m S"
-    assert rows[1]["ground"] == "beside parking_0 2 m S"
+def _box(r0: int, r1: int, c0: int, c1: int) -> np.ndarray:
+    mask = np.zeros((100, 100), dtype=bool)
+    mask[r0:r1, c0:c1] = True
+    return mask
+
+
+def _rows(packet: str) -> list[str]:
+    block = packet.split("Objects segmented at this stop", 1)[1].split("\n---", 1)[0]
+    return [line.strip() for line in block.splitlines()[1:] if line.strip()]
+
+
+def test_rows_come_from_this_stops_frame_surest_first_with_their_ground(engine):
+    """Two stops are perceived before either is graded: each stop's packet
+    lists the rows its own frame segmented, surest first, each placed from
+    that stop and set beside the lot it sits on; a stop no frame was kept
+    for lists none."""
+    leaf = {"id": "r0::q1", "kind": "leaf", "text": "is a white car in the lot?",
+            "referent_fid": "parking_0", "attribute_axis": "other"}
+    asked = {"target_fid": "parking_0", "question_ids": ["r0::q1"]}
+    loop = engine([map_object("parking_0", (40, 40), cls="parking", half=8)],
+                  reasoners=[reasoner_record(0, target_noun="car", observations=[asked],
+                                             questions=[leaf], concepts=["car"])],
+                  instruction="the white car in the lot")
+    engine.serve.commit_fid = "parking_0"
+    first = [("roof", _box(37, 41, 28, 34), 0.5), ("car", _box(58, 63, 28, 34), 0.91)]
+    perceive_stop(loop, 0, first, center_xy=(100.0, 100.0), half_m=50.0, tile=engine.tile)
+    perceive_stop(loop, 1, [("van", _box(40, 45, 40, 45), 0.8)], center_xy=(140.0, 100.0),
+                  half_m=50.0, tile=engine.tile)
+    fid = {node.name: f for f, node in loop.runtime_graph.nodes.items() if node.name}
+    for step, xy in ((0, (100.0, 100.0)), (1, (140.0, 100.0)), (7, (60.0, 60.0))):
+        grade_stop(loop, TourViewpoint(fid=f"stop_{step:03d}", xy=xy, observations=(asked,)), step_idx=step)
+
+    stop0, stop1, unseen = (_rows(p) for p in engine.serve.user_texts("stop_round"))
+    assert [row.split(" ", 1)[0] for row in stop0] == [fid["car"], fid["roof"]]
+    assert re.match(rf"{fid['car']} label='car' colour=[a-z]+ \d+%(, [a-z]+ \d+%)? conf=0\.91 ", stop0[0]), stop0[0]
+    assert stop0[0].endswith("conf=0.91 world_xy=(81.0, 89.0) 22 m at 240 deg from the stop; "
+                             "ground: beside parking_0 8 m south")
+    assert stop0[1].endswith("conf=0.50 world_xy=(81.0, 111.0) 22 m at 300 deg from the stop")
+    assert [row.split(" ", 1)[0] for row in stop1] == [fid["van"]]
+    assert unseen == ["(none)"]

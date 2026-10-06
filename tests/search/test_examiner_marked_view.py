@@ -3,25 +3,28 @@ name the mark that IS the operator's object.
 
 Pins: the view renders with a legend in mark order; masks on or beside
 the candidate are chosen spatially (a car on a lot rides the lot's view,
-a far mask does not); the examiner-named fid enters the Judge's
-candidate set first; the verdict schema requires the field.
+a far mask does not), nearest first; each stop is graded on its own frame;
+the examiner-named fid enters the Judge's candidate set first; the verdict
+schema requires the field. The views are read off the Examiner's request
+to the loopback serve, the stop's frame folded through the loop's own
+perception step.
 """
 from __future__ import annotations
 
 import io
+import re
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 from PIL import Image
 
+from tests.wire import examined, grade_stop, map_object, perceive_stop, reasoner_record
 from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
+from worlds.search.adjudication import runtime_examiner_candidate_fids
+from worlds.search.examiner_marks import mark_caption
+from worlds.search.feature_tour import TourViewpoint
 from worlds.search.reasoning.examiner_agent import _EXAMINER_VERDICT_SCHEMA, _clean_fid
 from worlds.search.reasoning.packets import _render_observation_verdict_block
-from worlds.search import perception_fold
-from worlds.search.adjudication import runtime_examiner_candidate_fids
-from worlds.search.examiner_marks import marks_for_target
-from worlds.search.loop_state import StopPerception
 from worlds.util.mask_region import MaskRegion
 
 
@@ -65,37 +68,125 @@ def test_marked_view_refuses_flecks_and_foreign_frames():
     assert MAX_MARKS >= 20
 
 
-@pytest.fixture
-def _loop(bare_search_loop):
-    """A loop over these runtime and prebake nodes, for one locked helper."""
-    return lambda runtime_nodes, prebake_nodes: bare_search_loop(
-        state=SimpleNamespace(runtime_graph=SimpleNamespace(nodes=runtime_nodes)),
-        graph=SimpleNamespace(nodes=prebake_nodes),
-    )
+FRAME_PX = 100
 
 
-def test_marks_on_the_candidates_ground_are_chosen_spatially():
-    shape = (300, 300)
-    node = lambda bbox, centroid: SimpleNamespace(bbox=bbox, centroid=centroid)  # noqa: E731
-    runtime = {
-        "detected_car": node((20, 20, 22, 23), (21, 21)),      # inside the lot's box
-        "detected_far": node((200, 200, 205, 205), (202, 202)),  # far away
-        "detected_roof": node((60, 60, 70, 70), (65, 65)),      # beyond the margin
-        "detected_edge": node((5, 5, 8, 8), (6, 6)),          # within the margin
-    }
-    prebake = {"parking_0": node((10, 10, 40, 40), (25, 25))}
-    masks = {
-        fid: {"mask": _region(shape, 10 * i, 10 * i, 10 * i + 30, 10 * i + 30), "wedge_idx": 0}
-        for i, fid in enumerate(runtime)
-    }
-    graph = dict(runtime_nodes=runtime, prebake_nodes=prebake)
-    chosen = [fid for fid, _ in marks_for_target("parking_0", masks, **graph)]
-    assert "detected_far" not in chosen and "detected_roof" not in chosen
-    assert set(chosen) == {"detected_car", "detected_edge"}
-    assert chosen[0] == "detected_car"  # nearest the lot's centroid
-    # a detection candidate leads with its own mask
-    chosen = [fid for fid, _ in marks_for_target("detected_car", masks, **graph)]
-    assert chosen[0] == "detected_car"
+def _box(r0: int, r1: int, c0: int, c1: int) -> np.ndarray:
+    mask = np.zeros((FRAME_PX, FRAME_PX), dtype=bool)
+    mask[r0:r1 + 1, c0:c1 + 1] = True
+    return mask
+
+
+#: The frame is 100 px over the 100 m square around (100, 100), on a grid of
+#: 2 m cells from the origin; the lot's grid box is rows 42-58 and columns
+#: 40-60. Listed in the order the segmenter returned them, each with the
+#: grid box it folds onto:
+MASKS = [
+    ("shed", _box(10, 15, 38, 43), 0.3),    # rows 67-69: 9 rows north, just past the margin
+    ("roof", _box(12, 17, 54, 59), 0.5),    # rows 66-68: 8 rows north, on the margin
+    ("pallet", _box(82, 87, 60, 65), 0.2),  # rows 31-33: 9 rows south, just past it
+    ("crate", _box(80, 85, 48, 53), 0.6),   # rows 32-34: 8 rows south, on the margin
+    ("cone", _box(50, 55, 10, 15), 0.4),    # cols 30-32: 8 columns west, on the margin
+    ("bin", _box(44, 49, 86, 91), 0.7),     # cols 68-70: 8 columns east, on the margin
+    ("post", _box(64, 69, 88, 93), 0.25),   # cols 69-71: 9 columns east, just past it
+    ("car", _box(46, 51, 48, 53), 0.91),    # rows and cols 49-51: on the lot's centroid
+]
+CAR = MASKS[-1]
+ASKED = {"target_fid": "parking_0", "question_ids": ["r0::q1"]}
+LEAF = {"id": "r0::q1", "kind": "leaf", "text": "is a white car in the lot?",
+        "referent_fid": "parking_0", "attribute_axis": "other"}
+
+
+def _a_lot(engine):
+    loop = engine([map_object("parking_0", (50, 50), cls="parking", half=(8, 10))],
+                  reasoners=[reasoner_record(0, target_noun="car", observations=[ASKED],
+                                             questions=[LEAF], concepts=["car"])],
+                  instruction="the white car in the lot")
+    engine.serve.commit_fid = "parking_0"
+    return loop
+
+
+def _frame(level: int, masks) -> np.ndarray:
+    rgb = np.full((FRAME_PX, FRAME_PX, 3), level, np.uint8)
+    for _label, mask, _conf in masks:
+        rgb[mask] = (235, 235, 235)
+    return rgb
+
+
+def _perceive(engine, loop, step, masks, level=110):
+    perceive_stop(loop, step, masks, center_xy=(100.0, 100.0), half_m=50.0, tile=engine.tile,
+                  frame_px=FRAME_PX, rgb=_frame(level, masks))
+
+
+def _grade(loop, step, target="parking_0"):
+    asked = dict(ASKED, target_fid=target)
+    grade_stop(loop, TourViewpoint(fid=f"stop_{step:03d}", xy=(100.0, 100.0), observations=(asked,)),
+               step_idx=step)
+
+
+def test_marks_on_the_candidates_ground_are_chosen_spatially_nearest_first(engine):
+    """The view of a lot leads with the lot's own footprint (projected
+    through the frame's corners, which the fold kept), then every mask on
+    the lot or within eight cells of it, on any side, nearest its centroid
+    first; each caption names its label, colour, confidence and place. A
+    mask past the margin is left out."""
+    loop = _a_lot(engine)
+    _perceive(engine, loop, 0, MASKS)
+    fid = {node.name: f for f, node in loop.runtime_graph.nodes.items() if node.name}
+    _grade(loop, 0)
+
+    text, (view,) = examined(engine.serve.bodies("examine")[0])
+    legend = [line.strip() for line in text.split("legend:", 1)[1].splitlines() if "mark " in line]
+    assert [line.split(":", 1)[0] for line in legend] == ["mark 1 = parking_0"] + [
+        f"mark {i} = {fid[name]}" for i, name in enumerate(("car", "crate", "roof", "bin", "cone"), 2)]
+    assert legend[0] == "mark 1 = parking_0: the candidate's own map footprint (parking)"
+    assert re.fullmatch(rf"mark 2 = {fid['car']}: car; colour [a-z]+ \d+%(, [a-z]+ \d+%)?; conf 0\.91; "
+                        r"world_xy=\(101\.0, 101\.0\)", legend[1]), legend[1]
+    assert all(fid[name] not in text for name in ("shed", "pallet", "post"))
+
+
+def test_a_detection_candidate_leads_its_view_with_its_own_mask(engine):
+    """A candidate segmented at this stop is marked first by its own mask
+    (no footprint is drawn for it), then by what sits beside it, once each."""
+    loop = _a_lot(engine)
+    beside = [CAR, ("scooter", _box(40, 43, 56, 59), 0.6)]
+    _perceive(engine, loop, 0, beside)
+    fid = {node.name: f for f, node in loop.runtime_graph.nodes.items() if node.name}
+    _grade(loop, 0, target=fid["car"])
+
+    text, (_view,) = examined(engine.serve.bodies("examine")[0])
+    legend = [line.strip() for line in text.split("legend:", 1)[1].splitlines() if "mark " in line]
+    assert [line.split(":", 1)[0] for line in legend] == [f"mark 1 = {fid['car']}", f"mark 2 = {fid['scooter']}"]
+    assert legend[0].startswith(f"mark 1 = {fid['car']}: car; colour ")
+
+
+def test_the_legend_caption_names_label_colour_votes_confidence_and_place():
+    """The two largest colour shares over the views that voted, largest first."""
+    node = SimpleNamespace(name=None, tags={"label": "car"}, class_name="pois", confidence=0.9,
+                           semantic_attributes={"color": {"white": 1, "red": 3, "gray": 2}})
+    caption = mark_caption("detected_1", runtime_nodes={"detected_1": node},
+                           world_xy={"detected_1": (12.0, 34.5)}.get)
+    assert caption == "car; colour red 50%, gray 33% over 6 views; conf 0.90; world_xy=(12.0, 34.5)"
+    assert mark_caption("detected_9", runtime_nodes={}, world_xy=lambda fid: None) == "(no node)"
+
+
+def test_each_stop_is_graded_on_its_own_frame(engine):
+    """A pass perceives every stop before it grades any. The Examiner's view
+    for stop 0 is drawn on stop 0's dark frame after stop 1's bright one is
+    perceived; once stop 0 is finalized its frame is released, and a later
+    grading on that frame has no view to draw."""
+    loop = _a_lot(engine)
+    car = [CAR]
+    _perceive(engine, loop, 0, car, level=40)
+    _perceive(engine, loop, 1, [], level=210)
+    _grade(loop, 0)
+    _grade(loop, 1)
+    _grade(loop, 0)
+
+    own, later, released = (examined(body) for body in engine.serve.bodies("examine"))
+    assert len(own[1]) == 1 and np.median(own[1][0]) < 120, "stop 0 was drawn on another frame"
+    assert len(later[1]) == 1 and np.median(later[1][0]) > 150
+    assert released[1] == [] and "CROPS" not in released[0]
 
 
 def test_examiner_named_fid_leads_the_judges_candidates():
@@ -120,38 +211,3 @@ def test_stop_packet_shows_the_named_mark():
         }
     )
     assert "satisfying_fid=detected_3" in block
-
-
-def test_update_perception_forwards_the_view_corners(bare_search_loop, monkeypatch):
-    loop = bare_search_loop(state=SimpleNamespace(), _world_tracker=None,
-                            _cfg=SimpleNamespace(belief_shrink_on_miss=False))
-    seen = {}
-    monkeypatch.setattr(perception_fold, "fold_stop", lambda state, **kw: seen.update(kw) or [])
-    loop.update_perception(
-        step_idx=0, pose_xy=(0.0, 0.0), altitude_m=100.0, heading_deg=0.0,
-        detections=[], sensor_frames_rgb=[np.zeros((4, 4, 3), np.uint8)],
-        view_corners_by_wedge=[((0, 0), (1, 0), (1, 1), (0, 1))],
-    )
-    assert seen["view_corners_by_wedge"] == [((0, 0), (1, 0), (1, 1), (0, 1))]
-
-
-def test_each_stop_is_graded_on_its_own_frame(_loop):
-    """A pass perceives every stop before it grades any. The Examiner's view
-    for stop 0 is drawn on stop 0's frame after stop 1 is perceived; a stop
-    whose own frame holds no mask of the candidate gets no view."""
-    shape = (300, 300)
-    car = SimpleNamespace(bbox=(20, 20, 30, 30), centroid=(25, 25), provenance="detected",
-                          name="red car", tags={}, semantic_attributes={}, confidence=0.9)
-    loop = _loop({"detected_car": car}, {})
-    loop._state.perception_by_step = {
-        0: StopPerception(frames=[np.full((*shape, 3), 40, np.uint8)], corners=None,
-                          masks={"detected_car": {"mask": _region(shape, 100, 100, 160, 160), "wedge_idx": 0}}),
-        1: StopPerception(frames=[np.full((*shape, 3), 210, np.uint8)], corners=None, masks={}),
-    }
-    with loop._lock:
-        own = loop._build_examiner_crops_locked(target_fid="detected_car", frame_idx=0)
-        later = loop._build_examiner_crops_locked(target_fid="detected_car", frame_idx=1)
-        unseen = loop._build_examiner_crops_locked(target_fid="detected_car", frame_idx=9)
-    assert len(own) == 1 and later == [] and unseen == []
-    px = np.asarray(Image.open(io.BytesIO(own[0][1])).convert("L")).astype(int)
-    assert np.median(px) < 120, "the view is drawn on stop 1's bright frame"

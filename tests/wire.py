@@ -475,19 +475,21 @@ def write_tiny_tokenizer(directory) -> None:
 # ---------------------------------------------------------------------------
 
 
-def map_object(fid: str, rc: tuple[int, int], *, cls: str = "buildings", half: int = 2,
+def map_object(fid: str, rc: tuple[int, int], *, cls: str = "buildings", half=2,
                provenance: str = "prebaked", **fields):
-    """A graph object centred on grid cell ``rc``, its footprint the square
-    ``half`` cells to each side (``MapObject``'s other fields as given)."""
+    """A graph object centred on grid cell ``rc``, its footprint the box
+    ``half`` cells to each side (``(rows, cols)`` for an oblong one;
+    ``MapObject``'s other fields as given)."""
     from worlds.sws.graph.model import MapObject
 
     r, c = int(rc[0]), int(rc[1])
+    hr, hc = (half, half) if isinstance(half, int) else (int(half[0]), int(half[1]))
     fields.setdefault("tags", {})
     fields.setdefault("name", None)
     return MapObject(id=fid, class_name=cls, centroid=(r, c),
-                     bbox=(r - half, c - half, r + half, c + half),
-                     cell_count=(2 * half + 1) ** 2, orientation=None, provenance=provenance,
-                     **fields)
+                     bbox=(r - hr, c - hc, r + hr, c + hc),
+                     cell_count=(2 * hr + 1) * (2 * hc + 1), orientation=None,
+                     provenance=provenance, **fields)
 
 
 # ---------------------------------------------------------------------------
@@ -556,7 +558,7 @@ def view_square(center_xy: tuple[float, float], half_m: float) -> tuple:
 
 
 def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float = 120.0,
-                 height_m: float = 1.5, rgb=None):
+                 height_m: float = 1.5, rgb=None, voxels: bool = True):
     """The detections one ortho frame yields, as the segmenter client packs
     them, and the grid masks the sweep projects them onto.
 
@@ -566,7 +568,8 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
     the segmenter's own ortho geometry onto ``tile`` (a ``TileFrame``) at
     ``height_m`` above the ground, voxelised, and packed the way
     ``SamDetectClient`` packs it (``tile_cells``, ``voxel_set``, a per-frame
-    ``sam3_1_img_<i>`` track id); then projected and stamped as
+    ``sam3_1_img_<i>`` track id; ``voxels=False`` packs no voxel set, as a
+    frame with no tile does); then projected and stamped as
     ``perceive.fold_stops`` does. Returns ``(detections, projected, rgb)``
     for ``SearchLoop.update_perception``."""
     from worlds.perception.class_hint import resolve_class_hint
@@ -587,9 +590,9 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
                                          view_corners_xy=corners, return_xy_cloud=True,
                                          return_xyz_cloud=True, tile=tile)
         metadata = {"concept": label, "track_id": f"sam3_1_img_{i}", "tile_cells": pm.tile_cells}
-        voxels, z_range = voxelize_world_cloud(pm.world_xyz_cloud, tile)
-        if voxels.shape[0]:
-            metadata["voxel_set"], metadata["voxel_z_range"] = voxels, z_range
+        voxel_set, z_range = voxelize_world_cloud(pm.world_xyz_cloud, tile)
+        if voxels and voxel_set.shape[0]:
+            metadata["voxel_set"], metadata["voxel_z_range"] = voxel_set, z_range
         detections.append(DetectedObject(
             world_xy=pm.world_xy, label=label, confidence=float(conf),
             class_hint=resolve_class_hint(label), metadata=metadata, mask=region))
@@ -598,20 +601,20 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
 
 
 def perceive_stop(loop, step_idx: int, masks, *, center_xy, half_m, tile, frame_px: int = 100,
-                  rgb=None, **kw) -> None:
+                  rgb=None, project: bool = True, **kw) -> None:
     """Fold one stop's frame into ``loop`` as the sweep's fold does
     (``perceive.fold_stops``): the frame over the view square around
-    ``center_xy``, its detections (:func:`segment_stop`), their grid masks,
-    and the frame with its corners kept for the stop's grading."""
+    ``center_xy``, its detections (:func:`segment_stop`), their grid masks
+    (none with ``project=False``, a frame the fold could not project), and
+    the frame with its corners kept for the stop's grading."""
     corners = view_square(center_xy, half_m)
     detections, projected, rgb = segment_stop(masks, corners=corners, tile=tile,
                                               frame_px=frame_px, rgb=rgb, **kw)
     loop.update_perception(
         step_idx=step_idx, pose_xy=tuple(center_xy), altitude_m=120.0, heading_deg=0.0,
-        instruction="", detections=detections, projected_masks=projected,
+        detections=detections, projected_masks=projected if project else {},
         bounds_xy_min=(tile.x_min, tile.y_min), cell_size_m=tile.cell_size_m,
-        grid_shape=tuple(tile.grid_shape), sensor_frames_rgb=[np.asarray(rgb)],
-        view_corners_by_wedge=[corners],
+        sensor_frames_rgb=[np.asarray(rgb)], view_corners_by_wedge=[corners],
     )
 
 
@@ -636,3 +639,18 @@ def grade_stop(loop, viewpoint, *, step_idx: int, operator_intel: str = "", work
     loop.advance_at_stop_finalize(prep_record=prep, alive_h=alive, replies_by_rid=replies,
                                   packets_by_rid=packets, workdir=workdir)
     return prep, replies
+
+
+def examined(body: dict) -> tuple[str, list]:
+    """What one Examiner call was shown: the text of its user turn and every
+    image it carried, decoded to an RGB array, in order."""
+    from PIL import Image
+
+    user = next(m for m in body["messages"] if m.get("role") == "user")
+    parts = user["content"] if isinstance(user["content"], list) else [{"type": "text", "text": user["content"]}]
+    text = "\n".join(str(p.get("text") or "") for p in parts if p.get("type") == "text")
+    images = [
+        np.asarray(Image.open(io.BytesIO(base64.b64decode(p["image_url"]["url"].split(",", 1)[1]))).convert("RGB"))
+        for p in parts if p.get("type") == "image_url"
+    ]
+    return text, images

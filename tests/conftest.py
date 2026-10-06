@@ -299,10 +299,12 @@ def chat_serve(served_spec, monkeypatch):
 def engine(tmp_path, chat_serve):
     """``engine(nodes, reasoners=[...], instruction=..., cfg=..., features=...)``:
     a started ``SearchLoop`` over a block whose graph holds ``nodes`` (or is
-    baked from ``features`` by the bake's own builder), with a mask cache as
+    baked from ``features`` by the bake's own builder, written and read back
+    as a run loads it), with a mask cache as
     the runner attaches one, calling ``chat_serve`` for every Examiner,
     Reasoner and Judge call. ``reasoners`` (``tests.wire.reasoner_record``)
-    are armed from a compile on disk through ``restore_from_workdir``.
+    are armed from a compile on disk through ``restore_from_workdir``;
+    ``compiler`` replaces the endpoint stand-in with one that compiles.
 
     ``engine.serve`` is the serve; ``engine.tile`` the last block's
     ``TileFrame`` (``tests.wire.perceive_stop`` folds a frame onto it);
@@ -311,14 +313,19 @@ def engine(tmp_path, chat_serve):
     from worlds.perception.geolocate import TileFrame
     from worlds.search import SearchLoop, SearchLoopConfig
     from worlds.sws import GridDomain, WorldState
-    from worlds.sws.graph import attach_mask_cache
-    from worlds.sws.graph.builder import build_object_graph
+    from worlds.sws.graph import attach_mask_cache, build_object_graph, load_graph, save_graph
     from worlds.sws.graph.model import ObjectGraph
 
     def make(nodes=(), *, reasoners=(), instruction: str = "the building", cfg=None,
-             origin=(0.0, 0.0), grid_shape=(100, 100), cell_size_m: float = 2.0, features=None):
+             origin=(0.0, 0.0), grid_shape=(100, 100), cell_size_m: float = 2.0, features=None,
+             compiler=None):
         if features is not None:
-            graph = build_object_graph(features, cell_size_m=cell_size_m, grid_shape=tuple(grid_shape))
+            # The bake as a run reads it: built, written, loaded back.
+            stem = str(tmp_path / "bake" / "block")
+            Path(stem).parent.mkdir(parents=True, exist_ok=True)
+            save_graph(build_object_graph(features, cell_size_m=cell_size_m,
+                                          grid_shape=tuple(grid_shape)), stem)
+            graph = load_graph(stem)
         else:
             graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=cell_size_m)
         attach_mask_cache(graph, tuple(grid_shape), features=features)
@@ -327,7 +334,8 @@ def engine(tmp_path, chat_serve):
                            scene=[], object_graph=graph)
         loop = SearchLoop(cfg or SearchLoopConfig(), world, tile_origin_xy=tuple(origin),
                           tile_name="t::engine", base_features=features or {},
-                          compiler=SimpleNamespace(vllm_url=chat_serve.url, api_key="", model=MODEL_ID))
+                          compiler=compiler or SimpleNamespace(vllm_url=chat_serve.url, api_key="",
+                                                               model=MODEL_ID))
         loop.start(prebake_graph=graph, runtime_graph=graph)
         if reasoners:
             compiled = write_compile(tmp_path / "compiled", instruction, list(reasoners))
