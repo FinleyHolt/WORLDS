@@ -199,8 +199,10 @@ The pipeline in source order (this is also the reading order):
    Phase D calls the Judge (`SearchLoop.judge_tour_end` → `judge.py`), which
    commits, or appends stops over the objects it names
    (`_apply_judge_extension`) for another pass, at most
-   `judge_max_extensions` times. An appended stop is examined like any other,
-   at the pose its frame was rendered from.
+   `judge_max_extensions` times; a request that names no object the graph
+   places adds no stop, and the Judge's forced pass answers it at once, so
+   its commit is flown. An appended stop is examined like any other, at the
+   pose its frame was rendered from.
 8. `run_citynav.py::_synthesize_compliant_trajectory`: replays every stop in
    tour order, then the commit leg aimed at the committed target, as a
    discrete 6-action flight cut at `max_steps`; `_finish_episode` scores it

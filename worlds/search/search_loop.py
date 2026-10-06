@@ -984,7 +984,9 @@ class SearchLoop:
               "viewpoints_to_revisit": [...], "reason": str, ...}``;
               the runner is expected to project the requested viewpoints
               via :func:`run_citynav._apply_judge_extension` and append
-              them to the tour. The engine bumps
+              them to the tour. The list keeps only the objects the graph
+              places; a request that places none is never returned, the
+              forced pass answers it at once. The engine bumps
               ``_State.judge_extension_count`` so the next call
               counts down toward the forced-commit pass.
           * ``{"terminal": "already_committed"}`` when
@@ -1193,21 +1195,31 @@ class SearchLoop:
                 world_xy,
             )
         else:
+            # A stop is appended over each object the graph places; one that
+            # places none would fly nothing, so the forced pass answers now.
+            placed = [
+                vp
+                for vp in decision.get("viewpoints_to_revisit") or []
+                if isinstance(vp, dict)
+                and self.world_xy_for_node(str(vp.get("target_fid") or "").strip())
+                is not None
+            ]
+            decision["viewpoints_to_revisit"] = placed
             with self._lock:
-                self.state.judge_extension_count += 1
+                self.state.judge_extension_count = (
+                    extensions_so_far + 1 if placed else max_extensions
+                )
                 self.state.judge_last_extension = {
                     "round": int(self.state.judge_extension_count),
                     "reason": str(decision.get("reason") or ""),
-                    "viewpoints_to_revisit": list(
-                        decision.get("viewpoints_to_revisit") or []
-                    ),
-                }
+                    "viewpoints_to_revisit": placed,
+                } if placed else None
             log.info(
                 "judge: request_second_pass extensions_used=%d -> %d "
                 "viewpoints=%d",
                 extensions_so_far,
-                extensions_so_far + 1,
-                len(decision.get("viewpoints_to_revisit") or []),
+                self.state.judge_extension_count,
+                len(placed),
             )
 
         if workdir is not None:
@@ -1218,6 +1230,12 @@ class SearchLoop:
                 blocks=blocks,
                 candidate_world_xy=self._candidate_world_xy(reasoner_candidates_snapshot),
             )
+        if terminal == "request_second_pass" and not decision["viewpoints_to_revisit"]:
+            log.warning(
+                "judge: request_second_pass names no object the graph places; "
+                "asking the forced pass"
+            )
+            return self.judge_tour_end(operator_intel=operator_intel, workdir=workdir)
 
         return decision
 

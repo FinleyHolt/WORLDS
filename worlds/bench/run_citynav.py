@@ -1280,12 +1280,12 @@ def _compliant_parallel_sweep(
             cell_size_m=float(assets.cell_size_m),
         )
         if ext_xy is None or len(feature_tour.viewpoints) <= pre_ext_len:
-            log.warning(
-                "quick-parallel round=%d: request_second_pass produced no "
-                "flyable extension; falling through to post-loop forced commit",
-                round_idx,
+            # judge_tour_end returns a request only over objects the graph
+            # places, and answers one that places none with its forced pass.
+            raise RuntimeError(
+                f"round {round_idx}: a request_second_pass added no stop "
+                f"({decision.get('viewpoints_to_revisit')!r})"
             )
-            break
         log.info(
             "quick-parallel round=%d: request_second_pass added %d viewpoints "
             "(tour now %d total)",

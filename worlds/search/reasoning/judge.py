@@ -662,6 +662,8 @@ def run_judge(
     if terminal == "request_second_pass" and allow_extension:
         return {
             "terminal": "request_second_pass",
+            "target_fid": str(parsed.get("target_fid") or "").strip(),
+            "rationale": str(parsed.get("rationale") or "").strip(),
             "viewpoints_to_revisit": list(parsed.get("viewpoints_to_revisit") or []),
             "reason": str(parsed.get("reason") or "").strip(),
         }
