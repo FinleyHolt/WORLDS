@@ -28,8 +28,9 @@ round's cancel event, which every call the round makes watches, so a call in
 flight is cancelled on the wire and a prep or Reasoner round still running
 writes nothing to the loop's state. The finalize (:func:`finalize_stops`)
 and the Judge read what had landed when it fired; a result in flight then is
-discarded and counted late. A worker that raises closes the round the same
-way, and its exception is the episode's.
+discarded and counted late, and so is every stop the producer never
+started. A worker that raises closes the round the same way, and its
+exception is the episode's.
 
 The executor shuts down without waiting, so a thread can outlive its round.
 Every thread a round starts is handed that round's :class:`StopRound` and
@@ -60,7 +61,8 @@ class LandedRound:
     """What a closed round landed: the stops' preps in completion order,
     each kept Reasoner's ``(reply, packet)`` per ``(stop_id, rid)``, the
     Reasoners the round ran, the cursors of the stops prepped, and how many
-    results were in flight when it closed (``late``)."""
+    results it never landed (``late``): each result in flight when it
+    closed, and each stop the producer never started."""
 
     preps: list[Any]
     replies: dict[tuple[str, int], tuple[Any, str | None]]
@@ -97,6 +99,7 @@ class StopRound:
         self._cv = threading.Condition()
         self._ready: list[Any] = []  # StopPrep, completion order
         self._produced_cursors: list[int] = []
+        self._started_cursors: set[int] = set()
         self._results: dict[tuple[str, int], tuple[Any, str | None]] = {}
         self._in_flight: set[tuple[str, int]] = set()
         self._producer_done = False
@@ -123,6 +126,7 @@ class StopRound:
             if self._closed:
                 return
             self._in_flight.add(key)
+            self._started_cursors.add(int(c))
         t0 = time.perf_counter()
         try:
             prep = self._search_loop.advance_at_stop_prep(
@@ -186,7 +190,8 @@ class StopRound:
                 replies=dict(self._results),
                 alive_rids=self._alive_rids,
                 produced_cursors=list(self._produced_cursors),
-                late=len(self._in_flight),
+                late=len(self._in_flight)
+                + len(set(self._frame_of_cursor) - self._started_cursors),
             )
 
 
@@ -239,7 +244,7 @@ def run_stop_round(
             log.warning(
                 "greedy B+C: %d workers did not finish within %.0fs; "
                 "proceeding with %d produced stops, discarding %d "
-                "result(s) in flight",
+                "result(s) in flight or never started",
                 len(not_done),
                 float(deadline_s),
                 len(landed.preps),

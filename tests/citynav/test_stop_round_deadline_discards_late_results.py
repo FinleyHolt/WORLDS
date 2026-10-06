@@ -128,3 +128,33 @@ def test_a_straggler_from_one_round_takes_nothing_from_the_next(monkeypatch, swe
         ("stop_001", {0: "reply@stop_001"}),
         ("stop_002", {0: "reply@stop_002"}),
     ]
+
+
+def test_a_stop_the_producer_never_reached_is_counted_late(monkeypatch, sweep):
+    """An Examiner slower than the deadline allows: the stops the producer
+    never started are dropped like the one in flight (never examined, never
+    finalized, never seen by a Reasoner), and every one of them is counted,
+    not only the one in flight. Vacuity floor: most stops were dropped."""
+
+    class Loop(sweep.Loop):
+        def __init__(self) -> None:
+            super().__init__(alive={0})
+            self.finalized: list[str] = []
+
+        def advance_at_stop_prep(self, *, stop_id, cancel_event, **_kw):
+            cancel_event.wait(0.15)
+            return types.SimpleNamespace(stop_id=stop_id)
+
+        def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record, cancel_event):
+            return f"reply@{prep_record.stop_id}", None
+
+        def advance_at_stop_finalize(self, *, prep_record, replies_by_rid, **_kw) -> None:
+            self.finalized.append(prep_record.stop_id)
+
+    monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
+    loop = Loop()
+    stops = [TourViewpoint(fid=f"stop_{i:03d}", xy=(10.0 + i, 20.0), altitude_m=90.0, heading_deg=0.0)
+             for i in range(6)]
+    _phase_s, late = sweep(loop, stops, stop_round_deadline_s=0.25, grid_shape=(10, 10))
+    dropped = len(stops) - len(loop.finalized)
+    assert dropped >= 3 and late == dropped
