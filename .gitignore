@@ -3,7 +3,12 @@ __pycache__/
 *.egg-info/
 .ruff_cache/
 .pytest_cache/
-.venv/
+.mypy_cache/
+.coverage
+.venv*/
+.vscode/
+.idea/
+.DS_Store
 build/
 dist/
 .env
