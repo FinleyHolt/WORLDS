@@ -9,8 +9,10 @@ flight (``run_episode``), which lands the row a scripted outcome names
 through the runner's own ``record``.
 
 Exit codes: 1 when no episode flew to a scored end (every attempt infra, or
-every landed row crashed), and when a selected block is incomplete (before
-discovery); 0 otherwise, a resume with nothing left to fly included. An
+every landed row crashed), when a selected block is incomplete (before
+discovery), and when discovery refuses the serve or a resume's identity
+differs, each with its message; 0 otherwise, a resume with nothing left to
+fly included. An
 episode whose attempts landed infra ``--max-infra-attempts`` times (3) is
 left out of every later pass and reported as persistent infra with its
 errors, never re-flown forever; raising the cap flies it again.
@@ -183,3 +185,27 @@ def test_a_run_needs_no_cityrefer_objects_file(bench):
     assert not (bench.out.parent / "citynav" / "data" / "cityrefer").exists()
     assert bench.main() == 0
     assert bench.flown == bench.selected
+
+
+def test_a_serve_discovery_refuses_ends_the_run_with_its_message_and_exit_1(bench, monkeypatch, capsys):
+    from worlds.llm.endpoint_spec import EndpointDiscoveryError
+
+    def refuse():
+        raise EndpointDiscoveryError("endpoint unreachable: GET http://serve.invalid/v1/models failed")
+
+    monkeypatch.setattr(cli, "discover_and_install", refuse)
+    assert bench.main() == 1
+    out = capsys.readouterr().out
+    assert "refusing to fly: endpoint unreachable: GET http://serve.invalid/v1/models" in out
+    assert bench.flown == []
+
+
+def test_a_resume_under_another_identity_ends_with_its_message_and_exit_1(bench, capsys):
+    assert bench.main() == 0
+    bench.flown.clear()
+    capsys.readouterr()
+    assert bench.main("--limit", "4") == 1
+    out = capsys.readouterr().out
+    assert "refusing to fly: run_manifest identity drift" in out
+    assert "selection.limit: manifest=3 now=4" in out
+    assert bench.flown == []

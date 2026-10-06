@@ -64,8 +64,13 @@ from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import load_config
 from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
 from benchmarks.citynav.run.episode_runner import run_episode
-from benchmarks.citynav.run_manifest import build_manifest, inputs_section, ortho_raster_sums
-from worlds.llm.endpoint_spec import discover_and_install, install_spec
+from benchmarks.citynav.run_manifest import (
+    ManifestIdentityError,
+    build_manifest,
+    inputs_section,
+    ortho_raster_sums,
+)
+from worlds.llm.endpoint_spec import EndpointDiscoveryError, discover_and_install, install_spec
 from worlds.llm.http import episode_usage
 from worlds.llm.tokenizer import load_tokenizer
 
@@ -427,6 +432,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         return _run(args, out_dir)
+    except (EndpointDiscoveryError, ManifestIdentityError) as exc:
+        print(f"refusing to fly: {exc}", flush=True)
+        return 1
     except PoolGaveUp as exc:
         print(f"stopping: {exc}", flush=True)
         return 1
