@@ -283,7 +283,7 @@ def start_engine(
         sam_concept_setter=perception.concept_provider.set_concepts,
         ortho_ground_z_m=ground_z_m,
     )
-    search_loop.start(prebake_graph=graph, runtime_graph=graph)
+    search_loop.start(graph=graph)
 
     tile_frame = TileFrame(
         x_min=float(assets.bounds.x_min),

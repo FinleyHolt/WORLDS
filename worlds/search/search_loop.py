@@ -100,7 +100,6 @@ class SearchLoop:
         )
 
         self._world_tracker = WorldTracker(WorldTrackerConfig())
-        self._graph: object | None = None  # frozen prebake graph
         self._state: _State | None = None
         # Re-entrant lock so the runner can submit ``update_compile`` to a
         # worker thread while the main thread keeps calling
@@ -128,19 +127,14 @@ class SearchLoop:
     # Lifecycle and the state the runner reads
     # ------------------------------------------------------------------ #
 
-    def start(
-        self,
-        *,
-        prebake_graph,
-        runtime_graph,
-    ) -> None:
-        """Begin an episode: install the frozen prebake graph and a fresh
-        mutable ``_State`` over ``runtime_graph``, with empty examiner
-        memory. Must be called before any ``update_*`` / ``snapshot``."""
+    def start(self, *, graph) -> None:
+        """Begin an episode: a fresh mutable ``_State`` over ``graph``, the
+        block's Structured World State (its prior, into which the episode's
+        detections are upserted), with empty examiner memory. Must be
+        called before any ``update_*`` / ``snapshot``."""
         from worlds.search.reasoning.examiner_agent import ExaminerMemory
 
-        self._graph = prebake_graph
-        self._state = _State(runtime_graph=runtime_graph)
+        self._state = _State(runtime_graph=graph)
         self._state._examiner_memory = ExaminerMemory()
 
     @property
@@ -240,23 +234,10 @@ class SearchLoop:
         )
 
     def _world_xy_for_node_locked(self, target_fid: str) -> tuple[float, float] | None:
-        """Resolve a fid to a world XY via its centroid.
-
-        Caller MUST hold ``self._lock``. Tries the live runtime graph
-        first, then the frozen prebake (prior) graph, so a pre-flight
-        candidate still grounds when the runtime graph never carried
-        that prior node. The prebake graph carries every OSM prior
-        feature, so any fid the compiler bound from the prior resolves
-        here. Returns ``None`` only when the fid is in
-        neither graph or its centroid is missing.
-        """
-        s = self.state
-        node = None
-        rg = getattr(s, "runtime_graph", None)
-        if rg is not None and hasattr(rg, "nodes"):
-            node = rg.nodes.get(target_fid)
-        if node is None and self._graph is not None and hasattr(self._graph, "nodes"):
-            node = self._graph.nodes.get(target_fid)
+        """Resolve a fid to a world XY via its centroid in the graph, a
+        prior and a detection alike; ``None`` when the graph does not hold
+        the fid. Caller MUST hold ``self._lock``."""
+        node = self.state.runtime_graph.nodes.get(target_fid)
         if node is None:
             return None
         return self._grid_centroid_to_world_xy(getattr(node, "centroid", None))
@@ -501,7 +482,6 @@ class SearchLoop:
         return compile_turn.compiler_input(
             self.state,
             world_state=self._world_state,
-            prebake_graph=self._graph,
             base_features=self._base_features,
             tile_name=self._tile_name,
             tile_origin_xy=self._tile_origin_xy,
@@ -727,8 +707,7 @@ class SearchLoop:
         return examiner_marks.marked_views(
             record,
             target_fid=target_fid,
-            runtime_graph=getattr(self.state, "runtime_graph", None),
-            prebake_graph=self._graph,
+            runtime_graph=self.state.runtime_graph,
             tile_origin_xy=self._tile_origin_xy,
             cell_size_m=self._cell_size_m,
             world_xy=self._world_xy_for_node_locked,

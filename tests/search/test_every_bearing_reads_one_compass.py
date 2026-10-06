@@ -83,7 +83,7 @@ def world(tmp_path_factory):
                     object_graph=graph)
     loop = SearchLoop(SearchLoopConfig(), ws, tile_origin_xy=ORIGIN, tile_name="t",
                       base_features=FEATURES, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
-    loop.start(prebake_graph=graph, runtime_graph=graph)
+    loop.start(graph=graph)
     return SimpleNamespace(graph=graph, columns=built.__dict__["_edge_columns"], loop=loop, det=det)
 
 

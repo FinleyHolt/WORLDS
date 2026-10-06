@@ -335,8 +335,7 @@ def engine(tmp_path, chat_serve):
     the runner attaches one, calling ``chat_serve`` for every Examiner,
     Reasoner and Judge call. ``reasoners`` (``tests.wire.reasoner_record``)
     are armed from a compile on disk through ``restore_from_workdir``;
-    ``compiler`` replaces the endpoint stand-in with one that compiles;
-    ``prior`` adds objects only the frozen prior graph holds.
+    ``compiler`` replaces the endpoint stand-in with one that compiles.
 
     ``engine.serve`` is the serve; ``engine.tile`` the last block's
     ``TileFrame`` (``tests.wire.perceive_stop`` folds a frame onto it);
@@ -350,7 +349,7 @@ def engine(tmp_path, chat_serve):
 
     def make(nodes=(), *, reasoners=(), instruction: str = "the building", cfg=None,
              origin=(0.0, 0.0), grid_shape=(100, 100), cell_size_m: float = 2.0, features=None,
-             compiler=None, prior=None):
+             compiler=None):
         if features is not None:
             # The bake as a run reads it: built, written, loaded back.
             stem = str(tmp_path / "bake" / "block")
@@ -368,9 +367,7 @@ def engine(tmp_path, chat_serve):
                           tile_name="t::engine", base_features=features or {},
                           compiler=compiler or SimpleNamespace(vllm_url=chat_serve.url, api_key="",
                                                                model=MODEL_ID))
-        prebake = graph if prior is None else ObjectGraph(
-            nodes={**graph.nodes, **{n.id: n for n in prior}}, edges={}, cell_size_m=cell_size_m)
-        loop.start(prebake_graph=prebake, runtime_graph=graph)
+        loop.start(graph=graph)
         if reasoners:
             compiled = write_compile(tmp_path / "compiled", instruction, list(reasoners))
             loop.restore_from_workdir(compiled, instruction=instruction)

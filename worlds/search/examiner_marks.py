@@ -39,7 +39,6 @@ def marks_for_target(
     masks: dict[str, dict[str, Any]],
     *,
     runtime_nodes: dict,
-    prebake_nodes: dict,
     margin_cells: int = 8,
 ) -> list[tuple[str, dict[str, Any]]]:
     """Current-frame masks on or beside ``target_fid``, its own first.
@@ -53,7 +52,7 @@ def marks_for_target(
     """
     if not target_fid:
         return []
-    target = runtime_nodes.get(target_fid) or prebake_nodes.get(target_fid)
+    target = runtime_nodes.get(target_fid)
     tbox = getattr(target, "bbox", None) if target is not None else None
     tcen = getattr(target, "centroid", None) if target is not None else None
     out: list[tuple[float, int, str, dict[str, Any]]] = []
@@ -166,7 +165,6 @@ def marked_views(
     *,
     target_fid: str,
     runtime_graph: Any,
-    prebake_graph: Any,
     tile_origin_xy: tuple[float, float],
     cell_size_m: float,
     world_xy: Callable[[str], tuple[float, float] | None],
@@ -201,7 +199,6 @@ def marked_views(
         target_fid,
         record.masks,
         runtime_nodes=runtime_nodes,
-        prebake_nodes=getattr(prebake_graph, "nodes", None) or {},
     ):
         wedge_idx = int(entry.get("wedge_idx", 0))
         region = entry.get("mask")

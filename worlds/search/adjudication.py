@@ -302,11 +302,9 @@ def _ground_the_answer(
         return fid, None, "empty_target_fid"
     xy = world_xy(fid)
     if xy is None:
-        # The Judge's fid is not in either graph, or carries
-        # no centroid. Do NOT fall through with
-        # confirmed_target_xy unset (failure mode E). Route to
-        # the reasoned constrained commit over the groundable
-        # enum so descent still gets a justified target.
+        # The Judge's fid is not in the graph: route to the reasoned
+        # constrained commit over the groundable enum so descent still
+        # gets a justified target.
         log.warning(
             "judge: submit_final_target fid=%s is valid but "
             "ungroundable; routing to reasoned constrained commit",
@@ -671,8 +669,7 @@ def _forced_preflight_choice(
     at least one grounded leaf ``referent_fid`` (a potential target the
     broken filter kept it for), so when no binding candidate grounds
     we commit the lowest-rid reasoner's first groundable leaf
-    referent. Grounding is the prebake-aware ``world_xy``, so a prior
-    feature resolves whether or not it reached the runtime graph.
+    referent.
     """
     ordered = sorted(int(h) for h in preflight_alive_rids)
     target_noun = getattr(state, "last_target_noun", "") or ""
@@ -706,8 +703,7 @@ def _first_groundable_leaf_referent(
     """Lowest-rid alive reasoner's first groundable leaf referent.
 
     Walks each alive reasoner's question forest in id order and
-    returns the first leaf ``referent_fid`` the prebake-aware
-    ``world_xy`` can ground. This is the pre-flight potential target
+    returns the first leaf ``referent_fid`` ``world_xy`` can ground. This is the pre-flight potential target
     every alive reasoner is guaranteed to carry, so it is the never-None
     backstop for the commit floor.
     """

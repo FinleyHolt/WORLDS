@@ -192,7 +192,7 @@ def _loop() -> SearchLoop:
                        object_graph=graph)
     loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
                       base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
-    loop.start(prebake_graph=graph, runtime_graph=graph)
+    loop.start(graph=graph)
     belief = lambda fid, rank: SimpleNamespace(target_fid=fid, rank=rank, prose_belief="p",  # noqa: E731
                                                question_verdicts=[])
     loop.state.reasoner_alive_rids = {0, 1}

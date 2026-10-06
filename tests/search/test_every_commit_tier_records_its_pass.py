@@ -33,7 +33,7 @@ def _loop() -> SearchLoop:
         SearchLoopConfig(), world, tile_origin_xy=(100.0, 200.0), tile_name="t",
         base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
     )
-    loop.start(prebake_graph=graph, runtime_graph=graph)
+    loop.start(graph=graph)
     loop.state.reasoner_alive_rids = {0}
     # The Reasoner's question tree grounds the building; its receipt binds
     # nothing, so with no ranking either the pass has no runtime evidence.

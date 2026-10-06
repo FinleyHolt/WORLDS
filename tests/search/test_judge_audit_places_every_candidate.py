@@ -36,7 +36,7 @@ def test_the_judge_audit_places_every_ranked_candidate(tmp_path, monkeypatch):
         SearchLoopConfig(), world, tile_origin_xy=(100.0, 200.0), tile_name="t",
         base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
     )
-    loop.start(prebake_graph=graph, runtime_graph=graph)
+    loop.start(graph=graph)
     belief = lambda fid, rank: SimpleNamespace(target_fid=fid, rank=rank, prose_belief="", question_verdicts=[])  # noqa: E731
     loop.state.reasoner_alive_rids = {0, 1}
     loop.state.reasoner_candidates = {

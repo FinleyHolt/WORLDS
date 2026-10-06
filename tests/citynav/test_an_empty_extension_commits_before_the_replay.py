@@ -26,8 +26,7 @@ from worlds.search.feature_tour import TourViewpoint
 def loop(engine):
     """A loop over one building, the Reasoner's ranking on it, against the
     serve."""
-    built = engine([map_object("buildings_1", (10, 20), half=1)], cfg=SearchLoopConfig(judge_max_extensions=2),
-                   prior=[map_object("buildings_9", (30, 30), half=1)])
+    built = engine([map_object("buildings_1", (10, 20), half=1)], cfg=SearchLoopConfig(judge_max_extensions=2))
     built.state.reasoner_alive_rids = {0}
     built.state.reasoner_candidates = {0: [types.SimpleNamespace(
         target_fid="buildings_1", rank=0, prose_belief="", question_verdicts=[],
@@ -87,13 +86,3 @@ def test_the_replay_flies_the_commit_leg(tmp_path, monkeypatch, engine, loop, sw
     )
     flown = json.loads((tmp_path / "run" / "compliant_trajectory.json").read_text())
     assert flown["descent_xy"] == [41.0, 21.0] and flown["commit_reached"]
-
-
-def test_an_object_only_the_prior_graph_holds_adds_no_stop(tmp_path, engine, loop):
-    """A stop is appended over a node of the runtime graph the tour flies
-    over; an object only the frozen prior graph holds places no stop, so the
-    request is answered by the forced pass."""
-    seen = _answers(engine.serve, [{"target_fid": "buildings_9"}])
-    assert loop.world_xy_for_node("buildings_9") is not None  # the prior places it
-    decision = loop.judge_tour_end(operator_intel="the red roof", workdir=tmp_path)
-    assert seen == ["extension_allowed", "forced"] and decision["terminal"] == "submit_final_target"

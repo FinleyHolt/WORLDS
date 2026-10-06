@@ -34,7 +34,6 @@ def compiler_input(
     state: Any,
     *,
     world_state: Any,
-    prebake_graph: Any,
     base_features: dict,
     tile_name: str,
     tile_origin_xy: tuple[float, float],
@@ -54,9 +53,6 @@ def compiler_input(
         "target_focus": "target",
         "facts": {"named_locations": []},
     }
-    # Keep WorldState aligned with the live graph snapshot and step.
-    world_state.object_graph = prebake_graph
-    world_state.step_index = step_idx
     robot_pose = RobotPose(
         x=float(pose_xy[0]),
         y=float(pose_xy[1]),

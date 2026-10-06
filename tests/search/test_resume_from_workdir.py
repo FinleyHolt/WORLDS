@@ -58,7 +58,7 @@ def loop():
     loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
                       base_features={}, sam_concept_setter=pushed.append,
                       compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
-    loop.start(prebake_graph=graph, runtime_graph=graph)
+    loop.start(graph=graph)
     loop.pushed = pushed
     return loop
 

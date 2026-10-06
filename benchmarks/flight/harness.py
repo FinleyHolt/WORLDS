@@ -272,7 +272,7 @@ class FlightHarness:
             sam_concept_setter=setter,
             ortho_ground_z_m=ground,
         )
-        search_loop.start(prebake_graph=graph, runtime_graph=graph)
+        search_loop.start(graph=graph)
         tile_frame = TileFrame(
             x_min=float(assets.bounds.x_min), y_min=float(assets.bounds.y_min),
             cell_size_m=float(assets.cell_size_m), grid_shape=tuple(assets.grid_shape),
