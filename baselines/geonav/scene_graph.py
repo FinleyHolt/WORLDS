@@ -35,22 +35,20 @@ def _dist(p1, p2) -> float:
 
 
 class KnowledgeNode:
-    def __init__(self, node_id: str, node_type: str, position: tuple[float, float], timestamp: int) -> None:
+    def __init__(self, node_id: str, node_type: str, position: tuple[float, float]) -> None:
         self.id = node_id
         self.type = node_type
         self.position = (float(position[0]), float(position[1]))
-        self.timestamp = timestamp
 
 
 class GeoNode(KnowledgeNode):
-    """A landmark: ``{object_type}_{name}``, timestamp -1 (never expires)."""
+    """A landmark: ``{object_type}_{name}``."""
 
     def __init__(self, landmark: Landmark) -> None:
         # substitution: CityRefer's object_type is the OSM row's category here.
         object_type = str(landmark.tags.get("category") or "landmark")
-        super().__init__(f"{object_type}_{landmark.name}", "geo", landmark.centroid, -1)
+        super().__init__(f"{object_type}_{landmark.name}", "geo", landmark.centroid)
         self.name = landmark.name
-        self.object_type = object_type
         ring = list(landmark.contour)
         if ring[0] != ring[-1]:
             ring.append(ring[0])
@@ -59,12 +57,11 @@ class GeoNode(KnowledgeNode):
 
 
 class ObjectNode(KnowledgeNode):
-    def __init__(self, detection_id, position, obj_class, confidence, timestamp=None, target=False, **attrs):
-        super().__init__(detection_id, "object", position, timestamp)
+    def __init__(self, detection_id, position, obj_class, confidence, target=False, **attrs):
+        super().__init__(detection_id, "object", position)
         self.obj_class = obj_class
         self.confidence = confidence
         self.target = target
-        self.attrs = attrs
         for key, value in attrs.items():
             setattr(self, key, value)
 
@@ -88,8 +85,6 @@ class KnowledgeGraph:
         ]
 
     def add_edge(self, source_id: str, target_id: str, relation_type: str) -> None:
-        if source_id not in self.nodes or target_id not in self.nodes:
-            raise ValueError("Cannot create edge between non-existing nodes")
         rels = self.edges.setdefault((source_id, target_id), [])
         if relation_type not in rels:
             rels.append(relation_type)
@@ -107,20 +102,18 @@ class KnowledgeGraph:
         attrs = dict(attrs)
         obj_class = attrs.pop("obj_class")
         confidence = attrs.pop("confidence")
-        timestamp = attrs.pop("timestamp")
         target = attrs.pop("target", False)
         node_id = f"{obj_class}_{self.class_counters[obj_class]}"
-        node = ObjectNode(node_id, position, obj_class, confidence, timestamp, target, **attrs)
+        node = ObjectNode(node_id, position, obj_class, confidence, target, **attrs)
         merged = self._add_node_v2(node, obj_class)
         return merged if merged else node_id
 
-    def _add_node(self, node: KnowledgeNode, obj_class: str) -> str | None:
+    def _add_node(self, node: KnowledgeNode, obj_class: str) -> None:
         for n in self.query_radius(node.position, 20.0):
             if n.type == node.type and _dist(n.position, node.position) < 5.0:
-                return n.id
+                return
         self.class_counters[obj_class] += 1
         self.nodes[node.id] = node
-        return None
 
     def _add_node_v2(self, node: KnowledgeNode, obj_class: str, query_radius=20.0, similarity_threshold=0.8) -> str | None:
         self.spatial_threshold = query_radius / 5.0
@@ -183,7 +176,7 @@ def object_geo_relations(object_pos, corners, geo_node: GeoNode) -> list[str]:
     return [f"{get_direction(geo_node.position, object_pos).lower()}_of"]
 
 
-def ingest_subgraph(graph: KnowledgeGraph, subgraph: dict, timestep: int, bbox_to_corners) -> int:
+def ingest_subgraph(graph: KnowledgeGraph, subgraph: dict, bbox_to_corners) -> int:
     """``llm_controller.build_scene_graph``: the extractor's nodes and edges
     into the graph. ``bbox_to_corners(bbox) -> [(x, y)] * 4`` is the frame
     geometry. Returns the number of nodes that landed."""
@@ -199,7 +192,7 @@ def ingest_subgraph(graph: KnowledgeGraph, subgraph: dict, timestep: int, bbox_t
         try:
             corners = bbox_to_corners(node["bbox"])
             pos = (sum(c[0] for c in corners) / 4, sum(c[1] for c in corners) / 4)
-            attrs = {"obj_class": node.get("object_type", "unknown"), "confidence": 1.0, "timestamp": timestep}
+            attrs = {"obj_class": node.get("object_type", "unknown"), "confidence": 1.0}
             attrs.update({k: v for k, v in node.items() if k not in ("id", "object_type", "bbox")})
             global_id = graph.add_object_node_with_attrs(pos, attrs)
             if global_id:
@@ -238,18 +231,6 @@ class QueryEngine:
     def __init__(self, graph: KnowledgeGraph) -> None:
         self.graph = graph
 
-    def get_context(self, position, radius=10.0) -> list[dict]:
-        out = []
-        for n in self.graph.query_radius(position, radius):
-            d = {"type": n.type, "distance": f"{_dist(n.position, position):.1f} meters",
-                 "direction": get_direction(position, n.position)}
-            if isinstance(n, GeoNode):
-                d.update(name=n.name, category=n.object_type)
-            elif isinstance(n, ObjectNode):
-                d.update(id=n.id, **{"class": n.obj_class}, confidence=n.confidence, target=n.target)
-            out.append(d)
-        return out
-
     def get_geonode_by_name(self, name_pattern: str, candidates=None, threshold=0.8):
         nodes = candidates if candidates else self.graph.nodes.values()
         results = []
@@ -264,8 +245,7 @@ class QueryEngine:
         results.sort(key=lambda x: x[1], reverse=True)
         return [n for n, _ in results]
 
-    def get_child_nodes(self, parent_node, relation_type, candidates=None, bidirectional=True):
-        parent_nodes = parent_node if isinstance(parent_node, list) else [parent_node]
+    def get_child_nodes(self, parent, relation_type):
         # released: this validator speaks overlaps/separates while the graph is
         # built with adjacent_to/near_corner, so those two are coerced to
         # ``contains`` here.
@@ -286,16 +266,15 @@ class QueryEngine:
         reverse_relations = [self.DIRECTION_REVERSE_MAP[r] for r in directional]
         all_children = []
         seen: set[str] = set()
-        for parent in parent_nodes:
-            for s, t, rels in self.graph.out_edges(parent.id):
-                if set(rels) & set(target_relations) and t not in seen:
-                    seen.add(t)
-                    all_children.append(self.graph.nodes[t])
-            if bidirectional and reverse_relations:
-                for s, t, rels in self.graph.in_edges(parent.id):
-                    if set(rels) & set(reverse_relations) and s not in seen:
-                        seen.add(s)
-                        all_children.append(self.graph.nodes[s])
+        for s, t, rels in self.graph.out_edges(parent.id):
+            if set(rels) & set(target_relations) and t not in seen:
+                seen.add(t)
+                all_children.append(self.graph.nodes[t])
+        if reverse_relations:
+            for s, t, rels in self.graph.in_edges(parent.id):
+                if set(rels) & set(reverse_relations) and s not in seen:
+                    seen.add(s)
+                    all_children.append(self.graph.nodes[s])
         return all_children
 
     def filter_by_class(self, obj_class: str, candidates):
@@ -318,8 +297,9 @@ class QueryEngine:
     def _geo_nodes(self) -> list[KnowledgeNode]:
         return [n for n in self.graph.nodes.values() if isinstance(n, GeoNode)]
 
-    def robust_subgraph_query(self, operation_chain: list, fallback=True, min_results=1) -> list:
-        """The released relaxation ladder, step for step."""
+    def robust_subgraph_query(self, operation_chain: list) -> list:
+        """The released relaxation ladder, step for step, at the one setting
+        the release calls it with (``fallback=True``, ``min_results=1``)."""
         if not operation_chain:
             return []
         current_nodes = None
@@ -335,69 +315,50 @@ class QueryEngine:
                 fallback_step = False
                 if method_name == "get_child_nodes":
                     if not current_nodes:
-                        if not fallback:
-                            break
                         current_nodes = self._geo_nodes()
                         fallback_step = True
-                    if not fallback_step:
+                    else:
                         # released: only the FIRST current node is the parent.
-                        temp = func(current_nodes[0], **op.get("kwargs", {}), candidates=current_nodes)
-                        if not temp or len(temp) < min_results:
-                            if fallback and i > 0:
-                                fallback_step = True
-                            else:
-                                current_nodes = temp
-                        else:
+                        temp = func(current_nodes[0], **op.get("kwargs", {}))
+                        if temp or i == 0:
                             current_nodes = temp
+                        else:
+                            fallback_step = True
                 elif method_name == "get_geonode_by_name":
                     args = op.get("args", [])
                     if not args or (len(args) == 1 and not args[0]):
                         current_nodes = self._geo_nodes()
                     else:
                         temp = func(*args, candidates=current_nodes)
-                        if not temp or len(temp) < min_results:
-                            if fallback:
-                                current_nodes = self._geo_nodes()
-                                fallback_step = True
-                            else:
-                                current_nodes = temp
-                        else:
+                        if temp:
                             current_nodes = temp
+                        else:
+                            current_nodes = self._geo_nodes()
+                            fallback_step = True
                 elif method_name in ("filter_by_class", "filter_by_attribute"):
                     if current_nodes is None:
                         current_nodes = list(self.graph.nodes.values())
                     temp = func(*op.get("args", []), **op.get("kwargs", {}), candidates=current_nodes)
-                    if not temp or len(temp) < min_results:
-                        if fallback:
-                            fallback_step = True
-                        else:
-                            current_nodes = temp
-                    else:
+                    if temp:
                         current_nodes = temp
+                    else:
+                        fallback_step = True
                 else:
                     temp = func(*op.get("args", []), **op.get("kwargs", {}), candidates=current_nodes)
-                    if not temp or len(temp) < min_results:
-                        if fallback and i > 0:
-                            fallback_step = True
-                        else:
-                            current_nodes = temp
-                    else:
+                    if temp or i == 0:
                         current_nodes = temp
+                    else:
+                        fallback_step = True
                 all_results.append(current_nodes)
                 fallback_modes.append(fallback_step)
             except Exception:  # released: an error keeps the previous step's result
-                if not fallback:
-                    break
-                if i > 0 and all_results:
-                    fallback_step = True
-                else:
+                if not (i > 0 and all_results):
                     current_nodes = list(self.graph.nodes.values())
-                    fallback_step = True
-                fallback_modes.append(fallback_step)
+                fallback_modes.append(True)
                 all_results.append(current_nodes)
-        if (not current_nodes or len(current_nodes) < min_results) and fallback and all_results:
+        if not current_nodes and all_results:
             for k in range(len(all_results) - 1, -1, -1):
-                if not fallback_modes[k] and all_results[k] and len(all_results[k]) >= min_results:
+                if not fallback_modes[k] and all_results[k]:
                     current_nodes = all_results[k]
                     break
         return current_nodes or []
@@ -455,6 +416,6 @@ def recursive_query(engine: QueryEngine, operation_chain: list[dict]) -> list:
             if op.get("method") == "get_child_nodes" and "relation_type" in op.get("kwargs", {}):
                 if op["kwargs"]["relation_type"] not in _CHAIN_RELATIONS:
                     op["kwargs"]["relation_type"] = "contains"
-        return engine.robust_subgraph_query(operation_chain, fallback=True, min_results=1)
+        return engine.robust_subgraph_query(operation_chain)
     except Exception:
         return []

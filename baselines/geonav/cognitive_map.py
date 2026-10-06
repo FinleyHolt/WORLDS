@@ -55,7 +55,6 @@ class ColorLayer:
     """One ``GSamMap`` colour layer: phrase -> RGBA, painted by maximum."""
 
     def __init__(self, shape: tuple[int, int], palette: list[tuple[int, int, int]]) -> None:
-        self.shape = shape
         self.palette = palette
         self.semantic_colors: dict[str, tuple[int, int, int, int]] = {}
         self.color_array = np.zeros((*shape, 4), dtype=np.uint8)
@@ -93,11 +92,10 @@ class CognitiveMap:
         ground_z: float,
         landmarks: list[Landmark],
         target_name: str,
-        px_per_m: float = PX_PER_M,
     ) -> None:
         self.x_min, self.y_min, self.x_max, self.y_max = (float(b) for b in bounds)
         self.ground_z = float(ground_z)
-        self.ppm = float(px_per_m)
+        self.ppm = PX_PER_M
         self.shape = (
             max(2, int(round((self.y_max - self.y_min) * self.ppm))),
             max(2, int(round((self.x_max - self.x_min) * self.ppm))),
@@ -109,7 +107,6 @@ class CognitiveMap:
             rows, cols = self.to_rows_cols(lm.contour)
             pts = np.stack([cols, rows]).T.astype(np.int32)
             cv2.polylines(self.landmark_color, [pts], isClosed=True, color=(*color, 255), thickness=2)
-        self.current_view_area = np.zeros(self.shape, dtype=np.uint8)
         self.explored_area = np.zeros(self.shape, dtype=np.uint8)
         self.target = ColorLayer(self.shape, _TARGET_COLORS)
         self.surroundings = ColorLayer(self.shape, _SURROUNDINGS_COLORS)
@@ -129,18 +126,19 @@ class CognitiveMap:
 
     # --- updates ---------------------------------------------------------------
 
-    def add_pose(self, xy, altitude_m: float, yaw: float = math.pi / 2) -> None:
+    def add_pose(self, xy, altitude_m: float) -> None:
         """One perceive: the trajectory point and the view square
-        (``TrackingMap.mark_current_view_area``, half side = z - ground)."""
-        self.trajectory.append((float(xy[0]), float(xy[1]), float(yaw)))
+        (``TrackingMap.mark_current_view_area``, half side = z - ground).
+        Every trajectory point carries yaw pi/2."""
+        self.trajectory.append((float(xy[0]), float(xy[1]), math.pi / 2))
         half = max(1.0, float(altitude_m) - self.ground_z)
         corners = [(xy[0] - half, xy[1] + half), (xy[0] + half, xy[1] + half),
                    (xy[0] + half, xy[1] - half), (xy[0] - half, xy[1] - half)]
         rows, cols = self.to_rows_cols(corners)
-        self.current_view_area = cv2.fillConvexPoly(
+        view = cv2.fillConvexPoly(
             np.zeros(self.shape, dtype=np.uint8), np.stack([cols, rows]).T.astype(np.int32), color=1
         )
-        self.explored_area = np.maximum(self.explored_area, self.current_view_area)
+        self.explored_area = np.maximum(self.explored_area, view)
 
     def paint_detection(self, phrase: str, world_polygon) -> None:
         """A detection onto its layer by phrase. substitution: the released
@@ -157,7 +155,7 @@ class CognitiveMap:
 
     # --- the render (landmark_nav_map.plot) -----------------------------------
 
-    def render(self, map_type: str, object_nodes: list[tuple[str, tuple[float, float], bool]] | None = None) -> np.ndarray:
+    def render(self, map_type: str, object_nodes: list[tuple[str, tuple[float, float], bool]] = ()) -> np.ndarray:
         """``map_type`` is ``landmark`` (Navigate) or ``semantic`` (Search).
         ``object_nodes`` are ``(id, xy, is_target)`` within 500 m, drawn on
         the semantic map. Returns the 1000x1000 RGB canvas."""
@@ -197,7 +195,7 @@ class CognitiveMap:
             ax.arrow(x=cx, y=cy, dx=arrow_length * np.cos(theta), dy=arrow_length * np.sin(theta),
                      width=3, head_width=8, head_length=10, fc="red", ec="yellow")
         if map_type != "landmark":
-            for node_id, xy, is_target in object_nodes or []:
+            for node_id, xy, is_target in object_nodes:
                 r, c = self.to_row_col(xy)
                 ax.text(c, r, f"{node_id}", fontsize=10, color="red" if is_target else "black",
                         ha="center", va="center", bbox=dict(facecolor="white", alpha=0.5, boxstyle="round"))

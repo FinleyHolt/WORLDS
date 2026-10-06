@@ -17,7 +17,7 @@ import numpy as np
 
 from baselines.geonav import prompts as P
 from baselines.geonav.cognitive_map import CognitiveMap, rgb_entropy
-from baselines.geonav.scene_graph import KnowledgeGraph, QueryEngine, ingest_subgraph, recursive_query
+from baselines.geonav.scene_graph import KnowledgeGraph, ObjectNode, QueryEngine, ingest_subgraph, recursive_query
 from baselines.seam import BaselineHarness, BaselineResult, landmark_distance, match_landmarks
 
 # gsamllavanav/parser.py: --eval_max_timestep 20 (one perceive + one decision each).
@@ -279,8 +279,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         ):
             sub = _understand(h, frame, instruction, [target_name] + surroundings, frame_px=obs.rgb.shape[:2])
             landed = ingest_subgraph(
-                graph, sub, t,
-                lambda bbox, _o=obs: _bbox_corners_world(h, _o, bbox[1], bbox[0], bbox[3], bbox[2]),
+                graph, sub, lambda bbox, _o=obs: _bbox_corners_world(h, _o, bbox[1], bbox[0], bbox[3], bbox[2]),
             )
             engine = QueryEngine(graph)
             last_vlm_t, last_vlm_pos = t, pose
@@ -312,8 +311,8 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             img = cmap.render("landmark")
             text = P.LANDMARK_NAVIGATION_PROMPT.format(geoinstruct=geoinstruct, goal=task["goal"], state=task["desired_state"])
         elif mode == "Search":
-            objs = [(c["id"], graph.nodes[c["id"]].position, c["target"])
-                    for c in engine.get_context(pose, radius=500.0) if c["type"] == "object"]
+            # released: the object nodes get_context finds within 500 m (a square).
+            objs = [(n.id, n.position, n.target) for n in graph.query_radius(pose, 500.0) if isinstance(n, ObjectNode)]
             img = cmap.render("semantic", objs)
             text = P.OBJECT_SEARCH_PROMPT.format(geoinstruct=geoinstruct, goal=task["goal"], state=task["desired_state"])
         else:  # Locate
