@@ -14,8 +14,7 @@ Open first:
 
 `osm_prior.py` files each OSM prior row under its node class by tag family;
 `benchmarks/citynav/bake_osm_tiles.py` prebakes the graph per block from those
-rows; `spatial.py` / `geometry.py` are the pure
-spatial-geometry helpers the graph and the Find / Inspect tools call
-(orientation, compass direction, view-relative frames).
+rows; `spatial.py` holds the pure spatial-geometry helpers the graph and
+the Find / Inspect tools call (orientation, compass direction).
 
 Paper anchor: the Structured World State (SWS) graph.

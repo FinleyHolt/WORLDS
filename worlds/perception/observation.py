@@ -24,7 +24,7 @@ class Observation:
 
     pose_xy: tuple[float, float]
     altitude_m: float
-    yaw_deg: float  # body heading, 0=N, CW-positive; matches worlds.sws.geometry
+    yaw_deg: float  # body heading, 0=N, CW-positive
     fov_m: float
     # The model-input crop the reasoner, SAM, and the examiner all consume:
     # the native-resolution ortho crop resampled to the model-input size
