@@ -188,12 +188,18 @@ def _run_episode(
     """Fly one episode and return its row; ``None`` when it never got a fair run.
 
     An infrastructure failure (``is_infra_fault``) propagates, and so does a
-    row that does not parse: neither is the method's doing, and the caller
-    re-queues the episode. Any other exception is the method failing on this
-    episode, and it lands as a scored failure (:func:`crashed_rec`) rather than
-    leaving the denominator.
+    row that does not parse, or whose start pose carries no heading (every
+    CityNav row does; the drone starts facing it): neither is the method's
+    doing, and the caller re-queues the episode. Any other exception is the
+    method failing on this episode, and it lands as a scored failure
+    (:func:`crashed_rec`) rather than leaving the denominator.
     """
     episode = parse_episode(row, row_index=row_index)
+    if episode.start_heading_deg is None:
+        raise ValueError(
+            f"{episode.episode_id}: trajectory[0] carries no start heading "
+            "([x, y, z, yaw, pitch] or [x, y, z, dx, dy, dz], as upstream CityNav's rows do)"
+        )
     flown: list[tuple[float, float]] = []
     t0 = time.monotonic()
     try:
@@ -256,12 +262,15 @@ def _fly_episode(
     )
     state, search_loop = engine.state, engine.search_loop
     t_start = time.monotonic()
-    # The replay starts from the spawn pose: CityNav's six-action contract
-    # (Lee et al. 2406.14240v3) is flown after the sweep.
+    # The replay starts from the spawn pose, facing upstream's start heading:
+    # CityNav's six-action contract (Lee et al. 2406.14240v3) is flown after
+    # the sweep, and the turn to the first stop costs actions as the
+    # benchmark charges them. The compile and the sweep before it work
+    # north-up, as every frame a model reads is.
     start_pose_xyh = (
         float(state.pose_xy[0]),
         float(state.pose_xy[1]),
-        float(state.heading_deg),
+        float(episode.start_heading_deg),
     )
     start_alt = float(state.altitude_m)
 

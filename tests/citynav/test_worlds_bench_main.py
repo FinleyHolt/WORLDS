@@ -18,6 +18,7 @@ errors, never re-flown forever; raising the cap flies it again.
 from __future__ import annotations
 
 import json
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -35,7 +36,7 @@ SEED, OFFSET, LIMIT = 1234, 2, 3
 def _row(i: int, block: str = "13") -> dict:
     return {"area": "birmingham", "block": block, "descriptions": [f"the building {i}"],
             "ann_ids": [100 + i], "target_positions": [[1230.0, 1230.0, 0.0]],
-            "trajectory": [[1210.0, 1210.0, 120.0]]}
+            "trajectory": [[1210.0, 1210.0, 120.0, math.pi / 2, 0.0]]}
 
 
 @pytest.fixture

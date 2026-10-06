@@ -155,9 +155,12 @@ class BaselineHarness:
             cell_size_m=float(assets.cell_size_m),
             grid_shape=tuple(assets.grid_shape),
         )
+        # The headline arm's start pose: upstream's start heading, so a
+        # policy prices the turn to its first stop as the replay flies it.
         self.budget = Budget(
             cfg.max_steps,
-            Pose(float(episode.start_xy[0]), float(episode.start_xy[1]), self.start_alt_m, 0.0),
+            Pose(float(episode.start_xy[0]), float(episode.start_xy[1]), self.start_alt_m,
+                 float(episode.start_heading_deg)),
         )
         # The same per-stop wall accounting the headline arm lands, so
         # run_report's ``phase s median`` line reads a baseline the same way.
@@ -622,6 +625,8 @@ def run_baseline_episode(
     """Fly one episode with ``cfg.policy`` and return the harness's row."""
     workdir = Path(os.environ.get("SEARCH_COMPILE_WORKDIR") or ".")
     start_xy = (float(episode.start_xy[0]), float(episode.start_xy[1]))
+    # Upstream's start heading: the replay turns from it to the first stop.
+    start_heading = float(episode.start_heading_deg)
     state = EpisodeState(pose_xy=start_xy, altitude_m=float(start_alt_m), graph=graph)
     state.record_visit()
 
@@ -664,7 +669,7 @@ def run_baseline_episode(
         state=state,
         episode=episode,
         feature_tour=feature_tour,
-        start_pose_xyh=(start_xy[0], start_xy[1], 0.0),
+        start_pose_xyh=(start_xy[0], start_xy[1], start_heading),
         start_alt=float(start_alt_m),
     )
 

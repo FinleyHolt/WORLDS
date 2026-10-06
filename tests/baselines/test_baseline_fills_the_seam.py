@@ -55,6 +55,7 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
         description="the car by the depot",
         start_xy=(0.0, 0.0),
         target_xy=(0.0, 100.0),
+        start_heading_deg=0.0,
     )
     assets = SimpleNamespace(
         bounds=SimpleNamespace(x_min=-500.0, y_min=-500.0, x_max=500.0, y_max=500.0),

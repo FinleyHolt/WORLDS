@@ -21,6 +21,7 @@ are the runner's own.
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -270,7 +271,7 @@ def wire(tmp_path, monkeypatch, on_tiny_bake):
     (root / "data" / "cityrefer").mkdir(parents=True)
     row = {"area": "birmingham", "block": "13", "descriptions": [INSTRUCTION], "ann_ids": [3],
            "object_ids": [11], "target_positions": [[target[0], target[1], 12.0]],
-           "trajectory": [[1210.0, 1205.0, 120.0]]}
+           "trajectory": [[1210.0, 1205.0, 120.0, math.pi / 2, 0.0]]}
     (root / "data" / "citynav" / "citynav_test_unseen.json").write_text(json.dumps([row]))
     (root / "data" / "cityrefer" / "objects.json").write_text(json.dumps({BLOCK: [{
         "id": 11, "object_name": TARGET_NAME, "object_type": "Building",

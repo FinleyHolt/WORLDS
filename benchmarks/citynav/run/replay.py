@@ -125,6 +125,9 @@ def synthesize_compliant_trajectory(
             # each leg the replay started ended.
             "walk_steps": int(walk_steps),
             "leg_end_poses": flight.leg_end_poses,
+            # The heading the flight started from (upstream's start yaw, in
+            # degrees clockwise from north): a re-fly starts there too.
+            "start_heading_deg": float(start_pose_xyh[2]),
         }
     )
     return flight.steps

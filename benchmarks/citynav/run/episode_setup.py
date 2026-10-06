@@ -9,7 +9,8 @@ assembles them for one CityNav episode, before the pre-flight compile:
   wrapped in the ``WorldState`` the search loop reads;
 - ξ: the episode's start pose at an altitude drawn from CityNav's
   100-150 m band (:func:`sample_start_altitude`), held on the harness's
-  :class:`EpisodeState`;
+  :class:`EpisodeState` (the replay flies it from upstream's start
+  heading, ``CityNavEpisode.start_heading_deg``);
 - the perception client (§III-B, "Updates from perception": an
   open-vocabulary segmenter prompted with the Reasoners' concepts),
   :func:`make_perception`;
@@ -65,7 +66,10 @@ class EpisodeState:
     graph: ObjectGraph  # frozen prior graph (prebaked OSM)
     visited_xy: list[tuple[float, float]] = field(default_factory=list)
     step_idx: int = 0
-    heading_deg: float = 0.0  # 0 = facing north (+y); derived from motion vector.
+    # Degrees clockwise from north (+y). The method works north-up (0)
+    # through the compile and the sweep; the replay starts it at the
+    # episode's start heading and flies from there.
+    heading_deg: float = 0.0
     # Camera spec resolved from cfg.sensor at episode start; its
     # ``description`` is patched into the reasoner/scout system prompts.
     sensor_spec: SensorSpec | None = None

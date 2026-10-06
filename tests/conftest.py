@@ -9,6 +9,7 @@ and no test module imports another.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import threading
@@ -86,7 +87,8 @@ def citynav_row():
         return {
             "area": area, "block": block, "descriptions": [description], "ann_ids": [ann_id],
             "target_positions": [[float(target[0]), float(target[1]), 0.0]],
-            "trajectory": [[float(start[0]), float(start[1]), 120.0]],
+            # Upstream's start pose, [x, y, z, yaw, pitch]: yaw pi/2 faces north.
+            "trajectory": [[float(start[0]), float(start[1]), 120.0, math.pi / 2, 0.0]],
         }
 
     return make

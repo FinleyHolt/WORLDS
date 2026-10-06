@@ -60,7 +60,9 @@ means.
   SAM 3.1 runs SAHI-tiled at 1008 px. Every frame a model reads is north-up,
   whichever way the vehicle faces (`worlds/perception/frame_observation.py`).
 - The budget is 200 primitive actions. The replay flies every stop the
-  Reasoners saw, then the commit leg, and the budget cuts wherever it cuts;
+  Reasoners saw, then the commit leg, from upstream's start pose and heading
+  (the split row's `trajectory[0]` yaw, so turning to the first stop costs
+  actions; the method itself works north-up), and the budget cuts wherever it cuts;
   SR is the 20 m ring on the final replay pose. No budget fact is served to
   the model.
 - A failure of the method is a scored zero. A pre-flight abort scores SR, OSR

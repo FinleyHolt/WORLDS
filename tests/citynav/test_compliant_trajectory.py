@@ -23,7 +23,7 @@ from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 SIDECAR_KEYS = {
     "episode_id", "tour_fids", "tour_xy", "tour_alts", "descent_xy",
     "n_steps", "pred_xy", "max_steps", "stops_reached", "commit_reached",
-    "walk_steps", "leg_end_poses",
+    "walk_steps", "leg_end_poses", "start_heading_deg",
 }
 
 
