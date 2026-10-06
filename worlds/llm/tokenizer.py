@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,16 @@ from worlds.llm.model_card import INKLING_ALIAS, INKLING_TOKENIZER
 
 log = logging.getLogger(__name__)
 
+# transformers prints a "PyTorch was not found" advisory on import; only its
+# tokenizers are used, so every process (and every worker it spawns) skips it.
+os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
+
 _TOKENIZER_CACHE: dict[str, Any] = {}
 _TOKENIZER_LOAD_FAILURES: set[str] = set()
+# A compile's L Reasoners reach their first load at once; transformers' lazy
+# import is not thread-safe, so one thread imports and loads while the rest
+# wait for the cached tokenizer.
+_LOAD_LOCK = threading.Lock()
 
 
 def _hf_tokenizer_name(model: str) -> str:
@@ -40,26 +49,27 @@ def load_tokenizer(model: str):
     process that never sizes a prompt (``worlds-bench --help``, the readers)
     never imports it.
     """
-    from transformers import AutoTokenizer
+    with _LOAD_LOCK:
+        from transformers import AutoTokenizer
 
-    hf_name = _hf_tokenizer_name(model)
-    cached = _TOKENIZER_CACHE.get(hf_name)
-    if cached is not None:
-        return cached
-    if hf_name in _TOKENIZER_LOAD_FAILURES:
-        return None
-    try:
-        tok = AutoTokenizer.from_pretrained(hf_name)
-    except Exception as exc:
-        _TOKENIZER_LOAD_FAILURES.add(hf_name)
-        log.warning(
-            "tokenizer load failed for %r: %s; compaction skipped "
-            "(identity passthrough). Set SEARCH_COMPACT_TOKENIZER_NAME to override.",
-            hf_name, exc,
-        )
-        return None
-    _TOKENIZER_CACHE[hf_name] = tok
-    return tok
+        hf_name = _hf_tokenizer_name(model)
+        cached = _TOKENIZER_CACHE.get(hf_name)
+        if cached is not None:
+            return cached
+        if hf_name in _TOKENIZER_LOAD_FAILURES:
+            return None
+        try:
+            tok = AutoTokenizer.from_pretrained(hf_name)
+        except Exception as exc:
+            _TOKENIZER_LOAD_FAILURES.add(hf_name)
+            log.warning(
+                "tokenizer load failed for %r: %s; compaction skipped "
+                "(identity passthrough). Set SEARCH_COMPACT_TOKENIZER_NAME to override.",
+                hf_name, exc,
+            )
+            return None
+        _TOKENIZER_CACHE[hf_name] = tok
+        return tok
 
 
 def tokenizer_json_sha256(model: str) -> str | None:
