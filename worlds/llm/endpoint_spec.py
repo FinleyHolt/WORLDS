@@ -115,9 +115,9 @@ def parse_override(raw: str) -> EndpointOverride:
 class EndpointSpec:
     """The discovered endpoint facts, frozen for the process lifetime.
 
-    ``base_url`` is THE OpenAI-style base (typically ending in ``/v1``)
-    discovery probed — one URL; the engine load-balances its own replicas
-    behind it. Service URLs may be comma-lists of replicas; they are
+    ``base_url`` is THE OpenAI root discovery probed, always ending in
+    ``/v1`` (:func:`_openai_root`) — one URL; the engine load-balances its
+    own replicas behind it, and every chat call posts under it. Service URLs may be comma-lists of replicas; they are
     frozen verbatim as probed."""
 
     base_url: str
@@ -207,13 +207,23 @@ def _get_json(url: str, *, bearer: str | None = None) -> object:
         ) from exc
 
 
+def _openai_root(url: str) -> str:
+    """``url`` as the serve's OpenAI root, ending in ``/v1``.
+
+    ``SEARCH_REASONER_URL`` may name the serve with or without that root;
+    the model probe (``<root>/models``) and every chat call
+    (``<root>/chat/completions``) hang off the one form returned here.
+    """
+    base = url.rstrip("/")
+    return base if base.endswith("/v1") else f"{base}/v1"
+
+
 def _models_url(base_url: str) -> str:
-    base = base_url.rstrip("/")
-    return f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
+    return f"{base_url}/models"
 
 
 def _probe_models(base_url: str) -> list[dict]:
-    """``GET {base_url}/v1/models`` -> the ``data`` model list (non-empty)."""
+    """``GET {base_url}/models`` -> the ``data`` model list (non-empty)."""
     payload = _get_json(
         _models_url(base_url),
         bearer=os.environ.get("LLM_API_KEY") or None,
@@ -354,7 +364,8 @@ def discover(
     """Discover the endpoint facts, or raise :class:`EndpointDiscoveryError`.
 
     ``base_url``: THE reasoner endpoint — the compute profile's
-    ``SEARCH_REASONER_URL``, the one legit human input. Exactly one URL:
+    ``SEARCH_REASONER_URL``, the one legit human input, with or without
+    its ``/v1`` root (the spec stores it with). Exactly one URL:
     multi-GPU throughput is the engine's own data parallelism behind this
     single endpoint (serve-wrapper ``SERVE_DP``), so a comma-list is
     refused loud instead of routed client-side.
@@ -373,6 +384,8 @@ def discover(
             f"its own data-parallel replicas behind it (SGLang --dp-size), "
             f"and no client-side endpoint picking exists"
         )
+    if url:
+        url = _openai_root(url)
     services = {k: str(v or "").strip() for k, v in (service_urls or {}).items()}
 
     if offline:

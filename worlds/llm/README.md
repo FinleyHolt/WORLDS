@@ -7,8 +7,9 @@ Open first:
 - `endpoint_spec.py`: discovery, once per process at startup. `GET
   /v1/models` names the served model and its window (`max_model_len`), and
   every SAM replica must answer `GET /health`; anything amiss aborts the run
-  naming the URL. `SEARCH_REASONER_URL` is one URL: the serve balances its own
-  replicas behind it.
+  naming the URL. `SEARCH_REASONER_URL` is one URL, with or without its `/v1`
+  root (the spec stores it with, and every chat call posts under it): the
+  serve balances its own replicas behind it.
 - `http.py`: the `/chat/completions` client. It retries 5xx and transport
   errors, aborts a call on the wire when its cancel event fires, books token
   usage to the workdir the call started in (`episode_usage`), and keeps the
