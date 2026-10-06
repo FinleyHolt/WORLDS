@@ -64,7 +64,6 @@ class RunConfig:
     # shapes the prompts even though the ortho observation
     # ignores the intrinsics).
     sensor: str = _REQUIRED  # type: ignore[assignment]
-    llm_model: str | None = None
     # The reasoning effort every reasoning call sends, a named rung or a
     # number (``0.99``). YAML-authoritative (see _REQUIRED); exported as
     # ``SEARCH_SAMPLING_REASONING_EFFORT``, which a shell setting overrides.
@@ -86,9 +85,6 @@ class RunConfig:
     # ``SearchLoopConfig.from_env`` reads (see ``_export_yaml_env``).
     examiner_enabled: bool = True
     examiner_timeout_s: float = 120.0
-    # JPEG quality of the frames a baseline sends its model
-    # (``baselines/seam.py``).
-    examiner_jpeg_quality: int = 85
     # Tool-turn ceiling per reasoner-agent stop round. Forwarded as
     # ``SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP``.
     agent_max_tool_turns_per_stop: int = 6

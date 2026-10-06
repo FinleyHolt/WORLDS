@@ -173,29 +173,17 @@ def make_perception(cfg: RunConfig) -> SamDetectClient:
 
 
 def build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
-    """Construct the WorldsCompiler (sensor-patched system prompts).
-
-    Extracted verbatim from the inline ctor so the persistent
-    episode-server path builds an identical compiler. The active sensor
-    description is patched into the Reasoner system prompts so
-    ``sam_concepts`` stays constrained to surfaces the rig can observe.
-    """
+    """The WorldsCompiler, ``None`` for a baseline (which fills the seam
+    itself). The sensor's description is patched into the Reasoner system
+    prompts so ``sam_concepts`` stays constrained to surfaces the rig can
+    observe; requests go out under ``LLM_MODEL``, the wire id discovery
+    installs (a shell or ``.env`` value wins)."""
     if cfg.policy != "worlds":
-        # A baseline fills the seam itself; there is no compiler to build.
         return None
-    _sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
-    _sensor_description = _sensor.description if _sensor is not None else ""
-    # A shell/.env LLM_MODEL is the wire id sent to the endpoint and wins over
-    # the yaml served-model-name, matching the setdefault (env-wins) contract
-    # every other knob uses (see _export_yaml_env) and the .env.example docs.
-    # The yaml llm_model is the fallback served-model-name for a keyless
-    # self-hosted serve when LLM_MODEL is unset.
-    model = os.environ.get("LLM_MODEL") or cfg.llm_model
-    if model:
-        return WorldsCompiler(
-            model=model, sensor_description=_sensor_description
-        )
-    return WorldsCompiler(sensor_description=_sensor_description)
+    return WorldsCompiler(
+        model=os.environ.get("LLM_MODEL"),
+        sensor_description=resolve_sensor(cfg.sensor).description,
+    )
 
 
 @dataclass

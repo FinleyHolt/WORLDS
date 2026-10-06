@@ -435,10 +435,9 @@ def _run(args, out_dir: Path) -> int:
         print("refusing to fly: selected blocks are incomplete:\n  " + "\n  ".join(problems))
         return 1
 
-    # Discovery first: the served model id is a MEASUREMENT off /v1/models,
-    # and the config's llm_model is a card label. An unreachable serve or an
-    # unloadable tokenizer aborts here with the endpoint named, rather than
-    # surfacing minutes later from inside an episode.
+    # Discovery first: the served model id is a measurement off /v1/models.
+    # An unreachable serve or an unloadable tokenizer aborts here with the
+    # endpoint named, before any episode flies.
     spec = discover_and_install()
     print(f"  serving {spec.model_id} at {spec.base_url} "
           f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})")

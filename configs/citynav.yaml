@@ -50,8 +50,8 @@
 # executor (benchmarks/citynav/run/flight_model.py).
 #
 # Requires an OpenAI-compatible vision LLM endpoint and the SAM service (see
-# .env.example). The served model name is DISCOVERED from /v1/models at
-# startup; ``llm_model`` below is a card label, not a wire id.
+# .env.example). The served model name is discovered from /v1/models at
+# startup.
 #
 # The VIEW SQUARE is upstream's, corner for corner
 # (tests/perception/test_ortho_observation_geometry.py pins it against values
@@ -88,7 +88,6 @@ success_radius_m: 20.0
 # ortho cap) at 125 and 150 m. Geometry is untouched (pixel->world keys
 # off normalised coords).
 rgb_upscale_px: 2016
-llm_model: inkling-small
 # The reasoning effort every Reasoner, Examiner and Judge call sends (the
 # compaction call sends none). Inkling's chat template reads it as
 # ``reasoning_effort``, and a request without it rides the serve's own
@@ -122,7 +121,6 @@ sam:
 # it is a prompt change; the run manifest stamps the served bodies.
 sensor: nadir_1008_90
 examiner_enabled: true
-examiner_jpeg_quality: 85
 examiner_timeout_s: 600.0
 judge_max_extensions: 2
 agent_max_tool_turns_per_stop: 6
