@@ -5,109 +5,112 @@ reach: an Examiner call folds verdicts into the archive the Judge reads, and a
 Reasoner round records a stop in its history and turns in its transcript.
 Closing the round sets the cancel event every one of its calls watches, so a
 call out on the wire is aborted, and each write the round's threads make
-finds the round closed and is dropped: the archive holds no verdict, and the
-Reasoner's history and transcript read as if the round never ran. Here an Examiner call and a Reasoner round both block
-on their cancel event, so the test fails slowly if the deadline never sets it.
-A prep or a round handed its work just before the close and started just after
-finds its round closed too. Vacuity floor: both stragglers were in flight and
-saw their events set.
+finds the round closed and is dropped: the Judge reads no verdict and no
+ranking from the round (the Reasoner by its pre-flight ranking), and the
+Reasoner's history and transcript read as if the round never ran. Here the
+serve holds the Examiner's call and the Reasoner's round until the test is
+over, so only the deadline ends them. A prep or a round handed its work just
+before the close and started just after finds its round closed too. Vacuity
+floor: both calls were out on the wire when the round closed, and a stop
+graded afterwards reaches the serve.
 """
 
 from __future__ import annotations
 
 import threading
-import types
 
-import worlds.search.reasoning.examiner_agent as examiner_mod
-import worlds.search.reasoning.reasoner_loop as reasoner_loop_mod
+import pytest
+
+from tests.wire import grade_stop, map_object, reasoner_record
 from worlds.search.feature_tour import TourViewpoint
-from worlds.llm.http import CallCancelled
-from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.search.reasoning.examiner_agent import ExaminerVerdict
-from worlds.search.reasoning.reasoner_agent import Reasoner
-from worlds.sws import GridDomain, WorldState
-from worlds.sws.graph.model import MapObject, ObjectGraph
 
-LEAF = {"id": "r0::q1", "kind": "leaf", "text": "is the roof red?"}
+LEAF = {"id": "r0::q1", "kind": "leaf", "text": "is the roof red?",
+        "referent_fid": "buildings_1", "attribute_axis": "other"}
 ASKED = {"target_fid": "buildings_1", "question_ids": ["r0::q1"]}
 
 
-def _loop() -> SearchLoop:
-    node = MapObject(id="buildings_1", class_name="buildings", name=None, tags={},
-                     centroid=(10, 20), bbox=(9, 19, 11, 21), cell_count=9,
-                     orientation=None, provenance="prebaked")
-    graph = ObjectGraph(nodes={"buildings_1": node}, edges={}, cell_size_m=2.0)
-    world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0),
-                       scene=[], object_graph=graph)
-    loop = SearchLoop(
-        SearchLoopConfig(runtime_examiner_max_concurrent=1), world, tile_origin_xy=(0.0, 0.0),
-        tile_name="t", base_features={},
-        compiler=types.SimpleNamespace(vllm_url="", api_key="", model="m"),
-    )
-    loop.start(prebake_graph=graph, runtime_graph=graph)
-    loop.state.reasoners = {0: Reasoner(vllm_url="", model="m")}
-    loop.state.reasoner_alive_rids = {0}
-    loop.state.reasoner_questions = {0: [LEAF]}
+@pytest.fixture
+def armed(engine):
+    """A loop with one Reasoner armed on the red-roof question, its pre-flight
+    binding the building, against a serve that answers every role at once."""
+    loop = engine([map_object("buildings_1", (10, 20))],
+                  reasoners=[reasoner_record(
+                      0, target_noun="building", observations=[ASKED], questions=[LEAF],
+                      bindings=[{"name": "building", "status": "resolved",
+                                 "candidates": [{"feature_id": "buildings_1", "reason": "red"}]}])],
+                  instruction="the red roof")
+    engine.serve.question, engine.serve.commit_fid = "is the roof red?", "buildings_1"
     return loop
 
 
-def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatch, sweep):
-    seen: dict[str, threading.Event] = {}
+def _held(answer, arrived: threading.Event, release: threading.Event):
+    """``answer``, given only once ``release`` is set; ``arrived`` is set
+    when the request arrives."""
 
-    def _examine(*, bundle, cancel_event, **_kw):
-        seen["examiner"] = cancel_event
-        cancel_event.wait(5.0)
-        return ExaminerVerdict(candidate_fid=bundle.candidate_fid,
-                               predicates_passed=["is the roof red?"], confidence=0.9)
+    def hold(body: dict) -> dict:
+        arrived.set()
+        release.wait(30.0)
+        return answer(body)
 
-    def _round(*, reasoner, user_message, **_kw):
-        reasoner.append_user(user_message)
-        seen["reasoner"] = reasoner.cancel_event
-        reasoner.cancel_event.wait(5.0)
-        raise CallCancelled("cancelled in flight")
-
-    monkeypatch.setattr(examiner_mod, "score_one_candidate_vlm", _examine)
-    monkeypatch.setattr(reasoner_loop_mod, "advance_reasoner_one_round", _round)
-    monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
-    monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
-
-    loop = _loop()
-    reasoner = loop.state.reasoners[0]
-    turns_before = list(reasoner.messages)
-    # The first stop asks nothing, so its prep lands and the Reasoner's round
-    # on it starts; the second stop's prep calls the Examiner.
-    _phase_s, late = sweep(loop, [
-        TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
-        TourViewpoint(fid="stop_001", xy=(40.0, 50.0), altitude_m=90.0, heading_deg=0.0,
-                      observations=(ASKED,)),
-    ], description="the red roof", stop_round_deadline_s=0.3, grid_shape=(50, 50))
-
-    assert late == 2
-    assert seen["examiner"].wait(1.0) and seen["reasoner"].wait(1.0)
-    # The stragglers finish once cancelled; give them the moment to try to write.
-    for t in threading.enumerate():
-        if t.name.startswith("quick-par-bc"):
-            t.join(5.0)
-    assert loop.state._examiner_verdict_archive == []
-    assert loop.state.reasoner_stop_history[0] == []
-    assert reasoner.messages == turns_before
+    return hold
 
 
-def test_work_started_after_its_round_closed_writes_nothing(monkeypatch):
+def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(armed, engine, sweep, monkeypatch):
+    serve = engine.serve
+    arrived = {role: threading.Event() for role in ("examine", "stop_round")}
+    release = threading.Event()
+    answers = {role: serve.script[role] for role in arrived}
+    for role in arrived:
+        serve.script[role] = _held(answers[role], arrived[role], release)
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(engine.workdir))
+    try:
+        # The first stop asks nothing, so its prep lands and the Reasoner's
+        # round on it starts; the second stop's prep calls the Examiner.
+        _phase_s, late = sweep(armed, [
+            TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
+            TourViewpoint(fid="stop_001", xy=(41.0, 21.0), altitude_m=90.0, heading_deg=0.0,
+                          observations=(ASKED,)),
+        ], description="the red roof", stop_round_deadline_s=1.0, grid_shape=(100, 100))
+        # The stragglers finish once cancelled; give them the moment to try to write.
+        for t in threading.enumerate():
+            if t.name.startswith("quick-par-bc"):
+                t.join(5.0)
+    finally:
+        release.set()
+    serve.script.update(answers)
+
+    assert late == 2 and all(event.is_set() for event in arrived.values())
+    # The Judge found nothing the round wrote: no verdict, and the Reasoner
+    # read by its pre-flight ranking, having recorded none.
+    (judged,) = serve.user_texts("judge")
+    assert "(no runtime examiner verdicts archived this tour)" in judged
+    assert "  r0: [preflight resolution]" in judged
+    # The Reasoner's next round finds stop_000 unseen and no turn of the
+    # cancelled round in its transcript.
+    (cancelled,) = serve.user_texts("stop_round")
+    grade_stop(armed, TourViewpoint(fid="stop_000", xy=(10.0, 20.0)), step_idx=9)
+    retried = serve.bodies("stop_round")[-1]["messages"]
+    assert "stop_000" in serve.user_texts("stop_round")[-1]
+    assert cancelled not in [m.get("content") for m in retried[:-1]]
+
+
+def test_work_started_after_its_round_closed_writes_nothing(armed, engine):
     """The event travels with the work, so a thread that picked a stop up
     before the close and calls in after it is still the closed round's."""
-    calls: list[str] = []
-    monkeypatch.setattr(examiner_mod, "score_one_candidate_vlm",
-                        lambda **kw: calls.append("examiner") or ExaminerVerdict(candidate_fid="x"))
-    monkeypatch.setattr(reasoner_loop_mod, "advance_reasoner_one_round",
-                        lambda **kw: calls.append("round"))
-    loop = _loop()
+    serve = engine.serve
     closed = threading.Event()
     closed.set()
-    prep = loop.advance_at_stop_prep(
-        stop_id="stop_001", pose_xy=(40.0, 50.0), alt_m=90.0, heading_deg=0.0,
+    prep = armed.advance_at_stop_prep(
+        stop_id="stop_001", pose_xy=(41.0, 21.0), alt_m=90.0, heading_deg=0.0,
         observations=[ASKED], step_idx=1, frame_idx=1, cancel_event=closed,
     )
-    assert loop.state._examiner_verdict_archive == [] and loop.state.cross_pollinate_records == []
-    assert loop.advance_at_stop_reasoner_for_rid(rid=0, prep_record=prep, cancel_event=closed) == (None, None)
-    assert "round" not in calls and loop.state.reasoner_stop_history.get(0, []) == []
+    assert prep.observations_with_verdicts == [{"observation": ASKED, "verdict": {}}]
+    assert armed.advance_at_stop_reasoner_for_rid(rid=0, prep_record=prep, cancel_event=closed) == (None, None)
+    assert serve.roles() == []
+    # Nothing was recorded: the same stop graded in an open round is the
+    # Reasoner's first sight of it, and the Judge reads that round's verdict alone.
+    grade_stop(armed, TourViewpoint(fid="stop_001", xy=(41.0, 21.0), observations=(ASKED,)), step_idx=1)
+    assert serve.roles().count("stop_round") == 1
+    armed.judge_tour_end(operator_intel="the red roof")
+    (judged,) = serve.user_texts("judge")
+    assert judged.count("candidate buildings_1 @ stop_001") == 1
