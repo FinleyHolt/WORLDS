@@ -43,37 +43,41 @@ log = logging.getLogger(__name__)
 def pair_with_verdicts(observations: list[dict], verdicts: list[dict]) -> list[dict]:
     """Pair observations with their verdicts in input order.
 
-    Observations whose questions were empty produced no verdict; pair them
-    with an empty verdict so the packet still lists them.
+    The Examiner answers an observation only when it asks a question it can
+    resolve (``examination._examiner_job``), and returns the verdicts in
+    observation order, each naming the target and the question ids it
+    graded. A verdict is paired with the observation it names; an
+    observation that produced no verdict (it asked nothing, or nothing the
+    question forests hold) is paired with an empty one, so the packet still
+    lists it and its neighbour's verdict never slides onto it.
     """
-    verdict_by_idx: dict[int, dict] = {}
-    v_iter = iter(verdicts)
-    for i, obs in enumerate(observations):
-        if not isinstance(obs, dict):
-            continue
-        qids = [
-            qid
-            for qid in (obs.get("question_ids") or [])
-            if isinstance(qid, str) and qid.strip()
-        ]
-        if not qids:
-            continue
-        try:
-            verdict_by_idx[i] = next(v_iter)
-        except StopIteration:
-            break
-
+    pending = list(verdicts)
     observations_with_verdicts: list[dict] = []
-    for i, obs in enumerate(observations):
+    for obs in observations:
         if not isinstance(obs, dict):
             continue
-        observations_with_verdicts.append(
-            {
-                "observation": dict(obs),
-                "verdict": verdict_by_idx.get(i, {}),
-            }
-        )
+        verdict: dict = {}
+        if pending and _answers(pending[0], obs):
+            verdict = pending.pop(0)
+        observations_with_verdicts.append({"observation": dict(obs), "verdict": verdict})
     return observations_with_verdicts
+
+
+def _answers(verdict: dict, obs: dict) -> bool:
+    """Whether ``verdict`` is the Examiner's on ``obs``: the same target, and
+    question ids the observation asked."""
+    asked = {
+        qid
+        for qid in (obs.get("question_ids") or [])
+        if isinstance(qid, str) and qid.strip()
+    }
+    return (
+        bool(asked)
+        and isinstance(verdict, dict)
+        and verdict.get("target_fid") == obs.get("target_fid")
+        and verdict.get("target_pose") == obs.get("target_pose")
+        and set(verdict.get("question_ids") or []) <= asked
+    )
 
 
 def detections_in_view(
