@@ -98,7 +98,7 @@ def preflight_compile(
     if result is not None:
         log.info(
             "%s",
-            _summarize_turn(step=0, result=result.raw, state=state, target_xy=episode.target_xy),
+            _summarize_turn(step=0, result=result, state=state, target_xy=episode.target_xy),
         )
     log.info(
         "Pre-flight: initial compile done in %.1fs",
@@ -117,7 +117,7 @@ def preflight_compile(
     # ``compile/turn_NNNN/``, and the sweep flies the same file. No stop
     # survives when every alive Reasoner produced no pose-resolvable
     # observation, or every Reasoner was broken.
-    raw = result.raw if result is not None else {}
+    raw = result if result is not None else {}
     lost = len((raw.get("ensemble") or {}).get("lost_to_transport_rids") or [])
     feature_tour = FeatureTour.from_tour_json(os.environ.get("SEARCH_COMPILE_WORKDIR"))
     if feature_tour.viewpoints:

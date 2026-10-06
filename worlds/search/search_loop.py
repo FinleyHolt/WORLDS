@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -47,7 +46,6 @@ from worlds.search import (
     resume,
     stop_round,
 )
-from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.loop_state import (
     SearchLoopConfig,
     SearchSnapshot,
@@ -290,13 +288,12 @@ class SearchLoop:
         instruction: str,
         delta: bool = False,
         synthesize: bool = True,
-    ) -> CompileTurnResult | None:
+    ) -> dict | None:
         """Run the compile and arm the Reasoners for the stops.
 
-        Returns a ``CompileTurnResult`` (``.info`` for the run log,
-        ``.raw`` for per-turn receipt + log summary), or ``None`` when
-        the gating predicate skips the call, or when a re-entrant call
-        hits the back-pressure flag. A compile that raises raises out of
+        Returns the compiler's result (``WorldsCompiler.compile``), or
+        ``None`` when the gating predicate skips the call, or when a
+        re-entrant call hits the back-pressure flag. A compile that raises raises out of
         here: a :class:`CompileInfraError` is the infrastructure's, any
         other exception the method's.
 
@@ -335,7 +332,6 @@ class SearchLoop:
             s._active_compile = True
 
         try:
-            t_c0 = time.monotonic()
             result = None
             if delta:
                 # Reuse the live persistent reasoners and feed them the new
@@ -368,12 +364,7 @@ class SearchLoop:
                     self._sam_concept_setter(result.get("sam_concepts_union") or [])
 
                 compile_turn.arm_reasoners(s, result, instruction=instruction)
-                info = build_compile_info(
-                    result=result,
-                    instruction=instruction,
-                    wall_s=time.monotonic() - t_c0,
-                )
-                return CompileTurnResult(info=info, raw=result)
+                return result
         finally:
             with self._lock:
                 s._active_compile = False
@@ -387,7 +378,7 @@ class SearchLoop:
         heading_deg: float,
         instruction: str,
         synthesize: bool = True,
-    ) -> CompileTurnResult | None:
+    ) -> dict | None:
         """Follow-on operator turn: feed ``instruction`` (a new intel
         report) into the live persistent reasoners so they update
         their beliefs and re-commit a tour, then re-arm engine state from
