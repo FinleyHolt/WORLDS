@@ -15,7 +15,7 @@ and `visa/policy.py` are one method each.
 | episode loop, selection, resume, rows | the bench's | `benchmarks/citynav/run/` (`cli.py`, `episode_runner.py`, `record.py`) |
 | served model | discovered from `/v1/models` at startup, the same serve as the headline arm | `worlds/llm/endpoint_spec.py` |
 | sampling envelope | `thinking_sampling_kwargs(temperature=T)`, T per method (`seam.TEMPERATURE`) | `worlds/llm/sampling.py` |
-| thinking dial | the run config's `reasoning_effort` (0.99), sent on every call through `thinking_sampling_kwargs`; nothing sent rides the server default | `seam.BaselineHarness.llm_json` |
+| thinking dial | the run config's `reasoning_effort` (0.99), sent through `thinking_sampling_kwargs` on every call but the reasoning-off reshape; nothing sent rides the server default | `seam.BaselineHarness.llm_json` |
 | sensor | upstream's view square from the 0.1 m/px ortho, resampled to `rgb_upscale_px`, north-up | `seam.BaselineHarness.observe` → `worlds/perception/observation.py` |
 | start altitude | the seeded 100–150 m band | `benchmarks/citynav/run/episode_setup.py::sample_start_altitude` |
 | prior | the OSM rows of the block; a landmark is a row with a `name` tag | `seam.BaselineHarness.landmarks` |
@@ -48,17 +48,18 @@ and mark set the policy produced, so a row can be read back call by call.
 
 ## How a baseline call reaches the model
 
-On the serve, an output grammar applies from the first token, so a call under
-a `json_schema` response format never opens the reasoning span.
-`BaselineHarness.llm_json` therefore sends every call free of grammar first:
-the model reasons, then answers in the JSON shape the prompt asks for, which
+`BaselineHarness.llm_json` sends every call free of grammar first, as upstream
+GeoNav's planner, action and chain calls go out and as its parser reads the
+JSON out of the reply text: the model reasons, then answers in the JSON shape
+the prompt asks for, which
 one appended sentence names (`seam._with_answer_shape`; a prompt that asks
 for a bare array keeps its own words, and the array is read under the
 schema's one key). The answer is the reply's last JSON object that carries
 the schema's required keys. An answer that is not that JSON is reshaped by a
 second, constrained call with reasoning off. A first call whose cap the reasoning exhausted falls back to
-the constrained call and is counted under `metrics.<policy>_reasoning_truncated`;
-`metrics.<policy>_reasoning_tokens` shows the reasoning the calls spent.
+the constrained call and is counted under `metrics.<policy>_reasoning_truncated`.
+Each call's reply, its `reasoning_content` included, is in the attempt's
+`flight/llm/transcript.jsonl`.
 
 ## Substitutions, per method
 

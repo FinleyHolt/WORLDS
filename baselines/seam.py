@@ -52,8 +52,8 @@ from worlds.search.commit_decision import (
     write_commit_decision,
 )
 
-#: Each paper's sampling temperature. GeoNav's code sends none, so it rode its
-#: server's default, 1.0 here; ViSA states 0.6.
+#: Each paper's sampling temperature. GeoNav's released code sets none; 1.0
+#: here, the OpenAI chat-completions default. ViSA states 0.6.
 TEMPERATURE: dict[str, float] = {"geonav": 1.0, "visa": 0.6}
 
 @dataclass
@@ -273,18 +273,15 @@ class BaselineHarness:
     ) -> dict:
         """One JSON answer at the policy's temperature and the arm's reasoning effort.
 
-        Two calls at most. The first carries no output grammar: on this serve
-        a grammar applies from the first token and the reasoning span never
-        opens (measured on a recorded GeoNav action call: 49 completion tokens
-        and no reasoning under ``json_schema`` strict, 8,192 tokens of
-        reasoning without it), so a constrained call would run every baseline
-        without thinking whatever the effort says. The model reasons, then
-        answers, and the answer is parsed as JSON against the schema's
-        required keys. An answer that is not that JSON goes through a second,
-        grammar-constrained call with reasoning off that only reshapes it. A
-        first call whose cap the reasoning exhausted (no answer) falls back
-        to the constrained call at the arm's effort and is counted under
-        ``reasoning_truncated``. The arm's effort is the run config's
+        Two calls at most. The first carries no output grammar, as upstream
+        GeoNav's planner, action and chain calls carry none and its parser
+        reads the JSON out of the reply text: the model reasons, then
+        answers, and the answer is read out of the reply against the
+        schema's required keys (:func:`_extract_json`). An answer that is not
+        that JSON goes through a second, grammar-constrained call with
+        reasoning off that only reshapes it. A first call whose cap the
+        reasoning exhausted (no answer) falls back to the constrained call at
+        the arm's effort and is counted under ``reasoning_truncated``. The arm's effort is the run config's
         ``reasoning_effort`` (``thinking_sampling_kwargs``), the headline
         arm's: the controlled comparison holds the model AND its reasoning
         rung fixed.

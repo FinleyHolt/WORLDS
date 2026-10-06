@@ -28,12 +28,12 @@ MAX_BOX_AREA_M2 = 3000.0
 # agent.py: the VLM extractor fires after 20 steps or 20 m under Search.
 VLM_DETECTION_INTERVAL = 20
 VLM_DETECTION_DISTANCE_M = 20.0
-# substitution: agent.py::call_response sends max_tokens=800, caps that
-# assumed a backbone with no reasoning span. The arm rides the server's
-# reasoning rung, and thinking tokens count against max_tokens here, so an
-# 800-token call returns an empty object with finish_reason=stop (measured on
-# a recorded run). Every call carries the seam's free-call cap, the headline
-# arm's output reserve.
+# substitution: agent.py::call_response sends max_tokens=800 with thinking
+# disabled. Here every call reasons at the run's effort and thinking tokens
+# count against max_tokens, so an 800-token cap can end a call inside its
+# reasoning; every call carries the seam's free-call cap, the headline arm's
+# output reserve.
+
 # check_subgoals: Navigate ends past t=12 or with every landmark within 40 m;
 # Search ends 5 steps after the last Navigate check or on a flat entropy.
 NAVIGATE_MAX_T = 12
