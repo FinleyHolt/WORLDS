@@ -8,11 +8,11 @@ distance computation (GPU-accelerated via cupy when available).
 from __future__ import annotations
 
 import logging
-import math
 
 import numpy as np
 from worlds.sws.spatial import compute_orientation as _compute_orientation
 
+from worlds.sws.graph.edge_ops import emit_edge_columns, empty_edge_columns
 from worlds.sws.graph.model import (
     ObjectGraph,
     MapObject,
@@ -377,21 +377,9 @@ def _build_edges_gpu_streamed(
     n = len(fids)
 
     if n < 2:
-        # Zero or one feature: no pairs to emit. Produce the same empty
-        # columns the vectorised path would so downstream save / load
-        # works identically.
-        edges["__columns__"] = {  # type: ignore[assignment]
-            "fids": fids,
-            "src": np.empty((0,), dtype=np.int32),
-            "dst": np.empty((0,), dtype=np.int32),
-            "relation": np.empty((0,), dtype=np.int8),
-            "cent_dir": np.empty((0,), dtype=np.int8),
-            "avs_dir": np.empty((0,), dtype=np.int8),
-            "avs_conf": np.empty((0,), dtype=np.float32),
-            "cent_dist_m": np.empty((0,), dtype=np.float32),
-            "overlap_frac": np.empty((0,), dtype=np.float32),
-            "avs_dist_m": np.empty((0,), dtype=np.float32),
-        }
+        # Zero or one feature: no pairs to emit; the empty columns
+        # ``edge_ops`` emits, so downstream save / load works identically.
+        edges["__columns__"] = {"fids": fids, **empty_edge_columns()}  # type: ignore[assignment]
         logging.info("  GPU edge build: n=%d, skipping (no pairs)", n)
         return
 
@@ -474,164 +462,39 @@ def _build_edges_gpu_streamed(
     del Md_host
     M_host = None  # free the host mask stack; the matmuls above are its last use
 
-    # Centroid distance + direction (both in grid cells). Centroids are
-    # tiny, so compute these on CPU to avoid any further GPU allocations.
-    t0 = _time.monotonic()
-    diff_h = centroids_host[:, None, :] - centroids_host[None, :, :]  # (n, n, 2)
-    cent_dist_cells_h = np.linalg.norm(diff_h, axis=2)  # (n, n)
-    cent_dist_h = cent_dist_cells_h.astype(np.float32) * float(cell_size_m)
-    dr_h = (-diff_h[..., 0]).astype(np.float32)
-    dc_h = (-diff_h[..., 1]).astype(np.float32)
-    logging.info("  centroid geom in %.2fs", _time.monotonic() - t0)
-
-    # Derive the (n, n) adjacency boolean on CPU.
-    adj_h = (overlap_h == 0) & (dilated_overlap_h > 0)
-    del dilated_overlap_h, diff_h, cent_dist_cells_h
-
-    # Vectorised edge emission. Build numpy columns (src, dst, relation,
-    # directions, distances) directly from the dense pair tables; no
-    # Python SpatialEdge construction during bake. Each upper-triangle
-    # pair emits two rows (i->j and j->i) with direction flipped.
+    # Every touching pair (i < j), classified and emitted by ``edge_ops``,
+    # the one rule table the runtime upsert also emits through. A pair
+    # whose dilation misses the other footprint is disjoint, so dropping it
+    # here drops nothing ``emit_edge_columns`` would keep.
     t0 = _time.monotonic()
     iu, ju = np.triu_indices(n, k=1)
-    n_pairs = int(iu.shape[0])
-    overlap_pairs = overlap_h[iu, ju]
-    adj_pairs = adj_h[iu, ju]
-    cent_dist_pairs = cent_dist_h[iu, ju]
-    dr_pairs = dr_h[iu, ju]
-    dc_pairs = dc_h[iu, ju]
-    ca_pairs = cell_counts_host[iu]
-    cb_pairs = cell_counts_host[ju]
-
-    # Emit ONLY canonical edges (contains / overlaps / adjacent). The
-    # prior behaviour kept disjoint pairs within a ``distance_cutoff_m``
-    # as ``relation=null`` proximity edges, which produced O(N²) edges on
-    # dense tiles and overflowed the resolver's tool surface. Centroid-
-    # distance queries now go through ``ObjectGraph.proximity()`` over a
-    # lazy KD-tree, hit per-call by ``get_feature_context(within_m=...)``.
-    is_overlap = overlap_pairs > 0
-    is_adjacent = (~is_overlap) & adj_pairs
-    is_disjoint = (~is_overlap) & (~is_adjacent)
-    keep = is_overlap | is_adjacent
-
-    iu = iu[keep]
-    ju = ju[keep]
-    overlap_pairs = overlap_pairs[keep]
-    adj_pairs = adj_pairs[keep]
-    cent_dist_pairs = cent_dist_pairs[keep]
-    dr_pairs = dr_pairs[keep]
-    dc_pairs = dc_pairs[keep]
-    ca_pairs = ca_pairs[keep]
-    cb_pairs = cb_pairs[keep]
-    is_overlap = is_overlap[keep]
-    is_adjacent = is_adjacent[keep]
-    is_disjoint = is_disjoint[keep]
-    n_kept = int(iu.shape[0])
-    logging.info(
-        "  edge filter: kept %d / %d pairs (%d overlap, %d adjacent, %d disjoint)",
-        n_kept,
-        n_pairs,
-        int(is_overlap.sum()),
-        int(is_adjacent.sum()),
-        int(is_disjoint.sum()),
+    touching = dilated_overlap_h[iu, ju] > 0
+    iu, ju = iu[touching], ju[touching]
+    # The centroid offset i -> j, as the negated (c_i - c_j) the dense
+    # build has always taken (a coincident pair's offset is -0.0).
+    dr = -(centroids_host[iu, 0] - centroids_host[ju, 0])
+    dc = -(centroids_host[iu, 1] - centroids_host[ju, 1])
+    columns = emit_edge_columns(
+        src_idx=iu,
+        dst_idx=ju,
+        overlap=overlap_h[iu, ju],
+        dilated_hit=dilated_overlap_h[iu, ju],
+        ca=cell_counts_host[iu],
+        cb=cell_counts_host[ju],
+        dr=dr,
+        dc=dc,
+        cent_dist_m=np.sqrt(dr * dr + dc * dc) * np.float32(cell_size_m),
+        emit_reverse=True,
     )
-
-    # Per-pair direction from i -> j (row delta positive = south,
-    # col delta positive = east) via vectorised atan2.
-    angle_ij = np.arctan2(-dr_pairs, dc_pairs)
-    bucket_ij = np.mod(np.rint(angle_ij / (math.pi / 4)).astype(np.int16), 8)
-    bucket_ji = np.mod(bucket_ij + 4, 8)  # opposite cardinal
-
-    # Relation code (binary-io encoding): 0=None 1=contains 2=overlaps 3=adjacent.
-    # Contains only applies on overlap pairs: when overlap == min(ca, cb).
-    mutual_contain = (
-        is_overlap & (overlap_pairs == ca_pairs) & (overlap_pairs == cb_pairs)
-    )
-    a_contains_b = is_overlap & (~mutual_contain) & (overlap_pairs == cb_pairs)
-    b_contains_a = is_overlap & (~mutual_contain) & (overlap_pairs == ca_pairs)
-    partial_overlap = is_overlap & (~mutual_contain) & (~a_contains_b) & (~b_contains_a)
-
-    # Forward (i -> j) and reverse (j -> i) edge codes.
-    # 0 means "no canonical relation in this direction"; Phase 2 drops
-    # those before emission so storage carries only 1/2/3 entries.
-    # Asymmetric contains keeps the side that has the named relation
-    # (a_contains_b -> rel_ij=1; b_contains_a -> rel_ji=1) and skips the
-    # other half via per-direction keep masks below.
-    rel_ij = np.zeros(n_kept, dtype=np.int8)
-    rel_ij[a_contains_b] = 1
-    rel_ij[mutual_contain] = 1
-    rel_ij[partial_overlap] = 2
-    rel_ij[is_adjacent] = 3
-    rel_ji = np.zeros(n_kept, dtype=np.int8)
-    rel_ji[b_contains_a] = 1
-    rel_ji[mutual_contain] = 1
-    rel_ji[partial_overlap] = 2
-    rel_ji[is_adjacent] = 3
-    keep_ij = rel_ij != 0
-    keep_ji = rel_ji != 0
-
-    # Centroid direction: unset (-1) on contains (either direction), 8-cardinal bucket otherwise.
-    cent_dir_ij = np.where(
-        a_contains_b | mutual_contain, np.int8(-1), bucket_ij.astype(np.int8)
-    )
-    cent_dir_ji = np.where(
-        b_contains_a | mutual_contain, np.int8(-1), bucket_ji.astype(np.int8)
-    )
-
-    # AVS direction + confidence: populated on adjacent and disjoint edges; -1 on overlap/contains.
-    avs_active = is_adjacent | is_disjoint
-    avs_dir_ij = np.where(avs_active, bucket_ij.astype(np.int8), np.int8(-1))
-    avs_dir_ji = np.where(avs_active, bucket_ji.astype(np.int8), np.int8(-1))
-    avs_conf_ij = np.where(avs_active, np.float32(1.0), np.float32(np.nan))
-    avs_conf_ji = avs_conf_ij.copy()
-
-    # Distances
-    cent_dist_arr = np.round(cent_dist_pairs.astype(np.float32), 1)
-    # overlap fraction: NaN unless partial overlap
-    overlap_smaller = np.minimum(ca_pairs, cb_pairs).astype(np.float32)
-    overlap_frac_arr = np.where(
-        partial_overlap & (overlap_smaller > 0),
-        np.round(
-            overlap_pairs.astype(np.float32) / np.maximum(overlap_smaller, 1e-9), 3
-        ),
-        np.float32(np.nan),
-    )
-    # avs distance: only set on disjoint pairs (mirrors prior loop's approximation)
-    avs_dist_arr = np.where(is_disjoint, cent_dist_arr, np.float32(np.nan))
-
-    # Concatenate forward + reverse to produce the on-disk edge columns.
-    # ``keep_ij`` / ``keep_ji`` drop the half of an asymmetric contains
-    # pair that would otherwise carry rel=0 (no canonical name in that
-    # direction) so storage remains canonical-only.
-    src_all = np.concatenate([iu[keep_ij], ju[keep_ji]]).astype(np.int32)
-    dst_all = np.concatenate([ju[keep_ij], iu[keep_ji]]).astype(np.int32)
-    rel_all = np.concatenate([rel_ij[keep_ij], rel_ji[keep_ji]])
-    cent_dir_all = np.concatenate([cent_dir_ij[keep_ij], cent_dir_ji[keep_ji]])
-    avs_dir_all = np.concatenate([avs_dir_ij[keep_ij], avs_dir_ji[keep_ji]])
-    avs_conf_all = np.concatenate([avs_conf_ij[keep_ij], avs_conf_ji[keep_ji]])
-    cent_dist_all = np.concatenate([cent_dist_arr[keep_ij], cent_dist_arr[keep_ji]])
-    overlap_frac_all = np.concatenate(
-        [overlap_frac_arr[keep_ij], overlap_frac_arr[keep_ji]]
-    )
-    avs_dist_all = np.concatenate([avs_dist_arr[keep_ij], avs_dist_arr[keep_ji]])
+    del overlap_h, dilated_overlap_h
 
     # Stash the columns on the caller's edges dict via a sentinel key that
     # ``build_object_graph`` picks up to skip the CPU-path re-materialisation
     # and drive ``save_graph_binary_from_columns`` directly.
-    edges["__columns__"] = {  # type: ignore[assignment]
-        "fids": fids,
-        "src": src_all,
-        "dst": dst_all,
-        "relation": rel_all,
-        "cent_dir": cent_dir_all,
-        "avs_dir": avs_dir_all,
-        "avs_conf": avs_conf_all,
-        "cent_dist_m": cent_dist_all,
-        "overlap_frac": overlap_frac_all,
-        "avs_dist_m": avs_dist_all,
-    }
+    edges["__columns__"] = {"fids": fids, **columns}  # type: ignore[assignment]
     logging.info(
-        "  emitted %d edges (columnar, no SpatialEdge alloc) in %.2fs",
-        int(src_all.shape[0]),
+        "  emitted %d edges from %d touching pairs in %.2fs",
+        int(columns["src"].shape[0]),
+        int(iu.shape[0]),
         _time.monotonic() - t0,
     )

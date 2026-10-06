@@ -163,7 +163,8 @@ CARDINAL_ORDER: tuple[str, ...] = (
 # ---------------------------------------------------------------------------
 
 
-def _empty_edge_columns() -> dict:
+def empty_edge_columns() -> dict:
+    """The edge columns of a graph with no edges, in the emitted dtypes."""
     return {
         "src": np.empty((0,), dtype=np.int32),
         "dst": np.empty((0,), dtype=np.int32),
@@ -212,7 +213,7 @@ def emit_edge_columns(
     keep = is_overlap | is_adjacent
 
     if not np.any(keep):
-        return _empty_edge_columns()
+        return empty_edge_columns()
 
     src_idx = src_idx[keep]
     dst_idx = dst_idx[keep]
@@ -323,7 +324,7 @@ def concat_edge_columns(chunks: list[dict]) -> dict:
     )
     non_empty = [c for c in chunks if c["src"].size > 0]
     if not non_empty:
-        return _empty_edge_columns()
+        return empty_edge_columns()
     out: dict = {}
     for k in keys:
         out[k] = np.concatenate([c[k] for c in non_empty])
@@ -359,7 +360,7 @@ def sparse_edges_for_rows(
     """
     rows = np.asarray(rows, dtype=np.int64).reshape(-1)
     if rows.size == 0:
-        return _empty_edge_columns()
+        return empty_edge_columns()
 
     src_all: list[np.ndarray] = []
     dst_all: list[np.ndarray] = []
@@ -384,7 +385,7 @@ def sparse_edges_for_rows(
         adj_all.append(adjacency[keep])
 
     if not src_all:
-        return _empty_edge_columns()
+        return empty_edge_columns()
 
     src = np.concatenate(src_all)
     dst = np.concatenate(dst_all)
