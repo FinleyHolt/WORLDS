@@ -36,7 +36,7 @@ from pathlib import Path, PurePosixPath
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.rows import pct
-from benchmarks.citynav.paths import load_env
+from benchmarks.citynav.paths import REPO_ROOT, load_env
 
 
 def run_criterion(metrics: list[dict]) -> str:
@@ -70,9 +70,6 @@ def criterion_label(criterion: str, ring_m: float | None) -> str:
     return f"the {radius} ring on the drone's final replay pose"
 
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
 def _local_bake_dir(resolved: str | None) -> Path | None:
     """This repo's copy of the tiles dir a run recorded flying.
 
@@ -86,7 +83,7 @@ def _local_bake_dir(resolved: str | None) -> Path | None:
         return None
     parts = PurePosixPath(resolved).parts
     for i in range(1, len(parts)):
-        cand = _REPO_ROOT.joinpath(*parts[i:])
+        cand = REPO_ROOT.joinpath(*parts[i:])
         if cand.is_dir():
             return cand
     return None

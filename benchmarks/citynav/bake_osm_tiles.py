@@ -45,7 +45,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from benchmarks.citynav.paths import PROVENANCE_SIDECAR
+from benchmarks.citynav.paths import PROVENANCE_SIDECAR, REPO_ROOT
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 from worlds.sws.graph.mask_cache import build_mask_cache, save_mask_cache
 from worlds.sws.osm_prior import scene_from_features, split_by_category
@@ -77,7 +77,7 @@ def _git_sha() -> str | None:
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"],
-            cwd=Path(__file__).resolve().parents[2],
+            cwd=REPO_ROOT,
             stderr=subprocess.DEVNULL,
             timeout=5,
         ).decode().strip()
