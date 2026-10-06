@@ -275,15 +275,17 @@ def _read_record_evidence(
     reasoner: Reasoner,
     args: dict,
     *,
+    call_id: str,
     grounded_fids: set[str],
     valid_leaf_ids: set[str],
     rid_tag: str,
 ) -> RecordEvidenceReply | None:
     """The reply a fired ``record_evidence`` carries, or ``None`` when it is
     demoted: no rationale or no leader object, or a leader the parser
-    rejects. A demoted call's assistant and tool turns are revoked before
+    rejects. A demoted call (``call_id``) and its result are revoked before
     the ``[Repair]`` turn, so the next request does not re-tokenise a call
-    the round already discarded (its dispatch ack read ``acknowledged``)."""
+    the round already discarded (its dispatch ack read ``acknowledged``);
+    a call made beside it in the same turn stays."""
     rationale = str(args.get("rationale") or "").strip()
     leader_raw = args.get("leader")
     alts_raw = args.get("alternatives") or []
@@ -292,8 +294,6 @@ def _read_record_evidence(
 
     grounded_summary = sorted(grounded_fids) if grounded_fids else []
     parser = _CandidateParser(grounded_fids=grounded_fids, valid_leaf_ids=valid_leaf_ids)
-    last = reasoner.messages[-1] if reasoner.messages else {}
-    revoked_id = last.get("tool_call_id", "") if last.get("role") == "tool" else ""
     if not rationale or not isinstance(leader_raw, dict):
         log.warning(
             "%s record_evidence demoted: reason=missing_leader_or_rationale "
@@ -304,7 +304,7 @@ def _read_record_evidence(
         )
         commit_record_evidence_repair(
             reasoner=reasoner,
-            revoked_id=revoked_id,
+            revoked_id=call_id,
             findings=missing_leader_or_rationale_findings(
                 has_rationale=bool(rationale),
                 has_leader=isinstance(leader_raw, dict),
@@ -324,7 +324,7 @@ def _read_record_evidence(
         )
         commit_record_evidence_repair(
             reasoner=reasoner,
-            revoked_id=revoked_id,
+            revoked_id=call_id,
             findings=leader_invalid_findings(drops=parser.drops, grounded=grounded_summary),
         )
         return None
@@ -348,6 +348,15 @@ def _read_record_evidence(
         alternatives=tuple(alternatives),
         rationale=rationale,
     )
+
+
+def _last_call_id(tool_calls: list[dict], name: str) -> str:
+    """The id of the turn's last call to ``name``: the one whose arguments
+    the terminal's capture holds, since terminals run in the model's order."""
+    for tc in reversed(tool_calls):
+        if (tc.get("function") or {}).get("name") == name:
+            return str(tc.get("id") or "")
+    return ""
 
 
 def advance_reasoner_one_round(
@@ -452,6 +461,7 @@ def advance_reasoner_one_round(
             reply = _read_record_evidence(
                 reasoner,
                 captured.get("args") or {},
+                call_id=_last_call_id(result["tool_calls"], "record_evidence"),
                 grounded_fids=grounded_fids,
                 valid_leaf_ids=valid_leaf_ids,
                 rid_tag=rid_tag,

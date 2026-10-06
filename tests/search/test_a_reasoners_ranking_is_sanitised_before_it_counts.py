@@ -35,7 +35,8 @@ ASKED = {"target_fid": "buildings_1", "question_ids": ["r0::q_roof"]}
 
 def _round(engine, answers: list):
     """One stop's round, the Reasoner answering ``answers`` in turn (a
-    ``record_evidence`` argument dict, a tool call, or a text turn)."""
+    ``record_evidence`` argument dict, a tool call, a list of tool calls
+    made at once, or a text turn)."""
     loop = engine([map_object("buildings_1", (10, 20)), map_object("buildings_2", (30, 40))],
                   reasoners=[reasoner_record(0, target_noun="building", questions=LEAVES,
                                              observations=[ASKED])])
@@ -45,6 +46,8 @@ def _round(engine, answers: list):
         turn = next(turns)
         if isinstance(turn, str):
             return {"role": "assistant", "content": turn, "reasoning_content": "hm"}
+        if isinstance(turn, list):  # several tool calls in one turn
+            return {"role": "assistant", "content": "", "tool_calls": turn}
         if "function" in turn:  # a tool call
             return {"role": "assistant", "content": "", "tool_calls": [turn]}
         return {"role": "assistant", "content": "", "tool_calls": [_tool_call("record_evidence", turn)]}
@@ -128,3 +131,20 @@ def test_a_repeated_lookup_is_answered_with_the_result_it_had(engine):
     assert "You re-issued tool call(s) you already executed at this stop" in repaired
     assert "fire ``record_evidence`` or carry on" in repaired and "cached result:" in repaired
     assert evidence["leader"]["target_fid"] == "buildings_1"
+
+
+def test_a_demoted_ranking_beside_a_lookup_takes_back_the_ranking_alone(engine):
+    """The model ranks and looks something up in one turn; the ranking has
+    no rationale. Its call and acknowledgement are taken back, the lookup's
+    call and answer stay."""
+    demoted = _tool_call("record_evidence", {"leader": _leader("buildings_1"), "alternatives": []})
+    lookup = _tool_call("search_features", {"query": "building"})
+    evidence, reply, bodies = _round(engine, [[demoted, lookup],
+                                              {"rationale": "it is the one", "leader": _leader("buildings_1")}])
+    later = bodies[1]["messages"]
+    called = {tc["id"] for m in later for tc in m.get("tool_calls") or []}
+    answered = {m["tool_call_id"] for m in later if m.get("role") == "tool"}
+    assert lookup["id"] in called and lookup["id"] in answered
+    assert demoted["id"] not in called and demoted["id"] not in answered
+    assert "has_rationale=False, has_leader=True" in _repair(bodies[1])
+    assert reply["kind"] == "record_evidence" and evidence["leader"]["target_fid"] == "buildings_1"
