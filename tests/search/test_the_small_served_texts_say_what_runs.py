@@ -69,7 +69,7 @@ def test_the_constrained_rejudge_is_told_its_target_is_closed(monkeypatch, _prom
 def test_the_judge_labels_a_reasoner_as_its_question_ids_do():
     message = judge.build_judge_user_message(
         _blocks(), allow_extension=True, extensions_so_far=0, max_extensions=2)
-    assert "  r1:" in message and "    r2: weakly_contradicts" in message
+    assert "\n  r1:\n" in message and "\n  r2:\n" in message
     assert "  h1:" not in message and "h2:" not in message
     assert "If h0 says" not in judge._JUDGE_SYSTEM_PROMPT
 

@@ -93,11 +93,8 @@ class CandidateBelief:
     reasoner's full reasoning trace, not just the rank-0 winner.
 
     ``question_verdicts`` carries the reasoner's per-leaf judgment for
-    THIS candidate with the evidence sentence backing each verdict.
-    The end-of-tour judge reads cross-reasoner disagreement on
-    these verdicts as the load-bearing signal: when two reasoners
-    rank A above B for different predicate reasons, the per-question
-    verdicts expose which predicate they disagree on.
+    THIS candidate with the evidence sentence backing each verdict;
+    the end-of-tour judge reads them under the candidate.
     """
 
     target_fid: str

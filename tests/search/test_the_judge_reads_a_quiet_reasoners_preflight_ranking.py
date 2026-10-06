@@ -82,7 +82,7 @@ def test_a_reasoner_that_only_carried_on_is_read_by_its_target_binding(engine):
 
     (judged,) = serve.user_texts("judge")
     ranked = judged.split("ALIVE HYPOTHESES' RANKED CANDIDATE LISTS", 1)[1]
-    ranked = ranked.split("CROSS-HYPOTHESIS VERDICT DISAGREEMENTS", 1)[0]
+    ranked = ranked.split("RUNTIME EXAMINER VERDICTS", 1)[0]
     lists = dict(re.findall(r"\n  r(\d):(.*?)(?=\n  r\d:|\Z)", ranked, flags=re.S))
     assert lists["0"].startswith("\n    rank=0 fid=buildings_1 :: ") and "preflight" not in lists["0"]
     assert lists["1"].strip().splitlines() == [

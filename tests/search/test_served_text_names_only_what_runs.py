@@ -49,8 +49,33 @@ def test_the_judges_served_text_names_only_what_runs():
     served = judge._JUDGE_SYSTEM_PROMPT + json.dumps(judge._DECISION_SCHEMA_BOTH)
     assert not _retired_in(served)
     for block in ("RUNTIME EXAMINER VERDICTS", "RUNTIME NEIGHBOURS",
-                  "CROSS-HYPOTHESIS VERDICT DISAGREEMENTS"):
+                  "ALIVE HYPOTHESES' RANKED CANDIDATE LISTS"):
         assert block in judge._JUDGE_SYSTEM_PROMPT
+
+
+def test_the_judge_is_served_no_table_of_contested_verdicts():
+    """Two Reasoners scoring the same candidate's leaf oppositely reach the
+    Judge as their two ranked lists; no prompt names a cross-Reasoner
+    disagreement table."""
+    from worlds.search.reasoning.packets import RECORD_EVIDENCE_TOOL
+
+    def ranked(rid: int, verdict: str) -> list[dict]:
+        return [{"target_fid": "buildings_1", "rank": 0, "prose_belief": "the red roof",
+                 "question_verdicts": [{"question_id": f"r{rid}::q1", "verdict": verdict,
+                                        "evidence": f"r{rid} saw it"}]}]
+
+    blocks = judge.JudgeBlocks(
+        operator_intel="the garage with the red roof", reasoners_reading="garage",
+        alive_reasoner_candidates={0: ranked(0, "strongly_supports"),
+                                   1: ranked(1, "strongly_contradicts")},
+        neighbours_block="  (none)")
+    message = judge.build_judge_user_message(blocks, allow_extension=True,
+                                             extensions_so_far=0, max_extensions=2)
+    assert "r0::q1: strongly_supports :: r0 saw it" in message
+    assert "r1::q1: strongly_contradicts :: r1 saw it" in message
+    served = "\n".join((judge._JUDGE_SYSTEM_PROMPT, message,
+                        RECORD_EVIDENCE_TOOL["function"]["description"]))
+    assert not re.search(r"(?i)disagree|contested", served)
 
 
 def test_the_stop_packet_takes_only_the_blocks_the_loop_fills():

@@ -173,11 +173,9 @@ see its latest record_evidence (a ranked candidate list with
 per-question ordinal verdicts and evidence sentences; a later one
 overwrites an earlier one), or its preflight ranking when it recorded
 none. You also have the runtime examiner verdicts from
-the drone's tour-stop checks, the Structured World State neighbours
+the drone's tour-stop checks and the Structured World State neighbours
 block (every SAM-detected or prebake feature within {NEIGHBOUR_RADIUS_M:g} m of each
-candidate), and a CROSS-HYPOTHESIS VERDICT DISAGREEMENTS table that
-lists every (candidate, question) pair the alive reasoners scored
-differently.
+candidate).
 
 Your job is to choose the operator's target across reasoners, OR to
 request additional viewpoints when the evidence genuinely cannot
@@ -188,11 +186,6 @@ Precedence (read in this order):
   OPERATOR INTEL: the verbatim instruction. Every clause matters.
   REASONERS' READING: the target noun and habitat the reasoners read
     in the intel.
-  CROSS-HYPOTHESIS VERDICT DISAGREEMENTS: every (candidate,
-    question) pair where alive reasoners scored different ordinal
-    verdicts. These are the load-bearing rows. Resolve each
-    disagreement by reading the evidence sentences, then asking which
-    reasoner's interpretation matches the visible scene.
   ALIVE HYPOTHESES' RANKED CANDIDATE LISTS: each reasoner's full
     ordered list with per-question ordinal verdicts and evidence. A
     fid appearing at rank 0 across multiple reasoners is a strong
@@ -233,19 +226,13 @@ Decision rule:
     yes, EITHER submit_final_target on the neighbour (when the
     evidence already covers it) OR request_second_pass with
     viewpoints on the neighbour.
-  - Trust the disagreement table. If r0 says "strongly_supports red
-    walls on buildings_12" and r1 says "weakly_contradicts red walls on
-    buildings_12", the evidence is contested. Read both evidence
-    sentences; the side the observed evidence supports wins.
-  - If one fid wins rank-0 across most reasoners AND no contested
-    verdicts go against it AND no neighbour fact contradicts it,
-    submit_final_target on that fid.
+  - If one fid wins rank-0 across most reasoners AND no neighbour
+    fact contradicts it, submit_final_target on that fid.
   - If the evidence genuinely does not resolve the choice (a
     candidate at rank 0 was never observed, OR the neighbours block
     surfaces a plausible alternate building the reasoners did not
-    visit, OR every contested verdict point goes against the leader),
-    request_second_pass naming the target_fid of each object a second
-    look would resolve.
+    visit), request_second_pass naming the target_fid of each object
+    a second look would resolve.
 
 When request_second_pass is not available (extension cap reached),
 submit_final_target is your only option. Pick the candidate whose
@@ -253,45 +240,14 @@ evidence is least bad.
 
 Reply with the JSON object the schema requires, after </think>.
 Reasoning prose stays inside the schema's ``rationale`` field —
-NEVER leave it empty; quote the contested verdict or the evidence
-sentence that decided the call.
+NEVER leave it empty; quote the verdict or the evidence sentence
+that decided the call.
 
 Concise reasoning. Keep each thinking step to a short draft (~5
 words), reach a decision quickly, then emit the JSON. The JSON must
 come AFTER </think>; do NOT include any JSON inside the thinking
 span.
 """
-
-
-def _collect_verdict_disagreements(
-    alive_reasoner_candidates: dict[int, list[dict[str, Any]]],
-) -> dict[tuple[str, str], list[tuple[int, str, str]]]:
-    """Find (candidate_fid, question_id) pairs where alive reasoners
-    disagree on the verdict ordinal.
-
-    Returns a dict keyed by ``(fid, qid)`` mapping to a list of
-    ``(rid, verdict, evidence)`` triples. Pairs with a single
-    verdict (or every-reasoner-agrees) are omitted.
-    """
-    by_pair: dict[tuple[str, str], list[tuple[int, str, str]]] = {}
-    for rid, cands in alive_reasoner_candidates.items():
-        for c in cands or []:
-            fid = (c.get("target_fid") or "").strip()
-            if not fid:
-                continue
-            for v in c.get("question_verdicts") or []:
-                qid = (v.get("question_id") or "").strip()
-                verdict = (v.get("verdict") or "").strip()
-                evidence = (v.get("evidence") or "").strip()
-                if not qid or not verdict:
-                    continue
-                by_pair.setdefault((fid, qid), []).append((int(rid), verdict, evidence))
-    disagreements: dict[tuple[str, str], list[tuple[int, str, str]]] = {}
-    for key, entries in by_pair.items():
-        verdicts_set = {e[1] for e in entries}
-        if len(verdicts_set) >= 2 and len(entries) >= 2:
-            disagreements[key] = entries
-    return disagreements
 
 
 @dataclass
@@ -323,9 +279,8 @@ def build_judge_user_message(
     the policy block lists it in place of the extension count.
 
     Block order: OPERATOR INTEL, REASONERS' READING, ALIVE
-    HYPOTHESES' RANKED CANDIDATE LISTS, CROSS-HYPOTHESIS VERDICT
-    DISAGREEMENTS, RUNTIME EXAMINER VERDICTS, RUNTIME NEIGHBOURS,
-    EXTENSION POLICY, close.
+    HYPOTHESES' RANKED CANDIDATE LISTS, RUNTIME EXAMINER VERDICTS,
+    RUNTIME NEIGHBOURS, EXTENSION POLICY, close.
     """
     parts: list[str] = []
     parts.append("OPERATOR INTEL (verbatim):")
@@ -368,19 +323,6 @@ def build_judge_user_message(
                 verdict = (v.get("verdict") or "").strip()
                 evidence = (v.get("evidence") or "").strip()
                 parts.append(f"      {qid}: {verdict} :: {evidence}")
-    parts.append("")
-    disagreements = _collect_verdict_disagreements(blocks.alive_reasoner_candidates)
-    if disagreements:
-        parts.append("CROSS-HYPOTHESIS VERDICT DISAGREEMENTS:")
-        for (fid, qid), entries in disagreements.items():
-            parts.append(f"  ({fid}, {qid}):")
-            for rid, verdict, evidence in entries:
-                parts.append(f"    r{rid}: {verdict} :: {evidence}")
-    else:
-        parts.append(
-            "CROSS-HYPOTHESIS VERDICT DISAGREEMENTS: "
-            "(no contested (candidate, question) pairs)"
-        )
     parts.append("")
 
     parts.append("RUNTIME EXAMINER VERDICTS (tour-stop candidate checks):")
