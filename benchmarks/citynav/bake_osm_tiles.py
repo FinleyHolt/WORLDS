@@ -148,10 +148,16 @@ def main(argv: list[str] | None = None) -> int:
 
     src = Path(args.src)
     out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
     blocks = sorted(p.name[: -len("_features.json")] for p in src.glob("*_features.json"))
+    if not blocks:
+        log.error("no *_features.json under --src %s: no prior to bake", src)
+        return 1
     if args.filter:
         blocks = [b for b in blocks if args.filter in b]
+        if not blocks:
+            log.error("no block under --src %s matches --filter %r", src, args.filter)
+            return 1
+    out.mkdir(parents=True, exist_ok=True)
     if not args.force:
         blocks = [b for b in blocks if not (out / f"{b}_graph.npz").exists()]
     if not blocks:
