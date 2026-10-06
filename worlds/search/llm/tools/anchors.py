@@ -282,9 +282,9 @@ def _proximity_candidates(
         else None
     )
 
-    # Look up canonical relations from this anchor so the proximity result
-    # can still surface "this neighbour also contains/overlaps/adjacent us"
-    # for the rerank/scout pipeline.
+    # Look up canonical relations from this anchor so a proximity row still
+    # names the relation (contains / overlaps / adjacent) the anchor holds
+    # to that neighbour.
     rel_by_target: dict[str, Any] = {}
     for edge in graph.edges.get(anchor_id, []):
         if edge.relation is not None:

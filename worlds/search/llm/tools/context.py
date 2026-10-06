@@ -29,19 +29,19 @@ from worlds.sws.scene import LabelMask
 class ToolContext:
     """Shared state holding tile data that all tools query against.
 
-    ``scene`` is the tile's labelled-mask raster; ``grid_shape`` is the
-    ``(H, W)`` frame. ``graph`` is the one world-state graph every tool
-    reads (the caller always supplies it); the feature index comes from
-    the prior ``features`` plus the graph's detected nodes, with no
-    closed vocabulary assumed.
+    ``graph`` is the one world-state graph every tool reads (the caller
+    always supplies it); the feature index comes from the prior
+    ``features`` plus the graph's detected nodes, with no closed vocabulary
+    assumed. ``grid_shape`` is the ``(H, W)`` frame. ``scene``, the tile's
+    labelled-mask raster, is read by no tool; its callers still pass it.
     """
 
     scene: list[LabelMask]  # tile-scale labelled masks
     grid_shape: tuple[int, int]  # (H, W)
     features: dict = field(default_factory=dict)  # per-feature metadata
     # (name/tags/cells/cell_count/centroid/bbox/geo/orientation). Open-vocab:
-    # any category key is allowed. Used by resolver tools and by the
-    # executor's ``feature:<name>`` / ``features:ids=...`` source paths.
+    # any category key is allowed. The text index, the IDF weights and the
+    # fuzzy fallback read it.
     tile_name: str | None = None  # stable key for cross-call caching
     _feature_index: dict = field(default_factory=dict, repr=False)
     graph: ObjectGraph | None = field(default=None, repr=False)
@@ -57,6 +57,10 @@ class ToolContext:
     tile_origin_xy: tuple[float, float] = (0.0, 0.0)
     cell_size_m: float = 0.0  # required; caller passes the tile's true value
     view_frame_by_id: dict[str, ViewFrame] = field(default_factory=dict, repr=False)
+    # Each graph node's place in the drone's body frame (Inspect's
+    # ``view_frame``), computed in __post_init__ when ``robot_pose`` is set.
+    # A new ToolContext per compile pass keeps it current and leaves the
+    # ``ObjectGraph`` itself unannotated.
     tool_result_cache: dict | None = field(default=None, repr=False)
     # One compile pass's memo of (tile_name, tool_name,
     # canonicalized_args_json) -> the tool's raw answer, before this ctx's
@@ -68,19 +72,14 @@ class ToolContext:
     # ``{"hits": int, "misses": int}`` shared with the compiler so the
     # per-turn aggregate covers every reasoner. ``None`` when caching
     # is off.
-    # Per-turn sidecar holding the body-frame projection of each prior-graph
-    # node. Populated lazily in __post_init__ when ``robot_pose`` is set;
-    # invalidated implicitly because a new ToolContext is built per compile()
-    # call. Keeps the ``ObjectGraph`` itself frozen; annotations live here.
 
     def __post_init__(self) -> None:
         if self.graph is None:
             raise ValueError("ToolContext needs the world-state graph")
         self._feature_index = _build_feature_index(self.features)
         # Detected nodes already live in the one graph; fold them into the
-        # feature index so text/id lookups, the executor's source
-        # resolution, and search_features reach them alongside prebake
-        # features.
+        # feature index so Find's text filter and ranking reach them
+        # alongside prebake features.
         _augment_index_with_detected(self._feature_index, self.graph)
         # Read the observed priors once so every tool can tag a node
         # PRIOR vs PRIOR_CONFIRMED without rescanning the graph per call.

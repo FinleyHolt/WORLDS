@@ -26,11 +26,12 @@ from worlds.search.llm.tools.inspect_feature import get_feature_context
 _log = logging.getLogger(__name__)
 
 
-# Per-tool hint shown in truncation summaries when a tool result exceeds
-# ``_DISPATCH_MAX_CHARS``. Hints are tool-specific so the model can re-call with
-# the correct levers; future regressions surface as a logged truncation summary
-# instead of a 400 from the serve (the prior failure mode on dense tiles like
-# ``birmingham_block_3::0#326``, where ``get_feature_context`` returned 2.1 MB).
+# The cap on one serialised answer. Past it the answer is a truncation
+# summary carrying a tool-specific hint (``_TOOL_TRUNCATION_HINTS``), so the
+# model can re-call with the right levers, and an oversize result is a
+# logged summary instead of a 400 from the serve (the failure mode on dense
+# tiles like ``birmingham_block_3::0#326``, where ``get_feature_context``
+# returned 2.1 MB).
 _DISPATCH_MAX_CHARS = 16384
 
 

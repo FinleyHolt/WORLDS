@@ -200,6 +200,32 @@ def _relations(
     return relations_out, bucket_truncations, edge_to_target
 
 
+def _gfc_canonical_entry(edge: SpatialEdge, neighbor: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "neighbor": edge.target_id,
+        "distance_m": edge.centroid_distance_m,
+    }
+    if neighbor is not None:
+        nm = getattr(neighbor, "name", None)
+        if nm:
+            entry["name"] = nm
+    if edge.centroid_direction:
+        entry["direction"] = edge.centroid_direction
+    if edge.overlap_fraction is not None:
+        entry["overlap_fraction"] = edge.overlap_fraction
+    return entry
+
+
+def _gfc_distance_key(entry: dict[str, Any]) -> float:
+    d = entry.get("distance_m")
+    if d is None:
+        return float("inf")
+    try:
+        return float(d)
+    except (TypeError, ValueError):
+        return float("inf")
+
+
 def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
     """The object itself: id, name, class, tags, where it came from
     (``source_tier``) and its provenance state, its grid centroid and world
@@ -278,8 +304,8 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     axis in world metres. Empty for an object with no orientation.
 
     Long-axis derivations are cheap and small (4 scalars + 2 strings); they
-    are always emitted for an oriented node so the resolver can pick a DIR
-    for exterior:DIR:REACH without re-deriving bearings.
+    are always emitted for an oriented node, so the reasoner can name a side
+    of it without deriving bearings.
     """
     if node.orientation is None:
         return {}
@@ -307,6 +333,27 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
             for r, c in ends
         ]
     return out
+
+
+def axis_ends_rc(
+    points_rc: "Sequence[tuple[float, float]]", orientation_deg: float
+) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """The two extreme points of ``points_rc`` along a feature's long axis.
+
+    ``orientation_deg`` is the node's orientation, 0 = along rows (N-S),
+    90 = along columns (E-W). A road's two ends and a long building's two
+    ends come out of its boundary points this way; ``None`` below two
+    points.
+    """
+    pts = [(float(r), float(c)) for r, c in points_rc]
+    if len(pts) < 2:
+        return None
+    theta = math.radians(float(orientation_deg))
+    dr, dc = math.cos(theta), math.sin(theta)
+    proj = [(r * dr + c * dc, (r, c)) for r, c in pts]
+    lo = min(proj, key=lambda t: t[0])[1]
+    hi = max(proj, key=lambda t: t[0])[1]
+    return lo, hi
 
 
 def _within(
@@ -445,6 +492,44 @@ def _related_entry(
         bearing = (90.0 - math.degrees(angle_rad)) % 360.0
         entry["direction"] = _bearing_to_direction(bearing)
     return entry
+
+
+def _gfc_resolve_related_query(
+    query: str,
+    *,
+    nodes: dict[str, Any],
+    name_index: dict[str, list[str]],
+    self_centroid: tuple[float, float],
+    cell_size_m: float,
+    radius_m: float,
+) -> str | None:
+    """Resolve a related_to query to a feature_id. Returns None on miss."""
+    qkey = query.strip()
+    if not qkey:
+        return None
+    if qkey in nodes:
+        return qkey
+    cands = name_index.get(qkey.lower(), [])
+    if not cands:
+        return None
+    my_r, my_c = self_centroid
+    in_radius: list[tuple[float, int, str]] = []
+    for cfid in cands:
+        cn = nodes.get(cfid)
+        if cn is None:
+            continue
+        try:
+            cr = float(cn.centroid[0])
+            cc = float(cn.centroid[1])
+        except (TypeError, ValueError, IndexError, AttributeError):
+            continue
+        d_m = (((cr - my_r) ** 2 + (cc - my_c) ** 2) ** 0.5) * cell_size_m
+        if d_m <= radius_m:
+            in_radius.append((d_m, int(getattr(cn, "cell_count", 0) or 0), cfid))
+    if not in_radius:
+        return None
+    in_radius.sort(key=lambda t: (-t[1], t[0]))
+    return in_radius[0][2]
 
 
 def _name_index(nodes: dict[str, Any]) -> dict[str, list[str]]:
@@ -654,88 +739,3 @@ def _frame_pool(
         except (TypeError, ValueError, IndexError, AttributeError):
             continue
     return pool
-
-
-def _gfc_canonical_entry(edge: SpatialEdge, neighbor: Any) -> dict[str, Any]:
-    entry: dict[str, Any] = {
-        "neighbor": edge.target_id,
-        "distance_m": edge.centroid_distance_m,
-    }
-    if neighbor is not None:
-        nm = getattr(neighbor, "name", None)
-        if nm:
-            entry["name"] = nm
-    if edge.centroid_direction:
-        entry["direction"] = edge.centroid_direction
-    if edge.overlap_fraction is not None:
-        entry["overlap_fraction"] = edge.overlap_fraction
-    return entry
-
-
-def _gfc_distance_key(entry: dict[str, Any]) -> float:
-    d = entry.get("distance_m")
-    if d is None:
-        return float("inf")
-    try:
-        return float(d)
-    except (TypeError, ValueError):
-        return float("inf")
-
-
-def _gfc_resolve_related_query(
-    query: str,
-    *,
-    nodes: dict[str, Any],
-    name_index: dict[str, list[str]],
-    self_centroid: tuple[float, float],
-    cell_size_m: float,
-    radius_m: float,
-) -> str | None:
-    """Resolve a related_to query to a feature_id. Returns None on miss."""
-    qkey = query.strip()
-    if not qkey:
-        return None
-    if qkey in nodes:
-        return qkey
-    cands = name_index.get(qkey.lower(), [])
-    if not cands:
-        return None
-    my_r, my_c = self_centroid
-    in_radius: list[tuple[float, int, str]] = []
-    for cfid in cands:
-        cn = nodes.get(cfid)
-        if cn is None:
-            continue
-        try:
-            cr = float(cn.centroid[0])
-            cc = float(cn.centroid[1])
-        except (TypeError, ValueError, IndexError, AttributeError):
-            continue
-        d_m = (((cr - my_r) ** 2 + (cc - my_c) ** 2) ** 0.5) * cell_size_m
-        if d_m <= radius_m:
-            in_radius.append((d_m, int(getattr(cn, "cell_count", 0) or 0), cfid))
-    if not in_radius:
-        return None
-    in_radius.sort(key=lambda t: (-t[1], t[0]))
-    return in_radius[0][2]
-
-
-def axis_ends_rc(
-    points_rc: "Sequence[tuple[float, float]]", orientation_deg: float
-) -> tuple[tuple[float, float], tuple[float, float]] | None:
-    """The two extreme points of ``points_rc`` along a feature's long axis.
-
-    ``orientation_deg`` is the node's orientation, 0 = along rows (N-S),
-    90 = along columns (E-W). A road's two ends and a long building's two
-    ends come out of its boundary points this way; ``None`` below two
-    points.
-    """
-    pts = [(float(r), float(c)) for r, c in points_rc]
-    if len(pts) < 2:
-        return None
-    theta = math.radians(float(orientation_deg))
-    dr, dc = math.cos(theta), math.sin(theta)
-    proj = [(r * dr + c * dc, (r, c)) for r, c in pts]
-    lo = min(proj, key=lambda t: t[0])[1]
-    hi = max(proj, key=lambda t: t[0])[1]
-    return lo, hi
