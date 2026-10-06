@@ -34,20 +34,17 @@ The compiler-side glue:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from typing import Any as _Any, Protocol
+from typing import Any as _Any
 
 import httpx
 
 from worlds.search.reasoning.repair_turns import (
     ASK_GROUNDING_POLICY,
-    GROUND_DUP_DISPATCH_POLICY,
     GROUND_EMPTY_POLICY,
     GROUND_INVALID_TOOL_POLICY,
     GROUND_NUDGE_POLICY,
@@ -58,8 +55,6 @@ from worlds.search.reasoning.repair_turns import (
     ask_grounding_findings,
     commit_record_evidence_repair,
     commit_repair,
-    duplicate_dispatch_findings,
-    format_dup_event,
     ground_empty_findings,
     ground_nudge_findings,
     ground_prose_findings,
@@ -565,7 +560,7 @@ def _summarise_exc(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext, dispatch_tool
+from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.packets import (
     DONE_QUERYING_TOOL,
     RECORD_EVIDENCE_TOOL,
@@ -579,6 +574,11 @@ from worlds.search.reasoning.packets import (
     top_candidate_feature_id,
 )
 from worlds.search.reasoning.reasoner_agent import Reasoner
+from worlds.search.reasoning.tool_dispatch import (
+    DispatchHistory,
+    GroundToolHistory,
+    dispatch_tool_calls,
+)
 from worlds.search.reasoning.errors import is_transient_infra
 
 log = logging.getLogger(__name__)
@@ -608,234 +608,6 @@ class InterpretOutput:
     reasoner: Reasoner
     instruction: str
     transcript: list[dict] = field(default_factory=list)
-
-
-@dataclass
-class _GroundToolHistory:
-    """Cumulative ground-truth record of reasoner graph/SAM tool calls.
-
-    Populated by ``_dispatch_reasoner_tool_calls`` and persisted beside the
-    reasoner transcript. The orchestrator itself does not act on this record;
-    it stores enough context (search args, returned ids, feature
-    metadata) for downstream panels to attribute receipt bindings
-    back to the calls that surfaced them.
-    """
-
-    searches: list[dict] = field(default_factory=list)
-    feature_lookups: dict[str, set[str]] = field(default_factory=dict)
-    feature_lookup_meta: dict[str, dict] = field(default_factory=dict)
-
-    def record(self, name: str, args: dict, result: object) -> None:
-        """Fold one graph/SAM tool call into the audit record.
-
-        Handles ``search_features`` (captures query args, returned ids,
-        and bounded per-id metadata) and ``get_feature_context``
-        (captures which relation buckets were requested plus a short
-        neighbour preview) so downstream panels can attribute receipt
-        bindings back to the calls that surfaced them. Other tool names
-        are ignored.
-        """
-        # ``dispatch_tool`` serialises cacheable-tool results to a JSON
-        # string before returning (so cache hits and live calls are
-        # byte-identical). Decode here so the per-tool branches can
-        # introspect lists/dicts. ``extra_dispatch`` callables (e.g.
-        # ``submit_resolution_receipt``) return raw dicts that pass
-        # through unchanged.
-        if isinstance(result, str):
-            try:
-                result = json.loads(result)
-            except (json.JSONDecodeError, TypeError, ValueError):
-                return
-        if name == "search_features":
-            ids: list[str] = []
-            id_to_meta: dict[str, dict] = {}
-            if isinstance(result, list):
-                for r in result:
-                    if isinstance(r, dict) and r.get("id"):
-                        rid = str(r["id"])
-                        ids.append(rid)
-                        id_to_meta[rid] = {
-                            "name": r.get("name"),
-                            "category": r.get("category"),
-                        }
-                        # First 8 entries get fuller metadata; the rest
-                        # are id-only so the rendered block stays bounded.
-                        if len(id_to_meta) >= 8:
-                            break
-            self.searches.append(
-                {
-                    "query": args.get("query"),
-                    "category": args.get("category"),
-                    "anchor_feature_id": args.get("anchor_feature_id"),
-                    "relation": args.get("relation"),
-                    "direction": args.get("direction"),
-                    "returned_ids": ids,
-                    "id_to_meta": id_to_meta,
-                }
-            )
-        elif name == "get_feature_context":
-            fid = args.get("feature_id")
-            if not fid:
-                return
-            relations: set[str] = set()
-            for r in args.get("include_relations") or []:
-                if isinstance(r, str) and r:
-                    relations.add(r)
-            if args.get("related_to"):
-                relations.add("related_to")
-            if args.get("within_m") is not None or args.get("within_top_k") is not None:
-                relations.add("proximity")
-            if args.get("include_short_side_neighbors"):
-                relations.add("short_side_neighbors")
-            if not relations:
-                relations.add("canonical")
-            self.feature_lookups.setdefault(str(fid), set()).update(relations)
-            # Capture name + category + a brief neighbor preview so
-            # downstream panels can attribute the binding to the call
-            # without re-issuing it.
-            ctx_meta = self.feature_lookup_meta.setdefault(str(fid), {})
-            if isinstance(result, dict):
-                if "name" not in ctx_meta and result.get("name"):
-                    ctx_meta["name"] = result["name"]
-                if "category" not in ctx_meta and result.get("category"):
-                    ctx_meta["category"] = result["category"]
-                neighbours_preview: list[str] = []
-                for bucket_key in (
-                    "neighbors",
-                    "adjacent",
-                    "contains",
-                    "overlaps",
-                    "proximity",
-                    "short_side_neighbors",
-                ):
-                    bucket = result.get(bucket_key)
-                    if isinstance(bucket, list):
-                        for entry in bucket[:3]:
-                            if isinstance(entry, dict):
-                                eid = entry.get("id") or entry.get("feature_id")
-                                ename = entry.get("name") or entry.get("category")
-                                if eid:
-                                    neighbours_preview.append(
-                                        f"{bucket_key}:{eid}"
-                                        + (f"({ename})" if ename else "")
-                                    )
-                            elif isinstance(entry, str):
-                                neighbours_preview.append(f"{bucket_key}:{entry}")
-                            if len(neighbours_preview) >= 6:
-                                break
-                    if len(neighbours_preview) >= 6:
-                        break
-                if neighbours_preview:
-                    ctx_meta.setdefault("neighbours", neighbours_preview)
-
-
-    def grounded_feature_ids(self) -> list[str]:
-        """Feature ids the reasoner has read context for or surfaced via search."""
-        ids: set[str] = set(self.feature_lookups.keys())
-        for s in self.searches:
-            for fid in s.get("returned_ids") or []:
-                ids.add(fid)
-        return sorted(ids)
-
-
-# Empty-response counters are telemetry-driven nudges. An empty
-# reply usually means the model spent its output-token budget inside
-# ``<think>...</think>``: the serve's reasoning parser strips that region
-# into ``reasoning_content`` and what's left of ``content`` is empty.
-# The model did generate output, just didn't commit anything the
-# dispatcher can act on. The right answer is to nudge it ("commit now,
-# less thinking, more emit") rather than drop the reasoner on the
-# first miss; ``MAX_EMPTY_RESPONSES`` is the safety net.
-
-def _did_you_mean_features(
-    ctx: ToolContext,
-    query: str,
-    *,
-    top_k: int = 3,
-    min_ratio: float = 0.4,
-) -> list[dict]:
-    """Top-k closest feature names to ``query`` by sequence similarity.
-
-    Used to attach a "did you mean" hint to an empty ``search_features``
-    result so the model can self-correct on the spot when its own
-    Interpret plan carried an OCR-corrupted or typo'd anchor name (e.g.
-    "bluc retangleound" -> "blue rectangle ground"). Walks the entire
-    per-tile feature index, scores each named feature with
-    ``difflib.SequenceMatcher``, and returns the highest-scoring few.
-    Open-vocabulary by construction: no token list, no synonym
-    dictionary, no class filter.
-    """
-    import difflib
-
-    q = (query or "").strip().lower()
-    if not q:
-        return []
-    feature_index: dict = getattr(ctx, "_feature_index", {}) or {}
-    scored: list[tuple[float, str, str, str]] = []
-    for fid, info in feature_index.items():
-        if not isinstance(info, dict):
-            continue
-        feat = info.get("feature") or {}
-        name = (feat.get("name") if isinstance(feat, dict) else None) or ""
-        name = name.strip()
-        if not name:
-            continue
-        ratio = difflib.SequenceMatcher(None, q, name.lower()).ratio()
-        if ratio >= min_ratio:
-            scored.append((ratio, fid, info.get("category") or "?", name))
-    scored.sort(reverse=True)
-    return [
-        {"id": fid, "category": cat, "name": name, "similarity": round(r, 2)}
-        for r, fid, cat, name in scored[:top_k]
-    ]
-
-
-@dataclass
-class _DispatchHistory:
-    """Per-stage, per-reasoner cache of dispatched tool calls.
-
-    Hashes ``(name, sorted_args_json)`` so key-order in arguments does
-    not generate spurious cache misses. On a repeat call the cached
-    JSON-serialised result is replayed and a repair message is appended
-    to the reasoner's transcript; the underlying tool is not re-run.
-
-    Why local rather than reusing ``ToolContext.cache``: the upstream
-    cache exists so live calls and replays produce byte-identical
-    payloads; it does not signal "this is a duplicate" back to the
-    caller. We need that signal here so the repair-round counter and
-    the reasoner-side repair message fire only on duplicates, not on
-    every cached hit (cached hits across retry rounds are normal
-    when arg order shifts).
-    """
-
-    seen: dict[str, str] = field(default_factory=dict)
-
-    def key(self, name: str, args: dict) -> str:
-        """SHA-1 over ``(name, sorted_args_json)`` so argument key-order
-        never causes a spurious cache miss."""
-        try:
-            args_blob = json.dumps(args, sort_keys=True, default=str)
-        except (TypeError, ValueError):
-            args_blob = repr(sorted((args or {}).items()))
-        h = hashlib.sha1(f"{name}\0{args_blob}".encode("utf-8")).hexdigest()
-        return h
-
-    def lookup(self, name: str, args: dict) -> str | None:
-        """Return the cached result payload for this call, or ``None`` on
-        a first sighting."""
-        return self.seen.get(self.key(name, args))
-
-    def remember(self, name: str, args: dict, result: object) -> None:
-        """Cache ``result`` (JSON-serialised) under this call's key so a
-        later identical call is flagged as a duplicate dispatch."""
-        if isinstance(result, str):
-            payload = result
-        else:
-            try:
-                payload = json.dumps(result, default=str)
-            except (TypeError, ValueError):
-                payload = str(result)
-        self.seen[self.key(name, args)] = payload
 
 
 class ReasonerDropped(Exception):
@@ -951,307 +723,6 @@ def run_interpret(
     )
 
 
-def _call_key(name: str, args: dict) -> str:
-    """Stable hash over ``(name, sorted_args_json)`` for intra-batch dedup.
-
-    Mirrors ``_DispatchHistory.key`` so the in-batch coalescing key and
-    the cross-turn dedup key collide on identical calls.
-    """
-    try:
-        args_blob = json.dumps(args, sort_keys=True, default=str)
-    except (TypeError, ValueError):
-        args_blob = repr(sorted((args or {}).items()))
-    return hashlib.sha1(f"{name}\0{args_blob}".encode("utf-8")).hexdigest()
-
-
-class _DispatchTarget(Protocol):
-    """Duck-typed interface the dispatcher reads off an agent.
-
-    Both ``Reasoner`` and ``ExaminerAgent`` satisfy this. Declaring it
-    as a Protocol keeps the dispatcher agent-agnostic without forcing
-    a class hierarchy or a forward-reference into the examiner module.
-    """
-
-    def append_tool_result(
-        self, tool_call_id: str, name: str, result: _Any
-    ) -> None:
-        """Append a tool result turn keyed to ``tool_call_id``."""
-        ...
-
-    def append_repair(self, message: str) -> None:
-        """Append a ``[Repair]`` correction turn to the transcript."""
-        ...
-
-
-
-_TOOL_PARAMS: dict[str, dict] = {
-    t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {}
-    for t in OPENAI_GRAPH_TOOLS
-    if isinstance(t, dict) and t.get("function")
-}
-
-
-def _coerce_tool_args(name: str, args: object) -> dict:
-    """Bend a tool call's arguments to the schema's declared types.
-
-    ``tool_choice="auto"`` engages no grammar, so a model may send
-    ``include_relations: true`` where the contract says a list of relation
-    names, or ``"50"`` where it says a number. Inkling did the first on 4 of
-    24 episodes and every such call raised inside the recorder, which cost
-    the whole Reasoner its Ground and its Ask. The schema says what was meant: a
-    bare ``true`` on an enum-typed array means every member, ``false`` or
-    ``null`` means none, a scalar means a one-item list, and a numeric
-    string means its number. Anything the schema does not describe passes
-    through untouched, and so does an argument that already fits.
-    """
-    if not isinstance(args, dict):
-        return {}
-    props = _TOOL_PARAMS.get(name) or {}
-    out = dict(args)
-    for key, spec in props.items():
-        if key not in out or not isinstance(spec, dict):
-            continue
-        v = out[key]
-        t = spec.get("type")
-        if t == "array":
-            if isinstance(v, bool):
-                enum = (spec.get("items") or {}).get("enum") if isinstance(spec.get("items"), dict) else None
-                out[key] = list(enum) if (v and enum) else []
-            elif v is None:
-                out[key] = []
-            elif isinstance(v, (str, int, float)):
-                out[key] = [v]
-            elif isinstance(v, dict):
-                out[key] = list(v.values())
-        elif t == "boolean" and isinstance(v, str):
-            low = v.strip().lower()
-            if low in ("true", "yes", "1"):
-                out[key] = True
-            elif low in ("false", "no", "0", ""):
-                out[key] = False
-        elif t in ("number", "integer") and isinstance(v, str):
-            try:
-                out[key] = int(v) if t == "integer" else float(v)
-            except ValueError:
-                pass
-    return out
-
-def _dispatch_reasoner_tool_calls(
-    reasoner: _DispatchTarget,
-    tool_calls: list[dict],
-    ctx: ToolContext,
-    *,
-    extra_dispatch: dict | None = None,
-    history: _GroundToolHistory | None = None,
-    dispatch_history: _DispatchHistory | None = None,
-    terminal_tool_names: frozenset[str] = frozenset(),
-) -> tuple[list[dict], int]:
-    """Dispatch tool calls concurrently and append results in order.
-
-    Non-terminal tools (graph + SAM lookups; HTTP-bound) fan out across
-    a ThreadPoolExecutor so a batch of N parallel ``tool_calls`` pays
-    roughly one HTTP round-trip instead of N. Terminal tools (anything
-    in ``terminal_tool_names``) run serially on the orchestrator thread
-    because their ``extra_dispatch`` callbacks mutate closure-captured
-    state and are not thread-safe.
-
-    Intra-batch deduplication: when the same ``(name, args)`` appears
-    twice in one batch (excluding terminals), the underlying tool runs
-    once and both ``tool_call_id``s receive the same result. Cross-turn
-    deduplication via ``dispatch_history`` is unchanged: a key already
-    in the history short-circuits to the cached payload and contributes
-    one entry to the ``[Repair]`` message regardless of how many times
-    it appears in this batch.
-
-    ``extra_dispatch`` is a name -> callable map for tools that aren't
-    in the graph-tools registry (e.g. ``done_querying`` is captured by
-    Ground). Each callable takes ``(args)`` and returns a
-    JSON-serialisable result.
-
-    Returns ``(events, n_duplicates)``; ``events`` follows input order.
-    """
-    extra_dispatch = extra_dispatch or {}
-    events: list[dict | None] = [None] * len(tool_calls)
-    duplicates = 0
-    duplicates_seen_this_batch: set[str] = set()
-    dup_details: list[str] = []
-
-    # Pre-pass: classify each tc and build the unique-task map.
-    # Per-tc record fields:
-    #   tc, name, args, mode ∈ {"cached", "unique", "intra_dup"},
-    #   batch_key (for "unique" + "intra_dup"), result (for "cached").
-    records: list[dict] = []
-    unique_tasks: dict[str, tuple[str, dict, bool]] = {}
-    intra_seen: set[str] = set()
-    for tc in tool_calls:
-        fn = tc.get("function") or {}
-        name = fn.get("name") or ""
-        try:
-            args = json.loads(fn.get("arguments") or "{}")
-        except json.JSONDecodeError:
-            args = {}
-        args = _coerce_tool_args(name, args)
-        is_terminal = bool(name) and name in terminal_tool_names
-
-        cached: str | None = None
-        if dispatch_history is not None and name and not is_terminal:
-            cached = dispatch_history.lookup(name, args)
-        if cached is not None:
-            dup_details.append(
-                format_dup_event(name=name, args=args, cached_result=cached)
-            )
-            if name not in duplicates_seen_this_batch:
-                duplicates_seen_this_batch.add(name)
-                duplicates += 1
-            records.append(
-                {
-                    "tc": tc,
-                    "name": name,
-                    "args": args,
-                    "mode": "cached",
-                    "result": cached,
-                }
-            )
-            continue
-
-        if name and not is_terminal:
-            batch_key = _call_key(name, args)
-            if batch_key in intra_seen:
-                records.append(
-                    {
-                        "tc": tc,
-                        "name": name,
-                        "args": args,
-                        "mode": "intra_dup",
-                        "batch_key": batch_key,
-                    }
-                )
-                continue
-            intra_seen.add(batch_key)
-        else:
-            # Terminal tools and empty-name tcs are not coalesced; each
-            # gets a fresh key so its dispatch is unique.
-            batch_key = f"tc_{id(tc)}"
-
-        unique_tasks[batch_key] = (name, args, is_terminal)
-        records.append(
-            {
-                "tc": tc,
-                "name": name,
-                "args": args,
-                "mode": "unique",
-                "batch_key": batch_key,
-            }
-        )
-
-    def _run_one(name: str, args: dict) -> object:
-        try:
-            if name in extra_dispatch:
-                return extra_dispatch[name](args)
-            return dispatch_tool(ctx, name, args)
-        except (ValueError, KeyError, TypeError, RuntimeError) as e:
-            return {"error": f"{type(e).__name__}: {e}"}
-
-    results_by_key: dict[str, object] = {}
-    non_terminal_keys = [k for k, v in unique_tasks.items() if not v[2]]
-    terminal_keys = [k for k, v in unique_tasks.items() if v[2]]
-
-    if non_terminal_keys:
-        max_workers = min(8, len(non_terminal_keys))
-        with ThreadPoolExecutor(
-            max_workers=max_workers, thread_name_prefix="dispatch-tool"
-        ) as pool:
-            future_to_key = {
-                pool.submit(_run_one, unique_tasks[k][0], unique_tasks[k][1]): k
-                for k in non_terminal_keys
-            }
-            for fut in as_completed(future_to_key):
-                results_by_key[future_to_key[fut]] = fut.result()
-
-    for k in terminal_keys:
-        name, args, _ = unique_tasks[k]
-        results_by_key[k] = _run_one(name, args)
-
-    # Post-pass: in input order, finalise each tc.
-    remembered_keys: set[str] = set()
-    for idx, rec in enumerate(records):
-        name = rec["name"]
-        args = rec["args"]
-        if rec["mode"] == "cached":
-            result: object = rec["result"]
-            is_duplicate = True
-        else:
-            result = results_by_key[rec["batch_key"]]
-            is_duplicate = False
-
-        # Inline-diagnostic hook: when search_features returns nothing,
-        # attach a "did you mean" list so the model can correct a
-        # corrupted query (typo, OCR drift, mid-word characters dropped)
-        # at the point of the failure instead of waiting for a stage
-        # cap. Only fires for non-duplicate, non-error, truly-empty
-        # results so we never override a real list. Reflects the
-        # post-processed result back into ``results_by_key`` so a
-        # later intra-batch duplicate of the same call sees the same
-        # diagnostic.
-        if (
-            not is_duplicate
-            and name == "search_features"
-            and isinstance(result, list)
-            and len(result) == 0
-        ):
-            query_text = str(args.get("query") or "").strip()
-            if len(query_text) >= 4:
-                hints = _did_you_mean_features(ctx, query_text)
-                if hints:
-                    result = {
-                        "matches": [],
-                        "no_matches": True,
-                        "query": query_text,
-                        "diagnostic": (
-                            f"search_features returned no matches for "
-                            f"query={query_text!r}. The closest feature "
-                            "names in this tile by character similarity "
-                            "are listed under did_you_mean. If your "
-                            "query was a typo or corrupted spelling, "
-                            "re-search using the canonical name. If "
-                            "none of these are right, declare the "
-                            "anchor unresolved in "
-                            "submit_resolution_receipt."
-                        ),
-                        "did_you_mean": hints,
-                    }
-                    results_by_key[rec["batch_key"]] = result
-
-        is_terminal = bool(name) and name in terminal_tool_names
-        if (
-            dispatch_history is not None
-            and rec["mode"] == "unique"
-            and name
-            and not is_terminal
-            and rec["batch_key"] not in remembered_keys
-        ):
-            dispatch_history.remember(name, args, result)
-            remembered_keys.add(rec["batch_key"])
-
-        if history is not None:
-            history.record(name, args, result)
-        reasoner.append_tool_result(rec["tc"].get("id") or "", name, result)
-        events[idx] = {
-            "tool": name,
-            "args": args,
-            "result_kind": type(result).__name__,
-            "duplicate": is_duplicate,
-        }
-
-    if duplicates:
-        commit_repair(
-            reasoner=reasoner,
-            policy=GROUND_DUP_DISPATCH_POLICY,
-            findings=duplicate_dispatch_findings(dup_details),
-        )
-    return events, duplicates  # type: ignore[return-value]
-
-
 # ---------------------------------------------------------------------------
 # Ground and Ask (query loop -> tour-plan commit)
 # ---------------------------------------------------------------------------
@@ -1295,8 +766,8 @@ def run_ground_and_ask(
     reasoner.cancel_event = cancel_event
     transcript = list(interpreted.transcript)
     rid_tag = f"r{reasoner_id}" if reasoner_id is not None else "h?"
-    tool_history = _GroundToolHistory()
-    ground_dispatch = _DispatchHistory()
+    tool_history = GroundToolHistory()
+    ground_dispatch = DispatchHistory()
 
     expected_anchors = _expected_anchor_names(interpreted.plan)
 
@@ -1405,7 +876,7 @@ def run_ground_and_ask(
             ground_transient_failures = 0
 
             if result["kind"] == "tool_call":
-                events, _ = _dispatch_reasoner_tool_calls(
+                events, _ = dispatch_tool_calls(
                     reasoner,
                     result["tool_calls"],
                     ctx,
@@ -1745,14 +1216,6 @@ def run_ground_and_ask(
         }
 
 
-# Neutral alias for callers that aren't a Reasoner (the
-# Examiner). The dispatcher only reads ``append_tool_result`` /
-# ``append_repair`` from its first argument, both of which live on
-# ``ExaminerAgent`` as well as ``Reasoner``; nothing in the function
-# body is reasoner-specific. Reusing the same body keeps intra-batch
-# dedup, the ``did_you_mean`` repair hint, and cross-turn caching in
-# lock-step across agents.
-_dispatch_tool_calls = _dispatch_reasoner_tool_calls
 
 
 # ---------------------------------------------------------------------------
@@ -1947,8 +1410,8 @@ def advance_reasoner_one_round(
     ``record_evidence`` payload feeds the end-of-tour cross-reasoner
     judge. Carry-on leaves the prior candidate list untouched.
     """
-    tool_history = _GroundToolHistory()
-    dispatch_history = _DispatchHistory()
+    tool_history = GroundToolHistory()
+    dispatch_history = DispatchHistory()
     grounded_fids = set(grounded_fids or [])
     valid_leaf_ids = set(valid_leaf_ids or [])
 
@@ -1987,7 +1450,7 @@ def advance_reasoner_one_round(
         transient_failures = 0
 
         if result["kind"] == "tool_call":
-            _dispatch_reasoner_tool_calls(
+            dispatch_tool_calls(
                 reasoner,
                 result["tool_calls"],
                 ctx,

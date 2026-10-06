@@ -58,7 +58,7 @@ from worlds.search.llm.compactor import CompactionInfeasible
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.packets import DONE_GRADING_TOOL
-from worlds.search.reasoning.reasoner_loop import _dispatch_tool_calls as dispatch_tool_calls
+from worlds.search.reasoning.tool_dispatch import dispatch_tool_calls
 from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,
