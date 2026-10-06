@@ -56,6 +56,8 @@ def test_a_flown_episode_without_its_trajectory_refuses(tmp_path):
     cfg = replay_cfg()
     flown_episode(tmp_path, "two", cfg, stops=[(0.0, 100.0), (0.0, 200.0)], commit=TARGET, target=TARGET)
     episode(tmp_path, "abort", sr=0, steps=0)  # never flew: no legs, and nothing missing
+    # Raised mid-replay, before the replay wrote its record: no legs to read.
+    episode(tmp_path, "raised", sr=0, steps=12, status="crashed", commit_path="crash", commit_fid=None)
     finish_run(tmp_path)
     assert la.read(tmp_path, cfg)["episodes"] == 1
     episode(tmp_path, "lost", sr=0, steps=40)  # flew, but its trajectory is not on disk
