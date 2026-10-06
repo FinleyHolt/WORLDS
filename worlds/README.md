@@ -145,6 +145,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Node provenance: prior / prior-confirmed / runtime | `worlds/sws/graph/provenance.py` |
 | Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
 | OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class), `worlds/sws/graph/runtime.py`; bake `benchmarks/citynav/bake_osm_tiles.py` |
+| Updates from perception: a stop's detections into the graph | `worlds/search/perception_fold.py::fold_stop` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_interpret`, `run_ground_and_ask`) + `reasoner_agent.py` |
 | The Reasoner's packets (INTEL for Interpret, TOOLS for Ground, TOUR PLAN for Ask; the stop packet) | `worlds/search/reasoning/packets.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools/` (its `__init__` lists the modules): `find.py::search_features` / `inspect_feature.py::get_feature_context`; `schemas.py` serves them, `dispatch.py::dispatch_tool` runs a call |
@@ -157,11 +158,12 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py::plan_collective_tour` |
 | Open-path TSP stop ordering | `worlds/search/reasoning/tour_synth.py::shortest_hamiltonian_path` |
 | Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/orthographic.py` (`pick_viewpoint`, `pick_viewpoint_set`) |
-| Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate_vlm`), invoked from `worlds/search/search_loop.py` |
-| The Examiner's marked view (Set-of-Marks) | `worlds/perception/examiner_view.py::render_marked_view` |
-| Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py` |
-| Judge | `worlds/search/reasoning/judge.py`, entered via `SearchLoop.judge_tour_end` (`worlds/search/search_loop.py`) |
-| Fallback when the Judge names no valid object | `SearchLoop.judge_tour_end` (§4, "The commit") |
+| Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate_vlm`), invoked once per observation at a stop by `worlds/search/examination.py::examine_stop` |
+| The Examiner's marked view (Set-of-Marks) | `worlds/perception/examiner_view.py::render_marked_view`; the marks each view carries, `worlds/search/examiner_marks.py` |
+| Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py`, run at each stop by `worlds/search/examination.py::sweep_stop` |
+| The Reasoners update evidence and rankings at each stop | `worlds/search/stop_round.py` (`reasoner_round`, `finalize_stop`) |
+| Judge | `worlds/search/reasoning/judge.py`, entered via `SearchLoop.judge_tour_end` (`worlds/search/adjudication.py`) |
+| Fallback when the Judge names no valid object | `worlds/search/adjudication.py` (§4, "The commit") |
 | SAM 3.1 detection (SAHI-tiled client) | `worlds/perception/sam/detect_client.py` |
 | Ortho nadir crop | `worlds/perception/ortho/`, `worlds/perception/observation.py`, `geolocate.py` |
 | 6-action contract + discrete executor | `benchmarks/citynav/run/action_snap.py` + `benchmarks/citynav/run/flight_model.py` |
@@ -195,10 +197,15 @@ would change what the paper's runs were served.
 | a valid plan | not `tour_synth.is_reasoner_plan_broken` (`_phase_broken_filter`) | `worlds/search/reasoning/tour_synth.py`, `compiler.py` |
 | tour synthesis: set cover, open path | `plan_collective_tour`; `shortest_hamiltonian_path` | `worlds/perception/viewpoint/planner.py`, `tour_synth.py` |
 | a pass; an extension's stops | the sweep's rounds; `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/episode.py`, `worlds/search/feature_tour.py` |
+| update G from perception | `fold_stop` (a stop's detections, its prior percepts, its `StopPerception`) | `worlds/search/perception_fold.py` |
 | Examiner | `ExaminerAgent`, `score_one_candidate_vlm` | `worlds/search/reasoning/examiner_agent.py` |
+| the Examiner at a stop; its views | `examine_stop` (one call per observation); `marked_views` | `worlds/search/examination.py`, `worlds/search/examiner_marks.py` |
+| the graph's deterministic checks | the sweep: `sweep_stop` → `cross_pollinate_evidence` | `worlds/search/examination.py`, `worlds/search/reasoning/cross_pollinate.py` |
 | the Reasoners update evidence and rankings | the stop round: `advance_reasoner_one_round`, `record_evidence` | `reasoner_loop.py` |
-| Judge; its fallback ladder | `run_judge`; `SearchLoop.judge_tour_end` and the `commit_path` tiers (§4) | `worlds/search/reasoning/judge.py`, `worlds/search/search_loop.py` |
-| the per-episode loop | `SearchLoop` | `worlds/search/search_loop.py` |
+| a stop's round, from the loop's side | `pair_with_verdicts`, `reasoner_round` (the stop packet's inputs, the round, its undo), `finalize_stop` (the rankings, the stop's records) | `worlds/search/stop_round.py` |
+| Judge; its fallback ladder | `run_judge`; `SearchLoop.judge_tour_end` and the `commit_path` tiers (§4) | `worlds/search/reasoning/judge.py`, `worlds/search/adjudication.py` |
+| the per-episode loop; its state | `SearchLoop`; `_State`, `SearchLoopConfig`, `StopPrep`, `StopPerception` | `worlds/search/search_loop.py`, `worlds/search/loop_state.py` |
+| arming the Reasoners for the stops; from a recorded compile | `arm_reasoners`; `restore_from_workdir` | `worlds/search/compile_turn.py`; `worlds/search/resume.py` |
 | context compaction | `compact.reasoner_budget`, `compact.examiner_budget`, `budget_for` | `worlds/search/llm/compactor.py` |
 | contract κ; budget B | `crop_observation`, `snap_to_actions`, `DiscreteFlightSimulator`; `max_steps` | `worlds/perception/observation.py`, `benchmarks/citynav/run/` |
 | scoring the reached pose | `synthesize_compliant_trajectory` (the replay), `score_goal_prediction_citynav_native` | `benchmarks/citynav/run/replay.py`, `benchmarks/citynav/scoring.py` |
@@ -227,7 +234,9 @@ The pipeline in source order (this is also the reading order):
    pre-flight grounding. It launches L Reasoners, unions their concepts, keeps
    the first M whose tour plans reach a grounded question, grades them, and
    synthesizes the tour. A compile with no valid plan aborts before takeoff
-   and scores SR, OSR and SPL of zero.
+   and scores SR, OSR and SPL of zero. The loop then arms every kept
+   Reasoner's conversation, observations and question forest for the stops
+   (`worlds/search/compile_turn.py::arm_reasoners`).
 5. `reasoner_loop.py::run_interpret` + `run_ground_and_ask`: the Interpret-Ground-Ask
    loop each Reasoner runs (prompts in `packets.py`).
 6. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
@@ -235,20 +244,22 @@ The pipeline in source order (this is also the reading order):
 7. `episode.py::_compliant_parallel_sweep`: Phase A renders each stop's
    ortho crop, segments it, and folds the masks into the graph. Phases B and C
    run the Examiner on each stop's own frame (`SearchLoop.advance_at_stop_prep`
-   → `score_one_candidate_vlm`), the graph's deterministic checks of every
-   spatial and class question (`cross_pollinate.py`, in every arm: a bearing
+   → `examination.py::examine_stop` → `score_one_candidate_vlm`), the graph's
+   deterministic checks of every spatial and class question
+   (`examination.py::sweep_stop` → `cross_pollinate.py`, in every arm: a bearing
    and distance between graph centroids on the compass Find reports, and the
    labels of the stop's segmented objects that cover the question's referent)
-   and every Reasoner's round at that stop (`advance_at_stop_reasoner_for_rid`).
+   and every Reasoner's round at that stop (`advance_at_stop_reasoner_for_rid`
+   → `stop_round.py::reasoner_round`).
    For each observation the stop carries (one object and its questions), one
    Examiner call answers every question over that stop's marked views
-   (`SearchLoop._build_examiner_crops_locked`: one per sensor wedge that holds
+   (`examiner_marks.py::marked_views`: one per sensor wedge that holds
    marks, at most two; an ortho crop or a camera frame is one wedge). A map
    candidate's own footprint is drawn whenever it falls in the frame, then
    the masks on or beside it; the call answers from text only when nothing
    marks the object.
-   Phase D calls the Judge (`SearchLoop.judge_tour_end` → `judge.py`), which
-   commits, or appends stops over the objects it names
+   Phase D calls the Judge (`SearchLoop.judge_tour_end` → `adjudication.py`
+   → `judge.py`), which commits, or appends stops over the objects it names
    (`worlds/search/feature_tour.py::apply_judge_extension`) for another pass, at most
    `judge_max_extensions` times; a request that names no object the graph
    places adds no stop, and the Judge's forced pass answers it at once, so
@@ -262,7 +273,7 @@ The pipeline in source order (this is also the reading order):
 ### The commit
 
 The Judge commits any graph object with a world position. `judge_tour_end`
-runs the tiers below in order and stamps the one that answered on
+(`worlds/search/adjudication.py`) runs the tiers below in order and stamps the one that answered on
 `flight/commit_decision.json` as `commit_path`; the row carries it and
 `run_report` histograms it beside SR.
 
@@ -347,6 +358,7 @@ directory beneath it.
 | `<attempt>/episode.json` | the same | that attempt's row |
 | `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
 | `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json` |
+| `<attempt>/compile/turn_<NNNN>/stop_<NNN>/stop_round.json` | `worlds/search/stop_round.py` | one per stop: its observations with their verdicts and every Reasoner's reply (`agent_replies/r<i>.json` keeps each reply with the packet it answered); `flight/turns/turn_<NNNN>/r<i>/evidence.json` keeps each Reasoner's ranking as it stands |
 | `<attempt>/flight/commit_decision.json` | `worlds/search/commit_decision.py` | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
 | `<attempt>/flight/llm/transcript.jsonl` | `worlds/llm/http.py` | every LLM call's exact I/O |
 | `<attempt>/run/compliant_trajectory.json` | `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory` | the replay |

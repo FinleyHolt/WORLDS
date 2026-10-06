@@ -6,12 +6,23 @@ the paper's contribution: the Interpret-Ground-Ask loop, the parallel
 Reasoners, the Find/Inspect tools, the Examiner, and the Judge.
 
 Open first:
-- `search_loop.py`: `SearchLoop`, the per-episode state machine: the graph
-  upsert from perception (`update_perception`), the pre-flight compile
-  (`update_compile`), each stop's Examiner and Reasoner rounds
-  (`advance_at_stop_prep` / `advance_at_stop_reasoner_for_rid` /
-  `advance_at_stop_finalize`), and the Judge with its fallback tiers
-  (`judge_tour_end`).
+- `search_loop.py`: `SearchLoop`, the per-episode state machine and the
+  entry point for each stage, whose docstring maps every stage of the
+  paper's Algorithm 1 to the module that holds it:
+  - `compile_turn.py`: the pre-flight compile from the loop's side
+    (`update_compile`): the compiler's input and the Reasoners it arms;
+    `resume.py` arms them from a recorded compile instead;
+  - `perception_fold.py`: a stop's detections into the graph
+    (`update_perception`);
+  - `examination.py` and `examiner_marks.py`: a stop's grading, the
+    Examiner on its marked views and the graph's deterministic checks
+    (`advance_at_stop_prep`);
+  - `stop_round.py`: each Reasoner's round at a stop and the stop's
+    records (`advance_at_stop_reasoner_for_rid` /
+    `advance_at_stop_finalize`);
+  - `adjudication.py`: the Judge with its fallback tiers
+    (`judge_tour_end`);
+  - `loop_state.py`: the state they share.
 - `reasoning/compiler.py`: `WorldsCompiler.compile`, pre-flight grounding
   that launches the Reasoners.
 - `commit_decision.py`: the commit on disk (`flight/commit_decision.json`)
