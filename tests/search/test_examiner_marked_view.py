@@ -19,6 +19,7 @@ from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 from worlds.search.reasoning.examiner_agent import _EXAMINER_VERDICT_SCHEMA, _clean_fid
 from worlds.search.reasoning.packets import _render_observation_verdict_block
 from worlds.search import perception_fold
+from worlds.search.examiner_marks import marks_for_target
 from worlds.search.loop_state import StopPerception
 from worlds.search.search_loop import SearchLoop
 from worlds.util.mask_region import MaskRegion
@@ -73,7 +74,7 @@ def _loop(bare_search_loop):
     )
 
 
-def test_marks_on_the_candidates_ground_are_chosen_spatially(_loop):
+def test_marks_on_the_candidates_ground_are_chosen_spatially():
     shape = (300, 300)
     node = lambda bbox, centroid: SimpleNamespace(bbox=bbox, centroid=centroid)  # noqa: E731
     runtime = {
@@ -87,13 +88,13 @@ def test_marks_on_the_candidates_ground_are_chosen_spatially(_loop):
         fid: {"mask": _region(shape, 10 * i, 10 * i, 10 * i + 30, 10 * i + 30), "wedge_idx": 0}
         for i, fid in enumerate(runtime)
     }
-    loop = _loop(runtime, prebake)
-    chosen = [fid for fid, _ in loop._examiner_marks_for_target_locked("parking_0", masks)]
+    graph = dict(runtime_nodes=runtime, prebake_nodes=prebake)
+    chosen = [fid for fid, _ in marks_for_target("parking_0", masks, **graph)]
     assert "detected_far" not in chosen and "detected_roof" not in chosen
     assert set(chosen) == {"detected_car", "detected_edge"}
     assert chosen[0] == "detected_car"  # nearest the lot's centroid
     # a detection candidate leads with its own mask
-    chosen = [fid for fid, _ in loop._examiner_marks_for_target_locked("detected_car", masks)]
+    chosen = [fid for fid, _ in marks_for_target("detected_car", masks, **graph)]
     assert chosen[0] == "detected_car"
 
 

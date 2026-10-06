@@ -38,7 +38,7 @@ from worlds.search.commit_decision import (
     stamp_commit_path,
     write_commit_decision,
 )
-from worlds.search import perception_fold
+from worlds.search import examiner_marks, perception_fold
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.loop_state import (
     SearchLoopConfig,
@@ -46,7 +46,6 @@ from worlds.search.loop_state import (
     StopPrep,
     _State,
 )
-from worlds.search.perception_fold import grid_boxes_meet
 from worlds.sws.spatial import row_sign
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.protocol import RobotPose
@@ -1923,53 +1922,6 @@ class SearchLoop:
 
         return verdicts
 
-    def _examiner_marks_for_target_locked(
-        self,
-        target_fid: str,
-        masks: dict[str, dict[str, Any]],
-        *,
-        margin_cells: int = 8,
-    ) -> list[tuple[str, dict[str, Any]]]:
-        """Current-frame masks on or beside ``target_fid``, its own first.
-
-        A mask counts when its node's grid box, grown by ``margin_cells``,
-        meets the candidate's: a lot's view carries the cars parked in it and a car's
-        view carries the lot and the road beside it. Runtime masks are
-        keyed by detected node id, so a candidate that is itself a
-        detection leads with its own mask. Nearest to the candidate's
-        centroid first, so a long feature's view keeps what sits by it.
-        """
-        if not target_fid:
-            return []
-        runtime_nodes = getattr(getattr(self.state, "runtime_graph", None), "nodes", None) or {}
-        prebake_nodes = getattr(self._graph, "nodes", None) or {}
-        target = runtime_nodes.get(target_fid) or prebake_nodes.get(target_fid)
-        tbox = getattr(target, "bbox", None) if target is not None else None
-        tcen = getattr(target, "centroid", None) if target is not None else None
-        out: list[tuple[float, int, str, dict[str, Any]]] = []
-        for mask_fid, entry in masks.items():
-            if mask_fid == target_fid or not isinstance(entry, dict):
-                continue
-            node = runtime_nodes.get(mask_fid)
-            nbox = getattr(node, "bbox", None)
-            if tbox is None or nbox is None or not grid_boxes_meet(nbox, tbox, margin_cells):
-                continue
-            region = entry.get("mask")
-            area = int(region.area) if region is not None else 0
-            ncen = getattr(node, "centroid", None)
-            dist = (
-                float(math.hypot(ncen[0] - tcen[0], ncen[1] - tcen[1]))
-                if ncen is not None and tcen is not None
-                else float("inf")
-            )
-            out.append((dist, -area, mask_fid, entry))
-        out.sort(key=lambda item: (item[0], item[1], item[2]))
-        marks = [(fid, entry) for _d, _a, fid, entry in out]
-        direct = masks.get(target_fid)
-        if direct is not None:
-            marks.insert(0, (target_fid, direct))
-        return marks
-
     def _detections_in_view_locked(
         self, pose_xy: tuple[float, float], *, frame_idx: int, limit: int = 40
     ) -> list[dict[str, Any]]:
@@ -2029,63 +1981,6 @@ class SearchLoop:
         rows.sort(key=lambda r: (-r["confidence"], r["fid"]))
         return rows[:limit]
 
-    def _candidate_footprint_marks_locked(
-        self, target_fid: str, frames: list, corners: list
-    ) -> dict[int, Any]:
-        """A map-feature candidate's own footprint, projected into each
-        wedge's frame, as the mark that leads its view. Empty for a
-        detection (its mask is already in the frame) and when the frames
-        carry no view corners."""
-        from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS, Mark
-        from worlds.perception.geolocate import footprint_region
-        from worlds.sws.graph.mask_cache import get_mask_cache
-
-        s = self.state
-        graph = getattr(s, "runtime_graph", None)
-        node = (getattr(graph, "nodes", None) or {}).get(target_fid)
-        corners = corners or []
-        if node is None or getattr(node, "provenance", "prebaked") != "prebaked" or not corners:
-            return {}
-        cache = get_mask_cache(graph)
-        if cache is None:
-            return {}
-        try:
-            cells = cache.read_cells(target_fid)
-        except KeyError:
-            return {}
-        out: dict[int, Any] = {}
-        for wedge_idx, (frame, view) in enumerate(zip(frames, corners)):
-            if frame is None or view is None:
-                continue
-            region = footprint_region(
-                cells, self._tile_origin_xy, self._cell_size_m, view, tuple(np.asarray(frame).shape[:2])
-            )
-            if region is None or region.area < MIN_VALID_MASK_PIXELS:
-                continue
-            label = str(getattr(node, "name", None) or getattr(node, "class_name", "?"))
-            out[wedge_idx] = Mark(fid=target_fid, region=region, caption=f"the candidate's own map footprint ({label})")
-        return out
-
-    def _mark_caption_locked(self, fid: str) -> str:
-        """What the legend says beside a mark: label, colour votes, its ground."""
-        node = (getattr(getattr(self.state, "runtime_graph", None), "nodes", None) or {}).get(fid)
-        if node is None:
-            return "(no node)"
-        tags = getattr(node, "tags", None) or {}
-        label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
-        parts = [label]
-        votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
-        if isinstance(votes, dict) and votes:
-            top = sorted(votes.items(), key=lambda kv: -int(kv[1]))[:2]
-            parts.append("colour " + ", ".join(f"{k} x{v}" for k, v in top))
-        conf = getattr(node, "confidence", None)
-        if conf is not None:
-            parts.append(f"conf {float(conf):.2f}")
-        xy = self._world_xy_for_node_locked(fid)
-        if xy is not None:
-            parts.append(f"world_xy=({xy[0]:.1f}, {xy[1]:.1f})")
-        return "; ".join(parts)
-
     def _build_examiner_crops_locked(
         self,
         *,
@@ -2093,53 +1988,23 @@ class SearchLoop:
         questions: list[str],
         frame_idx: int,
     ) -> list[tuple[str, bytes]]:
-        """Return the marked views backing the observation, or ``[]``.
-
-        Caller must already hold ``self._lock``. One view per sensor
-        wedge that holds marks (the two fullest), each labelled with its
-        legend, drawn on the frames of the stop ``frame_idx`` names: a map
-        candidate's own footprint first, then the masks on or beside it.
-        A stop with no perception record, or one where nothing marks the
-        candidate, yields no views and the examiner falls back to the text
-        path inside ``score_one_candidate_vlm``.
-        """
-        from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
-
+        """The Examiner's marked views of ``target_fid`` on the frames of the
+        stop ``frame_idx`` names (:func:`examiner_marks.marked_views`), or
+        ``[]`` when that stop has no perception record. Caller must already
+        hold ``self._lock``."""
         record = self.state.perception_by_step.get(int(frame_idx))
         if record is None or record.frames is None:
             return []
-        frames = record.frames
-        by_wedge: dict[int, list[Mark]] = {}
-        own = self._candidate_footprint_marks_locked(target_fid, frames, record.corners)
-        for wedge_idx, mark in own.items():
-            by_wedge.setdefault(wedge_idx, []).append(mark)
-        for fid, entry in self._examiner_marks_for_target_locked(target_fid, record.masks):
-            wedge_idx = int(entry.get("wedge_idx", 0))
-            region = entry.get("mask")
-            if region is None or not (0 <= wedge_idx < len(frames)):
-                continue
-            by_wedge.setdefault(wedge_idx, []).append(
-                Mark(fid=fid, region=region, caption=self._mark_caption_locked(fid))
-            )
-        if not by_wedge:
-            return []
-        question_hint = "+".join(q[:32] for q in questions[:2]) or "(no questions)"
-        crops: list[tuple[str, bytes]] = []
-        for wedge_idx, marks in sorted(by_wedge.items(), key=lambda kv: -len(kv[1]))[:2]:
-            frame = frames[wedge_idx]
-            if frame is None:
-                continue
-            rendered = render_marked_view(frame, marks[:MAX_MARKS])
-            if rendered is None:
-                continue
-            jpeg, legend = rendered
-            label = (
-                f"marked view around candidate={target_fid} wedge={wedge_idx} "
-                f"q={question_hint!r}; each numbered badge sits beside an "
-                "outlined mask, legend:\n      " + "\n      ".join(legend)
-            )
-            crops.append((label, jpeg))
-        return crops
+        return examiner_marks.marked_views(
+            record,
+            target_fid=target_fid,
+            questions=questions,
+            runtime_graph=getattr(self.state, "runtime_graph", None),
+            prebake_graph=self._graph,
+            tile_origin_xy=self._tile_origin_xy,
+            cell_size_m=self._cell_size_m,
+            world_xy=self._world_xy_for_node_locked,
+        )
 
     # ------------------------------------------------------------------ #
     # Per-stop advance: prep -> reasoner -> finalize
