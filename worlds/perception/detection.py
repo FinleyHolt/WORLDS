@@ -22,7 +22,7 @@ class DetectedObject:
     world_xy: tuple[float, float]  # Centroid in world frame (metres)
     label: str  # Free-form class-less label ("car", "building", ...)
     confidence: float  # [0, 1]
-    class_hint: str = "pois"  # Coarse class bucket for downstream graphs
+    class_hint: str = "pois"  # The graph category it files under (class_hint.py)
     description: str | None = None  # Free-form descriptor (optional)
     source_tier: str = "sam3_1_image"  # the perception tier that produced it
     metadata: dict = field(default_factory=dict)  # provenance, bbox, track_id, ...

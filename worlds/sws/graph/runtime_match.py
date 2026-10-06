@@ -8,8 +8,8 @@ upsert in :mod:`worlds.sws.graph.runtime`. Every matcher here considers only
 ``provenance="detected"`` nodes, so a detection never folds into a prior
 node (``tests/sws/test_no_detection_folds_into_a_prior.py``).
 
-"Class" is a node's ``class_name``: for a detection, the class bucket
-:func:`~worlds.perception.class_hint.resolve_class_hint` gives its label.
+"Class" is a node's ``class_name``: for a detection, the graph category
+:func:`~worlds.perception.class_hint.resolve_class_hint` files its label under.
 Prior nodes are never candidates, so only that vocabulary is compared, and
 :func:`same_class` is the one rule every matcher applies.
 
@@ -40,7 +40,7 @@ from worlds.sws.graph.model import MapObject, ObjectGraph
 
 def same_class(node: MapObject, class_name: str) -> bool:
     """Whether a detection of ``class_name`` may merge into runtime node
-    ``node``: both carry the same class bucket, so a car never merges into
+    ``node``: both carry the same graph category, so a car never merges into
     the lot it is parked on."""
     return node.class_name == class_name
 

@@ -17,8 +17,8 @@ State (SWS) graph.
 - `sensor_spec.py`: the registered sensors; a sensor's `description` is patched into the Reasoner prompts, so changing it is a prompt change.
 - `detection.py`: the contract: `DetectedObject`, what `detect` returns.
 
-Also here: `class_hint.py` (a free-form label → its coarse class bucket, from
-`prompts/class_hint_map.json`) and `viz/color.py` (perceived colour from a
+Also here: `class_hint.py` (a free-form label → the graph category its OSM
+feature files under, from `prompts/class_hint_map.json`) and `viz/color.py` (perceived colour from a
 mask's pixels, used for ordering, never as a filter).
 
 ## The segmentation endpoint

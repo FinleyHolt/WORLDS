@@ -1,18 +1,18 @@
-"""Map free-form object labels to the open-vocab class_hint bucket.
+"""Map a free-form object label to the graph category it files under.
 
-Perception adapters that consume open-vocabulary model outputs (SAM 3.1
-concept labels) emit ``DetectedObject`` with a
-coarse ``class_hint`` string. Downstream consumers (the sws graph,
-reasoning engine) group by ``class_hint``. The valid buckets are
-``pois | buildings | water | roads | parking | natural | landuse``: an
-open vocabulary in the sense that unknown free-form labels collapse to
-``pois`` and are kept.
+The segmenter's detections carry a ``class_hint``: the class the runtime
+node takes, which ``search_features`` filters by ``category=`` beside the
+prior's nodes and the 3D track matcher gates on. Its vocabulary is the
+prior's, ``worlds.sws.osm_prior.CATEGORIES``, and a label naming an OSM
+feature lands where ``category_of`` files that feature (a pool is
+``leisure``, as ``leisure=swimming_pool`` is). An unknown label is a
+``pois``, kept.
 
-The mapping itself lives in ``prompts/class_hint_map.json`` and ships as
-package-data, so it can be edited without a code change. The resolver
-normalises the query (lowercase, strip), tries an exact hit first, then
-falls back to ``difflib.get_close_matches`` with a tight cutoff so a
-"buildings" vs "building" variant still lands in the right bucket.
+The mapping lives in ``prompts/class_hint_map.json`` (package data); a value
+that is not a category is refused at load. The resolver normalises the
+query (lowercase, strip), tries an exact hit first, then
+``difflib.get_close_matches`` with a tight cutoff so a "buildings" vs
+"building" variant lands in the same category.
 """
 
 from __future__ import annotations
@@ -21,6 +21,8 @@ import difflib
 import functools
 import json
 from importlib import resources
+
+from worlds.sws.osm_prior import CATEGORIES
 
 _FALLBACK = "pois"
 _CLOSE_MATCH_CUTOFF = 0.85
@@ -34,12 +36,16 @@ def _load_map() -> dict[str, str]:
         .read_text()
     )
     raw = json.loads(text)
-    return {k.lower(): v for k, v in raw.items() if not k.startswith("_")}
+    mapping = {k.lower(): v for k, v in raw.items() if not k.startswith("_")}
+    stray = sorted(set(mapping.values()) - set(CATEGORIES))
+    if stray:
+        raise ValueError(f"class_hint_map.json maps labels to non-categories {stray}")
+    return mapping
 
 
 @functools.lru_cache(maxsize=2048)
 def resolve_class_hint(free_form: str) -> str:
-    """Return the open-vocab bucket for ``free_form``.
+    """Return the graph category for ``free_form``.
 
     Lookup order: exact lower-case match, then close-match against the
     mapping keys (cutoff 0.85). Returns ``"pois"`` when nothing matches.
