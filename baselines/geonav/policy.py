@@ -19,6 +19,7 @@ from baselines.geonav import prompts as P
 from baselines.geonav.cognitive_map import CognitiveMap, rgb_entropy
 from baselines.geonav.scene_graph import KnowledgeGraph, ObjectNode, QueryEngine, ingest_subgraph, recursive_query
 from baselines.seam import BaselineHarness, BaselineResult, landmark_distance, match_landmarks
+from worlds.perception.geolocate import frame_px_to_world
 
 # gsamllavanav/parser.py: --eval_max_timestep 20 (one perceive + one decision each).
 MAX_TIMESTEPS = 20
@@ -177,7 +178,7 @@ def _dist(a, b) -> float:
 
 # --- the episode ---------------------------------------------------------------
 
-def _bbox_corners_world(h: BaselineHarness, obs, r0, c0, r1, c1):
+def _bbox_corners_world(obs, r0, c0, r1, c1):
     # substitution: each corner through the frame's own ground corners, where
     # the released xyxy_to_global_bbox mirrors east-west and halves offsets.
     hh, ww = obs.rgb.shape[:2]
@@ -189,8 +190,9 @@ def _bbox_corners_world(h: BaselineHarness, obs, r0, c0, r1, c1):
         r0, r1, c0, c1 = r0 * (hh - 1), r1 * (hh - 1), c0 * (ww - 1), c1 * (ww - 1)
     cl = lambda v, hi: min(max(float(v), 0.0), float(hi - 1))  # noqa: E731
     r0, r1, c0, c1 = cl(r0, hh), cl(r1, hh), cl(c0, ww), cl(c1, ww)
-    return [h.pixel_to_world(obs, r0, c0), h.pixel_to_world(obs, r0, c1),
-            h.pixel_to_world(obs, r1, c1), h.pixel_to_world(obs, r1, c0)]
+    xs, ys = frame_px_to_world(np.array([r0, r0, r1, r1]), np.array([c0, c1, c1, c0]), (hh, ww),
+                               obs.ortho_view_corners_xy)
+    return [(float(x), float(y)) for x, y in zip(xs, ys)]
 
 
 # substitution: a plan without sub-goals, which raises in the released loop.
@@ -265,7 +267,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             w_m, h_m = (c1 - c0) / ppm_frame, (r1 - r0) / ppm_frame
             if not (w_m < MAX_BOX_SIZE_M and h_m < MAX_BOX_SIZE_M and w_m * h_m < MAX_BOX_AREA_M2):
                 continue
-            cmap.paint_detection(str(det.label), _bbox_corners_world(h, obs, r0, c0, r1, c1))
+            cmap.paint_detection(str(det.label), _bbox_corners_world(obs, r0, c0, r1, c1))
             painted += 1
 
         # released: build_geo_nodes every step (idempotent), then the geo text.
@@ -278,7 +280,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         ):
             sub = _understand(h, frame, instruction, [target_name] + surroundings, frame_px=obs.rgb.shape[:2])
             landed = ingest_subgraph(
-                graph, sub, lambda bbox, _o=obs: _bbox_corners_world(h, _o, bbox[1], bbox[0], bbox[3], bbox[2]),
+                graph, sub, lambda bbox, _o=obs: _bbox_corners_world(_o, bbox[1], bbox[0], bbox[3], bbox[2]),
             )
             engine = QueryEngine(graph)
             last_vlm_t, last_vlm_pos = t, pose

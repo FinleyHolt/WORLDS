@@ -176,14 +176,6 @@ class BaselineHarness:
         """Half the view-square side: ``altitude - ground``."""
         return max(1.0, float(altitude_m) - self.ground_z_m)
 
-    def pixel_to_world(self, obs: Observation, row: float, col: float) -> tuple[float, float]:
-        """A frame pixel's ground point, through the crop's own corners."""
-        h, w = obs.rgb.shape[:2]
-        u = float(col) / max(w - 1, 1)
-        v = float(row) / max(h - 1, 1)
-        (flx, fly), (frx, fry), _br, (blx, bly) = obs.ortho_view_corners_xy
-        return (flx + u * (frx - flx) + v * (blx - flx), fly + u * (fry - fly) + v * (bly - fly))
-
     # -- the detector -------------------------------------------------------
 
     def detect(self, obs: Observation, concepts: list[str]) -> list:

@@ -124,12 +124,6 @@ class _Stub:
     def view_half_m(self, alt=None):
         return (alt or self.start_alt_m) - self.ground_z_m
 
-    def pixel_to_world(self, obs, row, col):
-        hh, ww = obs.rgb.shape[:2]
-        u, v = col / (ww - 1), row / (hh - 1)
-        (flx, fly), (frx, fry), _b, (blx, bly) = obs.ortho_view_corners_xy
-        return (flx + u * (frx - flx) + v * (blx - flx), fly + u * (fry - fly) + v * (bly - fly))
-
     def detect(self, obs, concepts):
         return []
 
