@@ -67,6 +67,7 @@ from benchmarks.citynav.run.episode_runner import run_episode
 from benchmarks.citynav.run_manifest import build_manifest, inputs_section, ortho_raster_sums
 from worlds.llm.endpoint_spec import discover_and_install, install_spec
 from worlds.llm.http import episode_usage
+from worlds.llm.tokenizer import load_tokenizer
 
 log = logging.getLogger(__name__)
 
@@ -245,6 +246,9 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
     # The serve the run discovered, so a worker reads the same window and
     # model card as the manifest records rather than probing on its own.
     install_spec(spec)
+    # Loaded here, before the first compile's Reasoner threads each reach for
+    # it: threads importing transformers together fail the import.
+    load_tokenizer(spec.model_id)
     cfg = load_config(config_path)
     _W["cfg"] = cfg
     _W["compiler"] = build_compiler(cfg)
@@ -356,7 +360,8 @@ def _check(config_path: str, split: str) -> int:
     if failed:
         print(f"\n{len(failed)} check(s) failed: {', '.join(sorted(set(failed)))}")
         return 1
-    print("\nAll checks passed. `worlds-bench --limit 1` verifies an episode end to end.")
+    print("\nAll checks passed. `worlds-bench --workers 2 --limit 2 --out-dir output/smoke` "
+          "flies two episodes end to end.")
     return 0
 
 

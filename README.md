@@ -308,10 +308,11 @@ runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster direc
 (`SEARCH_CITYNAV_RGBD_DIR`) must be writable: the first worker to need a
 block builds its filled ortho there once, and every worker maps it.
 
-Fly one episode end to end before a campaign:
+Fly two episodes end to end, on two workers as a campaign does, before a
+campaign:
 
 ```bash
-worlds-bench --limit 1 --out-dir output/smoke
+worlds-bench --workers 2 --limit 2 --out-dir output/smoke
 python -m benchmarks.citynav.analysis.run_report output/smoke
 ```
 

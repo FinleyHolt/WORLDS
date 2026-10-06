@@ -67,4 +67,4 @@ ls "$SRC_TILES_DIR"/*_features.json >/dev/null 2>&1 || {
 
 echo "Done: rasters in $TARGET_DIR, the bake in $TILES_DIR."
 echo "Next: worlds-bench --check, then the runs in the README's"
-echo "\"Reproducing the CityNav results\" (one episode first: worlds-bench --limit 1 --out-dir output/smoke)."
+echo "\"Reproducing the CityNav results\" (a smoke run first: worlds-bench --workers 2 --limit 2 --out-dir output/smoke)."
