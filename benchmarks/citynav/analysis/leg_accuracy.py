@@ -12,7 +12,9 @@ out of the distances.
 
 Where each leg ended is the replay's own record, ``leg_end_poses`` in
 ``run/compliant_trajectory.json``; whether the budget cut the last leg the
-walk started is read off ``walk_steps``, the actions the walk spent.
+walk started is read off ``walk_steps``, the actions the walk spent. An
+episode that never flew has no legs; one that flew and left no trajectory is
+refused, never left out of the distances.
 
 A run that scores fewer episodes than it selected is refused unless
 ``--allow-partial``. ``--json`` prints the counts and the two distance
@@ -30,7 +32,7 @@ import statistics
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.analysis.replay import trajectory
+from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
 
 
 def legs(traj: dict, tol: float) -> list[dict]:
@@ -72,6 +74,9 @@ def read(root: Path, cfg, only: set[str] | None = None, *, allow_partial: bool =
     for a in scored.episodes.values():
         traj = trajectory(root, a.row.get("workdir") or "")
         if traj is None:
+            if int(a.metrics.get("steps_taken") or 0) > 0:
+                raise SystemExit(f"{root}: {a.episode_id} flew but left no {TRAJECTORY}; "
+                                 "its legs cannot be measured. Refusing")
             continue
         out["episodes"] += 1
         for leg in legs(traj, tol):

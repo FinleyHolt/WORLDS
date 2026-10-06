@@ -6,7 +6,8 @@ selected point outside the region, or inside it with the discrete approach
 finishing outside), carried no commit leg because the selection came after
 motion ended, or ran out of budget before or during the final transit. The
 budget cases are told apart by the actions the replay recorded the walk
-spending.
+spending. An entered-and-left episode that left no trajectory is refused,
+never an ending of its own.
 """
 
 from __future__ import annotations
@@ -46,7 +47,6 @@ def _root(tmp_path):
     write_json(wd / "run" / "compliant_trajectory.json",
                {"descent_xy": [0.0, 119.0], "n_steps": 50, "max_steps": 200, "commit_reached": True,
                 "walk_steps": 30, "leg_end_poses": [[0.0, 100.0, 50.0], [0.0, 120.0, 50.0]]})
-    episode(tmp_path, "no_trajectory", sr=0, osr=1)
     # Raised after its replay: counted apart, whatever its trajectory says.
     flown_episode(tmp_path, "crashed", cfg, stops=[TARGET], commit=(0.0, 300.0), target=TARGET,
                   status="crashed", commit_path="crash", commit_fid=None)
@@ -56,7 +56,7 @@ def _root(tmp_path):
 def test_every_episode_lands_in_one_flow_and_one_ending(tmp_path, capsys):
     _root(tmp_path)
     r = to.read(tmp_path)
-    assert (r["n"], r["finished"], r["entered_left"], r["never_entered"]) == (10, 1, 8, 1)
+    assert (r["n"], r["finished"], r["entered_left"], r["never_entered"]) == (9, 1, 7, 1)
     assert r["sr_without_entry"] == 0
     assert {key: r[key] for key, _ in to.ENDINGS} == {
         "selected_outside": 1,
@@ -65,17 +65,16 @@ def test_every_episode_lands_in_one_flow_and_one_ending(tmp_path, capsys):
         "budget_during_transit": 1,
         "selected_inside": 1,
         "crashed": 1,
-        "unrecorded": 1,
     }
     assert r["fallback_without_commit"] == 1
 
     to.render(r)
     out = capsys.readouterr().out
     assert "against the 20 m region" in out
-    assert "  entered                9/10 (90.0%)" in out
-    assert "    entered and left     8/10 (80.0%)" in out
-    assert "  never entered          1/10 (10.0%)" in out
-    assert "incorrect positional selection 1/8 (12.5%); movement-budget exhaustion 2/8 (25.0%)" in out
+    assert "  entered                8/9 (88.9%)" in out
+    assert "    entered and left     7/9 (77.8%)" in out
+    assert "  never entered          1/9 (11.1%)" in out
+    assert "incorrect positional selection 1/7 (14.3%); movement-budget exhaustion 2/7 (28.6%)" in out
 
 
 def test_a_trajectory_an_earlier_runner_wrote_is_refused(tmp_path):
@@ -91,3 +90,12 @@ def test_a_restriction_covers_only_the_restricted_episodes(tmp_path):
     _root(tmp_path)
     r = to.read(tmp_path, only={"finished", "during"})
     assert (r["n"], r["finished"], r["entered_left"], r["budget_during_transit"]) == (2, 1, 1, 1)
+
+
+def test_an_entered_and_left_episode_without_its_trajectory_refuses(tmp_path):
+    cfg = replay_cfg()
+    flown_episode(tmp_path, "finished", cfg, stops=[(0.0, 30.0)], commit=TARGET, target=TARGET)
+    episode(tmp_path, "lost", sr=0, osr=1)  # flew, but its trajectory is not on disk
+    finish_run(tmp_path)
+    with pytest.raises(SystemExit, match="lost entered the region and left it but left no run/"):
+        to.read(tmp_path)

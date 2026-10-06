@@ -32,7 +32,9 @@ region):
                        the region and the discrete approach finished outside
 
 An episode the method raised on after its replay (``status: crashed``) is
-counted apart, as is one with no trajectory or no ``sr_pred``.
+counted apart. Every other entered-and-left episode flew, so the runner left
+its trajectory and its ``sr_pred``; a read missing either is refused, never
+counted as an ending of its own.
 
 The transit "completed" when the budget did not cut it: it arrived, or the
 snap made no further progress. The two budget cases are told apart by the
@@ -53,7 +55,7 @@ import argparse
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.analysis.replay import trajectory
+from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
 from benchmarks.citynav.analysis.rows import is_crashed, pct
 
 #: The ways an entered-and-left episode ends, in print order, with their labels.
@@ -64,10 +66,9 @@ ENDINGS = (
     ("budget_during_transit", "exhausted the budget during the final transit"),
     ("selected_inside", "selected a point inside the region and finished outside"),
     ("crashed", "raised after the replay (scored as a failure)"),
-    ("unrecorded", "left no trajectory or no sr_pred to classify"),
 )
 #: Endings printed only when an episode lands in them.
-_RARE = ("crashed", "unrecorded")
+_RARE = ("crashed",)
 
 
 def ending(root: Path, row: dict) -> str:
@@ -76,7 +77,8 @@ def ending(root: Path, row: dict) -> str:
         return "crashed"
     traj = trajectory(root, row.get("workdir") or "")
     if traj is None:
-        return "unrecorded"
+        raise SystemExit(f"{root}: {row.get('episode_id')} entered the region and left it but "
+                         f"left no {TRAJECTORY}; its ending cannot be read. Refusing")
     if not traj.get("descent_xy"):
         return "fallback_after_motion"
     budget = int(traj["max_steps"])
@@ -84,7 +86,8 @@ def ending(root: Path, row: dict) -> str:
         return "budget_before_transit" if int(traj["walk_steps"]) >= budget else "budget_during_transit"
     sr_pred = row.get("sr_pred")
     if sr_pred is None:
-        return "unrecorded"
+        raise SystemExit(f"{root}: {row.get('episode_id')} carries no sr_pred; its ending "
+                         "cannot be read. Refusing")
     return "selected_inside" if sr_pred else "selected_outside"
 
 

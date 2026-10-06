@@ -152,6 +152,8 @@ def _cell(row: dict, key: str) -> str:
     value = row.get(key)
     if value is None:
         return "--"
+    if key == "SPL":
+        return f"{value:.3f}"  # run_report's precision
     if isinstance(value, float) and value.is_integer() and key == "requests":
         return str(int(value))
     return str(value)

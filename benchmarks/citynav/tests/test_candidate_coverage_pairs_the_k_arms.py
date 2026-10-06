@@ -5,7 +5,8 @@ arm, planned and judged. Requested objects and stops come from
 ``compile/turn_0000`` alone, so an extension's tour adds nothing; a re-flown
 episode is read from the attempt the ledger scores, never from both attempt
 directories; coverage reads the Judge's last pass. A candidate the reader
-cannot place leaves its episode unresolved, which counts as uncovered.
+cannot place leaves its episode unresolved, which counts as uncovered; a bake
+without the block refuses.
 """
 
 from __future__ import annotations
@@ -120,3 +121,12 @@ def test_a_prior_fid_places_at_its_cell_centroid(tiles):
     assert cc.place_prior(tiles, MAP, "buildings_1") == (0.0, 99.5)
     assert cc.place_prior(tiles, MAP, "buildings_7") is None
     assert cc.place_prior(tiles, MAP, "detected_1") is None
+
+
+def test_a_bake_without_the_block_refuses(tmp_path):
+    k1 = tmp_path / "k1"
+    _attempt(k1, "e0", fids=[["a_1"]], stops=1, candidates=["buildings_1"])
+    finish_run(k1)
+    cc._tile.cache_clear()
+    with pytest.raises(SystemExit, match="birmingham_block_0_features.json .* pass --tiles"):
+        cc.table([k1], tmp_path / "another_bake")

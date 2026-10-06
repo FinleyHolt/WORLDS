@@ -24,7 +24,9 @@ prior fid ``<category>_<i>``, at its cell centroid in the bake's
 ``<map>_features.json`` (``world = min + (index + 0.5) * cell``, the
 coordinates the Judge was shown). An episode with no placed candidate inside
 the ring and at least one candidate it cannot place is unresolved and counts
-as uncovered; the share is printed beside the coverage.
+as uncovered; the share is printed beside the coverage. A bake missing the
+block's features or meta is refused, never read as every prior candidate
+unplaceable.
 
 Each arm's label is its retained Reasoner count, ``SEARCH_STAGE2_KEEP_M`` in
 the run manifest's arm flags. An arm that scores fewer episodes than it
@@ -51,12 +53,16 @@ _PASS = re.compile(r"^extension_(\d+)\.json$")
 
 
 @lru_cache(maxsize=128)
-def _tile(tiles: Path, map_name: str) -> tuple[dict, dict] | None:
+def _tile(tiles: Path, map_name: str) -> tuple[dict, dict]:
+    """The block's features and meta in the bake; refuses a bake without them."""
     try:
         feats = json.loads((tiles / f"{map_name}_features.json").read_text())
         meta = json.loads((tiles / f"{map_name}_meta.json").read_text())
-    except (OSError, ValueError):
-        return None
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"{tiles}: no readable {map_name}_features.json and _meta.json to place prior "
+            f"candidates from ({exc}); pass --tiles <the bake the run flew>"
+        ) from exc
     return feats, meta
 
 
@@ -65,10 +71,7 @@ def place_prior(tiles: Path, map_name: str, fid: str) -> tuple[float, float] | N
     m = _PRIOR_FID.match(fid or "")
     if not m or fid.startswith("detected_"):
         return None
-    tile = _tile(tiles, map_name)
-    if tile is None:
-        return None
-    feats, meta = tile
+    feats, meta = _tile(tiles, map_name)
     rows = feats.get(m.group(1)) or []
     idx = int(m.group(2))
     if idx >= len(rows):

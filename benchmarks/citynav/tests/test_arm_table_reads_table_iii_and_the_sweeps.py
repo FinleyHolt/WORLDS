@@ -48,6 +48,8 @@ def test_table_iii_columns_over_the_arms_episodes(tmp_path, capsys):
     # (500k + 700k + 300k) / 3 with the abort in the denominator; the median of 40, 50, 30.
     assert one["input_k"] == 500.0 and one["requests"] == 40.0 and one["worker_h"] == 2
     assert "over the 3 episodes" in out
+    control_line = next(line for line in out.splitlines() if line.startswith("full "))
+    assert "0.533" in control_line.split()  # SPL to run_report's three decimals
 
 
 def test_the_frontier_carries_the_best_sr_at_or_below_each_spend(tmp_path, capsys):
