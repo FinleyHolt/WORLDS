@@ -48,8 +48,7 @@ log = logging.getLogger(__name__)
 
 
 #: Where a stop's wall goes, in the order the sweep spends it. One log line
-#: per stop names each, and the episode row carries the sums under
-#: ``metrics.phase_s`` so the speed table can say which phase the wall is.
+#: per stop names each, and the sweep's last line sums them.
 STOP_PHASES: tuple[str, ...] = ("render", "segment", "project", "fold", "examine")
 
 
@@ -102,10 +101,9 @@ def run_pass_sweep(
     ``cfg.judge_max_extensions`` the Judge's schema offers only
     ``submit_final_target``, so the loop ends on a commit.
 
-    Returns the per-episode phase sums (:data:`STOP_PHASES` -> seconds) and
-    the count of stop results discarded because they were in flight when a
-    stop round's deadline fired. The commit, if any, is on
-    ``state.belief_snapshot``.
+    Returns the count of stop results discarded because they were in flight
+    when a stop round's deadline fired; the log sums each phase's seconds.
+    The commit, if any, is on ``state.belief_snapshot``.
     """
     workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
     sweep_t0 = time.perf_counter()
@@ -169,4 +167,4 @@ def run_pass_sweep(
         frame_counter,
         " ".join(f"{k}={v:.2f}" for k, v in phase_s.items()),
     )
-    return phase_s, late_results
+    return late_results

@@ -1,15 +1,14 @@
 """The runner's row: one episode's verdict in the ledger's shape.
 
 The engine (:mod:`benchmarks.citynav.run.episode`) returns what it knows about the
-episode -- the poses, the flown path, the metrics. This module turns that into
-the row every reader takes: the ledger's own keys (``status``, ``workdir``),
-the commit the Judge made (``commit_fid``, ``commit_path``), and the
-budget-free reading of that commit (``sr_pred``).
+episode -- the reached pose, the flown path, the metrics. This module turns that
+into the row every reader takes: the ledger's own keys (``status``,
+``workdir``, ``git_commit``) and the commit the episode made (``commit_fid``,
+``commit_path``).
 
-``commit_path`` is what the paper reports as the share of commits the Judge
-made itself: the search loop stamps it on the decision it writes to
-``flight/commit_decision.json`` (``worlds.search.commit_decision``), and it
-is carried here verbatim. An episode with no decision on disk committed
+``commit_path`` names the tier that made the commit: the search loop stamps
+it on the decision it writes to ``flight/commit_decision.json``
+(``worlds.search.commit_decision``), and it is carried here verbatim. An episode with no decision on disk committed
 nothing and reads ``none``, or the engine's own reason for it when its row
 names one (``judge_lost_to_transport:none``, ``run/adjudicate.py``).
 """
@@ -26,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from benchmarks import git_commit
-from benchmarks.citynav import episodes, paths
+from benchmarks.citynav import episodes
 from worlds.search.commit_decision import (
     COMMIT_PATH_CRASH,
     COMMIT_PATH_NONE,
@@ -106,43 +105,10 @@ def read_commit(workdir: Path) -> tuple[str | None, str]:
     return str(decision["target_fid"]).strip(), str(decision["commit_path"])
 
 
-_BOUNDS_CACHE: dict[str, list[float] | None] = {}
-
-
-def block_bounds(map_name: str) -> list[float] | None:
-    """``[x_min, y_min, x_max, y_max]`` for a block, off its baked ``_meta.json``.
-
-    The row carries the extent its coordinates live in so an offline reader can
-    place a pose without re-resolving the bake. Cached per block: one read per
-    process, and a missing bake is a missing extent, never a guess.
-    """
-    if map_name not in _BOUNDS_CACHE:
-        try:
-            meta = json.loads(Path(f"{paths.tile_stem(map_name)}_meta.json").read_text())
-            b = meta["bounds"]
-            _BOUNDS_CACHE[map_name] = [
-                float(b["x_min"]), float(b["y_min"]),
-                float(b["x_max"]), float(b["y_max"]),
-            ]
-        except (OSError, ValueError, KeyError, TypeError):
-            _BOUNDS_CACHE[map_name] = None
-    return _BOUNDS_CACHE[map_name]
-
-
 def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
-    """The engine's record as a ledger row.
-
-    Adds what only this layer knows: the attempt's ``status`` and ``workdir``,
-    the commit of the code that ran it (``git_commit``), the extent the coordinates live in, whether the drone flew, and the three
-    commit keys.
-
-    ``sr_pred`` is the commit's own correctness, budget or no budget -- the
-    rebuttal's SR-infinity. It is its OWN key and is never ``SR``: ``SR`` is
-    the drone's stop pose, and an agent that names the right object it cannot
-    reach in budget scores 1 here and 0 there.
-    """
-    metrics = dict(rec.get("metrics") or {})
-    metrics.setdefault("scoring_basis", "final_pos_xy")
+    """The engine's record as a ledger row: the attempt's ``status`` and
+    ``workdir``, the commit of the code that ran it (``git_commit``), and the
+    commit the episode made (``commit_fid``, ``commit_path``)."""
     if status == episodes.STATUS_CRASHED:
         # The scored pose is not a commit's, whatever reached disk.
         fid, commit_path = None, COMMIT_PATH_CRASH
@@ -151,21 +117,14 @@ def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
         if fid is None and rec.get("commit_path"):
             # Nothing committed, and the engine says why.
             commit_path = str(rec["commit_path"])
-    row = {
+    return {
         **rec,
-        "metrics": metrics,
         "status": status,
         "git_commit": git_commit(),
         "workdir": str(workdir),
-        "flew": bool(metrics.get("steps_taken")),
         "commit_fid": fid,
         "commit_path": commit_path,
-        "sr_pred": metrics.get("sr_pred_to_goal"),
     }
-    bounds = block_bounds(str(rec.get("map_name") or ""))
-    if bounds is not None:
-        row["bounds"] = bounds
-    return row
 
 
 def write_attempt(rec: dict, *, workdir: Path, out_root: Path, status: str) -> dict:

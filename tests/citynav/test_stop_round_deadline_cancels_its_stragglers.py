@@ -67,7 +67,7 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(armed, eng
     try:
         # The first stop asks nothing, so its prep lands and the Reasoner's
         # round on it starts; the second stop's prep calls the Examiner.
-        _phase_s, late = sweep(armed, [
+        late = sweep(armed, [
             TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
             TourViewpoint(fid="stop_001", xy=(41.0, 21.0), altitude_m=90.0, heading_deg=0.0,
                           observations=(ASKED,)),

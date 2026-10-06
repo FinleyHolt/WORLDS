@@ -616,7 +616,7 @@ class FlightHarness:
         if m.target_xy is not None:
             scores = score_goal_prediction_citynav_native(
                 final_pos_xy=final_pos_xy, pred_xy=pred_xy, target_xy=m.target_xy,
-                pos_trajectory=visited, pred_trajectory=[pred_xy],
+                pos_trajectory=visited,
                 success_dist_m=cfg.success_radius_m,
             )
         scores["steps_taken"] = len(visited)

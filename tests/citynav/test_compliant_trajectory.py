@@ -22,9 +22,15 @@ from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 
 SIDECAR_KEYS = {
     "episode_id", "tour_fids", "tour_xy", "tour_alts", "descent_xy",
-    "n_steps", "pred_xy", "max_steps", "stops_reached", "commit_reached",
+    "n_steps", "max_steps", "commit_reached",
     "walk_steps", "leg_end_poses", "start_xy", "start_alt_m", "start_heading_deg",
 }
+
+
+def _stops_reached(traj: dict) -> int:
+    """The stops whose leg ended within the arrival tolerance of them."""
+    return sum(math.dist(end[:2], xy) <= ARRIVAL_TOL_M
+               for end, xy in zip(traj["leg_end_poses"], traj["tour_xy"]))
 
 
 class _State:
@@ -76,8 +82,7 @@ def test_the_scored_pose_is_the_pose_the_drone_reached(tmp_path, fly):
     """One action of budget cannot reach a commit 100 m away. The honest final
     pose is what the record carries -- never the committed centroid."""
     state, _steps, traj = fly(tmp_path, max_steps=1, stops=[])
-    assert tuple(traj["pred_xy"]) == state.pose_xy
-    assert traj["pred_xy"] != traj["descent_xy"]
+    assert traj["leg_end_poses"][-1][:2] == list(state.pose_xy)
     assert traj["commit_reached"] is False
     assert math.hypot(*state.pose_xy) < 100.0
 
@@ -91,7 +96,7 @@ def test_a_long_tour_spends_the_budget_walking(tmp_path, fly):
     state, steps, traj = fly(
         tmp_path, max_steps=60, stops=stops, target_xy=(0.0, 40.0)
     )
-    assert 0 < traj["stops_reached"] < len(stops)
+    assert 0 < _stops_reached(traj) < len(stops)
     assert traj["commit_reached"] is False
     assert math.dist(state.pose_xy, (0.0, 40.0)) > tol
     assert steps <= 60
@@ -107,7 +112,7 @@ def test_a_short_tour_reaches_every_stop_and_the_commit(tmp_path, fly):
     state, steps, traj = fly(
         tmp_path, max_steps=100, stops=stops, target_xy=(0.0, 43.0)
     )
-    assert traj["stops_reached"] == len(stops)
+    assert _stops_reached(traj) == len(stops)
     assert traj["commit_reached"] is True
     assert math.dist(state.pose_xy, (0.0, 43.0)) <= tol
     assert steps == traj["n_steps"] <= 100
@@ -116,7 +121,7 @@ def test_a_short_tour_reaches_every_stop_and_the_commit(tmp_path, fly):
     # then the commit leg at the scored pose.
     assert 0 < traj["walk_steps"] < traj["n_steps"]
     assert len(traj["leg_end_poses"]) == 2
-    assert traj["leg_end_poses"][-1][:2] == traj["pred_xy"]
+    assert traj["leg_end_poses"][-1][:2] == list(state.pose_xy)
 
 
 def test_the_final_approach_aims_at_the_commit(tmp_path, fly):
@@ -140,7 +145,7 @@ def test_a_stop_revisited_at_another_altitude_pays_its_altitude_actions(tmp_path
                stops=[(0.0, 30.0)], target_xy=(0.0, 30.0))
     two = fly(tmp_path / "two", max_steps=200,
                stops=[(0.0, 30.0), (0.0, 30.0)], alts=[50.0, 40.0], target_xy=(0.0, 30.0))
-    assert two[2]["stops_reached"] == 2
+    assert _stops_reached(two[2]) == 2
     assert two[1] - one[1] == round(10.0 / ALTITUDE_STEP_M)
     assert two[0].pose_xy == one[0].pose_xy
 
@@ -153,7 +158,7 @@ def test_the_replay_opens_at_the_start_pose_and_names_its_stops(tmp_path, fly):
     assert state.visited_xy[0] == (10.0, -5.0)
     assert traj["tour_fids"] == ["prior_0", "prior_1"]
     assert traj["tour_xy"] == [[10.0, -20.0], [10.0, -40.0]] and traj["tour_alts"] == [50.0, 50.0]
-    assert traj["stops_reached"] == 2 and traj["commit_reached"] is True
+    assert _stops_reached(traj) == 2 and traj["commit_reached"] is True
 
 
 def test_with_no_commit_the_commit_leg_is_neither_flown_nor_reached(tmp_path, fly):
@@ -163,11 +168,11 @@ def test_with_no_commit_the_commit_leg_is_neither_flown_nor_reached(tmp_path, fl
 
 
 def test_a_stop_exactly_one_tolerance_away_is_reached(tmp_path, fly):
-    """Arrival is within the flight model's tolerance, its edge included: a
+    """Arrival is within the arrival tolerance, its edge included: a
     stop 2.5 m ahead needs no action and counts as reached."""
     tol = ARRIVAL_TOL_M
     state, steps, traj = fly(tmp_path, max_steps=200, stops=[(0.0, tol)], target_xy=(0.0, tol))
-    assert (steps, traj["stops_reached"], traj["commit_reached"]) == (0, 1, True)
+    assert (steps, _stops_reached(traj), traj["commit_reached"]) == (0, 1, True)
 
 
 def test_a_budget_cut_says_so_in_the_log_and_a_whole_flight_does_not(tmp_path, fly, caplog):

@@ -20,6 +20,7 @@ parse, a serve that stops answering mid-run, and a baseline policy.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis import run_report
 from benchmarks.citynav.run import cli
 from benchmarks.citynav.paths import REPO_ROOT
+from benchmarks.citynav.run.action_snap import ARRIVAL_TOL_M
 from tests.citynav.conftest import INSTRUCTION, QUESTION, TARGET_NAME
 
 def _ledger(out: Path) -> list[dict]:
@@ -83,8 +85,9 @@ def test_one_episode_flies_through_the_real_pipeline(wire, capsys):
     assert f"passed: [{QUESTION!r}]" in verdicts
     # The replay flew every stop, then the commit leg.
     flown = json.loads((attempt / "run" / "compliant_trajectory.json").read_text())
-    assert flown["stops_reached"] == len(tour["stops"]) and flown["commit_reached"]
-    assert len(flown["leg_end_poses"]) == len(tour["stops"]) + 1
+    assert flown["commit_reached"] and len(flown["leg_end_poses"]) == len(tour["stops"]) + 1
+    assert all(math.dist(end[:2], xy) <= ARRIVAL_TOL_M
+               for end, xy in zip(flown["leg_end_poses"], flown["tour_xy"]))
     # The row is ok, scored against the episode's target.
     assert row["status"] == "ok"
     assert row["target_xy"] == list(wire.target)

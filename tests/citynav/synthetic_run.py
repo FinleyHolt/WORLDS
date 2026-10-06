@@ -124,12 +124,9 @@ def episode(
         "SR": sr,
         "OSR": sr if osr is None else osr,
         "NE": 5.0 if sr else 80.0,
-        "ne_pos_to_goal": 5.0 if sr else 80.0,
         "spl_pos": (0.8 if sr else 0.0) if spl is None else spl,
-        "sr_pred_to_goal": sr if sr_pred is None else sr_pred,
+        "sr_pred": sr if sr_pred is None else sr_pred,
         "steps_taken": steps,
-        "success_criterion": "ring",
-        "scoring_basis": "final_pos_xy",
     }
     if wall_s is not None:
         m["compile_s"] = wall_s
@@ -140,19 +137,14 @@ def episode(
     r = {
         "episode_id": eid,
         "map_name": map_name,
-        "description": "the grey building beside the lawn",
-        "start_xy": [0.0, 0.0],
         "target_xy": list(target_xy),
-        "pred_xy": list(final),
         "final_pos_xy": list(final),
         "visited_xy": [[0.0, 0.0], list(final)],
         "metrics": m,
         "status": status,
         "workdir": workdir.name,
-        "flew": bool(steps),
         "commit_fid": commit_fid,
         "commit_path": commit_path,
-        "sr_pred": m["sr_pred_to_goal"],
     }
     r["llm_usage"] = {**NO_USAGE, **(usage or {})}
     r.update(row or {})

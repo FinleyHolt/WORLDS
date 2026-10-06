@@ -256,14 +256,13 @@ def _fly_episode(
         return preflight_abort_rec(
             cfg=cfg,
             episode=episode,
-            reason=no_tour_reason,
             compile_s=time.monotonic() - t_start,
             reasoners_lost_to_transport=reasoners_lost,
         )
 
     # The pass sweep, lines 6-14: compute only, over teleported stops; the
     # commit lands on ``state.belief_snapshot``.
-    phase_s, late_stop_results = run_pass_sweep(
+    late_stop_results = run_pass_sweep(
         cfg=cfg,
         state=state,
         assets=assets,
@@ -296,7 +295,6 @@ def _fly_episode(
         episode=episode,
         state=state,
         steps_taken=steps_taken,
-        phase_s=phase_s,
         compile_s=time.monotonic() - t_start,
     )
     if lost_judge_path is not None:

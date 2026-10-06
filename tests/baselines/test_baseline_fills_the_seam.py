@@ -72,16 +72,14 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
         ground_z_m=0.0,
     )
 
-    # The commit is the row's predicted goal, and the ring scored the pose
-    # the replay actually reached.
-    assert rec["pred_xy"] == [0.0, 100.0]
-    assert rec["metrics"]["SR"] == 1
+    # The ring scored the pose the replay actually reached, and the commit
+    # (the predicted goal) is inside it too.
+    assert rec["metrics"]["SR"] == 1 and rec["metrics"]["sr_pred"] == 1
     assert rec["metrics"]["steps_taken"] > 0
     # The start pose, then one visited pose per replayed action: the replay
     # owns the trajectory.
     assert rec["visited_xy"][0] == [0.0, 0.0]
     assert len(rec["visited_xy"]) == rec["metrics"]["steps_taken"] + 1
-    assert rec["metrics"]["commit_step"] == 1
     # The readers stamp commit_path off the decision the seam wrote.
     assert record.read_commit(tmp_path) == ("stub_object", "stub:tier")
     assert (tmp_path / "stub").is_dir()

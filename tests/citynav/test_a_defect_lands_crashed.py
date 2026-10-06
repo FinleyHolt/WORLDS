@@ -106,7 +106,6 @@ def test_a_defect_inside_the_compile_lands_crashed(wire, monkeypatch, site):
     assert row["status"] == "crashed" and row["commit_path"] == "crash"
     assert row["error"].startswith("TypeError: unsupported operand")
     assert "_compile_bug" in row["traceback"]
-    assert "no_tour_reason" not in row["metrics"]
 
 
 @pytest.mark.parametrize("method, code", [

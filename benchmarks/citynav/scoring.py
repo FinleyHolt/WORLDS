@@ -2,7 +2,8 @@
 
 Given the drone's final pose, the predicted target `(x, y)`, the
 ground-truth target, and the flown trajectory, returns CityNav's canonical
-metrics (NE / SR / OSR, plus Anderson SPL as ``spl_pos``).
+metrics (NE / SR / OSR), the commit's own success (``sr_pred``), and Anderson
+SPL as ``spl_pos``.
 
 Coordinate convention:
   world XYZ with Z=up, metric
@@ -56,65 +57,35 @@ def score_goal_prediction_citynav_native(
     pred_xy: tuple[float, float],
     target_xy: tuple[float, float],
     pos_trajectory: list[tuple[float, float]] | None = None,
-    pred_trajectory: list[tuple[float, float]] | None = None,
     success_dist_m: float = 20.0,
 ) -> dict:
-    """Score one episode exactly as upstream ``gsamllavanav/evaluate.py``.
+    """Score one episode as upstream ``gsamllavanav/evaluate.py`` does.
 
-    Upstream ``eval_goal_predictor`` computes four metric families, all
-    **2D** (``Point2D.dist_to`` over (x, y) only; the paper says
-    "spherical" but the shipped code is strictly 2D, so a faithful
-    reproduction matches the code):
+    Upstream's metrics are **2D** (``Point2D.dist_to`` over (x, y) only):
 
-      - ``*_pos_to_goal``: final agent pose vs target
-      - ``*_pred_to_goal``: final predicted goal vs target
-      - oracle = the minimum distance over the whole trajectory, which
+      - ``NE``, ``SR``: the final agent pose against the target (upstream's
+        ``pos_to_goal`` family); ``SR`` is the bit every reader scores;
+      - ``OSR``: the minimum distance over the whole trajectory, which
         upstream's ``run_episodes_batch`` opens with the start pose; so
-        ``pos_trajectory`` starts at the episode's start pose
+        ``pos_trajectory`` starts at the episode's start pose;
+      - ``sr_pred``: the predicted goal (the commit) against the target
+        (upstream's ``pred_to_goal``), the selection's own correctness
+        whatever pose the budget left the drone at.
 
-    Upstream ships **no SPL**; ``SPL`` is emitted as ``None`` with an
-    ``eval_protocol`` stamp so it is quarantined, never a wrong number, and
-    Anderson SPL rides as ``spl_pos``. The canonical ``NE``/``SR``/``OSR``
-    keys mirror the ``pos_to_goal`` family; ``SR`` is the bit every reader
-    scores.
+    Upstream ships no SPL; Anderson SPL over the flown path rides as
+    ``spl_pos`` (:func:`spl_pos_from_path`).
     """
 
     def _d(a: tuple[float, float], b: tuple[float, float]) -> float:
         return float(np.hypot(a[0] - b[0], a[1] - b[1]))
 
     ne_pos = _d(final_pos_xy, target_xy)
-    ne_pred = _d(pred_xy, target_xy)
     pos_traj = list(pos_trajectory) if pos_trajectory else [final_pos_xy]
-    pred_traj = list(pred_trajectory) if pred_trajectory else [pred_xy]
-    or_pos = min(_d(p, target_xy) for p in pos_traj)
-    or_pred = min(_d(p, target_xy) for p in pred_traj)
     sr_pos = 1 if ne_pos <= success_dist_m else 0
-    sr_pred = 1 if ne_pred <= success_dist_m else 0
-    osr_pos = 1 if or_pos <= success_dist_m else 0
-    osr_pred = 1 if or_pred <= success_dist_m else 0
-
-    # SPL (Anderson) over the executed flight path. Upstream's cropclient
-    # ships no SPL, so the byte-faithful ``SPL`` key stays ``None``; the
-    # comparable Anderson value the CityNav paper and follow-ups report is
-    # emitted under a separate, explicitly-named ``spl_pos`` key (see
-    # :func:`spl_pos_from_path`).
-    spl_pos = spl_pos_from_path(target_xy, pos_traj, sr_pos)
-
     return {
-        "eval_protocol": "citynav_native_upstream_2406.14240",
-        "ne_pos_to_goal": round(ne_pos, 2),
-        "ne_pred_to_goal": round(ne_pred, 2),
-        "sr_pos_to_goal": sr_pos,
-        "sr_pred_to_goal": sr_pred,
-        "osr_pos_to_goal": osr_pos,
-        "osr_pred_to_goal": osr_pred,
-        "min_dist_pos_to_target_m": round(or_pos, 2),
-        # Anderson SPL over the flown path (comparable to the CityNav paper).
-        "spl_pos": spl_pos,
-        # Canonical mirrors of the pos_to_goal family: the keys the readers take.
         "NE": round(ne_pos, 2),
         "SR": sr_pos,
-        "OSR": osr_pos,
-        # Upstream ships no SPL: the byte-faithful key stays quarantined.
-        "SPL": None,
+        "OSR": 1 if min(_d(p, target_xy) for p in pos_traj) <= success_dist_m else 0,
+        "sr_pred": 1 if _d(pred_xy, target_xy) <= success_dist_m else 0,
+        "spl_pos": spl_pos_from_path(target_xy, pos_traj, sr_pos),
     }

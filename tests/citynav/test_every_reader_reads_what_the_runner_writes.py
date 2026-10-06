@@ -31,16 +31,15 @@ from benchmarks.citynav.run import config as run_config
 
 def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, capsys, flown_run):
     root, cfg, resume = flown_run.root, flown_run.cfg, flown_run.resume
-    COMMITS, SLOW, CRASHES, ABORTS = flown_run.COMMITS, flown_run.SLOW, flown_run.CRASHES, flown_run.ABORTS
     COMMITTED = flown_run.COMMITTED
     ledger = [json.loads(line) for line in (root / "episodes.jsonl").read_text().splitlines()]
-    by_desc = {r.get("description"): r for r in ledger}
+    # Flown in order: the commit, the slow call, the crash, the abort, the outage.
+    commits, slow, crashes, aborts, outage = ledger
     assert [r["status"] for r in ledger] == ["ok", "ok", "crashed", "ok", "infra"]
-    assert by_desc[COMMITS]["commit_path"] == "judge" and by_desc[COMMITS]["commit_fid"] == COMMITTED
-    assert by_desc[SLOW]["llm_usage"]["timed_out"] == 1
-    assert by_desc[CRASHES]["commit_path"] == "crash"
-    assert by_desc[ABORTS]["metrics"]["no_tour_reason"] == "no_plans"
-    (outage,) = [r for r in ledger if r["status"] == "infra"]
+    assert commits["commit_path"] == "judge" and commits["commit_fid"] == COMMITTED
+    assert slow["llm_usage"]["timed_out"] == 1
+    assert crashes["commit_path"] == "crash"
+    assert aborts["commit_path"] == "none" and aborts["metrics"]["steps_taken"] == 0
     assert outage["error"] == "ConnectError" and "metrics" not in outage
 
     # Unfinished: the infrastructure casualty is no miss, and no reader scores

@@ -16,8 +16,8 @@ final pose inside it):
 An entered-and-left episode then lands in exactly one way of ending, read off
 its ``run/compliant_trajectory.json`` (the replay's own record:
 ``descent_xy``, ``n_steps``, ``walk_steps``, ``max_steps``,
-``commit_reached``) and the row's ``sr_pred`` (the selected point inside the
-region):
+``commit_reached``) and the row's ``metrics.sr_pred`` (the selected point
+inside the region):
 
   selected outside     the final transit completed to a selected point
                        outside the region
@@ -85,7 +85,7 @@ def ending(root: Path, row: dict) -> str:
     budget = int(traj["max_steps"])
     if int(traj["n_steps"]) >= budget and not traj["commit_reached"]:
         return "budget_before_transit" if int(traj["walk_steps"]) >= budget else "budget_during_transit"
-    sr_pred = row.get("sr_pred")
+    sr_pred = (row.get("metrics") or {}).get("sr_pred")
     if sr_pred is None:
         raise SystemExit(f"{root}: {row.get('episode_id')} carries no sr_pred; its ending "
                          "cannot be read. Refusing")

@@ -46,7 +46,7 @@ def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch,
 
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     loop = Loop()
-    _phase_s, late = sweep(loop, [
+    late = sweep(loop, [
         TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
         TourViewpoint(fid="stop_001", xy=(40.0, 50.0), altitude_m=90.0, heading_deg=0.0),
     ], stop_round_deadline_s=1.0, grid_shape=(10, 10))
@@ -122,7 +122,7 @@ def test_a_straggler_from_one_round_takes_nothing_from_the_next(monkeypatch, swe
 
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
     loop = Loop()
-    _phase_s, late = sweep(loop, [
+    late = sweep(loop, [
         TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
     ], stop_round_deadline_s=1.0, grid_shape=(50, 50))
     for t in threading.enumerate():
@@ -165,6 +165,6 @@ def test_a_stop_the_producer_never_reached_is_counted_late(monkeypatch, sweep):
     loop = Loop()
     stops = [TourViewpoint(fid=f"stop_{i:03d}", xy=(10.0 + i, 20.0), altitude_m=90.0, heading_deg=0.0)
              for i in range(6)]
-    _phase_s, late = sweep(loop, stops, stop_round_deadline_s=0.25, grid_shape=(10, 10))
+    late = sweep(loop, stops, stop_round_deadline_s=0.25, grid_shape=(10, 10))
     dropped = len(stops) - len(loop.finalized)
     assert dropped >= 3 and late == dropped

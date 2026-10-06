@@ -681,7 +681,6 @@ def run_baseline_episode(
         episode=episode,
         state=state,
         steps_taken=steps_taken,
-        phase_s=dict(harness.phase_s),
         compile_s=compile_s,
     )
     harness.record("calls", harness.calls)

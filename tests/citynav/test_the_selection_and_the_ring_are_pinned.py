@@ -75,9 +75,9 @@ PAST_EDGE = math.nextafter(EDGE, math.inf)
 def test_the_ring_includes_its_edge_as_upstream_does(pose, sr):
     m = score_goal_prediction_citynav_native(
         final_pos_xy=pose, pred_xy=pose, target_xy=(0.0, 0.0),
-        pos_trajectory=[(100.0, 100.0), pose], pred_trajectory=[pose], success_dist_m=20.0,
+        pos_trajectory=[(100.0, 100.0), pose], success_dist_m=20.0,
     )
-    assert (m["SR"], m["OSR"], m["sr_pos_to_goal"], m["sr_pred_to_goal"], m["osr_pred_to_goal"]) == (sr,) * 5
+    assert (m["SR"], m["OSR"], m["sr_pred"]) == (sr,) * 3
     assert m["NE"] == round(math.hypot(*pose), 2)
     assert (m["spl_pos"] > 0) == bool(sr)
 

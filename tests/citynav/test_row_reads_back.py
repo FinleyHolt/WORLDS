@@ -26,7 +26,6 @@ def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
         pred_xy=final_xy,
         target_xy=target_xy,
         pos_trajectory=[(0.0, 0.0), final_xy],
-        pred_trajectory=[final_xy],
         success_dist_m=20.0,
     )
     metrics["steps_taken"] = steps
@@ -34,10 +33,7 @@ def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
     return {
         "episode_id": episode_id,
         "map_name": "birmingham_block_5",
-        "description": "the yellow car in the parking lot",
-        "start_xy": [0.0, 0.0],
         "target_xy": list(target_xy),
-        "pred_xy": list(final_xy),
         "final_pos_xy": list(final_xy),
         "visited_xy": [[0.0, 0.0], list(final_xy)],
         "metrics": metrics,
@@ -72,12 +68,10 @@ def test_a_landed_row_carries_the_keys_the_reader_asks_for(tmp_path):
     row = _land(tmp_path, "block::1#0", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0))
     assert row["status"] == episodes.STATUS_OK
     assert row["metrics"]["SR"] == 1
-    assert row["metrics"]["scoring_basis"] == "final_pos_xy"
     assert row["commit_fid"] == "prior_17"
     # No ``fallback`` on the decision means the Judge answered for itself.
     assert row["commit_path"] == commit_decision.COMMIT_PATH_JUDGE
-    assert row["sr_pred"] == 1
-    assert row["flew"] is True
+    assert row["metrics"]["sr_pred"] == 1
     # The reader's predicates, asked of the row as written.
     assert _rows.is_complete(row)
     assert not _rows.is_infra_abort(row)

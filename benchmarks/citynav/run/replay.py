@@ -90,15 +90,13 @@ def synthesize_compliant_trajectory(
         n_stops=len(tour_wps),
         commit_reached=commit_reached,
     )
-    pred_xy = (float(state.pose_xy[0]), float(state.pose_xy[1]))
     log.info(
-        "COMPLIANT-PARALLEL trajectory (discrete 6-action): %d tour stops %s "
-        "descent=%s frames=%d pred_xy=%s (budget=%d)",
+        "replay (discrete 6-action): %d tour stops %s commit=%s steps=%d final=%s (budget=%d)",
         len(tour_fids),
         tour_fids,
         descent_xy,
         flight.steps,
-        pred_xy,
+        (round(float(state.pose_xy[0]), 1), round(float(state.pose_xy[1]), 1)),
         int(flight.max_frames),
     )
     _write_trajectory(
@@ -109,14 +107,9 @@ def synthesize_compliant_trajectory(
             "tour_alts": tour_alts,
             "descent_xy": descent_xy,
             "n_steps": flight.steps,
-            "pred_xy": list(pred_xy),
             "max_steps": int(cfg.max_steps),
-            # How far the budget carried the flight: the stops the
-            # walk arrived at within ``ARRIVAL_TOL_M`` (a stop it
-            # never started is not reached), and whether the commit
-            # leg arrived within it of the commit. False with no
-            # commit to fly to.
-            "stops_reached": int(stops_reached),
+            # Whether the commit leg arrived within ``ARRIVAL_TOL_M`` of the
+            # commit; False with no commit to fly to.
             "commit_reached": bool(commit_reached),
             # The actions the walk over the stops spent, before
             # the commit leg; and ``[x, y, altitude_m]`` where

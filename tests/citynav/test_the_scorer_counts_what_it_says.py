@@ -44,19 +44,22 @@ def test_spl_is_sr_times_the_straight_line_over_the_longer_of_it_and_the_path():
     assert spl_pos_from_path((9.0, 1.0), [(9.0, -9.0)], 1) == 1.0
 
 
-def test_every_family_is_scored_on_its_own_pose_and_rounded_to_centimetres():
+def test_each_key_is_scored_on_its_own_pose_and_ne_rounded_to_centimetres():
     m = score_goal_prediction_citynav_native(
         final_pos_xy=(1.234567, 0.0), pred_xy=(0.0, 30.987654), target_xy=(0.0, 0.0),
         pos_trajectory=[(50.0, 0.0), (5.4321, 0.0), (1.234567, 0.0)],
-        pred_trajectory=[(0.0, 30.987654), (0.0, 12.3456)],
     )
-    assert (m["NE"], m["ne_pos_to_goal"], m["ne_pred_to_goal"]) == (1.23, 1.23, 30.99)
-    assert m["min_dist_pos_to_target_m"] == 1.23
-    # The pose family hits; the predicted goal misses, but its trajectory's
-    # nearest point is inside the ring: the oracle is the minimum, not the max.
-    assert (m["SR"], m["sr_pos_to_goal"], m["sr_pred_to_goal"]) == (1, 1, 0)
-    assert (m["OSR"], m["osr_pos_to_goal"], m["osr_pred_to_goal"]) == (1, 1, 1)
-    assert m["SPL"] is None and m["eval_protocol"] == "citynav_native_upstream_2406.14240"
+    assert m["NE"] == 1.23
+    # The final pose hits and the committed goal misses.
+    assert (m["SR"], m["sr_pred"]) == (1, 0)
+    assert set(m) == {"NE", "SR", "OSR", "sr_pred", "spl_pos"}
+    # The oracle is the minimum over the path, not its last pose: a path that
+    # passes through the ring and ends outside it.
+    passed = score_goal_prediction_citynav_native(
+        final_pos_xy=(50.0, 0.0), pred_xy=(50.0, 0.0), target_xy=(0.0, 0.0),
+        pos_trajectory=[(80.0, 0.0), (5.0, 0.0), (50.0, 0.0)],
+    )
+    assert (passed["SR"], passed["OSR"]) == (0, 1)
 
 
 def test_the_ring_defaults_to_upstreams_20_m():

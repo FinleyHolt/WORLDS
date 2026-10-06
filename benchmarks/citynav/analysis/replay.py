@@ -7,8 +7,7 @@ scored the episode: the tour it flew (``tour_xy``, ``tour_alts``,
 (``max_steps``, ``n_steps``), the actions the walk over the stops spent
 before the commit leg (``walk_steps``), where each leg it started ended
 (``leg_end_poses``, ``[x, y, altitude_m]``: the stops in tour order, then the
-commit leg), and whether the walk and the commit leg arrived
-(``stops_reached``, ``commit_reached``). A reader of how the flight went reads
+commit leg), and whether the commit leg arrived (``commit_reached``). A reader of how the flight went reads
 that record (:func:`trajectory`).
 
 ``max_steps`` reaches exactly one place in the flight path: that replay. It

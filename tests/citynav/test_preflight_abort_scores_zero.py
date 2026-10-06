@@ -6,8 +6,7 @@ ring: zeroing only the ``*_to_goal`` keys left ``SR``, ``OSR`` and
 ``spl_pos`` -- the keys every reader scores -- at the start pose's hit. NE
 stays the honest start-to-target distance. The compile the episode spent is
 on the row like any other's: its wall and its tokens. Vacuity floor: the
-abort branch is the one taken (``no_tour_reason``) and the row carries every
-key.
+row never flew and carries every key.
 """
 
 from __future__ import annotations
@@ -27,9 +26,7 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: time.sleep(0.05))
     rec = rc._run_episode(citynav_row(), SimpleNamespace(workdir=tmp_path), replay_cfg, row_index=0)
     m = rec["metrics"]
-    assert m["no_tour_reason"] == "no_plans"
-    assert (m["SR"], m["OSR"], m["spl_pos"]) == (0, 0, 0.0)
-    assert (m["sr_pos_to_goal"], m["osr_pos_to_goal"]) == (0, 0)
+    assert (m["SR"], m["OSR"], m["spl_pos"], m["sr_pred"]) == (0, 0, 0.0, 0)
     assert m["NE"] == 10.0 and m["steps_taken"] == 0
     assert rec["visited_xy"] == [[0.0, 0.0]] and rec["final_pos_xy"] == [0.0, 0.0]
     assert m["compile_s"] >= 0.05

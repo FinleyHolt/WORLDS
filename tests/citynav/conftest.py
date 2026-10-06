@@ -204,7 +204,7 @@ def sweep(monkeypatch, replay_cfg):
     sweep over ``viewpoints`` with the control's config (``overrides`` set on
     it), no frame cropped (``crop`` stands in for the ortho crop when given),
     a drone at the origin at 120 m, and a 100 x 100
-    block of 2 m cells (``grid_shape``); returns ``(phase_s, late_results)``. ``sweep.Loop``
+    block of 2 m cells (``grid_shape``); returns the late results it counted. ``sweep.Loop``
     and ``sweep.Sensor`` are the stand-ins to subclass."""
 
     def run(loop, viewpoints, *, sensor=None, description="x", map_name="birmingham_block_1",

@@ -3,11 +3,10 @@
 A run's ledger is ``<run>/episodes.jsonl``: one line per ATTEMPT, appended
 by the run-root owner when the attempt lands, in the shape
 ``benchmarks.citynav.run.record.ledger_row`` writes. Every row is
-flat: the scored ``metrics`` dict, ``pred_xy`` / ``final_pos_xy`` /
-``visited_xy``, ``description``, ``llm_usage``, and the commit keys
-``commit_fid`` / ``commit_path`` / ``sr_pred`` sit at the top level, and
-``workdir`` is the attempt's directory RELATIVE to the directory holding the
-ledger. The run's identity (config, bake, model, selection) is the root's
+flat: the scored ``metrics`` dict, ``target_xy`` / ``final_pos_xy`` /
+``visited_xy``, ``llm_usage``, and the commit keys ``commit_fid`` /
+``commit_path`` sit at the top level, and ``workdir`` is the attempt's
+directory RELATIVE to the directory holding the ledger. The run's identity (config, bake, model, selection) is the root's
 ``run_manifest.json``.
 
 An episode can be attempted more than once: an infra casualty is
