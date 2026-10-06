@@ -198,7 +198,6 @@ class LazyEdgeDict(dict):
         self,
         fids: list[str],
         *,
-        src: np.ndarray,
         dst: np.ndarray,
         relation: np.ndarray,
         cent_dir: np.ndarray,
@@ -210,7 +209,6 @@ class LazyEdgeDict(dict):
         super().__init__()
         self._fids = fids
         self._fid_to_idx = {fid: i for i, fid in enumerate(fids)}
-        self._src = src
         self._dst = dst
         self._relation = relation
         self._cent_dir = cent_dir
@@ -379,7 +377,6 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
 
     edges = LazyEdgeDict(
         fids,
-        src=src,
         dst=dst,
         relation=relation,
         cent_dir=cent_dir,
