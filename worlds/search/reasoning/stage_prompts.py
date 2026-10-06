@@ -654,10 +654,9 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
     prebake graph cannot settle at preflight (runtime-only-evidence
     attributes, per-frame perception) become leaf questions the
     Examiner answers at the stops; do not rank on them. When two
-    candidates remain truly
-    indistinguishable under the predicates you CAN check, still emit a
-    strict order and set ``co_equal_with_prev: true`` on the later
-    entry.
+    candidates remain truly indistinguishable under the predicates you
+    CAN check, still emit a strict order and set
+    ``co_equal_with_prev: true`` on the later entry.
   - ``resolved_bindings[i].candidates[j].feature_id`` MUST be one of
     the ids you grounded this stage (the grounded list below). Do
     not invent ids.
@@ -1285,9 +1284,9 @@ SUBMIT_TOUR_PLAN_SCHEMA: dict = {
                 "``target_pose`` for an area without a graph "
                 "feature) and the ids of the leaf questions to "
                 "grade about it. The planner places a nadir view "
-                "over each leaf's object and covers them with the "
-                "fewest stops, so one stop can serve several "
-                "observations."
+                "over each observation's target and covers them "
+                "with the fewest stops, so one stop can serve "
+                "several observations."
             ),
             "items": _OBSERVATION_SCHEMA,
         },
@@ -1523,9 +1522,9 @@ Core decomposition rules:
     pick. The cost of carrying an extra candidate is one extra
     tour stop (tens of seconds); the cost of narrowing wrong is the
     episode. When you DO narrow to one candidate, its ``reason``
-    must name the siblings you discarded and why (e.g. "buildings on the other
-    three corners excluded because their footprints do not match
-    the operator's wedge-shape description").
+    must name the siblings you discarded and why (e.g. "buildings
+    on the other three corners excluded because their footprints do
+    not match the operator's wedge-shape description").
   - Per-candidate symmetry. When one anchor name binds to N
     candidates, author the SAME leaves against EACH candidate. The
     examiner grades them independently, and at each stop you
@@ -1633,15 +1632,15 @@ names the relationship between the children:
 Every stop sees its objects from directly above: one nadir, north-up
 frame at the flight altitude (the sensor rig in the system message says
 what that view shows and what it cannot). The planner places that view
-over each leaf's ``referent_fid`` and covers all your leaves with the
-fewest stops; you do not pick poses. Ask what a top-down view can
-answer.
+over the object each observation names (its ``target_fid``, else each
+leaf's ``referent_fid``) and covers all your leaves with the fewest
+stops; you do not pick poses. Ask what a top-down view can answer.
 
 OBSERVATIONS (after QUESTIONS, list one bullet per observation in
 your preferred visit order):
 
 An observation groups leaf questions under a target; the planner
-places a view over each leaf's referent.
+places a view over that target.
 
 For each observation write a bullet of this exact shape (every
 label present, even when its value is ``null`` or empty):
