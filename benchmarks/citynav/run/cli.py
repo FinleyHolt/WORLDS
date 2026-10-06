@@ -16,7 +16,10 @@ Outputs under ``--out-dir``, the run root:
 
 ``benchmarks.citynav.analysis.run_report`` reads that tree; nothing hand-parses
 it. An episode already carrying a non-infra row is skipped, so re-running the
-same command continues coverage rather than restarting.
+same command continues coverage rather than restarting. An episode whose
+attempts landed infra ``--max-infra-attempts`` times (default 3) is skipped
+too, and reported as persistent infra with its errors rather than re-flown
+forever.
 
 ``--workers K`` fans episodes across K worker processes (each builds its own
 compiler; an episode is orchestration plus HTTP calls with no in-process model,
@@ -32,6 +35,7 @@ import argparse
 import multiprocessing as mp
 import os
 import time
+from collections import Counter
 from pathlib import Path
 
 from benchmarks import stamp_repo_provenance
@@ -47,6 +51,9 @@ from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.endpoint_spec import discover_and_install, install_spec
 
 _DEFAULT_CONFIG = REPO_ROOT / "configs" / "citynav.yaml"
+#: How many infra attempts an episode gets before a resume leaves it out
+#: (``--max-infra-attempts``).
+_DEFAULT_MAX_INFRA_ATTEMPTS = 3
 
 
 def _sensor_description(cfg) -> str:
@@ -75,6 +82,39 @@ def _selected(split: str, seed: int, offset: int, limit: int) -> list[tuple[int,
     )
 
 
+def _ledger_rows(out_dir: Path) -> list[dict]:
+    """The root's ledger rows, read as the readers read them (a cut line is
+    skipped, and its episode flies again)."""
+    ledger = out_dir / _episodes.EPISODES_JSONL
+    if not ledger.exists():
+        return []
+    rows, _undecodable = _rows.read_ledger(ledger)
+    return rows
+
+
+def _persistent_infra(out_dir: Path, episode_ids, cap: int) -> dict[str, Counter]:
+    """Of ``episode_ids``, the ones not done whose infra attempts reached
+    ``cap``, each with its errors counted: the episodes a resume leaves out
+    rather than fly forever."""
+    rows = _ledger_rows(out_dir)
+    done = {eid for eid in map(_rows.done_qualify, rows) if eid is not None}
+    history = _rows.infra_history(rows)
+    return {
+        eid: history[eid]
+        for eid in episode_ids
+        if eid not in done and sum(history.get(eid, Counter()).values()) >= cap
+    }
+
+
+def _persistent_infra_line(persistent: dict[str, Counter], cap: int) -> str:
+    errors: Counter = Counter()
+    for hist in persistent.values():
+        errors.update(hist)
+    return (f"{len(persistent)} episode(s) left as persistent infra after {cap} or more infra "
+            f"attempts each ({_rows.histogram_text(dict(errors.most_common()))}); "
+            f"--max-infra-attempts above {cap} flies them again")
+
+
 def _done_ids(out_dir: Path) -> set[str]:
     """Episodes this run root already answered, so a resume into the same root
     continues coverage.
@@ -85,18 +125,16 @@ def _done_ids(out_dir: Path) -> set[str]:
     binding), so a resume re-queues exactly the episodes the readers drop.
     Excluded rows stay as an audit trail.
     """
-    ledger = out_dir / _episodes.EPISODES_JSONL
-    if not ledger.exists():
-        return set()
     # The readers' own read of the ledger: a cut line is skipped (its episode
     # flies again) exactly as they skip it.
-    rows, _undecodable = _rows.read_ledger(ledger)
-    return {eid for eid in map(_rows.done_qualify, rows) if eid is not None}
+    return {eid for eid in map(_rows.done_qualify, _ledger_rows(out_dir)) if eid is not None}
 
 
-def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
-             row: dict, idx: int, total: int) -> dict | None:
-    """Fly one episode into its own attempt directory and land its row.
+def _attempt(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
+             row: dict, idx: int, total: int) -> tuple[dict | None, str | None]:
+    """Fly one episode into its own attempt directory and land its row:
+    ``(landed row, None)``, or ``(None, infra error)`` for an attempt that
+    never got a fair run.
 
     The flight and the landing are ``episode_runner``'s; what is
     here is this loop's own accounting for an attempt that produced nothing.
@@ -112,7 +150,14 @@ def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
         # under the episode) or an episode whose map carries no ground truth.
         # Excluded from SR and re-queued; never a scored zero.
         record.infra_row(episode_id, workdir=workdir, out_root=out_dir, error=str(infra))
-    return rec
+        return None, str(infra)
+    return rec, None
+
+
+def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
+             row: dict, idx: int, total: int) -> dict | None:
+    """:func:`_attempt`'s landed row, or ``None`` when the attempt landed infra."""
+    return _attempt(compiler, objects_by_map, cfg, out_dir, orig_idx, row, idx, total)[0]
 
 
 # --- worker-process state (one compiler per process; built post-fork) ---
@@ -130,9 +175,9 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
     _W["out_dir"] = Path(out_dir_str)
 
 
-def _wtask(item: tuple) -> dict | None:
+def _wtask(item: tuple) -> tuple[dict | None, str | None]:
     orig_idx, row, total = item
-    return _run_one(
+    return _attempt(
         _W["compiler"], _W["objects"], _W["cfg"], _W["out_dir"],
         orig_idx, row, 0, total,
     )
@@ -256,6 +301,9 @@ def _parser() -> argparse.ArgumentParser:
                    help="Parallel worker processes (default 1 = serial).")
     p.add_argument("--out-dir", default="output/citynav",
                    help="Run root: episodes.jsonl plus one directory per attempt.")
+    p.add_argument("--max-infra-attempts", type=int, default=_DEFAULT_MAX_INFRA_ATTEMPTS,
+                   help="Infra attempts an episode gets before a resume leaves it out and "
+                        f"reports it as persistent infra (default {_DEFAULT_MAX_INFRA_ATTEMPTS}).")
     p.add_argument("--check", action="store_true",
                    help="Probe config/data/SAM/LLM and exit; run this first.")
     return p
@@ -276,14 +324,20 @@ def main(argv: list[str] | None = None) -> int:
         args.split, args.sample_seed, args.sample_offset, args.limit
     )
     done = _done_ids(out_dir)
+    cap = max(1, int(args.max_infra_attempts))
+    selected_ids = [parse_episode(row, row_index=i).episode_id for i, row in selected]
+    persistent = _persistent_infra(out_dir, selected_ids, cap)
     indexed = [
-        (i, row) for i, row in selected
-        if parse_episode(row, row_index=i).episode_id not in done
+        (i, row) for (i, row), eid in zip(selected, selected_ids)
+        if eid not in done and eid not in persistent
     ]
     total = len(indexed)
     print(f"[{args.split}] selected={len(selected)} done={len(done)} pending={total} "
+          f"persistent_infra={len(persistent)} "
           f"seed={args.sample_seed} offset={args.sample_offset} limit={args.limit}",
           flush=True)
+    if persistent:
+        print("  " + _persistent_infra_line(persistent, cap), flush=True)
 
     # Every block a pending episode flies over must load, or the run would
     # spend its episodes landing infra rows for a partial bake.
@@ -318,8 +372,9 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     t0 = time.monotonic()
-    landed, excluded = _fly_pending(args, out_dir, indexed, spec)
-    return _summary(args, out_dir, landed, excluded, total, time.monotonic() - t0)
+    landed, infra_errors = _fly_pending(args, out_dir, indexed, spec)
+    return _summary(args, out_dir, landed, infra_errors, total, time.monotonic() - t0,
+                    persistent=_persistent_infra(out_dir, selected_ids, cap), cap=cap)
 
 
 def _block_problems(config_path: str, indexed: list[tuple[int, dict]]) -> list[str]:
@@ -339,12 +394,13 @@ def _n_crashed(landed: list[dict]) -> int:
     return sum(1 for r in landed if r.get("status") == _episodes.STATUS_CRASHED)
 
 
-def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> tuple[list[dict], int]:
+def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> tuple[list[dict], list[str]]:
     """Fly every pending episode, serially or over ``--workers`` processes.
-    Returns the landed rows and the count of attempts that landed none
+    Returns the landed rows and the error of each attempt that landed none
     (infra, re-queued)."""
     total = len(indexed)
     landed: list[dict] = []
+    infra_errors: list[str] = []
     excluded = 0
     t0 = time.monotonic()
     if args.workers <= 1:
@@ -352,14 +408,14 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
         objects_by_map = load_objects(objects_json())
         compiler = build_compiler(cfg)
         for i, (orig_idx, row) in enumerate(indexed):
-            rec = _run_one(
+            rec, infra = _attempt(
                 compiler, objects_by_map, cfg, out_dir, orig_idx, row, i, total
             )
             if rec is not None:
                 landed.append(rec)
             else:
-                excluded += 1
-        return landed, excluded
+                infra_errors.append(str(infra))
+        return landed, infra_errors
     # spawn, not fork: a CUDA context cannot survive fork(), and a worker
     # that inherits one dies on "cudaErrorInitializationError" at its first
     # device call. Every worker builds its own compiler in _winit anyway,
@@ -370,12 +426,13 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
     n_done = 0
     with ctx.Pool(processes=args.workers, initializer=_winit,
                   initargs=(args.config, str(out_dir), spec)) as pool:
-        for rec in pool.imap_unordered(_wtask, tasks, chunksize=1):
+        for rec, infra in pool.imap_unordered(_wtask, tasks, chunksize=1):
             n_done += 1
             if rec is not None:
                 landed.append(rec)
             else:
                 excluded += 1
+                infra_errors.append(str(infra))
             if n_done % 10 == 0 or n_done == total:
                 el = time.monotonic() - t0
                 sr = 100.0 * sum(
@@ -385,21 +442,35 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
                       f"(crashed={_n_crashed(landed)}) excluded={excluded}  "
                       f"running SR={sr:.1f}%  ({el:.0f}s)",
                       flush=True)
-    return landed, excluded
+    return landed, infra_errors
 
 
-def _summary(args, out_dir: Path, landed: list[dict], excluded: int, total: int, wall_s: float) -> int:
-    """The run's closing lines, and its exit code: 1 when every pending
-    episode crashed."""
+def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], total: int,
+             wall_s: float, *, persistent: dict[str, Counter] | None = None,
+             cap: int = _DEFAULT_MAX_INFRA_ATTEMPTS) -> int:
+    """The run's closing lines, and its exit code: 1 when no pending
+    episode flew to a scored end (every attempt infra, or every landed row
+    crashed)."""
     crashed = _n_crashed(landed)
+    excluded = len(infra_errors)
+    infra_hist = _rows.histogram_text(dict(Counter(infra_errors).most_common()))
     print(f"\nWORLDS CityNav [{args.split}]  n={len(landed)}"
           f"{f' ({crashed} crashed, scored as failures)' if crashed else ''}"
-          f"{f' (+{excluded} infra-excluded)' if excluded else ''}  ({wall_s:.0f}s)")
+          f"{f' (+{excluded} infra-excluded: {infra_hist})' if excluded else ''}  ({wall_s:.0f}s)")
     print(f"  ledger: {out_dir / _episodes.EPISODES_JSONL}")
     # The ledger is the number. Quoting an SR from this loop's own in-memory
     # tally would be a second definition of a question the canonical reader
     # already answers, and the two would drift.
     print(f"  read it: python -m benchmarks.citynav.analysis.run_report {out_dir}")
+    if persistent:
+        print("  " + _persistent_infra_line(persistent, cap))
+    if total and not landed:
+        # Nothing landed at all: every attempt was the infrastructure's.
+        print(f"\nERROR: every attempt of the {total} pending landed infra ({infra_hist}):\n"
+              "       none got a fair run. The endpoints or the host failed under the\n"
+              "       run, not the method; `worlds-bench --check` probes both endpoints.\n"
+              "       Resume into the same --out-dir once they answer.")
+        return 1
     if total and len(landed) == crashed:
         # Every episode failed. Without this the run prints n=0 and exits 0,
         # which reads as success. The usual cause is data the harness can open

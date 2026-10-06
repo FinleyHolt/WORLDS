@@ -147,3 +147,20 @@ def test_the_done_set_reads_the_ledger_as_the_readers_do(tmp_path):
         fh.write('{"episode_id": "e3", "status": "ok", "metrics": {"SR"')
     assert cli._done_ids(tmp_path) == {"e0", "e1"}
     assert cli._done_ids(tmp_path / "absent") == set()
+
+
+def test_an_episode_only_ever_infra_names_its_errors(tmp_path, capsys):
+    """An episode whose every attempt was the infrastructure's leaves the
+    denominator, and the read says which faults kept it out: the run's
+    persistent infra, by error."""
+    episode(tmp_path, "e0", sr=1)
+    with (tmp_path / "episodes.jsonl").open("a") as fh:
+        for error in ("CompileInfraError", "SamServerOutage", "CompileInfraError"):
+            fh.write(json.dumps({"episode_id": "e1", "status": "infra", "error": error}) + "\n")
+    write_manifest(tmp_path, manifest(selection={"episode_ids": ["e0", "e1"], "episodes_n": 2}))
+    histogram = "1 only ever infrastructure casualties (CompileInfraError=2, SamServerOutage=1)"
+    with pytest.raises(SystemExit, match=histogram.replace("(", r"\(").replace(")", r"\)")):
+        run_report.main([str(tmp_path)])
+    assert run_report.main([str(tmp_path), "--allow-partial"]) == 0
+    out = capsys.readouterr().out
+    assert "infra: 3 attempts over 1 episodes (CompileInfraError=2, SamServerOutage=1)" in out

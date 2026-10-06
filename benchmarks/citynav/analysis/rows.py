@@ -78,6 +78,7 @@ import argparse
 import json
 import re
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterable
@@ -236,6 +237,16 @@ class ReadStats:
     # Non-blank ledger lines that are not a JSON object: a live run's partial
     # last write, or a truncated copy. Each may be an attempt the read lost.
     undecodable: int
+    # ``(episode, error)`` for every ``infra`` row, in ledger order: what
+    # kept each attempt from a fair run.
+    infra_errors: tuple[tuple[str, str], ...] = ()
+
+    def infra_histogram(self, episodes: Iterable[str] | None = None) -> dict[str, int]:
+        """The infra attempts' errors, counted, most common first; over
+        ``episodes`` only when given."""
+        keep = None if episodes is None else set(episodes)
+        hist = Counter(err for eid, err in self.infra_errors if keep is None or eid in keep)
+        return dict(hist.most_common())
 
 
 def read_ledger(path: Path) -> tuple[list[dict], int]:
@@ -263,6 +274,28 @@ def read_ledger(path: Path) -> tuple[list[dict], int]:
     return rows, undecodable
 
 
+def infra_error(row: dict) -> str:
+    """What an ``infra`` row says kept its attempt from a fair run."""
+    return str(row.get("error") or "unrecorded")
+
+
+def infra_history(rows: Iterable[dict]) -> dict[str, Counter]:
+    """episode -> its ``infra`` attempts' errors, counted: how often, and
+    why, an episode never got a fair run. The batch driver caps the
+    attempts it gives one (``--max-infra-attempts``) from this."""
+    history: dict[str, Counter] = {}
+    for row in rows:
+        eid = row.get("episode_id")
+        if isinstance(eid, str) and is_infra_abort(row):
+            history.setdefault(eid, Counter())[infra_error(row)] += 1
+    return history
+
+
+def histogram_text(hist: dict[str, int]) -> str:
+    """``A=2, B=1``: a histogram as every reader prints one."""
+    return ", ".join(f"{k}={v}" for k, v in hist.items())
+
+
 def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
     """Parse a run's ledger into Attempts, plus the audit counters.
 
@@ -277,6 +310,7 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
     attempts: list[Attempt] = []
     rows = no_metrics = crashed = infra = 0
     infra_episodes: set[str] = set()
+    infra_errors: list[tuple[str, str]] = []
     parsed, undecodable = read_ledger(ledger)
     for row in parsed:
         rows += 1
@@ -290,6 +324,7 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
             infra += 1
             if eid:
                 infra_episodes.add(eid)
+                infra_errors.append((eid, infra_error(row)))
             continue
         if not eid or is_provisional(row):
             # The pre-flight floor is no attempt's result: the done-set
@@ -313,6 +348,7 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
         infra=infra,
         infra_episodes=frozenset(infra_episodes),
         undecodable=undecodable,
+        infra_errors=tuple(infra_errors),
     )
 
 
@@ -450,13 +486,18 @@ def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt
         infra_only = stats.infra_episodes - set(picked)
         unscored = len(picked) - len(scored)
         never = selected - len(picked) - len(infra_only)
+    if infra_only:
+        infra_text = (f"{len(infra_only)} only ever infrastructure casualties "
+                      f"({histogram_text(stats.infra_histogram(infra_only))})")
+    else:
+        infra_text = f"{len(infra_only)} only ever infrastructure casualties"
     extra = ""
     if unselected:
         named = ", ".join(sorted(unselected)[:3]) + (", ..." if len(unselected) > 3 else "")
         extra = f", and {len(unselected)} scored episodes it does not select ({named})"
     return (
         f"{root}: scores {len(scored)} of the {selected} episodes {basis}: "
-        f"{len(infra_only)} only ever infrastructure casualties, {unscored} landed without "
+        f"{infra_text}, {unscored} landed without "
         f"an SR, {max(never, 0)} never landed a readable row, {stats.undecodable} undecodable "
         f"ledger lines{extra}. A number over another set than the run selected is not the run's"
     )

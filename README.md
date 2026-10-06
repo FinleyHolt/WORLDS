@@ -311,8 +311,11 @@ selected episode that already has a scored row in `episodes.jsonl` is
 skipped, whether `ok` or `crashed` (an exception the method raised is a
 scored zero and is not retried). An episode with no row, because the run
 stopped mid-flight, flies again, as does one whose only rows are `infra` (the
-attempt never got a fair run: an endpoint fault, a CUDA out-of-memory); each
-attempt gets its own directory and earlier ones stay on disk. Before any episode flies, the run compares itself with the root's
+attempt never got a fair run: an endpoint fault, a CUDA out-of-memory), up to
+`--max-infra-attempts` (3) of them; past that the episode is left out and
+reported as persistent infra with its errors, by the run and by
+`run_report`, until the cap is raised. Each attempt gets its own directory
+and earlier ones stay on disk. Before any episode flies, the run compares itself with the root's
 `run_manifest.json` and refuses, naming each key, if the resolved config,
 the split or selection, the served model, the bake, the split's or answer
 key's hash, the ortho rasters, the served prompts, the arm's environment

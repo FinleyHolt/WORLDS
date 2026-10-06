@@ -460,6 +460,8 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "no_metrics": stats.no_metrics,
         "crashed_attempts": stats.crashed,
         "infra_attempts": stats.infra,
+        "infra_episodes": len(stats.infra_episodes),
+        "infra_errors": stats.infra_histogram(),
         "criterion": run_criterion(list(scored.values())),
         "ring_m": read.ring_m,
         "SR": sum(1 for m in scored.values() if m.get("SR")),
@@ -496,6 +498,9 @@ def render(r: dict) -> None:
         f"no_metrics={r['no_metrics']}  crashed_attempts={r['crashed_attempts']}  "
         f"infra_attempts={r['infra_attempts']}"
     )
+    if r["infra_attempts"]:
+        print(f"infra: {r['infra_attempts']} attempts over {r['infra_episodes']} episodes "
+              f"({_rows.histogram_text(r['infra_errors'])})")
     if r["restricted"]:
         print(f"restricted: {n} scored of the {selected} episodes restricted to")
     if r["shortfall"]:

@@ -9,7 +9,10 @@ through the runner's own ``record``.
 
 Exit codes: 1 when no episode flew to a scored end (every attempt infra, or
 every landed row crashed), and when a selected block is incomplete (before
-discovery); 0 otherwise, a resume with nothing left to fly included.
+discovery); 0 otherwise, a resume with nothing left to fly included. An
+episode whose attempts landed infra ``--max-infra-attempts`` times (3) is
+left out of every later pass and reported as persistent infra with its
+errors, never re-flown forever; raising the cap flies it again.
 """
 
 from __future__ import annotations
@@ -88,8 +91,11 @@ def _statuses(out) -> list[str]:
     return [r["status"] for r in rows]
 
 
-def test_a_run_where_nothing_flies_exits_1_and_a_resume_reflies_its_infra_rows(bench):
+def test_a_run_where_nothing_flies_exits_1_and_a_resume_reflies_its_infra_rows(bench, capsys):
     assert bench.main(outcome=lambda eid: "ConnectError") == 1
+    out = capsys.readouterr().out
+    assert "every attempt of the 3 pending landed infra (ConnectError=3)" in out
+    assert "crashed row" not in out and "tile archive" not in out
     assert bench.flown == bench.selected and len(bench.flown) == LIMIT
     assert _statuses(bench.out) == ["infra"] * LIMIT
     manifest = json.loads((bench.out / "run_manifest.json").read_text())
@@ -132,3 +138,21 @@ def test_an_incomplete_block_is_refused_before_discovery(bench, capsys):
     assert "birmingham_block_0: meta/scene/features" in out
     assert bench.discovered == [] and bench.flown == []
     assert not (bench.out / "run_manifest.json").exists()
+
+
+def test_an_episode_infra_at_every_attempt_is_left_out_and_reported(bench, capsys):
+    lost = bench.selected[0]
+    outage = lambda eid: "SamServerOutage" if eid == lost else "ok"  # noqa: E731
+    assert bench.main(outcome=outage) == 0
+    assert bench.main(outcome=outage) == 1  # only the lost one pending, infra again
+    assert bench.main(outcome=outage) == 1
+    bench.flown.clear()
+    capsys.readouterr()
+    assert bench.main(outcome=outage) == 0
+    out = capsys.readouterr().out
+    assert bench.flown == [] and "pending=0" in out and "persistent_infra=1" in out
+    assert ("1 episode(s) left as persistent infra after 3 or more infra attempts each "
+            "(SamServerOutage=3); --max-infra-attempts above 3 flies them again") in out
+    assert lost not in cli._done_ids(bench.out)
+    bench.flown.clear()
+    assert bench.main("--max-infra-attempts", "4") == 0 and bench.flown == [lost]

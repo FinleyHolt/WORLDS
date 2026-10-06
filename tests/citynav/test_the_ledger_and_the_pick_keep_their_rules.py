@@ -135,9 +135,9 @@ def test_a_count_only_manifest_names_infra_and_never_landed_episodes_apart(tmp_p
         {"episode_id": "e1", "status": "infra", "error": "ConnectError"},
     ])
     (tmp_path / "run_manifest.json").write_text(json.dumps({"selection": {"episodes_n": 4}}))
-    with pytest.raises(SystemExit, match="scores 1 of the 4 episodes its manifest selects: 1 only ever "
-                                         "infrastructure casualties, 0 landed without an SR, 2 never "
-                                         "landed a readable row"):
+    with pytest.raises(SystemExit, match=r"scores 1 of the 4 episodes its manifest selects: 1 only ever "
+                                         r"infrastructure casualties \(ConnectError=1\), 0 landed without "
+                                         r"an SR, 2 never landed a readable row"):
         rows.load_scored(tmp_path)
 
 
