@@ -45,7 +45,8 @@ def _arms(root: Path, out: Path) -> None:
         shutil.copytree(root, arm)
         manifest = json.loads((arm / "run_manifest.json").read_text())
         # As a run that discovered its serve stamps it.
-        manifest["endpoints"].update(model_id="inkling-small", tokenizer="inkling-small-nvfp4")
+        manifest["endpoints"].update(model_id="inkling-small", tokenizer="inkling-small-nvfp4",
+                                     tokenizer_sha256="7" * 64)
         for key, value in changes.items():
             if isinstance(value, dict):
                 manifest.setdefault(key, {}).update(value)

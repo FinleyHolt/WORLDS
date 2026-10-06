@@ -129,3 +129,17 @@ def test_a_pairing_that_misses_an_inner_episode_refuses(tmp_path, capsys):
         ab_report.main([str(tmp_path / "full"), str(tmp_path / "arm")])
     assert ab_report.main([str(tmp_path / "full"), str(tmp_path / "arm"), "--allow-partial"]) == 0
     assert "n=9" in capsys.readouterr().out
+
+
+def test_one_tokenizer_at_two_paths_pairs_and_two_tokenizers_do_not(tmp_path, capsys):
+    """The manifest names the tokenizer by the sha256 of the tokenizer.json
+    it loaded; where a host keeps it is no part of what a run measures."""
+    _arm(tmp_path / "a", manifest(endpoints={"tokenizer": "/scratch/a/tok", "tokenizer_sha256": "1" * 64}),
+         CONTROL)
+    _arm(tmp_path / "b", manifest(endpoints={"tokenizer": "/home/b/tok", "tokenizer_sha256": "1" * 64}), ARM)
+    assert ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")]) == 0
+    assert "model: identical" in capsys.readouterr().out
+    _arm(tmp_path / "c", manifest(endpoints={"tokenizer": "/scratch/a/tok", "tokenizer_sha256": "2" * 64}),
+         ARM)
+    with pytest.raises(SystemExit, match="model"):
+        ab_report.main([str(tmp_path / "a"), str(tmp_path / "c")])

@@ -21,7 +21,8 @@ What two arms must share, read off each root's ``run_manifest.json``:
              and seed (the full run against a 1,000-episode arm), in which case
              the pairing covers the inner window's episodes.
   bake       the tile bake's name and content hash.
-  model      the served model id and its tokenizer build.
+  model      the served model id and the sha256 of the tokenizer.json it
+             loaded.
   inputs     the sha256 of the episode split.
 
 A mismatch in any of the four refuses, because the two numbers would answer
@@ -166,7 +167,7 @@ REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
     ),
     "model": (
         ("endpoints", "model_id"),
-        ("endpoints", "tokenizer"),
+        ("endpoints", "tokenizer_sha256"),
     ),
     "inputs": (
         ("inputs", "split_sha256"),
@@ -288,7 +289,7 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
         out.listed += [
             f"{label} {k}: {fa.get(k)!r} -> {fb.get(k)!r}"
             for k in sorted(set(fa) | set(fb))
-            if fa.get(k) != fb.get(k) and k != "SEARCH_CITYNAV_TILES"
+            if fa.get(k) != fb.get(k)
         ]
     pa, pb = _get(manifest_a, ("prompts", "prompt_sha256")), _get(manifest_b, ("prompts", "prompt_sha256"))
     if pa != pb:
