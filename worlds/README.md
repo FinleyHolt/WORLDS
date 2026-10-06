@@ -19,10 +19,13 @@ every call samples under that envelope, whatever alias the endpoint serves.
 **Working in the tree.** Run from the repo root. Three packages ship:
 `worlds` (the method), `benchmarks` (the CityNav and flight harnesses and
 their readers) and `baselines` (the adapted comparison policies). The gate is
-`ruff check .` and `pytest`. With a bake at `tiles/citynav_2m_osmv3_v1`, five
-more tests run per baked block and one over the whole bake, checking it
-against the prior; the fetched rasters and split enable three more. A number
-lives in a table beside the reader that derives it.
+`ruff check .` and `pytest`, over the one `tests/` tree. Every `pytest` bakes
+two shipped blocks on the CPU and flies one episode end to end on them
+against loopback stand-ins for the two endpoints
+(`tests/bench/test_one_episode_flies_end_to_end.py`); with the full bake at
+`tiles/citynav_2m_osmv3_v1`, the bake checks also run over every baked block
+and one more checks it holds them all, and the fetched split enables one
+more. A number lives in a table beside the reader that derives it.
 
 **What the numbers stand on.** Changing any of these changes what a number
 means.

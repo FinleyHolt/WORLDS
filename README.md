@@ -355,8 +355,10 @@ would give ±4.4.
 
 `ruff check .` and `pytest` are the gate. `pytest` checks the shipped prior
 without a bake: every feature OSM-sourced, no CityRefer field, counts matching
-the tile metadata. With a bake present, further tests check it against the
-prior. The conventions the tree keeps and the choices every number stands on
+the tile metadata; it bakes two of its blocks on the CPU, checks that bake
+against the prior, and flies one episode end to end on it with only the two
+endpoints faked. With the full bake present, the bake checks run over every
+block. The conventions the tree keeps and the choices every number stands on
 are in [`worlds/README.md`](worlds/README.md#conventions-and-load-bearing-choices).
 
 This repository is the paper's code, provided as is and not maintained.
