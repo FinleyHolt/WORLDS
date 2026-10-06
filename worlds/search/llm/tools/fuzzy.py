@@ -113,15 +113,12 @@ def _fuzzy_search_features(
     if not query or not query.strip():
         return []
 
-    cache = _get_fuzzy_tile_cache(ctx.tile_name, ctx.features)
+    cache = _fuzzy_tile_cache(ctx.tile_name, ctx.features)
 
     q_lower = query.lower()
     syn_values = _OSM_SYNONYMS.get(q_lower)
     q_data = _fuzzy_prepare_query(query)
     q_norm = q_data[0]
-
-    if cache is None:
-        return _fuzzy_search_features_uncached(ctx, category, q_data, syn_values)
 
     q_tris = set(_trigrams(q_norm))
     if syn_values:
@@ -245,52 +242,6 @@ def _score_detected_into(
         candidates.append(entry)
 
 
-def _fuzzy_search_features_uncached(
-    ctx: "ToolContext",
-    category: str | None,
-    q_data: tuple,
-    syn_values: tuple | None,
-) -> list[dict[str, Any]]:
-    """Fallback path when no ``tile_name`` is available to key the cache."""
-    if category:
-        categories: tuple[str, ...] = (category,)
-    else:
-        categories = tuple(
-            k
-            for k, v in ctx.features.items()
-            if k not in NON_FEATURE_KEYS and isinstance(v, list)
-        )
-    candidates: list[dict[str, Any]] = []
-    for cat in categories:
-        for i, feat in enumerate(ctx.features.get(cat, [])):
-            if not isinstance(feat, dict):
-                continue
-            name = feat.get("name") or ""
-            name_score = _fuzzy_score_text(q_data, name) if name else 0.0
-            searchable = _extract_searchable_text(feat)
-            text_score = _fuzzy_score_text(q_data, searchable)
-            syn_score = (
-                0.6
-                if syn_values and any(sv in searchable for sv in syn_values)
-                else 0.0
-            )
-            best = max(name_score, text_score, syn_score)
-            if best < _FUZZY_THRESHOLD:
-                continue
-            entry: dict[str, Any] = {"id": f"{cat}_{i}", "category": cat, "score": best}
-            for k in _SEARCH_FEATURES_PASTE_WHITELIST:
-                if k in feat and k not in entry:
-                    entry[k] = feat[k]
-            if "cells" in feat:
-                entry["cell_count"] = len(feat["cells"])
-            candidates.append(entry)
-    return heapq.nlargest(
-        _FUZZY_MAX,
-        candidates,
-        key=lambda c: (c["score"], 1 if c.get("name") else 0, c.get("cell_count", 0)),
-    )
-
-
 @dataclass
 class _FuzzyTileCache:
     """Per-tile cache of normalised feature data + trigram inverted index.
@@ -320,11 +271,8 @@ class _FuzzyTileCache:
 _FUZZY_TILE_CACHE: dict[str, _FuzzyTileCache] = {}
 
 
-def _get_fuzzy_tile_cache(
-    tile_name: str | None, features: dict
-) -> _FuzzyTileCache | None:
-    if not tile_name or not features:
-        return None
+def _fuzzy_tile_cache(tile_name: str, features: dict) -> _FuzzyTileCache:
+    """The tile's cache, built on its first fuzzy fallback."""
     cached = _FUZZY_TILE_CACHE.get(tile_name)
     if cached is not None:
         return cached
@@ -490,7 +438,7 @@ def _fuzzy_score(
 
 def _fuzzy_score_text(q_data: tuple, candidate: str) -> float:
     """``_fuzzy_score`` for a candidate string not in the tile cache: a
-    runtime detection's, or a feature's when no ``tile_name`` keys a cache."""
+    runtime detection's."""
     c = _fuzzy_normalize(candidate)
     ct = set(c.split())
     ct |= {_singularize(t) for t in ct}

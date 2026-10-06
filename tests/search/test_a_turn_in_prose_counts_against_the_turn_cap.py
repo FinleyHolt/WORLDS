@@ -29,7 +29,8 @@ def _reply(content: str) -> _RawResponse:
 
 
 def _ctx() -> ToolContext:
-    return ToolContext(grid_shape=(10, 10), cell_size_m=2.0, graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
+    return ToolContext(grid_shape=(10, 10), cell_size_m=2.0, tile_name="t::prose-turn-cap",
+                       graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
 
 
 def _prose_only(monkeypatch, cap: int, verdict: dict | None = None) -> list[dict]:

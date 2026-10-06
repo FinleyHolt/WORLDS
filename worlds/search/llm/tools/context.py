@@ -38,7 +38,7 @@ class ToolContext:
     # (name/tags/cells/cell_count/centroid/bbox/geo/orientation). Open-vocab:
     # any category key is allowed. The text index, the IDF weights and the
     # fuzzy fallback read it.
-    tile_name: str | None = None  # stable key for cross-call caching
+    tile_name: str = ""  # the tile's stable name; keys the per-tile caches
     _feature_index: dict = field(default_factory=dict, repr=False)
     graph: ObjectGraph | None = field(default=None, repr=False)
     # The one world-state graph: prebake seed plus every in-flight detection.
@@ -74,6 +74,8 @@ class ToolContext:
     def __post_init__(self) -> None:
         if self.graph is None:
             raise ValueError("ToolContext needs the world-state graph")
+        if not self.tile_name:
+            raise ValueError("ToolContext needs the tile's name, which keys its per-tile caches")
         self._feature_index = _build_feature_index(self.features)
         # Detected nodes already live in the one graph; fold them into the
         # feature index so Find's text filter and ranking reach them

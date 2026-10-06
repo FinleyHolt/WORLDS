@@ -42,7 +42,7 @@ def block_13(on_tiny_bake) -> ToolContext:
     assets = rc.load_block_assets("birmingham_block_13", 2.0)
     return ToolContext(
         grid_shape=assets.grid_shape, features=assets.base_features,
-        graph=load_graph(tile_stem("birmingham_block_13")),
+        graph=load_graph(tile_stem("birmingham_block_13")), tile_name="citynav::birmingham_block_13",
         tile_origin_xy=(assets.bounds.x_min, assets.bounds.y_min), cell_size_m=assets.cell_size_m,
     )
 

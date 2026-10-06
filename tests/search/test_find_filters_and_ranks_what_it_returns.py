@@ -154,7 +154,7 @@ def test_the_provenance_filter_keeps_its_rows_before_the_cut():
     nodes += [map_object(f"buildings_{i}", (26 + i % 5, 26 + i // 5), half=0) for i in range(25)]
     nodes.append(map_object("detected_1", (40, 40), cls="car", half=1, provenance="detected"))
     graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=2.0)
-    ctx = ToolContext(grid_shape=GRID, features={}, graph=graph, tile_name="t", cell_size_m=2.0)
+    ctx = ToolContext(grid_shape=GRID, features={}, graph=graph, tile_name="t::provenance-cut", cell_size_m=2.0)
     rows = search_features(ctx, anchor_feature_id="leisure_0", radius_m=100.0, provenance_filter="runtime")
     assert [(r["id"], r["provenance_state"]) for r in rows] == [("detected_1", "runtime")]
     assert len(search_features(ctx, anchor_feature_id="leisure_0", radius_m=100.0)) == 20

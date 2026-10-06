@@ -22,6 +22,6 @@ def test_inspect_carries_the_extent_of_the_cached_mask():
     )
     graph = ObjectGraph(nodes={"buildings_0": node}, edges={}, cell_size_m=2.0)
     attach_mask_cache(graph, (50, 50))
-    ctx = ToolContext(grid_shape=(50, 50), features={}, graph=graph, cell_size_m=2.0)
+    ctx = ToolContext(grid_shape=(50, 50), features={}, graph=graph, cell_size_m=2.0, tile_name="t::mask-extent")
     answer = json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_0"}))
     assert answer["cells_extent_m"] == [22.0, 10.0]

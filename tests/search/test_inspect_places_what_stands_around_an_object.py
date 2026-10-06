@@ -54,7 +54,8 @@ WAREHOUSE, SHED, KIOSK, NEAR_OAK, FAR_OAK = (f"buildings_{i}" for i in range(5))
 def ctx(tmp_path_factory) -> ToolContext:
     stem = str(tmp_path_factory.mktemp("inspect") / "block")
     save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
-    return ToolContext(grid_shape=GRID, features=FEATURES, graph=load_graph(stem), cell_size_m=2.0)
+    return ToolContext(grid_shape=GRID, features=FEATURES, graph=load_graph(stem), cell_size_m=2.0,
+                       tile_name="t::inspect-around")
 
 
 def _inspect(ctx, **args) -> dict:

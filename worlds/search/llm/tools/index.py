@@ -246,8 +246,7 @@ def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
     token that appears in 300 of them gets idf ~ log(501/301)+1 ≈ 1.5. A
     token no prior feature carries weighs 1.0 at the lookup.
     """
-    key = ctx.tile_name or f"id:{id(ctx)}"
-    cached = _TILE_IDF_CACHE.get(key)
+    cached = _TILE_IDF_CACHE.get(ctx.tile_name)
     if cached is not None:
         return cached
     df: dict[str, int] = {}
@@ -262,7 +261,7 @@ def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
             for tok in set(_tokenize(_extract_searchable_text(feat))):
                 df[tok] = df.get(tok, 0) + 1
     idf = {tok: math.log((n_docs + 1) / (v + 1)) + 1.0 for tok, v in df.items()}
-    _TILE_IDF_CACHE[key] = idf
+    _TILE_IDF_CACHE[ctx.tile_name] = idf
     return idf
 
 

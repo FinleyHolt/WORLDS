@@ -143,7 +143,7 @@ def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
     cache = ctx.tool_result_cache
     counters = ctx.tool_cache_counters
     cache_key: tuple[str, str, str] | None = None
-    if cache is not None and name in _CACHEABLE_TOOLS and ctx.tile_name:
+    if cache is not None and name in _CACHEABLE_TOOLS:
         try:
             args_key = _json.dumps(
                 args or {}, sort_keys=True, separators=(",", ":"), default=str

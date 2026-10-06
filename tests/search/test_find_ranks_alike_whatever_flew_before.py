@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from worlds.search.llm.tools import ToolContext, search_features
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
@@ -71,3 +73,11 @@ def test_the_weights_decide_the_order_of_the_two_rows():
     two rows trade places: the order is the weights'."""
     common = _PRIOR + [{"name": f"Brick Wall {i}", "tags": {"barrier": "wall"}} for i in range(30)]
     assert _ranked(_ctx(_a_tile(), prior=common))[:2] == ["buildings_1", "buildings_0"]
+
+
+def test_a_tool_context_names_its_tile():
+    """The per-tile caches are keyed by the tile's name, so a context
+    without one is refused rather than keyed by its object id."""
+    with pytest.raises(ValueError, match="tile's name"):
+        ToolContext(grid_shape=(10, 10), features={}, cell_size_m=2.0,
+                    graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
