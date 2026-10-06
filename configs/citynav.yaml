@@ -140,5 +140,5 @@ runtime_examiner_max_concurrent: 3
 landing_altitude_m: 5.0
 compact:
   enable: true
-  stage2_3_budget: 38000
+  reasoner_budget: 38000
   examiner_budget: 38000

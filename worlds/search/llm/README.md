@@ -16,7 +16,7 @@ Open first:
   ladder compacts that transcript instead: fold repeated tool results, truncate
   older ones to their first rows, drop the oldest pairs whole. A call under
   budget passes through unchanged, which keeps the Reasoners' shared prompt
-  prefix byte-identical. The Reasoner compacts at `compact.stage2_3_budget`,
+  prefix byte-identical. The Reasoner compacts at `compact.reasoner_budget`,
   the Examiner at `compact.examiner_budget`.
 
 Consumed by `worlds/search/reasoning/`.

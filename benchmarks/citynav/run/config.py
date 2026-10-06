@@ -143,11 +143,12 @@ class RunConfig:
     ensemble: dict = field(default_factory=dict)
 
 
-# The two budgets a call site reads: the Reasoner's transcript
-# (``stage2_3_budget``) and the Examiner's (``examiner_budget``).
+# The two budgets a call site reads, each named for the role it budgets: the
+# Reasoner's transcript (``reasoner_budget``) and the Examiner's
+# (``examiner_budget``).
 _COMPACT_YAML_TO_ENV: dict[str, str] = {
     "enable": "SEARCH_COMPACT_ENABLE",
-    "stage2_3_budget": "SEARCH_COMPACT_STAGE2_3_BUDGET",
+    "reasoner_budget": "SEARCH_COMPACT_REASONER_BUDGET",
     "examiner_budget": "SEARCH_COMPACT_EXAMINER_BUDGET",
     "tokenizer_name": "SEARCH_COMPACT_TOKENIZER_NAME",
 }

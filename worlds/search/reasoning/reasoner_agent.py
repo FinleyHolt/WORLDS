@@ -283,7 +283,7 @@ class Reasoner:
             kwargs["cancel_event"] = self.cancel_event
         kwargs["messages"] = compact_transcript(
             self.messages,
-            target_input_tokens=budget_for("stage2_3"),
+            target_input_tokens=budget_for("reasoner"),
             model=self.model,
             vllm_url=self.vllm_url,
             api_key=self.api_key,
@@ -371,7 +371,7 @@ class Reasoner:
             kwargs["cancel_event"] = self.cancel_event
         kwargs["messages"] = compact_transcript(
             self.messages,
-            target_input_tokens=budget_for("stage2_3"),
+            target_input_tokens=budget_for("reasoner"),
             model=self.model,
             vllm_url=self.vllm_url,
             api_key=self.api_key,

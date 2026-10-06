@@ -285,7 +285,7 @@ obvious from the yaml key or does something non-local:
 | `ensemble.launch_l` | `SEARCH_LAUNCH_L` | L |
 | `ensemble.keep_m` | `SEARCH_KEEP_M` | M |
 | `agent_max_tool_turns_per_stop` | `SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP` | per-stop Reasoner tool-turn cap |
-| `compact.stage2_3_budget` | `SEARCH_COMPACT_STAGE2_3_BUDGET` | the input-token budget the Reasoner's transcript compacts at |
+| `compact.reasoner_budget` | `SEARCH_COMPACT_REASONER_BUDGET` | the input-token budget the Reasoner's transcript compacts at |
 | `compact.examiner_budget` | `SEARCH_COMPACT_EXAMINER_BUDGET` | the input-token budget the Examiner's calls compact at |
 | `examiner_enabled` | `SEARCH_EXAMINER` | the Examiner ablation (`configs/abl/no_examiner.yaml`) |
 | `runtime_examiner_max_concurrent` | `SEARCH_EXAMINER_MAX_CONCURRENT` | Examiner calls in flight per stop |

@@ -2,7 +2,7 @@
 
 The compaction block once declared budgets for roles no call site asks for;
 they exported env vars that changed nothing and still moved the config's sha
-and the manifest's arm. The Reasoner compacts at ``stage2_3_budget`` and the
+and the manifest's arm. The Reasoner compacts at ``reasoner_budget`` and the
 Examiner at ``examiner_budget``; any other key in the
 block is named at load. Vacuity floor: the shipped config loads.
 """
@@ -20,10 +20,10 @@ from worlds.search.llm.compactor import budget_for
 
 
 def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites(isolated_env):
-    for name in ("SEARCH_COMPACT_STAGE2_3_BUDGET", "SEARCH_COMPACT_EXAMINER_BUDGET"):
+    for name in ("SEARCH_COMPACT_REASONER_BUDGET", "SEARCH_COMPACT_EXAMINER_BUDGET"):
         os.environ.pop(name, None)
     run_config.load_config(str(REPO_ROOT / "configs" / "citynav.yaml"))
-    assert (budget_for("stage2_3"), budget_for("examiner")) == (38000, 38000)
+    assert (budget_for("reasoner"), budget_for("examiner")) == (38000, 38000)
 
 
 @pytest.mark.parametrize("block, key", [("compact", "judge_budget"), ("ensemble", "critic_count")])

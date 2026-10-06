@@ -72,7 +72,7 @@ Environment overrides (read at call time):
 
 Per-role budget env vars (``budget_for``):
 
-  ``SEARCH_COMPACT_STAGE2_3_BUDGET``     the Reasoner's transcript
+  ``SEARCH_COMPACT_REASONER_BUDGET``     the Reasoner's transcript
   ``SEARCH_COMPACT_EXAMINER_BUDGET``     the Examiner's
 """
 
@@ -799,15 +799,15 @@ def _enabled() -> bool:
 
 # Per-role default budgets and matching env-var overrides. A call site
 # passes its role to ``budget_for`` and gets an int: the Reasoner's
-# transcript compacts at "stage2_3", the Examiner's at "examiner".
+# transcript compacts at "reasoner", the Examiner's at "examiner".
 
 _DEFAULT_BUDGETS: dict[str, int] = {
-    "stage2_3": 38000,
+    "reasoner": 38000,
     "examiner": 38000,
 }
 
 _BUDGET_ENV_VARS: dict[str, str] = {
-    "stage2_3": "SEARCH_COMPACT_STAGE2_3_BUDGET",
+    "reasoner": "SEARCH_COMPACT_REASONER_BUDGET",
     "examiner": "SEARCH_COMPACT_EXAMINER_BUDGET",
 }
 
@@ -817,7 +817,7 @@ def budget_for(role: str, *, override: int | None = None) -> int:
 
     Resolution order: ``override`` > env var (``_BUDGET_ENV_VARS[role]``)
     > the default in ``_DEFAULT_BUDGETS``. Unknown ``role`` strings fall
-    back to the ``stage2_3`` default (the safest large budget) with a
+    back to the ``reasoner`` default (the safest large budget) with a
     one-line warning.
     """
     if override is not None:
@@ -831,8 +831,8 @@ def budget_for(role: str, *, override: int | None = None) -> int:
             except ValueError:
                 log.warning("ignoring non-integer %s=%r; using default", env_var, raw)
     if role not in _DEFAULT_BUDGETS:
-        log.warning("unknown compactor role %r; falling back to stage2_3 default", role)
-        return _DEFAULT_BUDGETS["stage2_3"]
+        log.warning("unknown compactor role %r; falling back to the reasoner default", role)
+        return _DEFAULT_BUDGETS["reasoner"]
     return _DEFAULT_BUDGETS[role]
 
 
