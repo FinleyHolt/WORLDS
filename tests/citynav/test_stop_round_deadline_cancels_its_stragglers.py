@@ -72,12 +72,12 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(armed, eng
             TourViewpoint(fid="stop_001", xy=(41.0, 21.0), altitude_m=90.0, heading_deg=0.0,
                           observations=(ASKED,)),
         ], description="the red roof", stop_round_deadline_s=2.0, grid_shape=(100, 100))
-        # The stragglers finish once cancelled; give them the moment to try to write.
-        for t in threading.enumerate():
-            if t.name.startswith("quick-par-bc"):
-                t.join(5.0)
     finally:
         release.set()
+    # Answered at last, the stragglers finish: whatever they would write lands now.
+    for t in threading.enumerate():
+        if t.name.startswith("quick-par-bc"):
+            t.join(30.0)
     serve.script.update(answers)
 
     assert late == 2 and all(event.is_set() for event in arrived.values())
@@ -90,6 +90,7 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(armed, eng
     # cancelled round in its transcript.
     (cancelled,) = serve.user_texts("stop_round")
     grade_stop(armed, TourViewpoint(fid="stop_000", xy=(10.0, 20.0)), step_idx=9)
+    assert serve.roles().count("stop_round") == 2, "the cancelled round's stop stayed in the history"
     retried = serve.bodies("stop_round")[-1]["messages"]
     assert "stop_000" in serve.user_texts("stop_round")[-1]
     assert cancelled not in [m.get("content") for m in retried[:-1]]
