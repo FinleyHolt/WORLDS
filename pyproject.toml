@@ -16,15 +16,16 @@ authors = [
     { name = "Jonas Frey" },
     { name = "Marco Pavone" },
 ]
-# 3.14 is excluded: worlds/search/reasoning/race.py copies CPython's private
-# ThreadPoolExecutor._adjust_thread_count, whose 3.14 form differs.
-requires-python = ">=3.11,<3.14"
+# The suite passes under CPython 3.11 (the lock's env) and 3.12, 3.13 and 3.14
+# (each with PyPI's wheels); the bound is the newest version it was run under.
+requires-python = ">=3.11,<3.15"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Operating System :: POSIX :: Linux",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
