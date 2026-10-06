@@ -143,14 +143,17 @@ def test_sparse_matches_dense_edge_columns():
     )
     counts = np.asarray([c.size for c in cells], dtype=np.int64)
 
-    M = np.zeros((n, H * W), dtype=np.int64)
+    # 0/1 masks in float64: the products are small integer counts, exact in
+    # a double, and a float matmul runs through BLAS where an int64 one
+    # does not (1.2 s -> 0.17 s for this oracle).
+    M = np.zeros((n, H * W), dtype=np.float64)
     Md = np.zeros_like(M)
     for i, c in enumerate(cells):
-        M[i, c] = 1
-        Md[i, dilate_cells(c, H, W)] = 1
+        M[i, c] = 1.0
+        Md[i, dilate_cells(c, H, W)] = 1.0
 
-    overlap = M @ M.T
-    dilated_hit = np.maximum(Md @ M.T, M @ Md.T)
+    overlap = np.rint(M @ M.T).astype(np.int64)
+    dilated_hit = np.rint(np.maximum(Md @ M.T, M @ Md.T)).astype(np.int64)
     lo, hi = np.triu_indices(n, k=1)
     dr = (centroids[lo, 0] - centroids[hi, 0]).astype(np.float32)
     dc = (centroids[lo, 1] - centroids[hi, 1]).astype(np.float32)

@@ -43,6 +43,8 @@ from worlds.util.mask_codec import encode_mask_record
 #: The served model and window discovery reads.
 MODEL_ID = "inkling-small"
 MAX_MODEL_LEN = 262_144
+#: How often a loopback server's loop checks for ``shutdown()``.
+POLL_INTERVAL_S = 0.02
 
 
 _DUMP_LOCK = threading.Lock()
@@ -121,7 +123,11 @@ class _Server:
         self.httpd = _QuietServer(("127.0.0.1", 0), Handler)
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        # ``shutdown()`` waits out one poll of the serve loop: poll briskly so
+        # closing a server costs milliseconds, not half a second per test.
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": POLL_INTERVAL_S}, daemon=True
+        )
         self.thread.start()
 
     def close(self) -> None:

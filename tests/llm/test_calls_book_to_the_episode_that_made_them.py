@@ -21,6 +21,7 @@ import httpx
 import pytest
 
 from worlds.llm import http as llm_http
+from tests.wire import POLL_INTERVAL_S
 
 RESPONSE = {
     "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
@@ -62,9 +63,11 @@ def slow_endpoint():
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": POLL_INTERVAL_S},
+                     daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}/v1", received
     server.shutdown()
+    server.server_close()
 
 
 def test_a_call_in_flight_across_an_episode_boundary_books_to_its_own(monkeypatch, tmp_path):

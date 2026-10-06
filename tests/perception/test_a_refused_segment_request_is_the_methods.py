@@ -23,6 +23,7 @@ import pytest
 
 import worlds.perception.sam.detect_client as dc
 from worlds.search.reasoning.errors import is_infra_fault
+from tests.wire import POLL_INTERVAL_S
 
 
 @pytest.fixture
@@ -53,12 +54,14 @@ def replicas(monkeypatch):
                 pass
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": POLL_INTERVAL_S},
+                         daemon=True).start()
         servers.append(server)
     monkeypatch.setattr(dc, "time", SimpleNamespace(sleep=lambda _s: None, perf_counter=time.perf_counter))
     yield [f"http://127.0.0.1:{s.server_address[1]}" for s in servers], script, seen
     for s in servers:
         s.shutdown()
+        s.server_close()
 
 
 def _picker(urls):

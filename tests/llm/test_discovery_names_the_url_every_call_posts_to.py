@@ -17,6 +17,7 @@ import pytest
 
 from worlds.llm import endpoint_spec
 from worlds.llm import http as llm_http
+from tests.wire import POLL_INTERVAL_S
 
 _CHAT_REPLY = {
     "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
@@ -55,9 +56,11 @@ class _OpenAIRoot(BaseHTTPRequestHandler):
 @pytest.fixture
 def serve():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _OpenAIRoot)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": POLL_INTERVAL_S},
+                     daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
+    server.server_close()
 
 
 @pytest.mark.parametrize("suffix", ["", "/", "/v1", "/v1/"])
