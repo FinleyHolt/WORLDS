@@ -201,7 +201,7 @@ identifiers older than the paper's names.
 | the Ground-and-Ask race | `_phase_ground_and_ask` → `_race_ground_and_ask` under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |
 | a valid plan | not `tour_synth.is_reasoner_plan_broken` (`_phase_broken_filter`) | `worlds/search/reasoning/tour_synth.py`, `compiler.py` |
 | tour synthesis: set cover, open path | `plan_collective_tour`; `shortest_hamiltonian_path` | `worlds/perception/viewpoint/planner.py`, `tour_synth.py` |
-| a pass; an extension's stops | `run_pass_sweep`'s passes, a `StopRound` each; `extend_tour` → `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/pass_sweep.py`, `stop_round.py`, `adjudicate.py`, `worlds/search/feature_tour.py` |
+| a pass; an extension's stops | `run_pass_sweep`'s passes, a `StopRound` each; `extend_tour` → `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/pass_sweep.py`, `benchmarks/citynav/run/stop_round.py`, `benchmarks/citynav/run/adjudicate.py`, `worlds/search/feature_tour.py` |
 | update G from perception | `fold_stop` (a stop's detections, its prior percepts, its `StopPerception`) | `worlds/search/perception_fold.py` |
 | Examiner | `ExaminerAgent`, `score_one_candidate_vlm` | `worlds/search/reasoning/examiner_agent.py` |
 | the Examiner at a stop; its views | `examine_stop` (one call per observation); `marked_views` | `worlds/search/examination.py`, `worlds/search/examiner_marks.py` |
@@ -266,11 +266,12 @@ The pipeline in source order (this is also the reading order):
    and distance between graph centroids on the compass Find reports, and the
    labels of the stop's segmented objects that cover the question's referent)
    and every Reasoner's round at that stop (`advance_at_stop_reasoner_for_rid`
-   → `stop_round.py::reasoner_round`).
+   → `worlds/search/stop_round.py::reasoner_round`).
    For each observation the stop carries (one object and its questions), one
    Examiner call answers every question over that stop's marked views
-   (`examiner_marks.py::marked_views`: one per sensor wedge that holds
-   marks, at most two; an ortho crop or a camera frame is one wedge). The
+   (`examiner_marks.py::marked_views`: one per frame the stop's sensor
+   rendered that holds marks, at most two, a frame being what the code calls
+   a wedge; an ortho crop or a camera frame is one). The
    candidate's own footprint is drawn whenever it falls in the frame (a map
    candidate's map footprint, or a detection's mask from an earlier stop
    when this stop did not segment it again), then the masks on or beside

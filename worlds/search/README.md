@@ -17,7 +17,7 @@ Open first:
   - `examination.py` and `examiner_marks.py`: a stop's grading, the
     Examiner on its marked views and the graph's deterministic checks
     (`advance_at_stop_prep`);
-  - `stop_round.py`: each Reasoner's round at a stop and the stop's
+  - `worlds/search/stop_round.py`: each Reasoner's round at a stop and the stop's
     records (`advance_at_stop_reasoner_for_rid` /
     `advance_at_stop_finalize`);
   - `adjudication.py`: the Judge with its fallback tiers

@@ -2,8 +2,8 @@
 
 The Structured World State graph `G = (O, E)`: nodes are OSM-prior map objects
 plus runtime SAM detections, edges are spatial relations. This directory holds
-the model, its construction, its I/O, and the prior-seed / runtime-detection
-merge that keeps the graph live during a tour.
+the model, its construction, its I/O, and what perception writes into the
+graph during a tour: match, merge, insert, relation update (`runtime.py`).
 
 Open first:
 - `model.py`: `ObjectGraph` / `MapObject` / `SpatialEdge` / `WorldState`.

@@ -32,7 +32,7 @@ on the runner's public seam, and the runner never imports them.
   | `run/stop_round.py` | Phases B and C: the Examiner per stop and every Reasoner's stop round, one round (and one state object) per pass, under the deadline | lines 9-10 |
   | `run/adjudicate.py` | the Judge after each pass, its extension stops, the post-replay fallback | lines 11-15 |
   | `run/replay.py` | the stops and the commit leg as a discrete six-action flight under the budget | lines 16-18 |
-  | `run/finish.py` | the reached pose scored; every row an episode lands (flown, aborted, crashed, the pre-flight floor) | line 18 |
+  | `run/finish.py` | the reached pose scored; every row an episode lands (flown, aborted, crashed, and the provisional row written before takeoff, which no reader scores) | line 18 |
 - `run/config.py`: the run config, its `base:` chain, the keys it exports to
   the method's env knobs, and `POLICIES`, the table of methods a config may
   name (a baseline's entry resolved by name at dispatch).

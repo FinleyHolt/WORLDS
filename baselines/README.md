@@ -21,7 +21,7 @@ and `visa/policy.py` are one method each.
 | prior | the OSM rows of the block; a landmark is a row with a `name` tag | `seam.BaselineHarness.landmarks` |
 | detector | the run's SAM 3.1 client and `sam:` block | `seam.BaselineHarness.detect` |
 | budget | 200 actions, priced per teleport in the six-action space | `seam.Budget` |
-| replay and score | the visited stops and the commit through `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory`, the 20 m ring on the replay pose (`episode.finish_episode`) | `seam.run_baseline_episode` |
+| replay and score | the visited stops and the commit through `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory`, the 20 m ring on the replay pose (`benchmarks/citynav/run/finish.py::finish_episode`) | `seam.run_baseline_episode` |
 | row | the headline row; `commit_path` is the policy's tier, the policy's own numbers ride as `metrics.<policy>_*` | `seam.run_baseline_episode`, `flight/commit_decision.json` |
 
 `configs/baseline_<policy>.yaml` names `base: citynav.yaml` and sets only

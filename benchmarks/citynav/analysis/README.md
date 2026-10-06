@@ -28,11 +28,10 @@ counts.
 Resuming the run into the same root finishes it; `--allow-partial` reads it as
 it stands and prints the shortfall beside every number.
 
-The readers read what this tree's runner writes and nothing older: the ledger
+The readers read what this tree's runner writes: the ledger
 row `run/record.py` lands, the root's `run_manifest.json`, and the
 attempt's `flight/commit_decision.json`, `flight/judge/extension_<n>.json`,
-`compile/turn_<n>/tour.json`, and `run/compliant_trajectory.json`. A root
-flown by an earlier revision of the runner is not read.
+`compile/turn_<n>/tour.json`, and `run/compliant_trajectory.json`.
 
 ## Which reader derives which number in the paper
 

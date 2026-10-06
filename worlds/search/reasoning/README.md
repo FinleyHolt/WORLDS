@@ -12,7 +12,8 @@ Open first (paper §III-C, Algorithm 1):
   compiler and the search loop import. One module per stage:
   `interpret.py` (Interpret, line 2), `ground.py` (Ground's Find/Inspect loop
   to `done_querying`, line 2), `ask.py` (Ask's tour-plan commit and its
-  receipt, line 3), `stop_round.py` (a Reasoner's round at a stop, line 10).
+  receipt, line 3), `worlds/search/reasoning/stop_round.py` (a Reasoner's round at a
+  stop, line 10).
 - `question_tree.py`: the validators Ask's plan passes through, the question
   forest as a rule table (`QUESTION_TREE_RULES`) and the observations.
 - `reasoner_agent.py` + `chat_agent.py`: the Reasoner's persistent message
