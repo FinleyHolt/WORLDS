@@ -95,9 +95,10 @@ class GroundToolHistory:
 
     def _record_lookup(self, args: dict, result: object) -> None:
         """An Inspect: which relation buckets were asked for, and the
-        feature's name, category and a short neighbour preview."""
+        feature's name, category and a short neighbour preview. An Inspect
+        that answered with an error read nothing and records nothing."""
         fid = args.get("feature_id")
-        if not fid:
+        if not fid or (isinstance(result, dict) and "error" in result):
             return
         relations: set[str] = set()
         for r in args.get("include_relations") or []:

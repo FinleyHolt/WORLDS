@@ -121,6 +121,16 @@ def test_every_id_a_find_returns_is_grounded(ctx):
     assert history.grounded_feature_ids() == sorted(r["id"] for r in rows)
 
 
+def test_an_inspect_that_answers_with_an_error_grounds_nothing(ctx):
+    """Inspect of an id the graph does not hold answers ``not found``; that
+    id surfaced nowhere, so it stays ungrounded."""
+    history, agent = GroundToolHistory(), _Agent()
+    dispatch_tool_calls(agent, [_call("c1", "get_feature_context", feature_id="way/999999999")], ctx,
+                        history=history)
+    assert "not found" in json.loads(agent.results()[0][2])["error"]
+    assert history.grounded_feature_ids() == []
+
+
 def test_a_call_repeated_within_the_turn_runs_once_and_answers_each_id(ctx):
     runs = []
 
