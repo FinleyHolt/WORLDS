@@ -1,10 +1,10 @@
 """Per-candidate examiner for the tour-based runtime.
 
 The examiner fires once per tour-stop arrival. Given the candidate
-under inspection, the operator's required + expected predicates, the
-per-frame SAM attribute votes, and the per-episode memory of previous
-verdicts, it returns a :class:`ExaminerVerdict` with predicate-pass /
-fail / unknown lists and a target-yes confidence in ``[0, 1]``.
+under inspection, the operator's required predicates, the stop's marked
+views, and the per-episode memory of previous verdicts, it returns a
+:class:`ExaminerVerdict` with predicate-pass / fail / unknown lists and
+a target-yes confidence in ``[0, 1]``.
 
 Two pieces make this richer than the prior single-shot structured
 call:
@@ -22,20 +22,19 @@ call:
      re-issuing the same tool calls.
 
 The bundle's user message is prefix-stable: shared blocks (operator
-intel, parser decomposition, memory cache view) sit at the top; the
-per-call tail (candidate fid, ROI, SAM attribute votes, predicates)
-lands at the bottom. The same APC cache-hit invariant the scout pool
-relies on transfers unchanged.
+intel, memory cache view) sit at the top; the per-call tail (candidate
+fid, anchor context, predicates) lands at the bottom, for the serve's
+prefix cache.
 
 Each call runs on an :class:`ExaminerAgent`: a fresh message history
 under the examiner's system prompt, driven through a tool loop and then
 one structured verdict.
 
 The examiner never commits a target. Each verdict folds into
-:class:`ExaminerMemory`'s per-candidate predicate cache; the
-end-of-tour judge (``SearchLoop.judge_tour_end``) reads
-that cache alongside every alive reasoner's last ``record_evidence``
-to pick the operator's target.
+:class:`ExaminerMemory`'s per-candidate predicate cache, which the next
+stop's Examiner reads, and into the verdict archive the end-of-tour
+judge (``SearchLoop.judge_tour_end``) reads alongside every alive
+reasoner's last ``record_evidence`` to pick the operator's target.
 """
 
 from __future__ import annotations
@@ -74,8 +73,7 @@ log = logging.getLogger(__name__)
 _EXAMINER_SYSTEM_PROMPT = """\
 You are the runtime examiner for the tour-based reasoning engine. The
 drone has arrived at a tour stop. Given the candidate under inspection,
-the operator's required + expected predicates, the per-frame SAM
-attribute votes accumulated so far, and the memory of verdicts from
+the operator's required predicates, and the memory of verdicts from
 prior stops on the same tour, decide whether the candidate is the
 operator's target.
 
@@ -110,15 +108,14 @@ Cross-stop memory rules (read the "MEMORY" block carefully):
 
 After ``done_grading`` fires, commit one structured verdict:
 
-  - ``predicates_passed``: predicates the runtime evidence (SAM
-    attributes, graph queries, memory) positively confirms.
+  - ``predicates_passed``: predicates the runtime evidence (graph
+    queries, memory) positively confirms.
   - ``predicates_failed``: predicates the evidence directly
     contradicts.
   - ``predicates_unknown``: predicates with no supporting or
-    contradicting evidence yet (the drone may have to dwell more
-    frames before they resolve).
+    contradicting evidence yet.
   - ``confidence`` in ``[0, 1]``: target-yes confidence. ``0.5`` is
-    "unsure"; ``0.9`` is "commit to landing". Interpolate, do not
+    "unsure"; ``0.9`` is "near certain". Interpolate, do not
     snap.
   - ``satisfying_fid``: when the operator asked for a discrete object
     (a vehicle, a person, a piece of equipment) and a runtime row in
@@ -126,9 +123,8 @@ After ``done_grading`` fires, commit one structured verdict:
     its location, not the object. ``null`` for a place or structure,
     or when nothing in evidence is the object.
 
-Be calibrated. Every required predicate must be in ``predicates_passed``
-before the executor will lock; missing required predicates pull
-confidence down.
+Be calibrated: a required predicate missing from ``predicates_passed``
+pulls confidence down.
 """
 
 
@@ -140,8 +136,8 @@ on or beside the candidate is outlined and carries a numbered badge.
 The CROPS legend under the text maps each numeral to that object's
 fid, label, colour votes and position; numeral 1 is the candidate's
 own mask when it has one. Use the pixels under the marks together
-with the operator's predicates, the per-frame SAM attribute votes,
-the cross-stop memory, and the graph tools to commit a verdict.
+with the operator's predicates, the cross-stop memory, and the graph
+tools to commit a verdict.
 Reason over the pixels for the questions that need sub-region
 evidence:
 
@@ -182,25 +178,24 @@ Cross-stop memory rules (read the "MEMORY" block carefully):
 
 After ``done_grading`` fires, commit one structured verdict:
 
-  - ``predicates_passed``: predicates the evidence (pixels, SAM
-    attributes, graph queries, memory) positively confirms.
+  - ``predicates_passed``: predicates the evidence (pixels, graph
+    queries, memory) positively confirms.
   - ``predicates_failed``: predicates the evidence directly
     contradicts.
   - ``predicates_unknown``: predicates with no supporting or
     contradicting evidence yet.
   - ``confidence`` in ``[0, 1]``: target-yes confidence. ``0.5`` is
-    "unsure"; ``0.9`` is "commit to landing".
+    "unsure"; ``0.9`` is "near certain".
   - ``satisfying_fid``: when the operator asked for a discrete object
     (a vehicle, a person, a piece of equipment) and one marked object
     IS it, that mark's fid from the legend; the lot or road it sits on
     is its location, not the object. ``null`` for a place or
     structure, or when no mark is the object.
 
-Be calibrated. Every required predicate must be in
-``predicates_passed`` before the executor will lock; missing required
-predicates pull confidence down. Pixels are evidence the same way the
-SAM votes are: they support or contradict predicates. They do not
-replace the graph tools when the predicate names absolute geometry.
+Be calibrated: a required predicate missing from ``predicates_passed``
+pulls confidence down. Pixels are evidence: they support or contradict
+predicates. They do not replace the graph tools when the predicate
+names absolute geometry.
 """
 
 
@@ -220,7 +215,7 @@ _EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": (
                 "Justification for the verdict. Name the evidence you "
-                "weighted (SAM attribute votes, graph query results, "
+                "weighted (the marked views, graph query results, "
                 "memory entries) and the confidence number you chose. "
                 "Use as much length as the reasoning genuinely needs; "
                 "the schema imposes no upper bound."
@@ -229,11 +224,7 @@ _EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
         "predicates_passed": {
             "type": "array",
             "items": {"type": "string"},
-            "description": (
-                "Predicates the runtime evidence positively confirms. "
-                "Required predicates not listed here will prevent the "
-                "executor from locking."
-            ),
+            "description": ("Predicates the runtime evidence positively confirms."),
         },
         "predicates_failed": {
             "type": "array",
@@ -251,7 +242,7 @@ _EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
             "maximum": 1.0,
             "description": (
                 "Target-yes confidence in [0, 1]. 0.5 = unsure; 0.9 = "
-                "commit-to-landing certain. Interpolate; do not snap."
+                "near certain. Interpolate; do not snap."
             ),
         },
         "satisfying_fid": {
@@ -669,19 +660,16 @@ class ExaminerMemory:
 class ExaminerBundle:
     """Per-stop examiner input.
 
-    Shared-prefix blocks (operator intel, parser decomposition, memory
-    cache view) sit at the top of the rendered user message; per-call
-    tail (candidate fid, ROI, attribute votes, predicates) at the
-    bottom for APC cache stability.
+    Shared-prefix blocks (operator intel, memory cache view) sit at the
+    top of the rendered user message; the per-call tail (candidate fid,
+    anchor context, predicates) at the bottom for the serve's prefix
+    cache.
     """
 
     operator_intel: str
-    parser_decomposition: str
     candidate_fid: str
     candidate_anchor_summary: str = ""
-    candidate_attributes_so_far: dict[str, dict[str, int]] = field(default_factory=dict)
     required_predicates: list[str] = field(default_factory=list)
-    expected_predicates: list[str] = field(default_factory=list)
     cache_view: str = ""
     frame_idx: int = 0
     stop_id: str = ""
@@ -709,19 +697,6 @@ class ExaminerVerdict:
     tool_cache: dict = field(default_factory=dict)
 
 
-def _render_attribute_votes(votes: dict[str, dict[str, int]]) -> str:
-    if not votes:
-        return "  (no attribute votes yet)"
-    lines: list[str] = []
-    for attr, values in sorted(votes.items()):
-        if not isinstance(values, dict):
-            continue
-        ordered = sorted(values.items(), key=lambda kv: (-int(kv[1]), kv[0]))
-        rendered = ", ".join(f"{v}={c}" for v, c in ordered[:6])
-        lines.append(f"  - {attr}: {rendered}")
-    return "\n".join(lines) if lines else "  (no attribute votes yet)"
-
-
 def _render_bundle_user_message(bundle: ExaminerBundle) -> str:
     """Compose the prefix-stable user message.
 
@@ -729,9 +704,6 @@ def _render_bundle_user_message(bundle: ExaminerBundle) -> str:
     """
     head_blocks: list[str] = []
     head_blocks.append(f"OPERATOR INTEL:\n{bundle.operator_intel or '(none)'}".rstrip())
-    head_blocks.append(
-        f"PARSER DECOMPOSITION:\n{bundle.parser_decomposition or '(none)'}".rstrip()
-    )
     head_blocks.append(
         f"MEMORY (verdicts from prior stops on this tour):\n{bundle.cache_view or '  (no prior stops)'}"
     )
@@ -743,19 +715,10 @@ def _render_bundle_user_message(bundle: ExaminerBundle) -> str:
         tail_blocks.append(
             f"ANCHOR CONTEXT:\n{bundle.candidate_anchor_summary}".rstrip()
         )
-    tail_blocks.append(
-        "ATTRIBUTE VOTES (per-frame SAM):\n"
-        + _render_attribute_votes(bundle.candidate_attributes_so_far)
-    )
     if bundle.required_predicates:
         tail_blocks.append(
-            "REQUIRED PREDICATES (must hold for lock):\n  - "
+            "REQUIRED PREDICATES:\n  - "
             + "\n  - ".join(bundle.required_predicates)
-        )
-    if bundle.expected_predicates:
-        tail_blocks.append(
-            "EXPECTED PREDICATES (informational):\n  - "
-            + "\n  - ".join(bundle.expected_predicates)
         )
 
     return "\n\n".join(head_blocks + tail_blocks)
@@ -787,13 +750,12 @@ def _build_verdict_commit_packet(
         "over the tool-loop evidence, then after ``</think>`` emit "
         "ONE JSON object matching the verdict schema.\n\n"
         f"Candidate fid being judged: {candidate_fid}\n\n"
-        "Required predicates (each MUST appear in "
-        "``predicates_passed`` for the executor to lock):\n"
+        "Required predicates:\n"
         f"{req_block}\n\n"
         "The schema requires ``reasoning`` (justification quoting "
         "the evidence), ``predicates_passed``, ``predicates_failed``, "
         "``predicates_unknown``, and ``confidence`` in [0, 1]. 0.5 = "
-        "unsure; 0.9 = commit-to-landing certain. Interpolate; do "
+        "unsure; 0.9 = near certain. Interpolate; do "
         "not snap. Missing required predicates pull confidence "
         "down."
     )
@@ -819,8 +781,7 @@ def _defensive_verdict(
         candidate_fid=bundle.candidate_fid,
         predicates_passed=[],
         predicates_failed=[],
-        predicates_unknown=list(bundle.required_predicates)
-        + list(bundle.expected_predicates),
+        predicates_unknown=list(bundle.required_predicates),
         confidence=0.0,
         reasoning=f"(defensive fallback: {reason})",
         raw={"fallback": reason},
@@ -1080,9 +1041,9 @@ def score_one_candidate_vlm(
 
     Same contract as :func:`score_one_candidate` (returns a
     :class:`ExaminerVerdict`). The first user message is multi-part:
-    the existing prefix-stable text block (operator intel, parser
-    decomposition, memory cache view, attribute votes, predicates)
-    plus one JPEG content part per entry in ``bundle.crops``.
+    the prefix-stable text block (operator intel, memory cache view,
+    anchor context, predicates) plus one JPEG content part per entry in
+    ``bundle.crops``.
 
     Tool-result turns are text-only; images do not re-ride through
     every iteration, which keeps APC prefix stability and KV growth

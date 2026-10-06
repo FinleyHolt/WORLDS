@@ -4,11 +4,9 @@ The runtime visits every original tour stop. At each stop every alive
 reasoner's persistent reasoner commits one ``record_evidence`` payload
 that overwrites that reasoner's current ranked candidate list. The
 judge runs at tour exhaustion: it sees every alive reasoner's
-last ranked list, the full archive of per-anchor MLLM SUBAGENT
-observations (per-leaf ordinal answers plus open-vocab scene-scout
-prose), the runtime examiner verdicts, the cross-pollination sweep
-records, and the runtime ObjectGraph neighbours block. One LLM call
-picks the operator's target, or asks for a free-form viewpoint extension (up to
+last ranked list, the runtime examiner verdicts, and the runtime
+ObjectGraph neighbours block. One LLM call picks the operator's target,
+or asks for another pass over the objects it names (up to
 ``max_extensions`` returns).
 
 Single-pass call: thinking enabled, response_format JSON schema
@@ -77,11 +75,8 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
 # between the two terminals via a top-level discriminator field.
 # ``rationale`` is required for both branches so the pass record
 # always carries the reasoning prose. ``target_fid`` is required (with
-# minLength 1) because the runtime falls back to the rank-0 consensus
-# when it is empty / unknown anyway, so insisting on a non-empty value
-# pushes the judge to commit even on the second_pass branch (it
-# can still request extra viewpoints alongside the candidate it
-# currently favours).
+# minLength 1): on the second_pass branch it names the candidate the
+# Judge currently favours, beside the objects it asks to see again.
 _DECISION_SCHEMA_BOTH: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -176,9 +171,7 @@ record_evidence at each tour stop, committing a ranked candidate list
 with per-question ordinal verdicts and evidence sentences. The lists
 you see are each reasoner's FINAL view at tour end; earlier stops'
 commitments were overwritten by the reasoner when later evidence
-arrived. You also have the full MLLM SUBAGENT observations archive
-(every per-anchor per-leaf ordinal answer plus the anchor's
-open-vocab scene-scout prose), the runtime examiner verdicts from
+arrived. You also have the runtime examiner verdicts from
 the drone's tour-stop checks, the runtime ObjectGraph neighbours
 block (every SAM-detected or prebake feature within 80 m of each
 candidate), and a CROSS-HYPOTHESIS VERDICT DISAGREEMENTS table that
@@ -196,9 +189,8 @@ Precedence (read in this order):
   CROSS-HYPOTHESIS VERDICT DISAGREEMENTS: every (candidate,
     question) pair where alive reasoners scored different ordinal
     verdicts. These are the load-bearing rows. Resolve each
-    disagreement by reading the evidence sentences and the MLLM
-    subagent's matching per-leaf answer, then asking which reasoner's
-    interpretation matches the visible scene.
+    disagreement by reading the evidence sentences, then asking which
+    reasoner's interpretation matches the visible scene.
   ALIVE HYPOTHESES' RANKED CANDIDATE LISTS: each reasoner's full
     ordered list with per-question ordinal verdicts and evidence. A
     fid appearing at rank 0 across multiple reasoners is a strong
@@ -206,20 +198,12 @@ Precedence (read in this order):
     Higher-rank entries name the candidates the reasoner considered and
     DEMOTED — read those rationales too; the reasoner may have demoted
     the actual target.
-  MLLM SCENE SCOUT: per-anchor per-leaf ordinal answers (5-level
-    enum, with a 1-2 sentence evidence and a qualitative confidence
-    phrase) AND a 2-4 sentence open-vocab scene description plus
-    out-of-class notes plus composition notes. Read the prose
-    alongside the reasoner's enum verdicts; both are evidence. The
-    scene-scout prose covers content the reasoner's leaf questions do
-    not name (signage, vehicles, neighbours, lighting).
   RUNTIME EXAMINER VERDICTS: per-candidate checks fired at tour
     stops. These are direct evidence from the objects the drone
     inspected, including predicate pass/fail/unknown lists, confidence,
     crop/tool counts, and reasoning. Use them to arbitrate between
-    same-class candidates, especially when the MLLM scene-scout archive
-    is empty or a reasoner demoted a candidate whose examiner predicates
-    passed.
+    same-class candidates, especially when a reasoner demoted a
+    candidate whose examiner predicates passed.
   RUNTIME NEIGHBOURS: graph nodes within 80 m of each candidate.
     Use this to evaluate operator-intel clauses the reasoners did not
     author as questions ("south of the red cars on Willmore Road" —
@@ -245,17 +229,15 @@ Decision rule:
     rank-0 fid has a same-class neighbour within the radius, ask
     whether the operator's clauses fit that neighbour better. If
     yes, EITHER submit_final_target on the neighbour (when the
-    scene-scout prose already covers it) OR request_second_pass
-    with viewpoints on the neighbour.
+    evidence already covers it) OR request_second_pass with
+    viewpoints on the neighbour.
   - Trust the disagreement table. If h0 says "strongly_supports red
     walls on buildings_12" and h1 says "weakly_contradicts red walls on
     buildings_12", the evidence is contested. Read both evidence
-    sentences and the MLLM subagent's per-leaf answer on the same
-    pair; the side aligned with the subagent's prose wins.
+    sentences; the side the observed evidence supports wins.
   - If one fid wins rank-0 across most reasoners AND no contested
-    verdicts go against it AND the scene-scout prose supports it AND
-    no neighbour fact contradicts it, submit_final_target on that
-    fid.
+    verdicts go against it AND no neighbour fact contradicts it,
+    submit_final_target on that fid.
   - If the evidence genuinely does not resolve the choice (a
     candidate at rank 0 was never observed, OR the neighbours block
     surfaces a plausible alternate building the reasoners did not
@@ -269,7 +251,7 @@ evidence is least bad.
 
 Reply ONLY through the structured tool the next turn requests.
 Reasoning prose stays inside the schema's ``rationale`` field —
-NEVER leave it empty; quote the contested verdict or the scene-scout
+NEVER leave it empty; quote the contested verdict or the evidence
 sentence that decided the call.
 
 Concise reasoning. Keep each thinking step to a short draft (~5
@@ -319,9 +301,6 @@ class JudgeBlocks:
     alive_reasoner_candidates: dict[int, list[dict[str, Any]]]
     neighbours_block: str
     runtime_examiner_verdicts: list[dict[str, Any]] = field(default_factory=list)
-    questions_by_reasoner: dict[int, list[dict[str, Any]]] = field(
-        default_factory=dict
-    )
     #: False in the no-examiner arm: the verdict block says so, rather
     #: than reading as an examiner that archived nothing.
     examiner_enabled: bool = True
@@ -338,8 +317,8 @@ def build_judge_user_message(
 
     Block order: OPERATOR INTEL, PARSER DECOMPOSITION, ALIVE
     HYPOTHESES' RANKED CANDIDATE LISTS, CROSS-HYPOTHESIS VERDICT
-    DISAGREEMENTS, MLLM SCENE SCOUT, RUNTIME EXAMINER VERDICTS,
-    RUNTIME NEIGHBOURS, EXTENSION POLICY, close.
+    DISAGREEMENTS, RUNTIME EXAMINER VERDICTS, RUNTIME NEIGHBOURS,
+    EXTENSION POLICY, close.
     """
     parts: list[str] = []
     parts.append("OPERATOR INTEL (verbatim):")
@@ -501,14 +480,13 @@ def _bound_blocks_for_budget(
 
     A heavy episode at high N can render a judge prompt past the served
     window, which the serve rejects with a hard 400 the repair loop cannot
-    clear (identical input every attempt), forcing the degraded rank-0
-    consensus fallback.
-    Trimming the oldest MLLM scene-scout visits first, then old runtime
-    examiner verdicts, and finally capping the neighbours block keeps
-    the reasoned commit alive. The candidate lists are never trimmed,
-    so the rank-0 fallback still sees full data. Best-effort: when the
-    tokenizer cannot load (offline run), this is identity passthrough
-    and the 400->fallback path still protects correctness.
+    clear (identical input every attempt), sending the pass down the
+    fallback ladder. Trimming the oldest runtime examiner verdicts and
+    capping the neighbours block keeps the Judge's own answer alive. The
+    candidate lists are never trimmed, so the ladder still sees full data.
+    Best-effort: when the tokenizer cannot load (offline run), this is
+    identity passthrough and the 400->ladder path still protects
+    correctness.
     """
     from worlds.search.llm.compactor import _estimate_input_tokens, _served_window
 
@@ -573,7 +551,7 @@ def _bound_blocks_for_budget(
             break
     log.warning(
         "judge prompt still ~%s tok after trimming (cap %d); relying "
-        "on the 400->rank0-consensus fallback if it overflows",
+        "on the 400->ladder fallback if it overflows",
         est,
         cap,
     )

@@ -830,8 +830,7 @@ class SearchLoop:
           * ``{"terminal": "submit_final_target", "target_fid": str,
               "rationale": str, ...}``; the engine has set
               ``confirmed_target_xy`` + ``locked_detection_id`` by the
-              time this returns; the executor's descent path picks them
-              up.
+              time this returns; the replay's commit leg flies to it.
           * ``{"terminal": "request_second_pass",
               "viewpoints_to_revisit": [...], "reason": str, ...}``;
               the runner is expected to project the requested viewpoints
@@ -2042,10 +2041,8 @@ class SearchLoop:
         stop_id: str,
         observations: list[dict],
         operator_intel: str = "",
-        parser_decomposition: str = "",
         frame_idx: int,
         step_idx: int = 0,
-        candidate_attributes_by_fid: dict[str, dict[str, dict[str, int]]] | None = None,
         cancel_event: threading.Event,
     ) -> list[dict]:
         """Examiner fires on tour-stop arrival, one call per observation.
@@ -2081,7 +2078,6 @@ class SearchLoop:
             memory = s._examiner_memory
 
         cfg = self._cfg
-        attrs_map = candidate_attributes_by_fid or {}
 
         # Build a global leaf index across all reasoner forests so
         # observation.question_ids can be resolved to leaf text /
@@ -2137,7 +2133,6 @@ class SearchLoop:
             # Anchor context from the graph: the object's class, its name
             # when it has one, and where it stands in the world frame.
             anchor_summary = ""
-            attrs: dict[str, dict[str, int]] = {}
             crops: list[tuple[str, bytes]] = []
             with self._lock:
                 node = s.runtime_graph.nodes.get(target_fid) if target_fid else None
@@ -2148,8 +2143,6 @@ class SearchLoop:
                         f"class={node.class_name}{named}, "
                         f"world_xy=({xy[0]:.1f}, {xy[1]:.1f})"
                     )
-                if target_fid and target_fid in attrs_map:
-                    attrs = dict(attrs_map[target_fid])
                 cache_view = memory.cache_view(key)
                 if target_fid:
                     crops = self._build_examiner_crops_locked(
@@ -2160,15 +2153,12 @@ class SearchLoop:
 
             bundle = ExaminerBundle(
                 operator_intel=operator_intel,
-                parser_decomposition=parser_decomposition,
                 candidate_fid=key,
                 candidate_anchor_summary=anchor_summary,
-                candidate_attributes_so_far=attrs,
                 # Observation questions ARE the predicates the examiner
                 # must answer. All questions in an observation are
                 # treated as required (the reasoner opted to ask them).
                 required_predicates=list(questions),
-                expected_predicates=[],
                 cache_view=cache_view,
                 frame_idx=int(frame_idx),
                 stop_id=stop_id,
@@ -2605,9 +2595,7 @@ class SearchLoop:
         observations: list[dict],
         step_idx: int,
         operator_intel: str = "",
-        parser_decomposition: str = "",
         frame_idx: int,
-        candidate_attributes_by_fid: dict[str, dict[str, dict[str, int]]] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> "StopPrep":
         """Shared per-stop prep: examiner + cross-pollination + verdict
@@ -2638,10 +2626,8 @@ class SearchLoop:
             stop_id=stop_id,
             observations=observations,
             operator_intel=operator_intel,
-            parser_decomposition=parser_decomposition,
             frame_idx=frame_idx,
             step_idx=step_idx,
-            candidate_attributes_by_fid=candidate_attributes_by_fid,
             cancel_event=cancel_event,
         ) if self._cfg.examiner_enabled else []
 
@@ -2788,12 +2774,11 @@ class SearchLoop:
         if reasoner is None:
             return (None, None)
 
-        # Build the question-tree / atomic / sweep rollups for this
-        # reasoner's view of the stop. The block walks the sweep archive
-        # as it stood when this stop's prep finished, so the reasoner sees
-        # what this stop and every prior one produced, grouped under each
-        # leaf in its Question forest, whatever a later stop's prep has
-        # appended since.
+        # Build the question-tree / sweep rollups for this reasoner's view
+        # of the stop. The block walks the sweep archive as it stood when
+        # this stop's prep finished, so the reasoner sees what this stop and
+        # every prior one produced, grouped under each leaf in its Question
+        # forest, whatever a later stop's prep has appended since.
         questions_for_h = list(self.state.reasoner_questions.get(rid) or [])
         valid_leaf_ids_for_h: set[str] = {
             str(n.get("id"))
@@ -2801,12 +2786,7 @@ class SearchLoop:
             if isinstance(n, dict) and n.get("kind") == "leaf" and n.get("id")
         }
         candidate_fids: list[str] = []
-        atomic_rollup_by_fid: dict[str, dict[str, list[dict]]] = {}
         sweep_by_fid: dict[str, list[dict]] = {}
-        scene_scout_by_fid: dict[str, list[dict]] = {}
-        # Per-leaf prose answers (most-recent wins) keyed by leaf_id
-        # for the per-observation block in the stop decision packet.
-        mllm_evidence_by_leaf: dict[str, str] = {}
         with self._lock:
             obs_for_h = self.state.reasoner_observations.get(rid) or []
             for obs in obs_for_h:
@@ -2866,10 +2846,7 @@ class SearchLoop:
             observations_with_verdicts=obs_with_verdicts_resolved,
             questions=questions_for_h,
             candidate_fids=candidate_fids,
-            atomic_rollup_by_fid=atomic_rollup_by_fid,
             sweep_by_fid=sweep_by_fid,
-            scene_scout_by_fid=scene_scout_by_fid,
-            mllm_evidence_by_leaf=mllm_evidence_by_leaf,
             examiner_enabled=bool(self._cfg.examiner_enabled),
             prior_extension_request=prior_extension_request,
             detections_in_view=detections_in_view,
