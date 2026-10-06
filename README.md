@@ -162,11 +162,13 @@ URL, and `LLM_API_KEY`). The Reasoners, Examiner, and Judge post to
 `/v1/chat/completions` with fields beyond OpenAI's, and discovery reads the
 served model, its context window and its tokenizer at startup. It also
 sends one strict `json_schema` request at reasoning effort 0.99 and refuses
-a serve whose answer carries no `reasoning_content`, since Interpret, Ask,
-the Examiner's verdict and the Judge would then answer without reasoning,
-and sends it again at effort `none` and refuses a serve that still reasons,
-since compaction sends `none` (SGLang 0.5.18 with
-`--reasoning-parser inkling` passes both).
+a serve whose answer carries no reasoning (in `reasoning_content`,
+`reasoning`, or a think block leading the content) or whose content is not
+the schema's object, since Interpret, Ask, the Examiner's verdict and the
+Judge would then answer without reasoning. It sends the request again at
+effort `none` and refuses a serve that still reasons: that serve ignores
+the per-request effort, which the effort sweep and compaction set (SGLang
+0.5.18 with `--reasoning-parser inkling` passes both).
 [`worlds/llm/README.md`](worlds/llm/README.md#what-the-endpoint-must-accept)
 states what the endpoint must accept, and when to pin the model with
 `SEARCH_ENDPOINT_SPEC_OVERRIDE` or name its tokenizer with
