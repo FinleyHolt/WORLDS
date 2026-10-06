@@ -147,7 +147,9 @@ and cropped from the hole-free 0.1 m/px ortho.
 | OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class), `worlds/sws/graph/runtime.py`; bake `benchmarks/citynav/bake_osm_tiles.py` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_interpret`, `run_ground_and_ask`) + `reasoner_agent.py` |
 | The Reasoner's packets (INTEL for Interpret, TOOLS for Ground, TOUR PLAN for Ask; the stop packet) | `worlds/search/reasoning/packets.py` |
-| Find / Inspect (read-only tools) | `worlds/search/llm/tools.py`: `search_features` / `get_feature_context` |
+| Find / Inspect (read-only tools) | `worlds/search/llm/tools/` (its `__init__` lists the modules): `find.py::search_features` / `inspect_feature.py::get_feature_context`; `schemas.py` serves them, `dispatch.py::dispatch_tool` runs a call |
+| Find's filters: name and tag text, class, provenance, size; spatial relation to anchors | `worlds/search/llm/tools/index.py` (text index, IDF ranking), `fuzzy.py` (fallback), `find.py`; `anchors.py` (relation, radius or direction from each anchor) |
+| The eight compass directions Find and Inspect report | `worlds/search/llm/tools/geometry.py`, on the graph's row convention (`worlds/sws/spatial.py::row_sign`) |
 | Ask: observations (an object and its questions) → tour plans | `worlds/search/reasoning/receipt_to_plan.py::plans_from_tour_plans`; protocol repair in `repair.py` |
 | Launch L, keep the first M valid plans | `worlds/search/reasoning/race.py::wait_first_m_under_deadline`; validity is `tour_synth.py::is_reasoner_plan_broken` |
 | Cross-reasoner concept union, frozen for the episode | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py::ReasonerUnionConceptProvider` |
@@ -180,7 +182,8 @@ would change what the paper's runs were served.
 | Structured World State (SWS), G = (O, E) | `ObjectGraph`, `MapObject`, `SpatialEdge`; `WorldState` | `worlds/sws/graph/model.py` |
 | prior / runtime node | `provenance` `prebaked` / `detected` (a runtime node is `detected_<N>`); prior, prior-confirmed, runtime read off it | `worlds/sws/graph/provenance.py` |
 | the class an OSM prior row becomes | `category_of`, `CATEGORIES` | `worlds/sws/osm_prior.py` |
-| Find / Inspect | `search_features` / `get_feature_context` | `worlds/search/llm/tools.py` |
+| Find / Inspect | `search_features` / `get_feature_context`, over a `ToolContext`; `dispatch_tool` | `worlds/search/llm/tools/find.py`, `inspect_feature.py`, `context.py`, `dispatch.py` |
+| anchors, the reference objects an instruction names | `anchor_feature_id`; `_normalize_anchor_ids`, `_intersect_per_anchor` | `worlds/search/llm/tools/anchors.py` |
 | Reasoner | `Reasoner` (one persistent conversation per Reasoner) | `worlds/search/reasoning/reasoner_agent.py` |
 | L, the Reasoners launched | `ensemble.launch_l` / `SEARCH_LAUNCH_L`; `WorldsCompiler.launch_l` | `configs/citynav.yaml`, `worlds/search/reasoning/compiler.py` |
 | M, the first valid plans retained | `ensemble.keep_m` / `SEARCH_KEEP_M`; `race.wait_first_m_under_deadline` | `compiler.py`, `worlds/search/reasoning/race.py` |

@@ -480,7 +480,7 @@ def _cut_row_lists(
 
     Walks dicts to any depth because the bulk of a tool result sits one level
     down: ``get_feature_context`` returns ``relations`` as a dict of buckets
-    (``worlds/search/llm/tools.py:2484``), not as a list, and a top-level-only
+    (``tools/inspect_feature.py::_relations``), not as a list, and a top-level-only
     cut reaches none of it. List ITEMS are never walked -- a row keeps every
     field it has, or the truncation would change what a kept row says.
     Appends ``(path, kept, total)`` per cut so the caller can say what went.
@@ -508,7 +508,7 @@ def _truncate_rows(content: str, keep: int) -> str | None:
     be LONGER than what it replaces.
 
     The length guard is not defensive tidying: tool results arrive already
-    serialised compact (``tools.py`` dumps with ``separators=(",", ":")``), so
+    serialised compact (``tools/dispatch.py`` dumps with ``separators=(",", ":")``), so
     re-serialising recovers no bytes and the census line is pure addition. A
     result whose dropped rows are small -- short ints, escaped unicode --
     grows under truncation, and a ladder that commits a growing rewrite walks

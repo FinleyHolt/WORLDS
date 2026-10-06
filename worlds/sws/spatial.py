@@ -1,6 +1,6 @@
 """Shared spatial primitives for drone autonomy.
 
-Pure geometric functions used by reasoning engine (tools.py), renderer,
+Pure geometric functions used by the Find / Inspect tools (search/llm/tools/), renderer,
 feature enrichment, and case generation. No domain-specific imports;
 only numpy and scipy (lazy-loaded).
 

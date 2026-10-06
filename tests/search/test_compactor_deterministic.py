@@ -161,7 +161,7 @@ def test_old_row_dumps_truncate_with_a_census():
 def _feature_context(bucket_rows: int = 30) -> str:
     """A `get_feature_context` result in the shape the tool emits.
 
-    `relations` is a DICT of buckets, not a list (`tools.py:2484`), so the
+    `relations` is a DICT of buckets, not a list (`tools/inspect_feature.py::_relations`), so the
     payload's bulk sits one level down. A truncation that only cut top-level
     lists would read this result as nothing to cut.
     """
