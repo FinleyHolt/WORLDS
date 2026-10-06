@@ -53,6 +53,9 @@ _GFC_ACROSS_PER_SIDE_CAP = 25
 # the tool size cap on its own.
 _GFC_FRAME_RADIUS_M = 150.0
 _GFC_FRAME_MAX = 40
+# The orientation confidence an object is oriented at: below it, it has no
+# long axis and no intrinsic frame (``oriented_frame``'s ``min_axis_conf``).
+_MIN_AXIS_CONF = 0.35
 
 
 def get_feature_context(
@@ -305,14 +308,14 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     """An oriented object's long axis: its bearing and direction, the two
     bearings and directions across it (perpendicular to the axis, the way
     its long sides face: north and south of an east-west road), and the
-    two ends of the axis in world metres. Empty for an object with no
-    orientation.
+    two ends of the axis in world metres. Empty for an object that is not
+    oriented, its orientation confidence below ``_MIN_AXIS_CONF``.
 
     Long-axis derivations are cheap and small (4 scalars + 2 strings); they
     are always emitted for an oriented node, so the reasoner can name a side
     of it without deriving bearings.
     """
-    if node.orientation is None:
+    if node.orientation is None or float(node.orientation_confidence or 0.0) < _MIN_AXIS_CONF:
         return {}
     cell = float(ctx.cell_size_m) if ctx.cell_size_m else 0.0
     long_bearing = float(node.orientation) % 180.0
@@ -633,6 +636,7 @@ def _frame_fold(
             node.orientation,
             node.orientation_confidence or 0.0,
             cand_centroid,
+            min_axis_conf=_MIN_AXIS_CONF,
         )
         frame_meta = {
             "frame_of_reference": fr["frame_of_reference"],

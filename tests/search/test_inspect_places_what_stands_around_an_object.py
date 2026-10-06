@@ -77,6 +77,21 @@ def test_the_default_answer_is_the_object_its_relations_and_its_axis(ctx):
     assert "error" in json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_99"}))
 
 
+def test_an_object_with_no_axis_reports_none_and_buckets_nothing_across_it(ctx):
+    """A square house's PCA orientation carries no confidence: Inspect gives
+    it no long axis, no sides and no ends, and nothing across it, as its own
+    frame is underdetermined; an object as oriented as an intrinsic frame
+    needs (``oriented_frame``'s bar) keeps its axis."""
+    house = json.loads(dispatch_tool(ctx, "get_feature_context", {
+        "feature_id": NEAR_OAK, "include_across_neighbors": True, "frame_facing": "the moon"}))
+    assert house["orientation_confidence"] < 0.35
+    axis_keys = {"long_axis_bearing", "long_axis_direction", "across_bearings", "across_directions", "ends_xy"}
+    assert axis_keys.isdisjoint(house) and "across_neighbors" not in house
+    assert house["frame_meta"]["frame_of_reference"] == "underdetermined"
+    shed = json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": SHED}))
+    assert shed["orientation_confidence"] >= 0.35 and axis_keys <= set(shed)
+
+
 def test_within_a_radius_nearest_first_capped_and_by_category(ctx):
     near = _inspect(ctx, within_m=40, within_top_k=3)["proximity"]
     assert [(r["neighbor"], r["distance_m"], r["direction"]) for r in near] == [
