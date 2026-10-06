@@ -22,6 +22,7 @@ from worlds.sws.graph.model import (
     SpatialEdge,
 )
 from worlds.sws.graph import build_object_graph
+from worlds.sws.graph.mask_cache import get_mask_cache
 from worlds.sws.graph.provenance import PRIOR_CONFIRMED, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
 from worlds.sws.scene import LabelMask
 from worlds.sws.spatial import cardinal_direction as _cardinal_direction, row_sign
@@ -2517,18 +2518,13 @@ def get_feature_context(
     # detections via edge-distance measures. ``cells_extent_m`` reports
     # the principal-axis extents of the actual mask, which the reasoner
     # uses for size-aware reasoning without AABB semantics.
-    try:
-        from worlds.sws.graph.mask_cache import get_mask_cache
-
-        cache = get_mask_cache(ctx.graph) if ctx.graph is not None else None
-        if cache is not None and node.id in cache:
-            extent = cache.long_short_extent_m(node.id)
-            result["cells_extent_m"] = [
-                round(float(extent[0]), 1),
-                round(float(extent[1]), 1),
-            ]
-    except Exception:
-        pass
+    cache = get_mask_cache(ctx.graph) if ctx.graph is not None else None
+    if cache is not None and node.id in cache:
+        extent = cache.long_short_extent_m(node.id)
+        result["cells_extent_m"] = [
+            round(float(extent[0]), 1),
+            round(float(extent[1]), 1),
+        ]
     # No natural-language description is surfaced: per the CityNav protocol
     # (Lee et al. 2024/2025) the agent receives one description per episode
     # (the operator instruction), and a node carries none.

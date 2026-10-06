@@ -151,3 +151,43 @@ def test_paint_pass_projects_and_stamps(client) -> None:
     assert len(tp.cells) == tp.cell_count
     contour = dets[0].metadata["world_contour"]
     assert contour[0] == contour[-1] and len(contour) >= 4
+
+
+def test_a_tile_that_never_answers_is_counted_and_logged(monkeypatch, caplog) -> None:
+    """A partial-blind frame keeps the tiles that answered and says how many
+    did not, on the client the runner stamps ``sam_tiles_failed`` from."""
+    calls = {"n": 0}
+
+    def first_tile_fails(*, picker, json_body):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else _stub_segment(picker=picker, json_body=json_body)
+
+    monkeypatch.setattr(dc, "_post_segment_avoid_stale_pool", first_tile_fails)
+    client = dc.SamDetectClient(
+        concept_provider=_Concepts(), sahi_overlap=0.2, sahi_nms_iou=0.5,
+        min_area_px=32, max_per_step=1024, sahi_tile_workers=1,
+    )
+    with caplog.at_level("WARNING", logger=dc.__name__):
+        dets = client.detect(_observation(), POSE_XY)
+    assert len(dets) == 1
+    assert client.sahi_tiles_failed == 1
+    assert any("1/9 SAHI tiles failed" in r.getMessage() for r in caplog.records)
+
+
+def test_an_unknown_color_palette_is_refused() -> None:
+    with pytest.raises(ValueError, match="unknown color_palette"):
+        dc.set_color_palette("citynavv")
+
+
+def test_a_colour_read_that_breaks_raises_rather_than_reading_as_no_colour(monkeypatch) -> None:
+    from worlds.util.mask_region import MaskRegion
+
+    def broken(region):
+        raise RuntimeError("w2c table missing")
+
+    monkeypatch.setattr(dc, "_interior_mask", broken)
+    rgb = np.zeros((8, 8, 3), dtype=np.uint8)
+    mask = np.zeros((8, 8), dtype=bool)
+    mask[2:6, 2:6] = True
+    with pytest.raises(RuntimeError, match="w2c table missing"):
+        dc._dominant_color(rgb, MaskRegion.from_full(mask))

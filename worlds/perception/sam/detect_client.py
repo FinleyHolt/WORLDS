@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import base64
 import itertools
+import logging
 import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from PIL import Image
@@ -40,6 +41,8 @@ from worlds.util.mask_codec import (
     encode_mask_record,
 )
 from worlds.util.mask_region import MaskRegion
+
+log = logging.getLogger(__name__)
 
 DEFAULT_SAM_SERVER_URL = "http://127.0.0.1:8772"
 
@@ -60,10 +63,10 @@ class SamServerOutage(RuntimeError):
     the client exhausted its replica × retry budget
     (``_post_segment_avoid_stale_pool`` returns ``None``). It is DISTINCT from
     a valid ``200`` carrying zero detections (a genuinely empty frame), which
-    stays an empty list and is never an outage. The episode runner escalates
-    this to the same infra-exclusion the compile/ingest outages use
-    (``run_citynav._TRANSIENT_INFRA_TYPES`` → ``CITYNAV_EPISODE_INFRA_ABORT``),
-    so the episode RE-QUEUES instead of silently scoring a false SR=0.
+    stays an empty list and is never an outage. The shared classifier
+    (``worlds.search.reasoning.errors.is_infra_fault``) names this type as
+    infrastructure, so the episode RE-QUEUES instead of silently scoring a
+    false SR=0.
     """
 
 
@@ -210,10 +213,8 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
                 s.mount("https://", adapter)
                 resp = s.post(url, json=json_body, headers=headers, timeout=120)
                 if 400 <= resp.status_code < 500:
-                    print(
-                        f"[sam] /segment 4xx at {url}: "
-                        f"{resp.status_code} {resp.text[:200]}",
-                        flush=True,
+                    log.error(
+                        "/segment %d at %s: %s", resp.status_code, url, resp.text[:200]
                     )
                     return None
                 resp.raise_for_status()
@@ -224,10 +225,9 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
             _release_url(base, time.perf_counter() - t0)
         if attempt < 2:
             time.sleep(0.5 * (attempt + 1))
-    print(
-        f"[sam] /segment call failed after 3 attempts "
-        f"(stale-pool avoidance active): {last_exc}",
-        flush=True,
+    log.warning(
+        "/segment call failed after 3 attempts (stale-pool avoidance active): %s",
+        last_exc,
     )
     return None
 
@@ -284,30 +284,25 @@ _ACTIVE_PALETTE_NAME: str = "default"
 
 def set_color_palette(name: "str | None") -> None:
     """Select the active color palette by name (e.g. ``"citynav"``). ``None`` /
-    empty keeps the current palette so a config that doesn't
-    specify one doesn't clobber an earlier selection; an unknown
-    name falls back LOUDLY to ``"default"`` (a config typo must not silently
-    disable the calibration). Module-global so BOTH the detection path and the
-    prior-percept enrichment path (which calls ``_set_color_attr`` directly)
-    share one calibration; the resolved name is printed for provenance."""
+    empty keeps the current palette so a config that doesn't specify one
+    doesn't clobber an earlier selection; an unknown name raises
+    ``ValueError`` (a config typo must not run with the calibration off).
+    Module-global so the detection path and every other reader of the
+    palette share one calibration; the resolved name is logged for
+    provenance."""
     global _ACTIVE_PALETTE_NAME
     if not name:
         return
     if name not in _COLOR_PALETTES:
-        print(
-            f"[sam] WARNING: unknown color_palette {name!r}; "
-            f"known={sorted(_COLOR_PALETTES)} — using 'default' (ideal sRGB; the "
-            f"calibrated color lever is OFF)",
-            flush=True,
+        raise ValueError(
+            f"unknown color_palette {name!r}; known={sorted(_COLOR_PALETTES)}"
         )
-        _ACTIVE_PALETTE_NAME = "default"
-        return
     _ACTIVE_PALETTE_NAME = name
-    print(f"[sam] active color_palette = {name}", flush=True)
+    log.info("active color_palette = %s", name)
 
 
 def _active_palette() -> dict[str, tuple[int, int, int]]:
-    return _COLOR_PALETTES.get(_ACTIVE_PALETTE_NAME, _COLOR_PALETTE_DEFAULT)
+    return _COLOR_PALETTES[_ACTIVE_PALETTE_NAME]
 
 
 # Sample the INTERIOR (center) pixels for color, not the whole mask. A small
@@ -365,54 +360,48 @@ def _dominant_color(rgb: "np.ndarray | None", region):
     """Median color over the masked pixels -> (name, [r, g, b], conf), or None.
 
     Sampled over the mask's INTERIOR (``_interior_mask``) so the road-contaminated
-    boundary ring does not darken/desaturate the median. Robust by construction:
-    returns None on missing/shape-mismatched/empty inputs so it can NEVER crash the
-    detection path. Median (not mean) is robust to windshield/shadow outliers.
-    Nearest-palette naming is a perception labeling step (not parsing the operator's
-    language)."""
+    boundary ring does not darken/desaturate the median. Returns None on a
+    missing, shape-mismatched or empty input, the degenerate cases a frame can
+    hand it; anything else that fails is a bug and raises, rather than reading
+    as "no colour" on every frame. Median (not mean) is robust to
+    windshield/shadow outliers. Nearest-palette naming is a perception labeling
+    step (not parsing the operator's language)."""
     if region is not None and not isinstance(region, MaskRegion):
-        # Same reasoning as color_from_mask_m6: the except below is broad on
-        # purpose so colour cannot kill a flight, and that breadth already hid
-        # one un-migrated caller (osm_prior's, reached through a `_sca` alias
-        # that a grep for the real name missed) as colour silently absent.
         raise TypeError(
             f"_dominant_color takes a MaskRegion, got {type(region).__name__}"
         )
-    try:
-        if rgb is None or region is None:
-            return None
-        rgb = np.asarray(rgb)
-        if rgb.ndim != 3 or rgb.shape[2] < 3 or tuple(rgb.shape[:2]) != tuple(region.frame_shape):
-            return None
-        inner_box = _interior_mask(region)
-        if not inner_box.any():
-            return None
-        px = region.window(rgb)[inner_box][:, :3].astype(np.float32)
-        if px.shape[0] == 0:
-            return None
-        med = np.median(px, axis=0)
-        dists = sorted(
-            (float(np.sum((med - np.asarray(anchor, dtype=np.float32)) ** 2)), cname)
-            for cname, anchor in _active_palette().items()
-        )
-        name = dists[0][1]
-        # RGB-MARGIN confidence: how cleanly the median snaps to ONE palette anchor vs
-        # the runner-up. dists are SQUARED euclidean; sqrt -> actual RGB distance.
-        # margin in [0,1]: ~0 when the color sits between two anchors (an ambiguous
-        # label, i.e. exactly the chromatic mislabel case), ~1 when it snaps cleanly.
-        # x the per-color reliability prior. Parameter-free (no temperature).
-        d1 = float(np.sqrt(max(0.0, dists[0][0])))
-        d2 = float(np.sqrt(max(0.0, dists[1][0]))) if len(dists) > 1 else d1
-        margin = (d2 - d1) / (d2 + d1) if (d1 + d2) > 0.0 else 0.0
-        conf = round(max(0.0, min(1.0, margin * _color_reliability_prior(name))), 3)
-        return name, [int(med[0]), int(med[1]), int(med[2])], conf
-    except Exception:
+    if rgb is None or region is None:
         return None
+    rgb = np.asarray(rgb)
+    if rgb.ndim != 3 or rgb.shape[2] < 3 or tuple(rgb.shape[:2]) != tuple(region.frame_shape):
+        return None
+    inner_box = _interior_mask(region)
+    if not inner_box.any():
+        return None
+    px = region.window(rgb)[inner_box][:, :3].astype(np.float32)
+    if px.shape[0] == 0:
+        return None
+    med = np.median(px, axis=0)
+    dists = sorted(
+        (float(np.sum((med - np.asarray(anchor, dtype=np.float32)) ** 2)), cname)
+        for cname, anchor in _active_palette().items()
+    )
+    name = dists[0][1]
+    # RGB-MARGIN confidence: how cleanly the median snaps to ONE palette anchor vs
+    # the runner-up. dists are SQUARED euclidean; sqrt -> actual RGB distance.
+    # margin in [0,1]: ~0 when the color sits between two anchors (an ambiguous
+    # label, i.e. exactly the chromatic mislabel case), ~1 when it snaps cleanly.
+    # x the per-color reliability prior. Parameter-free (no temperature).
+    d1 = float(np.sqrt(max(0.0, dists[0][0])))
+    d2 = float(np.sqrt(max(0.0, dists[1][0]))) if len(dists) > 1 else d1
+    margin = (d2 - d1) / (d2 + d1) if (d1 + d2) > 0.0 else 0.0
+    conf = round(max(0.0, min(1.0, margin * _color_reliability_prior(name))), 3)
+    return name, [int(med[0]), int(med[1]), int(med[2])], conf
 
 
 def _set_color_attr(attrs: dict, rgb, region) -> None:
     """Populate ``attrs['color']`` (coarse name) + ``attrs['color_rgb']`` (median RGB)
-    from the region's pixels, if derivable. No-op on failure."""
+    from the region's pixels, if derivable. No-op on a degenerate input."""
     col = _dominant_color(rgb, region)
     if col is not None:
         attrs["color"] = col[0]
@@ -667,6 +656,14 @@ class SamDetectClient:
     # 4-wide client in front of 7 replicas leaves three idle.
     sahi_tile_workers: int | None = None
     decode_workers: int = 4
+    # SAHI tiles whose ``/segment`` gave no usable response after retries,
+    # over this client's life (one episode: the runner builds a client per
+    # episode and stamps the count on the row as ``sam_tiles_failed``). A
+    # frame with some failed tiles is partial-blind, not empty.
+    sahi_tiles_failed: int = field(default=0, init=False)
+    _failed_lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False
+    )
 
     def detect(
         self,
@@ -868,6 +865,9 @@ class SamDetectClient:
                 n_failed += 1
             else:
                 tiledets.extend(tile_out)
+        if n_failed:
+            with self._failed_lock:
+                self.sahi_tiles_failed += n_failed
         if bounds and n_failed == len(bounds):
             # TOTAL outage: EVERY tile failed to get a usable response (each
             # returned ``None`` after retries). That is a whole-frame SAM
@@ -901,17 +901,19 @@ class SamDetectClient:
                 }
             )
         if n_failed:
-            print(
-                f"[sam] WARNING: {n_failed}/{len(bounds)} SAHI tiles "
-                f"FAILED (/segment returned None after retries) -- this frame is "
-                f"PARTIAL-BLIND; dense-lot recall is degraded for those regions, "
-                f"not a clean empty",
-                flush=True,
+            log.warning(
+                "%d/%d SAHI tiles failed (/segment returned no usable response "
+                "after retries): this frame is partial-blind, its recall degraded "
+                "over those tiles, not a clean empty",
+                n_failed,
+                len(bounds),
             )
-        print(
-            f"[sam] SAHI native: {len(bounds)} tiles, {n_failed} failed "
-            f"({len(tiledets)} tile-dets -> {len(dets)} after NMS)",
-            flush=True,
+        log.info(
+            "SAHI native: %d tiles, %d failed (%d tile-dets -> %d after NMS)",
+            len(bounds),
+            n_failed,
+            len(tiledets),
+            len(dets),
         )
         return self._decode_payload_to_detections(dets, obs=obs, frame_hw=(H, W))
 
@@ -1125,10 +1127,14 @@ class SamDetectClient:
         # log instead. A cap that
         # binds is the loudest thing this function knows.
         if n_union_fallback or n_lost or hit_cap:
-            print(
-                f"[sam] split: {len(decoded)} masks -> {len(out)} dets; "
-                f"union_fallback={n_union_fallback} lost(no-depth)={n_lost} "
-                f"cap_hit={hit_cap} max_per_step={self.max_per_step}",
-                flush=True,
+            log.warning(
+                "split: %d masks -> %d dets; union_fallback=%d lost(no-depth)=%d "
+                "cap_hit=%s max_per_step=%d",
+                len(decoded),
+                len(out),
+                n_union_fallback,
+                n_lost,
+                hit_cap,
+                self.max_per_step,
             )
         return out

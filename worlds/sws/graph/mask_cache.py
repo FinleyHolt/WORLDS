@@ -378,7 +378,7 @@ class MaskCache:
         order = np.argsort(eigvals)[::-1]
         axes = eigvecs[:, order]
         projected = centred @ axes
-        spans = projected.ptp(axis=0) + 1.0  # inclusive cell extent
+        spans = np.ptp(projected, axis=0) + 1.0  # inclusive cell extent
         long_m = float(spans[0] * self.cell_size_m)
         short_m = float(spans[1] * self.cell_size_m)
         if short_m > long_m:
