@@ -22,80 +22,15 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-import worlds.llm.endpoint_spec as endpoint_spec
 import worlds.llm.http as http
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis import run_report
-from tests.wire import ScriptedServe, SegmentServe, write_tiny_tokenizer
 from benchmarks.citynav.run import cli
 from benchmarks.citynav.paths import REPO_ROOT
-from worlds.sws.graph import load_graph
-
-BLOCK = "birmingham_block_13"
-TARGET_NAME = "Timet"
-INSTRUCTION = "Fly to the Timet industrial building on Holford Drive, the one with a red car beside it."
-QUESTION = "Is a red car parked beside the building?"
-
-
-def _world_xy(tiles: Path, fid: str) -> tuple[float, float]:
-    """Where the runtime grounds ``fid``: its grid centroid's cell centre
-    (``SearchLoop._grid_centroid_to_world_xy``) over the block's bounds."""
-    meta = json.loads((tiles / f"{BLOCK}_meta.json").read_text())
-    row, col = load_graph(str(tiles / BLOCK)).nodes[fid].centroid
-    b = meta["bounds"]
-    return (b["x_min"] + (int(col) + 0.5) * 2.0, b["y_min"] + (int(row) + 0.5) * 2.0)
-
-
-@pytest.fixture
-def wire(tmp_path, monkeypatch, on_tiny_bake):
-    """The run's world: the tiny bake, a CITYNAV_ROOT holding one split row and
-    its answer key, the two loopback endpoints, and a local tokenizer. Returns
-    a namespace with ``serve``, ``sam``, ``out`` (the run root), ``target``
-    (the answer key's position) and ``run(*argv)`` (``worlds-bench``)."""
-    serve = ScriptedServe(target_query=TARGET_NAME, question=QUESTION, concepts=["car", "industrial building"])
-    sam = SegmentServe()
-    tokenizer = tmp_path / "tokenizer"
-    write_tiny_tokenizer(tokenizer)
-
-    target = _world_xy(on_tiny_bake.tiles, "buildings_1")
-    root = tmp_path / "citynav"
-    (root / "data" / "citynav").mkdir(parents=True)
-    (root / "data" / "cityrefer").mkdir(parents=True)
-    row = {"area": "birmingham", "block": "13", "descriptions": [INSTRUCTION], "ann_ids": [3],
-           "object_ids": [11], "target_positions": [[target[0], target[1], 12.0]],
-           "trajectory": [[1210.0, 1205.0, 120.0]]}
-    (root / "data" / "citynav" / "citynav_test_unseen.json").write_text(json.dumps([row]))
-    (root / "data" / "cityrefer" / "objects.json").write_text(json.dumps({BLOCK: [{
-        "id": 11, "object_name": TARGET_NAME, "object_type": "Building",
-        "position": [target[0], target[1], 12.0], "dimension": [40.0, 30.0, 10.0],
-        "contour": [], "descriptions": [INSTRUCTION],
-    }]}))
-
-    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE",
-                 "SEARCH_ENDPOINT_OFFLINE", "SEARCH_COMPILE_WORKDIR"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("CITYNAV_ROOT", str(root))
-    monkeypatch.setenv("SEARCH_REASONER_URL", f"http://127.0.0.1:{serve.port}/v1")
-    monkeypatch.setenv("SAM_SERVER_URL", f"http://127.0.0.1:{sam.port}")
-    monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(tokenizer))
-    monkeypatch.setenv("LLM_API_KEY", "")
-    # Discovery installs one spec per process; this test's process is the run.
-    monkeypatch.setattr(endpoint_spec, "_SPEC", None)
-    monkeypatch.setattr(cli, "load_env", lambda: None)
-
-    out = tmp_path / "run"
-
-    def run(*argv: str) -> int:
-        return cli.main(["--limit", "1", "--out-dir", str(out), *argv])
-
-    yield SimpleNamespace(serve=serve, sam=sam, out=out, target=target, run=run)
-    serve.close()
-    sam.close()
-
+from tests.citynav.conftest import QUESTION, TARGET_NAME
 
 def _ledger(out: Path) -> list[dict]:
     rows, undecodable = _rows.read_ledger(out / "episodes.jsonl")
