@@ -49,7 +49,7 @@ from worlds.bench.adapter import load_split, parse_episode
 from worlds.bench.episode import EpisodeState
 from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
 from worlds.bench.feature_tour import FeatureTour
-from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, followups_path, split_path, tile_stem
+from worlds.bench.paths import followups_path, rgbd_dir, split_path, tile_stem
 from worlds.bench.run_citynav import (
     _apply_judge_extension,
     _build_compiler,
@@ -529,7 +529,7 @@ class FlightHarness:
             obs = crop_observation(
                 m.state.pose_xy,
                 altitude_m=m.state.altitude_m,
-                rgbd_dir=CITYNAV_NATIVE_RGBD_DIR, map_name=m.map_name,
+                rgbd_dir=rgbd_dir(), map_name=m.map_name,
                 rgb_upscale_px=cfg.rgb_upscale_px,
             )
         else:

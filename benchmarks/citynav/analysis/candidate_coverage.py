@@ -202,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("roots", nargs="+", type=Path, help="one run root per arm")
-    ap.add_argument("--tiles", type=Path, default=paths.TILES_DIR,
+    ap.add_argument("--tiles", type=Path, default=paths.tiles_dir(),
                     help="the bake prior fids are placed from (default: the runner's)")
     _rows.add_allow_partial(ap)
     _rows.add_json(ap)

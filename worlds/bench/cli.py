@@ -36,13 +36,6 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-try:  # optional: load repo-root .env (LLM_*, SAM_SERVER_URL, CITYNAV_ROOT)
-    from dotenv import load_dotenv
-
-    load_dotenv(_REPO_ROOT / ".env", override=False)
-except Exception:  # noqa: BLE001
-    pass
-
 from benchmarks import stamp_repo_provenance
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
@@ -51,7 +44,7 @@ from worlds.llm.endpoint_spec import discover_and_install, install_spec
 from benchmarks.citynav.run_benchmark import record
 from benchmarks.citynav.run_benchmark.episode_runner import run_episode
 from worlds.bench.adapter import load_objects, load_split, parse_episode
-from worlds.bench.paths import OBJECTS_JSON, assert_available, split_path
+from worlds.bench.paths import assert_available, load_env, objects_json, split_path
 from worlds.bench.run_citynav import _build_compiler, _load_config
 
 _DEFAULT_CONFIG = _REPO_ROOT / "configs" / "citynav.yaml"
@@ -143,7 +136,7 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
     install_spec(spec)
     cfg = _load_config(config_path)
     _W["cfg"] = cfg
-    _W["objects"] = load_objects(OBJECTS_JSON)
+    _W["objects"] = load_objects(objects_json())
     _W["compiler"] = _build_compiler(cfg)
     _W["out_dir"] = Path(out_dir_str)
 
@@ -170,7 +163,7 @@ def _check(config_path: str, split: str) -> int:
 
     import httpx
 
-    from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, TILES_DIR
+    from worlds.bench.paths import rgbd_dir, tiles_dir
     from worlds.perception.sam.detect_client import _endpoints
 
     # The probes below are the output; httpx's per-request INFO lines
@@ -190,17 +183,17 @@ def _check(config_path: str, split: str) -> int:
     # deliberately does not (a skipped bake is the failure that surfaces late).
     try:
         assert_available()
-        if not any(TILES_DIR.glob("*_graph.npz")):
+        if not any(tiles_dir().glob("*_graph.npz")):
             raise FileNotFoundError(
-                f"no *_graph.npz under {TILES_DIR}; run scripts/bake_data.sh "
+                f"no *_graph.npz under {tiles_dir()}; run scripts/bake_data.sh "
                 "(step 2), or point SEARCH_CITYNAV_TILES at your bake"
             )
-        if not any(CITYNAV_NATIVE_RGBD_DIR.glob("*.png")):
+        if not any(rgbd_dir().glob("*.png")):
             raise FileNotFoundError(
-                f"no rasters under {CITYNAV_NATIVE_RGBD_DIR}; run "
+                f"no rasters under {rgbd_dir()}; run "
                 "scripts/bake_data.sh (step 1, needs the rasterize env)"
             )
-        rows.append(("data", True, str(TILES_DIR)))
+        rows.append(("data", True, str(tiles_dir())))
     except Exception as exc:  # noqa: BLE001
         rows.append(("data", False, str(exc)))
 
@@ -254,6 +247,7 @@ def _check(config_path: str, split: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     p = argparse.ArgumentParser(
         prog="worlds-bench", description="Run the WORLDS CityNav benchmark."
     )
@@ -332,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.workers <= 1:
         cfg = _load_config(args.config)
-        objects_by_map = load_objects(OBJECTS_JSON)
+        objects_by_map = load_objects(objects_json())
         compiler = _build_compiler(cfg)
         for i, (orig_idx, row) in enumerate(indexed):
             rec = _run_one(

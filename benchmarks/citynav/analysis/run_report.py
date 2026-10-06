@@ -116,7 +116,7 @@ def bake_line(root: Path) -> str:
     perception = manifest.get("perception") or {}
     stamped = perception.get("bake_sha256")
     run_inputs = manifest.get("inputs") or {}
-    local = _local_bake_dir(perception.get("tiles_dir_resolved")) or paths.TILES_DIR
+    local = _local_bake_dir(perception.get("tiles_dir_resolved")) or paths.tiles_dir()
     unstamped = [label for key, label in _INPUT_KEYS if not run_inputs.get(key)]
     if not stamped or unstamped:
         missing = (["bake_sha256"] if not stamped else []) + unstamped

@@ -13,17 +13,16 @@ import hashlib
 from pathlib import Path
 
 from worlds.bench.paths import (  # noqa: F401  (re-export)
-    CITYNAV_NATIVE_RGBD_DIR,
-    CITYNAV_ROOT,
-    DATA_DIR,
-    OBJECTS_JSON,
     REPO_ROOT,
     SPLIT_FILES,
-    SPLITS_DIR,
-    TILES_DIR,
     assert_available,
+    citynav_root,
+    objects_json,
+    rgbd_dir,
     split_path,
+    splits_dir,
     tile_stem,
+    tiles_dir,
 )
 
 # WHAT COUNTS AS ARRIVING, for this benchmark. One value, and the only thing
@@ -37,7 +36,7 @@ from worlds.bench.paths import (  # noqa: F401  (re-export)
 SUCCESS_CRITERION = "ring"
 
 
-def bake_sha256(tiles_dir: Path | None = None) -> str | None:
+def bake_sha256(bake_dir: Path | None = None) -> str | None:
     """Content identity of a tile bake: one hash over every file in it.
 
     Two bakes of the same block set live at the same path under the same name
@@ -57,7 +56,7 @@ def bake_sha256(tiles_dir: Path | None = None) -> str | None:
     result. Returns ``None`` when the directory does not exist -- an
     unhashable bake is an unknown one, never a passing one.
     """
-    root = Path(tiles_dir) if tiles_dir is not None else TILES_DIR
+    root = Path(bake_dir) if bake_dir is not None else tiles_dir()
     if not root.is_dir():
         return None
     h = hashlib.sha256()

@@ -7,6 +7,7 @@
 #                                           the OSM-only prior tiles/citynav_2m_osmv3
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO_ROOT/scripts/load_env.sh"
 CITYNAV_ROOT="${CITYNAV_ROOT:-$HOME/datasets/citynav}"
 # Defaults match worlds/bench/paths.py.
 SRC_TILES_DIR="${SRC_TILES_DIR:-tiles/citynav_2m_osmv3}"

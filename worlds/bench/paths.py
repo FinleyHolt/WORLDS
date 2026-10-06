@@ -1,20 +1,18 @@
 """Filesystem paths for the CityNav integration.
 
-Resolves everything via env vars so the same code runs anywhere without
-edits:
+Every root that an environment variable can move is a function, resolved
+when it is called, so the repo's ``.env`` counts once an entry point's
+``main()`` has called :func:`load_env`; importing this module reads no
+file. The variables:
 
-- ``SEARCH_CITYNAV_DATA`` (preferred) or ``CITYNAV_ROOT`` for the dataset
-  root produced by ``scripts/fetch_upstream.sh``
-  (``data/citynav/*.json``, ``data/cityrefer/*``, ``raw_ply/*``).
-- ``SEARCH_CITYNAV_TILES`` for the prebaked feature-graph tile sidecars
-  (defaults to ``<repo>/tiles/citynav_2m_osmv3_v1``, baked by
-  ``worlds.bench.bake_osm_tiles`` from the tags-verbatim OSM bake).
-- ``SEARCH_CITYNAV_RGBD_DIR`` for the upstream-rasterized RGBD tiles
-  (defaults to ``$CITYNAV_ROOT/data/rgbd_upstream``; baked by
-  ``scripts/bake_data.sh``).
-
-The default root is ``~/datasets/citynav`` (what ``fetch_upstream.sh``
-creates); override via the env vars above.
+- ``CITYNAV_ROOT``: the dataset root ``scripts/fetch_upstream.sh`` creates
+  (``data/citynav/*.json``, ``data/cityrefer/*``, ``raw_ply/*``); default
+  ``~/datasets/citynav``.
+- ``SEARCH_CITYNAV_TILES``: the prebaked feature-graph tiles; default
+  ``<repo>/tiles/citynav_2m_osmv3_v1``, baked by
+  ``worlds.bench.bake_osm_tiles`` from the tags-verbatim OSM prior.
+- ``SEARCH_CITYNAV_RGBD_DIR``: the upstream-rasterized RGBD tiles; default
+  ``$CITYNAV_ROOT/data/rgbd_upstream``, baked by ``scripts/bake_data.sh``.
 """
 
 from __future__ import annotations
@@ -22,57 +20,54 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-CITYNAV_ROOT = (
-    Path(
-        os.environ.get(
-            "SEARCH_CITYNAV_DATA",
-            os.environ.get(
-                "CITYNAV_ROOT",
-                str(Path.home() / "datasets" / "citynav"),
-            ),
-        )
-    )
-    .expanduser()
-    .resolve()
-)
+from dotenv import load_dotenv
 
-DATA_DIR = CITYNAV_ROOT / "data"
-# Episode splits live under the canonical CityNav layout.
-SPLITS_DIR = (DATA_DIR / "citynav").resolve()
-OBJECTS_JSON = DATA_DIR / "cityrefer" / "objects.json"
-
-# Upstream CityNav prebaked 0.1 m/px nadir rasters, the source the ortho
-# crop is built from. Baked by
-# ``scripts/bake_data.sh`` (step 1). Override with ``SEARCH_CITYNAV_RGBD_DIR``.
-CITYNAV_NATIVE_RGBD_DIR = (
-    Path(
-        os.environ.get(
-            "SEARCH_CITYNAV_RGBD_DIR",
-            str(DATA_DIR / "rgbd_upstream"),
-        )
-    )
-    .expanduser()
-    .resolve()
-)
-
-# Per-block prebaked feature-graph tiles. Baked by ``worlds.bench.bake_osm_tiles``.
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_env() -> None:
+    """Load the repo-root ``.env`` into the environment; a variable the shell
+    already set wins. Each entry point calls this first in its ``main()``."""
+    load_dotenv(REPO_ROOT / ".env", override=False)
+
+
+def _env_path(name: str, default: Path) -> Path:
+    return Path(os.environ.get(name) or str(default)).expanduser().resolve()
+
+
+def citynav_root() -> Path:
+    """The dataset root, ``$CITYNAV_ROOT``."""
+    return _env_path("CITYNAV_ROOT", Path.home() / "datasets" / "citynav")
+
+
+def splits_dir() -> Path:
+    """The episode splits, in the canonical CityNav layout."""
+    return citynav_root() / "data" / "citynav"
+
+
+def objects_json() -> Path:
+    """CityRefer's ``objects.json``: the scorer's answer key."""
+    return citynav_root() / "data" / "cityrefer" / "objects.json"
+
+
+def rgbd_dir() -> Path:
+    """Upstream CityNav's prebaked 0.1 m/px nadir rasters, the source the
+    ortho crop is built from (``scripts/bake_data.sh`` step 1)."""
+    return _env_path("SEARCH_CITYNAV_RGBD_DIR", citynav_root() / "data" / "rgbd_upstream")
+
+
 # THE tile bake, by name: the OSM-only prior (``tiles/citynav_2m_osmv3``,
 # tags verbatim, ``source: osm`` on every row) baked through v1's graph
 # builder so the edges, mask cache, and scene sidecars exist per block.
 # Each block's ``_meta.json`` stamps ``bake.v1_graph.features_set_sha256``
 # over the source rows, so a run can say which prior it flew.
 DEFAULT_TILE_BAKE = "tiles/citynav_2m_osmv3_v1"
-TILES_DIR = (
-    Path(
-        os.environ.get(
-            "SEARCH_CITYNAV_TILES",
-            str(REPO_ROOT / DEFAULT_TILE_BAKE),
-        )
-    )
-    .expanduser()
-    .resolve()
-)
+
+
+def tiles_dir() -> Path:
+    """The per-block prebaked feature-graph tiles (``worlds.bench.bake_osm_tiles``)."""
+    return _env_path("SEARCH_CITYNAV_TILES", REPO_ROOT / DEFAULT_TILE_BAKE)
+
 
 SPLIT_FILES: dict[str, str] = {
     # CityNav ships no test_seen split. Easy/medium/hard are difficulty tiers
@@ -103,8 +98,8 @@ UPSTREAM_SPLIT_SHA256: dict[str, str] = {
 
 
 # The mission set the tree ships: the paper's three Stanford field flights.
-# Resolved before ``SPLITS_DIR`` so a set the repo owns needs no dataset
-# root, and a ``<stem>.followups.json`` beside one carries the operator's
+# Resolved before the dataset's splits so a set the repo owns needs no
+# dataset root, and a ``<stem>.followups.json`` beside one carries the operator's
 # second turn.
 LOCAL_SPLITS: dict[str, Path] = {
     "stanford_paper": REPO_ROOT / "benchmarks" / "stanford" / "paper_flights.json",
@@ -117,7 +112,7 @@ def split_path(split: str) -> Path:
     if split not in SPLIT_FILES:
         known = sorted(SPLIT_FILES) + sorted(LOCAL_SPLITS)
         raise ValueError(f"Unknown split {split!r}. Known: {known}")
-    return SPLITS_DIR / SPLIT_FILES[split]
+    return splits_dir() / SPLIT_FILES[split]
 
 
 def followups_path(split: str) -> Path:
@@ -128,20 +123,20 @@ def followups_path(split: str) -> Path:
 
 def tile_stem(map_name: str) -> str:
     """Stem path for the prebaked feature-graph sidecar (no suffix)."""
-    return str(TILES_DIR / map_name)
+    return str(tiles_dir() / map_name)
 
 
 def assert_available() -> None:
     """Fail loudly if the core CityNav JSONs aren't fetched.
 
     Only the splits and objects.json are required here; the observation
-    rasters under ``CITYNAV_NATIVE_RGBD_DIR`` are required when the first
-    frame is cropped (``worlds-bench --check`` probes them up front).
+    rasters under :func:`rgbd_dir` are required when the first frame is
+    cropped (``worlds-bench --check`` probes them up front).
     """
-    missing = [p for p in (SPLITS_DIR, OBJECTS_JSON) if not p.exists()]
+    missing = [p for p in (splits_dir(), objects_json()) if not p.exists()]
     if missing:
         recipe = (
-            f"CityNav data not found under {CITYNAV_ROOT}.\n"
+            f"CityNav data not found under {citynav_root()}.\n"
             "Fetch and bake it:\n"
             "  scripts/fetch_upstream.sh   # CityNav splits + CityRefer + SensatUrban\n"
             "  scripts/bake_data.sh        # rasterize observations + bake tile graphs\n"

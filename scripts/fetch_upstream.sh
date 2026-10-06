@@ -16,6 +16,7 @@
 #                                             scorer's answer key, read by no model input
 #   $CITYNAV_ROOT/raw_ply/{train,test}/*.ply  SensatUrban block point clouds
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
 CITYNAV_ROOT="${CITYNAV_ROOT:-$HOME/datasets/citynav}"
 mkdir -p "$CITYNAV_ROOT/data/citynav" "$CITYNAV_ROOT/data/cityrefer" "$CITYNAV_ROOT/raw_ply"
 

@@ -36,14 +36,13 @@ import json
 import logging
 import os
 import sys
-from pathlib import Path
 
 import numpy as np
 
 from benchmarks.flight.harness import FlightHarness
+from worlds.bench.paths import load_env
 
 log = logging.getLogger(__name__)
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _pose(d: dict) -> dict[str, float]:
@@ -133,6 +132,7 @@ def serve(harness: FlightHarness, inp, out) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--config", default="configs/stanford.yaml")
     ap.add_argument("--out-root", default="output/flight/station")
@@ -143,12 +143,6 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout = sys.stderr
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)-5s %(name)s: %(message)s")
-    try:
-        from dotenv import load_dotenv  # noqa: PLC0415
-
-        load_dotenv(REPO_ROOT / ".env", override=False)
-    except ImportError:
-        pass
     harness = FlightHarness(args.config, args.out_root, split=args.split)
     return serve(harness, sys.stdin, protocol_out)
 

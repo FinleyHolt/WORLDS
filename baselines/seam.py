@@ -36,7 +36,7 @@ from PIL import Image
 from worlds.bench.action_snap import Pose, snap_to_actions
 from worlds.bench.episode import EpisodeState
 from worlds.bench.feature_tour import TourViewpoint
-from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR
+from worlds.bench.paths import rgbd_dir
 from worlds.llm.vlm import build_vision_user_content
 from worlds.perception.geolocate import TileFrame
 from worlds.perception.observation import Observation, crop_observation
@@ -187,7 +187,7 @@ class BaselineHarness:
         obs = crop_observation(
             (float(pose_xy[0]), float(pose_xy[1])),
             altitude_m=float(altitude_m if altitude_m is not None else self.start_alt_m),
-            rgbd_dir=CITYNAV_NATIVE_RGBD_DIR,
+            rgbd_dir=rgbd_dir(),
             map_name=self.episode.map_name,
             rgb_upscale_px=self.cfg.rgb_upscale_px,
         )

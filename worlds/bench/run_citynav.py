@@ -43,7 +43,7 @@ import numpy as np
 from worlds.bench.episode import EpisodeState
 from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
 from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
-from worlds.bench.paths import CITYNAV_NATIVE_RGBD_DIR, REPO_ROOT, tile_stem
+from worlds.bench.paths import REPO_ROOT, rgbd_dir, tile_stem
 from worlds.bench.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.observation import crop_observation
 from worlds.perception.concepts import ReasonerUnionConceptProvider
@@ -848,7 +848,7 @@ def _compliant_parallel_sweep(
                 crop_observation(
                     t["pose_xy"],
                     altitude_m=t["altitude_m"],
-                    rgbd_dir=CITYNAV_NATIVE_RGBD_DIR,
+                    rgbd_dir=rgbd_dir(),
                     map_name=episode.map_name,
                     rgb_upscale_px=cfg.rgb_upscale_px,
                 )

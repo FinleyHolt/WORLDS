@@ -85,7 +85,6 @@ AUDITED_ENV = (
     "BENCH_SAMPLE_SEED",
     "BENCH_SAMPLE_OFFSET",
     "CITYNAV_ROOT",
-    "SEARCH_CITYNAV_DATA",
     "SEARCH_CITYNAV_RGBD_DIR",
     "SEARCH_CITYNAV_TILES",
     "SEARCH_ENDPOINT_OFFLINE",
@@ -182,7 +181,7 @@ def arm_env_stamp() -> dict:
     if "SEARCH_CITYNAV_TILES" not in stamp:
         from benchmarks.citynav import paths
 
-        stamp["SEARCH_CITYNAV_TILES"] = str(paths.TILES_DIR)
+        stamp["SEARCH_CITYNAV_TILES"] = str(paths.tiles_dir())
     return stamp
 
 
@@ -276,17 +275,18 @@ def _perception_section() -> dict:
     """
     from benchmarks.citynav import paths
 
+    tiles_dir = paths.tiles_dir()
     prior_sha = None
     try:
         prior_sha = json.loads(
-            (Path(paths.TILES_DIR) / "bake.json").read_text()
+            (tiles_dir / "bake.json").read_text()
         ).get("features_set_sha256")
     except Exception:  # noqa: BLE001 -- a bake without the stamp reads as unknown, never as passing
         prior_sha = None
     return {
-        "tiles_dir_resolved": str(paths.TILES_DIR),
-        "tile_bake": Path(paths.TILES_DIR).name,
-        "bake_sha256": paths.bake_sha256(),
+        "tiles_dir_resolved": str(tiles_dir),
+        "tile_bake": tiles_dir.name,
+        "bake_sha256": paths.bake_sha256(tiles_dir),
         # The prior's own identity: the sha over the source osm feature rows
         # the bake was built from, shared with the v2 bake it was baked from.
         "prior_sha256": prior_sha,
@@ -316,7 +316,7 @@ def inputs_section(split: str) -> dict:
     split_file = bench_paths.split_path(split)
     split_sha = _file_sha256(split_file)
     upstream_sha = bench_paths.UPSTREAM_SPLIT_SHA256.get(split)
-    rgbd = Path(bench_paths.CITYNAV_NATIVE_RGBD_DIR)
+    rgbd = bench_paths.rgbd_dir()
     rasters = (
         [{"name": f.name, "bytes": f.stat().st_size}
          for f in sorted(rgbd.iterdir()) if f.is_file()]
@@ -329,8 +329,8 @@ def inputs_section(split: str) -> dict:
         # paper drew no selection from.
         "split_upstream_sha256": upstream_sha,
         "split_matches_upstream": None if upstream_sha is None else split_sha == upstream_sha,
-        "answer_key": str(bench_paths.OBJECTS_JSON),
-        "answer_key_sha256": _file_sha256(bench_paths.OBJECTS_JSON),
+        "answer_key": str(bench_paths.objects_json()),
+        "answer_key_sha256": _file_sha256(bench_paths.objects_json()),
         "ortho_rasters_dir": str(rgbd),
         "ortho_rasters": rasters,
     }

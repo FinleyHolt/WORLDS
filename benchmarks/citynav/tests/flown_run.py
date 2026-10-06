@@ -107,10 +107,10 @@ def fly_run(tmp_path, monkeypatch):
     rasters = tmp_path / "rgbd"
     rasters.mkdir()
     (rasters / "birmingham_block_1.png").write_bytes(b"png")
-    monkeypatch.setattr(citynav_paths, "TILES_DIR", bake)
+    monkeypatch.setattr(citynav_paths, "tiles_dir", lambda: bake)
     monkeypatch.setattr(bench_paths, "split_path", lambda _split: split)
-    monkeypatch.setattr(bench_paths, "OBJECTS_JSON", answer_key)
-    monkeypatch.setattr(bench_paths, "CITYNAV_NATIVE_RGBD_DIR", rasters)
+    monkeypatch.setattr(bench_paths, "objects_json", lambda: answer_key)
+    monkeypatch.setattr(bench_paths, "rgbd_dir", lambda: rasters)
 
     assets = rc.BlockAssets(
         map_name="birmingham_block_1",

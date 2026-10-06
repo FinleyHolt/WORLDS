@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from benchmarks.flight.harness import FlightHarness, Tour, bearing_deg
-from worlds.bench.paths import tile_stem
+from worlds.bench.paths import load_env, tile_stem
 
 log = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -181,6 +181,7 @@ def _entries(harness: FlightHarness, args) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--config", default="configs/stanford.yaml")
     ap.add_argument("--out-root", default=None, help="default output/flight/<stamp>_<set>")
@@ -198,12 +199,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hold", type=float, default=3.0, help="settle at each stop, s")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-5s %(name)s: %(message)s")
-    try:
-        from dotenv import load_dotenv  # noqa: PLC0415
-
-        load_dotenv(REPO_ROOT / ".env", override=False)
-    except ImportError:
-        pass
     out_root = Path(args.out_root) if args.out_root else (
         REPO_ROOT / "output" / "flight" / f"{time.strftime('%Y%m%d_%H%M%S')}_{args.set}"
     )

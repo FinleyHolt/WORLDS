@@ -1,7 +1,7 @@
 # The Stanford campus flight config: the campus missions
 # (benchmarks/stanford/paper_flights.json), flown by benchmarks.flight over the
 # Roble twin (tiles/roble_v1, the OSM-only bake of the Roble Field district;
-# rasters under $SEARCH_CITYNAV_DATA/data/rgbd_upstream).
+# rasters under $CITYNAV_ROOT/data/rgbd_upstream).
 #
 # The METHOD and the perception plane are the control's. What differs is the
 # vehicle and the site: a flight executor flies to each stop and observes

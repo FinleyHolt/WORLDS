@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from worlds.bench.bake_osm_tiles import CATEGORIES, features_set_sha256
-from worlds.bench.paths import TILES_DIR
+from worlds.bench.paths import tiles_dir
 from worlds.sws.graph import load_graph
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +92,7 @@ def test_every_shipped_block_matches_its_meta(block):
 # The bake, when one exists
 # ---------------------------------------------------------------------------
 
+TILES_DIR = tiles_dir()
 _STEMS = (
     sorted(p.name[: -len("_graph.npz")] for p in TILES_DIR.glob("*_graph.npz"))
     if TILES_DIR.is_dir()
