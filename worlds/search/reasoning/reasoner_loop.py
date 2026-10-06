@@ -1805,13 +1805,12 @@ def run_stages_2_3(
         # must label, the feature ids it grounded, and the observations
         # rubric. The reply is one thinking + structured-output call
         # against SUBMIT_TOUR_PLAN_SCHEMA covering BOTH the receipt
-        # (resolved / unresolved bindings + open_questions) and the
-        # flat observations list (target + questions + view
-        # preferences). The reasoner reasons inside
+        # (resolved / unresolved bindings) and the flat observations
+        # list (target + questions). The reasoner reasons inside
         # ``<think>...</think>`` and commits the JSON after
         # ``</think>``; xgrammar enforces the schema on the
-        # post-``</think>`` span. The deterministic resolver picks
-        # poses downstream.
+        # post-``</think>`` span. The planner places the poses
+        # downstream.
         tour_plan_packet = build_tour_plan_packet(
             expected_anchors=list(expected_anchors),
             grounded_feature_ids=tool_history.grounded_feature_ids(),
@@ -1876,10 +1875,9 @@ def run_stages_2_3(
                 continue
 
             # The tour-plan payload subsumes the receipt. Carry the
-            # receipt-shaped slice (resolved + unresolved bindings +
-            # open_questions) so the downstream collapsers, prebake-snap,
-            # and candidate scorer continue to read the same shape
-            # they have always read. The observations array lives alongside
+            # receipt-shaped slice (resolved + unresolved bindings) so the
+            # downstream collapsers, prebake-snap, and candidate scorer
+            # read one shape. The observations array lives alongside
             # under ``tour_plan_payload["observations"]`` and is handed to
             # the tour synthesizer at finalize time.
             if not isinstance(tour_plan_payload, dict):
@@ -2004,7 +2002,6 @@ def run_stages_2_3(
         receipt_payload = {
             "resolved_bindings": tour_plan_payload.get("resolved_bindings") or [],
             "unresolved_bindings": tour_plan_payload.get("unresolved_bindings") or [],
-            "open_questions": tour_plan_payload.get("open_questions") or [],
         }
         # Collapse the split-arrays receipt (resolved_bindings +
         # unresolved_bindings) into the single ``bindings`` list shape

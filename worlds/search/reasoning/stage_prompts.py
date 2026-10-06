@@ -383,9 +383,8 @@ a ``provenance_state``:
 At preflight (compile turn 0, before takeoff) no flight has happened,
 so every node is ``prior`` and the surface is just the map. Bind every
 Stage-1 anchor and the target_noun to a feature_id (or mark them
-``unresolved`` with an ``open_questions`` entry for the runtime
-scout). Tool argument schemas are visible to your tool-calling
-layer; their roles:
+``unresolved``). Tool argument schemas are visible to your
+tool-calling layer; their roles:
 
   - search_features: find features by query string and/or category,
     optionally near one or more anchors, optionally restricted by
@@ -519,10 +518,10 @@ by category, by proximity to Y; all empty" — not a bare "no
 match found."
 
 A predicate naming a sub-feature you genuinely cannot ground at
-preflight (evidence the map does not carry) becomes a matched pair:
-``status=unresolved`` binding + ``open_questions`` entry telling the
-runtime scout where to look. That pair is the honest handoff to
-the runtime scout.
+preflight (evidence the map does not carry) becomes a
+``status=unresolved`` binding, and the property it names becomes a
+leaf question about a grounded object, which the Examiner answers at
+a stop.
 
 WHAT THE RECEIPT WILL LOOK LIKE.
 After ``done_querying`` fires, the orchestrator hands you a fresh
@@ -634,12 +633,10 @@ post-``</think>`` span; the JSON must come AFTER ``</think>`` and
 contain nothing else.
 
 The schema requires ``resolved_bindings``, ``unresolved_bindings``,
-``open_questions``, ``questions``, and ``observations`` (the
-``observations`` and ``questions`` arrays are detailed in the next
-block of this packet).
+``questions``, and ``observations`` (the ``observations`` and
+``questions`` arrays are detailed in the next block of this packet).
 
-Rules for the receipt portion (resolved_bindings, unresolved_bindings,
-open_questions):
+Rules for the receipt portion (resolved_bindings, unresolved_bindings):
 
   - Cover every anchor in your Stage-1 plan PLUS target_noun. Each
     one becomes either a ``resolved_bindings`` entry (with a
@@ -655,8 +652,9 @@ open_questions):
     verifiable via the anchor's geometry — direction relative to the
     anchor is a valid resolved signal for ranking. Predicates the
     prebake graph cannot settle at preflight (runtime-only-evidence
-    attributes, per-frame perception) belong in ``open_questions`` and
-    are disambiguated at runtime. When two candidates remain truly
+    attributes, per-frame perception) become leaf questions the
+    Examiner answers at the stops; do not rank on them. When two
+    candidates remain truly
     indistinguishable under the predicates you CAN check, still emit a
     strict order and set ``co_equal_with_prev: true`` on the later
     entry.
@@ -693,13 +691,6 @@ open_questions):
     search, category filter, proximity to grounded anchor, runtime
     detections), and what each returned. A thin reason like "no
     match found" loses signal the runtime stages read.
-  - ``open_questions[i]`` is one operator concept you could NOT
-    visually verify at compile time and want the runtime scout to
-    confirm in-flight. Each entry is
-    ``{{"concept": <text>, "look_for": <one short sentence
-    telling the scout where / how to verify>, "priority":
-    <high|medium|low>}}``. Emit an empty array when nothing
-    remains to verify.
 
 Anchor names from your Stage-1 plan (cover each one):
 {expected_anchors_block}
@@ -776,14 +767,13 @@ DONE_GRADING_TOOL: dict = {
     "function": {
         "name": "done_grading",
         "description": (
-            "Signal that you have finished verifying the operator's "
-            "spatial predicates against the candidate. No "
-            "arguments. Emit this when every preflight-verifiable "
-            "predicate has been checked through the tools (or you have "
-            "established that a remaining predicate is non-verifiable at "
-            "preflight and the reasoner's open_questions handoff covers it). "
-            "After this fires the orchestrator transitions to the "
-            "structured verdict commit."
+            "Signal that you have finished checking the operator's "
+            "spatial predicates against the candidate through the "
+            "tools. No arguments. Emit this when every predicate the "
+            "tools can check has been checked, or a remaining one "
+            "cannot be checked through them. After this fires the "
+            "orchestrator transitions to the structured verdict "
+            "commit."
         ),
         "parameters": {
             "type": "object",
@@ -853,7 +843,6 @@ SUBMIT_RESOLUTION_RECEIPT_TOOL: dict = {
             "required": [
                 "resolved_bindings",
                 "unresolved_bindings",
-                "open_questions",
             ],
             "properties": {
                 "resolved_bindings": {
@@ -896,10 +885,11 @@ SUBMIT_RESOLUTION_RECEIPT_TOOL: dict = {
                                     "candidates the search returned that "
                                     "satisfy the operator's RESOLVED "
                                     "predicates. Rank only on the resolved "
-                                    "predicates; do NOT use predicates in "
-                                    "open_questions to order the list — "
-                                    "those are disambiguated at runtime via "
-                                    "perception. When two candidates are "
+                                    "predicates; do NOT order the list on "
+                                    "predicates only perception can settle "
+                                    "— those become leaf questions the "
+                                    "Examiner answers at the stops. When "
+                                    "two candidates are "
                                     "indistinguishable on the resolved "
                                     "predicates, still emit a strict order "
                                     "and set ``co_equal_with_prev: true`` on "
@@ -1011,49 +1001,6 @@ SUBMIT_RESOLUTION_RECEIPT_TOOL: dict = {
                                     "Short explanation of why grounding failed "
                                     "(e.g. 'no matching OSM feature on this "
                                     "tile')."
-                                ),
-                            },
-                        },
-                    },
-                },
-                "open_questions": {
-                    "type": "array",
-                    "description": (
-                        "Concepts from the operator instruction that this "
-                        "reasoner has NOT yet visually verified at "
-                        "preflight and that the runtime scout should look "
-                        "for. One entry per discriminator the reasoner wants "
-                        "the scout to confirm in-flight. Empty when "
-                        "everything is verified."
-                    ),
-                    "items": {
-                        "type": "object",
-                        "additionalProperties": False,
-                        "required": ["concept", "look_for", "priority"],
-                        "properties": {
-                            "concept": {
-                                "type": "string",
-                                "description": (
-                                    "Short noun phrase from the operator "
-                                    "instruction the scout should verify."
-                                ),
-                            },
-                            "look_for": {
-                                "type": "string",
-                                "description": (
-                                    "One short sentence telling the scout "
-                                    "where / how to verify."
-                                ),
-                            },
-                            "priority": {
-                                "type": "string",
-                                "enum": ["high", "medium", "low"],
-                                "description": (
-                                    "How important verifying this concept "
-                                    "is to confirming the target. 'high' "
-                                    "for discriminators that distinguish "
-                                    "the target from same-class siblings; "
-                                    "'low' for nice-to-have confirmation."
                                 ),
                             },
                         },
@@ -1345,7 +1292,6 @@ SUBMIT_TOUR_PLAN_TOOL: dict = {
             "required": [
                 "resolved_bindings",
                 "unresolved_bindings",
-                "open_questions",
                 "questions",
                 "observations",
             ],
@@ -1356,7 +1302,6 @@ SUBMIT_TOUR_PLAN_TOOL: dict = {
                 "unresolved_bindings": STAGE2_RECEIPT_SCHEMA["properties"][
                     "unresolved_bindings"
                 ],
-                "open_questions": STAGE2_RECEIPT_SCHEMA["properties"]["open_questions"],
                 "questions": {
                     "type": "array",
                     "minItems": 1,
@@ -1625,9 +1570,8 @@ Core decomposition rules:
     only it, and the judge at tour-end has no alternative to
     pick. The cost of carrying an extra candidate is one extra
     tour stop (tens of seconds); the cost of narrowing wrong is the
-    episode. When you DO narrow to one candidate, the receipt's
-    ``unresolved_bindings`` or ``open_questions`` must name the
-    siblings you discarded and why (e.g. "buildings on the other
+    episode. When you DO narrow to one candidate, its ``reason``
+    must name the siblings you discarded and why (e.g. "buildings on the other
     three corners excluded because their footprints do not match
     the operator's wedge-shape description").
   - Per-candidate symmetry. When one anchor name binds to N
@@ -1647,13 +1591,13 @@ Core decomposition rules:
     alternatives: (a) author a spatial-relation leaf whose
     referent_fid is a GROUNDED anchor in the same receipt and
     whose text names the unresolved target as the thing being
-    located relative to that anchor, or (b) hand the target to
-    runtime discovery via the receipt's open_questions block and
-    omit the leaf entirely. Option (b) is preferable when no
-    grounded anchor sits close enough to the unresolved target
-    for a relation to discriminate it. The same rule applies to
-    every unresolved anchor: a leaf cannot ground against an
-    anchor the receipt did not bind.
+    located relative to that anchor, or (b) omit the leaf
+    entirely: the segmenter looks for the target's concept at every
+    stop, and each detection is a candidate in your stop rounds.
+    Option (b) is preferable when no grounded anchor sits close
+    enough to the unresolved target for a relation to discriminate
+    it. The same rule applies to every unresolved anchor: a leaf
+    cannot ground against an anchor the receipt did not bind.
 
 QUESTIONS (list these AFTER the decomposition phase, BEFORE the
 observations block):
@@ -1830,8 +1774,8 @@ def build_tour_plan_packet(
     """Stage-2b: ask the reasoner to commit the full tour plan as one
     ``SUBMIT_TOUR_PLAN_SCHEMA`` JSON object.
 
-    Composes the receipt portion (resolved + unresolved bindings +
-    open_questions) with the observations + questions rubric. The
+    Composes the receipt portion (resolved + unresolved bindings) with
+    the observations + questions rubric. The
     reasoner reasons inside ``<think>...</think>`` and emits the schema-
     conformant JSON after ``</think>``. Hand-written examples are
     intentionally omitted; the rubric stays abstract to avoid teaching
@@ -2433,12 +2377,6 @@ def combine_split_bindings(receipt: dict | None) -> dict:
             unresolved_names.append(b["name"].strip())
     receipt["bindings"] = bindings
     receipt["unresolved"] = unresolved_names
-    # Normalise open_questions: ensure the key exists as a list so
-    # downstream readers don't have to defensive-check for absence.
-    oqs = receipt.get("open_questions") or []
-    if not isinstance(oqs, list):
-        oqs = []
-    receipt["open_questions"] = oqs
     return receipt
 
 
