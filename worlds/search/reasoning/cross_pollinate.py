@@ -32,8 +32,8 @@ namespace.
 
 Records flow into
 :attr:`worlds.search.search_loop._State.cross_pollinate_records` with
-``source="sweep"`` so the aggregator and reasoner can distinguish them
-from compound MLLM verdicts. Each record carries the leaf's
+``source="sweep"`` so the reasoner can tell them from the Examiner's
+verdicts. Each record carries the leaf's
 ``question_id`` and ``parent_id`` for tree-rooted audit trails.
 """
 
@@ -226,7 +226,7 @@ def _evaluate_pair(
     # All non-spatial axes: SAM class set-membership against the
     # referent's currently linked classes.
     if not expected_sam_classes:
-        # No SAM signal available; let the MLLM grade visually.
+        # No SAM signal to check against; the Examiner grades it visually.
         return None
     covering = classes_covering.get(referent_fid, set())
     if not covering:

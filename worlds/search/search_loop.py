@@ -477,7 +477,7 @@ def _grid_boxes_meet(
 
 
 class SearchLoop:
-    """Per-episode belief pipeline orchestrator."""
+    """One episode's search: the compile, the stops' grading, the Judge."""
 
     def __init__(
         self,
@@ -567,8 +567,8 @@ class SearchLoop:
         """Tile-grid cell size in metres, sourced from the WorldState's ``grid_domain``.
 
         This is the single source of truth for the
-        ``centroid_grid → world_xy`` conversion used by lock fire,
-        tour synthesis, and tool-context construction. The WorldState
+        ``centroid_grid → world_xy`` conversion used by the commit, the
+        sweep and the Examiner's anchor context. The WorldState
         the engine is constructed with always carries a populated
         ``grid_domain`` (see ``worlds.bench.run_citynav``), so a
         missing ``grid_domain`` indicates a programming error rather
@@ -3005,14 +3005,10 @@ class SearchLoop:
         """Build a :class:`ToolContext` the examiner can run tool calls against.
 
         Mirrors the per-reasoner context the Stage-2 reasoner used: the
-        prebake graph + runtime graph (shared mutable reference), the
-        per-episode ``_scout_tool_cache`` (shared with the reasoners so
-        examiner queries land on cache-hit), and the tile metadata for
-        spatial filters. ``grid_shape`` is unused by the tool surface
+        runtime graph (a shared mutable reference) and the tile metadata
+        for spatial filters. ``grid_shape`` is unused by the tool surface
         the examiner touches (``search_features`` /
-        ``get_feature_context`` read graph-only); the (0, 0)
-        placeholder follows the scout pool's
-        convention in the scout pool below.
+        ``get_feature_context`` read graph-only), so (0, 0) stands in.
         """
         from worlds.search.llm.tools import ToolContext
 
@@ -3142,8 +3138,7 @@ class SearchLoop:
         self._world_tracker.update(detections)
         # Reset per-frame raw-id -> detected_<N> map. With the world
         # tracker on, the raw id is the stable 'wt_<n>'; this map is the
-        # by-product so downstream scout code can resolve ``det`` ->
-        # runtime-graph id without re-running the match.
+        # by-product ``update_perception`` keys the stop's masks by.
         s._raw_to_detected = {}
         # Pass the raw SAM track id straight through to the world-state
         # upsert. ``_find_track`` falls back to world-bbox IoU when the
@@ -3218,11 +3213,9 @@ class SearchLoop:
                     step_index=step,
                     evidence_id=ev.id,
                 )
-            # Per-frame raw_sam_id -> detected_<N> map. Every downstream
-            # scout cache (votes, verdicts, snapshots, dispatch count) keys
-            # off detected_<N> directly; ``update_perception`` reads this
-            # to translate a raw SAM-id-bearing detection back to its
-            # runtime-graph node.
+            # Per-frame raw_sam_id -> detected_<N> map: ``update_perception``
+            # reads it to translate a raw SAM-id-bearing detection back to
+            # its runtime-graph node.
             raw_id = self._detection_id(det)
             if raw_id and isinstance(upserted_id, str):
                 s._raw_to_detected[raw_id] = upserted_id

@@ -8,10 +8,10 @@ Per episode:
   1. Pre-flight compile: the reasoner ensemble grounds the instruction
      against the prebaked world-state graph and synthesizes one sensing
      tour (``tour.json``).
-  2. Compliant-parallel sweep: Phase A renders the ortho nadir
-     crop + runs SAM per tour stop and paints belief; Phase B fans out
-     the per-leaf MLLM examiner; Phase C runs per-stop reasoner rounds;
-     Phase D calls the tour-end judge to commit a target.
+  2. Compliant-parallel sweep: Phase A renders each stop's ortho nadir
+     crop, segments it and folds the masks into the graph; Phases B and C
+     run each stop's Examiner and every Reasoner's round at it; Phase D
+     calls the Judge to commit a target.
   3. ``_synthesize_compliant_trajectory`` replays the immutable tour +
      committed transit as a discrete 6-action flight under the action
      budget (``max_steps``), yielding the submittable trajectory (the drone's
@@ -133,7 +133,7 @@ class RunConfig:
     # ``perception.sensor_spec.list_sensors``); dict = inline override.
     # YAML-authoritative (see _REQUIRED). CityNav runs use
     # ``nadir_1008_90``; its ``description`` is patched into the
-    # reasoner/scout system prompts by ``_build_compiler`` (LIVE; it
+    # Reasoner system prompts by ``_build_compiler`` (LIVE; it
     # shapes the prompts even though the ortho observation
     # ignores the intrinsics).
     sensor: str | dict = _REQUIRED  # type: ignore[assignment]
@@ -200,7 +200,7 @@ class RunConfig:
     # needs the drone to actually descend.
     descend_to_land: bool = False
     # ``stop_round_deadline_s`` is a 3 h whole-Phase-C ceiling so a
-    # legitimately long run isn't truncated; the per-call MLLM timeout
+    # legitimately long run isn't truncated; the per-call LLM timeout
     # is the inner-call gate.
     stop_round_deadline_s: float = 10800.0
     # Autocompact (LLM-summary context compaction). Per-stage budgets are
@@ -751,10 +751,10 @@ def _compliant_parallel_sweep(
 ) -> tuple[dict[str, float], int]:
     """Phase A-D parallel COMPUTE sweep over the precomputed tour.
 
-    Phase A renders + SAM-detects + paints belief one nadir frame per
-    stop, serially. Phase C then fans out per-stop reasoner rounds, and
-    the stops reach the reasoners in TOUR order; the prep/round primitives
-    only overwrite
+    Phase A renders, segments and folds into the graph one nadir frame
+    per stop, serially. Phases B and C then grade each stop (its Examiner,
+    the graph's checks, every Reasoner's round), and the stops reach the
+    reasoners in TOUR order; the prep/round primitives only overwrite
     ``reasoner_candidates`` so the parallel rounds don't race. Phase D
     calls ``judge_tour_end`` to produce the commit (on
     ``state.belief_snapshot.confirmed_target_xy``).
@@ -823,9 +823,8 @@ def _compliant_parallel_sweep(
         )
 
         # A1 collect: walk the new tour slice, one nadir frame per stop,
-        # and set the per-frame state. No
-        # render, no detect, no belief paint in this pass; render and
-        # SAM both run as batched RPCs in A2/A3 against the triple list.
+        # and set the per-frame state. No render, no detect, no fold in
+        # this pass; render and SAM run in A2/A3 against the triple list.
         triples: list[dict] = []
         for cursor, vp in new_vp_slice:
             feature_tour.cursor = int(cursor)
@@ -928,7 +927,7 @@ def _compliant_parallel_sweep(
             n_det_total,
         )
 
-        # A4 per-frame paint: project masks, run search_loop.update_perception,
+        # A4 per-frame fold: project masks, run search_loop.update_perception,
         # and append to ``captured``. This pass mutates _State and the
         # runtime graph in order, so it stays sequential.
         captured: list[dict] = []
@@ -955,8 +954,8 @@ def _compliant_parallel_sweep(
                 if obs is not None and obs.rgb is not None
                 else None
             )
-            # Only the belief-paint side effects matter here; the
-            # step's detections it returns go unread.
+            # Only the fold and the stop's recorded perception matter
+            # here; the step's detections it returns go unread.
             t0 = time.perf_counter()
             search_loop.update_perception(
                 step_idx=step_idx,
@@ -1952,7 +1951,7 @@ def _fly_episode(
         grid_shape=tuple(assets.grid_shape),
     )
     # Resolve the per-episode SensorSpec. Its ``description`` is patched
-    # into the reasoner/scout system prompts by ``_build_compiler``; the
+    # into the Reasoner system prompts by ``_build_compiler``; the
     # ortho observation itself is the nadir orthographic crop
     # and does not use the intrinsics.
     sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
@@ -2364,9 +2363,8 @@ def _build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
 
     Extracted verbatim from the inline ctor so the persistent
     episode-server path builds an identical compiler. The active sensor
-    description is patched into the parse-compile reasoner + scout system
-    prompts so ``sam_concepts`` stays constrained to surfaces the rig
-    can observe.
+    description is patched into the Reasoner system prompts so
+    ``sam_concepts`` stays constrained to surfaces the rig can observe.
     """
     if cfg.policy != "worlds":
         # A baseline fills the seam itself; there is no compiler to build.
