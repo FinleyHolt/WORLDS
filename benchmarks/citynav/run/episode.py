@@ -204,6 +204,13 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
 
 
 def load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
+    """A baked block's meta, scene and features (the agent-facing catalogue,
+    walled against CityRefer descriptions), loaded once per episode.
+
+    The bake's own ``cell_size_m`` wins over the config's. A missing sidecar
+    raises ``FileNotFoundError`` naming the bake to run; the runner and a
+    flight's harness both load a block through here.
+    """
     stem = tile_stem(map_name)
     meta_path = Path(f"{stem}_meta.json")
     if not meta_path.exists():
