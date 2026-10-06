@@ -277,10 +277,10 @@ class _State:
     # ----------------------------------------------------------------
     # Persistent reasoner state (per-stop conversations).
     # ----------------------------------------------------------------
-    # The Stage 2 ``Reasoner`` instance for each reasoner. Captured
+    # The ``Reasoner`` instance that ran Ground and Ask, per reasoner. Captured
     # at the end of ``update_compile`` from the compiler's finalized
     # dict (``_persistent_reasoner`` key) so per-stop rounds resume the
-    # SAME conversation that ran Stage 2 (APC discount on the shared
+    # SAME conversation that ran Ground and Ask (APC discount on the shared
     # prefix). Keyed by reasoner_id.
     reasoners: dict[int, Any] = field(default_factory=dict)
     # Per-reasoner status. Set to "alive" at compile-commit time
@@ -303,7 +303,7 @@ class _State:
     # degenerate ``_forced_preflight_choice`` fallback. Broken
     # reasoners are not entered here.
     reasoner_alive_rids: set[int] = field(default_factory=set)
-    # Per-reasoner observation list authored at Stage 2. Initialised
+    # Per-reasoner observation list authored at Ask. Initialised
     # from each finalized's ``tour_plan_observations`` at compile
     # commit; read-only thereafter. The tour is immutable mid-flight:
     # the tour-end judge may request second-pass viewpoints, which the
@@ -342,7 +342,7 @@ class _State:
     # one frame per stop it has perceived and not yet finalized (~12 MB per
     # 2,016-pixel frame).
     perception_by_step: dict[int, StopPerception] = field(default_factory=dict)
-    # Per-reasoner Question forest authored at Stage 2 and frozen
+    # Per-reasoner Question forest authored at Ask and frozen
     # for the runtime. Keyed by ``reasoner_index -> list[Question]``.
     # Ids are reasoner-prefixed (``r{i}::``) so the runtime addresses
     # every node globally. The sweep and the per-stop decision packet
@@ -396,7 +396,7 @@ def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dic
     """
     if not isinstance(finalized, dict):
         return []
-    receipt = finalized.get("stage2_receipt") or finalized.get("receipt") or {}
+    receipt = finalized.get("tour_plan_receipt") or finalized.get("receipt") or {}
     if not isinstance(receipt, dict):
         return []
     bindings = receipt.get("bindings") or receipt.get("resolved_bindings") or []
@@ -693,7 +693,7 @@ class SearchLoop:
             finalized = preflight_finalized.get(int(rid))
             if not isinstance(finalized, dict):
                 continue
-            receipt = finalized.get("stage2_receipt") or finalized.get("receipt") or {}
+            receipt = finalized.get("tour_plan_receipt") or finalized.get("receipt") or {}
             if not isinstance(receipt, dict):
                 continue
             bindings = receipt.get("bindings") or receipt.get("resolved_bindings") or []
@@ -2770,7 +2770,7 @@ class SearchLoop:
             history_list.append(stop_id)
             grounded = set()
             finalized = self.state.reasoner_finalized.get(rid) or {}
-            receipt = finalized.get("stage2_receipt") or {}
+            receipt = finalized.get("tour_plan_receipt") or {}
             for binding in receipt.get("bindings") or []:
                 if not isinstance(binding, dict):
                     continue
@@ -3047,7 +3047,7 @@ class SearchLoop:
     def _tool_ctx_for_examiner(self):
         """Build a :class:`ToolContext` the examiner can run tool calls against.
 
-        Mirrors the per-reasoner context the Stage-2 reasoner used: the
+        Mirrors the per-reasoner context the reasoner used at Ground: the
         runtime graph (a shared mutable reference) and the tile metadata
         for spatial filters. ``grid_shape`` is unused by the tool surface
         the examiner touches (``search_features`` /
@@ -3418,7 +3418,7 @@ class SearchLoop:
         plans_by_rid: dict[int, dict] = {}
         for rid in reasoners_by_rid:
             fin = s.reasoner_finalized.get(rid) or {}
-            plan = fin.get("_stage1_plan")
+            plan = fin.get("_interpret_plan")
             if isinstance(plan, dict) and plan:
                 plans_by_rid[rid] = plan
         ci = self._build_compiler_input(

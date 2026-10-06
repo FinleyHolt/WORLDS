@@ -88,7 +88,7 @@ class TargetSpec:
     ) -> "TargetSpec":
         """Build a TargetSpec.
 
-        ``union_concepts``, when supplied, is the Stage-1.5 SAM concept
+        ``union_concepts``, when supplied, is the cross-reasoner SAM concept
         union (preferred shape: list of ``{class, roles}`` dicts; a flat
         list of strings is also accepted). When set,
         the union becomes the canonical ``visual_concepts`` and

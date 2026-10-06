@@ -6,14 +6,16 @@ orchestrator appends a stage prompt packet at each stage transition. Each
 packet is one user message that tells the reasoner what's expected of it
 next, with the information it needs to do that work.
 
-Three packets:
-  - INTEL: the operator instruction + a tile summary + a request for a
-    rough plan + the visual concepts SAM should segment.
-  - TOOLS: the tool loop + this reasoner's slice of the cross-reasoner
-    SAM detections + a recap of the Stage-1 plan.
-  - TOUR PLAN: the resolved/unresolved bindings and the question forest
-    and observations rubric, terminating in one ``submit_tour_plan``
-    structured-output call.
+Three packets, one per stage of the paper's Interpret, Ground, Ask (the
+prompts themselves still say Stage 1 and Stage 2, the wording the paper's
+runs were served):
+  - INTEL (Interpret): the operator instruction + a tile summary + a
+    request for a rough plan + the visual concepts SAM should segment.
+  - TOOLS (Ground): the tool loop + this reasoner's slice of the
+    cross-reasoner SAM detections + a recap of the Interpret plan.
+  - TOUR PLAN (Ask): the resolved/unresolved bindings and the question
+    forest and observations rubric, terminating in one
+    ``submit_tour_plan`` structured-output call.
 
 The packet builders return plain strings. The reasoner's
 ``Reasoner`` appends them to its message history as a user-role
@@ -32,7 +34,7 @@ def infer_evidence_kind(
     """Best-effort evidence_kind back-fill when the reasoner omitted the field.
 
     Returns one of ``"sam"``, ``"prebake"``, ``"geometric"``,
-    ``"unresolved"``. Used when a Stage-2 receipt commits without the
+    ``"unresolved"``. Used when a tour-plan receipt commits without the
     ``evidence_kind`` field, or when synthesising a receipt
     server-side. Caller picks a representative feature_id from the
     binding's ``candidates`` list (``candidates[0]``, the reasoner
@@ -141,7 +143,7 @@ not happened — emit it through the tool channel."""
 
 
 # ---------------------------------------------------------------------------
-# Stage 1: INTEL
+# Interpret: INTEL
 # ---------------------------------------------------------------------------
 
 _INTEL_PREAMBLE = """\
@@ -329,7 +331,7 @@ def build_intel_packet(
     *,
     evidence_brief: str = "",
 ) -> str:
-    """Stage-1 user message handed to the reasoner.
+    """Interpret user message handed to the reasoner.
 
     ``instruction`` is the operator's natural-language goal.
     ``tile_summary`` is a compact rendering of the tile's structure
@@ -338,9 +340,9 @@ def build_intel_packet(
     summary. The same string is shown to every reasoner in a turn, so
     the shared head stays byte-identical for vLLM's prefix cache.
 
-    Stage 1 is one thinking + structured-output call: the model
+    Interpret is one thinking + structured-output call: the model
     reasons inside ``<think>...</think>`` and commits a
-    ``STAGE1_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
+    ``INTERPRET_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
     """
     parts = [_INTEL_PREAMBLE]
     parts.append("\n--- Tile context ---\n" + tile_summary.rstrip())
@@ -352,12 +354,12 @@ def build_intel_packet(
     parts.append(
         "\n--- Operator instruction (current turn) ---\n" + instruction.strip()
     )
-    parts.append(_STAGE1_TAIL)
+    parts.append(_INTERPRET_TAIL)
     return "\n".join(parts)
 
 
 # ---------------------------------------------------------------------------
-# Stage 2: TOOLS
+# Ground: TOOLS
 # ---------------------------------------------------------------------------
 
 _TOOLS_PREAMBLE = """\
@@ -604,10 +606,10 @@ this stage stays open and burns wall-clock for this reasoner.
 
 
 def build_tools_packet() -> str:
-    """Stage-2a user message handed to the reasoner after the cross-reasoner
+    """Ground user message handed to the reasoner after the cross-reasoner
     concept union (string-dedup only; no pre-flight SAM pass runs).
 
-    The reasoner's Stage-1 plan is still in its own assistant history; we
+    The reasoner's Interpret plan is still in its own assistant history; we
     do not recap it here. The world-state surface is queried on demand
     through the tools, so nothing is templated into the packet.
     """
@@ -615,7 +617,7 @@ def build_tools_packet() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Stage 2: TOUR PLAN (structured-output commit)
+# Ask: TOUR PLAN (structured-output commit)
 # ---------------------------------------------------------------------------
 
 _RECEIPT_PREAMBLE = """\
@@ -701,16 +703,16 @@ def build_receipt_packet(
     expected_anchors: list[str],
     grounded_feature_ids: list[str],
 ) -> str:
-    """Stage-2 user message: ask the reasoner for the receipt portion of
+    """Ask user message: ask the reasoner for the receipt portion of
     the tour-plan JSON commit.
 
     The reasoner reasons inside ``<think>...</think>`` then emits one
     ``SUBMIT_TOUR_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
     xgrammar enforces the schema on the post-``</think>`` span.
 
-    ``expected_anchors`` are the names from the Stage-1 plan
+    ``expected_anchors`` are the names from the Interpret plan
     (target_noun + anchors[*].name_or_concept). ``grounded_feature_ids``
-    are the ids that surfaced via the Stage-2 tool loop. Both are
+    are the ids that surfaced via the Ground tool loop. Both are
     quoted back to the reasoner so the receipt is a labeling task rather
     than a recall task.
     """
@@ -779,10 +781,10 @@ DONE_GRADING_TOOL: dict = {
 }
 
 
-# The Stage-1 tail asks the reasoner to reason inside ``<think>`` and
-# commit STAGE1_PLAN_SCHEMA-shaped JSON after ``</think>``. xgrammar
+# The Interpret tail asks the reasoner to reason inside ``<think>`` and
+# commit INTERPRET_PLAN_SCHEMA-shaped JSON after ``</think>``. xgrammar
 # engages on the post-``</think>`` span so the JSON output is strict.
-_STAGE1_TAIL = """\
+_INTERPRET_TAIL = """\
 
 Reason inside ``<think>...</think>`` (concise drafts, ~5 words per
 step). After ``</think>``, emit ONE JSON object matching the
@@ -800,7 +802,7 @@ phrase per conjunct, with proper-noun spellings preserved.
 
 
 # ---------------------------------------------------------------------------
-# Stage-2 receipt bindings: the receipt half of the tour-plan schema
+# Tour-plan receipt bindings: the receipt half of the tour-plan schema
 # ---------------------------------------------------------------------------
 #
 # The receipt is split into TWO non-nullable arrays (``resolved_bindings``
@@ -985,7 +987,7 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
 
 
 # ---------------------------------------------------------------------------
-# Stage 2 tour plan: receipt + waypoints with per-waypoint priorities.
+# The tour plan Ask commits: receipt + waypoints with per-waypoint priorities.
 #
 # The tour synthesizer (``reasoning.tour_synth``) consumes the
 # observations array. Each observation is one (target, questions) goal
@@ -1238,7 +1240,7 @@ _OBSERVATION_SCHEMA: dict = {
 }
 
 
-# The Stage-2 tour plan, committed as one structured-output reply
+# The tour plan Ask commits as one structured-output reply
 # (``response_format``): the receipt bindings, the question forest and the
 # observations.
 SUBMIT_TOUR_PLAN_SCHEMA: dict = {
@@ -1718,7 +1720,7 @@ def build_tour_plan_packet(
     grounded_feature_ids: list[str],
     sam_concept_union: list[str] | None = None,
 ) -> str:
-    """Stage-2b: ask the reasoner to commit the full tour plan as one
+    """Ask: the reasoner commits the full tour plan as one
     ``SUBMIT_TOUR_PLAN_SCHEMA`` JSON object.
 
     Composes the receipt portion (resolved + unresolved bindings) with
@@ -1728,7 +1730,7 @@ def build_tour_plan_packet(
     intentionally omitted; the rubric stays abstract to avoid teaching
     to the test.
 
-    ``sam_concept_union`` is the canonical Stage-1.5 union of SAM
+    ``sam_concept_union`` is the canonical concept union of SAM
     class strings the segmenter is prompted with at every stop. The
     rubric renders this list verbatim so the reasoner can populate a
     leaf's ``expected_sam_classes`` from the same closed set the
@@ -2285,10 +2287,10 @@ def combine_split_bindings(receipt: dict | None) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Stage-1 JSON schema (one-shot structured output)
+# Interpret JSON schema (one-shot structured output)
 # ---------------------------------------------------------------------------
 
-STAGE1_PLAN_SCHEMA: dict = {
+INTERPRET_PLAN_SCHEMA: dict = {
     "type": "object",
     "additionalProperties": False,
     "required": [

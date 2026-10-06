@@ -1,6 +1,6 @@
-"""Bridge from Stage 2 tour plans to tour-synth ``ReasonerPlan``.
+"""Bridge from the tour plans Ask commits to tour-synth ``ReasonerPlan``.
 
-Stage 2 reasoners emit a ``submit_tour_plan`` tool call directly, and
+At Ask, reasoners emit a ``submit_tour_plan`` tool call directly, and
 ``plans_from_tour_plans`` turns that structured output into
 ``ReasonerPlan`` objects. The planner places the poses downstream, a
 nadir view over each leaf's object; this adapter authors none.

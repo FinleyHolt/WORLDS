@@ -1,7 +1,7 @@
 """The JSON object a structured step asked for, read off the model's content.
 
 The served reasoner puts its think block into the content field on a share
-of structured calls (about one call in seven at stage 1 on the Inkling
+of structured calls (about one call in seven at Interpret on the Inkling
 serves, measured on the headline logs): ``<think>...</think>`` and then the
 JSON the schema asked for, sometimes closed as ``</thinking>``, sometimes
 with prose after the object. ``json.loads`` on that text fails, the

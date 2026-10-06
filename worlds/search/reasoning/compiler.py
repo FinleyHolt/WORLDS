@@ -1,10 +1,10 @@
 """Parse-first reasoning engine with N parallel reasoners.
 
-Each reasoner runs the three-stage Interpret-Ground-Ask loop
-independently. There is no LLM critic in the loop: Stage 1 is a one-shot
-structured-output call, Stage 2 iterates read-only tools until the
-reasoner signals done, and deterministic validators police every
-structured commit. A deterministic broken filter keeps the finished plans
+Each reasoner runs the paper's three stages, Interpret, Ground and Ask,
+independently. There is no LLM critic in the loop: Interpret is a one-shot
+structured-output call, Ground iterates read-only tools until the
+reasoner signals done, Ask commits the tour plan in one structured call,
+and deterministic validators police every structured commit. A deterministic broken filter keeps the finished plans
 whose observations reach a grounded question.
 
 When the constructor is given a ``workdir`` (or ``SEARCH_COMPILE_WORKDIR``
@@ -15,7 +15,7 @@ artefacts (``tour.json``, ``finalized/*.json``) to disk via
 
 Pipeline:
 
-  Stage 1 (INTEL)
+  Interpret (INTEL)
     Spawn N reasoners that run in parallel, each with its own
     persistent context. Every reasoner receives the intel packet
     (operator instruction + tile summary + abstract catalogue) and
@@ -24,8 +24,8 @@ Pipeline:
     gate validates each commit and the broken filter partitions the
     finished plans downstream.
 
-  Stage 1.5 (cross-reasoner concept union, string-dedup only)
-    Every reasoner's Stage-1 ``sam_concepts`` list is unioned across
+  Concept union (cross-reasoner, string-dedup only)
+    Every reasoner's Interpret ``sam_concepts`` list is unioned across
     reasoners and collapsed by a deterministic case-fold + whitespace
     normalisation into one canonical class set. No SAM call fires and
     the world-state ObjectGraph is not mutated here. The union string
@@ -34,12 +34,12 @@ Pipeline:
     SAM inference and ObjectGraph ingest are flight-time only,
     per tour stop.
 
-  Stage 2 (TOOLS + TOUR PLAN)
+  Ground (TOOLS) and Ask (TOUR PLAN)
     Each reasoner receives the tools packet (tool descriptions + a
-    summary of its prior plan). It iterates ``search_features`` /
+    summary of its prior plan). Ground: it iterates ``search_features`` /
     ``get_feature_context`` over the one provenance-tagged world-state
-    graph until it commits ``done_querying``,
-    then commits one structured-output call against
+    graph until it commits ``done_querying``. Ask: it then commits one
+    structured-output call against
     ``submit_tour_plan`` carrying the resolved/unresolved bindings,
     the per-reasoner question forest, and the flat observations
     list. The reasoner cannot call SAM directly; pre-flight has no
@@ -83,9 +83,9 @@ from worlds.search.reasoning.errors import (
     is_transient_infra,
 )
 from worlds.search.reasoning.reasoner_loop import (
-    Stage1Output,
-    run_stage1,
-    run_stages_2_3,
+    InterpretOutput,
+    run_interpret,
+    run_ground_and_ask,
 )
 from worlds.search.protocol import CompilerInput
 
@@ -97,7 +97,7 @@ _DEFAULT_LLM_MODEL = os.environ.get("LLM_MODEL", "inkling-small")
 
 
 # ---------------------------------------------------------------------------
-# Tile summary (Stage 1 intel packet)
+# Tile summary (Interpret intel packet)
 # ---------------------------------------------------------------------------
 
 
@@ -110,7 +110,7 @@ def _build_tile_summary(
     graph: object | None,
     cell_size_m: float,
 ) -> str:
-    """Render a compact tile-structure summary for the Stage-1 packet.
+    """Render a compact tile-structure summary for the Interpret packet.
 
     Two lines: grid shape + per-category named/total counts. The reasoner
     uses the category line to decide whether ``features:category=`` is a
@@ -154,7 +154,7 @@ def _build_tile_summary(
 
 
 def _render_evidence_brief(evidence_log: list | None, max_items: int = 8) -> str:
-    """Compact multi-turn intel summary for the Stage-1 packet."""
+    """Compact multi-turn intel summary for the Interpret packet."""
     if not evidence_log:
         return ""
     now = time.time()
@@ -208,7 +208,7 @@ def _normalize_concept_phrase(s: str) -> str:
 def _extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
     """Role-tagged SAM concept specs for one reasoner.
 
-    Reads ``sam_concepts`` from the Stage-1 plan. Each entry is
+    Reads ``sam_concepts`` from the Interpret plan. Each entry is
     ``{"class": <phrase>, "role": "target"|"anchor"}``.
     Returns a list of ``(class_phrase, role)`` tuples. The class phrase is
     case-folded + whitespace-collapsed before being fed to SAM.
@@ -252,18 +252,18 @@ def _extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
-def _stage1_to_parse_tree_stub(stage1_plan: dict) -> dict:
-    """Adapt a Stage-1 plan into a parse_tree-shaped dict.
+def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
+    """Adapt an Interpret plan into a parse_tree-shaped dict.
 
     Downstream consumers (CityNav runner's TargetSpec build, the
     benchmark adapter) read parse_tree.target_noun / sam_concepts. The
     stub keeps that surface alive without dragging in the deleted
     parser schema.
     """
-    target = stage1_plan.get("target_noun") or ""
+    target = interpret_plan.get("target_noun") or ""
     return {
         "target_noun": target,
-        "target_habitat": stage1_plan.get("target_habitat") or "",
+        "target_habitat": interpret_plan.get("target_habitat") or "",
         "target_clause_id": "target",
         "clauses": [
             {
@@ -272,18 +272,18 @@ def _stage1_to_parse_tree_stub(stage1_plan: dict) -> dict:
                 "role": "target",
                 "anchor": target,
                 "anchor_kind": "common",
-                "spatial_intent": stage1_plan.get("rough_plan") or "",
+                "spatial_intent": interpret_plan.get("rough_plan") or "",
                 "budget_hint": 0,
                 "sam_concept": "",
             }
         ],
-        "sam_concepts": list(stage1_plan.get("sam_concepts") or []),
+        "sam_concepts": list(interpret_plan.get("sam_concepts") or []),
     }
 
 
 def _finalize_reasoner(
     reasoner_id: int,
-    stage1_plan: dict,
+    interpret_plan: dict,
     transcript: list[dict],
     *,
     t_start: float,
@@ -292,19 +292,19 @@ def _finalize_reasoner(
 ) -> dict:
     """Assemble the per-reasoner finalized dict consumed by the
     broken filter, tour synth, and runtime."""
-    parse_tree_view = _stage1_to_parse_tree_stub(stage1_plan)
+    parse_tree_view = _interpret_to_parse_tree_stub(interpret_plan)
     return {
         "reasoner_id": reasoner_id,
         "seed": seed,
         "parse_tree": parse_tree_view,
         "program": {"layers": []},
         "receipt": {
-            "target_noun": stage1_plan.get("target_noun") or "",
-            "target_habitat": stage1_plan.get("target_habitat") or "",
+            "target_noun": interpret_plan.get("target_noun") or "",
+            "target_habitat": interpret_plan.get("target_habitat") or "",
             "clauses": [],
             "unresolved_clauses": [],
         },
-        "summary": stage1_plan.get("rough_plan") or "",
+        "summary": interpret_plan.get("rough_plan") or "",
         "unresolved_clauses": [],
         "transcript": transcript,
         "error": None,
@@ -402,9 +402,9 @@ def _empty_result(
 class WorldsCompiler:
     """Parse-first compiler with N parallel reasoners + broken filter.
 
-    Each call to :meth:`compile` runs N reasoners in parallel through two
-    staged prompt packets (Stage 1 intel and Stage 2 tools + tour
-    plan), string-dedups the union of their visual concepts (no
+    Each call to :meth:`compile` runs N reasoners in parallel through the
+    staged prompt packets (Interpret's intel, then Ground's tools and Ask's
+    tour plan), string-dedups the union of their visual concepts (no
     pre-flight SAM call, no ObjectGraph mutation; SAM segmentation and
     ingest are flight-time, per tour stop), then drops broken
     reasoners via :func:`tour_synth.is_reasoner_plan_broken`. Alive
@@ -456,8 +456,8 @@ class WorldsCompiler:
             if ground_and_ask_deadline_s is not None
             else (env_ground_and_ask_deadline if env_ground_and_ask_deadline is not None else 900.0)
         )
-        # Short-m@k cull at the Stage 2 commitment boundary (arXiv 2505.17813),
-        # the paper's M. When set, ``_race_stages_2_3`` returns as soon as
+        # Short-m@k cull at the tour-plan commitment boundary (arXiv
+        # 2505.17813), the paper's M. When set, ``_race_ground_and_ask`` returns as soon as
         # ``keep_m`` reasoners commit a non-broken tour plan; the remaining
         # slots get their HTTP stream torn down. ``None`` keeps the baseline
         # wait-all behaviour. Empty / non-integer env values fall through to
@@ -478,18 +478,18 @@ class WorldsCompiler:
             env_workdir = os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
             workdir = Path(env_workdir) if env_workdir else None
         self.workdir: Path | None = workdir
-        self._last_stage123_race: dict | None = None
-        self._last_stage1_race: dict | None = None
+        self._last_ground_and_ask_race: dict | None = None
+        self._last_interpret_race: dict | None = None
         # Short-m@k summary, populated only when ``keep_m`` is set.
-        # Shape mirrors ``stage123_race`` plus a ``keep_m`` field; lands in
-        # the returned ``timing_detail`` under ``stage2_first_m``.
-        self._last_stage2_first_m: dict | None = None
+        # Shape mirrors ``ground_and_ask_race`` plus a ``keep_m`` field;
+        # lands in the returned ``timing_detail`` under ``keep_m_race``.
+        self._last_keep_m_race: dict | None = None
 
     # ------------------------------------------------------------------
-    # Stage 1: N reasoners in parallel through the intel packet
+    # Interpret: N reasoners in parallel through the intel packet
     # ------------------------------------------------------------------
 
-    def _run_stage1_parallel(
+    def _run_interpret_parallel(
         self,
         *,
         instruction: str,
@@ -497,26 +497,26 @@ class WorldsCompiler:
         evidence_brief: str,
         n: int,
         seed_base: int,
-    ) -> tuple[dict[int, Stage1Output], list[dict], dict[int, BaseException]]:
-        """Run N Stage-1 reasoners in parallel.
+    ) -> tuple[dict[int, InterpretOutput], list[dict], dict[int, BaseException]]:
+        """Run N Interpret reasoners in parallel.
 
-        Returns ``(stage1_outputs_by_rid, reasoners_meta, infra_faults)``
+        Returns ``(interpret_outputs_by_rid, reasoners_meta, infra_faults)``
         where ``reasoners_meta`` is a list of dicts carrying ``parse_tree``
         and ``parse_ms`` per reasoner so downstream code reads those fields
         uniformly, and ``infra_faults`` maps each reasoner whose call failed
         on the transport to that exception.
         """
-        outputs: dict[int, Stage1Output] = {}
+        outputs: dict[int, InterpretOutput] = {}
         meta: list[dict] = [None] * n  # type: ignore[list-item]
         infra_faults: dict[int, BaseException] = {}
 
         def _run_one(
             i: int, cancel_event: threading.Event
-        ) -> tuple[int, Stage1Output | None, dict]:
+        ) -> tuple[int, InterpretOutput | None, dict]:
             t0 = time.monotonic()
             seed = (seed_base + i) & 0x7FFFFFFF
             try:
-                stage1 = run_stage1(
+                interpreted = run_interpret(
                     instruction=instruction,
                     tile_summary=tile_summary,
                     vllm_url=self.vllm_url,
@@ -529,7 +529,7 @@ class WorldsCompiler:
                     cancel_event=cancel_event,
                 )
             except Exception as e:
-                log.warning("reasoner %d stage 1 failed: %s", i, e)
+                log.warning("reasoner %d Interpret failed: %s", i, e)
                 if is_transient_infra(e):
                     infra_faults[i] = e
                 return (
@@ -539,13 +539,13 @@ class WorldsCompiler:
                         "reasoner_id": i,
                         "seed": seed,
                         "parse_tree": None,
-                        "error": f"stage1: {e}",
+                        "error": f"interpret: {e}",
                         "parse_ms": round((time.monotonic() - t0) * 1000, 1),
                     },
                 )
-            stub = _stage1_to_parse_tree_stub(stage1.plan)
+            stub = _interpret_to_parse_tree_stub(interpreted.plan)
             log.info(
-                "reasoner %d stage1: target_noun=%r habitat=%r sam_concepts=%d (%.0fms)",
+                "reasoner %d interpret: target_noun=%r habitat=%r sam_concepts=%d (%.0fms)",
                 i,
                 stub.get("target_noun", "?"),
                 (stub.get("target_habitat") or "")[:80],
@@ -554,7 +554,7 @@ class WorldsCompiler:
             )
             return (
                 i,
-                stage1,
+                interpreted,
                 {
                     "reasoner_id": i,
                     "seed": seed,
@@ -564,7 +564,7 @@ class WorldsCompiler:
                 },
             )
 
-        def _on_stage1_cancel(idx: int, reason: str) -> tuple[int, None, dict]:
+        def _on_interpret_cancel(idx: int, reason: str) -> tuple[int, None, dict]:
             seed = (seed_base + idx) & 0x7FFFFFFF
             return (
                 idx,
@@ -578,10 +578,10 @@ class WorldsCompiler:
                 },
             )
 
-        def _on_stage1_worker_error(
+        def _on_interpret_worker_error(
             idx: int, exc: BaseException
         ) -> tuple[int, None, dict]:
-            log.exception("reasoner %d stage 1 worker raised", idx)
+            log.exception("reasoner %d Interpret worker raised", idx)
             seed = (seed_base + idx) & 0x7FFFFFFF
             return (
                 idx,
@@ -590,40 +590,40 @@ class WorldsCompiler:
                     "reasoner_id": idx,
                     "seed": seed,
                     "parse_tree": None,
-                    "error": f"stage1_worker: {exc}",
+                    "error": f"interpret_worker: {exc}",
                     "parse_ms": 0.0,
                 },
             )
 
         race_results, race_summary = wait_all_under_deadline(
-            label="stage1",
+            label="interpret",
             items=list(range(n)),
             run_one=_run_one,
-            on_cancel=_on_stage1_cancel,
-            on_worker_error=_on_stage1_worker_error,
+            on_cancel=_on_interpret_cancel,
+            on_worker_error=_on_interpret_worker_error,
             is_valid=lambda r: r[1] is not None,
             deadline_s=self.interpret_deadline_s,
         )
         for idx in range(n):
-            i, stage1, h = race_results[idx]
+            i, interpreted, h = race_results[idx]
             meta[i] = h
-            if stage1 is not None:
-                outputs[i] = stage1
-        self._last_stage1_race = race_summary
+            if interpreted is not None:
+                outputs[i] = interpreted
+        self._last_interpret_race = race_summary
         return outputs, meta, infra_faults
 
     # ------------------------------------------------------------------
-    # Stage 2 + 3: parallel tools + renderer per reasoner
+    # Ground and Ask: each reasoner's tool loop and tour-plan commit, in parallel
     # ------------------------------------------------------------------
 
-    def _race_stages_2_3(
+    def _race_ground_and_ask(
         self,
         *,
         parseable: list[dict],
         run_one,
         on_cancel,
     ) -> list[dict]:
-        """Run every Stage 2/3 reasoner to completion under the hard deadline.
+        """Run every Ground and Ask reasoner to completion under the hard deadline.
 
         Worker shape: ``run_one(h) -> finalized_dict`` with ``reasoner_id``
         and ``dropped`` / ``valid`` fields. Workers still running when the
@@ -631,8 +631,8 @@ class WorldsCompiler:
         """
         n_launch = len(parseable)
         if n_launch == 0:
-            self._last_stage123_race = {
-                "label": "stage2_3",
+            self._last_ground_and_ask_race = {
+                "label": "ground_and_ask",
                 "n_launch": 0,
                 "deadline_s": float(self.ground_and_ask_deadline_s),
                 "harvested_indices": [],
@@ -643,15 +643,15 @@ class WorldsCompiler:
 
         def _on_worker_error(h: dict, exc: BaseException) -> dict:
             rid = int(h["reasoner_id"])
-            log.exception("reasoner %d Stage 2/3 worker raised", rid)
+            log.exception("reasoner %d Ground-and-Ask worker raised", rid)
             return {
                 "reasoner_id": rid,
                 "seed": h.get("seed"),
                 "program": None,
                 "receipt": None,
                 "summary": "",
-                "error": f"stage2_3_worker: {exc}",
-                "_stage23_ms": 0.0,
+                "error": f"ground_and_ask_worker: {exc}",
+                "_ground_and_ask_ms": 0.0,
             }
 
         def _is_valid(result: dict) -> bool:
@@ -683,7 +683,7 @@ class WorldsCompiler:
 
         if self.keep_m is not None:
             results_by_idx, race_summary = wait_first_m_under_deadline(
-                label="stage2_3",
+                label="ground_and_ask",
                 items=list(parseable),
                 run_one=run_one,
                 on_cancel=lambda h, reason: on_cancel(h, reason),
@@ -694,7 +694,7 @@ class WorldsCompiler:
             )
         else:
             results_by_idx, race_summary = wait_all_under_deadline(
-                label="stage2_3",
+                label="ground_and_ask",
                 items=list(parseable),
                 run_one=run_one,
                 on_cancel=lambda h, reason: on_cancel(h, reason),
@@ -715,11 +715,11 @@ class WorldsCompiler:
             int(parseable[i]["reasoner_id"])
             for i in race_summary.get("cancelled_indices", [])
         ]
-        self._last_stage123_race = race_summary
+        self._last_ground_and_ask_race = race_summary
         if self.keep_m is not None:
-            self._last_stage2_first_m = dict(race_summary)
+            self._last_keep_m_race = dict(race_summary)
         else:
-            self._last_stage2_first_m = None
+            self._last_keep_m_race = None
         return ordered
 
     def _build_cancelled_finalized(
@@ -748,14 +748,14 @@ class WorldsCompiler:
             "receipt": None,
             "summary": "",
             "transcript": [],
-            "stage2_receipt": None,
-            "_stage23_ms": 0.0,
+            "tour_plan_receipt": None,
+            "_ground_and_ask_ms": 0.0,
         }
 
-    def _run_stages_2_3_parallel(
+    def _run_ground_and_ask_parallel(
         self,
         *,
-        stage1_outputs: dict[int, Stage1Output],
+        interpret_outputs: dict[int, InterpretOutput],
         ctxs_by_rid: dict[int, ToolContext],
         parseable: list[dict],
         grid_shape: tuple[int, int],
@@ -765,10 +765,10 @@ class WorldsCompiler:
         delta_intel: str | None = None,
         infra_faults: dict[int, BaseException],
     ) -> list[dict]:
-        """Run stages 2 + 3 in parallel for each reasoner.
+        """Run Ground and Ask in parallel for each reasoner.
 
         ``delta_intel`` (a follow-on operator report) is forwarded to
-        every worker's :func:`run_stages_2_3`; when set, each persistent
+        every worker's :func:`run_ground_and_ask`; when set, each persistent
         reasoner continues its prior-turn conversation with the new intel
         before re-committing a tour plan. Each reasoner that fails on the
         transport (raising, or dropped after its own retries) lands in
@@ -794,22 +794,22 @@ class WorldsCompiler:
 
         def _run_one(h: dict, cancel_event: threading.Event) -> dict:
             rid = h["reasoner_id"]
-            stage1 = stage1_outputs.get(rid)
-            if stage1 is None:
+            interpreted = interpret_outputs.get(rid)
+            if interpreted is None:
                 return {
                     "reasoner_id": rid,
                     "seed": h.get("seed"),
                     "program": None,
                     "receipt": None,
                     "summary": "",
-                    "error": "stage1 missing",
-                    "_stage23_ms": 0.0,
+                    "error": "interpret missing",
+                    "_ground_and_ask_ms": 0.0,
                 }
             ctx = ctxs_by_rid[rid]
-            stage23_t0 = time.monotonic()
+            ground_and_ask_t0 = time.monotonic()
             try:
-                stages_out = run_stages_2_3(
-                    stage1,
+                ground_and_ask_out = run_ground_and_ask(
+                    interpreted,
                     ctx=ctx,
                     reasoner_id=rid,
                     cancel_event=cancel_event,
@@ -827,9 +827,9 @@ class WorldsCompiler:
                 # (program/receipt None, no tour_plan_observations)
                 # still routes it out of the alive set via the broken
                 # filter exactly as before.
-                stage23_ms = (time.monotonic() - stage23_t0) * 1000.0
+                ground_and_ask_ms = (time.monotonic() - ground_and_ask_t0) * 1000.0
                 log.info(
-                    "reasoner %d stages 2/3 cancelled by short-m@k cull "
+                    "reasoner %d Ground and Ask cancelled by short-m@k cull "
                     "(keep_m reached or stage deadline); expected, not an error",
                     rid,
                 )
@@ -838,18 +838,18 @@ class WorldsCompiler:
                     "seed": h.get("seed"),
                     "program": None,
                     "receipt": None,
-                    "summary": stage1.plan.get("rough_plan") or "",
+                    "summary": interpreted.plan.get("rough_plan") or "",
                     "error": None,
                     "cancelled": True,
-                    "cull_reason": "stage2_3_cancelled",
-                    "_stage23_ms": stage23_ms,
+                    "cull_reason": "ground_and_ask_cancelled",
+                    "_ground_and_ask_ms": ground_and_ask_ms,
                 }
                 _greedy_persist(culled)
                 return culled
             except Exception as e:
-                stage23_ms = (time.monotonic() - stage23_t0) * 1000.0
+                ground_and_ask_ms = (time.monotonic() - ground_and_ask_t0) * 1000.0
                 log.exception(
-                    "reasoner %d stages 2/3 raised %s; marking unresolved",
+                    "reasoner %d Ground and Ask raised %s; marking unresolved",
                     rid,
                     type(e).__name__,
                 )
@@ -860,37 +860,37 @@ class WorldsCompiler:
                     "seed": h.get("seed"),
                     "program": None,
                     "receipt": None,
-                    "summary": stage1.plan.get("rough_plan") or "",
-                    "error": f"stages_2_3: {e}",
-                    "_stage23_ms": stage23_ms,
+                    "summary": interpreted.plan.get("rough_plan") or "",
+                    "error": f"ground_and_ask: {e}",
+                    "_ground_and_ask_ms": ground_and_ask_ms,
                 }
                 _greedy_persist(failed)
                 return failed
-            stage23_ms = (time.monotonic() - stage23_t0) * 1000.0
-            if stages_out.get("infra_fault") is not None:
-                infra_faults[rid] = stages_out["infra_fault"]
+            ground_and_ask_ms = (time.monotonic() - ground_and_ask_t0) * 1000.0
+            if ground_and_ask_out.get("infra_fault") is not None:
+                infra_faults[rid] = ground_and_ask_out["infra_fault"]
             finalized = _finalize_reasoner(
                 rid,
-                stage1.plan,
-                stages_out["transcript"],
+                interpreted.plan,
+                ground_and_ask_out["transcript"],
                 t_start=parse_phase_t0,
                 parse_ms=h["parse_ms"],
                 seed=h.get("seed"),
             )
-            finalized["_stage23_ms"] = stage23_ms
-            finalized["stage2_receipt"] = stages_out.get("stage2_receipt")
+            finalized["_ground_and_ask_ms"] = ground_and_ask_ms
+            finalized["tour_plan_receipt"] = ground_and_ask_out.get("tour_plan_receipt")
             # ``submit_tour_plan`` carries the per-reasoner observation
             # flat list. The tour synthesizer reads these via
             # ``plans_from_tour_plans``; the broken filter drops any
             # reasoner whose observations reach no grounded leaf.
-            tour_observations = stages_out.get("tour_plan_observations")
+            tour_observations = ground_and_ask_out.get("tour_plan_observations")
             if isinstance(tour_observations, list):
                 finalized["tour_plan_observations"] = tour_observations
             # Per-reasoner Question forest from the tour plan (leaves
             # + compositions; ids prefixed with the reasoner tag). The
             # Examiner grades its leaves at the stops, and the Reasoner
             # reads it back in every stop packet.
-            tour_questions = stages_out.get("questions")
+            tour_questions = ground_and_ask_out.get("questions")
             if isinstance(tour_questions, list):
                 finalized["questions"] = list(tour_questions)
             # Stash the live Reasoner so the engine can drive per-stop
@@ -899,19 +899,19 @@ class WorldsCompiler:
             # from ``finalized/r*.json``; the reasoner is a live object,
             # not JSON-serialisable. The engine reads this in
             # ``SearchLoop.update_compile`` after ``compile()`` returns.
-            persistent_reasoner = stages_out.get("reasoner")
+            persistent_reasoner = ground_and_ask_out.get("reasoner")
             if persistent_reasoner is not None:
                 finalized["_persistent_reasoner"] = persistent_reasoner
-                # Stash the Stage-1 plan beside the live reasoner so a
-                # follow-on (delta) turn can reconstruct a Stage1Output
-                # wrapping the same reasoner without re-running Stage 1.
+                # Stash the Interpret plan beside the live reasoner so a
+                # follow-on (delta) turn can reconstruct an InterpretOutput
+                # wrapping the same reasoner without re-running Interpret.
                 # Underscore-prefixed so the workdir writer drops it.
-                finalized["_stage1_plan"] = dict(stage1.plan or {})
-            if stages_out.get("dropped"):
+                finalized["_interpret_plan"] = dict(interpreted.plan or {})
+            if ground_and_ask_out.get("dropped"):
                 finalized["dropped"] = True
-                finalized["dropped_reason"] = stages_out.get("dropped_reason")
+                finalized["dropped_reason"] = ground_and_ask_out.get("dropped_reason")
                 if not finalized.get("error"):
-                    finalized["error"] = f"dropped: {stages_out.get('dropped_reason')}"
+                    finalized["error"] = f"dropped: {ground_and_ask_out.get('dropped_reason')}"
             _greedy_persist(finalized)
             return finalized
 
@@ -922,7 +922,7 @@ class WorldsCompiler:
             _greedy_persist(cancelled)
             return cancelled
 
-        return self._race_stages_2_3(
+        return self._race_ground_and_ask(
             parseable=parseable, run_one=_run_one, on_cancel=_on_cancel
         )
 
@@ -942,9 +942,9 @@ class WorldsCompiler:
         """Run one compile turn.
 
         ``reuse_reasoners`` + ``delta_intel`` drive a follow-on (delta) turn:
-        instead of spawning fresh Stage-1 reasoners, the live persistent
-        reasoners are wrapped as ``Stage1Output`` (Stage 1 LLM skipped) and
-        ``delta_intel`` is fed into each reasoner's Stage-2 continuation so it
+        instead of spawning fresh Interpret reasoners, the live persistent
+        reasoners are wrapped as ``InterpretOutput`` (Interpret LLM skipped) and
+        ``delta_intel`` is fed into each reasoner's Ground-and-Ask continuation so it
         updates its belief and re-commits a tour plan. The cheap concept
         union, ctx build, broken filter, and tour synthesis all run
         unchanged. Single-turn calls leave all three None.
@@ -984,19 +984,19 @@ class WorldsCompiler:
             {"hits": 0, "misses": 0} if cache_enabled else None
         )
 
-        self._last_stage123_race = None
-        self._last_stage1_race = None
-        self._last_stage2_first_m = None
+        self._last_ground_and_ask_race = None
+        self._last_interpret_race = None
+        self._last_keep_m_race = None
         env_seed_base = os.environ.get("SEARCH_SEED_BASE")
         if env_seed_base is not None:
             seed_base = int(env_seed_base) & 0xFFFFFFFF
         else:
             seed_base = time.time_ns() & 0xFFFFFFFF
-        # ``n`` is the launch count (fresh-context reasoners spawned in
-        # Stage 1). Stage 1 and Stage 2/3 each run their own tail-statistic
-        # race over those workers; the cutoffs are set independently per
-        # stage because Stage 2/3 has much higher per-reasoner variance
-        # than Stage 1.
+        # ``n`` is the launch count L (fresh-context reasoners spawned for
+        # Interpret). Interpret, then Ground and Ask, each run their own
+        # tail-statistic race over those workers; the cutoffs are set
+        # independently per race because Ground and Ask has much higher
+        # per-reasoner variance than Interpret.
         n = max(1, int(self.launch_l))
 
         workdir = CompileWorkdir(self.workdir, int(inp.step_idx))
@@ -1022,41 +1022,41 @@ class WorldsCompiler:
                 len(evidence_log),
             )
 
-        # ---- Phase: Stage 1 ----
+        # ---- Phase: Interpret ----
         parse_phase_t0 = time.monotonic()
         if reuse_reasoners:
-            # Follow-on (delta) turn: skip the Stage-1 LLM and wrap the
+            # Follow-on (delta) turn: skip the Interpret LLM and wrap the
             # live persistent reasoners (each carrying its prior-turn
-            # transcript) as Stage1Output so Stage 2/3 continues the same
+            # transcript) as InterpretOutput so Ground and Ask continues the same
             # conversation under the new intel. ``reuse_plans`` carries
-            # each reasoner's prior Stage-1 plan (target_noun, anchors,
+            # each reasoner's prior Interpret plan (target_noun, anchors,
             # sam_concepts) so the concept union + prebake snap are stable.
             reasoners = []
-            stage1_outputs: dict[int, Stage1Output] = {}
-            stage1_plans = {}
+            interpret_outputs: dict[int, InterpretOutput] = {}
+            interpret_plans = {}
             for rid, reasoner in reuse_reasoners.items():
                 plan = dict((reuse_plans or {}).get(rid) or {})
-                stage1_outputs[rid] = Stage1Output(
+                interpret_outputs[rid] = InterpretOutput(
                     plan=plan,
                     reasoner=reasoner,
                     instruction=instruction,
                     transcript=[],
                 )
-                stage1_plans[rid] = plan
+                interpret_plans[rid] = plan
                 reasoners.append(
                     {
                         "reasoner_id": rid,
                         "seed": None,
-                        "parse_tree": _stage1_to_parse_tree_stub(plan),
+                        "parse_tree": _interpret_to_parse_tree_stub(plan),
                         "error": None,
                         "parse_ms": 0.0,
                     }
                 )
             log.info(
-                "Follow-on turn: reusing %d persistent reasoner(s) %s (Stage 1 "
+                "Follow-on turn: reusing %d persistent reasoner(s) %s (Interpret "
                 "skipped)",
-                len(stage1_outputs),
-                sorted(stage1_outputs.keys()),
+                len(interpret_outputs),
+                sorted(interpret_outputs.keys()),
             )
         else:
             tile_summary = _build_tile_summary(
@@ -1067,44 +1067,44 @@ class WorldsCompiler:
                 graph=inp.graph,
                 cell_size_m=cell_size_m,
             )
-            stage1_outputs, reasoners, stage1_faults = self._run_stage1_parallel(
+            interpret_outputs, reasoners, interpret_faults = self._run_interpret_parallel(
                 instruction=instruction,
                 tile_summary=tile_summary,
                 evidence_brief=evidence_brief,
                 n=n,
                 seed_base=seed_base,
             )
-            stage1_plans = {rid: s.plan for rid, s in stage1_outputs.items()}
+            interpret_plans = {rid: s.plan for rid, s in interpret_outputs.items()}
         parse_phase_ms = (time.monotonic() - parse_phase_t0) * 1000
         parseable = [h for h in reasoners if h.get("parse_tree")]
         log.info(
-            "Stage 1: %d/%d reasoners produced a plan in %.0fms",
+            "Interpret: %d/%d reasoners produced a plan in %.0fms",
             len(parseable),
             n,
             parse_phase_ms,
         )
-        timing_detail["stage1"] = {
+        timing_detail["interpret"] = {
             "wall_ms": round(parse_phase_ms, 1),
             "per_reasoner_ms": [
                 round(float(h.get("parse_ms") or 0.0), 1) for h in reasoners
             ],
         }
-        if self._last_stage1_race is not None:
-            timing_detail["stage1_race"] = dict(self._last_stage1_race)
+        if self._last_interpret_race is not None:
+            timing_detail["interpret_race"] = dict(self._last_interpret_race)
         if not parseable:
             if not reuse_reasoners:
                 _raise_if_every_reasoner_lost_the_serve(
-                    stage1_faults, list(range(n)), "Stage 1"
+                    interpret_faults, list(range(n)), "Interpret"
                 )
             errs = [h.get("error") for h in reasoners if h.get("error")]
             return _empty_result(
                 grid_shape,
-                f"all {n} stage1 calls failed: {errs[:3]}",
-                error_kind="stage1_all_failed",
-                reason=f"{n}/{n} stage1 workers errored",
+                f"all {n} Interpret calls failed: {errs[:3]}",
+                error_kind="interpret_all_failed",
+                reason=f"{n}/{n} Interpret workers errored",
             )
 
-        # ---- Phase: Stage 1.5: concept union (string-dedup only; no
+        # ---- Phase: concept union (string-dedup only; no
         # pre-flight SAM segment) ----
         sam_phase_t0 = time.monotonic()
         union_stats: dict[str, float] = {}
@@ -1139,12 +1139,12 @@ class WorldsCompiler:
             sam_phase_ms,
         )
 
-        # ---- Phase: Stage 2 (LLM tools + tour plan) ----
+        # ---- Phase: Ground and Ask (LLM tools + tour plan) ----
         resolve_phase_t0 = time.monotonic()
-        stage23_ms_by_rid: dict[int, float] = {}
-        stage23_faults: dict[int, BaseException] = {}
-        finalized = self._run_stages_2_3_parallel(
-            stage1_outputs=stage1_outputs,
+        ground_and_ask_ms_by_rid: dict[int, float] = {}
+        ground_and_ask_faults: dict[int, BaseException] = {}
+        finalized = self._run_ground_and_ask_parallel(
+            interpret_outputs=interpret_outputs,
             ctxs_by_rid=ctxs_by_rid,
             parseable=parseable,
             grid_shape=grid_shape,
@@ -1152,47 +1152,47 @@ class WorldsCompiler:
             sam_concept_union=list(union_concepts),
             workdir=workdir,
             delta_intel=delta_intel,
-            infra_faults=stage23_faults,
+            infra_faults=ground_and_ask_faults,
         )
         _raise_if_every_reasoner_lost_the_serve(
-            stage23_faults, [int(h["reasoner_id"]) for h in parseable], "Stage 2"
+            ground_and_ask_faults, [int(h["reasoner_id"]) for h in parseable], "Ground and Ask"
         )
         # Drain profile-only fields. Per-reasoner finalized
         # artefacts were already written greedily inside the
         # thread pool (they filter underscore-prefixed keys), so
         # there's no batch write here on the fresh-compile path.
-        stage23_ms_by_rid = {
-            int(f["reasoner_id"]): float(f.pop("_stage23_ms", 0.0))
+        ground_and_ask_ms_by_rid = {
+            int(f["reasoner_id"]): float(f.pop("_ground_and_ask_ms", 0.0))
             for f in finalized
         }
         resolve_phase_ms = (time.monotonic() - resolve_phase_t0) * 1000
         log.info(
-            "Stage 2: %d reasoners in %.0fms",
+            "Ground and Ask: %d reasoners in %.0fms",
             len(parseable),
             resolve_phase_ms,
         )
-        # Greedy stage2_3 snapshot in HID order (zeros for resume paths).
+        # Greedy ground_and_ask snapshot in HID order (zeros for resume paths).
         _s23_per_hyp = [
-            round(stage23_ms_by_rid.get(int(h["reasoner_id"]), 0.0), 1)
+            round(ground_and_ask_ms_by_rid.get(int(h["reasoner_id"]), 0.0), 1)
             for h in reasoners
         ]
-        timing_detail["stage2_3"] = {
+        timing_detail["ground_and_ask"] = {
             "wall_ms": round(sum(_s23_per_hyp), 1),
             "per_reasoner_ms": _s23_per_hyp,
         }
-        if self._last_stage123_race is not None:
-            timing_detail["stage123_race"] = dict(self._last_stage123_race)
-        if self._last_stage2_first_m is not None:
-            timing_detail["stage2_first_m"] = dict(self._last_stage2_first_m)
+        if self._last_ground_and_ask_race is not None:
+            timing_detail["ground_and_ask_race"] = dict(self._last_ground_and_ask_race)
+        if self._last_keep_m_race is not None:
+            timing_detail["keep_m_race"] = dict(self._last_keep_m_race)
 
-        # Reasoners cancelled by the short-m@k cull finish Stage 2 with no
+        # Reasoners cancelled by the short-m@k cull finish Ground and Ask with no
         # tour observations; their full finalized record (cancelled=True,
         # cull_reason) is written greedily to disk but is not in the
         # returned in-memory ``finalized`` list. Recover the cull set from
         # the race summary so the backfilled stub carries the flag and the
         # broken-vs-culled accounting below distinguishes a deliberate cull
         # from a genuinely broken plan.
-        _race_summary = self._last_stage2_first_m or self._last_stage123_race or {}
+        _race_summary = self._last_keep_m_race or self._last_ground_and_ask_race or {}
         _culled_set = {
             int(r)
             for r in (
@@ -1217,7 +1217,7 @@ class WorldsCompiler:
             }
             if int(h["reasoner_id"]) in _culled_set:
                 stub["cancelled"] = True
-                stub["cull_reason"] = "stage2_3_cancelled"
+                stub["cull_reason"] = "ground_and_ask_cancelled"
             finalized.append(stub)
         finalized.sort(key=lambda x: x["reasoner_id"])
 
@@ -1261,7 +1261,7 @@ class WorldsCompiler:
                 grid_shape,
                 f"all {n} reasoners broken (no grounded tour-plan observations): {errs[:3]}",
                 error_kind="all_reasoners_broken",
-                reason=f"{n}/{n} reasoners broken at stage 2/3",
+                reason=f"{n}/{n} reasoners broken at Ground and Ask",
             )
 
         if tool_cache_counters is not None:
@@ -1394,7 +1394,7 @@ class WorldsCompiler:
             # ``alive_rids`` (from the broken filter) is the canonical
             # set of reasoners that contribute to the tour. Build a
             # filtered list whose order matches HID order, stashing each
-            # reasoner's Stage 1 plan inline (stage1_plans is keyed by
+            # reasoner's Interpret plan inline (interpret_plans is keyed by
             # reasoner_id, not included in the finalized dict by
             # default).
             alive_rid_set = set(alive_rids)
@@ -1408,9 +1408,9 @@ class WorldsCompiler:
                 rid = vh.get("reasoner_id")
                 if rid is None:
                     continue
-                plan_from_stage1 = (stage1_plans or {}).get(int(rid))
-                if isinstance(plan_from_stage1, dict):
-                    vh["plan"] = plan_from_stage1
+                plan_from_interpret = (interpret_plans or {}).get(int(rid))
+                if isinstance(plan_from_interpret, dict):
+                    vh["plan"] = plan_from_interpret
 
             # Each alive reasoner's structured tour_plan_observations
             # (submit_tour_plan output); the broken filter admits no
@@ -1590,7 +1590,7 @@ class WorldsCompiler:
         broken_set = set(broken_rids)
         # Distinguish short-m@k culls (deliberate cancellation, no
         # observations) from genuinely broken plans using the race summary.
-        _race = self._last_stage2_first_m or self._last_stage123_race or {}
+        _race = self._last_keep_m_race or self._last_ground_and_ask_race or {}
         _culled = {
             int(r)
             for r in (

@@ -4,14 +4,14 @@ The reasoner is one persistent message history per reasoner. Stage
 transitions are driven entirely by the orchestrator: it appends a stage
 prompt packet at each transition (see ``stage_prompts.py``) and, when a
 reply misses the wire protocol, a deterministic ``[Repair]`` turn (see
-``repair.py``). There is no separate critic agent; the shipped Stage-2
+``repair.py``). There is no separate critic agent; the shipped Ground
 loop just iterates ``step_tools`` until the reasoner emits
 ``done_querying`` (``reasoner_loop.advance_reasoner_one_round``). The
 reasoner replies through two modes:
 
   - ``step_structured(schema)``: one-shot structured-output reply
-    against a JSON schema. Used in Stage 1 (rough plan) and as the
-    final-submission shape in Stage 3.
+    against a JSON schema. Used in Interpret (rough plan) and for the
+    tour-plan commit at Ask.
   - ``step_tools(tools, ctx, on_tool_call=...)``: one tool-using turn.
     Returns either a ``"tool_call"`` event (the orchestrator dispatches
     the tool, appends the result, and calls ``step_tools`` again) or a

@@ -789,7 +789,7 @@ def _compliant_parallel_sweep(
             log.warning(
                 "every stop frame had n_det=0: SAM matched no concept to "
                 "any scene on this tour, so the Judge sees reasoner "
-                "record_evidence only. Check the Stage 1.5 concept union "
+                "record_evidence only. Check the concept union "
                 "against what SAM can segment in this tile."
             )
 

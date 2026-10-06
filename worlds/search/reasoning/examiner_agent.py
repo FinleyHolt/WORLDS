@@ -10,7 +10,7 @@ Two pieces make this richer than the prior single-shot structured
 call:
 
   1. **Tool surface.** The examiner issues queries against the same
-     one world-state graph the Stage-2 reasoner used (``search_features``,
+     one world-state graph the Reasoners used at Ground (``search_features``,
      ``get_feature_context``; runtime detections are part of that
      provenance-tagged surface). The per-episode ``tool_result_cache``
      is shared with the reasoner, so almost every lookup lands on

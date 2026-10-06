@@ -49,7 +49,7 @@ def _loop(ranked: list[str], binding: list[str], leaf: str) -> SearchLoop:
     loop.start(prebake_graph=graph, runtime_graph=graph)
     loop.state.reasoner_alive_rids = {0}
     loop.state.reasoner_candidates = {0: [_belief(fid, rank) for rank, fid in enumerate(ranked)]}
-    loop.state.reasoner_finalized = {0: {"stage2_receipt": {"bindings": [
+    loop.state.reasoner_finalized = {0: {"tour_plan_receipt": {"bindings": [
         {"status": "resolved", "candidates": [{"feature_id": fid} for fid in binding]},
     ]}}}
     loop.state.reasoner_questions = {0: [{"id": "r0::q1", "kind": "leaf", "referent_fid": leaf}]}

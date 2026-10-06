@@ -2,7 +2,7 @@
 
 A served text that promises a reader which does not exist teaches the
 model to write for nobody: ``open_questions`` were filed "for the runtime
-scout" no code read, the Stage-1 discriminators fed a "citation gate" that
+scout" no code read, the Interpret discriminators fed a "citation gate" that
 was collected and dropped, and the summariser was told to keep a critic's
 verdicts though no critic runs. Each test pins one such text away.
 """
@@ -29,7 +29,7 @@ def test_the_ask_has_no_open_questions_and_no_scout():
 
 def test_the_intel_packet_names_no_citation_gate():
     packet = stage_prompts.build_intel_packet("find the red car", "grid 10x10")
-    schema = json.dumps(stage_prompts.STAGE1_PLAN_SCHEMA)
+    schema = json.dumps(stage_prompts.INTERPRET_PLAN_SCHEMA)
     for text in (packet, schema):
         assert "citation gate" not in text and "scout" not in text
 

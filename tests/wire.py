@@ -178,8 +178,8 @@ def _last_user_text(messages: list[dict]) -> str:
 def classify(body: dict) -> str:
     """The pipeline role a chat request plays, read off the request alone.
 
-    ``stage1`` (Interpret, the plan schema), ``ground`` (Stage 2a, the graph
-    tools and ``done_querying``), ``ask`` (the tour plan schema), ``examine``
+    ``interpret`` (Interpret, the plan schema), ``ground`` (Ground, the graph
+    tools and ``done_querying``), ``ask`` (Ask, the tour plan schema), ``examine``
     (the Examiner's tool turn, ``done_grading``), ``verdict`` (the Examiner's
     structured verdict), ``stop_round`` (a Reasoner's round at a stop,
     ``record_evidence``), ``judge`` (the Judge's decision schema), ``compact``
@@ -189,7 +189,7 @@ def classify(body: dict) -> str:
     name = _schema_name(body)
     tools = _tool_names(body)
     if name == "stage1_plan":
-        return "stage1"
+        return "interpret"
     if name == "stage2_tour_plan":
         return "ask"
     if name == "examiner_verdict":
@@ -238,7 +238,7 @@ class ScriptedServe(_Server):
         self.requests: list[tuple[str, dict]] = []
         self.lock = threading.Lock()
         self.script: dict = {
-            "stage1": self.stage1,
+            "interpret": self.interpret,
             "ground": self.ground,
             "ask": self.ask,
             "examine": self.examine,
@@ -292,7 +292,7 @@ class ScriptedServe(_Server):
 
     # -- the default script -----------------------------------------------
 
-    def stage1(self, body: dict) -> dict:
+    def interpret(self, body: dict) -> dict:
         plan = {
             "target_noun": self.target_query,
             "target_habitat": f"the building named {self.target_query}",

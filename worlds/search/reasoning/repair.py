@@ -108,7 +108,7 @@ _FINDING_KIND_TO_TEMPLATE: Mapping[str, str] = {
     "prose_call_hit": "protocol-shape",
     "invalid_tool_name": "protocol-shape",
     "duplicate_dispatch": "protocol-shape",
-    "stage2a_nudge": "protocol-shape",
+    "ground_nudge": "protocol-shape",
     "json_malformed": "json-malformed",
 }
 

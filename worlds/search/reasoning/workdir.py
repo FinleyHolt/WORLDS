@@ -11,7 +11,7 @@ The on-disk layout the runtime reads:
   finalize compile/turn_NNNN/finalized/r{i}.json
               per-reasoner finalized dict (program, receipt, summary,
               error, timing_ms, elapsed_s, parse_tree,
-              tour_plan_observations, questions, stage2_receipt)
+              tour_plan_observations, questions, tour_plan_receipt)
 
   tour     compile/turn_NNNN/tour.json
               the per-turn synthesized waypoint plan (schema owned by
@@ -101,7 +101,7 @@ class CompileWorkdir:
             )
         return self._workdir / "compile" / f"turn_{self._turn_id:04d}"
 
-    # ---- finalized (per-reasoner post-Stage-2 dict) ----
+    # ---- finalized (per-reasoner dict after Ground and Ask) ----
 
     def _finalized_path(self, reasoner_id: int) -> Path:
         return self.turn_root() / "finalized" / f"r{reasoner_id}.json"
@@ -109,7 +109,7 @@ class CompileWorkdir:
     def write_one_finalized(self, h: dict) -> None:
         """Write a single reasoner's finalized dict.
 
-        Greedy companion called from each Stage 2 worker so the tour
+        Greedy companion called from each Ground-and-Ask worker so the tour
         build can pick up per-reasoner observations the moment that
         reasoner commits, without waiting for the broken filter.
         """
@@ -117,7 +117,7 @@ class CompileWorkdir:
             return
         rid = int(h["reasoner_id"])
         # Drop any underscore-prefixed profile-only fields like
-        # ``_stage23_ms`` that the compiler drains for its timing detail,
+        # ``_ground_and_ask_ms`` that the compiler drains for its timing detail,
         # plus ``transcript``; no disk reader consumes it (feature_tour
         # reads only ``program``), so it is pure serialization weight.
         payload = {

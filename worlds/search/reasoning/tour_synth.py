@@ -1,6 +1,6 @@
 """Tour synthesizer: turn per-reasoner tour plans into a fixed visit list.
 
-Each Stage 2 reasoner emits a tour plan with per-observation priorities
+Each reasoner's Ask emits a tour plan with per-observation priorities
 (``submit_tour_plan``); :func:`is_reasoner_plan_broken` drops any
 reasoner whose observations reach no question-tree leaf with a
 non-empty ``referent_fid``; :func:`synthesize_tour` covers every
@@ -705,16 +705,16 @@ def dedup_and_aggregate_collective(
 ) -> list[TourStop]:
     """Leaf-grained collective-coverage tour planner.
 
-    Stage 1: walk every alive plan's grounded leaves (each leaf an
+    Step 1: walk every alive plan's grounded leaves (each leaf an
     observation lists, with a non-empty ``referent_fid``) and build one
     ``ViewpointRequest`` per leaf keyed by
     ``r{i}__obs{j}__leaf__{leaf_id}``.
 
-    Stage 2: call ``plan_collective_tour`` to pick the minimum-cost
+    Step 2: call ``plan_collective_tour`` to pick the minimum-cost
     ordered cover: one nadir pose serves every leaf whose object falls
     inside its view square.
 
-    Stage 3: materialise one ``TourStop`` per selected
+    Step 3: materialise one ``TourStop`` per selected
     ``CandidatePose`` carrying the leaves its coverage set names.
     Uncovered leaves get per-leaf fallback stops via the per-obs
     single-pose path.
@@ -1105,11 +1105,11 @@ def synthesize_tour(
 ) -> list[TourStop]:
     """Two-stage tour build: dedup then exhaustive shortest path.
 
-    Stage 1 (cover): :func:`dedup_and_aggregate_collective` covers every
+    Step 1 (cover): :func:`dedup_and_aggregate_collective` covers every
     grounded leaf's object with the fewest nadir views. Broken reasoners
     (no observations or no grounded leaf referent) contribute no stops.
 
-    Stage 2 (path): :func:`shortest_hamiltonian_path` orders the
+    Step 2 (path): :func:`shortest_hamiltonian_path` orders the
     deduplicated stops by minimising total straight-line distance.
     Every stop is visited; Held-Karp orders up to 20 stops exactly and
     deterministic 2-opt orders a longer tour.
@@ -1201,7 +1201,7 @@ def reasoner_plan_to_dict(
 
     ``target_noun`` is threaded in by the caller to label each
     per-reasoner plan; the ``ReasonerPlan`` dataclass does not carry it,
-    but the Stage 1 plan does.
+    but the Interpret plan does.
 
     Each per-reasoner observation is paired with the lattice-snapped
     pose the resolver picks for it (the same pose the synthesizer

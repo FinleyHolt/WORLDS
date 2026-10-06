@@ -1,35 +1,35 @@
-"""Run one reasoner through the three-stage Interpret-Ground-Ask loop.
+"""Run one reasoner through the paper's three stages: Interpret, Ground, Ask.
 
 The cross-reasoner concept union (deterministic class-string dedup; no
-pre-flight SAM pass) happens between stages 1 and 2 in the compiler, so
-this module exposes two entry points:
+pre-flight SAM pass) happens between Interpret and Ground in the compiler,
+so this module exposes two entry points:
 
-  - ``run_stage1``: build the reasoner, hand it the intel packet, capture a
-    one-shot structured plan. Returns the Stage-1 plan dict and the live
-    reasoner context.
-  - ``run_stages_2_3``: take the same reasoner, hand it the tools packet,
-    iterate Stage 2a (read-only queries against the one
+  - ``run_interpret``: build the reasoner, hand it the intel packet, capture
+    a one-shot structured plan. Returns the Interpret plan dict and the
+    live reasoner context.
+  - ``run_ground_and_ask``: take the same reasoner, hand it the tools
+    packet, iterate Ground (read-only queries against the one
     provenance-tagged world-state graph) until the reasoner signals
-    ``done_querying``, run the Stage-2b structured-output receipt
-    commit, hand it the renderer packet, and accept the first render
-    spec that passes the deterministic syntax validator. Returns the
-    final render spec, the receipt, and the full transcript.
+    ``done_querying``, then run Ask: one structured-output tour-plan commit
+    (its bindings, question forest and observations) that the
+    deterministic validators accept. Returns the tour plan, its receipt,
+    and the full transcript.
 
-There is no LLM critic. Stage 1 is one structured-output call. Stage
-2 iterates tools until ``done_querying``, then emits the tour plan as a
+There is no LLM critic. Interpret is one structured-output call. Ground
+iterates tools until ``done_querying``; Ask then emits the tour plan as a
 schema-enforced JSON reply.
 
 The compiler-side glue:
 
     from worlds.search.reasoning.reasoner_loop import (
-        run_stage1, run_stages_2_3,
+        run_interpret, run_ground_and_ask,
     )
 
-    stage1 = run_stage1(...)                           # N times in parallel
-    # ... compiler unions stage1.plan["sam_concepts"] across reasoners,
+    interpreted = run_interpret(...)                    # N times in parallel
+    # ... compiler unions interpreted.plan["sam_concepts"] across reasoners,
     #     runs SAM 3.1 once, upserts detections into the one
     #     world-state graph each reasoner ctx shares ...
-    spec = run_stages_2_3(stage1, ctx=ctx, ...)        # N times in parallel
+    plan = run_ground_and_ask(interpreted, ctx=ctx, ...)  # N times in parallel
 """
 
 from __future__ import annotations
@@ -566,13 +566,13 @@ def _summarise_exc(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def _stage2b_grounding_findings(
+def _ask_grounding_findings(
     *,
     question_drops: list[dict],
     observation_drops: list[dict],
     grounded_fids: set[str],
 ) -> list[RepairFinding]:
-    """Build :class:`RepairFinding` list from Stage 2b validator drops.
+    """Build :class:`RepairFinding` list from Ask validator drops.
 
     Covers four predicate classes:
 
@@ -659,44 +659,44 @@ _STOP_RECORD_EVIDENCE_POLICY = RepairPolicy(
     template="by-finding",
 )
 
-# Stage 2a tool-loop policies. The outer ``while stage2_tool_turns <
-# MAX_STAGE2_TOOL_TURNS`` loop owns the turn budget; each site validates
+# Ground tool-loop policies. The outer ``while ground_tool_turns <
+# MAX_GROUND_TOOL_TURNS`` loop owns the turn budget; each site validates
 # once per turn (max_attempts=1) and the next iteration carries the
 # repair forward.
-_STAGE2A_DUP_DISPATCH_POLICY = RepairPolicy(
-    site="stage2a_dup_dispatch",
+_GROUND_DUP_DISPATCH_POLICY = RepairPolicy(
+    site="ground_dup_dispatch",
     max_attempts=1,
     template="protocol-shape",
 )
-_STAGE2A_NUDGE_POLICY = RepairPolicy(
-    site="stage2a_nudge",
+_GROUND_NUDGE_POLICY = RepairPolicy(
+    site="ground_nudge",
     max_attempts=1,
     template="protocol-shape",
 )
-_STAGE2A_EMPTY_POLICY = RepairPolicy(
-    site="stage2a_empty",
+_GROUND_EMPTY_POLICY = RepairPolicy(
+    site="ground_empty",
     max_attempts=1,
     template="empty-turn",
 )
-_STAGE2A_PROSE_POLICY = RepairPolicy(
-    site="stage2a_prose",
+_GROUND_PROSE_POLICY = RepairPolicy(
+    site="ground_prose",
     max_attempts=1,
     template="protocol-shape",
 )
-_STAGE2A_INVALID_TOOL_POLICY = RepairPolicy(
-    site="stage2a_invalid_tool",
+_GROUND_INVALID_TOOL_POLICY = RepairPolicy(
+    site="ground_invalid_tool",
     max_attempts=1,
     template="protocol-shape",
 )
 
 
-def _commit_stage2a_repair(
+def _commit_ground_repair(
     *,
     reasoner: Reasoner,
     policy: RepairPolicy,
     findings: list[RepairFinding],
 ) -> None:
-    """Stage 2a sites all share the same shape: render template, append
+    """Ground sites all share the same shape: render template, append
     to reasoner.
     """
     reasoner.append_repair(render_repair_message(policy=policy, findings=findings))
@@ -723,7 +723,7 @@ from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext, dispatch_to
 from worlds.search.reasoning.stage_prompts import (
     DONE_QUERYING_TOOL,
     RECORD_EVIDENCE_TOOL,
-    STAGE1_PLAN_SCHEMA,
+    INTERPRET_PLAN_SCHEMA,
     SUBMIT_TOUR_PLAN_SCHEMA,
     build_intel_packet,
     build_tools_packet,
@@ -738,25 +738,25 @@ from worlds.search.reasoning.errors import is_transient_infra
 log = logging.getLogger(__name__)
 
 
-# Stage-2a has a *safety* cap (``MAX_STAGE2_TOOL_TURNS``) that exists
+# Ground has a *safety* cap (``MAX_GROUND_TOOL_TURNS``) that exists
 # only to prevent a wedged reasoner from looping forever. The intended
-# transition out of Stage 2a is ``done_querying`` from the reasoner; the
+# transition out of Ground is ``done_querying`` from the reasoner; the
 # packet pushes hard on judicious tool use so the model commits the
 # sentinel as soon as it has grounded every anchor. The cap is set
 # high enough that a normal flow never hits it.
 #
-# A soft nudge fires at ``STAGE2_NUDGE_AT_TURN`` to remind the reasoner
+# A soft nudge fires at ``GROUND_NUDGE_AT_TURN`` to remind the reasoner
 # the sentinel exists when it has already issued many queries; this
 # is how we get the model to commit without the cap doing the work.
 
-MAX_STAGE2_TOOL_TURNS: int = 60
-STAGE2_NUDGE_AT_TURN: int = 12
+MAX_GROUND_TOOL_TURNS: int = 60
+GROUND_NUDGE_AT_TURN: int = 12
 MAX_EMPTY_RESPONSES: int = 3
 
 
 @dataclass
-class Stage1Output:
-    """What stage 1 returns. Holds the live reasoner for stages 2/3."""
+class InterpretOutput:
+    """What Interpret returns. Holds the live reasoner for Ground and Ask."""
 
     plan: dict
     reasoner: Reasoner
@@ -765,7 +765,7 @@ class Stage1Output:
 
 
 @dataclass
-class _StageToolHistory:
+class _GroundToolHistory:
     """Cumulative ground-truth record of reasoner graph/SAM tool calls.
 
     Populated by ``_dispatch_reasoner_tool_calls`` and persisted beside the
@@ -956,7 +956,7 @@ def _did_you_mean_features(
 
     Used to attach a "did you mean" hint to an empty ``search_features``
     result so the model can self-correct on the spot when its own
-    Stage-1 plan carried an OCR-corrupted or typo'd anchor name (e.g.
+    Interpret plan carried an OCR-corrupted or typo'd anchor name (e.g.
     "bluc retangleound" -> "blue rectangle ground"). Walks the entire
     per-tile feature index, scores each named feature with
     ``difflib.SequenceMatcher``, and returns the highest-scoring few.
@@ -1081,11 +1081,11 @@ class ReasonerDropped(Exception):
 
 
 def _expected_anchor_names(plan: dict) -> list[str]:
-    """Names the Stage-2 receipt is expected to cover.
+    """Names the tour-plan receipt is expected to cover.
 
     ``target_noun`` first, then every ``anchors[*].name_or_concept``,
     then every ``sam_concepts[*].class`` whose ``role == "anchor"``.
-    De-duplicated and stripped. Used by the Stage-2 receipt prompt to
+    De-duplicated and stripped. Used by the tour-plan receipt prompt to
     quote anchor names back to the reasoner, AND by the timeout fallback
     to synthesise a fully-unresolved receipt.
 
@@ -1122,9 +1122,9 @@ def _expected_anchor_names(plan: dict) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Stage 1 -- Interpret (one-shot structured plan)
+# Interpret (one-shot structured plan)
 # ---------------------------------------------------------------------------
-def run_stage1(
+def run_interpret(
     *,
     instruction: str,
     tile_summary: str,
@@ -1136,12 +1136,12 @@ def run_stage1(
     evidence_brief: str = "",
     sensor_description: str = "",
     cancel_event: threading.Event | None = None,
-) -> Stage1Output:
-    """Run Stage 1 as one thinking + structured-output call.
+) -> InterpretOutput:
+    """Run Interpret as one thinking + structured-output call.
 
     The reasoner reasons inside ``<think>...</think>`` over the operator
     instruction + tile summary + any prior-turn evidence, then commits
-    a ``STAGE1_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
+    an ``INTERPRET_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
     xgrammar enforces the schema on the post-``</think>`` span.
 
     Returns the plan dict and the live reasoner. ``reasoner.step_structured``
@@ -1165,13 +1165,13 @@ def run_stage1(
     )
     reasoner.append_user(packet)
 
-    plan = reasoner.step_structured(STAGE1_PLAN_SCHEMA, schema_name="stage1_plan")
+    plan = reasoner.step_structured(INTERPRET_PLAN_SCHEMA, schema_name="stage1_plan")
 
     transcript: list[dict] = [
         {"stage": "intel", "round": 0, "kind": "plan", "plan": plan},
     ]
 
-    return Stage1Output(
+    return InterpretOutput(
         plan=plan,
         reasoner=reasoner,
         instruction=instruction,
@@ -1226,7 +1226,7 @@ def _coerce_tool_args(name: str, args: object) -> dict:
     ``include_relations: true`` where the contract says a list of relation
     names, or ``"50"`` where it says a number. Inkling did the first on 4 of
     24 episodes and every such call raised inside the recorder, which cost
-    the whole Reasoner its stages 2/3. The schema says what was meant: a
+    the whole Reasoner its Ground and its Ask. The schema says what was meant: a
     bare ``true`` on an enum-typed array means every member, ``false`` or
     ``null`` means none, a scalar means a one-item list, and a numeric
     string means its number. Anything the schema does not describe passes
@@ -1270,7 +1270,7 @@ def _dispatch_reasoner_tool_calls(
     ctx: ToolContext,
     *,
     extra_dispatch: dict | None = None,
-    history: _StageToolHistory | None = None,
+    history: _GroundToolHistory | None = None,
     dispatch_history: _DispatchHistory | None = None,
     terminal_tool_names: frozenset[str] = frozenset(),
 ) -> tuple[list[dict], int]:
@@ -1293,7 +1293,7 @@ def _dispatch_reasoner_tool_calls(
 
     ``extra_dispatch`` is a name -> callable map for tools that aren't
     in the graph-tools registry (e.g. ``done_querying`` is captured by
-    Stage 2). Each callable takes ``(args)`` and returns a
+    Ground). Each callable takes ``(args)`` and returns a
     JSON-serialisable result.
 
     Returns ``(events, n_duplicates)``; ``events`` follows input order.
@@ -1487,17 +1487,17 @@ def _dispatch_reasoner_tool_calls(
         ]
         reasoner.append_repair(
             render_repair_message(
-                policy=_STAGE2A_DUP_DISPATCH_POLICY, findings=findings
+                policy=_GROUND_DUP_DISPATCH_POLICY, findings=findings
             )
         )
     return events, duplicates  # type: ignore[return-value]
 
 
 # ---------------------------------------------------------------------------
-# Stages 2-3 -- Ground & Ask (query loop -> receipt commit -> render spec)
+# Ground and Ask (query loop -> tour-plan commit)
 # ---------------------------------------------------------------------------
-def run_stages_2_3(
-    stage1: Stage1Output,
+def run_ground_and_ask(
+    interpreted: InterpretOutput,
     *,
     ctx: ToolContext,
     reasoner_id: int | None = None,
@@ -1505,7 +1505,7 @@ def run_stages_2_3(
     sam_concept_union: list[str] | None = None,
     delta_intel: str | None = None,
 ) -> dict:
-    """Run Stage 2 (tools + tour plan).
+    """Run Ground and Ask (tools + tour plan).
 
     ``ctx`` is the per-reasoner tool context over the one world-state
     graph (prebake seed plus any in-flight detections the SAM pass
@@ -1515,12 +1515,12 @@ def run_stages_2_3(
     When ``delta_intel`` is set this is a follow-on operator turn: the
     reasoner is the live persistent agent from a prior compile and already
     carries that turn's full transcript, so the new intel is appended as
-    a continuation before the Stage-2a tools packet. The reasoner is free to
+    a continuation before the Ground tools packet. The reasoner is free to
     re-query the (now evidence-enriched) graph, resolve what it can,
     answer earlier questions, raise new ones, and re-commit a tour plan
     that reflects both turns. Single-turn calls leave ``delta_intel`` None.
 
-    Returns a dict carrying ``transcript``, ``stage2_receipt`` (the
+    Returns a dict carrying ``transcript``, ``tour_plan_receipt`` (the
     last accepted submit_resolution_receipt payload, or ``None``),
     ``tour_plan_observations``, ``questions``, ``reasoner`` (the live
     persistent agent), and ``dropped`` / ``dropped_reason`` (set when
@@ -1528,20 +1528,20 @@ def run_stages_2_3(
     compiler treats a dropped reasoner as a failed slot in the
     ensemble).
     """
-    reasoner = stage1.reasoner
-    # Refresh the reasoner's per-slot cancel hook for this Stage 2/3 race.
-    # The Stage 1 race owned an earlier event that is now done with;
+    reasoner = interpreted.reasoner
+    # Refresh the reasoner's per-slot cancel hook for this Ground and Ask race.
+    # The Interpret race owned an earlier event that is now done with;
     # the persistent reasoner instance carries forward across stages, so
-    # we rebind it to the fresh slot event the Stage 2/3 race issued.
+    # we rebind it to the fresh slot event the Ground and Ask race issued.
     reasoner.cancel_event = cancel_event
-    transcript = list(stage1.transcript)
+    transcript = list(interpreted.transcript)
     rid_tag = f"r{reasoner_id}" if reasoner_id is not None else "h?"
-    tool_history = _StageToolHistory()
-    stage2_dispatch = _DispatchHistory()
+    tool_history = _GroundToolHistory()
+    ground_dispatch = _DispatchHistory()
 
-    expected_anchors = _expected_anchor_names(stage1.plan)
+    expected_anchors = _expected_anchor_names(interpreted.plan)
 
-    # Resolution receipt; populated either by the Stage-2b
+    # Resolution receipt; populated either by the Ask
     # structured-output call or, if the reasoner stalls, by the
     # synthesised all-unresolved fallback. Declared before the try
     # so the ReasonerDropped path can surface whatever was captured.
@@ -1549,7 +1549,7 @@ def run_stages_2_3(
 
     try:
         # --------------------------------------------------------------
-        # Stage 2a: QUERIES
+        # Ground: QUERIES
         # --------------------------------------------------------------
         # Read-only world-state queries iterate until the reasoner signals
         # ``done_querying``. The signal is an explicit no-arg tool
@@ -1557,12 +1557,12 @@ def run_stages_2_3(
         # budget" empty-content failure mode does not get confused with
         # deliberate completion.
         log.info(
-            "%s stage 2 begin (anchors=%d)",
+            "%s ground begin (anchors=%d)",
             rid_tag,
             len(expected_anchors),
         )
-        stage2_t0 = time.monotonic()
-        stage2_tool_turns = 0
+        ground_t0 = time.monotonic()
+        ground_tool_turns = 0
 
         if delta_intel and delta_intel.strip():
             reasoner.append_user(
@@ -1588,85 +1588,84 @@ def run_stages_2_3(
             done_signal[0] = True
             return {"acknowledged": True}
 
-        stage2a_extra = {"done_querying": _capture_done_querying}
-        stage2a_tools = OPENAI_GRAPH_TOOLS + [DONE_QUERYING_TOOL]
+        ground_extra = {"done_querying": _capture_done_querying}
+        ground_tools = OPENAI_GRAPH_TOOLS + [DONE_QUERYING_TOOL]
 
         empty_response_count = 0
-        stage2_transient_failures = 0
-        # Same idea as Stage 3: a transient httpx error during Stage 2
-        # should not kill the reasoner. Bound retries so a wedged
-        # vLLM does not loop forever.
+        ground_transient_failures = 0
+        # A transient httpx error during Ground should not kill the
+        # reasoner. Bound retries so a wedged serve does not loop forever.
         # Race-level deadline (ground_and_ask_deadline_s, default 900s) is the
         # real wall-clock bound; keep this generous so transport flaps
         # do not drop a reasoner prematurely.
-        MAX_STAGE2_TRANSIENT = 12
+        MAX_GROUND_TRANSIENT = 12
 
         while True:
-            if stage2_tool_turns >= MAX_STAGE2_TOOL_TURNS:
+            if ground_tool_turns >= MAX_GROUND_TOOL_TURNS:
                 log.info(
-                    "%s stage 2a cap reached after %d tool turns; "
+                    "%s ground cap reached after %d tool turns; "
                     "transitioning to receipt commit",
                     rid_tag,
-                    stage2_tool_turns,
+                    ground_tool_turns,
                 )
                 transcript.append(
                     {
                         "stage": "tools",
-                        "kind": "stage2a_cap_reached",
-                        "turns": stage2_tool_turns,
+                        "kind": "ground_cap_reached",
+                        "turns": ground_tool_turns,
                     }
                 )
                 break
 
             try:
-                result = reasoner.step_tools(stage2a_tools, tool_choice="auto")
+                result = reasoner.step_tools(ground_tools, tool_choice="auto")
             except _RETRIABLE_LLM_ERRORS as exc:
-                stage2_transient_failures += 1
+                ground_transient_failures += 1
                 log.warning(
-                    "%s stage 2a transient LLM error %d/%d: %s",
+                    "%s ground transient LLM error %d/%d: %s",
                     rid_tag,
-                    stage2_transient_failures,
-                    MAX_STAGE2_TRANSIENT,
+                    ground_transient_failures,
+                    MAX_GROUND_TRANSIENT,
                     _summarise_exc(exc),
                 )
                 transcript.append(
                     {
                         "stage": "tools",
                         "kind": "transient_error",
-                        "attempt": stage2_transient_failures,
+                        "attempt": ground_transient_failures,
                         "error": _summarise_exc(exc),
                     }
                 )
-                if stage2_transient_failures >= MAX_STAGE2_TRANSIENT:
+                if ground_transient_failures >= MAX_GROUND_TRANSIENT:
                     raise ReasonerDropped(
-                        f"stage2_transient_failures: {_summarise_exc(exc)}"
+                        f"ground_transient_failures: {_summarise_exc(exc)}"
                     ) from exc
-                time.sleep(min(15.0, 1.0 + 2.0 * stage2_transient_failures))
+                time.sleep(min(15.0, 1.0 + 2.0 * ground_transient_failures))
                 continue
 
-            stage2_transient_failures = 0
+            ground_transient_failures = 0
 
             if result["kind"] == "tool_call":
                 events, _ = _dispatch_reasoner_tool_calls(
                     reasoner,
                     result["tool_calls"],
                     ctx,
-                    extra_dispatch=stage2a_extra,
+                    extra_dispatch=ground_extra,
                     history=tool_history,
-                    dispatch_history=stage2_dispatch,
+                    dispatch_history=ground_dispatch,
                     terminal_tool_names=frozenset({"done_querying"}),
                 )
-                stage2_tool_turns += 1
+                ground_tool_turns += 1
                 empty_response_count = 0
                 transcript.append(
                     {"stage": "tools", "kind": "tool_calls", "events": events}
                 )
                 if done_signal[0]:
                     log.info(
-                        "%s stage 2a done_querying after %d tool turns (%dms)",
+                        "%s ground done_querying after %d tool turns (%dms)",
                         rid_tag,
-                        stage2_tool_turns,
-                        int((time.monotonic() - stage2_t0) * 1000),
+                        ground_tool_turns,
+                        int((time.monotonic() - ground_t0) * 1000),
                     )
                     break
                 # Soft nudge: when the reasoner has issued many queries
@@ -1674,7 +1673,7 @@ def run_stages_2_3(
                 # Fires once per reasoner. The aim is to get the
                 # model to commit ``done_querying`` rather than have
                 # the hard cap force the transition.
-                if not nudged and stage2_tool_turns >= STAGE2_NUDGE_AT_TURN:
+                if not nudged and ground_tool_turns >= GROUND_NUDGE_AT_TURN:
                     grounded = tool_history.grounded_feature_ids()
                     grounded_line = ""
                     if grounded:
@@ -1686,9 +1685,9 @@ def run_stages_2_3(
                         )
                     nudge_findings = [
                         RepairFinding(
-                            kind="stage2a_nudge",
+                            kind="ground_nudge",
                             explanation=(
-                                f"You have issued {stage2_tool_turns} queries "
+                                f"You have issued {ground_tool_turns} queries "
                                 "this stage. If you have grounded every "
                                 "Stage-1 anchor (or established that an anchor "
                                 "is not in the tile), call ``done_querying`` "
@@ -1699,9 +1698,9 @@ def run_stages_2_3(
                             ),
                         )
                     ]
-                    _commit_stage2a_repair(
+                    _commit_ground_repair(
                         reasoner=reasoner,
-                        policy=_STAGE2A_NUDGE_POLICY,
+                        policy=_GROUND_NUDGE_POLICY,
                         findings=nudge_findings,
                     )
                     nudged = True
@@ -1737,20 +1736,20 @@ def run_stages_2_3(
                         },
                     )
                 ]
-                _commit_stage2a_repair(
+                _commit_ground_repair(
                     reasoner=reasoner,
-                    policy=_STAGE2A_EMPTY_POLICY,
+                    policy=_GROUND_EMPTY_POLICY,
                     findings=empty_findings,
                 )
                 if empty_response_count >= MAX_EMPTY_RESPONSES:
-                    raise ReasonerDropped("stage2_no_progress")
+                    raise ReasonerDropped("ground_no_progress")
                 continue
             empty_response_count = 0
 
             # Prose-as-call detection: post-</think> output names a
             # registered tool with a paren but did not actually emit a
             # tool_call envelope. Repair via the [Repair] channel.
-            prose_hits = _prose_call_hits(text, stage2a_tools)
+            prose_hits = _prose_call_hits(text, ground_tools)
             if prose_hits:
                 prose_findings = [
                     RepairFinding(
@@ -1772,9 +1771,9 @@ def run_stages_2_3(
                     )
                     for name, snippet in prose_hits
                 ]
-                _commit_stage2a_repair(
+                _commit_ground_repair(
                     reasoner=reasoner,
-                    policy=_STAGE2A_PROSE_POLICY,
+                    policy=_GROUND_PROSE_POLICY,
                     findings=prose_findings,
                 )
                 continue
@@ -1789,9 +1788,9 @@ def run_stages_2_3(
                     ),
                 )
             ]
-            _commit_stage2a_repair(
+            _commit_ground_repair(
                 reasoner=reasoner,
-                policy=_STAGE2A_INVALID_TOOL_POLICY,
+                policy=_GROUND_INVALID_TOOL_POLICY,
                 findings=invalid_findings,
             )
 
@@ -1817,19 +1816,19 @@ def run_stages_2_3(
         receipt_payload: dict | None = None
         tour_plan_payload: dict | None = None
 
-        # ``MAX_STAGE2B_TRANSIENT`` covers HTTP-level retries (5xx, read
-        # timeouts). ``MAX_STAGE2B_GROUNDING_REPAIR`` covers semantic
+        # ``MAX_ASK_TRANSIENT`` covers HTTP-level retries (5xx, read
+        # timeouts). ``MAX_ASK_GROUNDING_REPAIR`` covers semantic
         # validation: the reasoner authored leaves or observations that
-        # reference feature ids it never grounded in Stage 2a.
+        # reference feature ids it never grounded in Ground.
         # ``tool_choice="auto"`` + xgrammar enforces schema shape only,
         # not cross-field referential integrity, so the only way to
         # close that gap is to dispatch the receipt, detect the
         # mismatch, and ask the reasoner to re-emit the payload with the
         # offending ids explicitly named.
-        MAX_STAGE2B_TRANSIENT = 12  # see MAX_STAGE2_TRANSIENT
-        MAX_STAGE2B_GROUNDING_REPAIR = 2
-        stage2b_transient = 0
-        stage2b_grounding_repair = 0
+        MAX_ASK_TRANSIENT = 12  # see MAX_GROUND_TRANSIENT
+        MAX_ASK_GROUNDING_REPAIR = 2
+        ask_transient = 0
+        ask_grounding_repair = 0
         questions_payload: list[dict] = []
         question_drops: list[dict] = []
         question_id_remap: dict[str, str] = {}
@@ -1846,12 +1845,12 @@ def run_stages_2_3(
                     schema_name="stage2_tour_plan",
                 )
             except _RETRIABLE_LLM_ERRORS as exc:
-                stage2b_transient += 1
+                ask_transient += 1
                 log.warning(
-                    "%s stage 2b transient LLM error %d/%d: %s",
+                    "%s ask transient LLM error %d/%d: %s",
                     rid_tag,
-                    stage2b_transient,
-                    MAX_STAGE2B_TRANSIENT,
+                    ask_transient,
+                    MAX_ASK_TRANSIENT,
                     _summarise_exc(exc),
                 )
                 transcript.append(
@@ -1859,15 +1858,15 @@ def run_stages_2_3(
                         "stage": "tools",
                         "kind": "transient_error",
                         "phase": "tour_plan",
-                        "attempt": stage2b_transient,
+                        "attempt": ask_transient,
                         "error": _summarise_exc(exc),
                     }
                 )
-                if stage2b_transient >= MAX_STAGE2B_TRANSIENT:
+                if ask_transient >= MAX_ASK_TRANSIENT:
                     raise ReasonerDropped(
-                        f"stage2b_transient_failures: {_summarise_exc(exc)}"
+                        f"ask_transient_failures: {_summarise_exc(exc)}"
                     ) from exc
-                time.sleep(min(15.0, 1.0 + 2.0 * stage2b_transient))
+                time.sleep(min(15.0, 1.0 + 2.0 * ask_transient))
                 continue
 
             # The tour-plan payload subsumes the receipt. Carry the
@@ -1877,7 +1876,7 @@ def run_stages_2_3(
             # under ``tour_plan_payload["observations"]`` and is handed to
             # the tour synthesizer at finalize time.
             if not isinstance(tour_plan_payload, dict):
-                raise ReasonerDropped("stage2b_returned_non_dict")
+                raise ReasonerDropped("ask_returned_non_dict")
             raw_observations_payload = _coerce_array_arg(
                 tour_plan_payload.get("observations")
             )
@@ -1934,12 +1933,12 @@ def run_stages_2_3(
                 )
 
             # Semantic grounding repair pass. If the reasoner referenced
-            # feature ids it did not ground in Stage 2a, OR left a
+            # feature ids it did not ground in Ground, OR left a
             # leaf's referent_fid empty, OR submitted an observation
             # with both target_fid and target_pose null, ask it to
             # re-emit. The grounded set is exactly
             # ``tool_history.grounded_feature_ids()``.
-            findings = _stage2b_grounding_findings(
+            findings = _ask_grounding_findings(
                 question_drops=question_drops,
                 observation_drops=observation_drops,
                 grounded_fids=grounded_fid_set,
@@ -1948,19 +1947,19 @@ def run_stages_2_3(
             if (
                 findings
                 and tour_empty
-                and stage2b_grounding_repair < MAX_STAGE2B_GROUNDING_REPAIR
+                and ask_grounding_repair < MAX_ASK_GROUNDING_REPAIR
             ):
-                stage2b_grounding_repair += 1
-                _stage2b_grounding_policy = RepairPolicy(
-                    site="stage2b_grounding",
+                ask_grounding_repair += 1
+                _ask_grounding_policy = RepairPolicy(
+                    site="ask_grounding",
                     # Two attempts: tour_empty is a hard failure state,
                     # so two informative fix attempts are the budget
                     # before dropping the reasoner.
-                    max_attempts=MAX_STAGE2B_GROUNDING_REPAIR,
+                    max_attempts=MAX_ASK_GROUNDING_REPAIR,
                     template="by-finding",
                 )
                 message = render_repair_message(
-                    policy=_stage2b_grounding_policy, findings=findings
+                    policy=_ask_grounding_policy, findings=findings
                 )
                 reasoner.append_repair(message)
                 continue
@@ -2008,7 +2007,7 @@ def run_stages_2_3(
         # Back-fill ``evidence_kind`` for any binding the reasoner committed
         # without it. The schema makes the field optional, so a binding
         # can arrive without one;
-        # downstream Stage-3 packet shaping needs every binding to carry
+        # downstream packet shaping needs every binding to carry
         # a kind, so we infer one from feature_index when missing. With
         # multi-candidate resolved bindings, we pick the agent's
         # top-ranked candidate (candidates[0]) as the representative;
@@ -2036,7 +2035,7 @@ def run_stages_2_3(
             }
         )
         log.info(
-            "%s stage 2b receipt committed (%d bindings)",
+            "%s ask: tour plan committed (%d bindings)",
             rid_tag,
             len((receipt_payload or {}).get("bindings") or []),
         )
@@ -2045,7 +2044,7 @@ def run_stages_2_3(
             "transcript": transcript,
             "reasoner_messages": list(reasoner.messages),
             "reasoner": reasoner,
-            "stage2_receipt": receipt_payload,
+            "tour_plan_receipt": receipt_payload,
             "tour_plan_observations": observations_payload,
             "questions": questions_payload,
             "dropped": False,
@@ -2059,7 +2058,7 @@ def run_stages_2_3(
             "transcript": transcript,
             "reasoner_messages": list(reasoner.messages),
             "reasoner": reasoner,
-            "stage2_receipt": receipt_payload,
+            "tour_plan_receipt": receipt_payload,
             "tour_plan_observations": [],
             "questions": [],
             "dropped": True,
@@ -2071,7 +2070,7 @@ def run_stages_2_3(
         }
 
 
-# Neutral alias for callers that aren't the Stage-2 reasoner (the
+# Neutral alias for callers that aren't a Reasoner (the
 # Examiner). The dispatcher only reads ``append_tool_result`` /
 # ``append_repair`` from its first argument, both of which live on
 # ``ExaminerAgent`` as well as ``Reasoner``; nothing in the function
@@ -2085,7 +2084,7 @@ _dispatch_tool_calls = _dispatch_reasoner_tool_calls
 # Persistent reasoner per-stop rounds
 # ---------------------------------------------------------------------------
 #
-# The Stage 2 ``Reasoner`` instance stays alive across the whole
+# The ``Reasoner`` instance that ran Ground and Ask stays alive across the whole
 # episode. At each tour-stop arrival the runtime hands it a
 # stop_decision packet (rendered by
 # ``stage_prompts.build_stop_decision_packet``) and one round of
@@ -2136,7 +2135,7 @@ class CandidateBelief:
 
     ``rank=0`` is the reasoner's current best guess for this reasoner;
     higher ranks are progressively weaker alternatives. The reasoner MUST
-    list every candidate it has been told about (Stage-2 bindings and
+    list every candidate it has been told about (tour-plan bindings and
     examiner-cited ``detected_*`` masks) so the judge sees the
     reasoner's full reasoning trace, not just the rank-0 winner.
 
@@ -2268,7 +2267,7 @@ def advance_reasoner_one_round(
     ``record_evidence`` payload feeds the end-of-tour cross-reasoner
     judge. Carry-on leaves the prior candidate list untouched.
     """
-    tool_history = _StageToolHistory()
+    tool_history = _GroundToolHistory()
     dispatch_history = _DispatchHistory()
     grounded_fids = set(grounded_fids or [])
     valid_leaf_ids = set(valid_leaf_ids or [])

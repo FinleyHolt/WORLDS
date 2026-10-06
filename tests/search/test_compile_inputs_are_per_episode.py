@@ -3,7 +3,7 @@
 One compiler serves every episode a worker flies, so anything it keeps
 between compiles reaches the next episode on the block: Inspect's answer
 carries a drone-relative ``view_frame``, which a memo keyed by tool and
-arguments served at the previous episode's pose, and the Stage-1 packet
+arguments served at the previous episode's pose, and the Interpret packet
 carried the previous episode's bindings when its instruction recurred. Here
 episode B runs once alone and once after episode A on the same block, same
 instruction, from another pose; every model input B's compile builds must
@@ -19,7 +19,7 @@ import worlds.search.reasoning.compiler as compiler_mod
 from worlds.search.llm.tools import dispatch_tool
 from worlds.search.protocol import CompilerInput, RobotPose
 from worlds.search.reasoning.compiler import WorldsCompiler
-from worlds.search.reasoning.reasoner_loop import Stage1Output
+from worlds.search.reasoning.reasoner_loop import InterpretOutput
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 _TILE = "citynav::birmingham_block_1"
@@ -46,23 +46,23 @@ def _input(pose_xy: tuple[float, float]) -> CompilerInput:
 def _compile_inputs(monkeypatch, compiler: WorldsCompiler, pose_xy) -> list[dict]:
     seen: list[dict] = []
 
-    def stage1(**kw):
-        seen.append({"stage1": {k: kw[k] for k in sorted(kw) if k not in ("seed", "cancel_event")}})
+    def interpret(**kw):
+        seen.append({"interpret": {k: kw[k] for k in sorted(kw) if k not in ("seed", "cancel_event")}})
         plan = {
             "target_noun": "car", "sam_concepts": ["car"],
             "anchors": [{"label": "a1", "name_or_concept": "tall building", "kind": "landmark"}],
         }
-        return Stage1Output(plan=plan, reasoner=None, instruction=kw["instruction"])
+        return InterpretOutput(plan=plan, reasoner=None, instruction=kw["instruction"])
 
-    def stages_2_3(stage1, *, ctx, **_kw):
+    def ground_and_ask(interpreted, *, ctx, **_kw):
         seen.append({
             "inspect": json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_0"})),
             "find": json.loads(dispatch_tool(ctx, "search_features", {"category": "buildings"})),
         })
         raise RuntimeError("stub reasoner ends here")
 
-    monkeypatch.setattr(compiler_mod, "run_stage1", stage1)
-    monkeypatch.setattr(compiler_mod, "run_stages_2_3", stages_2_3)
+    monkeypatch.setattr(compiler_mod, "run_interpret", interpret)
+    monkeypatch.setattr(compiler_mod, "run_ground_and_ask", ground_and_ask)
     compiler.compile(_input(pose_xy))
     return seen
 

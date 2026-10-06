@@ -99,8 +99,8 @@ class CompilerInput:
     features: dict | None = None  # PRIOR TIER ONLY: per-feature metadata
     # keyed by open-vocab class name (e.g. "roads", "buildings", "pois").
     # This is the OSM/CityNav prebake. The compiler does not expect a
-    # pre-merged catalogue here; it runs SAM per reasoner (Stage 1.5
-    # in compile()) and folds detections into a per-reasoner
+    # pre-merged catalogue here; it runs SAM per reasoner (the concept
+    # union in compile()) and folds detections into a per-reasoner
     # runtime_graph clone. Each reasoner ends up with its own
     # feature_index = prior tier + its own SAM tier; sibling reasoners
     # do not share SAM cache or feature_id namespace.
