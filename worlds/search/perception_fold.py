@@ -469,16 +469,6 @@ def _detection_to_evidence(det, now: float) -> EvidenceItem:
     return EvidenceItem(
         kind="sensor_update",
         reference_time=now,
-        raw={
-            "label": det.label,
-            "world_xy": list(det.world_xy),
-            "confidence": det.confidence,
-            "source_tier": det.source_tier,
-            **(det.metadata or {}),
-        },
-        metadata={
-            "source": det.source_tier,
-            "stated_confidence": det.confidence,
-            "provenance": "worlds.bench.citynav",
-        },
+        raw={"label": det.label, "confidence": det.confidence},
+        metadata={"source": det.source_tier},
     )

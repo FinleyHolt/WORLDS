@@ -20,16 +20,14 @@ Two contract-carried value objects live here alongside CompilerInput:
   east-positive metres, y north-positive, z altitude; ``yaw_deg`` 0 faces
   north (+y), 90 faces east (+x), increasing clockwise viewed from above.
 
-* ``EvidenceItem``: one evidence tuple e_i = (k_i, τ_i, y_i, m_i) from the
-  object-tuple formalism's "Dynamic Inputs", accumulated on
+* ``EvidenceItem``: one detection folded into the graph, accumulated on
   ``CompilerInput.evidence_log``.
 """
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -42,44 +40,21 @@ class RobotPose:
     yaw_deg: float
 
 
-EvidenceKind = Literal["text", "sensor_update", "anchor_grounded"]
-_VALID_EVIDENCE_KINDS = {"text", "sensor_update", "anchor_grounded"}
-
-
 @dataclass(frozen=True)
 class EvidenceItem:
-    """A single evidence observation e_i = (k_i, τ_i, y_i, m_i).
+    """One detection a stop folded into the graph, e_i = (k_i, τ_i, y_i, m_i).
 
-    Immutable after construction. ``SearchLoop.snapshot`` shallow-casts
-    the engine's ``evidence_log`` into a tuple; producers must build a new
-    ``EvidenceItem`` rather than mutate fields in place. ``metadata`` is a
-    dict by necessity (heterogeneous m_i payload), so callers must not
-    write into it post-construction either.
-
-    ``kind`` values:
-      - ``text``: operator intel / chat messages (y_i = string).
-      - ``sensor_update``: per-step detection (y_i = detection payload).
-      - ``anchor_grounded``: an anchor a prior compile left unresolved
-        is grounded to a runtime node this turn
-        (y_i = {anchor, resolved_to, confidence, ...}). The parser reads
-        these on the next turn so the clause that queued the anchor can
-        now cite the runtime node directly.
+    ``kind`` is ``sensor_update``; ``raw`` carries the detection's
+    ``label`` and ``confidence`` and ``metadata`` its ``source`` tier. A
+    fresh compile's Interpret packet reads the log as its evidence brief
+    (``interpret.render_evidence_brief``): before takeoff it is empty, and
+    a flight that re-tasks with no Reasoner armed compiles afresh over it.
     """
 
-    kind: EvidenceKind
+    kind: str
     reference_time: float  # τ_i: wall-clock seconds the evidence refers to
-    raw: Any  # y_i: raw content (text, detection payload, sensor frame handle)
+    raw: dict[str, Any]  # y_i
     metadata: dict[str, Any] = field(default_factory=dict)  # m_i
-    id: str = field(
-        default_factory=lambda: uuid.uuid4().hex
-    )  # stable cross-log reference
-
-    def __post_init__(self) -> None:
-        if self.kind not in _VALID_EVIDENCE_KINDS:
-            raise ValueError(
-                f"EvidenceItem.kind must be one of {sorted(_VALID_EVIDENCE_KINDS)}, "
-                f"got {self.kind!r}"
-            )
 
 
 @dataclass

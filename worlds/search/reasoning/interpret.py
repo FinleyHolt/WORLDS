@@ -130,30 +130,21 @@ def build_tile_summary(
 
 
 def render_evidence_brief(evidence_log: list | None, max_items: int = 8) -> str:
-    """Compact multi-turn intel summary for the Interpret packet."""
+    """The last ``max_items`` detections on the log, one line each, for a
+    fresh compile's Interpret packet."""
     if not evidence_log:
         return ""
     now = time.time()
     items = list(evidence_log)[-max_items:]
     out: list[str] = []
     for ev in items:
-        kind = getattr(ev, "kind", "text")
-        tau = getattr(ev, "reference_time", now)
-        age = max(0.0, now - float(tau))
+        age = max(0.0, now - float(ev.reference_time))
         age_label = f"{int(age)}s ago" if age < 120 else f"{int(age // 60)}m ago"
-        meta = getattr(ev, "metadata", {}) or {}
-        source = meta.get("source", "?")
-        raw = getattr(ev, "raw", "")
-        if kind == "text":
-            body = str(raw).strip()
-        elif isinstance(raw, dict):
-            body = (
-                f"detection {raw.get('label', '?')!r} "
-                f"confidence={raw.get('confidence', '?')}"
-            )
-        else:
-            body = str(raw)
+        body = (
+            f"detection {ev.raw.get('label', '?')!r} "
+            f"confidence={ev.raw.get('confidence', '?')}"
+        )
         if len(body) > 240:
             body = body[:237] + "..."
-        out.append(f"- [{kind}:{source} {age_label}] {body}")
+        out.append(f"- [{ev.kind}:{ev.metadata.get('source', '?')} {age_label}] {body}")
     return "\n".join(out)

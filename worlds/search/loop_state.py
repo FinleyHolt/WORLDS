@@ -187,8 +187,8 @@ class _State:
     """Mutable per-episode autonomy state owned by ``SearchLoop``."""
 
     runtime_graph: object  # ObjectGraph
-    # One item per detection upserted; the compiler's follow-on turns read
-    # it as the evidence brief.
+    # One item per detection upserted; a fresh compile's Interpret reads it
+    # as the evidence brief (empty before takeoff).
     evidence_log: list[EvidenceItem] = field(default_factory=list)
     # The target the compile's receipt names; the pre-flight candidates
     # read it.
