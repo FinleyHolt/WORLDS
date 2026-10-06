@@ -1,4 +1,4 @@
-"""ViewpointRequest / ViewpointResult / CandidatePose.
+"""ViewpointRequest / CandidatePose.
 
 The value objects the orthographic picker (``orthographic.py``) reads and
 returns, and the collective planner (``planner.py``) consumes.
@@ -12,9 +12,9 @@ from typing import Any, Mapping
 
 @dataclass(frozen=True)
 class ViewpointRequest:
-    """One observation's worth of input to ``pick_viewpoint``.
+    """One observation's worth of input to ``pick_viewpoint_set``.
 
-    Built by the caller (``tour_synth._build_viewpoint_request``) from one
+    Built by the caller (``tour_synth._build_viewpoint_request_for_leaf``) from one
     observation plus the resolver context. A nadir view has no facade or
     oblique angle to choose, so the request carries only where the target
     is and the altitude to view it from.
@@ -36,21 +36,6 @@ class ViewpointRequest:
 
 
 @dataclass(frozen=True)
-class ViewpointResult:
-    """One picker's verdict for one ``ViewpointRequest``.
-
-    ``diag`` is the picker's payload: ``source =
-    "orthographic_centroid"`` and the altitude / xy it picked. A nadir
-    pose has no gimbal to aim.
-    """
-
-    pose_xy: tuple[float, float]
-    altitude_m: float
-    yaw_deg: float
-    diag: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class CandidatePose:
     """One candidate pose plus the set of observations it covers.
 
@@ -63,7 +48,8 @@ class CandidatePose:
     The caller owns key minting; the picker only reads / unions /
     intersects them. ``score`` is the picker's internal score against
     the *originating* req (the req that generated this candidate's
-    pose); used only as a tie-break inside the planner.
+    pose); used only as a tie-break inside the planner. ``diag`` names
+    the picker (``source``).
     """
 
     pose_xy: tuple[float, float]

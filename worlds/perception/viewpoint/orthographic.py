@@ -19,11 +19,7 @@ from __future__ import annotations
 import logging
 from typing import Sequence
 
-from worlds.perception.viewpoint.base import (
-    CandidatePose,
-    ViewpointRequest,
-    ViewpointResult,
-)
+from worlds.perception.viewpoint.base import CandidatePose, ViewpointRequest
 
 log = logging.getLogger(__name__)
 
@@ -32,29 +28,6 @@ log = logging.getLogger(__name__)
 # target at the square's very edge does not count as covered. Overridable
 # via ``req.picker_knobs["collective_ortho_margin_m"]``.
 _DEFAULT_ORTHO_MARGIN_M = 5.0
-
-
-def pick_viewpoint(req: ViewpointRequest) -> ViewpointResult:
-    """Target-centroid xy, in-band altitude, yaw 0."""
-    x, y = req.target_xy
-    altitude_m = float(req.altitude_hint_m)
-    log.info(
-        "pick_viewpoint: target=%s pose=(%.1f, %.1f, %.1f) yaw=0.0",
-        req.target_fid,
-        float(x),
-        float(y),
-        altitude_m,
-    )
-    return ViewpointResult(
-        pose_xy=(float(x), float(y)),
-        altitude_m=altitude_m,
-        yaw_deg=0.0,
-        diag={
-            "source": "orthographic_centroid",
-            "target_xy": (float(x), float(y)),
-            "altitude_m": altitude_m,
-        },
-    )
 
 
 def pick_viewpoint_set(
@@ -79,7 +52,7 @@ def pick_viewpoint_set(
             f"pick_viewpoint_set: len(reqs) != len(req_keys); {len(reqs)} vs {len(req_keys)}"
         )
     candidates: list[CandidatePose] = []
-    for i, (req_i, key_i) in enumerate(zip(reqs, req_keys)):
+    for req_i in reqs:
         ground_z = float(req_i.picker_knobs.get("ortho_ground_z_m", 0.0) or 0.0)
         margin_m = float(
             req_i.picker_knobs.get(
@@ -100,13 +73,7 @@ def pick_viewpoint_set(
                 yaw_deg=0.0,
                 coverage=frozenset(coverage),
                 score=float(len(coverage)),
-                diag={
-                    "source": "orthographic_centroid",
-                    "originating_key": key_i,
-                    "half_side_m": half_side,
-                    "ground_z_m": ground_z,
-                    "margin_m": margin_m,
-                },
+                diag={"source": "orthographic_centroid"},
             )
         )
     log.info(

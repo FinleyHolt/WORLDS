@@ -160,7 +160,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py::plan_collective_tour` |
 | Open-path TSP stop ordering | `worlds/search/reasoning/tour_synth.py::shortest_hamiltonian_path` |
-| Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/orthographic.py` (`pick_viewpoint`, `pick_viewpoint_set`) |
+| Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/orthographic.py` (`pick_viewpoint_set`) |
 | Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate_vlm`, one grading loop `_grade`, on `chat_agent.py`), invoked once per observation at a stop by `worlds/search/examination.py::examine_stop` |
 | The Examiner's marked view (Set-of-Marks) | `worlds/perception/examiner_view.py::render_marked_view`; the marks each view carries, `worlds/search/examiner_marks.py` |
 | Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py`, run at each stop by `worlds/search/examination.py::sweep_stop` |
