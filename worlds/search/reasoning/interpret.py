@@ -90,7 +90,6 @@ def run_interpret(
 
 def build_tile_summary(
     *,
-    scene: list,
     grid_shape: tuple[int, int],
     inp_features: dict,
     tile_name: str | None,
@@ -105,7 +104,6 @@ def build_tile_summary(
     spatial-structure prose, crossings) was eating context for nothing.
     """
     ctx = ToolContext(
-        scene=scene,
         grid_shape=grid_shape,
         features=inp_features,
         tile_name=tile_name,

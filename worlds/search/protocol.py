@@ -8,7 +8,6 @@ alive reasoners contribute observations to the tour synth.
 
 CompilerInput fields:
   mission          natural-language query, under ``mission['instruction']``
-  scene            unordered list of LabelMask records over the tile
   grid_shape       (H, W) of the tile
   sensor_config    sensor / platform config at step n
   evidence_log     accumulated evidence items from prior turns
@@ -34,7 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, TYPE_CHECKING, Union
 
 if TYPE_CHECKING:
-    from worlds.sws import LabelMask, WorldState
+    from worlds.sws import WorldState
 
 
 @dataclass(frozen=True)
@@ -93,7 +92,6 @@ class CompilerInput:
     points."""
 
     mission: dict  # Carries Q under mission["instruction"]
-    scene: list["LabelMask"]  # labelled masks over the tile grid
     grid_shape: tuple[int, int]  # (H, W) of the tile
     features: dict | None = None  # PRIOR TIER ONLY: per-feature metadata
     # keyed by open-vocab class name (e.g. "roads", "buildings", "pois").

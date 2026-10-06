@@ -370,7 +370,6 @@ class _Turn:
 
     inp: CompilerInput
     instruction: str
-    scene: list
     grid_shape: tuple[int, int]
     tile_origin_xy: tuple[float, float]
     cell_size_m: float
@@ -594,7 +593,6 @@ class WorldsCompiler:
         extends the live tour from the updated observations (preserving the
         flown prefix) rather than replacing it.
         """
-        scene = list(inp.scene or [])
         grid_shape: tuple[int, int] = (int(inp.grid_shape[0]), int(inp.grid_shape[1]))
         instruction = _build_instruction(inp.mission)
         if not instruction:
@@ -602,7 +600,7 @@ class WorldsCompiler:
 
         t0 = time.monotonic()
         compile_started_at = time.time()
-        turn = self._open_turn(inp, instruction=instruction, scene=scene, grid_shape=grid_shape)
+        turn = self._open_turn(inp, instruction=instruction, grid_shape=grid_shape)
 
         # Algorithm 1 lines 1–2: Interpret, L Reasoners in parallel.
         interpreted = self._phase_interpret(
@@ -767,7 +765,6 @@ class WorldsCompiler:
         inp: CompilerInput,
         *,
         instruction: str,
-        scene: list,
         grid_shape: tuple[int, int],
     ) -> _Turn:
         """Read the turn's inputs and reset what the last turn left: the race
@@ -790,7 +787,6 @@ class WorldsCompiler:
         turn = _Turn(
             inp=inp,
             instruction=instruction,
-            scene=scene,
             grid_shape=grid_shape,
             tile_origin_xy=inp.tile_origin_xy or (0.0, 0.0),
             cell_size_m=inp.cell_size_m if inp.cell_size_m is not None else 5.0,
@@ -819,7 +815,6 @@ class WorldsCompiler:
         sharing the turn's tool-result memo and its counters."""
         inp = turn.inp
         return ToolContext(
-            scene=turn.scene,
             grid_shape=turn.grid_shape,
             features=inp.features or {},
             tile_name=inp.tile_name,
@@ -860,7 +855,6 @@ class WorldsCompiler:
             )
         else:
             tile_summary = build_tile_summary(
-                scene=turn.scene,
                 grid_shape=turn.grid_shape,
                 inp_features=turn.inp.features or {},
                 tile_name=turn.inp.tile_name,

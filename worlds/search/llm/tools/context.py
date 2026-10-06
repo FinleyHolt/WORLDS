@@ -22,7 +22,6 @@ from worlds.search.llm.tools.index import (
 from worlds.sws.geometry import ViewFrame, compute_view_frames
 from worlds.sws.graph.model import ObjectGraph
 from worlds.sws.graph.provenance import build_confirmed_set
-from worlds.sws.scene import LabelMask
 
 
 @dataclass
@@ -32,11 +31,9 @@ class ToolContext:
     ``graph`` is the one world-state graph every tool reads (the caller
     always supplies it); the feature index comes from the prior
     ``features`` plus the graph's detected nodes, with no closed vocabulary
-    assumed. ``grid_shape`` is the ``(H, W)`` frame. ``scene``, the tile's
-    labelled-mask raster, is read by no tool; its callers still pass it.
+    assumed. ``grid_shape`` is the ``(H, W)`` frame.
     """
 
-    scene: list[LabelMask]  # tile-scale labelled masks
     grid_shape: tuple[int, int]  # (H, W)
     features: dict = field(default_factory=dict)  # per-feature metadata
     # (name/tags/cells/cell_count/centroid/bbox/geo/orientation). Open-vocab:

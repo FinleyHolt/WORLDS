@@ -87,7 +87,7 @@ def world(tmp_path_factory):
 
 
 def _ctx(world, pose=None) -> ToolContext:
-    return ToolContext(scene=[], grid_shape=GRID, features=FEATURES, graph=world.graph,
+    return ToolContext(grid_shape=GRID, features=FEATURES, graph=world.graph,
                        cell_size_m=CELL_M, tile_origin_xy=ORIGIN, robot_pose=pose)
 
 

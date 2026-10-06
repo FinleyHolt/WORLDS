@@ -774,7 +774,6 @@ class SearchLoop:
         s = self.state
         cell_size_m = self._cell_size_m
         return ToolContext(
-            scene=[],
             grid_shape=(0, 0),
             features=self._base_features or {},
             graph=s.runtime_graph,

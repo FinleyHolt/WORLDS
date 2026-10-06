@@ -71,7 +71,6 @@ def compiler_input(
         compiler_sensor_config = None
     return CompilerInput(
         mission=mission,
-        scene=world_state.scene,
         grid_shape=(
             int(world_state.grid_domain.height),
             int(world_state.grid_domain.width),

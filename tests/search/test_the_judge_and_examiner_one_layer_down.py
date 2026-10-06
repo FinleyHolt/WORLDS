@@ -237,7 +237,7 @@ def _bundle() -> ex.ExaminerBundle:
 
 
 def _ctx() -> ToolContext:
-    return ToolContext(scene=[], grid_shape=(10, 10), cell_size_m=2.0,
+    return ToolContext(grid_shape=(10, 10), cell_size_m=2.0,
                        graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
 
 

@@ -44,7 +44,7 @@ def _ctx(n_brick_detections: int) -> ToolContext:
         fid = f"detected_{k}"
         nodes[fid] = _node(fid, "wall", None, {"material": "brick"}, 40 + k, "detected")
     graph = ObjectGraph(nodes=nodes, edges={}, cell_size_m=2.0)
-    return ToolContext(scene=[], grid_shape=(100, 100), features=features, tile_name=_TILE,
+    return ToolContext(grid_shape=(100, 100), features=features, tile_name=_TILE,
                        graph=graph, cell_size_m=2.0)
 
 
