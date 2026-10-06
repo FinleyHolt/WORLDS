@@ -79,7 +79,7 @@ def get_feature_context(
     ``include_across_neighbors``.
     """
     graph = ctx.graph
-    node = graph.nodes.get(feature_id) if graph else None
+    node = graph.nodes.get(feature_id)
     if node is None:
         return {"error": f"Feature '{feature_id}' not found"}
     relations, truncations, edge_to_target = _relations(graph, feature_id, include_relations)
@@ -476,8 +476,8 @@ def _related_entry(
         if edge.overlap_fraction is not None:
             entry["overlap_fraction"] = edge.overlap_fraction
     elif tnode is not None:
-        # Compute centroid distance/direction on the fly when no edge
-        # exists (e.g. cross-tile fallback), on the compass the edges use.
+        # No edge: the centroids' distance and direction, on the compass
+        # the edges use.
         try:
             cr = float(tnode.centroid[0])
             cc = float(tnode.centroid[1])

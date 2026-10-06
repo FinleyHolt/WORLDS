@@ -66,32 +66,19 @@ def _build_feature_index(features: dict) -> dict[str, dict]:
     return index
 
 
-def _augment_index_with_detected(
-    index: dict[str, dict], graph: ObjectGraph | None
-) -> None:
+def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> None:
     """Add runtime-detected graph nodes into the feature index in-place.
 
-    Detected nodes live only in ``graph.nodes`` after ``upsert_detected``;
-    they never enter the OSM features dict. Without this, Find's text filter
-    and ranking cannot reach them, nor can the readers of
-    ``ctx._feature_index`` in ``worlds/search/reasoning/`` (a binding's
-    evidence kind, the name lookup). Each detected node gets a
-    feature-shaped row: its name, tags and source tier, and its
-    ``semantic_attributes`` flattened onto the row, each attribute's values
-    most observed first, so token search ("gray house") matches.
-
-    Snapshots ``graph.nodes.items()`` to a list before iterating so a
-    sibling concept thread inserting under the upsert lock does not
-    invalidate the iterator with ``dictionary changed size during
-    iteration``.
+    A detected node lives only in ``graph.nodes``; it never enters the OSM
+    features dict. Without this, Find's text filter and ranking cannot
+    reach them, nor can the readers of ``ctx._feature_index`` in
+    ``worlds/search/reasoning/`` (a binding's evidence kind, the name
+    lookup). Each detected node gets a feature-shaped row: its name, tags
+    and source tier, and its ``semantic_attributes`` flattened onto the
+    row, each attribute's values most observed first, so token search
+    ("gray house") matches.
     """
-    if graph is None:
-        return
-    # ``graph.nodes.copy()`` is one C-level call (no GIL releases between
-    # element copies), so it produces an atomic snapshot even when a
-    # sibling concept thread is inserting under the upsert lock.
-    # ``list(graph.nodes.items())`` still iterates the live view via
-    # Python-level steps and can hit ``dictionary changed size``.
+    # A snapshot, one C-level copy: the walk never sees the dict change size.
     for fid, node in graph.nodes.copy().items():
         if getattr(node, "provenance", "prebaked") != "detected":
             continue
@@ -109,27 +96,15 @@ def _augment_index_with_detected(
         index[fid] = {"category": node.class_name, "feature": feat}
 
 
-_SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
-    {
-        "cells",
-        "cell",
-        "centroid_row",
-        "centroid_col",
-        "centroid_lat",
-        "centroid_lon",
-        "lat",
-        "lon",
-        "cell_count",
-        # ``descriptions`` is hard-walled out of the search-ranking blob.
-        # CityRefer ships ~4-6 NL descriptions per object; the per-episode
-        # operator instruction is one item of that list, so a ranker that
-        # matched on them would return the target at rank 0. The bake
-        # (benchmarks/citynav/bake_osm_tiles.py) writes OSM rows, which carry no
-        # ``descriptions`` at all; this entry keeps a regression there out
-        # of search ranking.
-        "descriptions",
-    }
-)
+# ``descriptions`` is hard-walled out of the search-ranking blob. CityRefer
+# ships ~4-6 NL descriptions per object; the per-episode operator
+# instruction is one item of that list, so a ranker that matched on them
+# would return the target at rank 0. The bake
+# (benchmarks/citynav/bake_osm_tiles.py) writes OSM rows, which carry no
+# ``descriptions`` at all; this entry keeps a regression there out of search
+# ranking. A row's geometry (``cells``, ``centroid_row``/``centroid_col``) is
+# numeric, which the blob never reads.
+_SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset({"descriptions"})
 
 
 def _extract_searchable_text(feat: dict) -> str:

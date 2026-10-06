@@ -209,10 +209,7 @@ def _score_detected_into(
     the detected set mutates each turn as ingest folds in new SAM
     observations.
     """
-    rg = ctx.graph
-    if rg is None or not rg.nodes:
-        return
-    for fid, node in rg.nodes.copy().items():
+    for fid, node in ctx.graph.nodes.copy().items():
         if getattr(node, "provenance", "prebaked") != "detected":
             continue
         cls = getattr(node, "class_name", None) or ""

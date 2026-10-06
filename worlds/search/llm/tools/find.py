@@ -170,7 +170,7 @@ class _ShapeFilter:
     max_cell_count: int | None
 
     def admits(self, ctx: ToolContext, cand: dict[str, Any]) -> bool:
-        node = ctx.graph.nodes.get(cand["id"]) if ctx.graph else None
+        node = ctx.graph.nodes.get(cand["id"])
         if not _orientation_matches(
             node.orientation if node else None,
             node.orientation_confidence if node else 0.0,
@@ -228,17 +228,14 @@ def _tag_provenance(
     ctx: ToolContext, rows: list[dict[str, Any]], provenance_filter: str | None
 ) -> list[dict[str, Any]]:
     """Stamp every row's ``provenance_state`` and keep the rows in the state
-    ``provenance_filter`` asks for. Covers the spatial / proximity /
-    direction paths, which build candidates outside ``_all_candidates``."""
+    ``provenance_filter`` asks for. Covers the anchored and fuzzy paths,
+    which build candidates outside ``_all_candidates``."""
     graph = ctx.graph
     confirmed = ctx._prebake_confirmed
     want_state = (provenance_filter or "").strip().lower() or None
     tagged: list[dict[str, Any]] = []
     for cand in rows:
-        if "error" in cand:
-            tagged.append(cand)
-            continue
-        node = graph.nodes.get(cand.get("id")) if graph else None
+        node = graph.nodes.get(cand.get("id"))
         if node is None:
             tagged.append(cand)
             continue
@@ -283,16 +280,12 @@ def _all_candidates(
     sits on. ``provenance_filter`` (one of the three states) restricts
     the set.
     """
-    if not ctx.graph:
-        return []
     candidates: list[dict[str, Any]] = []
     categories: tuple[str, ...] | None
     if category:
         categories = _resolve_category_label(ctx, category)
         if not categories:
-            # Requested a category that doesn't exist on the tile; return
-            # empty rather than scanning the whole graph. Consistent with
-            # the prior behaviour of the exact-match filter.
+            # A category the tile does not hold keeps nothing.
             return []
     else:
         categories = None  # no filter; accept every class present in the graph
@@ -345,9 +338,7 @@ def _resolve_category_label(ctx: ToolContext, requested: str) -> tuple[str, ...]
 
     Open-vocab by construction: we never hardcode a list of valid labels.
     """
-    classes_present = (
-        {node.class_name for node in ctx.graph.nodes.values()} if ctx.graph else set()
-    )
+    classes_present = {node.class_name for node in ctx.graph.nodes.values()}
     if not classes_present:
         return ()
     req = str(requested or "").strip()

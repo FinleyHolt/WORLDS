@@ -93,10 +93,7 @@ def _normalize_anchor_ids(
 
 def _anchor_centroid(ctx: ToolContext, fid: str) -> tuple[float, float] | None:
     """Read ``(row, col)`` of ``fid`` from the world-state graph."""
-    g = ctx.graph
-    if g is None:
-        return None
-    node = g.nodes.get(fid)
+    node = ctx.graph.nodes.get(fid)
     if node is not None and getattr(node, "centroid", None):
         try:
             return float(node.centroid[0]), float(node.centroid[1])
@@ -111,9 +108,8 @@ def _spatial_candidates(
     relation: str,
 ) -> list[dict[str, Any]]:
     """The anchor's neighbours in ``relation`` or a stronger one, read off the
-    graph's edges in either direction; nearest first, or for ``overlaps``
-    the largest overlap first."""
-    if not ctx.graph or anchor_id not in ctx.graph.nodes:
+    graph's edges in either direction."""
+    if anchor_id not in ctx.graph.nodes:
         return []
     if relation not in _VALID_RELATIONS:
         return []
@@ -156,16 +152,6 @@ def _spatial_candidates(
             neighbor = ctx.graph.nodes.get(entry["id"])
             if neighbor and neighbor.tags:
                 entry["tags"] = dict(neighbor.tags)
-
-    if relation == "overlaps":
-        results.sort(key=lambda r: -r.get("overlap_fraction", 0.0))
-    else:
-        results.sort(
-            key=lambda r: (
-                r["distance_m"] if r["distance_m"] is not None else float("inf")
-            )
-        )
-
     return results
 
 
@@ -229,7 +215,7 @@ def _proximity_candidates(
     edge dict by anchor → neighbour and folded in when present.
     """
     graph = ctx.graph
-    if not graph or anchor_id not in graph.nodes:
+    if anchor_id not in graph.nodes:
         return []
 
     anchor_node = graph.nodes.get(anchor_id)
@@ -347,30 +333,28 @@ def _spatial_candidates_multi(
     if not anchors:
         return []
     per_anchor = [_spatial_candidates(ctx, a, relation) for a in anchors]
-    return _intersect_per_anchor(ctx, anchors, per_anchor, drop_anchors=False)
+    return _intersect_per_anchor(ctx, anchors, per_anchor)
 
 
 def _proximity_candidates_multi(
     ctx: ToolContext, anchors: tuple[str, ...], radius_m: float
 ) -> list[dict[str, Any]]:
-    """Intersection of per-anchor ``_proximity_candidates`` results, the
-    anchors themselves left out (so an anchor does not surface as its own
-    neighbour)."""
+    """Intersection of per-anchor ``_proximity_candidates`` results."""
     if not anchors:
         return []
     per_anchor = [_proximity_candidates(ctx, a, radius_m) for a in anchors]
-    return _intersect_per_anchor(ctx, anchors, per_anchor, drop_anchors=True)
+    return _intersect_per_anchor(ctx, anchors, per_anchor)
 
 
 def _intersect_per_anchor(
     ctx: ToolContext,
     anchors: tuple[str, ...],
     per_anchor: list[list[dict[str, Any]]],
-    *,
-    drop_anchors: bool,
 ) -> list[dict[str, Any]]:
     """The candidates every anchor's list holds, nearest to the anchors on
-    average first.
+    average first. No anchor is in its own list (the graph has no edge from
+    an object to itself, and a proximity query leaves the object out), so
+    none is in the intersection.
 
     Each row is the first anchor's, with any field it lacks taken from the
     other anchors' rows, plus its distance, bearing and direction from each
@@ -382,8 +366,6 @@ def _intersect_per_anchor(
         {c["id"]: c for c in lst if c.get("id")} for lst in per_anchor
     ]
     common: set[str] = set(by_id_each[0].keys())
-    if drop_anchors:
-        common -= set(anchors)
     for other in by_id_each[1:]:
         common &= other.keys()
     if not common:
@@ -418,7 +400,7 @@ def _every_candidate_multi(
     to the anchors on average first: the set a direction alone filters.
     ``search_features``'s provenance post-pass tags every row.
     """
-    if not anchors or not ctx.graph:
+    if not anchors:
         return []
     anchor_centroids: dict[str, tuple[float, float]] = {}
     for a in anchors:
