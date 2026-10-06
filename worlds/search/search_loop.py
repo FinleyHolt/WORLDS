@@ -26,7 +26,6 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +37,7 @@ from worlds.search.commit_decision import (
     stamp_commit_path,
     write_commit_decision,
 )
-from worlds.search import examiner_marks, perception_fold
+from worlds.search import examination, examiner_marks, perception_fold
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.loop_state import (
     SearchLoopConfig,
@@ -1562,109 +1561,19 @@ class SearchLoop:
         frame_idx: int,
         cancel_event: threading.Event,
     ) -> int:
-        """Walk every alive reasoner's atomic question pairs against the
-        runtime graph and append sweep records to
-        ``_State.cross_pollinate_records``, unless the stop's round
-        (``cancel_event``) closed first.
-
-        Returns the number of records appended. The sweep is LLM-free;
-        matching rules live in :mod:`worlds.search.reasoning.cross_pollinate`.
-        A record re-deriving a finding the archive already holds for the
-        same candidate and question (the same geometry at a later stop)
-        is not appended again.
-        """
-        from worlds.search.reasoning.cross_pollinate import (
-            classes_covering_objects,
-            cross_pollinate_evidence,
-        )
-
-        with self._lock:
-            s = self.state
-            runtime_graph = s.runtime_graph
-            alive_h = sorted(
-                h for h, status in s.reasoner_status.items() if status == "alive"
-            )
-            obs_by_h = {
-                h: list(s.reasoner_observations.get(h) or []) for h in alive_h
-            }
-            questions_by_h = {
-                h: [
-                    dict(n)
-                    for n in (s.reasoner_questions.get(h) or [])
-                    if isinstance(n, dict)
-                ]
-                for h in alive_h
-            }
-            # The labels this stop's segmented objects were segmented under.
-            record = s.perception_by_step.get(int(frame_idx))
-            labels_by_detection = {
-                fid: str(entry.get("label") or "")
-                for fid, entry in (record.masks if record is not None else {}).items()
-            }
-
-        # Resolve every active leaf-question by id against each
-        # reasoner's forest. Candidate fids are the union of every
-        # observation's target_fid.
-        seen_leaf_ids: set[str] = set()
-        active_leaves: list[dict] = []
-        candidate_fids_set: set[str] = set()
-        for h in alive_h:
-            leaf_index = {
-                n["id"]: n
-                for n in questions_by_h.get(h, [])
-                if isinstance(n, dict)
-                and n.get("kind") == "leaf"
-                and isinstance(n.get("id"), str)
-            }
-            for obs in obs_by_h.get(h, []):
-                if not isinstance(obs, dict):
-                    continue
-                fid = obs.get("target_fid")
-                if isinstance(fid, str) and fid:
-                    candidate_fids_set.add(fid)
-                for qid in obs.get("question_ids") or []:
-                    if not isinstance(qid, str):
-                        continue
-                    leaf = leaf_index.get(qid)
-                    if leaf is None:
-                        continue
-                    if qid in seen_leaf_ids:
-                        continue
-                    seen_leaf_ids.add(qid)
-                    active_leaves.append(leaf)
-
-        candidate_fids = sorted(candidate_fids_set)
-        if not active_leaves or not candidate_fids:
-            return 0
-
-        with self._lock:
-            # Which labels cover each graph object at this stop: the
-            # reasoner's authored ``expected_sam_classes`` intersects
-            # against this map by exact set-membership.
-            classes_covering = classes_covering_objects(runtime_graph, labels_by_detection)
-
-        records = cross_pollinate_evidence(
+        """The graph's deterministic checks at this stop
+        (:func:`examination.sweep_stop`): every alive Reasoner's spatial and
+        class questions answered from the runtime graph, appended to
+        ``_State.cross_pollinate_records`` unless the stop's round
+        (``cancel_event``) closed first. Returns the number appended."""
+        return examination.sweep_stop(
+            self.state,
+            self._lock,
             stop_id=stop_id,
             frame_idx=frame_idx,
-            active_leaf_questions=active_leaves,
-            candidate_fids=candidate_fids,
-            world_xy_of=self.world_xy_for_node,
-            classes_covering=classes_covering,
+            cancel_event=cancel_event,
+            world_xy=self.world_xy_for_node,
         )
-        with self._lock:
-            if cancel_event.is_set():
-                return 0
-            held = {
-                (r.get("candidate_fid"), r.get("question_id"), r.get("evidence_summary"))
-                for r in self.state.cross_pollinate_records
-            }
-            fresh = [
-                r
-                for r in records
-                if (r["candidate_fid"], r["question_id"], r["evidence_summary"]) not in held
-            ]
-            self.state.cross_pollinate_records.extend(fresh)
-        return len(fresh)
 
     def verify_arrival(
         self,
@@ -1676,251 +1585,29 @@ class SearchLoop:
         step_idx: int = 0,
         cancel_event: threading.Event,
     ) -> list[dict]:
-        """Examiner fires on tour-stop arrival, one call per observation.
-
-        ``observations`` is the list of ``Observation`` dicts (in
-        tour.json shape) the executor wants answered at this pose.
-        Each observation = ``(target_fid | target_pose, questions[],
-        priority, ...)``. The examiner answers each observation
-        separately so memory can track per-target predicate state, and
-        a multi-target waypoint (e.g. a pose covering buildings A + B)
-        produces one verdict per target.
+        """Examiner fires on tour-stop arrival, one call per observation
+        (:func:`examination.examine_stop`).
 
         Returns a list of per-observation verdict dicts, folded into the
         examiner memory and the verdict archive. Every call watches
         ``cancel_event``, the stop's round: when the round closes first,
         the calls are aborted and nothing is folded or returned.
         """
-        from worlds.llm.http import CallCancelled
-        from worlds.search.reasoning.examiner_agent import (
-            ExaminerBundle,
-            ExaminerVerdict,
-            score_one_candidate_vlm,
+        return examination.examine_stop(
+            self.state,
+            self._lock,
+            cfg=self._cfg,
+            endpoint=self._compiler,
+            world_xy=self._world_xy_for_node_locked,
+            marked_views=self._build_examiner_crops_locked,
+            tool_ctx=self._tool_ctx_for_examiner,
+            stop_id=stop_id,
+            observations=observations,
+            operator_intel=operator_intel,
+            frame_idx=frame_idx,
+            step_idx=step_idx,
+            cancel_event=cancel_event,
         )
-
-        with self._lock:
-            s = self.state
-            if s._examiner_memory is None:
-                from worlds.search.reasoning.examiner_agent import (
-                    ExaminerMemory,
-                )
-
-                s._examiner_memory = ExaminerMemory()
-            memory = s._examiner_memory
-
-        cfg = self._cfg
-
-        # Build a global leaf index across all reasoner forests so
-        # observation.question_ids can be resolved to leaf text /
-        # referent / axis. Ids are reasoner-prefixed so there are
-        # no collisions across reasoners.
-        leaf_index: dict[str, dict] = {}
-        with self._lock:
-            for nodes in (self.state.reasoner_questions or {}).values():
-                for node in nodes or []:
-                    if not isinstance(node, dict):
-                        continue
-                    if node.get("kind") != "leaf":
-                        continue
-                    nid = (node.get("id") or "").strip()
-                    if nid:
-                        leaf_index[nid] = node
-
-        jobs: list[dict] = []
-        for obs_idx, obs in enumerate(observations):
-            if not isinstance(obs, dict):
-                continue
-            target_fid = obs.get("target_fid")
-            target_pose = obs.get("target_pose")
-            question_ids = [
-                qid
-                for qid in (obs.get("question_ids") or [])
-                if isinstance(qid, str) and qid in leaf_index
-            ]
-            resolved_leaves = [leaf_index[qid] for qid in question_ids]
-            questions = [
-                str(leaf.get("text") or leaf.get("question_text") or "").strip()
-                for leaf in resolved_leaves
-            ]
-            questions = [q for q in questions if q]
-            if not questions:
-                continue
-            # Key for the examiner memory: the target_fid when set,
-            # otherwise a deterministic pose-derived key (so multiple
-            # arrivals at the same area aggregate the same way).
-            if target_fid:
-                key = str(target_fid)
-            elif isinstance(target_pose, (list, tuple)) and len(target_pose) == 2:
-                try:
-                    key = (
-                        f"pose::{int(round(float(target_pose[0])))}::"
-                        f"{int(round(float(target_pose[1])))}"
-                    )
-                except (TypeError, ValueError):
-                    key = "free_look"
-            else:
-                key = "free_look"
-
-            # Anchor context from the graph: the object's class, its name
-            # when it has one, and where it stands in the world frame.
-            anchor_summary = ""
-            crops: list[tuple[str, bytes]] = []
-            with self._lock:
-                node = s.runtime_graph.nodes.get(target_fid) if target_fid else None
-                xy = self._world_xy_for_node_locked(target_fid) if node is not None else None
-                if node is not None and xy is not None:
-                    named = f", name={node.name!r}" if node.name else ""
-                    anchor_summary = (
-                        f"class={node.class_name}{named}, "
-                        f"world_xy=({xy[0]:.1f}, {xy[1]:.1f})"
-                    )
-                cache_view = memory.cache_view(key)
-                if target_fid:
-                    crops = self._build_examiner_crops_locked(
-                        target_fid=target_fid,
-                        questions=questions,
-                        frame_idx=int(frame_idx),
-                    )
-
-            bundle = ExaminerBundle(
-                operator_intel=operator_intel,
-                candidate_fid=key,
-                candidate_anchor_summary=anchor_summary,
-                # Observation questions ARE the predicates the examiner
-                # must answer. All questions in an observation are
-                # treated as required (the reasoner opted to ask them).
-                required_predicates=list(questions),
-                cache_view=cache_view,
-                frame_idx=int(frame_idx),
-                stop_id=stop_id,
-                crops=crops,
-            )
-
-            with self._lock:
-                ctx = self._tool_ctx_for_examiner()
-
-            jobs.append(
-                {
-                    "obs_idx": int(obs_idx),
-                    "target_fid": target_fid,
-                    "target_pose": target_pose,
-                    "question_ids": list(question_ids),
-                    "resolved_leaves": [dict(leaf) for leaf in resolved_leaves],
-                    "questions": list(questions),
-                    "key": key,
-                    "bundle": bundle,
-                    "ctx": ctx,
-                }
-            )
-
-        def _run_examiner_job(job: dict) -> dict:
-            bundle: ExaminerBundle = job["bundle"]
-            questions = list(job["questions"])
-            try:
-                # Single dispatch through the VL examiner. It
-                # auto-falls-back to the text-only path internally when
-                # ``bundle.crops`` is empty (prebake fids or
-                # staleness-gated frames). One prompt surface, one
-                # schema, one tune. The examiner_mode toggle was retired
-                # on 2026-05-15.
-                verdict = score_one_candidate_vlm(
-                    bundle=bundle,
-                    ctx=job["ctx"],
-                    model=self._compiler.model,
-                    vllm_url=self._compiler.vllm_url,
-                    api_key=self._compiler.api_key,
-                    timeout=float(self._cfg.examiner_timeout_s),
-                    cancel_event=cancel_event,
-                )
-            except CallCancelled as exc:
-                # The stop's round closed: the verdict is discarded below.
-                verdict = ExaminerVerdict(
-                    candidate_fid=str(job["key"]),
-                    predicates_passed=[],
-                    predicates_failed=[],
-                    predicates_unknown=list(questions),
-                    confidence=0.0,
-                    reasoning=f"(cancelled: {exc})",
-                    raw={"fallback": "cancelled"},
-                    n_tool_turns=0,
-                )
-
-            verdict_record = {
-                "stop_id": stop_id,
-                "frame_idx": int(frame_idx),
-                "step_idx": int(step_idx),
-                "candidate_fid": job["key"],
-                "target_fid": job["target_fid"],
-                "target_pose": job["target_pose"],
-                "questions": list(questions),
-                "question_ids": list(job["question_ids"]),
-                "resolved_leaves": list(job["resolved_leaves"]),
-                "memory_key": job["key"],
-                "predicates_passed": list(verdict.predicates_passed),
-                "predicates_failed": list(verdict.predicates_failed),
-                "predicates_unknown": list(verdict.predicates_unknown),
-                "confidence": float(verdict.confidence),
-                "satisfying_fid": verdict.satisfying_fid,
-                "reasoning": verdict.reasoning,
-                "n_tool_turns": int(verdict.n_tool_turns or 0),
-                "n_crops": int(len(bundle.crops)),
-            }
-            return {
-                "obs_idx": int(job["obs_idx"]),
-                "questions": questions,
-                "verdict": verdict,
-                "record": verdict_record,
-            }
-
-        results_by_obs_idx: dict[int, dict] = {}
-        max_workers = max(1, int(getattr(cfg, "runtime_examiner_max_concurrent", 1)))
-        if len(jobs) > 1 and max_workers > 1:
-            worker_count = min(max_workers, len(jobs))
-            log.info(
-                "examiner fanout stop=%s observations=%d workers=%d",
-                stop_id,
-                len(jobs),
-                worker_count,
-            )
-            with ThreadPoolExecutor(
-                max_workers=worker_count,
-                thread_name_prefix="runtime-examiner",
-            ) as pool:
-                future_to_idx = {
-                    pool.submit(_run_examiner_job, job): int(job["obs_idx"])
-                    for job in jobs
-                }
-                for fut in as_completed(future_to_idx):
-                    results_by_obs_idx[future_to_idx[fut]] = fut.result()
-        else:
-            for job in jobs:
-                results_by_obs_idx[int(job["obs_idx"])] = _run_examiner_job(job)
-
-        verdicts: list[dict] = []
-        with self._lock:
-            if cancel_event.is_set():
-                # The round closed while the Examiner was out: its verdicts
-                # go with it.
-                return []
-            for obs_idx in sorted(results_by_obs_idx):
-                result = results_by_obs_idx[obs_idx]
-                verdict_record = dict(result["record"])
-                # Fold the verdict into the per-candidate cache so the
-                # next stop's examiner prompt can read the cross-stop
-                # predicate history. The serializable archive is what
-                # tour-end judgment reads. Parallel examiner calls
-                # use the same stop-start memory snapshot; updates are
-                # applied here in observation order for deterministic
-                # archive/memory state.
-                memory.update_from_verdict(
-                    result["verdict"],
-                    required_predicates=list(result["questions"]),
-                    step_idx=step_idx,
-                )
-                self.state._examiner_verdict_archive.append(dict(verdict_record))
-                verdicts.append(verdict_record)
-
-        return verdicts
 
     def _detections_in_view_locked(
         self, pose_xy: tuple[float, float], *, frame_idx: int, limit: int = 40
