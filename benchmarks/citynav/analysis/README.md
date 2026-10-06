@@ -146,8 +146,9 @@ transport a model's input is hashed.
 
 `run_report` checks the bake and the inputs against this checkout and prints
 `bake: verified` only when every one matches, else names the mismatch or
-what it could not check. A number read from a run that does not verify is
-not comparable to the paper's.
+what it could not check; a verified run whose split is not the one the
+paper drew from says so on the same line. A number read from a run that
+does not verify, or from another split, is not comparable to the paper's.
 
 `ab_report` pairs two roots only when their manifests agree on the episode
 selection (identical, or one seed-1234 window nested in the other, as the

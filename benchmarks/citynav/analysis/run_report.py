@@ -73,8 +73,10 @@ def bake_line(root: Path) -> str:
     copy of the tiles dir the run recorded resolving (``tiles_dir_resolved``),
     else the default bake; its ``inputs`` (the split's sha256, each ortho
     raster's checksum from its ``SHA256SUMS``) against the same files here.
-    ``verified`` means every one matches. Never raises: a missing stamp or a
-    missing local file is reported as unverified or unknown, never as a pass.
+    ``verified`` means every one matches; a verified run whose split is not
+    the one the paper drew from (``paths.UPSTREAM_SPLIT_SHA256``) says so.
+    Never raises: a missing stamp or a missing local file is reported as
+    unverified or unknown, never as a pass.
     """
     from benchmarks.citynav import paths
     from benchmarks.citynav.run_manifest import inputs_section
@@ -110,8 +112,10 @@ def bake_line(root: Path) -> str:
             f"{', '.join(differ)} here differ from the run's. The SR below was scored "
             f"against other inputs; it is not comparable to a number scored against these."
         )
+    papers = paths.UPSTREAM_SPLIT_SHA256.get(str(manifest.get("split") or ""))
+    not_papers = "; the split is NOT the paper's" if papers and run_inputs["split_sha256"] != papers else ""
     return (f"bake: verified {stamped[:12]} ({local}); split and "
-            f"{len(ours['ortho_rasters'])} ortho rasters match")
+            f"{len(ours['ortho_rasters'])} ortho rasters match{not_papers}")
 
 
 @dataclass(frozen=True)

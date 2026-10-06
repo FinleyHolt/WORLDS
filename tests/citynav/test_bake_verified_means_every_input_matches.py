@@ -12,6 +12,7 @@ root verifies before any input is touched.
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pytest
@@ -49,11 +50,22 @@ def run_root(tmp_path, monkeypatch):
     return root, split, rasters
 
 
-def test_a_run_verifies_when_every_input_matches(run_root):
-    root, *_ = run_root
+def test_a_run_verifies_when_every_input_matches(run_root, monkeypatch):
+    root, split, _ = run_root
+    monkeypatch.setitem(citynav_paths.UPSTREAM_SPLIT_SHA256, "test_unseen",
+                        hashlib.sha256(split.read_bytes()).hexdigest())
     line = bake_line(root)
     assert line.startswith("bake: verified ")
     assert line.endswith("split and 1 ortho rasters match")
+
+
+def test_a_verified_run_on_a_split_that_is_not_the_papers_says_so(run_root):
+    """``verified`` compares the run with the files here; whether its split
+    is the one the paper drew from is a second question, answered beside."""
+    root, *_ = run_root
+    line = bake_line(root)
+    assert line.startswith("bake: verified ")
+    assert line.endswith("split and 1 ortho rasters match; the split is NOT the paper's")
 
 
 @pytest.mark.parametrize("change, named", [
