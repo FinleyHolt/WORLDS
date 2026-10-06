@@ -30,7 +30,14 @@ from typing import Any
 
 import numpy as np
 
-from worlds.search import adjudication, examination, examiner_marks, perception_fold, stop_round
+from worlds.search import (
+    adjudication,
+    compile_turn,
+    examination,
+    examiner_marks,
+    perception_fold,
+    stop_round,
+)
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.loop_state import (
     SearchLoopConfig,
@@ -39,7 +46,6 @@ from worlds.search.loop_state import (
     _State,
 )
 from worlds.search.reasoning.compiler import WorldsCompiler
-from worlds.search.protocol import RobotPose
 from worlds.search.protocol import CompilerInput
 
 
@@ -704,63 +710,7 @@ class SearchLoop:
                 if self._sam_concept_setter is not None:
                     self._sam_concept_setter(result.get("sam_concepts_union") or [])
 
-                ensemble = result.get("ensemble") or {}
-                reasoners_payload = result.get("reasoners") or []
-
-                if (result.get("alive_rids") or []) and not result.get("error"):
-                    s.compile_seq += 1
-                    s.last_intel_text = instruction
-
-                receipt = result.get("receipt") or {}
-                if receipt.get("target_noun"):
-                    s.last_target_noun = str(receipt["target_noun"])
-                if receipt.get("target_habitat"):
-                    s.last_target_habitat = str(receipt["target_habitat"])
-
-                # Capture persistent reasoners + per-reasoner
-                # plans for the per-stop rounds. Reset
-                # the per-stop bookkeeping (status, history) at
-                # every compile commit so a new compile turn restarts
-                # the conversation lineup.
-                s.reasoners = {}
-                s.reasoner_status = {}
-                s.reasoner_stop_history = {}
-                s.reasoner_finalized = {}
-                s.reasoner_alive_rids = set()
-                s.reasoner_observations = {}
-                s.stop_round_seq = 0
-                ensemble_hyps = reasoners_payload
-                alive_rids_raw = set(int(h) for h in (ensemble.get("alive_rids") or []))
-                for h in ensemble_hyps:
-                    if not isinstance(h, dict):
-                        continue
-                    rid = h.get("reasoner_id")
-                    if rid is None:
-                        continue
-                    rid = int(rid)
-                    reasoner = h.get("_persistent_reasoner")
-                    if reasoner is None:
-                        continue
-                    s.reasoners[rid] = reasoner
-                    s.reasoner_status[rid] = "alive"
-                    s.reasoner_stop_history[rid] = []
-                    s.reasoner_finalized[rid] = dict(h)
-                    if rid in alive_rids_raw:
-                        s.reasoner_alive_rids.add(rid)
-                    obs_list = h.get("tour_plan_observations") or []
-                    s.reasoner_observations[rid] = [
-                        dict(o) for o in obs_list if isinstance(o, dict)
-                    ]
-                    questions_list = h.get("questions") or []
-                    s.reasoner_questions[rid] = [
-                        dict(n) for n in questions_list if isinstance(n, dict)
-                    ]
-                if s.reasoners:
-                    log.info(
-                        "Persistent reasoners armed: %s",
-                        sorted(s.reasoners.keys()),
-                    )
-
+                compile_turn.arm_reasoners(s, result, instruction=instruction)
                 info = build_compile_info(
                     result=result,
                     instruction=instruction,
@@ -1054,50 +1004,23 @@ class SearchLoop:
         heading_deg: float,
         step_idx: int,
     ) -> "CompilerInput":
-        """Build the per-turn CompilerInput. Shared by the fresh-compile
-        and follow-on (delta) paths so both see the same live graph,
-        world-state, and pose."""
-        s = self.state
-        mission = {
-            "instruction": instruction,
-            "target_focus": "target",
-            "facts": {"named_locations": []},
-        }
-        # Keep WorldState aligned with the live graph snapshot and step.
-        self._world_state.object_graph = self._graph
-        self._world_state.step_index = step_idx
-        robot_pose = RobotPose(
-            x=float(pose_xy[0]),
-            y=float(pose_xy[1]),
-            z=float(altitude_m),
-            yaw_deg=float(heading_deg),
-            timestamp=time.time(),
-        )
-        sensor_spec_for_input = getattr(s, "sensor_spec", None)
-        compiler_sensor_config: Any
-        if sensor_spec_for_input is not None:
-            compiler_sensor_config = getattr(sensor_spec_for_input, "name", None)
-        else:
-            compiler_sensor_config = None
-        return CompilerInput(
-            mission=mission,
-            scene=self._world_state.scene,
-            grid_shape=(
-                int(self._world_state.grid_domain.height),
-                int(self._world_state.grid_domain.width),
-            ),
-            features=self._base_features,
-            tile_name=self._tile_name,
-            graph=s.runtime_graph,
-            evidence_log=list(s.evidence_log),
+        """The turn's CompilerInput over this loop's runtime graph, world
+        state and tile (:func:`compile_turn.compiler_input`). Shared by the
+        fresh-compile and follow-on (delta) paths so both see the same live
+        graph, world-state, and pose."""
+        return compile_turn.compiler_input(
+            self.state,
             world_state=self._world_state,
-            robot_pose=robot_pose,
+            prebake_graph=self._graph,
+            base_features=self._base_features,
+            tile_name=self._tile_name,
             tile_origin_xy=self._tile_origin_xy,
-            cell_size_m=float(self._world_state.grid_domain.cell_size_m),
-            sensor_config=compiler_sensor_config,
-            step_idx=int(step_idx),
-            start_altitude_m=float(altitude_m),
             ortho_ground_z_m=self._ortho_ground_z_m,
+            instruction=instruction,
+            pose_xy=pose_xy,
+            altitude_m=altitude_m,
+            heading_deg=heading_deg,
+            step_idx=step_idx,
         )
 
     def _compile(
@@ -1137,20 +1060,10 @@ class SearchLoop:
         conversation, re-queries the now-enriched graph, and re-commits a
         tour plan; the synthesizer rebuilds the tour from the merged
         observations exactly as on a fresh turn."""
-        s = self.state
-        reasoners_by_rid = {
-            int(rid): reasoner
-            for rid, reasoner in (s.reasoners or {}).items()
-            if reasoner is not None
-        }
-        if not reasoners_by_rid:
+        reuse = compile_turn.delta_reuse(self.state)
+        if reuse is None:
             return None
-        plans_by_rid: dict[int, dict] = {}
-        for rid in reasoners_by_rid:
-            fin = s.reasoner_finalized.get(rid) or {}
-            plan = fin.get("_interpret_plan")
-            if isinstance(plan, dict) and plan:
-                plans_by_rid[rid] = plan
+        reasoners_by_rid, plans_by_rid = reuse
         ci = self._build_compiler_input(
             instruction=instruction,
             pose_xy=pose_xy,
