@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from worlds.perception.detection import DetectedObject
 from worlds.perception.world_tracker import WorldTracker, WorldTrackerConfig
-from worlds.search.search_loop import SearchLoop
+from worlds.search.perception_fold import detection_id
 
 
 def _det(xy, conf, idx):
@@ -68,7 +68,7 @@ def test_the_frame_local_index_never_keys_a_detection_id():
     that collides only on genuine co-location, never the churning
     ``sam3_1_<index>`` and never the churning per-frame track_id."""
     d = _det((1805.2, 908.2), 0.41, 3)
-    key = SearchLoop._detection_id(d)
+    key = detection_id(d)
     assert key == "parking@1805,908", key
     d.metadata["track_id"] = "wt_7"
-    assert SearchLoop._detection_id(d) == "wt_7"
+    assert detection_id(d) == "wt_7"

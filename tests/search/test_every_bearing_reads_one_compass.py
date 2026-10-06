@@ -17,7 +17,7 @@ import pytest
 
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.reasoning.candidate_aggregator import build_runtime_neighbours_block
-from worlds.search.search_loop import StopPerception
+from worlds.search.loop_state import StopPerception
 from worlds.sws import GridDomain, WorldState
 from worlds.sws.graph.model import MapObject, ObjectGraph
 

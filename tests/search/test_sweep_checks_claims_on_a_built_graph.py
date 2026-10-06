@@ -18,7 +18,7 @@ import threading
 from types import SimpleNamespace
 
 from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.search.search_loop import StopPerception
+from worlds.search.loop_state import StopPerception
 from worlds.sws import GridDomain, WorldState
 from worlds.sws.graph import attach_mask_cache, build_object_graph, upsert_detected_batch
 from worlds.sws.graph.model import MapObject

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.search.search_loop import StopPerception
+from worlds.search.loop_state import StopPerception
 from worlds.sws import GridDomain, WorldState
 from worlds.sws.graph import attach_mask_cache, build_object_graph
 

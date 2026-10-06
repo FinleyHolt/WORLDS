@@ -18,7 +18,9 @@ from PIL import Image
 from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 from worlds.search.reasoning.examiner_agent import _EXAMINER_VERDICT_SCHEMA, _clean_fid
 from worlds.search.reasoning.packets import _render_observation_verdict_block
-from worlds.search.search_loop import SearchLoop, StopPerception
+from worlds.search import perception_fold
+from worlds.search.loop_state import StopPerception
+from worlds.search.search_loop import SearchLoop
 from worlds.util.mask_region import MaskRegion
 
 
@@ -119,10 +121,11 @@ def test_stop_packet_shows_the_named_mark():
     assert "satisfying_fid=detected_3" in block
 
 
-def test_update_perception_forwards_the_view_corners(bare_search_loop):
-    loop = bare_search_loop()
+def test_update_perception_forwards_the_view_corners(bare_search_loop, monkeypatch):
+    loop = bare_search_loop(state=SimpleNamespace(), _world_tracker=None,
+                            _cfg=SimpleNamespace(belief_shrink_on_miss=False))
     seen = {}
-    loop._update_perception_locked = lambda **kw: seen.update(kw) or []  # type: ignore[method-assign]
+    monkeypatch.setattr(perception_fold, "fold_stop", lambda state, **kw: seen.update(kw) or [])
     loop.update_perception(
         step_idx=0, pose_xy=(0.0, 0.0), altitude_m=100.0, heading_deg=0.0,
         instruction="x", detections=[], sensor_frames_rgb=[np.zeros((4, 4, 3), np.uint8)],

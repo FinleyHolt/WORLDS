@@ -7,12 +7,11 @@ lands on the prior under the best-view rule.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import numpy as np
 
 from worlds.perception.geolocate import footprint_region, frame_px_of_world
 from worlds.perception.viz.color import color_from_mask_m6, color_from_mask_m6_bounded
+from worlds.search.perception_fold import read_prior_percepts
 from worlds.util.mask_region import MaskRegion
 from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, upsert_prior_percept
 from worlds.sws.graph.provenance import build_confirmed_set
@@ -56,27 +55,24 @@ def test_best_view_replaces_only_from_a_larger_view():
     assert build_confirmed_set(graph) == {"parking_0"}
 
 
-def test_sweep_reads_the_lot_red_off_the_frame(bare_search_loop):
+def test_sweep_reads_the_lot_red_off_the_frame():
     lot = _lot()
     graph = ObjectGraph(nodes={"parking_0": lot}, edges={}, cell_size_m=2.0)
     attach_mask_cache(graph, (20, 20))
     frame = np.full((200, 200, 3), 40, dtype=np.uint8)
     frame[50:100, 50:100] = (220, 30, 30)  # the lot's cells 5..9 at 0.2 m/px
-    loop = bare_search_loop(state=SimpleNamespace(runtime_graph=graph))
-    with loop._lock:
-        n = loop._read_prior_percepts_locked(
-            frames=[frame], corners=[VIEW], bounds_min=(0.0, 0.0), cell_size_m=2.0, now=5.0
-        )
+    n = read_prior_percepts(
+        graph, frames=[frame], corners=[VIEW], bounds_min=(0.0, 0.0), cell_size_m=2.0, now=5.0
+    )
     assert n == 1
     assert lot.observation_count == 1 and lot.best_view_px > 0
     (colour,) = lot.semantic_attributes["color"].keys()
     assert "red" in colour
     assert build_confirmed_set(graph) == {"parking_0"}
     # the same view again bumps the sighting but keeps the read
-    with loop._lock:
-        loop._read_prior_percepts_locked(
-            frames=[frame], corners=[VIEW], bounds_min=(0.0, 0.0), cell_size_m=2.0, now=6.0
-        )
+    read_prior_percepts(
+        graph, frames=[frame], corners=[VIEW], bounds_min=(0.0, 0.0), cell_size_m=2.0, now=6.0
+    )
     assert lot.observation_count == 2
 
 
