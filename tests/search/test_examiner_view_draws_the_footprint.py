@@ -10,41 +10,23 @@ leads with the candidate's footprint mark.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-import numpy as np
-
-from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.search.loop_state import StopPerception
-from worlds.sws import GridDomain, WorldState
-from worlds.sws.graph import attach_mask_cache, build_object_graph
+from tests.wire import examined, grade_stop, perceive_stop, reasoner_record
+from worlds.search.feature_tour import TourViewpoint
 
 GRID = (50, 50)
+FEATURES = {"parking": [{"cells": [[r, c] for r in range(10, 30) for c in range(10, 30)],
+                         "amenity": "parking"}]}
 
 
-def test_a_stop_with_no_mask_still_draws_the_candidates_footprint():
-    features = {"parking": [{"cells": [[r, c] for r in range(10, 30) for c in range(10, 30)],
-                             "amenity": "parking"}]}
-    graph = build_object_graph(features, cell_size_m=2.0, grid_shape=GRID)
-    attach_mask_cache(graph, GRID, features=features)
-    world = WorldState(grid_domain=GridDomain(height=GRID[0], width=GRID[1], cell_size_m=2.0),
-                       scene=[], object_graph=graph)
-    loop = SearchLoop(
-        SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
-        base_features=features, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
-    )
-    loop.start(prebake_graph=graph, runtime_graph=graph)
-    corners = ((0.0, 100.0), (100.0, 100.0), (100.0, 0.0), (0.0, 0.0))
-    loop.state.perception_by_step = {
-        3: StopPerception(frames=[np.full((300, 300, 3), 90, np.uint8)], corners=[corners], masks={}),
-    }
+def test_a_stop_with_no_mask_still_draws_the_candidates_footprint(engine):
+    leaf = {"id": "r0::q1", "kind": "leaf", "text": "is the lot full?", "referent_fid": "parking_0"}
+    asked = {"target_fid": "parking_0", "question_ids": ["r0::q1"]}
+    loop = engine(features=FEATURES, grid_shape=GRID,
+                  reasoners=[reasoner_record(0, target_noun="lot", questions=[leaf], observations=[asked])])
+    engine.serve.question, engine.serve.commit_fid = "is the lot full?", "parking_0"
+    perceive_stop(loop, 3, [], center_xy=(50.0, 50.0), half_m=50.0, tile=engine.tile, frame_px=300)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 41.0), observations=(asked,)), step_idx=3)
 
-    with loop._lock:
-        views = loop._build_examiner_crops_locked(
-            target_fid="parking_0", frame_idx=3,
-        )
-
-    assert len(views) == 1
-    label, jpeg = views[0]
-    assert jpeg[:2] == b"\xff\xd8"
-    assert "mark 1 = parking_0: the candidate's own map footprint" in label
+    text, views = examined(engine.serve.bodies("examine")[0])
+    assert len(views) == 1 and views[0].ndim == 3
+    assert "mark 1 = parking_0: the candidate's own map footprint" in text

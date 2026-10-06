@@ -9,48 +9,33 @@ after all ten perceptions, and its record is gone once it is finalized.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import numpy as np
 
-from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.sws import GridDomain, WorldState
-from worlds.sws.graph import attach_mask_cache, build_object_graph
+from tests.wire import examined, grade_stop, perceive_stop, reasoner_record
+from worlds.search.feature_tour import TourViewpoint
 
 GRID = (50, 50)
-CORNERS = ((0.0, 100.0), (100.0, 100.0), (100.0, 0.0), (0.0, 0.0))
+FEATURES = {"parking": [{"cells": [[r, c] for r in range(10, 30) for c in range(10, 30)],
+                         "amenity": "parking"}]}
+ASKED = {"target_fid": "parking_0", "question_ids": ["r0::q1"]}
 
 
-def test_the_first_of_ten_stops_keeps_its_view_until_finalized():
-    features = {"parking": [{"cells": [[r, c] for r in range(10, 30) for c in range(10, 30)],
-                             "amenity": "parking"}]}
-    graph = build_object_graph(features, cell_size_m=2.0, grid_shape=GRID)
-    attach_mask_cache(graph, GRID, features=features)
-    world = WorldState(grid_domain=GridDomain(height=GRID[0], width=GRID[1], cell_size_m=2.0),
-                       scene=[], object_graph=graph)
-    loop = SearchLoop(
-        SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
-        base_features=features, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
-    )
-    loop.start(prebake_graph=graph, runtime_graph=graph)
+def test_the_first_of_ten_stops_keeps_its_view_until_finalized(engine):
+    leaf = {"id": "r0::q1", "kind": "leaf", "text": "is the lot full?", "referent_fid": "parking_0"}
+    loop = engine(features=FEATURES, grid_shape=GRID,
+                  reasoners=[reasoner_record(0, target_noun="lot", questions=[leaf], observations=[ASKED])])
+    engine.serve.question, engine.serve.commit_fid = "is the lot full?", "parking_0"
     for step in range(10):
-        loop.update_perception(
-            step_idx=step, pose_xy=(50.0, 50.0), altitude_m=100.0, heading_deg=0.0,
-            detections=[],
-            bounds_xy_min=(0.0, 0.0), cell_size_m=2.0,
-            sensor_frames_rgb=[np.full((300, 300, 3), 20 * step + 10, np.uint8)],
-            view_corners_by_wedge=[CORNERS],
-        )
+        perceive_stop(loop, step, [], center_xy=(50.0, 50.0), half_m=50.0, tile=engine.tile,
+                      frame_px=300, rgb=np.full((300, 300, 3), 20 * step + 10, np.uint8))
 
-    with loop._lock:
-        views = loop._build_examiner_crops_locked(
-            target_fid="parking_0", frame_idx=0,
-        )
-    assert len(views) == 1
+    def grade(step: int):
+        grade_stop(loop, TourViewpoint(fid=f"stop_{step:03d}", xy=(41.0, 41.0), observations=(ASKED,)),
+                   step_idx=step)
+        return examined(engine.serve.bodies("examine")[-1])[1]
 
-    prep = SimpleNamespace(stop_id="stop_000", step_idx=0, frame_idx=0, pose_xy=(50.0, 50.0),
-                           alt_m=100.0, heading_deg=0.0, observations_with_verdicts=[])
-    loop.advance_at_stop_finalize(prep_record=prep, alive_h=[], replies_by_rid={},
-                                  packets_by_rid={})
-    assert 0 not in loop.state.perception_by_step
-    assert sorted(loop.state.perception_by_step) == list(range(1, 10))
+    (first,) = grade(0)
+    assert np.median(first) < 40, "stop 0 was graded on a later stop's frame"
+    assert grade(0) == []  # finalized: its frame is gone
+    (last,) = grade(9)
+    assert np.median(last) > 150  # the later stops' frames are still held

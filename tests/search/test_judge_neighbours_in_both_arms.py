@@ -10,86 +10,80 @@ and with it the block also covers the object the Examiner named.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import pytest
 
-from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.search.reasoning import judge
-from worlds.sws import GridDomain, WorldState
-from worlds.sws.graph.model import MapObject, ObjectGraph
+from tests.wire import _tool_call, answer, grade_stop, map_object, reasoner_record
+from worlds.search import SearchLoopConfig
+from worlds.search.feature_tour import TourViewpoint
 
 
-def _node(fid: str, centroid: tuple[int, int], provenance: str = "prebaked") -> MapObject:
-    r, c = centroid
-    return MapObject(id=fid, class_name="buildings" if provenance == "prebaked" else "car",
-                     name=None, tags={}, centroid=centroid, bbox=(r - 1, c - 1, r + 1, c + 1),
-                     cell_count=9, orientation=None, provenance=provenance)
+def _ranking(qid_of: dict[str, list[str]]):
+    """A stop-round answer: the Reasoner whose question the packet carries
+    ranks its list, leader first."""
+
+    def rank(body: dict) -> dict:
+        packet = body["messages"][-1]["content"]
+        (fids,) = [fids for qid, fids in qid_of.items() if qid in packet]
+        args = {"rationale": "ranked",
+                "leader": {"target_fid": fids[0], "prose_belief": "first", "question_verdicts": []},
+                "alternatives": [{"target_fid": f, "prose_belief": "next", "question_verdicts": []}
+                                 for f in fids[1:]]}
+        return {"role": "assistant", "content": "", "tool_calls": [_tool_call("record_evidence", args)]}
+
+    return rank
+
+
+def _neighbours(serve) -> str:
+    (judged,) = serve.user_texts("judge")
+    return judged.split("RUNTIME NEIGHBOURS:", 1)[1].split("EXTENSION POLICY:", 1)[0]
+
+
+def _reasoner(rid: int) -> dict:
+    leaf = {"id": f"r{rid}::q1", "kind": "leaf", "text": "is the roof red?", "referent_fid": "buildings_1"}
+    return reasoner_record(rid, target_noun="building", questions=[leaf],
+                           observations=[{"target_fid": "buildings_1", "question_ids": [f"r{rid}::q1"]}])
 
 
 @pytest.mark.parametrize("examiner_enabled", [False, True])
-def test_the_neighbours_block_covers_every_ranked_candidate(tmp_path, monkeypatch, examiner_enabled):
-    graph = ObjectGraph(nodes={
-        "buildings_1": _node("buildings_1", (10, 10)),
-        "buildings_2": _node("buildings_2", (200, 200)),
-        "detected_3": _node("detected_3", (205, 205), "detected"),
-        "buildings_4": _node("buildings_4", (400, 400)),
-        "detected_5": _node("detected_5", (402, 402), "detected"),
-    }, edges={}, cell_size_m=2.0)
-    world = WorldState(grid_domain=GridDomain(height=500, width=500, cell_size_m=2.0),
-                       scene=[], object_graph=graph)
-    loop = SearchLoop(
-        SearchLoopConfig(examiner_enabled=examiner_enabled), world, tile_origin_xy=(0.0, 0.0),
-        tile_name="t", base_features={},
-        compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
-    )
-    loop.start(prebake_graph=graph, runtime_graph=graph)
-    loop.state.reasoner_alive_rids = {0}
-    loop.state.reasoner_candidates = {0: [
-        SimpleNamespace(target_fid=fid, rank=rank, prose_belief="", question_verdicts=[])
-        for rank, fid in enumerate(("buildings_1", "buildings_2"))
-    ]}
-    if examiner_enabled:
-        loop.state._examiner_verdict_archive = [
-            {"candidate_fid": "buildings_1", "satisfying_fid": "buildings_4"},
-        ]
-    seen: dict = {}
+def test_the_neighbours_block_covers_every_ranked_candidate(engine, examiner_enabled):
+    loop = engine([map_object("buildings_1", (10, 10), half=1), map_object("buildings_2", (200, 200), half=1),
+                   map_object("detected_3", (205, 205), cls="car", half=1, provenance="detected"),
+                   map_object("buildings_4", (400, 400), half=1),
+                   map_object("detected_5", (402, 402), cls="car", half=1, provenance="detected")],
+                  reasoners=[_reasoner(0)], grid_shape=(500, 500),
+                  cfg=SearchLoopConfig(examiner_enabled=examiner_enabled))
+    serve = engine.serve
+    serve.script["stop_round"] = _ranking({"r0::q1": ["buildings_1", "buildings_2"]})
+    serve.script["verdict"] = lambda body: answer({
+        "reasoning": "the one beyond is the operator's", "predicates_passed": [], "predicates_failed": [],
+        "predicates_unknown": ["is the roof red?"], "confidence": 0.6, "satisfying_fid": "buildings_4"})
+    asked = ({"target_fid": "buildings_1", "question_ids": ["r0::q1"]},)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(21.0, 21.0), observations=asked), step_idx=0)
+    serve.script["judge"] = lambda body: answer(
+        {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})
+    loop.judge_tour_end(operator_intel="the building")
 
-    def _judge(*, blocks, **_kw):
-        seen["neighbours"] = blocks.neighbours_block
-        return {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"}
-
-    monkeypatch.setattr(judge, "run_judge", _judge)
-    loop.judge_tour_end(operator_intel="the building", workdir=tmp_path)
-
-    block = seen["neighbours"]
+    block = _neighbours(serve)
     assert "Neighbours of buildings_1" in block and "Neighbours of buildings_2" in block
     assert "detected_3" in block
     assert ("Neighbours of buildings_4" in block) is examiner_enabled
     assert ("detected_5" in block) is examiner_enabled
 
 
-def test_the_neighbours_block_leads_with_every_reasoners_rank_zero(tmp_path, monkeypatch):
+def test_the_neighbours_block_leads_with_every_reasoners_rank_zero(engine):
     """The prompt bound trims the block from its end, so it is ordered by
     rank across the Reasoners: every rank 0 before any alternative."""
-    graph = ObjectGraph(nodes={
-        fid: _node(fid, (10 + 20 * i, 10)) for i, fid in enumerate(("buildings_1", "buildings_2", "buildings_3"))
-    }, edges={}, cell_size_m=2.0)
-    world = WorldState(grid_domain=GridDomain(height=100, width=100, cell_size_m=2.0),
-                       scene=[], object_graph=graph)
-    loop = SearchLoop(SearchLoopConfig(examiner_enabled=False), world, tile_origin_xy=(0.0, 0.0),
-                      tile_name="t", base_features={},
-                      compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
-    loop.start(prebake_graph=graph, runtime_graph=graph)
-    loop.state.reasoner_alive_rids = {0, 1}
-    belief = lambda fid, rank: SimpleNamespace(target_fid=fid, rank=rank, prose_belief="",  # noqa: E731
-                                               question_verdicts=[])
-    loop.state.reasoner_candidates = {0: [belief("buildings_1", 0), belief("buildings_2", 1)],
-                                      1: [belief("buildings_3", 0)]}
-    seen: dict = {}
-    monkeypatch.setattr(judge, "run_judge", lambda *, blocks, **_kw: seen.update(n=blocks.neighbours_block) or {
-        "terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})
-    loop.judge_tour_end(operator_intel="the building", workdir=tmp_path)
-    heads = [line.split(" within")[0].split()[-1] for line in seen["n"].splitlines()
+    loop = engine([map_object(fid, (10 + 20 * i, 10), half=1)
+                   for i, fid in enumerate(("buildings_1", "buildings_2", "buildings_3"))],
+                  reasoners=[_reasoner(0), _reasoner(1)], cfg=SearchLoopConfig(examiner_enabled=False))
+    serve = engine.serve
+    serve.script["stop_round"] = _ranking({"r0::q1": ["buildings_1", "buildings_2"], "r1::q1": ["buildings_3"]})
+    asked = ({"target_fid": "buildings_1", "question_ids": ["r0::q1", "r1::q1"]},)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(21.0, 21.0), observations=asked), step_idx=0)
+    serve.script["judge"] = lambda body: answer(
+        {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})
+    loop.judge_tour_end(operator_intel="the building")
+    heads = [line.split(" within")[0].split()[-1] for line in _neighbours(serve).splitlines()
              if line.startswith("  Neighbours of")]
     assert heads == ["buildings_1", "buildings_3", "buildings_2"]
