@@ -57,7 +57,7 @@ def served(monkeypatch):
         return _RawResponse({"choices": [{"message": {"content": holder.text}, "finish_reason": "stop"}]})
 
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
-    monkeypatch.setattr(compactor, "_estimate_input_tokens", lambda messages, model, **_k: 100)
+    monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 100)
     monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
     monkeypatch.setattr(examiner_agent, "chat_completions_raw", transport)
     return holder

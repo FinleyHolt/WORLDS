@@ -40,7 +40,7 @@ def _empty_summary(monkeypatch):
     """Reach the ladder the way a run does: a summarizer that answers with
     nothing."""
     monkeypatch.setattr(C, "_call_summarizer", lambda **_kw: "")
-    monkeypatch.setattr(C, "_estimate_input_tokens", _fake_estimate)
+    monkeypatch.setattr(C, "estimate_input_tokens", _fake_estimate)
 
 
 def _rows(n: int, tag: str) -> str:
@@ -287,7 +287,7 @@ def test_an_unmeasurable_prompt_raises_rather_than_returning():
     import pytest as _pytest
 
     with _pytest.MonkeyPatch.context() as mp:
-        mp.setattr(C, "_estimate_input_tokens", _dies)
+        mp.setattr(C, "estimate_input_tokens", _dies)
         with pytest.raises(C.CompactionInfeasible):
             _compact(msgs, target=300, tail_count=4)
 
@@ -360,8 +360,8 @@ def test_an_empty_summary_falls_through_to_the_ladder(monkeypatch):
     that DOES answer comes back carrying the summary, so the fallback is what
     the empty answer selected, not the only path."""
     monkeypatch.setattr(C, "_call_summarizer", _REAL_SUMMARIZER)
-    monkeypatch.setattr(C, "_estimate_input_tokens", _fake_estimate)
-    monkeypatch.setattr(C, "_served_window", lambda: 262144)
+    monkeypatch.setattr(C, "estimate_input_tokens", _fake_estimate)
+    monkeypatch.setattr(C, "served_window", lambda: 262144)
     msgs = _transcript()
     budget = 9000
     assert _fake_estimate(msgs, model="m") > budget       # worth compacting

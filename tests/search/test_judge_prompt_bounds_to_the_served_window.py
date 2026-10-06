@@ -27,7 +27,7 @@ def _blocks(neighbours: str) -> JudgeBlocks:
 
 def test_a_prompt_inside_the_window_passes_through(monkeypatch):
     monkeypatch.setattr(endpoint_spec, "_SPEC", _spec(262_144))
-    monkeypatch.setattr(compactor, "_estimate_input_tokens", lambda messages, model: 1_000)
+    monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model: 1_000)
     blocks = _blocks("n" * 100)
     out = judge._bound_blocks_for_budget(blocks, model="inkling-small", allow_extension=False,
                                          extensions_so_far=0, max_extensions=2)
@@ -39,7 +39,7 @@ def test_a_prompt_past_the_window_is_trimmed_to_fit(monkeypatch):
     cap = window - judge._JUDGE_OUTPUT_RESERVE - judge._JUDGE_PROMPT_MARGIN
     monkeypatch.setattr(endpoint_spec, "_SPEC", _spec(window))
     # one token per character of the user message: the 400k-char neighbours block alone overflows
-    monkeypatch.setattr(compactor, "_estimate_input_tokens",
+    monkeypatch.setattr(compactor, "estimate_input_tokens",
                         lambda messages, model: len(messages[-1]["content"]))
     out = judge._bound_blocks_for_budget(_blocks("n" * 400_000), model="inkling-small",
                                          allow_extension=False, extensions_so_far=0, max_extensions=2)

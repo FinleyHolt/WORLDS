@@ -488,9 +488,9 @@ def _bound_blocks_for_budget(
     identity passthrough and the 400->ladder path still protects
     correctness.
     """
-    from worlds.search.llm.compactor import _estimate_input_tokens, _served_window
+    from worlds.search.llm.compactor import estimate_input_tokens, served_window
 
-    cap = _served_window() - _JUDGE_OUTPUT_RESERVE - _JUDGE_PROMPT_MARGIN
+    cap = served_window() - _JUDGE_OUTPUT_RESERVE - _JUDGE_PROMPT_MARGIN
 
     def _tokens(b: JudgeBlocks) -> int | None:
         messages = [
@@ -505,7 +505,7 @@ def _bound_blocks_for_budget(
                 ),
             },
         ]
-        return _estimate_input_tokens(messages, model=model)
+        return estimate_input_tokens(messages, model=model)
 
     est = _tokens(blocks)
     if est is None or est <= cap:

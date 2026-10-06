@@ -73,8 +73,8 @@ def _prompts_fit(monkeypatch):
     compactor's own test's subject, not this file's), and every call sends
     the control's reasoning effort, as a loaded run config exports it."""
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
-    monkeypatch.setattr(compactor, "_estimate_input_tokens", lambda messages, model, **_k: 1_000)
-    monkeypatch.setattr(compactor, "_served_window", lambda: 262_144)
+    monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 1_000)
+    monkeypatch.setattr(compactor, "served_window", lambda: 262_144)
 
 
 # ---------------------------------------------------------------------------

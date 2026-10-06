@@ -29,7 +29,7 @@ def test_the_summarizer_call_turns_thinking_off_for_both_families(monkeypatch):
         return _Resp("a summary")
 
     monkeypatch.setattr(C, "chat_completions_raw", _fake_raw)
-    monkeypatch.setattr(C, "_estimate_input_tokens", lambda messages, *, model, tools=None: 10)
+    monkeypatch.setattr(C, "estimate_input_tokens", lambda messages, *, model, tools=None: 10)
     out = C._call_summarizer(
         middle=[{"role": "user", "content": "x"}], model="m", vllm_url="http://x/v1",
         api_key="EMPTY", summary_max_tokens=2048, timeout=60.0,
@@ -56,7 +56,7 @@ def test_the_summary_prompt_fits_the_served_window(monkeypatch):
 
     monkeypatch.setattr(C, "_trim_middle_for_summarizer", _trim)
     monkeypatch.setattr(C, "chat_completions_raw", lambda url, key, **kw: _Resp("a summary"))
-    monkeypatch.setattr(C, "_served_window", lambda: 32768)
+    monkeypatch.setattr(C, "served_window", lambda: 32768)
     C._call_summarizer(
         middle=[{"role": "user", "content": "x"}], model="m", vllm_url="http://x/v1",
         api_key="EMPTY", summary_max_tokens=2048, timeout=60.0,

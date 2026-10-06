@@ -66,7 +66,7 @@ def _run(tmp_path, monkeypatch, stub_block, cfg, row, *, compile_fn, examiner: b
         base_url=url, model_id="m", max_model_len=262_144, tokenizer_name="t",
         output_reserve=40_000,
     ))
-    monkeypatch.setattr(compactor, "_estimate_input_tokens", lambda messages, model, **_k: 1_000)
+    monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 1_000)
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(http, "_back_off", lambda _delay_s, _cancel_event: None)
     monkeypatch.setenv("SEARCH_EXAMINER", "1" if examiner else "0")

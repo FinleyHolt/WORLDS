@@ -215,7 +215,7 @@ def _messages_for_tokenization(messages: list[dict]) -> list[dict]:
     return out
 
 
-def _estimate_input_tokens(
+def estimate_input_tokens(
     messages: list[dict],
     *,
     model: str,
@@ -609,7 +609,7 @@ def _compact_deterministic(
 
     def _fits(candidate: list[dict]) -> int | None:
         """Token count of ``candidate`` when it is under budget, else None."""
-        est = _estimate_input_tokens(candidate, model=model, tools=tools)
+        est = estimate_input_tokens(candidate, model=model, tools=tools)
         if est is None:
             raise CompactionInfeasible(
                 f"the prompt stopped being measurable mid-ladder (site={site}, "
@@ -703,7 +703,7 @@ def _trim_middle_for_summarizer(
             {"role": "system", "content": _COMPACT_SYSTEM_PROMPT},
             {"role": "user", "content": user_text},
         ]
-        est = _estimate_input_tokens(sm, model=model)
+        est = estimate_input_tokens(sm, model=model)
         if est is None or est <= cap:
             return kept, dropped
         kept = kept[1:]
@@ -739,7 +739,7 @@ def _call_summarizer(
         middle,
         model=model,
         summary_max_tokens=summary_max_tokens,
-        max_model_len=max_model_len if max_model_len is not None else _served_window(),
+        max_model_len=max_model_len if max_model_len is not None else served_window(),
         safety_margin=safety_margin,
     )
     user_text = _render_compact_user(kept_middle)
@@ -836,7 +836,7 @@ def budget_for(role: str, *, override: int | None = None) -> int:
     return _DEFAULT_BUDGETS[role]
 
 
-def _served_window() -> int:
+def served_window() -> int:
     """The window the serve answers in, as endpoint discovery measured it.
 
     The summary call is itself a chat completion against that serve, so its
@@ -899,7 +899,7 @@ def compact_transcript(
         return messages
 
     # 2. Token estimate.
-    input_tokens = _estimate_input_tokens(messages, model=model, tools=tools)
+    input_tokens = estimate_input_tokens(messages, model=model, tools=tools)
     if input_tokens is None:
         # Tokenizer unavailable (offline run, unknown model alias). Skip
         # compaction; identity passthrough preserves prior behaviour.
@@ -1008,7 +1008,7 @@ def compact_transcript(
     out: list[dict] = head + [summary_msg] + tail
 
     # 8. Re-estimate.
-    output_tokens = _estimate_input_tokens(out, model=model, tools=tools)
+    output_tokens = estimate_input_tokens(out, model=model, tools=tools)
     if output_tokens is None:
         # Tokenizer dropped between calls (extremely unlikely). Trust the
         # summary call and skip the re-estimate; the post-call invariant
@@ -1025,7 +1025,7 @@ def compact_transcript(
     _validate_invariants(out)
 
     # Token count of the summary string alone, for logging.
-    summary_only_tokens = _estimate_input_tokens(
+    summary_only_tokens = estimate_input_tokens(
         [{"role": "user", "content": summary_msg["content"]}],
         model=model,
     )
@@ -1067,4 +1067,6 @@ __all__ = [
     "CompactionEvent",
     "compact_transcript",
     "budget_for",
+    "estimate_input_tokens",
+    "served_window",
 ]
