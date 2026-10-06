@@ -149,3 +149,23 @@ def test_a_compile_every_reasoner_failed_on_its_own_output_stays_scored(monkeypa
     monkeypatch.setattr(compiler_mod, "run_interpret", interpret)
     result = _compiler(closed_port_url).compile(_input())
     assert result["error_kind"] == "interpret_all_failed"
+    assert result["ensemble"]["launch_l"] == 3
+
+
+def test_a_compile_whose_every_plan_is_broken_says_so_and_how_many_launched(monkeypatch, closed_port_url):
+    """The abort a pre-flight gate reads names its kind (the empty tour every
+    broken plan leaves) and the Reasoners the compile launched, which its log
+    line reports."""
+    monkeypatch.setattr(
+        compiler_mod, "run_interpret",
+        lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None, instruction=kw["instruction"]),
+    )
+
+    def ground_and_ask(interpreted, *, reasoner_id, **kw):
+        raise ValueError("the tour plan never parsed")
+
+    monkeypatch.setattr(compiler_mod, "run_ground_and_ask", ground_and_ask)
+    result = _compiler(closed_port_url).compile(_input())
+    assert (result["error_kind"], result["ensemble"]["launch_l"]) == ("no_resolvable_observation", 3)
+    assert result["ensemble"]["alive_rids"] == []
+    assert "reason" not in result

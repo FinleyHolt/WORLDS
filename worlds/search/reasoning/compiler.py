@@ -279,28 +279,26 @@ def _raise_if_the_serve_cost_the_compile(
 def _empty_result(
     error: str,
     *,
-    error_kind: str | None = None,
+    error_kind: str,
+    launch_l: int = 0,
     reason: str | None = None,
 ) -> dict:
     """Return a minimal result dict when no reasoner produced a tour.
 
-    ``error_kind`` is a stable machine-readable tag (e.g.
-    ``"no_instruction"``, ``"no_resolvable_observation"``) downstream
-    consumers (the episode row, the runtime gate) can branch on
-    without parsing ``error``'s free text. ``reason`` is an optional
-    short structured tail (e.g. ``"5/5 reasoners broken"``) that
-    augments the warn log.
+    ``error_kind`` is the stable tag (e.g. ``"no_instruction"``,
+    ``"all_reasoners_broken"``) the pre-flight gate reads as the abort's
+    reason; ``launch_l`` is how many Reasoners the compile launched.
+    ``reason`` is a short tail (e.g. ``"5/5 reasoners broken"``) for the
+    warn log.
     """
     if reason:
-        log.warning(
-            "compile aborted [%s]: %s (%s)", error_kind or "unspecified", error, reason
-        )
+        log.warning("compile aborted [%s]: %s (%s)", error_kind, error, reason)
     else:
-        log.warning("compile aborted [%s]: %s", error_kind or "unspecified", error)
+        log.warning("compile aborted [%s]: %s", error_kind, error)
     return {
         "reasoners": [],
         "ensemble": {
-            "launch_l": 0,
+            "launch_l": int(launch_l),
             "alive_rids": [],
             "broken_rids": [],
         },
@@ -308,7 +306,6 @@ def _empty_result(
         "receipt": None,
         "error": error,
         "error_kind": error_kind,
-        "reason": reason,
     }
 
 
@@ -547,6 +544,7 @@ class WorldsCompiler:
             return _empty_result(
                 f"all {turn.n} Interpret calls failed: {errs[:3]}",
                 error_kind="interpret_all_failed",
+                launch_l=turn.n,
                 reason=f"{turn.n}/{turn.n} Interpret workers errored",
             )
 
@@ -580,6 +578,7 @@ class WorldsCompiler:
             return _empty_result(
                 f"all {turn.n} reasoners broken (no grounded tour-plan observations): {errs[:3]}",
                 error_kind="all_reasoners_broken",
+                launch_l=turn.n,
                 reason=f"{turn.n}/{turn.n} reasoners broken at Ground and Ask",
             )
 
@@ -1274,7 +1273,7 @@ class WorldsCompiler:
 
 
 def _mark_no_resolvable_observation(result: dict, plans: list, *, n_finalized: int) -> None:
-    """Mirror an empty tour onto the result as ``error_kind`` / ``reason``.
+    """Mirror an empty tour onto the result as ``error_kind``.
 
     Deliberately not ``error``: that key gates ``search_loop.py``'s
     ``last_intel_text`` update, so setting it on the empty-tour path would
@@ -1288,7 +1287,6 @@ def _mark_no_resolvable_observation(result: dict, plans: list, *, n_finalized: i
         broken = sum(1 for p in plans if is_reasoner_plan_broken(p))
         detail = f"{broken}/{len(plans)} reasoners broken"
     result["error_kind"] = "no_resolvable_observation"
-    result["reason"] = detail
     log.warning(
         "tour synthesis emitted no stops [no_resolvable_observation]: %s",
         detail,
