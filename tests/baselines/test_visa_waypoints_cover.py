@@ -9,7 +9,7 @@ import pytest
 from baselines.seam import Landmark
 from baselines.visa.som import mark_frame, mark_world_xy
 from baselines.visa.waypoints import plan_coverage
-from benchmarks.citynav.run.episode import WorldBounds
+from benchmarks.citynav.run.block import WorldBounds
 
 _LANDMARKS = [
     Landmark("Tram Depot", [(100, 100), (260, 100), (260, 220), (100, 220)], (180, 160), {}),

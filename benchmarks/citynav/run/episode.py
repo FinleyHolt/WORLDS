@@ -56,12 +56,7 @@ from collections.abc import Callable
 
 from benchmarks.citynav.dataset import CityNavEpisode, parse_episode
 from benchmarks.citynav.run.adjudicate import judge_after_replay
-from benchmarks.citynav.run.block import (
-    BlockAssets,
-    WorldBounds,
-    block_asset_problems,
-    load_block_assets,
-)
+from benchmarks.citynav.run.block import block_asset_problems, load_block_assets
 from benchmarks.citynav.run.config import POLICIES, RunConfig
 from benchmarks.citynav.run.episode_setup import (
     EpisodeState,
@@ -90,16 +85,13 @@ log = logging.getLogger(__name__)
 #: (``baselines/seam.py``), a flight (``benchmarks/flight/harness.py``) and
 #: the CLI import these names from here.
 __all__ = [
-    "BlockAssets",
     "EpisodeState",
-    "WorldBounds",
     "block_asset_problems",
     "build_compiler",
     "dispatch_one",
     "finish_episode",
     "load_block_assets",
     "make_perception",
-    "policy_entry",
 ]
 
 

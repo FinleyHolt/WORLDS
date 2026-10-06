@@ -23,7 +23,6 @@ the next call compiles it again.
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from worlds.search.protocol import CompilerInput, RobotPose
@@ -63,9 +62,8 @@ def compiler_input(
         y=float(pose_xy[1]),
         z=float(altitude_m),
         yaw_deg=float(heading_deg),
-        timestamp=time.time(),
     )
-    sensor_spec_for_input = getattr(s, "sensor_spec", None)
+    sensor_spec_for_input = s.sensor_spec
     compiler_sensor_config: Any
     if sensor_spec_for_input is not None:
         compiler_sensor_config = getattr(sensor_spec_for_input, "name", None)

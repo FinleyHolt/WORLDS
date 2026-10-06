@@ -16,7 +16,7 @@ import math
 
 import pytest
 
-from benchmarks.citynav.run.episode import WorldBounds
+from benchmarks.citynav.run.block import WorldBounds
 from benchmarks.citynav.scoring import (
     _path_length,
     classify_referent,

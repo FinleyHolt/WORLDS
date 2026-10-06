@@ -105,7 +105,7 @@ def perceive_stops(
         frames, observations, perception=perception, episode=episode, clock=clock, pass_idx=pass_idx
     )
     fold_stops(
-        frames, observations, detections, state=state, assets=assets, episode=episode,
+        frames, observations, detections, state=state, assets=assets,
         tile_frame=tile_frame, search_loop=search_loop, clock=clock,
     )
     log.info(
@@ -256,7 +256,6 @@ def fold_stops(
     *,
     state: EpisodeState,
     assets: BlockAssets,
-    episode: CityNavEpisode,
     tile_frame,
     search_loop,
     clock: StopClock,
@@ -295,7 +294,6 @@ def fold_stops(
             pose_xy=state.pose_xy,
             altitude_m=state.altitude_m,
             heading_deg=state.heading_deg,
-            instruction=episode.description,
             detections=detections,
             projected_masks=tracked_projections,
             bounds_xy_min=(
@@ -303,7 +301,6 @@ def fold_stops(
                 float(assets.bounds.y_min),
             ),
             cell_size_m=float(assets.cell_size_m),
-            grid_shape=tuple(assets.grid_shape),
             sensor_frames_rgb=sensor_frames_rgb,
             view_corners_by_wedge=(
                 [obs.ortho_view_corners_xy]

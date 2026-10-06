@@ -129,7 +129,7 @@ def test_update_perception_forwards_the_view_corners(bare_search_loop, monkeypat
     monkeypatch.setattr(perception_fold, "fold_stop", lambda state, **kw: seen.update(kw) or [])
     loop.update_perception(
         step_idx=0, pose_xy=(0.0, 0.0), altitude_m=100.0, heading_deg=0.0,
-        instruction="x", detections=[], sensor_frames_rgb=[np.zeros((4, 4, 3), np.uint8)],
+        detections=[], sensor_frames_rgb=[np.zeros((4, 4, 3), np.uint8)],
         view_corners_by_wedge=[((0, 0), (1, 0), (1, 1), (0, 1))],
     )
     assert seen["view_corners_by_wedge"] == [((0, 0), (1, 0), (1, 1), (0, 1))]

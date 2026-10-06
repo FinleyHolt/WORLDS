@@ -3,8 +3,7 @@
 ``obs.rgb`` comes from a yaw-rotated nadir warp of the hole-free ortho over
 the view square, ``obs.depth`` from the same warp of its height. Pixel ->
 world for the RGB lives in ``perception.geolocate.project_mask_to_world_ortho``
-and inverts the view-square affine over ``obs.ortho_view_corners_xy``;
-``obs.world_window`` is the square's axis-aligned extent.
+and inverts the view-square affine over ``obs.ortho_view_corners_xy``.
 
 This module is raster-format agnostic: the caller resolves file paths for a
 given map / scene and passes them in. Perception never knows what a CityNav
@@ -27,7 +26,6 @@ class Observation:
     altitude_m: float
     yaw_deg: float  # body heading, 0=N, CW-positive; matches worlds.sws.geometry
     fov_m: float
-    world_window: tuple[float, float, float, float]  # (x_min, y_min, x_max, y_max)
     # The model-input crop the reasoner, SAM, and the examiner all consume:
     # the native-resolution ortho crop resampled to the model-input size
     # (rgb_upscale_px). Marks/labels are drawn on this single frame.
@@ -99,7 +97,7 @@ def crop_ortho_observation(
     The geometry is byte-identical to upstream's cropclient; only the pixels
     differ (hole-free, native 0.1 m/px instead of a 224 warp).
 
-    Returns ``{rgb, depth, validity, view_corners_xy, world_window, fov_m}``.
+    Returns ``{rgb, depth, validity, view_corners_xy, fov_m}``.
     Out-of-raster border is ``validity=0`` with ``depth=0`` so the projection's
     validity gate drops it (instead of trusting an ``altitude - 0`` depth).
     """
@@ -183,14 +181,11 @@ def crop_ortho_observation(
     # gate drops depth <= 0, and 0.0 encodes cleanly to the wedge depth PNG.
     depth[validity == 0] = 0.0
     corners_xy = [(float(x), float(y)) for (x, y) in corners_world]
-    xs = [p[0] for p in corners_xy]
-    ys = [p[1] for p in corners_xy]
     return {
         "rgb": np.ascontiguousarray(rgb, np.uint8),
         "depth": depth,
         "validity": np.ascontiguousarray(validity, np.uint8),
         "view_corners_xy": corners_xy,
-        "world_window": (min(xs), min(ys), max(xs), max(ys)),
         "fov_m": view_extent_m,
     }
 
@@ -267,7 +262,6 @@ def crop_observation(
         altitude_m=altitude_m,
         yaw_deg=0.0,
         fov_m=oc["fov_m"],
-        world_window=oc["world_window"],
         rgb=resample_to_model_input(oc["rgb"], rgb_upscale_px),
         depth=oc["depth"],
         ortho_view_corners_xy=tuple(oc["view_corners_xy"]),

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import benchmarks.flight.harness as H
 from benchmarks.flight.harness import FlightHarness
-from benchmarks.citynav.run.episode import WorldBounds
+from benchmarks.citynav.run.block import WorldBounds
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.search import SearchLoop
 from worlds.sws.graph.model import ObjectGraph

@@ -119,15 +119,12 @@ def live_observation(
         given = [(float(p[0]), float(p[1])) for p in corners_xy]
         if len(given) != 4:
             raise ValueError(f"corners_xy wants four corners [FL, FR, BR, BL], got {len(given)}")
-        xs = [p[0] for p in given]
-        ys = [p[1] for p in given]
         h, w = rgb.shape[:2]
         return Observation(
             pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
             altitude_m=float(altitude_m),
             yaw_deg=float(yaw_deg),
             fov_m=math.dist(given[0], given[1]),
-            world_window=(min(xs), min(ys), max(xs), max(ys)),
             rgb=rgb,
             depth=np.full((h, w), height_m, dtype=np.float32),
             tile=tile,
@@ -153,7 +150,6 @@ def live_observation(
         altitude_m=float(altitude_m),
         yaw_deg=obs_yaw,
         fov_m=max(xs) - min(xs),
-        world_window=(min(xs), min(ys), max(xs), max(ys)),
         rgb=rgb,
         depth=depth,
         tile=tile,

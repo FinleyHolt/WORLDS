@@ -45,7 +45,6 @@ class RobotPose:
     y: float  # world north-positive metres
     z: float  # altitude metres
     yaw_deg: float
-    timestamp: float | None = None
 
 
 EvidenceKind = Literal["text", "sensor_update", "anchor_grounded"]

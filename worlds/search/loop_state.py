@@ -211,6 +211,9 @@ class _State:
     # call returns at least one alive reasoner. Collapsed turns (no
     # alive rids) do not bump it.
     compile_seq: int = 0
+    # The harness's ``SensorSpec`` (set by the run's episode setup, or the
+    # flight harness); its ``.name`` becomes ``CompilerInput.sensor_config``.
+    sensor_spec: Any = None
     # Back-pressure flag: defense-in-depth against an overlapping compile
     # worker; the primary gate is ``should_compile`` (operator-NL change),
     # but a re-entrant call that survives the runtime gate still drops here

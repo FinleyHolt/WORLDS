@@ -566,12 +566,10 @@ class SearchLoop:
         pose_xy: tuple[float, float],
         altitude_m: float,
         heading_deg: float,
-        instruction: str,
         detections: list,
         projected_masks: dict[int, object] | None = None,
         bounds_xy_min: tuple[float, float] | None = None,
         cell_size_m: float | None = None,
-        grid_shape: tuple[int, int] | None = None,
         sensor_frames_rgb: list[np.ndarray | None] | None = None,
         view_corners_by_wedge: list[tuple | None] | None = None,
     ) -> list[dict]:
@@ -584,8 +582,8 @@ class SearchLoop:
         ``view_corners_by_wedge`` and each detection's mask, as the stop's
         :class:`StopPerception` until the stop is finalized. Entries may be
         ``None`` for wedges whose adapter did not render an RGB frame.
-        ``altitude_m``, ``heading_deg``, ``instruction`` and ``grid_shape``
-        are the flight harness's call shape and are not read.
+        ``altitude_m`` and ``heading_deg`` say where the stop's frame was
+        rendered; the fold does not read them.
         """
         with self._lock:
             return perception_fold.fold_stop(

@@ -36,8 +36,8 @@ def test_the_first_of_ten_stops_keeps_its_view_until_finalized():
     for step in range(10):
         loop.update_perception(
             step_idx=step, pose_xy=(50.0, 50.0), altitude_m=100.0, heading_deg=0.0,
-            instruction="the full lot", detections=[],
-            bounds_xy_min=(0.0, 0.0), cell_size_m=2.0, grid_shape=GRID,
+            detections=[],
+            bounds_xy_min=(0.0, 0.0), cell_size_m=2.0,
             sensor_frames_rgb=[np.full((300, 300, 3), 20 * step + 10, np.uint8)],
             view_corners_by_wedge=[CORNERS],
         )
