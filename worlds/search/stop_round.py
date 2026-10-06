@@ -349,7 +349,7 @@ def reasoner_round(
             reply = advance_reasoner_one_round(
                 reasoner=reasoner,
                 user_message=packet,
-                ctx=prep.ctx,
+                ctx=prep.ctx.for_another_reader(),
                 grounded_fids=grounded,
                 valid_leaf_ids=valid_leaf_ids_for_h,
                 max_tool_turns=int(

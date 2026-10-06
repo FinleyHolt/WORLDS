@@ -1,15 +1,18 @@
 """A tool call by name, and the JSON string the model reads back.
 
-``dispatch_tool`` runs Find or Inspect for one tool call. The answer's keys
-come in a fixed order, spatial scalars (centroid, orientation) before nested
-lists (relations, proximity), so the model reads the high-signal fields
-first; an object an earlier call of the same context returned is tagged
-``_seen_at_turn``; the JSON is compact; and past ``_DISPATCH_MAX_CHARS`` the
-answer is replaced by a summary naming the tool, the size, the result's
-shape and how to narrow the call. The Reasoners of one compile pass share a
-cache of raw answers: the pass reads one graph state from one pose, so a
-repeat call is answered from it, then tagged and capped for its caller as a
-live call is.
+``dispatch_tool`` runs Find or Inspect for one tool call, in two steps a
+tool turn's dispatcher can split: :func:`tool_answer`, the raw answer,
+which the calls of one turn compute together, and
+:func:`render_tool_answer`, which the turn applies in the model's call
+order. The answer's keys come in a fixed order, spatial scalars (centroid,
+orientation) before nested lists (relations, proximity), so the model reads
+the high-signal fields first; an object an earlier call of the same reader
+returned is tagged ``_seen_at_turn`` (``ToolContext.dispatch_state``); the
+JSON is compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by
+a summary naming the tool, the size, the result's shape and how to narrow
+the call. The Reasoners of one compile pass share a cache of raw answers:
+the pass reads one graph state from one pose, so a repeat call is answered
+from it, then tagged and capped for its caller as a live call is.
 """
 
 from __future__ import annotations
@@ -123,24 +126,19 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
 
 
 def dispatch_tool(ctx: ToolContext, name: str, args: dict) -> str:
-    """Execute a graph tool by name. Returns a compact JSON string.
+    """Execute a graph tool by name. Returns a compact JSON string:
+    :func:`render_tool_answer` of :func:`tool_answer`."""
+    return render_tool_answer(ctx, name, args, tool_answer(ctx, name, args))
 
-    Reorders the result (primitives before arrays, derived spatial fields
-    before nested relations), tags re-emitted entities with ``_seen_at_turn``,
-    and serialises compactly. Wraps every dispatch in a 16 KB char cap;
-    oversize payloads are replaced with a structured truncation summary that
-    names the tool, the actual serialised size, a schema hint, and a
-    tool-specific recall hint so the model can re-call with narrower
-    parameters.
+
+def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
+    """The tool's raw answer, before any tag. Reads the graph and the pass's
+    memo only, so the calls of one turn may run it together.
 
     When ``ctx.tool_result_cache`` is set and ``name`` is in
-    ``_CACHEABLE_TOOLS``, a hit reuses the pass's raw answer, and the
-    tags, ordering and cap are applied for this ctx as on a live call, so
-    cached and live calls are byte-identical.
+    ``_CACHEABLE_TOOLS``, a hit reuses the pass's raw answer, so cached
+    and live calls render byte-identically.
     """
-    state = _get_dispatch_state(ctx)
-    state["turn"] = int(state.get("turn", 0)) + 1
-
     cache = ctx.tool_result_cache
     counters = ctx.tool_cache_counters
     cache_key: tuple[str, str, str] | None = None
@@ -158,14 +156,29 @@ def dispatch_tool(ctx: ToolContext, name: str, args: dict) -> str:
     if hit is not None:
         if counters is not None:
             counters["hits"] = int(counters.get("hits", 0)) + 1
-        result = copy.deepcopy(hit)
-    else:
-        if cache_key is not None and counters is not None:
-            counters["misses"] = int(counters.get("misses", 0)) + 1
-        result = _dispatch_tool_inner(ctx, name, args)
-        if cache_key is not None:
-            # The raw answer, before this ctx's tags mutate it in place.
-            cache[cache_key] = copy.deepcopy(result)
+        return copy.deepcopy(hit)
+    if cache_key is not None and counters is not None:
+        counters["misses"] = int(counters.get("misses", 0)) + 1
+    result = _dispatch_tool_inner(ctx, name, args)
+    if cache_key is not None:
+        # The raw answer, before the render's tags mutate it in place.
+        cache[cache_key] = copy.deepcopy(result)
+    return result
+
+
+def render_tool_answer(ctx: ToolContext, name: str, args: dict, result: Any) -> str:
+    """The JSON string the model reads for one call's raw answer.
+
+    Counts the call on this reader's dispatch state, tags objects an
+    earlier call of the reader returned with ``_seen_at_turn``, reorders
+    the keys (primitives before arrays, derived spatial fields before
+    nested relations) and serialises compactly; past the 16 KB cap the
+    answer is a truncation summary that names the tool, the actual
+    serialised size, a schema hint, and a tool-specific recall hint. It
+    changes the reader's state, so a turn's calls render one at a time,
+    in the model's order.
+    """
+    ctx.dispatch_state["turn"] = int(ctx.dispatch_state.get("turn", 0)) + 1
     result = _format_tool_result(name, result, ctx)
 
     separators = (",", ":")
@@ -231,7 +244,7 @@ def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
     if not isinstance(result, (dict, list)):
         return result
 
-    state = _get_dispatch_state(ctx)
+    state = ctx.dispatch_state
     seen: dict[str, int] = state["seen"]
     current_turn: int = int(state.get("turn", 0))
 
@@ -254,23 +267,6 @@ def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
         _reorder_dict(item, item_order) if isinstance(item, dict) else item
         for item in result
     ]
-
-
-def _get_dispatch_state(ctx: ToolContext) -> dict[str, Any]:
-    """Per-ctx state for turn tracking and the seen-entity registry.
-
-    Attached as a non-field attribute on the ToolContext instance so the
-    state lifetime matches the ctx (a fresh ctx is built per compile()
-    call).
-    """
-    state = getattr(ctx, "_dispatch_state", None)
-    if state is None:
-        state = {"turn": 0, "seen": {}}
-        try:
-            object.__setattr__(ctx, "_dispatch_state", state)
-        except (AttributeError, TypeError):
-            return state
-    return state
 
 
 def _tag_seen(result: Any, seen: dict[str, int]) -> None:

@@ -12,6 +12,7 @@ packet opens with.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -69,6 +70,12 @@ class ToolContext:
     # ``{"hits": int, "misses": int}`` shared with the compiler so the
     # per-turn aggregate covers every reasoner. ``None`` when caching
     # is off.
+    dispatch_state: dict = field(
+        default_factory=lambda: {"turn": 0, "seen": {}}, init=False, repr=False
+    )
+    # One reader's call count and the objects its answers have named, which
+    # ``dispatch_tool`` tags ``_seen_at_turn`` on a later answer. A reader's
+    # own: :meth:`for_another_reader` starts it empty.
 
     def __post_init__(self) -> None:
         if self.graph is None:
@@ -91,6 +98,15 @@ class ToolContext:
                 tile_origin_xy=self.tile_origin_xy,
                 cell_size_m=self.cell_size_m,
             )
+
+
+    def for_another_reader(self) -> "ToolContext":
+        """This context for another reader (a Reasoner's round at a stop):
+        what it derived from the graph is shared, the dispatch state starts
+        empty, so no reader is told it saw what another one read."""
+        clone = copy.copy(self)
+        clone.dispatch_state = {"turn": 0, "seen": {}}
+        return clone
 
 
 def _build_view_frame_index(

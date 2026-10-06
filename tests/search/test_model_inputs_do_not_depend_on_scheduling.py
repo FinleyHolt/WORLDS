@@ -1,17 +1,21 @@
 """What a model reads does not depend on hash seeds or thread timing.
 
-Two inputs used to: a multi-anchor Find answer listed equidistant candidates
-in the order a set of fid strings iterated, which the interpreter's hash seed
-decides per process; and a Reasoner's round on a stop read the live
-cross-pollination archive, which the producer keeps appending to as it preps
-the stops after it, so the packet held as many later stops' rows as the
-scheduler had let it reach. Ties now sort by fid, and a round reads the
-archive as it stood when its own stop's prep finished. Vacuity floor: thirty
-tied candidates, and a later stop's row really is on the archive (the next
-stop's packet carries it).
+A multi-anchor Find answer lists equidistant candidates by fid, not in the
+order a set of fid strings iterates under the interpreter's hash seed. A
+Reasoner's round on a stop reads the cross-pollination archive as it stood
+when its own stop's prep finished, not as many later stops' rows as the
+scheduler let the producer append. A tool turn's calls run together, but
+each answer is tagged in the order the model made the calls, so which call
+finished first changes no byte; and each Reasoner's round at a stop has a
+tool context of its own, so no Reasoner is told it already saw an object
+another Reasoner looked at. Vacuity floor: thirty tied candidates, a later
+stop's row really is on the archive (the next stop's packet carries it), and
+a repeat inside one Reasoner's own turn really is tagged.
 """
 
 from __future__ import annotations
+
+import json
 
 import numpy as np
 
@@ -70,3 +74,77 @@ def test_a_stop_round_reads_the_sweep_as_its_prep_left_it(engine):
     at_first, at_second = engine.serve.user_texts("stop_round")
     assert "not present near referent" in at_first and "expected_classes hit" not in at_first
     assert "expected_classes hit: ['car']" in at_second
+
+
+FEATURES = {"buildings": [{"cells": [[r, c] for r in range(r0, r0 + 4) for c in range(10, 14)],
+                           "building": "yes", "name": f"Hall {k}"} for k, r0 in enumerate((10, 30, 50))]}
+LOOK = [("search_features", {"query": "hall"}), ("get_feature_context", {"feature_id": "buildings_0"})]
+
+
+def _tool_turns(engine) -> None:
+    """Each Reasoner's round: one turn of LOOK's calls at once, then its ranking."""
+    from tests.wire import _since_last_user, _tool_call
+
+    def stop_round(body):
+        if any(m.get("role") == "tool" for m in _since_last_user(body.get("messages") or [])):
+            return engine.serve.stop_round(body)
+        return {"role": "assistant", "content": "", "reasoning_content": "look",
+                "tool_calls": [_tool_call(name, args) for name, args in LOOK]}
+
+    engine.serve.script["stop_round"] = stop_round
+
+
+def _slowed(monkeypatch, slow: str) -> None:
+    """The ``slow`` tool answers last, whatever order the model called it in."""
+    import time
+
+    from worlds.search.llm.tools import dispatch
+
+    inner = dispatch._dispatch_tool_inner
+
+    def late(ctx, name, args):
+        if name == slow:
+            time.sleep(0.3)
+        return inner(ctx, name, args)
+
+    monkeypatch.setattr(dispatch, "_dispatch_tool_inner", late)
+
+
+def _round_reads(engine, loop, order: list[int]) -> dict[int, list[str]]:
+    """Run each Reasoner's round at one stop in ``order``; each one's tool
+    answers, as its next request carried them."""
+    prep = loop.advance_at_stop_prep(stop_id="stop_000", pose_xy=(24.0, 60.0), alt_m=90.0,
+                                     heading_deg=0.0, observations=[], step_idx=0, frame_idx=0)
+    reads: dict[int, list[str]] = {}
+    for rid in order:
+        before = len(engine.serve.bodies("stop_round"))
+        loop.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
+        (_, ranked) = engine.serve.bodies("stop_round")[before:]
+        reads[rid] = [m["content"] for m in ranked["messages"] if m.get("role") == "tool"]
+    return reads
+
+
+def _loop(engine, rids):
+    return engine(features=FEATURES, grid_shape=(64, 64), cfg=SearchLoopConfig(examiner_enabled=False),
+                  reasoners=[reasoner_record(rid, target_noun="hall", observations=[
+                      {"target_fid": "buildings_0", "question_ids": []}]) for rid in rids])
+
+
+def test_a_tool_turns_answers_read_alike_whichever_call_finishes_first(engine, monkeypatch):
+    _tool_turns(engine)
+    reads = []
+    for slow in ("search_features", "get_feature_context"):
+        with monkeypatch.context() as m:
+            _slowed(m, slow)
+            reads.append(_round_reads(engine, _loop(engine, [0]), [0])[0])
+    assert reads[0] == reads[1]
+    # In the model's order: Find returned the hall the Inspect then read.
+    found, inspected = (json.loads(r) for r in reads[0])
+    assert "_seen_at_turn" not in found[0] and inspected["_seen_at_turn"] == 1
+
+
+def test_each_reasoners_round_at_a_stop_reads_alike_whichever_runs_first(engine):
+    _tool_turns(engine)
+    first = _round_reads(engine, _loop(engine, [0, 1]), [0, 1])
+    second = _round_reads(engine, _loop(engine, [0, 1]), [1, 0])
+    assert first == second and first[0] == first[1]

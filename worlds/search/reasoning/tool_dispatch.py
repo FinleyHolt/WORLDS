@@ -11,8 +11,10 @@ run through :func:`dispatch_tool_calls`:
      (:func:`coerce_tool_args`); a call the Reasoner already made this stage
      is answered from its cache (:class:`DispatchHistory`) and named in one
      ``[Repair]`` turn; identical calls in one batch run once;
-  2. run it: the read-only calls concurrently, the terminals serially on
-     the caller's thread (their callbacks mutate the caller's state);
+  2. run it: the read-only calls concurrently, each answer then rendered
+     (tagged, capped, serialised) one at a time in the model's call order,
+     so which call finished first changes no byte; the terminals serially
+     on the caller's thread (their callbacks mutate the caller's state);
   3. deliver each result in the order the model made the calls, folding
      Find and Inspect into the stage's :class:`GroundToolHistory`.
 """
@@ -21,11 +23,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext, dispatch_tool
+from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
+from worlds.search.llm.tools.dispatch import render_tool_answer, tool_answer
 from worlds.search.reasoning.repair_turns import (
     GROUND_DUP_DISPATCH_POLICY,
     commit_repair,
@@ -364,17 +367,23 @@ def _run_batch(
     extra_dispatch: dict,
 ) -> dict[str, object]:
     """Run every planned call: the read-only ones on up to eight threads
-    (a batch of N lookups pays about one round trip), then the terminals
-    serially on this thread. A tool's ``ValueError`` / ``KeyError`` /
-    ``TypeError`` / ``RuntimeError`` is its result, as ``{"error": ...}``."""
+    (a batch of N lookups pays about one round trip), each graph answer
+    rendered after all have run, in the model's call order; then the
+    terminals serially on this thread. A tool's ``ValueError`` /
+    ``KeyError`` / ``TypeError`` / ``RuntimeError`` is its result, as
+    ``{"error": ...}``."""
 
-    def _run_one(name: str, args: dict) -> object:
+    def _error(e: Exception) -> dict:
+        return {"error": f"{type(e).__name__}: {e}"}
+
+    def _answer(name: str, args: dict) -> tuple[object, bool]:
+        """The call's answer, and whether it is a graph answer to render."""
         try:
             if name in extra_dispatch:
-                return extra_dispatch[name](args)
-            return dispatch_tool(ctx, name, args)
+                return extra_dispatch[name](args), False
+            return tool_answer(ctx, name, args), True
         except (ValueError, KeyError, TypeError, RuntimeError) as e:
-            return {"error": f"{type(e).__name__}: {e}"}
+            return _error(e), False
 
     results_by_key: dict[str, object] = {}
     non_terminal_keys = [k for k, v in unique_tasks.items() if not v[2]]
@@ -385,16 +394,21 @@ def _run_batch(
         with ThreadPoolExecutor(
             max_workers=max_workers, thread_name_prefix="dispatch-tool"
         ) as pool:
-            future_to_key = {
-                pool.submit(_run_one, unique_tasks[k][0], unique_tasks[k][1]): k
+            futures = {
+                k: pool.submit(_answer, unique_tasks[k][0], unique_tasks[k][1])
                 for k in non_terminal_keys
             }
-            for fut in as_completed(future_to_key):
-                results_by_key[future_to_key[fut]] = fut.result()
+        for k in non_terminal_keys:
+            name, args, _ = unique_tasks[k]
+            answer, render = futures[k].result()
+            try:
+                results_by_key[k] = render_tool_answer(ctx, name, args, answer) if render else answer
+            except (ValueError, KeyError, TypeError, RuntimeError) as e:
+                results_by_key[k] = _error(e)
 
     for k in terminal_keys:
         name, args, _ = unique_tasks[k]
-        results_by_key[k] = _run_one(name, args)
+        results_by_key[k] = _answer(name, args)[0]
     return results_by_key
 
 
