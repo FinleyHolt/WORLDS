@@ -1,14 +1,12 @@
 """The concept provider: what the segmenter looks for on each frame.
 
 :class:`ReasonerUnionConceptProvider` returns a ``list[str]`` of short noun
-phrases for SAM 3.1's concept-prompt segmenter. The source of truth is the
-canonicalized union of every active reasoner
-thread's ``sam_concepts``: the reasoning engine's ``ConceptUnionBuilder``
-deduplicates and rewrites synonyms to a single canonical form, and the
-runner pushes that union into the provider via
-:meth:`ReasonerUnionConceptProvider.set_concepts` after the pre-flight
-compile turn. The provider then serves the same list verbatim on every
-per-frame ``detect`` call for the rest of the episode.
+phrases for SAM 3.1's concept-prompt segmenter: the case- and
+whitespace-normalised union of every active Reasoner's ``sam_concepts``
+(``ConceptUnionBuilder``), which the runner pushes in through
+:meth:`ReasonerUnionConceptProvider.set_concepts` after a compile. Every
+per-frame ``detect`` call is served that list verbatim; a CityNav episode
+freezes it after its pre-flight compile.
 """
 
 from __future__ import annotations
@@ -22,61 +20,35 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class ReasonerUnionConceptProvider:
-    """Holds the LLM-canonicalized concept union from the pre-flight compile.
+    """Holds the concept union a compile pushed. Empty before the first
+    compile, a valid state: ``SamDetectClient.detect`` returns ``[]`` when
+    there are no concepts.
 
-    The compiler's ``ConceptUnionBuilder.build()`` produces a deduped,
-    canonicalized list across every active reasoner thread. The runner
-    calls :meth:`set_concepts` once with the pre-flight
-    union, then :meth:`freeze` to lock the catalogue for the rest of the
-    episode. ``concepts_for`` returns the frozen list on every per-frame
-    SAM call. Empty list (pre-first-compile) is a valid state;
-    ``SamDetectClient.detect`` short-circuits to ``[]`` when concepts are
-    empty.
-
-    Why freeze: the catalogue is the compiled union the tour was planned
-    against, so a mid-flight compile turn must not silently replace what
-    the Examiner and the belief fold have been reading. Concepts are
-    pre-flight.
+    A CityNav episode's pre-flight calls :meth:`freeze` after its compile
+    (``benchmarks/citynav/run/preflight.py``), so the tour is flown with
+    the concepts it was planned against.
     """
 
     _concepts: list[str] = field(default_factory=list)
     _frozen: bool = False
 
     def set_concepts(self, concepts: Iterable[str]) -> None:
-        """Replace the served concept union, deduped order-preserving.
-
-        No-op once :meth:`freeze` has run, so an in-flight compile turn
-        cannot disturb the pre-flight catalogue.
-        """
-        # Wholesale replacement until frozen. The union builder already
-        # produced the deduped, canonicalized set across every active
-        # thread, so carrying stale entries from a prior call would
-        # defeat the canonicalization that just happened. After freeze,
-        # in-flight compile turns may still call this (the SearchLoop
-        # is unconditionally wired); those calls are no-ops. A caller that
-        # wants to grow the SAM class set
-        # MUST do so by writing additions back into reasoner threads'
-        # sam_concepts and re-running the union; never by patching
-        # this field directly.
+        """Replace the served concept union, deduplicated (case- and
+        whitespace-insensitive) in order; a no-op once frozen."""
         if self._frozen:
             return
         self._concepts = _dedup_preserve_order(concepts)
 
     def freeze(self) -> None:
-        """Lock the current concept list. Subsequent :meth:`set_concepts`
-        calls are silently ignored."""
-        if self._frozen:
-            return
-        self._frozen = True
-        log.info(
-            "concept provider frozen with %d concepts: %s",
-            len(self._concepts),
-            self._concepts,
-        )
+        """Keep the current concepts: later :meth:`set_concepts` calls are
+        ignored."""
+        if not self._frozen:
+            self._frozen = True
+            log.info("concept provider frozen with %d concepts: %s",
+                     len(self._concepts), self._concepts)
 
     def concepts_for(self) -> list[str]:
-        """Return the frozen concept union verbatim: it is fixed pre-flight
-        and served identically on every SAM call."""
+        """The concept union, as every SAM call is served it."""
         return list(self._concepts)
 
 
