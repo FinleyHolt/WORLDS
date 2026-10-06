@@ -336,18 +336,15 @@ class MaskCache:
         if idx is None:
             return (0.0, 0.0)
         cells = self.read_cells(fid)
-        if cells.shape[0] == 0:
-            value = (0.0, 0.0)
+        if cells.shape[0] <= 1:  # no cell, or one (whose covariance is NaN)
+            side = float(self.cell_size_m) * cells.shape[0]
+            value = (side, side)
             self._extent_cache[fid] = value
             return value
         pts = cells.astype(np.float64, copy=False)
         mean = pts.mean(axis=0)
         centred = pts - mean
         cov = np.cov(centred, rowvar=False)
-        if cov.shape == ():  # 1-cell mask
-            value = (float(self.cell_size_m), float(self.cell_size_m))
-            self._extent_cache[fid] = value
-            return value
         eigvals, eigvecs = np.linalg.eigh(cov)
         order = np.argsort(eigvals)[::-1]
         axes = eigvecs[:, order]
