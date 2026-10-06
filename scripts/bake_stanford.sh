@@ -5,7 +5,7 @@
 #   tiles/roble      the district's OSM-only prior (features, nodes, graph,
 #                    meta with the georef block); not distributed
 #   tiles/roble_v1   the same rows through benchmarks.citynav.bake_osm_tiles:
-#                    categorised features, graph, mask cache, scene
+#                    categorised features, graph, nodes, mask cache, meta
 #
 # The rasters stay in the dataset root ($CITYNAV_ROOT):
 # data/rgbd_upstream/roble_block_0.{png,tif}. Fly configs/stanford.yaml with

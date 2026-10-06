@@ -378,7 +378,8 @@ def _parser() -> argparse.ArgumentParser:
         prog="worlds-bench", description="Run the WORLDS CityNav benchmark."
     )
     p.add_argument("--split", default="test_unseen", help="CityNav split (default: test_unseen).")
-    p.add_argument("--config", default=str(_DEFAULT_CONFIG), help="Run config YAML.")
+    p.add_argument("--config", default=str(_DEFAULT_CONFIG),
+                   help="Run config YAML (default: configs/citynav.yaml, the control).")
     p.add_argument("--limit", type=int, default=0,
                    help="Fly at most N episodes of the shuffled selection (0 = all).")
     p.add_argument("--sample-seed", type=int, default=1234,
@@ -391,7 +392,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=1,
                    help="Parallel worker processes (default 1 = serial).")
     p.add_argument("--out-dir", default="output/citynav",
-                   help="Run root: episodes.jsonl plus one directory per attempt.")
+                   help="Run root: episodes.jsonl plus one directory per attempt "
+                        "(default: output/citynav).")
     p.add_argument("--max-infra-attempts", type=int, default=_DEFAULT_MAX_INFRA_ATTEMPTS,
                    help="Infra attempts an episode gets before a resume leaves it out and "
                         f"reports it as persistent infra (default {_DEFAULT_MAX_INFRA_ATTEMPTS}).")

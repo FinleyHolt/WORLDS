@@ -6,7 +6,7 @@
 # device the sweep does not carry. reasoners_{1,2,4,8} run on the same
 # episodes and pair episode by episode.
 base: ../citynav.yaml
-# The arm: K = 1 Reasoners launched, all 1 kept.
+# The arm: one Reasoner launched and kept.
 ensemble:
   launch_l: 1
   keep_m: 1

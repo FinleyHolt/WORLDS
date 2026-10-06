@@ -161,10 +161,12 @@ Copy `.env.example` to `.env` and point it at both.
 URL, and `LLM_API_KEY`). The Reasoners, Examiner, and Judge post to
 `/v1/chat/completions` with fields beyond OpenAI's, and discovery reads the
 served model, its context window and its tokenizer at startup. It also
-refuses a serve whose answer to one strict `json_schema` request at the run's
-reasoning effort carries no `reasoning_content`, since Interpret, Ask, the
-Examiner's verdict and the Judge would then answer without reasoning (SGLang
-0.5.18 with `--reasoning-parser inkling` passes).
+sends one strict `json_schema` request at reasoning effort 0.99 and refuses
+a serve whose answer carries no `reasoning_content`, since Interpret, Ask,
+the Examiner's verdict and the Judge would then answer without reasoning,
+and sends it again at effort `none` and refuses a serve that still reasons,
+since compaction sends `none` (SGLang 0.5.18 with
+`--reasoning-parser inkling` passes both).
 [`worlds/llm/README.md`](worlds/llm/README.md#what-the-endpoint-must-accept)
 states what the endpoint must accept, and when to pin the model with
 `SEARCH_ENDPOINT_SPEC_OVERRIDE` or name its tokenizer with
@@ -195,8 +197,8 @@ and area ≥ 32 px, ordered by concept then descending score.
 **1. Data.** Nothing downloads automatically. `scripts/fetch_upstream.sh`
 creates `$CITYNAV_ROOT`, prints where each source goes (the CityNav episode
 splits, whose rows carry each target, and the SensatUrban point clouds), and
-checks every split against the sha256 the paper's runs read. SensatUrban access is granted by
-request form, so submit that first.
+checks the `test_unseen` split against the sha256 the paper's runs read.
+SensatUrban access is granted by request form, so submit that first.
 
 **2. Bake.** The OpenStreetMap prior the paper flew ships in
 [`tiles/citynav_2m_osmv3/`](tiles/README.md): 8,450 OSM objects over 34
@@ -284,7 +286,8 @@ nodes.
 `--workers` is how many episodes fly at once, one process each. While an
 episode compiles it keeps one reasoning request in flight per launched
 Reasoner (L, `launch_l`: 5 in the control, K in the K-sweep); during the
-sweep, one per kept Reasoner (M, `keep_m`: 3) plus up to
+sweep, one per kept Reasoner (M, `keep_m`: 3 in the control, K in the
+K-sweep) plus up to
 `runtime_examiner_max_concurrent` Examiner calls (3); then one Judge call. A
 worker therefore holds up to 6 requests at once in the control and 11 at
 K = 8, and sends a stop's SAHI tiles (Slicing Aided Hyper Inference: the

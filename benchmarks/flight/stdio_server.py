@@ -136,9 +136,12 @@ def main(argv: list[str] | None = None) -> int:
     load_env()
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     # The repo's, wherever the station starts the process.
-    ap.add_argument("--config", default=str(REPO_ROOT / "configs" / "stanford.yaml"))
-    ap.add_argument("--out-root", default=str(REPO_ROOT / "output" / "flight" / "station"))
-    ap.add_argument("--split", default="stanford_paper")
+    ap.add_argument("--config", default=str(REPO_ROOT / "configs" / "stanford.yaml"),
+                    help="run config YAML (default: configs/stanford.yaml)")
+    ap.add_argument("--out-root", default=str(REPO_ROOT / "output" / "flight" / "station"),
+                    help="where each mission's attempt and row land (default: output/flight/station)")
+    ap.add_argument("--split", default="stanford_paper",
+                    help="the mission set the catalog lists (default: stanford_paper)")
     args = ap.parse_args(argv)
     # The protocol owns the real stdout; everything else goes to stderr.
     protocol_out = sys.stdout

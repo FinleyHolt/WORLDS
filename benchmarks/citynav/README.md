@@ -101,18 +101,18 @@ worker's death lands on every episode in flight in its pool, whichever of
 them killed it; at the fourth such break the run stops and names the
 episodes in flight at every break. Each attempt gets its own directory and
 earlier ones stay on disk. A run holds its root for its lifetime
-(`.worlds-bench.lock`), and a second run into the same root is refused. Before any episode flies, the run compares
-itself with the root's `run_manifest.json` and refuses, naming each key, if
-the resolved config, the split or selection, the served model, the bake, the
-split's hash, the ortho rasters, the served prompts, the
-arm's environment flags or the method stamp differ; a new identity takes a
-new `--out-dir`. A different git commit or host is recorded in the
+(`.worlds-bench.lock`), and a second run into the same root is refused.
+Before any episode flies, the run compares itself with the root's
+`run_manifest.json` and refuses, naming each value that differs, if any of
+its identity keys differ
+([the list](analysis/README.md#provenance)); a new identity takes a new
+`--out-dir`. A different git commit or host is recorded in the
 manifest's `resumes`, not refused, and every row names the commit that ran
 it (`git_commit`).
 
 ## Timeouts
 
-`SEARCH_REASONER_TIMEOUT_S` (default 240 s) is how long one Reasoner call
+`SEARCH_REASONER_TIMEOUT_S` (default 1800 s) is how long one Reasoner call
 waits for its answer; the Examiner's is the config's `examiner_timeout_s`
 (600 s). A call that outruns its timeout is abandoned and sent again, and
 the re-send samples a new answer, so on a serve slower than the timeout the

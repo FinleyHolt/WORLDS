@@ -5,7 +5,7 @@
 #   micromamba create -y -f scripts/rasterize.lock.yml
 #   RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
 #
-# Why it is pinned: run_manifest.json stamps each ortho raster's byte size,
+# Why it is pinned: run_manifest.json stamps each ortho raster's sha256 (SHA256SUMS),
 # and a later GDAL or libpng can write the same pixels in other bytes. Use
 # scripts/rasterize-environment.yml for a fresh solve, this file to
 # reproduce.

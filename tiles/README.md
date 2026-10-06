@@ -29,8 +29,9 @@ their reports, and the tile builder are not part of this release
 ## The runtime bake
 
 `scripts/bake_data.sh` (step 2) turns it into the runtime bake
-`citynav_2m_osmv3_v1/`: the Structured World State graph, mask cache, and
-scene per block. Each baked block stamps `bake.v1_graph.features_set_sha256`
+`citynav_2m_osmv3_v1/`: the Structured World State graph, nodes, mask cache,
+grouped features and meta per block, with `bake.json` and
+`bake_provenance.json` beside them. Each baked block stamps `bake.v1_graph.features_set_sha256`
 over these files; the paper's bake reads
 `0a69a5ffe1cff8a31da8f780d87e493b87e78ed79dabf7187a7108a0fe6b015d`
 (`tests/citynav/test_prior_is_osm_only.py` checks it).

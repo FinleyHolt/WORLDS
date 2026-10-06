@@ -6,8 +6,8 @@
 #       <block>.{tif,png}   nadir RGBD rasters (the observation)
 #       SHA256SUMS          their checksums, which the run manifest records
 #   $SEARCH_CITYNAV_TILES, default tiles/citynav_2m_osmv3_v1:
-#       <block>_*           the SWS graph, mask cache, scene, and grouped
-#                           features per block, baked from the OSM-only prior
+#       <block>_*           the SWS graph, nodes, mask cache, grouped features
+#                           and meta per block, baked from the OSM-only prior
 #                           $SRC_TILES_DIR, default tiles/citynav_2m_osmv3
 # It runs from the repo root wherever it is called from, so a relative path is
 # relative to the repo.

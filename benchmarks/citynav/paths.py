@@ -1,4 +1,4 @@
-"""Where the CityNav harness reads its data, and what counts as arriving.
+"""Where the CityNav harness reads its data, and which data the paper read.
 
 Every root that an environment variable can move is a function, resolved
 when it is called, so the repo's ``.env`` counts once an entry point's
