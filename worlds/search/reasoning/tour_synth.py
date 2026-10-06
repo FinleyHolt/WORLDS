@@ -38,9 +38,6 @@ from worlds.perception.viewpoint.planner import plan_collective_tour
 
 log = logging.getLogger(__name__)
 
-TOUR_SCHEMA_VERSION = "1.0"
-TOUR_SYNTHESIZER_VERSION = "1.0"
-
 # Stop-count ceiling for the exact Hamiltonian-path planner (Held-Karp);
 # a longer tour is ordered by 2-opt.
 _HAMILTON_DP_CEILING = 20
@@ -57,7 +54,6 @@ class TourSynthesizerConfig:
     the shortest-path walk over the resulting tour stops.
     """
 
-    fov_m: float = 120.0
     # CityNav-compliant agent action space (defaults from
     # vlnce/actions.py in the official CityNav repo). ``_snap_to_lattice``
     # quantises every resolved pose onto this grid: MOVE_FORWARD 5 m,
@@ -148,7 +144,6 @@ class ReasonerPlan:
     h_index: int
     observations: list[Observation] = field(default_factory=list)
     questions: list[dict] = field(default_factory=list)
-    intel_text: str = ""
 
 
 def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
@@ -192,7 +187,6 @@ class TourStop:
 
     stop_id: str
     pose: tuple[float, float, float, float]
-    observe_radius_m: float
     observations: list[Observation] = field(default_factory=list)
     contributing_reasoners: list[dict] = field(default_factory=list)
     # Authoritative per-leaf evidence payload the runtime examiner fires
@@ -560,7 +554,6 @@ def dedup_and_aggregate_collective(
             TourStop(
                 stop_id="",
                 pose=snapped_pose,
-                observe_radius_m=0.5 * float(cfg.fov_m),
                 observations=observations,
                 contributing_reasoners=contributors,
                 leaves=leaves_at_stop,
@@ -775,10 +768,6 @@ def synthesize_tour(
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
     cfg: TourSynthesizerConfig,
-    operator_text: str = "",
-    intel_text: str = "",
-    utility_text: str = "",
-    turn: int = 0,
     start_altitude_m: float | None = None,
     ortho_ground_z_m: float | None = None,
 ) -> list[TourStop]:
@@ -796,7 +785,6 @@ def synthesize_tour(
     Returns ``[]`` only when no plan emits a pose-resolvable
     observation.
     """
-    del operator_text, intel_text, utility_text, turn
     ctx = _ResolverContext(
         runtime_graph=runtime_graph,
         bounds=bounds,
@@ -848,7 +836,6 @@ def _stop_to_dict(stop: TourStop) -> dict:
             "alt_m": float(alt_m),
             "heading_deg": float(heading),
         },
-        "observe_radius_m": float(stop.observe_radius_m),
         "observations": [_observation_to_dict(o) for o in stop.observations],
         "contributing_reasoners": list(stop.contributing_reasoners),
         "leaves": [dict(leaf) for leaf in stop.leaves],
@@ -865,35 +852,23 @@ def reasoner_plan_to_dict(plan: ReasonerPlan, target_noun: str | None = None) ->
     return {
         "h_index": int(plan.h_index),
         "target_noun": target_noun,
-        "intel_text": plan.intel_text,
         "observations": [{"observation": _observation_to_dict(obs)} for obs in plan.observations],
         "questions": [dict(n) for n in plan.questions if isinstance(n, dict)],
     }
 
 
 def write_tour_json(stops: list[TourStop], path: Path, header: dict) -> None:
-    """Atomically write the per-turn tour artefact.
-
-    ``header`` carries the schema-level metadata (turn, operator_text,
-    intel_text, utility_text, spatial_scope, altitude_m, ordering_policy,
-    fallback_mode). The function fills in ``schema_version`` and
-    ``synthesizer_version`` for the caller.
-    """
+    """Atomically write the per-turn tour artefact: ``header`` (the
+    turn, its instruction, altitude, start and per-Reasoner plans) and
+    the stops."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "schema_version": TOUR_SCHEMA_VERSION,
-        "synthesizer_version": TOUR_SYNTHESIZER_VERSION,
-        **header,
-        "stops": [_stop_to_dict(s) for s in stops],
-    }
+    payload = {**header, "stops": [_stop_to_dict(s) for s in stops]}
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, indent=2, sort_keys=True))
     tmp.replace(path)
 
 
 __all__ = [
-    "TOUR_SCHEMA_VERSION",
-    "TOUR_SYNTHESIZER_VERSION",
     "ReasonerPlan",
     "Observation",
     "TourStop",

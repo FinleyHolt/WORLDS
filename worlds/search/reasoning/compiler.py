@@ -1428,10 +1428,7 @@ class WorldsCompiler:
                 if isinstance(plan_from_interpret, dict):
                     vh["plan"] = plan_from_interpret
 
-            plans = plans_from_tour_plans(
-                finalized=valid_finalized,
-                intel_text=turn.instruction,
-            )
+            plans = plans_from_tour_plans(finalized=valid_finalized)
             # Parallel per-reasoner target_noun list (for tour.json's
             # per_reasoner_plans section).
             target_nouns_by_plan: list[str | None] = []
@@ -1446,10 +1443,6 @@ class WorldsCompiler:
                 bounds=tile_bounds,
                 cell_size_m=float(turn.cell_size_m),
                 cfg=tour_cfg,
-                operator_text=turn.instruction,
-                intel_text=turn.instruction,
-                utility_text="",
-                turn=int(turn.workdir.turn_id),
                 start_altitude_m=getattr(turn.inp, "start_altitude_m", None),
                 ortho_ground_z_m=getattr(turn.inp, "ortho_ground_z_m", None),
             )
@@ -1467,13 +1460,9 @@ class WorldsCompiler:
                 header={
                     "turn": int(turn.workdir.turn_id),
                     "operator_text": turn.instruction,
-                    "intel_text": turn.instruction,
-                    "utility_text": "",
-                    "spatial_scope": None,
                     "altitude_m": float(tour_altitude_m),
                     "tile_bounds": list(tile_bounds),
                     "start_xy": list(start_xy_for_tour),
-                    "ordering_policy": "shortest_hamiltonian_path",
                     "per_reasoner_plans": per_reasoner_plans,
                     "fallback_mode": (
                         "no_plans"

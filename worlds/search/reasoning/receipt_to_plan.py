@@ -27,11 +27,7 @@ def _coerce_optional_fid(value: Any) -> str | None:
     return None
 
 
-def plans_from_tour_plans(
-    *,
-    finalized: list[dict],
-    intel_text: str = "",
-) -> list[ReasonerPlan]:
+def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
     """Build ReasonerPlans from each reasoner's submit_tour_plan output.
 
     The reasoner emits both ``questions`` (the Question forest) and
@@ -97,7 +93,6 @@ def plans_from_tour_plans(
                 h_index=h_index,
                 observations=observations,
                 questions=questions,
-                intel_text=intel_text,
             )
         )
     return out

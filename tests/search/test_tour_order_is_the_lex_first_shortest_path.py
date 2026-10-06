@@ -20,7 +20,7 @@ from worlds.search.reasoning.tour_synth import TourStop, shortest_hamiltonian_pa
 
 def _stops(points):
     return [
-        TourStop(stop_id=f"s{i}", pose=(x, y, 50.0, 0.0), observe_radius_m=10.0)
+        TourStop(stop_id=f"s{i}", pose=(x, y, 50.0, 0.0))
         for i, (x, y) in enumerate(points)
     ]
 
