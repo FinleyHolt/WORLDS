@@ -81,7 +81,7 @@ def _compact(messages, target, **kw):
     return C.compact_transcript(
         messages,
         target_input_tokens=target,
-        model="qwen36-35b-a3b",
+        model="inkling-small",
         vllm_url="http://unreachable.invalid",
         api_key="",
         **kw,
