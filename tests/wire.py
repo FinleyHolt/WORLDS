@@ -16,16 +16,24 @@ returning one mask over the red pixels it finds, encoded with
 
 A support module of the suite, not a test module: the fixtures in the
 conftests serve these.
+
+With ``WIRE_DUMP_DIR`` set, both servers also write every request they
+receive to that directory, one JSON file per request under the running
+test's id, each image replaced by its sha256: the record a refactor's
+before-and-after diff reads to show the served bytes did not move.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
+import os
 import re
 import threading
 import uuid
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -35,6 +43,40 @@ from worlds.util.mask_codec import encode_mask_record
 #: The served model and window discovery reads.
 MODEL_ID = "inkling-small"
 MAX_MODEL_LEN = 262_144
+
+
+_DUMP_LOCK = threading.Lock()
+_DUMP_SEQ = [0]
+
+
+def _unimaged(value):
+    """``value`` with every base64 image (a data URI, a posted tile) replaced
+    by its sha256, so a dump stays readable and still pins the pixels."""
+    if isinstance(value, dict):
+        return {k: (f"sha256:{hashlib.sha256(v.encode()).hexdigest()}"
+                    if k == "image_b64" and isinstance(v, str) else _unimaged(v))
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [_unimaged(v) for v in value]
+    if isinstance(value, str) and value.startswith("data:image/"):
+        return f"sha256:{hashlib.sha256(value.encode()).hexdigest()}"
+    return value
+
+
+def dump_request(kind: str, body: dict) -> None:
+    """Write one received request under ``$WIRE_DUMP_DIR/<test id>/`` when
+    that variable is set; nothing otherwise."""
+    root = os.environ.get("WIRE_DUMP_DIR")
+    if not root:
+        return
+    test = os.environ.get("PYTEST_CURRENT_TEST", "no_test").split(" ")[0]
+    directory = Path(root) / re.sub(r"[^A-Za-z0-9_.\[\]-]+", "_", test)
+    with _DUMP_LOCK:
+        _DUMP_SEQ[0] += 1
+        seq = _DUMP_SEQ[0]
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{seq:05d}_{kind}.json").write_text(
+        json.dumps(_unimaged(body), indent=1, sort_keys=True))
 
 
 class _QuietServer(ThreadingHTTPServer):
@@ -222,6 +264,7 @@ class ScriptedServe(_Server):
         if not path.rstrip("/").endswith("/chat/completions"):
             return 404, {"error": path}
         role = classify(body)
+        dump_request(role, body)
         with self.lock:
             self.requests.append((role, body))
         answer = self.script.get(role)
@@ -368,6 +411,7 @@ class SegmentServe(_Server):
             return 404, {"error": path}
         from PIL import Image
 
+        dump_request("segment", body)
         with self.lock:
             self.requests.append({k: v for k, v in body.items() if k != "image_b64"})
         rgb = np.asarray(Image.open(io.BytesIO(base64.b64decode(body["image_b64"]))).convert("RGB"))
