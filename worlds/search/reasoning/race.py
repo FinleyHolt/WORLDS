@@ -111,21 +111,37 @@ def _summary(
     deadline_s: float,
     *,
     durations: list[float],
+    finish_order: list[int],
     cancelled_idx: list[int],
     reason: str,
     keep_m: int | None = None,
 ) -> dict[str, Any]:
     """The race's summary: what it launched, how long each valid finisher
-    took (ms from the start), which slots it harvested and cancelled, and
-    why it ended."""
+    took (ms from the start), the slots in the order the race took their
+    results, which slots it harvested and cancelled, and why it ended."""
     summary: dict[str, Any] = {"label": label, "n_launch": n, "deadline_s": float(deadline_s)}
     if keep_m is not None:
         summary["keep_m"] = keep_m
     summary["valid_durations_ms"] = [round(d * 1000.0, 1) for d in durations]
+    summary["finish_order"] = list(finish_order)
     summary["harvested_indices"] = [i for i in range(n) if i not in cancelled_idx]
     summary["cancelled_indices"] = list(cancelled_idx)
     summary["reason"] = reason
     return summary
+
+
+def _timed(
+    run_one: Callable[[Any, threading.Event], Any], finished_at: dict[int, float]
+) -> Callable[[int, Any, threading.Event], Any]:
+    """``run_one`` as a slot's worker that stamps when the slot finished."""
+
+    def run(idx: int, item: Any, cancel_event: threading.Event) -> Any:
+        try:
+            return run_one(item, cancel_event)
+        finally:
+            finished_at[idx] = time.monotonic()
+
+    return run
 
 
 def wait_all_under_deadline(
@@ -156,12 +172,16 @@ def wait_all_under_deadline(
     """
     n = len(items)
     if n == 0:
-        return {}, _summary(label, 0, deadline_s, durations=[], cancelled_idx=[], reason="empty")
+        return {}, _summary(
+            label, 0, deadline_s, durations=[], finish_order=[], cancelled_idx=[], reason="empty"
+        )
 
     race_t0 = time.monotonic()
     hard_deadline_at = race_t0 + float(deadline_s)
     results_by_idx: dict[int, Any] = {}
     durations: list[float] = []
+    finish_order: list[int] = []
+    finished_at: dict[int, float] = {}
     cutoff_reason: str | None = None
 
     log.info(
@@ -170,9 +190,7 @@ def wait_all_under_deadline(
         n,
         float(deadline_s),
     )
-    fut_to_idx, cancel_events = _launch(
-        label, items, lambda _idx, item, cancel_event: run_one(item, cancel_event)
-    )
+    fut_to_idx, cancel_events = _launch(label, items, _timed(run_one, finished_at))
     try:
         while fut_to_idx:
             timeout = max(0.0, hard_deadline_at - time.monotonic())
@@ -190,15 +208,17 @@ def wait_all_under_deadline(
                     len(fut_to_idx),
                 )
                 break
-            for fut in done:
-                idx = fut_to_idx.pop(fut)
+            batch = sorted((fut_to_idx.pop(fut), fut) for fut in done)
+            batch.sort(key=lambda pair: finished_at[pair[0]])
+            for idx, fut in batch:
                 item = items[idx]
                 try:
                     result = fut.result()
                 except Exception as e:  # noqa: BLE001 - delegated to caller
                     result = on_worker_error(item, e)
                 results_by_idx[idx] = result
-                finisher_at = time.monotonic()
+                finish_order.append(idx)
+                finisher_at = finished_at[idx]
                 if is_valid(result):
                     durations.append(finisher_at - race_t0)
                     log.info(
@@ -221,8 +241,8 @@ def wait_all_under_deadline(
                 cutoff_reason or "deadline_reached",
             )
         return results_by_idx, _summary(
-            label, n, deadline_s, durations=durations, cancelled_idx=cancelled_idx,
-            reason=cutoff_reason or "all_done",
+            label, n, deadline_s, durations=durations, finish_order=finish_order,
+            cancelled_idx=cancelled_idx, reason=cutoff_reason or "all_done",
         )
     except BaseException:
         # Leaving on an exception: no straggler may keep calling the
@@ -270,23 +290,18 @@ def wait_first_m_under_deadline(
     keep_m_clamped = max(1, min(int(keep_m), n)) if n > 0 else 0
     if n == 0:
         return {}, _summary(
-            label, 0, deadline_s, durations=[], cancelled_idx=[], reason="empty",
-            keep_m=int(keep_m),
+            label, 0, deadline_s, durations=[], finish_order=[], cancelled_idx=[],
+            reason="empty", keep_m=int(keep_m),
         )
 
     race_t0 = time.monotonic()
     hard_deadline_at = race_t0 + float(deadline_s)
     results_by_idx: dict[int, Any] = {}
     durations: list[float] = []
+    finish_order: list[int] = []
     cancelled_idx: list[int] = []
     finished_at: dict[int, float] = {}
     cutoff_reason: str | None = None
-
-    def _timed(idx: int, item: Any, cancel_event: threading.Event) -> Any:
-        try:
-            return run_one(item, cancel_event)
-        finally:
-            finished_at[idx] = time.monotonic()
 
     log.info(
         "%s wait_first_m launching N=%d, keep_m=%d, deadline=%.0fs",
@@ -295,7 +310,7 @@ def wait_first_m_under_deadline(
         keep_m_clamped,
         float(deadline_s),
     )
-    fut_to_idx, cancel_events = _launch(label, items, _timed)
+    fut_to_idx, cancel_events = _launch(label, items, _timed(run_one, finished_at))
     try:
         while fut_to_idx:
             timeout = max(0.0, hard_deadline_at - time.monotonic())
@@ -324,6 +339,7 @@ def wait_first_m_under_deadline(
                     result = fut.result()
                 except Exception as e:  # noqa: BLE001 - delegated to caller
                     result = on_worker_error(item, e)
+                finish_order.append(idx)
                 if not is_valid(result):
                     results_by_idx[idx] = result
                     continue
@@ -365,8 +381,9 @@ def wait_first_m_under_deadline(
                 cutoff_reason or "first_m",
             )
         return results_by_idx, _summary(
-            label, n, deadline_s, durations=durations, cancelled_idx=cancelled_idx,
-            reason=cutoff_reason or "all_done", keep_m=keep_m_clamped,
+            label, n, deadline_s, durations=durations, finish_order=finish_order,
+            cancelled_idx=cancelled_idx, reason=cutoff_reason or "all_done",
+            keep_m=keep_m_clamped,
         )
     except BaseException:
         # Leaving on an exception: no straggler may keep calling the

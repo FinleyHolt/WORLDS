@@ -1237,6 +1237,11 @@ class WorldsCompiler:
         )
         for record in records:
             _persist(workdir, record)
+        if workdir is not None:
+            workdir.write_races({
+                "interpret": self._last_interpret_race,
+                "ground_and_ask": self._last_ground_and_ask_race,
+            })
         return records
 
     def _race_ground_and_ask(
@@ -1311,6 +1316,9 @@ class WorldsCompiler:
         race_summary["cancelled_reasoners"] = [
             int(parseable[i]["reasoner_id"])
             for i in race_summary.get("cancelled_indices", [])
+        ]
+        race_summary["finished_reasoners"] = [
+            int(parseable[i]["reasoner_id"]) for i in race_summary["finish_order"]
         ]
         self._last_ground_and_ask_race = race_summary
         if self.keep_m is not None:

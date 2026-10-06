@@ -13,6 +13,9 @@ The on-disk layout the runtime reads:
               error, timing_ms, elapsed_s, parse_tree,
               tour_plan_observations, questions, tour_plan_receipt)
 
+  race     compile/turn_NNNN/race.json
+              the Interpret and Ground-and-Ask race summaries
+
   tour     compile/turn_NNNN/tour.json
               the per-turn synthesized waypoint plan (schema owned by
               ``tour_synth.write_tour_json``)
@@ -129,8 +132,15 @@ class CompileWorkdir:
             json_path,
         )
 
-    # ---- tour (per-turn synthesized waypoint plan, replaces b_n as the
-    #          canonical compile output once the painter is sunset) ----
+    def write_races(self, races: dict) -> None:
+        """Write the turn's races (``race.py`` summaries by stage): the
+        Reasoners each kept and cancelled, the order they finished in, and
+        why it ended."""
+        if not self.is_active:
+            return
+        _atomic_write_json_sorted(self.turn_root() / "race.json", races)
+
+    # ---- tour ----
 
     def _tour_path(self) -> Path:
         return self.turn_root() / "tour.json"
