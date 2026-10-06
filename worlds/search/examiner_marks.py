@@ -30,6 +30,7 @@ from typing import Any
 
 import numpy as np
 
+from worlds.perception.viz.color import colour_reading
 from worlds.search.perception_fold import grid_boxes_meet
 
 
@@ -148,10 +149,9 @@ def mark_caption(
     tags = getattr(node, "tags", None) or {}
     label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
     parts = [label]
-    votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
-    if isinstance(votes, dict) and votes:
-        top = sorted(votes.items(), key=lambda kv: -int(kv[1]))[:2]
-        parts.append("colour " + ", ".join(f"{k} x{v}" for k, v in top))
+    colour = colour_reading((getattr(node, "semantic_attributes", None) or {}).get("color"))
+    if colour:
+        parts.append("colour " + colour)
     conf = getattr(node, "confidence", None)
     if conf is not None:
         parts.append(f"conf {float(conf):.2f}")

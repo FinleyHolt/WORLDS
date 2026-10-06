@@ -33,6 +33,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from worlds.perception.viz.color import colour_reading
 from worlds.search.loop_state import StopPrep
 from worlds.sws.spatial import compass_bearing_deg
 
@@ -104,11 +105,6 @@ def detections_in_view(
             continue
         tags = getattr(node, "tags", None) or {}
         votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
-        top = (
-            sorted(votes.items(), key=lambda kv: -int(kv[1]))[:2]
-            if isinstance(votes, dict)
-            else []
-        )
         dx, dy = xy[0] - pose_xy[0], xy[1] - pose_xy[1]
         ground = ""
         for nb in rg.proximity(fid, 25.0, top_k=8):
@@ -125,7 +121,7 @@ def detections_in_view(
                 "label": str(
                     getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?")
                 ),
-                "colour": ", ".join(f"{k} x{v}" for k, v in top),
+                "colour": colour_reading(votes),
                 "confidence": float(getattr(node, "confidence", 0.0) or 0.0),
                 "world_xy": (round(float(xy[0]), 1), round(float(xy[1]), 1)),
                 "distance_m": round(math.hypot(dx, dy), 1),

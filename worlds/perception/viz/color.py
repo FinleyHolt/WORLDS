@@ -210,3 +210,40 @@ def color_from_mask_m6(rgb_crop, region) -> "dict | None":
                 _M6_FAIL_N, exc_info=True,
             )
         return None
+
+
+def colour_reading(votes: object) -> str:
+    """A node's colour votes as one reading a model is shown:
+    ``red 73%, orange 17%``, with `` over N views`` when more than one view
+    voted.
+
+    ``votes`` is ``semantic_attributes["color"]``: each key a view's mix as
+    :func:`color_from_mask_m6` writes it (``"red 0.73 / orange 0.17"``, or a
+    bare colour word, its whole share), each value how many views read
+    that mix. Each colour's share is its fraction averaged over the views;
+    the two largest are printed. ``""`` when nothing voted. The Reasoner's
+    stop packet, the Examiner's legend and the Judge's neighbours block all
+    read this one rendering.
+    """
+    if not isinstance(votes, dict) or not votes:
+        return ""
+    share: dict[str, float] = {}
+    views = 0
+    for mix, count in votes.items():
+        n = int(count)
+        if n <= 0:
+            continue
+        views += n
+        for part in str(mix).split(" / "):
+            word, _, frac = part.strip().rpartition(" ")
+            try:
+                value = float(frac)
+            except ValueError:
+                word, value = part.strip(), 1.0
+            if word:
+                share[word] = share.get(word, 0.0) + n * value
+    if not views or not share:
+        return ""
+    top = sorted(share.items(), key=lambda kv: (-kv[1], kv[0]))[:2]
+    reading = ", ".join(f"{word} {100.0 * total / views:.0f}%" for word, total in top)
+    return reading + (f" over {views} views" if views > 1 else "")

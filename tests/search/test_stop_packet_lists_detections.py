@@ -64,6 +64,6 @@ def test_rows_come_from_this_stops_masks_with_their_ground(bare_search_loop):
     assert [r["fid"] for r in later] == ["parking_0"] and unseen == []
     assert [r["fid"] for r in rows] == ["detected_3", "detected_8"]
     car = rows[0]
-    assert car["label"] == "white car" and car["colour"] == "white x4, gray x1"
+    assert car["label"] == "white car" and car["colour"] == "white 80%, gray 20% over 5 views"
     assert car["world_xy"] == (31.0, 21.0) and car["ground"] == "beside parking_0 2 m S"
     assert rows[1]["ground"] == "beside parking_0 2 m S"

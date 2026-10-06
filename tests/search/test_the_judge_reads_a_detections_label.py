@@ -26,6 +26,6 @@ def test_a_detection_reaches_the_judge_with_its_label_and_colour():
     block = build_runtime_neighbours_block(
         [("buildings_1", (20.0, 20.0))], graph, radius_m=80.0, world_xy_resolver=place.get)
     (car_row,) = [line for line in block.splitlines() if "detected_0" in line]
-    assert "detected_0 class=pois label='car' colour=red x3, white x1 world_xy=" in car_row
+    assert "detected_0 class=pois label='car' colour=red 75%, white 25% over 4 views world_xy=" in car_row
     (lot_row,) = [line for line in block.splitlines() if "parking_0" in line]
     assert "parking_0 class=parking world_xy=" in lot_row and "label=" not in lot_row

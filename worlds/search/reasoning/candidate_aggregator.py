@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from typing import Callable
 
+from worlds.perception.viz.color import colour_reading
 from worlds.sws.graph.model import ObjectGraph
 from worlds.sws.spatial import compass_bearing_deg
 
@@ -17,15 +18,14 @@ from worlds.sws.spatial import compass_bearing_deg
 def _detection_label(node) -> str:
     """A detection's label and colour votes, from the node fields the
     Reasoner's stop packet reads (``stop_round.detections_in_view``):
-    `` label='car' colour=red x3, white x1``; empty for a map feature,
-    whose class is its own label."""
+    `` label='car' colour=red 75%, white 25% over 4 views``
+    (``colour_reading``); empty for a map feature, whose class is its own
+    label."""
     if getattr(node, "provenance", "prebaked") == "prebaked":
         return ""
     tags = getattr(node, "tags", None) or {}
     label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
-    votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
-    top = sorted(votes.items(), key=lambda kv: -int(kv[1]))[:2] if isinstance(votes, dict) else []
-    colour = ", ".join(f"{k} x{v}" for k, v in top)
+    colour = colour_reading((getattr(node, "semantic_attributes", None) or {}).get("color"))
     return f" label={label!r}" + (f" colour={colour}" if colour else "")
 
 
