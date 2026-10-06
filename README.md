@@ -304,9 +304,11 @@ under another value is refused), and watch `llm_usage.timed_out` and
 headroom: a worker the kernel kills for memory takes its pool's in-flight
 episodes with it (they land infra and fly again; at the fourth such break
 the run stops and names the episodes in flight at every one). Each worker
-runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster directory
-(`SEARCH_CITYNAV_RGBD_DIR`) must be writable: the first worker to need a
-block builds its filled ortho there once, and every worker maps it.
+runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster
+directory (`SEARCH_CITYNAV_RGBD_DIR`) must be writable: the first worker to
+need a block builds its filled ortho there once, and every worker maps it.
+The run root needs flock: local disk, NFS with locking, or Lustre mounted
+`-o flock/localflock`.
 
 Fly two episodes end to end, on two workers as a campaign does, before a
 campaign:

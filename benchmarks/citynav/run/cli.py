@@ -95,7 +95,8 @@ WORKER_THREAD_ENV = {
 
 def _hold_run_root(out_dir: Path):
     """Take the run root's exclusive lock for this run's lifetime; the open
-    file holding it, or ``None`` when another run holds it.
+    file holding it, or ``None`` when another run holds it or the root's
+    filesystem cannot lock.
 
     Two runs into one root fly the same episodes twice, and the pick lets a
     later ``ok`` supersede an earlier ``crashed``: the duplicates would turn
@@ -112,6 +113,11 @@ def _hold_run_root(out_dir: Path):
         print(f"refusing to fly: another worlds-bench run holds {out_dir} ({holder}). Two runs "
               "into one root fly the same episodes twice; wait for it to end, or give this "
               "one its own --out-dir.")
+        return None
+    except OSError as exc:
+        lock.close()
+        print(f"refusing to fly: {out_dir} cannot be locked ({exc}); the run root needs flock: "
+              "local disk, NFS with locking, or Lustre mounted -o flock/localflock.")
         return None
     lock.seek(0)
     lock.truncate()

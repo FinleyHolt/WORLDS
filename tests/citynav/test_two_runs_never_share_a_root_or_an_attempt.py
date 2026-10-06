@@ -50,3 +50,18 @@ def test_a_second_run_into_a_held_root_is_refused(bench, capsys):  # noqa: F811
     # The run's lock lifted with it: the next resume takes it again.
     bench.flown.clear()
     assert bench.main() == 0 and bench.flown == []
+
+
+def test_a_root_on_a_filesystem_without_flock_is_refused_naming_what_it_needs(bench, monkeypatch, capsys):
+    """Lustre mounted ``noflock`` answers ``flock`` with ENOSYS."""
+    import errno
+
+    def no_flock(fd, op):
+        raise OSError(errno.ENOSYS, "Function not implemented")
+
+    monkeypatch.setattr(fcntl, "flock", no_flock)
+    assert bench.main() == 1
+    out = capsys.readouterr().out
+    assert ("the run root needs flock: local disk, NFS with locking, or Lustre mounted "
+            "-o flock/localflock") in out
+    assert bench.flown == []
