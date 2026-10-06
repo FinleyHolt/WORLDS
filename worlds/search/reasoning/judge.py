@@ -578,12 +578,15 @@ def run_judge(
     """One thinking-mode structured-output call.
 
     Returns a dict with a ``terminal`` key and the terminal-specific
-    payload, or ``None`` when the call gives no valid answer (it raised,
-    stayed unparseable through the repair turns, the serve refused the
-    request, or it named a terminal the schema did not offer); the
-    caller's fallback ladder answers then. A transport failure that
-    outlasts the client's retries raises: the serve is down, and the
-    episode is infrastructure's, not the method's.
+    payload, or ``None`` when the model gives no valid answer (it stayed
+    unparseable through the repair turns, the serve refused the request
+    with a 4xx, or it named a terminal the schema did not offer); the
+    caller's fallback ladder answers then. Everything else raises. A
+    transport failure that outlasts the client's retries is the
+    infrastructure's (the serve is down). A configuration or programming
+    error (no reasoning effort configured, no endpoint spec installed, a
+    bug) is the method's: the episode lands crashed rather than reading
+    as a Judge that merely had no answer.
 
     When ``forced_target_enum`` is set the call is a constrained
     forced commit: the schema locks ``terminal`` to
@@ -640,8 +643,8 @@ def run_judge(
             raise
         log.warning("judge request refused (%d); no answer", status)
         return None
-    except Exception as exc:  # no answer: the ladder below the Judge answers
-        log.exception("judge call raised: %s", exc)
+    except ValueError as exc:  # unparseable through the repair turns: the ladder answers
+        log.warning("judge answer unparseable after its repairs: %s", exc)
         return None
 
     terminal = str(parsed.get("terminal") or "").strip()

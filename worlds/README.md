@@ -259,9 +259,13 @@ runs the tiers below in order and stamps the one that answered on
 | Pre-flight binding | still nothing | the lowest-id Reasoner's first grounded binding candidate | `<reason>:preflight_binding` |
 | Pre-flight leaf | still nothing | the lowest-id Reasoner's first grounded question-tree leaf referent | `<reason>:preflight_leaf` |
 
-`<reason>` is `judge_unanswered` (the call raised, stayed unparseable, or
-named no terminal its schema offered), `judge_target_fid_ungroundable`, or
-`empty_target_fid`. A pass that has no runtime evidence at all (no Examiner
+`<reason>` is `judge_unanswered` (the answer stayed unparseable through its
+repair turns, the serve refused the request with a 4xx, or the answer named
+no terminal its schema offered), `judge_target_fid_ungroundable`, or
+`empty_target_fid`. Only the model's failures take the ladder: a
+configuration or programming error in the Judge's call (no reasoning effort
+configured, no endpoint spec installed) raises, and the episode lands
+`crashed`. A pass that has no runtime evidence at all (no Examiner
 verdict, sweep record, or ranked candidate) goes straight to the pre-flight
 tiers and reads `empty_archive_and_no_candidates:<tier>`. When nothing
 grounds, the episode records no commitment (`none`); an episode the method
