@@ -198,22 +198,30 @@ class Engine:
 def start_engine(
     *,
     cfg: RunConfig,
-    episode: CityNavEpisode,
+    start_xy: tuple[float, float],
     assets: BlockAssets,
     graph: ObjectGraph,
     compiler: WorldsCompiler | None,
     start_alt_m: float,
     ground_z_m: float,
+    grow_concepts: bool = False,
 ) -> Engine:
-    """The engine at the episode's start pose, its search loop started on G.
+    """The engine at the start pose, its search loop started on G.
 
     Runtime observations accumulate in the SAME graph as the prior's nodes;
     ``provenance`` is the only tag separating them. The search loop mutates
     ``graph`` in place through ``worlds.sws.graph.upsert_*``, and a consumer
     that filters by provenance gets the detected subset.
+
+    Each compile pushes its concept union into the segmenter's concept
+    provider. A bench episode's pre-flight then freezes it, so the
+    catalogue cannot drift on a later compile turn (the freeze rationale is
+    on ``ReasonerUnionConceptProvider``); a flight's union grows with each
+    compile instead (``grow_concepts``), since a revised instruction can
+    name an object the first did not.
     """
     state = EpisodeState(
-        pose_xy=episode.start_xy,
+        pose_xy=(float(start_xy[0]), float(start_xy[1])),
         altitude_m=start_alt_m,
         graph=graph,
     )
@@ -228,11 +236,11 @@ def start_engine(
     )
 
     perception = make_perception(cfg)
+    concepts = perception.concept_provider
 
-    # The SAM concept setter pushes the post-compile concept union into the
-    # segmenter's concept provider; the pre-flight freezes it once the
-    # compile finishes, so the catalogue cannot drift on a later in-flight
-    # compile turn (the freeze rationale is on ``ReasonerUnionConceptProvider``).
+    def grow(union: list[str]) -> None:
+        concepts.set_concepts([*concepts.concepts_for(), *union])
+
     search_loop = SearchLoop(
         SearchLoopConfig.from_env(),
         world_state,
@@ -240,7 +248,7 @@ def start_engine(
         tile_name=f"citynav::{assets.map_name}",
         base_features=assets.base_features,
         compiler=compiler,
-        sam_concept_setter=perception.concept_provider.set_concepts,
+        sam_concept_setter=grow if grow_concepts else concepts.set_concepts,
         ortho_ground_z_m=ground_z_m,
     )
     search_loop.start(graph=graph)

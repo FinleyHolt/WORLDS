@@ -40,23 +40,20 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import load_split, parse_episode
-from benchmarks.citynav.paths import followups_path, rgbd_dir, split_path, tile_stem
+from benchmarks.citynav.paths import followups_path, rgbd_dir, split_path
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import load_config
-from benchmarks.citynav.run.episode import (
-    EpisodeState,
-    build_compiler,
-    load_block_assets,
-    make_perception,
-)
+from benchmarks.citynav.run.episode import EpisodeState, build_compiler
+from benchmarks.citynav.run.episode_setup import load_block_graph, start_engine
+from benchmarks.citynav.run.finish import score_row
 from benchmarks.citynav.run_manifest import build_manifest
-from benchmarks.citynav.scoring import score_goal_prediction_citynav_native
 from worlds.llm.endpoint_spec import discover_and_install
 from worlds.llm.http import episode_usage
 from worlds.perception.frame_observation import live_observation
@@ -66,13 +63,10 @@ from worlds.perception.ortho.detection_stamping import project_and_stamp_ortho_d
 from worlds.perception.ortho.ground_level import GROUND_LEVEL
 from worlds.perception.sam.detect_client import SamServerOutage
 from worlds.perception.sensor_spec import resolve_sensor
-from worlds.search import SearchLoop, SearchLoopConfig
+from worlds.search import SearchLoop
 from worlds.search.commit_decision import commit_decision_path, write_commit_decision
 from worlds.search.feature_tour import FeatureTour, apply_judge_extension
 from worlds.search.reasoning.errors import CompileInfraError
-from worlds.sws import GridDomain, WorldState
-from worlds.sws.graph import attach_mask_cache, load_graph
-from worlds.sws.graph.mask_cache import load_mask_cache
 
 log = logging.getLogger(__name__)
 
@@ -232,56 +226,25 @@ class FlightHarness:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-5s %(name)s: %(message)s"))
         logging.getLogger().addHandler(handler)
 
-        assets = load_block_assets(map_name)
-        graph = load_graph(tile_stem(map_name))
-        loaded = load_mask_cache(tile_stem(map_name), graph, expected_grid_shape=tuple(assets.grid_shape))
-        if loaded is None:
-            attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
-
-        ground = float(GROUND_LEVEL[map_name])
+        assets, graph = load_block_graph(map_name)
+        ground = float(GROUND_LEVEL.get(map_name, 0.0))
         # The tour is compiled and flown at the config's cruise; the vehicle's
         # own height at start only says where it is now.
         cruise_z = min(max(float(cfg.altitude_m), ground + 1.0), float(cfg.altitude_cap_m))
         alt = cruise_z if altitude_m is None else min(max(float(altitude_m), ground + 1.0), float(cfg.altitude_cap_m))
-        state = EpisodeState(pose_xy=(float(start_xy[0]), float(start_xy[1])), altitude_m=cruise_z, graph=graph)
+        engine = start_engine(
+            cfg=cfg, start_xy=start_xy, assets=assets, graph=graph, compiler=self.compiler,
+            start_alt_m=cruise_z, ground_z_m=ground, grow_concepts=True,
+        )
+        state = engine.state
         state.heading_deg = float(heading_deg)
-        state.record_visit()
-
-        grid_h, grid_w = assets.grid_shape
-        world_state = WorldState(
-            grid_domain=GridDomain(height=grid_h, width=grid_w, cell_size_m=float(assets.cell_size_m)),
-            object_graph=graph,
-        )
-        perception = make_perception(cfg)
-        cp = perception.concept_provider
-
-        # The union GROWS across compiles: a revision that names a new
-        # object, or a find-my-car that needs "car", widens what the
-        # segmenter looks for. The bench freezes after turn 0 instead.
-        def setter(concepts):
-            cp.set_concepts([*cp.concepts_for(), *concepts])
-
-        search_loop = SearchLoop(
-            SearchLoopConfig.from_env(), world_state,
-            tile_origin_xy=(assets.bounds.x_min, assets.bounds.y_min),
-            tile_name=f"citynav::{assets.map_name}",
-            base_features=assets.base_features,
-            compiler=self.compiler,
-            sam_concept_setter=setter,
-            ortho_ground_z_m=ground,
-        )
-        search_loop.start(graph=graph)
-        tile_frame = TileFrame(
-            x_min=float(assets.bounds.x_min), y_min=float(assets.bounds.y_min),
-            cell_size_m=float(assets.cell_size_m), grid_shape=tuple(assets.grid_shape),
-        )
-        sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
 
         self.mission = _Mission(
             mission_id=mission_id, map_name=map_name, instruction=instruction, workdir=workdir,
             target_xy=(float(target_xy[0]), float(target_xy[1])) if target_xy else None,
-            assets=assets, graph=graph, state=state, perception=perception,
-            search_loop=search_loop, tile_frame=tile_frame, sensor=sensor, ground_z=ground,
+            assets=assets, graph=graph, state=state, perception=engine.perception,
+            search_loop=engine.search_loop, tile_frame=engine.tile_frame,
+            sensor=resolve_sensor(cfg.sensor) if cfg.sensor else None, ground_z=ground,
             cruise_z=cruise_z, log_handler=handler,
         )
         log.info("mission %s: %r from %s (vehicle z=%.1f, cruise z=%.1f)", mission_id, instruction,
@@ -601,44 +564,32 @@ class FlightHarness:
         write_commit_decision(path, payload)
 
     def _row(self, snap, reason: str) -> dict:
+        """The mission's row: scored like a bench episode's
+        (``finish.score_row``) when the mission names a target, on the pose
+        the vehicle ended at; the stops it observed, how often the
+        instruction compiled, and how the mission ended beside it."""
         m = self._open()
-        cfg = self.cfg
-        final_pos_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))
-        pred_xy = (
-            (float(snap.confirmed_target_xy[0]), float(snap.confirmed_target_xy[1]))
-            if snap.confirmed_target_xy is not None else final_pos_xy
-        )
-        visited = [(float(p[0]), float(p[1])) for p in m.state.visited_xy]
-        scores: dict[str, Any] = {}
+        final_xy = (float(m.state.pose_xy[0]), float(m.state.pose_xy[1]))
+        track = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
+        committed = snap.confirmed_target_xy
+        pred_xy = (float(committed[0]), float(committed[1])) if committed is not None else final_xy
+        compile_s = time.monotonic() - m.t_start
         if m.target_xy is not None:
-            scores = score_goal_prediction_citynav_native(
-                final_pos_xy=final_pos_xy, pred_xy=pred_xy, target_xy=m.target_xy,
-                pos_trajectory=visited,
-                success_dist_m=cfg.success_radius_m,
+            rec = score_row(
+                cfg=self.cfg,
+                episode=SimpleNamespace(episode_id=m.mission_id, map_name=m.map_name, target_xy=m.target_xy),
+                track=track, pred_xy=pred_xy, steps_taken=len(track), compile_s=compile_s,
+                detected_nodes=sum(1 for n in m.graph.nodes.values() if n.provenance == "detected"),
+                final_xy=final_xy,
             )
-        scores["steps_taken"] = len(visited)
-        scores["compile_s"] = round(time.monotonic() - m.t_start, 2)
-        scores["phase_s"] = {k: round(v, 3) for k, v in m.phase_s.items()}
-        scores["detected_nodes"] = sum(1 for n in m.graph.nodes.values() if n.provenance == "detected")
-        scores["commit_step"] = snap.lock_step
-        scores["commit_fired"] = bool(snap.lock_step is not None)
-        scores["terminate_step"] = snap.terminate_step
-        scores["turns"] = m.turns
-        scores["ended_by"] = reason
-        rec: dict[str, Any] = {
-            "episode_id": m.mission_id,
-            "map_name": m.map_name,
-            "description": m.instruction,
-            "start_xy": list(visited[0]) if visited else list(final_pos_xy),
-            "pred_xy": list(pred_xy),
-            "final_pos_xy": list(final_pos_xy),
-            "visited_xy": [list(p) for p in visited],
-            "flight": True,
-            "metrics": scores,
-            "llm_usage": episode_usage(clear=True),
-        }
-        if m.target_xy is not None:
-            rec["target_xy"] = list(m.target_xy)
+        else:
+            rec = {
+                "episode_id": m.mission_id, "map_name": m.map_name, "final_pos_xy": list(final_xy),
+                "visited_xy": [list(p) for p in track],
+                "metrics": {"steps_taken": len(track), "compile_s": round(compile_s, 2)},
+                "llm_usage": episode_usage(clear=True),
+            }
+        rec["metrics"].update(turns=m.turns, ended_by=reason)
         return rec
 
     def _spend(self, phase: str, t0: float) -> float:

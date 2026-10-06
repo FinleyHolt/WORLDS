@@ -7,7 +7,7 @@ budget expires during sensing or final navigation, the pose actually reached
 is scored. Success is the 20 m ring on that pose, as upstream
 ``gsamllavanav/evaluate.py`` scores it (:mod:`benchmarks.citynav.scoring`).
 
-Every row an episode lands is built by :func:`_row`, so every method the seam
+Every row an episode lands is built by :func:`score_row`, so every method the seam
 runs lands the same keys:
 
 - :func:`finish_episode`: a flown episode, scored on the replay's final pose
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 _SUCCESS_KEYS = ("SR", "sr_pred")
 
 
-def _row(
+def score_row(
     *,
     cfg: RunConfig,
     episode: CityNavEpisode,
@@ -48,11 +48,12 @@ def _row(
     steps_taken: int,
     compile_s: float,
     detected_nodes: int = 0,
+    final_xy: tuple[float, float] | None = None,
 ) -> dict:
-    """The row: the scores of the track's last pose (the reached pose) and
-    of ``pred_xy`` (the committed target), the track itself, and what the
-    episode's calls spent."""
-    final = track[-1]
+    """The row: the scores of the reached pose (the track's last, unless a
+    vehicle names ``final_xy``) and of ``pred_xy`` (the committed target),
+    the track itself, and what the episode's calls spent."""
+    final = final_xy if final_xy is not None else track[-1]
     metrics = score_goal_prediction_citynav_native(
         final_pos_xy=final,
         pred_xy=pred_xy,
@@ -95,7 +96,7 @@ def finish_episode(
     track = [(float(p[0]), float(p[1])) for p in state.visited_xy]
     committed = snap.confirmed_target_xy if snap is not None else None
     pred_xy = (float(committed[0]), float(committed[1])) if committed is not None else track[-1]
-    return _row(
+    return score_row(
         cfg=cfg, episode=episode, track=track, pred_xy=pred_xy, steps_taken=steps_taken,
         compile_s=compile_s,
         detected_nodes=sum(1 for n in state.graph.nodes.values() if n.provenance == "detected"),
@@ -115,7 +116,7 @@ def preflight_abort_rec(
     spent is on the row like any other's: its wall (``compile_s``), its
     tokens, and the Reasoners the transport lost in it."""
     start = (float(episode.start_xy[0]), float(episode.start_xy[1]))
-    rec = _row(cfg=cfg, episode=episode, track=[start], pred_xy=start, steps_taken=0,
+    rec = score_row(cfg=cfg, episode=episode, track=[start], pred_xy=start, steps_taken=0,
                compile_s=compile_s)
     rec["metrics"].update(dict.fromkeys((*_SUCCESS_KEYS, "OSR"), 0), spl_pos=0.0,
                           reasoners_lost_to_transport=int(reasoners_lost_to_transport))
@@ -140,7 +141,7 @@ def crashed_rec(
     """
     start = (float(episode.start_xy[0]), float(episode.start_xy[1]))
     track = [(float(p[0]), float(p[1])) for p in flown] or [start]
-    rec = _row(cfg=cfg, episode=episode, track=track, pred_xy=track[-1],
+    rec = score_row(cfg=cfg, episode=episode, track=track, pred_xy=track[-1],
                steps_taken=max(0, len(flown) - 1), compile_s=wall_s)
     zeroed = (*_SUCCESS_KEYS, "OSR") if not flown else _SUCCESS_KEYS
     rec["metrics"].update(dict.fromkeys(zeroed, 0), spl_pos=0.0)

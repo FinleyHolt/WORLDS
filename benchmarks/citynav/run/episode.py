@@ -223,7 +223,7 @@ def _fly_episode(
         )
     engine = start_engine(
         cfg=cfg,
-        episode=episode,
+        start_xy=episode.start_xy,
         assets=assets,
         graph=graph,
         compiler=compiler,
