@@ -56,7 +56,6 @@ from worlds.llm.http import (
 )
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.structured_json import parse_structured_json
-from worlds.search._stage import stage as net_meter_stage
 from worlds.search.llm.compactor import budget_for, compact_transcript
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.reasoner_agent import _recover_tool_calls_from_text
@@ -883,8 +882,7 @@ def score_one_candidate(
                 )
                 break
             try:
-                with net_meter_stage("examiner_tools"):
-                    result = agent.step_tools(examiner_tools, tool_choice="auto")
+                result = agent.step_tools(examiner_tools, tool_choice="auto")
             except httpx.HTTPStatusError as exc:
                 if not _refused(exc):
                     raise
@@ -964,11 +962,10 @@ def score_one_candidate(
                     required_predicates=list(bundle.required_predicates),
                 )
             )
-            with net_meter_stage("examiner_verdict"):
-                parsed = agent.step_structured(
-                    _EXAMINER_VERDICT_SCHEMA,
-                    schema_name="examiner_verdict",
-                )
+            parsed = agent.step_structured(
+                _EXAMINER_VERDICT_SCHEMA,
+                schema_name="examiner_verdict",
+            )
         except ValueError as exc:
             log.warning("%s verdict unparseable (%s); emitting fallback verdict", tag, exc)
         except httpx.HTTPStatusError as exc:
@@ -1128,8 +1125,7 @@ def score_one_candidate_vlm(
                 )
                 break
             try:
-                with net_meter_stage("examiner_vl_tools"):
-                    result = agent.step_tools(examiner_tools, tool_choice="auto")
+                result = agent.step_tools(examiner_tools, tool_choice="auto")
             except httpx.HTTPStatusError as exc:
                 if not _refused(exc):
                     raise
@@ -1206,11 +1202,10 @@ def score_one_candidate_vlm(
                     required_predicates=list(bundle.required_predicates),
                 )
             )
-            with net_meter_stage("examiner_vl_verdict"):
-                parsed = agent.step_structured(
-                    _EXAMINER_VERDICT_SCHEMA,
-                    schema_name="examiner_verdict",
-                )
+            parsed = agent.step_structured(
+                _EXAMINER_VERDICT_SCHEMA,
+                schema_name="examiner_verdict",
+            )
         except ValueError as exc:
             log.warning("%s verdict unparseable (%s); emitting fallback verdict", tag, exc)
         except httpx.HTTPStatusError as exc:
