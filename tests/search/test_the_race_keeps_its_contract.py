@@ -200,3 +200,35 @@ def test_a_valid_duration_is_milliseconds_from_the_start_to_one_decimal(monkeypa
     else:
         _, summary = race.wait_first_m_under_deadline(**kw, keep_m=1)
     assert summary["valid_durations_ms"] == [12.3]
+
+
+@pytest.mark.parametrize("wait", ["all", "first_m"])
+def test_an_error_the_caller_raises_cancels_every_slot_first(wait):
+    """A worker's failure the caller does not absorb (a defect, not a
+    Reasoner's own) leaves the race at once, and every slot still running
+    has its cancel event set first: no straggler keeps calling the serve for
+    an episode that has already ended."""
+    events: dict = {}
+    started = threading.Barrier(3, timeout=BLOCK_S)
+
+    def run_one(i, cancel_event):
+        events[i] = cancel_event
+        started.wait()
+        if i == 0:
+            raise KeyError("buildings_9")
+        cancel_event.wait(BLOCK_S)
+        return {"idx": i, "valid": True}
+
+    def reraise(_i, exc):
+        raise exc
+
+    kw = dict(label="t", items=[0, 1, 2], run_one=run_one, on_cancel=lambda i, r: None,
+              on_worker_error=reraise, is_valid=lambda r: True, deadline_s=30.0)
+    t0 = time.monotonic()
+    with pytest.raises(KeyError):
+        if wait == "all":
+            race.wait_all_under_deadline(**kw)
+        else:
+            race.wait_first_m_under_deadline(**kw, keep_m=2)
+    assert time.monotonic() - t0 < BLOCK_S
+    assert events[1].is_set() and events[2].is_set()

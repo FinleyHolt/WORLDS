@@ -4,19 +4,29 @@ The compile, the per-stop prep, the Reasoner rounds, the finalize and the
 Judge each raise their defects out of the episode, so the row is a scored
 zero under ``status: crashed`` with its traceback, never an ``ok`` row with
 no commit (or a ``no_plans`` abort) that reads as the method's honest
-answer. Vacuity floor: each injected defect is the one the traceback names.
+answer. Inside the compile that holds where a failure is caught per
+Reasoner (Interpret, Ground and Ask, the keep-first-M test) and around tour
+synthesis: only a Reasoner's own model output or the transport drops one
+Reasoner, and a host fault there (a full or stale disk) re-queues the
+episode as infra. Vacuity floor: each injected defect is the one the
+traceback names.
 """
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
 
+import worlds.search.reasoning.compiler as compiler_mod
 from benchmarks.citynav import episodes as _episodes
-from benchmarks.citynav.run import episode_runner
+from benchmarks.citynav.analysis import rows as _rows
+from benchmarks.citynav.run import cli, episode_runner
 from worlds.search import SearchLoop
+from worlds.search.reasoning.workdir import CompileWorkdir
 
 def _defect(*_a, **_k):
     raise KeyError("injected_defect")
@@ -65,3 +75,52 @@ def test_an_injected_defect_lands_crashed(tmp_path, fly, injected):
     assert landed["status"] == "crashed" and landed["commit_path"] == "crash"
     assert landed["error"] == "KeyError: 'injected_defect'"
     assert "_defect" in landed["traceback"]
+
+
+def _compile_bug(*_a, **_k):
+    raise TypeError("unsupported operand type(s) for +: 'NoneType' and 'str'")
+
+
+def _landed(wire) -> dict:
+    rows, undecodable = _rows.read_ledger(wire.out / _episodes.EPISODES_JSONL)
+    assert undecodable == 0
+    (row,) = rows
+    return row
+
+
+@pytest.mark.parametrize("site", ["run_interpret", "run_ground_and_ask", "synthesize_tour"])
+def test_a_defect_inside_the_compile_lands_crashed(wire, monkeypatch, site):
+    """Every Reasoner's Interpret (or Ground and Ask) raising the same bug, or
+    the synthesizer raising one, once landed ``ok`` as a scored pre-flight
+    abort with no traceback, done and never flown again."""
+    monkeypatch.setattr(compiler_mod, site, _compile_bug)
+    wire.run()
+    row = _landed(wire)
+    assert row["status"] == "crashed" and row["commit_path"] == "crash"
+    assert row["error"].startswith("TypeError: unsupported operand")
+    assert "_compile_bug" in row["traceback"]
+    assert "no_tour_reason" not in row["metrics"]
+
+
+@pytest.mark.parametrize("method, code", [
+    ("write_tour", errno.ENOSPC),
+    ("write_one_finalized", errno.ESTALE),
+], ids=["tour_disk_full", "finalized_stale_handle"])
+def test_a_host_fault_inside_the_compile_is_infra(wire, monkeypatch, method, code):
+    def _fault(self, *_a, **_k):
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(CompileWorkdir, method, _fault)
+    wire.run()
+    row = _landed(wire)
+    assert row["status"] == "infra" and row["error"] == "OSError"
+    assert cli._done_ids(wire.out) == set()
+
+
+def test_the_keep_first_m_test_raises_a_defect(monkeypatch):
+    """The race's validity test reads each record's tour plan; a defect in
+    that read raises rather than reading as a plan that is not alive."""
+    monkeypatch.setattr(compiler_mod, "plans_from_tour_plans", _compile_bug)
+    with pytest.raises(TypeError):
+        compiler_mod._is_alive_finalized({"reasoner_id": 0, "tour_plan_observations": []})
+    assert compiler_mod._is_alive_finalized({"reasoner_id": 0, "error": "ask: bad json"}) is False

@@ -59,7 +59,7 @@ def _compile_inputs(monkeypatch, compiler: WorldsCompiler, pose_xy) -> list[dict
             "inspect": json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_0"})),
             "find": json.loads(dispatch_tool(ctx, "search_features", {"category": "buildings"})),
         })
-        raise RuntimeError("stub reasoner ends here")
+        raise ValueError("stub reasoner ends here on its own output")
 
     monkeypatch.setattr(compiler_mod, "run_interpret", interpret)
     monkeypatch.setattr(compiler_mod, "run_ground_and_ask", ground_and_ask)

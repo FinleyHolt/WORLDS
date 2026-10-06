@@ -18,7 +18,9 @@ and are recorded via the caller's ``on_cancel`` callback.
 
 Each worker runs on its own daemon thread (``_start_on_daemon_thread``),
 so a cancelled straggler never keeps the orchestrator alive past its main
-flow and the interpreter's exit join never waits on one.
+flow and the interpreter's exit join never waits on one. A race that leaves
+on an exception (a caller's ``on_worker_error`` re-raising a worker's
+defect) sets every slot's cancel event first.
 """
 
 from __future__ import annotations
@@ -70,6 +72,13 @@ def _launch(
         fut = _start_on_daemon_thread(f"{label}_{idx}", run, idx, item, cancel_events[idx])
         fut_to_idx[fut] = idx
     return fut_to_idx, cancel_events
+
+
+def _abandon(cancel_events: dict[int, threading.Event]) -> None:
+    """Set every slot's cancel event (a finished slot's is harmless): the
+    race is leaving on an exception."""
+    for event in cancel_events.values():
+        event.set()
 
 
 def _cancel_pending(
@@ -137,7 +146,8 @@ def wait_all_under_deadline(
     request server-side and freeing the KV slot)
     and then records the slot via ``on_cancel(item, "deadline_reached")``.
     Worker exceptions go through ``on_worker_error(item, exc)`` and do
-    not stop the orchestrator.
+    not stop the orchestrator, unless it raises: the race then sets every
+    slot's cancel event and the exception leaves it.
 
     Returns ``(results_by_index, summary)`` where ``summary["reason"]``
     is in ``{"all_done", "deadline_reached"}``. Empty ``items`` returns
@@ -162,56 +172,62 @@ def wait_all_under_deadline(
     fut_to_idx, cancel_events = _launch(
         label, items, lambda _idx, item, cancel_event: run_one(item, cancel_event)
     )
-    while fut_to_idx:
-        timeout = max(0.0, hard_deadline_at - time.monotonic())
-        done, _pending = wait(
-            list(fut_to_idx.keys()),
-            timeout=timeout,
-            return_when=FIRST_COMPLETED,
-        )
-        if not done:
-            cutoff_reason = "deadline_reached"
-            log.info(
-                "%s wait_all deadline reached; harvested=%d, cancelling=%d",
-                label,
-                len(durations),
-                len(fut_to_idx),
+    try:
+        while fut_to_idx:
+            timeout = max(0.0, hard_deadline_at - time.monotonic())
+            done, _pending = wait(
+                list(fut_to_idx.keys()),
+                timeout=timeout,
+                return_when=FIRST_COMPLETED,
             )
-            break
-        for fut in done:
-            idx = fut_to_idx.pop(fut)
-            item = items[idx]
-            try:
-                result = fut.result()
-            except Exception as e:  # noqa: BLE001 - delegated to caller
-                result = on_worker_error(item, e)
-            results_by_idx[idx] = result
-            finisher_at = time.monotonic()
-            if is_valid(result):
-                durations.append(finisher_at - race_t0)
+            if not done:
+                cutoff_reason = "deadline_reached"
                 log.info(
-                    "%s wait_all took valid result idx=%d in %.0fms "
-                    "(%d valid so far)",
+                    "%s wait_all deadline reached; harvested=%d, cancelling=%d",
                     label,
-                    idx,
-                    (finisher_at - race_t0) * 1000.0,
                     len(durations),
+                    len(fut_to_idx),
                 )
-    cancelled_idx = _cancel_pending(
-        fut_to_idx, cancel_events, items, on_cancel,
-        cutoff_reason or "deadline_reached", results_by_idx,
-    )
-    if cancelled_idx:
-        log.info(
-            "%s wait_all cancelling %s; reason=%s",
-            label,
-            cancelled_idx,
-            cutoff_reason or "deadline_reached",
+                break
+            for fut in done:
+                idx = fut_to_idx.pop(fut)
+                item = items[idx]
+                try:
+                    result = fut.result()
+                except Exception as e:  # noqa: BLE001 - delegated to caller
+                    result = on_worker_error(item, e)
+                results_by_idx[idx] = result
+                finisher_at = time.monotonic()
+                if is_valid(result):
+                    durations.append(finisher_at - race_t0)
+                    log.info(
+                        "%s wait_all took valid result idx=%d in %.0fms "
+                        "(%d valid so far)",
+                        label,
+                        idx,
+                        (finisher_at - race_t0) * 1000.0,
+                        len(durations),
+                    )
+        cancelled_idx = _cancel_pending(
+            fut_to_idx, cancel_events, items, on_cancel,
+            cutoff_reason or "deadline_reached", results_by_idx,
         )
-    return results_by_idx, _summary(
-        label, n, deadline_s, durations=durations, cancelled_idx=cancelled_idx,
-        reason=cutoff_reason or "all_done",
-    )
+        if cancelled_idx:
+            log.info(
+                "%s wait_all cancelling %s; reason=%s",
+                label,
+                cancelled_idx,
+                cutoff_reason or "deadline_reached",
+            )
+        return results_by_idx, _summary(
+            label, n, deadline_s, durations=durations, cancelled_idx=cancelled_idx,
+            reason=cutoff_reason or "all_done",
+        )
+    except BaseException:
+        # Leaving on an exception: no straggler may keep calling the
+        # serve for an episode that has already ended.
+        _abandon(cancel_events)
+        raise
 
 
 def wait_first_m_under_deadline(
@@ -279,74 +295,80 @@ def wait_first_m_under_deadline(
         float(deadline_s),
     )
     fut_to_idx, cancel_events = _launch(label, items, _timed)
-    while fut_to_idx:
-        timeout = max(0.0, hard_deadline_at - time.monotonic())
-        done, _pending = wait(
-            list(fut_to_idx.keys()),
-            timeout=timeout,
-            return_when=FIRST_COMPLETED,
-        )
-        if not done:
-            cutoff_reason = "deadline_reached"
-            log.info(
-                "%s wait_first_m deadline reached; valid=%d/%d, cancelling=%d",
-                label,
-                len(durations),
-                keep_m_clamped,
-                len(fut_to_idx),
+    try:
+        while fut_to_idx:
+            timeout = max(0.0, hard_deadline_at - time.monotonic())
+            done, _pending = wait(
+                list(fut_to_idx.keys()),
+                timeout=timeout,
+                return_when=FIRST_COMPLETED,
             )
-            break
-        batch = sorted(
-            (fut_to_idx.pop(fut), fut) for fut in done
-        )
-        batch.sort(key=lambda pair: finished_at[pair[0]])
-        for idx, fut in batch:
-            item = items[idx]
-            try:
-                result = fut.result()
-            except Exception as e:  # noqa: BLE001 - delegated to caller
-                result = on_worker_error(item, e)
-            if not is_valid(result):
+            if not done:
+                cutoff_reason = "deadline_reached"
+                log.info(
+                    "%s wait_first_m deadline reached; valid=%d/%d, cancelling=%d",
+                    label,
+                    len(durations),
+                    keep_m_clamped,
+                    len(fut_to_idx),
+                )
+                break
+            batch = sorted(
+                (fut_to_idx.pop(fut), fut) for fut in done
+            )
+            batch.sort(key=lambda pair: finished_at[pair[0]])
+            for idx, fut in batch:
+                item = items[idx]
+                try:
+                    result = fut.result()
+                except Exception as e:  # noqa: BLE001 - delegated to caller
+                    result = on_worker_error(item, e)
+                if not is_valid(result):
+                    results_by_idx[idx] = result
+                    continue
+                if len(durations) >= keep_m_clamped:
+                    cancelled_idx.append(idx)
+                    results_by_idx[idx] = on_cancel(item, "first_m")
+                    continue
                 results_by_idx[idx] = result
-                continue
-            if len(durations) >= keep_m_clamped:
-                cancelled_idx.append(idx)
-                results_by_idx[idx] = on_cancel(item, "first_m")
-                continue
-            results_by_idx[idx] = result
-            finisher_at = finished_at[idx]
-            durations.append(finisher_at - race_t0)
-            log.info(
-                "%s wait_first_m took valid result idx=%d in %.0fms "
-                "(%d/%d valid so far)",
-                label,
-                idx,
-                (finisher_at - race_t0) * 1000.0,
-                len(durations),
-                keep_m_clamped,
-            )
-        if cutoff_reason is None and len(durations) >= keep_m_clamped:
-            cutoff_reason = "first_m"
-            log.info(
-                "%s wait_first_m quorum reached (%d valid >= keep_m=%d); "
-                "cancelling %d pending",
-                label,
-                len(durations),
-                keep_m_clamped,
-                len(fut_to_idx),
-            )
-            break
-    cancelled_idx += _cancel_pending(
-        fut_to_idx, cancel_events, items, on_cancel, cutoff_reason or "first_m", results_by_idx
-    )
-    if cancelled_idx:
-        log.info(
-            "%s wait_first_m cancelling %s; reason=%s",
-            label,
-            cancelled_idx,
-            cutoff_reason or "first_m",
+                finisher_at = finished_at[idx]
+                durations.append(finisher_at - race_t0)
+                log.info(
+                    "%s wait_first_m took valid result idx=%d in %.0fms "
+                    "(%d/%d valid so far)",
+                    label,
+                    idx,
+                    (finisher_at - race_t0) * 1000.0,
+                    len(durations),
+                    keep_m_clamped,
+                )
+            if cutoff_reason is None and len(durations) >= keep_m_clamped:
+                cutoff_reason = "first_m"
+                log.info(
+                    "%s wait_first_m quorum reached (%d valid >= keep_m=%d); "
+                    "cancelling %d pending",
+                    label,
+                    len(durations),
+                    keep_m_clamped,
+                    len(fut_to_idx),
+                )
+                break
+        cancelled_idx += _cancel_pending(
+            fut_to_idx, cancel_events, items, on_cancel, cutoff_reason or "first_m", results_by_idx
         )
-    return results_by_idx, _summary(
-        label, n, deadline_s, durations=durations, cancelled_idx=cancelled_idx,
-        reason=cutoff_reason or "all_done", keep_m=keep_m_clamped,
-    )
+        if cancelled_idx:
+            log.info(
+                "%s wait_first_m cancelling %s; reason=%s",
+                label,
+                cancelled_idx,
+                cutoff_reason or "first_m",
+            )
+        return results_by_idx, _summary(
+            label, n, deadline_s, durations=durations, cancelled_idx=cancelled_idx,
+            reason=cutoff_reason or "all_done", keep_m=keep_m_clamped,
+        )
+    except BaseException:
+        # Leaving on an exception: no straggler may keep calling the
+        # serve for an episode that has already ended.
+        _abandon(cancel_events)
+        raise

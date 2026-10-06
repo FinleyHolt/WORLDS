@@ -22,7 +22,9 @@ the episode's: a Reasoner stage retries the LLM errors in
 :data:`RETRIABLE_LLM_ERRORS` (:func:`back_off_or_drop`) and gives up on the
 Reasoner with :class:`ReasonerDropped`, raised from the last transport error
 when the transport is why, so the compiler can tell an outage from a
-Reasoner that failed on its own output.
+Reasoner that failed on its own output. Only those two failures drop one
+Reasoner (:func:`drops_a_reasoner`); a programming error or a host fault
+inside a Reasoner's stage is the episode's, and raises out of the compile.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ from collections.abc import Iterator
 
 import httpx
 
-from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
+from worlds.llm.http import TRANSIENT_CLIENT_STATUSES, CallCancelled
 
 log = logging.getLogger(__name__)
 
@@ -230,6 +232,29 @@ class ReasonerDropped(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+def drops_a_reasoner(exc: BaseException) -> bool:
+    """True when ``exc``, raised out of one Reasoner's Interpret or Ground and
+    Ask, is that Reasoner's failure and not the episode's.
+
+    A Reasoner is dropped for its model output (``ValueError``: a reply that
+    is empty, not JSON, or off its schema after the repair turns;
+    :class:`ReasonerDropped`: a stage gave up on it; ``CompactionInfeasible``:
+    its conversation outgrew the window), for the transport (an
+    ``httpx.HTTPError`` that outlasted the client's retries, or a request the
+    serve refused), and for the race's own cancel (``CallCancelled``).
+    Anything else is a programming error or a host fault, raised out of the
+    compile so the runner lands it ``crashed`` or ``infra``: caught per
+    Reasoner it read as an empty tour and a scored pre-flight abort.
+    """
+    from worlds.search.llm.compactor import CompactionInfeasible
+
+    if is_host_fault(exc) or is_cuda_oom(exc):
+        return False
+    return isinstance(
+        exc, (ValueError, ReasonerDropped, CompactionInfeasible, httpx.HTTPError, CallCancelled)
+    )
 
 
 def back_off_or_drop(

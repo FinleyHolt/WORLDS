@@ -54,8 +54,10 @@ from worlds.search.reasoning.concept_union import (
 )
 from worlds.search.reasoning.errors import (
     CompileInfraError,
+    drops_a_reasoner,
     is_cuda_oom,
     is_transient_infra,
+    summarise_exc,
 )
 from worlds.search.reasoning.interpret import build_tile_summary, render_evidence_brief
 from worlds.search.reasoning.race import wait_all_under_deadline, wait_first_m_under_deadline
@@ -259,16 +261,12 @@ def _finalized_from_ground_and_ask(
 def _persist(workdir: CompileWorkdir | None, finalized: dict) -> None:
     """Write a Reasoner's finalized record as soon as its worker finishes,
     so the tour build can pick up its observations before the broken
-    filter runs. A failed write is logged, not raised."""
+    filter runs. A failed write raises: a full or stale disk is the host's
+    (``errors.is_host_fault``, the episode re-queued) and anything else a
+    defect, never a record silently missing from the attempt."""
     if workdir is None or not workdir.is_active:
         return
-    try:
-        workdir.write_one_finalized(finalized)
-    except Exception:
-        log.exception(
-            "greedy checkpoint write failed for reasoner %d",
-            int(finalized.get("reasoner_id", -1)),
-        )
+    workdir.write_one_finalized(finalized)
 
 
 def _is_alive_finalized(result: dict) -> bool:
@@ -277,10 +275,9 @@ def _is_alive_finalized(result: dict) -> bool:
     are M usable plans, not just M structurally valid records."""
     if not result or result.get("dropped") or result.get("error"):
         return False
-    try:
-        plans = plans_from_tour_plans(finalized=[result])
-    except Exception:  # never block the race on a malformed plan
-        return False
+    # A record that reached here passed Ask's validators; a raise reading its
+    # plan is a defect, and it leaves the race (``race._abandon``).
+    plans = plans_from_tour_plans(finalized=[result])
     if not plans:
         return False
     return not is_reasoner_plan_broken(plans[0])
@@ -963,7 +960,11 @@ class WorldsCompiler:
                     cancel_event=cancel_event,
                 )
             except Exception as e:
-                log.warning("reasoner %d Interpret failed: %s", i, e)
+                if not drops_a_reasoner(e):
+                    raise  # a defect or a host fault: the episode's, not this Reasoner's
+                log.warning(
+                    "reasoner %d Interpret failed: %s", i, summarise_exc(e), exc_info=True
+                )
                 if is_transient_infra(e):
                     infra_faults[i] = e
                 parse_ms = round((time.monotonic() - t0) * 1000, 1)
@@ -988,10 +989,9 @@ class WorldsCompiler:
             return idx, None, _interpret_row(idx, _seed(idx), None, error=reason, parse_ms=0.0)
 
         def _on_worker_error(idx: int, exc: BaseException) -> tuple[int, None, dict]:
-            log.exception("reasoner %d Interpret worker raised", idx)
-            return idx, None, _interpret_row(
-                idx, _seed(idx), None, error=f"interpret_worker: {exc}", parse_ms=0.0
-            )
+            # ``_run_one`` keeps every failure that is one Reasoner's; what
+            # reaches here is the episode's, and it leaves the compile.
+            raise exc
 
         race_results, race_summary = wait_all_under_deadline(
             label="interpret",
@@ -1218,11 +1218,14 @@ class WorldsCompiler:
                     cull_reason="ground_and_ask_cancelled",
                 )
             except Exception as e:
+                if not drops_a_reasoner(e):
+                    raise  # a defect or a host fault: the episode's, not this Reasoner's
                 ms = (time.monotonic() - t0) * 1000.0
-                log.exception(
-                    "reasoner %d Ground and Ask raised %s; marking unresolved",
+                log.warning(
+                    "reasoner %d Ground and Ask failed: %s; marking unresolved",
                     rid,
-                    type(e).__name__,
+                    summarise_exc(e),
+                    exc_info=True,
                 )
                 if is_transient_infra(e):
                     infra_faults[rid] = e
@@ -1281,11 +1284,9 @@ class WorldsCompiler:
             return []
 
         def _on_worker_error(h: dict, exc: BaseException) -> dict:
-            rid = int(h["reasoner_id"])
-            log.exception("reasoner %d Ground-and-Ask worker raised", rid)
-            return _unfinished_record(
-                h, rid=rid, summary="", error=f"ground_and_ask_worker: {exc}", ms=0.0
-            )
+            # The worker keeps every failure that is one Reasoner's; what
+            # reaches here is the episode's, and it leaves the compile.
+            raise exc
 
         def _is_valid(result: dict) -> bool:
             # A result is structurally valid for the race-harvest path iff
@@ -1404,9 +1405,11 @@ class WorldsCompiler:
         ``plans_from_tour_plans`` adapts each alive reasoner's
         ``submit_tour_plan`` output into a ``ReasonerPlan``; the synthesizer
         covers their observations with the fewest views and orders the
-        stops by a shortest open path. A failure here is logged and the
-        compile stands, except a CUDA out-of-memory, which is the
-        infrastructure's (``CompileInfraError``).
+        stops by a shortest open path. A failure here raises: a CUDA
+        out-of-memory as the infrastructure's (``CompileInfraError``), a host
+        fault (a full disk under ``tour.json``) as it is, which the runner
+        re-queues, and any other exception as the method's defect. Caught
+        here, each read as an empty tour and a scored pre-flight abort.
         """
         try:
             tile_bounds = _tile_bounds(turn)
@@ -1499,7 +1502,7 @@ class WorldsCompiler:
                     f"pose-resolution CUDA fault: {exc}",
                     cause_tag="pose_resolution_oom",
                 ) from exc
-            log.exception("tour artefact emission failed; non-fatal")
+            raise
 
 
 def _mark_no_resolvable_observation(result: dict, plans: list, *, n_finalized: int) -> None:
