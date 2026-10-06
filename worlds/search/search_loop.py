@@ -19,9 +19,7 @@ compiler (``WorldsCompiler``):
 
 from __future__ import annotations
 
-import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable
@@ -36,6 +34,7 @@ from worlds.search import (
     examination,
     examiner_marks,
     perception_fold,
+    resume,
     stop_round,
 )
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
@@ -380,7 +379,8 @@ class SearchLoop:
         turn: int | None = None,
     ) -> dict:
         """Rebuild engine state from a prior run's compile, so a flight can
-        resume without paying for the compile again.
+        resume without paying for the compile again
+        (:func:`resume.restore_from_workdir`).
 
         The compile is the expensive half of a mission and it is already on
         disk: every turn writes ``compile/turn_<NNNN>/finalized/r*.json``
@@ -402,182 +402,15 @@ class SearchLoop:
         """
         if self._state is None:
             raise RuntimeError("SearchLoop.start must be called before restore.")
-        src = Path(src_workdir).resolve()
-        if not src.is_dir():
-            raise FileNotFoundError(f"resume workdir not found: {src}")
-        compile_root = src / "compile"
-
-        def _concepts(rec: dict) -> list:
-            """The role-tagged SAM concepts a finalized record carries."""
-            if not isinstance(rec, dict):
-                return []
-            tree = rec.get("parse_tree")
-            raw = (tree or {}).get("sam_concepts") if isinstance(tree, dict) else None
-            out = []
-            for c in raw or []:
-                if isinstance(c, dict) and str(c.get("class") or "").strip():
-                    out.append((str(c["class"]).strip(), str(c.get("role") or "target")))
-            return out
-
-        def _records(idx: int) -> list[dict]:
-            fdir = compile_root / f"turn_{idx:04d}" / "finalized"
-            recs = []
-            if fdir.is_dir():
-                for hp in sorted(fdir.glob("r*.json")):
-                    try:
-                        recs.append(json.loads(hp.read_text()))
-                    except (OSError, ValueError):
-                        continue
-            return [r for r in recs if isinstance(r, dict)]
-
-        turns = sorted(
-            int(m.group(1))
-            for p in (compile_root.iterdir() if compile_root.is_dir() else [])
-            if (m := re.match(r"turn_(\d+)$", p.name))
+        return resume.restore_from_workdir(
+            self._state,
+            self._lock,
+            src_workdir,
+            instruction=instruction,
+            turn=turn,
+            endpoint=self._compiler,
+            sam_concept_setter=self._sam_concept_setter,
         )
-        if turn is None:
-            usable = [t for t in turns if any(_concepts(r) for r in _records(t))]
-            if not usable:
-                raise FileNotFoundError(
-                    f"no turn under {compile_root} carries a finalized reasoner "
-                    "with restorable sam_concepts"
-                )
-            turn = usable[-1]
-
-        # The compile on disk was made FOR an instruction, and tour.json
-        # records it. Restoring a compile that belongs to DIFFERENT words is
-        # the one failure this must not have: the union, the target spec and
-        # the reasoners would all be the old intent, and last_intel_text is
-        # then set to the NEW words, so should_compile declines to recompile
-        # and the mission flies the old plan under the new instruction with
-        # nothing raising. A wording changed between preflight and flight is
-        # exactly when a resume is reached for, so it is checked here.
-        tour_path = compile_root / f"turn_{turn:04d}" / "tour.json"
-        if tour_path.is_file():
-            try:
-                stored = str(json.loads(tour_path.read_text()).get("operator_text") or "")
-            except (OSError, ValueError):
-                stored = ""
-            if stored and stored.strip() != instruction.strip():
-                raise ValueError(
-                    "resume refused: the compile under "
-                    f"{tour_path.parent} was made for a different instruction.\n"
-                    f"  on disk: {stored.strip()[:160]!r}\n"
-                    f"  asked  : {instruction.strip()[:160]!r}\n"
-                    "Recompile, or resume a workdir whose words match."
-                )
-
-        proposals: dict = {}
-        for rec in _records(turn):
-            rid = rec.get("reasoner_id")
-            specs = _concepts(rec)
-            if rid is not None and specs:
-                proposals[str(rid)] = specs
-        if not proposals:
-            raise FileNotFoundError(
-                f"turn {turn} under {compile_root} names no restorable sam_concepts"
-            )
-
-        from worlds.perception.target_spec import TargetSpec
-        from worlds.search.reasoning.concept_union import ConceptUnionBuilder
-        from worlds.search.reasoning.reasoner_agent import Reasoner
-
-        result = ConceptUnionBuilder().build(proposals)
-        sam_concepts = [str(c) for c in result.union if str(c).strip()]
-        union_specs = [
-            {"class": str(spec.get("class") or ""),
-             "roles": [str(r) for r in (spec.get("roles") or [])]}
-            for spec in (result.union_specs or [])
-            if isinstance(spec, dict) and spec.get("class")
-        ]
-
-        # Restore the reasoners, not only their concepts. The Judge grounds a
-        # commit on an ALIVE reasoner's binding candidates; a restore that
-        # rehydrated the union alone left none armed, and the flight reached
-        # the stop, segmented correctly and then ended with no commit.
-        restored: dict[int, dict] = {}
-        for rec in _records(turn):
-            rid = rec.get("reasoner_id")
-            if not isinstance(rid, int) or rec.get("canceled") or rec.get("error"):
-                continue
-            if _concepts(rec):
-                restored[int(rid)] = dict(rec)
-
-        s = self._state
-        with self._lock:
-            s.last_intel_text = instruction
-            s.compile_seq = max(int(s.compile_seq), int(turn) + 1)
-            s.reasoner_finalized = restored
-            s.reasoner_alive_rids = set(restored)
-            s.reasoner_observations = {
-                rid: [dict(o) for o in (d.get("tour_plan_observations") or [])
-                      if isinstance(o, dict)]
-                for rid, d in restored.items()
-            }
-            s.reasoner_questions = {
-                rid: [dict(q) for q in (d.get("questions") or []) if isinstance(q, dict)]
-                for rid, d in restored.items()
-            }
-
-            # The per-stop packet is thin and never re-pushes the operator
-            # instruction: it lives on the round-0 transcript, which is not on
-            # disk. A bare rebuilt reasoner would be cue-blind, so each is
-            # seeded with the instruction and its own committed intel.
-            s.reasoners = {}
-            s.reasoner_status = {}
-            s.reasoner_stop_history = {}
-            for rid, d in restored.items():
-                seed = d.get("seed")
-                reasoner = Reasoner(
-                    vllm_url=self._compiler.vllm_url,
-                    model=self._compiler.model,
-                    api_key=self._compiler.api_key,
-                    seed=int(seed) if isinstance(seed, int) else None,
-                    reasoner_index=int(rid),
-                    sensor_description=getattr(self._compiler, "sensor_description", ""),
-                )
-                reasoner.append_user(
-                    "RESUMED MISSION CONTEXT -- you already completed the "
-                    "pre-takeoff planning round of this search; that transcript "
-                    "is summarized below. Continue from here: the drone is now "
-                    "flying the tour you planned, and each following packet is "
-                    "one stop.\n\n"
-                    "--- Operator instruction ---\n"
-                    f"{instruction.strip()}\n\n"
-                    "--- Your committed mission intel ---\n"
-                    f"sam_concepts: {', '.join(sam_concepts)}"
-                )
-                s.reasoners[rid] = reasoner
-                s.reasoner_status[rid] = "alive"
-                s.reasoner_stop_history[rid] = []
-
-            # The target noun the compile's receipt would have named, read the
-            # way the target spec reads it: the Judge's parser decomposition
-            # and the pre-flight candidates key on it.
-            parsed = next((d.get("parse_tree") for d in restored.values()
-                           if isinstance(d.get("parse_tree"), dict)), {})
-            s.last_target_noun = TargetSpec.from_parser_output(
-                parsed, raw_instruction=instruction,
-                union_concepts=union_specs or None,
-            ).target_noun or None
-
-        if self._sam_concept_setter is not None and sam_concepts:
-            self._sam_concept_setter(sam_concepts)
-
-        summary = {
-            "src_workdir": str(src),
-            "turn": int(turn),
-            "sam_concepts": sam_concepts,
-            "reasoners_armed": sorted(restored),
-            "target_noun": s.last_target_noun,
-            "compile_seq": int(s.compile_seq),
-        }
-        log.info(
-            "SearchLoop.restore_from_workdir: src=%s turn=%d sam_concepts=%d "
-            "reasoners_armed=%d target=%r",
-            src, turn, len(sam_concepts), len(restored), summary["target_noun"],
-        )
-        return summary
 
     def should_compile(self, instruction: str) -> bool:
         """Return True iff the compile pipeline should fire for ``instruction``.
