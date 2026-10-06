@@ -54,9 +54,9 @@ def test_both_readers_cover_exactly_the_episodes_restricted_to(tmp_path, capsys,
     # problem the run does not have.
     assert "replicates_discarded=0" in out and "attempts=3" in out
 
-    everything = replay_at_budget.read(control, 200, cfg, 0.5)
+    everything = replay_at_budget.read(control, 200, 0.5)
     assert everything["replayable"] == 3 and everything["sr_replayable"] == 2
-    subset = replay_at_budget.read(control, 200, cfg, 0.5, only=only)
+    subset = replay_at_budget.read(control, 200, 0.5, only=only)
     assert subset["selected"] == 2 and subset["replayable"] == 2 and subset["sr_replayable"] == 1
 
 

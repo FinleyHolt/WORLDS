@@ -44,11 +44,10 @@ from benchmarks.citynav.analysis.replay import refly, trajectory
 from benchmarks.citynav.analysis.rows import commits_nothing, is_crashed, pct
 from benchmarks.citynav.paths import load_env
 from benchmarks.citynav.run.action_snap import ARRIVAL_BOUND_M
-from benchmarks.citynav.run.config import load_config
 
 
 def read(
-    root: Path, budget: int, cfg, pose_tol: float, max_mismatch: float = 0.0,
+    root: Path, budget: int, pose_tol: float, max_mismatch: float = 0.0,
     only: set[str] | None = None, *, allow_partial: bool = False,
 ) -> dict:
     """SR at ``budget`` over ``root``. ``only`` restricts it to those episodes,
@@ -98,7 +97,7 @@ def read(
             raise SystemExit(f"{root}: episodes flew under budgets {out['own_budget']} and {own}")
         out["own_budget"] = own
 
-        steps, own_state = refly(cfg, own, traj)
+        steps, own_state = refly(own, traj)
         if (steps != int(a.metrics["steps_taken"])
                 or math.dist(own_state.pose_xy, a.row["final_pos_xy"]) > pose_tol):
             out["mismatch"] += 1
@@ -106,7 +105,7 @@ def read(
         out["replayable"] += 1
         out["sr_replayable"] += sr
 
-        pose_b = refly(cfg, budget, traj)[1].pose_xy
+        pose_b = refly(budget, traj)[1].pose_xy
         out["hit_budget"] += int(math.dist(pose_b, a.row["target_xy"]) <= radius)
         # Arrived as the replay's own ``commit_reached`` counts it: within the
         # arrival bound of the commit.
@@ -163,8 +162,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("roots", nargs="+", type=Path)
     ap.add_argument("--budget", type=int, default=100)
-    ap.add_argument("--config", default="configs/citynav.yaml",
-                    help="the run config whose flight model the replay flew under")
     ap.add_argument("--pose-tol", type=float, default=0.5)
     ap.add_argument(
         "--max-mismatch",
@@ -178,13 +175,12 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
 
-    cfg = load_config(args.config)
     # The replay warns of every truncation and every unreachable commit. A
     # shorter budget produces both by design, and the unreachable ones are
     # counted rather than read from the log; an error still shows.
     logging.disable(logging.WARNING)
     try:
-        reads = [read(root, args.budget, cfg, args.pose_tol, args.max_mismatch, only,
+        reads = [read(root, args.budget, args.pose_tol, args.max_mismatch, only,
                       allow_partial=args.allow_partial)
                  for root in args.roots]
     finally:

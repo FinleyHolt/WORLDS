@@ -23,7 +23,7 @@ def test_the_full_selection_keeps_aborts_as_failures_and_matches_run_report(tmp_
     episode(tmp_path, "abort", sr=0, osr=0, commit_path="none", commit_fid=None, steps=0)
     finish_run(tmp_path)
 
-    r = replay_at_budget.read(tmp_path, 100, cfg, 0.5)
+    r = replay_at_budget.read(tmp_path, 100, 0.5)
     assert (r["selected"], r["replayable"], r["never_flew"], r["aborted"]) == (4, 3, 1, 1)
     assert (r["sr_replayable"], r["hit_budget"]) == (2, 1)
 
@@ -42,7 +42,7 @@ def test_a_flown_episode_without_a_trajectory_is_excluded_and_counted(tmp_path, 
     flown_episode(tmp_path, "near", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 60.0))
     episode(tmp_path, "lost", sr=1, steps=40)  # flew, but its trajectory is not on disk
     finish_run(tmp_path)
-    r = replay_at_budget.read(tmp_path, 100, cfg, 0.5, max_mismatch=0.5)
+    r = replay_at_budget.read(tmp_path, 100, 0.5, max_mismatch=0.5)
     assert (r["selected"], r["replayable"], r["missing"]) == (2, 1, 1)
 
 
@@ -55,7 +55,7 @@ def test_a_crashed_episode_keeps_its_recorded_failure_at_every_budget(tmp_path, 
                   status="crashed", commit_path="crash", commit_fid=None, metrics={"SR": 0})
     finish_run(tmp_path)
 
-    r = replay_at_budget.read(tmp_path, 100, cfg, 0.5)
+    r = replay_at_budget.read(tmp_path, 100, 0.5)
     assert (r["selected"], r["replayable"], r["crashed"], r["never_flew"]) == (2, 1, 1, 0)
     assert (r["sr_replayable"], r["hit_budget"], r["sr_kept"]) == (1, 1, 0)
     replay_at_budget.render(r, 100)
@@ -98,4 +98,14 @@ def test_a_trajectory_missing_what_the_replay_records_is_refused(tmp_path, repla
     del record["walk_steps"]
     path.write_text(json.dumps(record))
     with pytest.raises(SystemExit, match="walk_steps"):
-        replay_at_budget.read(tmp_path, 100, replay_cfg, 0.5)
+        replay_at_budget.read(tmp_path, 100, 0.5)
+
+
+def test_the_replay_reads_no_config(tmp_path):
+    """The re-fly reads its budget and the recorded trajectory, nothing a
+    config holds, so the reader takes no ``--config``."""
+    import pytest
+
+    with pytest.raises(SystemExit) as refused:
+        replay_at_budget.main([str(tmp_path), "--config", "configs/citynav.yaml"])
+    assert refused.value.code == 2

@@ -173,6 +173,6 @@ def test_a_reader_re_flies_the_episode_from_its_recorded_heading(fly_worlds, rep
     episode that did not, and the reader would refuse the run."""
     east = fly_worlds(EAST, "east_refly")
     traj = trajectory(fly_worlds.root, east["workdir"])
-    steps, state = refly(replay_cfg, int(traj["max_steps"]), traj)
+    steps, state = refly(int(traj["max_steps"]), traj)
     assert steps == east["metrics"]["steps_taken"]
     assert math.dist(state.pose_xy, east["final_pos_xy"]) < 1e-6

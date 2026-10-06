@@ -79,9 +79,9 @@ def test_a_budget_cut_is_a_prefix_of_the_whole_flight(replay_cfg):
             "start_alt_m": rng.uniform(100, 150),
             "start_heading_deg": rng.uniform(0, 360),
         }
-        _, whole = refly(replay_cfg, 100_000, traj)
+        _, whole = refly(100_000, traj)
         for budget in (1, 7, 50, 100, 200):
-            steps, cut = refly(replay_cfg, budget, traj)
+            steps, cut = refly(budget, traj)
             assert steps == min(budget, len(whole.visited_xy) - 1)
             assert cut.visited_xy == whole.visited_xy[: steps + 1]
             assert cut.pose_xy == whole.visited_xy[steps]

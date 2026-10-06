@@ -49,7 +49,7 @@ def test_the_ring_is_the_one_the_manifest_records(tmp_path, capsys, ring, hits, 
     flown_episode(tmp_path, "short", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 85.0))
     finish_run(tmp_path, manifest({**CONTROL_CONFIG, "success_radius_m": ring}))
 
-    r = replay_at_budget.read(tmp_path, 200, cfg, 0.5)
+    r = replay_at_budget.read(tmp_path, 200, 0.5)
     assert (r["ring_m"], r["hit_budget"]) == (ring, hits)
     to.render(to.read(tmp_path))
     assert f"against the {ring:g} m region" in capsys.readouterr().out
@@ -60,7 +60,7 @@ def test_a_manifest_without_a_ring_refuses_the_readers_that_measure_against_it(t
     flown_episode(tmp_path, "near", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 60.0))
     finish_run(tmp_path, manifest({"max_steps": 200}))
     with pytest.raises(SystemExit, match="success_radius_m"):
-        replay_at_budget.read(tmp_path, 200, cfg, 0.5)
+        replay_at_budget.read(tmp_path, 200, 0.5)
     with pytest.raises(SystemExit, match="success_radius_m"):
         to.read(tmp_path)
 

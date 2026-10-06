@@ -26,11 +26,10 @@ from benchmarks.citynav.analysis import (
     run_report,
     trajectory_outcomes,
 )
-from benchmarks.citynav.run import config as run_config
 
 
 def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, capsys, flown_run):
-    root, cfg, resume = flown_run.root, flown_run.cfg, flown_run.resume
+    root, resume = flown_run.root, flown_run.resume
     COMMITTED = flown_run.COMMITTED
     ledger = [json.loads(line) for line in (root / "episodes.jsonl").read_text().splitlines()]
     # Flown in order: the commit, the slow call, the crash, the abort, the outage.
@@ -44,8 +43,6 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
 
     # Unfinished: the infrastructure casualty is no miss, and no reader scores
     # the run without it.
-    monkeypatch.setattr(replay_at_budget, "load_config", lambda _path: cfg)
-    monkeypatch.setattr(run_config, "load_config", lambda _path: cfg)
     for main in (run_report.main, arm_table.main, candidate_coverage.main, replay_at_budget.main,
                  trajectory_outcomes.main, leg_accuracy.main):
         with pytest.raises(SystemExit, match="scores 4 of the 5 episodes its manifest selects: "
@@ -88,7 +85,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert "Table II over the 3 episodes every arm planned and judged (of 5 every arm scored)" in out
     assert out.count("    100.0%        0.0%") == 2
 
-    r = replay_at_budget.read(root, 100, cfg, 0.5)
+    r = replay_at_budget.read(root, 100, 0.5)
     assert (r["scored"], r["selected"], r["replayable"], r["never_flew"], r["aborted"], r["crashed"]) == (
         5, 5, 3, 1, 1, 1)
     assert (r["mismatch"], r["missing"], r["sr_replayable"]) == (0, 0, 3)

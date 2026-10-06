@@ -20,8 +20,6 @@ import shlex
 import shutil
 from pathlib import Path
 
-from benchmarks.citynav.analysis import replay_at_budget
-from benchmarks.citynav.run import config as run_config
 from benchmarks.citynav.paths import REPO_ROOT
 
 README = REPO_ROOT / "benchmarks" / "citynav" / "analysis" / "README.md"
@@ -83,13 +81,9 @@ def _argv(command: str, base: Path) -> list[str]:
 
 
 def test_every_paper_number_command_runs_as_written(tmp_path, monkeypatch, capsys, flown_run):
-    root, cfg, resume = flown_run.root, flown_run.cfg, flown_run.resume
+    root, resume = flown_run.root, flown_run.resume
     resume()
     _arms(root, tmp_path / "output")
-    # The replay readers' flight model is the run's; loading the config file
-    # would export its keys into this process's environment.
-    monkeypatch.setattr(replay_at_budget, "load_config", lambda _path: cfg)
-    monkeypatch.setattr(run_config, "load_config", lambda _path: cfg)
 
     ran = 0
     previous = ""

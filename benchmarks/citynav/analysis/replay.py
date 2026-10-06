@@ -21,7 +21,6 @@ scored the run. A re-fly reads the record above and nothing else.
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import os
 from pathlib import Path
@@ -65,11 +64,12 @@ def trajectory(root: Path, workdir: str) -> dict | None:
     return traj
 
 
-def refly(cfg, budget: int, traj: dict) -> tuple[int, ReplayState]:
+def refly(budget: int, traj: dict) -> tuple[int, ReplayState]:
     """Re-fly a recorded tour and commit at ``budget`` actions, from the pose
-    the replay records it started at (xy, altitude, heading). Returns the
-    step count and the replay's final state (pose, altitude, flown track)."""
-    cfg = dataclasses.replace(cfg, max_steps=int(budget))
+    the replay records it started at (xy, altitude, heading); the budget is
+    all the replay reads of a config. Returns the step count and the
+    replay's final state (pose, altitude, flown track)."""
+    cfg = SimpleNamespace(max_steps=int(budget))
     state = ReplayState()
     descent = traj.get("descent_xy")
     state.belief_snapshot = SimpleNamespace(confirmed_target_xy=tuple(descent) if descent else None)
