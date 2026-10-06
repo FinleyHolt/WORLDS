@@ -9,10 +9,13 @@ episode forever.
 
 from __future__ import annotations
 
+import errno
+
 import httpx
 import pytest
 
 from worlds.search.reasoning.errors import (
+    RETRIABLE_LLM_ERRORS,
     CompileInfraError,
     is_cuda_oom,
     is_infra_fault,
@@ -113,3 +116,57 @@ def test_a_cause_chain_that_loops_is_walked_once():
 def test_a_compile_infra_error_says_what_failed_and_why():
     exc = CompileInfraError("every reasoner lost the serve", cause_tag="serve_unreachable")
     assert str(exc) == "every reasoner lost the serve" and exc.cause_tag == "serve_unreachable"
+
+
+@pytest.mark.parametrize("exc", [
+    MemoryError(),
+    OSError(errno.ENOSPC, "No space left on device"),
+    OSError(errno.ESTALE, "Stale file handle"),
+    OSError(errno.EIO, "Input/output error"),
+    OSError(errno.EDQUOT, "Disk quota exceeded"),
+], ids=["memory", "enospc", "estale", "eio", "edquot"])
+def test_a_host_fault_on_the_method_path_is_infra(exc):
+    """The host failing under the episode (memory, a full or stale disk) is
+    no verdict on the method: the attempt is re-queued, through its cause
+    chain as everywhere else."""
+
+    def chained():
+        try:
+            raise exc
+        except BaseException as e:
+            raise RuntimeError("tour.json write failed") from e
+
+    assert is_infra_fault(exc) is True
+    assert is_infra_fault(_raised(chained)) is True
+
+
+@pytest.mark.parametrize("exc", [
+    FileNotFoundError(errno.ENOENT, "no such file"),
+    PermissionError(errno.EACCES, "permission denied"),
+    OSError("an OSError with no errno"),
+], ids=["enoent", "eacces", "no_errno"])
+def test_an_os_error_the_code_can_cause_is_the_methods(exc):
+    assert is_infra_fault(exc) is False
+
+
+def test_a_host_fault_counts_through_its_cause_not_its_context():
+    def enospc_in_handler():
+        try:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        except OSError:
+            {}["buildings_9"]
+
+    assert is_infra_fault(_raised(enospc_in_handler)) is False
+
+
+@pytest.mark.parametrize("cls", [
+    httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadError, httpx.ReadTimeout,
+    httpx.WriteError, httpx.WriteTimeout, httpx.PoolTimeout, httpx.RemoteProtocolError,
+])
+def test_every_transport_error_the_client_retries_a_stage_retries(cls):
+    """``chat_completions_raw`` retries every transport error; a Reasoner
+    stage gives a call that still failed another round for the same set, so
+    a connect or write timeout is a retry round, never an escaped bug."""
+    exc = cls("the serve did not answer")
+    assert isinstance(exc, RETRIABLE_LLM_ERRORS)
+    assert is_transient_infra(exc) is True

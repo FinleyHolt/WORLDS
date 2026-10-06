@@ -235,8 +235,9 @@ The pipeline in source order (this is also the reading order):
    `crashed` row (`run/finish.py::crashed_rec`); only an
    infrastructure fault re-queues the episode
    (`worlds/search/reasoning/errors.py::is_infra_fault`: a serve that outlasts
-   the transport's retries, a CUDA OOM, a `CompileInfraError`, or a
-   `BlockAssetError`, a block whose bake or raster cannot load).
+   the transport's retries, a CUDA OOM, the host out of memory or disk
+   (`MemoryError`, `ENOSPC`, `ESTALE`, `EIO`, `EDQUOT`), a `CompileInfraError`,
+   or a `BlockAssetError`, a block whose bake or raster cannot load).
 4. `run/preflight.py::preflight_compile` → `SearchLoop.update_compile` →
    `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`:
    pre-flight grounding, one method per stage of Algorithm 1. It launches L

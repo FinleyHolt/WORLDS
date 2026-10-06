@@ -1,8 +1,8 @@
 """Which failures are the infrastructure's, and how a Reasoner stage fails (§III-C, Algorithm 1 lines 1–3).
 
 An episode whose attempt never got a fair run (the serve unreachable, a
-segmenter outage, a device out of memory, a block whose bake or raster
-cannot load) is re-queued and left out of the
+segmenter outage, a device out of memory, the host out of memory or disk, a
+block whose bake or raster cannot load) is re-queued and left out of the
 denominator; every other exception the method raises is its own failure and
 scores zero. :func:`is_infra_fault` is the one classifier the compiler and
 the runner share.
@@ -27,6 +27,7 @@ Reasoner that failed on its own output.
 
 from __future__ import annotations
 
+import errno
 import logging
 import time
 from collections.abc import Iterator
@@ -68,6 +69,13 @@ _TRANSIENT_INFRA_MARKERS = (
 #: into every module that catches an episode. ``SamServerOutage``: a
 #: whole-frame segment call found no replica answering.
 _TRANSIENT_INFRA_TYPES = ("SamServerOutage",)
+
+
+#: ``OSError`` numbers that are the host's, not the code's: a full disk, a
+#: stale NFS handle, a device I/O error, a quota spent. Any other ``OSError``
+#: (a missing file, a permission) is something the code can cause, and stays
+#: the method's.
+_HOST_FAULT_ERRNOS = frozenset({errno.ENOSPC, errno.ESTALE, errno.EIO, errno.EDQUOT})
 
 
 def _cause_chain(exc: BaseException) -> Iterator[BaseException]:
@@ -124,6 +132,18 @@ def is_transient_infra(exc: BaseException) -> bool:
     return False
 
 
+def is_host_fault(exc: BaseException) -> bool:
+    """True when a link in ``exc``'s cause chain is the host failing under
+    the episode: a ``MemoryError``, or an ``OSError`` whose errno is a full
+    disk, a stale handle, an I/O error or a spent quota."""
+    for cur in _cause_chain(exc):
+        if isinstance(cur, MemoryError):
+            return True
+        if isinstance(cur, OSError) and cur.errno in _HOST_FAULT_ERRNOS:
+            return True
+    return False
+
+
 class CompileInfraError(RuntimeError):
     """Pre-flight compile hit an infrastructure fault, not a model miss.
 
@@ -150,12 +170,13 @@ class BlockAssetError(RuntimeError):
 def is_infra_fault(exc: BaseException) -> bool:
     """True iff the attempt that raised ``exc`` never got a fair run: a
     compile the infrastructure failed (:class:`CompileInfraError`), a block
-    that cannot load (:class:`BlockAssetError`), a CUDA/CuPy OOM, or a
-    transient fault of a shared server. Everything else the method raises
-    is its own failure, and it scores."""
+    that cannot load (:class:`BlockAssetError`), a CUDA/CuPy OOM, a host
+    fault (:func:`is_host_fault`), or a transient fault of a shared server.
+    Everything else the method raises is its own failure, and it scores."""
     return (
         any(isinstance(cur, (CompileInfraError, BlockAssetError)) for cur in _cause_chain(exc))
         or is_cuda_oom(exc)
+        or is_host_fault(exc)
         or is_transient_infra(exc)
     )
 
@@ -168,7 +189,9 @@ def is_infra_fault(exc: BaseException) -> bool:
 #: rather than Reasoner kills:
 #:   - HTTPStatusError: the serve returned a non-2xx (typically 400 from
 #:     the grammar refusing a malformed args envelope, or 429 backpressure).
-#:   - ConnectError / ReadError / ReadTimeout / RemoteProtocolError: tunnel
+#:   - the transport errors ``worlds.llm.http.chat_completions_raw``
+#:     retries (ConnectError / ConnectTimeout / ReadError / ReadTimeout /
+#:     WriteError / WriteTimeout / PoolTimeout / RemoteProtocolError): tunnel
 #:     flap, SSH drop, LLM worker restart. Retrying after a short backoff
 #:     lets the Reasoner recover instead of marking it unresolved.
 #:   - ValueError: ``step_structured`` raising when the response is empty
@@ -179,8 +202,12 @@ def is_infra_fault(exc: BaseException) -> bool:
 RETRIABLE_LLM_ERRORS: tuple[type[BaseException], ...] = (
     httpx.HTTPStatusError,
     httpx.ConnectError,
+    httpx.ConnectTimeout,
     httpx.ReadError,
     httpx.ReadTimeout,
+    httpx.WriteError,
+    httpx.WriteTimeout,
+    httpx.PoolTimeout,
     httpx.RemoteProtocolError,
     ValueError,
 )
