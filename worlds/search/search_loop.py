@@ -336,26 +336,13 @@ class _State:
     # every node globally. The sweep and the per-stop decision packet
     # resolve leaves through this index.
     reasoner_questions: dict[int, list[dict]] = field(default_factory=dict)
-    # Per-reasoner leaf verdicts keyed by leaf question_id. Inner
-    # structure: ``reasoner_index -> candidate_fid -> list[judgment]``
-    # where each judgment is one ``submit_high_level_scores`` entry
-    # (question_id, candidate_fid, verdict, evidence,
-    # contributing_atomic_ids, contributing_sweep_ids) plus a
-    # ``stop_id`` and ``source="agent"`` the orchestrator stamps at
-    # record time. Pairs the agent had no evidence for are absent
-    # (no neutral filler). The end-of-tour judge reads the
-    # reasoner's ranked candidate lists for this surface.
-    reasoner_question_scores: dict[int, dict[str, list[dict]]] = field(
-        default_factory=dict
-    )
-    # Cross-pollination sweep records produced after each MLLM examiner
-    # call by ``cross_pollinate.cross_pollinate_evidence``. Each record
-    # carries (stop_id, frame_idx, candidate_fid, question_id,
-    # question_text, parent_id, attribute_axis, referent_fid,
-    # match_score, visibility, evidence_summary, evidence_mask_fids,
-    # source="sweep"). Grows monotonically; the next stop's
-    # reasoner-agent decision packet renders sweep rows alongside
-    # MLLM rows when both reference the same leaf question.
+    # The graph's deterministic checks, appended at each stop's prep by
+    # ``cross_pollinate.cross_pollinate_evidence``. Each record carries
+    # (stop_id, frame_idx, candidate_fid, question_id, question_text,
+    # parent_id, attribute_axis, referent_fid, match_score, visibility,
+    # evidence_summary, evidence_mask_fids, source="sweep"). Grows
+    # monotonically; each stop's Reasoner packet renders the rows under the
+    # leaf questions they check.
     cross_pollinate_records: list[dict] = field(default_factory=list)
 
 
@@ -2707,9 +2694,9 @@ class SearchLoop:
 
         ``cancel_event`` is the stop round's, the caller's to set when the
         round closes (the sweep's deadline), and every call of this round
-        watches it. When it is set first, the round is undone: its scores
-        are never recorded, and its stop and transcript turns are taken
-        back. ``None`` is a round that never closes.
+        watches it. When it is set first, the round is undone: its stop
+        and transcript turns are taken back. ``None`` is a round that never
+        closes.
         """
         from worlds.search.reasoning.stage_prompts import (
             build_stop_decision_packet,
@@ -2852,28 +2839,6 @@ class SearchLoop:
             detections_in_view=detections_in_view,
         )
 
-        captured_rid = rid
-
-        def _record_high_level_scores(
-            scores: list[dict],
-            _rid: int = captured_rid,
-        ) -> None:
-            with self._lock:
-                if cancel_event.is_set():
-                    return
-                bucket = self.state.reasoner_question_scores.setdefault(int(_rid), {})
-                for entry in scores or []:
-                    if not isinstance(entry, dict):
-                        continue
-                    cand = str(entry.get("candidate_fid") or "").strip()
-                    qid = str(entry.get("question_id") or "").strip()
-                    if not cand or not qid:
-                        continue
-                    record = dict(entry)
-                    record["stop_id"] = stop_id
-                    record["source"] = "agent"
-                    bucket.setdefault(cand, []).append(record)
-
         with self._get_per_reasoner_lock(rid):
             reasoner.cancel_event = cancel_event
             turns_before = len(reasoner.messages)
@@ -2885,7 +2850,6 @@ class SearchLoop:
                     grounded_fids=grounded,
                     valid_leaf_ids=valid_leaf_ids_for_h,
                     id_remap={},
-                    on_high_level_scores=_record_high_level_scores,
                     max_tool_turns=int(
                         getattr(self._cfg, "agent_max_tool_turns_per_stop", 6)
                     ),

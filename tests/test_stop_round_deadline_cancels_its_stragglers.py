@@ -2,12 +2,11 @@
 
 A thread still running when the round closes keeps the search loop's state in
 reach: an Examiner call folds verdicts into the archive the Judge reads, and a
-Reasoner round records scores, a stop in its history and turns in its
-transcript. Closing the round sets the cancel event every one of its calls
-watches, so a call out on the wire is aborted, and each write the round's
-threads make finds the round closed and is dropped: the archive holds no
-verdict, the scores none, and the Reasoner's history and transcript read as
-if the round never ran. Here an Examiner call and a Reasoner round both block
+Reasoner round records a stop in its history and turns in its transcript.
+Closing the round sets the cancel event every one of its calls watches, so a
+call out on the wire is aborted, and each write the round's threads make
+finds the round closed and is dropped: the archive holds no verdict, and the
+Reasoner's history and transcript read as if the round never ran. Here an Examiner call and a Reasoner round both block
 on their cancel event, so the test fails slowly if the deadline never sets it.
 A prep or a round handed its work just before the close and started just after
 finds its round closed too. Vacuity floor: both stragglers were in flight and
@@ -67,12 +66,10 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatc
         return ExaminerVerdict(candidate_fid=bundle.candidate_fid,
                                predicates_passed=["is the roof red?"], confidence=0.9)
 
-    def _round(*, reasoner, user_message, on_high_level_scores, **_kw):
+    def _round(*, reasoner, user_message, **_kw):
         reasoner.append_user(user_message)
         seen["reasoner"] = reasoner.cancel_event
         reasoner.cancel_event.wait(5.0)
-        on_high_level_scores([{"candidate_fid": "buildings_1", "question_id": "r0::q1",
-                               "verdict": "support"}])
         raise CallCancelled("cancelled in flight")
 
     monkeypatch.setattr(examiner_mod, "score_one_candidate_vlm", _examine)
@@ -111,7 +108,6 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatc
         if t.name.startswith("quick-par-bc"):
             t.join(5.0)
     assert loop.state._examiner_verdict_archive == []
-    assert loop.state.reasoner_question_scores == {}
     assert loop.state.reasoner_stop_history[0] == []
     assert reasoner.messages == turns_before
 
