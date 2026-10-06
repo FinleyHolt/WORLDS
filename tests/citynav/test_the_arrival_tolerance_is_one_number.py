@@ -1,9 +1,9 @@
 """The snap and the replay arrive within one tolerance, and no config moves it.
 
 The replay counts a leg arrived within ``ARRIVAL_TOL_M`` of its target and
-the snap stops a leg within the same number. A config block that set the
-replay's tolerance alone would have left the snap at its own literal: a
-tolerance under the snap's would score every arrived leg unreached.
+the snap stops a leg within the same number. A tolerance a config set for
+the replay alone, under the snap's, would score every arrived leg
+unreached.
 """
 
 from __future__ import annotations

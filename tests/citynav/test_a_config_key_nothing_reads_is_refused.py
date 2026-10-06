@@ -1,10 +1,9 @@
 """A config key nothing reads is refused, not carried.
 
-The compaction block once declared budgets for roles no call site asks for;
-they exported env vars that changed nothing and still moved the config's sha
-and the manifest's arm. The Reasoner compacts at ``reasoner_budget`` and the
-Examiner at ``examiner_budget``; any other key in the
-block is named at load. Vacuity floor: the shipped config loads.
+A key no call site reads would export an env var that changes nothing and
+still move the config's sha and the manifest's arm. The Reasoner compacts at
+``reasoner_budget`` and the Examiner at ``examiner_budget``; any other key in
+the block is named at load. Vacuity floor: the shipped config loads.
 """
 
 from __future__ import annotations

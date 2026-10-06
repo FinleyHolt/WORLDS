@@ -264,7 +264,7 @@ def transport_costs(episodes: dict) -> dict:
     """Each counter's total and the episodes it touched, over the scored
     episodes, and SR over two subsets: the episodes nothing was lost in
     (every counter but the retries zero) and the ones no transport fault
-    touched at all. A row that predates a counter counts it zero."""
+    touched at all. A row without a counter counts it zero."""
     counts = {key: {"total": 0, "episodes": 0} for _, _, key in _TRANSPORT_COUNTERS}
     nothing_lost = {"n": 0, "SR": 0}
     untouched = {"n": 0, "SR": 0}

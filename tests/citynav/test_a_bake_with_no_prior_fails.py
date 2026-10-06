@@ -1,8 +1,8 @@
 """A bake pointed at a directory with no prior fails and creates nothing.
 
-``scripts/bake_stanford.sh`` on a clone (no ``tiles/roble``) printed
-"nothing to bake", exited 0 and left an empty output directory: a skipped
-bake read as a finished one.
+``scripts/bake_stanford.sh`` on a clone (no ``tiles/roble``) exits 1 and
+leaves no output directory, so a skipped bake never reads as a finished
+one.
 """
 
 from __future__ import annotations

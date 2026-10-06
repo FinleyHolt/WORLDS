@@ -1,12 +1,11 @@
 """A Judge the transport loses after the replay leaves the episode scored, not re-queued.
 
 When the sweep commits nothing, the Judge is asked once more after the
-replay (``run/adjudicate.py::judge_after_replay``), where its commit can no
-longer move the scored pose. A transport fault there once re-queued the
-episode as infra, so a resume re-rolled exactly the episodes whose Judge the
-serve dropped. It now lands ``ok``, scored on the pose the replay reached,
-with ``commit_path`` saying why nothing was committed. A defect there still
-lands ``crashed``. Vacuity floor: the sweep's Judge was asked, and so was the
+replay (``run/adjudicate.py::judge_after_replay``), where its commit cannot
+move the scored pose. A transport fault there lands ``ok``, scored on the
+pose the replay reached, with ``commit_path`` saying why nothing was
+committed: re-queued as infra, a resume would re-roll exactly the episodes
+whose Judge the serve dropped. A defect there lands ``crashed``. Vacuity floor: the sweep's Judge was asked, and so was the
 one after the replay.
 """
 

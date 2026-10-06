@@ -1,8 +1,8 @@
 """Under ``--workers K`` each episode flies with its own place in the run.
 
 The episode's progress line (``[i/N] <episode> NE=... SR=...``) reads its
-index; every worker task passed 0, so a parallel run logged ``[1/N]`` for
-every episode.
+index, its place among the pending episodes, in a worker as in the serial
+loop.
 """
 
 from __future__ import annotations

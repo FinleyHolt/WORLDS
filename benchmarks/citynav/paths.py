@@ -73,11 +73,6 @@ def splits_dir() -> Path:
     return citynav_root() / "data" / "citynav"
 
 
-def objects_json() -> Path:
-    """CityRefer's ``objects.json``, which the run manifest hashes."""
-    return citynav_root() / "data" / "cityrefer" / "objects.json"
-
-
 def rgbd_dir() -> Path:
     """Upstream CityNav's prebaked 0.1 m/px nadir rasters, the source the
     ortho crop is built from (``scripts/bake_data.sh`` step 1)."""

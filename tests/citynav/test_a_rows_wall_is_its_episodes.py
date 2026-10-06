@@ -1,8 +1,8 @@
 """Every row's ``metrics.wall_s`` is its episode's worker seconds, setup to row, for every arm.
 
-Table III's worker hours sum it. It once meant the post-setup time for
-WORLDS, the time from the start for a crash, and the policy call alone for a
-baseline, so the arms' sums counted different things.
+Table III's worker hours sum it, so it must count the same thing in every
+arm: a clock that skipped setup in one arm and counted it in another would
+compare different quantities.
 """
 
 from __future__ import annotations

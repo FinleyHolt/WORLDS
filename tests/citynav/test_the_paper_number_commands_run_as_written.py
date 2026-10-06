@@ -8,7 +8,7 @@ command in the table with ``output/`` under the test's directory and its globs
 expanded as a shell would, and checks that each exits 0 and prints every line
 or column the table tells a reader to read. A command that changed its
 arguments, a reader that refuses the roots it documents, or a name the reader
-no longer prints fails here.
+does not print fails here.
 """
 
 from __future__ import annotations

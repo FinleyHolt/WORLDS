@@ -4,9 +4,9 @@ Two ``worlds-bench`` processes into one ``--out-dir`` (a resume launched
 while the first run still flies, overlapping shards) fly the same episodes
 twice, and the pick lets a later ``ok`` supersede an earlier ``crashed``:
 duplicates turn crashes into successes. A run holds an exclusive lock on its
-root for its lifetime, and a second is refused, naming the holder. Attempt
-directories were named to the second, so two attempts of one episode minted
-in one second shared one; each is now its own, created on minting, and the
+root for its lifetime, and a second is refused, naming the holder. An
+attempt directory's stamp is to the second, so two attempts of one episode
+minted in one second each get their own, created on minting, and the
 readers still read its start stamp (the clock is stopped inside one second,
 so both attempts start in it whatever the machine's load). Vacuity floor: the refused run flew
 nothing, and the lock lifts with the run that held it.

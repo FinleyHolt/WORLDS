@@ -34,7 +34,6 @@ def test_the_env_file_sets_the_dataset_root(tmp_path, monkeypatch):
 
     root = root.resolve()
     assert paths.citynav_root() == root
-    assert paths.objects_json() == root / "data" / "cityrefer" / "objects.json"
     assert paths.split_path("test_unseen").parent == root / "data" / "citynav"
     assert paths.rgbd_dir() == root / "data" / "rgbd_upstream"
 

@@ -98,8 +98,8 @@ def _landed(wire) -> dict:
 @pytest.mark.parametrize("site", ["run_interpret", "run_ground_and_ask", "synthesize_tour"])
 def test_a_defect_inside_the_compile_lands_crashed(wire, monkeypatch, site):
     """Every Reasoner's Interpret (or Ground and Ask) raising the same bug, or
-    the synthesizer raising one, once landed ``ok`` as a scored pre-flight
-    abort with no traceback, done and never flown again."""
+    the synthesizer raising one, is a defect with a traceback, not a scored
+    pre-flight abort."""
     monkeypatch.setattr(compiler_mod, site, _compile_bug)
     wire.run()
     row = _landed(wire)

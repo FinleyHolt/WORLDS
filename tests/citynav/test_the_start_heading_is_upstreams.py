@@ -4,11 +4,10 @@ Upstream reads the start pose off the split row's ``trajectory[0]``
 (``gsamllavanav/dataset/mturk_trajectory.py``): ``[x, y, z, yaw, pitch]``,
 or ``[x, y, z, dx, dy, dz]`` whose yaw is ``atan2(dy, dx)``; yaw is radians
 counter-clockwise from east, and its executor turns 30 degrees an action
-(``gsamllavanav/actions.py``). Every episode here started facing north,
-whatever the row said, so a first stop behind the drone cost no turn the
-benchmark charges. The start heading is now the row's, for WORLDS and both
-baselines alike, in this tree's convention (degrees clockwise from north).
-It is the executor's: the compile and the sweep still work north-up, as every
+(``gsamllavanav/actions.py``). The start heading is the row's, for WORLDS and
+both baselines alike, in this tree's convention (degrees clockwise from
+north), so a first stop behind the drone costs the turns the benchmark
+charges. It is the executor's: the compile and the sweep still work north-up, as every
 frame a model reads is, so what the method reads is unchanged. Vacuity
 floor: the east-facing start spends the turns upstream's lookahead executor
 would before its first move, and the north-facing one none.
