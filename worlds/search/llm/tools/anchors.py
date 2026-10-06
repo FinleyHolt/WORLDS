@@ -5,7 +5,7 @@ objects it names ("the warehouse west of the park"; paper §III-B). Find
 takes one anchor id or a list, and a footprint relation read off the graph's
 edges (``contains``, ``overlaps``, ``adjacent``; a weaker relation includes
 the stronger ones), a radius in metres between centroids, or a compass
-direction (``geometry``). With a list, a candidate must satisfy the
+direction (``worlds.sws.spatial``'s compass). With a list, a candidate must satisfy the
 constraint against every anchor, and its row also carries its distance,
 bearing and direction from each anchor. Every anchored row carries
 ``distance_m``, ``bearing_deg`` and ``cardinal_direction`` from the first
@@ -19,12 +19,12 @@ import logging
 from typing import Any
 
 from worlds.search.llm.tools.context import ToolContext
-from worlds.search.llm.tools.geometry import (
-    _DIRECTION_GROUP_FOR_WEDGE,
-    _bearing_to_direction,
-    _centroid_bearing_deg,
+from worlds.sws.spatial import (
+    DIRECTION_GROUPS,
+    cardinal_direction,
+    compass_direction,
+    grid_bearing_deg,
 )
-from worlds.sws.spatial import cardinal_direction as _cardinal_direction
 
 _log = logging.getLogger(__name__)
 
@@ -45,11 +45,10 @@ _RELATION_INCLUDES: dict[str, set[str]] = {
 }
 
 
-_DIRECTION_GROUPS: dict[str, set[str]] = {
-    "north": {"north", "northeast", "northwest"},
-    "south": {"south", "southeast", "southwest"},
-    "east": {"east", "northeast", "southeast"},
-    "west": {"west", "northwest", "southwest"},
+# What a direction filter over the graph's edges admits: a cardinal and the
+# wedge on each side of it; any other direction, itself alone.
+_DIRECTION_GROUPS: dict[str, frozenset[str]] = {
+    d: DIRECTION_GROUPS[d] for d in ("north", "south", "east", "west")
 }
 
 
@@ -409,14 +408,14 @@ def _direction_candidates_multi(
     """Candidates that sit in ``direction`` from EVERY anchor in the list.
 
     Direction tolerance matches the rest of the tool surface: the requested
-    wedge plus its two adjacent 8-way wedges (``_DIRECTION_GROUP_FOR_WEDGE``).
+    wedge plus its two adjacent 8-way wedges (``DIRECTION_GROUPS``).
     Enumerates over the one world-state graph; ``search_features``'s
     provenance post-pass tags every row.
     """
     if not anchors or not ctx.graph:
         return []
     d = direction.lower()
-    allowed = _DIRECTION_GROUP_FOR_WEDGE.get(d)
+    allowed = DIRECTION_GROUPS.get(d)
     if allowed is None:
         return []
     anchor_centroids: dict[str, tuple[float, float]] = {}
@@ -441,7 +440,7 @@ def _direction_candidates_multi(
         cand_rc = (cr, cc)
         ok = True
         for arc in anchor_centroids.values():
-            observed = _cardinal_direction(arc[0], arc[1], cr, cc, n_ways=8)
+            observed = cardinal_direction(arc[0], arc[1], cr, cc)
             if observed not in allowed:
                 ok = False
                 break
@@ -511,9 +510,9 @@ def _stamp_anchor_relation(
         dr = tr - sr
         dc = tc - sc
         entry["distance_m"] = round(((dr * dr + dc * dc) ** 0.5) * cell_size_m, 1)
-    bearing = _centroid_bearing_deg((sr, sc), (tr, tc))
+    bearing = round(grid_bearing_deg((sr, sc), (tr, tc)), 1)
     entry["bearing_deg"] = bearing
-    cardinal = entry.get("direction") or _bearing_to_direction(bearing)
+    cardinal = entry.get("direction") or compass_direction(bearing)
     entry["cardinal_direction"] = cardinal
 
 
@@ -537,9 +536,9 @@ def _stamp_multi_anchor_relations(
         dr = cand_centroid[0] - arc[0]
         dc = cand_centroid[1] - arc[1]
         dist_by[aid] = round(((dr * dr + dc * dc) ** 0.5) * cell_size_m, 1)
-        bearing = _centroid_bearing_deg(arc, cand_centroid)
+        bearing = round(grid_bearing_deg(arc, cand_centroid), 1)
         bearing_by[aid] = bearing
-        cardinal_by[aid] = _bearing_to_direction(bearing)
+        cardinal_by[aid] = compass_direction(bearing)
     entry["distance_m_by_anchor"] = dist_by
     entry["bearing_deg_by_anchor"] = bearing_by
     entry["cardinal_direction_by_anchor"] = cardinal_by

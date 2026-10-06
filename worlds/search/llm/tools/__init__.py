@@ -19,13 +19,15 @@ The modules, in reading order:
 - ``index``: the text index Find matches against (each object's searchable
   text, query words, colour ordering, the IDF-weighted relevance score);
 - ``fuzzy``: Find's fallback when no object carries every query word;
-- ``geometry``: the eight-way compass both tools report bearings on;
 - ``anchors``: Find's spatial filter, the objects in a relation, radius or
   direction from one or more anchors;
 - ``find``: Find;
 - ``inspect_feature``: Inspect;
 - ``schemas``: the two tools' schemas as the model is served them;
 - ``dispatch``: one tool call by name, and the JSON string the model reads.
+
+Both tools report bearings and directions on the graph's one compass,
+``worlds.sws.spatial`` (a larger row is further north).
 
 The tool names, their arguments and the keys of their results are what the
 prompts teach, and every module here is one of the run manifest's prompt

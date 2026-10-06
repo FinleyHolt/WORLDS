@@ -25,14 +25,17 @@ import math
 from typing import Any, Sequence
 
 from worlds.search.llm.tools.context import ToolContext
-from worlds.search.llm.tools.geometry import (
-    _DIRECTION_GROUP_FOR_WEDGE,
-    _bearing_to_direction,
-)
 from worlds.sws.graph.mask_cache import get_mask_cache
 from worlds.sws.graph.model import ObjectGraph, SpatialEdge
 from worlds.sws.graph.provenance import classify_node
-from worlds.sws.spatial import oriented_frame, project_in_frame, row_sign
+from worlds.sws.spatial import (
+    CARDINAL_BEARING_DEG,
+    DIRECTION_GROUPS,
+    compass_bearing_deg,
+    compass_direction,
+    oriented_frame,
+    project_in_frame,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -48,16 +51,6 @@ _GFC_SHORT_SIDE_PER_SIDE_CAP = 25
 # the tool size cap on its own.
 _GFC_FRAME_RADIUS_M = 150.0
 _GFC_FRAME_MAX = 40
-_CARDINAL_BEARING_DEG: dict[str, float] = {
-    "north": 0.0,
-    "northeast": 45.0,
-    "east": 90.0,
-    "southeast": 135.0,
-    "south": 180.0,
-    "southwest": 225.0,
-    "west": 270.0,
-    "northwest": 315.0,
-}
 
 
 def get_feature_context(
@@ -317,8 +310,8 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
         "long_axis_bearing": round(long_bearing, 1),
         "short_side_bearings": [round(short_a, 1), round(short_b, 1)],
-        "long_axis_direction": _bearing_to_direction(long_bearing),
-        "short_side_directions": [_bearing_to_direction(short_a), _bearing_to_direction(short_b)],
+        "long_axis_direction": compass_direction(long_bearing),
+        "short_side_directions": [compass_direction(short_a), compass_direction(short_b)],
     }
     # The two ends of a long feature, in world metres: a road's
     # terminus and its far end, a long building's two ends.
@@ -473,7 +466,7 @@ def _related_entry(
             entry["overlap_fraction"] = edge.overlap_fraction
     elif tnode is not None:
         # Compute centroid distance/direction on the fly when no edge
-        # exists (e.g. cross-tile fallback). Mirrors builder atan2(-dr, dc).
+        # exists (e.g. cross-tile fallback), on the compass the edges use.
         try:
             cr = float(tnode.centroid[0])
             cc = float(tnode.centroid[1])
@@ -485,12 +478,7 @@ def _related_entry(
         entry["distance_m"] = round(
             ((dr * dr + dc * dc) ** 0.5) * cell_size_m, 1
         )
-        # angle in math convention (CCW from east, +y up = -dr); map to
-        # 8-cardinal name via the same table the builder uses.
-        angle_rad = math.atan2(-row_sign() * dr, dc)
-        # Compass bearing: N=0, E=90, S=180, W=270.
-        bearing = (90.0 - math.degrees(angle_rad)) % 360.0
-        entry["direction"] = _bearing_to_direction(bearing)
+        entry["direction"] = compass_direction(compass_bearing_deg(dr, dc))
     return entry
 
 
@@ -574,9 +562,9 @@ def _short_side_neighbours(
         rd = rel.get("direction")
         if not rd:
             continue
-        if rd in _DIRECTION_GROUP_FOR_WEDGE.get(short_a_dir, set()):
+        if rd in DIRECTION_GROUPS.get(short_a_dir, frozenset()):
             side_neighbours[short_a_dir].append(rel)
-        elif rd in _DIRECTION_GROUP_FOR_WEDGE.get(short_b_dir, set()):
+        elif rd in DIRECTION_GROUPS.get(short_b_dir, frozenset()):
             side_neighbours[short_b_dir].append(rel)
     for k, v in list(side_neighbours.items()):
         v.sort(key=_gfc_distance_key)
@@ -677,8 +665,8 @@ def _resolve_facing(
     name within ``_GFC_RELATED_TO_RADIUS_CAP_M``, gives the centroid forward
     points at; anything else resolves to nothing."""
     low = fkey.lower()
-    if low in _CARDINAL_BEARING_DEG:
-        return None, low, _CARDINAL_BEARING_DEG[low]
+    if low in CARDINAL_BEARING_DEG:
+        return None, low, CARDINAL_BEARING_DEG[low]
     if not fkey:
         return None, None, None
     fid: str | None = fkey if fkey in nodes else None

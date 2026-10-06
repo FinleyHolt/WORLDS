@@ -19,8 +19,9 @@ import os
 
 import numpy as np
 
-from worlds.sws.graph.edge_ops import CARDINAL_ORDER, CODE_TO_RELATION
+from worlds.sws.graph.edge_ops import CODE_TO_RELATION
 from worlds.sws.graph.model import ObjectGraph, MapObject, SpatialEdge
+from worlds.sws.spatial import COMPASS_8
 
 
 # ---------------------------------------------------------------------------
@@ -31,12 +32,15 @@ from worlds.sws.graph.model import ObjectGraph, MapObject, SpatialEdge
 # version 1 can still carry them; on load we filter them out and log a
 # re-bake warning so no proximity edge leaks into ``graph.edges`` (the
 # resolver's tool surface assumes proximity flows through
-# ObjectGraph.proximity).
-GRAPH_SCHEMA_VERSION = 2
+# ObjectGraph.proximity). Version 3 reads a larger row as further north in
+# every edge direction and node orientation, and codes a direction by its
+# index in ``COMPASS_8``; a version 2 bake mirrors north and south, so it is
+# refused rather than read.
+GRAPH_SCHEMA_VERSION = 3
 
-# The relation and direction codes are ``edge_ops``'s, the module that
-# writes the columns.
-_CODE_TO_CARDINAL: dict[int, str] = dict(enumerate(CARDINAL_ORDER))
+# The relation codes are ``edge_ops``'s, the module that writes the
+# columns; a direction code indexes the compass.
+_CODE_TO_CARDINAL: dict[int, str] = dict(enumerate(COMPASS_8))
 
 
 # ---------------------------------------------------------------------------

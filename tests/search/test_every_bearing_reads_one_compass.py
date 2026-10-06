@@ -1,12 +1,19 @@
-"""Every bearing a model reads is on the graph's one compass.
+"""Every direction a model reads puts a larger row further north.
 
-Find and Inspect, ``ObjectGraph.proximity`` and the baked edges read a
-direction through ``row_sign()``; the sweep's checks, the stop packet's
-detection rows and the Judge's neighbours block read the same compass, so a
-packet never says one object is both north and south of another. Here an
-object sits five rows below another (a larger row): every reader names the
-same direction, under the image convention and under rows that run north.
-Vacuity floor: the two conventions really give opposite answers.
+Every bake's rows grow with northing (``row = (y - y_min) / cell``, as
+``worlds/perception/geolocate.py`` places a mask and every reader places a
+centroid in the world), and the frames the models read are north-up. So the
+compass has one convention: a larger row is further north, a larger column
+further east. Here a real graph is built by the bake's own builder from a
+tiny prior: building B sits due north of building A (five rows larger),
+touching it; building S sits due south, apart; a road runs north-east. Every
+path that turns a row/column offset or a world offset into a direction names
+B north of A: the baked edge and the runtime upsert's edge, ``proximity``,
+Find's direction filter (by edge and by centroid), Inspect's relations,
+``related`` and frames, the stop packet's bearing, the Judge's neighbours
+block and the sweep's spatial check. Vacuity floor: every check also names
+the opposite answer for the opposite object (S south, a "south of" claim
+scored a miss), so a compass mirrored north-south fails each one.
 """
 
 from __future__ import annotations
@@ -16,43 +23,171 @@ from types import SimpleNamespace
 import pytest
 
 from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.search.reasoning.candidate_aggregator import build_runtime_neighbours_block
+from worlds.search.llm.tools import ToolContext
+from worlds.search.llm.tools.find import search_features
+from worlds.search.llm.tools.inspect_feature import get_feature_context
 from worlds.search.loop_state import StopPerception
+from worlds.search.reasoning.candidate_aggregator import build_runtime_neighbours_block
+from worlds.search.reasoning.cross_pollinate import cross_pollinate_evidence
+from worlds.search.reasoning.packets import _render_detections_in_view_block
 from worlds.search.stop_round import detections_in_view
 from worlds.sws import GridDomain, WorldState
-from worlds.sws.graph.model import MapObject, ObjectGraph
+from worlds.sws.graph import (
+    attach_mask_cache,
+    build_object_graph,
+    load_graph,
+    save_graph,
+    upsert_detected_batch,
+)
+from worlds.sws.graph.model import MapObject
+from worlds.sws.spatial import COMPASS_8, oriented_frame, project_in_frame
+
+GRID = (60, 60)
+CELL_M = 2.0
+ORIGIN = (1000.0, 2000.0)
+A, B, S, ROAD = "buildings_0", "buildings_1", "buildings_2", "roads_0"
 
 
-def _node(fid: str, centroid: tuple[int, int], provenance: str = "prebaked") -> MapObject:
-    r, c = centroid
-    return MapObject(id=fid, class_name="buildings", name=None, tags={}, centroid=centroid,
-                     bbox=(r - 1, c - 1, r + 1, c + 1), cell_count=9, orientation=None,
-                     provenance=provenance)
+def _block(r0: int, r1: int, c0: int, c1: int) -> list[list[int]]:
+    return [[r, c] for r in range(r0, r1) for c in range(c0, c1)]
 
 
-@pytest.mark.parametrize("northward, direction, bearing", [("0", "south", 180), ("1", "north", 0)])
-def test_the_detection_row_the_neighbours_and_proximity_agree(monkeypatch, northward, direction, bearing):
-    monkeypatch.setenv("SEARCH_ROWS_NORTHWARD", northward)
-    graph = ObjectGraph(nodes={
-        "buildings_1": _node("buildings_1", (10, 10)),
-        "detected_2": _node("detected_2", (15, 10), "detected"),
-    }, edges={}, cell_size_m=2.0)
-    world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0),
-                       scene=[], object_graph=graph)
-    loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
-                      base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
-    loop.start(prebake_graph=graph, runtime_graph=graph)
+FEATURES = {
+    "buildings": [
+        {"cells": _block(20, 25, 20, 25), "building": "yes"},  # A, centroid (22, 22)
+        {"cells": _block(25, 30, 20, 25), "building": "yes"},  # B, (27, 22): 10 m north, touching
+        {"cells": _block(8, 13, 20, 25), "building": "yes"},  # S, (10, 22): 24 m south, apart
+    ],
+    # A one-cell road climbing north-east: rows and columns grow together.
+    "roads": [{"cells": [[40 + k, 35 + k] for k in range(12)], "highway": "service"}],
+}
 
-    (near,) = graph.proximity("buildings_1", 50.0)
-    assert near["direction"] == direction
 
-    loop.state.perception_by_step = {0: StopPerception(
-        frames=None, corners=None, masks={"detected_2": {"wedge_idx": 0, "mask": None, "label": "car"}})}
-    stop_xy = loop.world_xy_for_node("buildings_1")
-    (row,) = detections_in_view(loop.state, frame_idx=0, pose_xy=stop_xy, world_xy=loop.world_xy_for_node)
-    assert row["bearing_deg"] == bearing
-
-    block = build_runtime_neighbours_block(
-        [("buildings_1", stop_xy)], graph, world_xy_resolver=loop.world_xy_for_node,
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    """The bake (built, written, read back), its runtime detection D just
+    north of B, the loop that places nodes in the world, and its columns."""
+    built = build_object_graph(FEATURES, cell_size_m=CELL_M, grid_shape=GRID)
+    stem = str(tmp_path_factory.mktemp("compass") / "block")
+    save_graph(built, stem)
+    graph = load_graph(stem)
+    attach_mask_cache(graph, GRID, features=FEATURES)
+    car = MapObject(
+        id="sam_pending_1", class_name="pois", name="car", tags={"label": "car"},
+        centroid=(30, 22), bbox=(30, 21, 31, 22), cell_count=4, orientation=None,
+        provenance="detected", confidence=0.9,
     )
-    assert f"detected_2 class=buildings world_xy=(21.0, 31.0) bearing={bearing}deg" in block
+    (det,) = upsert_detected_batch(graph, [car], grid_shape=GRID, cells_hints=[_block(30, 32, 21, 23)])
+    ws = WorldState(grid_domain=GridDomain(height=GRID[0], width=GRID[1], cell_size_m=CELL_M),
+                    scene=[], object_graph=graph)
+    loop = SearchLoop(SearchLoopConfig(), ws, tile_origin_xy=ORIGIN, tile_name="t",
+                      base_features=FEATURES, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
+    loop.start(prebake_graph=graph, runtime_graph=graph)
+    return SimpleNamespace(graph=graph, columns=built.__dict__["_edge_columns"], loop=loop, det=det)
+
+
+def _ctx(world, pose=None) -> ToolContext:
+    return ToolContext(scene=[], grid_shape=GRID, features=FEATURES, graph=world.graph,
+                       cell_size_m=CELL_M, tile_origin_xy=ORIGIN, robot_pose=pose)
+
+
+def _edge(graph, src: str, dst: str):
+    (edge,) = [e for e in graph.edges[src] if e.target_id == dst]
+    return edge
+
+
+def test_the_baked_and_the_runtime_edges(world):
+    cols, fids = world.columns, list(world.columns["fids"])
+    a, b = fids.index(A), fids.index(B)
+    (row,) = [k for k in range(len(cols["src"])) if (cols["src"][k], cols["dst"][k]) == (a, b)]
+    assert COMPASS_8[cols["cent_dir"][row]] == "north"
+    assert COMPASS_8[cols["avs_dir"][row]] == "north"
+    ab, ba = _edge(world.graph, A, B), _edge(world.graph, B, A)
+    assert (ab.relation, ab.centroid_direction, ab.avs_direction) == ("adjacent", "north", "north")
+    assert (ba.centroid_direction, ba.avs_direction) == ("south", "south")
+    # The runtime upsert's relation update (the sparse walk) reads the same.
+    assert _edge(world.graph, B, world.det).centroid_direction == "north"
+    assert _edge(world.graph, world.det, B).centroid_direction == "south"
+
+
+def test_proximity(world):
+    near = {h["neighbor_id"]: h["direction"] for h in world.graph.proximity(A, 50.0)}
+    assert near[B] == "north" and near[S] == "south"
+
+
+def test_finds_direction_filter_by_centroid_and_by_edge(world):
+    ctx = _ctx(world)
+    north = {r["id"]: r for r in search_features(ctx, anchor_feature_id=A, direction="north")}
+    south = {r["id"]: r for r in search_features(ctx, anchor_feature_id=A, direction="south")}
+    assert B in north and S not in north
+    assert S in south and B not in south
+    assert (north[B]["bearing_deg"], north[B]["cardinal_direction"]) == (0.0, "north")
+    assert (south[S]["bearing_deg"], south[S]["cardinal_direction"]) == (180.0, "south")
+    by_edge = search_features(ctx, anchor_feature_id=A, relation="adjacent", direction="north")
+    assert [r["id"] for r in by_edge] == [B] and by_edge[0]["direction"] == "north"
+    assert search_features(ctx, anchor_feature_id=A, relation="adjacent", direction="south") == []
+
+
+def test_inspects_relations_related_and_axis(world):
+    out = get_feature_context(_ctx(world), A, related_to=[B, S])
+    (adjacent,) = out["relations"]["adjacent"]
+    assert (adjacent["neighbor"], adjacent["direction"]) == (B, "north")
+    # B through its edge; S, with no edge, through the on-the-fly fallback.
+    assert out["related"][B]["direction"] == "north"
+    assert (out["related"][S]["relation"], out["related"][S]["direction"]) == (None, "south")
+    road = get_feature_context(_ctx(world), ROAD)
+    assert road["orientation"] == 45.0 and road["long_axis_direction"] == "northeast"
+
+
+def test_inspects_frames(world):
+    a_rc, b_rc = world.graph.nodes[A].centroid, world.graph.nodes[B].centroid
+    assert project_in_frame(0.0, a_rc, b_rc, CELL_M) == {"forward_m": 10.0, "left_m": 0.0}
+    assert project_in_frame(90.0, a_rc, b_rc, CELL_M) == {"forward_m": 0.0, "left_m": 10.0}
+    assert oriented_frame(a_rc, b_rc)["forward_bearing_deg"] == 0.0
+
+    def frame(facing: str) -> dict:
+        out = get_feature_context(_ctx(world), A, frame_facing=facing)
+        return {n["neighbor"]: (n["forward_m"], n["left_m"]) for n in out["frame_neighbors"]}
+
+    assert frame("north")[B] == (10.0, 0.0) and frame("north")[S] == (-24.0, 0.0)
+    assert frame("east")[B] == (0.0, 10.0) and frame("east")[S] == (0.0, -24.0)
+    assert get_feature_context(_ctx(world), A, frame_facing=B)["frame_meta"]["forward_bearing_deg"] == 0.0
+
+    # The drone's body frame, from A's world position.
+    x, y = world.loop.world_xy_for_node(A)
+    facing_north = get_feature_context(_ctx(world, SimpleNamespace(x=x, y=y, yaw_deg=0.0)), B)
+    facing_east = get_feature_context(_ctx(world, SimpleNamespace(x=x, y=y, yaw_deg=90.0)), B)
+    assert (facing_north["view_frame"]["forward_m"], facing_north["view_frame"]["left_m"]) == (10.0, 0.0)
+    assert (facing_east["view_frame"]["forward_m"], facing_east["view_frame"]["left_m"]) == (0.0, 10.0)
+
+
+def test_the_stop_packets_bearing(world):
+    loop = world.loop
+    loop.state.perception_by_step = {0: StopPerception(
+        frames=None, corners=None, masks={world.det: {"wedge_idx": 0, "mask": None, "label": "car"}})}
+    stop_xy = loop.world_xy_for_node(A)
+    (row,) = detections_in_view(loop.state, frame_idx=0, pose_xy=stop_xy, world_xy=loop.world_xy_for_node)
+    assert (row["distance_m"], row["bearing_deg"]) == (16.0, 0)
+    assert row["ground"] == f"beside {B} 6 m south"
+    assert "16 m at 0 deg from the stop" in _render_detections_in_view_block([row])
+
+
+def test_the_judges_neighbours_block(world):
+    xy = world.loop.world_xy_for_node
+    block = build_runtime_neighbours_block([(A, xy(A))], world.graph, world_xy_resolver=xy)
+    assert f"{B} class=buildings world_xy=(1045.0, 2055.0) bearing=0deg dist=10m" in block
+    assert f"{S} class=buildings world_xy=(1045.0, 2021.0) bearing=180deg dist=24m" in block
+
+
+def test_the_sweeps_spatial_check(world):
+    leaves = [
+        {"id": f"r0::{rel}", "text": f"Is it {rel} of the building?", "referent_fid": A,
+         "attribute_axis": "spatial_relation"}
+        for rel in ("north", "south")
+    ]
+    records = cross_pollinate_evidence(
+        stop_id="stop_000", frame_idx=0, active_leaf_questions=leaves, candidate_fids=[B],
+        world_xy_of=world.loop.world_xy_for_node, classes_covering={},
+    )
+    score = {r["question_id"]: r["match_score"] for r in records}
+    assert score == {"r0::north": 1.0, "r0::south": 0.0}

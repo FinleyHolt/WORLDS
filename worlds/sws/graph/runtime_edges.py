@@ -23,9 +23,10 @@ import math
 
 import numpy as np
 
-from worlds.sws.graph.edge_ops import CARDINAL_ORDER, CODE_TO_RELATION, concat_edge_columns, sparse_edges_for_rows
+from worlds.sws.graph.edge_ops import CODE_TO_RELATION, concat_edge_columns, sparse_edges_for_rows
 from worlds.sws.graph.mask_cache import MaskCache, get_mask_cache
 from worlds.sws.graph.model import ObjectGraph, SpatialEdge
+from worlds.sws.spatial import COMPASS_8
 
 #: The packed edge columns, in the order ``_edge_columns`` stores them.
 EDGE_COLUMN_KEYS = (
@@ -101,8 +102,8 @@ def apply_edge_columns(graph: ObjectGraph, cache: MaskCache, columns: dict) -> N
         edge = SpatialEdge(
             target_id=dst_fid,
             relation=rel_lookup.get(rels[i]),
-            centroid_direction=None if cent_code < 0 else CARDINAL_ORDER[cent_code],
-            avs_direction=None if avs_code < 0 else CARDINAL_ORDER[avs_code],
+            centroid_direction=None if cent_code < 0 else COMPASS_8[cent_code],
+            avs_direction=None if avs_code < 0 else COMPASS_8[avs_code],
             avs_confidence=None if isnan(avs_conf) else avs_conf,
             centroid_distance_m=None if isnan(cent_dist) else cent_dist,
             overlap_fraction=None if isnan(overlap_frac) else overlap_frac,

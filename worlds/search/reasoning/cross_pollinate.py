@@ -13,7 +13,8 @@ The sweep is LLM-free. Two matching rules:
     token from the leaf's ``text`` (``south of``, ``north of``, ``east
     of``, ``west of``, ``near``, ``adjacent to``, ``next to``, ``across
     from``, ``on the corner of``, ``between``) and scores the bearing on
-    the compass Find and Inspect report (:func:`worlds.sws.spatial.row_sign`).
+    the compass Find and Inspect report
+    (:func:`worlds.sws.spatial.compass_bearing_deg`).
 
   - All other axes (``class``, ``colour``, ``material``,
     ``street_membership``, ``height``, ``shape``, ``other``):
@@ -46,7 +47,7 @@ from typing import Any, Callable
 import numpy as np
 
 from worlds.sws.graph.mask_cache import get_mask_cache
-from worlds.sws.spatial import row_sign
+from worlds.sws.spatial import compass_bearing_deg
 
 # ---------------------------------------------------------------------------
 # Tunable thresholds
@@ -279,9 +280,8 @@ def _evaluate_spatial(
     distance = math.hypot(dx, dy)
     if distance < SPATIAL_DIST_FLOOR_M or distance > SPATIAL_DIST_CEIL_M:
         return None
-    # A row is a step of world y; the graph's compass reads a larger row as
-    # south unless the bake's rows run north (``row_sign``).
-    bearing = (math.degrees(math.atan2(dx, -row_sign() * dy)) + 360.0) % 360.0
+    # World y is north, as a larger row is: the graph's compass.
+    bearing = compass_bearing_deg(dy, dx)
     match_text = _SPATIAL_RE.search(question_text)
     if match_text is None:
         return _make_record(

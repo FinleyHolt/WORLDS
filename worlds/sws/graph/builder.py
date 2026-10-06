@@ -398,10 +398,9 @@ def _edge_columns(
     iu, ju = np.triu_indices(n, k=1)
     touching = dilated_overlap_h[iu, ju] > 0
     iu, ju = iu[touching], ju[touching]
-    # The centroid offset i -> j, as the negated (c_i - c_j) the dense
-    # build has always taken (a coincident pair's offset is -0.0).
-    dr = -(centroids_host[iu, 0] - centroids_host[ju, 0])
-    dc = -(centroids_host[iu, 1] - centroids_host[ju, 1])
+    # The centroid offset i -> j, taken as the runtime's sparse walk takes it.
+    dr = centroids_host[ju, 0] - centroids_host[iu, 0]
+    dc = centroids_host[ju, 1] - centroids_host[iu, 1]
     columns = emit_edge_columns(
         src_idx=iu,
         dst_idx=ju,

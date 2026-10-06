@@ -33,7 +33,8 @@ def _block(r0: int, r1: int, c0: int, c1: int) -> list[list[int]]:
 def _loop() -> tuple[SearchLoop, str]:
     features = {
         "buildings": [{"cells": _block(30, 35, 22, 29), "building": "yes"}],
-        "leisure": [{"cells": _block(5, 16, 20, 31), "leisure": "park"}],
+        # The park's rows are larger: it is north of the building.
+        "leisure": [{"cells": _block(49, 60, 20, 31), "leisure": "park"}],
         "parking": [{"cells": _block(40, 55, 40, 55), "amenity": "parking"}],
     }
     graph = build_object_graph(features, cell_size_m=2.0, grid_shape=GRID)

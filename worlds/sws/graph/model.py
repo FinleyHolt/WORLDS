@@ -10,48 +10,24 @@ Core types:
 
 from __future__ import annotations
 
-import math
-
-from worlds.sws.spatial import row_sign
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import numpy as np
 
+from worlds.sws.spatial import compass_bearing_deg, compass_direction
+
 if TYPE_CHECKING:
     from worlds.sws.scene import LabelMask
-
-# 8-cardinal compass wedges used by ObjectGraph.proximity. Mirrors the table
-# the bake uses (builder/edge_ops emit edge directions through atan2(-dr, dc)
-# bucketing) so on-the-fly proximity directions agree with stored edge
-# directions. (lo_deg_inclusive, hi_deg_exclusive, name).
-_DIRECTION_WEDGES_8: tuple[tuple[float, float, str], ...] = (
-    (337.5, 360.0, "north"),
-    (0.0, 22.5, "north"),
-    (22.5, 67.5, "northeast"),
-    (67.5, 112.5, "east"),
-    (112.5, 157.5, "southeast"),
-    (157.5, 202.5, "south"),
-    (202.5, 247.5, "southwest"),
-    (247.5, 292.5, "west"),
-    (292.5, 337.5, "northwest"),
-)
-
-
-def _bearing_to_8cardinal(bearing_deg: float) -> str:
-    b = float(bearing_deg) % 360.0
-    for lo, hi, name in _DIRECTION_WEDGES_8:
-        if lo <= b < hi:
-            return name
-    return "north"
 
 
 @dataclass
 class GridDomain:
     """Raster grid X = {1..H} × {1..W} with cell resolution.
 
-    Always 0-indexed in numpy arrays. H = row count (north→south),
-    W = column count (west→east). cell_size_m is metric resolution.
+    Always 0-indexed in numpy arrays. H = row count (row 0 is the south
+    edge; a larger row is further north), W = column count (west→east).
+    cell_size_m is metric resolution.
     """
 
     height: int
@@ -323,12 +299,10 @@ class ObjectGraph:
             d_m = ((dr * dr + dc * dc) ** 0.5) * cell
             if d_m > max_m:
                 continue
-            angle_rad = math.atan2(-row_sign() * dr, dc)
-            bearing = (90.0 - math.degrees(angle_rad)) % 360.0
             entry: dict = {
                 "neighbor_id": nfid,
                 "distance_m": round(d_m, 1),
-                "direction": _bearing_to_8cardinal(bearing),
+                "direction": compass_direction(compass_bearing_deg(dr, dc)),
             }
             if n.name:
                 entry["name"] = n.name

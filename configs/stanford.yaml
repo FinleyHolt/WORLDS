@@ -26,8 +26,6 @@ altitude_m: 104.85
 start_altitude_band_m: [104.85, 104.85]
 # The campus ceiling, a few metres over cruise.
 altitude_cap_m: 108.8
-# The bake's rows follow the georef's y: a larger row is north.
-rows_northward: true
 # The PX4 quadrotor's IMX290 nadir camera (a prompt input; sizes a live frame).
 sensor: archer_imx290_nadir
 # One second pass at most: the flight day is legs, not laps.

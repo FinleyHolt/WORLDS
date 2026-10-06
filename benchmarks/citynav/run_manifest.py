@@ -67,7 +67,6 @@ ARM_ENV_FLAGS = (
     "SEARCH_JUDGE_MAX_EXTENSIONS",
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     "SEARCH_PAINT_MIN_ALPHA",
-    "SEARCH_ROWS_NORTHWARD",
     "WORLDS_TOUR_SOLVER",
 )
 # The one arm flag that names a place rather than a setting: two hosts read

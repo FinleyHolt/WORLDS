@@ -11,7 +11,7 @@ import math
 from typing import Callable
 
 from worlds.sws.graph.model import ObjectGraph
-from worlds.sws.spatial import row_sign
+from worlds.sws.spatial import compass_bearing_deg
 
 
 def build_runtime_neighbours_block(
@@ -54,9 +54,8 @@ def build_runtime_neighbours_block(
             if d_sq > radius_sq:
                 continue
             distance = math.sqrt(d_sq)
-            # A row is a step of world y; the graph's compass (``row_sign``)
-            # reads a larger row as south unless the bake's rows run north.
-            bearing = math.degrees(math.atan2(dx, -row_sign() * dy)) % 360.0
+            # World y is north, as a larger row is: the graph's compass.
+            bearing = compass_bearing_deg(dy, dx)
             per_cand.append(
                 f"    {nid} class={node.class_name or 'unknown'} "
                 f"world_xy=({xy[0]:.1f}, {xy[1]:.1f}) "

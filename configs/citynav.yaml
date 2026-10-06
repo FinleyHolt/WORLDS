@@ -86,9 +86,6 @@ altitude_cap_m: 200.0
 # Belief-grid cell size hint. The baked tile's _meta.json overrides this at
 # load time (the bake is 2 m), so it only matters for a tile with no meta.
 cell_size_m: 2.0
-# The CityNav bakes' rows grow southward, the image convention the compass
-# reads.
-rows_northward: false
 success_radius_m: 20.0
 # Model-input size for the ortho crop, before SAM / overlays / VLM.
 # 2016 is 2 x SAM 3.1's 1008 encoder input, so the SAHI tiler feeds a

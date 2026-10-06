@@ -3,7 +3,7 @@
 The tile bake in :mod:`worlds.sws.graph.builder` and runtime upsert in
 :mod:`worlds.sws.graph.runtime` both produce edges via the same rule
 table: overlap + dilation counts classified into contains / overlaps /
-adjacent / None, cardinal bucketing from (dr, dc), AVS direction on
+adjacent / None, the compass direction of (dr, dc), AVS direction on
 adjacent+disjoint only, overlap_fraction on partial overlaps. This module
 holds the single source of truth for:
 
@@ -24,7 +24,6 @@ from __future__ import annotations
 import ctypes
 import glob
 import logging
-import math
 import os
 import sys
 from pathlib import Path
@@ -32,6 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from worlds.sws.graph.cell_index import CellIndex
+from worlds.sws.spatial import offset_compass_indices
 
 log = logging.getLogger(__name__)
 
@@ -140,22 +140,12 @@ except Exception:  # advisory probe; real ops have a CPU fallback
 # The edge columns' encodings: the bake and the runtime upsert write them
 # here, and ``io`` and the runtime read them back. A relation is a code (0
 # is never emitted: the half of a pair with no canonical name in its
-# direction is dropped); a direction is the index of its 45-degree bucket,
-# counter-clockwise from east.
+# direction is dropped); a direction is its index in
+# ``worlds.sws.spatial.COMPASS_8`` (clockwise from north), -1 for none.
 RELATION_CODES: dict[str, int] = {"contains": 1, "overlaps": 2, "adjacent": 3}
 CODE_TO_RELATION: dict[int, str | None] = {0: None} | {
     code: name for name, code in RELATION_CODES.items()
 }
-CARDINAL_ORDER: tuple[str, ...] = (
-    "east",
-    "northeast",
-    "north",
-    "northwest",
-    "west",
-    "southwest",
-    "south",
-    "southeast",
-)
 
 
 # ---------------------------------------------------------------------------
@@ -197,15 +187,16 @@ def emit_edge_columns(
     are indices into the caller's global fid table; ``overlap`` and
     ``dilated_hit`` are cell-count intersections; ``ca`` / ``cb`` are the
     source/target cell counts; ``dr`` / ``dc`` are (target_row - src_row)
-    and (target_col - src_col) in grid cells.
+    and (target_col - src_col) in grid cells, a row step a step north
+    (:mod:`worlds.sws.spatial`'s compass).
 
     Emits canonical relations only (contains / overlaps / adjacent).
     Disjoint pairs are dropped; centroid-distance proximity flows through
     ``ObjectGraph.proximity()`` per call instead.
 
     When ``emit_reverse=True`` we also emit the reverse (dst -> src)
-    edge for every kept pair, flipping cardinals via the +4 bucket rule
-    and relation per the contains-asymmetric table.
+    edge for every kept pair, its direction the opposite one (four wedges
+    round) and its relation per the contains-asymmetric table.
     """
     is_overlap = overlap > 0
     is_adjacent = (~is_overlap) & (dilated_hit > 0)
@@ -228,9 +219,8 @@ def emit_edge_columns(
     is_disjoint = is_disjoint[keep]
     n_kept = int(src_idx.shape[0])
 
-    angle = np.arctan2(-dr, dc)
-    bucket_fwd = np.mod(np.rint(angle / (math.pi / 4)).astype(np.int16), 8)
-    bucket_rev = np.mod(bucket_fwd + 4, 8)
+    bucket_fwd = offset_compass_indices(dr, dc)
+    bucket_rev = (bucket_fwd + 4) % 8
 
     mutual = is_overlap & (overlap == ca) & (overlap == cb)
     a_contains_b = is_overlap & (~mutual) & (overlap == cb)  # source contains target

@@ -108,9 +108,6 @@ class RunConfig:
     # overrides win. Unset, the loop's own default applies
     # (``SearchLoopConfig.runtime_examiner_max_concurrent``), mirrored here.
     runtime_examiner_max_concurrent: int = 3
-    #: The bake's rows grow with northing (tiles/roble_v1), so the grid
-    #: compass reads a larger row as north; the image convention otherwise.
-    rows_northward: bool = False
     # End-of-tour judge: max ``request_second_pass`` returns
     # tolerated before the next call uses the forced-commit tool
     # surface (``submit_final_target`` only). Forwarded as
@@ -171,7 +168,6 @@ _SCALAR_YAML_TO_ENV: dict[str, str] = {
     "judge_max_extensions": "SEARCH_JUDGE_MAX_EXTENSIONS",
     "agent_max_tool_turns_per_stop": "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     "runtime_examiner_max_concurrent": "SEARCH_EXAMINER_MAX_CONCURRENT",
-    "rows_northward": "SEARCH_ROWS_NORTHWARD",
     "reasoning_effort": "SEARCH_SAMPLING_REASONING_EFFORT",
 }
 

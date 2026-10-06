@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from worlds.search.loop_state import StopPrep
-from worlds.sws.spatial import row_sign
+from worlds.sws.spatial import compass_bearing_deg
 
 log = logging.getLogger(__name__)
 
@@ -130,9 +130,7 @@ def detections_in_view(
                 "world_xy": (round(float(xy[0]), 1), round(float(xy[1]), 1)),
                 "distance_m": round(math.hypot(dx, dy), 1),
                 # The graph's compass, as ``proximity`` reads ``ground``.
-                "bearing_deg": round(
-                    (math.degrees(math.atan2(dx, -row_sign() * dy)) + 360.0) % 360.0
-                ),
+                "bearing_deg": round(compass_bearing_deg(dy, dx)),
                 "ground": ground,
             }
         )
