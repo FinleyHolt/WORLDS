@@ -270,7 +270,7 @@ def _collect_verdict_disagreements(
     disagree on the verdict ordinal.
 
     Returns a dict keyed by ``(fid, qid)`` mapping to a list of
-    ``(h_index, verdict, evidence)`` triples. Pairs with a single
+    ``(rid, verdict, evidence)`` triples. Pairs with a single
     verdict (or every-reasoner-agrees) are omitted.
     """
     by_pair: dict[tuple[str, str], list[tuple[int, str, str]]] = {}
@@ -719,7 +719,7 @@ def rank0_consensus(blocks: JudgeBlocks) -> str:
         best_strong = max(_strong_count(f) for f in top_fids)
         top_fids = {f for f in top_fids if _strong_count(f) == best_strong}
 
-    def _lowest_h(fid: str) -> int:
+    def _lowest_rid(fid: str) -> int:
         for rid in sorted(blocks.alive_reasoner_candidates):
             for c in blocks.alive_reasoner_candidates[rid] or []:
                 if (
@@ -730,8 +730,8 @@ def rank0_consensus(blocks: JudgeBlocks) -> str:
         return 10_000
 
     if len(top_fids) > 1:
-        best_h = min(_lowest_h(f) for f in top_fids)
-        top_fids = {f for f in top_fids if _lowest_h(f) == best_h}
+        best_rid = min(_lowest_rid(f) for f in top_fids)
+        top_fids = {f for f in top_fids if _lowest_rid(f) == best_rid}
 
     return sorted(top_fids)[0] if top_fids else ""
 

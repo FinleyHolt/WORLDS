@@ -656,7 +656,7 @@ def grade_stop(loop, viewpoint, *, step_idx: int, operator_intel: str = "", work
             replies[rid] = reply
         if packet is not None:
             packets[rid] = packet
-    loop.advance_at_stop_finalize(prep_record=prep, alive_h=alive, replies_by_rid=replies,
+    loop.advance_at_stop_finalize(prep_record=prep, alive_rids=alive, replies_by_rid=replies,
                                   packets_by_rid=packets, workdir=workdir)
     return prep, replies
 

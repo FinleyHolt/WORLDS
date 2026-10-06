@@ -416,7 +416,7 @@ class FlightHarness:
             if reply is not None:
                 replies[rid] = reply
         sl.advance_at_stop_finalize(
-            prep_record=prep, alive_h=alive, replies_by_rid=replies,
+            prep_record=prep, alive_rids=alive, replies_by_rid=replies,
             packets_by_rid=packets, workdir=str(m.workdir),
         )
         self._spend("examine", t)

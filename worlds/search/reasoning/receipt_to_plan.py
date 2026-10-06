@@ -40,13 +40,13 @@ def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
     plan and contribute nothing to the aggregate.
     """
     out: list[ReasonerPlan] = []
-    for i, h in enumerate(finalized):
-        if not isinstance(h, dict):
+    for i, rec in enumerate(finalized):
+        if not isinstance(rec, dict):
             continue
-        rid = h.get("reasoner_id")
-        h_index = int(rid) if rid is not None else int(i)
-        raw_observations = h.get("tour_plan_observations") or []
-        raw_questions = h.get("questions") or []
+        reasoner_id = rec.get("reasoner_id")
+        rid = int(reasoner_id) if reasoner_id is not None else int(i)
+        raw_observations = rec.get("tour_plan_observations") or []
+        raw_questions = rec.get("questions") or []
         questions: list[dict] = [
             dict(node) for node in raw_questions if isinstance(node, dict)
         ]
@@ -90,7 +90,7 @@ def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
             )
         out.append(
             ReasonerPlan(
-                h_index=h_index,
+                rid=rid,
                 observations=observations,
                 questions=questions,
             )

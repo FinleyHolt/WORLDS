@@ -47,7 +47,7 @@ def test_each_grounded_leaf_gets_a_stop_over_its_object():
         edges={}, cell_size_m=_CELL_M,
     )
     plan = ReasonerPlan(
-        h_index=0,
+        rid=0,
         observations=[
             Observation(target_fid="buildings_0", question_ids=["r0::q0"], priority=0.6),
             Observation(target_fid="buildings_1", question_ids=["r0::q1"], priority=0.4),

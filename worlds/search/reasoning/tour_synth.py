@@ -143,7 +143,7 @@ class ReasonerPlan:
     one stop can serve several observations.
     """
 
-    h_index: int
+    rid: int
     observations: list[Observation] = field(default_factory=list)
     questions: list[dict] = field(default_factory=list)
 
@@ -300,12 +300,12 @@ def _per_leaf_entries(
                 if not referent:
                     continue
                 req_key = (
-                    f"r{int(plan.h_index)}__obs{obs_idx:03d}__leaf__{qid}"
+                    f"r{int(plan.rid)}__obs{obs_idx:03d}__leaf__{qid}"
                 )
                 entries.append(
                     {
                         "req_key": req_key,
-                        "h_index": int(plan.h_index),
+                        "rid": int(plan.rid),
                         "obs_idx": obs_idx,
                         "leaf_id": qid,
                         "referent_fid": referent,
@@ -318,7 +318,7 @@ def _per_leaf_entries(
                 )
     entries.sort(
         key=lambda e: (
-            int(e["h_index"]),
+            int(e["rid"]),
             int(e["obs_idx"]),
             str(e["leaf_id"]),
         )
@@ -826,7 +826,7 @@ def reasoner_plan_to_dict(plan: ReasonerPlan, target_noun: str | None = None) ->
     observations and question forest, labelled with the Interpret plan's
     ``target_noun`` (the ``ReasonerPlan`` does not carry it)."""
     return {
-        "h_index": int(plan.h_index),
+        "rid": int(plan.rid),
         "target_noun": target_noun,
         "observations": [{"observation": _observation_to_dict(obs)} for obs in plan.observations],
         "questions": [dict(n) for n in plan.questions if isinstance(n, dict)],

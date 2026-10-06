@@ -299,7 +299,7 @@ def finalize_stops(*, search_loop, landed: LandedRound, workdir: str | None) -> 
                 replies_by_rid[rid] = reply
         search_loop.advance_at_stop_finalize(
             prep_record=prep,
-            alive_h=landed.alive_rids,
+            alive_rids=landed.alive_rids,
             replies_by_rid=replies_by_rid,
             packets_by_rid=packets_by_rid,
             workdir=workdir,

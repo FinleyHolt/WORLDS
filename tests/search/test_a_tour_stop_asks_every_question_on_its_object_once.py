@@ -43,11 +43,11 @@ def test_each_object_is_asked_once_per_stop_and_the_runner_reads_it_back(tmp_pat
                                "buildings_1": _node("buildings_1", 160, 160)},
                         edges={}, cell_size_m=2.0)
     plans = [
-        ReasonerPlan(h_index=0, observations=[
+        ReasonerPlan(rid=0, observations=[
             Observation(target_fid="buildings_0", question_ids=["r0::q0"], priority=0.6, intel_target="the red one"),
             Observation(target_fid="buildings_0", question_ids=["r0::q1"], priority=0.9),
         ], questions=[_leaf("r0::q0", "buildings_0"), _leaf("r0::q1", "buildings_0")]),
-        ReasonerPlan(h_index=1, observations=[
+        ReasonerPlan(rid=1, observations=[
             Observation(target_fid="buildings_0", question_ids=["r1::q2"], priority=0.3),
             Observation(target_fid="buildings_1", question_ids=["r1::q3"], priority=0.5),
             Observation(target_fid=None, target_pose=(321.0, 321.0), question_ids=["r1::q4"], priority=0.7),

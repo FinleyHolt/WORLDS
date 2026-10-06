@@ -426,17 +426,17 @@ def sweep_stop(
     with lock:
         s = state
         runtime_graph = s.runtime_graph
-        alive_h = sorted(s.reasoner_alive_rids)
-        obs_by_h = {
-            h: list(s.reasoner_observations.get(h) or []) for h in alive_h
+        alive_rids = sorted(s.reasoner_alive_rids)
+        obs_by_rid = {
+            rid: list(s.reasoner_observations.get(rid) or []) for rid in alive_rids
         }
-        questions_by_h = {
-            h: [
+        questions_by_rid = {
+            rid: [
                 dict(n)
-                for n in (s.reasoner_questions.get(h) or [])
+                for n in (s.reasoner_questions.get(rid) or [])
                 if isinstance(n, dict)
             ]
-            for h in alive_h
+            for rid in alive_rids
         }
         # The labels this stop's segmented objects were segmented under.
         record = s.perception_by_step.get(int(frame_idx))
@@ -446,7 +446,7 @@ def sweep_stop(
         }
 
     active_leaves, candidate_fids, asked_by = _active_leaves(
-        alive_h, obs_by_h, questions_by_h
+        alive_rids, obs_by_rid, questions_by_rid
     )
     if not active_leaves or not candidate_fids:
         return 0
@@ -483,9 +483,9 @@ def sweep_stop(
 
 
 def _active_leaves(
-    alive_h: list[int],
-    obs_by_h: dict[int, list],
-    questions_by_h: dict[int, list[dict]],
+    alive_rids: list[int],
+    obs_by_rid: dict[int, list],
+    questions_by_rid: dict[int, list[dict]],
 ) -> tuple[list[dict], list[str], dict[str, set[str]]]:
     """Every leaf question an alive Reasoner's observations ask, once; the
     candidate fids, the union of every observation's target_fid; and, per
@@ -494,15 +494,15 @@ def _active_leaves(
     active_leaves: list[dict] = []
     candidate_fids_set: set[str] = set()
     asked_by: dict[str, set[str]] = {}
-    for h in alive_h:
+    for rid in alive_rids:
         leaf_index = {
             n["id"]: n
-            for n in questions_by_h.get(h, [])
+            for n in questions_by_rid.get(rid, [])
             if isinstance(n, dict)
             and n.get("kind") == "leaf"
             and isinstance(n.get("id"), str)
         }
-        for obs in obs_by_h.get(h, []):
+        for obs in obs_by_rid.get(rid, []):
             if not isinstance(obs, dict):
                 continue
             fid = obs.get("target_fid")

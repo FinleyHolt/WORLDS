@@ -148,28 +148,27 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
     s.reasoner_observations = {}
     s.reasoner_questions = {}
     s.stop_round_seq = 0
-    ensemble_hyps = reasoners_payload
-    alive_rids_raw = set(int(h) for h in (ensemble.get("alive_rids") or []))
-    for h in ensemble_hyps:
-        if not isinstance(h, dict):
+    alive_rids_raw = set(int(rid) for rid in (ensemble.get("alive_rids") or []))
+    for rec in reasoners_payload:
+        if not isinstance(rec, dict):
             continue
-        rid = h.get("reasoner_id")
+        rid = rec.get("reasoner_id")
         if rid is None:
             continue
         rid = int(rid)
-        reasoner = h.get("_persistent_reasoner")
+        reasoner = rec.get("_persistent_reasoner")
         if reasoner is None:
             continue
         s.reasoners[rid] = reasoner
         s.reasoner_stop_history[rid] = []
-        s.reasoner_finalized[rid] = dict(h)
+        s.reasoner_finalized[rid] = dict(rec)
         if rid in alive_rids_raw:
             s.reasoner_alive_rids.add(rid)
-        obs_list = h.get("tour_plan_observations") or []
+        obs_list = rec.get("tour_plan_observations") or []
         s.reasoner_observations[rid] = [
             dict(o) for o in obs_list if isinstance(o, dict)
         ]
-        questions_list = h.get("questions") or []
+        questions_list = rec.get("questions") or []
         s.reasoner_questions[rid] = [
             dict(n) for n in questions_list if isinstance(n, dict)
         ]

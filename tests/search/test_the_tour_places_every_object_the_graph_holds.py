@@ -45,7 +45,7 @@ def _graph() -> ObjectGraph:
 
 def _tour(targets: list[str]):
     plan = ReasonerPlan(
-        h_index=0,
+        rid=0,
         observations=[Observation(target_fid=fid, question_ids=[f"r0::q{i}"]) for i, fid in enumerate(targets)],
         questions=[{"id": f"r0::q{i}", "kind": "leaf", "text": "is it red?", "referent_fid": fid}
                    for i, fid in enumerate(targets)],

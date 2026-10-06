@@ -302,8 +302,8 @@ def reasoner_round(
     # this stop's prep finished, so the reasoner sees what this stop and
     # every prior one produced, grouped under each leaf in its Question
     # forest, whatever a later stop's prep has appended since.
-    questions_for_h = list(state.reasoner_questions.get(rid) or [])
-    valid_leaf_ids_for_h = _leaf_ids(questions_for_h)
+    questions_for_rid = list(state.reasoner_questions.get(rid) or [])
+    valid_leaf_ids_for_rid = _leaf_ids(questions_for_rid)
     candidate_fids: list[str] = []
     with lock:
         for obs in state.reasoner_observations.get(rid) or []:
@@ -314,7 +314,7 @@ def reasoner_round(
                 candidate_fids.append(fid)
         sweep_by_fid = _sweep_by_fid(
             state.cross_pollinate_records[: prep.sweep_records_seen],
-            valid_leaf_ids_for_h,
+            valid_leaf_ids_for_rid,
             evidence_grounded_fids,
         )
         prior_extension_request = state.judge_last_extension
@@ -332,9 +332,9 @@ def reasoner_round(
         heading_deg=float(prep.heading_deg),
         step_idx=int(prep.step_idx),
         observations_with_verdicts=_resolve_leaves(
-            prep.observations_with_verdicts, questions_for_h
+            prep.observations_with_verdicts, questions_for_rid
         ),
-        questions=questions_for_h,
+        questions=questions_for_rid,
         candidate_fids=candidate_fids,
         sweep_by_fid=sweep_by_fid,
         examiner_enabled=bool(cfg.examiner_enabled),
@@ -351,7 +351,7 @@ def reasoner_round(
                 user_message=packet,
                 ctx=prep.ctx.for_another_reader(),
                 grounded_fids=grounded,
-                valid_leaf_ids=valid_leaf_ids_for_h,
+                valid_leaf_ids=valid_leaf_ids_for_rid,
                 max_tool_turns=int(
                     getattr(cfg, "agent_max_tool_turns_per_stop", 6)
                 ),
@@ -375,7 +375,7 @@ def finalize_stop(
     lock: Any,
     *,
     prep: StopPrep,
-    alive_h: list[int],
+    alive_rids: list[int],
     replies_by_rid: dict[int, Any],
     packets_by_rid: dict[int, str],
     workdir: Path | str | None,
@@ -425,7 +425,7 @@ def finalize_stop(
                 int(rid): list(
                     state.reasoner_candidates.get(int(rid)) or []
                 )
-                for rid in alive_h
+                for rid in alive_rids
             }
         _write_evidence_mirror(
             Path(workdir) / "flight" / "turns" / turn_dir,
@@ -465,7 +465,7 @@ def _write_stop_round(
         _atomic_write_json(
             stop_dir / "agent_replies" / f"r{rid}.json",
             {
-                "h_index": int(rid),
+                "rid": int(rid),
                 "stop_id": prep.stop_id,
                 "reply": _stop_reply_to_dict(reply),
                 "packet": packets_by_rid.get(rid, ""),
@@ -500,7 +500,7 @@ def _write_evidence_mirror(
         _atomic_write_json(
             flight_turn_dir / f"r{rid}" / "evidence.json",
             {
-                "h_index": int(rid),
+                "rid": int(rid),
                 "stop_id": prep.stop_id,
                 "step_idx": int(prep.step_idx),
                 "stop_seq_idx": stop_seq_idx,

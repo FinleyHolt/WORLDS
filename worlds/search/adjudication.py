@@ -678,7 +678,7 @@ def _forced_preflight_choice(
     we commit the lowest-rid reasoner's first groundable leaf
     referent.
     """
-    ordered = sorted(int(h) for h in preflight_alive_rids)
+    ordered = sorted(int(rid) for rid in preflight_alive_rids)
     target_noun = getattr(state, "last_target_noun", "") or ""
     for rid in ordered:
         finalized = preflight_finalized.get(int(rid))
@@ -940,8 +940,8 @@ def write_judge_decision(
         "reasoners_reading": blocks.reasoners_reading,
         "neighbours_block": blocks.neighbours_block,
         "alive_reasoner_candidates": {
-            str(h): cands
-            for h, cands in blocks.alive_reasoner_candidates.items()
+            str(rid): cands
+            for rid, cands in blocks.alive_reasoner_candidates.items()
         },
         "runtime_examiner_verdicts": list(
             getattr(blocks, "runtime_examiner_verdicts", [])

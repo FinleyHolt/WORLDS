@@ -92,7 +92,7 @@ def run_ground_and_ask(
     # we rebind it to the fresh slot event the Ground and Ask race issued.
     reasoner.cancel_event = cancel_event
     transcript = list(interpreted.transcript)
-    rid_tag = f"r{reasoner_id}" if reasoner_id is not None else "h?"
+    rid_tag = f"r{reasoner_id}" if reasoner_id is not None else "r?"
     expected_anchors = expected_anchor_names(interpreted.plan)
     try:
         grounded = run_ground(
