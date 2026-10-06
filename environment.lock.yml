@@ -337,3 +337,9 @@ dependencies:
   - pip:
     - ortools==9.11.4210
     - python-dotenv==1.2.2
+    # ortools' own pip dependencies, at the versions pip resolves against
+    # this solve (`pip check` clean).
+    - absl-py==2.5.0
+    - immutabledict==4.3.1
+    - pandas==3.0.6
+    - protobuf==5.26.1
