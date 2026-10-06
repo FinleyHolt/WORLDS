@@ -441,7 +441,7 @@ def discover(
 
 def discover_from_env() -> EndpointSpec:
     """The one canonical env -> :func:`discover` glue for process entry
-    points (``worlds.bench.cli``, ``benchmarks.flight``).
+    points (``benchmarks.citynav.run.cli``, ``benchmarks.flight``).
 
     Reads ``SEARCH_REASONER_URL`` + the service URL keys, honors the explicit
     ``SEARCH_ENDPOINT_OFFLINE`` / ``SEARCH_ENDPOINT_SPEC_OVERRIDE`` escape

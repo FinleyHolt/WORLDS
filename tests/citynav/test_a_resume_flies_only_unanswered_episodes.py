@@ -11,7 +11,7 @@ import json
 import pytest
 
 from benchmarks.citynav import episodes as _episodes
-from worlds.bench import cli
+from benchmarks.citynav.run import cli
 
 
 def test_the_done_set_carries_scored_rows_and_never_infra_ones(tmp_path):

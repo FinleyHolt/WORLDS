@@ -12,7 +12,7 @@ WORLDS imports nothing from it at run time. It uses the submodule three ways:
 - `rasterize.py` bakes the 0.1 m/px RGBD rasters the orthographic observation
   is cropped from (`scripts/bake_data.sh` step 1).
 - `gsamllavanav/evaluate.py` is the parity reference for the scoring in
-  `worlds/bench/eval.py`, and `gsamllavanav/mapdata.py` the source of the
+  `benchmarks/citynav/scoring.py`, and `gsamllavanav/mapdata.py` the source of the
   per-block ground levels in `worlds/perception/ortho/ground_level.py` (MIT,
   attributed in that file).
 - `gsamllavanav/observation/cropclient.py` defines the view square, pinned in

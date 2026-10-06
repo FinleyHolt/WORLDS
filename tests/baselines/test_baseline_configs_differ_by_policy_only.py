@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from worlds.bench.run_citynav import resolve_config
-from worlds.bench.paths import REPO_ROOT
+from benchmarks.citynav.run.config import resolve_config
+from benchmarks.citynav.paths import REPO_ROOT
 
 _CONFIGS = REPO_ROOT / "configs"
 _BASELINES = sorted(_CONFIGS.glob("baseline_*.yaml"))

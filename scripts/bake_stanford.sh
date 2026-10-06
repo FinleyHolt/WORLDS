@@ -4,7 +4,7 @@
 #
 #   tiles/roble      the district's OSM-only prior (features, nodes, graph,
 #                    meta with the georef block); not distributed
-#   tiles/roble_v1   the same rows through worlds.bench.bake_osm_tiles:
+#   tiles/roble_v1   the same rows through benchmarks.citynav.bake_osm_tiles:
 #                    categorised features, graph, mask cache, scene
 #
 # The rasters stay in the dataset root ($CITYNAV_ROOT):
@@ -15,4 +15,4 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 . scripts/load_env.sh
 PY="${PY:-python}"
-"$PY" -m worlds.bench.bake_osm_tiles --src tiles/roble --out tiles/roble_v1 "$@"
+"$PY" -m benchmarks.citynav.bake_osm_tiles --src tiles/roble --out tiles/roble_v1 "$@"

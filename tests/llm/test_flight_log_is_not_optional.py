@@ -23,7 +23,7 @@ import pytest
 
 from worlds.llm import http as llm_http
 from worlds.llm.vlm import build_image_part
-from worlds.bench.paths import REPO_ROOT
+from benchmarks.citynav.paths import REPO_ROOT
 
 JPEG = b"\xff\xd8\xff\xe0 exactly these bytes"
 RESPONSE = {
@@ -177,5 +177,5 @@ def test_every_runner_sets_the_one_workdir_the_log_derives_from():
         text = path.read_text(encoding="utf-8", errors="replace")
         if re.search(r'os\.environ\["SEARCH_COMPILE_WORKDIR"\]\s*=', text):
             setters.append(str(path.relative_to(root)))
-    assert "benchmarks/citynav/run_benchmark/episode_runner.py" in setters, setters
+    assert "benchmarks/citynav/run/episode_runner.py" in setters, setters
     assert "benchmarks/flight/harness.py" in setters, setters

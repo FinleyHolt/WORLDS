@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from benchmarks.citynav.run_benchmark import record
+from benchmarks.citynav.run import record
 from worlds.search import SearchLoop
 from worlds.search.commit_decision import COMMIT_PATH_NONE, commit_decision_path
 

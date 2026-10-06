@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from benchmarks.citynav import paths
-from worlds.bench import bake_osm_tiles
+from benchmarks.citynav import bake_osm_tiles
 
 BLOCK = "birmingham_block_1"
 

@@ -1,9 +1,10 @@
 """WORLDS: Structured World-State Reasoning for Agentic Robotic Search (arXiv:2609.23841).
 
-Four subpackages, each with its own README: ``sws`` (the Structured World State
-graph), ``perception`` (SAM 3 runtime detection + crop), ``search`` (K Reasoners,
-Examiner, Judge, tour synthesis), and ``bench`` (the CityNav episode loop +
-``worlds-bench`` CLI). Start at ``worlds.bench.run_citynav`` for the per-episode
-pipeline; ``worlds/README.md`` is the full architecture reference and
-paper-concept → code map.
+The method, in four subpackages, each with its own README: ``sws`` (the
+Structured World State graph), ``perception`` (SAM 3.1 runtime detection +
+crop), ``search`` (the Reasoners, Examiner, Judge, tour synthesis), and ``llm``
+(the chat-completions client). Nothing here imports the harnesses: the CityNav
+runner and the ``worlds-bench`` CLI live in ``benchmarks.citynav.run``, which
+drives this package once per episode. ``worlds/README.md`` is the full
+architecture reference and paper-concept → code map.
 """

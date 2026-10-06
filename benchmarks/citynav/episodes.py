@@ -95,11 +95,11 @@ def select_shard(indexed: list, *, seed: int, offset: int, limit: int) -> list:
     carve disjoint slices of one fixed subset.
 
     ONE definition, because two shards of one run have to agree on what they
-    each own: every ``worlds.bench.cli`` shard calls this on the same list,
-    so a ``(seed, offset, limit)`` names the same episodes on every host.
-    Shuffling a list of parsed ids instead of the enumerated
-    rows is a DIFFERENT permutation whenever one row fails to parse, which is
-    why the input is the rows.
+    each own: every ``benchmarks.citynav.run.cli`` shard calls this on the
+    same list, so a ``(seed, offset, limit)`` names the same episodes on every
+    host. Shuffling a list of parsed ids instead of the enumerated rows is a
+    DIFFERENT permutation whenever one row fails to parse, which is why the
+    input is the rows.
     """
     picked = list(indexed)
     random.Random(seed).shuffle(picked)

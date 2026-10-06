@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bake the runtime data from the upstream fetch (scripts/fetch_upstream.sh).
-# Produces, where the runtime reads them (worlds/bench/paths.py, same names and
+# Produces, where the runtime reads them (benchmarks/citynav/paths.py, same names and
 # defaults):
 #   $SEARCH_CITYNAV_RGBD_DIR, default $CITYNAV_ROOT/data/rgbd_upstream:
 #       <block>.{tif,png}   nadir RGBD rasters (the observation)
@@ -60,7 +60,7 @@ ls "$SRC_TILES_DIR"/*_features.json >/dev/null 2>&1 || {
   echo "ERROR: no OSM prior tiles under $SRC_TILES_DIR (the tags-verbatim bake)." >&2
   exit 1
 }
-"$PY" -m worlds.bench.bake_osm_tiles --src "$SRC_TILES_DIR" --out "$TILES_DIR" "$@"
+"$PY" -m benchmarks.citynav.bake_osm_tiles --src "$SRC_TILES_DIR" --out "$TILES_DIR" "$@"
 
 echo "Done: rasters in $TARGET_DIR, the bake in $TILES_DIR."
 echo "Next: worlds-bench --check, then the runs in the README's"

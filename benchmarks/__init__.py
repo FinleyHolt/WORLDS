@@ -77,14 +77,14 @@ def repo_provenance(
     data, so it embeds into a row as readily as it logs.
 
     The config hash is over the settings the run obeys, its ``base:`` chain
-    merged in (``worlds.bench.run_citynav.ResolvedConfig.sha256``)."""
+    merged in (``benchmarks.citynav.run.config.ResolvedConfig.sha256``)."""
     prov: dict = {
         "repo_root": str(_REPO_ROOT),
         **_git_provenance(),
         "packages": _resolved_package_paths(),
     }
     if config_path is not None:
-        from worlds.bench.run_citynav import resolve_config
+        from benchmarks.citynav.run.config import resolve_config
 
         prov["config"] = str(config_path)
         prov["config_sha256"] = resolve_config(config_path).sha256

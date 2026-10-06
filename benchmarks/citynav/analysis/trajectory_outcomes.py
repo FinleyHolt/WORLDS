@@ -57,7 +57,7 @@ from pathlib import Path
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
 from benchmarks.citynav.analysis.rows import is_crashed, pct
-from worlds.bench.paths import load_env
+from benchmarks.citynav.paths import load_env
 
 #: The ways an entered-and-left episode ends, in print order, with their labels.
 ENDINGS = (

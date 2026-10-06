@@ -55,7 +55,7 @@ from benchmarks.citynav.run_manifest import (
     ManifestIdentityError,
     load_manifest,
 )
-from worlds.bench.paths import load_env
+from benchmarks.citynav.paths import load_env
 
 
 def _bootstrap_ci(

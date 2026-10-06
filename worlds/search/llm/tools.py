@@ -265,7 +265,7 @@ _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
         # CityRefer ships ~4-6 NL descriptions per object; the per-episode
         # operator instruction is one item of that list, so a ranker that
         # matched on them would return the target at rank 0. The bake
-        # (worlds/bench/bake_osm_tiles.py) writes OSM rows, which carry no
+        # (benchmarks/citynav/bake_osm_tiles.py) writes OSM rows, which carry no
         # ``descriptions`` at all; this entry keeps a regression there out
         # of search ranking.
         "descriptions",

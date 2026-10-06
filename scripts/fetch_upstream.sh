@@ -10,7 +10,7 @@
 # a different 1,000. The paper's files are pinned below by sha256; a mismatch
 # exits 1.
 #
-# Layout produced (consumed by worlds/bench/paths.py):
+# Layout produced (consumed by benchmarks/citynav/paths.py):
 #   $CITYNAV_ROOT/data/citynav/*.json         episode splits (CityNav, Lee et al.)
 #   $CITYNAV_ROOT/data/cityrefer/objects.json landmark catalogue (CityRefer); the
 #                                             scorer's answer key, read by no model input

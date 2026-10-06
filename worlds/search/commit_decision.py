@@ -3,8 +3,8 @@
 One artefact, whichever tier answered. The search loop writes it at every
 commit a pass through the Judge makes (every pass, commit or not, leaves its
 record under ``flight/judge/``), a baseline policy writes it once, and every
-ledger row reads it back (``benchmarks.citynav.run_benchmark.record.
-read_commit``), as does the flight harness. The payload's ``decision``
+ledger row reads it back (``benchmarks.citynav.run.record.read_commit``),
+as does the flight harness. The payload's ``decision``
 carries:
 
 * ``terminal``: ``submit_final_target``. Only a decision that says so is a

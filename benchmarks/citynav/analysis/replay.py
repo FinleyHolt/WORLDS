@@ -1,7 +1,7 @@
 """The replay's own record of an episode, and a re-fly of it under another budget.
 
 ``run/compliant_trajectory.json`` is what the shipped replay
-(``worlds.bench.run_citynav._synthesize_compliant_trajectory``) wrote when it
+(``benchmarks.citynav.run.replay.synthesize_compliant_trajectory``) wrote when it
 scored the episode: the tour it flew (``tour_xy``, ``tour_alts``,
 ``tour_fids``), the commit (``descent_xy``), the budget and the actions spent
 (``max_steps``, ``n_steps``), the actions the walk over the stops spent
@@ -33,7 +33,7 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
-from worlds.bench.run_citynav import _synthesize_compliant_trajectory
+from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 
 TRAJECTORY = Path("run") / "compliant_trajectory.json"
 
@@ -124,7 +124,7 @@ def refly(
     # with it unset.
     workdir = os.environ.pop("SEARCH_COMPILE_WORKDIR", None)
     try:
-        steps = _synthesize_compliant_trajectory(
+        steps = synthesize_compliant_trajectory(
             cfg=cfg,
             state=state,
             episode=SimpleNamespace(episode_id=traj.get("episode_id", "")),

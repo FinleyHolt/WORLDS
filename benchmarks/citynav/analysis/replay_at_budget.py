@@ -42,8 +42,8 @@ from pathlib import Path
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import episode_inputs, refly
 from benchmarks.citynav.analysis.rows import is_crashed, pct
-from worlds.bench.paths import load_env
-from worlds.bench.run_citynav import _load_config
+from benchmarks.citynav.paths import load_env
+from benchmarks.citynav.run.config import load_config
 
 
 def read(
@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
 
-    cfg = _load_config(args.config)
+    cfg = load_config(args.config)
     # The replay narrates every truncation and every unreachable commit. A
     # shorter budget produces both by design, and the unreachable ones are
     # counted rather than read from the log.

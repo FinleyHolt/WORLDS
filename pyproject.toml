@@ -73,7 +73,7 @@ gpu = ["cupy-cuda13x>=14.1"]
 test = ["pytest==9.1.1", "ruff==0.16.10"]
 
 [project.scripts]
-worlds-bench = "worlds.bench.cli:main"
+worlds-bench = "benchmarks.citynav.run.cli:main"
 
 [tool.setuptools.packages.find]
 # worlds (the method), benchmarks (the CityNav and flight harnesses and their

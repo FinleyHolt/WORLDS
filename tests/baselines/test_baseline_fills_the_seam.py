@@ -14,9 +14,9 @@ import sys
 import types
 from types import SimpleNamespace
 
+import baselines.seam as seam
 from baselines.seam import BaselineResult, Landmark, _extract_json, _landmarks_from_rows, endpoint_base_url, landmark_distance, match_landmarks, run_baseline_episode
-from benchmarks.citynav.run_benchmark import record
-from worlds.bench import run_citynav
+from benchmarks.citynav.run import record
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 
 
@@ -32,7 +32,7 @@ def _install_stub_policy(monkeypatch, result: BaselineResult) -> None:
 def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monkeypatch, replay_cfg):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     # The segmenter the seam builds, with no server behind it.
-    monkeypatch.setattr(run_citynav, "_make_perception", lambda cfg: SimpleNamespace(
+    monkeypatch.setattr(seam, "make_perception", lambda cfg: SimpleNamespace(
         concept_provider=ReasonerUnionConceptProvider(),
         detect=lambda obs, pose_xy, instruction_hint=None: [],
     ))

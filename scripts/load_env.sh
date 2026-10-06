@@ -1,6 +1,6 @@
 # Sourced by the scripts beside it, before they apply their defaults: exports
 # each KEY=value line of the repo-root .env that the shell has not already set,
-# as worlds.bench.paths.load_env does for the Python entry points. A value is
+# as benchmarks.citynav.paths.load_env does for the Python entry points. A value is
 # read as a shell word, so ~ expands and quotes are honoured.
 _repo_env_file="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.env"
 if [ -f "$_repo_env_file" ]; then

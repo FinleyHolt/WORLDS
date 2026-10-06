@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import benchmarks.flight.harness as H
 from benchmarks.flight.harness import FlightHarness
-from worlds.bench.eval import WorldBounds
+from benchmarks.citynav.run.episode import WorldBounds
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.search import SearchLoop
 from worlds.sws.graph.model import ObjectGraph
@@ -26,10 +26,10 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch):
         bounds=WorldBounds(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
         cell_size_m=2.0, scene=[], grid_shape=(50, 50), base_features={},
     )
-    monkeypatch.setattr(H, "_load_block_assets", lambda map_name, cell_size_m: assets)
+    monkeypatch.setattr(H, "load_block_assets", lambda map_name, cell_size_m: assets)
     monkeypatch.setattr(H, "load_graph", lambda stem: graph)
     monkeypatch.setattr(
-        H, "_make_perception",
+        H, "make_perception",
         lambda cfg: SimpleNamespace(concept_provider=ReasonerUnionConceptProvider()),
     )
     monkeypatch.setattr(H, "attach_mask_cache", lambda *a, **k: None)

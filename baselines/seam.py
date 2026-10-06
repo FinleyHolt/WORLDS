@@ -1,11 +1,14 @@
 """The seam a baseline fills, and everything both baselines share.
 
-``run_baseline_episode`` is what ``worlds.bench.run_citynav._run_episode``
-hands the loaded episode to when the config names a policy other than
-``worlds``. It builds the harness a policy computes against, calls the
-policy, replays the visited stops and the commit through the same
-six-action synthesis the headline arm flies, stamps the commit for the row
-readers, and scores through the same epilogue.
+``run_baseline_episode`` is what the runner
+(:mod:`benchmarks.citynav.run.episode`) hands the loaded episode to when the
+config names a policy other than ``worlds``: the runner's policy table
+(``benchmarks.citynav.run.config.POLICIES``) names this function, and the
+runner resolves it by that name, so the baselines import the runner's public
+seam and the runner never imports them. It builds the harness a policy
+computes against, calls the policy, replays the visited stops and the commit
+through the same six-action synthesis the headline arm flies, stamps the
+commit for the row readers, and scores through the same epilogue.
 
 A policy is a module ``baselines.<name>.policy`` exposing
 ``run_episode(harness) -> BaselineResult``. It teleports freely while it
@@ -33,13 +36,14 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from worlds.bench.action_snap import Pose, snap_to_actions
-from worlds.bench.episode import EpisodeState
-from worlds.search.feature_tour import TourViewpoint
-from worlds.bench.paths import rgbd_dir
+from benchmarks.citynav.paths import rgbd_dir
+from benchmarks.citynav.run.action_snap import Pose, snap_to_actions
+from benchmarks.citynav.run.episode import EpisodeState, finish_episode, make_perception
+from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 from worlds.llm.vlm import build_vision_user_content
 from worlds.perception.geolocate import TileFrame
 from worlds.perception.observation import Observation, crop_observation
+from worlds.search.feature_tour import TourViewpoint
 from worlds.search.commit_decision import (
     COMMIT_TERMINAL,
     commit_decision_path,
@@ -172,9 +176,7 @@ class BaselineHarness:
         self.extraction_calls = 0
         self.reasoning_truncated = 0
         self.calls: list[dict] = []
-        from worlds.bench.run_citynav import _make_perception
-
-        self._sam = _make_perception(cfg)
+        self._sam = make_perception(cfg)
         self._concepts = self._sam.concept_provider
         self._landmarks: list[Landmark] | None = None
 
@@ -629,11 +631,6 @@ def run_baseline_episode(
     ground_z_m: float,
 ) -> dict:
     """Fly one episode with ``cfg.policy`` and return the harness's row."""
-    from worlds.bench.run_citynav import (
-        _finish_episode,
-        _synthesize_compliant_trajectory,
-    )
-
     workdir = Path(os.environ.get("SEARCH_COMPILE_WORKDIR") or ".")
     start_xy = (float(episode.start_xy[0]), float(episode.start_xy[1]))
     state = EpisodeState(pose_xy=start_xy, altitude_m=float(start_alt_m), graph=graph)
@@ -673,7 +670,7 @@ def run_baseline_episode(
             for i, (xy, alt) in enumerate(stops)
         ]
     )
-    steps_taken = _synthesize_compliant_trajectory(
+    steps_taken = synthesize_compliant_trajectory(
         cfg=cfg,
         state=state,
         episode=episode,
@@ -700,7 +697,7 @@ def run_baseline_episode(
         },
     )
 
-    rec = _finish_episode(
+    rec = finish_episode(
         cfg=cfg,
         episode=episode,
         state=state,

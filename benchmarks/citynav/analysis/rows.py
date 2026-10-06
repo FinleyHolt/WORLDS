@@ -2,7 +2,7 @@
 
 A run's ledger is ``<run>/episodes.jsonl``: one line per ATTEMPT, appended
 by the run-root owner when the attempt lands, in the shape
-``benchmarks.citynav.run_benchmark.record.ledger_row`` writes. Every row is
+``benchmarks.citynav.run.record.ledger_row`` writes. Every row is
 flat: the scored ``metrics`` dict, ``pred_xy`` / ``final_pos_xy`` /
 ``visited_xy``, ``description``, ``llm_usage``, and the commit keys
 ``commit_fid`` / ``commit_path`` / ``sr_pred`` sit at the top level, and
@@ -67,7 +67,7 @@ ids were recorded holds only ``episodes_n``, and its read is checked by that
 count.
 
 Stdlib only, and imports nothing from this repo, so the batch driver
-(``worlds.bench.cli``, for its done-set) and the analysis CLIs can both
+(``benchmarks.citynav.run.cli``, for its done-set) and the analysis CLIs can both
 depend on it without a cycle. It is not folded into ``run_report``, a
 report CLI the driver must not import.
 """
@@ -571,7 +571,7 @@ def done_qualify(row: dict) -> str | None:
     """The episode this row ANSWERS, or ``None`` when it answers none.
 
     The one done-set predicate, shared by every writer that resumes into a run
-    root (``worlds.bench.cli``'s batch loop), so an interrupted run resumes
+    root (``benchmarks.citynav.run.cli``'s batch loop), so an interrupted run resumes
     where it stopped. A row qualifies when
     it has a string ``episode_id`` and is neither an infra casualty (the
     attempt never got a fair run; the next pass re-attempts it) nor the

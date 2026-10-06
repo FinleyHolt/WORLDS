@@ -26,7 +26,7 @@ from worlds.sws.graph.mask_cache import (
     cells_for_node,
 )
 from worlds.sws.graph.model import MapObject, ObjectGraph
-from worlds.bench.paths import REPO_ROOT
+from benchmarks.citynav.paths import REPO_ROOT
 
 _TILE_DIR = REPO_ROOT / "tiles" / "citynav_2m_osmv3_v1"
 

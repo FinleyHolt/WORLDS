@@ -194,7 +194,7 @@ def flown_episode(
     from types import SimpleNamespace
 
     from benchmarks.citynav.analysis.replay import ReplayState
-    from worlds.bench.run_citynav import _synthesize_compliant_trajectory
+    from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 
     workdir = workdir_of(root, eid, row_kw.get("stamp", "20260101_000000"))
     alts = stop_alts or [alt] * len(stops)
@@ -203,7 +203,7 @@ def flown_episode(
     prior = os.environ.get("SEARCH_COMPILE_WORKDIR")
     os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
     try:
-        steps = _synthesize_compliant_trajectory(
+        steps = synthesize_compliant_trajectory(
             cfg=cfg,
             state=state,
             episode=SimpleNamespace(episode_id=eid),

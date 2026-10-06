@@ -21,8 +21,8 @@ import shutil
 from pathlib import Path
 
 from benchmarks.citynav.analysis import replay_at_budget
-from worlds.bench import run_citynav as rc
-from worlds.bench.paths import REPO_ROOT
+from benchmarks.citynav.run import config as run_config
+from benchmarks.citynav.paths import REPO_ROOT
 
 README = REPO_ROOT / "benchmarks" / "citynav" / "analysis" / "README.md"
 
@@ -87,8 +87,8 @@ def test_every_paper_number_command_runs_as_written(tmp_path, monkeypatch, capsy
     _arms(root, tmp_path / "output")
     # The replay readers' flight model is the run's; loading the config file
     # would export its keys into this process's environment.
-    monkeypatch.setattr(replay_at_budget, "_load_config", lambda _path: cfg)
-    monkeypatch.setattr(rc, "_load_config", lambda _path: cfg)
+    monkeypatch.setattr(replay_at_budget, "load_config", lambda _path: cfg)
+    monkeypatch.setattr(run_config, "load_config", lambda _path: cfg)
 
     ran = 0
     previous = ""

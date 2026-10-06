@@ -511,7 +511,7 @@ def load_graph(path_stem: str) -> ObjectGraph:
 
     # An npz without a companion nodes.json is not a loadable graph here
     # (node metadata surfaces from the per-tile features.json, which
-    # ``worlds/bench/bake_osm_tiles.py`` handles). This path simply signals absence.
+    # ``benchmarks/citynav/bake_osm_tiles.py`` handles). This path simply signals absence.
     raise FileNotFoundError(
         f"No graph sidecar at {npz_path} + {nodes_path}"
     )

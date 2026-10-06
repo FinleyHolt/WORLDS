@@ -49,7 +49,7 @@
 #
 # The strict 6-action space (move_forward 5 m, turn ±30°, ascend/descend 2 m,
 # stop) and pred_xy = the drone's actual stop pose are enforced by the discrete
-# executor (worlds/bench/flight_model.py).
+# executor (benchmarks/citynav/run/flight_model.py).
 #
 # Requires an OpenAI-compatible vision LLM endpoint and the SAM service (see
 # .env.example). The served model name is DISCOVERED from /v1/models at

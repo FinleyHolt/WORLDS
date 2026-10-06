@@ -23,7 +23,7 @@ each compile instead of freezing after the first, and a revised instruction
 replaces the tour from the vehicle's pose instead of being flown
 pre-takeoff.
 
-Rows land through :mod:`benchmarks.citynav.run_benchmark.record` and one
+Rows land through :mod:`benchmarks.citynav.run.record` and one
 ``run_manifest.json`` per out root, so ``run_report`` reads a flight as it
 reads a bench run.
 """
@@ -43,19 +43,18 @@ from typing import Any
 import numpy as np
 
 from benchmarks.citynav import episodes as _episodes
-from benchmarks.citynav.run_benchmark import record
-from benchmarks.citynav.run_manifest import build_manifest
-from worlds.bench.adapter import load_split, parse_episode
-from worlds.bench.episode import EpisodeState
-from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
-from worlds.search.feature_tour import FeatureTour, apply_judge_extension
-from worlds.bench.paths import followups_path, rgbd_dir, split_path, tile_stem
-from worlds.bench.run_citynav import (
-    _build_compiler,
-    _load_block_assets,
-    _load_config,
-    _make_perception,
+from benchmarks.citynav.dataset import load_split, parse_episode
+from benchmarks.citynav.paths import followups_path, rgbd_dir, split_path, tile_stem
+from benchmarks.citynav.run import record
+from benchmarks.citynav.run.config import load_config
+from benchmarks.citynav.run.episode import (
+    EpisodeState,
+    build_compiler,
+    load_block_assets,
+    make_perception,
 )
+from benchmarks.citynav.run_manifest import build_manifest
+from benchmarks.citynav.scoring import classify_referent, score_goal_prediction_citynav_native
 from worlds.llm.endpoint_spec import discover_and_install
 from worlds.llm.http import episode_usage
 from worlds.perception.frame_observation import live_observation
@@ -67,6 +66,7 @@ from worlds.perception.sam.detect_client import SamServerOutage
 from worlds.perception.sensor_spec import resolve_sensor
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.commit_decision import commit_decision_path, write_commit_decision
+from worlds.search.feature_tour import FeatureTour, apply_judge_extension
 from worlds.search.reasoning.errors import CompileInfraError
 from worlds.sws import GridDomain, WorldState
 from worlds.sws.graph import attach_mask_cache, load_graph
@@ -186,9 +186,9 @@ class FlightHarness:
         self.config_path = Path(config_path)
         self.out_root = Path(out_root)
         self.out_root.mkdir(parents=True, exist_ok=True)
-        self.cfg = _load_config(str(self.config_path))
+        self.cfg = load_config(str(self.config_path))
         self.spec = discover_and_install()
-        self.compiler = _build_compiler(self.cfg)
+        self.compiler = build_compiler(self.cfg)
         self.split = split
         self.catalog = load_catalog(split)
         sensor = resolve_sensor(self.cfg.sensor) if self.cfg.sensor else None
@@ -230,7 +230,7 @@ class FlightHarness:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-5s %(name)s: %(message)s"))
         logging.getLogger().addHandler(handler)
 
-        assets = _load_block_assets(map_name, cfg.cell_size_m)
+        assets = load_block_assets(map_name, cfg.cell_size_m)
         graph = load_graph(tile_stem(map_name))
         loaded = None
         if cfg.perception_resume_mask_cache:
@@ -252,7 +252,7 @@ class FlightHarness:
             grid_domain=GridDomain(height=grid_h, width=grid_w, cell_size_m=float(assets.cell_size_m)),
             scene=assets.scene, object_graph=graph,
         )
-        perception = _make_perception(cfg)
+        perception = make_perception(cfg)
         cp = perception.concept_provider
 
         # The union GROWS across compiles: a revision that names a new

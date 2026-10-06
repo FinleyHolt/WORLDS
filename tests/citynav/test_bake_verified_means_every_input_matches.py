@@ -18,7 +18,6 @@ import pytest
 from benchmarks.citynav import paths as citynav_paths
 from benchmarks.citynav import run_manifest as rm
 from benchmarks.citynav.analysis.run_report import bake_line
-from worlds.bench import paths as bench_paths
 
 
 @pytest.fixture
@@ -35,9 +34,9 @@ def run_root(tmp_path, monkeypatch):
     rasters.mkdir()
     (rasters / "birmingham_block_1.png").write_bytes(b"png")
     monkeypatch.setattr(citynav_paths, "tiles_dir", lambda: bake)
-    monkeypatch.setattr(bench_paths, "split_path", lambda _split: split)
-    monkeypatch.setattr(bench_paths, "objects_json", lambda: answer_key)
-    monkeypatch.setattr(bench_paths, "rgbd_dir", lambda: rasters)
+    monkeypatch.setattr(citynav_paths, "split_path", lambda _split: split)
+    monkeypatch.setattr(citynav_paths, "objects_json", lambda: answer_key)
+    monkeypatch.setattr(citynav_paths, "rgbd_dir", lambda: rasters)
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     root = tmp_path / "run"
     root.mkdir()

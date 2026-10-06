@@ -23,7 +23,7 @@ import benchmarks.flight.harness as H
 from benchmarks.flight.harness import FlightHarness, _Mission
 from worlds.search import SearchLoop
 from worlds.search.commit_decision import commit_decision_path
-from worlds.bench.episode import EpisodeState
+from benchmarks.citynav.run.episode import EpisodeState
 from worlds.search.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.geolocate import TileFrame
 

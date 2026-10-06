@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.rows import pct
-from worlds.bench.paths import load_env
+from benchmarks.citynav.paths import load_env
 
 
 def run_criterion(metrics: list[dict]) -> str:
@@ -49,7 +49,7 @@ def run_criterion(metrics: list[dict]) -> str:
     if None in seen:
         raise SystemExit(
             "a scored row carries no success_criterion: these rows were not "
-            "written by benchmarks.citynav.run_benchmark.record"
+            "written by benchmarks.citynav.run.record"
         )
     if len(seen) > 1:
         raise SystemExit(
@@ -359,7 +359,7 @@ def provenance_lines(prov: dict[str, dict[str, int]]) -> list[str]:
     ]
 
 
-#: The referent buckets, in print order (``worlds.bench.eval.classify_referent``).
+#: The referent buckets, in print order (``benchmarks.citynav.scoring.classify_referent``).
 _BUCKETS = ("car", "building", "other", "?")
 
 

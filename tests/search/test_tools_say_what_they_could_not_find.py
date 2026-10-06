@@ -10,8 +10,8 @@ import json
 
 import pytest
 
-from worlds.bench import run_citynav as rc
-from worlds.bench.paths import tile_stem
+from benchmarks.citynav.run import episode as rc
+from benchmarks.citynav.paths import tile_stem
 from worlds.search.llm.tools import ToolContext, axis_ends_rc, dispatch_tool, unmatched_query_tokens
 from worlds.sws.graph import load_graph
 
@@ -37,7 +37,7 @@ def test_axis_ends_follow_the_orientation():
 def block_13(on_tiny_bake) -> ToolContext:
     """The tools' context over the tiny bake's ``birmingham_block_13``, built
     as the compiler builds it for a Reasoner."""
-    assets = rc._load_block_assets("birmingham_block_13", 2.0)
+    assets = rc.load_block_assets("birmingham_block_13", 2.0)
     return ToolContext(
         scene=assets.scene, grid_shape=assets.grid_shape, features=assets.base_features,
         graph=load_graph(tile_stem("birmingham_block_13")),

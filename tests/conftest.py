@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from worlds.bench.paths import REPO_ROOT
+from benchmarks.citynav.paths import REPO_ROOT
 
 #: The control config every run config here is read from.
 CONTROL_CONFIG = REPO_ROOT / "configs" / "citynav.yaml"
@@ -64,9 +64,9 @@ def replay_cfg(isolated_env):
     runner's own loader (its env exports undone after the test), so a test
     flies the shipped flight model, budget and ring rather than a hand-built
     approximation of them."""
-    from worlds.bench.run_citynav import _load_config
+    from benchmarks.citynav.run.config import load_config
 
-    return _load_config(CONTROL_CONFIG)
+    return load_config(CONTROL_CONFIG)
 
 
 @pytest.fixture
@@ -125,8 +125,8 @@ def stub_block(monkeypatch):
     returns the ``BlockAssets``. ``perception`` replaces the segmenter;
     ``crop=False`` leaves the real ortho crop in place.
     """
-    from worlds.bench import run_citynav as rc
-    from worlds.bench.eval import WorldBounds
+    from benchmarks.citynav.run import episode as rc
+    from benchmarks.citynav.run.episode import WorldBounds
     from worlds.perception.concepts import ReasonerUnionConceptProvider
     from worlds.sws.graph.model import ObjectGraph
 
@@ -137,7 +137,7 @@ def stub_block(monkeypatch):
             cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
         )
         graph_nodes = {n.id: n for n in nodes}
-        monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: assets)
+        monkeypatch.setattr(rc, "load_block_assets", lambda map_name, cell_size_m: assets)
         monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(
             nodes=dict(graph_nodes), edges={}, cell_size_m=2.0))
         monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
@@ -149,7 +149,7 @@ def stub_block(monkeypatch):
                 detect=lambda obs, pose_xy, instruction_hint=None: [],
                 **perception_attrs,
             )
-        monkeypatch.setattr(rc, "_make_perception", lambda cfg: perception)
+        monkeypatch.setattr(rc, "make_perception", lambda cfg: perception)
         return assets
 
     return install
@@ -204,14 +204,14 @@ def _write_ortho(rgbd: Path, block: str, bounds: tuple[float, float, float, floa
 @pytest.fixture(scope="session")
 def tiny_bake(tmp_path_factory):
     """A bake of ``TINY_BLOCKS`` from the shipped prior through the repo's own
-    bake entry point (``python -m worlds.bench.bake_osm_tiles``, its CPU
+    bake entry point (``python -m benchmarks.citynav.bake_osm_tiles``, its CPU
     path), and a synthetic ortho raster set beside it: a ``<map>.png`` +
     GeoTIFF over each baked block's extent and over ``GEOMETRY_BLOCKS``.
 
     Returns ``tiles`` (the bake), ``rgbd`` (the rasters) and ``blocks``. The
     directories are the session's; a test that changes a file copies first.
     """
-    from worlds.bench import bake_osm_tiles
+    from benchmarks.citynav import bake_osm_tiles
 
     root = tmp_path_factory.mktemp("tiny_bake")
     tiles, rgbd = root / "citynav_2m_osmv3_v1", root / "rgbd_upstream"

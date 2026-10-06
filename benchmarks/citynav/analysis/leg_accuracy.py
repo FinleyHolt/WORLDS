@@ -34,7 +34,7 @@ from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
-from worlds.bench.paths import load_env
+from benchmarks.citynav.paths import load_env
 
 
 def legs(traj: dict, tol: float) -> list[dict]:
@@ -135,9 +135,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
 
-    from worlds.bench.run_citynav import _load_config
+    from benchmarks.citynav.run.config import load_config
 
-    cfg = _load_config(args.config)
+    cfg = load_config(args.config)
     summaries = [summary(root, read(root, cfg, only, allow_partial=args.allow_partial))
                  for root in args.roots]
     if args.json:

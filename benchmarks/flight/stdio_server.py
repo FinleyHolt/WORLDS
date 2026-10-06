@@ -40,7 +40,7 @@ import sys
 import numpy as np
 
 from benchmarks.flight.harness import FlightHarness
-from worlds.bench.paths import load_env
+from benchmarks.citynav.paths import load_env
 
 log = logging.getLogger(__name__)
 

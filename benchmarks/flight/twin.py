@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from benchmarks.flight.harness import FlightHarness, Tour, bearing_deg
-from worlds.bench.paths import load_env, tile_stem
+from benchmarks.citynav.paths import load_env, tile_stem
 
 log = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parents[2]

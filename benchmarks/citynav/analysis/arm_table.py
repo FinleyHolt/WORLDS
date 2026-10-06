@@ -52,7 +52,7 @@ from benchmarks.citynav.analysis.run_report import (
     run_criterion,
     spl,
 )
-from worlds.bench.paths import load_env
+from benchmarks.citynav.paths import load_env
 
 #: (key, header, format). ``None`` prints as ``--``: absent, not zero.
 COLUMNS = (

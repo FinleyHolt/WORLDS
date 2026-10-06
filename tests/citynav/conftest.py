@@ -1,16 +1,19 @@
-"""The run root the runner itself writes, for the reader tests that need one
-(``flown_run``).
+"""What the CityNav runner and reader tests share: the sweep's stand-ins
+(``sweep``) and a run root the runner itself writes (``flown_run``).
 
-Five attempts land through the batch loop's per-episode step
-(``worlds.bench.cli._run_one``): one the Judge commits and the replay flies
-home (``COMMITS``); one whose model request timed out on the wire, which still
-committed (``SLOW``); one the method raised on, landed ``crashed``
-(``CRASHES``); one that aborted before takeoff (``ABORTS``); and one the
-infrastructure failed under, landed ``infra`` (``OUTAGE``) until the run
-resumes. The manifest is the runner's. Stubbed are the compile (it writes the
-tour the compiler would), the Judge's model call, the segmenter and the wire;
-the sweep, the Judge's commit record, the replay, the row and the ledger are
-the runner's own.
+``sweep`` runs ``_compliant_parallel_sweep`` over a stand-in for the engine
+surface it touches and a segmenter that sees nothing.
+
+``flown_run``: five attempts land through the batch loop's per-episode step
+(``benchmarks.citynav.run.cli._run_one``): one the Judge commits and the
+replay flies home (``COMMITS``); one whose model request timed out on the
+wire, which still committed (``SLOW``); one the method raised on, landed
+``crashed`` (``CRASHES``); one that aborted before takeoff (``ABORTS``); and
+one the infrastructure failed under, landed ``infra`` (``OUTAGE``) until the
+run resumes. The manifest is the runner's. Stubbed are the compile (it writes
+the tour the compiler would), the Judge's model call, the segmenter and the
+wire; the sweep, the Judge's commit record, the replay, the row and the ledger
+are the runner's own.
 """
 
 from __future__ import annotations
@@ -25,11 +28,10 @@ import pytest
 
 import worlds.search.reasoning.judge as judge_mod
 from benchmarks.citynav import paths as citynav_paths
+from benchmarks.citynav.dataset import parse_episode
+from benchmarks.citynav.run import cli
+from benchmarks.citynav.run import episode as rc
 from benchmarks.citynav.run_manifest import build_manifest
-from worlds.bench import cli
-from worlds.bench import paths as bench_paths
-from worlds.bench import run_citynav as rc
-from worlds.bench.adapter import parse_episode
 from worlds.llm.http import chat_completions_raw
 from worlds.search import SearchLoop
 from worlds.sws.graph.model import MapObject
@@ -93,9 +95,9 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
     rasters.mkdir()
     (rasters / "birmingham_block_1.png").write_bytes(b"png")
     monkeypatch.setattr(citynav_paths, "tiles_dir", lambda: bake)
-    monkeypatch.setattr(bench_paths, "split_path", lambda _split: split)
-    monkeypatch.setattr(bench_paths, "objects_json", lambda: answer_key)
-    monkeypatch.setattr(bench_paths, "rgbd_dir", lambda: rasters)
+    monkeypatch.setattr(citynav_paths, "split_path", lambda _split: split)
+    monkeypatch.setattr(citynav_paths, "objects_json", lambda: answer_key)
+    monkeypatch.setattr(citynav_paths, "rgbd_dir", lambda: rasters)
 
     stub_block(nodes=[MapObject(id=COMMITTED, class_name="buildings", name=None, tags={},
                                 centroid=(80, 50), bbox=(79, 49, 81, 51), cell_count=9,
@@ -129,7 +131,7 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
     root.mkdir()
     rows = [citynav_row(d, target=TARGET) for d in (COMMITS, SLOW, CRASHES, ABORTS, OUTAGE)]
     build_manifest(
-        out_root=root, config_path=rc.REPO_ROOT / "configs" / "citynav.yaml", split="test_unseen",
+        out_root=root, config_path=citynav_paths.REPO_ROOT / "configs" / "citynav.yaml", split="test_unseen",
         sample_seed=1234, sample_offset=0, limit=len(rows), workers=1,
         episode_ids=[parse_episode(r, row_index=i).episode_id for i, r in enumerate(rows)],
         cfg=cfg, log=lambda *_: None,
@@ -155,3 +157,72 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
         root=root, cfg=cfg, resume=resume, rows=rows, COMMITS=COMMITS, SLOW=SLOW,
         CRASHES=CRASHES, ABORTS=ABORTS, OUTAGE=OUTAGE, COMMITTED=COMMITTED,
     )
+
+
+class SweepLoop:
+    """The engine surface the sweep touches, with nothing behind it: no
+    Reasoner is alive unless ``alive`` names one, every stop preps to its id,
+    every round answers nothing, and the Judge falls through to the post-loop
+    forced commit. A test subclasses it to watch or steer one method."""
+
+    def __init__(self, alive=()) -> None:
+        self.state = SimpleNamespace(reasoner_alive_rids=set(alive))
+
+    def update_perception(self, **_kw) -> list:
+        return []
+
+    def snapshot(self):
+        return None
+
+    def advance_at_stop_prep(self, *, stop_id, **_kw):
+        return SimpleNamespace(stop_id=stop_id)
+
+    def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record, cancel_event):
+        return None, None
+
+    def advance_at_stop_finalize(self, **_kw) -> None:
+        return None
+
+    def judge_tour_end(self, **_kw):
+        return None
+
+
+class NullSensor:
+    """A segmenter that finds nothing in any frame."""
+
+    def detect(self, _obs, _pose_xy, instruction_hint=None) -> list:
+        return []
+
+
+@pytest.fixture
+def sweep(monkeypatch, replay_cfg):
+    """``sweep(loop, viewpoints, **overrides)`` runs the compliant-parallel
+    sweep over ``viewpoints`` with the control's config (``overrides`` set on
+    it), no frame cropped, a drone at the origin at 120 m, and a 100 x 100
+    block of 2 m cells (``grid_shape``); returns ``(phase_s, late_results)``. ``sweep.Loop``
+    and ``sweep.Sensor`` are the stand-ins to subclass."""
+
+    def run(loop, viewpoints, *, sensor=None, description="x", map_name="birmingham_block_1",
+            state=None, grid_shape=(100, 100), **overrides):
+        monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
+        for key, value in overrides.items():
+            setattr(replay_cfg, key, value)
+        tour = viewpoints if hasattr(viewpoints, "viewpoints") else SimpleNamespace(
+            viewpoints=list(viewpoints), cursor=0)
+        if state is None:
+            state = SimpleNamespace(pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0,
+                                    step_idx=0, belief_snapshot=None)
+        assets = SimpleNamespace(
+            bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=200.0, y_max=200.0),
+            cell_size_m=2.0, grid_shape=tuple(grid_shape),
+        )
+        return rc._compliant_parallel_sweep(
+            cfg=replay_cfg, state=state, assets=assets,
+            episode=SimpleNamespace(map_name=map_name, description=description, episode_id="ep"),
+            tile_frame=None, perception=sensor or NullSensor(), search_loop=loop, feature_tour=tour,
+        )
+
+    run.Loop = SweepLoop
+    run.Sensor = NullSensor
+    run.cfg = replay_cfg
+    return run

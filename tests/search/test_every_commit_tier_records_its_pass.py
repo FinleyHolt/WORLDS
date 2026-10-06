@@ -78,7 +78,7 @@ def test_every_tier_writes_the_judge_pass_record(tmp_path, monkeypatch, ranked, 
 def test_a_second_pass_naming_its_candidate_commits_nothing(tmp_path, monkeypatch):
     """The Judge can ask for a second pass over the candidate it doubts. That
     pass is recorded, and the row reads no commit from it."""
-    from benchmarks.citynav.run_benchmark import record
+    from benchmarks.citynav.run import record
 
     loop = _loop()
     _ranked(loop)

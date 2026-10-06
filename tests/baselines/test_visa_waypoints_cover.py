@@ -9,7 +9,7 @@ import pytest
 from baselines.seam import Landmark
 from baselines.visa.som import mark_frame, mark_world_xy
 from baselines.visa.waypoints import plan_coverage
-from worlds.bench.eval import WorldBounds
+from benchmarks.citynav.run.episode import WorldBounds
 
 _LANDMARKS = [
     Landmark("Tram Depot", [(100, 100), (260, 100), (260, 220), (100, 220)], (180, 160), {}),
@@ -78,7 +78,7 @@ class _StubHarness:
         from types import SimpleNamespace
 
         from baselines.seam import Budget
-        from worlds.bench.action_snap import Pose
+        from benchmarks.citynav.run.action_snap import Pose
 
         self.cfg = SimpleNamespace(altitude_cap_m=200.0, max_steps=200)
         self.episode = SimpleNamespace(

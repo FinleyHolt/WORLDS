@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from worlds.bench.run_citynav import _SCALAR_YAML_TO_ENV, _fmt_env
+from benchmarks.citynav.run.config import _SCALAR_YAML_TO_ENV, _fmt_env
 from worlds.search.reasoning.judge import JudgeBlocks, build_judge_user_message
 from worlds.search.reasoning.stage_prompts import build_stop_decision_packet
 from worlds.search.search_loop import SearchLoop, SearchLoopConfig

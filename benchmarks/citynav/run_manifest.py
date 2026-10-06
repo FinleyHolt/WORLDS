@@ -292,12 +292,12 @@ def inputs_section(split: str) -> dict:
     sized. Absent files read as ``None`` and an empty list, never as a
     match.
     """
-    from worlds.bench import paths as bench_paths
+    from benchmarks.citynav import paths
 
-    split_file = bench_paths.split_path(split)
+    split_file = paths.split_path(split)
     split_sha = _file_sha256(split_file)
-    upstream_sha = bench_paths.UPSTREAM_SPLIT_SHA256.get(split)
-    rgbd = bench_paths.rgbd_dir()
+    upstream_sha = paths.UPSTREAM_SPLIT_SHA256.get(split)
+    rgbd = paths.rgbd_dir()
     rasters = (
         [{"name": f.name, "bytes": f.stat().st_size}
          for f in sorted(rgbd.iterdir()) if f.is_file()]
@@ -310,8 +310,8 @@ def inputs_section(split: str) -> dict:
         # paper drew no selection from.
         "split_upstream_sha256": upstream_sha,
         "split_matches_upstream": None if upstream_sha is None else split_sha == upstream_sha,
-        "answer_key": str(bench_paths.objects_json()),
-        "answer_key_sha256": _file_sha256(bench_paths.objects_json()),
+        "answer_key": str(paths.objects_json()),
+        "answer_key_sha256": _file_sha256(paths.objects_json()),
         "ortho_rasters_dir": str(rgbd),
         "ortho_rasters": rasters,
     }
@@ -374,7 +374,7 @@ def build_manifest(
     derived -- never a bare ambient copy; ambient values appear only in the
     ``env`` map.
     """
-    from worlds.bench.run_citynav import resolve_config
+    from benchmarks.citynav.run.config import resolve_config
 
     arm = arm_env_stamp()
     endpoints = _endpoint_section()

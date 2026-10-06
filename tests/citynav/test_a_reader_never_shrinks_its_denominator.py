@@ -137,8 +137,8 @@ def test_the_whole_selection_by_id_reads_and_a_count_only_manifest_reads_by_coun
 
 
 def test_the_done_set_reads_the_ledger_as_the_readers_do(tmp_path):
-    from benchmarks.citynav.run_benchmark import record
-    from worlds.bench import cli
+    from benchmarks.citynav.run import record
+    from benchmarks.citynav.run import cli
 
     episode(tmp_path, "e0", sr=1)
     episode(tmp_path, "e1", sr=0, status="crashed")

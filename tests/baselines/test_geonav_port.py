@@ -106,7 +106,7 @@ def test_run_episode_over_a_stub_harness():
 
     from baselines.geonav.policy import run_episode
     from baselines.seam import Budget
-    from worlds.bench.action_snap import Pose
+    from benchmarks.citynav.run.action_snap import Pose
 
     canned = {
         "geonav_extract": {"target": "red car", "landmarks": ["Davey Road"], "surroundings": ["tree"]},

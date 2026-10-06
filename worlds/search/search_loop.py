@@ -580,7 +580,7 @@ class SearchLoop:
         ``centroid_grid → world_xy`` conversion used by the commit, the
         sweep and the Examiner's anchor context. The WorldState
         the engine is constructed with always carries a populated
-        ``grid_domain`` (see ``worlds.bench.run_citynav``), so a
+        ``grid_domain`` (see ``benchmarks.citynav.run.episode``), so a
         missing ``grid_domain`` indicates a programming error rather
         than a runtime state to silently absorb, and this property raises
         instead of substituting a default. A silent ``5.0`` fallback would

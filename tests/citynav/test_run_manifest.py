@@ -13,7 +13,7 @@ import pytest
 
 import benchmarks
 from benchmarks.citynav import run_manifest as rm
-from worlds.bench import run_citynav as rc
+from benchmarks.citynav.run import config as run_config
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +41,7 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     # they came from; its sha is over those settings.
     assert m["config_resolved"] == {"max_steps": 200}
     assert m["config_chain"] == [str(cfg_path.resolve())]
-    assert m["config_sha256"] == rc.resolve_config(cfg_path).sha256
+    assert m["config_sha256"] == run_config.resolve_config(cfg_path).sha256
     assert m["selection"] == {
         "sample_seed": 4242, "sample_offset": 0, "limit": 500,
         "workers": 24, "episodes_n": 2,
@@ -163,7 +163,7 @@ def test_a_resume_under_a_changed_arm_is_refused(tmp_path, monkeypatch, name, fi
 def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
     """The episode split and the answer key score the run as much as the
     bake does; the ortho rasters are named and sized, not hashed."""
-    from worlds.bench import paths as bench_paths
+    from benchmarks.citynav import paths
 
     split = tmp_path / "citynav_test_unseen.json"
     split.write_text("[]")
@@ -172,9 +172,9 @@ def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
     rgbd = tmp_path / "rgbd"
     rgbd.mkdir()
     (rgbd / "birmingham_block_1.png").write_bytes(b"0" * 10)
-    monkeypatch.setattr(bench_paths, "split_path", lambda name: split)
-    monkeypatch.setattr(bench_paths, "objects_json", lambda: objects)
-    monkeypatch.setattr(bench_paths, "rgbd_dir", lambda: rgbd)
+    monkeypatch.setattr(paths, "split_path", lambda name: split)
+    monkeypatch.setattr(paths, "objects_json", lambda: objects)
+    monkeypatch.setattr(paths, "rgbd_dir", lambda: rgbd)
     kw = _identity_kw(tmp_path)
     rm.build_manifest(**kw)
     m = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())

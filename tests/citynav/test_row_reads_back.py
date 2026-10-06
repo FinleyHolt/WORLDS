@@ -14,9 +14,9 @@ import pytest
 from benchmarks.citynav import episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis import run_report
-from benchmarks.citynav.run_benchmark import record
+from benchmarks.citynav.run import record
 from tests.citynav.synthetic_run import NO_USAGE, finish_run
-from worlds.bench.eval import score_goal_prediction_citynav_native
+from benchmarks.citynav.scoring import score_goal_prediction_citynav_native
 from worlds.search import commit_decision
 
 
@@ -135,7 +135,7 @@ def test_a_flying_row_is_no_readers_result_and_the_done_set_reflies_it(tmp_path,
     the same way, so the two never disagree on what the run answered: here
     the floor sits inside the ring, and a reader that scored it would count a
     success the episode never flew."""
-    from worlds.bench import cli
+    from benchmarks.citynav.run import cli
 
     _land(tmp_path, "block::1#0", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0))
     workdir = record.mint_workdir(tmp_path, "block::9#9")

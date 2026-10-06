@@ -26,7 +26,7 @@ from benchmarks.citynav.analysis import (
     run_report,
     trajectory_outcomes,
 )
-from worlds.bench import run_citynav as rc
+from benchmarks.citynav.run import config as run_config
 
 
 def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, capsys, flown_run):
@@ -45,8 +45,8 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
 
     # Unfinished: the infrastructure casualty is no miss, and no reader scores
     # the run without it.
-    monkeypatch.setattr(replay_at_budget, "_load_config", lambda _path: cfg)
-    monkeypatch.setattr(rc, "_load_config", lambda _path: cfg)
+    monkeypatch.setattr(replay_at_budget, "load_config", lambda _path: cfg)
+    monkeypatch.setattr(run_config, "load_config", lambda _path: cfg)
     for main in (run_report.main, arm_table.main, candidate_coverage.main, replay_at_budget.main,
                  trajectory_outcomes.main, leg_accuracy.main):
         with pytest.raises(SystemExit, match="scores 4 of the 5 episodes its manifest selects: "
