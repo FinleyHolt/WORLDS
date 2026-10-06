@@ -1,6 +1,6 @@
 """The decision the search loop writes is the commit the row reads.
 
-``SearchLoop._write_judge_decision`` stamps ``commit_path`` on the decision
+``adjudication.write_judge_decision`` stamps ``commit_path`` on the decision
 and lands ``flight/commit_decision.json``; ``record.read_commit`` takes that
 stamp verbatim. The Judge's own answer reads ``judge``, a deterministic
 tier's reads its ``fallback`` string, and no file, or a decision that does not
@@ -13,7 +13,7 @@ import json
 from types import SimpleNamespace
 
 from benchmarks.citynav.run import record
-from worlds.search import SearchLoop
+from worlds.search.adjudication import write_judge_decision
 from worlds.search.commit_decision import COMMIT_PATH_NONE, commit_decision_path
 
 
@@ -25,7 +25,7 @@ def _pass(workdir, decision: dict, extension_idx: int = 0) -> None:
         alive_reasoner_candidates={0: [{"target_fid": "car_4"}]},
         runtime_examiner_verdicts=[],
     )
-    SearchLoop._write_judge_decision(
+    write_judge_decision(
         workdir=workdir, decision=decision, extension_idx=extension_idx, blocks=blocks,
         candidate_world_xy={"car_4": [12.0, 34.0]},
     )

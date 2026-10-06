@@ -21,7 +21,7 @@ import numpy as np
 
 import benchmarks.flight.harness as H
 from benchmarks.flight.harness import FlightHarness, _Mission
-from worlds.search import SearchLoop
+from worlds.search.adjudication import write_judge_decision
 from worlds.search.commit_decision import commit_decision_path
 from benchmarks.citynav.run.episode import EpisodeState
 from worlds.search.feature_tour import FeatureTour, TourViewpoint
@@ -71,8 +71,8 @@ class StubEngine:
             d["world_xy_resolved"] = list(self.xy)
         blocks = SimpleNamespace(operator_intel="go", parser_decomposition={}, neighbours_block="",
                                  alive_reasoner_candidates={}, runtime_examiner_verdicts=[])
-        SearchLoop._write_judge_decision(workdir=self.workdir, decision=d, extension_idx=len(self.calls), blocks=blocks,
-                                         candidate_world_xy={})
+        write_judge_decision(workdir=self.workdir, decision=d, extension_idx=len(self.calls), blocks=blocks,
+                             candidate_world_xy={})
         return d
 
     def snapshot(self):

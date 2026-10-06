@@ -19,9 +19,9 @@ from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 from worlds.search.reasoning.examiner_agent import _EXAMINER_VERDICT_SCHEMA, _clean_fid
 from worlds.search.reasoning.packets import _render_observation_verdict_block
 from worlds.search import perception_fold
+from worlds.search.adjudication import runtime_examiner_candidate_fids
 from worlds.search.examiner_marks import marks_for_target
 from worlds.search.loop_state import StopPerception
-from worlds.search.search_loop import SearchLoop
 from worlds.util.mask_region import MaskRegion
 
 
@@ -103,7 +103,7 @@ def test_examiner_named_fid_leads_the_judges_candidates():
         {"candidate_fid": "parking_0", "target_fid": "parking_0", "satisfying_fid": "detected_3"},
         {"candidate_fid": "roads_1", "satisfying_fid": None},
     ]
-    assert SearchLoop._runtime_examiner_candidate_fids(records) == ["detected_3", "parking_0", "roads_1"]
+    assert runtime_examiner_candidate_fids(records) == ["detected_3", "parking_0", "roads_1"]
 
 
 def test_verdict_schema_requires_the_named_mark():
