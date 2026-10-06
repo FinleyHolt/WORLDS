@@ -76,7 +76,6 @@ CONVERSATION_JSONL = "conversation.jsonl"
 #: long between asks; a vehicle holds its pose meanwhile.
 SAM_RETRIES = 3
 SAM_RETRY_S = 5.0
-_PHASES = ("render", "segment", "project", "fold", "examine")
 
 
 @dataclass(frozen=True)
@@ -159,7 +158,6 @@ class _Mission:
     feature_tour: FeatureTour = field(default_factory=FeatureTour.empty)
     frame_counter: int = 0
     turns: int = 0
-    phase_s: dict[str, float] = field(default_factory=lambda: {k: 0.0 for k in _PHASES})
     t_start: float = field(default_factory=time.monotonic)
     log_handler: logging.Handler | None = None
     commit: tuple[str, str, tuple[float, float], str] | None = None
@@ -337,15 +335,11 @@ class FlightHarness:
         k = m.frame_counter
         m.state.record_visit()
 
-        t = time.perf_counter()
         obs = self._observe(frame_rgb, frame_corners_xy)
-        t = self._spend("render", t)
         detections = self._detect(obs)
-        t = self._spend("segment", t)
         tracked = project_and_stamp_ortho_detections(
             detections, rgb=obs.rgb, tile=m.tile_frame,
         )
-        t = self._spend("project", t)
         sl.update_perception(
             step_idx=k, pose_xy=m.state.pose_xy,
             detections=detections, projected_masks=tracked,
@@ -355,7 +349,6 @@ class FlightHarness:
             view_corners_by_wedge=[obs.ortho_view_corners_xy],
         )
         m.state.belief_snapshot = sl.snapshot()
-        t = self._spend("fold", t)
 
         # The stop's questions ride on the stop, a Judge's appended stop's
         # included, as in the bench.
@@ -377,7 +370,6 @@ class FlightHarness:
             prep_record=prep, alive_rids=alive, replies_by_rid=replies,
             packets_by_rid=packets, workdir=str(m.workdir),
         )
-        self._spend("examine", t)
         self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
 
         m.frame_counter += 1
@@ -591,11 +583,6 @@ class FlightHarness:
         rec["metrics"].update(turns=m.turns, ended_by=reason,
                               wall_s=round(time.monotonic() - m.t_start, 2))
         return rec
-
-    def _spend(self, phase: str, t0: float) -> float:
-        now = time.perf_counter()
-        self._open().phase_s[phase] += now - t0
-        return now
 
     def _say(self, kind: str, text: str) -> None:
         m = self._open()
