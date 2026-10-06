@@ -406,8 +406,7 @@ class FlightHarness:
             heading_deg=m.state.heading_deg, observations=list(vp.observations), step_idx=k,
             operator_intel=m.instruction, frame_idx=k,
         )
-        with sl._lock:
-            alive = sorted(sl.state.reasoner_alive_rids or set())
+        alive = sl.alive_reasoner_ids()
         replies: dict[int, Any] = {}
         packets: dict[int, str] = {}
         for rid in alive:
@@ -446,10 +445,7 @@ class FlightHarness:
             self._set_pose(pose)
         snap = sl.snapshot()
         if snap.confirmed_target_xy is None and reason != "abort":
-            with sl._lock:
-                sl.state.judge_extension_count = max(
-                    sl.state.judge_extension_count, int(sl._cfg.judge_max_extensions)
-                )
+            sl.spend_judge_extensions()
             try:
                 sl.judge_tour_end(operator_intel="", workdir=str(m.workdir))
             except Exception:  # the row still lands, with no commit
@@ -580,7 +576,7 @@ class FlightHarness:
                 return Decision("tour", tour=self.remaining())
             # Nothing the Judge named resolves on the graph; ask again, which
             # counts down to the forced schema. Bounded by the extension cap.
-            if depth < int(sl._cfg.judge_max_extensions) + 1:
+            if depth < sl.judge_max_extensions + 1:
                 return self._judge(depth + 1)
         snap = sl.snapshot()
         if snap.locked_detection_id is None or snap.confirmed_target_xy is None:

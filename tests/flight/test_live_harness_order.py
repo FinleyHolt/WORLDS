@@ -15,7 +15,6 @@ the commit.
 from __future__ import annotations
 
 import json
-import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -36,10 +35,15 @@ class StubEngine:
         self.workdir = workdir
         self.decisions = list(decisions)
         self.state = SimpleNamespace(compile_seq=1, reasoner_alive_rids={0, 1}, judge_extension_count=0)
-        self._lock = threading.Lock()
-        self._cfg = SimpleNamespace(judge_max_extensions=2)
+        self.judge_max_extensions = 2
         self.locked = None
         self.xy = None
+
+    def alive_reasoner_ids(self):
+        return sorted(self.state.reasoner_alive_rids)
+
+    def spend_judge_extensions(self):
+        self.state.judge_extension_count = max(self.state.judge_extension_count, self.judge_max_extensions)
 
     def update_perception(self, **kw):
         self.calls.append(f"update_perception@{kw['step_idx']}")

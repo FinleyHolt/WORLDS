@@ -1393,6 +1393,27 @@ class SearchLoop:
         """The live runtime ObjectGraph detections are upserted into."""
         return self.state.runtime_graph
 
+    @property
+    def judge_max_extensions(self) -> int:
+        """How many ``request_second_pass`` returns the Judge may make before
+        it must commit (``SearchLoopConfig.judge_max_extensions``)."""
+        return int(self._cfg.judge_max_extensions)
+
+    def spend_judge_extensions(self) -> None:
+        """Count every Judge extension as used, so the next
+        :meth:`judge_tour_end` offers only the forced-commit surface
+        (``submit_final_target``). The runner calls it before the post-sweep
+        forced choice; a flight calls it when a mission ends with no commit."""
+        with self._lock:
+            self.state.judge_extension_count = max(
+                self.state.judge_extension_count, self.judge_max_extensions
+            )
+
+    def alive_reasoner_ids(self) -> list[int]:
+        """The ids of the Reasoners still alive, ascending, read under the lock."""
+        with self._lock:
+            return sorted(self.state.reasoner_alive_rids or set())
+
     # ------------------------------------------------------------------ #
     # Per-stop perception (graph upsert, the stop's frame and masks)
     # ------------------------------------------------------------------ #

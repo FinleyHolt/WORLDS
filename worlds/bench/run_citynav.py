@@ -2188,11 +2188,7 @@ def _fly_episode(
     # spent, after the replay, so that commit leaves the scored pose
     # unchanged.
     if state.belief_snapshot is None or state.belief_snapshot.confirmed_target_xy is None:
-        with search_loop._lock:
-            search_loop.state.judge_extension_count = max(
-                search_loop.state.judge_extension_count,
-                int(search_loop._cfg.judge_max_extensions),
-            )
+        search_loop.spend_judge_extensions()
         decision = search_loop.judge_tour_end(
             operator_intel="",
             workdir=os.environ.get("SEARCH_COMPILE_WORKDIR"),
