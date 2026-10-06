@@ -1061,6 +1061,7 @@ class SearchLoop:
                 len(placed),
             )
 
+        stamp_commit_path(decision)
         if workdir is not None:
             self._write_judge_decision(
                 workdir=workdir,
