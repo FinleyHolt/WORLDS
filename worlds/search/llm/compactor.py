@@ -87,9 +87,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from worlds.llm.http import _chat_completions_raw
+from worlds.llm.http import chat_completions_raw
 from worlds.llm.sampling import thinking_sampling_kwargs
-from worlds.llm.tokenizer import _tokenizer
+from worlds.llm.tokenizer import load_tokenizer
 
 log = logging.getLogger(__name__)
 
@@ -236,7 +236,7 @@ def _estimate_input_tokens(
     the args fix-up. Callers treat ``None`` as "cannot estimate, skip
     compaction".
     """
-    tok = _tokenizer(model)
+    tok = load_tokenizer(model)
     if tok is None:
         return None
     prepared = _messages_for_tokenization(messages)
@@ -781,7 +781,7 @@ def _call_summarizer(
         kwargs["transport_subagent_id"] = transport_subagent_id
     if cancel_event is not None:
         kwargs["cancel_event"] = cancel_event
-    resp = _chat_completions_raw(vllm_url, api_key, **kwargs)
+    resp = chat_completions_raw(vllm_url, api_key, **kwargs)
     choice = resp.choices[0]
     text = choice.message.content or ""
     return _strip_thinking(text)

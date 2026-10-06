@@ -58,8 +58,8 @@ def served(monkeypatch):
 
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(compactor, "_estimate_input_tokens", lambda messages, model, **_k: 100)
-    monkeypatch.setattr(reasoner_agent, "_chat_completions_raw", transport)
-    monkeypatch.setattr(examiner_agent, "_chat_completions_raw", transport)
+    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
+    monkeypatch.setattr(examiner_agent, "chat_completions_raw", transport)
     return holder
 
 

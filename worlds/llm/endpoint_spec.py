@@ -337,10 +337,10 @@ def _require_tokenizer(model_id: str) -> str:
     the compactor silently skipping token estimation into an overflow.
     Lazy import keeps ``spec()``/``install_spec()`` readers free of the
     transformers import."""
-    from worlds.llm.tokenizer import _hf_tokenizer_name, _tokenizer
+    from worlds.llm.tokenizer import _hf_tokenizer_name, load_tokenizer
 
     tokenizer_name = _hf_tokenizer_name(model_id)
-    if _tokenizer(model_id) is None:
+    if load_tokenizer(model_id) is None:
         raise EndpointDiscoveryError(
             f"tokenizer {tokenizer_name!r} for served model {model_id!r} "
             f"failed to load — the discovered window would be unmeasurable. "

@@ -173,7 +173,7 @@ def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
         usage = SimpleNamespace(reasoning_tokens=0, completion_tokens=1)
         return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")], usage=usage)
 
-    monkeypatch.setattr(http, "_chat_completions_raw", fake)
+    monkeypatch.setattr(http, "chat_completions_raw", fake)
     monkeypatch.setenv("LLM_BASE_URL", "http://serve.example:8001/v1")
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.9")
     h = BaselineHarness.__new__(BaselineHarness)

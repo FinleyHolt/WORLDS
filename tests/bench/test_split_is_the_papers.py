@@ -52,7 +52,7 @@ def test_the_manifest_stamps_a_split_that_is_not_the_papers(tmp_path, monkeypatc
 
 def test_check_fails_on_a_split_that_is_not_the_papers(tmp_path, monkeypatch, capsys, isolated_env):
     _another_split(tmp_path, monkeypatch)
-    monkeypatch.setattr("worlds.perception.sam.detect_client._endpoints", lambda: [])
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
 
     def offline():
         raise RuntimeError("offline")

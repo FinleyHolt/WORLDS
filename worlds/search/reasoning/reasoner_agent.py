@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from worlds.search.llm.compactor import budget_for, compact_transcript
-from worlds.llm.http import CallCancelled, _chat_completions_raw, reasoner_timeout_s
+from worlds.llm.http import CallCancelled, chat_completions_raw, reasoner_timeout_s
 from worlds.llm.structured_json import parse_structured_json
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.vendor.qwen3coder_tool_parser import (
@@ -292,7 +292,7 @@ class Reasoner:
             cancel_event=self.cancel_event,
         )
 
-        resp = _chat_completions_raw(
+        resp = chat_completions_raw(
             self.vllm_url, self.api_key, **kwargs
         )
         choice = resp.choices[0]
@@ -381,7 +381,7 @@ class Reasoner:
             cancel_event=self.cancel_event,
         )
 
-        resp = _chat_completions_raw(
+        resp = chat_completions_raw(
             self.vllm_url, self.api_key, **kwargs
         )
         choice = resp.choices[0]
@@ -609,7 +609,7 @@ def format_to_schema(
             raise CallCancelled(f"{site}: cancel_event set before dispatch")
         kwargs["cancel_event"] = cancel_event
 
-    resp = _chat_completions_raw(vllm_url, api_key, **kwargs)
+    resp = chat_completions_raw(vllm_url, api_key, **kwargs)
     choice = resp.choices[0]
     text = choice.message.content or ""
     if not text.strip():

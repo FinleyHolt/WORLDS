@@ -29,7 +29,7 @@ RESPONSE = {
 
 
 def _call(**kwargs):
-    return llm_http._chat_completions_raw(
+    return llm_http.chat_completions_raw(
         kwargs.pop("base_url", "http://reasoner.invalid/v1"), None,
         model="m", messages=[{"role": "user", "content": "a"}], **kwargs,
     )

@@ -45,7 +45,7 @@ def _auto_tokenizer():
     return AutoTokenizer
 
 
-def _tokenizer(model: str):
+def load_tokenizer(model: str):
     """Return a cached HuggingFace tokenizer, or ``None`` if unavailable.
 
     ``None`` (cached) when ``transformers`` is absent or the repo cannot be

@@ -289,7 +289,7 @@ class BaselineHarness:
         arm's: the controlled comparison holds the model AND its reasoning
         rung fixed.
         """
-        from worlds.llm.http import _chat_completions_raw
+        from worlds.llm.http import chat_completions_raw
         from worlds.llm.sampling import thinking_sampling_kwargs
 
         base_url = endpoint_base_url()
@@ -302,7 +302,7 @@ class BaselineHarness:
             kw = thinking_sampling_kwargs(
                 temperature=TEMPERATURE.get(self.policy, 1.0), reasoning_effort=dial,
             )
-            resp = _chat_completions_raw(
+            resp = chat_completions_raw(
                 base_url, api_key, timeout=timeout, model=model, messages=msgs,
                 max_tokens=cap, response_format=response_format, transport_kind="reasoner", **kw,
             )

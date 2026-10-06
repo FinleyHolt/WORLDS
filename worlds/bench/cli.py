@@ -153,7 +153,7 @@ def _check(config_path: str, split: str) -> int:
     import httpx
 
     from worlds.bench.paths import rgbd_dir, tiles_dir
-    from worlds.perception.sam.detect_client import _endpoints
+    from worlds.perception.sam.detect_client import sam_endpoints
 
     # The probes below are the output; httpx's per-request INFO lines
     # interleave with the report and read like part of it.
@@ -203,7 +203,7 @@ def _check(config_path: str, split: str) -> int:
         rows.append(("split", True, f"{inputs['split_file']} ({pinned})"))
 
     # SAM: every replica must answer, since the runtime load-balances across them.
-    for url in _endpoints():
+    for url in sam_endpoints():
         try:
             r = httpx.get(f"{url}/health", timeout=10.0)
             r.raise_for_status()

@@ -116,7 +116,7 @@ def test_the_model_is_never_called(monkeypatch):
     def _boom(*a, **k):
         raise AssertionError("the deterministic ladder called the model")
 
-    monkeypatch.setattr(C, "_chat_completions_raw", _boom)
+    monkeypatch.setattr(C, "chat_completions_raw", _boom)
     msgs = _transcript(n_exchanges=8, rows=8)
     target = int(_fake_estimate(msgs, model="m") * 0.5)
     out = _compact(msgs, target=target, tail_count=4)
@@ -366,11 +366,11 @@ def test_an_empty_summary_falls_through_to_the_ladder(monkeypatch):
     budget = 9000
     assert _fake_estimate(msgs, model="m") > budget       # worth compacting
 
-    monkeypatch.setattr(C, "_chat_completions_raw", lambda url, key, **kw: _Resp("a real summary"))
+    monkeypatch.setattr(C, "chat_completions_raw", lambda url, key, **kw: _Resp("a real summary"))
     good = _compact(msgs, budget)
     assert any("a real summary" in str(m.get("content") or "") for m in good)
 
-    monkeypatch.setattr(C, "_chat_completions_raw", lambda url, key, **kw: _Resp("   "))
+    monkeypatch.setattr(C, "chat_completions_raw", lambda url, key, **kw: _Resp("   "))
     out = C.compact_transcript(msgs, target_input_tokens=budget, model="m",
                                vllm_url="http://unreachable.invalid", api_key="")
     assert _fake_estimate(out, model="m") <= budget

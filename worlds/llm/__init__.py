@@ -9,5 +9,5 @@ Submodules:
                    used to recover tool-call envelopes emitted inside ``<think>``.
 
 Import from the submodules directly (e.g. ``from worlds.llm.http import
-_chat_completions_raw``) so importing the package never pulls ``transformers``.
+chat_completions_raw``) so importing the package never pulls ``transformers``.
 """

@@ -30,7 +30,7 @@ from worlds.bench import cli
 from worlds.bench import paths as bench_paths
 from worlds.bench import run_citynav as rc
 from worlds.bench.adapter import parse_episode
-from worlds.llm.http import _chat_completions_raw
+from worlds.llm.http import chat_completions_raw
 from worlds.search import SearchLoop
 from worlds.sws.graph.model import MapObject
 
@@ -61,7 +61,7 @@ def _compile(self, *, pose_xy, altitude_m, instruction, **_kw):
     }))
     if instruction == SLOW:
         try:
-            _chat_completions_raw("http://serve.invalid/v1", None, max_retries=0,
+            chat_completions_raw("http://serve.invalid/v1", None, max_retries=0,
                                   model="m", messages=[{"role": "user", "content": "x"}])
         except httpx.TimeoutException:
             pass

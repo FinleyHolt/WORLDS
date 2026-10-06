@@ -419,7 +419,7 @@ def _back_off(delay_s: float, cancel_event: threading.Event | None) -> None:
         cancel_event.wait(delay_s)
 
 
-def _chat_completions_raw(
+def chat_completions_raw(
     base_url: str,
     api_key: str | None,
     *,

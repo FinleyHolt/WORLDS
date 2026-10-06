@@ -70,7 +70,7 @@ class SamServerOutage(RuntimeError):
     """
 
 
-def _endpoints() -> list[str]:
+def sam_endpoints() -> list[str]:
     """``SAM_SERVER_URL`` as a list of replica base URLs.
 
     A comma-separated value spreads the stateless ``/segment`` calls across
@@ -108,7 +108,7 @@ def _pick_url() -> str:
     reasoner) put 16 s on nearly every stop while the replicas answering in
     0.2 s sat under-used (GeoNav, 2026-09-16, 22 replicas over 8 cards).
     """
-    eps = _endpoints()
+    eps = sam_endpoints()
     n = len(eps)
     with _pick_lock:
         off = next(_rr)
@@ -157,7 +157,7 @@ def tile_pool_width(n_tiles: int, configured: int | None) -> int:
     tile order and per-tile wire order are the same at any width. A pinned
     ``1`` is still serial semantics, the triage knob.
     """
-    width = configured or max(len(_endpoints()) + 1, n_tiles)
+    width = configured or max(len(sam_endpoints()) + 1, n_tiles)
     return max(1, min(int(width), n_tiles or 1))
 
 

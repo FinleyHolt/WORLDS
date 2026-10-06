@@ -5,7 +5,7 @@ every caller that sets ``SEARCH_COMPILE_WORKDIR`` is recorded whether it
 asked to be or not, and no environment variable turns it off. The one
 un-recorded case, a bare transport with no workdir, says so once.
 
-These tests drive ``_chat_completions_raw`` itself against a mocked
+These tests drive ``chat_completions_raw`` itself against a mocked
 endpoint, so what they pin is the call every reasoner, examiner, judge and
 compactor request goes through, not a helper beside it.
 """
@@ -68,7 +68,7 @@ def _records(workdir: Path) -> list[dict]:
 
 
 def _call(**kwargs):
-    return llm_http._chat_completions_raw(
+    return llm_http.chat_completions_raw(
         "http://reasoner.invalid/v1", None, max_retries=0, **kwargs)
 
 

@@ -51,7 +51,7 @@ import httpx
 from worlds.llm.http import (
     TRANSIENT_CLIENT_STATUSES,
     CallCancelled,
-    _chat_completions_raw,
+    chat_completions_raw,
     reasoner_timeout_s,
 )
 from worlds.llm.sampling import thinking_sampling_kwargs
@@ -390,7 +390,7 @@ class ExaminerAgent:
             cancel_event=self.cancel_event,
         )
 
-        resp = _chat_completions_raw(
+        resp = chat_completions_raw(
             self.vllm_url, self.api_key, **kwargs
         )
         choice = resp.choices[0]
@@ -459,7 +459,7 @@ class ExaminerAgent:
             cancel_event=self.cancel_event,
         )
 
-        resp = _chat_completions_raw(
+        resp = chat_completions_raw(
             self.vllm_url, self.api_key, **kwargs
         )
         choice = resp.choices[0]

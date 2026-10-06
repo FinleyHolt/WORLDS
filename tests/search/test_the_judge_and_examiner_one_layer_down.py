@@ -3,7 +3,7 @@
 One layer below their call sites (``SearchLoop.judge_tour_end`` and
 ``advance_at_stop_prep``): ``judge.run_judge`` and
 ``examiner_agent.score_one_candidate_vlm`` run their own repair turns, schema
-choice, parsing and fallbacks over a scripted ``_chat_completions_raw``, so
+choice, parsing and fallbacks over a scripted ``chat_completions_raw``, so
 what is pinned is what each does with what the serve answers.
 
 The Judge: a parseable commit is returned as the Judge's; a non-JSON answer
@@ -52,7 +52,7 @@ def _status(code: int) -> httpx.HTTPStatusError:
 
 
 class _Transport:
-    """A scripted ``_chat_completions_raw``: each call takes the next answer
+    """A scripted ``chat_completions_raw``: each call takes the next answer
     (a reply, or an exception to raise); every request body is kept."""
 
     def __init__(self, answers) -> None:
@@ -91,7 +91,7 @@ def _blocks() -> JudgeBlocks:
 
 def _run_judge(monkeypatch, answers, **kw):
     transport = _Transport(answers)
-    monkeypatch.setattr(reasoner_agent, "_chat_completions_raw", transport)
+    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
     args = dict(allow_extension=True, extensions_so_far=0, max_extensions=2)
     args.update(kw)
     decision = judge.run_judge(blocks=_blocks(), vllm_url="u", api_key="k", model="m", **args)
@@ -216,7 +216,7 @@ def test_no_judge_answer_routes_to_the_constrained_rejudge_then_the_consensus(
                                       "rationale": "the re-judge's pick"}))
         return _reply("the one with the red roof")
 
-    monkeypatch.setattr(reasoner_agent, "_chat_completions_raw", transport)
+    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
     loop = _loop()
     decision = loop.judge_tour_end(operator_intel="the red roof", workdir=tmp_path)
     assert (decision["target_fid"], decision["commit_path"]) == (fid, path)
@@ -254,7 +254,7 @@ def _verdict(**over) -> _RawResponse:
 
 def _examine(monkeypatch, answers):
     transport = _Transport(answers)
-    monkeypatch.setattr(ex, "_chat_completions_raw", transport)
+    monkeypatch.setattr(ex, "chat_completions_raw", transport)
     verdict = ex.score_one_candidate_vlm(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="u")
     return verdict, transport
 
