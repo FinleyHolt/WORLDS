@@ -83,11 +83,9 @@ means.
   the denominator.
 - Every Reasoner, Examiner and Judge call thinks at the arm's reasoning
   effort and sends no `max_tokens`, so only the serve bounds an answer (at
-  most the window less the prompt). The client's output reserve,
-  min(40,000, window/4), is recorded in the manifest; the baselines cap a
-  reasoning call at the same 40,000; a compaction call, which only
-  summarizes, thinks at `none` and caps at 2,048 tokens. Speed comes from
-  the serving layer.
+  most the window less the prompt). The baselines cap a reasoning call at
+  40,000 tokens; a compaction call, which only summarizes, thinks at `none`
+  and caps at 2,048 tokens. Speed comes from the serving layer.
 
 **Measuring.** Read a run with the canonical readers
 (`benchmarks/citynav/analysis/`), never by parsing `episodes.jsonl` by hand.

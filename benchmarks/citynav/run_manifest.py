@@ -88,7 +88,6 @@ AUDITED_ENV = (
     "CITYNAV_ROOT",
     "SEARCH_CITYNAV_RGBD_DIR",
     "SEARCH_CITYNAV_TILES",
-    "SEARCH_ENDPOINT_OFFLINE",
     "SEARCH_ENDPOINT_SPEC_OVERRIDE",
     "SEARCH_REASONER_URL",
     # The kept count and the two race deadlines.
@@ -382,13 +381,8 @@ def _endpoint_section() -> dict:
         # over the served id discovery exports.
         "wire_model_id": os.environ.get("LLM_MODEL") or s.model_id,
         "max_model_len": s.max_model_len,
-        "server_declared_window": s.server_declared_window,
         "tokenizer": s.tokenizer_name,
         "tokenizer_sha256": s.tokenizer_sha256,
-        "output_reserve": s.output_reserve,
-        "input_budget": s.input_budget,
-        "max_output_tokens": s.max_output_tokens,
-        "sam_url": s.sam_url,
         "sam_model_id": s.sam_model_id,
     }
 

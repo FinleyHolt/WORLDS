@@ -258,8 +258,8 @@ def discovered_run(tmp_path, monkeypatch, served):
     from worlds.llm import endpoint_spec
 
     chat, sam = ScriptedServe(), SegmentServe()
-    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE", "SEARCH_ENDPOINT_OFFLINE",
-                 "LLM_API_KEY", "PERCEPTION_MIN_VALID_DEPTH_PIXELS"):
+    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE", "LLM_API_KEY",
+                 "PERCEPTION_MIN_VALID_DEPTH_PIXELS"):
         monkeypatch.setenv(name, "")  # restored at teardown, whatever discovery exports
         monkeypatch.delenv(name)
     monkeypatch.setenv("SEARCH_REASONER_URL", chat.url)

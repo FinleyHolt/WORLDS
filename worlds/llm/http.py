@@ -282,14 +282,13 @@ class _RawToolCall:
 class _RawChoiceMessage:
     """Minimal stand-in for an OpenAI ChatCompletionMessage."""
 
-    __slots__ = ("content", "tool_calls", "reasoning", "model_extra")
+    __slots__ = ("content", "tool_calls", "reasoning")
 
     def __init__(self, d: dict):
         self.content = d.get("content")
         # Serves name the reasoning channel ``reasoning`` or
         # ``reasoning_content``. Read the first, fall back to the second.
         self.reasoning = d.get("reasoning") or d.get("reasoning_content")
-        self.model_extra = d
         self.tool_calls = [_RawToolCall(tc) for tc in (d.get("tool_calls") or [])]
 
 
@@ -302,12 +301,10 @@ class _RawChoice:
 
 
 class _RawUsage:
-    __slots__ = ("prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens")
+    __slots__ = ("completion_tokens", "reasoning_tokens")
 
     def __init__(self, d: dict):
-        self.prompt_tokens = d.get("prompt_tokens", 0)
         self.completion_tokens = d.get("completion_tokens", 0)
-        self.total_tokens = d.get("total_tokens", 0)
         # The serve's own count, 0 where it reports none. SGLang counts every
         # token up to the first end-of-message, so a count does not show the
         # model reasoned; ``message.reasoning_content`` does.

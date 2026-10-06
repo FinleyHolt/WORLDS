@@ -96,9 +96,8 @@ listed:
 - the episode selection: the split, `--sample-seed`, `--sample-offset`,
   `--limit`, every selected episode id and their hash, and `--workers`;
 - the served model, the id requests are sent under, its context window, its
-  tokenizer (by name and by the sha256 of the `tokenizer.json` it loaded) and
-  the client's output reserve, and the model the SAM replicas' `/health`
-  names, as discovery measured them;
+  tokenizer (by name and by the sha256 of the `tokenizer.json` it loaded), and
+  the model the SAM replicas' `/health` names, as discovery measured them;
 - the bake's name and content sha;
 - the inputs it is scored against: the split's and the answer key's sha256,
   and each ortho raster's sha256 from the `SHA256SUMS` that

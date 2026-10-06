@@ -11,8 +11,9 @@ from __future__ import annotations
 import base64
 
 
-def build_image_part(jpeg_bytes: bytes, *, detail: str = "high") -> dict:
-    """Wrap a JPEG byte-string in the OpenAI ``image_url`` content-part shape.
+def build_image_part(jpeg_bytes: bytes) -> dict:
+    """Wrap a JPEG byte-string in the OpenAI ``image_url`` content-part shape,
+    at ``detail: high``.
 
     The server reads the ``data:image/jpeg;base64,...`` URL directly; no
     server-side HTTP fetch happens.
@@ -22,21 +23,16 @@ def build_image_part(jpeg_bytes: bytes, *, detail: str = "high") -> dict:
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     return {
         "type": "image_url",
-        "image_url": {"url": f"data:image/jpeg;base64,{b64}", "detail": detail},
+        "image_url": {"url": f"data:image/jpeg;base64,{b64}", "detail": "high"},
     }
 
 
-def build_vision_user_content(
-    text: str,
-    jpegs: list[bytes],
-    *,
-    detail: str = "high",
-) -> list[dict]:
+def build_vision_user_content(text: str, jpegs: list[bytes]) -> list[dict]:
     """Compose the multi-part user content list (text first, then images)."""
     content: list[dict] = [{"type": "text", "text": text}]
     for jpeg in jpegs:
         if jpeg:
-            content.append(build_image_part(jpeg, detail=detail))
+            content.append(build_image_part(jpeg))
     return content
 
 

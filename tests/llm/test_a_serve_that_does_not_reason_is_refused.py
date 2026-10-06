@@ -23,9 +23,10 @@ from worlds.llm.endpoint_spec import EndpointDiscoveryError
 def serve(served, monkeypatch):
     served(None)  # no spec installed yet; the tokenizer is the local one
     chat = ScriptedServe()
-    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE",
-                 "SEARCH_ENDPOINT_OFFLINE", "SAM_SERVER_URL", "LLM_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
+    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE", "SAM_SERVER_URL",
+                 "LLM_API_KEY"):
+        monkeypatch.setenv(name, "")  # restored at teardown, whatever discovery exports
+        monkeypatch.delenv(name)
     monkeypatch.setenv("SEARCH_REASONER_URL", chat.url)
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     yield chat
@@ -61,10 +62,3 @@ def test_a_serve_whose_schema_applies_from_the_first_token_is_refused(serve, rea
     message = str(refused.value)
     assert serve.url in message and "reasoning_effort=0.99" in message
     assert not endpoint_spec.spec_installed()
-
-
-def test_an_offline_run_sends_no_probe(serve, monkeypatch):
-    monkeypatch.setenv("SEARCH_ENDPOINT_OFFLINE", "1")
-    monkeypatch.setenv("SEARCH_ENDPOINT_SPEC_OVERRIDE", f"{MODEL_ID}:262144")
-    endpoint_spec.discover_and_install()
-    assert serve.roles() == []

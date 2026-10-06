@@ -7,7 +7,7 @@ calls (``tools`` + ``tool_choice="auto"``); structured steps send a strict
 ``json_schema``, which a serve must apply only after the reasoning
 (``endpoint_spec.probe_reasoning`` refuses one that does not).
 
-The envelope is Inkling's thinking-mode set (``worlds.llm.model_card``).
+The envelope is ``worlds.llm.model_card.SAMPLING_ENVELOPE``.
 """
 
 from __future__ import annotations
@@ -33,14 +33,9 @@ def thinking_sampling_kwargs(
     silently drops an ``extra_body`` object, which would take them with
     it. Flat is the shape both transports honour.
 
-    ``temperature``:
-      - reasoner turns use ``1.0`` (model card creative default).
-      - a lower value (e.g. ``0.6``, the model card precise default)
-        suits a more deterministic, less exploratory commit.
-
-    The envelope is exactly the card's, with NO presence_penalty key,
-    since the card declares no penalty term. Thinking mode is never
-    overridable.
+    ``temperature`` is the caller's: ``1.0`` on every engine call. The
+    envelope declares no presence penalty, so a request carries no
+    ``presence_penalty`` key. Thinking mode is never overridable.
 
     ``SEARCH_SAMPLING_REASONING_EFFORT`` is the arm's reasoning effort:
     the run config's ``reasoning_effort``, exported when the config loads
@@ -49,9 +44,9 @@ def thinking_sampling_kwargs(
     string. Unset raises: a request without the field rides the serve's own
     default (Inkling's template: 0.9), an effort no arm asked for and no
     manifest records, and this layer holds no default of its own for the
-    same reason. What a card accepts is the card's business — a named rung
-    (``high``) or a raw float spelled as a string (``0.99``) — and the wire
-    type is a STRING either way: a serve that takes the field refuses a
+    same reason. Inkling's template takes a named rung (``high``) or a raw
+    float spelled as a string (``0.99``), and the wire type is a STRING
+    either way: a serve that takes the field refuses a
     JSON float for it (``invalid type: floating point 0.99, expected a
     string``), so the value is never parsed into a number here.
 

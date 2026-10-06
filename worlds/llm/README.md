@@ -5,11 +5,13 @@ compaction) goes through to reach the served model.
 
 Open first:
 - `endpoint_spec.py`: discovery, once per process at startup. `GET
-  /v1/models` names the served model and its window (`max_model_len`), and
-  every SAM replica must answer `GET /health`; anything amiss aborts the run
-  naming the URL. `SEARCH_REASONER_URL` is one URL, with or without its `/v1`
-  root (the spec stores it with, and every chat call posts under it): the
-  serve balances its own replicas behind it.
+  /v1/models` names the served model and its window (`max_model_len`), every
+  SAM replica must answer `GET /health` naming one model, the tokenizer must
+  load, and one strict `json_schema` request must come back with its
+  reasoning; anything amiss aborts the run naming the URL.
+  `SEARCH_REASONER_URL` is one URL, with or without its `/v1` root (the spec
+  stores it with, and every chat call posts under it): the serve balances its
+  own replicas behind it.
 - `http.py`: the `/chat/completions` client. It retries a transport error, a
   5xx, a 408 or a 429 after 1, 2, 4, 8, 16 and 32 s, which rides out a serve
   restart (a timed-out attempt at most twice), aborts a call on the wire or in
@@ -21,7 +23,7 @@ Open first:
 - `model_card.py`: Inkling's tokenizer repo and sampling envelope. Every call
   samples under that envelope, whatever alias the endpoint serves.
 - `sampling.py`: the thinking-mode fields every call shares, flat at the top
-  level of the request: temperature, the card's envelope,
+  level of the request: temperature, the envelope in `model_card.py`,
   `chat_template_kwargs.enable_thinking`, and `reasoning_effort`: the call's
   own, else the arm's (`SEARCH_SAMPLING_REASONING_EFFORT`, which the run
   config sets). A call with neither raises.
@@ -55,9 +57,8 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
   context window (`max_model_len`). An endpoint that lists several, or
   reports no window, is pinned with
   `SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>` (for example
-  `inkling-small:262144`; a served LoRA adapter is
-  `<base>:<adapter>:<max_model_len>`): the id must be one the endpoint
-  serves, and a window it does report must equal the pin. `LLM_MODEL`
+  `inkling-small:262144`): the id must be one the endpoint serves, and a
+  window it does report must equal the pin. `LLM_MODEL`
   overrides the id requests are sent under.
 - **Tokenizer.** Discovery loads the served model's tokenizer from Hugging
   Face to size prompts: `thinkingmachines/Inkling-Small-NVFP4` for the id
