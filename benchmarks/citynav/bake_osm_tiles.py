@@ -6,7 +6,8 @@ block holding ``{"prior": [row, ...]}`` with the raw OSM tags flat on each
 row. This baker groups those rows by tag family into the nine category lists
 ``worlds.sws.graph.build_object_graph`` consumes (``worlds.sws.osm_prior``)
 and writes, into a sibling tile dir, everything the runner
-(:mod:`benchmarks.citynav.run.episode`) reads per block:
+(:mod:`benchmarks.citynav.run.block`, :mod:`benchmarks.citynav.run.episode_setup`)
+reads per block:
 
   ``<block>_features.json``   the same rows, grouped by category
   ``<block>_graph.npz`` + ``<block>_nodes.json``   the SWS graph (edges baked)

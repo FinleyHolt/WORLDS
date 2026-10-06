@@ -11,7 +11,7 @@ feature catalogue (:func:`load_block_assets`), holds the catalogue to that
 wall at load (:func:`_assert_descriptions_wall`), and names every piece of a
 block an episode would fail to load (:func:`block_asset_problems`), which
 the CLI checks before the first episode flies. The graph itself is loaded
-with the episode (:mod:`benchmarks.citynav.run.episode`).
+with the episode (:mod:`benchmarks.citynav.run.episode_setup`).
 """
 
 from __future__ import annotations

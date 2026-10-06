@@ -143,14 +143,16 @@ SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util")
 #: The harness modules whose code decides what reaches a model, beside the
 #: trees that build the served text itself: which split row's description is
 #: the instruction (``dataset``), which of a block's baked features the tools
-#: read (``run/block``), which config key reaches which knob a prompt
-#: reads (``run/config``), which stops a pass serves and in which order, at
-#: which pose, step index and instruction (``run/episode``), with which
-#: sensor string, model and search loop (``run/episode_setup``), and the same
-#: per stop and per revision for a flight
+#: read (``run/block``), which config key reaches which knob a prompt reads
+#: (``run/config``); for a CityNav episode, its phases (``run/episode`` in
+#: Algorithm 1's order), with which sensor string, model and search loop
+#: (``run/episode_setup``), from which compile and tour (``run/preflight``),
+#: which stops a pass serves and in which order, at which pose, step index and
+#: instruction (``run/pass_sweep``, ``run/perceive``, ``run/stop_round``,
+#: ``run/adjudicate``); and the same per stop and per revision for a flight
 #: (``flight/harness``). Every other harness module runs before or after the
-#: model (selection, replay, scoring, the ledger, the readers) or is hashed by
-#: content elsewhere (the bake, the split, the answer key).
+#: model (selection, replay, scoring and the rows, the ledger, the readers) or
+#: is hashed by content elsewhere (the bake, the split, the answer key).
 HARNESS_PROMPT_SOURCES = (
     "benchmarks/citynav/dataset.py",
     "benchmarks/citynav/run/block.py",

@@ -22,8 +22,8 @@ phase a named function in a module named for it:
               who commits or appends stops for another pass (lines 11-14,
               :mod:`~benchmarks.citynav.run.adjudicate`); the loop is
               :mod:`~benchmarks.citynav.run.pass_sweep`.
-  replay      lines 16-17: every recorded stop in tour order, then the
-              commit leg, as a discrete six-action flight under the budget
+  replay      lines 16-18: every recorded stop in tour order, then the
+              commit leg, as a discrete six-action flight cut at the budget
               B (§IV-A, "Trajectory scoring";
               :mod:`~benchmarks.citynav.run.replay`).
   fallback    line 15, when the sweep committed nothing: the Judge once
@@ -310,7 +310,7 @@ def _fly_episode(
         search_loop=search_loop,
         feature_tour=feature_tour,
     )
-    # The replay, lines 16-17: the recorded stops and the commit leg as a
+    # The replay, lines 16-18: the recorded stops and the commit leg as a
     # deterministic discrete-action flight (no perception, no model), from
     # which the scorer derives CityNav-compliant NE, SR, OSR and SPL.
     steps_taken = synthesize_compliant_trajectory(

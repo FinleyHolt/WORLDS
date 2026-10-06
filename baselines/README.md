@@ -17,7 +17,7 @@ and `visa/policy.py` are one method each.
 | sampling envelope | `thinking_sampling_kwargs(temperature=T)`, T per method (`seam.TEMPERATURE`) | `worlds/llm/sampling.py` |
 | thinking dial | the run config's `reasoning_effort` (0.99), sent on every call through `thinking_sampling_kwargs`; nothing sent rides the server default | `seam.BaselineHarness.llm_json` |
 | sensor | upstream's view square from the 0.1 m/px ortho, resampled to `rgb_upscale_px`, north-up | `seam.BaselineHarness.observe` → `worlds/perception/observation.py` |
-| start altitude | the seeded 100–150 m band | `benchmarks/citynav/run/episode.py::_sample_start_altitude` |
+| start altitude | the seeded 100–150 m band | `benchmarks/citynav/run/episode_setup.py::sample_start_altitude` |
 | prior | the OSM rows of the block; a landmark is a row with a `name` tag | `seam.BaselineHarness.landmarks` |
 | detector | the run's SAM 3.1 client and `sam:` block | `seam.BaselineHarness.detect` |
 | budget | 200 actions, priced per teleport in the six-action space | `seam.Budget` |

@@ -84,10 +84,13 @@ number is not comparable, and a resume under a changed arm or input is
 refused. The prompt hash is over source, by one rule
 (`benchmarks/citynav/run_manifest.py::prompt_sources`): every `.py` under
 `worlds/`, where every served text is built and which imports no harness,
-plus the four harness modules whose code decides what a model reads
+plus the harness modules whose code decides what a model reads
 (`benchmarks/citynav/dataset.py`, which description is the instruction;
 `run/config.py`, which key reaches which knob a prompt reads;
-`run/episode.py`, which stops a pass serves, at which pose and step; and
+`run/block.py`, which of a block's features the tools read; the episode's
+phases, `run/episode.py`, `episode_setup.py`, `preflight.py`,
+`pass_sweep.py`, `perceive.py`, `stop_round.py` and `adjudicate.py`, which
+stops a pass serves, at which pose and step, through which search loop; and
 `benchmarks/flight/harness.py`, the same for a flight); a baseline's hash
 swaps `worlds/` for its own package, `baselines/seam.py` and the method trees
 it serves through (`worlds/llm`, `worlds/perception`, `worlds/util`). A test
@@ -144,7 +147,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Structured World State (SWS) graph G=(O,E) | `worlds/sws/graph/model.py` (`ObjectGraph`, `MapObject`, `SpatialEdge`) |
 | Node provenance: prior / prior-confirmed / runtime | `worlds/sws/graph/provenance.py` |
 | Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
-| OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class), `worlds/sws/graph/runtime.py`; bake `benchmarks/citynav/bake_osm_tiles.py` |
+| OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class); the upserts in `worlds/sws/graph/runtime.py` (merge, insert), over `runtime_match.py` (match by class and position, never a prior node) and `runtime_edges.py` (the relation update); bake `benchmarks/citynav/bake_osm_tiles.py` |
 | Updates from perception: a stop's detections into the graph | `worlds/search/perception_fold.py::fold_stop` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_ground_and_ask`: Ground, then Ask), one module per stage (`interpret.py`, `ground.py`, `ask.py`); the conversation is `reasoner_agent.py`, on the chat turn it shares with the Examiner (`chat_agent.py`) |
 | The Reasoner's packets (INTEL for Interpret, TOOLS for Ground, TOUR PLAN for Ask; the stop packet) | `worlds/search/reasoning/packets.py` |
@@ -198,7 +201,7 @@ would change what the paper's runs were served.
 | the Ground-and-Ask race | `_phase_ground_and_ask` → `_race_ground_and_ask` under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |
 | a valid plan | not `tour_synth.is_reasoner_plan_broken` (`_phase_broken_filter`) | `worlds/search/reasoning/tour_synth.py`, `compiler.py` |
 | tour synthesis: set cover, open path | `plan_collective_tour`; `shortest_hamiltonian_path` | `worlds/perception/viewpoint/planner.py`, `tour_synth.py` |
-| a pass; an extension's stops | the sweep's rounds; `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/episode.py`, `worlds/search/feature_tour.py` |
+| a pass; an extension's stops | `run_pass_sweep`'s passes, a `StopRound` each; `extend_tour` → `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/pass_sweep.py`, `stop_round.py`, `adjudicate.py`, `worlds/search/feature_tour.py` |
 | update G from perception | `fold_stop` (a stop's detections, its prior percepts, its `StopPerception`) | `worlds/search/perception_fold.py` |
 | Examiner | `ExaminerAgent`, `score_one_candidate_vlm` | `worlds/search/reasoning/examiner_agent.py` |
 | the Examiner at a stop; its views | `examine_stop` (one call per observation); `marked_views` | `worlds/search/examination.py`, `worlds/search/examiner_marks.py` |
@@ -210,7 +213,7 @@ would change what the paper's runs were served.
 | arming the Reasoners for the stops; from a recorded compile | `arm_reasoners`; `restore_from_workdir` | `worlds/search/compile_turn.py`; `worlds/search/resume.py` |
 | context compaction | `compact.reasoner_budget`, `compact.examiner_budget`, `budget_for` | `worlds/search/llm/compactor.py` |
 | contract κ; budget B | `crop_observation`, `snap_to_actions`, `DiscreteFlightSimulator`; `max_steps` | `worlds/perception/observation.py`, `benchmarks/citynav/run/` |
-| scoring the reached pose | `synthesize_compliant_trajectory` (the replay), `score_goal_prediction_citynav_native` | `benchmarks/citynav/run/replay.py`, `benchmarks/citynav/scoring.py` |
+| scoring the reached pose | `synthesize_compliant_trajectory` (the replay), `finish_episode`, `score_goal_prediction_citynav_native` | `benchmarks/citynav/run/replay.py`, `run/finish.py`, `benchmarks/citynav/scoring.py` |
 
 ---
 
@@ -219,20 +222,24 @@ would change what the paper's runs were served.
 The pipeline in source order (this is also the reading order):
 
 1. `benchmarks/citynav/run/cli.py::main`: selects the episodes, refuses to start while
-   any block they fly over is incomplete (`episode.block_asset_problems`
+   any block they fly over is incomplete (`run/block.py::block_asset_problems`
    names each missing or unreadable piece), discovers the endpoints, writes
    `run_manifest.json`, and fans episodes over `--workers`.
 2. `benchmarks/citynav/run/episode_runner.py::run_episode`: mints
    the attempt directory, points `SEARCH_COMPILE_WORKDIR` at it, and lands the
    row (`record.write_attempt`).
-3. `benchmarks/citynav/run/episode.py::_run_episode` → `_fly_episode`: loads the
-   block, hands a baseline policy to `baselines/seam.py`, and lands an
-   exception the method raises as a scored `crashed` row; only an
+3. `benchmarks/citynav/run/episode.py::_run_episode` → `_fly_episode`, which
+   reads in the order of the paper's Algorithm 1, one module per phase (steps
+   4 to 8 below): it loads the block and starts the engine
+   (`run/block.py`, `run/episode_setup.py`), hands a baseline policy to
+   `baselines/seam.py`, and lands an exception the method raises as a scored
+   `crashed` row (`run/finish.py::crashed_rec`); only an
    infrastructure fault re-queues the episode
    (`worlds/search/reasoning/errors.py::is_infra_fault`: a serve that outlasts
    the transport's retries, a CUDA OOM, a `CompileInfraError`, or a
    `BlockAssetError`, a block whose bake or raster cannot load).
-4. `SearchLoop.update_compile` → `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`:
+4. `run/preflight.py::preflight_compile` → `SearchLoop.update_compile` →
+   `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`:
    pre-flight grounding, one method per stage of Algorithm 1. It launches L
    Reasoners (`_phase_interpret`), unions their concepts
    (`_phase_concept_union`), keeps the first M whose tour plans reach a
@@ -246,9 +253,12 @@ The pipeline in source order (this is also the reading order):
    each Reasoner runs (prompts in `packets.py`, repairs in `repair_turns.py`).
 6. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
    sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
-7. `episode.py::_compliant_parallel_sweep`: Phase A renders each stop's
-   ortho crop, segments it, and folds the masks into the graph. Phases B and C
-   run the Examiner on each stop's own frame (`SearchLoop.advance_at_stop_prep`
+7. `run/pass_sweep.py::run_pass_sweep`, pass by pass: Phase A
+   (`run/perceive.py`) renders each stop's ortho crop, segments it, and folds
+   the masks into the graph (`perception_fold.py::fold_stop`). Phases B and C
+   (`run/stop_round.py`, a `StopRound` of its own per pass, so a thread that
+   outlives its round's deadline can only find that round, closed) run the
+   Examiner on each stop's own frame (`SearchLoop.advance_at_stop_prep`
    → `examination.py::examine_stop` → `score_one_candidate_vlm`), the graph's
    deterministic checks of every spatial and class question
    (`examination.py::sweep_stop` → `cross_pollinate.py`, in every arm: a bearing
@@ -263,16 +273,17 @@ The pipeline in source order (this is also the reading order):
    candidate's own footprint is drawn whenever it falls in the frame, then
    the masks on or beside it; the call answers from text only when nothing
    marks the object.
-   Phase D calls the Judge (`SearchLoop.judge_tour_end` → `adjudication.py`
-   → `judge.py`), which commits, or appends stops over the objects it names
-   (`worlds/search/feature_tour.py::apply_judge_extension`) for another pass, at most
+   Phase D (`run/adjudicate.py::judge_pass`) calls the Judge
+   (`SearchLoop.judge_tour_end` → `adjudication.py` → `judge.py`), which
+   commits, or appends stops over the objects it names (`extend_tour` →
+   `worlds/search/feature_tour.py::apply_judge_extension`) for another pass, at most
    `judge_max_extensions` times; a request that names no object the graph
    places adds no stop, and the Judge's forced pass answers it at once, so
    its commit is flown. An appended stop is examined like any other, at the
    pose its frame was rendered from.
 8. `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory`: replays every stop in
    tour order, then the commit leg aimed at the committed target, as a
-   discrete 6-action flight cut at `max_steps`; `episode.finish_episode`
+   discrete 6-action flight cut at `max_steps`; `run/finish.py::finish_episode`
    scores it through `benchmarks/citynav/scoring.py`.
 
 ### The commit
@@ -302,9 +313,10 @@ verdict, sweep record, or ranked candidate) goes straight to the pre-flight
 tiers and reads `empty_archive_and_no_candidates:<tier>`. When nothing
 grounds, the episode records no commitment (`none`); an episode the method
 crashed on reads `crash`. A commit the Judge names stands whenever it
-grounds. When the sweep ends without a commit, `_fly_episode` calls the
-Judge once more with its extensions spent, after the replay, so that commit
-leaves the scored pose unchanged.
+grounds. When the sweep ends without a commit,
+`run/adjudicate.py::judge_after_replay` calls the Judge once more with its
+extensions spent, after the replay, so that commit leaves the scored pose
+unchanged.
 
 The paper (§III, Adjudication) summarizes this ladder in three steps: the
 re-run under tighter constraints is the constrained re-judge; the candidate
