@@ -19,10 +19,11 @@ The sites, each a :class:`~worlds.search.reasoning.repair.RepairPolicy`:
     re-asked with the offending ids named.
   - The stop round: a demoted ``record_evidence`` (revoked from the
     history before the repair), an empty turn, and a duplicate call.
+  - The Examiner's grading: an empty turn and a text turn.
 
-A policy's ``template`` picks the renderer; its ``site`` and
-``max_attempts`` name the site and its budget for the reader (the loops
-that own each budget read ``max_attempts`` where it is the budget).
+A policy's ``template`` picks the renderer; the loop that spends each
+budget names it (``MAX_GROUND_TOOL_TURNS``, ``MAX_ASK_GROUNDING_REPAIR``,
+``MAX_ROUND_EMPTY``, ``MAX_EXAMINER_TOOL_TURNS``).
 """
 
 from __future__ import annotations
@@ -471,5 +472,36 @@ STOP_EMPTY_FINDINGS = [
                 "on"
             ),
         },
+    )
+]
+
+
+# ---------------------------------------------------------------------------
+# The Examiner: graph tools until ``done_grading``
+# ---------------------------------------------------------------------------
+
+EXAMINER_EMPTY_POLICY = RepairPolicy(template="empty-turn")
+EXAMINER_TEXT_TURN_POLICY = RepairPolicy(template="protocol-shape")
+EXAMINER_EMPTY_FINDINGS = [
+    RepairFinding(
+        kind="empty_turn",
+        context={
+            "suggested_next_action": (
+                "emit a real tool call (search_features / "
+                "get_feature_context) or "
+                "``done_grading`` if you have enough "
+                "evidence to commit the verdict"
+            ),
+        },
+    )
+]
+EXAMINER_TEXT_TURN_FINDINGS = [
+    RepairFinding(
+        kind="invalid_tool_name",
+        explanation=(
+            "Examiner expects a tool call. Emit a "
+            "world-state query or ``done_grading`` when you "
+            "have enough evidence."
+        ),
     )
 ]

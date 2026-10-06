@@ -28,6 +28,7 @@ from typing import Any
 import httpx
 
 from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
+from worlds.search.reasoning.candidate_aggregator import NEIGHBOUR_RADIUS_M
 
 log = logging.getLogger(__name__)
 
@@ -165,7 +166,7 @@ def build_forced_commit_schema(groundable_fids: list[str]) -> dict[str, Any]:
     return schema
 
 
-_JUDGE_SYSTEM_PROMPT = """\
+_JUDGE_SYSTEM_PROMPT = f"""\
 You are the end-of-tour judge. The drone has finished a tour of
 every candidate the Reasoners proposed. For each alive reasoner you
 see its latest record_evidence (a ranked candidate list with
@@ -173,7 +174,7 @@ per-question ordinal verdicts and evidence sentences; a later one
 overwrites an earlier one), or its preflight ranking when it recorded
 none. You also have the runtime examiner verdicts from
 the drone's tour-stop checks, the Structured World State neighbours
-block (every SAM-detected or prebake feature within 80 m of each
+block (every SAM-detected or prebake feature within {NEIGHBOUR_RADIUS_M:g} m of each
 candidate), and a CROSS-HYPOTHESIS VERDICT DISAGREEMENTS table that
 lists every (candidate, question) pair the alive reasoners scored
 differently.
@@ -205,7 +206,7 @@ Precedence (read in this order):
     crop/tool counts, and reasoning. Use them to arbitrate between
     same-class candidates, especially when a reasoner demoted a
     candidate whose examiner predicates passed.
-  RUNTIME NEIGHBOURS: graph nodes within 80 m of each candidate.
+  RUNTIME NEIGHBOURS: graph nodes within {NEIGHBOUR_RADIUS_M:g} m of each candidate.
     Use this to evaluate operator-intel clauses the reasoners did not
     author as questions ("south of the red cars on Willmore Road" —
     the reasoner's leaf list rarely includes the cars, but the SAM

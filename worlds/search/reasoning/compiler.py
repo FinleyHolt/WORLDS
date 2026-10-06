@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from worlds.llm.endpoint_spec import DEFAULT_REASONER_URL
 from worlds.llm.http import CallCancelled
 from worlds.search.llm.tools import ToolContext
 from worlds.search.protocol import CompilerInput
@@ -81,7 +82,6 @@ from worlds.search.reasoning.workdir import CompileWorkdir
 log = logging.getLogger(__name__)
 
 
-_DEFAULT_VLLM_BASE_URL = "http://127.0.0.1:8001/v1"
 _DEFAULT_LLM_MODEL = os.environ.get("LLM_MODEL", "inkling-small")
 
 
@@ -251,7 +251,7 @@ def _build_instruction(mission: dict | None) -> str:
 
 def _resolve_vllm(model: str | None) -> tuple[str, str, str]:
     """Resolve (model, base_url, api_key) from env defaults if not supplied."""
-    base_url = os.environ.get("LLM_BASE_URL", _DEFAULT_VLLM_BASE_URL)
+    base_url = os.environ.get("LLM_BASE_URL", DEFAULT_REASONER_URL)
     api_key = os.environ.get("LLM_API_KEY", "EMPTY")
     resolved_model = model or _DEFAULT_LLM_MODEL
     return resolved_model, base_url, api_key

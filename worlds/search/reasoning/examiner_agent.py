@@ -59,10 +59,12 @@ from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.packets import DONE_GRADING_TOOL
 from worlds.search.reasoning.tool_dispatch import dispatch_tool_calls
-from worlds.search.reasoning.repair import (
-    RepairFinding,
-    RepairPolicy,
-    render_repair_message,
+from worlds.search.reasoning.repair import render_repair_message
+from worlds.search.reasoning.repair_turns import (
+    EXAMINER_EMPTY_FINDINGS,
+    EXAMINER_EMPTY_POLICY,
+    EXAMINER_TEXT_TURN_FINDINGS,
+    EXAMINER_TEXT_TURN_POLICY,
 )
 
 log = logging.getLogger(__name__)
@@ -267,10 +269,6 @@ MAX_EXAMINER_TOOL_TURNS: int = 16
 MAX_EXAMINER_EMPTY_RESPONSES: int = 3
 
 
-# Examiner protocol-miss policies, on the text path
-# (``score_one_candidate``) and the vision path (``score_one_candidate_vlm``).
-_EXAMINER_EMPTY_POLICY = RepairPolicy(template="empty-turn")
-_EXAMINER_INVALID_TOOL_POLICY = RepairPolicy(template="protocol-shape")
 
 
 @dataclass
@@ -559,32 +557,6 @@ def _refused(exc: httpx.HTTPStatusError) -> bool:
     return status < 500 and status not in TRANSIENT_CLIENT_STATUSES
 
 
-#: The repair turns the grading loop sends (the same text on both paths).
-_EMPTY_TURN_FINDINGS = [
-    RepairFinding(
-        kind="empty_turn",
-        context={
-            "suggested_next_action": (
-                "emit a real tool call (search_features / "
-                "get_feature_context) or "
-                "``done_grading`` if you have enough "
-                "evidence to commit the verdict"
-            ),
-        },
-    )
-]
-_TEXT_TURN_FINDINGS = [
-    RepairFinding(
-        kind="invalid_tool_name",
-        explanation=(
-            "Examiner expects a tool call. Emit a "
-            "world-state query or ``done_grading`` when you "
-            "have enough evidence."
-        ),
-    )
-]
-
-
 def _grade(
     agent: ExaminerAgent,
     bundle: ExaminerBundle,
@@ -592,8 +564,6 @@ def _grade(
     *,
     cancel_event: threading.Event | None,
     tag: str,
-    empty_policy: RepairPolicy,
-    invalid_policy: RepairPolicy,
 ) -> ExaminerVerdict:
     """The Examiner's turn once its bundle is in the history: graph tools
     until ``done_grading`` (at most :data:`MAX_EXAMINER_TOOL_TURNS` turns,
@@ -671,14 +641,14 @@ def _grade(
             if not (result.get("content") or "").strip():
                 empty_response_count += 1
                 agent.append_repair(
-                    render_repair_message(policy=empty_policy, findings=_EMPTY_TURN_FINDINGS)
+                    render_repair_message(policy=EXAMINER_EMPTY_POLICY, findings=EXAMINER_EMPTY_FINDINGS)
                 )
                 if empty_response_count >= MAX_EXAMINER_EMPTY_RESPONSES:
                     break
                 continue
 
             agent.append_repair(
-                render_repair_message(policy=invalid_policy, findings=_TEXT_TURN_FINDINGS)
+                render_repair_message(policy=EXAMINER_TEXT_TURN_POLICY, findings=EXAMINER_TEXT_TURN_FINDINGS)
             )
 
         # Verdict commit: one thinking + structured-output call against
@@ -781,8 +751,6 @@ def score_one_candidate(
         examiner_ctx,
         cancel_event=cancel_event,
         tag=f"examiner.{bundle.candidate_fid}",
-        empty_policy=_EXAMINER_EMPTY_POLICY,
-        invalid_policy=_EXAMINER_INVALID_TOOL_POLICY,
     )
 
 
@@ -884,8 +852,6 @@ def score_one_candidate_vlm(
         examiner_ctx,
         cancel_event=cancel_event,
         tag=f"examiner_vl.{bundle.candidate_fid}",
-        empty_policy=_EXAMINER_EMPTY_POLICY,
-        invalid_policy=_EXAMINER_INVALID_TOOL_POLICY,
     )
 
 

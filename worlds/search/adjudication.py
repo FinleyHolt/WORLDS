@@ -139,7 +139,6 @@ def judge_tour_end(
     neighbours_block = build_runtime_neighbours_block(
         _neighbour_candidates(seen, world_xy),
         seen.runtime_graph,
-        radius_m=80.0,
         world_xy_resolver=world_xy,
     )
 

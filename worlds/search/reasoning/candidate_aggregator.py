@@ -29,11 +29,15 @@ def _detection_label(node) -> str:
     return f" label={label!r}" + (f" colour={colour}" if colour else "")
 
 
+#: How far around each candidate the Judge's neighbours block reaches.
+NEIGHBOUR_RADIUS_M = 80.0
+
+
 def build_runtime_neighbours_block(
     candidates: list[tuple[str, tuple[float, float]]],
     runtime_graph: ObjectGraph,
     *,
-    radius_m: float = 80.0,
+    radius_m: float = NEIGHBOUR_RADIUS_M,
     world_xy_resolver: Callable[[str], tuple[float, float] | None],
 ) -> str:
     """Render every runtime-graph node within ``radius_m`` of each
