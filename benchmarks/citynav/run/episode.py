@@ -70,7 +70,6 @@ from benchmarks.citynav.run.finish import (
     crashed_rec,
     finish_episode,
     preflight_abort_rec,
-    provisional_rec,
     stamp_engine_costs,
 )
 from benchmarks.citynav.run.pass_sweep import run_pass_sweep
@@ -103,7 +102,6 @@ def dispatch_one(
     total: int,
     compiler: WorldsCompiler | None,
     cfg: RunConfig,
-    provisional_sink: Callable[[dict], None],
 ) -> tuple[dict | None, str | None]:
     """Run one episode and return its row.
 
@@ -114,8 +112,6 @@ def dispatch_one(
     returned. Returns ``(rec, None)``, or ``(None, infra)`` naming why the
     attempt never got a fair run: ``cuda_oom``, or the exception's class.
     The runner records it as ``infra`` and re-queues the episode.
-    ``provisional_sink`` takes the provisional row written before takeoff
-    (:func:`~benchmarks.citynav.run.finish.provisional_rec`).
     """
     try:
         rec = _run_episode(
@@ -123,7 +119,6 @@ def dispatch_one(
             compiler,
             cfg,
             row_index=orig_idx,
-            provisional_sink=provisional_sink,
         )
     except Exception as e:
         log.error("  fail row %d: %s", idx, e)
@@ -166,7 +161,6 @@ def _run_episode(
     compiler: WorldsCompiler | None,
     cfg: RunConfig,
     row_index: int | None = None,
-    provisional_sink: Callable[[dict], None] | None = None,
 ) -> dict:
     """Fly one episode and return its row.
 
@@ -188,8 +182,7 @@ def _run_episode(
     t0 = time.monotonic()
     try:
         return _fly_episode(
-            episode, compiler, cfg,
-            provisional_sink=provisional_sink, flown=flown,
+            episode, compiler, cfg, flown=flown,
         )
     except Exception as exc:  # classified, never swallowed
         if is_infra_fault(exc):
@@ -208,7 +201,6 @@ def _fly_episode(
     compiler: WorldsCompiler | None,
     cfg: RunConfig,
     *,
-    provisional_sink: Callable[[dict], None] | None,
     flown: list[tuple[float, float]],
 ) -> dict:
     """Algorithm 1 for one episode, and its row (module docstring).
@@ -268,23 +260,6 @@ def _fly_episode(
             compile_s=time.monotonic() - t_start,
             reasoners_lost_to_transport=reasoners_lost,
         )
-
-    # Never-None floor: stream the pre-flight plan as a row before takeoff,
-    # so an attempt SIGKILLed mid-flight (a Slurm cgroup OOM) leaves it on
-    # disk instead of nothing; the landed row supersedes it. Best-effort: a
-    # failure here must never abort the flight.
-    if provisional_sink is not None:
-        try:
-            provisional_sink(
-                provisional_rec(
-                    episode=episode,
-                    cfg=cfg,
-                    feature_tour=feature_tour,
-                    start_xy=state.pose_xy,
-                )
-            )
-        except OSError as exc:
-            log.warning("provisional prediction write failed (non-fatal): %s", exc)
 
     # The pass sweep, lines 6-14: compute only, over teleported stops; the
     # commit lands on ``state.belief_snapshot``.

@@ -7,9 +7,8 @@ flat: the scored ``metrics`` dict, ``pred_xy`` / ``final_pos_xy`` /
 ``visited_xy``, ``description``, ``llm_usage``, and the commit keys
 ``commit_fid`` / ``commit_path`` / ``sr_pred`` sit at the top level, and
 ``workdir`` is the attempt's directory RELATIVE to the directory holding the
-ledger. The runner's own copy of the row is ``<workdir>/episode.json``; the
-run's identity (commit, config, bake, model, selection) is the root's
-``run_manifest.json``, never a row.
+ledger. The run's identity (config, bake, model, selection) is the root's
+``run_manifest.json``.
 
 An episode can be attempted more than once: an infra casualty is
 re-queued, and a worker can land a second attempt of an episode another
@@ -35,10 +34,7 @@ completion order picks whichever replicate ran fastest.
 scored failure, in the denominator, counted apart), ``infra`` (never a
 fair run: a CUDA OOM, a transport fault to a shared server, a segmenter
 outage, a pre-flight compile that failed on the infrastructure, a split
-row with no start heading; no metrics,
-dropped at read time), ``flying`` (the
-pre-flight floor -- lives only in an ``episode.json``, and no owner
-appends one to a ledger).
+row with no start heading; no metrics, dropped at read time).
 
 Fallbacks for an episode with no complete attempt, in order: the LAST
 attempt carrying metrics (a crashed episode still reports, and a re-claimed
@@ -109,14 +105,6 @@ def episode_id(row: dict, m: dict | None = None) -> str | None:
     return str(eid) if eid else None
 
 
-def is_provisional(row: dict) -> bool:
-    """True for the pre-flight floor the runner writes to ``episode.json``
-    before takeoff -- a stand-in for an episode whose flight then dies, not
-    a result. It never lands in a ledger; the pick and the done-set ask
-    this so one can never count as a result."""
-    return row.get("status") == "flying"
-
-
 def is_crashed(row: dict) -> bool:
     """True when the episode raised outside the infrastructure and the producer
     landed it as a scored failure (``status: crashed``). Not complete: a clean
@@ -152,15 +140,14 @@ def is_infra_abort(row: dict) -> bool:
 def is_complete(row: dict, m: dict | None = None) -> bool:
     """Did this attempt produce a real scored record?
 
-    It carries metrics, it is not the pre-flight floor, and its ``status``
-    is ``ok``. A ``crashed`` row carries metrics but is NOT complete: it
+    It carries metrics and its ``status`` is ``ok``. A ``crashed`` row carries metrics but is NOT complete: it
     loses to any clean attempt of the same episode regardless of start
     order, and represents its episode only through the metrics-bearing
     fallback.
     """
     if m is None:
         m = metrics(row)
-    return bool(m) and not is_provisional(row) and row.get("status") == "ok"
+    return bool(m) and row.get("status") == "ok"
 
 
 # ---------------------------------------------------------------------------
@@ -300,10 +287,7 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
     Infra rows are counted and DROPPED -- they never got a fair run, so
     they must not represent their episode even through the last-resort
     fallback. Rows with no derivable episode_id cannot be keyed and are
-    dropped too, but still count in ``rows`` and ``no_metrics``, and so is
-    a ``flying`` row (the pre-flight floor, which no owner appends; one that
-    reached a ledger would otherwise represent its episode through the
-    metrics-bearing fallback while the done-set re-flies it).
+    dropped too, but still count in ``rows`` and ``no_metrics``.
     """
     attempts: list[Attempt] = []
     rows = no_metrics = crashed = infra = 0
@@ -324,9 +308,7 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
                 infra_episodes.add(eid)
                 infra_errors.append((eid, infra_error(row)))
             continue
-        if not eid or is_provisional(row):
-            # The pre-flight floor is no attempt's result: the done-set
-            # re-flies its episode, so the read must not score it either.
+        if not eid:
             continue
         attempts.append(
             Attempt(
@@ -619,11 +601,11 @@ def done_qualify(row: dict) -> str | None:
     The one done-set predicate, shared by every writer that resumes into a run
     root (``benchmarks.citynav.run.cli``'s batch loop), so an interrupted run resumes
     where it stopped. A row qualifies when
-    it has a string ``episode_id`` and is neither an infra casualty (the
-    attempt never got a fair run; the next pass re-attempts it) nor the
-    pre-flight floor. Excluded rows stay on disk as an audit trail.
+    it has a string ``episode_id`` and is no infra casualty (the attempt
+    never got a fair run; the next pass re-attempts it). Excluded rows stay
+    on disk as an audit trail.
     """
     eid = row.get("episode_id")
-    if isinstance(eid, str) and not is_infra_abort(row) and not is_provisional(row):
+    if isinstance(eid, str) and not is_infra_abort(row):
         return eid
     return None

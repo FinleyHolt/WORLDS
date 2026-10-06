@@ -32,7 +32,7 @@ on the runner's public seam, and the runner never imports them.
   | `run/stop_round.py` | Phases B and C: the Examiner per stop and every Reasoner's stop round, one round (and one state object) per pass, under the deadline | lines 9-10 |
   | `run/adjudicate.py` | the Judge after each pass, its extension stops, the post-replay fallback | lines 11-15 |
   | `run/replay.py` | the stops and the commit leg as a discrete six-action flight under the budget | lines 16-18 |
-  | `run/finish.py` | the reached pose scored; every row an episode lands (flown, aborted, crashed, and the provisional row written before takeoff, which no reader scores) | line 18 |
+  | `run/finish.py` | the reached pose scored; every row an episode lands (flown, aborted, crashed) | line 18 |
 - `run/config.py`: the run config, its `base:` chain, the keys it exports to
   the method's env knobs, and `POLICIES`, the table of methods a config may
   name (a baseline's entry resolved by name at dispatch).
@@ -68,14 +68,14 @@ replay takes from that heading toward the first stop.
 **Attempts.** Each attempt of an episode gets its own directory under the run
 root, `citynav_<YYYYmmdd_HHMMSS>_<episode>_<pid>-<nonce>` (UTC)
 (`run/record.py::mint_workdir`), created exclusively; the readers order an
-episode's attempts by the stamp. Every attempt lands as one of four rows:
+episode's attempts by the stamp. Every attempt that lands is one of three
+rows; one killed before it lands leaves none, and flies again:
 
 | `status` | What happened | Scored | A resume |
 | --- | --- | --- | --- |
 | `ok` | the episode flew and was scored, or aborted before takeoff with no tour (a scored zero) | yes | skips it |
 | `crashed` | the method raised; the row carries `error` and `traceback`, and scores zero | yes | skips it |
 | `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, a block whose bake or raster cannot load, or a split row that carries no start heading (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
-| `flying` | in `episode.json` only: the provisional row written before takeoff (`provisional: true`), which an attempt killed mid-flight leaves behind | no | flies it again |
 
 A row also counts what the transport cost an episode it did not fail:
 `metrics.reasoners_lost_to_transport` (Reasoners the compile lost to the

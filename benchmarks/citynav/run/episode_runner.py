@@ -1,8 +1,8 @@
 """One episode, flown into its own attempt directory.
 
-The batch loop (:mod:`benchmarks.citynav.run.cli`) flies each episode
-through these four steps: mint the attempt directory, point BOTH workdir
-handles at it, stream the pre-flight floor into it, land the row.
+The batch loop (:mod:`benchmarks.citynav.run.cli`) mints the attempt
+directory; this points both workdir handles at it, flies the episode and
+lands its row.
 """
 
 from __future__ import annotations
@@ -13,20 +13,6 @@ from pathlib import Path
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.episode import dispatch_one
-
-
-def _land_floor(workdir: Path):
-    """Where ``dispatch_one`` lands the pre-flight floor: ``episode.json``,
-    as ``status: flying``, so a mid-flight SIGKILL leaves the compiler's
-    pre-flight plan on disk instead of nothing. The landed row overwrites
-    it, and no reader ever scores a ``flying`` row."""
-
-    def land(row: dict) -> None:
-        _episodes.write_episode_json(
-            workdir, {**row, "status": _episodes.STATUS_FLYING, "workdir": str(workdir)}
-        )
-
-    return land
 
 
 def run_episode(
@@ -62,7 +48,6 @@ def run_episode(
     rec, infra = dispatch_one(
         row=row, orig_idx=orig_idx, idx=idx, total=total, compiler=compiler,
         cfg=cfg,
-        provisional_sink=_land_floor(workdir),
     )
     if rec is None:
         return None, infra

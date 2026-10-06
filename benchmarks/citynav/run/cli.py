@@ -11,7 +11,6 @@ Outputs under ``--out-dir``, the run root:
                                          flock so K workers share one ledger
     citynav_<stamp>_<slug>_<pid>-<nonce>/
                                          one attempt's directory
-        episode.json                     that attempt's row
         flight/commit_decision.json      the commit, and which tier made it
         run/compliant_trajectory.json    the replay
 
@@ -182,9 +181,9 @@ def _done_ids(out_dir: Path) -> set[str]:
     continues coverage.
 
     The predicate is ``analysis.rows.done_qualify``: an episode is done once it
-    has a row whose status is neither ``infra`` (the attempt never got a fair
-    run: the next pass re-attempts it) nor ``flying`` (an un-flown pre-flight
-    binding), so a resume re-queues exactly the episodes the readers drop.
+    has a row whose status is not ``infra`` (the attempt never got a fair run:
+    the next pass re-attempts it), so a resume re-queues exactly the episodes
+    the readers drop.
     Excluded rows stay as an audit trail.
     """
     # The readers' own read of the ledger: a cut line is skipped (its episode

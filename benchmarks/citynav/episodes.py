@@ -1,22 +1,16 @@
-"""The run's ledger and the attempt's row.
+"""The run's ledger.
 
     <run>/episodes.jsonl                    one line per ATTEMPT, appended by the
-                                            run-root OWNER (the batch loop, the
+                                            run-root owner (the batch loop, the
                                             flight harness) when the attempt lands
     <run>/citynav_<stamp>_<episode>_<pid>-<nonce>/
-                                            the attempt's directory; its
-        episode.json                        runner's row, overwritten atomically
-                                            as it moves
+                                            the attempt's directory: what its
+                                            compile, sweep and replay wrote
 
-``episode.json`` holds what the runner knows: ``status`` is ``flying`` from
-the moment the directory opens (the pre-flight floor carries ``provisional:
-true``) until the attempt lands as ``ok`` or ``crashed`` (the method raised:
-a scored zero carrying its ``error`` and ``traceback``). A ledger row is
-that row with ``workdir`` relative to the ledger's directory. An attempt
-that never got a fair run lands only on the ledger, as ``infra`` with no
-metrics (``record.infra_row``), leaving its ``episode.json``, if any, at
-``flying``; a killed attempt leaves the same and no ledger row, and is
-flown again.
+A row's ``status`` is ``ok`` (scored), ``crashed`` (the method raised: a
+scored zero carrying its ``error`` and ``traceback``) or ``infra`` (the
+attempt never got a fair run: no metrics, re-queued; ``record.infra_row``).
+An attempt killed before it landed leaves no row, and is flown again.
 """
 
 from __future__ import annotations
@@ -31,9 +25,7 @@ from pathlib import Path
 from typing import Any
 
 EPISODES_JSONL = "episodes.jsonl"
-EPISODE_JSON = "episode.json"
 
-STATUS_FLYING = "flying"
 STATUS_OK = "ok"
 STATUS_CRASHED = "crashed"
 STATUS_INFRA = "infra"
@@ -91,10 +83,6 @@ def write_json_atomic(path: Path, payload: dict) -> None:
         fh.flush()
         os.fsync(fh.fileno())
     tmp.replace(path)
-
-
-def write_episode_json(episode_dir: Path, row: dict) -> None:
-    write_json_atomic(Path(episode_dir) / EPISODE_JSON, strict(row))
 
 
 def select_shard(indexed: list, *, seed: int, offset: int, limit: int) -> list:

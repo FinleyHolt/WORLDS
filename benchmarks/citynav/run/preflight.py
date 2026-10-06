@@ -15,20 +15,18 @@ what it produced; read back the tour the synthesizer wrote
 (``compile/turn_NNNN/tour.json``); and gate on that tour having a stop. A
 compile the infrastructure failed re-queues the episode; one that leaves no
 stop is the abort, scored as a failure
-(:func:`benchmarks.citynav.run.finish.preflight_abort_rec`). Either way the
-attempt's ``pre_flight_health.json`` says which. A compile that kept a
-Reasoner names how many the transport lost, and the row counts them.
+(:func:`benchmarks.citynav.run.finish.preflight_abort_rec`); the log says
+which. A compile that kept a Reasoner names how many the transport lost,
+and the row counts them.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import os
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from worlds.search.feature_tour import FeatureTour
@@ -78,14 +76,6 @@ def preflight_compile(
             instruction=episode.description,
         )
     except CompileInfraError as exc:
-        _write_pre_flight_health(
-            {
-                "kind": "preflight_compile",
-                "status": "infra_error",
-                "cause": exc.cause_tag,
-                "message": str(exc),
-            },
-        )
         log.error(
             "pre-flight compile FAILED on INFRASTRUCTURE "
             "(reason=%s); the reasoners were valid -- this is NOT a "
@@ -126,8 +116,7 @@ def preflight_compile(
 
 
 def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
-    """Why the compile left no stop, recorded on ``pre_flight_health.json``
-    and in the log."""
+    """Why the compile left no stop, as the log records it."""
     ensemble = raw.get("ensemble") or {}
     n_valid = int(ensemble.get("n_valid") or 0)
     alive = list(ensemble.get("alive_rids") or [])
@@ -141,16 +130,6 @@ def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
         reason = "no_pose_resolvable_observations"
     else:
         reason = "all_reasoners_broken"
-    _write_pre_flight_health(
-        {
-            "kind": "preflight_compile",
-            "status": "no_tour",
-            "cause": reason,
-            "n_valid": n_valid,
-            "alive_rids": alive,
-            "broken_rids": broken,
-        },
-    )
     log.error(
         "pre-flight compile produced no tour stops "
         "(reason=%s, n_valid=%d, alive_rids=%s, broken_rids=%s); "
@@ -162,23 +141,6 @@ def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
         episode.description,
     )
     return reason
-
-
-def _write_pre_flight_health(payload: dict) -> None:
-    """Write ``pre_flight_health.json`` into the attempt's directory
-    (``SEARCH_COMPILE_WORKDIR``), atomically; nothing without one."""
-    workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
-    workdir = Path(workdir_env) if workdir_env else None
-    if workdir is None:
-        return
-    try:
-        workdir.mkdir(parents=True, exist_ok=True)
-        target = workdir / "pre_flight_health.json"
-        tmp = target.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, indent=2))
-        os.replace(tmp, target)
-    except OSError as exc:
-        log.warning("pre_flight_health.json write failed: %s", exc)
 
 
 _STATUS_KEYS_FOR_SUMMARY = (

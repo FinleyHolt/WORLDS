@@ -17,9 +17,7 @@ lands the same keys:
   failure on every success key at the start pose (§III-C: if no plan is
   valid, the episode aborts before flight);
 - :func:`crashed_rec`: an episode the method raised on, a scored zero
-  carrying its traceback, never left out of the denominator;
-- :func:`provisional_rec`: the pre-flight floor written before takeoff,
-  never scored.
+  carrying its traceback, never left out of the denominator.
 
 :func:`stamp_engine_costs` adds the engine's own costs to its row.
 """
@@ -39,7 +37,6 @@ if TYPE_CHECKING:
     from benchmarks.citynav.dataset import CityNavEpisode
     from benchmarks.citynav.run.config import RunConfig
     from benchmarks.citynav.run.episode_setup import EpisodeState
-    from worlds.search.feature_tour import FeatureTour
 
 log = logging.getLogger(__name__)
 
@@ -281,56 +278,6 @@ def crashed_rec(
         "llm_usage": _episode_usage(clear=True),
         "error": f"{type(exc).__name__}: {exc}",
         "traceback": "".join(traceback.format_exception(exc)),
-    }
-
-
-def provisional_rec(
-    *,
-    episode: CityNavEpisode,
-    cfg: RunConfig,
-    feature_tour: FeatureTour,
-    start_xy: tuple[float, float],
-) -> dict:
-    """The pre-flight floor: a row written before takeoff, never scored.
-
-    The runner lands it as the attempt's ``episode.json`` under ``status:
-    flying`` (``episode_runner.run_episode``), so an attempt killed
-    mid-flight (a Slurm cgroup SIGKILL) leaves its pre-flight plan on disk
-    instead of nothing; the landed row overwrites it, and no reader scores a
-    ``flying`` row. ``pred_xy`` is the tour's first stop, else the start
-    pose. The row carries ``provisional: true``.
-    """
-    binding_xy: tuple[float, float] = (float(start_xy[0]), float(start_xy[1]))
-    if feature_tour.viewpoints:
-        vp0 = feature_tour.viewpoints[0]
-        binding_xy = (float(vp0.xy[0]), float(vp0.xy[1]))
-
-    scores = score_goal_prediction_citynav_native(
-        final_pos_xy=binding_xy,
-        pred_xy=binding_xy,
-        target_xy=episode.target_xy,
-        pos_trajectory=[(float(start_xy[0]), float(start_xy[1])), binding_xy],
-        pred_trajectory=[binding_xy],
-        success_dist_m=cfg.success_radius_m,
-    )
-    scores["steps_taken"] = 0
-    scores["compile_s"] = 0.0
-    scores["phase_s"] = dict.fromkeys(STOP_PHASES, 0.0)
-    scores["detected_nodes"] = 0
-    scores["commit_step"] = None
-    scores["commit_fired"] = False
-    return {
-        "episode_id": episode.episode_id,
-        "map_name": episode.map_name,
-        "description": episode.description,
-        "start_xy": list(episode.start_xy),
-        "target_xy": list(episode.target_xy),
-        "pred_xy": list(binding_xy),
-        "final_pos_xy": list(binding_xy),
-        "visited_xy": [],
-        "provisional": True,
-        "metrics": scores,
-        "llm_usage": _episode_usage(),
     }
 
 

@@ -81,7 +81,6 @@ def test_a_landed_row_carries_the_keys_the_reader_asks_for(tmp_path):
     # The reader's predicates, asked of the row as written.
     assert _rows.is_complete(row)
     assert not _rows.is_infra_abort(row)
-    assert not _rows.is_provisional(row)
     # ``workdir`` is relative to the ledger, and the attempt stamp parses
     # out of its name -- that is how replicates of one episode are ordered.
     assert not row["workdir"].startswith("/")
@@ -121,32 +120,6 @@ def test_arm_table_reads_the_run_the_writer_produced(tmp_path):
     finish_run(tmp_path)
     row = arm_table.arm_row(tmp_path)
     assert (row["n"], row["SR_pct"], row["no_commit"], row["requests"], row["worker_h"]) == (1, 100.0, 0, 7, 1)
-
-
-def test_a_flying_row_is_no_readers_result_and_the_done_set_reflies_it(tmp_path, capsys):
-    """The pre-flight floor (``status: flying``) is no result. The batch
-    loop's done-set re-flies the episode it names, and every reader drops it
-    the same way, so the two never disagree on what the run answered: here
-    the floor sits inside the ring, and a reader that scored it would count a
-    success the episode never flew."""
-    from benchmarks.citynav.run import cli
-
-    _land(tmp_path, "block::1#0", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0))
-    workdir = record.mint_workdir(tmp_path, "block::9#9")
-    floor = _rec("block::9#9", final_xy=(0.0, 0.0), target_xy=(0.0, 0.0), steps=0)
-    floor.update(status=episodes.STATUS_FLYING, provisional=True, workdir=workdir.name)
-    assert floor["metrics"]["SR"] == 1
-    episodes.write_episode_json(workdir, floor)
-    episodes.append_row(tmp_path, floor)
-    finish_run(tmp_path)
-
-    assert cli._done_ids(tmp_path) == {"block::1#0"}
-    with pytest.raises(SystemExit, match="scores 1 of the 2 episodes its manifest selects"):
-        run_report.main([str(tmp_path)])
-    read = _rows.load_scored(tmp_path, allow_partial=True)
-    assert set(read.episodes) == {"block::1#0"}
-    assert run_report.main([str(tmp_path), "--allow-partial"]) == 0
-    assert "SR = 1/1 (100.0%)" in capsys.readouterr().out
 
 
 def test_cost_is_over_every_row_the_writer_produced(tmp_path, capsys):
