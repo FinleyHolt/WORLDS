@@ -56,7 +56,8 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
   strict `json_schema` request must carry its reasoning: discovery sends one
   at reasoning effort 0.99, whatever the arm's (the model does not think at
   the sweep's low rungs, and the probe tests the serve), and refuses a serve
-  whose `reasoning_content` comes back empty (its grammar applies from the
+  whose reply carries no reasoning (`reasoning_content`, or a think block
+  leading the content) (its grammar applies from the
   first token, so the structured calls would not reason) or whose content is
   not the schema's object. `usage.reasoning_tokens` cannot show this; SGLang counts
   every token up to the first end-of-message. Discovery then sends the same

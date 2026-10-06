@@ -18,6 +18,14 @@ import re
 _THINK_CLOSE = re.compile(r"</think(?:ing)?>")
 
 
+def leading_think(text: str) -> str:
+    """The thought in ``text``'s leading think block, stripped; ``""`` when
+    the text opens with none (or never closes it)."""
+    body = text.lstrip()
+    close = _THINK_CLOSE.search(body) if body.startswith("<think") else None
+    return body[body.find(">") + 1:close.start()].strip() if close else ""
+
+
 def parse_structured_json(text: str) -> dict:
     """The first JSON object in ``text`` after any leading think block.
 

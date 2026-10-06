@@ -299,8 +299,13 @@ def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
 
 
 def _reasoning(message: dict) -> str:
-    """The thought a reply carries, under either name a serve gives it."""
-    return str(message.get("reasoning_content") or message.get("reasoning") or "").strip()
+    """The thought a reply carries, under either name a serve gives it, or
+    left in the content as a leading think block (as the structured calls
+    read it, ``structured_json``)."""
+    from worlds.llm.structured_json import leading_think
+
+    field = str(message.get("reasoning_content") or message.get("reasoning") or "").strip()
+    return field or leading_think(str(message.get("content") or ""))
 
 
 def probe_reasoning(base_url: str, model_id: str) -> None:
@@ -311,7 +316,8 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
     Sends :data:`_REASONING_PROBE` at reasoning effort 0.99. A serve that
     lets the model reason before the schema's grammar applies (SGLang 0.5.18
     with ``--reasoning-parser inkling``) returns the thought in
-    ``message.reasoning_content`` (or ``message.reasoning``). A serve whose
+    ``message.reasoning_content`` (or ``message.reasoning``, or as a think
+    block leading the content, which the structured calls skip). A serve whose
     grammar applies from the first token returns none, and would run
     Interpret, Ask, the Examiner's verdict and the Judge without thinking.
     ``usage.reasoning_tokens`` cannot tell the two apart: SGLang counts every

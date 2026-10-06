@@ -145,3 +145,32 @@ def test_a_probe_the_serve_never_answers_is_refused_naming_the_url(serve, delays
     assert f"{serve.url}/chat/completions" in str(refused.value)
     assert serve.roles() == ["probe"] * 7 and delays == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
     assert not endpoint_spec.spec_installed()
+
+
+@pytest.mark.parametrize("close", ["</think>", "</thinking>"])
+def test_reasoning_left_in_the_content_as_a_think_block_counts(serve, close):
+    """The served reasoner sometimes leaves its thought in the content, ahead
+    of the JSON, with the reasoning field empty; the structured calls read
+    the object after it (``structured_json``), and so does the probe."""
+    def reply(body: dict) -> dict:
+        if body["reasoning_effort"] == "none":
+            return {"role": "assistant", "content": '{"answer": 30}', "reasoning_content": ""}
+        return {"role": "assistant", "content": f'<think>eight legs each{close}\n{{"answer": 30}}',
+                "reasoning_content": ""}
+
+    serve.script["probe"] = reply
+    endpoint_spec.discover_and_install()
+    assert endpoint_spec.spec_installed()
+
+
+def test_an_empty_think_block_is_no_reasoning(serve):
+    serve.script["probe"] = lambda body: {"role": "assistant", "content": '<think> </think>{"answer": 30}'}
+    with pytest.raises(EndpointDiscoveryError, match="reasoning_content"):
+        endpoint_spec.discover_and_install()
+
+
+def test_a_think_block_at_effort_none_is_reasoning(serve):
+    serve.script["probe"] = lambda body: {"role": "assistant",
+                                          "content": '<think>legs</think>{"answer": 30}'}
+    with pytest.raises(EndpointDiscoveryError, match="ignores the per-request reasoning_effort"):
+        endpoint_spec.discover_and_install()
