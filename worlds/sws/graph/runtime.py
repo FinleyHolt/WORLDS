@@ -61,7 +61,7 @@ from worlds.sws.graph.runtime_match import (
 
 
 # The colour keys one colour read (``viz/color.py``) produces; they move together.
-_BEST_VIEW_COLOR_KEYS = ("color", "color_conf", "color_shade", "color_flag")
+_BEST_VIEW_COLOR_KEYS = ("color", "color_conf")
 
 
 def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> bool:

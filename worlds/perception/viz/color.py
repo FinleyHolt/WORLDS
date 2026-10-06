@@ -5,10 +5,8 @@ ORDERING-only, never a filter or gate). The w2c color lattice lives in
 ``data/w2c.txt``.
 
 ``color_from_mask(rgb_crop, region)`` returns the runtime dict
-  {"color": "<word> <frac> / ...", "color_conf": float, "color_shade": "dk"|"mid"|"lt",
-   "color_flag": "" | "look"}
-where ``color_conf`` ranks a queried colour in Find, ``color_shade`` is the
-read's lightness and ``color_flag`` marks a chroma near the achromatic gate.
+  {"color": "<word> <frac> / ...", "color_conf": float}
+where ``color_conf`` ranks a queried colour in Find.
 Returns ``None`` on an empty/degenerate mask; any other failure raises.
 
 Body pixels are selected by an erode plus a luminance drop, so the reported
@@ -41,7 +39,6 @@ _MIX_DARK_ABS_LUM = 50.0
 _CMID = 15.0
 _CSCALE = 4.0
 _CLO = 10.0
-_CHI = 20.0
 _ACHR_CENTERS = {"white": 88.0, "gray": 64.0, "black": 40.0}
 _ACHR_T = 16.0
 _MAX_COMP = 3
@@ -177,10 +174,8 @@ def color_from_mask(rgb_crop, region) -> "dict | None":
     comps = [(k, v) for k, v in ranked[:_MAX_COMP] if v >= _MIN_COMP_FRAC] or [ranked[0]]
     gate_conf = min(1.0, abs(C - _CMID) / (_CMID - _CLO))
     conf = round(max(0.05, min(1.0, 0.5 * (p1 - p2) + 0.5 * gate_conf)), 3)
-    shade = "dk" if L < 50.0 else ("lt" if L > 75.0 else "mid")
-    flag = "look" if _CLO <= C <= _CHI else ""
     color = " / ".join(f"{w} {frac:.2f}" for w, frac in comps)
-    return {"color": color, "color_conf": conf, "color_shade": shade, "color_flag": flag}
+    return {"color": color, "color_conf": conf}
 
 
 def colour_reading(votes: object) -> str:

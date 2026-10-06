@@ -204,8 +204,6 @@ def read_prior_percepts(
             attrs = {
                 "color": mix.get("color"),
                 "color_conf": f"{float(mix.get('color_conf') or 0.0):.3f}",
-                "color_shade": mix.get("color_shade"),
-                "color_flag": mix.get("color_flag"),
             }
             if upsert_prior_percept(graph, fid, attrs, px=int(region.area)):
                 touched += 1

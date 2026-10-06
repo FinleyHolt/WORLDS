@@ -68,6 +68,9 @@ def test_sweep_reads_the_lot_red_off_the_frame():
     assert lot.observation_count == 1 and lot.best_view_px > 0
     (colour,) = lot.semantic_attributes["color"].keys()
     assert "red" in colour
+    # The read carries what Find and the readers of a colour read: the
+    # mixture and its confidence.
+    assert set(lot.semantic_attributes) == {"color", "color_conf"}
     assert build_confirmed_set(graph) == {"parking_0"}
     # the same view again bumps the sighting but keeps the read
     read_prior_percepts(

@@ -65,8 +65,6 @@ def project_and_stamp_ortho_detections(
             if mix:
                 det.attributes["color"] = mix["color"]
                 det.attributes["color_conf"] = f"{mix['color_conf']:.3f}"
-                det.attributes["color_shade"] = mix["color_shade"]
-                det.attributes["color_flag"] = mix["color_flag"]
         if tp is not None:
             tracked[i] = tp
     return tracked
