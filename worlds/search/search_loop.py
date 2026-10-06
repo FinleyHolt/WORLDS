@@ -229,6 +229,8 @@ class _State:
     last_intel_text: str | None = None
     locked_detection_id: str | None = None
     confirmed_target_xy: tuple[float, float] | None = None
+    # 0 once a commit lands: the engine commits after its sweep, before the
+    # replay's first action. ``terminate_step`` is never set.
     lock_step: int | None = None
     terminate_step: int | None = None
     # Monotonic counter; bumped in ``update_compile`` after a compile
@@ -1023,7 +1025,7 @@ class SearchLoop:
                     float(world_xy[0]),
                     float(world_xy[1]),
                 )
-                s2.lock_step = int(getattr(s2, "step_idx", 0) or 0)
+                s2.lock_step = 0
                 s2.judge_last_extension = None
             decision["world_xy_resolved"] = list(world_xy)
             log.info(
@@ -1134,7 +1136,7 @@ class SearchLoop:
             s2 = self.state
             s2.locked_detection_id = fid
             s2.confirmed_target_xy = (float(xy[0]), float(xy[1]))
-            s2.lock_step = int(getattr(s2, "step_idx", 0) or 0)
+            s2.lock_step = 0
             s2.judge_last_extension = None
         decision = stamp_commit_path({
             "terminal": "submit_final_target",
@@ -1278,7 +1280,7 @@ class SearchLoop:
             s2 = self.state
             s2.locked_detection_id = chosen_fid
             s2.confirmed_target_xy = (float(xy[0]), float(xy[1]))
-            s2.lock_step = int(getattr(s2, "step_idx", 0) or 0)
+            s2.lock_step = 0
             s2.judge_last_extension = None
         decision = stamp_commit_path({
             "terminal": "submit_final_target",
