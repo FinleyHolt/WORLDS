@@ -100,12 +100,11 @@ class SearchLoop:
 
         self._world_tracker = WorldTracker(WorldTrackerConfig())
         self._state: _State | None = None
-        # Re-entrant lock so the runner can submit ``update_compile`` to a
-        # worker thread while the main thread keeps calling
-        # ``update_perception`` / ``snapshot``. Every public mutator +
-        # reader of ``_State`` acquires this lock so the worker and main
-        # thread serialise on shared state without data races. ``RLock``
-        # because some locked methods call other locked methods.
+        # The lock over ``_State``: a stop round runs the Examiner's grading
+        # and every Reasoner's round on threads of their own
+        # (``benchmarks/citynav/run/stop_round.py``), so every public mutator
+        # and reader of the state takes it. ``RLock`` because some locked
+        # methods call other locked methods.
         self._lock = threading.RLock()
         # Per-reasoner gate for the parallel compliant-parallel reasoner
         # rounds. Each
@@ -298,70 +297,47 @@ class SearchLoop:
 
         Gating: the compile is operator-NL-driven. It fires iff
         ``should_compile(instruction)`` is True (pre-flight or new intel).
-        Re-entrant calls that survive the runtime gate are dropped via
-        ``_active_compile`` as defense-in-depth so the worker thread
-        cannot overlap a running compile.
-
-        The engine lock is held for the duration of the compile so the
-        worker thread does not race with main-thread ``update_perception``
-        / ``snapshot`` calls. The gate and back-pressure flag are
-        checked outside the lock so skipped calls return without
-        contending.
+        The compile itself runs outside the lock; its result is folded
+        into the state under it.
         """
-        s = self.state
         # Operator-NL gate: skip the compile entirely when the
-        # instruction is unchanged from the last successful compile.
-        # Returns ``None`` so the runner's drain logic treats it the
-        # same as a back-pressure / failure no-op. A follow-on (delta)
-        # turn always carries new intel, so it bypasses the gate.
+        # instruction is unchanged from the last successful compile. A
+        # follow-on (delta) turn always carries new intel, so it bypasses
+        # the gate.
         if not delta and not self.should_compile(instruction):
             return None
-        # Quick lock to claim the compile slot. The lock is released
-        # before the LLM call so perception/snapshot on the main thread
-        # can keep cycling. Only the brief state mutations below
-        # reacquire it.
-        with self._lock:
-            if s._active_compile:
-                return None
-            s._active_compile = True
-
-        try:
-            result = None
-            if delta:
-                # Reuse the live persistent reasoners and feed them the new
-                # intel. Falls through to a fresh compile when no reasoners
-                # are armed.
-                result = self._compile_delta(
-                    instruction=instruction,
-                    pose_xy=pose_xy,
-                    altitude_m=altitude_m,
-                    heading_deg=heading_deg,
-                    step_idx=step_idx,
-                    synthesize=synthesize,
-                )
-                if result is None:
-                    log.info(
-                        "follow-on delta: no live reasoners armed; falling "
-                        "back to a fresh compile"
-                    )
+        result = None
+        if delta:
+            # Reuse the live persistent reasoners and feed them the new
+            # intel. Falls through to a fresh compile when no reasoners
+            # are armed.
+            result = self._compile_delta(
+                instruction=instruction,
+                pose_xy=pose_xy,
+                altitude_m=altitude_m,
+                heading_deg=heading_deg,
+                step_idx=step_idx,
+                synthesize=synthesize,
+            )
             if result is None:
-                result = self._compile(
-                    instruction=instruction,
-                    pose_xy=pose_xy,
-                    altitude_m=altitude_m,
-                    heading_deg=heading_deg,
-                    step_idx=step_idx,
+                log.info(
+                    "follow-on delta: no live reasoners armed; falling "
+                    "back to a fresh compile"
                 )
-            with self._lock:
-                # Push concept union into a SAM concept setter when supplied.
-                if self._sam_concept_setter is not None:
-                    self._sam_concept_setter(result.get("sam_concepts_union") or [])
-
-                compile_turn.arm_reasoners(s, result, instruction=instruction)
-                return result
-        finally:
-            with self._lock:
-                s._active_compile = False
+        if result is None:
+            result = self._compile(
+                instruction=instruction,
+                pose_xy=pose_xy,
+                altitude_m=altitude_m,
+                heading_deg=heading_deg,
+                step_idx=step_idx,
+            )
+        with self._lock:
+            # Push concept union into a SAM concept setter when supplied.
+            if self._sam_concept_setter is not None:
+                self._sam_concept_setter(result.get("sam_concepts_union") or [])
+            compile_turn.arm_reasoners(self.state, result, instruction=instruction)
+        return result
 
     def update_compile_delta(
         self,

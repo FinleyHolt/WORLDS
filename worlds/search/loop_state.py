@@ -212,11 +212,6 @@ class _State:
     # The harness's ``SensorSpec`` (set by the run's episode setup, or the
     # flight harness); its ``.name`` becomes ``CompilerInput.sensor_config``.
     sensor_spec: Any = None
-    # Back-pressure flag: defense-in-depth against an overlapping compile
-    # worker; the primary gate is ``should_compile`` (operator-NL change),
-    # but a re-entrant call that survives the runtime gate still drops here
-    # without overlapping the running pass.
-    _active_compile: bool = False
     # Reasoner stop rounds whose retries the serve's weather outlasted: the
     # round ends with no ranking and the episode goes on. The row counts them.
     stop_rounds_lost_to_transport: int = 0
