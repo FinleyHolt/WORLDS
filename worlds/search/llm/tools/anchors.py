@@ -5,9 +5,9 @@ objects it names ("the warehouse west of the park"; paper §III-B). Find
 takes one anchor id or a list, and a footprint relation read off the graph's
 edges (``contains``, ``overlaps``, ``adjacent``; a weaker relation includes
 the stronger ones), a radius in metres between centroids, or a compass
-direction (``worlds.sws.spatial``'s compass). With a list, a candidate must satisfy the
-constraint against every anchor, and its row also carries its distance,
-bearing and direction from each anchor. Every anchored row carries
+direction (``worlds.sws.spatial``'s compass). With a list, a candidate must
+satisfy the constraint against every anchor, and its row also carries its
+distance, bearing and direction from each anchor. Every anchored row carries
 ``distance_m``, ``bearing_deg`` and ``cardinal_direction`` from the first
 anchor.
 """

@@ -40,7 +40,7 @@ COMPASS_8: tuple[str, ...] = (
     "west",
     "northwest",
 )
-# The upper (exclusive) edge of each wedge but the last; past 337.5 is north.
+# Each wedge's upper (exclusive) edge, north's first; past 337.5 is north again.
 _WEDGE_UPPER_DEG: tuple[float, ...] = tuple(22.5 + 45.0 * k for k in range(8))
 
 #: Each direction's own bearing, for a frame that faces it.
