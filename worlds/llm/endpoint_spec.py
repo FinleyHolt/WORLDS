@@ -8,8 +8,10 @@ and its ``--check``, the flight harness) before the first episode:
 - every SAM replica (``SAM_SERVER_URL``, a comma-list) answers ``GET /health``
   as a SAM service, all naming one model;
 - the served model's tokenizer loads, since compaction sizes prompts with it;
-- one strict ``json_schema`` request comes back with its reasoning
-  (:func:`probe_reasoning`).
+- one strict ``json_schema`` request comes back with its reasoning and the
+  schema's object (:func:`probe_reasoning`).
+
+Each GET is tried three times; the probe rides the transport's retries.
 
 Anything amiss raises :class:`EndpointDiscoveryError` naming the URL and what
 was seen. The resulting :class:`EndpointSpec` is installed once per process
@@ -27,6 +29,7 @@ import json
 import logging
 import os
 import threading
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -39,6 +42,11 @@ DEFAULT_REASONER_URL = "http://127.0.0.1:8001/v1"
 # Timeout of each GET discovery makes. A slow answer is tolerated, a hung one
 # is not.
 _PROBE_TIMEOUT_S = 15.0
+# Each GET is tried this many times, the wait before retry ``k`` being
+# ``_GET_BACKOFF_S * 2**k`` (1 s, then 2 s): a replica or router that drops
+# one request does not stop the start.
+_GET_TRIES = 3
+_GET_BACKOFF_S = 1.0
 
 #: Tokens of the window held back for a call's thinking and answer:
 #: ``min(cap, window // 4)``, so a small window keeps a positive input budget.
@@ -99,33 +107,28 @@ class EndpointSpec:
         return self.max_model_len - reserve - _WINDOW_MARGIN_TOKENS
 
 
-def _get_json(
-    url: str,
-    *,
-    bearer: str | None = None,
-    post: dict | None = None,
-    timeout: float = _PROBE_TIMEOUT_S,
-) -> object:
-    """GET ``url`` (or POST the JSON ``post``) and parse the JSON body; raise
-    EndpointDiscoveryError on transport failure, an HTTP error, or a non-JSON
-    body. ``bearer`` rides an Authorization header, as on the chat path."""
-    method = "GET" if post is None else "POST"
-    try:
-        req = urllib.request.Request(
-            url, data=None if post is None else json.dumps(post).encode("utf-8"))
-        if post is not None:
-            req.add_header("Content-Type", "application/json")
-        if bearer:
-            req.add_header("Authorization", f"Bearer {bearer}")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read()
-    except (urllib.error.URLError, OSError, ValueError, TimeoutError) as exc:
-        raise EndpointDiscoveryError(f"endpoint unreachable: {method} {url} failed ({exc})") from exc
+def _get_json(url: str, *, bearer: str | None = None) -> object:
+    """GET ``url`` and parse the JSON body, trying ``_GET_TRIES`` times; raise
+    EndpointDiscoveryError on the last transport failure or HTTP error, or on
+    a non-JSON body. ``bearer`` rides an Authorization header, as on the chat
+    path."""
+    req = urllib.request.Request(url)
+    if bearer:
+        req.add_header("Authorization", f"Bearer {bearer}")
+    for attempt in range(_GET_TRIES):
+        try:
+            with urllib.request.urlopen(req, timeout=_PROBE_TIMEOUT_S) as resp:
+                body = resp.read()
+            break
+        except (urllib.error.URLError, OSError, TimeoutError) as exc:
+            if attempt + 1 == _GET_TRIES:
+                raise EndpointDiscoveryError(
+                    f"endpoint unreachable: GET {url} failed {_GET_TRIES} times ({exc})") from exc
+            time.sleep(_GET_BACKOFF_S * 2**attempt)
     try:
         return json.loads(body)
     except ValueError as exc:
-        raise EndpointDiscoveryError(
-            f"endpoint returned non-JSON: {method} {url} -> {body[:120]!r}") from exc
+        raise EndpointDiscoveryError(f"endpoint returned non-JSON: GET {url} -> {body[:120]!r}") from exc
 
 
 def _served_model(base_url: str, override: EndpointOverride | None) -> tuple[str, int]:
@@ -262,30 +265,45 @@ _REASONING_PROBE = {
 }
 
 
+#: The probe's reasoning effort, whatever the arm's: the probe tests the
+#: serve's parser, and Inkling-Small does not think below about 0.9, the
+#: effort sweep's lower rungs.
+_PROBE_REASONING_EFFORT = "0.99"
+
+
 def probe_reasoning(base_url: str, model_id: str) -> None:
-    """Refuse a serve whose strict ``json_schema`` answer carries no reasoning.
+    """Refuse a serve whose strict ``json_schema`` answer carries no
+    reasoning, or no object the schema holds.
 
-    Sends :data:`_REASONING_PROBE` once, as the run's structured calls are
-    sent: thinking on, at the run's reasoning effort, no ``max_tokens``. A
-    serve that lets the model reason before the schema's grammar applies
-    (SGLang 0.5.18 with ``--reasoning-parser inkling``) returns the thought
-    in ``message.reasoning_content``. A serve whose grammar applies from the
-    first token returns none, and would run Interpret, Ask, the Examiner's
-    verdict and the Judge without thinking. ``usage.reasoning_tokens`` cannot
-    tell the two apart: SGLang counts every token up to the first
-    end-of-message, whatever the block held.
+    Sends :data:`_REASONING_PROBE` once as the run's structured calls are
+    sent, through the transport's retries and the Reasoner's timeout:
+    thinking on, no ``max_tokens``, at reasoning effort 0.99. A serve that
+    lets the model reason before the schema's grammar applies (SGLang 0.5.18
+    with ``--reasoning-parser inkling``) returns the thought in
+    ``message.reasoning_content`` (or ``message.reasoning``). A serve whose
+    grammar applies from the first token returns none, and would run
+    Interpret, Ask, the Examiner's verdict and the Judge without thinking.
+    ``usage.reasoning_tokens`` cannot tell the two apart: SGLang counts every
+    token up to the first end-of-message, whatever the block held. The
+    content, read as those calls read theirs, must be the schema's object
+    with an integer ``answer``.
     """
-    from worlds.llm.http import reasoner_timeout_s
-    from worlds.llm.sampling import thinking_sampling_kwargs
+    import httpx
 
-    sampling = thinking_sampling_kwargs(temperature=1.0)
+    from worlds.llm.http import post_chat_completion, reasoner_timeout_s
+    from worlds.llm.sampling import thinking_sampling_kwargs
+    from worlds.llm.structured_json import parse_structured_json
+
+    sampling = thinking_sampling_kwargs(temperature=1.0, reasoning_effort=_PROBE_REASONING_EFFORT)
     url = f"{base_url}/chat/completions"
-    reply = _get_json(
-        url,
-        bearer=os.environ.get("LLM_API_KEY") or None,
-        post={"model": model_id, **_REASONING_PROBE, **sampling},
-        timeout=reasoner_timeout_s(),
-    )
+    try:
+        reply = post_chat_completion(
+            base_url, os.environ.get("LLM_API_KEY") or None,
+            {"model": model_id, **_REASONING_PROBE, **sampling}, timeout=reasoner_timeout_s())
+    except httpx.HTTPError as exc:
+        raise EndpointDiscoveryError(f"endpoint unreachable: POST {url} failed ({exc})") from exc
+    except ValueError as exc:
+        raise EndpointDiscoveryError(f"endpoint returned non-JSON: POST {url} ({exc})") from exc
     choices = reply.get("choices") if isinstance(reply, dict) else None
     message = (choices[0] or {}).get("message") if choices else None
     message = message if isinstance(message, dict) else {}
@@ -299,6 +317,18 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
             f"verdict and the Judge would answer without reasoning. Serve with "
             f"a reasoning parser that lets the model think first (SGLang 0.5.18: "
             f"--reasoning-parser inkling)"
+        )
+    content = str(message.get("content") or "")
+    try:
+        answer = parse_structured_json(content).get("answer")
+    except ValueError:
+        answer = None
+    if not isinstance(answer, int) or isinstance(answer, bool):
+        raise EndpointDiscoveryError(
+            f"POST {url} (model {model_id!r}) answered a strict json_schema request with "
+            f"content {content[:120]!r}, not the schema's object (an integer 'answer'): this "
+            f"serve does not hold an answer to its response_format, and Interpret, Ask, the "
+            f"Examiner's verdict and the Judge send theirs the same way"
         )
 
 

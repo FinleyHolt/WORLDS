@@ -1,4 +1,5 @@
-"""Discovery refuses a serve whose strict ``json_schema`` answer carries no reasoning.
+"""Discovery refuses a serve whose strict ``json_schema`` answer carries no
+reasoning, or no object the schema holds.
 
 Interpret, Ask, the Examiner's verdict and the Judge each send a strict
 ``json_schema`` response format. A serve whose grammar applies from the
@@ -6,16 +7,19 @@ first token answers those four calls without thinking. Its reply's
 ``usage.reasoning_tokens`` does not show that (SGLang counts every token up to
 the first end-of-message, whatever the block holds); its
 ``message.reasoning_content`` comes back empty. Discovery sends one such
-request at the run's reasoning effort before any episode and refuses the
-serve when the reasoning is empty.
+request before any episode, at reasoning effort 0.99 whatever the arm's (the
+model does not think at the sweep's low rungs, and the probe tests the
+serve), through the transport and its retries, and refuses the serve when
+the reasoning is empty or the content is not the schema's object.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from tests.wire import MODEL_ID, ScriptedServe
+from tests.wire import MODEL_ID, ScriptedServe, answer
 from worlds.llm import endpoint_spec
+from worlds.llm import http as llm_http
 from worlds.llm.endpoint_spec import EndpointDiscoveryError
 
 
@@ -61,4 +65,64 @@ def test_a_serve_whose_schema_applies_from_the_first_token_is_refused(serve, rea
         endpoint_spec.discover_and_install()
     message = str(refused.value)
     assert serve.url in message and "reasoning_effort=0.99" in message
+    assert not endpoint_spec.spec_installed()
+
+
+def _reasons_only_near_the_top(body: dict) -> dict:
+    """Inkling-Small's recorded behaviour: no reasoning below effort 0.9."""
+    if float(body["reasoning_effort"]) < 0.9:
+        return {"role": "assistant", "content": '{"answer": 30}', "reasoning_content": ""}
+    return answer({"answer": 30})
+
+
+@pytest.mark.parametrize("arm_effort", ["0.0", "0.5", "0.8", "0.99"])
+def test_the_probe_runs_at_0_99_whatever_the_arms_effort(serve, monkeypatch, arm_effort):
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", arm_effort)
+    serve.script["probe"] = _reasons_only_near_the_top
+    endpoint_spec.discover_and_install()
+    (probe,) = serve.bodies("probe")
+    assert probe["reasoning_effort"] == "0.99"
+
+
+@pytest.mark.parametrize("field", ["reasoning_content", "reasoning"])
+def test_reasoning_under_either_field_name_is_read(serve, field):
+    serve.script["probe"] = lambda body: {"role": "assistant", "content": '{"answer": 30}',
+                                          field: "three spiders, eight legs each"}
+    endpoint_spec.discover_and_install()
+    assert endpoint_spec.spec_installed()
+
+
+@pytest.mark.parametrize("content", [
+    "There are 30 legs.", '{"answer": "thirty"}', '{"answer": 30.5}', '{"answer": true}',
+    '{"legs": 30}', "[30]", "",
+])
+def test_a_serve_that_does_not_hold_the_answer_to_the_schema_is_refused(serve, content):
+    serve.script["probe"] = lambda body: {"role": "assistant", "content": content,
+                                          "reasoning_content": "8 * 3 + 6"}
+    with pytest.raises(EndpointDiscoveryError, match="schema") as refused:
+        endpoint_spec.discover_and_install()
+    assert serve.url in str(refused.value)
+    assert not endpoint_spec.spec_installed()
+
+
+@pytest.fixture
+def delays(monkeypatch):
+    waited: list[float] = []
+    monkeypatch.setattr(llm_http, "_back_off", lambda delay_s, cancel_event: waited.append(delay_s))
+    return waited
+
+
+def test_a_probe_the_serve_drops_once_is_retried(serve, delays):
+    replies = [503]
+    serve.script["probe"] = lambda body: replies.pop() if replies else answer({"answer": 30})
+    endpoint_spec.discover_and_install()
+    assert serve.roles() == ["probe", "probe"] and delays == [1.0]
+
+
+def test_a_probe_the_serve_never_answers_is_refused_naming_the_url(serve, delays):
+    serve.script["probe"] = lambda body: 503
+    with pytest.raises(EndpointDiscoveryError, match="503") as refused:
+        endpoint_spec.discover_and_install()
+    assert f"{serve.url}/chat/completions" in str(refused.value)
+    assert serve.roles() == ["probe"] * 7 and delays == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
     assert not endpoint_spec.spec_installed()

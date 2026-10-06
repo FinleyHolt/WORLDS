@@ -438,33 +438,74 @@ def chat_completions_raw(
     backoff_s: float = _BACKOFF_BASE_S,
     **kwargs,
 ) -> _RawResponse:
-    """POST a chat completion, retrying what a serve restart looks like.
+    """POST a chat completion through :func:`post_chat_completion`, recorded
+    and booked to the workdir the call starts in.
+
+    ``extra_body`` nesting is preserved as-is. The long timeout only kills a
+    truly hung call; the pipeline's stage deadlines are the real ceiling.
+
+    Under a workdir the call leaves its request record in the flight log
+    before the POST and its response record after; a call that fails stays
+    a pending round there, which is what it was. The answer's ``usage`` is
+    booked to the workdir (:func:`episode_usage`), as are the attempts
+    :func:`post_chat_completion` counts.
+    """
+    transport_meta = {k: kwargs.pop(k, None) for k in _TRANSPORT_META_KEYS}
+    cancel_event: threading.Event | None = kwargs.pop("cancel_event", None)
+    body = {k: v for k, v in kwargs.items() if v is not None}
+
+    workdir = _request_workdir()
+    flight_dir = _resolved_flight_log_dir(workdir)
+    request_id = uuid.uuid4().hex
+    if flight_dir is not None:
+        _flight_request_record(flight_dir, request_id, body, transport_meta)
+
+    response_json = post_chat_completion(
+        base_url, api_key, body, timeout=timeout, max_retries=max_retries,
+        backoff_s=backoff_s, cancel_event=cancel_event, workdir=workdir,
+    )
+    if flight_dir is not None:
+        _flight_response_record(flight_dir, request_id, response_json)
+    _account_usage(response_json, workdir)
+    return _RawResponse(response_json)
+
+
+def post_chat_completion(
+    base_url: str,
+    api_key: str | None,
+    body: dict,
+    *,
+    timeout: float,
+    max_retries: int = _MAX_RETRIES,
+    backoff_s: float = _BACKOFF_BASE_S,
+    cancel_event: threading.Event | None = None,
+    workdir: str | None = None,
+) -> dict:
+    """POST ``body`` to ``<base_url>/chat/completions`` and return the reply's
+    JSON, retrying what a serve restart looks like.
 
     Retried: a connect or transport error, a 5xx, a 408 or a 429. The
     backoff before retry ``k`` is ``backoff_s * 2**k``: by default 1, 2, 4,
     8, 16 and 32 s, seven attempts over 63 s of backoff. A timed-out attempt
     is retried at most ``_TIMEOUT_RETRIES`` times, since each one already
     waited ``timeout``. Any other 4xx surfaces at once with a concise
-    diagnostic logged: a malformed request retrying would not fix.
-    ``extra_body`` nesting is preserved as-is. The long timeout only kills a
-    truly hung call; the pipeline's stage deadlines are the real ceiling.
-
-    Under a workdir the call leaves its request record in the flight log
-    before the POST and its response record after; a call that fails stays
-    a pending round there, which is what it was.
+    diagnostic logged: a malformed request retrying would not fix. The last
+    failure raises its ``httpx.HTTPError``.
 
     A ``cancel_event`` set while the call is out, or while it backs off,
     aborts it and raises :class:`CallCancelled`; its result is never handed
-    back. The episode's usage counts it under ``cancelled``, and every
-    attempt that times out under ``timed_out``: neither reports tokens, and
-    the row says how many requests it could not price. It also counts the
-    serve's weather: every attempt retried on a transport error or a
-    retried status (``transport_retries``) and every call that raised one
-    after its retries (``transport_failures``).
+    back. Under ``workdir`` the episode's usage counts it under
+    ``cancelled``, and every attempt that times out under ``timed_out``:
+    neither reports tokens, and the row says how many requests it could not
+    price. It also counts the serve's weather: every attempt retried on a
+    transport error or a retried status (``transport_retries``) and every
+    call that raised one after its retries (``transport_failures``).
+    ``workdir=None`` (discovery's reasoning probe, which belongs to no
+    episode) counts nothing.
     """
-    transport_meta = {k: kwargs.pop(k, None) for k in _TRANSPORT_META_KEYS}
-    cancel_event: threading.Event | None = kwargs.pop("cancel_event", None)
-    body = {k: v for k, v in kwargs.items() if v is not None}
+    def count(outcome: str) -> None:
+        if workdir is not None:
+            _count(workdir, outcome)
 
     # One endpoint: discovery refuses a comma-list, and the serve balances
     # its own replicas behind it.
@@ -473,16 +514,10 @@ def chat_completions_raw(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    workdir = _request_workdir()
-    flight_dir = _resolved_flight_log_dir(workdir)
-    request_id = uuid.uuid4().hex
-    if flight_dir is not None:
-        _flight_request_record(flight_dir, request_id, body, transport_meta)
-
     timed_out = 0
     for attempt in range(max_retries + 1):
         if cancel_event is not None and cancel_event.is_set():
-            _count(workdir, "cancelled")
+            count("cancelled")
             raise CallCancelled(f"cancelled before attempt {attempt + 1}")
         delay_s = backoff_s * (2**attempt)
         watch = _CancelWatch(cancel_event) if cancel_event is not None else None
@@ -494,11 +529,11 @@ def chat_completions_raw(
                 )
             if cancel_event is not None and cancel_event.is_set():
                 # The answer landed as the caller gave up on it: never used.
-                _count(workdir, "cancelled")
+                count("cancelled")
                 raise CallCancelled("cancelled as the answer landed")
             transient = r.status_code >= 500 or r.status_code in TRANSIENT_CLIENT_STATUSES
             if transient and attempt < max_retries:
-                _count(workdir, "transport_retries")
+                count("transport_retries")
                 log.warning(
                     "LLM %d on attempt %d/%d; retrying in %.1fs",
                     r.status_code, attempt + 1, max_retries + 1, delay_s,
@@ -506,17 +541,13 @@ def chat_completions_raw(
                 _back_off(delay_s, cancel_event)
                 continue
             r.raise_for_status()
-            response_json = r.json()
-            if flight_dir is not None:
-                _flight_response_record(flight_dir, request_id, response_json)
-            _account_usage(response_json, workdir)
-            return _RawResponse(response_json)
+            return r.json()
         except (httpx.RequestError, httpx.HTTPStatusError) as e:
             if cancel_event is not None and cancel_event.is_set():
-                _count(workdir, "cancelled")
+                count("cancelled")
                 raise CallCancelled("cancelled in flight") from e
             if isinstance(e, httpx.TimeoutException):
-                _count(workdir, "timed_out")
+                count("timed_out")
                 timed_out += 1
             if (
                 isinstance(e, httpx.HTTPStatusError)
@@ -536,9 +567,9 @@ def chat_completions_raw(
                 )
                 raise  # the request's own fault; retrying won't help
             if attempt >= max_retries or timed_out > _TIMEOUT_RETRIES:
-                _count(workdir, "transport_failures")
+                count("transport_failures")
                 raise
-            _count(workdir, "transport_retries")
+            count("transport_retries")
             log.warning(
                 "LLM transport error on attempt %d/%d: %s; retrying in %.1fs",
                 attempt + 1, max_retries + 1, e, delay_s,

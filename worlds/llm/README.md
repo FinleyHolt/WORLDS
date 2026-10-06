@@ -8,7 +8,9 @@ Open first:
   /v1/models` names the served model and its window (`max_model_len`), every
   SAM replica must answer `GET /health` naming one model, the tokenizer must
   load, and one strict `json_schema` request must come back with its
-  reasoning; anything amiss aborts the run naming the URL.
+  reasoning and the schema's object; anything amiss aborts the run naming
+  the URL. Each GET is tried three times, and the probe rides the
+  transport's retries.
   `SEARCH_REASONER_URL` is one URL, with or without its `/v1` root (the spec
   stores it with, and every chat call posts under it): the serve balances its
   own replicas behind it.
@@ -50,9 +52,11 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
 - **Replies.** Read from `message.content`, `message.tool_calls`,
   `message.reasoning` (or `reasoning_content`) and `usage`. A reply to a
   strict `json_schema` request must carry its reasoning: discovery sends one
-  at the run's effort and refuses a serve whose `reasoning_content` comes back
-  empty (its grammar applies from the first token, so the structured calls
-  would not reason). `usage.reasoning_tokens` cannot show this; SGLang counts
+  at reasoning effort 0.99, whatever the arm's (the model does not think at
+  the sweep's low rungs, and the probe tests the serve), and refuses a serve
+  whose `reasoning_content` comes back empty (its grammar applies from the
+  first token, so the structured calls would not reason) or whose content is
+  not the schema's object. `usage.reasoning_tokens` cannot show this; SGLang counts
   every token up to the first end-of-message.
 - **Discovery.** `GET /v1/models` must list exactly one model with its
   context window (`max_model_len`). An endpoint that lists several, or

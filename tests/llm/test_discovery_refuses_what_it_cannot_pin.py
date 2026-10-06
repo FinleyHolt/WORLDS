@@ -5,7 +5,8 @@ that lists several, or reports no window, is pinned with
 ``SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>``: the id must be
 served and a window the endpoint reports must equal the pin. The window must
 leave the Reasoner an input budget. Every SAM replica answers ``/health`` as a
-SAM service, and all name one model.
+SAM service, and all name one model. Each GET is tried three times before a
+failure refuses the start.
 """
 
 from __future__ import annotations
@@ -22,16 +23,20 @@ from worlds.llm.endpoint_spec import EndpointDiscoveryError, EndpointOverride
 
 
 class _Serve:
-    """A loopback server answering every GET with ``self.payload``."""
+    """A loopback server answering every GET with ``self.payload``, after
+    answering the first ``fail_first`` with a 503."""
 
-    def __init__(self, payload) -> None:
+    def __init__(self, payload, fail_first: int = 0) -> None:
         self.payload = payload
+        self.gets = 0
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 - http.server's handler name
-                raw = json.dumps(owner.payload).encode()
-                self.send_response(200)
+                owner.gets += 1
+                down = owner.gets <= fail_first
+                raw = json.dumps({"error": "starting"} if down else owner.payload).encode()
+                self.send_response(503 if down else 200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
@@ -53,11 +58,12 @@ class _Serve:
 @pytest.fixture
 def serve(monkeypatch):
     monkeypatch.setattr(endpoint_spec, "_require_tokenizer", lambda model_id: (model_id, None))
+    monkeypatch.setattr(endpoint_spec, "_GET_BACKOFF_S", 0.0)
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     made: list[_Serve] = []
 
-    def make(payload) -> str:
-        made.append(_Serve(payload))
+    def make(payload, fail_first: int = 0) -> str:
+        made.append(_Serve(payload, fail_first))
         return made[-1].url
 
     yield make
@@ -116,3 +122,18 @@ def test_the_sam_model_is_read_off_every_replica(serve):
     health = {"service": "sam3.1", "model_id": "facebook/sam3.1"}
     sam = f"{serve(health)},{serve(health)}"
     assert endpoint_spec.discover(url, sam).sam_model_id == "facebook/sam3.1"
+
+
+@pytest.mark.parametrize("fail_first", [1, 2])
+def test_a_get_the_endpoints_drop_is_tried_three_times(serve, fail_first):
+    url = serve(_models(("a", 262_144)), fail_first)
+    sam = serve({"service": "sam3.1", "model_id": "facebook/sam3.1"}, fail_first)
+    spec = endpoint_spec.discover(url, sam)
+    assert (spec.model_id, spec.sam_model_id) == ("a", "facebook/sam3.1")
+
+
+def test_an_endpoint_down_for_three_tries_refuses_the_start(serve):
+    url = serve(_models(("a", 262_144)))
+    sam = serve({"service": "sam3.1", "model_id": "facebook/sam3.1"}, 3)
+    with pytest.raises(EndpointDiscoveryError, match=f"{sam}/health.*503"):
+        endpoint_spec.discover(url, sam)
