@@ -27,12 +27,12 @@ def test_packet_renders_the_rows():
         observations_with_verdicts=[],
         detections_in_view=[
             {"fid": "detected_3", "label": "white car", "colour": "white x4", "confidence": 0.91,
-             "world_xy": (30.0, 40.0), "distance_m": 28.3, "bearing_deg": 45, "ground": "beside parking_0 6 m N"},
+             "world_xy": (30.0, 40.0), "distance_m": 28.3, "bearing_deg": 45, "ground": "6 m north of parking_0"},
         ],
     )
     assert "Objects segmented at this stop" in packet
     assert "detected_3 label='white car' colour=white x4 conf=0.91" in packet
-    assert "ground: beside parking_0 6 m N" in packet
+    assert "ground: 6 m north of parking_0" in packet
     assert "runtime row is a candidate like any map feature" in packet
     empty = build_stop_decision_packet(
         stop_id="s", pose_xy=(0.0, 0.0), alt_m=1.0, heading_deg=0.0, step_idx=0, observations_with_verdicts=[]
@@ -54,8 +54,8 @@ def _rows(packet: str) -> list[str]:
 def test_rows_come_from_this_stops_frame_surest_first_with_their_ground(engine):
     """Two stops are perceived before either is graded: each stop's packet
     lists the rows its own frame segmented, surest first, each placed from
-    that stop and set beside the lot it sits on; a stop no frame was kept
-    for lists none."""
+    that stop and from the lot it sits on (the car stands 8 m north of the
+    lot's centre); a stop no frame was kept for lists none."""
     leaf = {"id": "r0::q1", "kind": "leaf", "text": "is a white car in the lot?",
             "referent_fid": "parking_0", "attribute_axis": "other"}
     asked = {"target_fid": "parking_0", "question_ids": ["r0::q1"]}
@@ -76,7 +76,7 @@ def test_rows_come_from_this_stops_frame_surest_first_with_their_ground(engine):
     assert [row.split(" ", 1)[0] for row in stop0] == [fid["car"], fid["roof"]]
     assert re.match(rf"{fid['car']} label='car' colour=[a-z]+ \d+%(, [a-z]+ \d+%)? conf=0\.91 ", stop0[0]), stop0[0]
     assert stop0[0].endswith("conf=0.91 world_xy=(81.0, 89.0) 22 m at 240 deg from the stop; "
-                             "ground: beside parking_0 8 m south")
+                             "ground: 8 m north of parking_0")
     assert stop0[1].endswith("conf=0.50 world_xy=(81.0, 111.0) 22 m at 300 deg from the stop")
     assert [row.split(" ", 1)[0] for row in stop1] == [fid["van"]]
     assert unseen == ["(none)"]

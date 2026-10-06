@@ -35,7 +35,7 @@ from typing import Any
 
 from worlds.perception.viz.color import colour_reading
 from worlds.search.loop_state import StopPrep
-from worlds.sws.spatial import compass_bearing_deg
+from worlds.sws.spatial import COMPASS_8, compass_bearing_deg
 
 log = logging.getLogger(__name__)
 
@@ -90,9 +90,9 @@ def detections_in_view(
     """The runtime objects segmented at this stop, as rows for the packet.
 
     One row per mask the stop's perception produced: label, colour votes,
-    confidence, position, range and bearing from the stop, and the nearest
-    prior it sits beside. Highest confidence first. Runs with the loop's
-    lock held.
+    confidence, position, range and bearing from the stop, and where it
+    stands from the nearest prior ("8 m north of parking_0"). Highest
+    confidence first. Runs with the loop's lock held.
     """
     s = state
     rg = getattr(s, "runtime_graph", None)
@@ -113,10 +113,12 @@ def detections_in_view(
         for nb in rg.proximity(fid, 25.0, top_k=8):
             other = nodes.get(nb.get("neighbor_id"))
             if other is not None and getattr(other, "provenance", "prebaked") == "prebaked":
+                # ``proximity`` gives the prior's direction from the object;
+                # the row says the object's from the prior.
+                back = COMPASS_8[(COMPASS_8.index(nb["direction"]) + 4) % 8]
                 ground = (
-                    f"beside {nb['neighbor_id']} "
-                    f"{float(nb.get('distance_m') or 0.0):.0f} m {nb.get('direction') or ''}"
-                ).strip()
+                    f"{float(nb.get('distance_m') or 0.0):.0f} m {back} of {nb['neighbor_id']}"
+                )
                 break
         rows.append(
             {

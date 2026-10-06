@@ -172,7 +172,7 @@ def test_the_stop_packets_bearing(world):
     stop_xy = loop.world_xy_for_node(A)
     (row,) = detections_in_view(loop.state, frame_idx=0, pose_xy=stop_xy, world_xy=loop.world_xy_for_node)
     assert (row["distance_m"], row["bearing_deg"]) == (16.0, 0)
-    assert row["ground"] == f"beside {B} 6 m south"
+    assert row["ground"] == f"6 m north of {B}"
     assert "16 m at 0 deg from the stop" in _render_detections_in_view_block([row])
 
 

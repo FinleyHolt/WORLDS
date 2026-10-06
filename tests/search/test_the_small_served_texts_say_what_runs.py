@@ -89,8 +89,8 @@ def _stop(rows=None, request=None) -> str:
 def test_a_detection_rows_ground_reads_as_its_own_clause():
     packet = _stop(rows=[{"fid": "detected_0", "label": "car", "confidence": 0.9,
                           "world_xy": (1.0, 2.0), "distance_m": 6.0, "bearing_deg": 0.0,
-                          "ground": "beside roads_1 11 m east"}])
-    assert "0 deg from the stop; ground: beside roads_1 11 m east" in packet
+                          "ground": "11 m west of roads_1"}])
+    assert "0 deg from the stop; ground: 11 m west of roads_1" in packet
 
 
 def test_the_extension_block_names_viewpoints_not_questions():
