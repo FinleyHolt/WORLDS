@@ -11,14 +11,10 @@ Core types:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 import numpy as np
 
 from worlds.sws.spatial import compass_bearing_deg, compass_direction
-
-if TYPE_CHECKING:
-    from worlds.sws.scene import LabelMask
 
 
 @dataclass
@@ -312,14 +308,9 @@ class ObjectGraph:
 
 @dataclass
 class WorldState:
-    """W_n snapshot assembling the formal pieces in a single object.
-
-    ``scene`` is the tile's semantic raster layer: an unordered list of
-    ``LabelMask`` records (one mask per label).
-    """
+    """W_n snapshot assembling the formal pieces in a single object."""
 
     grid_domain: GridDomain
-    scene: list["LabelMask"] = field(default_factory=list)
     height_map: np.ndarray | None = None
     object_graph: ObjectGraph | None = None
     utility_prompt: str | None = None  # U_n

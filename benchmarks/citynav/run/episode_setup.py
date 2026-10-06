@@ -264,7 +264,6 @@ def start_engine(
         grid_domain=GridDomain(
             height=grid_h, width=grid_w, cell_size_m=float(assets.cell_size_m)
         ),
-        scene=assets.scene,
         object_graph=graph,
     )
 

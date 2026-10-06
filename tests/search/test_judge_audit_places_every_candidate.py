@@ -31,7 +31,7 @@ def test_the_judge_audit_places_every_ranked_candidate(tmp_path, monkeypatch):
         "detected_3": _node("detected_3", (30, 40), "detected"),
     }, edges={}, cell_size_m=2.0)
     world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0),
-                       scene=[], object_graph=graph)
+                       object_graph=graph)
     loop = SearchLoop(
         SearchLoopConfig(), world, tile_origin_xy=(100.0, 200.0), tile_name="t",
         base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),

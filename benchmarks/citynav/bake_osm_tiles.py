@@ -12,7 +12,6 @@ reads per block:
   ``<block>_features.json``   the same rows, grouped by category
   ``<block>_graph.npz`` + ``<block>_nodes.json``   the SWS graph (edges baked)
   ``<block>_mask_cache.npz``  the prebake footprints, for the runtime matcher
-  ``<block>_scene.npz``       one label mask per category
   ``<block>_meta.json``       the source meta plus the ``bake.v1_graph`` stamp
 
 Node ids are ``<category>_<i>`` (the row's index within its category list),
@@ -48,8 +47,7 @@ from pathlib import Path
 from benchmarks.citynav.paths import PROVENANCE_SIDECAR, REPO_ROOT
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 from worlds.sws.graph.mask_cache import build_mask_cache, save_mask_cache
-from worlds.sws.osm_prior import scene_from_features, split_by_category
-from worlds.sws.scene import save_scene
+from worlds.sws.osm_prior import split_by_category
 
 logging.basicConfig(
     level=logging.INFO,
@@ -112,7 +110,6 @@ def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
     cache = build_mask_cache(graph, (H, W), features=features)
     save_mask_cache(out_stem, cache)
     (out / f"{block}_features.json").write_text(json.dumps(features))
-    save_scene(out / f"{block}_scene.npz", scene_from_features(features, (H, W)), (H, W))
 
     # The written graph must read back as the graph that was built.
     reloaded = load_graph(out_stem)

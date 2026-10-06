@@ -14,8 +14,7 @@ Open first:
 
 `osm_prior.py` files each OSM prior row under its node class by tag family;
 `benchmarks/citynav/bake_osm_tiles.py` prebakes the graph per block from those
-rows; `scene.py` holds the `LabelMask` tile primitive and the scene sidecar's
-reader and writer; `spatial.py` / `geometry.py` are the pure
+rows; `spatial.py` / `geometry.py` are the pure
 spatial-geometry helpers the graph and the Find / Inspect tools call
 (orientation, compass direction, view-relative frames).
 

@@ -79,7 +79,7 @@ def world(tmp_path_factory):
     )
     (det,) = upsert_detected_batch(graph, [car], grid_shape=GRID, cells_hints=[_block(30, 32, 21, 23)])
     ws = WorldState(grid_domain=GridDomain(height=GRID[0], width=GRID[1], cell_size_m=CELL_M),
-                    scene=[], object_graph=graph)
+                    object_graph=graph)
     loop = SearchLoop(SearchLoopConfig(), ws, tile_origin_xy=ORIGIN, tile_name="t",
                       base_features=FEATURES, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
     loop.start(prebake_graph=graph, runtime_graph=graph)

@@ -142,7 +142,7 @@ def test_an_incomplete_block_is_refused_before_discovery(bench, capsys):
     assert bench.main("--limit", "0", "--sample-offset", "0") == 1
     out = capsys.readouterr().out
     assert "refusing to fly: selected blocks are incomplete" in out
-    assert "birmingham_block_0: meta/scene/features" in out
+    assert "birmingham_block_0: meta/features" in out
     assert bench.discovered == [] and bench.flown == []
     assert not (bench.out / "run_manifest.json").exists()
 

@@ -88,7 +88,7 @@ def rgbd_dir() -> Path:
 
 # THE tile bake, by name: the OSM-only prior (``tiles/citynav_2m_osmv3``,
 # tags verbatim, ``source: osm`` on every row) baked through v1's graph
-# builder so the edges, mask cache, and scene sidecars exist per block.
+# builder so the edges and mask cache sidecars exist per block.
 # Each block's ``_meta.json`` stamps ``bake.v1_graph.features_set_sha256``
 # over the source rows, so a run can say which prior it flew.
 DEFAULT_TILE_BAKE = "tiles/citynav_2m_osmv3_v1"

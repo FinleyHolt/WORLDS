@@ -24,7 +24,7 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch):
     assets = SimpleNamespace(
         map_name="birmingham_block_1",
         bounds=WorldBounds(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
-        cell_size_m=2.0, scene=[], grid_shape=(50, 50), base_features={},
+        cell_size_m=2.0, grid_shape=(50, 50), base_features={},
     )
     monkeypatch.setattr(H, "load_block_assets", lambda map_name, cell_size_m: assets)
     monkeypatch.setattr(H, "load_graph", lambda stem: graph)

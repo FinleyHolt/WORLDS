@@ -181,7 +181,7 @@ def _loop() -> SearchLoop:
     graph = ObjectGraph(nodes={"buildings_1": _building("buildings_1", 10),
                                "buildings_2": _building("buildings_2", 20)}, edges={}, cell_size_m=2.0)
     world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0),
-                       scene=[], object_graph=graph)
+                       object_graph=graph)
     loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
                       base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
     loop.start(prebake_graph=graph, runtime_graph=graph)

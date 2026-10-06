@@ -6,7 +6,7 @@ can ground anchors and enumerate candidates before any observation. On
 CityNav that prior is the bake of ``tiles/citynav_2m_osmv3`` (§IV-A,
 "Inputs and movement contract": OSM-only, rasterized at 2 m; no CityRefer
 object catalog, per-object description or answer-key coordinate enters the
-graph or the tools). This module loads a baked block's meta, scene and
+graph or the tools). This module loads a baked block's meta and
 feature catalogue (:func:`load_block_assets`), holds the catalogue to that
 wall at load (:func:`_assert_descriptions_wall`), and names every piece of a
 block an episode would fail to load (:func:`block_asset_problems`), which
@@ -25,9 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from benchmarks.citynav.paths import rgbd_dir, tile_stem
-from worlds.sws import LabelMask
 from worlds.sws.graph import load_graph
-from worlds.sws.scene import load_scene
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +47,6 @@ class BlockAssets:
     map_name: str
     bounds: WorldBounds
     cell_size_m: float
-    scene: list[LabelMask]
     grid_shape: tuple[int, int]
     base_features: dict  # Prebaked features dict, loaded once per block.
 
@@ -94,7 +91,7 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
 
 
 def load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
-    """A baked block's meta, scene and features (the agent-facing catalogue,
+    """A baked block's meta and features (the agent-facing catalogue,
     walled against CityRefer descriptions), loaded once per episode.
 
     The bake's own ``cell_size_m`` wins over the config's. A missing sidecar
@@ -134,15 +131,6 @@ def load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
             )
         cell_size_m = meta_cell_size
 
-    scene_path = Path(f"{stem}_scene.npz")
-    if not scene_path.exists():
-        raise FileNotFoundError(
-            f"Missing {scene_path}. Run benchmarks.citynav.bake_osm_tiles for this block first."
-        )
-    scene, loaded_shape = load_scene(scene_path)
-    if loaded_shape != grid_shape:
-        grid_shape = loaded_shape
-
     feat_path = Path(f"{stem}_features.json")
     if not feat_path.exists():
         raise FileNotFoundError(
@@ -155,7 +143,6 @@ def load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
         map_name=map_name,
         bounds=bounds,
         cell_size_m=cell_size_m,
-        scene=scene,
         grid_shape=grid_shape,
         base_features=base_features,
     )
@@ -172,7 +159,7 @@ def block_asset_problems(
     """What an episode on ``map_name`` would fail to load, one line per
     piece; empty when the block is complete.
 
-    The pieces are the ones an episode reads: the meta, scene and features
+    The pieces are the ones an episode reads: the meta and features
     (``load_block_assets``), the graph, the mask-cache sidecar the bake
     ships beside it when the config reads it (``reads_mask_cache``), and the
     two ortho rasters the observation is cropped from. Each is opened, not
@@ -190,7 +177,7 @@ def block_asset_problems(
     try:
         load_block_assets(map_name, cell_size_m)
     except Exception as exc:  # a probe: every failure is reported, none swallowed
-        problems.append(f"{map_name}: meta/scene/features: {exc}")
+        problems.append(f"{map_name}: meta/features: {exc}")
     try:
         load_graph(stem)
     except Exception as exc:  # a probe

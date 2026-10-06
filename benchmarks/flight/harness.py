@@ -252,7 +252,7 @@ class FlightHarness:
         grid_h, grid_w = assets.grid_shape
         world_state = WorldState(
             grid_domain=GridDomain(height=grid_h, width=grid_w, cell_size_m=float(assets.cell_size_m)),
-            scene=assets.scene, object_graph=graph,
+            object_graph=graph,
         )
         perception = make_perception(cfg)
         cp = perception.concept_provider

@@ -42,7 +42,7 @@ on the runner's public seam, and the runner never imports them.
   `gsamllavanav/evaluate.py` scores them, and the car / building / other
   referent split (`classify_referent`) `run_report` prints SR by.
 - `bake_osm_tiles.py`: `tiles/citynav_2m_osmv3` → the runtime tiles (graph,
-  mask cache, scene, meta per block); `scripts/bake_data.sh` step 2. The
+  mask cache, meta per block); `scripts/bake_data.sh` step 2. The
   graph itself is built by `worlds/sws` (`osm_prior.py` files each row under
   its class, `graph/builder.py` builds the edges).
 
