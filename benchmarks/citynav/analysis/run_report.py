@@ -147,6 +147,11 @@ class Cost:
     completion_median: float | None
     requests_median: float | None
     worker_h: float
+    # The serve's prefix-cache hit rate: ``llm_usage.cached_tokens`` over
+    # ``prompt_tokens``, summed over the episodes whose row carries the
+    # count; ``None`` when none does.
+    cache_hit_rate: float | None
+    cache_episodes: int
 
 
 def cost(episodes: dict) -> Cost:
@@ -167,6 +172,8 @@ def cost(episodes: dict) -> Cost:
     prompt = [int(u.get("prompt_tokens") or 0) for u in usage]
     completion = [int(u.get("completion_tokens") or 0) for u in usage]
     requests = [int(u.get("requests") or 0) for u in usage]
+    counted = [u for u in usage if isinstance(u.get("cached_tokens"), (int, float))]
+    counted_prompt = sum(int(u.get("prompt_tokens") or 0) for u in counted)
 
     def _mean(xs: list[int]) -> float | None:
         return sum(xs) / len(xs) if xs else None
@@ -185,6 +192,9 @@ def cost(episodes: dict) -> Cost:
         completion_median=_median(completion),
         requests_median=_median(requests),
         worker_h=sum(float(a.metrics["wall_s"]) for a in landed) / 3600.0,
+        cache_hit_rate=(sum(float(u["cached_tokens"]) for u in counted) / counted_prompt
+                        if counted_prompt else None),
+        cache_episodes=len(counted),
     )
 
 
@@ -199,6 +209,10 @@ def cost_lines(c: dict) -> list[str]:
         f"requests={c['requests_median']:g}",
         f"cost totals: worker h={c['worker_h']:,.0f}  input={c['prompt_total']:,}  "
         f"generated={c['completion_total']:,}  requests={c['requests_total']:,}",
+        "prefix cache hit rate=" + (
+            "n/a (no row carries llm_usage.cached_tokens)" if c["cache_hit_rate"] is None
+            else f"{100 * c['cache_hit_rate']:.1f}% (cached input over input, "
+                 f"{c['cache_episodes']} episodes)"),
     ]
 
 

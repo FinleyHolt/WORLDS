@@ -75,3 +75,23 @@ def test_a_restriction_reads_cost_over_the_restricted_episodes(tmp_path):
     finish_run(tmp_path)
     c = run_report.cost(rows.load_scored(tmp_path, {"e1"}).episodes)
     assert (c.scored, c.prompt_mean, c.requests_median, c.worker_h) == (1, 900, 9, 2.0)
+
+
+def test_the_prefix_cache_hit_rate_is_cached_input_over_input(tmp_path, capsys):
+    """``llm_usage.cached_tokens`` is the input the serve's prefix cache
+    answered; the rate is its sum over the input's, over the episodes that
+    carry the count, and ``n/a`` when none does."""
+    episode(tmp_path, "e0", sr=1, usage={**_usage(100_000, 1, 1), "cached_tokens": 80_000})
+    episode(tmp_path, "e1", sr=0, usage={**_usage(300_000, 1, 1), "cached_tokens": 250_000})
+    episode(tmp_path, "e2", sr=0, usage=_usage(500_000, 1, 1))  # no count: left out
+    finish_run(tmp_path)
+    assert run_report.cost(rows.load_scored(tmp_path).episodes).cache_hit_rate == pytest.approx(0.825)
+    run_report.main([str(tmp_path)])
+    assert "prefix cache hit rate=82.5% (cached input over input, 2 episodes)" in capsys.readouterr().out
+
+
+def test_a_run_whose_rows_carry_no_cache_count_reads_n_a(tmp_path, capsys):
+    episode(tmp_path, "e0", sr=1, usage=_usage(100_000, 1, 1))
+    finish_run(tmp_path)
+    run_report.main([str(tmp_path)])
+    assert "prefix cache hit rate=n/a" in capsys.readouterr().out

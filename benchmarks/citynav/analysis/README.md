@@ -67,8 +67,10 @@ The shared-1,000 control is the full run read over an arm's episodes
 | Fig. 2: 68.6% of trajectories enter the 20 m region, 51.8% finish there, 16.8% enter and leave, 31.4% never enter; the 890 that enter and leave split 675 / 125 / 29 / 22 / 39 (selected outside, fallback after motion, budget before and during the final transit, selected inside), 75.8% wrong selection and 5.7% budget | `trajectory_outcomes output/full` |
 | Completed sensing legs end a median 1.44 m and at most 2.59 m from the requested centres, altitude error below 1 m | `leg_accuracy output/full` |
 
-`run_report` also prints what the transport, the segmenter and the stop
-round's deadline cost the scored episodes without failing them, each counter
+`run_report` also prints the serve's prefix-cache hit rate
+(`llm_usage.cached_tokens` over `prompt_tokens`, over the rows that carry
+the count; `n/a` when none does), and what the transport, the segmenter and
+the stop round's deadline cost the scored episodes without failing them, each counter
 with its total and the episodes it touched (`metrics.reasoners_lost_to_transport`,
 `metrics.stop_rounds_lost_to_transport`, `metrics.late_stop_results`,
 `metrics.sam_tiles_failed`, `llm_usage.transport_failures`,
