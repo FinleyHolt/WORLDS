@@ -1084,20 +1084,21 @@ class SearchLoop:
                 reason="empty_archive_and_no_candidates",
             )
 
-        # Build the distinct (fid, world_xy) list the neighbours
-        # renderer needs. Runtime examiner candidates are concrete
-        # objects the drone inspected; include them in the spatial
-        # context.
-        seen_fids: set[str] = set()
+        # The graph around every candidate a Reasoner ranks (rank 0 and the
+        # alternatives), then around every object the Examiner named. Built
+        # the same way in both arms: without the Examiner its part is empty.
+        neighbour_fids = [
+            str(c.get("target_fid") or "").strip()
+            for rid in sorted(reasoner_candidates_snapshot)
+            for c in sorted(
+                reasoner_candidates_snapshot[rid] or [], key=lambda c: int(c.get("rank") or 0)
+            )
+        ] + self._runtime_examiner_candidate_fids(runtime_examiner_verdicts)
         candidates_for_neighbours: list[tuple[str, tuple[float, float]]] = []
-        for vf_fid in self._runtime_examiner_candidate_fids(runtime_examiner_verdicts):
-            if vf_fid in seen_fids:
-                continue
-            xy = self.world_xy_for_node(vf_fid)
-            if xy is None:
-                continue
-            seen_fids.add(vf_fid)
-            candidates_for_neighbours.append((vf_fid, (float(xy[0]), float(xy[1]))))
+        for fid in dict.fromkeys(f for f in neighbour_fids if f):
+            xy = self.world_xy_for_node(fid)
+            if xy is not None:
+                candidates_for_neighbours.append((fid, (float(xy[0]), float(xy[1]))))
 
         neighbours_block = build_runtime_neighbours_block(
             candidates_for_neighbours,

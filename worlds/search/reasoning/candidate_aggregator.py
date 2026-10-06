@@ -111,9 +111,9 @@ def build_runtime_neighbours_block(
     """Render every runtime-graph node within ``radius_m`` of each
     candidate (fid, world_xy) pair.
 
-    Each entry of ``candidates`` is a ``(fid, world_xy)`` tuple. Pass
-    the list of distinct anchor fids the MLLM subagent touched during
-    the tour, paired with their resolved world coordinates.
+    Each entry of ``candidates`` is a ``(fid, world_xy)`` tuple: every
+    candidate a Reasoner ranks, then every object the Examiner named,
+    paired with their resolved world coordinates.
 
     ``world_xy_resolver`` resolves a neighbour node id to its world
     (x, y) when the node itself does not carry a stable ``world_xy``
@@ -123,10 +123,8 @@ def build_runtime_neighbours_block(
         return "(runtime graph unavailable; judge sees scene-scout prose only)"
     if not candidates:
         return (
-            "(no candidates have a resolvable world_xy: the MLLM "
-            "observations archive was empty or every anchor fid failed "
-            "to resolve. Judge should rely on reasoner record_evidence "
-            "verdicts only.)"
+            "(no candidate a Reasoner ranked or the Examiner named "
+            "places on the graph)"
         )
     nodes_iter = _iter_nodes(runtime_graph)
     if not nodes_iter:
