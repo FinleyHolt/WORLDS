@@ -91,22 +91,19 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
     re-flies only the episode the root has not answered), and the episode
     descriptions and committed fid above."""
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", "")
-    # The runner's inputs, local to this run: the bake, the split, the answer
-    # key and the ortho rasters the manifest stamps and run_report verifies.
+    # The runner's inputs, local to this run: the bake, the split and the
+    # ortho rasters the manifest stamps and run_report verifies.
     bake = tmp_path / "bake_under_test"
     bake.mkdir()
     (bake / "birmingham_block_1_graph.npz").write_bytes(b"graph")
     split = tmp_path / "citynav_test_unseen.json"
     split.write_text("[]")
-    answer_key = tmp_path / "objects.json"
-    answer_key.write_text("{}")
     rasters = tmp_path / "rgbd"
     rasters.mkdir()
     (rasters / "birmingham_block_1.png").write_bytes(b"png")
     write_sha256sums(rasters)
     monkeypatch.setattr(citynav_paths, "tiles_dir", lambda: bake)
     monkeypatch.setattr(citynav_paths, "split_path", lambda _split: split)
-    monkeypatch.setattr(citynav_paths, "objects_json", lambda: answer_key)
     monkeypatch.setattr(citynav_paths, "rgbd_dir", lambda: rasters)
 
     stub_block(nodes=[MapObject(id=COMMITTED, class_name="buildings", name=None, tags={},
@@ -147,15 +144,13 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
         cfg=cfg, log=lambda *_: None,
     )
     compiler = SimpleNamespace(workdir=None, vllm_url="http://serve.invalid/v1", api_key="", model="m")
-    objects = {"birmingham_block_1": [{}]}
-
     def fly() -> None:
         """One pass of the batch loop: every episode the root has not answered."""
         done = cli._done_ids(root)
         pending = [(i, r) for i, r in enumerate(rows)
                    if parse_episode(r, row_index=i).episode_id not in done]
         for n, (i, row) in enumerate(pending):
-            cli._run_one(compiler, objects, cfg, root, i, row, n, len(pending))
+            cli._run_one(compiler, cfg, root, i, row, n, len(pending))
 
     def resume() -> None:
         """The outage over, the run resumes into its own root."""
@@ -260,26 +255,20 @@ def _world_xy(tiles: Path, fid: str) -> tuple[float, float]:
 
 @pytest.fixture
 def wire(tmp_path, monkeypatch, on_tiny_bake, served):
-    """The run's world: the tiny bake, a CITYNAV_ROOT holding one split row and
-    its answer key, the two loopback endpoints, and a local tokenizer. Returns
-    a namespace with ``serve``, ``sam``, ``out`` (the run root), ``target``
-    (the answer key's position) and ``run(*argv)`` (``worlds-bench``)."""
+    """The run's world: the tiny bake, a CITYNAV_ROOT holding one split row,
+    the two loopback endpoints, and a local tokenizer. Returns a namespace
+    with ``serve``, ``sam``, ``out`` (the run root), ``target`` (the row's
+    target position) and ``run(*argv)`` (``worlds-bench``)."""
     serve = ScriptedServe(target_query=TARGET_NAME, question=QUESTION, concepts=["car", "industrial building"])
     sam = SegmentServe()
 
     target = _world_xy(on_tiny_bake.tiles, "buildings_1")
     root = tmp_path / "citynav"
     (root / "data" / "citynav").mkdir(parents=True)
-    (root / "data" / "cityrefer").mkdir(parents=True)
     row = {"area": "birmingham", "block": "13", "descriptions": [INSTRUCTION], "ann_ids": [3],
            "object_ids": [11], "target_positions": [[target[0], target[1], 12.0]],
            "trajectory": [[1210.0, 1205.0, 120.0, math.pi / 2, 0.0]]}
     (root / "data" / "citynav" / "citynav_test_unseen.json").write_text(json.dumps([row]))
-    (root / "data" / "cityrefer" / "objects.json").write_text(json.dumps({BLOCK: [{
-        "id": 11, "object_name": TARGET_NAME, "object_type": "Building",
-        "position": [target[0], target[1], 12.0], "dimension": [40.0, 30.0, 10.0],
-        "contour": [], "descriptions": [INSTRUCTION],
-    }]}))
 
     for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE",
                  "SEARCH_ENDPOINT_OFFLINE", "SEARCH_COMPILE_WORKDIR"):
@@ -322,11 +311,8 @@ def bench(tmp_path, monkeypatch, on_tiny_bake):
     tokens to the attempt's workdir first, as the transport would."""
     root = tmp_path / "citynav"
     (root / "data" / "citynav").mkdir(parents=True)
-    (root / "data" / "cityrefer").mkdir(parents=True)
     rows = [_bench_row(i) for i in range(6)]
     (root / "data" / "citynav" / "citynav_test_unseen.json").write_text(json.dumps(rows))
-    (root / "data" / "cityrefer" / "objects.json").write_text(json.dumps(
-        {"birmingham_block_13": [{"id": 1, "position": [0, 0, 0], "dimension": [1, 1, 1]}]}))
     monkeypatch.setenv("CITYNAV_ROOT", str(root))
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(cli, "load_env", lambda: None)
@@ -340,7 +326,7 @@ def bench(tmp_path, monkeypatch, on_tiny_bake):
     out = tmp_path / "run"
 
     def main(*argv: str, outcome=lambda eid: "ok", spend: int = 0) -> int:
-        def run_episode(row, cfg, objects_by_map, compiler, out_root, *, orig_idx, idx, total, workdir):
+        def run_episode(row, cfg, compiler, out_root, *, orig_idx, idx, total, workdir):
             eid = parse_episode(row, row_index=orig_idx).episode_id
             flown.append(eid)
             workdirs.append(str(workdir))

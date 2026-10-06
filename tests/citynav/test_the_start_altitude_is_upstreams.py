@@ -38,8 +38,7 @@ def flown_start(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, cityn
         row = citynav_row()
         row["trajectory"][0][2] = z
         landed, infra = episode_runner.run_episode(
-            row, replay_cfg, {"birmingham_block_1": [{}]},
-            SimpleNamespace(workdir=None), tmp_path, workdir=workdir,
+            row, replay_cfg, SimpleNamespace(workdir=None), tmp_path, workdir=workdir,
         )
         assert infra is None and landed["status"] == "ok"
         flown = json.loads((workdir / "run" / "compliant_trajectory.json").read_text())

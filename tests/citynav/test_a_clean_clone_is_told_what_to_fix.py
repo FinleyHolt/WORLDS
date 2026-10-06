@@ -1,9 +1,8 @@
 """A clean clone that is missing a piece is told which piece and how to fix it.
 
 ``scripts/fetch_upstream.sh`` creates ``$CITYNAV_ROOT/data/citynav`` before
-anything is fetched, so a check that only asked for the directory let a
-missing split file end in a bare traceback; the run now names the split
-file and the answer key it needs and prints only the recipe. ``--check``
+anything is fetched, so the run asks for the split file itself, and a
+missing one is named beside the recipe, with no traceback. ``--check``
 names the variable to set when an endpoint fails, and says when there is no
 ``.env``. A relative path resolves against the repo root wherever the
 command starts, as ``scripts/bake_data.sh`` resolves it (it runs from the
@@ -14,7 +13,6 @@ no clone (a non-editable install) and is refused, naming the fix.
 
 from __future__ import annotations
 
-import json
 import socket
 
 import pytest
@@ -31,28 +29,17 @@ def fetched_root(tmp_path, monkeypatch):
     the directories, no files."""
     root = tmp_path / "citynav"
     (root / "data" / "citynav").mkdir(parents=True)
-    (root / "data" / "cityrefer").mkdir(parents=True)
     monkeypatch.setenv("CITYNAV_ROOT", str(root))
     monkeypatch.setattr(cli, "load_env", lambda: None)
     return root
 
 
 def test_a_missing_split_file_prints_the_recipe_not_a_traceback(fetched_root, tmp_path, capsys):
-    (fetched_root / "data" / "cityrefer" / "objects.json").write_text("{}")
     assert cli.main(["--out-dir", str(tmp_path / "run")]) == 1
     err = capsys.readouterr().err
     assert "scripts/fetch_upstream.sh" in err
     assert str(fetched_root / "data" / "citynav" / "citynav_test_unseen.json") in err
     assert "Traceback" not in err and not (tmp_path / "run").exists()
-
-
-def test_a_missing_answer_key_is_named(fetched_root, tmp_path, capsys):
-    (fetched_root / "data" / "citynav" / "citynav_test_unseen.json").write_text(json.dumps([]))
-    assert cli.main(["--out-dir", str(tmp_path / "run")]) == 1
-    err = capsys.readouterr().err
-    missing = err.split("Missing:", 1)[1]
-    assert str(fetched_root / "data" / "cityrefer" / "objects.json") in missing
-    assert "citynav_test_unseen.json" not in missing
 
 
 def _closed_url() -> str:

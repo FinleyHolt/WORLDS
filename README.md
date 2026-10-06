@@ -194,9 +194,8 @@ and area ≥ 32 px, ordered by concept then descending score.
 
 **1. Data.** Nothing downloads automatically. `scripts/fetch_upstream.sh`
 creates `$CITYNAV_ROOT`, prints where each source goes (the CityNav episode
-splits, CityRefer's `objects.json`, which is the scorer's answer key and no
-model input reads, and the SensatUrban point clouds), and checks every file
-against the sha256 the paper's runs read. SensatUrban access is granted by
+splits, whose rows carry each target, and the SensatUrban point clouds), and
+checks every split against the sha256 the paper's runs read. SensatUrban access is granted by
 request form, so submit that first.
 
 **2. Bake.** The OpenStreetMap prior the paper flew ships in

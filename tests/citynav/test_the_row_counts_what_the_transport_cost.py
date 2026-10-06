@@ -47,7 +47,7 @@ def test_the_row_counts_lost_rounds_and_failed_tiles(
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
     replay_cfg.perception_resume_mask_cache = False
     row, infra = episode_runner.run_episode(
-        citynav_row(), replay_cfg, {"birmingham_block_1": [{}]}, SimpleNamespace(workdir=None),
+        citynav_row(), replay_cfg, SimpleNamespace(workdir=None),
         tmp_path, workdir=workdir,
     )
     assert infra is None and row["status"] == "ok"

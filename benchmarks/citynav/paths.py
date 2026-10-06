@@ -8,8 +8,7 @@ starts, as ``scripts/bake_data.sh`` (which runs from the root) resolves it.
 The variables:
 
 - ``CITYNAV_ROOT``: the dataset root ``scripts/fetch_upstream.sh`` creates
-  (``data/citynav/*.json``, ``data/cityrefer/*``, ``raw_ply/*``); default
-  ``~/datasets/citynav``.
+  (``data/citynav/*.json``, ``raw_ply/*``); default ``~/datasets/citynav``.
 - ``SEARCH_CITYNAV_TILES``: the prebaked feature-graph tiles; default
   ``<repo>/tiles/citynav_2m_osmv3_v1``, baked by
   ``benchmarks.citynav.bake_osm_tiles`` from the tags-verbatim OSM prior.
@@ -76,7 +75,7 @@ def splits_dir() -> Path:
 
 
 def objects_json() -> Path:
-    """CityRefer's ``objects.json``: the scorer's answer key."""
+    """CityRefer's ``objects.json``, which the run manifest hashes."""
     return citynav_root() / "data" / "cityrefer" / "objects.json"
 
 
@@ -157,27 +156,24 @@ def tile_stem(map_name: str) -> str:
 
 
 def assert_available(split: str | None = None) -> None:
-    """Fail loudly if the core CityNav JSONs aren't fetched: the ``split``'s
-    file (the splits directory when none is named) and objects.json.
-    ``scripts/fetch_upstream.sh`` creates the directories before it fetches
-    anything, so the files themselves are what is asked for. The
-    ``FileNotFoundError`` carries the recipe.
+    """Fail loudly if the ``split``'s file (the splits directory when none
+    is named) is not fetched. ``scripts/fetch_upstream.sh`` creates the
+    directories before it fetches anything, so the file itself is what is
+    asked for. The ``FileNotFoundError`` carries the recipe.
 
     The observation rasters under :func:`rgbd_dir` are required when the
     first frame is cropped (``worlds-bench --check`` probes them up front).
     """
     split_file = split_path(split) if split is not None else splits_dir()
-    missing = [p for p in (split_file, objects_json()) if not p.exists()]
-    if missing:
-        recipe = (
+    if not split_file.exists():
+        raise FileNotFoundError(
             f"CityNav data not found under {citynav_root()}.\n"
             "Fetch and bake it:\n"
-            "  scripts/fetch_upstream.sh   # CityNav splits + CityRefer + SensatUrban\n"
+            "  scripts/fetch_upstream.sh   # CityNav splits + SensatUrban\n"
             "  scripts/bake_data.sh        # rasterize observations + bake tile graphs\n"
             "Override the root via CITYNAV_ROOT=<path>.\n\n"
-            f"Missing: {', '.join(str(p) for p in missing)}"
+            f"Missing: {split_file}"
         )
-        raise FileNotFoundError(recipe)
 
 
 #: The bake's provenance sidecar: per block, when, from where and at which

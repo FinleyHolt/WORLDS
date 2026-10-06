@@ -2,8 +2,8 @@
 
 The shared 1,000 are positions in a seeded shuffle of the split's rows, so a
 split file with other rows draws other episodes. Every split the harness can
-name and the CityRefer answer key carry a pinned sha256, and a file in place
-that does not match it exits 1.
+name carries a pinned sha256, and a file in place that does not match it
+exits 1.
 """
 
 from __future__ import annotations
@@ -25,10 +25,9 @@ def _run(root: Path) -> subprocess.CompletedProcess:
     return subprocess.run(["bash", str(_SCRIPT)], env=env, capture_output=True, text=True)
 
 
-def test_every_split_and_the_answer_key_is_pinned():
+def test_every_split_is_pinned():
     pinned = {path for _, path in _PIN.findall(_SCRIPT.read_text())}
-    want = {f"data/citynav/{name}" for name in SPLIT_FILES.values()} | {"data/cityrefer/objects.json"}
-    assert pinned == want
+    assert pinned == {f"data/citynav/{name}" for name in SPLIT_FILES.values()}
 
 
 def test_a_missing_file_is_listed_and_a_different_one_refused(tmp_path):

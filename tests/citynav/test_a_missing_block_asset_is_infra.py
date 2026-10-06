@@ -118,7 +118,7 @@ def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, sit
     ))
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
     row, infra = episode_runner.run_episode(
-        citynav_row(), replay_cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path,
+        citynav_row(), replay_cfg, SimpleNamespace(workdir=None), tmp_path,
         workdir=workdir,
     )
     assert row is None and infra == "BlockAssetError"
@@ -153,7 +153,7 @@ def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch, re
         detect=lambda obs: [],
     ))
     row, infra = episode_runner.run_episode(
-        citynav_row(), replay_cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path,
+        citynav_row(), replay_cfg, SimpleNamespace(workdir=None), tmp_path,
         workdir=tmp_path / "citynav_20260101_000000_ep",
     )
     assert row is None and infra == "BlockAssetError"

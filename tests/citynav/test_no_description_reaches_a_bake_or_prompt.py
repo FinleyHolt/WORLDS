@@ -77,7 +77,7 @@ def test_a_leaked_block_never_reaches_a_model(leaked, monkeypatch, replay_cfg, c
     rec = rc._run_episode(
         citynav_row("the industrial building called Timet", area="birmingham", block="13",
                     start=(1210.0, 1210.0), target=(1260.0, 1240.0)),
-        SimpleNamespace(workdir=None), {BLOCK: [{}]}, replay_cfg, row_index=0,
+        SimpleNamespace(workdir=None), replay_cfg, row_index=0,
     )
     assert compiled == []
     assert rec["error"].startswith("RuntimeError: CityRefer descriptions-wall REGRESSION")

@@ -46,8 +46,8 @@ on the runner's public seam, and the runner never imports them.
   graph itself is built by `worlds/sws` (`osm_prior.py` files each row under
   its class, `graph/builder.py` builds the edges).
 
-Also here: `dataset.py` (a CityNav split row as an episode; `objects.json`
-loaded as the answer key, for scoring only), `paths.py` (the dataset, tile
+Also here: `dataset.py` (a CityNav split row as an episode, its target the
+mean of the row's `target_positions`), `paths.py` (the dataset, tile
 and raster roots, the pinned split hash `UPSTREAM_SPLIT_SHA256`, the success
 criterion and the bake's content hash), `run/episode_runner.py` and
 `run/record.py` (one attempt's directory and its ledger row),
@@ -75,7 +75,7 @@ episode's attempts by the stamp. Every attempt lands as one of four rows:
 | --- | --- | --- | --- |
 | `ok` | the episode flew and was scored, or aborted before takeoff with no tour (a scored zero) | yes | skips it |
 | `crashed` | the method raised; the row carries `error` and `traceback`, and scores zero | yes | skips it |
-| `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, a block whose bake or raster cannot load, a split row that carries no start heading, or a map with no answer key (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
+| `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, a block whose bake or raster cannot load, or a split row that carries no start heading (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
 | `flying` | in `episode.json` only: the provisional row written before takeoff (`provisional: true`), which an attempt killed mid-flight leaves behind | no | flies it again |
 
 A row also counts what the transport cost an episode it did not fail:
@@ -102,7 +102,7 @@ run holds its root for its lifetime (`.worlds-bench.lock`), and a second run
 into the same root is refused. Before any episode flies, the run compares
 itself with the root's `run_manifest.json` and refuses, naming each key, if
 the resolved config, the split or selection, the served model, the bake, the
-split's or answer key's hash, the ortho rasters, the served prompts, the
+split's hash, the ortho rasters, the served prompts, the
 arm's environment flags or the method stamp differ; a new identity takes a
 new `--out-dir`. A different git commit, host or `--workers` is recorded in
 the manifest's `resumes`, not refused.

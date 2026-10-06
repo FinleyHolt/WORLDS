@@ -102,7 +102,6 @@ def dispatch_one(
     idx: int,
     total: int,
     compiler: WorldsCompiler | None,
-    objects_by_map: dict,
     cfg: RunConfig,
     provisional_sink: Callable[[dict], None],
 ) -> tuple[dict | None, str | None]:
@@ -113,9 +112,8 @@ def dispatch_one(
     or a row whose start pose carries no heading. It is logged with its traceback, the
     CUDA/CuPy-OOM or infra token is emitted when it applies, and no row is
     returned. Returns ``(rec, None)``, or ``(None, infra)`` naming why the
-    attempt never got a fair run: ``cuda_oom``, the exception's class, or
-    ``no_record`` when the episode returned none (a block with no answer
-    key). The runner records it as ``infra`` and re-queues the episode.
+    attempt never got a fair run: ``cuda_oom``, or the exception's class.
+    The runner records it as ``infra`` and re-queues the episode.
     ``provisional_sink`` takes the provisional row written before takeoff
     (:func:`~benchmarks.citynav.run.finish.provisional_rec`).
     """
@@ -123,7 +121,6 @@ def dispatch_one(
         rec = _run_episode(
             row,
             compiler,
-            objects_by_map,
             cfg,
             row_index=orig_idx,
             provisional_sink=provisional_sink,
@@ -149,8 +146,6 @@ def dispatch_one(
                 type(e).__qualname__,
             )
         return None, type(e).__qualname__
-    if rec is None:
-        return None, "no_record"
     m = rec["metrics"]
     log.info(
         "[%d/%d] %s NE=%.1f SR=%d steps=%d det=%d (%.1fs)",
@@ -169,12 +164,11 @@ def dispatch_one(
 def _run_episode(
     row: dict,
     compiler: WorldsCompiler | None,
-    objects_by_map: dict,
     cfg: RunConfig,
     row_index: int | None = None,
     provisional_sink: Callable[[dict], None] | None = None,
-) -> dict | None:
-    """Fly one episode and return its row; ``None`` when it never got a fair run.
+) -> dict:
+    """Fly one episode and return its row.
 
     An infrastructure failure (``is_infra_fault``) propagates, and so does a
     row whose start pose carries no heading (every CityNav row has one; the
@@ -194,7 +188,7 @@ def _run_episode(
     t0 = time.monotonic()
     try:
         return _fly_episode(
-            episode, compiler, objects_by_map, cfg,
+            episode, compiler, cfg,
             provisional_sink=provisional_sink, flown=flown,
         )
     except Exception as exc:  # classified, never swallowed
@@ -212,19 +206,13 @@ def _run_episode(
 def _fly_episode(
     episode: CityNavEpisode,
     compiler: WorldsCompiler | None,
-    objects_by_map: dict,
     cfg: RunConfig,
     *,
     provisional_sink: Callable[[dict], None] | None,
     flown: list[tuple[float, float]],
-) -> dict | None:
+) -> dict:
     """Algorithm 1 for one episode, and its row (module docstring).
     ``flown`` takes the replay's track as soon as the replay has flown it."""
-    objs_for_map = objects_by_map.get(episode.map_name, [])
-    if not objs_for_map:
-        log.warning("  skip %s: no CityRefer objects", episode.episode_id)
-        return None
-
     # Setup: Algorithm 1's inputs.
     assets, graph = load_block_graph(episode.map_name, cfg)
     start_alt_m, ground_z_m = start_altitude(cfg, episode)

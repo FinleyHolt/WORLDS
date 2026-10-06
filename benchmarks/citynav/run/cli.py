@@ -51,12 +51,11 @@ from pathlib import Path
 from benchmarks import stamp_repo_provenance
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.dataset import load_objects, load_split, parse_episode
+from benchmarks.citynav.dataset import load_split, parse_episode
 from benchmarks.citynav.paths import (
     REPO_ROOT,
     assert_available,
     load_env,
-    objects_json,
     require_checkout,
     split_path,
 )
@@ -193,7 +192,7 @@ def _done_ids(out_dir: Path) -> set[str]:
     return {eid for eid in map(_rows.done_qualify, _ledger_rows(out_dir)) if eid is not None}
 
 
-def _attempt(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
+def _attempt(compiler, cfg, out_dir: Path, orig_idx: int,
              row: dict, idx: int, total: int) -> tuple[dict | None, str | None]:
     """Fly one episode into its own attempt directory and land its row:
     ``(landed row, None)``, or ``(None, infra error)`` for an attempt that
@@ -205,13 +204,12 @@ def _attempt(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
     episode_id = parse_episode(row, row_index=orig_idx).episode_id
     workdir = record.mint_workdir(out_dir, episode_id)
     rec, infra = run_episode(
-        row, cfg, objects_by_map, compiler, out_dir,
+        row, cfg, compiler, out_dir,
         orig_idx=orig_idx, idx=idx, total=total, workdir=workdir,
     )
     if rec is None:
         # No record: an infra abort (CUDA/CuPy contention, a serve that died
-        # under the episode) or an episode whose map carries no ground truth.
-        # Excluded from SR and re-queued; never a scored zero. What its calls
+        # under the episode). Excluded from SR and re-queued; never a scored zero. What its calls
         # spent rides on the row, and leaves the transport's per-attempt
         # record, as a scored row's does.
         record.infra_row(episode_id, workdir=workdir, out_root=out_dir, error=str(infra),
@@ -220,10 +218,10 @@ def _attempt(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
     return rec, None
 
 
-def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
+def _run_one(compiler, cfg, out_dir: Path, orig_idx: int,
              row: dict, idx: int, total: int) -> dict | None:
     """:func:`_attempt`'s landed row, or ``None`` when the attempt landed infra."""
-    return _attempt(compiler, objects_by_map, cfg, out_dir, orig_idx, row, idx, total)[0]
+    return _attempt(compiler, cfg, out_dir, orig_idx, row, idx, total)[0]
 
 
 # --- worker-process state (one compiler per process; built post-fork) ---
@@ -236,7 +234,6 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
     install_spec(spec)
     cfg = load_config(config_path)
     _W["cfg"] = cfg
-    _W["objects"] = load_objects(objects_json())
     _W["compiler"] = build_compiler(cfg)
     _W["out_dir"] = Path(out_dir_str)
 
@@ -244,7 +241,7 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
 def _wtask(item: tuple) -> tuple[dict | None, str | None]:
     orig_idx, row, idx, total = item
     return _attempt(
-        _W["compiler"], _W["objects"], _W["cfg"], _W["out_dir"],
+        _W["compiler"], _W["cfg"], _W["out_dir"],
         orig_idx, row, idx, total,
     )
 
@@ -498,13 +495,10 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
     t0 = time.monotonic()
     if args.workers <= 1:
         cfg = load_config(args.config)
-        objects_by_map = load_objects(objects_json())
         compiler = build_compiler(cfg)
         for i, (orig_idx, row) in enumerate(indexed):
             try:
-                rec, infra = _attempt(
-                    compiler, objects_by_map, cfg, out_dir, orig_idx, row, i, total
-                )
+                rec, infra = _attempt(compiler, cfg, out_dir, orig_idx, row, i, total)
             except Exception as exc:  # noqa: BLE001 - the harness lost the attempt, not the method
                 # The method's own exceptions land scored inside the episode;
                 # what reaches here is the landing (a row write past its

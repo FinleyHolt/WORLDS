@@ -2,7 +2,8 @@
 
 Two arms of one study differ in config by design, so a config difference is
 printed key by key and never refused. A different episode selection, tile
-bake, served model or split makes the two numbers answer different questions: the pairing refuses unless that class is overridden by name, and a
+bake, served model or split makes the two numbers answer different
+questions: the pairing refuses unless that class is overridden by name, and a
 full run pairs against an arm whose window nests inside its own. Rows scored
 under different success criteria never pair, and a pairing that misses an
 episode of the inner selection is refused. The 2x2 cells name the arms, so the

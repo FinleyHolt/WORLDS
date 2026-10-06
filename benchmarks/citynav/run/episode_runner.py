@@ -33,7 +33,6 @@ def _land_floor(workdir: Path):
 def run_episode(
     row: dict,
     cfg,
-    objects_by_map: dict,
     compiler,
     out_root: Path,
     *,
@@ -51,8 +50,8 @@ def run_episode(
     episode's directory.
 
     ``None`` for the row is an attempt that never got a fair run -- an infra
-    abort (CUDA/CuPy contention, a serve that died under the episode) or an
-    episode whose map carries no ground truth -- and ``infra`` names which
+    abort (CUDA/CuPy contention, a serve that died under the episode) --
+    and ``infra`` names which
     (``dispatch_one``). It is excluded from SR and re-queued; never a
     scored zero. An episode the method raised on lands scored, as
     ``crashed``: the engine's row carries its traceback.
@@ -66,7 +65,7 @@ def run_episode(
         compiler.workdir = workdir
     rec, infra = dispatch_one(
         row=row, orig_idx=orig_idx, idx=idx, total=total, compiler=compiler,
-        objects_by_map=objects_by_map, cfg=cfg,
+        cfg=cfg,
         provisional_sink=_land_floor(workdir),
     )
     if rec is None:

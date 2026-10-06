@@ -26,8 +26,7 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(
     stub_block()
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: time.sleep(0.05))
     replay_cfg.perception_resume_mask_cache = False
-    rec = rc._run_episode(citynav_row(), SimpleNamespace(workdir=tmp_path),
-                          {"birmingham_block_1": [{}]}, replay_cfg, row_index=0)
+    rec = rc._run_episode(citynav_row(), SimpleNamespace(workdir=tmp_path), replay_cfg, row_index=0)
     m = rec["metrics"]
     assert m["no_tour_reason"] == "no_plans"
     assert (m["SR"], m["OSR"], m["spl_pos"]) == (0, 0, 0.0)

@@ -16,7 +16,7 @@ from benchmarks.citynav.run import cli
 def test_each_pending_episode_flies_with_its_own_index(tmp_path, monkeypatch):
     flown = []
 
-    def attempt(compiler, objects, cfg, out_dir, orig_idx, row, idx, total):
+    def attempt(compiler, cfg, out_dir, orig_idx, row, idx, total):
         flown.append((orig_idx, idx, total))
         return {"status": "ok", "metrics": {"SR": 0}}, None
 

@@ -104,7 +104,7 @@ def fly_worlds(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, cityna
         monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
         replay_cfg.perception_resume_mask_cache = False
         row, infra = episode_runner.run_episode(
-            _row(citynav_row, yaw, **row_kw), replay_cfg, {"birmingham_block_1": [{}]},
+            _row(citynav_row, yaw, **row_kw), replay_cfg,
             SimpleNamespace(workdir=None), tmp_path, workdir=workdir,
         )
         assert infra is None and row["status"] == "ok"

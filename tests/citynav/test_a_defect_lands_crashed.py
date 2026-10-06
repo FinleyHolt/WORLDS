@@ -54,7 +54,7 @@ def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
                 monkeypatch.setattr(SearchLoop, name, fn)
         replay_cfg.perception_resume_mask_cache = False
         return episode_runner.run_episode(
-            citynav_row(), replay_cfg, {"birmingham_block_1": [{}]}, compiler,
+            citynav_row(), replay_cfg, compiler,
             tmp_path, workdir=workdir,
         )
 

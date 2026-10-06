@@ -1,7 +1,7 @@
 """One CityNav episode flies end to end through the real code, with only the wire faked.
 
 ``worlds-bench`` (``cli.main``) runs one episode on the tiny bake: the split
-and answer key are files under a ``CITYNAV_ROOT``, discovery probes the
+is a file under a ``CITYNAV_ROOT``, discovery probes the
 serve's ``/v1/models`` and the segmenter's ``/health`` and loads a tokenizer
 from a local directory, the compiler launches the control's five Reasoners,
 the sweep crops the synthetic ortho, segments it over HTTP and folds the mask

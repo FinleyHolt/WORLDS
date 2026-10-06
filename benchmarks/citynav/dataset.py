@@ -1,53 +1,26 @@
-"""The CityNav dataset as the harness reads it: a split row as an episode,
-and the answer key.
+"""The CityNav dataset as the harness reads it: a split row as an episode.
 
-``parse_episode`` turns one split row into a :class:`CityNavEpisode` (the
-instruction, the block, the start pose and heading, the target the scorer
-reads);
-``load_objects`` reads CityRefer's ``objects.json``, the scorer's answer key.
+``parse_episode`` turns one split row into a :class:`CityNavEpisode`: the
+instruction, the block, upstream's start pose (position, altitude and
+heading), and the target the scorer reads, the mean of the row's
+``target_positions``.
 
-The CityNav data schema mirrors upstream ``gsamllavanav/dataset/...``:
-  * per-split JSON (e.g. ``data/citynav/citynav_val_seen.json``) is a list of
-    MTurk trajectory dicts with fields ``area``, ``block``, ``descriptions``,
-    ``target_positions``, ``marker_positions``, ``object_ids``, ``ann_ids``,
-    ``trajectory``.
-  * ``data/cityrefer/objects.json`` is a map ``map_name → list[CityReferObject]``,
-    each object having ``id``, ``name``, ``object_type``, ``position`` (xyz centre),
-    ``dimension`` (xyz extent), ``contour`` (2D polygon).
-
-``objects.json`` is the bench's answer key: ``load_objects`` feeds scoring
-and the split adapter, and nothing here turns a CityRefer object into a
-prior. The prior is the OSM bake (``benchmarks.citynav.bake_osm_tiles``).
+The split schema mirrors upstream ``gsamllavanav/dataset/...``: a split
+JSON (e.g. ``data/citynav/citynav_test_unseen.json``) is a list of MTurk
+trajectory rows with fields ``area``, ``block``, ``descriptions``,
+``target_positions``, ``marker_positions``, ``object_ids``, ``ann_ids``,
+``trajectory``. Nothing here reads a CityRefer object record; the prior is
+the OSM bake (``benchmarks.citynav.bake_osm_tiles``).
 """
 
 from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 import numpy as np
-
-
-# ---------------------------------------------------------------------------
-# Data schema
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class CityRefObject:
-    """A single landmark / referred object from ``objects.json``."""
-
-    map_name: str
-    id: int
-    name: str
-    object_type: str
-    position: tuple[float, float, float]  # (x, y, z) centre, metres
-    dimension: tuple[float, float, float]  # (dx, dy, dz) extent, metres
-    contour: list[tuple[float, float]] = field(default_factory=list)  # 2D polygon
-    descriptions: list[str] = field(default_factory=list)  # NL descriptors
 
 
 @dataclass
@@ -71,70 +44,10 @@ class CityNavEpisode:
     start_heading_deg: float | None = None
 
 
-# ---------------------------------------------------------------------------
-# Split + objects loading
-# ---------------------------------------------------------------------------
-
-
 def load_split(split_file: Path) -> list[dict]:
     """Load a CityNav split JSON (list of MTurk trajectory rows)."""
     with open(split_file) as f:
         return json.load(f)
-
-
-def load_objects(objects_json: Path) -> dict[str, list[CityRefObject]]:
-    """Load ``cityrefer/objects.json`` into a dict keyed by SensatUrban ``map_name``.
-
-    CityRefer stores objects as a nested dict ``{map_name: {object_id: {...}}}``
-    or a flat list; we handle both defensively.
-    """
-    with open(objects_json) as f:
-        raw = json.load(f)
-
-    by_map: dict[str, list[CityRefObject]] = {}
-
-    def _mk(map_name: str, obj: dict) -> CityRefObject | None:
-        try:
-            pos = obj["position"]
-            dim = obj["dimension"]
-            contour_raw = obj.get("contour", []) or []
-            descriptions_raw = obj.get("descriptions") or []
-            return CityRefObject(
-                map_name=map_name,
-                id=int(obj["id"]),
-                name=str(obj.get("name") or obj.get("object_name") or ""),
-                object_type=str(obj.get("object_type") or obj.get("type") or ""),
-                position=(float(pos[0]), float(pos[1]), float(pos[2])),
-                dimension=(float(dim[0]), float(dim[1]), float(dim[2])),
-                contour=[(float(p[0]), float(p[1])) for p in contour_raw],
-                descriptions=[str(d) for d in descriptions_raw if d],
-            )
-        except (KeyError, TypeError, ValueError):
-            return None
-
-    if isinstance(raw, dict):
-        for map_name, entries in raw.items():
-            objs: list[CityRefObject] = []
-            iterator: Iterable[dict]
-            if isinstance(entries, dict):
-                iterator = entries.values()
-            else:
-                iterator = entries
-            for obj in iterator:
-                parsed = _mk(map_name, obj)
-                if parsed is not None:
-                    objs.append(parsed)
-            by_map[map_name] = objs
-    elif isinstance(raw, list):
-        for obj in raw:
-            map_name = str(obj.get("map_name") or obj.get("scene_id") or "")
-            if not map_name:
-                continue
-            parsed = _mk(map_name, obj)
-            if parsed is not None:
-                by_map.setdefault(map_name, []).append(parsed)
-
-    return by_map
 
 
 def start_heading_deg(start_pose: list) -> float | None:

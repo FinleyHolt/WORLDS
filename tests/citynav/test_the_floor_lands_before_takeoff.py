@@ -33,7 +33,7 @@ def test_the_floor_is_flying_when_the_sweep_starts(
     monkeypatch.setattr(rc, "run_pass_sweep", _sweep)
     replay_cfg.perception_resume_mask_cache = False
     row, infra = episode_runner.run_episode(
-        citynav_row(), replay_cfg, {"birmingham_block_1": [{}]}, SimpleNamespace(workdir=None),
+        citynav_row(), replay_cfg, SimpleNamespace(workdir=None),
         tmp_path, workdir=workdir,
     )
     floor = seen["floor"]

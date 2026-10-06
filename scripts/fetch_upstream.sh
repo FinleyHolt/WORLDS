@@ -12,16 +12,14 @@
 #
 # Layout produced (consumed by benchmarks/citynav/paths.py):
 #   $CITYNAV_ROOT/data/citynav/*.json         episode splits (CityNav, Lee et al.)
-#   $CITYNAV_ROOT/data/cityrefer/objects.json landmark catalogue (CityRefer); the
-#                                             scorer's answer key, read by no model input
 #   $CITYNAV_ROOT/raw_ply/{train,test}/*.ply  SensatUrban block point clouds
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
 CITYNAV_ROOT="${CITYNAV_ROOT:-$HOME/datasets/citynav}"
-mkdir -p "$CITYNAV_ROOT/data/citynav" "$CITYNAV_ROOT/data/cityrefer" "$CITYNAV_ROOT/raw_ply"
+mkdir -p "$CITYNAV_ROOT/data/citynav" "$CITYNAV_ROOT/raw_ply"
 
 # CityNav at the commit third_party/citynav pins. Its scripts/download_data.sh
-# fetches one archive holding both data/citynav/ and data/cityrefer/.
+# fetches one archive holding data/citynav/.
 CITYNAV_REPO="https://github.com/water-cookie/citynav"
 CITYNAV_COMMIT="372ecbd1df58b46ffaad91c118c4838b88b87710"
 CITYNAV_DATA_URL="https://www.dropbox.com/scl/fi/ekbogjn2ptxdde2gik6nx/data.tar.gz?rlkey=oq5smcqlbgc6do5mcowetj3mp&st=gx563bhw&dl=0"
@@ -42,16 +40,15 @@ bfaabed32d56aad723dfeedf9a95a0db47b35d64264b4432c5cc37b8ad1cb245  data/citynav/c
 94253082a2fb16263f6224c0df25506dcd9f66dd19a022b00e131dc87d139609  data/citynav/citynav_val_unseen_easy.json
 4bbf40260aeb01d5f01fcb542ca721b5353135f2f96b2c7378af77c975dc1da9  data/citynav/citynav_val_unseen_medium.json
 09fc796758ff276e4cb488e40ff9d9aa0c7c3520c0ecb5ec97db893e0e19d761  data/citynav/citynav_val_unseen_hard.json
-f71ef8117f34434b77b9f608a6232a2efd48553db0d922974d91e17babd7bf74  data/cityrefer/objects.json
 "
 
 cat <<EOF
 Place these under $CITYNAV_ROOT:
 
-  CityNav splits + CityRefer objects.json -> data/citynav/, data/cityrefer/
+  CityNav splits                          -> data/citynav/
       $CITYNAV_REPO at $CITYNAV_COMMIT (Lee et al., arXiv:2406.14240)
       its scripts/download_data.sh fetches $CITYNAV_DATA_URL
-      (unpack it so data/citynav/ and data/cityrefer/ land under $CITYNAV_ROOT)
+      (unpack it so data/citynav/ lands under $CITYNAV_ROOT)
   SensatUrban block PLYs                  -> raw_ply/{train,test}/*.ply
       https://github.com/QingyongHu/SensatUrban   (request access via the SensatUrban form)
 

@@ -1,6 +1,7 @@
 """``worlds-bench`` (``cli.main``): what it selects, stamps, refuses, resumes and exits with.
 
-The split and the answer key are files under a ``CITYNAV_ROOT`` and the
+The split is a file under a ``CITYNAV_ROOT`` (no CityRefer ``objects.json``
+beside it: the target is the split row's ``target_positions``) and the
 blocks are the tiny bake, so the selection, the block check, the manifest,
 the ledger and the done-set are the CLI's own. Stubbed are the three things
 that would reach a model: discovery, the compiler, and the per-episode
@@ -18,6 +19,8 @@ errors, never re-flown forever; raising the cap flies it again.
 from __future__ import annotations
 
 import json
+
+import pytest
 
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
@@ -168,3 +171,12 @@ def test_a_parallel_runs_workers_start_with_their_native_thread_pools_capped(ben
     monkeypatch.setattr(cli, "_fly_pending", fly_pending)
     assert bench.main("--workers", "2") == 0
     assert counts and counts[0] <= 4, counts
+
+
+def test_a_run_needs_no_cityrefer_objects_file(bench):
+    """The target is the split row's ``target_positions``, which hold the
+    position CityRefer's ``objects.json`` gives for every test_unseen row;
+    the run reads no CityRefer file."""
+    assert not (bench.out.parent / "citynav" / "data" / "cityrefer").exists()
+    assert bench.main() == 0
+    assert bench.flown == bench.selected
