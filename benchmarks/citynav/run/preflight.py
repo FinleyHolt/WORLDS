@@ -89,7 +89,7 @@ def preflight_compile(
     if result is not None:
         log.info(
             "%s",
-            _summarize_turn(step=0, result=result, state=state, target_xy=episode.target_xy),
+            _summarize_turn(result=result, state=state, target_xy=episode.target_xy),
         )
     log.info(
         "Pre-flight: initial compile done in %.1fs",
@@ -137,51 +137,25 @@ def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
     return reason
 
 
-_STATUS_KEYS_FOR_SUMMARY = (
-    "resolved",
-    "substituted",
-    "no_search",
-    "no_match",
-    "off_tile",
-    "failed",
-)
-
-
 def _summarize_turn(
     *,
-    step: int,
     result: dict,
     state: EpisodeState,
     target_xy: tuple[float, float],
 ) -> str:
-    """The pre-flight compile's one log line: the clauses by status, the
-    Reasoners alive and broken, and the start's distance to the target (the
-    log is no model's input)."""
+    """The pre-flight compile's one log line: the start's distance to the
+    target (the log is no model's input), the target noun, and the
+    Reasoners alive and broken."""
     receipt = result.get("receipt") or {}
-    clauses = receipt.get("clauses") or []
-    by_status: dict[str, int] = {}
-    for c in clauses:
-        s = str((c or {}).get("status") or "unknown")
-        by_status[s] = by_status.get(s, 0) + 1
-    status_field = "/".join(
-        f"{k}={by_status.get(k, 0)}" for k in _STATUS_KEYS_FOR_SUMMARY
-    )
-
+    ensemble = result.get("ensemble") or {}
+    alive_rids = list(ensemble.get("alive_rids") or [])
+    broken_rids = list(ensemble.get("broken_rids") or [])
     dist_to_target = math.hypot(
         float(state.pose_xy[0]) - float(target_xy[0]),
         float(state.pose_xy[1]) - float(target_xy[1]),
     )
-
-    ensemble = result.get("ensemble") or {}
-    alive_rids = list(ensemble.get("alive_rids") or [])
-    broken_rids = list(ensemble.get("broken_rids") or [])
-    launch_l = int(ensemble.get("launch_l") or 0)
-    target_noun = receipt.get("target_noun") or "?"
-    llm_summary = (
-        f"target={target_noun!r} reasoners={len(alive_rids)}/{launch_l} "
-        f"alive={alive_rids} broken={broken_rids}"
-    )
     return (
-        f"turn={step} dist_target={dist_to_target:.0f}m "
-        f"{status_field} llm_decision={llm_summary}"
+        f"dist_target={dist_to_target:.0f}m target={receipt.get('target_noun') or '?'!r} "
+        f"reasoners={len(alive_rids)}/{int(ensemble.get('launch_l') or 0)} "
+        f"alive={alive_rids} broken={broken_rids}"
     )
