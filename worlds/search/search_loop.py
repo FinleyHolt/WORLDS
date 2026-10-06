@@ -53,6 +53,7 @@ from worlds.search.loop_state import (
     _State,
 )
 from worlds.search.reasoning.compiler import WorldsCompiler
+from worlds.sws.spatial import cell_centre_xy
 from worlds.search.protocol import CompilerInput
 
 
@@ -211,25 +212,18 @@ class SearchLoop:
     def _grid_centroid_to_world_xy(
         self, centroid: object
     ) -> tuple[float, float] | None:
-        """Convert a ``(row, col)`` grid centroid to world XY in metres.
-
-        Returns ``None`` when ``centroid`` is not a 2-tuple of numbers.
-        Reads ``cell_size_m`` from :attr:`_cell_size_m` (canonical) and
-        the per-block frame origin from :attr:`_tile_origin_xy`.
+        """Convert a ``(row, col)`` grid centroid, fractional or not, to
+        world XY in metres (``sws.spatial.cell_centre_xy``) on this block's
+        origin and cell size. Returns ``None`` when ``centroid`` is not a
+        2-tuple of numbers.
         """
         if not isinstance(centroid, (list, tuple)) or len(centroid) != 2:
             return None
         try:
-            row = int(centroid[0])
-            col = int(centroid[1])
+            row, col = float(centroid[0]), float(centroid[1])
         except (TypeError, ValueError):
             return None
-        cell = self._cell_size_m
-        tx, ty = self._tile_origin_xy
-        return (
-            float(tx) + (col + 0.5) * cell,
-            float(ty) + (row + 0.5) * cell,
-        )
+        return cell_centre_xy(row, col, self._tile_origin_xy, self._cell_size_m)
 
     def _world_xy_for_node_locked(self, target_fid: str) -> tuple[float, float] | None:
         """Resolve a fid to a world XY via its centroid in the graph, a

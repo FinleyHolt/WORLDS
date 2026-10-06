@@ -31,6 +31,7 @@ from worlds.sws.graph.model import ObjectGraph, SpatialEdge
 from worlds.sws.graph.provenance import classify_node
 from worlds.sws.spatial import (
     CARDINAL_BEARING_DEG,
+    cell_centre_xy,
     DIRECTION_GROUPS,
     compass_bearing_deg,
     compass_direction,
@@ -270,18 +271,14 @@ def _world_xy(ctx: ToolContext, node: Any) -> list[float] | None:
     (388.7, 262.6)).
     """
     cell = float(ctx.cell_size_m) if ctx.cell_size_m else 0.0
-    ox, oy = ctx.tile_origin_xy
-    world_xy: list[float] | None = None
-    if cell > 0:
-        try:
-            row, col = float(node.centroid[0]), float(node.centroid[1])
-            world_xy = [
-                round(float(ox) + (col + 0.5) * cell, 2),
-                round(float(oy) + (row + 0.5) * cell, 2),
-            ]
-        except (TypeError, ValueError, IndexError):
-            world_xy = None
-    return world_xy
+    if cell <= 0:
+        return None
+    try:
+        row, col = float(node.centroid[0]), float(node.centroid[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    x, y = cell_centre_xy(row, col, ctx.tile_origin_xy, cell)
+    return [round(float(x), 2), round(float(y), 2)]
 
 
 def _mask_extent(graph: ObjectGraph, node: Any) -> list[float] | None:
@@ -315,7 +312,6 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     if node.orientation is None:
         return {}
     cell = float(ctx.cell_size_m) if ctx.cell_size_m else 0.0
-    ox, oy = ctx.tile_origin_xy
     long_bearing = float(node.orientation) % 180.0
     short_a = (long_bearing + 90.0) % 360.0
     short_b = (short_a + 180.0) % 360.0
@@ -334,7 +330,7 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     ends = axis_ends_rc(pts_rc, long_bearing) if cell > 0 else None
     if ends is not None:
         out["ends_xy"] = [
-            [round(float(ox) + (c + 0.5) * cell, 1), round(float(oy) + (r + 0.5) * cell, 1)]
+            [round(float(v), 1) for v in cell_centre_xy(r, c, ctx.tile_origin_xy, cell)]
             for r, c in ends
         ]
     return out

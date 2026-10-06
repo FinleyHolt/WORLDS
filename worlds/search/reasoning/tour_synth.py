@@ -35,6 +35,7 @@ from typing import Any
 import numpy as np
 
 from worlds.perception.viewpoint.planner import plan_collective_tour
+from worlds.sws.spatial import cell_centre_xy
 
 log = logging.getLogger(__name__)
 
@@ -257,9 +258,8 @@ def _target_xy(
     centroid = getattr(node, "centroid", None)
     if centroid is None:
         return None
-    return (
-        float(bounds[0]) + (float(centroid[1]) + 0.5) * float(cell_size_m),
-        float(bounds[1]) + (float(centroid[0]) + 0.5) * float(cell_size_m),
+    return cell_centre_xy(
+        float(centroid[0]), float(centroid[1]), (float(bounds[0]), float(bounds[1])), float(cell_size_m)
     )
 
 
