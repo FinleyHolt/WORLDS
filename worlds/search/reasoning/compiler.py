@@ -316,8 +316,8 @@ class _Turn:
     n: int
     seed_base: int
     workdir: CompileWorkdir
-    tool_result_cache: dict | None
-    tool_cache_counters: dict | None
+    tool_result_cache: dict
+    tool_cache_counters: dict
     #: The Reasoners the transport lost, by id, at Interpret or at Ground
     #: and Ask: the fault that took each.
     lost: dict[int, BaseException] = field(default_factory=dict)
@@ -541,12 +541,11 @@ class WorldsCompiler:
                 reason=f"{turn.n}/{turn.n} reasoners broken at Ground and Ask",
             )
 
-        if turn.tool_cache_counters is not None:
-            log.info(
-                "tool cache: %d hits / %d misses",
-                int(turn.tool_cache_counters.get("hits", 0)),
-                int(turn.tool_cache_counters.get("misses", 0)),
-            )
+        log.info(
+            "tool cache: %d hits / %d misses",
+            int(turn.tool_cache_counters.get("hits", 0)),
+            int(turn.tool_cache_counters.get("misses", 0)),
+        )
         result = self._result(
             turn,
             finalized=finalized,
@@ -605,10 +604,8 @@ class WorldsCompiler:
         # The Find/Inspect memo lives for this one pass: a pass reads one
         # graph state from one pose, and nothing the memo holds reaches a
         # later compile or a later episode this worker flies.
-        # ``SEARCH_COMPILE_CACHE=0`` disables it for A/B latency measurement.
         # The counters dict is shared with every ``ToolContext`` built below
         # so ``dispatch_tool`` increments land here.
-        cache_enabled = os.environ.get("SEARCH_COMPILE_CACHE", "1") != "0"
         self._last_ground_and_ask_race = None
         self._last_interpret_race = None
         env_seed_base = os.environ.get("SEARCH_SEED_BASE")
@@ -628,8 +625,8 @@ class WorldsCompiler:
             n=max(1, int(self.launch_l)),
             seed_base=seed_base,
             workdir=CompileWorkdir(self.workdir, int(inp.step_idx)),
-            tool_result_cache={} if cache_enabled else None,
-            tool_cache_counters={"hits": 0, "misses": 0} if cache_enabled else None,
+            tool_result_cache={},
+            tool_cache_counters={"hits": 0, "misses": 0},
         )
         log.info(
             "Generating %d reasoners on instruction %r (model=%s); "
