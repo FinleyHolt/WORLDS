@@ -6,9 +6,10 @@
 # Linux x86-64, the platform environment.lock.yml (a fully pinned linux-64
 # solve of this file) was made on; cupy has no macOS build. Episodes run on
 # the CPU. cupy is here for the bake's graph-edge step (scripts/bake_data.sh
-# step 2), which needs an NVIDIA GPU: the conda-forge build carries its own
-# CUDA runtime, so it needs no system toolkit, but the lock's CUDA 13 runtime
-# needs a driver of the R580 branch or newer.
+# step 2), which runs on an NVIDIA GPU when one is present and in numpy
+# otherwise: the conda-forge build carries its own CUDA runtime, so it needs
+# no system toolkit, but the CUDA 13 runtime needs a driver of the R580
+# branch or newer.
 name: worlds
 channels:
   - conda-forge
@@ -27,7 +28,8 @@ dependencies:
   - httpx>=0.27
   - transformers>=4.38  # the served model's tokenizer, loaded at discovery
   - jinja2
-  - cupy>=13  # the bake's graph edges
+  - cupy>=14.1  # the bake's graph edges; the CUDA 13 build, as the lock and pyproject's gpu extra pin it
+  - cuda-version=13
   - pip
   - pip:
       # The version the lock pins. CP-SAT's crash when Solve() runs on a Python

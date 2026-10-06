@@ -26,7 +26,9 @@ prior hash equal (``benchmarks.citynav.paths.bake_sha256``). When, from
 where and at which commit a block was baked is provenance, not content: it
 lands in ``bake_provenance.json`` beside the blocks, which the hash skips.
 
-Edges are computed on the GPU (cupy). Run inside the ``worlds`` env::
+Edges are computed on the GPU when cupy finds one, else in numpy, with
+identical results (``worlds.sws.graph.builder``). Run inside the ``worlds``
+env::
 
     python -m benchmarks.citynav.bake_osm_tiles \\
         --src tiles/citynav_2m_osmv3 --out tiles/citynav_2m_osmv3_v1
