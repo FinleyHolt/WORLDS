@@ -285,6 +285,49 @@ def build_object_graph(
     return graph
 
 
+def _streamed_matmul(A_host: np.ndarray, B_host: np.ndarray, cp) -> np.ndarray:
+    """Compute A @ B.T as int32 with CPU-persistent operands; ``cp`` is the
+    cupy module, or ``None`` for numpy alone.
+
+    Row chunks are uploaded to the GPU, matmul is done on-device,
+    result tiles are written back to a CPU-side int32 output. Peak
+    GPU memory is bounded by 2 * chunk * HW * 4 bytes.
+    """
+    rows = A_host.shape[0]
+    cols = B_host.shape[0]
+    out = np.empty((rows, cols), dtype=np.int32)
+    chunk = 512
+    # GPU when available; on absence or any cupy failure (init/OOM), fall
+    # back to an exact-integer numpy matmul. Binary {0,1} masks at CityNav
+    # grid scale stay well under fp32's 2**24 exact-integer ceiling, so the
+    # GPU fp32 and CPU int32 paths are bit-identical.
+    use_gpu = cp is not None
+    for i_start in range(0, rows, chunk):
+        i_end = min(i_start + chunk, rows)
+        for j_start in range(0, cols, chunk):
+            j_end = min(j_start + chunk, cols)
+            if use_gpu:
+                try:
+                    A_chunk = cp.asarray(A_host[i_start:i_end]).astype(cp.float32)
+                    B_chunk = cp.asarray(B_host[j_start:j_end]).astype(cp.float32)
+                    out[i_start:i_end, j_start:j_end] = cp.asnumpy(
+                        (A_chunk @ B_chunk.T).astype(cp.int32)
+                    )
+                    del A_chunk, B_chunk
+                    cp.get_default_memory_pool().free_all_blocks()
+                    continue
+                except Exception as exc:
+                    logging.warning(
+                        "edge matmul: GPU path failed (%s); exact-integer "
+                        "numpy fallback for the rest of this bake", exc
+                    )
+                    use_gpu = False
+            a = A_host[i_start:i_end].astype(np.int32)
+            b = B_host[j_start:j_end].astype(np.int32)
+            out[i_start:i_end, j_start:j_end] = (a @ b.T).astype(np.int32)
+    return out
+
+
 def _edge_columns(
     *,
     fids: list[str],
@@ -339,53 +382,12 @@ def _edge_columns(
         cell_counts_host[i] = int(nodes[fid].cell_count)
     logging.info("  built host mask stacks in %.2fs", _time.monotonic() - t0)
 
-    def _streamed_matmul(A_host: np.ndarray, B_host: np.ndarray) -> np.ndarray:
-        """Compute A @ B.T as int32 with CPU-persistent operands.
-
-        Row chunks are uploaded to the GPU, matmul is done on-device,
-        result tiles are written back to a CPU-side int32 output. Peak
-        GPU memory is bounded by 2 * chunk * HW * 4 bytes.
-        """
-        rows = A_host.shape[0]
-        cols = B_host.shape[0]
-        out = np.empty((rows, cols), dtype=np.int32)
-        chunk = 512
-        # GPU when available; on absence or any cupy failure (init/OOM), fall
-        # back to an exact-integer numpy matmul. Binary {0,1} masks at CityNav
-        # grid scale stay well under fp32's 2**24 exact-integer ceiling, so the
-        # GPU fp32 and CPU int32 paths are bit-identical.
-        use_gpu = cp is not None
-        for i_start in range(0, rows, chunk):
-            i_end = min(i_start + chunk, rows)
-            for j_start in range(0, cols, chunk):
-                j_end = min(j_start + chunk, cols)
-                if use_gpu:
-                    try:
-                        A_chunk = cp.asarray(A_host[i_start:i_end]).astype(cp.float32)
-                        B_chunk = cp.asarray(B_host[j_start:j_end]).astype(cp.float32)
-                        out[i_start:i_end, j_start:j_end] = cp.asnumpy(
-                            (A_chunk @ B_chunk.T).astype(cp.int32)
-                        )
-                        del A_chunk, B_chunk
-                        cp.get_default_memory_pool().free_all_blocks()
-                        continue
-                    except Exception as exc:
-                        logging.warning(
-                            "edge matmul: GPU path failed (%s); exact-integer "
-                            "numpy fallback for the rest of this bake", exc
-                        )
-                        use_gpu = False
-                a = A_host[i_start:i_end].astype(np.int32)
-                b = B_host[j_start:j_end].astype(np.int32)
-                out[i_start:i_end, j_start:j_end] = (a @ b.T).astype(np.int32)
-        return out
-
     t0 = _time.monotonic()
-    overlap_h = _streamed_matmul(M_host, M_host)
+    overlap_h = _streamed_matmul(M_host, M_host, cp)
     logging.info("  overlap matmul in %.2fs", _time.monotonic() - t0)
 
     t0 = _time.monotonic()
-    dilated_overlap_h = _streamed_matmul(Md_host, M_host)
+    dilated_overlap_h = _streamed_matmul(Md_host, M_host, cp)
     logging.info("  dilated matmul in %.2fs", _time.monotonic() - t0)
     del Md_host
     M_host = None  # free the host mask stack; the matmuls above are its last use
