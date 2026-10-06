@@ -321,7 +321,7 @@ class _RawResponse:
 
 
 #: The per-call read timeout a reasoning call waits for its answer.
-REASONER_TIMEOUT_DEFAULT_S = 240.0
+REASONER_TIMEOUT_DEFAULT_S = 1800.0
 
 #: How often an in-flight call's watch looks at its cancel event.
 _CANCEL_POLL_S = 0.25
@@ -382,11 +382,14 @@ def reasoner_timeout_s() -> float:
     ``SEARCH_REASONER_TIMEOUT_S`` (the Examiner's is the run config's
     ``examiner_timeout_s``).
 
-    Unset or blank takes the default. A slower serve needs more: an effort
-    0.99 thinking request on an 8x L40S serve outruns 240 s, and the retry
-    that follows re-sends the call and resamples it. Anything set must be a
-    positive number; a malformed or zero value raises, because httpx reads
-    0 as "time out immediately", never "no limit".
+    Unset or blank takes the default, 1800 s. A timeout shorter than the
+    serve's queue under a full run feeds the queue: the retry that follows a
+    timed-out attempt re-sends the call and resamples it while the serve
+    still works on the first. A call that times out on all three of its
+    attempts still ends inside the stage deadlines (the races' 14,400 s, the
+    stop round's 10,800 s). Anything set must be a positive number; a
+    malformed or zero value raises, because httpx reads 0 as "time out
+    immediately", never "no limit".
     """
     raw = os.environ.get("SEARCH_REASONER_TIMEOUT_S", "").strip()
     if not raw:

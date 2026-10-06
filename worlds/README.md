@@ -370,7 +370,7 @@ config's sha records:
 | `runtime_examiner_max_concurrent` | `SEARCH_EXAMINER_MAX_CONCURRENT` | Examiner calls in flight per stop |
 | `judge_max_extensions` | `SEARCH_JUDGE_MAX_EXTENSIONS` | the Judge's second passes before it must commit |
 | `reasoning_effort` | `SEARCH_SAMPLING_REASONING_EFFORT` | the effort every Reasoner, Examiner and Judge call sends (below) |
-| | `SEARCH_REASONER_TIMEOUT_S` | how long one Reasoner call waits for its answer (240 s) |
+| | `SEARCH_REASONER_TIMEOUT_S` | how long one Reasoner call waits for its answer (1800 s) |
 | | `SEARCH_SEED_BASE` | the base each Reasoner's sampling seed is counted from; unset, the clock picks it per compile |
 | | `WORLDS_TOUR_SOLVER` | the set-cover solver, `cp_sat` (the default) or `greedy` |
 | | `PERCEPTION_MIN_VALID_DEPTH_PIXELS` | the valid depth samples a detection's mask needs before it is projected into the world (16) |
