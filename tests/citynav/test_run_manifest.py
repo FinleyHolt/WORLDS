@@ -188,3 +188,78 @@ def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
     (rgbd / "birmingham_block_1.png").write_bytes(b"0" * 11)
     with pytest.raises(rm.ManifestIdentityError, match="ortho_rasters"):
         rm.build_manifest(**kw)
+
+
+@pytest.fixture
+def discovered_run(tmp_path, monkeypatch, served):
+    """``manifest()``: one ``worlds-bench`` start against the fake wire, as a
+    fresh process makes it (discovery, then the manifest), returning the
+    manifest on disk. ``chat`` and ``sam`` are the two endpoints."""
+    from tests.wire import ScriptedServe, SegmentServe
+    from worlds.llm import endpoint_spec
+
+    chat, sam = ScriptedServe(), SegmentServe()
+    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE", "SEARCH_ENDPOINT_OFFLINE",
+                 "LLM_API_KEY", "PERCEPTION_MIN_VALID_DEPTH_PIXELS"):
+        monkeypatch.setenv(name, "")  # restored at teardown, whatever discovery exports
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("SEARCH_REASONER_URL", chat.url)
+    monkeypatch.setenv("SAM_SERVER_URL", f"http://127.0.0.1:{sam.port}")
+    kw = _identity_kw(tmp_path)
+
+    def manifest() -> dict:
+        served(None)
+        endpoint_spec.discover_and_install()
+        rm.build_manifest(**kw)
+        return json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
+
+    manifest.chat, manifest.sam, manifest.out = chat, sam, kw["out_root"]
+    yield manifest
+    chat.close()
+    sam.close()
+
+
+def _set_version(monkeypatch, module: str, version: str) -> None:
+    import importlib
+
+    monkeypatch.setattr(importlib.import_module(module), "__version__", version)
+
+
+@pytest.mark.parametrize("change, named", [
+    # The reviewer's variants: every request sent under another id (mA), a
+    # served window the Judge's bound and the compaction cap read (mB), another
+    # segmenter (mC), a perception threshold (mE).
+    (lambda mp, run: mp.setenv("LLM_MODEL", "inkling-small:other-adapter"), "wire_model_id"),
+    (lambda mp, run: mp.setattr("tests.wire.MAX_MODEL_LEN", 65_536), "max_model_len"),
+    (lambda mp, run: setattr(run.sam, "model_id", "facebook/sam3"), "sam_model_id"),
+    (lambda mp, run: mp.setenv("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "100000000"),
+     "PERCEPTION_MIN_VALID_DEPTH_PIXELS"),
+    # CP-SAT's covers differ between ortools releases, and OpenCV 4's
+    # warpAffine differs from 5's on half the pixels of an ortho crop.
+    (lambda mp, run: _set_version(mp, "ortools", "0.0.0"), "packages.ortools"),
+    (lambda mp, run: _set_version(mp, "cv2", "0.0.0"), "packages.opencv"),
+], ids=["mA_wire_model", "mB_window", "mC_sam_model", "mE_perception_env", "ortools", "opencv"])
+def test_a_resume_under_a_changed_behaviour_input_is_refused(discovered_run, monkeypatch, change, named):
+    first = discovered_run()
+    change(monkeypatch, discovered_run)
+    with pytest.raises(rm.ManifestIdentityError, match=named):
+        discovered_run()
+    assert json.loads((discovered_run.out / rm.MANIFEST_NAME).read_text()) == first
+
+
+def test_every_resume_records_what_it_ran_under(discovered_run, monkeypatch):
+    """A resume that keeps the identity can still differ elsewhere (a host's
+    URLs, a package outside the identity): each resume entry carries the
+    endpoint, env and package sections it ran under."""
+    first = discovered_run()
+    assert first["endpoints"]["wire_model_id"] == "inkling-small"
+    assert first["endpoints"]["sam_model_id"] == "facebook/sam3.1"
+    packages = first["packages"]
+    assert {"python", "numpy", "opencv", "pillow", "ortools", "scipy", "shapely",
+            "transformers", "tokenizers", "httpx"} <= set(packages)
+    assert all(packages.values())
+    _set_version(monkeypatch, "scipy", "0.0.0")
+    (resume,) = discovered_run()["resumes"]
+    assert resume["packages"]["scipy"] == "0.0.0"
+    assert resume["endpoints"]["wire_model_id"] == "inkling-small"
+    assert resume["env"]["SEARCH_REASONER_URL"] == discovered_run.chat.url

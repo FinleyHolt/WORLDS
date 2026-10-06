@@ -126,6 +126,8 @@ class EndpointSpec:
     tokenizer_name: str
     output_reserve: int
     sam_url: str = ""
+    # The model every SAM replica's ``/health`` names ("" when none names one).
+    sam_model_id: str = ""
     # Whether the endpoint reported its own ``max_model_len`` on
     # ``/v1/models``. That is the tell for a dedicated engine we
     # launched: a self-hosted serve (SGLang) declares its window, while a hosted
@@ -313,8 +315,11 @@ _SERVICE_IDENTITY_TOKENS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _probe_service_health(name: str, urls: str) -> None:
-    """Probe every replica of one service URL (comma-list tolerated)."""
+def _probe_service_health(name: str, urls: str) -> str:
+    """Probe every replica of one service URL (comma-list tolerated) and
+    return the ``model_id`` their ``/health`` names ("" when none does).
+    Replicas naming different models are refused: one run, one model."""
+    model_ids: dict[str, str] = {}
     for url in _split_urls(urls):
         try:
             payload = _get_json(f"{url}/health")
@@ -322,9 +327,8 @@ def _probe_service_health(name: str, urls: str) -> None:
             raise EndpointDiscoveryError(
                 f"service {name!r} failed its /health probe: {exc}"
             ) from exc
-        identity = ""
-        if isinstance(payload, dict):
-            identity = str(payload.get("service") or "").lower()
+        payload = payload if isinstance(payload, dict) else {}
+        identity = str(payload.get("service") or "").lower()
         expected = _SERVICE_IDENTITY_TOKENS.get(name, ())
         if identity and expected and not any(t in identity for t in expected):
             raise EndpointDiscoveryError(
@@ -332,6 +336,12 @@ def _probe_service_health(name: str, urls: str) -> None:
                 f"{identity!r} — a reachable-but-WRONG server; expected an "
                 f"identity containing one of {expected}"
             )
+        model_ids[url] = str(payload.get("model_id") or "")
+    if len(set(model_ids.values())) > 1:
+        raise EndpointDiscoveryError(
+            f"service {name!r} replicas serve different models: {model_ids}"
+        )
+    return next(iter(model_ids.values()), "")
 
 
 def _require_tokenizer(model_id: str) -> str:
@@ -392,6 +402,7 @@ def discover(
     if url:
         url = _openai_root(url)
     services = {k: str(v or "").strip() for k, v in (service_urls or {}).items()}
+    sam_model_id = ""
 
     if offline:
         if override is None:
@@ -412,9 +423,8 @@ def discover(
         model_id, max_model_len, server_declared_window = _facts_from_endpoint(
             url, override
         )
-        for name, value in services.items():
-            if value:
-                _probe_service_health(name, value)
+        if services.get("sam"):
+            sam_model_id = _probe_service_health("sam", services["sam"])
 
     output_reserve = _output_reserve_for(max_model_len)
     tokenizer_name = _require_tokenizer(model_id)
@@ -426,6 +436,7 @@ def discover(
         tokenizer_name=tokenizer_name,
         output_reserve=output_reserve,
         sam_url=services.get("sam", ""),
+        sam_model_id=sam_model_id,
         server_declared_window=server_declared_window,
     )
     # Checked off the SPEC, never off a second spelling of the arithmetic: the

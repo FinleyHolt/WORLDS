@@ -95,22 +95,26 @@ listed:
   config's sha;
 - the episode selection: the split, `--sample-seed`, `--sample-offset`,
   `--limit`, every selected episode id and their hash, and `--workers`;
-- the served model, its context window, its tokenizer and the client's
-  output reserve, as discovery measured them;
+- the served model, the id requests are sent under, its context window, its
+  tokenizer and the client's output reserve, and the model the SAM replicas'
+  `/health` names, as discovery measured them;
 - the bake's name and content sha;
 - the inputs it is scored against: the split's and the answer key's sha256,
   each ortho raster's name and size;
 - the prompt hash, `prompts.prompt_sha256`, over every source that can build
   a served text (below) and the sensor description;
 - the arm's environment flags (`run_manifest.ARM_ENV_FLAGS`, and every set
-  `SEARCH_COMPACT_*`) and the method stamp (the policy, the reasoning effort,
-  the replay walk);
-- the audited ambient environment, and every resume.
+  `SEARCH_COMPACT_*` and `PERCEPTION_*`) and the method stamp (the policy, the
+  reasoning effort, the replay walk);
+- the Python and package versions loaded, the audited ambient environment,
+  and every resume with the endpoints, environment and package versions it
+  ran under.
 
 Its identity keys (`run_manifest.IDENTITY_KEYS`) are the resolved config's
-sha, the split and selection, the served model, the bake's sha, the split's
-and answer key's hashes, the ortho rasters, the prompt hash, the arm's flags
-and the method stamp: a resume that differs on any of them is refused, and a
+sha, the split and selection, the served model, the id requests are sent
+under, the served window, the SAM model, the ortools and OpenCV versions, the
+bake's sha, the split's and answer key's hashes, the ortho rasters, the prompt
+hash, the arm's flags and the method stamp: a resume that differs on any of them is refused, and a
 different git commit, host or `--workers` is recorded in `resumes`.
 
 The prompt hash is over source, by one rule

@@ -20,8 +20,10 @@ makes it visible.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import os
+import platform
 import socket
 import time
 from pathlib import Path
@@ -70,8 +72,9 @@ ARM_ENV_FLAGS = (
 # one bake at two paths, and ``perception.bake_sha256`` is its identity.
 _HOST_ARM_FLAGS = frozenset({"SEARCH_CITYNAV_TILES"})
 # Set keys under these prefixes join the stamp the same way: a compaction
-# budget changes what the reasoner sees, so it changes the arm.
-ARM_ENV_PREFIXES = ("SEARCH_COMPACT_",)
+# budget changes what the reasoner sees, and a perception threshold what the
+# segmenter's masks become, so each changes the arm.
+ARM_ENV_PREFIXES = ("SEARCH_COMPACT_", "PERCEPTION_")
 
 # The audited ambient-env inventory: vars that select WHAT runs, toggle an arm,
 # or place the work. Argv-selected facts (split, seed, limit, workers) are
@@ -96,7 +99,7 @@ AUDITED_ENV = (
     "SLURM_JOB_NODELIST",
     "CUDA_VISIBLE_DEVICES",
 )
-AUDITED_ENV_PREFIXES = ("SEARCH_COMPACT_", "PERCEPTION_")
+AUDITED_ENV_PREFIXES = ARM_ENV_PREFIXES
 # Never recorded. An unverifiable field is a place the appendix can lie; a
 # secret is a leak.
 SECRET_ENV = frozenset({"LLM_API_KEY", "HF_TOKEN"})
@@ -111,6 +114,11 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("selection", "limit"),
     ("selection", "selection_sha"),
     ("endpoints", "model_id"),
+    ("endpoints", "wire_model_id"),
+    ("endpoints", "max_model_len"),
+    ("endpoints", "sam_model_id"),
+    ("packages", "ortools"),
+    ("packages", "opencv"),
     ("perception", "bake_sha256"),
     ("inputs", "split_sha256"),
     ("inputs", "answer_key_sha256"),
@@ -268,6 +276,28 @@ def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:
     return h.hexdigest()
 
 
+#: The packages whose loaded versions the manifest records, by module.
+_PACKAGE_MODULES = {
+    "numpy": "numpy", "opencv": "cv2", "pillow": "PIL", "ortools": "ortools",
+    "scipy": "scipy", "shapely": "shapely", "transformers": "transformers",
+    "tokenizers": "tokenizers", "httpx": "httpx",
+}
+
+
+def packages_section() -> dict:
+    """The Python and package versions this process loaded. ortools and
+    opencv are identity (:data:`IDENTITY_KEYS`): CP-SAT's covers differ
+    between ortools releases, and OpenCV 4's ``warpAffine`` differs from 5's
+    on about half the pixels of an ortho crop."""
+    versions = {"python": platform.python_version()}
+    for name, module in _PACKAGE_MODULES.items():
+        try:
+            versions[name] = str(importlib.import_module(module).__version__)
+        except ImportError:
+            versions[name] = None
+    return versions
+
+
 def _endpoint_section() -> dict:
     """The installed endpoint spec: served facts as validated at startup.
 
@@ -283,6 +313,9 @@ def _endpoint_section() -> dict:
         "discovered": True,
         "base_url": s.base_url,
         "model_id": s.model_id,
+        # The id every request is sent under: an operator's LLM_MODEL wins
+        # over the served id discovery exports.
+        "wire_model_id": os.environ.get("LLM_MODEL") or s.model_id,
         "max_model_len": s.max_model_len,
         "server_declared_window": s.server_declared_window,
         "tokenizer": s.tokenizer_name,
@@ -290,6 +323,7 @@ def _endpoint_section() -> dict:
         "input_budget": s.input_budget,
         "max_output_tokens": s.max_output_tokens,
         "sam_url": s.sam_url,
+        "sam_model_id": s.sam_model_id,
     }
 
 
@@ -472,6 +506,7 @@ def build_manifest(
         "arm": {k: v for k, v in arm.items() if k not in _HOST_ARM_FLAGS},
         "method": _method_section(cfg),
         "env": _audited_env(),
+        "packages": packages_section(),
         "resumes": [],
     }
     inputs = manifest["inputs"]
@@ -549,6 +584,9 @@ def emit_or_verify(out_root: Path, manifest: dict, log=print) -> Path:
             "git_commit": manifest.get("git_commit"),
             "git_dirty": manifest.get("git_dirty"),
             "hostname": manifest.get("hostname"),
+            "endpoints": manifest.get("endpoints"),
+            "env": manifest.get("env"),
+            "packages": manifest.get("packages"),
         }
     )
     _write_atomic(path, json.dumps(prior, indent=2, default=str) + "\n")

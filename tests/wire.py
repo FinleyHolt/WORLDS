@@ -439,11 +439,13 @@ class SegmentServe(_Server):
     def __init__(self) -> None:
         self.requests: list[dict] = []
         self.lock = threading.Lock()
+        #: The model ``/health`` names.
+        self.model_id = "facebook/sam3.1"
         super().__init__(None)
 
     def get(self, path: str):
         if path.rstrip("/").endswith("/health"):
-            return 200, {"status": "ok", "service": "sam3.1", "model_id": "facebook/sam3.1"}
+            return 200, {"status": "ok", "service": "sam3.1", "model_id": self.model_id}
         return 404, {"error": path}
 
     def post(self, path: str, body: dict):
