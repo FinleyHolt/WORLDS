@@ -31,13 +31,33 @@ def _install_stub_policy(monkeypatch, result: BaselineResult) -> None:
     monkeypatch.setitem(sys.modules, "baselines.stub.policy", mod)
 
 
-def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monkeypatch, replay_cfg):
-    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    # The segmenter the seam builds, with no server behind it.
+def _no_segmenter(monkeypatch) -> None:
+    """The segmenter the seam builds, with no server behind it."""
     monkeypatch.setattr(seam, "make_perception", lambda cfg: SimpleNamespace(
         concept_provider=ReasonerUnionConceptProvider(),
         detect=lambda obs: [],
     ))
+
+
+_EPISODE = SimpleNamespace(
+    episode_id="unit::1#0",
+    map_name="unit_block_0",
+    description="the car by the depot",
+    start_xy=(0.0, 0.0),
+    target_xy=(0.0, 100.0),
+    start_heading_deg=0.0,
+)
+_ASSETS = SimpleNamespace(
+    bounds=SimpleNamespace(x_min=-500.0, y_min=-500.0, x_max=500.0, y_max=500.0),
+    cell_size_m=2.0,
+    grid_shape=(500, 500),
+    base_features={"prior": []},
+)
+
+
+def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monkeypatch, replay_cfg):
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
+    _no_segmenter(monkeypatch)
     _install_stub_policy(
         monkeypatch,
         BaselineResult(
@@ -46,20 +66,6 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
             commit_label="stub_object",
             commit_tier="stub:tier",
         )
-    )
-    episode = SimpleNamespace(
-        episode_id="unit::1#0",
-        map_name="unit_block_0",
-        description="the car by the depot",
-        start_xy=(0.0, 0.0),
-        target_xy=(0.0, 100.0),
-        start_heading_deg=0.0,
-    )
-    assets = SimpleNamespace(
-        bounds=SimpleNamespace(x_min=-500.0, y_min=-500.0, x_max=500.0, y_max=500.0),
-        cell_size_m=2.0,
-        grid_shape=(500, 500),
-        base_features={"prior": []},
     )
     replay_cfg.policy = "stub"
     snapshots = []
@@ -72,8 +78,8 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
     monkeypatch.setattr(seam, "finish_episode", finish_and_keep_the_snapshot)
     rec = run_baseline_episode(
         cfg=replay_cfg,
-        episode=episode,
-        assets=assets,
+        episode=_EPISODE,
+        assets=_ASSETS,
         graph=SimpleNamespace(nodes={}),
         start_alt_m=50.0,
         ground_z_m=0.0,
@@ -92,6 +98,20 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
     assert (tmp_path / "stub").is_dir()
     # The snapshot carries the one field the replay and the epilogue read.
     assert [vars(s) for s in snapshots] == [{"confirmed_target_xy": (0.0, 100.0)}]
+
+
+def test_an_episode_without_its_workdir_refuses_before_it_writes(tmp_path, monkeypatch, replay_cfg):
+    """The runner sets ``SEARCH_COMPILE_WORKDIR`` before every episode; a
+    seam called without one raises, and lands nothing in the cwd."""
+    monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    _no_segmenter(monkeypatch)
+    _install_stub_policy(monkeypatch, BaselineResult(stops=[], commit_xy=None, commit_label="x", commit_tier="stub:tier"))
+    replay_cfg.policy = "stub"
+    with pytest.raises(KeyError, match="SEARCH_COMPILE_WORKDIR"):
+        run_baseline_episode(cfg=replay_cfg, episode=_EPISODE, assets=_ASSETS, graph=SimpleNamespace(nodes={}),
+                             start_alt_m=50.0, ground_z_m=0.0)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_the_seam_posts_where_discovery_normalised_the_serve(monkeypatch, served):

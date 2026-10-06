@@ -198,14 +198,7 @@ class BaselineHarness:
     def prior_rows(self) -> list[dict]:
         """Every OSM row of the block, flat, each carrying its bake category
         (``roads``, ``buildings``, ``pois``, ...) under ``category``."""
-        out: list[dict] = []
-        for category, rows in (self.assets.base_features or {}).items():
-            if not isinstance(rows, list):
-                continue
-            for r in rows:
-                if isinstance(r, dict):
-                    out.append({**r, "category": category})
-        return out
+        return [{**r, "category": category} for category, rows in self.assets.base_features.items() for r in rows]
 
     def landmarks(self) -> list[Landmark]:
         """The landmark prior: one landmark per OSM ``name``.
@@ -595,7 +588,7 @@ def run_baseline_episode(
     ground_z_m: float,
 ) -> dict:
     """Fly one episode with ``cfg.policy`` and return the harness's row."""
-    workdir = Path(os.environ.get("SEARCH_COMPILE_WORKDIR") or ".")
+    workdir = Path(os.environ["SEARCH_COMPILE_WORKDIR"])  # the runner sets it per episode
     start_xy = (float(episode.start_xy[0]), float(episode.start_xy[1]))
     # Upstream's start heading: the replay turns from it to the first stop.
     start_heading = float(episode.start_heading_deg)
