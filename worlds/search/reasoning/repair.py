@@ -70,6 +70,7 @@ _FINDING_KIND_TO_TEMPLATE: Mapping[str, str] = {
     "leaf_missing_referent_fid": "missing-required-field",
     "observation_target_unset": "missing-required-field",
     "missing_leader_or_rationale": "missing-required-field",
+    "leader_missing_field": "missing-required-field",
 }
 
 

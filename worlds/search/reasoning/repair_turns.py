@@ -429,20 +429,28 @@ def missing_leader_or_rationale_findings(
 def leader_invalid_findings(
     *, drops: list[dict], grounded: list[str]
 ) -> list[RepairFinding]:
-    """A ``record_evidence`` whose leader the parser rejected; names the
-    leader's fid (the first leader drop) and every drop."""
-    rejected_leader_fid = ""
-    for d in drops:
-        if d.get("role") == "leader":
-            cand = d.get("target_fid")
-            if isinstance(cand, str):
-                rejected_leader_fid = cand
-            break
+    """A ``record_evidence`` whose leader the parser rejected, by the
+    leader's drop (the first): an empty ``target_fid`` or ``prose_belief``
+    is a missing field; a fid outside the grounded set is named with every
+    drop."""
+    leader = next((d for d in drops if d.get("role") == "leader"), {})
+    reason = leader.get("reason")
+    if reason in ("empty_target_fid", "empty_prose"):
+        field_name = "target_fid" if reason == "empty_target_fid" else "prose_belief"
+        return [
+            RepairFinding(
+                kind="leader_missing_field",
+                offender_id="record_evidence_leader",
+                explanation=f"record_evidence leader has an empty ``{field_name}``",
+                context={"grounded": list(grounded)},
+            )
+        ]
+    rejected_leader_fid = leader.get("target_fid")
     return [
         RepairFinding(
             kind="leader_target_fid_not_grounded",
             offender_id="record_evidence_leader",
-            offender_value=rejected_leader_fid,
+            offender_value=rejected_leader_fid if isinstance(rejected_leader_fid, str) else "",
             explanation=(
                 "record_evidence leader rejected; the "
                 "leader's target_fid must be in the "
