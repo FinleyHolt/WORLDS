@@ -13,7 +13,10 @@ driven by an orchestrator, and both reply through the same two step modes:
 :class:`ChatAgent` is that turn, written once. Every call samples under
 ``thinking_sampling_kwargs``, compacts the history to the agent's budget
 (``compactor.budget_for(role)``) and is tagged with the agent's ``role`` on
-the flight log. A tool call joins the history only after its arguments are
+the flight log. A compaction is stored, so a history past its budget is
+summarised once and its summary read on every later call until the history
+outgrows the budget again (:meth:`ChatAgent._compacted`). A tool call joins
+the history only after its arguments are
 normalised to a JSON object (:func:`normalize_tool_call_arguments`): the
 serve's chat template renders ``arguments|items``, so one malformed call left
 in the history would have every later request refused with a 400. A call the
@@ -129,6 +132,9 @@ class ChatAgent:
     messages: list[dict]
     #: Setting it aborts the call in flight and refuses the next.
     cancel_event: threading.Event | None
+    #: The last compaction: the turns of ``messages`` it covered, and the
+    #: messages it returned for them (``_compacted``).
+    _compaction: tuple[list[dict], list[dict]] | None = None
 
     # ------------------------------------------------------------------
     # Message-history helpers
@@ -359,9 +365,33 @@ class ChatAgent:
             if self.cancel_event.is_set():
                 raise CallCancelled(f"{site}: cancel_event set before dispatch")
             kwargs["cancel_event"] = self.cancel_event
+        kwargs["messages"] = self._compacted(site=site, tools=tools, sub_id=sub_id)
+        return chat_completions_raw(self.vllm_url, self.api_key, **kwargs)
+
+    def _compacted(
+        self, *, site: str, tools: list[dict] | None, sub_id: str | None
+    ) -> list[dict]:
+        """The history as the next request carries it, within the role's budget.
+
+        A compaction's messages (its summary and the turns it kept) stand in
+        for the turns it covered on every later call, with the turns appended
+        since riding after them; only when that outgrows the budget is it
+        compacted again, the earlier summary with it. A history that no
+        longer begins with the covered turns (a round undone, a call revoked)
+        is compacted afresh.
+        """
+        history = self.messages
+        if self._compaction is not None:
+            covered, compacted = self._compaction
+            if len(covered) <= len(history) and all(
+                a is b for a, b in zip(covered, history)
+            ):
+                history = compacted + history[len(covered):]
+            else:
+                self._compaction = None
         compact_kw: dict[str, Any] = {"tools": tools} if tools is not None else {}
-        kwargs["messages"] = compact_transcript(
-            self.messages,
+        out = compact_transcript(
+            history,
             target_input_tokens=budget_for(self.role),
             model=self.model,
             vllm_url=self.vllm_url,
@@ -371,4 +401,6 @@ class ChatAgent:
             transport_subagent_id=sub_id,
             cancel_event=self.cancel_event,
         )
-        return chat_completions_raw(self.vllm_url, self.api_key, **kwargs)
+        if out is not history:
+            self._compaction = (list(self.messages), out)
+        return out

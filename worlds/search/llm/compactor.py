@@ -13,18 +13,16 @@ shape without calling the model at all. It sheds re-derivable text
 cheapest-first and re-estimates after each step:
 
       1. Fold every superseded byte-identical tool result to a one-line
-         pointer at the copy that survives. The tools are read-only views over
-         one world-state graph, so a repeat call returns the same bytes and
-         only the newest copy carries information.
+         pointer at the copy that survives, which carries all it said.
       2. Truncate older ``search_features`` / ``get_feature_context`` results
          to their first rows, each keeping a one-line census of what it
          dropped. The rows are ranked, so the front of the list is the part
          the reasoner acted on.
       3. Drop the oldest tool-call/result pairs whole, oldest first, leaving a
          synthetic ``[Compaction summary]`` user message that counts what the
-         first three steps did. The operator instruction is pinned beside the
-         head, and a drop that would take a live-tail message with it is
-         refused rather than made.
+         first three steps did. The operator instruction (or an earlier
+         summary carrying it) is pinned beside the head, and a drop that would
+         take a live-tail message with it is refused rather than made.
       4. Raise ``CompactionInfeasible``: the head, the instruction and the
          live tail exceed the budget on their own, and no step above may
          touch them.
@@ -438,9 +436,8 @@ def _validate_invariants(messages: list[dict]) -> None:
 #: that a dense-scene dump loses most of its bytes.
 _KEEP_ROWS = 5
 
-#: The tools whose results are row lists and therefore truncatable. Both are
-#: read-only views over the world-state graph, so what a truncation drops is
-#: re-derivable by calling the tool again.
+#: The tools whose results are row lists and therefore truncatable. Both read
+#: the world-state graph, so a call again re-reads what a truncation drops.
 _ROW_TOOLS = frozenset({"search_features", "get_feature_context"})
 
 
@@ -561,8 +558,8 @@ def _compaction_note(dropped: int, folded: int, truncated: int) -> dict:
         "content": (
             "[Compaction summary]\n[deterministic] "
             + "; ".join(parts)
-            + ". Every tool here is a read-only view over the same world "
-            "state: call one again to recover what a line above dropped."
+            + ". Call a lookup tool again to re-read what a line above "
+            "dropped; it answers from the world state as it stands now."
         ),
     }
 
@@ -571,6 +568,22 @@ def _is_compaction_note(msg: dict) -> bool:
     return msg.get("role") == "user" and _msg_content_to_str(msg).startswith(
         "[Compaction summary]"
     )
+
+
+def _with_note(body: list[dict], pinned: int, note: dict) -> list[dict]:
+    """``body`` with the ladder's ``note`` after its ``pinned`` lead. A lead
+    that ends in an earlier compaction's summary takes the note into that
+    message, so the transcript carries one summary."""
+    if pinned and _is_compaction_note(body[pinned - 1]):
+        earlier = body[pinned - 1]
+        merged = {
+            **earlier,
+            "content": _msg_content_to_str(earlier)
+            + "\n"
+            + note["content"].removeprefix("[Compaction summary]\n"),
+        }
+        return body[: pinned - 1] + [merged] + body[pinned:]
+    return body[:pinned] + [note] + body[pinned:]
 
 
 def _compact_deterministic(
@@ -595,15 +608,12 @@ def _compact_deterministic(
 
     # The operator instruction is PINNED. ``head_count=1`` at every call site
     # leaves the head as the system message alone, so the leading user turn --
-    # the mission -- is the first thing an oldest-first drop would take, and
-    # the summarize arm keeps it as prose inside the summary. Dropping it here
-    # would make the two modes answer different questions.
+    # the mission, or an earlier compaction's summary that carries it -- is
+    # the first thing an oldest-first drop would take, and the summarize arm
+    # keeps it as prose inside the summary. Dropping it here would make the
+    # two modes answer different questions.
     pinned = 0
-    while (
-        pinned < len(body)
-        and body[pinned].get("role") == "user"
-        and not _is_compaction_note(body[pinned])
-    ):
+    while pinned < len(body) and body[pinned].get("role") == "user":
         pinned += 1
 
     # The live tail by identity. Steps 1 and 2 replace message dicts only
@@ -656,11 +666,8 @@ def _compact_deterministic(
             break
         dropped += len(body) - len(candidate)
         body = candidate
-        out = (
-            head
-            + body[:pinned]
-            + [_compaction_note(dropped, folded, truncated)]
-            + body[pinned:]
+        out = head + _with_note(
+            body, pinned, _compaction_note(dropped, folded, truncated)
         )
         est = _fits(out)
         if est is not None:
