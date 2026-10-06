@@ -140,3 +140,31 @@ def test_a_selected_row_that_does_not_parse_stops_the_run_before_any_episode_fli
         bench.main()
     assert bench.discovered == [] and bench.flown == []
     assert not (bench.out / _episodes.EPISODES_JSONL).exists()
+
+
+#: The native thread pools a worker would start one thread per core for.
+THREAD_ENV = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+              "OPENCV_FOR_THREADS_NUM", "RAYON_NUM_THREADS")
+
+
+def test_a_parallel_runs_workers_start_with_their_native_thread_pools_capped(bench, monkeypatch):
+    """Uncapped, every worker starts BLAS, OpenCV and tokenizer pools of one
+    thread per core: ~1,000 threads per worker on a 256-thread host, and a
+    thread that fails to start crashes its episode."""
+    from collections import deque
+
+    from tests.citynav import pool_tasks
+
+    for name in (*THREAD_ENV, "MALLOC_ARENA_MAX"):
+        monkeypatch.delenv(name, raising=False)
+    counts: list[int] = []
+
+    def fly_pending(args, out_dir, indexed, spec):
+        cli._run_pool(deque([0]), workers=1, task=pool_tasks.native_threads,
+                      on_result=lambda item, result: counts.append(result[0]),
+                      on_lost=lambda item, exc: False)
+        return [{"status": "ok", "metrics": {"SR": 1}}], []
+
+    monkeypatch.setattr(cli, "_fly_pending", fly_pending)
+    assert bench.main("--workers", "2") == 0
+    assert counts and counts[0] <= 4, counts

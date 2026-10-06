@@ -48,3 +48,18 @@ def stale_write(task: tuple[int, str]) -> tuple[int, None]:
         time.sleep(0.3)
         raise OSError(errno.ESTALE, "Stale file handle")
     return _finish(item, marks, 1.5)
+
+
+def native_threads(task: object) -> tuple[int, None]:
+    """The threads this worker runs once its native libraries have started
+    their pools: numpy's BLAS on a product, OpenCV on a resize, after the
+    runner's own imports."""
+    import cv2
+    import numpy as np
+
+    import benchmarks.citynav.run.cli  # noqa: F401  what a worker imports
+
+    a = np.random.default_rng(0).random((400, 400))
+    a @ a
+    cv2.resize(np.zeros((2000, 2000, 3), np.uint8), (1000, 1000))
+    return len(os.listdir("/proc/self/task")), None

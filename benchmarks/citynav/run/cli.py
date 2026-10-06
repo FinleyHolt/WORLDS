@@ -76,6 +76,20 @@ _DEFAULT_CONFIG = REPO_ROOT / "configs" / "citynav.yaml"
 _DEFAULT_MAX_INFRA_ATTEMPTS = 3
 #: The run root's lock file, held exclusively for a run's lifetime.
 RUN_LOCK_NAME = ".worlds-bench.lock"
+#: The environment ``--workers K`` spawns its workers under: one thread each
+#: for BLAS (OpenMP, OpenBLAS, MKL), OpenCV and the tokenizer (Rayon), and two
+#: malloc arenas. Uncapped, every pool starts a thread per core in every
+#: worker (about 1,000 per worker on a 256-thread host), and a thread that
+#: fails to start crashes its episode; the crops and the segmenter's wire
+#: bytes are the same either way. A value the shell set wins.
+WORKER_THREAD_ENV = {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "OPENCV_FOR_THREADS_NUM": "1",
+    "RAYON_NUM_THREADS": "1",
+    "MALLOC_ARENA_MAX": "2",
+}
 
 
 def _hold_run_root(out_dir: Path):
@@ -429,6 +443,11 @@ def _run(args, out_dir: Path) -> int:
     print(f"  serving {spec.model_id} at {spec.base_url} "
           f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})")
 
+    if args.workers > 1:
+        # Before the manifest reads the environment and the pool spawns
+        # workers into it.
+        for name, value in WORKER_THREAD_ENV.items():
+            os.environ.setdefault(name, value)
     stamp_repo_provenance(
         config_path=args.config, split=args.split,
         seed=args.sample_seed, limit=args.limit, served_model=spec.model_id,
