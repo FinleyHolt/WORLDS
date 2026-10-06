@@ -209,7 +209,10 @@ def ingest_subgraph(graph: KnowledgeGraph, subgraph: dict, timestep: int, bbox_t
                     if isinstance(gn, GeoNode):
                         for rel in object_geo_relations(pos, corners, gn):
                             graph.add_edge(gn.id, global_id, rel)
-        except Exception:  # released: a bad node is skipped, never fatal
+        except Exception:
+            # substitution: the box is projected inside the per-node try, so a
+            # malformed box drops its node; the release projects every box
+            # first and one malformed box raises out of the episode.
             continue
     for edge in subgraph.get("edges", []):
         if not isinstance(edge, dict) or "source" not in edge or "target" not in edge:

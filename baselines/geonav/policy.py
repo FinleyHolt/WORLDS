@@ -178,6 +178,8 @@ def _dist(a, b) -> float:
 # --- the episode ---------------------------------------------------------------
 
 def _bbox_corners_world(h: BaselineHarness, obs, r0, c0, r1, c1):
+    # substitution: each corner through the frame's own ground corners, where
+    # the released xyxy_to_global_bbox mirrors east-west and halves offsets.
     hh, ww = obs.rgb.shape[:2]
     # substitution: the released extractor read Qwen3-VL-PLUS boxes as pixels
     # of its 1024 px crop; the model served here sometimes answers in unit
@@ -191,6 +193,7 @@ def _bbox_corners_world(h: BaselineHarness, obs, r0, c0, r1, c1):
             h.pixel_to_world(obs, r1, c1), h.pixel_to_world(obs, r1, c0)]
 
 
+# substitution: a plan without sub-goals, which raises in the released loop.
 def _default_plan(instruction: str) -> dict:
     return {"plan": instruction, "sub_goals": [
         {"goal": instruction, "desired_state": "near the landmark", "strategy": "Navigate"},
