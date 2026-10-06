@@ -39,7 +39,7 @@ RASTERIZE_ENV="${RASTERIZE_ENV:-$PY}"
   echo "ERROR: '$RASTERIZE_ENV' is missing pdal, rasterio, or pillow. Step 1" >&2
   echo "       needs its own env (pdal is conda-forge-only and not in the" >&2
   echo "       'worlds' env):" >&2
-  echo "         micromamba create -y -f $REPO_ROOT/scripts/rasterize-environment.yml" >&2
+  echo "         micromamba create -y -f $REPO_ROOT/scripts/rasterize.lock.yml" >&2
   echo "       then re-run with that env's python:" >&2
   echo "         RASTERIZE_ENV=\"\$(micromamba run -n rasterize which python)\" $0" >&2
   exit 1

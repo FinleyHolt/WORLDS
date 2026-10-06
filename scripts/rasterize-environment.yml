@@ -6,7 +6,9 @@
 #   micromamba create -y -f scripts/rasterize-environment.yml
 #   RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
 #
-# python 3.10 matches upstream's own scripts/rasterize.sh.
+# scripts/rasterize.lock.yml is the fully pinned linux-64 solve of this file,
+# the one the README's bake uses. python 3.10 matches upstream's own
+# scripts/rasterize.sh.
 name: rasterize
 channels:
   - conda-forge

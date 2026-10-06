@@ -214,7 +214,7 @@ blocks. The bake rasterizes the point clouds into the 0.1 m/px orthophoto
 per block from the prior (step 2, on a GPU):
 
 ```bash
-micromamba create -y -f scripts/rasterize-environment.yml
+micromamba create -y -f scripts/rasterize.lock.yml
 RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
 ```
 
