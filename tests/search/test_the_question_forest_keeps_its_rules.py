@@ -3,8 +3,11 @@
 One forest breaks every rule of ``question_tree.QUESTION_TREE_RULES`` once;
 the drops name each reason in the order the rules run (and, within a rule,
 the authored order), the survivors are normalised and prefixed with the
-Reasoner's tag, and a child whose parent was dropped becomes a root. The
-observations cleaner joins the surviving leaves.
+Reasoner's tag, and a child whose parent was dropped becomes a root. Each
+kind keeps only its own fields, normalised: what the sweep scores a leaf by
+(its referent and axis) and how a composition joins its children. The
+observations cleaner joins the surviving leaves, each observation over a
+grounded object or a pose.
 """
 
 from __future__ import annotations
@@ -85,3 +88,78 @@ def test_observations_join_the_surviving_leaves():
         ("buildings_1", ["r3::q1"], 0.5)]
     assert [d["reason"] for d in drops] == [
         "both_target_fid_and_target_pose_null", "target_fid_not_grounded", "empty_question_ids"]
+
+
+def test_each_kind_keeps_only_its_own_fields_normalised():
+    """A leaf keeps its referent (trimmed) and an axis from the closed set
+    (anything else, or none, is ``other``); a composition keeps its rule
+    (case-folded) and its non-negative weights, and none of a leaf's fields.
+    A WEIGHTED_AND with no weight left is dropped and its child becomes a
+    root; another rule needs no weights, and weights not keyed by child are
+    none."""
+    clean, drops, _ = validate_question_tree([
+        {"id": "c1", "kind": "composition", "text": "all of them", "composition_rule": " and ",
+         "children_weights": {"q1": 0.0, "q3": -2, "q2": 1}, "referent_fid": "buildings_1",
+         "attribute_axis": "class", "expected_sam_classes": ["car"]},
+        {"id": "c2", "kind": "composition", "text": "weighed", "composition_rule": "Weighted_And",
+         "children_weights": {"q4": -1, "q5": "heavy"}},
+        {"id": "c3", "kind": "composition", "text": "either", "composition_rule": "OR",
+         "children_weights": ["q5"]},
+        {"id": "q1", "parent_id": "c1", "kind": "leaf", "text": "red?", "referent_fid": " buildings_1 ",
+         "attribute_axis": " colour "},
+        {"id": "q2", "parent_id": "c1", "kind": "leaf", "text": "rough?", "referent_fid": "buildings_2",
+         "attribute_axis": "texture"},
+        {"id": "q4", "parent_id": "c2", "kind": "leaf", "text": "a shed?", "referent_fid": "buildings_2"},
+        {"id": "q5", "parent_id": "c3", "kind": "leaf", "text": "by the road?", "referent_fid": "buildings_1",
+         "attribute_axis": "spatial_relation", "composition_rule": "AND", "children_weights": {"x": 1}},
+    ], grounded_fids=G, rid_tag="r3")
+    assert [d["reason"] for d in drops] == ["weighted_and_missing_children_weights"]
+    by_id = {n["id"]: n for n in clean}
+    assert sorted(by_id) == ["r3::c1", "r3::c3", "r3::q1", "r3::q2", "r3::q4", "r3::q5"]
+
+    c1 = by_id["r3::c1"]
+    assert (c1["composition_rule"], c1["children_weights"]) == ("AND", {"r3::q1": 0.0, "r3::q2": 1.0})
+    assert (c1["referent_fid"], c1["attribute_axis"], c1["expected_sam_classes"]) == (None, None, [])
+    assert (by_id["r3::c3"]["composition_rule"], by_id["r3::c3"]["children_weights"]) == ("OR", None)
+
+    leaves = {nid: (n["referent_fid"], n["attribute_axis"], n["parent_id"], n["composition_rule"],
+                    n["children_weights"]) for nid, n in by_id.items() if n["kind"] == "leaf"}
+    assert leaves == {
+        "r3::q1": ("buildings_1", "colour", "r3::c1", None, None),
+        "r3::q2": ("buildings_2", "other", "r3::c1", None, None),
+        "r3::q4": ("buildings_2", "other", None, None, None),  # its WEIGHTED_AND parent dropped
+        "r3::q5": ("buildings_1", "spatial_relation", "r3::c3", None, None),
+    }
+
+
+def test_an_observation_names_an_object_or_a_pose_and_the_leaves_it_answers():
+    """An observation keeps its grounded object (trimmed) or a numeric
+    ``[x, y]`` pose, the surviving leaves it names (once each, prefixed), a
+    priority clamped to [0, 1] (0.5 when it is not a number) and its intel
+    trimmed; one with neither object nor pose, or no surviving leaf, drops,
+    and so does an entry that is not an object. An array sent as a JSON
+    string is read as the array."""
+    clean, _drops, remap = validate_question_tree(_forest(), grounded_fids=G, rid_tag="r3")
+    leaves = {n["id"] for n in clean if n["kind"] == "leaf"}
+    observations = [
+        {"target_pose": ["12.5", 3], "question_ids": [" q1 ", "q1", "q2", 7], "priority": 7,
+         "intel_target": "  the red car  "},
+        {"target_fid": " buildings_2 ", "question_ids": ["q2"], "priority": "0.25"},
+        {"target_fid": "", "target_pose": [1, 2, 3], "question_ids": ["q1"]},
+        {"target_fid": "buildings_1", "question_ids": "q1"},
+        "a stop over the lot",
+        {"target_fid": "buildings_1", "target_pose": ["east", 2], "question_ids": ["q1"], "priority": -3},
+    ]
+    obs, drops = clean_observations(json.dumps(observations), grounded_fids=G, valid_leaf_ids=leaves,
+                                    id_remap=remap, rid_tag="r3")
+    assert obs == [
+        {"target_fid": None, "target_pose": [12.5, 3.0], "question_ids": ["r3::q1", "r3::q2"],
+         "priority": 1.0, "intel_target": "the red car"},
+        {"target_fid": "buildings_2", "target_pose": None, "question_ids": ["r3::q2"],
+         "priority": 0.25, "intel_target": ""},
+        {"target_fid": "buildings_1", "target_pose": None, "question_ids": ["r3::q1"],
+         "priority": 0.0, "intel_target": ""},
+    ]
+    assert [(d["index"], d["reason"]) for d in drops] == [
+        (2, "both_target_fid_and_target_pose_null"), (3, "empty_question_ids"), (4, "non_dict_entry")]
+    assert [d["entry"] for d in drops] == observations[2:5]
