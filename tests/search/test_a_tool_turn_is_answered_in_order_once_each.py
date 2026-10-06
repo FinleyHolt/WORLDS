@@ -21,7 +21,7 @@ import uuid
 import pytest
 
 from worlds.search.llm.tools import ToolContext
-from worlds.search.reasoning.tool_dispatch import DispatchHistory, GroundToolHistory, dispatch_tool_calls
+from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 
 GRID = (40, 40)
@@ -77,14 +77,14 @@ def _ids(payload) -> list[str]:
 
 
 def test_a_turn_is_answered_in_the_models_order_and_grounds_what_it_read(ctx):
-    agent, history = _Agent(), GroundToolHistory()
+    agent, grounded = _Agent(), set()
     oak, ash = _named(ctx, "Oak House"), _named(ctx, "Ash Shed")
     turn = [
         _call("c1", "search_features", query="house"),
         _call("c2", "get_feature_context", feature_id=ash),
         _call("c3", "search_features", category="roads"),
     ]
-    events, n_dup = dispatch_tool_calls(agent, turn, ctx, history=history)
+    events, n_dup = dispatch_tool_calls(agent, turn, ctx, grounded=grounded)
 
     assert [(cid, name) for cid, name, _ in agent.results()] == [
         ("c1", "search_features"), ("c2", "get_feature_context"), ("c3", "search_features")]
@@ -97,38 +97,38 @@ def test_a_turn_is_answered_in_the_models_order_and_grounds_what_it_read(ctx):
         ("search_features", False), ("get_feature_context", False), ("search_features", False)]
 
     # Grounded: every id Find returned and the one Inspect read, nothing else.
-    assert history.grounded_feature_ids() == sorted({*houses, ash, "roads_0"})
+    assert sorted(grounded) == sorted({*houses, ash, "roads_0"})
 
 
 def test_an_inspect_of_an_id_nothing_returned_still_grounds_it(ctx):
-    history = GroundToolHistory()
+    grounded: set[str] = set()
     elm = _named(ctx, "Elm House")
     dispatch_tool_calls(_Agent(), [_call("c1", "get_feature_context", feature_id=elm,
-                                         include_relations=["adjacent"])], ctx, history=history)
-    assert history.grounded_feature_ids() == [elm]
+                                         include_relations=["adjacent"])], ctx, grounded=grounded)
+    assert sorted(grounded) == [elm]
     dispatch_tool_calls(_Agent(), [_call("c2", "search_features", query="no such word anywhere")], ctx,
-                        history=history)
-    assert history.grounded_feature_ids() == [elm]
+                        grounded=grounded)
+    assert sorted(grounded) == [elm]
 
 
 def test_every_id_a_find_returns_is_grounded(ctx):
     """Find returns up to twenty rows; an id it surfaced is grounded whatever
     its rank, so a leaf citing the twentieth row stands."""
     rows = [{"id": f"buildings_{i}", "name": f"House {i}", "category": "buildings"} for i in range(20)]
-    history = GroundToolHistory()
+    grounded: set[str] = set()
     dispatch_tool_calls(_Agent(), [_call("c1", "search_features", query="house")], ctx,
-                        extra_dispatch={"search_features": lambda args: rows}, history=history)
-    assert history.grounded_feature_ids() == sorted(r["id"] for r in rows)
+                        extra_dispatch={"search_features": lambda args: rows}, grounded=grounded)
+    assert sorted(grounded) == sorted(r["id"] for r in rows)
 
 
 def test_an_inspect_that_answers_with_an_error_grounds_nothing(ctx):
     """Inspect of an id the graph does not hold answers ``not found``; that
     id surfaced nowhere, so it stays ungrounded."""
-    history, agent = GroundToolHistory(), _Agent()
+    grounded, agent = set(), _Agent()
     dispatch_tool_calls(agent, [_call("c1", "get_feature_context", feature_id="way/999999999")], ctx,
-                        history=history)
+                        grounded=grounded)
     assert "not found" in json.loads(agent.results()[0][2])["error"]
-    assert history.grounded_feature_ids() == []
+    assert sorted(grounded) == []
 
 
 def test_a_call_repeated_within_the_turn_runs_once_and_answers_each_id(ctx):
@@ -138,17 +138,17 @@ def test_a_call_repeated_within_the_turn_runs_once_and_answers_each_id(ctx):
         runs.append(args)
         return [{"id": "buildings_0", "name": "Oak House", "category": "buildings"}]
 
-    agent, history = _Agent(), GroundToolHistory()
+    agent, grounded = _Agent(), set()
     turn = [_call("c1", "search_features", query="oak"), _call("c2", "search_features", query="oak"),
             _call("c3", "search_features", query="elm")]
     events, n_dup = dispatch_tool_calls(agent, turn, ctx, extra_dispatch={"search_features": find},
-                                        history=history, dispatch_history=DispatchHistory())
+                                        grounded=grounded, dispatch_history=DispatchHistory())
     assert sorted(a["query"] for a in runs) == ["elm", "oak"]
     (_, _, first), (_, _, second), _ = agent.results()
     assert [cid for cid, _, _ in agent.results()] == ["c1", "c2", "c3"] and first == second
     # A repeat inside one turn is no cross-turn duplicate: no repair, none counted.
     assert (n_dup, agent.repairs()) == (0, []) and not any(e["duplicate"] for e in events)
-    assert history.grounded_feature_ids() == ["buildings_0"]
+    assert sorted(grounded) == ["buildings_0"]
 
 
 def test_a_call_made_on_an_earlier_turn_is_answered_from_the_cache_with_one_repair(ctx):

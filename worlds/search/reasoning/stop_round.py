@@ -46,11 +46,7 @@ from worlds.search.reasoning.repair_turns import (
     leader_invalid_findings,
     missing_leader_or_rationale_findings,
 )
-from worlds.search.reasoning.tool_dispatch import (
-    DispatchHistory,
-    GroundToolHistory,
-    dispatch_tool_calls,
-)
+from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
 
 log = logging.getLogger(__name__)
 
@@ -399,7 +395,6 @@ def advance_reasoner_one_round(
     ``record_evidence`` payload feeds the end-of-tour cross-reasoner
     judge. Carry-on leaves the prior candidate list untouched.
     """
-    tool_history = GroundToolHistory()
     dispatch_history = DispatchHistory()
     grounded_fids = set(grounded_fids or [])
     valid_leaf_ids = set(valid_leaf_ids or [])
@@ -456,7 +451,6 @@ def advance_reasoner_one_round(
                 result["tool_calls"],
                 ctx,
                 extra_dispatch=extra_dispatch,
-                history=tool_history,
                 dispatch_history=dispatch_history,
                 terminal_tool_names=frozenset({"record_evidence"}),
             )

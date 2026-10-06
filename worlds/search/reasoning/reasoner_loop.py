@@ -95,7 +95,7 @@ def run_ground_and_ask(
     rid_tag = f"r{reasoner_id}" if reasoner_id is not None else "h?"
     expected_anchors = expected_anchor_names(interpreted.plan)
     try:
-        tool_history = run_ground(
+        grounded = run_ground(
             reasoner,
             ctx=ctx,
             rid_tag=rid_tag,
@@ -105,7 +105,7 @@ def run_ground_and_ask(
         )
         plan = run_ask(
             reasoner,
-            tool_history=tool_history,
+            grounded=grounded,
             expected_anchors=expected_anchors,
             sam_concept_union=sam_concept_union,
             rid_tag=rid_tag,

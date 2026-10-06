@@ -37,7 +37,6 @@ from worlds.search.reasoning.repair_turns import (
     ask_grounding_findings,
     commit_repair,
 )
-from worlds.search.reasoning.tool_dispatch import GroundToolHistory
 
 log = logging.getLogger(__name__)
 
@@ -298,7 +297,7 @@ def _receipt(payload: dict) -> dict:
 def run_ask(
     reasoner: Reasoner,
     *,
-    tool_history: GroundToolHistory,
+    grounded: set[str],
     expected_anchors: list[str],
     sam_concept_union: list[str] | None,
     rid_tag: str,
@@ -313,7 +312,7 @@ def run_ask(
     reasoner.append_user(
         build_tour_plan_packet(
             expected_anchors=list(expected_anchors),
-            grounded_feature_ids=tool_history.grounded_feature_ids(),
+            grounded_feature_ids=sorted(grounded),
             sam_concept_union=list(sam_concept_union or []),
         )
     )
@@ -340,7 +339,7 @@ def run_ask(
 
         if not isinstance(payload, dict):
             raise ReasonerDropped("ask_returned_non_dict")
-        grounded_fids = set(tool_history.grounded_feature_ids())
+        grounded_fids = set(grounded)
         checked = _validate(
             payload, grounded_fids=grounded_fids, rid_tag=rid_tag, transcript=transcript
         )

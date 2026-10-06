@@ -12,9 +12,9 @@ call was due, a call already made. ``GROUND_NUDGE_AT_TURN`` tool turns in,
 the Reasoner is reminded once that the sentinel exists;
 ``MAX_GROUND_TOOL_TURNS`` is only a safety cap against a wedged Reasoner,
 set high enough that a normal flow never hits it; every turn counts against
-it, a repaired one included. The loop's record of Find
-and Inspect (:class:`~worlds.search.reasoning.tool_dispatch.GroundToolHistory`)
-is the grounded set Ask's plan is held to.
+it, a repaired one included. What Find returned and Inspect read
+(:func:`~worlds.search.reasoning.tool_dispatch.grounded_by`) is the grounded
+set Ask's plan is held to.
 """
 
 from __future__ import annotations
@@ -42,11 +42,7 @@ from worlds.search.reasoning.repair_turns import (
     ground_prose_findings,
     prose_call_hits,
 )
-from worlds.search.reasoning.tool_dispatch import (
-    DispatchHistory,
-    GroundToolHistory,
-    dispatch_tool_calls,
-)
+from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +74,7 @@ def _repair_text_turn(
     text: str,
     *,
     tools: list[dict],
-    tool_history: GroundToolHistory,
+    grounded: set[str],
     empty_count: int,
 ) -> int:
     """Repair a turn with no tool call and return the new count of
@@ -90,7 +86,7 @@ def _repair_text_turn(
         commit_repair(
             reasoner=reasoner,
             policy=GROUND_EMPTY_POLICY,
-            findings=ground_empty_findings(tool_history.grounded_feature_ids()),
+            findings=ground_empty_findings(sorted(grounded)),
         )
         if empty_count >= MAX_EMPTY_RESPONSES:
             raise ReasonerDropped("ground_no_progress")
@@ -119,16 +115,16 @@ def run_ground(
     transcript: list[dict],
     n_anchors: int,
     delta_intel: str | None = None,
-) -> GroundToolHistory:
+) -> set[str]:
     """Run Ground's tool loop to ``done_querying`` (or the safety cap) and
-    return its record of Find and Inspect.
+    return the grounded set: the ids Find returned and Inspect read.
 
     ``delta_intel`` (a follow-on operator report) is appended, before the
     Ground packet, to the live Reasoner's prior-turn conversation. Raises
     :class:`ReasonerDropped` after :data:`MAX_EMPTY_RESPONSES` empty turns
     in a row or :data:`MAX_GROUND_TRANSIENT` transient errors in a row.
     """
-    tool_history = GroundToolHistory()
+    grounded: set[str] = set()
     ground_dispatch = DispatchHistory()
     log.info("%s ground begin (anchors=%d)", rid_tag, n_anchors)
     ground_t0 = time.monotonic()
@@ -179,7 +175,7 @@ def run_ground(
                     "turns": turns,
                 }
             )
-            return tool_history
+            return grounded
 
         try:
             result = reasoner.step_tools(ground_tools, tool_choice="auto")
@@ -202,7 +198,7 @@ def run_ground(
                 reasoner,
                 (result.get("content") or "").strip(),
                 tools=ground_tools,
-                tool_history=tool_history,
+                grounded=grounded,
                 empty_count=empty_response_count,
             )
             continue
@@ -212,7 +208,7 @@ def run_ground(
             result["tool_calls"],
             ctx,
             extra_dispatch=ground_extra,
-            history=tool_history,
+            grounded=grounded,
             dispatch_history=ground_dispatch,
             terminal_tool_names=frozenset({"done_querying"}),
         )
@@ -226,7 +222,7 @@ def run_ground(
                 ground_tool_turns,
                 int((time.monotonic() - ground_t0) * 1000),
             )
-            return tool_history
+            return grounded
         # Fires once per Reasoner, so the model commits ``done_querying``
         # rather than leaving the hard cap to force the transition.
         if not nudged and ground_tool_turns >= GROUND_NUDGE_AT_TURN:
@@ -234,7 +230,7 @@ def run_ground(
                 reasoner=reasoner,
                 policy=GROUND_NUDGE_POLICY,
                 findings=ground_nudge_findings(
-                    ground_tool_turns, tool_history.grounded_feature_ids()
+                    ground_tool_turns, sorted(grounded)
                 ),
             )
             nudged = True

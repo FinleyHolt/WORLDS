@@ -15,8 +15,9 @@ run through :func:`dispatch_tool_calls`:
      (tagged, capped, serialised) one at a time in the model's call order,
      so which call finished first changes no byte; the terminals serially
      on the caller's thread (their callbacks mutate the caller's state);
-  3. deliver each result in the order the model made the calls, folding
-     Find and Inspect into the stage's :class:`GroundToolHistory`.
+  3. deliver each result in the order the model made the calls, adding
+     what Find returned and Inspect read to the stage's grounded set
+     (:func:`grounded_by`).
 """
 
 from __future__ import annotations
@@ -37,128 +38,24 @@ from worlds.search.reasoning.repair_turns import (
 )
 
 
-@dataclass
-class GroundToolHistory:
-    """Cumulative ground-truth record of an agent's Find and Inspect calls.
-
-    Populated by :func:`dispatch_tool_calls`. Its
-    :meth:`grounded_feature_ids` is the grounded set Ask's validators and the
-    stop round's candidate parser hold every cited id to; the rest (search
-    args, returned ids, feature metadata) lets a reader attribute a binding
-    to the call that surfaced it.
-    """
-
-    searches: list[dict] = field(default_factory=list)
-    feature_lookups: dict[str, set[str]] = field(default_factory=dict)
-    feature_lookup_meta: dict[str, dict] = field(default_factory=dict)
-
-    def record(self, name: str, args: dict, result: object) -> None:
-        """Fold one tool call into the record: ``search_features`` and
-        ``get_feature_context``; other tool names are ignored."""
-        # ``dispatch_tool`` serialises cacheable-tool results to a JSON
-        # string before returning (so cache hits and live calls are
-        # byte-identical). Decode here so the per-tool branches can
-        # introspect lists/dicts. ``extra_dispatch`` callables
-        # return raw dicts that pass through unchanged.
-        if isinstance(result, str):
-            try:
-                result = json.loads(result)
-            except (json.JSONDecodeError, TypeError, ValueError):
-                return
-        if name == "search_features":
-            self._record_search(args, result)
-        elif name == "get_feature_context":
-            self._record_lookup(args, result)
-
-    def _record_search(self, args: dict, result: object) -> None:
-        """A Find: the query args, every returned id, and each one's name
-        and category."""
-        ids: list[str] = []
-        id_to_meta: dict[str, dict] = {}
-        if isinstance(result, list):
-            for r in result:
-                if isinstance(r, dict) and r.get("id"):
-                    rid = str(r["id"])
-                    ids.append(rid)
-                    id_to_meta[rid] = {
-                        "name": r.get("name"),
-                        "category": r.get("category"),
-                    }
-        self.searches.append(
-            {
-                "query": args.get("query"),
-                "category": args.get("category"),
-                "anchor_feature_id": args.get("anchor_feature_id"),
-                "relation": args.get("relation"),
-                "direction": args.get("direction"),
-                "returned_ids": ids,
-                "id_to_meta": id_to_meta,
-            }
-        )
-
-    def _record_lookup(self, args: dict, result: object) -> None:
-        """An Inspect: which relation buckets were asked for, and the
-        feature's name, category and a short neighbour preview. An Inspect
-        that answered with an error read nothing and records nothing."""
+def grounded_by(name: str, args: dict, result: object) -> list[str]:
+    """The feature ids one call grounds: every id a Find returned, and the
+    id an Inspect read (none when it answered with an error); any other
+    tool grounds nothing. ``result`` is the call's answer, the JSON string
+    a graph tool returns or the raw value an ``extra_dispatch`` callable
+    returns."""
+    if isinstance(result, str):
+        try:
+            result = json.loads(result)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return []
+    if name == "search_features" and isinstance(result, list):
+        return [str(r["id"]) for r in result if isinstance(r, dict) and r.get("id")]
+    if name == "get_feature_context":
         fid = args.get("feature_id")
-        if not fid or (isinstance(result, dict) and "error" in result):
-            return
-        relations: set[str] = set()
-        for r in args.get("include_relations") or []:
-            if isinstance(r, str) and r:
-                relations.add(r)
-        if args.get("related_to"):
-            relations.add("related_to")
-        if args.get("within_m") is not None or args.get("within_top_k") is not None:
-            relations.add("proximity")
-        if args.get("include_short_side_neighbors"):
-            relations.add("short_side_neighbors")
-        if not relations:
-            relations.add("canonical")
-        self.feature_lookups.setdefault(str(fid), set()).update(relations)
-        ctx_meta = self.feature_lookup_meta.setdefault(str(fid), {})
-        if not isinstance(result, dict):
-            return
-        if "name" not in ctx_meta and result.get("name"):
-            ctx_meta["name"] = result["name"]
-        if "category" not in ctx_meta and result.get("category"):
-            ctx_meta["category"] = result["category"]
-        neighbours_preview: list[str] = []
-        for bucket_key in (
-            "neighbors",
-            "adjacent",
-            "contains",
-            "overlaps",
-            "proximity",
-            "short_side_neighbors",
-        ):
-            bucket = result.get(bucket_key)
-            if isinstance(bucket, list):
-                for entry in bucket[:3]:
-                    if isinstance(entry, dict):
-                        eid = entry.get("id") or entry.get("feature_id")
-                        ename = entry.get("name") or entry.get("category")
-                        if eid:
-                            neighbours_preview.append(
-                                f"{bucket_key}:{eid}"
-                                + (f"({ename})" if ename else "")
-                            )
-                    elif isinstance(entry, str):
-                        neighbours_preview.append(f"{bucket_key}:{entry}")
-                    if len(neighbours_preview) >= 6:
-                        break
-            if len(neighbours_preview) >= 6:
-                break
-        if neighbours_preview:
-            ctx_meta.setdefault("neighbours", neighbours_preview)
-
-    def grounded_feature_ids(self) -> list[str]:
-        """Feature ids the agent has read context for or surfaced via search."""
-        ids: set[str] = set(self.feature_lookups.keys())
-        for s in self.searches:
-            for fid in s.get("returned_ids") or []:
-                ids.add(fid)
-        return sorted(ids)
+        if fid and not (isinstance(result, dict) and "error" in result):
+            return [str(fid)]
+    return []
 
 
 def call_key(name: str, args: dict) -> str:
@@ -418,7 +315,7 @@ def dispatch_tool_calls(
     ctx: ToolContext,
     *,
     extra_dispatch: dict | None = None,
-    history: GroundToolHistory | None = None,
+    grounded: set[str] | None = None,
     dispatch_history: DispatchHistory | None = None,
     terminal_tool_names: frozenset[str] = frozenset(),
 ) -> tuple[list[dict], int]:
@@ -469,8 +366,8 @@ def dispatch_tool_calls(
             dispatch_history.remember(name, args, result)
             remembered_keys.add(call.batch_key)
 
-        if history is not None:
-            history.record(name, args, result)
+        if grounded is not None:
+            grounded.update(grounded_by(name, args, result))
         agent.append_tool_result(call.tc.get("id") or "", name, result)
         events.append(
             {

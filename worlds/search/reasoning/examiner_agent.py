@@ -659,8 +659,6 @@ def _grade(
                     result["tool_calls"],
                     examiner_ctx,
                     extra_dispatch=extra_dispatch,
-                    history=None,
-                    dispatch_history=None,
                     terminal_tool_names=terminal_names,
                 )
                 n_tool_turns += 1

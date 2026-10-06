@@ -67,8 +67,8 @@ def test_a_reasoner_that_grounds_in_prose_moves_on_at_the_cap(monkeypatch):
 
     bodies = _prose_only(monkeypatch, ground.MAX_GROUND_TOOL_TURNS)
     transcript: list[dict] = []
-    history = ground.run_ground(Reasoner(vllm_url="u", model="m"), ctx=_ctx(), rid_tag="r0",
+    grounded = ground.run_ground(Reasoner(vllm_url="u", model="m"), ctx=_ctx(), rid_tag="r0",
                                 transcript=transcript, n_anchors=1)
     assert len(bodies) == ground.MAX_GROUND_TOOL_TURNS
-    assert history.grounded_feature_ids() == []
+    assert grounded == set()
     assert transcript[-1] == {"stage": "tools", "kind": "ground_cap_reached", "turns": ground.MAX_GROUND_TOOL_TURNS}
