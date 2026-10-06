@@ -76,6 +76,11 @@ def test_one_episode_flies_through_the_real_pipeline(wire, capsys):
     assert (row["commit_fid"], row["commit_path"]) == ("buildings_1", "judge")
     decision = json.loads((attempt / "flight" / "commit_decision.json").read_text())
     assert decision["decision"]["target_fid"] == "buildings_1"
+    # It read the Examiner's verdict: the archive the stop folded reached its prompt.
+    verdicts = _judge_message(wire.serve).split("RUNTIME EXAMINER VERDICTS", 1)[1]
+    verdicts = verdicts.split("RUNTIME NEIGHBOURS:", 1)[0]
+    assert re.search(r"candidate buildings_1 @ stop_\d+: confidence=0\.85", verdicts), verdicts
+    assert f"passed: [{QUESTION!r}]" in verdicts
     # The replay flew every stop, then the commit leg.
     flown = json.loads((attempt / "run" / "compliant_trajectory.json").read_text())
     assert flown["stops_reached"] == len(tour["stops"]) and flown["commit_reached"]

@@ -247,3 +247,95 @@ def on_tiny_bake(tiny_bake, monkeypatch):
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiny_bake.tiles))
     monkeypatch.setenv("SEARCH_CITYNAV_RGBD_DIR", str(tiny_bake.rgbd))
     return tiny_bake
+
+
+# ---------------------------------------------------------------------------
+# The served endpoint, and a search loop flying against it
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def tiny_tokenizer(tmp_path_factory) -> Path:
+    """A local word-level tokenizer with a chat template
+    (``tests.wire.write_tiny_tokenizer``), loadable with no download."""
+    from tests.wire import write_tiny_tokenizer
+
+    directory = tmp_path_factory.mktemp("tokenizer")
+    write_tiny_tokenizer(directory)
+    return directory
+
+
+@pytest.fixture
+def served_spec(tiny_tokenizer, monkeypatch):
+    """The endpoint spec a run installs at startup (``endpoint_spec``'s own
+    ``discover`` and ``install_spec``), for the loopback serve's model and
+    its 262,144-token window, the tokenizer the local one. Every prompt
+    sizer (the Judge's bound to the window, the compactor) then runs as it
+    runs against the paper's serve; nothing is stubbed. The process holds one
+    spec, so the installed one is cleared for this test and after it."""
+    from tests.wire import MAX_MODEL_LEN, MODEL_ID
+    from worlds.llm import endpoint_spec
+
+    monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(tiny_tokenizer))
+    monkeypatch.setattr(endpoint_spec, "_SPEC", None)
+    return endpoint_spec.install_spec(endpoint_spec.discover(
+        "", offline=True, override=endpoint_spec.EndpointOverride(MODEL_ID, MAX_MODEL_LEN)))
+
+
+@pytest.fixture
+def chat_serve(served_spec, monkeypatch):
+    """A scripted chat serve on loopback (``tests.wire.ScriptedServe``), with
+    the spec installed and the arm's reasoning effort set as a config load
+    exports it. Closed after the test."""
+    from tests.wire import ScriptedServe
+
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.9")
+    serve = ScriptedServe()
+    yield serve
+    serve.close()
+
+
+@pytest.fixture
+def engine(tmp_path, chat_serve):
+    """``engine(nodes, reasoners=[...], instruction=..., cfg=..., features=...)``:
+    a started ``SearchLoop`` over a block whose graph holds ``nodes`` (or is
+    baked from ``features`` by the bake's own builder), with a mask cache as
+    the runner attaches one, calling ``chat_serve`` for every Examiner,
+    Reasoner and Judge call. ``reasoners`` (``tests.wire.reasoner_record``)
+    are armed from a compile on disk through ``restore_from_workdir``.
+
+    ``engine.serve`` is the serve; ``engine.tile`` the last block's
+    ``TileFrame`` (``tests.wire.perceive_stop`` folds a frame onto it);
+    ``engine.workdir`` an attempt directory for the records."""
+    from tests.wire import MODEL_ID, write_compile
+    from worlds.perception.geolocate import TileFrame
+    from worlds.search import SearchLoop, SearchLoopConfig
+    from worlds.sws import GridDomain, WorldState
+    from worlds.sws.graph import attach_mask_cache
+    from worlds.sws.graph.builder import build_object_graph
+    from worlds.sws.graph.model import ObjectGraph
+
+    def make(nodes=(), *, reasoners=(), instruction: str = "the building", cfg=None,
+             origin=(0.0, 0.0), grid_shape=(100, 100), cell_size_m: float = 2.0, features=None):
+        if features is not None:
+            graph = build_object_graph(features, cell_size_m=cell_size_m, grid_shape=tuple(grid_shape))
+        else:
+            graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=cell_size_m)
+        attach_mask_cache(graph, tuple(grid_shape), features=features)
+        world = WorldState(grid_domain=GridDomain(height=grid_shape[0], width=grid_shape[1],
+                                                  cell_size_m=cell_size_m),
+                           scene=[], object_graph=graph)
+        loop = SearchLoop(cfg or SearchLoopConfig(), world, tile_origin_xy=tuple(origin),
+                          tile_name="t::engine", base_features=features or {},
+                          compiler=SimpleNamespace(vllm_url=chat_serve.url, api_key="", model=MODEL_ID))
+        loop.start(prebake_graph=graph, runtime_graph=graph)
+        if reasoners:
+            compiled = write_compile(tmp_path / "compiled", instruction, list(reasoners))
+            loop.restore_from_workdir(compiled, instruction=instruction)
+        make.tile = TileFrame(x_min=float(origin[0]), y_min=float(origin[1]),
+                              cell_size_m=cell_size_m, grid_shape=tuple(grid_shape))
+        return loop
+
+    make.serve = chat_serve
+    make.workdir = tmp_path / "run"
+    return make

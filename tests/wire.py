@@ -14,6 +14,13 @@ harmless reordering of the pipeline's calls changes nothing it answers.
 returning one mask over the red pixels it finds, encoded with
 ``worlds.util.mask_codec``.
 
+Beside the two servers, what a test needs to put a ``SearchLoop`` where the
+runner leaves it without running the runner: a compile on disk as the
+compiler writes it (:func:`write_compile`, which
+``SearchLoop.restore_from_workdir`` arms the Reasoners from), and a stop's
+frame segmented and projected through the segmenter's own ortho geometry
+(:func:`segment_stop`, :func:`perceive_stop`).
+
 A support module of the suite, not a test module: the fixtures in the
 conftests serve these.
 
@@ -130,6 +137,11 @@ class _Server:
         )
         self.thread.start()
 
+    @property
+    def url(self) -> str:
+        """The OpenAI root a client posts under."""
+        return f"http://127.0.0.1:{self.port}/v1"
+
     def close(self) -> None:
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -237,7 +249,7 @@ class ScriptedServe(_Server):
     the Judge commit it.
     """
 
-    def __init__(self, *, target_query: str, question: str, concepts: list[str]) -> None:
+    def __init__(self, *, target_query: str = "", question: str = "", concepts: list[str] = ()) -> None:
         self.target_query = target_query
         self.question = question
         self.concepts = list(concepts)
@@ -295,6 +307,11 @@ class ScriptedServe(_Server):
     def bodies(self, role: str) -> list[dict]:
         with self.lock:
             return [body for r, body in self.requests if r == role]
+
+    def user_texts(self, role: str) -> list[str]:
+        """The last user turn of every request of ``role``, as text, in
+        arrival order: what each call was served."""
+        return [_last_user_text(body.get("messages") or []) for body in self.bodies(role)]
 
     # -- the default script -----------------------------------------------
 
@@ -451,3 +468,171 @@ def write_tiny_tokenizer(directory) -> None:
             "{% if add_generation_prompt %}assistant:{% endif %}"
         ),
     }))
+
+
+# ---------------------------------------------------------------------------
+# A block's graph objects
+# ---------------------------------------------------------------------------
+
+
+def map_object(fid: str, rc: tuple[int, int], *, cls: str = "buildings", half: int = 2,
+               provenance: str = "prebaked", **fields):
+    """A graph object centred on grid cell ``rc``, its footprint the square
+    ``half`` cells to each side (``MapObject``'s other fields as given)."""
+    from worlds.sws.graph.model import MapObject
+
+    r, c = int(rc[0]), int(rc[1])
+    fields.setdefault("tags", {})
+    fields.setdefault("name", None)
+    return MapObject(id=fid, class_name=cls, centroid=(r, c),
+                     bbox=(r - half, c - half, r + half, c + half),
+                     cell_count=(2 * half + 1) ** 2, orientation=None, provenance=provenance,
+                     **fields)
+
+
+# ---------------------------------------------------------------------------
+# A compile on disk, as the compiler leaves it
+# ---------------------------------------------------------------------------
+
+
+def reasoner_record(
+    rid: int,
+    *,
+    target_noun: str,
+    bindings: list[dict] = (),
+    observations: list[dict] = (),
+    questions: list[dict] = (),
+    concepts: list[str] = ("building",),
+    target_habitat: str = "",
+) -> dict:
+    """One Reasoner's ``finalized/r<rid>.json`` as the compiler writes it
+    (``compiler._finalized_from_ground_and_ask``): its parse tree's SAM
+    concepts, the receipt's target noun, the tour plan's receipt bindings
+    (``{"name", "status", "reason", "candidates": [{"feature_id", "reason"}]}``),
+    observations (``{"target_fid", "question_ids"}``) and question forest
+    (``{"id", "kind", "text", "referent_fid", ...}``)."""
+    return {
+        "reasoner_id": int(rid),
+        "seed": None,
+        "parse_tree": {
+            "target_noun": target_noun,
+            "target_habitat": target_habitat,
+            "sam_concepts": [{"class": c, "role": "target" if i == 0 else "anchor"}
+                             for i, c in enumerate(concepts)],
+        },
+        "receipt": {"target_noun": target_noun, "target_habitat": target_habitat,
+                    "clauses": [], "unresolved_clauses": []},
+        "error": None,
+        "tour_plan_receipt": {"bindings": list(bindings)},
+        "tour_plan_observations": list(observations),
+        "questions": list(questions),
+    }
+
+
+def write_compile(workdir, instruction: str, records: list[dict]) -> Path:
+    """``compile/turn_0000/`` under ``workdir`` as a compile turn leaves it:
+    ``tour.json`` naming the instruction and one ``finalized/r<rid>.json``
+    per record. ``SearchLoop.restore_from_workdir`` arms the Reasoners from
+    it, as a resumed flight does. Returns ``workdir``."""
+    turn = Path(workdir) / "compile" / "turn_0000"
+    (turn / "finalized").mkdir(parents=True, exist_ok=True)
+    (turn / "tour.json").write_text(json.dumps({"operator_text": instruction, "stops": []}))
+    for rec in records:
+        (turn / "finalized" / f"r{rec['reasoner_id']}.json").write_text(json.dumps(rec))
+    return Path(workdir)
+
+
+# ---------------------------------------------------------------------------
+# A stop's perception, as the segmenter and the sweep hand it to the loop
+# ---------------------------------------------------------------------------
+
+
+def view_square(center_xy: tuple[float, float], half_m: float) -> tuple:
+    """A north-up view square's ground corners ``[FL, FR, BR, BL]`` (image
+    ``[TL, TR, BR, BL]``): the frame's top row is its north edge."""
+    cx, cy = float(center_xy[0]), float(center_xy[1])
+    return ((cx - half_m, cy + half_m), (cx + half_m, cy + half_m),
+            (cx + half_m, cy - half_m), (cx - half_m, cy - half_m))
+
+
+def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float = 120.0,
+                 height_m: float = 1.5, rgb=None):
+    """The detections one ortho frame yields, as the segmenter client packs
+    them, and the grid masks the sweep projects them onto.
+
+    ``masks`` is a list of ``(label, mask, confidence)``, each ``mask`` a
+    frame-sized bool array over the ``frame_px`` square frame that
+    ``corners`` (:func:`view_square`) places. Every mask is projected through
+    the segmenter's own ortho geometry onto ``tile`` (a ``TileFrame``) at
+    ``height_m`` above the ground, voxelised, and packed the way
+    ``SamDetectClient`` packs it (``tile_cells``, ``voxel_set``, a per-frame
+    ``sam3_1_img_<i>`` track id); then projected and stamped as
+    ``perceive.fold_stops`` does. Returns ``(detections, projected, rgb)``
+    for ``SearchLoop.update_perception``."""
+    from worlds.perception.class_hint import resolve_class_hint
+    from worlds.perception.detection import DetectedObject
+    from worlds.perception.geolocate import project_mask_to_world_ortho, voxelize_world_cloud
+    from worlds.perception.ortho.detection_stamping import project_and_stamp_ortho_detections
+    from worlds.util.mask_region import MaskRegion
+
+    if rgb is None:
+        rgb = np.full((frame_px, frame_px, 3), 120, np.uint8)
+    depth = np.full((frame_px, frame_px), altitude_m, np.float32)
+    for _label, mask, _conf in masks:
+        depth[np.asarray(mask, bool)] = altitude_m - height_m
+    detections = []
+    for i, (label, mask, conf) in enumerate(masks):
+        region = MaskRegion.from_full(np.asarray(mask, bool))
+        pm = project_mask_to_world_ortho(region, depth=depth, altitude_m=altitude_m,
+                                         view_corners_xy=corners, return_xy_cloud=True,
+                                         return_xyz_cloud=True, tile=tile)
+        metadata = {"concept": label, "track_id": f"sam3_1_img_{i}", "tile_cells": pm.tile_cells}
+        voxels, z_range = voxelize_world_cloud(pm.world_xyz_cloud, tile)
+        if voxels.shape[0]:
+            metadata["voxel_set"], metadata["voxel_z_range"] = voxels, z_range
+        detections.append(DetectedObject(
+            world_xy=pm.world_xy, label=label, confidence=float(conf),
+            class_hint=resolve_class_hint(label), metadata=metadata, mask=region))
+    projected = project_and_stamp_ortho_detections(detections, view_corners_xy=corners, rgb=rgb, tile=tile)
+    return detections, projected, rgb
+
+
+def perceive_stop(loop, step_idx: int, masks, *, center_xy, half_m, tile, frame_px: int = 100,
+                  rgb=None, **kw) -> None:
+    """Fold one stop's frame into ``loop`` as the sweep's fold does
+    (``perceive.fold_stops``): the frame over the view square around
+    ``center_xy``, its detections (:func:`segment_stop`), their grid masks,
+    and the frame with its corners kept for the stop's grading."""
+    corners = view_square(center_xy, half_m)
+    detections, projected, rgb = segment_stop(masks, corners=corners, tile=tile,
+                                              frame_px=frame_px, rgb=rgb, **kw)
+    loop.update_perception(
+        step_idx=step_idx, pose_xy=tuple(center_xy), altitude_m=120.0, heading_deg=0.0,
+        instruction="", detections=detections, projected_masks=projected,
+        bounds_xy_min=(tile.x_min, tile.y_min), cell_size_m=tile.cell_size_m,
+        grid_shape=tuple(tile.grid_shape), sensor_frames_rgb=[np.asarray(rgb)],
+        view_corners_by_wedge=[corners],
+    )
+
+
+def grade_stop(loop, viewpoint, *, step_idx: int, operator_intel: str = "", workdir=None):
+    """One stop's round as the sweep's ``StopRound`` runs it, in sequence:
+    the prep (the Examiner and the graph's checks) at ``viewpoint`` (a
+    ``TourViewpoint``) on the frame perceived at ``step_idx``, every alive
+    Reasoner's round on it, then the finalize. Returns ``(prep, replies)``."""
+    prep = loop.advance_at_stop_prep(
+        stop_id=viewpoint.fid, pose_xy=tuple(viewpoint.xy), alt_m=120.0, heading_deg=0.0,
+        observations=list(viewpoint.observations), step_idx=step_idx, frame_idx=step_idx,
+        operator_intel=operator_intel,
+    )
+    alive = loop.alive_reasoner_ids()
+    replies, packets = {}, {}
+    for rid in alive:
+        reply, packet = loop.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
+        if reply is not None:
+            replies[rid] = reply
+        if packet is not None:
+            packets[rid] = packet
+    loop.advance_at_stop_finalize(prep_record=prep, alive_h=alive, replies_by_rid=replies,
+                                  packets_by_rid=packets, workdir=workdir)
+    return prep, replies
