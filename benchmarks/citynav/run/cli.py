@@ -57,6 +57,7 @@ from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
 from benchmarks.citynav.run.episode_runner import run_episode
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.endpoint_spec import discover_and_install, install_spec
+from worlds.llm.http import episode_usage
 
 log = logging.getLogger(__name__)
 
@@ -187,8 +188,11 @@ def _attempt(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,
     if rec is None:
         # No record: an infra abort (CUDA/CuPy contention, a serve that died
         # under the episode) or an episode whose map carries no ground truth.
-        # Excluded from SR and re-queued; never a scored zero.
-        record.infra_row(episode_id, workdir=workdir, out_root=out_dir, error=str(infra))
+        # Excluded from SR and re-queued; never a scored zero. What its calls
+        # spent rides on the row, and leaves the transport's per-attempt
+        # record, as a scored row's does.
+        record.infra_row(episode_id, workdir=workdir, out_root=out_dir, error=str(infra),
+                         llm_usage=episode_usage(str(workdir), clear=True))
         return None, str(infra)
     return rec, None
 

@@ -194,7 +194,10 @@ def write_attempt(
     return ledger
 
 
-def infra_row(episode_id: str, *, workdir: Path | None, out_root: Path, error: str) -> dict:
+def infra_row(
+    episode_id: str, *, workdir: Path | None, out_root: Path, error: str,
+    llm_usage: dict | None = None,
+) -> dict:
     """The attempt that never got a fair run: excluded from SR, re-queued.
 
     A CUDA/CuPy contention OOM, a serve or segmenter outage, a pre-flight
@@ -202,12 +205,15 @@ def infra_row(episode_id: str, *, workdir: Path | None, out_root: Path, error: s
     carries no metrics, so no reader can score it, and ``status: infra`` is
     the one predicate both the driver and the readers ask. An episode the
     method raised on is never here: it lands scored, as ``crashed``.
+    ``llm_usage`` is what the attempt's calls spent, when its runner knows.
     """
     row = {
         "episode_id": episode_id,
         "status": episodes.STATUS_INFRA,
         "error": error,
     }
+    if llm_usage is not None:
+        row["llm_usage"] = llm_usage
     if workdir is not None:
         try:
             row["workdir"] = str(Path(workdir).relative_to(out_root))

@@ -27,6 +27,7 @@ from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run import cli
 from benchmarks.citynav.dataset import parse_episode
+from worlds.llm.http import _account_usage
 
 SEED, OFFSET, LIMIT = 1234, 2, 3
 
@@ -41,7 +42,8 @@ def _row(i: int, block: str = "13") -> dict:
 def bench(tmp_path, monkeypatch, on_tiny_bake):
     """A CITYNAV_ROOT of six rows on the tiny bake, and ``main(*argv, outcome=)``:
     ``outcome(episode_id)`` names what the stubbed flight lands, ``ok``,
-    ``crashed`` or an infra error string."""
+    ``crashed`` or an infra error string; ``spend`` books that many prompt
+    tokens to the attempt's workdir first, as the transport would."""
     root = tmp_path / "citynav"
     (root / "data" / "citynav").mkdir(parents=True)
     (root / "data" / "cityrefer").mkdir(parents=True)
@@ -58,12 +60,16 @@ def bench(tmp_path, monkeypatch, on_tiny_bake):
         tokenizer_name="t"))
     monkeypatch.setattr(cli, "build_compiler", lambda cfg: None)
     flown: list[str] = []
+    workdirs: list[str] = []
     out = tmp_path / "run"
 
-    def main(*argv: str, outcome=lambda eid: "ok") -> int:
+    def main(*argv: str, outcome=lambda eid: "ok", spend: int = 0) -> int:
         def run_episode(row, cfg, objects_by_map, compiler, out_root, *, orig_idx, idx, total, workdir):
             eid = parse_episode(row, row_index=orig_idx).episode_id
             flown.append(eid)
+            workdirs.append(str(workdir))
+            if spend:  # the attempt's calls, booked under its workdir by the transport
+                _account_usage({"usage": {"prompt_tokens": spend, "completion_tokens": 1}}, str(workdir))
             what = outcome(eid)
             if what not in ("ok", "crashed"):
                 return None, what
@@ -83,7 +89,7 @@ def bench(tmp_path, monkeypatch, on_tiny_bake):
     selected = [parse_episode(r, row_index=i).episode_id
                 for i, r in _episodes.select_shard(list(enumerate(rows)), seed=SEED, offset=OFFSET, limit=LIMIT)]
     return SimpleNamespace(main=main, out=out, flown=flown, discovered=discovered, rows=rows,
-                           selected=selected)
+                           selected=selected, workdirs=workdirs)
 
 
 def _statuses(out) -> list[str]:
@@ -174,3 +180,17 @@ def test_an_attempt_lost_landing_its_row_is_infra_and_the_run_flies_on(bench):
     assert (lost, "infra") in by_status
     assert sum(1 for _, s in by_status if s == "ok") == 2
     assert next(r for r in rows if r["episode_id"] == lost)["error"] == "OSError"
+
+
+def test_an_infra_attempt_leaves_no_token_record_behind_and_lands_what_it_spent(bench):
+    """The transport books every call's tokens under its attempt's workdir;
+    a scored row takes (and clears) them, and so does an infra one, so a
+    worker flying thousands of episodes keeps no record per lost attempt,
+    and the row says what the lost attempt spent."""
+    from worlds.llm import http
+
+    assert bench.main(outcome=lambda eid: "ConnectError", spend=7) == 1
+    assert len(bench.workdirs) == LIMIT
+    assert not any(w in http._USAGE for w in bench.workdirs)
+    rows, _ = _rows.read_ledger(bench.out / _episodes.EPISODES_JSONL)
+    assert all(r["status"] == "infra" and r["llm_usage"]["prompt_tokens"] == 7 for r in rows)
