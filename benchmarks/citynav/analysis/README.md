@@ -71,11 +71,12 @@ The shared-1,000 control is the full run read over an arm's episodes
 round's deadline cost the scored episodes without failing them, each counter
 with its total and the episodes it touched (`metrics.reasoners_lost_to_transport`,
 `metrics.stop_rounds_lost_to_transport`, `metrics.late_stop_results`,
-`metrics.sam_tiles_failed`, `llm_usage.transport_failures`, and
+`metrics.sam_tiles_failed`, `llm_usage.transport_failures`,
+`llm_usage.timed_out`, the attempts that outran their timeout, and
 `llm_usage.transport_retries`, the attempts the transport retried), then SR
 over two subsets as a sensitivity check: the episodes nothing was lost in
-(every counter but the retries zero) and the episodes no transport fault
-touched at all. It prints the infra attempts and their errors, and an
+(every counter but the timeouts and the retries zero) and the episodes no
+transport fault touched at all. It prints the infra attempts and their errors, and an
 episode left as persistent infra (`--max-infra-attempts`) is part of the
 shortfall it names.
 

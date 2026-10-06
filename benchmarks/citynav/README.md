@@ -80,9 +80,9 @@ rows; one killed before it lands leaves none, and flies again:
 A row also counts what the transport cost an episode it did not fail:
 `metrics.reasoners_lost_to_transport` (Reasoners the compile lost to the
 serve), `metrics.stop_rounds_lost_to_transport`, `metrics.sam_tiles_failed`,
-and `llm_usage.transport_retries` and `llm_usage.transport_failures`
-(attempts the transport retried, and calls the serve outlasted after every
-retry). A
+and `llm_usage.timed_out`, `llm_usage.transport_retries` and
+`llm_usage.transport_failures` (attempts that outran their timeout, attempts
+the transport retried, and calls the serve outlasted after every retry). A
 Judge call the transport loses after the replay leaves the episode scored,
 with `commit_path` `judge_lost_to_transport:none`.
 

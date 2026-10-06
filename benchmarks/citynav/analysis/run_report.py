@@ -248,10 +248,13 @@ _TRANSPORT_COUNTERS = (
     ("late stop results", "metrics", "late_stop_results"),
     ("SAHI tiles failed", "metrics", "sam_tiles_failed"),
     ("calls the serve outlasted", "llm_usage", "transport_failures"),
-    # Ridden out: an attempt the transport retried and a later one answered.
+    # Ridden out unless the call was outlasted: an attempt that outran its
+    # timeout (``SEARCH_REASONER_TIMEOUT_S``), and an attempt the transport
+    # retried, each sent again.
+    ("attempts timed out", "llm_usage", "timed_out"),
     ("attempts retried", "llm_usage", "transport_retries"),
 )
-_RIDDEN_OUT = frozenset({"transport_retries"})
+_RIDDEN_OUT = frozenset({"timed_out", "transport_retries"})
 
 
 def _counter(a, where: str, key: str) -> int:

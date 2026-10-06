@@ -298,13 +298,13 @@ Behind one `SEARCH_REASONER_URL`, front several model replicas with a
 prefix-cache-aware router (for example sglang-router's `cache_aware`
 policy), so a Reasoner's turns keep reaching the replica that holds its
 prefix. Set `SEARCH_REASONER_TIMEOUT_S` before the first episode (a resume
-under another value is refused), and watch `llm_usage.timed_out` and
-`llm_usage.transport_retries` in the first hundred or so rows before raising
-`--workers`. Budget about 1 to 1.5 GB of host memory per worker, plus
-headroom: a worker the kernel kills for memory takes its pool's in-flight
-episodes with it (they land infra and fly again; at the fourth such break
-the run stops and names the episodes in flight at every one). Each worker
-runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster
+under another value is refused), and read the attempts timed out and
+retried on `run_report --allow-partial`'s transport line over the first
+hundred or so episodes before raising `--workers`. Budget about 1 to 1.5 GB
+of host memory per worker, plus headroom: a worker the kernel kills for
+memory takes its pool's in-flight episodes with it (they land infra and fly
+again; at the fourth such break the run stops and names the episodes in
+flight at every one). Each worker runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster
 directory (`SEARCH_CITYNAV_RGBD_DIR`) must be writable: the first worker to
 need a block builds its filled ortho there once, and every worker maps it.
 The run root needs flock: local disk, NFS with locking, or Lustre mounted
