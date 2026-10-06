@@ -7,7 +7,7 @@ name = "worlds"
 version = "1.0.0"
 description = "WORLDS: Structured World-State Reasoning for Agentic Robotic Search"
 readme = "README.md"
-license = "MIT"
+license = "MIT AND Apache-2.0"
 license-files = ["LICENSE", "LICENSES/*", "THIRD_PARTY_NOTICES.md"]
 authors = [
     { name = "Finley R. Holt" },
@@ -16,16 +16,14 @@ authors = [
     { name = "Jonas Frey" },
     { name = "Marco Pavone" },
 ]
-# The suite passes under CPython 3.11 (the lock's env) and 3.12, 3.13 and 3.14
-# (each with PyPI's wheels); the bound is the newest version it was run under.
-requires-python = ">=3.11,<3.15"
+# The suite passes under CPython 3.11 (the lock's env) and 3.12 (PyPI's
+# wheels); ortools 9.11.4210 publishes no wheel for a newer CPython.
+requires-python = ">=3.11,<3.13"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
     "Operating System :: POSIX :: Linux",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -33,7 +31,9 @@ classifiers = [
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
-    "opencv-python-headless>=4.8",
+    # OpenCV 4's warpAffine (the ortho crop) differs from 5's on about half the
+    # pixels; environment.lock.yml pins 5.0.0.
+    "opencv-python-headless>=5.0,<5.1",
     "rasterio>=1.3",
     "shapely>=2.0",
     "pillow>=10.0",
@@ -43,10 +43,9 @@ dependencies = [
     "urllib3>=2.0",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
-    # environment.lock.yml pins 9.11.4210. CP-SAT's crash when Solve() runs on
-    # a Python worker thread is guarded by num_search_workers=1 in
-    # worlds/perception/viewpoint/planner.py, not by the version.
-    "ortools>=9.11",
+    # CP-SAT's covers differ between releases, so the sensing tour is pinned to
+    # the version the paper's runs and environment.lock.yml use.
+    "ortools==9.11.4210",
     # The served model's tokenizer: discovery loads it at startup and aborts
     # without it (worlds/llm/endpoint_spec.py::_require_tokenizer).
     "transformers>=4.38",

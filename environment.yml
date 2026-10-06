@@ -17,7 +17,7 @@ dependencies:
   - python=3.11
   - numpy>=1.26
   - scipy>=1.11
-  - opencv>=4.8
+  - opencv>=5.0,<5.1  # 4's warpAffine (the ortho crop) differs from 5's; the lock pins 5.0.0
   - rasterio>=1.3
   - shapely>=2.0
   - pillow>=10
@@ -32,8 +32,6 @@ dependencies:
   - cuda-version=13
   - pip
   - pip:
-      # The version the lock pins. CP-SAT's crash when Solve() runs on a Python
-      # worker thread is guarded by num_search_workers=1 in
-      # worlds/perception/viewpoint/planner.py, not by the version.
+      # The version the lock pins: CP-SAT's covers differ between releases.
       - ortools==9.11.4210
       - python-dotenv>=1.0
