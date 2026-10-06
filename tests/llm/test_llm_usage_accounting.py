@@ -1,6 +1,10 @@
 """Every LLM response's usage lands under the workdir its call started in,
-and a read with clear=True hands the episode its total exactly once."""
+and a read with clear=True hands the episode its total exactly once. The
+prompt tokens the serve read from its prefix cache
+(``usage.prompt_tokens_details.cached_tokens``) are summed beside the
+prompt tokens, so a run's cache hit rate can be read off its rows."""
 
+import httpx
 
 from worlds.llm import http as llm_http
 
@@ -13,9 +17,32 @@ def test_usage_sums_per_workdir(monkeypatch):
     llm_http._account_usage({"choices": []}, "/tmp/ep-a")  # no usage block: counted as nothing
     llm_http._account_usage({"usage": {"prompt_tokens": 1, "completion_tokens": 1}}, "/tmp/ep-b")
     assert llm_http.episode_usage("/tmp/ep-a") == {
-        "requests": 2, "prompt_tokens": 150, "completion_tokens": 10, "cancelled": 0, "timed_out": 0,
-        "transport_retries": 0, "transport_failures": 0,
+        "requests": 2, "prompt_tokens": 150, "cached_tokens": 0, "completion_tokens": 10,
+        "cancelled": 0, "timed_out": 0, "transport_retries": 0, "transport_failures": 0,
     }
     assert llm_http.episode_usage("/tmp/ep-a", clear=True)["requests"] == 2
     assert llm_http.episode_usage("/tmp/ep-a")["requests"] == 0
     assert llm_http.episode_usage("/tmp/ep-b")["prompt_tokens"] == 1
+
+
+def test_the_cached_prompt_tokens_sum_what_the_wire_reports(monkeypatch, tmp_path):
+    usages = iter([
+        {"prompt_tokens": 9000, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 8192}},
+        {"prompt_tokens": 9100, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 8960}},
+        {"prompt_tokens": 300, "completion_tokens": 5, "prompt_tokens_details": None},
+        {"prompt_tokens": 200, "completion_tokens": 5},
+    ])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"index": 0, "message": {"content": "ok"}}],
+                                         "usage": next(usages)})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(llm_http.httpx, "Client",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
+    for _ in range(4):
+        llm_http.chat_completions_raw("http://serve.invalid/v1", None, model="m",
+                                      messages=[{"role": "user", "content": "a"}])
+    usage = llm_http.episode_usage(str(tmp_path), clear=True)
+    assert (usage["requests"], usage["prompt_tokens"], usage["cached_tokens"]) == (4, 18600, 17152)

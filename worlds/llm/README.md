@@ -19,7 +19,8 @@ Open first:
   5xx, a 408 or a 429 after 1, 2, 4, 8, 16 and 32 s, which rides out a serve
   restart (a timed-out attempt at most twice), aborts a call on the wire or in
   its backoff when its cancel event fires, books token
-  usage to the workdir the call started in (`episode_usage`), and keeps the
+  usage (the prompt tokens the serve read from its prefix cache among them,
+  `cached_tokens`) to the workdir the call started in (`episode_usage`), and keeps the
   flight log: every call appends its request and response to
   `<workdir>/flight/llm/transcript.jsonl`. `SEARCH_COMPILE_WORKDIR` names the
   workdir; no switch turns the recording off.
