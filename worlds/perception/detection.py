@@ -25,7 +25,6 @@ class DetectedObject:
     confidence: float  # [0, 1]
     class_hint: str = "pois"  # Coarse class bucket for downstream graphs
     description: str | None = None  # Free-form descriptor (optional)
-    embedding: list[float] | None = None  # Optional vector for dedup / re-id
     source_tier: str = "sam3_1_image"  # the perception tier that produced it
     metadata: dict = field(default_factory=dict)  # provenance, bbox, track_id, ...
     attributes: dict[str, str] = field(default_factory=dict)

@@ -3174,7 +3174,6 @@ class SearchLoop:
                         "grid_mask": getattr(tp, "grid_mask", None),
                         "cells": getattr(tp, "cells", None),
                         "confidence": float(det.confidence),
-                        "frame_idx": step,
                         "now": now,
                         "evidence_id": evidence_by_idx[i].id,
                         "voxel_set": voxel_set_acc,
@@ -3459,7 +3458,6 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m, now):
         last_seen_t=now,
         observation_count=1,
         confidence=float(det.confidence),
-        embedding=det.embedding,
         semantic_attributes=semantic_attributes,
         cells=cells,
     )

@@ -107,7 +107,6 @@ class MapObject:
     # so unscored nodes bias the planner zero (the visibility multiplier is
     # 1 + lambda * field). Populated at runtime by the node-betting subagent.
     is_target_confidence: float = 0.0
-    embedding: list[float] | None = None  # optional vector for dedup / re-id
     evidence_refs: list[str] = field(
         default_factory=list
     )  # stable EvidenceItem.id back-links
