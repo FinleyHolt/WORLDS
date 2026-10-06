@@ -60,12 +60,13 @@ def _augment_index_with_detected(
     """Add runtime-detected graph nodes into the feature index in-place.
 
     Detected nodes live only in ``graph.nodes`` after ``upsert_detected``;
-    they never enter the OSM features dict. Without this, the
-    executor's ``feature:NAME`` / ``features:ids=`` resolution and
-    ``search_features`` text path cannot reach them. We inject a feature-shaped
-    entry per detected node, with the centroid as a single cell so painters
-    can mark its location, and the node's ``semantic_attributes`` flattened
-    onto the entry so token search ("gray house") matches.
+    they never enter the OSM features dict. Without this, Find's text filter
+    and ranking cannot reach them, nor can the readers of
+    ``ctx._feature_index`` in ``worlds/search/reasoning/`` (a binding's
+    evidence kind, the name lookup). Each detected node gets a
+    feature-shaped row: its name, tags and source tier, and its
+    ``semantic_attributes`` flattened onto the row, each attribute's values
+    most observed first, so token search ("gray house") matches.
 
     Snapshots ``graph.nodes.items()`` to a list before iterating so a
     sibling concept thread inserting under the upsert lock does not
@@ -84,25 +85,11 @@ def _augment_index_with_detected(
             continue
         if fid in index:
             continue
-        # Surface the full sparse footprint when available so the painter
-        # can paint a detected_N source as the actual SAM footprint, not
-        # a single centroid cell. ``node.cells`` is the 2 m tile-grid
-        # footprint (rasterised by the perception adapter); the painter
-        # consumes 2 m cells directly.
-        node_cells = getattr(node, "cells", None)
-        if node_cells is not None and len(node_cells) > 0:
-            cells = [[int(r), int(c)] for r, c in node_cells]
-        else:
-            cells = [[int(node.centroid[0]), int(node.centroid[1])]]
         tags = dict(node.tags) if node.tags else {}
         feat: dict[str, Any] = {
             "name": node.name,
             "tags": tags,
             "source_tier": tags.get("source_tier", "runtime_detection"),
-            "cells": cells,
-            "centroid_row": int(node.centroid[0]),
-            "centroid_col": int(node.centroid[1]),
-            "cell_count": int(node.cell_count) or 1,
         }
         for key, counts in (node.semantic_attributes or {}).items():
             ranked = sorted(counts.items(), key=lambda kv: -kv[1])
