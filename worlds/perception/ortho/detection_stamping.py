@@ -1,11 +1,11 @@
-"""Project ortho detections to tile cells + stamp contour/color attributes.
+"""Stamp each ortho detection's footprint, world contour and colour.
 
 The single paint pass every ortho perception site runs after ``detect``:
-per detection, project the pixel mask through the view-square affine,
-back-fill the native-precision ``world_contour``, and stamp the
-deterministic M6 color mixture. The benchmark sweep's Phase A and the
-flight harness's stop both call this — one body, no mirrored copies to keep
-in lockstep.
+per detection, the footprint the graph upsert folds (the tile cells its mask
+pixels with valid depth cover, ``metadata["tile_cells"]``, as a grid mask),
+the native-precision ``world_contour``, and the deterministic M6 colour
+mixture. The benchmark sweep's Phase A and the flight harness's stop both
+call this, one body.
 """
 
 from __future__ import annotations
@@ -15,13 +15,20 @@ from collections.abc import Sequence
 import numpy as np
 
 from worlds.perception.detection import DetectedObject
-from worlds.perception.geolocate import (
-    TileFrame,
-    TileProjectedMask,
-    project_mask_to_tile_cells_ortho,
-    world_contour_from_region,
-)
+from worlds.perception.geolocate import TileFrame, TileProjectedMask, world_contour_from_region
 from worlds.perception.viz.color import color_from_mask_m6
+
+
+def _footprint(det: DetectedObject, tile: TileFrame) -> TileProjectedMask | None:
+    """The detection's ``tile_cells`` as a grid mask; ``None`` when it covers
+    no cell of the tile."""
+    cells = (det.metadata or {}).get("tile_cells")
+    if cells is None or not len(cells):
+        return None
+    cells = np.asarray(cells, dtype=np.int64).reshape(-1, 2)
+    grid = np.zeros(tile.grid_shape, dtype=bool)
+    grid[cells[:, 0], cells[:, 1]] = True
+    return TileProjectedMask(grid_mask=grid)
 
 
 def project_and_stamp_ortho_detections(
@@ -31,9 +38,10 @@ def project_and_stamp_ortho_detections(
     rgb: np.ndarray | None,
     tile: TileFrame,
 ) -> dict[int, TileProjectedMask]:
-    """Return ``{detection_index: TileProjectedMask}`` for projectable masks.
+    """Return ``{detection_index: TileProjectedMask}`` for the detections
+    whose mask covers a tile cell.
 
-    Mutates the detections in place: ``metadata["world_contour"]`` and the
+    Mutates those detections in place: ``metadata["world_contour"]`` and the
     ``color*`` attributes are stamped per the gates below. ``rgb`` is the
     crop the masks were segmented on; ``None`` disables color stamping.
     """
@@ -42,13 +50,9 @@ def project_and_stamp_ortho_detections(
         if det.mask is None:
             continue
         region = det.mask
-        tp = project_mask_to_tile_cells_ortho(
-            region,
-            view_corners_xy=view_corners_xy,
-            tile=tile,
-        )
-        # WORLD_CONTOUR (SAM ortho path): native-precision footprint
-        # polygon from the pixel mask via the same view-square affine.
+        tp = _footprint(det, tile)
+        # The world contour: the mask's outline at native pixel precision,
+        # through the same view-square affine.
         if (
             tp is not None
             and isinstance(det.metadata, dict)
@@ -57,12 +61,9 @@ def project_and_stamp_ortho_detections(
             wc = world_contour_from_region(region, view_corners_xy)
             if wc:
                 det.metadata["world_contour"] = wc
-        # COLOR MIXTURE (C3b): deterministic color on the real path is a
-        # mixture string, never an argmax word. It SUPERSEDES the
-        # adapter's deterministic single-word median (same fidelity class
-        # -- ``color_rgb`` alongside ``color`` is that path's signature)
-        # but never overwrites a color set by another source (a color
-        # WITHOUT color_rgb).
+        # The colour: the M6 mixture string (``viz/color.py``). It replaces
+        # the segmenter's nearest-palette word (the read that carries
+        # ``color_rgb``) and keeps a colour any other source set.
         if (
             tp is not None
             and isinstance(det.attributes, dict)
@@ -78,9 +79,6 @@ def project_and_stamp_ortho_detections(
                 det.attributes["color_conf"] = f"{mix['color_conf']:.3f}"
                 det.attributes["color_shade"] = mix["color_shade"]
                 det.attributes["color_flag"] = mix["color_flag"]
-                # transient best-view carrier (stripped to best_view_px
-                # in _detection_to_mapobject)
-                det.attributes["color_px"] = str(region.area)
         if tp is not None:
             tracked[i] = tp
     return tracked

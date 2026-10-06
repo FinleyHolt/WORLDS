@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from worlds.perception.frame_observation import frame_corners_xy, live_observation
-from worlds.perception.geolocate import TileFrame, project_mask_to_tile_cells_ortho
+from worlds.perception.geolocate import TileFrame, project_mask_to_world_ortho
 from worlds.perception.observation import view_square_corners_xy
 from worlds.perception.sensor_spec import resolve_sensor
 from worlds.util.mask_region import MaskRegion
@@ -27,6 +27,15 @@ ARCHER = resolve_sensor("archer_imx290_nadir")
 GROUND = 16.740608
 ALT = 86.0
 H = ALT - GROUND
+
+
+def _project(region, obs, tile):
+    """``region`` on ``obs`` projected as the segmenter projects a mask: its
+    world centroid and the tile cells it covers."""
+    return project_mask_to_world_ortho(
+        region, depth=obs.depth, altitude_m=obs.altitude_m,
+        view_corners_xy=obs.ortho_view_corners_xy, tile=tile, min_valid_depth_pixels=1,
+    )
 
 
 @pytest.mark.parametrize("yaw", [0.0, 45.0, 210.0])
@@ -84,20 +93,20 @@ def test_a_mask_on_the_frame_lands_on_the_cells_under_it():
     mask = np.zeros((768, 1024), dtype=bool)
     mask[100:200, 100:300] = True
     region = MaskRegion.from_full(mask)
-    proj = project_mask_to_tile_cells_ortho(region, view_corners_xy=obs.ortho_view_corners_xy, tile=tile)
-    assert proj is not None and proj.cell_count > 20
-    cx, cy = proj.centroid_xy
+    proj = _project(region, obs, tile)
+    assert proj is not None and len(proj.tile_cells) > 20
+    cx, cy = proj.world_xy
     assert cx < pose[0] and cy > pose[1], (cx, cy)
     # Its extent in cells is the pixel block through the footprint, to a
     # cell on each side (a 27 x 13.5 m block touches 14 x 8 cells of 2 m).
-    cells = np.asarray(proj.cells)
+    cells = np.asarray(proj.tile_cells)
     cols = cells[:, 1].max() - cells[:, 1].min() + 1
     rows = cells[:, 0].max() - cells[:, 0].min() + 1
     across_m = 200 / 1024 * 2 * H
     along_m = 100 / 768 * 2 * 0.75 * H
     assert abs(cols * tile.cell_size_m - across_m) <= 2 * tile.cell_size_m
     assert abs(rows * tile.cell_size_m - along_m) <= 2 * tile.cell_size_m
-    assert proj.cell_count == rows * cols
+    assert len(proj.tile_cells) == rows * cols
 
 
 def test_below_the_floor_refuses():
@@ -137,15 +146,15 @@ def test_north_up_turns_the_frame_and_keeps_every_pixel_on_its_ground(yaw):
     assert north.depth[north.depth.shape[0] // 2, north.depth.shape[1] // 2] == pytest.approx(H)
     mask_h = MaskRegion.from_full(heading.rgb[..., 0] > 100)
     mask_n = MaskRegion.from_full(north.rgb[..., 0] > 100)
-    cells_h = project_mask_to_tile_cells_ortho(mask_h, view_corners_xy=heading.ortho_view_corners_xy, tile=tile)
-    cells_n = project_mask_to_tile_cells_ortho(mask_n, view_corners_xy=north.ortho_view_corners_xy, tile=tile)
-    assert cells_h is not None and cells_n is not None and cells_h.cell_count > 20
-    a = {tuple(c) for c in cells_h.cells}
-    b = {tuple(c) for c in cells_n.cells}
+    cells_h = _project(mask_h, heading, tile)
+    cells_n = _project(mask_n, north, tile)
+    assert cells_h is not None and cells_n is not None and len(cells_h.tile_cells) > 20
+    a = {tuple(c) for c in cells_h.tile_cells.tolist()}
+    b = {tuple(c) for c in cells_n.tile_cells.tolist()}
     overlap = len(a & b) / len(a | b)
     assert overlap > 0.8, overlap
-    assert abs(cells_h.centroid_xy[0] - cells_n.centroid_xy[0]) < 2.0
-    assert abs(cells_h.centroid_xy[1] - cells_n.centroid_xy[1]) < 2.0
+    assert abs(cells_h.world_xy[0] - cells_n.world_xy[0]) < 2.0
+    assert abs(cells_h.world_xy[1] - cells_n.world_xy[1]) < 2.0
 
 
 def test_given_corners_are_taken_as_the_frame_footprint():
@@ -161,9 +170,9 @@ def test_given_corners_are_taken_as_the_frame_footprint():
     assert obs.fov_m == pytest.approx(120.0) and obs.yaw_deg == 111.0
     mask = np.zeros((600, 600), dtype=bool)
     mask[0:60, 0:60] = True  # the frame's top-left: the FL corner's ground
-    proj = project_mask_to_tile_cells_ortho(MaskRegion.from_full(mask), view_corners_xy=obs.ortho_view_corners_xy, tile=tile)
-    assert proj is not None and proj.cell_count > 5
-    assert abs(proj.centroid_xy[0] - 346.0) < 3.0 and abs(proj.centroid_xy[1] - 354.0) < 3.0
+    proj = _project(MaskRegion.from_full(mask), obs, tile)
+    assert proj is not None and len(proj.tile_cells) > 5
+    assert abs(proj.world_xy[0] - 346.0) < 3.0 and abs(proj.world_xy[1] - 354.0) < 3.0
 
 
 def test_a_small_frame_is_upscaled_to_the_ortho_regime():

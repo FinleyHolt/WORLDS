@@ -7,16 +7,18 @@ scan costs what the object costs rather than what the sensor's
 resolution costs:
 
 - ``project_mask_to_world_ortho`` returns world geometry (centroid,
-  optional xy/xyz clouds) for a detection. Used by the SAM 3.1 detect
-  client to stamp world geometry onto a ``DetectedObject``. A detection
-  whose mask has fewer than ``min_valid_depth_pixels`` valid samples is
-  dropped entirely, since synthesising its world coordinates from a
-  flat-ground fallback would be unreliable.
-- ``project_mask_to_tile_cells_ortho`` rasterises the same projected
-  pixel cloud onto a tile grid, returning a ``TileProjectedMask`` for
-  the per-step graph upsert.
+  optional xy/xyz clouds, the tile cells it covers) for a detection, from
+  the mask pixels with valid depth. Used by the SAM 3.1 detect client to
+  stamp world geometry onto a ``DetectedObject``. A detection whose mask
+  has fewer than ``min_valid_depth_pixels`` valid samples is dropped
+  entirely, since synthesising its world coordinates from a flat-ground
+  fallback would be unreliable.
 - ``world_contour_from_region`` traces the mask at native pixel
   precision through the same affine, for the sub-cell footprint polygon.
+- ``frame_px_of_world`` / ``footprint_region`` run the affine the other
+  way, for a map feature's footprint on the frame.
+
+Every one of them reads the affine from :func:`frame_px_to_world`.
 """
 
 from __future__ import annotations
@@ -32,12 +34,10 @@ from worlds.util.mask_region import MaskRegion
 
 @dataclass
 class TileProjectedMask:
-    """Mask rasterised onto the tile grid."""
+    """A detection's footprint on the tile grid: the cells its mask pixels
+    with valid depth cover."""
 
     grid_mask: np.ndarray  # (tile_H, tile_W) bool
-    cells: list[list[int]]  # list of [row, col] for non-zero cells
-    cell_count: int
-    centroid_xy: tuple[float, float]
 
 
 @dataclass
@@ -126,6 +126,34 @@ def voxelize_world_cloud(
     return voxels, (float(zs.min()), float(zs.max()))
 
 
+def _corner_frame(view_corners_xy: tuple) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:
+    """The view square's ``FL`` corner and its two edge vectors: ``FL→FR``
+    along the frame's top row and ``FL→BL`` down its left column (the
+    corners are ``[FL, FR, BR, BL]`` == image ``[TL, TR, BR, BL]``)."""
+    flx, fly = float(view_corners_xy[0][0]), float(view_corners_xy[0][1])
+    frx, fry = float(view_corners_xy[1][0]), float(view_corners_xy[1][1])
+    blx, bly = float(view_corners_xy[3][0]), float(view_corners_xy[3][1])
+    return (flx, fly), (frx - flx, fry - fly), (blx - flx, bly - fly)
+
+
+def frame_px_to_world(
+    rows: np.ndarray,
+    cols: np.ndarray,
+    frame_shape: tuple[int, int],
+    view_corners_xy: tuple,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Frame ``(row, col)`` pixels to world ``(x, y)`` metres over the
+    view-square ground corners: ``world = FL + u*(FR-FL) + v*(BL-FL)`` with
+    ``u = col/(w-1)``, ``v = row/(h-1)``. Exact, the square being a
+    parallelogram (the inverse of upstream ``cropclient.crop_image``'s warp);
+    no depth is involved, the ground plane being the projection surface."""
+    (x0, y0), (ux, uy), (vx, vy) = _corner_frame(view_corners_xy)
+    h, w = frame_shape
+    u = np.asarray(cols, dtype=np.float64) / max(w - 1, 1)
+    v = np.asarray(rows, dtype=np.float64) / max(h - 1, 1)
+    return x0 + u * ux + v * vx, y0 + u * uy + v * vy
+
+
 def frame_px_of_world(
     view_corners_xy: tuple,
     frame_shape: tuple[int, int],
@@ -133,18 +161,12 @@ def frame_px_of_world(
     ys: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """World ``(x, y)`` metres to frame ``(row, col)`` pixels: the inverse of
-    the affine :func:`project_mask_to_tile_cells_ortho` applies over the
-    view-square ground corners ``[FL, FR, BR, BL]``. Pixels may fall outside
-    the frame; the caller clips."""
-    (flx, fly), (frx, fry), _br, (blx, bly) = (
-        (float(view_corners_xy[0][0]), float(view_corners_xy[0][1])),
-        (float(view_corners_xy[1][0]), float(view_corners_xy[1][1])),
-        view_corners_xy[2],
-        (float(view_corners_xy[3][0]), float(view_corners_xy[3][1])),
-    )
+    :func:`frame_px_to_world`. Pixels may fall outside the frame; the caller
+    clips."""
+    (x0, y0), (ux, uy), (vx, vy) = _corner_frame(view_corners_xy)
     h, w = frame_shape
-    a = np.array([[frx - flx, blx - flx], [fry - fly, bly - fly]], dtype=np.float64)
-    rhs = np.stack([np.asarray(xs, dtype=np.float64) - flx, np.asarray(ys, dtype=np.float64) - fly])
+    a = np.array([[ux, vx], [uy, vy]], dtype=np.float64)
+    rhs = np.stack([np.asarray(xs, dtype=np.float64) - x0, np.asarray(ys, dtype=np.float64) - y0])
     uv = np.linalg.solve(a, rhs)
     cols = uv[0] * max(w - 1, 1)
     rows = uv[1] * max(h - 1, 1)
@@ -172,14 +194,9 @@ def footprint_region(
     if cells.size == 0:
         return None
     h, w = frame_shape
-    (flx, fly), (frx, fry), _br, (blx, bly) = (
-        (float(view_corners_xy[0][0]), float(view_corners_xy[0][1])),
-        (float(view_corners_xy[1][0]), float(view_corners_xy[1][1])),
-        view_corners_xy[2],
-        (float(view_corners_xy[3][0]), float(view_corners_xy[3][1])),
-    )
-    side_u = float(np.hypot(frx - flx, fry - fly)) or 1.0
-    side_v = float(np.hypot(blx - flx, bly - fly)) or 1.0
+    _fl, (ux, uy), (vx, vy) = _corner_frame(view_corners_xy)
+    side_u = float(np.hypot(ux, uy)) or 1.0
+    side_v = float(np.hypot(vx, vy)) or 1.0
     half = max(1.0, min(cell_size_m * (w - 1) / side_u, cell_size_m * (h - 1) / side_v) / 2.0)
     wx, wy = cell_centre_xy(
         cells[:, 0].astype(np.float64), cells[:, 1].astype(np.float64), bounds_min, cell_size_m
@@ -215,69 +232,20 @@ def footprint_region(
     return MaskRegion(crop=buf.astype(bool), bbox=(r0, c0, r1, c1), frame_shape=(h, w))
 
 
-def project_mask_to_tile_cells_ortho(
-    region: MaskRegion,
-    *,
-    view_corners_xy: tuple,
-    tile: TileFrame,
-    min_pixels: int | None = None,
-) -> TileProjectedMask | None:
-    """Orthographic counterpart of :func:`project_mask_to_tile_cells`.
-
-    The ortho observation is an orthographic, yaw-rotated square warp (a
-    ground-plane projection, so perspective depth unprojection does not
-    apply). Each mask pixel maps to world (x, y) by an exact affine over the four view-square
-    ground corners ``[FL, FR, BR, BL]`` (== image ``[TL, TR, BR, BL]``,
-    the inverse of upstream ``cropclient.crop_image``'s warp). No depth
-    buffer is involved (the ground plane is the projection surface).
-
-    Returns ``None`` when the mask has fewer than ``min_pixels`` set
-    pixels or no projected cell lands inside ``tile``; same drop
-    semantics as the depth path.
-    """
-    threshold = (
-        int(min_pixels) if min_pixels is not None else _default_min_valid_depth_pixels()
-    )
-    rr, cc = region.rows_cols()
-    if rr.size < threshold:
-        return None
-
-    (flx, fly), (frx, fry), _br, (blx, bly) = (
-        (float(view_corners_xy[0][0]), float(view_corners_xy[0][1])),
-        (float(view_corners_xy[1][0]), float(view_corners_xy[1][1])),
-        view_corners_xy[2],
-        (float(view_corners_xy[3][0]), float(view_corners_xy[3][1])),
-    )
-    h, w = region.frame_shape
-    u = cc.astype(np.float64) / max(w - 1, 1)
-    v = rr.astype(np.float64) / max(h - 1, 1)
-    # world = FL + u*(FR-FL) + v*(BL-FL); exact (the square is a
-    # parallelogram, so the bilinear map is affine).
-    xs = flx + u * (frx - flx) + v * (blx - flx)
-    ys = fly + u * (fry - fly) + v * (bly - fly)
-
+def _tile_cells(xs: np.ndarray, ys: np.ndarray, tile: TileFrame) -> np.ndarray | None:
+    """The tile cells world points fall in, as ``(N, 2) int32`` unique
+    ``(row, col)`` rows in row-major order; ``None`` when none is inside the
+    tile."""
     H, W = tile.grid_shape
     col_idx = np.rint((xs - tile.x_min) / tile.cell_size_m - 0.5).astype(np.int64)
     row_idx = np.rint((ys - tile.y_min) / tile.cell_size_m - 0.5).astype(np.int64)
     in_bounds = (row_idx >= 0) & (row_idx < H) & (col_idx >= 0) & (col_idx < W)
     if not np.any(in_bounds):
         return None
-
-    grid_mask = np.zeros((H, W), dtype=bool)
-    grid_mask[row_idx[in_bounds], col_idx[in_bounds]] = True
-    gr_rows, gr_cols = np.where(grid_mask)
-    centroid_row = int(round(float(gr_rows.mean())))
-    centroid_col = int(round(float(gr_cols.mean())))
-    world_cx, world_cy = cell_centre_xy(
-        centroid_row, centroid_col, (tile.x_min, tile.y_min), tile.cell_size_m
-    )
-    cells = [[int(r), int(c)] for r, c in zip(gr_rows.tolist(), gr_cols.tolist())]
-    return TileProjectedMask(
-        grid_mask=grid_mask,
-        cells=cells,
-        cell_count=len(cells),
-        centroid_xy=(world_cx, world_cy),
-    )
+    grid = np.zeros((H, W), dtype=bool)
+    grid[row_idx[in_bounds], col_idx[in_bounds]] = True
+    gr, gc = np.where(grid)
+    return np.stack([gr.astype(np.int32, copy=False), gc.astype(np.int32, copy=False)], axis=1)
 
 
 def project_mask_to_world_ortho(
@@ -329,20 +297,10 @@ def project_mask_to_world_ortho(
     rr, cc = region.rows_cols()
     if rr.size == 0:
         return None
-
-    (flx, fly), (frx, fry), _br, (blx, bly) = (
-        (float(view_corners_xy[0][0]), float(view_corners_xy[0][1])),
-        (float(view_corners_xy[1][0]), float(view_corners_xy[1][1])),
-        view_corners_xy[2],
-        (float(view_corners_xy[3][0]), float(view_corners_xy[3][1])),
-    )
+    xs, ys = frame_px_to_world(rr, cc, region.frame_shape, view_corners_xy)
     h, w = region.frame_shape
     u = cc.astype(np.float64) / max(w - 1, 1)
     v = rr.astype(np.float64) / max(h - 1, 1)
-    # world = FL + u*(FR-FL) + v*(BL-FL); exact (the square is a
-    # parallelogram, so the bilinear map is affine).
-    xs = flx + u * (frx - flx) + v * (blx - flx)
-    ys = fly + u * (fry - fly) + v * (bly - fly)
 
     # Depth need not share the RGB's resolution. Both warp the *same* view
     # square, so a mask pixel's normalised (u, v) addresses the same world
@@ -367,20 +325,7 @@ def project_mask_to_world_ortho(
     xyz_cloud: np.ndarray | None = None
     if return_xyz_cloud:
         xyz_cloud = np.stack([xs, ys, zs], axis=1).astype(np.float32, copy=False)
-    tile_cells: np.ndarray | None = None
-    if tile is not None:
-        H, W = tile.grid_shape
-        col_idx = np.rint((xs - tile.x_min) / tile.cell_size_m - 0.5).astype(np.int64)
-        row_idx = np.rint((ys - tile.y_min) / tile.cell_size_m - 0.5).astype(np.int64)
-        in_bounds = (row_idx >= 0) & (row_idx < H) & (col_idx >= 0) & (col_idx < W)
-        if np.any(in_bounds):
-            grid = np.zeros((H, W), dtype=bool)
-            grid[row_idx[in_bounds], col_idx[in_bounds]] = True
-            gr, gc = np.where(grid)
-            tile_cells = np.stack(
-                [gr.astype(np.int32, copy=False), gc.astype(np.int32, copy=False)],
-                axis=1,
-            )
+    tile_cells = _tile_cells(xs, ys, tile) if tile is not None else None
     return ProjectedMask(
         world_xy=world_xy,
         n_valid_pixels=n_valid,
@@ -399,7 +344,7 @@ def world_contour_from_region(
 ) -> list[list[float]] | None:
     """WORLD_CONTOUR from a native-res crop-pixel mask — ORTHO path only.
 
-    The fine (sub-cell) counterpart of :func:`project_mask_to_tile_cells_ortho`:
+    The fine (sub-cell) counterpart of the tile-cell rasterisation:
     instead of rasterising onto the 2 m tile grid (which quantises a car's
     orientation to 0/90 garbage), trace the mask's largest external contour at
     NATIVE pixel precision, simplify it (``cv2.approxPolyDP``, epsilon ~1.5% of
@@ -445,17 +390,15 @@ def world_contour_from_region(
         if approx.shape[0] < 3:
             return None
 
-    flx, fly = float(view_corners_xy[0][0]), float(view_corners_xy[0][1])
-    frx, fry = float(view_corners_xy[1][0]), float(view_corners_xy[1][1])
-    blx, bly = float(view_corners_xy[3][0]), float(view_corners_xy[3][1])
     # Normalised by the FRAME, which is why a region carries its frame shape.
-    h, w = region.frame_shape
-    r0, c0 = region.bbox[0], region.bbox[1]
     # cv2 contour points are (x=col, y=row), crop-relative until shifted.
-    u = (approx[:, 0].astype(np.float64) + c0) / max(w - 1, 1)
-    v = (approx[:, 1].astype(np.float64) + r0) / max(h - 1, 1)
-    xs = flx + u * (frx - flx) + v * (blx - flx)
-    ys = fly + u * (fry - fly) + v * (bly - fly)
+    r0, c0 = region.bbox[0], region.bbox[1]
+    xs, ys = frame_px_to_world(
+        approx[:, 1].astype(np.float64) + r0,
+        approx[:, 0].astype(np.float64) + c0,
+        region.frame_shape,
+        view_corners_xy,
+    )
     ring = [[round(float(x), 2), round(float(y), 2)] for x, y in zip(xs, ys)]
     # A traced mask boundary ENCLOSES, and the chain says so by returning to
     # its first vertex — the one rule that tells a ring from a way, so nothing

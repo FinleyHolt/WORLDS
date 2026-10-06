@@ -143,9 +143,8 @@ def test_paint_pass_projects_and_stamps(client) -> None:
         dets, view_corners_xy=obs.ortho_view_corners_xy, rgb=obs.rgb, tile=obs.tile
     )
     assert set(tracked) == {0}
-    tp = tracked[0]
-    assert tp.cell_count >= 1
-    assert len(tp.cells) == tp.cell_count
+    footprint = {tuple(int(v) for v in rc) for rc in np.argwhere(tracked[0].grid_mask)}
+    assert footprint == {tuple(int(v) for v in rc) for rc in dets[0].metadata["tile_cells"]}
     contour = dets[0].metadata["world_contour"]
     assert contour[0] == contour[-1] and len(contour) >= 4
 
