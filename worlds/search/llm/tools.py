@@ -421,18 +421,21 @@ def _tokenize(text: str) -> list[str]:
 # Search-result ranking (field-weighted token coverage + IDF)
 # ---------------------------------------------------------------------------
 
-# Per-tile IDF over the feature catalogue. Computed lazily on first use,
-# cached by ``tile_name``. Used by _score_candidate to weight matches on
-# rare query tokens more heavily than common ones.
+# Per-tile IDF over the tile's prior features, cached by ``tile_name`` for
+# the worker's life. Used by _score_candidate to weight matches on rare
+# query tokens more heavily than common ones. The prior is the same for
+# every episode on a tile, so the weights are too: an episode's runtime
+# detections never reach a later episode's ranking.
 _TILE_IDF_CACHE: dict[str, dict[str, float]] = {}
 
 
 def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
-    """Return {token -> idf} over every feature's searchable text for this tile.
+    """Return {token -> idf} over every prior feature's searchable text.
 
     idf(t) = log((N + 1) / (df(t) + 1)) + 1. A token that appears in one
     feature on a tile of N=500 gets idf ~ log(501/2)+1 ≈ 6.5; a generic
-    token that appears in 300 of them gets idf ~ log(501/301)+1 ≈ 1.5.
+    token that appears in 300 of them gets idf ~ log(501/301)+1 ≈ 1.5. A
+    token no prior feature carries weighs 1.0 at the lookup.
     """
     key = ctx.tile_name or f"id:{id(ctx)}"
     cached = _TILE_IDF_CACHE.get(key)
@@ -440,18 +443,15 @@ def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
         return cached
     df: dict[str, int] = {}
     n_docs = 0
-    for info in ctx._feature_index.values():
-        if not isinstance(info, dict):
+    for category, items in ctx.features.items():
+        if category in _NON_FEATURE_KEYS or not isinstance(items, list):
             continue
-        feat = info.get("feature")
-        if not isinstance(feat, dict):
-            continue
-        n_docs += 1
-        for tok in set(_tokenize(_extract_searchable_text(feat))):
-            df[tok] = df.get(tok, 0) + 1
-    if n_docs == 0:
-        _TILE_IDF_CACHE[key] = {}
-        return _TILE_IDF_CACHE[key]
+        for feat in items:
+            if not isinstance(feat, dict):
+                continue
+            n_docs += 1
+            for tok in set(_tokenize(_extract_searchable_text(feat))):
+                df[tok] = df.get(tok, 0) + 1
     idf = {tok: math.log((n_docs + 1) / (v + 1)) + 1.0 for tok, v in df.items()}
     _TILE_IDF_CACHE[key] = idf
     return idf
