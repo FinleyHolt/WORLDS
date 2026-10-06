@@ -817,28 +817,27 @@ class SearchLoop:
         self,
         preflight_alive_rids: set[int],
         preflight_finalized: dict[int, dict],
-    ) -> tuple[str, tuple[float, float]] | None:
-        """Pick a fid + world xy from pre-flight commitments alone.
+    ) -> tuple[str, str] | None:
+        """Pick a fid from pre-flight commitments alone, and name the tier.
 
         The deterministic fallback when the runtime archive has no
-        committable target. Returns ``(fid, world_xy)``, or ``None`` only
+        committable target. Returns ``(fid, tier)``, or ``None`` only
         when no alive reasoner carries any groundable target
         at all (a catastrophic compile state, not the no-SAM-detection
         case).
 
-        Tier 1 walks alive reasoner ids ascending and returns the first
-        binding candidate (the agents' ranked best first) whose fid
-        grounds. Tier 2 is the guarantee: every alive reasoner is alive
-        because its question forest carries at least one grounded leaf
-        ``referent_fid`` (a potential target the broken filter kept it
-        for), so when no binding candidate grounds we commit the
-        lowest-rid reasoner's first groundable leaf referent. Grounding is
-        the prebake-aware :meth:`world_xy_for_node`, so a prior feature
-        resolves whether or not it reached the runtime
+        ``preflight_binding`` walks alive reasoner ids ascending and
+        returns the first binding candidate (the agents' ranked best
+        first) whose fid grounds. ``preflight_leaf`` is the guarantee:
+        every alive reasoner is alive because its question forest carries
+        at least one grounded leaf ``referent_fid`` (a potential target the
+        broken filter kept it for), so when no binding candidate grounds
+        we commit the lowest-rid reasoner's first groundable leaf
+        referent. Grounding is the prebake-aware :meth:`world_xy_for_node`,
+        so a prior feature resolves whether or not it reached the runtime
         graph.
         """
         ordered = sorted(int(h) for h in preflight_alive_rids)
-        # Tier 1: the agents' resolved binding candidates.
         for rid in ordered:
             finalized = preflight_finalized.get(int(rid))
             if not isinstance(finalized, dict):
@@ -854,18 +853,12 @@ class SearchLoop:
                     if not isinstance(cand, dict):
                         continue
                     fid = str(cand.get("feature_id") or "").strip()
-                    if not fid:
-                        continue
-                    xy = self.world_xy_for_node(fid)
-                    if xy is not None:
-                        return fid, (float(xy[0]), float(xy[1]))
-        # Tier 2: the guaranteed pre-flight potential target -- a grounded
-        # question-tree leaf referent on the lowest-rid alive reasoner.
-        return self._first_groundable_leaf_referent(ordered)
+                    if fid and self.world_xy_for_node(fid) is not None:
+                        return fid, "preflight_binding"
+        leaf = self._first_groundable_leaf_referent(ordered)
+        return (leaf, "preflight_leaf") if leaf is not None else None
 
-    def _first_groundable_leaf_referent(
-        self, ordered_rids: list[int]
-    ) -> tuple[str, tuple[float, float]] | None:
+    def _first_groundable_leaf_referent(self, ordered_rids: list[int]) -> str | None:
         """Lowest-rid alive reasoner's first groundable leaf referent.
 
         Walks each alive reasoner's question forest in id order and
@@ -880,11 +873,8 @@ class SearchLoop:
                 if not isinstance(node, dict) or node.get("kind") != "leaf":
                     continue
                 fid = str(node.get("referent_fid") or "").strip()
-                if not fid:
-                    continue
-                xy = self.world_xy_for_node(fid)
-                if xy is not None:
-                    return fid, (float(xy[0]), float(xy[1]))
+                if fid and self.world_xy_for_node(fid) is not None:
+                    return fid
         return None
 
     def _groundable_valid_fids(
@@ -945,8 +935,9 @@ class SearchLoop:
         (every reasoner's rank 0, then every rank 1, ...), tie-broken
         by ascending rid then lexicographic fid, returning the first
         fid the runtime graph grounds. Falls to a scan of runtime
-        examiner fids when no snapshot candidate grounds. Mirrors the ``_rank0_consensus_fallback``
-        tie discipline; introduces no numeric weights.
+        examiner fids when no snapshot candidate grounds. Mirrors the
+        :func:`judge.rank0_consensus` tie discipline; introduces no
+        numeric weights.
         """
         by_rank: dict[int, list[tuple[int, str]]] = {}
         for rid in sorted(reasoner_candidates_snapshot):
@@ -1132,18 +1123,24 @@ class SearchLoop:
             max_extensions=max_extensions,
             seed=None,
         )
-        terminal = str(decision.get("terminal") or "").strip()
+        if decision is None:
+            log.warning("judge: no valid answer; routing to the constrained re-judge")
+            return self._commit_reasoned_constrained_choice(
+                blocks=blocks,
+                extension_idx=extensions_so_far,
+                reasoner_candidates_snapshot=reasoner_candidates_snapshot,
+                preflight_alive_rids=preflight_alive_rids,
+                preflight_finalized=preflight_finalized,
+                workdir=workdir,
+                reason="judge_unanswered",
+            )
+        terminal = decision["terminal"]
         if terminal == "submit_final_target":
             fid = str(decision.get("target_fid") or "").strip()
-            # Degenerate path: the rank-0 consensus fallback returned
-            # an empty fid (no alive reasoner has any rank-0
-            # candidate). Route to the reasoned cross-reasoner
-            # commit so a justified target is chosen.
             if not fid:
                 log.warning(
-                    "judge: submit_final_target carried empty fid "
-                    "(fallback=%s); routing to reasoned constrained commit",
-                    decision.get("fallback"),
+                    "judge: submit_final_target carried an empty fid; "
+                    "routing to the constrained re-judge"
                 )
                 return self._commit_reasoned_constrained_choice(
                     blocks=blocks,
@@ -1152,7 +1149,7 @@ class SearchLoop:
                     preflight_alive_rids=preflight_alive_rids,
                     preflight_finalized=preflight_finalized,
                     workdir=workdir,
-                    reason=str(decision.get("fallback") or "empty_target_fid"),
+                    reason="empty_target_fid",
                 )
             world_xy = self.world_xy_for_node(fid)
             if world_xy is None:
@@ -1195,7 +1192,7 @@ class SearchLoop:
                 extensions_so_far,
                 world_xy,
             )
-        elif terminal == "request_second_pass":
+        else:
             with self._lock:
                 self.state.judge_extension_count += 1
                 self.state.judge_last_extension = {
@@ -1212,8 +1209,6 @@ class SearchLoop:
                 extensions_so_far + 1,
                 len(decision.get("viewpoints_to_revisit") or []),
             )
-        else:
-            log.warning("judge: unrecognised terminal %r", terminal)
 
         if workdir is not None:
             self._write_judge_decision(
@@ -1262,10 +1257,10 @@ class SearchLoop:
         only in the catastrophic case where no alive reasoner carries
         any groundable target.
         """
-        fid_xy = self._forced_preflight_choice(
+        choice = self._forced_preflight_choice(
             preflight_alive_rids, preflight_finalized
         )
-        if fid_xy is None:
+        if choice is None:
             log.warning(
                 "judge: degenerate fallback (%s) found no groundable "
                 "pre-flight target on any alive reasoner (no binding "
@@ -1274,7 +1269,9 @@ class SearchLoop:
                 reason,
             )
             return None
-        fid, xy = fid_xy
+        fid, tier = choice
+        fallback_tag = f"{reason}:{tier}"
+        xy = self.world_xy_for_node(fid)
         with self._lock:
             s2 = self.state
             s2.locked_detection_id = fid
@@ -1285,11 +1282,10 @@ class SearchLoop:
             "terminal": "submit_final_target",
             "target_fid": fid,
             "rationale": (
-                f"Degenerate fallback ({reason}). Committed the lowest "
-                "alive-reasoner-id pre-flight binding's first grounded "
-                "candidate."
+                f"Degenerate fallback ({fallback_tag}). Committed the lowest "
+                "alive-reasoner-id pre-flight potential target that grounds."
             ),
-            "fallback": reason,
+            "fallback": fallback_tag,
             "world_xy_resolved": [float(xy[0]), float(xy[1])],
         })
         if workdir is not None:
@@ -1302,7 +1298,7 @@ class SearchLoop:
             )
         log.info(
             "judge: degenerate fallback (%s) committed fid=%s xy=%s",
-            reason,
+            fallback_tag,
             fid,
             xy,
         )
@@ -1319,32 +1315,30 @@ class SearchLoop:
         workdir: Path | str | None,
         reason: str,
     ) -> dict[str, Any] | None:
-        """Reasoned cross-reasoner commit (replaces the lowest-h pick).
+        """The ladder below the Judge, tier by tier, stamped ``<reason>:<tier>``.
 
-        Reached from the empty-fid, not-in-VALID, and
-        ungroundable-fid gates. Runs one constrained
-        :func:`run_judge` call over the SAME blocks (each alive
-        reasoner's ranked + justified candidates, the MLLM
-        observation archive, the neighbours block), with
-        ``target_fid`` locked to the groundable-valid enum so the
-        model reasons over the agents' rankings to pick the
-        operator's referent and cannot re-emit an ungroundable fid.
-        On raise / unparseable / empty enum it falls to the
-        deterministic cross-reasoner
-        :func:`_rank0_consensus_fallback`, then a groundable
-        rank-walk; :meth:`_forced_preflight_choice` is the final
-        grounder, which itself falls back to a grounded leaf referent so
-        a pre-flight potential target always commits. Returns a
-        ``submit_final_target``-shaped decision with
+        Reached when the Judge gives no valid answer (``judge_unanswered``),
+        names an empty fid (``empty_target_fid``) or names one that does not
+        ground (``judge_target_fid_ungroundable``). The tiers, in order:
+
+          1. ``reasoned_constrained``: one :func:`run_judge` call over the
+             SAME blocks with ``target_fid`` locked to the groundable
+             candidates (:meth:`_groundable_valid_fids`), so the model
+             reasons over the agents' rankings and cannot re-emit an
+             ungroundable fid. Skipped when nothing grounds.
+          2. ``rank0_consensus``: :func:`judge.rank0_consensus`, if it
+             grounds.
+          3. ``rank0_then_groundwalk``: :meth:`_ground_walk_snapshot`.
+          4. ``preflight_binding`` / ``preflight_leaf``:
+             :meth:`_forced_preflight_choice`.
+
+        Returns a ``submit_final_target``-shaped decision with
         ``confirmed_target_xy`` set, recorded as this Judge pass
         (:meth:`_write_judge_decision`), or ``None`` only in the
         catastrophic case where no alive reasoner carries any groundable
         target (the same case the no-runtime-evidence branch handles).
         """
-        from worlds.search.reasoning.judge import (
-            _rank0_consensus_fallback,
-            run_judge,
-        )
+        from worlds.search.reasoning.judge import rank0_consensus, run_judge
 
         groundable = self._groundable_valid_fids(
             reasoner_candidates_snapshot,
@@ -1354,32 +1348,30 @@ class SearchLoop:
         rationale = ""
         fallback_tag = reason
         if groundable:
-            try:
-                rdec = run_judge(
-                    blocks=blocks,
-                    vllm_url=self._compiler.vllm_url,
-                    api_key=self._compiler.api_key,
-                    model=self._compiler.model,
-                    allow_extension=False,
-                    extensions_so_far=0,
-                    max_extensions=0,
-                    seed=None,
-                    forced_target_enum=groundable,
-                )
-            except Exception as exc:
-                log.exception("reasoned constrained commit raised: %s", exc)
-                rdec = {}
+            rdec = run_judge(
+                blocks=blocks,
+                vllm_url=self._compiler.vllm_url,
+                api_key=self._compiler.api_key,
+                model=self._compiler.model,
+                allow_extension=False,
+                extensions_so_far=0,
+                max_extensions=0,
+                seed=None,
+                forced_target_enum=groundable,
+            ) or {}
             cand = str(rdec.get("target_fid") or "").strip()
             if cand in set(groundable):
                 chosen_fid = cand
                 rationale = str(rdec.get("rationale") or "").strip()
                 fallback_tag = f"{reason}:reasoned_constrained"
         if not chosen_fid:
-            cons = _rank0_consensus_fallback(blocks)
-            cons_fid = str(cons.get("target_fid") or "").strip()
+            cons_fid = rank0_consensus(blocks)
             if cons_fid and self.world_xy_for_node(cons_fid) is not None:
                 chosen_fid = cons_fid
-                rationale = str(cons.get("rationale") or "").strip()
+                rationale = (
+                    "Cross-reasoner rank-0 consensus: the candidate the most "
+                    "Reasoners rank first."
+                )
                 fallback_tag = f"{reason}:rank0_consensus"
         if not chosen_fid:
             gw = self._ground_walk_snapshot(
@@ -1396,10 +1388,10 @@ class SearchLoop:
                 )
                 fallback_tag = f"{reason}:rank0_then_groundwalk"
         if not chosen_fid:
-            fid_xy = self._forced_preflight_choice(
+            choice = self._forced_preflight_choice(
                 preflight_alive_rids, preflight_finalized
             )
-            if fid_xy is None:
+            if choice is None:
                 log.warning(
                     "judge: reasoned constrained commit (%s) found no "
                     "groundable pre-flight target on any alive reasoner "
@@ -1408,13 +1400,13 @@ class SearchLoop:
                     reason,
                 )
                 return None
-            chosen_fid = fid_xy[0]
+            chosen_fid, tier = choice
             rationale = (
                 "Last-resort grounder: no runtime candidate or archive "
                 "anchor grounded; committed a pre-flight potential target "
                 "(binding candidate or grounded leaf referent)."
             )
-            fallback_tag = f"{reason}:preflight_last_resort"
+            fallback_tag = f"{reason}:{tier}"
 
         xy = self.world_xy_for_node(chosen_fid)
         if xy is None:

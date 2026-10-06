@@ -216,26 +216,27 @@ runs the tiers below in order and stamps the one that answered on
 | Tier | Runs when | Picks | `commit_path` |
 | --- | --- | --- | --- |
 | Judge | always | the object the Judge names, if it grounds | `judge` |
-| Rank-0 consensus | the Judge call raises or returns no valid terminal | the object most Reasoners rank first (ties: more `strongly_supports` verdicts, then the lower Reasoner id, then the id) | `rank0_consensus` |
-| Constrained re-judge | the answer above is empty or does not ground | the Judge re-run with `target_fid` restricted to the groundable candidates | `<reason>:reasoned_constrained` |
-| Rank-0 consensus | the re-judge names nothing groundable | as above, if it grounds | `<reason>:rank0_consensus` |
+| Constrained re-judge | the Judge gives no valid answer, or its object does not ground | the Judge re-run with `target_fid` restricted to the groundable candidates | `<reason>:reasoned_constrained` |
+| Rank-0 consensus | the re-judge names nothing groundable | the object most Reasoners rank first (ties: more `strongly_supports` verdicts, then the lower Reasoner id, then the id), if it grounds | `<reason>:rank0_consensus` |
 | Ground walk | still nothing | every Reasoner's rank 0, then every rank 1, …, then the objects the Examiner named; the first that grounds | `<reason>:rank0_then_groundwalk` |
-| Pre-flight | still nothing | the lowest-id Reasoner's first grounded binding candidate, else its first grounded question-tree leaf referent | `<reason>:preflight_last_resort` |
+| Pre-flight binding | still nothing | the lowest-id Reasoner's first grounded binding candidate | `<reason>:preflight_binding` |
+| Pre-flight leaf | still nothing | the lowest-id Reasoner's first grounded question-tree leaf referent | `<reason>:preflight_leaf` |
 
-`<reason>` is `judge_target_fid_ungroundable`, `no_rank0`, or
+`<reason>` is `judge_unanswered` (the call raised, stayed unparseable, or
+named no terminal its schema offered), `judge_target_fid_ungroundable`, or
 `empty_target_fid`. A pass that has no runtime evidence at all (no Examiner
 verdict, sweep record, or ranked candidate) goes straight to the pre-flight
-tier and reads `empty_archive_and_no_candidates`. When nothing grounds, the
-episode records no commitment (`none`); an episode the method crashed on reads
-`crash`. A commit the Judge names stands whenever it grounds. When the sweep
-ends without a commit, `_fly_episode` calls the Judge once more with its
-extensions spent, after the replay, so that commit leaves the scored pose
-unchanged.
+tiers and reads `empty_archive_and_no_candidates:<tier>`. When nothing
+grounds, the episode records no commitment (`none`); an episode the method
+crashed on reads `crash`. A commit the Judge names stands whenever it
+grounds. When the sweep ends without a commit, `_fly_episode` calls the
+Judge once more with its extensions spent, after the replay, so that commit
+leaves the scored pose unchanged.
 
 The paper (§III, Adjudication) summarizes this ladder in three steps: the
 re-run under tighter constraints is the constrained re-judge; the candidate
 the Reasoners agree on most is rank-0 consensus and the ground walk; the
-best-ranked candidate before flight is the pre-flight tier.
+best-ranked candidate before flight is the two pre-flight tiers.
 
 ---
 

@@ -592,12 +592,13 @@ def run_judge(
     max_extensions: int,
     seed: int | None = None,
     forced_target_enum: list[str] | None = None,
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """One thinking-mode structured-output call.
 
     Returns a dict with a ``terminal`` key and the terminal-specific
-    payload. On persistent failure falls back to a deterministic
-    cross-reasoner rank-0 consensus pick.
+    payload, or ``None`` when the call gives no valid answer (it raised,
+    stayed unparseable through the repair turns, or named a terminal the
+    schema did not offer); the caller's fallback ladder answers then.
 
     When ``forced_target_enum`` is set the call is a constrained
     forced commit: the schema locks ``terminal`` to
@@ -608,8 +609,8 @@ def run_judge(
     from worlds.search.reasoning.reasoner_agent import format_to_schema_with_repair
 
     # Keep the rendered prompt under the deployed context window so a
-    # heavy episode does not 400 and collapse to the rank-0 fallback. The
-    # candidate lists (which the fallback reads) are never trimmed.
+    # heavy episode does not 400 and fall to the ladder. The candidate
+    # lists (which the ladder reads) are never trimmed.
     blocks = _bound_blocks_for_budget(
         blocks,
         model=model,
@@ -633,7 +634,6 @@ def run_judge(
         schema = _DECISION_SCHEMA_BOTH
     else:
         schema = _DECISION_SCHEMA_FORCED
-    consensus_fallback = _rank0_consensus_fallback(blocks)
     try:
         parsed = format_to_schema_with_repair(
             vllm_url=vllm_url,
@@ -649,7 +649,7 @@ def run_judge(
         )
     except Exception as exc:
         log.exception("judge call raised: %s", exc)
-        return consensus_fallback
+        return None
 
     terminal = str(parsed.get("terminal") or "").strip()
     if terminal == "submit_final_target":
@@ -666,20 +666,18 @@ def run_judge(
             "reason": str(parsed.get("reason") or "").strip(),
         }
     log.warning(
-        "judge: unrecognised terminal %r (allow_extension=%s); "
-        "falling back to rank-0 consensus",
+        "judge: unrecognised terminal %r (allow_extension=%s); no answer",
         terminal,
         allow_extension,
     )
-    return consensus_fallback
+    return None
 
 
-def _rank0_consensus_fallback(blocks: JudgeBlocks) -> dict[str, Any]:
-    """Forced-commit fallback when the LLM call fails or returns
-    something unparseable. Pick the fid that wins rank-0 across the
-    most alive reasoners; break ties by total strongly_supports
-    count, then by lowest reasoner_id at rank 0, then
-    lexicographically.
+def rank0_consensus(blocks: JudgeBlocks) -> str:
+    """The fid that wins rank 0 across the most alive reasoners, or ``""``
+    when no reasoner ranks anything. Ties go to the larger
+    strongly_supports count, then to the lowest reasoner id at rank 0,
+    then lexicographically.
     """
     rank0_counts: dict[str, int] = {}
     for cands in blocks.alive_reasoner_candidates.values():
@@ -690,13 +688,7 @@ def _rank0_consensus_fallback(blocks: JudgeBlocks) -> dict[str, Any]:
                     rank0_counts[fid] = rank0_counts.get(fid, 0) + 1
                 break
     if not rank0_counts:
-        return {
-            "terminal": "submit_final_target",
-            "target_fid": "",
-            "rationale": "<llm raised; fallback found no rank-0 candidate>",
-            "runner_up_fid": "",
-            "fallback": "no_rank0",
-        }
+        return ""
     max_count = max(rank0_counts.values())
     top_fids = {fid for fid, c in rank0_counts.items() if c == max_count}
 
@@ -729,18 +721,12 @@ def _rank0_consensus_fallback(blocks: JudgeBlocks) -> dict[str, Any]:
         best_h = min(_lowest_h(f) for f in top_fids)
         top_fids = {f for f in top_fids if _lowest_h(f) == best_h}
 
-    chosen = sorted(top_fids)[0] if top_fids else ""
-    return {
-        "terminal": "submit_final_target",
-        "target_fid": chosen,
-        "rationale": "<llm raised; fallback by cross-reasoner rank-0 consensus>",
-        "runner_up_fid": "",
-        "fallback": "rank0_consensus",
-    }
+    return sorted(top_fids)[0] if top_fids else ""
 
 
 __all__ = [
     "JudgeBlocks",
     "build_judge_user_message",
+    "rank0_consensus",
     "run_judge",
 ]

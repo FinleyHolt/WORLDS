@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from worlds.search.reasoning.judge import _rank0_consensus_fallback
+from worlds.search.reasoning.judge import rank0_consensus
 
 
 def _cand(fid: str, rank: int) -> dict:
@@ -24,9 +24,7 @@ def test_the_most_common_rank0_candidate_is_committed():
         1: [_cand("building_1", 0), _cand("building_2", 1)],
         2: [_cand("building_1", 0)],
     })
-    out = _rank0_consensus_fallback(blocks)
-    assert out["fallback"] == "rank0_consensus"
-    assert out["target_fid"] == "building_1"
+    assert rank0_consensus(blocks) == "building_1"
 
 
 def test_a_tie_goes_to_the_lowest_reasoner():
@@ -34,5 +32,8 @@ def test_a_tie_goes_to_the_lowest_reasoner():
         3: [_cand("building_9", 0)],
         1: [_cand("building_4", 0)],
     })
-    out = _rank0_consensus_fallback(blocks)
-    assert (out["fallback"], out["target_fid"]) == ("rank0_consensus", "building_4")
+    assert rank0_consensus(blocks) == "building_4"
+
+
+def test_no_ranked_candidate_is_no_consensus():
+    assert rank0_consensus(SimpleNamespace(alive_reasoner_candidates={0: []})) == ""

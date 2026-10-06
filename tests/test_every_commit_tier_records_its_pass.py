@@ -49,7 +49,7 @@ def _ranked(loop: SearchLoop) -> None:
 
 @pytest.mark.parametrize("ranked, answers, tier", [
     (True, ["buildings_1"], "judge"),
-    (False, [], "empty_archive_and_no_candidates"),
+    (False, [], "empty_archive_and_no_candidates:preflight_leaf"),
     (True, ["gone_9", "buildings_1"], "judge_target_fid_ungroundable:reasoned_constrained"),
 ])
 def test_every_tier_writes_the_judge_pass_record(tmp_path, monkeypatch, ranked, answers, tier):
