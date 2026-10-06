@@ -207,14 +207,6 @@ class StopPerception:
     masks: dict[str, dict[str, Any]]
 
 
-#: Stops whose perception stays readable. A pass perceives every stop before
-#: any is graded, so the record must outlive the pass; the frames are the
-#: bulk (~12 MB per 2,016-pixel frame).
-# ponytail: a fixed window; a pass longer than this grades its earliest stops
-# without a view. Prune per pass if passes ever run that long.
-PERCEPTION_STEPS_KEPT = 8
-
-
 @dataclass(frozen=True)
 class SearchSnapshot:
     """Read-only view consumed by the planner and tests.
@@ -477,7 +469,9 @@ class _State:
     # recorded it under. A pass perceives every stop before any is graded,
     # so the Examiner's marked view and the stop packet's detections look up
     # the stop they serve by its ``frame_idx``; a stop with no record gets
-    # no view. The newest ``PERCEPTION_STEPS_KEPT`` stops are kept.
+    # no view. A record lives until its stop is finalized, so a pass holds
+    # one frame per stop it has perceived and not yet finalized (~12 MB per
+    # 2,016-pixel frame).
     perception_by_step: dict[int, StopPerception] = field(default_factory=dict)
     # Per-reasoner Question forest authored at Stage 2 and frozen
     # for the runtime. Keyed by ``reasoner_index -> list[Question]``.
@@ -1665,8 +1659,6 @@ class SearchLoop:
                     "label": str(getattr(det, "label", "") or ""),
                 }
         s.perception_by_step[int(step_idx)] = record
-        for old in sorted(s.perception_by_step)[:-PERCEPTION_STEPS_KEPT]:
-            del s.perception_by_step[old]
 
         # --- Phase 2: target_noun bootstrap (cold start) --------------------
         target_noun = (s.last_target_noun or "").strip().lower()
@@ -3235,11 +3227,11 @@ class SearchLoop:
         packets_by_rid: dict[int, str],
         workdir: Path | str | None = None,
     ) -> None:
-        """Fold the per-rid replies into ``_State`` and persist the
-        per-stop artefacts. Called exactly ONCE per stop, in tour
-        order, after every per-rid reasoner round for the stop has
-        finished. ``stop_round_seq`` therefore advances once per stop
-        in deterministic tour order, matching the serial path.
+        """Fold the per-rid replies into ``_State``, release the stop's
+        perception, and persist the per-stop artefacts. Called exactly ONCE
+        per stop, in tour order, after every per-rid reasoner round for the
+        stop has finished. ``stop_round_seq`` therefore advances once per
+        stop in deterministic tour order, matching the serial path.
         """
         from worlds.search.reasoning.reasoner_loop import (
             RecordEvidenceReply,
@@ -3261,6 +3253,8 @@ class SearchLoop:
             for rid, reply in replies_by_rid.items():
                 if isinstance(reply, RecordEvidenceReply):
                     s.reasoner_candidates[int(rid)] = list(reply.candidates)
+            # Every reader of the stop's frame and masks has run.
+            s.perception_by_step.pop(int(prep_record.frame_idx), None)
             s.stop_round_seq += 1
             stop_seq_idx = int(s.stop_round_seq - 1)
             compile_turn = int(s.compile_seq)
