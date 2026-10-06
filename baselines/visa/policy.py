@@ -45,10 +45,7 @@ def landmark_text(landmarks: list[Landmark], centre: tuple[float, float], half: 
     for lm in landmarks:
         dx, dy = lm.centroid[0] - centre[0], lm.centroid[1] - centre[1]
         dist = math.hypot(dx, dy)
-        try:
-            overlaps = Polygon(lm.contour).buffer(0).intersects(view)
-        except (ValueError, TypeError):
-            overlaps = False
+        overlaps = Polygon(lm.contour).intersects(view)
         lines.append(
             f"- {lm.name}: centroid {dist:.0f} m to the {_compass(dx, dy)}"
             + ("; its outline is inside this view" if overlaps else "; outside this view")

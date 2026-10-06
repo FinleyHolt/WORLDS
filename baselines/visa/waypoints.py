@@ -43,17 +43,9 @@ class CoveragePlan:
 
 def merged_region(landmarks: list[Landmark], bounds):
     """The union of the matched landmarks' contours; the block when none."""
-    polys = []
-    for lm in landmarks:
-        try:
-            p = Polygon(lm.contour).buffer(0)
-        except (ValueError, TypeError):
-            continue
-        if not p.is_empty and p.area > 0:
-            polys.append(p)
-    if not polys:
+    if not landmarks:
         return box(bounds.x_min, bounds.y_min, bounds.x_max, bounds.y_max)
-    return unary_union(polys)
+    return unary_union([Polygon(lm.contour) for lm in landmarks])
 
 
 def _axis_centres(lo: float, hi: float, fov: float, step: float) -> list[float]:
@@ -109,14 +101,10 @@ def plan_coverage(
     start_xy: tuple[float, float],
     altitude_m: float,
     ground_z_m: float,
-    *,
-    alpha: float = ALPHA,
-    r: float = OVERLAP_R,
-    max_stops: int = MAX_STOPS,
 ) -> CoveragePlan:
     region = merged_region(landmarks, bounds)
-    fov = max(1.0, (float(altitude_m) - float(ground_z_m)) * alpha)
-    step = fov * (1.0 - r)
+    fov = max(1.0, (float(altitude_m) - float(ground_z_m)) * ALPHA)
+    step = fov * (1.0 - OVERLAP_R)
     minx, miny, maxx, maxy = region.bounds
     grid = [
         (x, y)
@@ -146,7 +134,7 @@ def plan_coverage(
     ]
     covered = np.zeros(gx.size, dtype=bool)
     chosen: list[int] = []
-    while len(chosen) < max_stops and not covered.all():
+    while len(chosen) < MAX_STOPS and not covered.all():
         gains = [int((c & ~covered).sum()) for c in covers]
         best = int(np.argmax(gains))
         if gains[best] == 0:

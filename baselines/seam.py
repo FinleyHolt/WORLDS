@@ -24,7 +24,6 @@ import difflib
 import importlib
 import io
 import json
-import math
 import os
 import re
 import time
@@ -575,13 +574,7 @@ def landmark_distance(lm: Landmark, xy: tuple[float, float]) -> float:
     distance to the area is the only reading that means "at the landmark"."""
     from shapely.geometry import Point, Polygon
 
-    try:
-        poly = Polygon(lm.contour).buffer(0)
-        if not poly.is_empty:
-            return float(poly.distance(Point(float(xy[0]), float(xy[1]))))
-    except (ValueError, TypeError):
-        pass
-    return math.hypot(lm.centroid[0] - xy[0], lm.centroid[1] - xy[1])
+    return float(Polygon(lm.contour).distance(Point(float(xy[0]), float(xy[1]))))
 
 
 def endpoint_base_url() -> str:

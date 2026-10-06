@@ -45,10 +45,7 @@ def mark_frame(rgb: np.ndarray, detections: list) -> tuple[np.ndarray, list[dict
     frame = np.array(rgb, dtype=np.uint8, copy=True)
     h, w = frame.shape[:2]
     radius = max(10, w // 80)
-    ordered = sorted(
-        (d for d in detections if getattr(d, "mask", None) is not None),
-        key=lambda d: -float(getattr(d, "confidence", 0.0)),
-    )
+    ordered = sorted((d for d in detections if d.mask is not None), key=lambda d: -float(d.confidence))
     marks: list[dict] = []
     for d in ordered:
         rr, cc = d.mask.rows_cols()
@@ -60,8 +57,8 @@ def mark_frame(rgb: np.ndarray, detections: list) -> tuple[np.ndarray, list[dict
             {
                 "id": len(marks) + 1,
                 "label": str(d.label),
-                "color": str((getattr(d, "attributes", None) or {}).get("color") or ""),
-                "confidence": float(getattr(d, "confidence", 0.0)),
+                "color": str(d.attributes.get("color") or ""),
+                "confidence": float(d.confidence),
                 "world_xy": [float(d.world_xy[0]), float(d.world_xy[1])],
                 "frame_rc": [float(rr.mean()), float(cc.mean())],
                 "bbox": [int(v) for v in d.mask.bbox],
