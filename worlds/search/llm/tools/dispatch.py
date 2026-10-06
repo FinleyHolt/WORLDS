@@ -290,12 +290,12 @@ def _tag_seen(result: Any, seen: dict[str, int]) -> None:
 def _collect_ids(result: Any, out: list[str]) -> None:
     """Walk a tool result and collect IDs likely to be re-queried.
 
-    Treats ``id``, ``neighbor``, ``neighbor_id`` as primary entity keys, plus
+    Treats ``id`` and ``neighbor`` as primary entity keys, plus
     every string in a ``feature_ids`` list. Feeds the seen-at-turn registry.
     """
     if isinstance(result, dict):
         for k, v in result.items():
-            if k in ("id", "neighbor", "neighbor_id") and isinstance(v, str):
+            if k in ("id", "neighbor") and isinstance(v, str):
                 out.append(v)
             elif k == "feature_ids" and isinstance(v, list):
                 for fid in v:

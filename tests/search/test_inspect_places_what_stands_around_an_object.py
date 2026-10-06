@@ -12,7 +12,8 @@ not; the neighbours across the long axis, on each side; and every nearby object 
 in a frame of reference: a cardinal's, an object's it faces (named or by
 id), or the object's own axis when nothing resolves.
 
-The block is baked by the bake's own builder, written and read back, and
+Every row names its object under one key, ``neighbor``. The block is baked
+by the bake's own builder, written and read back, and
 read through the tool dispatch, as the Reasoner reads it. Larger row is
 north; the warehouse is long east to west, a lot touches its north face, a
 road runs south of it, a shed and a kiosk stand off its east and west ends,
@@ -89,12 +90,12 @@ def test_related_by_id_or_by_name_within_the_radius(ctx):
     assert (related["parking_0"]["relation"], related["parking_0"]["direction"]) == ("adjacent", "north")
     # Two houses share the name: within the default 200 m, the larger one.
     oak = related["Oak House"]
-    assert (oak["neighbor_id"], oak["relation"], oak["distance_m"], oak["direction"]) == (
+    assert (oak["neighbor"], oak["relation"], oak["distance_m"], oak["direction"]) == (
         FAR_OAK, None, 96.2, "southwest")
     assert (related["Mill Road"]["distance_m"], related["Mill Road"]["direction"]) == (20.0, "south")
     assert related["nowhere"] == {"error": "not found"}
     within_50 = _inspect(ctx, related_to=["Oak House"], related_to_radius_m=50)["related"]["Oak House"]
-    assert (within_50["neighbor_id"], within_50["direction"]) == (NEAR_OAK, "north")
+    assert (within_50["neighbor"], within_50["direction"]) == (NEAR_OAK, "north")
 
 
 def test_the_neighbours_across_the_long_axis_on_each_side(ctx):

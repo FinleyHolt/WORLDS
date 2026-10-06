@@ -462,7 +462,7 @@ def _related_entry(
     the graph holds one, else ``relation: null`` with the centroid distance
     and direction computed here."""
     my_r, my_c = self_rc
-    entry: dict[str, Any] = {"neighbor_id": target_fid}
+    entry: dict[str, Any] = {"neighbor": target_fid}
     if tnode is not None and getattr(tnode, "name", None):
         entry["name"] = tnode.name
     if tnode is not None and getattr(tnode, "class_name", None):
@@ -720,7 +720,7 @@ def _frame_pool(
         raw_ids.extend(it.get("neighbor") for it in _items)
     raw_ids.extend(h.get("neighbor") for h in proximity)
     raw_ids.extend(
-        v.get("neighbor_id")
+        v.get("neighbor")
         for v in related.values()
         if isinstance(v, dict)
     )
