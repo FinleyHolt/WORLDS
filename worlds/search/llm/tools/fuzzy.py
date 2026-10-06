@@ -146,13 +146,13 @@ def _fuzzy_search_features(
             continue
         n_norm = cache.name_norm[idx]
         name_score = (
-            _fuzzy_score_cached(
+            _fuzzy_score(
                 q_data, n_norm, cache.name_tokens[idx], cache.name_lower[idx]
             )
             if n_norm
             else 0.0
         )
-        text_score = _fuzzy_score_cached(
+        text_score = _fuzzy_score(
             q_data,
             cache.text_norm[idx],
             cache.text_tokens[idx],
@@ -199,7 +199,7 @@ def _score_detected_into(
 
     Detected nodes carry no static prebake feature dict, so the
     trigram-cached path can't reach them. Counts are small (low hundreds
-    in typical episodes), so a full scan with ``_fuzzy_match_score_pre``
+    in typical episodes), so a full scan with ``_fuzzy_score_text``
     per node is cheap enough to run on every fuzzy fallback. No caching:
     the detected set mutates each turn as ingest folds in new SAM
     observations.
@@ -224,8 +224,8 @@ def _score_detected_into(
             elif isinstance(vals, (list, tuple)):
                 sem_parts.extend(str(v).lower() for v in vals)
         searchable = " ".join([cls.lower(), *sem_parts]).strip()
-        name_score = _fuzzy_match_score_pre(q_data, name) if name else 0.0
-        text_score = _fuzzy_match_score_pre(q_data, searchable) if searchable else 0.0
+        name_score = _fuzzy_score_text(q_data, name) if name else 0.0
+        text_score = _fuzzy_score_text(q_data, searchable) if searchable else 0.0
         syn_score = (
             0.6 if syn_values and any(sv in searchable for sv in syn_values) else 0.0
         )
@@ -267,9 +267,9 @@ def _fuzzy_search_features_uncached(
             if not isinstance(feat, dict):
                 continue
             name = feat.get("name") or ""
-            name_score = _fuzzy_match_score_pre(q_data, name) if name else 0.0
+            name_score = _fuzzy_score_text(q_data, name) if name else 0.0
             searchable = _extract_searchable_text(feat)
-            text_score = _fuzzy_match_score_pre(q_data, searchable)
+            text_score = _fuzzy_score_text(q_data, searchable)
             syn_score = (
                 0.6
                 if syn_values and any(sv in searchable for sv in syn_values)
@@ -428,17 +428,22 @@ def _fuzzy_prepare_query(query: str) -> tuple:
     return q_norm, qt, qt_long, syn_targets
 
 
-def _fuzzy_score_cached(
+def _fuzzy_score(
     q_data: tuple,
     cand_norm: str,
     cand_tokens: set[str],
     cand_lower: str,
 ) -> float:
-    """Score a single candidate using fully pre-normalised query + candidate.
+    """How well a prepared query matches one prepared candidate, in [0, 1].
 
-    Mirrors ``_fuzzy_match_score_pre`` exactly but skips the candidate-side
-    ``_fuzzy_normalize`` and token-set construction since both come from
-    the per-tile cache.
+    The candidate comes normalised (``cand_norm``), as its token set with
+    the singular forms added (``cand_tokens``), and lower-cased as written
+    (``cand_lower``, which the synonym test reads): a prior feature's from
+    the per-tile cache, any other string's from ``_fuzzy_score_text``. The
+    same normalised string scores 1.0; one containing the other 0.4 to 1.0,
+    0.7 and up for a whole-word match; otherwise the share of query words
+    matched exactly, within an edit distance or through an OSM synonym,
+    weighted down by how close the edit-distance matches are.
     """
     q_norm, qt, qt_long, syn_targets = q_data
     if not q_norm or not cand_norm:
@@ -488,59 +493,13 @@ def _fuzzy_score_cached(
     return ratio * (0.4 + 0.6 * quality)
 
 
-def _fuzzy_match_score_pre(q_data: tuple, candidate: str) -> float:
-    """Score helper that takes pre-normalised query data.
-
-    Scores how well a query matches a candidate string in ``[0, 1]`` but
-    skips the repeat work of re-normalising the query each call. Hot path inside
-    ``_fuzzy_search_features`` where we call this twice per feature
-    against ~10k features.
-    """
-    q_norm, qt, qt_long, syn_targets = q_data
+def _fuzzy_score_text(q_data: tuple, candidate: str) -> float:
+    """``_fuzzy_score`` for a candidate string not in the tile cache: a
+    runtime detection's, or a feature's when no ``tile_name`` keys a cache."""
     c = _fuzzy_normalize(candidate)
-    if not q_norm or not c:
-        return 0.0
-    if q_norm == c:
-        return 1.0
-    if q_norm in c or c in q_norm:
-        shorter, longer = min(len(q_norm), len(c)), max(len(q_norm), len(c))
-        short, long_ = (q_norm, c) if len(q_norm) <= len(c) else (c, q_norm)
-        if re.search(r"\b" + re.escape(short) + r"\b", long_):
-            return 0.7 + 0.3 * (shorter / longer) if longer else 0.0
-        return 0.4 + 0.2 * (shorter / longer) if longer else 0.0
-    if not qt:
-        return 0.0
     ct = set(c.split())
     ct |= {_singularize(t) for t in ct}
-    if not ct:
-        return 0.0
-    overlap = len(qt & ct)
-    unmatched_long = qt_long - ct
-    edit_matches, edit_sum = 0, 0.0
-    if unmatched_long:
-        ct_long = [uc for uc in ct if len(uc) >= 3]
-        if ct_long:
-            for uq in unmatched_long:
-                best = max(
-                    1.0 - _edit_distance(uq, uc) / max(len(uq), len(uc))
-                    for uc in ct_long
-                )
-                if best >= 0.7:
-                    edit_matches += 1
-                    edit_sum += best
-    syn_matches = 0
-    if syn_targets:
-        c_lower = candidate.lower()
-        unmatched_all = qt - ct
-        for uq, svs in syn_targets:
-            if uq in unmatched_all and any(sv in c_lower for sv in svs):
-                syn_matches += 1
-    total = overlap + edit_matches + syn_matches
-    if total == 0:
-        return 0.0
-    ratio = total / len(qt)
-    quality = (edit_sum / edit_matches) if edit_matches else 1.0
-    return ratio * (0.4 + 0.6 * quality)
+    return _fuzzy_score(q_data, c, ct, candidate.lower())
 
 
 def _fuzzy_normalize(text: str) -> str:
