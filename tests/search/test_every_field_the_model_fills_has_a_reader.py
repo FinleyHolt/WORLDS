@@ -6,10 +6,10 @@ reader that does not exist. These were each written by the model and read
 by no one: a binding's ``evidence_kind`` (only stored), a leaf's
 ``objects_to_mask`` (the Examiner's view is drawn from the stop's geometry,
 not from it), a verdict's ``contributing_atomic_ids`` /
-``contributing_sweep_ids`` (only written to disk), the Judge's
-``runner_up_fid`` (only recorded), and an Interpret anchor's ``label``,
-``kind`` and ``role`` (Ask reads ``name_or_concept`` alone). Vacuity floor:
-the fields that are read are still asked for.
+``contributing_sweep_ids`` (read by nothing, and gone from the verdict
+record), the Judge's ``runner_up_fid`` (only recorded), and an Interpret
+anchor's ``label``, ``kind`` and ``role`` (Ask reads ``name_or_concept``
+alone). Vacuity floor: the fields that are read are still asked for.
 """
 
 from __future__ import annotations
