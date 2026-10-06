@@ -18,10 +18,10 @@ import re
 _THINK_CLOSE = re.compile(r"</think(?:ing)?>")
 
 
-def parse_structured_json(text: str) -> dict | list:
-    """The first JSON value in ``text`` after any leading think block.
+def parse_structured_json(text: str) -> dict:
+    """The first JSON object in ``text`` after any leading think block.
 
-    Raises ``json.JSONDecodeError`` when no JSON value follows.
+    Raises ``json.JSONDecodeError`` when no JSON object follows.
     """
     body = text.lstrip()
     if body.startswith("<think"):

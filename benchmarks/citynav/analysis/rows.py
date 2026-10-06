@@ -66,9 +66,10 @@ rides on the read and every reader prints it. A manifest written before the
 ids were recorded holds only ``episodes_n``, and its read is checked by that
 count.
 
-Stdlib only, and imports nothing from this repo, so the batch driver
-(``benchmarks.citynav.run.cli``, for its done-set) and the analysis CLIs can both
-depend on it without a cycle. It is not folded into ``run_report``, a
+Stdlib only, apart from the two file names its producers own
+(``episodes.EPISODES_JSONL``, ``run_manifest.MANIFEST_NAME``), whose modules
+import nothing back, so the batch driver (``benchmarks.citynav.run.cli``, for
+its done-set) and the analysis CLIs can both depend on it without a cycle. It is not folded into ``run_report``, a
 report CLI the driver must not import.
 """
 
@@ -83,12 +84,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
-#: The run's one ledger. Byte-identical to ``benchmarks.citynav.episodes.
-#: EPISODES_JSONL`` (the producer).
-EPISODES_JSONL = "episodes.jsonl"
-#: The run's receipt. Byte-identical to ``benchmarks.citynav.run_manifest.
-#: MANIFEST_NAME`` (the producer).
-MANIFEST_NAME = "run_manifest.json"
+from benchmarks.citynav.episodes import EPISODES_JSONL
+from benchmarks.citynav.run_manifest import MANIFEST_NAME
 
 # ---------------------------------------------------------------------------
 # One row

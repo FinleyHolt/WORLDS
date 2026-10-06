@@ -63,7 +63,7 @@ _PROBE_TIMEOUT_S = 15.0
 # Output reserve cap: tokens held back for the current turn's thinking +
 # completion. ``min(cap, window // 4)`` keeps a small window from going
 # negative (a flat 40,000 on a 32,768 window would).
-_OUTPUT_RESERVE_CAP = 40000
+OUTPUT_RESERVE_CAP = 40000
 
 # Defensive floor on the request ``max_tokens`` pin: a long thinking
 # completion's size, so a small window cannot truncate a long
@@ -162,7 +162,7 @@ class EndpointSpec:
 
 
 def _output_reserve_for(max_model_len: int) -> int:
-    return min(_OUTPUT_RESERVE_CAP, max_model_len // 4)
+    return min(OUTPUT_RESERVE_CAP, max_model_len // 4)
 
 
 # ---------------------------------------------------------------------------

@@ -363,12 +363,12 @@ def _interior_mask(region) -> "np.ndarray":
 # Per-color reliability PRIOR for the per-detection color CONFIDENCE. SEED values
 # only: chromatic car colors read UNRELIABLY off dark, low-contrast nadir masks
 # (measured ~57-80% mislabel on chromatic sole-cues red/blue), achromatic reliably
-# (~16-19% mislabel for white/gray/black/silver). The real per-color table is FIT on
-# train_seen LATER (NOT on eval episodes -- that would leak); these seeds keep the
-# score sane until then. Achromatic family enumerated locally to avoid importing the
-# worlds.search palette (no cross-package layering).
+# (~16-19% mislabel for white/gray/black/silver). They are seeds, not a table fit
+# on data; a fit would use train_seen, never eval episodes, which would leak.
+# Achromatic family enumerated locally to avoid importing the worlds.search
+# palette (no cross-package layering).
 _COLOR_RELIABILITY_PRIOR_DEFAULT = 0.35  # chromatic seed
-_COLOR_ACHROMATIC = frozenset({"white", "black", "gray", "gray", "silver"})
+_COLOR_ACHROMATIC = frozenset({"white", "black", "gray", "silver"})
 
 
 def _color_reliability_prior(name: str) -> float:
@@ -950,7 +950,7 @@ class SamDetectClient:
         # --- PASS 1: decode every mask once and collect, per class, (a) the
         # typical clean single-component instance area (sets the split noise
         # floor) and (b) a per-pixel coverage count (sets the redundancy check).
-        decoded: list[tuple[int, dict, np.ndarray]] = []
+        decoded: list[tuple[int, dict, MaskRegion]] = []
         class_ref_areas: dict[str, list[int]] = {}
         coverage_by_label: dict[str, np.ndarray] = {}
         n_workers = max(1, min(int(self.decode_workers), len(dets_wire) or 1))

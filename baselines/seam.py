@@ -40,6 +40,7 @@ from benchmarks.citynav.paths import rgbd_dir
 from benchmarks.citynav.run.action_snap import Pose, snap_to_actions
 from benchmarks.citynav.run.episode import EpisodeState, finish_episode, make_perception
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
+from worlds.llm.endpoint_spec import OUTPUT_RESERVE_CAP
 from worlds.llm.vlm import build_vision_user_content
 from worlds.perception.geolocate import TileFrame
 from worlds.perception.observation import Observation, crop_observation
@@ -455,7 +456,7 @@ def _landmarks_from_rows(rows: list[dict]) -> list[Landmark]:
 
 #: The free call's output cap: the headline arm's output reserve, so a
 #: baseline's reasoning span is bounded the way WORLDS's is.
-FREE_CALL_MAX_TOKENS = 40000
+FREE_CALL_MAX_TOKENS = OUTPUT_RESERVE_CAP
 #: The reshaping call only restates an answer; it never reasons.
 EXTRACTION_MAX_TOKENS = 4096
 
