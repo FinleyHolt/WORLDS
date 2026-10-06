@@ -16,7 +16,8 @@ what it produced; read back the tour the synthesizer wrote
 compile the infrastructure failed re-queues the episode; one that leaves no
 stop is the abort, scored as a failure
 (:func:`benchmarks.citynav.run.finish.preflight_abort_rec`). Either way the
-attempt's ``pre_flight_health.json`` says which.
+attempt's ``pre_flight_health.json`` says which. A compile that kept a
+Reasoner names how many the transport lost, and the row counts them.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ import os
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from worlds.search.feature_tour import FeatureTour
 from worlds.search.reasoning.errors import CompileInfraError
@@ -40,13 +41,23 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
+class Preflight(NamedTuple):
+    """What the pre-flight hands the episode: the tour, why it has no stop
+    (``None`` when it has one), and how many Reasoners the transport lost
+    in the compile (``ensemble.lost_to_transport_rids``)."""
+
+    tour: FeatureTour
+    no_tour_reason: str | None
+    reasoners_lost_to_transport: int
+
+
 def preflight_compile(
     *,
     search_loop,
     state: EpisodeState,
     episode: CityNavEpisode,
     freeze_concepts: Callable[[], None],
-) -> tuple[FeatureTour, str | None]:
+) -> Preflight:
     """Algorithm 1, lines 1-5, from the start pose: the blocking compile,
     the concept freeze, and the tour it wrote.
 
@@ -106,10 +117,12 @@ def preflight_compile(
     # ``compile/turn_NNNN/``, and the sweep flies the same file. No stop
     # survives when every alive Reasoner produced no pose-resolvable
     # observation, or every Reasoner was broken.
+    raw = result.raw if result is not None else {}
+    lost = len((raw.get("ensemble") or {}).get("lost_to_transport_rids") or [])
     feature_tour = FeatureTour.from_tour_json(os.environ.get("SEARCH_COMPILE_WORKDIR"))
     if feature_tour.viewpoints:
-        return feature_tour, None
-    return feature_tour, _no_tour(result.raw if result is not None else {}, episode)
+        return Preflight(feature_tour, None, lost)
+    return Preflight(feature_tour, _no_tour(raw, episode), lost)
 
 
 def _no_tour(raw: dict, episode: CityNavEpisode) -> str:

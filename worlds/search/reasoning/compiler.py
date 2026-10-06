@@ -30,8 +30,11 @@ commit. When the constructor is given a ``workdir`` (or
 ``SEARCH_COMPILE_WORKDIR`` is set), each Reasoner's finalized record is
 written as soon as it finishes and the tour when it is built
 (:class:`CompileWorkdir`). A compile the infrastructure failed raises
-:class:`CompileInfraError`; one with no instruction or no plan returns an
-empty result whose ``error_kind`` says why.
+:class:`CompileInfraError`: one no Reasoner survives after the transport
+lost any of them is an outage, never a scored "no plans". One with no
+instruction, or whose every Reasoner failed on its own output, returns an
+empty result whose ``error_kind`` says why; one that keeps a Reasoner names
+the Reasoners the serve cost it (``ensemble.lost_to_transport_rids``).
 """
 
 from __future__ import annotations
@@ -302,20 +305,23 @@ def _resolve_vllm(model: str | None) -> tuple[str, str, str]:
     return resolved_model, base_url, api_key
 
 
-def _raise_if_every_reasoner_lost_the_serve(
-    faults: dict[int, BaseException], launched: list[int], stage: str
+def _raise_if_the_serve_cost_the_compile(
+    lost: dict[int, BaseException], n_launched: int, stage: str
 ) -> None:
-    """Raise ``CompileInfraError(serve_unreachable)`` when every Reasoner
-    launched into ``stage`` failed on the transport, after the transport's
-    own retries. A compile with even one Reasoner that failed on its own
-    output (or was culled) stays a scored outcome."""
-    if launched and all(rid in faults for rid in launched):
-        first = faults[min(launched)]
-        raise CompileInfraError(
-            f"all {len(launched)} Reasoners launched into {stage} lost the serve: "
-            f"{type(first).__name__}: {first}",
-            cause_tag="serve_unreachable",
-        ) from first
+    """Called when no Reasoner survived ``stage``: raise
+    ``CompileInfraError(serve_unreachable)`` when the transport lost any of
+    them (after its own retries). The survivors the serve took are the
+    outage's, so the compile never got a fair run, whatever the others
+    failed on. With none lost, every Reasoner failed on its own output (or
+    was culled), and the empty compile stays a scored outcome."""
+    if not lost:
+        return
+    first = lost[min(lost)]
+    raise CompileInfraError(
+        f"no Reasoner survived {stage}; {len(lost)} of {n_launched} lost the serve: "
+        f"{type(first).__name__}: {first}",
+        cause_tag="serve_unreachable",
+    ) from first
 
 
 def _empty_result(
@@ -377,6 +383,9 @@ class _Turn:
     tool_result_cache: dict | None
     tool_cache_counters: dict | None
     timing_detail: dict[str, dict] = field(default_factory=dict)
+    #: The Reasoners the transport lost, by id, at Interpret or at Ground
+    #: and Ask: the fault that took each.
+    lost: dict[int, BaseException] = field(default_factory=dict)
 
 
 @dataclass
@@ -600,12 +609,10 @@ class WorldsCompiler:
         interpreted = self._phase_interpret(
             turn, reuse_reasoners=reuse_reasoners, reuse_plans=reuse_plans
         )
+        turn.lost.update(interpreted.faults)
         parseable = interpreted.parseable
         if not parseable:
-            if not reuse_reasoners:
-                _raise_if_every_reasoner_lost_the_serve(
-                    interpreted.faults, list(range(turn.n)), "Interpret"
-                )
+            _raise_if_the_serve_cost_the_compile(turn.lost, turn.n, "Interpret")
             errs = [h.get("error") for h in interpreted.reasoners if h.get("error")]
             return _empty_result(
                 f"all {turn.n} Interpret calls failed: {errs[:3]}",
@@ -643,6 +650,13 @@ class WorldsCompiler:
         alive_rids, broken_rids = self._phase_broken_filter(finalized=finalized, n=turn.n)
         filter_ms = (time.monotonic() - filter_t0) * 1000
         turn.timing_detail["broken_filter"] = {"wall_ms": round(filter_ms, 1)}
+        if not alive_rids:
+            _raise_if_the_serve_cost_the_compile(turn.lost, turn.n, "Ground and Ask")
+        if turn.lost:
+            log.warning(
+                "compile: %d of %d Reasoners lost to the transport (%s); %d alive",
+                len(turn.lost), turn.n, sorted(turn.lost), len(alive_rids),
+            )
 
         best = _best_record(finalized, alive_rids)
         if best is None:
@@ -724,6 +738,8 @@ class WorldsCompiler:
                 "alive_rids": list(alive_rids),
                 "broken_rids": list(broken_rids),
                 "best_reasoner_id": best["reasoner_id"],
+                # The Reasoners the transport lost; the row counts them.
+                "lost_to_transport_rids": sorted(turn.lost),
             },
             "alive_rids": list(alive_rids),
             "broken_rids": list(broken_rids),
@@ -1071,14 +1087,13 @@ class WorldsCompiler:
         first M valid plans, and return one finalized record per Reasoner
         (by id) with the stage's wall time.
 
-        Raises ``CompileInfraError`` when every Reasoner lost the serve. A
+        Each Reasoner the transport lost lands in ``turn.lost``. A
         Reasoner Interpret could not parse gets a stub record; one the race
         culled is flagged ``cancelled`` (``cull_reason``), so the accounting
         tells a deliberate cull from a broken plan.
         """
         resolve_phase_t0 = time.monotonic()
         parseable = interpreted.parseable
-        faults: dict[int, BaseException] = {}
         finalized = self._run_ground_and_ask_parallel(
             interpret_outputs=interpreted.outputs,
             ctxs_by_rid=ctxs_by_rid,
@@ -1087,10 +1102,7 @@ class WorldsCompiler:
             sam_concept_union=list(sam_concept_union),
             workdir=turn.workdir,
             delta_intel=delta_intel,
-            infra_faults=faults,
-        )
-        _raise_if_every_reasoner_lost_the_serve(
-            faults, [int(h["reasoner_id"]) for h in parseable], "Ground and Ask"
+            infra_faults=turn.lost,
         )
         # Drain profile-only fields. Per-reasoner finalized
         # artefacts were already written greedily inside the

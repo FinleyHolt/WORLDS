@@ -169,12 +169,13 @@ def preflight_abort_rec(
     episode: CityNavEpisode,
     reason: str,
     compile_s: float,
+    reasoners_lost_to_transport: int = 0,
 ) -> dict:
     """The row of an episode that aborted before takeoff (``reason``: why
     the pre-flight left no stop): a scored failure at the start pose.
 
     The compile the episode spent is on the row like any other's: its wall
-    (``compile_s``) and its tokens.
+    (``compile_s``), its tokens, and the Reasoners the transport lost in it.
     """
     # No committed target (all reasoners broken / no resolvable
     # tour) means the drone never takes off. Record a scored
@@ -215,6 +216,7 @@ def preflight_abort_rec(
     scores["frames_within_R20"] = 0
     scores["frames_within_R200"] = 0
     scores["no_tour_reason"] = reason
+    scores["reasoners_lost_to_transport"] = int(reasoners_lost_to_transport)
     return {
         "episode_id": episode.episode_id,
         "map_name": episode.map_name,
@@ -336,17 +338,22 @@ def provisional_rec(
     }
 
 
-def stamp_engine_costs(rec: dict, *, late_stop_results: int, perception, search_loop) -> dict:
+def stamp_engine_costs(
+    rec: dict, *, late_stop_results: int, perception, search_loop,
+    reasoners_lost_to_transport: int = 0,
+) -> dict:
     """The engine's own costs on its row, beside the shared scores.
 
     ``late_stop_results``: stop results the round deadline discarded, the
     evidence the Judge never read, counted so a deadline-bound run is
     visible on its rows. What the transport cost without failing the
-    episode: SAHI tiles the segmenter could not answer (their objects are
-    missing from the frame) and Reasoner rounds the serve's weather ended
-    without a ranking.
+    episode: Reasoners the compile lost to it (the episode flew on fewer),
+    SAHI tiles the segmenter could not answer (their objects are missing
+    from the frame) and Reasoner rounds the serve's weather ended without a
+    ranking.
     """
     rec["metrics"]["late_stop_results"] = late_stop_results
+    rec["metrics"]["reasoners_lost_to_transport"] = int(reasoners_lost_to_transport)
     rec["metrics"]["sam_tiles_failed"] = int(getattr(perception, "sahi_tiles_failed", 0))
     rec["metrics"]["stop_rounds_lost_to_transport"] = int(
         search_loop.state.stop_rounds_lost_to_transport

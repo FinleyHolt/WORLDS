@@ -2,10 +2,13 @@
 
 Each Reasoner's transport failure is caught per Reasoner, so an outage once
 became ``interpret_all_failed``: an empty tour and a scored pre-flight abort.
-When every launched Reasoner fails on the transport (after the transport's
-own retries), the compile raises ``CompileInfraError(serve_unreachable)``
-and the runner re-queues the episode; a Reasoner that failed on its own
-output keeps the compile a scored outcome.
+When no Reasoner survives the compile and at least one was lost to the
+transport (after the transport's own retries), the compile raises
+``CompileInfraError(serve_unreachable)`` and the runner re-queues the
+episode: four Reasoners lost to the serve and a fifth failing on its own
+output is an outage, not a scored ``no_plans`` zero. Only a compile whose
+every Reasoner failed on its own output stays a scored outcome, and one that
+keeps a Reasoner names on its result how many the serve cost it.
 """
 
 from __future__ import annotations
@@ -106,11 +109,42 @@ def test_a_reasoner_dropped_on_the_transport_carries_its_fault(monkeypatch, clos
     assert isinstance(fault.__cause__, httpx.ConnectError)
 
 
-def test_a_reasoner_that_failed_on_its_own_output_keeps_the_compile_scored(monkeypatch, closed_port_url):
+def test_no_reasoner_surviving_interpret_is_infra_once_any_lost_the_serve(monkeypatch, closed_port_url):
     def interpret(**kw):
         if kw["reasoner_index"] == 0:
             raise ValueError("reasoner structured step produced non-JSON")
         _post(kw["vllm_url"])
+
+    monkeypatch.setattr(compiler_mod, "run_interpret", interpret)
+    with pytest.raises(CompileInfraError) as caught:
+        _compiler(closed_port_url).compile(_input())
+    assert caught.value.cause_tag == "serve_unreachable"
+    assert "2 of 3" in str(caught.value)
+
+
+def test_no_reasoner_surviving_ground_and_ask_is_infra_once_any_lost_the_serve(monkeypatch, closed_port_url):
+    monkeypatch.setattr(
+        compiler_mod, "run_interpret",
+        lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None, instruction=kw["instruction"]),
+    )
+    calls: list[int] = []
+
+    def ground_and_ask(interpreted, *, reasoner_id, **kw):
+        calls.append(reasoner_id)
+        if reasoner_id == 0:
+            _post(closed_port_url)
+        raise ValueError("the tour plan never parsed")
+
+    monkeypatch.setattr(compiler_mod, "run_ground_and_ask", ground_and_ask)
+    with pytest.raises(CompileInfraError) as caught:
+        _compiler(closed_port_url).compile(_input())
+    assert sorted(calls) == [0, 1, 2]
+    assert caught.value.cause_tag == "serve_unreachable" and "1 of 3" in str(caught.value)
+
+
+def test_a_compile_every_reasoner_failed_on_its_own_output_stays_scored(monkeypatch, closed_port_url):
+    def interpret(**kw):
+        raise ValueError("reasoner structured step produced non-JSON")
 
     monkeypatch.setattr(compiler_mod, "run_interpret", interpret)
     result = _compiler(closed_port_url).compile(_input())

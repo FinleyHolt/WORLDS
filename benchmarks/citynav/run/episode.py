@@ -267,7 +267,7 @@ def _fly_episode(
 
     # Pre-flight, lines 1-5: no tour with a stop means no takeoff, a scored
     # failure rather than a missing row.
-    feature_tour, no_tour_reason = preflight_compile(
+    feature_tour, no_tour_reason, reasoners_lost = preflight_compile(
         search_loop=search_loop,
         state=state,
         episode=episode,
@@ -279,6 +279,7 @@ def _fly_episode(
             episode=episode,
             reason=no_tour_reason,
             compile_s=time.monotonic() - t_start,
+            reasoners_lost_to_transport=reasoners_lost,
         )
 
     # Never-None floor: stream the pre-flight plan as a row before takeoff,
@@ -340,6 +341,7 @@ def _fly_episode(
         late_stop_results=late_stop_results,
         perception=engine.perception,
         search_loop=search_loop,
+        reasoners_lost_to_transport=reasoners_lost,
     )
 
 
