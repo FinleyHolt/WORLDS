@@ -235,8 +235,7 @@ def _check(config_path: str, split: str) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    load_env()
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="worlds-bench", description="Run the WORLDS CityNav benchmark."
     )
@@ -259,7 +258,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="Run root: episodes.jsonl plus one directory per attempt.")
     p.add_argument("--check", action="store_true",
                    help="Probe config/data/SAM/LLM and exit; run this first.")
-    args = p.parse_args(argv)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_env()
+    args = _parser().parse_args(argv)
 
     if args.check:
         return _check(args.config, args.split)
@@ -283,14 +287,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Every block a pending episode flies over must load, or the run would
     # spend its episodes landing infra rows for a partial bake.
-    block_cfg = load_config(args.config)
-    problems = [
-        problem
-        for block in sorted({parse_episode(r, row_index=i).map_name for i, r in indexed})
-        for problem in block_asset_problems(
-            block, block_cfg.cell_size_m, reads_mask_cache=block_cfg.perception_resume_mask_cache
-        )
-    ]
+    problems = _block_problems(args.config, indexed)
     if problems:
         print("refusing to fly: selected blocks are incomplete:\n  " + "\n  ".join(problems))
         return 1
@@ -320,13 +317,36 @@ def main(argv: list[str] | None = None) -> int:
         cfg=manifest_cfg,
     )
 
+    t0 = time.monotonic()
+    landed, excluded = _fly_pending(args, out_dir, indexed, spec)
+    return _summary(args, out_dir, landed, excluded, total, time.monotonic() - t0)
+
+
+def _block_problems(config_path: str, indexed: list[tuple[int, dict]]) -> list[str]:
+    """Every piece of every block the pending episodes fly over that would
+    fail to load (``episode.block_asset_problems``), one line each."""
+    block_cfg = load_config(config_path)
+    return [
+        problem
+        for block in sorted({parse_episode(r, row_index=i).map_name for i, r in indexed})
+        for problem in block_asset_problems(
+            block, block_cfg.cell_size_m, reads_mask_cache=block_cfg.perception_resume_mask_cache
+        )
+    ]
+
+
+def _n_crashed(landed: list[dict]) -> int:
+    return sum(1 for r in landed if r.get("status") == _episodes.STATUS_CRASHED)
+
+
+def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> tuple[list[dict], int]:
+    """Fly every pending episode, serially or over ``--workers`` processes.
+    Returns the landed rows and the count of attempts that landed none
+    (infra, re-queued)."""
+    total = len(indexed)
     landed: list[dict] = []
     excluded = 0
     t0 = time.monotonic()
-
-    def _crashed() -> int:
-        return sum(1 for r in landed if r.get("status") == _episodes.STATUS_CRASHED)
-
     if args.workers <= 1:
         cfg = load_config(args.config)
         objects_by_map = load_objects(objects_json())
@@ -339,35 +359,39 @@ def main(argv: list[str] | None = None) -> int:
                 landed.append(rec)
             else:
                 excluded += 1
-    else:
-        # spawn, not fork: a CUDA context cannot survive fork(), and a worker
-        # that inherits one dies on "cudaErrorInitializationError" at its first
-        # device call. Every worker builds its own compiler in _winit anyway,
-        # so there is no inherited state worth keeping; spawn only costs a
-        # re-import per worker at startup.
-        ctx = mp.get_context("spawn")
-        tasks = [(orig_idx, row, total) for orig_idx, row in indexed]
-        n_done = 0
-        with ctx.Pool(processes=args.workers, initializer=_winit,
-                      initargs=(args.config, str(out_dir), spec)) as pool:
-            for rec in pool.imap_unordered(_wtask, tasks, chunksize=1):
-                n_done += 1
-                if rec is not None:
-                    landed.append(rec)
-                else:
-                    excluded += 1
-                if n_done % 10 == 0 or n_done == total:
-                    el = time.monotonic() - t0
-                    sr = 100.0 * sum(
-                        r["metrics"]["SR"] for r in landed
-                    ) / max(1, len(landed))
-                    print(f"  ..{n_done}/{total} done  completed={len(landed)} "
-                          f"(crashed={_crashed()}) excluded={excluded}  "
-                          f"running SR={sr:.1f}%  ({el:.0f}s)",
-                          flush=True)
-    wall_s = time.monotonic() - t0
+        return landed, excluded
+    # spawn, not fork: a CUDA context cannot survive fork(), and a worker
+    # that inherits one dies on "cudaErrorInitializationError" at its first
+    # device call. Every worker builds its own compiler in _winit anyway,
+    # so there is no inherited state worth keeping; spawn only costs a
+    # re-import per worker at startup.
+    ctx = mp.get_context("spawn")
+    tasks = [(orig_idx, row, total) for orig_idx, row in indexed]
+    n_done = 0
+    with ctx.Pool(processes=args.workers, initializer=_winit,
+                  initargs=(args.config, str(out_dir), spec)) as pool:
+        for rec in pool.imap_unordered(_wtask, tasks, chunksize=1):
+            n_done += 1
+            if rec is not None:
+                landed.append(rec)
+            else:
+                excluded += 1
+            if n_done % 10 == 0 or n_done == total:
+                el = time.monotonic() - t0
+                sr = 100.0 * sum(
+                    r["metrics"]["SR"] for r in landed
+                ) / max(1, len(landed))
+                print(f"  ..{n_done}/{total} done  completed={len(landed)} "
+                      f"(crashed={_n_crashed(landed)}) excluded={excluded}  "
+                      f"running SR={sr:.1f}%  ({el:.0f}s)",
+                      flush=True)
+    return landed, excluded
 
-    crashed = _crashed()
+
+def _summary(args, out_dir: Path, landed: list[dict], excluded: int, total: int, wall_s: float) -> int:
+    """The run's closing lines, and its exit code: 1 when every pending
+    episode crashed."""
+    crashed = _n_crashed(landed)
     print(f"\nWORLDS CityNav [{args.split}]  n={len(landed)}"
           f"{f' ({crashed} crashed, scored as failures)' if crashed else ''}"
           f"{f' (+{excluded} infra-excluded)' if excluded else ''}  ({wall_s:.0f}s)")
