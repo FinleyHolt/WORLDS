@@ -50,7 +50,7 @@ from worlds.search.commit_decision import (
     stamp_commit_path,
     write_commit_decision,
 )
-from worlds.search.stop_round import candidate_belief_to_dict
+from worlds.search.stop_round import candidate_belief_to_dict, receipt_bindings
 
 log = logging.getLogger(__name__)
 
@@ -689,19 +689,11 @@ def _forced_preflight_choice(
     ordered = sorted(int(rid) for rid in preflight_alive_rids)
     target_noun = getattr(state, "last_target_noun", "") or ""
     for rid in ordered:
-        finalized = preflight_finalized.get(int(rid))
-        if not isinstance(finalized, dict):
-            continue
-        receipt = finalized.get("tour_plan_receipt") or finalized.get("receipt") or {}
-        if not isinstance(receipt, dict):
-            continue
-        bindings = list(receipt.get("bindings") or receipt.get("resolved_bindings") or [])
+        bindings = receipt_bindings(preflight_finalized.get(int(rid)))
         target = _target_binding(bindings, target_noun)
         if target is not None:
             bindings = [target] + [b for b in bindings if b is not target]
         for binding in bindings:
-            if not isinstance(binding, dict):
-                continue
             for cand in binding.get("candidates") or []:
                 if not isinstance(cand, dict):
                     continue
@@ -835,15 +827,7 @@ def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dic
     the per-candidate resolution ``reason``; ``source`` marks the
     block as preflight so the judge prompt labels it.
     """
-    if not isinstance(finalized, dict):
-        return []
-    receipt = finalized.get("tour_plan_receipt") or finalized.get("receipt") or {}
-    if not isinstance(receipt, dict):
-        return []
-    bindings = receipt.get("bindings") or receipt.get("resolved_bindings") or []
-    if not isinstance(bindings, list):
-        return []
-    chosen = _target_binding(bindings, target_noun)
+    chosen = _target_binding(receipt_bindings(finalized), target_noun)
     if chosen is None:
         return []
     binding_reason = str(chosen.get("reason") or "").strip()
@@ -868,36 +852,14 @@ def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dic
     return out
 
 
-def _target_binding(bindings: list, target_noun: str) -> dict | None:
+def _target_binding(bindings: list[dict], target_noun: str) -> dict | None:
     """The receipt binding that names the target: the resolved one named
-    ``target_noun``, else the first resolved one, else the first that
-    carries candidates at all."""
+    ``target_noun``, else the first resolved one (a resolved binding
+    always carries candidates)."""
     want = (target_noun or "").strip().casefold()
-    chosen: dict | None = None
-    fallback_any: dict | None = None
-    for b in bindings:
-        if not isinstance(b, dict):
-            continue
-        cands = b.get("candidates")
-        if not isinstance(cands, list) or not cands:
-            continue
-        # Remember the first binding that carries candidates regardless of
-        # status, so a reasoner whose bindings never got marked
-        # "resolved" still surfaces its pre-flight potential targets to
-        # the judge and the commit floor.
-        if fallback_any is None:
-            fallback_any = b
-        if b.get("status") != "resolved":
-            continue
-        name = str(b.get("name") or "").strip().casefold()
-        if want and name == want:
-            chosen = b
-            break
-        if chosen is None:
-            chosen = b
-    if chosen is None:
-        chosen = fallback_any
-    return chosen
+    resolved = [b for b in bindings if b.get("status") == "resolved"]
+    named = [b for b in resolved if want and str(b.get("name") or "").strip().casefold() == want]
+    return (named or resolved or [None])[0]
 
 
 def _candidate_world_xy(

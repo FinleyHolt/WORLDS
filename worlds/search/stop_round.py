@@ -147,18 +147,24 @@ def _evidence_fid(fid: object) -> str | None:
     return fid.strip() or None
 
 
+def receipt_bindings(finalized: Any) -> list[dict]:
+    """A Reasoner's tour-plan receipt bindings (``ask.combine_split_bindings``):
+    each resolved one with its candidates, best first; ``[]`` for a
+    Reasoner with no plan."""
+    if not isinstance(finalized, dict):
+        return []
+    receipt = finalized.get("tour_plan_receipt") or {}
+    return [b for b in receipt.get("bindings") or [] if isinstance(b, dict)]
+
+
 def _binding_fids(finalized: dict) -> set[str]:
     """Every candidate the Reasoner's tour-plan receipt bound."""
-    grounded = set()
-    receipt = finalized.get("tour_plan_receipt") or {}
-    for binding in receipt.get("bindings") or []:
-        if not isinstance(binding, dict):
-            continue
-        for cand in binding.get("candidates") or []:
-            fid = cand.get("feature_id") if isinstance(cand, dict) else None
-            if isinstance(fid, str) and fid:
-                grounded.add(fid)
-    return grounded
+    return {
+        cand["feature_id"]
+        for binding in receipt_bindings(finalized)
+        for cand in binding.get("candidates") or []
+        if isinstance(cand, dict) and isinstance(cand.get("feature_id"), str) and cand["feature_id"]
+    }
 
 
 def _observation_evidence_fids(observations_with_verdicts: list[dict]) -> set[str]:

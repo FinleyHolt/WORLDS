@@ -4,9 +4,10 @@ A Reasoner that only ever carried on committed no ``record_evidence``, but
 it did rank the target before takeoff: its tour-plan receipt's target
 binding lists candidates best first, each with the reason the agent resolved
 it. The target binding is the first resolved binding named for the target
-noun, else the first resolved one, else the first that carries candidates at
-all; a binding with no candidates, or one that is not a binding, is passed
-over. The Judge reads that list as the Reasoner's ranking, tagged
+noun, else the first resolved one (``ask.combine_split_bindings`` leaves
+candidates on resolved bindings alone); an entry that is not a binding is
+passed over, and a Reasoner with no resolved binding has no ranking to
+read. The Judge reads that list as the Reasoner's ranking, tagged
 ``[preflight resolution]``, a candidate's rank its place in the receipt and
 its reason the belief (the binding's own reason when it gives none), so a
 quiet Reasoner still weighs in. A Reasoner that did rank at a stop is read by
@@ -37,14 +38,11 @@ BINDINGS = {
         {"name": "garage", "status": "resolved",
          "candidates": [{"feature_id": "buildings_3", "reason": "a later reading"}]}],
     # No binding names the target: the first resolved one, past junk.
-    2: ["not a binding", {"name": "depot", "status": "resolved", "candidates": []},
-        {"name": "yard", "status": "unresolved",
-         "candidates": [{"feature_id": "buildings_2", "reason": "seen from the road"}]},
+    2: ["not a binding", {"name": "yard", "status": "unresolved"},
         {"name": "shed", "status": "resolved",
          "candidates": [{"feature_id": "buildings_3", "reason": "the shed"}]}],
-    # Nothing resolved: the first binding that carries candidates.
-    3: [{"name": "yard", "status": "unresolved",
-         "candidates": [{"feature_id": "buildings_2", "reason": "only a guess"}]}],
+    # Nothing resolved: no ranking.
+    3: [{"name": "yard", "status": "unresolved"}],
 }
 
 
@@ -93,5 +91,4 @@ def test_a_reasoner_that_only_carried_on_is_read_by_its_target_binding(engine):
     ]
     assert lists["2"].strip().splitlines() == [
         "[preflight resolution]", "    rank=0 fid=buildings_3 :: the shed"]
-    assert lists["3"].strip().splitlines() == [
-        "[preflight resolution]", "    rank=0 fid=buildings_2 :: only a guess"]
+    assert lists["3"].strip() == "(no candidate ranking available)"
