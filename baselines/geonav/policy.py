@@ -349,13 +349,16 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             try:
                 action_json = h.llm_json(messages, schema, name, attempts=3)
             except RuntimeError:
-                action_json = None  # released: three failed tries stay put
+                action_json = None
             tag = "locate" if locate_prompt else mode.lower()
             if not locate_prompt:
                 h.save_image(f"{t:02d}_{tag}_map", h.jpeg(img))
             h.record(f"{t:02d}_{tag}", {"prompt": text, "response": action_json, "pose": pose,
                                         "geoinstruct": geo_text, "painted": painted})
-            target_pos = next_position(pose, mode, action_json, view_width, last_movement, history_actions)
+            # released: three failed tries stay put and return before
+            # get_next_position, so the move history keeps the last real move.
+            target_pos = (pose if action_json is None
+                          else next_position(pose, mode, action_json, view_width, last_movement, history_actions))
             if mode == "Locate":
                 if isinstance(action_json, dict) and is_position(action_json.get("selected_pos")):
                     commit_label, commit_tier = "geonav:selected_pos", "geonav:vlm_pos"

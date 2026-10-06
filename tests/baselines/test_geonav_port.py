@@ -303,3 +303,36 @@ def test_a_later_sub_goal_with_an_unknown_strategy_never_completes_and_never_mov
     assert stub.calls == ["geonav_extract", "geonav_plan", "geonav_action"] + ["geonav_locate"] * 19
     assert all(m[0]["content"] == P.GOAL_DESCRIPTION_NAV for n, m in stub.sent if n == "geonav_locate")
     assert len(res.stops) == 1 and res.commit_xy == res.stops[0][0] and res.commit_tier == "geonav:timeout"
+
+
+class _Scripted(_Stub):
+    """A stub whose action replies are a script; ``None`` is a call whose
+    every try failed (``llm_json`` raises)."""
+
+    def __init__(self, canned: dict, actions: list) -> None:
+        super().__init__(canned, [])
+        self.actions = list(actions)
+
+    def llm_json(self, messages, schema, name, **kw):
+        if name == "geonav_action":
+            self.calls.append(name)
+            reply = self.actions.pop(0) if self.actions else {"reason": "r", "movement": "stop"}
+            if reply is None:
+                raise RuntimeError("geonav:geonav_action: no JSON after 3 attempts")
+            return dict(reply)
+        return super().llm_json(messages, schema, name, **kw)
+
+
+def test_an_action_whose_every_try_failed_leaves_the_move_history_alone():
+    """Upstream's ``execute_subtask`` returns the pose before
+    ``get_next_position`` when no try parses (``agent.py:1274``), so the
+    history keeps the last real move and the opposite-move guard reads it:
+    north, a failed call, then a bare "south" stays put."""
+    from baselines.geonav.policy import run_episode
+
+    canned = dict(_CANNED,
+                  geonav_extract={"target": "red car", "landmarks": ["Far"], "surroundings": []},
+                  geonav_plan={"plan": "p", "sub_goals": [{"goal": "go", "desired_state": "s", "strategy": "Navigate"}]})
+    stub = _Scripted(canned, [{"reason": "r", "movement": "north"}, None, {"reason": "r", "movement": "south"}])
+    res = run_episode(stub)
+    assert res.stops == [((100.0, 152.5), 125.0)]
