@@ -84,3 +84,32 @@ def test_an_oom_counts_through_its_cause_not_its_context():
 
     assert not is_cuda_oom(_raised(oom_in_handler))
     assert is_cuda_oom(_raised(oom_cause)) and is_infra_fault(_raised(oom_cause))
+
+
+def test_the_predicates_answer_a_bool_and_read_only_what_they_name():
+    """Each predicate is ``True`` or ``False``, never a falsy stand-in a caller
+    could store; a marker phrase counts on any type, a module counts only for
+    the HTTP clients, and a 4xx from one of them is the request's own."""
+    import requests
+
+    assert is_cuda_oom(RuntimeError("bad plan")) is False
+    assert is_transient_infra(RuntimeError("bad plan")) is False
+    assert is_infra_fault(RuntimeError("bad plan")) is False
+    assert is_transient_infra(RuntimeError("upstream said: Connection refused")) is True
+    assert is_transient_infra(requests.exceptions.ConnectionError("pool closed")) is True
+    assert is_transient_infra(httpx.ReadTimeout("slow")) is True
+    assert is_transient_infra(_status(404)) is False
+    assert is_transient_infra(_status(504)) is True
+
+
+def test_a_cause_chain_that_loops_is_walked_once():
+    a, b = RuntimeError("a"), ValueError("b")
+    a.__cause__, b.__cause__ = b, a
+    assert is_infra_fault(a) is False and is_cuda_oom(a) is False
+    b.__cause__ = httpx.ConnectError("Connection refused")
+    assert is_infra_fault(a) is True
+
+
+def test_a_compile_infra_error_says_what_failed_and_why():
+    exc = CompileInfraError("every reasoner lost the serve", cause_tag="serve_unreachable")
+    assert str(exc) == "every reasoner lost the serve" and exc.cause_tag == "serve_unreachable"

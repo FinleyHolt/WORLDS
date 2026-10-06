@@ -111,6 +111,7 @@ def test_a_commit_is_the_judges(monkeypatch):
     assert schema["name"] == "judge_decision"
     assert schema["schema"]["properties"]["terminal"]["enum"] == ["submit_final_target", "request_second_pass"]
     assert body["messages"][0]["role"] == "system" and "the red roof" in body["messages"][1]["content"]
+    assert body["timeout"] == 600.0  # the Judge waits ten minutes for its one call
 
 
 def test_an_answer_that_does_not_parse_gets_repair_turns(monkeypatch):
@@ -144,6 +145,11 @@ def test_a_request_for_another_pass_carries_its_objects(monkeypatch):
                         "reason": "look again"}
 
 
+def test_a_constrained_rejudge_with_nothing_groundable_is_the_plain_forced_schema():
+    assert judge.build_forced_commit_schema([]) is judge._DECISION_SCHEMA_FORCED
+    assert judge.build_forced_commit_schema(["", None]) is judge._DECISION_SCHEMA_FORCED
+
+
 def test_the_constrained_rejudge_closes_target_fid_to_the_groundable(monkeypatch):
     _, transport = _run_judge(monkeypatch, [_reply(COMMIT)],
                               forced_target_enum=["buildings_2", "buildings_1", ""])
@@ -158,8 +164,8 @@ def test_a_request_the_serve_refuses_is_no_answer(monkeypatch):
 
 
 @pytest.mark.parametrize("fault", [
-    httpx.ConnectError("Connection refused"), _status(503), _status(429),
-], ids=["refused", "5xx", "rate_limited"])
+    httpx.ConnectError("Connection refused"), _status(500), _status(503), _status(429),
+], ids=["refused", "500", "503", "rate_limited"])
 def test_a_serve_that_is_down_raises(monkeypatch, fault):
     with pytest.raises(type(fault)):
         _run_judge(monkeypatch, [fault])

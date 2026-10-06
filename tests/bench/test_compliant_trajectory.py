@@ -48,10 +48,13 @@ def fly(monkeypatch, replay_cfg):
     return lambda tmp_path, **kw: _fly(tmp_path, monkeypatch, replay_cfg, **kw)
 
 
-def _fly(tmp_path, monkeypatch, cfg, *, max_steps, stops, target_xy=(100.0, 0.0), alts=None):
+def _fly(tmp_path, monkeypatch, cfg, *, max_steps, stops, target_xy=(100.0, 0.0), alts=None,
+         start=(0.0, 0.0)):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     cfg.max_steps = max_steps
     state = _State(target_xy)
+    if target_xy is None:
+        state.belief_snapshot = None
     alts = alts or [50.0] * len(stops)
     tour = SimpleNamespace(viewpoints=[
         SimpleNamespace(xy=xy, altitude_m=alt, fid=f"prior_{i}")
@@ -62,7 +65,7 @@ def _fly(tmp_path, monkeypatch, cfg, *, max_steps, stops, target_xy=(100.0, 0.0)
         state=state,
         episode=SimpleNamespace(episode_id="unit::0"),
         feature_tour=tour,
-        start_pose_xyh=(0.0, 0.0, 0.0),
+        start_pose_xyh=(start[0], start[1], 0.0),
         start_alt=50.0,
     )
     traj = json.loads((tmp_path / "run" / "compliant_trajectory.json").read_text())
@@ -140,3 +143,53 @@ def test_a_stop_revisited_at_another_altitude_pays_its_altitude_actions(tmp_path
     assert two[2]["stops_reached"] == 2
     assert two[1] - one[1] == round(10.0 / ALTITUDE_STEP_M)
     assert two[0].pose_xy == one[0].pose_xy
+
+
+def test_the_replay_opens_at_the_start_pose_and_names_its_stops(tmp_path, fly):
+    """The trajectory opens at the episode's own start, whichever axis is
+    which, and the sidecar names every stop the replay walked."""
+    state, steps, traj = fly(tmp_path, max_steps=200, stops=[(10.0, -20.0), (10.0, -40.0)],
+                             target_xy=(10.0, -60.0), start=(10.0, -5.0))
+    assert state.visited_xy[0] == (10.0, -5.0)
+    assert traj["tour_fids"] == ["prior_0", "prior_1"]
+    assert traj["tour_xy"] == [[10.0, -20.0], [10.0, -40.0]] and traj["tour_alts"] == [50.0, 50.0]
+    assert traj["stops_reached"] == 2 and traj["commit_reached"] is True
+
+
+def test_with_no_commit_the_commit_leg_is_neither_flown_nor_reached(tmp_path, fly):
+    _state, steps, traj = fly(tmp_path, max_steps=200, stops=[(0.0, 20.0)], target_xy=None)
+    assert traj["descent_xy"] is None and traj["commit_reached"] is False
+    assert traj["walk_steps"] == steps and len(traj["leg_end_poses"]) == 1
+
+
+def test_a_stop_exactly_one_tolerance_away_is_reached(tmp_path, fly):
+    """Arrival is within the flight model's tolerance, its edge included: a
+    stop 2.5 m ahead needs no action and counts as reached."""
+    tol = FlightModelConfig().arrival_tol_m
+    state, steps, traj = fly(tmp_path, max_steps=200, stops=[(0.0, tol)], target_xy=(0.0, tol))
+    assert (steps, traj["stops_reached"], traj["commit_reached"]) == (0, 1, True)
+
+
+def test_a_budget_cut_says_so_in_the_log_and_a_whole_flight_does_not(tmp_path, fly, caplog):
+    import logging
+
+    from worlds.bench import run_citynav as rc
+
+    caplog.set_level(logging.WARNING, logger=rc.log.name)
+    fly(tmp_path / "whole", max_steps=200, stops=[(0.0, 20.0)], target_xy=(0.0, 43.0))
+    assert not [r for r in caplog.records if "replay budget" in r.getMessage()]
+    fly(tmp_path / "cut", max_steps=10, stops=[(0.0, 60.0), (0.0, 120.0)], target_xy=(0.0, 200.0))
+    said = [r.getMessage() for r in caplog.records]
+    assert any(m.startswith("replay budget: the walk reached 0/2 stops") for m in said)
+    assert any(m.startswith("replay budget: the commit leg ended") for m in said)
+    caplog.clear()
+    fly(tmp_path / "commit_cut", max_steps=8, stops=[], target_xy=(0.0, 100.0))
+    said = [r.getMessage() for r in caplog.records]
+    assert not any("the walk reached" in m for m in said)
+    assert any(m.startswith("replay budget: the commit leg ended") for m in said)
+
+
+def test_a_second_replay_into_one_attempt_rewrites_its_sidecar(tmp_path, fly):
+    fly(tmp_path, max_steps=200, stops=[(0.0, 20.0)])
+    _state, _steps, traj = fly(tmp_path, max_steps=200, stops=[(0.0, 30.0), (0.0, 40.0)])
+    assert traj["tour_fids"] == ["prior_0", "prior_1"]
