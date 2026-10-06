@@ -461,22 +461,49 @@ def _commit_reasoned_constrained_choice(
             f"{reason}:{tier}",
         )
     chosen_fid, rationale, fallback_tag = chosen
+    return _commit_fallback(
+        state,
+        lock,
+        fid=chosen_fid,
+        rationale=rationale or f"Reasoned cross-reasoner commit ({fallback_tag}).",
+        fallback_tag=fallback_tag,
+        world_xy=world_xy,
+        workdir=workdir,
+        extension_idx=extension_idx,
+        blocks=blocks,
+        candidate_world_xy=_candidate_world_xy(reasoner_candidates_snapshot, world_xy),
+    )
 
-    xy = world_xy(chosen_fid)
+
+def _commit_fallback(
+    state: Any,
+    lock: Any,
+    *,
+    fid: str,
+    rationale: str,
+    fallback_tag: str,
+    world_xy: WorldXY,
+    workdir: Path | str | None,
+    extension_idx: int,
+    blocks: Any,
+    candidate_world_xy: dict[str, list[float] | None],
+) -> dict[str, Any] | None:
+    """Commit the fid a tier below the Judge chose: lock it onto the
+    state, stamp the tier (``fallback_tag``) and record the pass
+    (:func:`write_judge_decision`). ``None`` when the fid does not ground."""
+    xy = world_xy(fid)
     if xy is None:
         log.warning(
-            "judge: reasoned constrained commit picked %s but "
-            "it no longer grounds; runner has no target",
-            chosen_fid,
+            "judge: %s picked %s but it does not ground; runner has no target",
+            fallback_tag,
+            fid,
         )
         return None
-    _record_commit(state, lock, chosen_fid, xy)
+    _record_commit(state, lock, fid, xy)
     decision = stamp_commit_path({
         "terminal": "submit_final_target",
-        "target_fid": chosen_fid,
-        "rationale": (
-            rationale or f"Reasoned cross-reasoner commit ({fallback_tag})."
-        ),
+        "target_fid": fid,
+        "rationale": rationale,
         "fallback": fallback_tag,
         "world_xy_resolved": [float(xy[0]), float(xy[1])],
     })
@@ -486,14 +513,9 @@ def _commit_reasoned_constrained_choice(
             decision=decision,
             extension_idx=extension_idx,
             blocks=blocks,
-            candidate_world_xy=_candidate_world_xy(reasoner_candidates_snapshot, world_xy),
+            candidate_world_xy=candidate_world_xy,
         )
-    log.info(
-        "judge: reasoned constrained commit (%s) committed fid=%s xy=%s",
-        fallback_tag,
-        chosen_fid,
-        xy,
-    )
+    log.info("judge: %s committed fid=%s xy=%s", fallback_tag, fid, xy)
     return decision
 
 
@@ -614,33 +636,21 @@ def _commit_forced_preflight_choice(
         return None
     fid, tier = choice
     fallback_tag = f"{reason}:{tier}"
-    xy = world_xy(fid)
-    _record_commit(state, lock, fid, xy)
-    decision = stamp_commit_path({
-        "terminal": "submit_final_target",
-        "target_fid": fid,
-        "rationale": (
+    return _commit_fallback(
+        state,
+        lock,
+        fid=fid,
+        rationale=(
             f"Degenerate fallback ({fallback_tag}). Committed the lowest "
             "alive-reasoner-id pre-flight potential target that grounds."
         ),
-        "fallback": fallback_tag,
-        "world_xy_resolved": [float(xy[0]), float(xy[1])],
-    })
-    if workdir is not None:
-        write_judge_decision(
-            workdir=workdir,
-            decision=decision,
-            extension_idx=extension_idx,
-            blocks=blocks,
-            candidate_world_xy={},
-        )
-    log.info(
-        "judge: degenerate fallback (%s) committed fid=%s xy=%s",
-        fallback_tag,
-        fid,
-        xy,
+        fallback_tag=fallback_tag,
+        world_xy=world_xy,
+        workdir=workdir,
+        extension_idx=extension_idx,
+        blocks=blocks,
+        candidate_world_xy={},
     )
-    return decision
 
 
 def _forced_preflight_choice(
