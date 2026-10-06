@@ -1,7 +1,7 @@
 """What the CityNav runner and reader tests share: the sweep's stand-ins
 (``sweep``) and a run root the runner itself writes (``flown_run``).
 
-``sweep`` runs ``_compliant_parallel_sweep`` over a stand-in for the engine
+``sweep`` runs the pass sweep (``pass_sweep.run_pass_sweep``) over a stand-in for the engine
 surface it touches and a segmenter that sees nothing.
 
 ``flown_run``: five attempts land through the batch loop's per-episode step
@@ -31,6 +31,7 @@ from benchmarks.citynav import paths as citynav_paths
 from benchmarks.citynav.dataset import parse_episode
 from benchmarks.citynav.run import cli
 from benchmarks.citynav.run import episode as rc
+from benchmarks.citynav.run import pass_sweep, perceive
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.http import chat_completions_raw
 from worlds.search import SearchLoop
@@ -112,7 +113,7 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
         raise httpx.ReadTimeout("the serve did not answer")
 
     monkeypatch.setattr(httpx.Client, "post", _timeout)
-    sweep = rc._compliant_parallel_sweep
+    sweep = rc.run_pass_sweep
     outages = {OUTAGE}
 
     def _sweep(**kw):
@@ -123,7 +124,7 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
             raise httpx.ConnectError("Connection refused")
         return sweep(**kw)
 
-    monkeypatch.setattr(rc, "_compliant_parallel_sweep", _sweep)
+    monkeypatch.setattr(rc, "run_pass_sweep", _sweep)
 
     cfg = replay_cfg
     cfg.perception_resume_mask_cache = False
@@ -204,7 +205,7 @@ def sweep(monkeypatch, replay_cfg):
 
     def run(loop, viewpoints, *, sensor=None, description="x", map_name="birmingham_block_1",
             state=None, grid_shape=(100, 100), **overrides):
-        monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
+        monkeypatch.setattr(perceive, "crop_observation", lambda *_a, **_k: None)
         for key, value in overrides.items():
             setattr(replay_cfg, key, value)
         tour = viewpoints if hasattr(viewpoints, "viewpoints") else SimpleNamespace(
@@ -216,7 +217,7 @@ def sweep(monkeypatch, replay_cfg):
             bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=200.0, y_max=200.0),
             cell_size_m=2.0, grid_shape=tuple(grid_shape),
         )
-        return rc._compliant_parallel_sweep(
+        return pass_sweep.run_pass_sweep(
             cfg=replay_cfg, state=state, assets=assets,
             episode=SimpleNamespace(map_name=map_name, description=description, episode_id="ep"),
             tile_frame=None, perception=sensor or NullSensor(), search_loop=loop, feature_tour=tour,

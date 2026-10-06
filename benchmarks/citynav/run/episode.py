@@ -37,7 +37,6 @@ SAM 3.1 segmentation server at ``SAM_SERVER_URL``.
 
 from __future__ import annotations
 
-import dataclasses
 import importlib
 import json
 import logging
@@ -49,12 +48,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 
 from benchmarks.citynav.dataset import CityNavEpisode, parse_episode
-from benchmarks.citynav.paths import rgbd_dir
 from benchmarks.citynav.run.block import (
-    BLOCK_ASSET_FAULTS,
     BlockAssets,
     WorldBounds,
     block_asset_problems,
@@ -69,20 +65,17 @@ from benchmarks.citynav.run.episode_setup import (
     sample_start_altitude,
     start_engine,
 )
+from benchmarks.citynav.run.adjudicate import judge_after_replay
+from benchmarks.citynav.run.pass_sweep import STOP_PHASES, run_pass_sweep
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 from benchmarks.citynav.scoring import classify_referent, score_goal_prediction_citynav_native
 from worlds.llm.http import episode_usage as _episode_usage
-from worlds.perception.observation import crop_observation
-from worlds.perception.ortho.detection_stamping import (
-    project_and_stamp_ortho_detections,
-)
 from worlds.search import (
     CompileTurnResult,
     WorldsCompiler,
 )
-from worlds.search.feature_tour import FeatureTour, apply_judge_extension
+from worlds.search.feature_tour import FeatureTour
 from worlds.search.reasoning.errors import (
-    BlockAssetError,
     CompileInfraError,
     is_cuda_oom,
     is_infra_fault,
@@ -121,577 +114,6 @@ def _write_pre_flight_health(workdir: Path | None, payload: dict) -> None:
         log.warning("pre_flight_health.json write failed: %s", exc)
 
 
-# ---------------------------------------------------------------------------
-# The sweep
-# ---------------------------------------------------------------------------
-
-
-#: Where a stop's wall goes, in the order the sweep spends it. One log line
-#: per stop names each, and the episode row carries the sums under
-#: ``metrics.phase_s`` so the speed table can say which phase the wall is.
-_STOP_PHASES: tuple[str, ...] = ("render", "segment", "project", "fold", "examine")
-
-
-def _compliant_parallel_sweep(
-    *,
-    cfg: RunConfig,
-    state: "EpisodeState",
-    assets: "BlockAssets",
-    episode: "CityNavEpisode",
-    tile_frame,
-    perception,
-    search_loop,
-    feature_tour: "FeatureTour",
-) -> tuple[dict[str, float], int]:
-    """Phase A-D parallel COMPUTE sweep over the precomputed tour.
-
-    Phase A renders, segments and folds into the graph one nadir frame
-    per stop, serially. Phases B and C then grade each stop (its Examiner,
-    the graph's checks, every Reasoner's round), and the stops reach the
-    reasoners in TOUR order; the prep/round primitives only overwrite
-    ``reasoner_candidates`` so the parallel rounds don't race. Phase D
-    calls ``judge_tour_end`` to produce the commit (on
-    ``state.belief_snapshot.confirmed_target_xy``).
-
-    Compute only: no trajectory is recorded here. The caller runs
-    ``synthesize_compliant_trajectory`` afterward to replay the
-    determined immutable tour + committed descent as a deterministic
-    discrete 6-action flight. Returns the per-episode phase sums
-    (``_STOP_PHASES`` -> seconds) and the count of stop results discarded
-    because they were in flight when a stop round's deadline fired.
-    """
-    import concurrent.futures as _cf
-
-    workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
-    sweep_t0 = time.perf_counter()
-    # Per-stop phase seconds, keyed by tour cursor. The phases are batched
-    # across stops (A2 renders every stop, then A3 segments every stop),
-    # so each is a named accumulator rather than a mark on one clock.
-    phase_by_stop: dict[int, dict[str, float]] = {}
-
-    def _spent(cursor: int, phase: str, t0: float) -> None:
-        acc = phase_by_stop.setdefault(cursor, dict.fromkeys(_STOP_PHASES, 0.0))
-        acc[phase] += time.perf_counter() - t0
-
-    from worlds.perception.ortho.ground_level import GROUND_LEVEL as _GL
-
-    _ground_z = float(_GL.get(episode.map_name, 0.0))
-
-    import urllib.error as _urllib_error
-
-    try:
-        import requests as _requests  # type: ignore[import-not-found]
-
-        _RenderHTTPError = (_urllib_error.HTTPError, _requests.HTTPError)
-    except ImportError:
-        _RenderHTTPError = (_urllib_error.HTTPError,)
-
-    # Outer extension loop. Round 0 walks the original pre-flight tour.
-    # When the cross-reasoner judge emits ``request_second_pass``,
-    # ``apply_judge_extension`` appends new viewpoints to
-    # ``feature_tour.viewpoints``; the next round runs Phase A→D over the
-    # appended slice only. Per-rid reasoner transcripts persist on the
-    # engine across rounds, so accumulated evidence carries forward
-    # without re-feeding old stops (the per-stop idempotency guard on
-    # ``advance_at_stop_reasoner_for_rid`` makes that a silent no-op anyway).
-    # The judge's own counter at
-    # ``search_loop._State.judge_extension_count`` is the hard cap:
-    # once it reaches ``cfg.judge_max_extensions`` the next call's
-    # xgrammar schema swaps to ``submit_final_target`` only and the
-    # loop exits via the commit branch. The post-loop forced-commit
-    # safety net later in the step-loop block stays as the catch-all
-    # when no commit fires in-loop.
-    viewpoints_consumed = 0
-    frame_counter = 0
-    round_idx = 0
-    late_results = 0
-    while True:
-        round_t0 = time.perf_counter()
-        # Round 0 is the whole tour, which the pre-flight gate guarantees is
-        # not empty; every later round is the stops an extension appended.
-        new_vp_slice = list(
-            enumerate(
-                feature_tour.viewpoints[viewpoints_consumed:],
-                start=viewpoints_consumed,
-            )
-        )
-
-        # A1 collect: walk the new tour slice, one nadir frame per stop,
-        # and set the per-frame state. No render, no detect, no fold in
-        # this pass; render and SAM run in A2/A3 against the triple list.
-        triples: list[dict] = []
-        for cursor, vp in new_vp_slice:
-            feature_tour.cursor = int(cursor)
-            new_xy = (float(vp.xy[0]), float(vp.xy[1]))
-            if vp.altitude_m is not None:
-                new_alt = float(vp.altitude_m)
-            else:
-                # Keep an unresolved stop at the held altitude (the
-                # upstream band / the AGL cruise).
-                new_alt = float(state.altitude_m)
-            new_alt = float(
-                min(max(new_alt, _ground_z + 1.0), float(cfg.altitude_cap_m))
-            )
-            new_heading = (
-                float(vp.heading_deg)
-                if vp.heading_deg is not None
-                else float(state.heading_deg)
-            )
-            # The stop keeps the pose its frame is rendered from, so the
-            # Examiner's prep and the replay read that pose, a Judge's
-            # appended stop (which names none) included.
-            feature_tour.viewpoints[cursor] = dataclasses.replace(
-                vp, altitude_m=new_alt, heading_deg=new_heading
-            )
-            # The sweep records no trajectory: synthesize_compliant_trajectory
-            # rebuilds visited_xy from a deterministic discrete-action replay
-            # after the sweep.
-            state.pose_xy = new_xy
-            state.altitude_m = new_alt
-            state.heading_deg = new_heading
-
-            triples.append(
-                {
-                    "cursor": cursor,
-                    "pose_xy": new_xy,
-                    "altitude_m": new_alt,
-                    "yaw_deg": new_heading,
-                    "step_idx": frame_counter,
-                }
-            )
-            frame_counter += 1
-
-        # A2 render: the ortho crop is local cv2 over a shared mmap of the
-        # block's filled ortho (no render server), one crop per stop frame.
-        # Every frame renders north-up (yaw 0); the triple's own heading
-        # stays on the pose, so the replay is unaffected.
-        t_render_start = time.perf_counter()
-        obs_list: list = []
-        for t in triples:
-            t0 = time.perf_counter()
-            try:
-                obs = crop_observation(
-                    t["pose_xy"],
-                    altitude_m=t["altitude_m"],
-                    rgbd_dir=rgbd_dir(),
-                    map_name=episode.map_name,
-                    rgb_upscale_px=cfg.rgb_upscale_px,
-                )
-            except BLOCK_ASSET_FAULTS as exc:
-                raise BlockAssetError(f"{episode.map_name}: ortho: {exc}") from exc
-            obs_list.append(obs)
-            _spent(int(t["cursor"]), "render", t0)
-        for obs in obs_list:
-            if obs is not None:
-                obs.tile = tile_frame
-        t_render = time.perf_counter() - t_render_start
-        log.info(
-            "phase_a round=%d: ortho render n=%d wall=%.2fs",
-            round_idx,
-            len(triples),
-            t_render,
-        )
-
-        # A3 SAM (sequential): one ``/segment`` call per frame. The client
-        # fans the frame's SAHI tiles out across replicas inside that call,
-        # so a frame already saturates the perception plane; batching frames
-        # on top would only add encoder VRAM pressure.
-        t_detect_start = time.perf_counter()
-        # Frames in this sweep are disjoint (different cursor positions,
-        # different anchor targets, often far apart in teleport mode), so
-        # ``detect()`` is stateless ``/segment``: no session, no
-        # cross-worker contention on the SAM server. Object identity
-        # across frames comes from the world-space tracker.
-        detections_per_frame: list[list] = []
-        for obs, t in zip(obs_list, triples):
-            t0 = time.perf_counter()
-            detections_per_frame.append(
-                perception.detect(
-                    obs, t["pose_xy"], instruction_hint=episode.description
-                )
-            )
-            _spent(int(t["cursor"]), "segment", t0)
-        t_detect = time.perf_counter() - t_detect_start
-        n_det_total = sum(len(d) for d in detections_per_frame)
-        log.info(
-            "phase_a round=%d: sequential detect n=%d wall=%.2fs total_dets=%d",
-            round_idx,
-            len(obs_list),
-            t_detect,
-            n_det_total,
-        )
-
-        # A4 per-frame fold: project masks, run search_loop.update_perception,
-        # and append to ``captured``. This pass mutates _State and the
-        # runtime graph in order, so it stays sequential.
-        captured: list[dict] = []
-        for triple, obs, detections in zip(triples, obs_list, detections_per_frame):
-            step_idx = int(triple["step_idx"])
-            state.step_idx = step_idx
-            state.pose_xy = triple["pose_xy"]
-            state.altitude_m = triple["altitude_m"]
-            state.heading_deg = triple["yaw_deg"]
-
-            tracked_projections: dict[int, object] = {}
-            if obs is not None and obs.ortho_view_corners_xy is not None:
-                t0 = time.perf_counter()
-                tracked_projections = project_and_stamp_ortho_detections(
-                    detections,
-                    view_corners_xy=obs.ortho_view_corners_xy,
-                    rgb=obs.rgb,
-                    tile=tile_frame,
-                )
-                _spent(int(triple["cursor"]), "project", t0)
-
-            sensor_frames_rgb = (
-                [np.asarray(obs.rgb)]
-                if obs is not None and obs.rgb is not None
-                else None
-            )
-            # Only the fold and the stop's recorded perception matter
-            # here; the step's detections it returns go unread.
-            t0 = time.perf_counter()
-            search_loop.update_perception(
-                step_idx=step_idx,
-                pose_xy=state.pose_xy,
-                altitude_m=state.altitude_m,
-                heading_deg=state.heading_deg,
-                instruction=episode.description,
-                detections=detections,
-                projected_masks=tracked_projections,
-                bounds_xy_min=(
-                    float(assets.bounds.x_min),
-                    float(assets.bounds.y_min),
-                ),
-                cell_size_m=float(assets.cell_size_m),
-                grid_shape=tuple(assets.grid_shape),
-                sensor_frames_rgb=sensor_frames_rgb,
-                view_corners_by_wedge=(
-                    [obs.ortho_view_corners_xy]
-                    if obs is not None and obs.ortho_view_corners_xy is not None
-                    else None
-                ),
-            )
-            _spent(int(triple["cursor"]), "fold", t0)
-            state.belief_snapshot = search_loop.snapshot()
-
-            # The round log counts the frames with detections.
-            captured.append(
-                {
-                    "cursor": triple["cursor"],
-                    "detections": list(detections),
-                }
-            )
-
-        phase_a_s = time.perf_counter() - round_t0
-        log.info(
-            "quick-parallel Phase A round=%d done: %d frames over %d stops in %.1fs",
-            round_idx,
-            len(captured),
-            len(new_vp_slice),
-            phase_a_s,
-        )
-
-        # Each stop is graded against the frame Phase A perceived it under.
-        frame_of_cursor = {int(t["cursor"]): int(t["step_idx"]) for t in triples}
-
-        # ---- Phase B+C: the stops' grading, pipelined ----
-        # PRODUCER (single thread): preps each stop in tour order (the
-        # Examiner on the stop's marked views, the graph's checks). Prep is
-        # serialised HERE by being single-threaded, so ExaminerMemory /
-        # cross_pollinate_records stay cumulative with no race. It appends
-        # the immutable StopPrep to ``ready`` as each lands.
-        # CONSUMERS (one thread per alive rid): consume ``ready`` BY INDEX,
-        # so every reasoner sees the SAME sequence of stops, each the moment
-        # its prep lands. Each per-rid Reasoner chain stays strictly
-        # sequential (its persistent-transcript invariant).
-        # THE DEADLINE closes the round: it sets the round's cancel event,
-        # which every call the round makes watches, so a call in flight is
-        # cancelled on the wire and a prep or Reasoner round still running
-        # writes nothing to the loop's state. The finalize and the Judge read
-        # what had landed when it fired; a result in flight then is discarded
-        # and counted in ``late_results``. A worker that raises closes the
-        # round the same way, and its exception is the episode's.
-        phase_bc_t0 = time.perf_counter()
-        import threading as _threading
-
-        alive_rids = sorted(search_loop.state.reasoner_alive_rids or set())
-
-        # The round's cancel event, handed to every prep and Reasoner
-        # round with its work, so one that starts after the round closed
-        # finds it closed.
-        round_cancel = _threading.Event()
-        ready: list[Any] = []  # StopPrep, completion order
-        produced_cursors: list[int] = []
-        results: dict[tuple[str, int], tuple[Any, str | None]] = {}
-        # Guards ``ready``, ``results``, ``in_flight`` and the closure.
-        cv = _threading.Condition()
-        producer_done = [False]
-        closed = [False]
-        in_flight: set[tuple[str, int]] = set()
-
-        def _produce_stop(c: int) -> None:
-            vp_l = feature_tour.viewpoints[c]
-            key = (str(vp_l.fid), -1)
-            with cv:
-                if closed[0]:
-                    return
-                in_flight.add(key)
-            t0 = time.perf_counter()
-            try:
-                prep = search_loop.advance_at_stop_prep(
-                    stop_id=str(vp_l.fid),
-                    pose_xy=(float(vp_l.xy[0]), float(vp_l.xy[1])),
-                    alt_m=float(vp_l.altitude_m),
-                    heading_deg=float(vp_l.heading_deg),
-                    observations=list(vp_l.observations),
-                    step_idx=int(c),
-                    frame_idx=frame_of_cursor[int(c)],
-                    operator_intel=episode.description,
-                    cancel_event=round_cancel,
-                )
-            finally:
-                _spent(c, "examine", t0)
-                log.info(
-                    "stop=%s %s",
-                    vp_l.fid,
-                    " ".join(
-                        f"{k}={v:.2f}" for k, v in phase_by_stop[c].items()
-                    ),
-                )
-            with cv:
-                in_flight.discard(key)
-                if closed[0]:
-                    return
-                ready.append(prep)
-                produced_cursors.append(c)
-                cv.notify_all()
-
-        def _producer() -> None:
-            try:
-                for c in sorted(frame_of_cursor):
-                    _produce_stop(c)
-            finally:
-                # A producer that raised produces no more; the consumers
-                # drain what landed and stop waiting.
-                with cv:
-                    producer_done[0] = True
-                    cv.notify_all()
-
-        def _consumer(rid: int) -> None:
-            i = 0
-            while True:
-                with cv:
-                    while i >= len(ready) and not producer_done[0]:
-                        cv.wait()
-                    if closed[0] or (i >= len(ready) and producer_done[0]):
-                        return
-                    prep = ready[i]
-                    in_flight.add((prep.stop_id, rid))
-                reply, packet = search_loop.advance_at_stop_reasoner_for_rid(
-                    rid=rid, prep_record=prep, cancel_event=round_cancel
-                )
-                with cv:
-                    in_flight.discard((prep.stop_id, rid))
-                    if closed[0]:
-                        return
-                    if not (reply is None and packet is None):
-                        results[(prep.stop_id, rid)] = (reply, packet)
-                i += 1
-
-        ex_bc = _cf.ThreadPoolExecutor(
-            max_workers=1 + max(1, len(alive_rids)),
-            thread_name_prefix="quick-par-bc",
-        )
-        try:
-            prod_fut = ex_bc.submit(_producer)
-            cons_futs = [ex_bc.submit(_consumer, h) for h in alive_rids]
-            all_futs = [prod_fut, *cons_futs]
-            done, not_done = _cf.wait(
-                all_futs,
-                timeout=float(cfg.stop_round_deadline_s),
-                return_when=_cf.FIRST_EXCEPTION,
-            )
-            raised = next((f.exception() for f in done if f.exception() is not None), None)
-            # Close the round and read what landed. Waking any consumer
-            # parked on cv lets it observe the closure and exit rather
-            # than block forever. The round's calls are cancelled under
-            # cv, so no result lands between the two closures.
-            with cv:
-                round_cancel.set()
-                closed[0] = True
-                producer_done[0] = True
-                cv.notify_all()
-                landed_stops = list(ready)
-                landed_results = dict(results)
-                round_late = len(in_flight)
-            late_results += round_late
-            if raised is not None:
-                # A worker's exception is the episode's: the round is
-                # closed and its stragglers cancelled before it leaves.
-                raise raised
-            if not_done:
-                log.warning(
-                    "greedy B+C: %d workers did not finish within %.0fs; "
-                    "proceeding with %d produced stops, discarding %d "
-                    "result(s) in flight",
-                    len(not_done),
-                    float(cfg.stop_round_deadline_s),
-                    len(landed_stops),
-                    round_late,
-                )
-                for fut in not_done:
-                    fut.cancel()
-        finally:
-            ex_bc.shutdown(wait=False, cancel_futures=True)
-
-        n_with_dets = sum(1 for f in captured if (f.get("detections") or []))
-        log.info(
-            "greedy C round=%d done: %d stops produced, %d reasoners, "
-            "%d frames in %.1fs (hyp_concurrent=%d, "
-            "frames_with_detections=%d/%d, feed_order=%s)",
-            round_idx,
-            len(landed_stops),
-            len(alive_rids),
-            len(captured),
-            time.perf_counter() - phase_bc_t0,
-            max(1, len(alive_rids)),
-            n_with_dets,
-            len(captured),
-            produced_cursors,
-        )
-        if n_with_dets == 0 and captured:
-            log.warning(
-                "every stop frame had n_det=0: SAM matched no concept to "
-                "any scene on this tour, so the Judge sees reasoner "
-                "record_evidence only. Check the concept union "
-                "against what SAM can segment in this tile."
-            )
-
-        # End-of-tour finalize: once per produced stop, in completion
-        # order. Folds per-rid replies + bumps stop_round_seq.
-        for prep in landed_stops:
-            sid = prep.stop_id
-            replies_by_rid: dict[int, Any] = {}
-            packets_by_rid: dict[int, str] = {}
-            for rid in alive_rids:
-                cell = landed_results.get((sid, rid))
-                if cell is None:
-                    continue
-                reply, packet = cell
-                if packet is not None:
-                    packets_by_rid[rid] = packet
-                if reply is not None:
-                    replies_by_rid[rid] = reply
-            search_loop.advance_at_stop_finalize(
-                prep_record=prep,
-                alive_h=alive_rids,
-                replies_by_rid=replies_by_rid,
-                packets_by_rid=packets_by_rid,
-                workdir=workdir_env,
-            )
-
-        phase_d_t0 = time.perf_counter()
-        decision = search_loop.judge_tour_end(
-            operator_intel=episode.description,
-            workdir=workdir_env,
-        )
-        phase_d_s = time.perf_counter() - phase_d_t0
-
-        if decision is None:
-            log.warning(
-                "quick-parallel Phase D round=%d: judge_tour_end returned "
-                "None (%.1fs); falling through to post-loop forced commit",
-                round_idx,
-                phase_d_s,
-            )
-            break
-
-        terminal = str(decision.get("terminal") or "").strip()
-        if terminal in ("submit_final_target", "already_committed"):
-            state.belief_snapshot = search_loop.snapshot()
-            snap_force = state.belief_snapshot
-            if snap_force is not None and snap_force.confirmed_target_xy is not None:
-                # Phase D only produces the commit. The committed
-                # confirmed_target_xy lives on state.belief_snapshot;
-                # synthesize_compliant_trajectory reads it and flies the
-                # discrete descent to it. No pose pin / no force-terminate.
-                log.info(
-                    "quick-parallel Phase D round=%d commit (%s): fid=%s "
-                    "centroid=%s (%.1fs)",
-                    round_idx,
-                    terminal,
-                    getattr(snap_force, "locked_detection_id", "?"),
-                    snap_force.confirmed_target_xy,
-                    phase_d_s,
-                )
-            else:
-                log.warning(
-                    "quick-parallel Phase D round=%d: %s returned but "
-                    "confirmed_target_xy is unset (%.1fs)",
-                    round_idx,
-                    terminal,
-                    phase_d_s,
-                )
-            break
-
-        if terminal != "request_second_pass":
-            log.warning(
-                "quick-parallel Phase D round=%d: unrecognised terminal %r; "
-                "falling through to post-loop forced commit",
-                round_idx,
-                terminal,
-            )
-            break
-
-        # request_second_pass: append new stops and loop. Infra exceptions
-        # from apply_judge_extension (CUDA OOM, pose / ingest server
-        # outage, transient transport) propagate by design so the episode
-        # is correctly re-queued by the bench infra-fault handler.
-        pre_ext_len = len(feature_tour.viewpoints)
-        ext_xy = apply_judge_extension(
-            search_loop=search_loop,
-            feature_tour=feature_tour,
-            viewpoints=decision.get("viewpoints_to_revisit") or [],
-            bounds_tuple=(
-                float(assets.bounds.x_min),
-                float(assets.bounds.y_min),
-                float(assets.bounds.x_max),
-                float(assets.bounds.y_max),
-            ),
-            cell_size_m=float(assets.cell_size_m),
-        )
-        if ext_xy is None or len(feature_tour.viewpoints) <= pre_ext_len:
-            # judge_tour_end returns a request only over objects the graph
-            # places, and answers one that places none with its forced pass.
-            raise RuntimeError(
-                f"round {round_idx}: a request_second_pass added no stop "
-                f"({decision.get('viewpoints_to_revisit')!r})"
-            )
-        log.info(
-            "quick-parallel round=%d: request_second_pass added %d viewpoints "
-            "(tour now %d total)",
-            round_idx,
-            len(feature_tour.viewpoints) - pre_ext_len,
-            len(feature_tour.viewpoints),
-        )
-        viewpoints_consumed = pre_ext_len
-        round_idx += 1
-
-    phase_s = {
-        k: round(sum(acc[k] for acc in phase_by_stop.values()), 3)
-        for k in _STOP_PHASES
-    }
-    log.info(
-        "quick-parallel: total sweep %.1fs over %d round(s); %d frames; %s",
-        time.perf_counter() - sweep_t0,
-        round_idx + 1,
-        frame_counter,
-        " ".join(f"{k}={v:.2f}" for k, v in phase_s.items()),
-    )
-    return phase_s, late_results
-
-
 def _build_provisional_rec(
     *,
     episode: CityNavEpisode,
@@ -724,7 +146,7 @@ def _build_provisional_rec(
     scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = 0
     scores["compile_s"] = 0.0
-    scores["phase_s"] = dict.fromkeys(_STOP_PHASES, 0.0)
+    scores["phase_s"] = dict.fromkeys(STOP_PHASES, 0.0)
     scores["detected_nodes"] = 0
     scores["commit_step"] = None
     scores["commit_fired"] = False
@@ -937,7 +359,7 @@ def _crashed_rec(
     scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = max(0, len(flown) - 1)
     scores["compile_s"] = round(wall_s, 2)
-    scores["phase_s"] = dict.fromkeys(_STOP_PHASES, 0.0)
+    scores["phase_s"] = dict.fromkeys(STOP_PHASES, 0.0)
     scores["detected_nodes"] = 0
     scores["commit_step"] = None
     scores["commit_fired"] = False
@@ -1148,7 +570,7 @@ def _fly_episode(
         _scores["referent_bucket"] = classify_referent(episode.description)
         _scores["steps_taken"] = 0
         _scores["compile_s"] = round(time.monotonic() - t_start, 2)
-        _scores["phase_s"] = dict.fromkeys(_STOP_PHASES, 0.0)
+        _scores["phase_s"] = dict.fromkeys(STOP_PHASES, 0.0)
         _scores["detected_nodes"] = 0
         _scores["commit_step"] = None
         _scores["commit_fired"] = False
@@ -1197,7 +619,7 @@ def _fly_episode(
     # ``visited_xy``/``pred_xy`` from a deterministic discrete-action
     # replay of the tour + the commit leg (no perception, no LLM) so
     # benchmarks.citynav.scoring derives fully CityNav-compliant OSR/SPL/NE.
-    phase_s, late_stop_results = _compliant_parallel_sweep(
+    phase_s, late_stop_results = run_pass_sweep(
         cfg=cfg,
         state=state,
         assets=assets,
@@ -1221,20 +643,7 @@ def _fly_episode(
     # could ground), the Judge is asked once more with its extensions
     # spent, after the replay, so that commit leaves the scored pose
     # unchanged.
-    if state.belief_snapshot is None or state.belief_snapshot.confirmed_target_xy is None:
-        search_loop.spend_judge_extensions()
-        decision = search_loop.judge_tour_end(
-            operator_intel="",
-            workdir=os.environ.get("SEARCH_COMPILE_WORKDIR"),
-        )
-        state.belief_snapshot = search_loop.snapshot()
-        if decision is not None and state.belief_snapshot.confirmed_target_xy is not None:
-            log.info(
-                "post-loop forced choice: fid=%s centroid=%s pose_at_stop=%s",
-                state.belief_snapshot.locked_detection_id,
-                state.belief_snapshot.confirmed_target_xy,
-                state.pose_xy,
-            )
+    judge_after_replay(search_loop=search_loop, state=state)
 
     compile_s = time.monotonic() - t_start
 

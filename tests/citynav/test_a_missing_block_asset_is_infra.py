@@ -25,7 +25,7 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.run import episode_runner
 from benchmarks.citynav import bake_osm_tiles
 from benchmarks.citynav.run import cli
-from benchmarks.citynav.run import block, episode_setup
+from benchmarks.citynav.run import block, episode_setup, perceive
 from benchmarks.citynav.run import episode as rc
 from worlds.search import SearchLoop
 
@@ -56,8 +56,8 @@ def _bake(tmp_path: Path) -> tuple[Path, Path]:
 
 #: Where the runner reads each block path, and where it calls each loader.
 _TILE_STEM_READERS = (block, episode_setup)
-_RGBD_DIR_READERS = (block, rc)
-_SITES = {"load_block_assets": episode_setup, "load_graph": episode_setup, "crop_observation": rc}
+_RGBD_DIR_READERS = (block, perceive)
+_SITES = {"load_block_assets": episode_setup, "load_graph": episode_setup, "crop_observation": perceive}
 
 
 def _point_at(monkeypatch, tiles: Path, rgbd: Path) -> None:

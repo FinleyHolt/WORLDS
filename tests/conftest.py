@@ -125,14 +125,13 @@ def stub_block(monkeypatch):
     returns the ``BlockAssets``. ``perception`` replaces the segmenter;
     ``crop=False`` leaves the real ortho crop in place.
     """
-    from benchmarks.citynav.run import episode as rc
-    from benchmarks.citynav.run import episode_setup
-    from benchmarks.citynav.run.episode import WorldBounds
+    from benchmarks.citynav.run import episode_setup, perceive
+    from benchmarks.citynav.run.block import BlockAssets, WorldBounds
     from worlds.perception.concepts import ReasonerUnionConceptProvider
     from worlds.sws.graph.model import ObjectGraph
 
     def install(*, nodes=(), perception=None, crop: bool = True, **perception_attrs):
-        assets = rc.BlockAssets(
+        assets = BlockAssets(
             map_name="birmingham_block_1",
             bounds=WorldBounds(x_min=-100.0, y_min=-100.0, x_max=100.0, y_max=100.0),
             cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
@@ -143,7 +142,7 @@ def stub_block(monkeypatch):
             nodes=dict(graph_nodes), edges={}, cell_size_m=2.0))
         monkeypatch.setattr(episode_setup, "attach_mask_cache", lambda *a, **k: None)
         if crop:
-            monkeypatch.setattr(rc, "crop_observation", lambda *a, **k: None)
+            monkeypatch.setattr(perceive, "crop_observation", lambda *a, **k: None)
         if perception is None:
             perception = SimpleNamespace(
                 concept_provider=ReasonerUnionConceptProvider(),

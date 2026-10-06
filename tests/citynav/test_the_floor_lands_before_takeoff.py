@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.run import episode_runner
 from benchmarks.citynav.run import episode as rc
+from benchmarks.citynav.run.pass_sweep import STOP_PHASES
 from worlds.search import SearchLoop
 
 def test_the_floor_is_flying_when_the_sweep_starts(
@@ -27,9 +28,9 @@ def test_the_floor_is_flying_when_the_sweep_starts(
 
     def _sweep(**_kw):
         seen["floor"] = json.loads((workdir / _episodes.EPISODE_JSON).read_text())
-        return dict.fromkeys(rc._STOP_PHASES, 0.0), 0
+        return dict.fromkeys(STOP_PHASES, 0.0), 0
 
-    monkeypatch.setattr(rc, "_compliant_parallel_sweep", _sweep)
+    monkeypatch.setattr(rc, "run_pass_sweep", _sweep)
     replay_cfg.perception_resume_mask_cache = False
     row, infra = episode_runner.run_episode(
         citynav_row(), replay_cfg, {"birmingham_block_1": [{}]}, SimpleNamespace(workdir=None),
