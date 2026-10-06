@@ -204,13 +204,14 @@ class NullSensor:
 def sweep(monkeypatch, replay_cfg):
     """``sweep(loop, viewpoints, **overrides)`` runs the compliant-parallel
     sweep over ``viewpoints`` with the control's config (``overrides`` set on
-    it), no frame cropped, a drone at the origin at 120 m, and a 100 x 100
+    it), no frame cropped (``crop`` stands in for the ortho crop when given),
+    a drone at the origin at 120 m, and a 100 x 100
     block of 2 m cells (``grid_shape``); returns ``(phase_s, late_results)``. ``sweep.Loop``
     and ``sweep.Sensor`` are the stand-ins to subclass."""
 
     def run(loop, viewpoints, *, sensor=None, description="x", map_name="birmingham_block_1",
-            state=None, grid_shape=(100, 100), **overrides):
-        monkeypatch.setattr(perceive, "crop_observation", lambda *_a, **_k: None)
+            state=None, grid_shape=(100, 100), crop=None, **overrides):
+        monkeypatch.setattr(perceive, "crop_observation", crop or (lambda *_a, **_k: None))
         for key, value in overrides.items():
             setattr(replay_cfg, key, value)
         tour = viewpoints if hasattr(viewpoints, "viewpoints") else SimpleNamespace(

@@ -10,8 +10,9 @@ twice, then commits. Vacuity floor: the sweep preps four stops.
 
 An appended stop names no altitude, so the sweep renders it at the held
 pose. The Examiner's prep and the scored replay read the stop's pose too,
-and they must read the pose the frame was rendered from, not the config's
-cruise and a north heading.
+and they must read the pose the frame was rendered from (the ortho crop's
+position and altitude) and the held heading, not the config's cruise and a
+north heading.
 """
 
 from __future__ import annotations
@@ -39,17 +40,13 @@ def swept(tmp_path, monkeypatch, sweep, write_tour):
                 nodes={"buildings_7": types.SimpleNamespace(centroid=(10.0, 20.0))}
             )
             self.preps: list[dict] = []
-            self.rendered: list[tuple[float, float]] = []
+            self.rendered: list[tuple[tuple[float, float], float]] = []
             self.rounds: list[str] = []
             self.decisions = [
                 {"terminal": "request_second_pass", "viewpoints_to_revisit": [{"target_fid": "buildings_7"}]},
                 {"terminal": "request_second_pass", "viewpoints_to_revisit": [{"target_fid": "buildings_7"}]},
                 None,
             ]
-
-        def update_perception(self, *, altitude_m, heading_deg, **_kw) -> list:
-            self.rendered.append((altitude_m, heading_deg))
-            return []
 
         def advance_at_stop_prep(self, **kw):
             self.preps.append(kw)
@@ -75,7 +72,11 @@ def swept(tmp_path, monkeypatch, sweep, write_tour):
     loop = Loop()
     # The control's cruise is 125 m: an appended stop must not fly at it.
     assert sweep.cfg.altitude_m == 125.0
-    sweep(loop, tour, description="the tall building")
+    def crop(pose_xy, *, altitude_m, **_kw):
+        """The ortho crop: the frame is rendered over ``pose_xy`` from ``altitude_m``."""
+        loop.rendered.append(((float(pose_xy[0]), float(pose_xy[1])), float(altitude_m)))
+
+    sweep(loop, tour, description="the tall building", crop=crop)
     return loop, tour
 
 
@@ -93,7 +94,9 @@ def test_an_appended_stop_carries_its_objects_questions_and_its_own_id(swept):
 
 def test_every_stop_is_prepped_and_replayed_at_the_pose_it_was_rendered_from(swept):
     loop, tour = swept
-    assert [(p["alt_m"], p["heading_deg"]) for p in loop.preps] == loop.rendered
-    assert [vp.altitude_m for vp in tour.viewpoints] == [alt for alt, _ in loop.rendered]
-    # The appended stops hold the last stop's pose, not the 125 m cruise.
-    assert loop.rendered[2:] == [(88.0, 45.0), (88.0, 45.0)]
+    assert [(tuple(p["pose_xy"]), p["alt_m"]) for p in loop.preps] == loop.rendered
+    assert [vp.altitude_m for vp in tour.viewpoints] == [alt for _xy, alt in loop.rendered]
+    # The appended stops hold the last stop's altitude and heading, not the
+    # 125 m cruise and a north heading.
+    assert [alt for _xy, alt in loop.rendered[2:]] == [88.0, 88.0]
+    assert [p["heading_deg"] for p in loop.preps] == [30.0, 45.0, 45.0, 45.0]
