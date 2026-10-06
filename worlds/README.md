@@ -189,8 +189,11 @@ The pipeline in source order (this is also the reading order):
 7. `run_citynav.py::_compliant_parallel_sweep`: Phase A renders each stop's
    ortho crop, segments it, and folds the masks into the graph. Phases B and C
    run the Examiner on each stop's own frame (`SearchLoop.advance_at_stop_prep`
-   → `score_one_candidate_vlm`, with `cross_pollinate.py` evidence reuse) and
-   every Reasoner's round at that stop (`advance_at_stop_reasoner_for_rid`).
+   → `score_one_candidate_vlm`), the graph's deterministic checks of every
+   spatial and class question (`cross_pollinate.py`, in every arm: a bearing
+   and distance between graph centroids on the compass Find reports, and the
+   labels of the stop's segmented objects that cover the question's referent)
+   and every Reasoner's round at that stop (`advance_at_stop_reasoner_for_rid`).
    For each observation the stop carries (one object and its questions), one
    Examiner call answers every question over that stop's marked views
    (`SearchLoop._build_examiner_crops_locked`: one per sensor wedge that holds

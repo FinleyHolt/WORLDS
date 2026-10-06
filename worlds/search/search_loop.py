@@ -198,7 +198,8 @@ class StopPerception:
     wedge with no RGB render), ``corners`` their view-square ground corners
     [FL, FR, BR, BL], and ``masks`` the per-detection pixel masks keyed by
     the runtime ``detected_<N>`` id with the wedge that produced each,
-    in the image space of ``frames[wedge_idx]``.
+    in the image space of ``frames[wedge_idx]``, and the SAM label it was
+    segmented under.
     """
 
     frames: list | None
@@ -1661,6 +1662,7 @@ class SearchLoop:
                 record.masks[detected_id] = {
                     "wedge_idx": wedge_idx,
                     "mask": mask_region,
+                    "label": str(getattr(det, "label", "") or ""),
                 }
         s.perception_by_step[int(step_idx)] = record
         for old in sorted(s.perception_by_step)[:-PERCEPTION_STEPS_KEPT]:
@@ -2221,9 +2223,12 @@ class SearchLoop:
 
         Returns the number of records appended. The sweep is LLM-free;
         matching rules live in :mod:`worlds.search.reasoning.cross_pollinate`.
+        A record re-deriving a finding the archive already holds for the
+        same candidate and question (the same geometry at a later stop)
+        is not appended again.
         """
         from worlds.search.reasoning.cross_pollinate import (
-            build_prebake_link_classes_from_mark_table,
+            classes_covering_objects,
             cross_pollinate_evidence,
         )
 
@@ -2244,13 +2249,12 @@ class SearchLoop:
                 ]
                 for h in alive_h
             }
-            # No mark-table source ships (the per-leaf MLLM examiner is
-            # not part of this release), so the prebake_link -> SAM-class
-            # bridge below always receives an empty table.
-            mark_table_for_sweep: list[dict] = []
-
-        if runtime_graph is None:
-            return 0
+            # The labels this stop's segmented objects were segmented under.
+            record = s.perception_by_step.get(int(frame_idx))
+            labels_by_detection = {
+                fid: str(entry.get("label") or "")
+                for fid, entry in (record.masks if record is not None else {}).items()
+            }
 
         # Resolve every active leaf-question by id against each
         # reasoner's forest. Candidate fids are the union of every
@@ -2287,37 +2291,34 @@ class SearchLoop:
         if not active_leaves or not candidate_fids:
             return 0
 
-        candidate_world_xy: dict[str, tuple[float, float]] = {}
-        for fid in candidate_fids:
-            xy = self._world_xy_for_node_locked(fid)
-            if xy is not None:
-                candidate_world_xy[fid] = xy
-
-        # SAM-class membership map: which class labels are currently
-        # covering each prebake fid in this frame. Built from the
-        # mark_table the MLLM examiner just rendered. The bridge is
-        # exact set-membership; the reasoner's authored
-        # ``expected_sam_classes`` intersects against this map.
-        prebake_link_classes = build_prebake_link_classes_from_mark_table(
-            mark_table_for_sweep
-        )
+        with self._lock:
+            # Which labels cover each graph object at this stop: the
+            # reasoner's authored ``expected_sam_classes`` intersects
+            # against this map by exact set-membership.
+            classes_covering = classes_covering_objects(runtime_graph, labels_by_detection)
 
         records = cross_pollinate_evidence(
             stop_id=stop_id,
             frame_idx=frame_idx,
             active_leaf_questions=active_leaves,
             candidate_fids=candidate_fids,
-            runtime_graph=runtime_graph,
-            candidate_world_xy=candidate_world_xy,
-            prebake_link_classes=prebake_link_classes,
+            world_xy_of=self.world_xy_for_node,
+            classes_covering=classes_covering,
         )
-        if not records:
-            return 0
         with self._lock:
             if cancel_event.is_set():
                 return 0
-            self.state.cross_pollinate_records.extend(records)
-        return len(records)
+            held = {
+                (r.get("candidate_fid"), r.get("question_id"), r.get("evidence_summary"))
+                for r in self.state.cross_pollinate_records
+            }
+            fresh = [
+                r
+                for r in records
+                if (r["candidate_fid"], r["question_id"], r["evidence_summary"]) not in held
+            ]
+            self.state.cross_pollinate_records.extend(fresh)
+        return len(fresh)
 
     def verify_arrival(
         self,

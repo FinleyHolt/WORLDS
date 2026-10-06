@@ -1,30 +1,29 @@
 """Cross-pollination sweep for leaf Question nodes.
 
-After each per-stop MLLM examiner call, the sweep walks every active
-leaf-Question across every alive reasoner and tries to produce
-additional evidence from the runtime ObjectGraph and the current
-frame's SAM detections, then folds those records into the per-stop
-reasoner-agent decision packet for cross-stop reuse.
+At each stop the sweep walks every active leaf-Question across every
+alive reasoner and checks it against the graph and the stop's segmented
+objects, then folds those records into the per-stop reasoner-agent
+decision packet for cross-stop reuse. It runs in every arm, the
+no-Examiner arm included.
 
 The sweep is LLM-free. Two matching rules:
 
-  - ``attribute_axis == "spatial_relation"``: geometric eval against
-    the referent's world_xy. Parses a relation token from the leaf's
-    ``text`` (``south of``, ``north of``, ``east of``, ``west of``,
-    ``near``, ``adjacent to``, ``next to``, ``across from``, ``on the
-    corner of``, ``between``) and scores the candidate's world
-    position against the referent's world position.
+  - ``attribute_axis == "spatial_relation"``: geometric eval of the
+    candidate's world position against the referent's. Parses a relation
+    token from the leaf's ``text`` (``south of``, ``north of``, ``east
+    of``, ``west of``, ``near``, ``adjacent to``, ``next to``, ``across
+    from``, ``on the corner of``, ``between``) and scores the bearing on
+    the compass Find and Inspect report (:func:`worlds.sws.spatial.row_sign`).
 
   - All other axes (``class``, ``colour``, ``material``,
     ``street_membership``, ``height``, ``shape``, ``other``):
-    SAM-class set-membership match against the leaf's
-    ``expected_sam_classes``. The bridge is the runtime ObjectGraph's
-    ``prebake_link`` map; for the referent_fid, gather the SAM class
-    labels currently linked to it (from the most recent frame's
-    mark_table) and intersect with the leaf's expected classes. A
-    non-empty intersection scores match=1.0; an empty intersection
-    but with linked SAM detections scores match=0.0; when no SAM
-    detection links to the referent in this frame the sweep abstains.
+    SAM-class set-membership against the leaf's
+    ``expected_sam_classes``. The bridge is
+    :func:`classes_covering_objects`: the labels of the objects segmented
+    at this stop whose footprints cover the referent's. A non-empty
+    intersection scores match=1.0; an empty intersection with covering
+    detections scores match=0.0; when nothing segmented at this stop
+    covers the referent the sweep abstains.
 
 This design follows the parse-first principle: the Stage-2 reasoner
 chooses the SAM concept union AND the leaves, so the
@@ -42,7 +41,12 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any
+from typing import Any, Callable
+
+import numpy as np
+
+from worlds.sws.graph.mask_cache import get_mask_cache
+from worlds.sws.spatial import row_sign
 
 # ---------------------------------------------------------------------------
 # Tunable thresholds
@@ -71,9 +75,8 @@ def cross_pollinate_evidence(
     frame_idx: int,
     active_leaf_questions: list[dict],
     candidate_fids: list[str],
-    runtime_graph: Any,
-    candidate_world_xy: dict[str, tuple[float, float]] | None = None,
-    prebake_link_classes: dict[str, set[str]] | None = None,
+    world_xy_of: Callable[[str], tuple[float, float] | None],
+    classes_covering: dict[str, set[str]],
 ) -> list[dict]:
     """Walk every (candidate, leaf-question) pair and emit sweep records.
 
@@ -82,33 +85,17 @@ def cross_pollinate_evidence(
     reasoner-prefixed question id), ``text``, ``referent_fid``,
     ``parent_id``, ``attribute_axis``, and ``expected_sam_classes``.
 
-    ``prebake_link_classes`` maps each prebake fid the runtime
-    ObjectGraph has world-bbox-matched a SAM detection to in the
-    current frame to the set of SAM class labels covering it. An
-    empty / absent map disables the SAM-class branch and leaves all
-    non-spatial leaves to abstain.
+    ``world_xy_of`` places a graph object in the world frame, ``None`` when
+    it does not ground. ``classes_covering`` maps an object's fid to the
+    labels of the objects segmented at this stop that cover it
+    (:func:`classes_covering_objects`).
 
     Records with ``visibility < 0.1`` are dropped so the archive
     stays bounded.
     """
-    if not active_leaf_questions or not candidate_fids or runtime_graph is None:
-        return []
-    nodes = _iter_nodes(runtime_graph)
-    if not nodes:
-        return []
-    node_by_fid = {fid: node for fid, node in nodes}
-    classes_by_prebake = {
-        str(fid): {str(c) for c in (cls or set())}
-        for fid, cls in (prebake_link_classes or {}).items()
-    }
-
     out: list[dict] = []
     for cand_fid in candidate_fids:
-        cand_xy = (
-            (candidate_world_xy or {}).get(cand_fid)
-            if candidate_world_xy is not None
-            else _node_world_xy(node_by_fid.get(cand_fid))
-        )
+        cand_xy = world_xy_of(cand_fid)
         for leaf in active_leaf_questions:
             if not isinstance(leaf, dict):
                 continue
@@ -132,11 +119,11 @@ def cross_pollinate_evidence(
                 question_id=qid,
                 question_text=q_text,
                 referent_fid=ref_fid,
+                referent_xy=world_xy_of(ref_fid),
                 attribute_axis=axis,
                 parent_id=(str(parent) if isinstance(parent, str) else None),
                 expected_sam_classes=expected_classes,
-                node_by_fid=node_by_fid,
-                classes_by_prebake=classes_by_prebake,
+                classes_covering=classes_covering,
             )
             if record is None:
                 continue
@@ -146,27 +133,31 @@ def cross_pollinate_evidence(
     return out
 
 
-def build_prebake_link_classes_from_mark_table(
-    mark_table: list[dict],
+def classes_covering_objects(
+    graph: Any, labels_by_detection: dict[str, str]
 ) -> dict[str, set[str]]:
-    """Aggregate ``{prebake_fid: {sam_class_label, ...}}`` from a mark_table.
+    """``{fid: {label, ...}}``: the labels of this stop's segmented objects
+    whose footprints overlap each graph object's, a detection's own label
+    included.
 
-    Caller: the engine snapshots the most recent MLLM examiner call's
-    mark_table (which already carries ``prebake_link`` on every linked
-    row) and hands it to :func:`cross_pollinate_evidence`. Each row's
-    ``label`` is added to the set keyed by its ``prebake_link``.
+    ``labels_by_detection`` maps each detection segmented at the stop to the
+    SAM label it was segmented under. Footprints are the graph's mask
+    cache, the cells the footprint relations are built from.
     """
+    cache = get_mask_cache(graph)
     out: dict[str, set[str]] = {}
-    for row in mark_table or []:
-        if not isinstance(row, dict):
-            continue
-        prebake = row.get("prebake_link")
-        if not isinstance(prebake, str) or not prebake:
-            continue
-        label = (row.get("label") or "").strip()
+    if cache is None:
+        return out
+    for det_fid, label in labels_by_detection.items():
         if not label:
             continue
-        out.setdefault(prebake, set()).add(label)
+        try:
+            cells = cache.read_cells(det_fid)
+        except KeyError:
+            continue
+        flat = cells[:, 0].astype(np.int64) * cache.W + cells[:, 1]
+        for idx in np.flatnonzero(cache.iou_against_cells(flat) > 0.0):
+            out.setdefault(cache.fids[int(idx)], set()).add(label)
     return out
 
 
@@ -184,17 +175,14 @@ def _evaluate_pair(
     question_id: str,
     question_text: str,
     referent_fid: str,
+    referent_xy: tuple[float, float] | None,
     attribute_axis: str,
     parent_id: str | None,
     expected_sam_classes: set[str],
-    node_by_fid: dict[str, Any],
-    classes_by_prebake: dict[str, set[str]],
+    classes_covering: dict[str, set[str]],
 ) -> dict | None:
     if attribute_axis == "spatial_relation":
-        if candidate_xy is None:
-            return None
-        ref_node = node_by_fid.get(referent_fid)
-        if ref_node is None:
+        if candidate_xy is None or referent_xy is None:
             return None
         spatial_record = _evaluate_spatial(
             stop_id=stop_id,
@@ -204,8 +192,8 @@ def _evaluate_pair(
             question_id=question_id,
             question_text=question_text,
             referent_fid=referent_fid,
+            referent_xy=referent_xy,
             parent_id=parent_id,
-            ref_node=ref_node,
         )
         # For spatial relations the reasoner may ALSO supply
         # expected_sam_classes (e.g., "south of the red cars on
@@ -215,8 +203,8 @@ def _evaluate_pair(
         # when the reasoner opted in.
         if spatial_record is None or not expected_sam_classes:
             return spatial_record
-        linked_classes = classes_by_prebake.get(referent_fid, set())
-        intersect = expected_sam_classes & linked_classes
+        covering = classes_covering.get(referent_fid, set())
+        intersect = expected_sam_classes & covering
         if not intersect:
             # Referent not currently covered by any of the expected
             # classes; halve the geometric match because the named
@@ -226,7 +214,7 @@ def _evaluate_pair(
             spatial_record["evidence_summary"] = (
                 spatial_record["evidence_summary"]
                 + f"; expected_classes={sorted(expected_sam_classes)} "
-                f"not present near referent (linked={sorted(linked_classes)})"
+                f"not present near referent (covering={sorted(covering)})"
             )[:200]
         else:
             spatial_record["evidence_summary"] = (
@@ -240,24 +228,24 @@ def _evaluate_pair(
     if not expected_sam_classes:
         # No SAM signal available; let the MLLM grade visually.
         return None
-    linked_classes = classes_by_prebake.get(referent_fid, set())
-    if not linked_classes:
-        # Referent currently has no SAM detection linked; the sweep
+    covering = classes_covering.get(referent_fid, set())
+    if not covering:
+        # Nothing segmented at this stop covers the referent; the sweep
         # abstains. The cross-stop archive may still carry evidence
         # from a previous frame when the referent was visible.
         return None
-    intersect = expected_sam_classes & linked_classes
+    intersect = expected_sam_classes & covering
     if intersect:
         match_score = 1.0
         ev = (
             f"sam_class_hit axis={attribute_axis} expected={sorted(expected_sam_classes)} "
-            f"linked={sorted(linked_classes)}"
+            f"covering={sorted(covering)}"
         )
     else:
         match_score = 0.0
         ev = (
             f"sam_class_miss axis={attribute_axis} expected={sorted(expected_sam_classes)} "
-            f"linked={sorted(linked_classes)}"
+            f"covering={sorted(covering)}"
         )
     return _make_record(
         stop_id=stop_id,
@@ -283,18 +271,17 @@ def _evaluate_spatial(
     question_id: str,
     question_text: str,
     referent_fid: str,
+    referent_xy: tuple[float, float],
     parent_id: str | None,
-    ref_node: Any,
 ) -> dict | None:
-    ref_xy = _node_world_xy(ref_node)
-    if ref_xy is None:
-        return None
-    dx = ref_xy[0] - candidate_xy[0]
-    dy = ref_xy[1] - candidate_xy[1]
+    dx = referent_xy[0] - candidate_xy[0]
+    dy = referent_xy[1] - candidate_xy[1]
     distance = math.hypot(dx, dy)
     if distance < SPATIAL_DIST_FLOOR_M or distance > SPATIAL_DIST_CEIL_M:
         return None
-    bearing = (math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0
+    # A row is a step of world y; the graph's compass reads a larger row as
+    # south unless the bake's rows run north (``row_sign``).
+    bearing = (math.degrees(math.atan2(dx, -row_sign() * dy)) + 360.0) % 360.0
     match_text = _SPATIAL_RE.search(question_text)
     if match_text is None:
         return _make_record(
@@ -386,38 +373,6 @@ def _make_record(
     }
 
 
-def _iter_nodes(runtime_graph: Any) -> list[tuple[str, Any]]:
-    nodes_attr = getattr(runtime_graph, "nodes", None)
-    if isinstance(nodes_attr, dict):
-        return [(str(k), v) for k, v in nodes_attr.items()]
-    if hasattr(runtime_graph, "iter_nodes"):
-        try:
-            return [(str(n.fid), n) for n in runtime_graph.iter_nodes()]
-        except Exception:
-            return []
-    return []
-
-
-def _node_world_xy(node: Any) -> tuple[float, float] | None:
-    if node is None:
-        return None
-    for attr in ("world_xy", "centroid_world_xy"):
-        xy = getattr(node, attr, None)
-        if isinstance(xy, (list, tuple)) and len(xy) >= 2:
-            try:
-                return float(xy[0]), float(xy[1])
-            except (TypeError, ValueError):
-                continue
-    bbox = getattr(node, "world_bbox", None)
-    if isinstance(bbox, (list, tuple)) and len(bbox) >= 4:
-        try:
-            x_lo, y_lo, x_hi, y_hi = (float(v) for v in bbox[:4])
-            return (x_lo + x_hi) * 0.5, (y_lo + y_hi) * 0.5
-        except (TypeError, ValueError):
-            return None
-    return None
-
-
 def _expected_bearing_for_relation(relation: str) -> float | None:
     """Map an operator relation phrase to the expected bearing of the
     referent relative to the candidate.
@@ -453,7 +408,7 @@ def _bearing_delta(a: float, b: float) -> float:
 
 __all__ = [
     "cross_pollinate_evidence",
-    "build_prebake_link_classes_from_mark_table",
+    "classes_covering_objects",
     "SPATIAL_BEARING_TOL_DEG",
     "SPATIAL_DIST_FLOOR_M",
     "SPATIAL_DIST_CEIL_M",
