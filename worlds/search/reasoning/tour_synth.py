@@ -1,7 +1,7 @@
 """Tour synthesis: the kept plans into one fixed visit list (§III-C "Tour synthesis", Algorithm 1 lines 4–5).
 
-Each reasoner's Ask emits a tour plan with per-observation priorities
-(``submit_tour_plan``); :func:`is_reasoner_plan_broken` drops any
+Each reasoner's Ask commits a tour plan with per-observation priorities
+(``ask.py``); :func:`is_reasoner_plan_broken` drops any
 reasoner whose observations reach no question-tree leaf with a
 non-empty ``referent_fid``; :func:`synthesize_tour` covers every
 surviving leaf's object with the fewest views via
@@ -19,7 +19,8 @@ alone places it. The picker's diag lands on each ``TourStop`` as
 
 The runtime executor (the compliant-parallel sweep) visits each stop's
 pose and captures one nadir orthographic frame there; the stop's
-``leaves`` carry the per-leaf questions the MLLM examiner grades.
+``observations`` (an object and the ids of the questions asked of it) are
+what the Examiner grades.
 """
 
 from __future__ import annotations

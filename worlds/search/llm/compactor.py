@@ -905,8 +905,8 @@ def compact_transcript(
     # 2. Token estimate.
     input_tokens = estimate_input_tokens(messages, model=model, tools=tools)
     if input_tokens is None:
-        # Tokenizer unavailable (offline run, unknown model alias). Skip
-        # compaction; identity passthrough preserves prior behaviour.
+        # Tokenizer unavailable (offline run, unknown model alias): the
+        # messages pass through uncompacted.
         return messages
 
     # 3. Budget check.

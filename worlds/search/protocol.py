@@ -92,14 +92,10 @@ class CompilerInput:
 
     mission: dict  # Carries Q under mission["instruction"]
     grid_shape: tuple[int, int]  # (H, W) of the tile
-    features: dict | None = None  # PRIOR TIER ONLY: per-feature metadata
-    # keyed by open-vocab class name (e.g. "roads", "buildings", "pois").
-    # This is the OSM/CityNav prebake. The compiler does not expect a
-    # pre-merged catalogue here; it runs SAM per reasoner (the concept
-    # union in compile()) and folds detections into a per-reasoner
-    # runtime_graph clone. Each reasoner ends up with its own
-    # feature_index = prior tier + its own SAM tier; sibling reasoners
-    # do not share SAM cache or feature_id namespace.
+    features: dict | None = None  # the tile's prior features (the OSM
+    # bake), keyed by open-vocab class name (e.g. "roads", "buildings",
+    # "pois"); every Reasoner's tool context indexes them beside the
+    # graph's detections.
     tile_name: str | None = None  # Stable key for cross-call graph caching
     graph: object | None = None  # The world-state ObjectGraph: the prebake
     # seed (OSM) plus every in-flight detection upserted by the

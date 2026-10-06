@@ -178,7 +178,7 @@ def _finalized_from_ground_and_ask(h: dict, interpreted: InterpretOutput, out: d
         seed=h.get("seed"),
     )
     finalized["tour_plan_receipt"] = out.get("tour_plan_receipt")
-    # ``submit_tour_plan`` carries the per-reasoner observation
+    # The tour plan carries the per-reasoner observation
     # flat list. The tour synthesizer reads these via
     # ``plans_from_tour_plans``; the broken filter drops any
     # reasoner whose observations reach no grounded leaf.
@@ -1186,8 +1186,8 @@ class WorldsCompiler:
         ``tour.json``; an empty tour marks ``result`` with
         ``error_kind="no_resolvable_observation"``.
 
-        ``plans_from_tour_plans`` adapts each alive reasoner's
-        ``submit_tour_plan`` output into a ``ReasonerPlan``; the synthesizer
+        ``plans_from_tour_plans`` adapts each alive reasoner's tour plan
+        into a ``ReasonerPlan``; the synthesizer
         covers their observations with the fewest views and orders the
         stops by a shortest open path. A failure here raises: a CUDA
         out-of-memory as the infrastructure's (``CompileInfraError``), a host

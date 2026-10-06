@@ -19,14 +19,14 @@ Open first (paper §III-C, Algorithm 1):
 - `reasoner_agent.py` + `chat_agent.py`: the Reasoner's persistent message
   history, and the chat turn (`step_tools`, `step_structured`) it shares
   with the Examiner.
-- `packets.py`: the Interpret, Ground and Ask prompt packets (they still
-  head their turns "Stage 1" and "Stage 2", the wording the paper's runs
-  were served), the stop packet, and their schemas.
+- `packets.py`: the Interpret, Ground and Ask prompt packets (each headed
+  with its stage, "Stage 1 of 3: INTERPRET" through "Stage 3 of 3: ASK"),
+  the stop packet, and their schemas.
 - `race.py`: launch L Reasoners, keep the first M valid finishers in finish
   order (`wait_first_m_under_deadline`), cancel the rest on the wire.
 - `tour_synth.py`: question forest → sensing tour: drops a plan that reaches
-  no grounded question (`is_reasoner_plan_broken`), set-cover selection, TSP
-  ordering, per-stop pose resolution.
+  no grounded question (`is_reasoner_plan_broken`), set-cover selection over
+  nadir views of each leaf's object, then the shortest open path.
 - `examiner_agent.py`: the multimodal Examiner: one call per observation at
   a stop (an object and its questions), Pass / Fail / Unknown per question
   over the stop's marked views, each on a fresh `ExaminerAgent` through one
@@ -36,14 +36,15 @@ Open first (paper §III-C, Algorithm 1):
   ladder (`worlds/README.md` §4).
 
 Supporting modules: `tool_dispatch.py` dispatches one tool turn's Find and
-Inspect calls (repeats answered from a cache, the grounded set recorded);
+Inspect calls (repeats answered from a cache, the grounded set kept);
 `receipt_to_plan.py` turns a Reasoner's submitted tour plan into a
 `ReasonerPlan`; `repair_turns.py` builds every [Repair] turn a Reasoner is
 sent for a reply that misses the wire protocol, which `repair.py` renders.
 `concept_union.py` unions the Reasoners' SAM concepts; `cross_pollinate.py`
-reuses evidence across Reasoners without a model call;
+is the graph's deterministic checks of each Reasoner's spatial and class
+questions, without a model call;
 `candidate_aggregator.py` renders the Judge's neighbours block;
-`workdir.py` is the plumbing the loop calls into, and
+`workdir.py` writes a compile turn's records, and
 `errors.py` holds `is_infra_fault`, the one test of whether a failure was the
 infrastructure's (re-queued) or the method's (scored), which the compiler and
 the runner share, and `ReasonerDropped`, a Reasoner a stage gave up on.

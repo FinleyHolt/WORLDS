@@ -33,9 +33,9 @@ from worlds.search.protocol import EvidenceItem
 
 log = logging.getLogger(__name__)
 
-#: SAM 3.1 video masklet accumulator. Voxel unions per track persist until
-#: the track is unseen for this many frames; then they are evicted so the
-#: dict doesn't grow unbounded over a long episode.
+#: Voxel unions per track persist until the track is unseen for this many
+#: frames; then they are evicted so the accumulator does not grow
+#: unbounded over a long episode.
 ACCUMULATOR_MAX_AGE_FRAMES = 50
 
 

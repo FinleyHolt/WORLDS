@@ -100,8 +100,7 @@ def build_tile_summary(
 
     Two lines: grid shape + per-category named/total counts. The reasoner
     uses the category line to decide whether ``features:category=`` is a
-    viable source for a reasoner; everything else (terrain mix,
-    spatial-structure prose, crossings) was eating context for nothing.
+    viable source.
     """
     ctx = ToolContext(
         grid_shape=grid_shape,

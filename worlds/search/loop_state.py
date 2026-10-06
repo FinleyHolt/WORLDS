@@ -220,8 +220,8 @@ class _State:
     # Reasoner stop rounds whose retries the serve's weather outlasted: the
     # round ends with no ranking and the episode goes on. The row counts them.
     stop_rounds_lost_to_transport: int = 0
-    # Per-track 3D voxel accumulator for the SAM 3.1 video adapter. Each
-    # entry: ``{"voxels": (N, 3) int32, "z_min_m": float, "z_max_m": float,
+    # Per-track 3D voxel accumulator: the voxels each world-tracker track
+    # has projected to over the frames it was seen in. Each entry: ``{"voxels": (N, 3) int32, "z_min_m": float, "z_max_m": float,
     # "last_frame": int}``. Grows by frame-union (np.unique) for as long as
     # the track is alive; entries not seen for ACCUMULATOR_MAX_AGE_FRAMES
     # frames are evicted. The runtime track matcher (`_find_track_3d`)

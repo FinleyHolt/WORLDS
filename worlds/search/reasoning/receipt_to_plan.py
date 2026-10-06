@@ -1,8 +1,8 @@
 """The tour plans Ask commits, as tour synthesis's ``ReasonerPlan`` (§III-C, Algorithm 1 lines 3–5).
 
-At Ask, reasoners emit a ``submit_tour_plan`` tool call directly, and
-``plans_from_tour_plans`` turns that structured output into
-``ReasonerPlan`` objects. The planner places the poses downstream, a
+At Ask, each reasoner commits its tour plan as one structured reply
+(``ask.py``, schema ``SUBMIT_TOUR_PLAN_SCHEMA``), and
+``plans_from_tour_plans`` turns it into ``ReasonerPlan`` objects. The planner places the poses downstream, a
 nadir view over each leaf's object; this adapter authors none.
 """
 
@@ -28,7 +28,7 @@ def _coerce_optional_fid(value: Any) -> str | None:
 
 
 def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
-    """Build ReasonerPlans from each reasoner's submit_tour_plan output.
+    """Build ReasonerPlans from each reasoner's committed tour plan.
 
     The reasoner emits both ``questions`` (the Question forest) and
     ``tour_plan_observations`` (each entry carrying ``question_ids``)

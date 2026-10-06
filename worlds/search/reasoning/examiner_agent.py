@@ -12,9 +12,8 @@ call:
   1. **Tool surface.** The examiner issues queries against the same
      one world-state graph the Reasoners used at Ground (``search_features``,
      ``get_feature_context``; runtime detections are part of that
-     provenance-tagged surface). The per-episode ``tool_result_cache``
-     is shared with the reasoner, so almost every lookup lands on
-     cache-hit; the examiner rarely fires more than 1-3 tool turns.
+     provenance-tagged surface), from a tool context of its own; the
+     examiner rarely fires more than 1-3 tool turns.
   2. **Cross-stop memory.** :class:`ExaminerMemory` carries predicate
      confirmations / refutations from prior stops along the same tour.
      Stop N+2 sees "predicate P was confirmed at stop N-2 against
@@ -362,8 +361,8 @@ class ExaminerMemory:
             ev = self.by_fid.setdefault(
                 verdict.candidate_fid, _CandidateEvidence(fid=verdict.candidate_fid)
             )
-            # Refuted-this-call removes from confirmed so a later
-            # contradiction wins.
+            # A predicate refuted at any stop stays refuted: a later pass
+            # does not clear it.
             passed_set = set(ev.confirmed_predicates) | set(verdict.predicates_passed)
             failed_set = set(ev.refuted_predicates) | set(verdict.predicates_failed)
             passed_set -= failed_set
