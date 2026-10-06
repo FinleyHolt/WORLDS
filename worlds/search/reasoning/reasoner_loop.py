@@ -42,7 +42,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from typing import Any as _Any, Callable, Protocol
+from typing import Any as _Any, Protocol
 
 import httpx
 
@@ -725,7 +725,6 @@ from worlds.search.reasoning.stage_prompts import (
     DONE_QUERYING_TOOL,
     RECORD_EVIDENCE_TOOL,
     STAGE1_PLAN_SCHEMA,
-    SUBMIT_HIGH_LEVEL_SCORES_TOOL,
     SUBMIT_TOUR_PLAN_SCHEMA,
     build_intel_packet,
     build_tools_packet,
@@ -2125,12 +2124,10 @@ VERDICT_LEVELS = (
 class QuestionVerdict:
     """One per-(candidate, leaf-question) judgment with its evidence.
 
-    The 5-level ``verdict`` enum matches the existing
-    ``submit_high_level_scores`` schema so the reasoner reasons on the
-    same axis the examiner and judge both consume. ``evidence``
-    is a 1-2 sentence prose snippet citing the atomic / sweep records
-    that drove the verdict; the load-bearing field is the prose, not
-    the ordinal alone.
+    ``verdict`` is the 5-level ``VERDICT_LEVELS`` ordinal the
+    ``record_evidence`` schema declares; ``evidence`` is a 1-2 sentence
+    prose snippet citing the records that drove the verdict. The
+    load-bearing field is the prose, not the ordinal alone.
     """
 
     question_id: str
@@ -2204,55 +2201,21 @@ class CarryOnReply:
 AgentReply = RecordEvidenceReply | CarryOnReply
 
 
-def _capture_terminal_factory(
-    on_high_level_scores: Callable[[list[dict]], None] | None = None,
-) -> tuple[dict, dict]:
+def _capture_terminal_factory() -> tuple[dict, dict]:
     """Build a (captured, extra_dispatch) pair for the per-stop terminal.
 
-    ``captured`` is mutated by the dispatch callbacks; the caller reads
-    it after the dispatch round to decide whether the terminal fired.
-
-    ``submit_high_level_scores`` is a non-terminal tool: the dispatch
-    records the scores via ``on_high_level_scores`` (if provided) and
-    acknowledges. The reasoner continues until it fires the real terminal
-    or carries on.
+    ``captured`` is mutated by the dispatch callback; the caller reads
+    it after the dispatch round to decide whether ``record_evidence``
+    fired.
     """
-    captured: dict = {"terminal": None, "args": None, "high_level_scores": []}
+    captured: dict = {"terminal": None, "args": None}
 
     def _capture_record_evidence(args: dict) -> dict:
         captured["terminal"] = "record_evidence"
         captured["args"] = args
         return {"acknowledged": True}
 
-    def _capture_high_level(args: dict) -> dict:
-        raw_scores = args.get("scores") if isinstance(args, dict) else None
-        if not isinstance(raw_scores, list):
-            return {
-                "acknowledged": True,
-                "n_scores": 0,
-                "note": "scores field missing or not a list",
-            }
-        accepted: list[dict] = []
-        for entry in raw_scores:
-            if not isinstance(entry, dict):
-                continue
-            accepted.append(dict(entry))
-        captured["high_level_scores"].extend(accepted)
-        if accepted and on_high_level_scores is not None:
-            try:
-                on_high_level_scores(accepted)
-            except Exception:
-                log.warning(
-                    "on_high_level_scores callback raised; scores recorded "
-                    "on captured but not persisted"
-                )
-        return {"acknowledged": True, "n_scores": len(accepted)}
-
-    extra_dispatch = {
-        "record_evidence": _capture_record_evidence,
-        "submit_high_level_scores": _capture_high_level,
-    }
-    return captured, extra_dispatch
+    return captured, {"record_evidence": _capture_record_evidence}
 
 
 def _recover_drifted_qid(qid: str, valid_leaf_ids: set[str]) -> str | None:
@@ -2293,8 +2256,6 @@ def advance_reasoner_one_round(
     grounded_fids: set[str] | None = None,
     valid_leaf_ids: set[str] | None = None,
     id_remap: dict[str, str] | None = None,
-    allow_high_level_scores: bool = True,
-    on_high_level_scores: Callable[[list[dict]], None] | None = None,
     max_tool_turns: int = 8,
     rid_tag: str = "h?",
     transcript: list[dict] | None = None,
@@ -2328,16 +2289,10 @@ def advance_reasoner_one_round(
 
     reasoner.append_user(user_message)
 
-    captured, extra_dispatch = _capture_terminal_factory(
-        on_high_level_scores=on_high_level_scores
-    )
+    captured, extra_dispatch = _capture_terminal_factory()
     tools: list[dict] = list(OPENAI_GRAPH_TOOLS)
     tools.append(RECORD_EVIDENCE_TOOL)
     terminal_names: set[str] = {"record_evidence"}
-    if allow_high_level_scores:
-        # Non-terminal: stays out of terminal_names so dispatch
-        # doesn't short-circuit the loop when the reasoner submits scores.
-        tools.append(SUBMIT_HIGH_LEVEL_SCORES_TOOL)
 
     transient_failures = 0
     MAX_ROUND_TRANSIENT = 6

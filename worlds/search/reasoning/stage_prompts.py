@@ -1398,123 +1398,6 @@ SUBMIT_TOUR_PLAN_TOOL: dict = {
 }
 
 
-SUBMIT_HIGH_LEVEL_SCORES_TOOL: dict = {
-    "type": "function",
-    "function": {
-        "name": "submit_high_level_scores",
-        "description": (
-            "Non-terminal commit from the reasoner agent at a tour "
-            "stop. Issue one verdict per (leaf question, candidate) "
-            "pair you have evidence for, citing the atomic answers "
-            "and sweep records that drove the verdict. Score LEAVES "
-            "only; the end-of-tour reasoner composes leaf verdicts "
-            "up the tree by walking each composition node's "
-            "``composition_rule`` deterministically. Pairs you have "
-            "no evidence for stay absent; do not invent neutral "
-            "filler. Submitting verdicts does not exit the stop "
-            "round; the agent may still fire record_evidence or "
-            "carry on."
-        ),
-        "parameters": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": ["scores"],
-            "properties": {
-                "scores": {
-                    "type": "array",
-                    "minItems": 0,
-                    "description": (
-                        "One entry per (leaf question_id, "
-                        "candidate_fid). Order is free; downstream "
-                        "consumers key off the explicit ids."
-                    ),
-                    "items": {
-                        "type": "object",
-                        "additionalProperties": False,
-                        "required": [
-                            "question_id",
-                            "candidate_fid",
-                            "verdict",
-                            "evidence",
-                            "contributing_atomic_ids",
-                            "contributing_sweep_ids",
-                        ],
-                        "properties": {
-                            "question_id": {
-                                "type": "string",
-                                "description": (
-                                    "Matches a LEAF node id in this "
-                                    "reasoner's ``questions`` forest. "
-                                    "Composition and root nodes are not "
-                                    "scored; the reasoner composes "
-                                    "leaves via ``composition_rule``."
-                                ),
-                            },
-                            "candidate_fid": {
-                                "type": "string",
-                                "description": (
-                                    "The candidate this verdict concerns "
-                                    "(buildings_*, roads_*, detected_*)."
-                                ),
-                            },
-                            "verdict": {
-                                "type": "string",
-                                "enum": [
-                                    "strongly_supports",
-                                    "weakly_supports",
-                                    "neutral",
-                                    "weakly_contradicts",
-                                    "strongly_contradicts",
-                                ],
-                                "description": (
-                                    "Ordinal judgment of whether the "
-                                    "visible evidence on this candidate "
-                                    "supports the leaf predicate. Use "
-                                    "``neutral`` only when evidence "
-                                    "genuinely points neither way; do "
-                                    "not use it as a hedge for "
-                                    "missing evidence (omit the entry "
-                                    "instead)."
-                                ),
-                            },
-                            "evidence": {
-                                "type": "string",
-                                "description": (
-                                    "1-2 sentences citing the specific "
-                                    "observations (atomic ids), SAM "
-                                    "detections, and sweep records that "
-                                    "drove this verdict. This is the "
-                                    "load-bearing field; the reasoner "
-                                    "reads the prose, not the ordinal."
-                                ),
-                            },
-                            "contributing_atomic_ids": {
-                                "type": "array",
-                                "items": {"type": "string"},
-                                "description": (
-                                    "Stable references to atomic visits "
-                                    "(``stop_id::question_id``) the "
-                                    "verdict leaned on."
-                                ),
-                            },
-                            "contributing_sweep_ids": {
-                                "type": "array",
-                                "items": {"type": "string"},
-                                "description": (
-                                    "Stable references to sweep records "
-                                    "(``stop_id::referent_fid::axis``) "
-                                    "the verdict leaned on."
-                                ),
-                            },
-                        },
-                    },
-                },
-            },
-        },
-    },
-}
-
-
 SUBMIT_TOUR_PLAN_SCHEMA: dict = SUBMIT_TOUR_PLAN_TOOL["function"]["parameters"]
 
 
@@ -2008,9 +1891,10 @@ this turn:
 
 _STOP_DECISION_STREAM_EXAMINER = """\
   1. Examiner verdicts on the leaf questions YOU asked about (your
-     known unknowns). Each observation lists the leaves it ran with
-     their per-leaf pass / fail / unknown verdict, with the MLLM
-     subagent's prose answer rendered inline under each leaf.
+     known unknowns). Each observation lists the leaves it ran and
+     the Examiner's verdict on them, from this stop's marked view:
+     the predicates that passed, failed, or stayed unknown, its
+     confidence, and its reasoning.
 """
 
 _STOP_DECISION_STREAM_NO_EXAMINER = """\
@@ -2022,36 +1906,24 @@ _STOP_DECISION_STREAM_NO_EXAMINER = """\
 
 _STOP_DECISION_HEADER_TAIL = """\
   2. Your Question forest. Each root holds an operator-intel clause;
-     compositions and leaves nest below. Under each leaf you see the
-     atomic answers (MLLM prose per visit) and sweep records that
-     bear on it. The end-of-tour reasoner composes leaf verdicts up
-     the tree by walking each composition node's
-     ``composition_rule``; do NOT pre-compose them yourself.
-     Cross-pollinated sweep records appear alongside the MLLM
-     prose answers as part of the leaf evidence.
+     compositions and leaves nest below, each composition naming the
+     ``composition_rule`` that joins its children. Under each node,
+     per candidate, you see the sweep records on its leaves: the
+     deterministic checks (the candidate's position against a leaf's
+     referent for a spatial relation, the segmented classes marked on
+     the referent for the other axes) over every stop so far.
 
 Decide your next move:
 
-  - Fire ``submit_high_level_scores(scores=[...])`` when you have
-    enough evidence to issue a verdict on one or more LEAF questions
-    for one or more candidates. ``question_id`` must reference a
-    leaf node; composition and root nodes are not scored — the
-    reasoner composes leaves via ``composition_rule``. Each entry
-    carries an ordinal verdict (strongly_supports / weakly_supports
-    / neutral / weakly_contradicts / strongly_contradicts) and a
-    1-2 sentence ``evidence`` field citing the specific atomic
-    answers and SAM detections that drove the verdict. Omit the
-    entry entirely when you have no evidence for a (leaf,
-    candidate) pair; do not use ``neutral`` as a hedge for missing
-    evidence. The call is non-terminal: you may follow it with one
-    of the terminals below or carry on.
-  - Fire ``record_evidence(candidates, rationale)`` to overwrite
-    this reasoner's CURRENT ranked candidate list. Rank ascending
-    (rank=0 is your best). The list is your current best, not a
-    history; the end-of-tour cross-reasoner judge reads each
-    alive reasoner's last ``record_evidence`` to pick the operator's
-    target. Every original tour stop is visited regardless of this
-    commit, so late evidence can dethrone an early winner.
+  - Fire ``record_evidence(leader, alternatives, rationale)`` to
+    overwrite this reasoner's CURRENT candidate list: your best
+    candidate as ``leader``, the others still plausible as
+    ``alternatives``, each with your per-leaf verdicts. The list is
+    your current best, not a history; the end-of-tour cross-reasoner
+    judge reads each alive reasoner's last ``record_evidence`` to pick
+    the operator's target. Every original tour stop is visited
+    regardless of this commit, so late evidence can dethrone an early
+    winner.
   - Carry on (acknowledge without firing a terminal) when this stop
     produced nothing you would revise your candidate list over. Your
     prior list stays in place. You MAY also call ``search_features``
@@ -2082,8 +1954,8 @@ def _render_question_tree_block(
     Walks the reasoner's Question forest depth-first. For each node
     and each candidate fid, lists the leaf evidence (MLLM SUBAGENT
     ordinal answers and cross-pollinated sweep records) that hangs off
-    the subtree rooted at the node. The agent reads this block and
-    emits ``submit_high_level_scores`` for any node it wants to score.
+    the subtree rooted at the node; the reasoner reads it when it
+    ranks candidates.
 
     ``atomic_rollup_by_fid`` maps candidate_fid → leaf question_id →
     list of visit dicts (one per MLLM call that answered this leaf for
@@ -2426,8 +2298,8 @@ def build_stop_decision_packet(
          (``examiner_enabled=False``) the block lists the observation
          and its leaves and no verdict lines, under a header that says
          no examiner ran.
-      5. The reasoner's Question forest with per-node atomic and
-         sweep evidence, ready for ``submit_high_level_scores``.
+      5. The reasoner's Question forest with the sweep evidence under
+         each node.
 
     Section 1's wording stays abstract to avoid teaching to the test;
     no episode-specific vocabulary.
@@ -2466,7 +2338,7 @@ def build_stop_decision_packet(
             )
     else:
         parts.append("  (no observations of yours at this stop.)")
-    parts.append("\n--- Question forest to score ---")
+    parts.append("\n--- Your question forest ---")
     parts.append(
         _render_question_tree_block(
             questions=list(questions or []),
@@ -2477,7 +2349,7 @@ def build_stop_decision_packet(
         )
     )
     parts.append(
-        "\nWhat is your call? submit_high_level_scores / record_evidence / carry on."
+        "\nWhat is your call? record_evidence / carry on."
     )
     return "\n".join(parts)
 
