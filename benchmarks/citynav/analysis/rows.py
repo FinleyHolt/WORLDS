@@ -27,9 +27,7 @@ first-by-start recovers the attempt the scheduler claimed, where
 completion order picks whichever replicate ran fastest.
 
 ``status`` is the one verdict on a row, stamped by the producer:
-``ok`` (scored, complete -- ``ended_by`` turn_cap / compaction_infeasible
-/ oversize_rejection are the algorithm spending its own budget and stay
-``ok``), ``crashed`` (the episode raised outside the infrastructure: a
+``ok`` (scored, complete), ``crashed`` (the episode raised outside the infrastructure: a
 scored failure, in the denominator, counted apart), ``infra`` (never a
 fair run: a CUDA OOM, a transport fault to a shared server, a segmenter
 outage, a pre-flight compile that failed on the infrastructure, a split
@@ -119,11 +117,6 @@ def is_infra_abort(row: dict) -> bool:
     The batch driver's done-set asks this same predicate (``done_qualify``),
     so the episodes the driver re-queues are exactly the ones the readers
     drop.
-
-    What is NOT here, deliberately: ``turn_cap``, ``compaction_infeasible``
-    and ``oversize_rejection`` stay ``ok``. Those are the algorithm
-    spending its own budget -- running out of turns, or growing a
-    conversation past the window -- not the serve failing underneath it.
     """
     return row.get("status") == "infra"
 
