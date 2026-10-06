@@ -185,7 +185,7 @@ def test_the_sweeps_spatial_check(world):
         for rel in ("north", "south")
     ]
     records = cross_pollinate_evidence(
-        stop_id="stop_000", frame_idx=0, active_leaf_questions=leaves, candidate_fids=[B],
+        stop_id="stop_000", frame_idx=0, active_leaf_questions=leaves, candidate_fids=[B], asked_by={},
         world_xy_of=world.loop.world_xy_for_node, classes_covering={},
     )
     score = {r["question_id"]: r["match_score"] for r in records}

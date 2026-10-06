@@ -445,7 +445,9 @@ def sweep_stop(
             for fid, entry in (record.masks if record is not None else {}).items()
         }
 
-    active_leaves, candidate_fids = _active_leaves(alive_h, obs_by_h, questions_by_h)
+    active_leaves, candidate_fids, asked_by = _active_leaves(
+        alive_h, obs_by_h, questions_by_h
+    )
     if not active_leaves or not candidate_fids:
         return 0
 
@@ -460,6 +462,7 @@ def sweep_stop(
         frame_idx=frame_idx,
         active_leaf_questions=active_leaves,
         candidate_fids=candidate_fids,
+        asked_by=asked_by,
         world_xy_of=world_xy,
         classes_covering=classes_covering,
     )
@@ -483,15 +486,14 @@ def _active_leaves(
     alive_h: list[int],
     obs_by_h: dict[int, list],
     questions_by_h: dict[int, list[dict]],
-) -> tuple[list[dict], list[str]]:
-    """Every leaf question an alive Reasoner's observations ask, once, and
-    the candidate fids: the union of every observation's target_fid."""
-    # Resolve every active leaf-question by id against each
-    # reasoner's forest. Candidate fids are the union of every
-    # observation's target_fid.
+) -> tuple[list[dict], list[str], dict[str, set[str]]]:
+    """Every leaf question an alive Reasoner's observations ask, once; the
+    candidate fids, the union of every observation's target_fid; and, per
+    leaf id, the target fids whose observations ask it."""
     seen_leaf_ids: set[str] = set()
     active_leaves: list[dict] = []
     candidate_fids_set: set[str] = set()
+    asked_by: dict[str, set[str]] = {}
     for h in alive_h:
         leaf_index = {
             n["id"]: n
@@ -512,8 +514,10 @@ def _active_leaves(
                 leaf = leaf_index.get(qid)
                 if leaf is None:
                     continue
+                if isinstance(fid, str) and fid:
+                    asked_by.setdefault(qid, set()).add(fid)
                 if qid in seen_leaf_ids:
                     continue
                 seen_leaf_ids.add(qid)
                 active_leaves.append(leaf)
-    return active_leaves, sorted(candidate_fids_set)
+    return active_leaves, sorted(candidate_fids_set), asked_by

@@ -24,7 +24,10 @@ The sweep is LLM-free. Two matching rules:
     at this stop whose footprints cover the referent's. A non-empty
     intersection scores match=1.0; an empty intersection with covering
     detections scores match=0.0; when nothing segmented at this stop
-    covers the referent the sweep abstains.
+    covers the referent the sweep abstains. The check reads the
+    referent alone, so its record is the referent's and that of the
+    candidates whose observations ask the leaf, never another
+    candidate's.
 
 The Reasoner chooses the SAM concepts (at Interpret) AND the leaves (at
 Ask), so the
@@ -76,6 +79,7 @@ def cross_pollinate_evidence(
     frame_idx: int,
     active_leaf_questions: list[dict],
     candidate_fids: list[str],
+    asked_by: dict[str, set[str]],
     world_xy_of: Callable[[str], tuple[float, float] | None],
     classes_covering: dict[str, set[str]],
 ) -> list[dict]:
@@ -85,6 +89,9 @@ def cross_pollinate_evidence(
     authored leaf nodes. Each leaf dict carries ``id`` (the
     reasoner-prefixed question id), ``text``, ``referent_fid``,
     ``parent_id``, ``attribute_axis``, and ``expected_sam_classes``.
+    ``asked_by`` maps a leaf's id to the candidates whose observations
+    ask it; a non-spatial leaf is checked only on its referent and on
+    those.
 
     ``world_xy_of`` places a graph object in the world frame, ``None`` when
     it does not ground. ``classes_covering`` maps an object's fid to the
@@ -106,6 +113,12 @@ def cross_pollinate_evidence(
             axis = (leaf.get("attribute_axis") or "other").strip()
             parent = leaf.get("parent_id")
             if not qid or not q_text or not ref_fid:
+                continue
+            if (
+                axis != "spatial_relation"
+                and cand_fid != ref_fid
+                and cand_fid not in asked_by.get(qid, ())
+            ):
                 continue
             expected_classes = {
                 str(c).strip()

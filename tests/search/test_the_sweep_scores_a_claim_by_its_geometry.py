@@ -29,7 +29,8 @@ CAND = (0.0, 0.0)
 def _record(text: str, ref_xy, *, axis: str = "spatial_relation", classes=(), covering=None, **leaf):
     xy = {"cand": CAND, "ref": ref_xy}
     records = cross_pollinate_evidence(
-        stop_id="stop_003", frame_idx=3, candidate_fids=["cand"], world_xy_of=xy.get,
+        stop_id="stop_003", frame_idx=3, candidate_fids=["cand"], asked_by={"r0::q1": {"cand"}},
+        world_xy_of=xy.get,
         classes_covering=covering or {},
         active_leaf_questions=[{"id": "r0::q1", "text": text, "referent_fid": "ref",
                                 "attribute_axis": axis, "expected_sam_classes": list(classes),
