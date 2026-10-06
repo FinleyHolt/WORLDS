@@ -74,7 +74,7 @@ _HOST_ARM_FLAGS = frozenset({"SEARCH_COMPACT_TOKENIZER_NAME"})
 
 # The ambient environment the run records (``env``), where set: where the
 # data, the bake, the tokenizer and the endpoints are on this host, the
-# override, and the scheduler's job. The arm's own settings are in
+# override, the scheduler's job, and the workers' native thread pools. The arm's own settings are in
 # ``search_env_flags``, the discovered model in ``endpoints``.
 AUDITED_ENV = (
     "CITYNAV_ROOT",
@@ -87,6 +87,14 @@ AUDITED_ENV = (
     "SLURM_JOB_ID",
     "SLURM_JOB_NODELIST",
     "CUDA_VISIBLE_DEVICES",
+    # The native thread pools a --workers K run spawns its workers under
+    # (run/cli.py::WORKER_THREAD_ENV).
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "OPENCV_FOR_THREADS_NUM",
+    "RAYON_NUM_THREADS",
+    "MALLOC_ARENA_MAX",
 )
 
 # What two manifests must agree on to be the same run. Everything else (host,

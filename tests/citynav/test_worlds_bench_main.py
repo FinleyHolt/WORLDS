@@ -171,6 +171,9 @@ def test_a_parallel_runs_workers_start_with_their_native_thread_pools_capped(ben
     monkeypatch.setattr(cli, "_fly_pending", fly_pending)
     assert bench.main("--workers", "2") == 0
     assert counts and counts[0] <= 4, counts
+    # The run's environment section records what its workers ran under.
+    env = json.loads((bench.out / "run_manifest.json").read_text())["env"]
+    assert {name: env.get(name) for name in cli.WORKER_THREAD_ENV} == cli.WORKER_THREAD_ENV
 
 
 def test_a_run_needs_no_cityrefer_objects_file(bench):
