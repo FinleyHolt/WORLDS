@@ -1,8 +1,7 @@
 """Bbox-cropped, bit-packed, deflated pixel-mask records.
 
-One encoding for every pixel mask that crosses a process boundary: the SAM
-server's detection wire and the per-step audit record. A mask is stored as its bounding-box crop, bit-packed one bit per pixel,
-then deflated::
+The SAM server's detection wire: a mask is stored as its bounding-box crop,
+bit-packed one bit per pixel, then deflated::
 
     {
       "pixel_bbox_rcrc":  [r0, c0, r1, c1],   # absolute, INCLUSIVE
@@ -31,6 +30,8 @@ import zlib
 
 import numpy as np
 
+from worlds.util.mask_region import mask_extent
+
 # Deflate level. 6 buys ~21x over the raw packed crop for ~1 ms per frame;
 # 9 buys a further 3% for 4x the CPU.
 _DEFLATE_LEVEL = 6
@@ -55,14 +56,10 @@ def encode_mask_record(
     arr = arr.astype(bool, copy=False)
 
     if bbox_rcrc is None:
-        rows = np.any(arr, axis=1)
-        cols = np.any(arr, axis=0)
-        if not rows.any() or not cols.any():
+        extent = mask_extent(arr)
+        if extent is None:
             return None
-        r0 = int(rows.argmax())
-        r1 = int(arr.shape[0] - 1 - rows[::-1].argmax())
-        c0 = int(cols.argmax())
-        c1 = int(arr.shape[1] - 1 - cols[::-1].argmax())
+        r0, c0, r1, c1 = extent
         crop = arr[r0 : r1 + 1, c0 : c1 + 1]
     else:
         r0, c0, r1, c1 = (int(v) for v in bbox_rcrc)

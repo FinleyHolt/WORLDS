@@ -41,7 +41,7 @@ from worlds.util.mask_codec import (
     decode_mask_full,
     encode_mask_record,
 )
-from worlds.util.mask_region import MaskRegion
+from worlds.util.mask_region import MaskRegion, mask_extent
 
 log = logging.getLogger(__name__)
 
@@ -886,17 +886,13 @@ class SamDetectClient:
             if area < self.min_area_px:
                 continue
             lab, sc = str(det["label"]), float(det["score"])
-            rows = tile_full.any(axis=1)
-            if not rows.any():
+            extent = mask_extent(tile_full)
+            if extent is None:
                 # zero-pixel mask (min_area_px == 0): counted as a
                 # tile-det, dropped by NMS like any empty mask.
                 tile_out.append((None, (0, 0, 0, 0), 0, lab, sc))
                 continue
-            cols = tile_full.any(axis=0)
-            lr0 = int(rows.argmax())
-            lr1 = int(tile_full.shape[0] - 1 - rows[::-1].argmax())
-            lc0 = int(cols.argmax())
-            lc1 = int(tile_full.shape[1] - 1 - cols[::-1].argmax())
+            lr0, lc0, lr1, lc1 = extent
             # .copy() releases the decoded wire-frame array the slice views
             crop = tile_full[lr0 : lr1 + 1, lc0 : lc1 + 1].copy()
             tile_out.append(
