@@ -67,3 +67,29 @@ def test_the_neighbours_block_covers_every_ranked_candidate(tmp_path, monkeypatc
     assert "detected_3" in block
     assert ("Neighbours of buildings_4" in block) is examiner_enabled
     assert ("detected_5" in block) is examiner_enabled
+
+
+def test_the_neighbours_block_leads_with_every_reasoners_rank_zero(tmp_path, monkeypatch):
+    """The prompt bound trims the block from its end, so it is ordered by
+    rank across the Reasoners: every rank 0 before any alternative."""
+    graph = ObjectGraph(nodes={
+        fid: _node(fid, (10 + 20 * i, 10)) for i, fid in enumerate(("buildings_1", "buildings_2", "buildings_3"))
+    }, edges={}, cell_size_m=2.0)
+    world = WorldState(grid_domain=GridDomain(height=100, width=100, cell_size_m=2.0),
+                       scene=[], object_graph=graph)
+    loop = SearchLoop(SearchLoopConfig(examiner_enabled=False), world, tile_origin_xy=(0.0, 0.0),
+                      tile_name="t", base_features={},
+                      compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
+    loop.start(prebake_graph=graph, runtime_graph=graph)
+    loop.state.reasoner_alive_rids = {0, 1}
+    belief = lambda fid, rank: SimpleNamespace(target_fid=fid, rank=rank, prose_belief="",  # noqa: E731
+                                               question_verdicts=[])
+    loop.state.reasoner_candidates = {0: [belief("buildings_1", 0), belief("buildings_2", 1)],
+                                      1: [belief("buildings_3", 0)]}
+    seen: dict = {}
+    monkeypatch.setattr(judge, "run_judge", lambda *, blocks, **_kw: seen.update(n=blocks.neighbours_block) or {
+        "terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})
+    loop.judge_tour_end(operator_intel="the building", workdir=tmp_path)
+    heads = [line.split(" within")[0].split()[-1] for line in seen["n"].splitlines()
+             if line.startswith("  Neighbours of")]
+    assert heads == ["buildings_1", "buildings_3", "buildings_2"]

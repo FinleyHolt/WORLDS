@@ -932,16 +932,18 @@ class SearchLoop:
                 reason="empty_archive_and_no_candidates",
             )
 
-        # The graph around every candidate a Reasoner ranks (rank 0 and the
-        # alternatives), then around every object the Examiner named. Built
-        # the same way in both arms: without the Examiner its part is empty.
-        neighbour_fids = [
-            str(c.get("target_fid") or "").strip()
-            for rid in sorted(reasoner_candidates_snapshot)
-            for c in sorted(
-                reasoner_candidates_snapshot[rid] or [], key=lambda c: int(c.get("rank") or 0)
-            )
-        ] + self._runtime_examiner_candidate_fids(runtime_examiner_verdicts)
+        # The graph around every candidate a Reasoner ranks (every rank 0,
+        # then every rank 1, ...; the prompt bound trims from the end), then
+        # around every object the Examiner named. Built the same way in both
+        # arms: without the Examiner its part is empty.
+        ranked = sorted(
+            (int(c.get("rank") or 0), int(rid), str(c.get("target_fid") or "").strip())
+            for rid, cands in reasoner_candidates_snapshot.items()
+            for c in cands or []
+        )
+        neighbour_fids = [fid for _rank, _rid, fid in ranked] + (
+            self._runtime_examiner_candidate_fids(runtime_examiner_verdicts)
+        )
         candidates_for_neighbours: list[tuple[str, tuple[float, float]]] = []
         for fid in dict.fromkeys(f for f in neighbour_fids if f):
             xy = self.world_xy_for_node(fid)
@@ -1044,15 +1046,19 @@ class SearchLoop:
                 world_xy,
             )
         else:
-            # A stop is appended over each object the graph places; one that
-            # places none would fly nothing, so the forced pass answers now.
-            placed = [
-                vp
-                for vp in decision.get("viewpoints_to_revisit") or []
-                if isinstance(vp, dict)
-                and self.world_xy_for_node(str(vp.get("target_fid") or "").strip())
-                is not None
-            ]
+            # A stop is appended over each object the runtime graph places
+            # (``run_citynav._apply_judge_extension`` reads that graph); a
+            # request that places none would fly nothing, so the forced pass
+            # answers now.
+            with self._lock:
+                nodes = self.state.runtime_graph.nodes
+                placed = [
+                    vp
+                    for vp in decision.get("viewpoints_to_revisit") or []
+                    if isinstance(vp, dict)
+                    and (fid := str(vp.get("target_fid") or "").strip()) in nodes
+                    and self._grid_centroid_to_world_xy(nodes[fid].centroid) is not None
+                ]
             decision["viewpoints_to_revisit"] = placed
             with self._lock:
                 self.state.judge_extension_count = (

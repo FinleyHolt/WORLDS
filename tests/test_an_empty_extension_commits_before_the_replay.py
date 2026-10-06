@@ -109,3 +109,16 @@ def test_the_replay_flies_the_commit_leg(tmp_path, monkeypatch):
     )
     flown = json.loads((tmp_path / "run" / "compliant_trajectory.json").read_text())
     assert flown["descent_xy"] == [41.0, 21.0] and flown["commit_reached"]
+
+
+def test_an_object_only_the_prior_graph_holds_adds_no_stop(tmp_path, monkeypatch):
+    """A stop is appended over a node of the runtime graph the tour flies
+    over; an object only the frozen prior graph holds places no stop, so the
+    request is answered by the forced pass."""
+    seen = _answers(monkeypatch, [{"target_fid": "buildings_9"}])
+    loop = _loop()
+    prior = MapObject(id="buildings_9", class_name="buildings", name=None, tags={},
+                      centroid=(30, 30), bbox=(29, 29, 31, 31), cell_count=9, orientation=None)
+    loop._graph = ObjectGraph(nodes={"buildings_9": prior}, edges={}, cell_size_m=2.0)
+    decision = loop.judge_tour_end(operator_intel="the red roof", workdir=tmp_path)
+    assert seen == ["extension_allowed", "forced"] and decision["terminal"] == "submit_final_target"
