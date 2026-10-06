@@ -71,8 +71,8 @@ def test_every_harness_module_that_feeds_a_model_is_hashed():
         for p in (paths.REPO_ROOT / top).rglob("*.py")
         if _hands_a_model_its_inputs(p)
     }
-    assert {"benchmarks/citynav/run/episode.py", "benchmarks/flight/harness.py",
-            "baselines/seam.py"} <= feeders
+    assert {"benchmarks/citynav/run/preflight.py", "benchmarks/citynav/run/stop_round.py",
+            "benchmarks/flight/harness.py", "baselines/seam.py"} <= feeders
     assert feeders <= hashed, sorted(feeders - hashed)
 
 

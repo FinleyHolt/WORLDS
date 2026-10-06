@@ -157,6 +157,7 @@ HARNESS_PROMPT_SOURCES = (
     "benchmarks/citynav/run/config.py",
     "benchmarks/citynav/run/episode.py",
     "benchmarks/citynav/run/episode_setup.py",
+    "benchmarks/citynav/run/preflight.py",
     "benchmarks/citynav/run/pass_sweep.py",
     "benchmarks/citynav/run/perceive.py",
     "benchmarks/citynav/run/stop_round.py",
