@@ -7,6 +7,8 @@ exclude = [
     # The vendored vLLM tool-call parser (THIRD_PARTY_NOTICES.md), trimmed to
     # its non-streaming entry points and otherwise as upstream wrote it.
     "worlds/llm/vendor/",
+    # The upstream CityNav submodule, pinned and as upstream wrote it.
+    "third_party",
     # Build artifacts
     "build",
     "__pycache__",
