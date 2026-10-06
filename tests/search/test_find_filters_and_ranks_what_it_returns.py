@@ -7,7 +7,8 @@ anchor keeps what stands in the asked relation to it (a weaker relation
 includes the stronger: ``adjacent`` includes ``overlaps`` and ``contains``),
 within a radius of it, or in a direction from it (a cardinal and the wedge on
 each side), and with several anchors only what satisfies every one, each row
-then placed from every anchor. A text query ranks: the exact name first,
+then placed from every anchor; an anchor id the graph does not hold is named
+in an error. A text query ranks: the exact name first,
 wherever the index holds it; a query no row carries every word of is tried
 fuzzily, and one nothing carries says which words matched nothing.
 
@@ -120,11 +121,12 @@ def test_several_anchors_keep_what_satisfies_every_one(ctx):
     for row in both:
         assert set(row["distance_m_by_anchor"]) == {"parking_0", ash}
         assert all(d <= 50.0 for d in row["distance_m_by_anchor"].values())
-    # A list a model's serialiser quoted is the list; an unknown id is dropped.
+    # A list a model's serialiser quoted is the list; an unknown id is named.
     quoted = search_features(ctx, anchor_feature_id=json.dumps(["parking_0", ash]), radius_m=50.0)
     assert _ids(quoted) == _ids(both)
-    assert _ids(search_features(ctx, anchor_feature_id=["parking_0", "buildings_99"],
-                                relation="adjacent", direction="north")) == [oak]
+    (unknown,) = search_features(ctx, anchor_feature_id=["parking_0", "buildings_99"],
+                                 relation="adjacent", direction="north")
+    assert unknown["error"].startswith("unknown anchor id(s): buildings_99;")
 
 
 def test_the_exact_name_leads_wherever_the_index_holds_it(ctx):

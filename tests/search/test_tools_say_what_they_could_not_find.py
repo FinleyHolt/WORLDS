@@ -1,8 +1,10 @@
 """The tools say what they could not find, and where a long feature ends.
 
 An empty search names the query words no feature carries, so the caller
-drops a word instead of the anchor; a feature's context names its two
-ends along its long axis, so "the end of Ashcroft Grove" is a place.
+drops a word instead of the anchor; a search anchored on an id the graph
+does not hold names that id instead of searching the tile without it; a
+feature's context names its two ends along its long axis, so "the end of
+Ashcroft Grove" is a place.
 """
 from __future__ import annotations
 
@@ -52,6 +54,17 @@ def test_an_empty_search_names_the_words_no_feature_carries(block_13):
     # Vacuity floor: a word a feature carries finds it, and no note rides along.
     (row,) = json.loads(dispatch_tool(block_13, "search_features", {"query": "Timet"}))
     assert (row["id"], row["name"]) == ("buildings_1", "Timet") and "note" not in row
+
+
+@pytest.mark.parametrize("anchors", ["way/999999999", ["roads_1", "way/999999999"]], ids=["alone", "beside_one"])
+def test_a_search_anchored_on_an_unknown_id_names_it(block_13, anchors):
+    (row,) = json.loads(dispatch_tool(block_13, "search_features",
+                                      {"anchor_feature_id": anchors, "radius_m": 5.0}))
+    assert row == {"error": "unknown anchor id(s): way/999999999; anchor_feature_id takes an id "
+                            "a search_features or get_feature_context result returned"}
+    # Vacuity floor: the known anchor alone searches its 5 m.
+    rows = json.loads(dispatch_tool(block_13, "search_features", {"anchor_feature_id": "roads_1", "radius_m": 5.0}))
+    assert all(r["distance_m"] <= 5.0 for r in rows)
 
 
 def test_a_long_features_context_names_its_two_ends_in_world_metres(block_13):

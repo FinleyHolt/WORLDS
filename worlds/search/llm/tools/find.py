@@ -7,6 +7,7 @@ and they compose by AND. A call takes its candidates (every object, or the
 ones related to the anchors: ``anchors``), keeps those that pass the class,
 text, orientation and size filters, and ranks them (``index``); a text
 query with no anchor that keeps nothing is tried again fuzzily (``fuzzy``).
+An anchor id the graph does not hold is answered with an error naming it.
 Every row carries its ``provenance_state``: ``prior``, ``prior_confirmed``
 (a prior the drone has looked at) or ``runtime``. A text search that finds
 nothing answers with one row naming the query words no object carries.
@@ -92,7 +93,12 @@ def search_features(
     ):
         return [{"error": "Provide at least one filter parameter."}]
 
-    anchors = _normalize_anchor_ids(ctx, anchor_feature_id)
+    anchors, unknown = _normalize_anchor_ids(ctx, anchor_feature_id)
+    if unknown:
+        return [{"error": (
+            f"unknown anchor id(s): {', '.join(unknown)}; anchor_feature_id takes an id "
+            "a search_features or get_feature_context result returned"
+        )}]
     text_query, q_colors = _split_color_words(query) if query else ("", frozenset())
     shape = _ShapeFilter(
         orientation_min, orientation_max, min_orientation_confidence, min_cell_count, max_cell_count

@@ -15,7 +15,6 @@ anchor.
 from __future__ import annotations
 
 import json as _json
-import logging
 from typing import Any
 
 from worlds.search.llm.tools.context import ToolContext
@@ -25,9 +24,6 @@ from worlds.sws.spatial import (
     compass_direction,
     grid_bearing_deg,
 )
-
-_log = logging.getLogger(__name__)
-
 
 _VALID_RELATIONS = {
     "contains",
@@ -54,12 +50,12 @@ _DIRECTION_GROUPS: dict[str, frozenset[str]] = {
 
 def _normalize_anchor_ids(
     ctx: ToolContext, raw: str | list[str] | None
-) -> tuple[str, ...]:
-    """Resolve ``anchor_feature_id`` to an ordered, deduped tuple of in-graph ids.
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Resolve ``anchor_feature_id`` to an ordered, deduped tuple of in-graph
+    ids, and the ids the graph does not hold.
 
-    Accepts ``None`` / empty (returns ``()``), a single string, or a list of
-    strings. Anchors not present in ``ctx.graph.nodes`` are dropped with a
-    single logger warning per call; the remaining ids preserve input order.
+    Accepts ``None`` / empty (both empty), a single string, or a list of
+    strings; both tuples preserve input order.
 
     Quirk handling: a model's tool-call serialisation under a ``oneOf`` schema
     sometimes encodes the list as a JSON-quoted string
@@ -67,7 +63,7 @@ def _normalize_anchor_ids(
     string that JSON-decodes to a list of strings, accept that shape too.
     """
     if raw is None:
-        return ()
+        return (), ()
     if isinstance(raw, str):
         stripped = raw.strip()
         if stripped.startswith("[") and stripped.endswith("]"):
@@ -86,24 +82,13 @@ def _normalize_anchor_ids(
     elif isinstance(raw, list):
         items = [a for a in raw if isinstance(a, str) and a]
     else:
-        return ()
-    if not items:
-        return ()
+        return (), ()
     graph = ctx.graph
     keep: list[str] = []
-    dropped: list[str] = []
-    seen: set[str] = set()
-    for a in items:
-        if a in seen:
-            continue
-        seen.add(a)
-        if graph and a in graph.nodes:
-            keep.append(a)
-        else:
-            dropped.append(a)
-    if dropped:
-        _log.warning("search_features: dropping unknown anchor id(s) %s", dropped)
-    return tuple(keep)
+    unknown: list[str] = []
+    for a in dict.fromkeys(items):
+        (keep if graph and a in graph.nodes else unknown).append(a)
+    return tuple(keep), tuple(unknown)
 
 
 def _anchor_centroid(ctx: ToolContext, fid: str) -> tuple[float, float] | None:
