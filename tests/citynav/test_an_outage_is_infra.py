@@ -18,12 +18,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import worlds.llm.endpoint_spec as endpoint_spec
 import worlds.llm.http as http
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.run import cli
 from worlds.search import SearchLoop
-from worlds.search.llm import compactor
 from worlds.search.reasoning.errors import CompileInfraError
 from worlds.sws.graph.model import MapObject
 
@@ -51,22 +49,19 @@ def _raise_infra(self, **_kw):
 
 
 @pytest.fixture
-def run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
-    return lambda **kw: _run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row(), **kw)
+def run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row, served):
+    return lambda **kw: _run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row(), served, **kw)
 
 
-def _run(tmp_path, monkeypatch, stub_block, cfg, row, *, compile_fn, examiner: bool, judge_stub: bool):
+def _run(tmp_path, monkeypatch, stub_block, cfg, row, served, *, compile_fn, examiner: bool,
+         judge_stub: bool):
     root = tmp_path / "run"
     root.mkdir()
     url = _refusing_url()
-    # What a run resolves before its first episode: the served window, and
-    # the reasoning effort every call sends. The prompt sizes need no
-    # tokenizer here; every call is refused before it is read.
-    monkeypatch.setattr(endpoint_spec, "_SPEC", endpoint_spec.EndpointSpec(
-        base_url=url, model_id="m", max_model_len=262_144, tokenizer_name="t",
-        output_reserve=40_000,
-    ))
-    monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 1_000)
+    # What a run resolves before its first episode: the served window (and
+    # the tokenizer that sizes every prompt), and the reasoning effort every
+    # call sends.
+    served(url)
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(http, "_back_off", lambda _delay_s, _cancel_event: None)
     monkeypatch.setenv("SEARCH_EXAMINER", "1" if examiner else "0")

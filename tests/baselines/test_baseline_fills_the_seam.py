@@ -91,7 +91,7 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
     assert (tmp_path / "stub").is_dir()
 
 
-def test_the_seam_posts_where_discovery_normalised_the_serve(monkeypatch):
+def test_the_seam_posts_where_discovery_normalised_the_serve(monkeypatch, served):
     """The seam's URL is the installed spec's, the ``/v1`` root discovery
     probed (every worker the runner spawns installs it), not the raw
     ``SEARCH_REASONER_URL`` nor a stale env copy; with no spec installed it
@@ -100,12 +100,9 @@ def test_the_seam_posts_where_discovery_normalised_the_serve(monkeypatch):
 
     monkeypatch.setenv("SEARCH_REASONER_URL", "http://serve.example:8001")
     monkeypatch.setenv("LLM_BASE_URL", "http://stale.example:9/v1")
-    monkeypatch.setattr(endpoint_spec, "_SPEC", endpoint_spec.EndpointSpec(
-        base_url="http://serve.example:8001/v1", model_id="inkling-small",
-        max_model_len=262_144, tokenizer_name="t", output_reserve=40_000,
-    ))
+    served("http://serve.example:8001")
     assert endpoint_base_url() == "http://serve.example:8001/v1"
-    monkeypatch.setattr(endpoint_spec, "_SPEC", None)
+    served(None)
     with pytest.raises(endpoint_spec.EndpointDiscoveryError):
         endpoint_base_url()
 
@@ -166,7 +163,7 @@ def test_a_street_is_widened_to_its_carriageway_from_its_tags():
     assert landmark_distance(by["Foot Path"], (50.0, 3.0)) > 0.5
 
 
-def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
+def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch, served):
     """The reshape call turns reasoning off the way every call sets its
     effort: the top-level ``reasoning_effort`` the sampling layer builds,
     which Inkling reads, over the arm's own rung. A dial nested under
@@ -174,7 +171,6 @@ def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
     reshape reasoned at the arm's effort."""
     from baselines.seam import BaselineHarness
     import worlds.llm.http as http
-    from worlds.llm import endpoint_spec
 
     sent: list[dict] = []
     replies = iter(["The answer is the left building.", '{"pick": 3}'])
@@ -186,10 +182,7 @@ def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
         return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")], usage=usage)
 
     monkeypatch.setattr(http, "chat_completions_raw", fake)
-    monkeypatch.setattr(endpoint_spec, "_SPEC", endpoint_spec.EndpointSpec(
-        base_url="http://serve.example:8001/v1", model_id="inkling-small",
-        max_model_len=262_144, tokenizer_name="t", output_reserve=40_000,
-    ))
+    served("http://serve.example:8001")
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.9")
     h = BaselineHarness.__new__(BaselineHarness)
     h.policy, h.cfg = "visa", SimpleNamespace(llm_model="inkling-small")

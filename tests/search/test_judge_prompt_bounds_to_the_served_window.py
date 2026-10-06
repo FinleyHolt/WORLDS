@@ -1,48 +1,66 @@
 """The Judge's prompt is bounded against the window discovery measured.
 
-Every test that reaches the Judge through an episode stubs ``run_judge``, so
-this drives the real bounding step: it must resolve the served window and
-trim the bulkiest block until the prompt fits.
+A heavy pass can render a Judge prompt past the served window, which the
+serve refuses with a 400 the repair loop cannot clear. The bound reads the
+window off the installed spec and trims the oldest Examiner verdicts (and an
+oversized neighbours block) until the prompt, as the served tokenizer counts
+it, fits under the window less the Judge's output reserve; the Reasoners'
+candidate lists are never trimmed. Here three stops are graded whose
+verdicts each carry a reasoning of some nine thousand words, against a
+32,768-token serve. Vacuity floor: the same pass against the 262,144-token
+serve reads all three verdicts.
 """
 
 from __future__ import annotations
 
-import worlds.llm.endpoint_spec as endpoint_spec
-from worlds.search.llm import compactor
-from worlds.search.reasoning import judge
-from worlds.search.reasoning.judge import JudgeBlocks
+from tests.wire import grade_stop, map_object, reasoner_record
+from worlds.search.feature_tour import TourViewpoint
+from worlds.search.llm.compactor import estimate_input_tokens
+
+LEAF = {"id": "r0::q1", "kind": "leaf", "text": "is the roof red?",
+        "referent_fid": "buildings_1", "attribute_axis": "other"}
+ASKED = {"target_fid": "buildings_1", "question_ids": ["r0::q1"]}
+#: The window less the Judge's output reserve and its render margin.
+JUDGE_RESERVE = 8_192 + 1_024
 
 
-def _spec(window: int) -> endpoint_spec.EndpointSpec:
-    return endpoint_spec.EndpointSpec(
-        base_url="http://127.0.0.1:1/v1", model_id="inkling-small", max_model_len=window,
-        tokenizer_name="thinkingmachines/Inkling-Small-NVFP4", output_reserve=40_000,
-    )
+def _heavy_pass(engine) -> tuple[str, list[dict]]:
+    """Three stops graded with long verdicts, then the Judge: what it was
+    served."""
+    loop = engine([map_object("buildings_1", (10, 20))],
+                  reasoners=[reasoner_record(0, target_noun="building", observations=[ASKED],
+                                             questions=[LEAF])],
+                  instruction="the red roof")
+    serve = engine.serve
+    serve.question, serve.commit_fid = "is the roof red?", "buildings_1"
+    verdict = serve.script["verdict"]
+
+    def long_verdict(body: dict) -> dict:
+        message = verdict(body)
+        message["content"] = message["content"].replace(
+            "the marked view shows it", "the marked view shows it " + "red " * 9_000)
+        return message
+
+    serve.script["verdict"] = long_verdict
+    for k in range(3):
+        grade_stop(loop, TourViewpoint(fid=f"stop_{k:03d}", xy=(41.0, 21.0), observations=(ASKED,)),
+                   step_idx=k)
+    loop.judge_tour_end(operator_intel="the red roof")
+    body = serve.bodies("judge")[0]
+    return serve.user_texts("judge")[0], body["messages"]
 
 
-def _blocks(neighbours: str) -> JudgeBlocks:
-    return JudgeBlocks(operator_intel="x", parser_decomposition="", alive_reasoner_candidates={},
-                       neighbours_block=neighbours)
+def test_a_prompt_inside_the_window_passes_through(engine):
+    judged, _messages = _heavy_pass(engine)
+    assert [f"candidate buildings_1 @ stop_00{k}" in judged for k in range(3)] == [True] * 3
 
 
-def test_a_prompt_inside_the_window_passes_through(monkeypatch):
-    monkeypatch.setattr(endpoint_spec, "_SPEC", _spec(262_144))
-    monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model: 1_000)
-    blocks = _blocks("n" * 100)
-    out = judge._bound_blocks_for_budget(blocks, model="inkling-small", allow_extension=False,
-                                         extensions_so_far=0, max_extensions=2)
-    assert out is blocks
-
-
-def test_a_prompt_past_the_window_is_trimmed_to_fit(monkeypatch):
-    window = 262_144
-    cap = window - judge._JUDGE_OUTPUT_RESERVE - judge._JUDGE_PROMPT_MARGIN
-    monkeypatch.setattr(endpoint_spec, "_SPEC", _spec(window))
-    # one token per character of the user message: the 400k-char neighbours block alone overflows
-    monkeypatch.setattr(compactor, "estimate_input_tokens",
-                        lambda messages, model: len(messages[-1]["content"]))
-    out = judge._bound_blocks_for_budget(_blocks("n" * 400_000), model="inkling-small",
-                                         allow_extension=False, extensions_so_far=0, max_extensions=2)
-    rendered = judge.build_judge_user_message(out, allow_extension=False, extensions_so_far=0,
-                                              max_extensions=2)
-    assert len(rendered) <= cap
+def test_a_prompt_past_the_window_is_trimmed_to_fit(engine, served):
+    window = 32_768
+    served(window=window)
+    judged, messages = _heavy_pass(engine)
+    # The oldest verdict went first; the candidate list stayed.
+    assert "candidate buildings_1 @ stop_000" not in judged
+    assert "candidate buildings_1 @ stop_002" in judged
+    assert "  r0:\n    rank=0 fid=buildings_1 :: " in judged
+    assert estimate_input_tokens(messages, model="inkling-small") <= window - JUDGE_RESERVE

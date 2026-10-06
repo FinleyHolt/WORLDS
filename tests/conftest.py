@@ -1,5 +1,6 @@
 """What the suite shares: the process environment, the run config, a CityNav
-row, and the stand-ins for a block, a tour and the search loop.
+row, the stand-ins for a block and a tour, the served endpoint, and a search
+loop flying against it.
 
 Every fixture here replaces a construction that more than one test file built
 for itself. A test asks for what it needs by name; nothing here is a test,
@@ -158,29 +159,6 @@ def stub_block(monkeypatch):
 
 
 @pytest.fixture
-def bare_search_loop():
-    """A ``SearchLoop`` built without ``__init__``, for a test that calls one
-    locked helper: ``bare_search_loop(state=..., graph=..., origin=(x, y),
-    cell_size_m=2.0, **attrs)``. ``state`` and ``graph`` are the runtime
-    state and the prebake graph the helper reads; ``attrs`` set any other
-    private attribute."""
-    from worlds.search import SearchLoop
-
-    def make(*, state=None, graph=None, origin=(0.0, 0.0), cell_size_m: float = 2.0, **attrs):
-        loop = SearchLoop.__new__(SearchLoop)
-        loop._state = state
-        loop._graph = graph
-        loop._lock = threading.RLock()
-        loop._world_state = SimpleNamespace(grid_domain=SimpleNamespace(cell_size_m=cell_size_m))
-        loop._tile_origin_xy = tuple(origin)
-        for name, value in attrs.items():
-            setattr(loop, name, value)
-        return loop
-
-    return make
-
-
-@pytest.fixture
 def finish_in_order():
     """``finish_in_order(order)`` returns ``finish_in(i)``, for a race's
     workers to call first thing: worker ``i`` returns from it once the worker
@@ -293,20 +271,34 @@ def tiny_tokenizer(tmp_path_factory) -> Path:
 
 
 @pytest.fixture
-def served_spec(tiny_tokenizer, monkeypatch):
-    """The endpoint spec a run installs at startup (``endpoint_spec``'s own
-    ``discover`` and ``install_spec``), for the loopback serve's model and
-    its 262,144-token window, the tokenizer the local one. Every prompt
+def served(tiny_tokenizer, monkeypatch):
+    """``served(base_url="", window=262_144)``: the endpoint spec a run
+    installs at startup, installed through ``endpoint_spec``'s own
+    ``discover`` and ``install_spec`` for the loopback serve's model, its
+    ``window`` and its OpenAI root, the tokenizer the local one. Every prompt
     sizer (the Judge's bound to the window, the compactor) then runs as it
-    runs against the paper's serve; nothing is stubbed. The process holds one
-    spec, so the installed one is cleared for this test and after it."""
+    runs against the paper's serve; nothing is stubbed. ``served(None)`` is a
+    process no discovery ran in. The process holds one spec, so the installed
+    one is cleared first and restored after the test; this fixture is the
+    suite's one hand on it."""
     from tests.wire import MAX_MODEL_LEN, MODEL_ID
     from worlds.llm import endpoint_spec
 
-    monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(tiny_tokenizer))
-    monkeypatch.setattr(endpoint_spec, "_SPEC", None)
-    return endpoint_spec.install_spec(endpoint_spec.discover(
-        "", offline=True, override=endpoint_spec.EndpointOverride(MODEL_ID, MAX_MODEL_LEN)))
+    def install(base_url: str | None = "", *, window: int = MAX_MODEL_LEN):
+        monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(tiny_tokenizer))
+        monkeypatch.setattr(endpoint_spec, "_SPEC", None)
+        if base_url is None:
+            return None
+        return endpoint_spec.install_spec(endpoint_spec.discover(
+            base_url, offline=True, override=endpoint_spec.EndpointOverride(MODEL_ID, window)))
+
+    return install
+
+
+@pytest.fixture
+def served_spec(served):
+    """The spec installed for a 262,144-token window (:func:`served`)."""
+    return served()
 
 
 @pytest.fixture
@@ -331,7 +323,8 @@ def engine(tmp_path, chat_serve):
     the runner attaches one, calling ``chat_serve`` for every Examiner,
     Reasoner and Judge call. ``reasoners`` (``tests.wire.reasoner_record``)
     are armed from a compile on disk through ``restore_from_workdir``;
-    ``compiler`` replaces the endpoint stand-in with one that compiles.
+    ``compiler`` replaces the endpoint stand-in with one that compiles;
+    ``prior`` adds objects only the frozen prior graph holds.
 
     ``engine.serve`` is the serve; ``engine.tile`` the last block's
     ``TileFrame`` (``tests.wire.perceive_stop`` folds a frame onto it);
@@ -345,7 +338,7 @@ def engine(tmp_path, chat_serve):
 
     def make(nodes=(), *, reasoners=(), instruction: str = "the building", cfg=None,
              origin=(0.0, 0.0), grid_shape=(100, 100), cell_size_m: float = 2.0, features=None,
-             compiler=None):
+             compiler=None, prior=None):
         if features is not None:
             # The bake as a run reads it: built, written, loaded back.
             stem = str(tmp_path / "bake" / "block")
@@ -363,7 +356,9 @@ def engine(tmp_path, chat_serve):
                           tile_name="t::engine", base_features=features or {},
                           compiler=compiler or SimpleNamespace(vllm_url=chat_serve.url, api_key="",
                                                                model=MODEL_ID))
-        loop.start(prebake_graph=graph, runtime_graph=graph)
+        prebake = graph if prior is None else ObjectGraph(
+            nodes={**graph.nodes, **{n.id: n for n in prior}}, edges={}, cell_size_m=cell_size_m)
+        loop.start(prebake_graph=prebake, runtime_graph=graph)
         if reasoners:
             compiled = write_compile(tmp_path / "compiled", instruction, list(reasoners))
             loop.restore_from_workdir(compiled, instruction=instruction)

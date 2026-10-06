@@ -29,7 +29,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-import worlds.llm.endpoint_spec as endpoint_spec
 import worlds.search.reasoning.judge as judge_mod
 from benchmarks.citynav import paths as citynav_paths
 from benchmarks.citynav.dataset import parse_episode
@@ -38,7 +37,7 @@ from benchmarks.citynav.run import episode as rc
 from benchmarks.citynav.run import pass_sweep, perceive
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.http import chat_completions_raw
-from tests.wire import ScriptedServe, SegmentServe, write_tiny_tokenizer
+from tests.wire import ScriptedServe, SegmentServe
 from worlds.search import SearchLoop
 from worlds.sws.graph import load_graph
 from worlds.sws.graph.model import MapObject
@@ -255,15 +254,13 @@ def _world_xy(tiles: Path, fid: str) -> tuple[float, float]:
 
 
 @pytest.fixture
-def wire(tmp_path, monkeypatch, on_tiny_bake):
+def wire(tmp_path, monkeypatch, on_tiny_bake, served):
     """The run's world: the tiny bake, a CITYNAV_ROOT holding one split row and
     its answer key, the two loopback endpoints, and a local tokenizer. Returns
     a namespace with ``serve``, ``sam``, ``out`` (the run root), ``target``
     (the answer key's position) and ``run(*argv)`` (``worlds-bench``)."""
     serve = ScriptedServe(target_query=TARGET_NAME, question=QUESTION, concepts=["car", "industrial building"])
     sam = SegmentServe()
-    tokenizer = tmp_path / "tokenizer"
-    write_tiny_tokenizer(tokenizer)
 
     target = _world_xy(on_tiny_bake.tiles, "buildings_1")
     root = tmp_path / "citynav"
@@ -285,10 +282,11 @@ def wire(tmp_path, monkeypatch, on_tiny_bake):
     monkeypatch.setenv("CITYNAV_ROOT", str(root))
     monkeypatch.setenv("SEARCH_REASONER_URL", f"http://127.0.0.1:{serve.port}/v1")
     monkeypatch.setenv("SAM_SERVER_URL", f"http://127.0.0.1:{sam.port}")
-    monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(tokenizer))
     monkeypatch.setenv("LLM_API_KEY", "")
-    # Discovery installs one spec per process; this test's process is the run.
-    monkeypatch.setattr(endpoint_spec, "_SPEC", None)
+    # Discovery installs one spec per process, and this test's process is the
+    # run: none is installed until the run discovers it (with the local
+    # tokenizer, which ``served`` points the run at).
+    served(None)
     monkeypatch.setattr(cli, "load_env", lambda: None)
 
     out = tmp_path / "run"

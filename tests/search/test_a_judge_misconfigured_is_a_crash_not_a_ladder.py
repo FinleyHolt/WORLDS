@@ -18,71 +18,39 @@ from types import SimpleNamespace
 
 import pytest
 
-import worlds.search.reasoning.reasoner_agent as reasoner_agent
-from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.search.reasoning import judge
-from worlds.sws import GridDomain, WorldState
-from worlds.sws.graph.model import MapObject, ObjectGraph
+from tests.wire import map_object
+from worlds.llm.endpoint_spec import EndpointDiscoveryError
 
 
-def _loop(tmp_path) -> SearchLoop:
-    node = MapObject(id="buildings_1", class_name="buildings", name=None, tags={},
-                     centroid=(10, 20), bbox=(9, 19, 11, 21), cell_count=9, orientation=None)
-    graph = ObjectGraph(nodes={"buildings_1": node}, edges={}, cell_size_m=2.0)
-    world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0),
-                       scene=[], object_graph=graph)
-    loop = SearchLoop(
-        SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
-        base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
-    )
-    loop.start(prebake_graph=graph, runtime_graph=graph)
-    loop.state.reasoner_alive_rids = {0}
-    loop.state.reasoner_candidates = {0: [SimpleNamespace(
+@pytest.fixture
+def loop(engine):
+    built = engine([map_object("buildings_1", (10, 20), half=1)])
+    built.state.reasoner_alive_rids = {0}
+    built.state.reasoner_candidates = {0: [SimpleNamespace(
         target_fid="buildings_1", rank=0, prose_belief="", question_verdicts=[],
     )]}
-    return loop
+    return built
 
 
-def test_a_bounding_failure_propagates_and_no_ladder_commits(tmp_path, monkeypatch):
-    raised: list[str] = []
-
-    def _bound(blocks, **_kw):
-        raised.append("bound")
-        raise RuntimeError("no endpoint spec installed")
-
-    monkeypatch.setattr(judge, "_bound_blocks_for_budget", _bound)
-    with pytest.raises(RuntimeError, match="no endpoint spec installed"):
-        _loop(tmp_path).judge_tour_end(operator_intel="the building", workdir=tmp_path)
-    assert raised == ["bound"]
+def test_a_bounding_failure_propagates_and_no_ladder_commits(tmp_path, engine, loop, served):
+    served(None)  # no discovery ran in this process
+    with pytest.raises(EndpointDiscoveryError, match="no EndpointSpec installed"):
+        loop.judge_tour_end(operator_intel="the building", workdir=tmp_path)
+    assert engine.serve.roles() == []
     assert not (tmp_path / "flight" / "commit_decision.json").exists()
 
 
-def test_a_missing_reasoning_effort_surfaces(tmp_path, monkeypatch):
-    monkeypatch.setattr(judge, "_bound_blocks_for_budget", lambda blocks, **_kw: blocks)
+def test_a_missing_reasoning_effort_surfaces(tmp_path, engine, loop, monkeypatch):
     monkeypatch.delenv("SEARCH_SAMPLING_REASONING_EFFORT", raising=False)
-    posted: list[dict] = []
-
-    def _post(_url, _key, **body):
-        posted.append(body)
-        raise AssertionError("no request is sent without an effort")
-
-    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", _post)
     with pytest.raises(RuntimeError, match="SEARCH_SAMPLING_REASONING_EFFORT is unset"):
-        _loop(tmp_path).judge_tour_end(operator_intel="the building", workdir=tmp_path)
-    assert posted == []
+        loop.judge_tour_end(operator_intel="the building", workdir=tmp_path)
+    assert engine.serve.roles() == []  # no request is sent without an effort
     assert not (tmp_path / "flight" / "commit_decision.json").exists()
 
 
-def test_with_the_effort_set_the_same_pass_reaches_the_transport(tmp_path, monkeypatch):
-    monkeypatch.setattr(judge, "_bound_blocks_for_budget", lambda blocks, **_kw: blocks)
+def test_with_the_effort_set_the_same_pass_reaches_the_transport(tmp_path, engine, loop, monkeypatch):
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
-    posted: list[dict] = []
-
-    def _refuse(_url, _key, **body):
-        posted.append(body)
-        raise RuntimeError("the transport was reached")
-
-    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", _refuse)
-    with pytest.raises(RuntimeError, match="the transport was reached"):
-        _loop(tmp_path).judge_tour_end(operator_intel="the building", workdir=tmp_path)
-    assert posted and posted[0]["reasoning_effort"] == "0.99"
+    decision = loop.judge_tour_end(operator_intel="the building", workdir=tmp_path)
+    (body,) = engine.serve.bodies("judge")
+    assert body["reasoning_effort"] == "0.99"
+    assert decision["commit_path"] == "judge"

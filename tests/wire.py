@@ -227,6 +227,18 @@ def classify(body: dict) -> str:
     return "baseline" if body.get("max_tokens") else "unknown"
 
 
+def answer(content) -> dict:
+    """An assistant message a script returns: ``content`` as is, or a
+    structured answer (a dict) as its JSON."""
+    text = content if isinstance(content, str) else json.dumps(content)
+    return {"role": "assistant", "content": text, "reasoning_content": "thought"}
+
+
+def response_schema(body: dict) -> dict:
+    """The JSON schema a structured request's answer is held to."""
+    return ((body.get("response_format") or {}).get("json_schema") or {}).get("schema") or {}
+
+
 def _tool_call(name: str, args: dict) -> dict:
     return {"id": f"call_{uuid.uuid4().hex[:12]}", "type": "function",
             "function": {"name": name, "arguments": json.dumps(args)}}
@@ -532,15 +544,17 @@ def reasoner_record(
 
 
 def write_compile(workdir, instruction: str, records: list[dict]) -> Path:
-    """``compile/turn_0000/`` under ``workdir`` as a compile turn leaves it:
-    ``tour.json`` naming the instruction and one ``finalized/r<rid>.json``
-    per record. ``SearchLoop.restore_from_workdir`` arms the Reasoners from
+    """``compile/turn_0000/`` under ``workdir`` as a compile turn leaves it,
+    written by the compiler's own workdir writer: one
+    ``finalized/r<rid>.json`` per record and ``tour.json`` naming the
+    instruction. ``SearchLoop.restore_from_workdir`` arms the Reasoners from
     it, as a resumed flight does. Returns ``workdir``."""
-    turn = Path(workdir) / "compile" / "turn_0000"
-    (turn / "finalized").mkdir(parents=True, exist_ok=True)
-    (turn / "tour.json").write_text(json.dumps({"operator_text": instruction, "stops": []}))
+    from worlds.search.reasoning.workdir import CompileWorkdir
+
+    out = CompileWorkdir(Path(workdir), 0)
     for rec in records:
-        (turn / "finalized" / f"r{rec['reasoner_id']}.json").write_text(json.dumps(rec))
+        out.write_one_finalized(dict(rec))
+    out.write_tour([], header={"turn": 0, "operator_text": instruction})
     return Path(workdir)
 
 
