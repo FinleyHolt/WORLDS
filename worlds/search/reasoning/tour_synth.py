@@ -25,7 +25,6 @@ pose and captures one nadir orthographic frame there; the stop's
 
 from __future__ import annotations
 
-import itertools
 import json
 import logging
 import math
@@ -42,9 +41,14 @@ log = logging.getLogger(__name__)
 TOUR_SCHEMA_VERSION = "1.0"
 TOUR_SYNTHESIZER_VERSION = "1.0"
 
-# Stop-count thresholds for the Hamiltonian-path planner.
-_HAMILTON_BRUTE_FORCE_CEILING = 11
+# Stop-count ceiling for the exact Hamiltonian-path planner (Held-Karp);
+# a longer tour is ordered by 2-opt.
 _HAMILTON_DP_CEILING = 20
+# Two path lengths this close are one length to the Held-Karp walk's
+# pruning bound; the walk still accepts only the exact least length. Far
+# above the rounding of a summed path (~1e-11 m at 10 km), far below any
+# leg a pose lattice of 5 m can tell apart.
+_TIE_SLACK_M = 1e-6
 
 
 @dataclass
@@ -1010,69 +1014,73 @@ def _build_time_matrix(
     return time_matrix
 
 
-def _brute_force_path(time_matrix: np.ndarray, n: int) -> list[int]:
-    """Enumerate every permutation of stop indices ``[1, n+1)`` and pick
-    the one with minimum total cost starting at 0. Open path (no
-    return-to-start term). O(n! * n); fine for ``n <= 11``.
-    """
-    best_cost = math.inf
-    best_perm: tuple[int, ...] | None = None
-    indices = tuple(range(1, n + 1))
-    for perm in itertools.permutations(indices):
-        cost = float(time_matrix[0, perm[0]])
-        for a, b in zip(perm, perm[1:]):
-            cost += float(time_matrix[a, b])
-            if cost >= best_cost:
-                break
-        else:
-            if cost < best_cost:
-                best_cost = cost
-                best_perm = perm
-    if best_perm is None:
-        return list(range(1, n + 1))
-    return list(best_perm)
-
-
 def _held_karp_path(time_matrix: np.ndarray, n: int) -> list[int]:
-    """Held-Karp DP over subset bitmasks. ``dp[mask][i]`` = minimum cost
-    to start at the fixed start (index 0), visit every stop in ``mask``,
-    and end at ``i`` (where ``i`` is encoded as the bit position in
-    ``mask``). Open path (no return). O(2^n * n^2); fine for n <= 20.
+    """The lexicographically first shortest open path from the start.
+
+    A path's length is summed leg by leg from the start (index 0) in
+    floating point; among paths of the least such length, the
+    lexicographically first sequence of stop indices ``[1, n]`` wins, the
+    order a scan of every permutation would keep.
+
+    Two Held-Karp tables over subset bitmasks, filled one subset size at a
+    time with numpy: ``reach[mask, i]``, the shortest left-to-right sum from
+    the start through ``mask`` ending at stop ``i`` (float addition is
+    monotone, so its minimum is the least path length exactly), and
+    ``to_go[mask, i]``, the shortest path from stop ``i`` through every stop
+    outside ``mask``. A depth-first walk in lexicographic order then takes
+    the first path whose sum equals that length, entering only a prefix
+    whose ``to_go`` bound stays within ``_TIE_SLACK_M`` of it. O(2^n n^2).
     """
-    INF = math.inf
-    full_mask = (1 << n) - 1
-    dp = np.full((1 << n, n), INF, dtype=np.float64)
-    parent = np.full((1 << n, n), -1, dtype=np.int32)
-    for i in range(n):
-        dp[1 << i, i] = float(time_matrix[0, i + 1])
-    for mask in range(1, 1 << n):
-        for i in range(n):
-            if not (mask & (1 << i)):
+    full = (1 << n) - 1
+    masks = np.arange(1 << n)
+    size = np.zeros(1 << n, dtype=np.int64)
+    for bit in range(n):
+        size += (masks >> bit) & 1
+    between_stops = time_matrix[1:, 1:]
+
+    reach = np.full((1 << n, n), math.inf)
+    for j in range(n):
+        reach[1 << j, j] = time_matrix[0, j + 1]
+    for k in range(1, n):
+        layer = masks[size == k]
+        for j in range(n):
+            without_j = layer[((layer >> j) & 1) == 0]
+            reach[without_j | (1 << j), j] = (
+                reach[without_j] + between_stops[:, j][None, :]
+            ).min(axis=1)
+    shortest = float(reach[full].min())
+
+    to_go = np.full((1 << n, n), math.inf)
+    to_go[full] = 0.0
+    for k in range(n - 1, 0, -1):
+        layer = masks[size == k]
+        for j in range(n):
+            without_j = layer[((layer >> j) & 1) == 0]
+            to_go[without_j] = np.minimum(
+                to_go[without_j],
+                between_stops[:, j][None, :] + to_go[without_j | (1 << j), j][:, None],
+            )
+
+    order: list[int] = []
+
+    def extend(mask: int, here: int, travelled: float) -> bool:
+        if mask == full:
+            return travelled == shortest
+        for j in range(n):
+            if (mask >> j) & 1:
                 continue
-            cost_i = dp[mask, i]
-            if cost_i == INF:
+            reached = travelled + float(time_matrix[here, j + 1])
+            if reached + to_go[mask | (1 << j), j] > shortest + _TIE_SLACK_M:
                 continue
-            for j in range(n):
-                if mask & (1 << j):
-                    continue
-                new_mask = mask | (1 << j)
-                cand = cost_i + float(time_matrix[i + 1, j + 1])
-                if cand < dp[new_mask, j]:
-                    dp[new_mask, j] = cand
-                    parent[new_mask, j] = i
-    last_i = int(np.argmin(dp[full_mask]))
-    if dp[full_mask, last_i] == INF:
-        return list(range(1, n + 1))
-    path_rev: list[int] = []
-    mask = full_mask
-    cur = last_i
-    while cur >= 0:
-        path_rev.append(cur + 1)
-        prev = int(parent[mask, cur])
-        mask ^= 1 << cur
-        cur = prev
-    path_rev.reverse()
-    return path_rev
+            order.append(j + 1)
+            if extend(mask | (1 << j), j + 1, reached):
+                return True
+            order.pop()
+        return False
+
+    if not extend(0, 0, 0.0):
+        raise RuntimeError("Held-Karp walk found no path of the least length")
+    return order
 
 
 def _two_opt_path(time_matrix: np.ndarray, n: int, *, max_iters: int) -> list[int]:
@@ -1140,20 +1148,17 @@ def shortest_hamiltonian_path(
     stop has minimum total straight-line distance. Every stop is
     visited.
 
-    Algorithm thresholds:
-      - ``len(stops) <= 11``: enumerate every permutation (exact).
-      - ``11 < len(stops) <= 20``: Held-Karp DP (exact).
-      - ``len(stops) > 20``: nearest-neighbour seed + deterministic
-        2-opt (heuristic).
+    Up to ``_HAMILTON_DP_CEILING`` stops the order is exact
+    (:func:`_held_karp_path`: the lexicographically first among equal
+    lengths); above it, a nearest-neighbour seed improved by deterministic
+    2-opt.
     """
     if not stops:
         return []
     n = len(stops)
     time_matrix = _build_time_matrix(stops=stops, start_xy=start_xy)
 
-    if n <= _HAMILTON_BRUTE_FORCE_CEILING:
-        order = _brute_force_path(time_matrix, n)
-    elif n <= _HAMILTON_DP_CEILING:
+    if n <= _HAMILTON_DP_CEILING:
         order = _held_karp_path(time_matrix, n)
     else:
         log.warning(
@@ -1193,9 +1198,8 @@ def synthesize_tour(
 
     Stage 2 (path): :func:`shortest_hamiltonian_path` orders the
     deduplicated stops by minimising total straight-line distance.
-    Every stop is visited; the algorithm choice depends on stop count
-    (brute-force for ``n <= 11``, Held-Karp DP for ``n <= 20``,
-    deterministic 2-opt above 20).
+    Every stop is visited; Held-Karp orders up to 20 stops exactly and
+    deterministic 2-opt orders a longer tour.
 
     Returns ``[]`` only when no plan emits a pose-resolvable
     observation.
