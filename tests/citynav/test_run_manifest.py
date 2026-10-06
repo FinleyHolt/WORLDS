@@ -120,7 +120,7 @@ def test_every_text_a_model_is_served_moves_the_prompt_hash(tmp_path, monkeypatc
     monkeypatch.setattr(paths, "REPO_ROOT", root)
     before = rm.prompt_sha256()
     for rel, anchor in (
-        ("worlds/search/llm/tools/__init__.py", "TOOL_SCHEMAS"),
+        ("worlds/search/llm/tools/schemas.py", "TOOL_SCHEMAS"),
         ("worlds/search/llm/compactor.py", "_COMPACT_SYSTEM_PROMPT = "),
         ("worlds/search/reasoning/reasoner_agent.py", "_REASONER_SYSTEM_PROMPT = "),
     ):
