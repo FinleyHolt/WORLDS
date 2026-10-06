@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from worlds.search.llm.tools import ToolContext, get_graph_summary
 from worlds.search.reasoning.packets import INTERPRET_PLAN_SCHEMA, build_intel_packet
@@ -30,7 +30,6 @@ class InterpretOutput:
     plan: dict
     reasoner: Reasoner
     instruction: str
-    transcript: list[dict] = field(default_factory=list)
 
 
 def run_interpret(
@@ -76,16 +75,7 @@ def run_interpret(
 
     plan = reasoner.step_structured(INTERPRET_PLAN_SCHEMA, schema_name="stage1_plan")
 
-    transcript: list[dict] = [
-        {"stage": "intel", "round": 0, "kind": "plan", "plan": plan},
-    ]
-
-    return InterpretOutput(
-        plan=plan,
-        reasoner=reasoner,
-        instruction=instruction,
-        transcript=transcript,
-    )
+    return InterpretOutput(plan=plan, reasoner=reasoner, instruction=instruction)
 
 
 def build_tile_summary(

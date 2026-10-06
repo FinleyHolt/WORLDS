@@ -109,11 +109,10 @@ class _Validated:
 
 
 def _validate(
-    payload: dict, *, grounded_fids: set[str], rid_tag: str, transcript: list[dict]
+    payload: dict, *, grounded_fids: set[str], rid_tag: str
 ) -> _Validated:
     """The question forest first (the observations cite its prefixed leaf
-    ids), then the observations; each validator's drops land on the
-    transcript."""
+    ids), then the observations."""
     raw_observations = coerce_array_arg(payload.get("observations"))
     raw_questions = coerce_array_arg(payload.get("questions"))
     questions, question_drops, id_remap = validate_question_tree(
@@ -121,16 +120,6 @@ def _validate(
         grounded_fids=grounded_fids,
         rid_tag=rid_tag,
     )
-    if question_drops:
-        transcript.append(
-            {
-                "stage": "tools",
-                "kind": "question_tree_validator",
-                "drops": question_drops,
-                "raw_count": len(raw_questions),
-                "clean_count": len(questions),
-            }
-        )
     valid_leaf_ids = {
         node["id"]
         for node in questions
@@ -143,16 +132,6 @@ def _validate(
         id_remap=id_remap,
         rid_tag=rid_tag,
     )
-    if observation_drops:
-        transcript.append(
-            {
-                "stage": "tools",
-                "kind": "observation_cleaner",
-                "drops": observation_drops,
-                "raw_count": len(raw_observations),
-                "clean_count": len(observations),
-            }
-        )
     return _Validated(
         questions=questions,
         question_drops=question_drops,
@@ -301,7 +280,6 @@ def run_ask(
     expected_anchors: list[str],
     sam_concept_union: list[str] | None,
     rid_tag: str,
-    transcript: list[dict],
 ) -> AskResult:
     """Ask for the tour plan and validate it until it is accepted.
 
@@ -332,7 +310,6 @@ def run_ask(
                 limit=MAX_ASK_TRANSIENT,
                 rid_tag=rid_tag,
                 stage="ask",
-                transcript=transcript,
                 phase="tour_plan",
             )
             continue
@@ -341,7 +318,7 @@ def run_ask(
             raise ReasonerDropped("ask_returned_non_dict")
         grounded_fids = set(grounded)
         checked = _validate(
-            payload, grounded_fids=grounded_fids, rid_tag=rid_tag, transcript=transcript
+            payload, grounded_fids=grounded_fids, rid_tag=rid_tag
         )
         findings = ask_grounding_findings(
             question_drops=checked.question_drops,
@@ -381,7 +358,6 @@ def run_ask(
         )
 
     receipt = _receipt(payload)
-    transcript.append({"stage": "tools", "kind": "receipt_commit", "receipt": receipt})
     log.info(
         "%s ask: tour plan committed (%d bindings)",
         rid_tag,

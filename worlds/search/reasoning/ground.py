@@ -12,7 +12,7 @@ call was due, a call already made. ``GROUND_NUDGE_AT_TURN`` tool turns in,
 the Reasoner is reminded once that the sentinel exists;
 ``MAX_GROUND_TOOL_TURNS`` is only a safety cap against a wedged Reasoner,
 set high enough that a normal flow never hits it; every turn counts against
-it, a repaired one included. What Find returned and Inspect read
+it, a repaired one included. Every id a Find or Inspect answer surfaced
 (:func:`~worlds.search.reasoning.tool_dispatch.grounded_by`) is the grounded
 set Ask's plan is held to.
 """
@@ -112,12 +112,11 @@ def run_ground(
     *,
     ctx: ToolContext,
     rid_tag: str,
-    transcript: list[dict],
     n_anchors: int,
     delta_intel: str | None = None,
 ) -> set[str]:
     """Run Ground's tool loop to ``done_querying`` (or the safety cap) and
-    return the grounded set: the ids Find returned and Inspect read.
+    return the grounded set: every id a Find or Inspect answer surfaced.
 
     ``delta_intel`` (a follow-on operator report) is appended, before the
     Ground packet, to the live Reasoner's prior-turn conversation. Raises
@@ -132,13 +131,6 @@ def run_ground(
     if delta_intel and delta_intel.strip():
         reasoner.append_user(
             _FOLLOW_ON_INTEL_TEMPLATE.format(delta_intel=delta_intel.strip())
-        )
-        transcript.append(
-            {
-                "stage": "tools",
-                "kind": "follow_on_intel",
-                "intel": delta_intel.strip(),
-            }
         )
 
     reasoner.append_user(build_tools_packet())
@@ -168,13 +160,6 @@ def run_ground(
                 turns,
                 ground_tool_turns,
             )
-            transcript.append(
-                {
-                    "stage": "tools",
-                    "kind": "ground_cap_reached",
-                    "turns": turns,
-                }
-            )
             return grounded
 
         try:
@@ -187,7 +172,6 @@ def run_ground(
                 limit=MAX_GROUND_TRANSIENT,
                 rid_tag=rid_tag,
                 stage="ground",
-                transcript=transcript,
             )
             continue
         transient_failures = 0
@@ -203,7 +187,7 @@ def run_ground(
             )
             continue
 
-        events, _ = dispatch_tool_calls(
+        dispatch_tool_calls(
             reasoner,
             result["tool_calls"],
             ctx,
@@ -214,7 +198,6 @@ def run_ground(
         )
         ground_tool_turns += 1
         empty_response_count = 0
-        transcript.append({"stage": "tools", "kind": "tool_calls", "events": events})
         if done_signal[0]:
             log.info(
                 "%s ground done_querying after %d tool turns (%dms)",

@@ -34,7 +34,7 @@ def _race(tmp_path, monkeypatch, *, slow: int):
         if reasoner_id == slow:
             time.sleep(0.3)  # its last call returned; the cull lands before it ends
         try:
-            return {"transcript": [], "reasoner": None, "tour_plan_receipt": {"bindings": []},
+            return {"reasoner": None, "tour_plan_receipt": {"bindings": []},
                     "tour_plan_observations": [{"target_fid": "parking_0", "question_ids": ["q1"]}],
                     "questions": [LEAF], "dropped": False, "dropped_reason": None, "infra_fault": None}
         finally:

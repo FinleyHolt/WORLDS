@@ -40,7 +40,7 @@ def _write_turn(workdir: Path, turn: int, plans: dict[int, dict], *, words: str 
     Reasoner, and the tour the turn was made for."""
     out = CompileWorkdir(workdir, turn)
     for rid, plan in plans.items():
-        rec = _finalize_reasoner(rid, plan, [], seed=7 + rid)
+        rec = _finalize_reasoner(rid, plan, seed=7 + rid)
         rec["tour_plan_observations"] = [{"target_fid": "parking_0", "question_ids": [f"r{rid}::q1"]}]
         rec["questions"] = [{"id": f"r{rid}::q1", "kind": "leaf", "referent_fid": "parking_0"}]
         out.write_one_finalized(rec)
@@ -155,7 +155,7 @@ LEAF = {"id": "q1", "kind": "leaf", "text": "is it red?", "referent_fid": "parki
 
 
 def _record(rid: int, concepts, **over) -> dict:
-    rec = _finalize_reasoner(rid, _plan(concepts), [], seed=rid)
+    rec = _finalize_reasoner(rid, _plan(concepts), seed=rid)
     rec["tour_plan_observations"] = [{"target_fid": "parking_0", "question_ids": [f"r{rid}::q1"]}]
     rec["questions"] = [dict(LEAF, id=f"r{rid}::q1")]
     rec.update(over)

@@ -77,7 +77,7 @@ def run_ground_and_ask(
     answer earlier questions, raise new ones, and re-commit a tour plan
     that reflects both turns. Single-turn calls leave ``delta_intel`` None.
 
-    Returns a dict carrying ``transcript``, ``tour_plan_receipt`` (the
+    Returns a dict carrying ``tour_plan_receipt`` (the
     accepted plan's bindings, or ``None``), ``tour_plan_observations``,
     ``questions``, ``reasoner`` (the live persistent agent), and
     ``dropped`` / ``dropped_reason`` / ``infra_fault`` (set when a stage
@@ -91,7 +91,6 @@ def run_ground_and_ask(
     # the persistent reasoner instance carries forward across stages, so
     # we rebind it to the fresh slot event the Ground and Ask race issued.
     reasoner.cancel_event = cancel_event
-    transcript = list(interpreted.transcript)
     rid_tag = f"r{reasoner_id}" if reasoner_id is not None else "r?"
     expected_anchors = expected_anchor_names(interpreted.plan)
     try:
@@ -99,7 +98,6 @@ def run_ground_and_ask(
             reasoner,
             ctx=ctx,
             rid_tag=rid_tag,
-            transcript=transcript,
             n_anchors=len(expected_anchors),
             delta_intel=delta_intel,
         )
@@ -109,13 +107,10 @@ def run_ground_and_ask(
             expected_anchors=expected_anchors,
             sam_concept_union=sam_concept_union,
             rid_tag=rid_tag,
-            transcript=transcript,
         )
     except ReasonerDropped as drop:
         log.warning("%s dropped: %s", rid_tag, drop.reason)
         return {
-            "transcript": transcript,
-            "reasoner_messages": list(reasoner.messages),
             "reasoner": reasoner,
             "tour_plan_receipt": None,
             "tour_plan_observations": [],
@@ -128,8 +123,6 @@ def run_ground_and_ask(
             "infra_fault": drop if is_transient_infra(drop) else None,
         }
     return {
-        "transcript": transcript,
-        "reasoner_messages": list(reasoner.messages),
         "reasoner": reasoner,
         "tour_plan_receipt": plan.receipt,
         "tour_plan_observations": plan.observations,

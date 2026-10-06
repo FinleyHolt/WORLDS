@@ -114,15 +114,9 @@ class CompileWorkdir:
         if not self.is_active:
             return
         rid = int(h["reasoner_id"])
-        # Drop any underscore-prefixed profile-only fields like
-        # ``_ground_and_ask_ms`` that the compiler drains for its timing detail,
-        # plus ``transcript``; no disk reader consumes it (feature_tour
-        # reads only ``program``), so it is pure serialization weight.
-        payload = {
-            k: v
-            for k, v in h.items()
-            if not k.startswith("_") and k != "transcript"
-        }
+        # Underscore-prefixed keys (the live Reasoner, its Interpret plan)
+        # are in-memory only.
+        payload = {k: v for k, v in h.items() if not k.startswith("_")}
         json_path = self._finalized_path(rid)
         _atomic_write_json_sorted(json_path, payload)
         log.info(

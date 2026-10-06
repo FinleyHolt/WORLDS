@@ -117,7 +117,6 @@ def _interpret_row(rid: int, seed: int | None, plan: dict | None, *, error: str 
 def _finalize_reasoner(
     reasoner_id: int,
     interpret_plan: dict,
-    transcript: list[dict],
     *,
     seed: int | None,
 ) -> dict:
@@ -132,7 +131,6 @@ def _finalize_reasoner(
             "target_noun": interpret_plan.get("target_noun") or "",
             "target_habitat": interpret_plan.get("target_habitat") or "",
         },
-        "transcript": transcript,
         "error": None,
     }
 
@@ -162,7 +160,6 @@ def _cancelled_record(h: dict, *, reason: str) -> dict:
         "dropped": True,
         "dropped_reason": reason,
         "error": f"dropped: {reason}",
-        "transcript": [],
         "tour_plan_receipt": None,
     }
 
@@ -174,7 +171,6 @@ def _finalized_from_ground_and_ask(h: dict, interpreted: InterpretOutput, out: d
     finalized = _finalize_reasoner(
         rid,
         interpreted.plan,
-        out["transcript"],
         seed=h.get("seed"),
     )
     finalized["tour_plan_receipt"] = out.get("tour_plan_receipt")
@@ -761,7 +757,6 @@ class WorldsCompiler:
                 plan=plan,
                 reasoner=reasoner,
                 instruction=turn.instruction,
-                transcript=[],
             )
             plans[rid] = plan
             reasoners.append(_interpret_row(rid, None, plan, error=None))

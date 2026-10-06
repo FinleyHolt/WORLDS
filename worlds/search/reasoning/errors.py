@@ -264,29 +264,23 @@ def back_off_or_drop(
     limit: int,
     rid_tag: str,
     stage: str,
-    transcript: list[dict],
     phase: str | None = None,
 ) -> None:
-    """One transient error of a Reasoner's Ground or Ask call: log it,
-    record it on the transcript, and back off ``min(15, 1 + 2·attempt)``
+    """One transient error of a Reasoner's Ground or Ask call: log it and
+    back off ``min(15, 1 + 2·attempt)``
     seconds, or, at the ``limit``-th consecutive one, drop the Reasoner
     (``<stage>_transient_failures``, raised from ``exc``). The race's
     deadline is the real wall-clock bound; the limit is kept generous so
     a transport flap does not drop a Reasoner early."""
     log.warning(
-        "%s %s transient LLM error %d/%d: %s",
+        "%s %s%s transient LLM error %d/%d: %s",
         rid_tag,
         stage,
+        f" ({phase})" if phase else "",
         attempt,
         limit,
         summarise_exc(exc),
     )
-    record: dict = {"stage": "tools", "kind": "transient_error"}
-    if phase is not None:
-        record["phase"] = phase
-    record["attempt"] = attempt
-    record["error"] = summarise_exc(exc)
-    transcript.append(record)
     if attempt >= limit:
         raise ReasonerDropped(f"{stage}_transient_failures: {summarise_exc(exc)}") from exc
     time.sleep(min(15.0, 1.0 + 2.0 * attempt))
