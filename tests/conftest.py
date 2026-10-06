@@ -118,11 +118,23 @@ def write_tour():
     return write
 
 
+def blank_observation(*_args, **_kwargs) -> SimpleNamespace:
+    """An ortho crop that shows nothing: a black frame whose view square lies
+    far off every block, so no map object is in view."""
+    far = 1.0e6
+    return SimpleNamespace(
+        rgb=np.zeros((8, 8, 3), dtype=np.uint8),
+        ortho_view_corners_xy=((far, far + 1), (far + 1, far + 1), (far + 1, far), (far, far)),
+        tile=None,
+    )
+
+
 @pytest.fixture
 def stub_block(monkeypatch):
     """The block-asset stub set: the runner loads a 200 m block centred on the
     origin (``birmingham_block_1``, 100 x 100 cells of 2 m) holding ``nodes``,
-    crops no frame, and segments nothing, unless told otherwise.
+    crops a blank frame (``blank_observation``), and segments nothing, unless
+    told otherwise.
 
     ``stub_block(nodes=(), perception=None, crop=True)`` installs it and
     returns the ``BlockAssets``. ``perception`` replaces the segmenter;
@@ -145,7 +157,7 @@ def stub_block(monkeypatch):
             nodes=dict(graph_nodes), edges={}, cell_size_m=2.0))
         monkeypatch.setattr(episode_setup, "attach_mask_cache", lambda *a, **k: None)
         if crop:
-            monkeypatch.setattr(perceive, "crop_observation", lambda *a, **k: None)
+            monkeypatch.setattr(perceive, "crop_observation", blank_observation)
         if perception is None:
             perception = SimpleNamespace(
                 concept_provider=ReasonerUnionConceptProvider(),

@@ -22,6 +22,7 @@ import types
 
 import pytest
 
+from tests.conftest import blank_observation
 from worlds.search.feature_tour import FeatureTour
 
 _QUESTION = {"target_fid": "buildings_7", "question_ids": ["r0:q1"], "priority": 1.0}
@@ -75,6 +76,7 @@ def swept(tmp_path, monkeypatch, sweep, write_tour):
     def crop(pose_xy, *, altitude_m, **_kw):
         """The ortho crop: the frame is rendered over ``pose_xy`` from ``altitude_m``."""
         loop.rendered.append(((float(pose_xy[0]), float(pose_xy[1])), float(altitude_m)))
+        return blank_observation()
 
     sweep(loop, tour, description="the tall building", crop=crop)
     return loop, tour

@@ -203,8 +203,7 @@ def render_stops(
         observations.append(obs)
         clock.spent(frame.cursor, "render", t0)
     for obs in observations:
-        if obs is not None:
-            obs.tile = tile_frame
+        obs.tile = tile_frame
     log.info(
         "phase_a round=%d: ortho render n=%d wall=%.2fs",
         pass_idx,
@@ -255,8 +254,7 @@ def fold_stops(
     search_loop,
     clock: StopClock,
 ) -> None:
-    """A4: each frame's masks projected onto the grid (where the crop has a
-    view square) and folded into G, the stop's perception recorded on the
+    """A4: each frame's masks projected onto the grid and folded into G, the stop's perception recorded on the
     search loop. Sequential: each fold mutates the runtime graph and the
     loop's state the next one reads."""
     for frame, obs, detections in zip(frames, observations, detections_per_frame):
@@ -264,21 +262,13 @@ def fold_stops(
         state.altitude_m = frame.altitude_m
         state.heading_deg = frame.yaw_deg
 
-        tracked_projections: dict[int, object] = {}
-        if obs is not None and obs.ortho_view_corners_xy is not None:
-            t0 = time.perf_counter()
-            tracked_projections = project_and_stamp_ortho_detections(
-                detections,
-                rgb=obs.rgb,
-                tile=tile_frame,
-            )
-            clock.spent(frame.cursor, "project", t0)
-
-        sensor_frames_rgb = (
-            [np.asarray(obs.rgb)]
-            if obs is not None and obs.rgb is not None
-            else None
+        t0 = time.perf_counter()
+        tracked_projections = project_and_stamp_ortho_detections(
+            detections,
+            rgb=obs.rgb,
+            tile=tile_frame,
         )
+        clock.spent(frame.cursor, "project", t0)
         t0 = time.perf_counter()
         search_loop.update_perception(
             step_idx=frame.step_idx,
@@ -290,12 +280,8 @@ def fold_stops(
                 float(assets.bounds.y_min),
             ),
             cell_size_m=float(assets.cell_size_m),
-            sensor_frames_rgb=sensor_frames_rgb,
-            view_corners_by_wedge=(
-                [obs.ortho_view_corners_xy]
-                if obs is not None and obs.ortho_view_corners_xy is not None
-                else None
-            ),
+            sensor_frames_rgb=[np.asarray(obs.rgb)],
+            view_corners_by_wedge=[obs.ortho_view_corners_xy],
         )
         clock.spent(frame.cursor, "fold", t0)
         state.belief_snapshot = search_loop.snapshot()

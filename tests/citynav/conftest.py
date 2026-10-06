@@ -39,7 +39,7 @@ from benchmarks.citynav.run import episode as rc
 from benchmarks.citynav.run import pass_sweep, perceive, record
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.http import _account_usage, chat_completions_raw
-from tests.conftest import write_sha256sums
+from tests.conftest import blank_observation, write_sha256sums
 from tests.wire import ScriptedServe, SegmentServe
 from worlds.search import SearchLoop
 from worlds.sws.graph import load_graph
@@ -202,14 +202,14 @@ class NullSensor:
 def sweep(monkeypatch, replay_cfg):
     """``sweep(loop, viewpoints, **overrides)`` runs the compliant-parallel
     sweep over ``viewpoints`` with the control's config (``overrides`` set on
-    it), no frame cropped (``crop`` stands in for the ortho crop when given),
+    it), a blank frame cropped (``crop`` stands in for the ortho crop when given),
     a drone at the origin at 120 m, and a 100 x 100
     block of 2 m cells (``grid_shape``); returns the late results it counted. ``sweep.Loop``
     and ``sweep.Sensor`` are the stand-ins to subclass."""
 
     def run(loop, viewpoints, *, sensor=None, description="x", map_name="birmingham_block_1",
             state=None, grid_shape=(100, 100), crop=None, **overrides):
-        monkeypatch.setattr(perceive, "crop_observation", crop or (lambda *_a, **_k: None))
+        monkeypatch.setattr(perceive, "crop_observation", crop or blank_observation)
         for key, value in overrides.items():
             setattr(replay_cfg, key, value)
         tour = viewpoints if hasattr(viewpoints, "viewpoints") else SimpleNamespace(
