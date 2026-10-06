@@ -1,35 +1,25 @@
-"""Run one reasoner through the paper's three stages: Interpret, Ground, Ask.
+"""One Reasoner through Interpret, Ground and Ask, and its stop round (§III-C, Algorithm 1 lines 1–3 and 10).
 
-The cross-reasoner concept union (deterministic class-string dedup; no
-pre-flight SAM pass) happens between Interpret and Ground in the compiler,
-so this module exposes two entry points:
+Each of the L Reasoners the compiler launches is one persistent conversation
+(``reasoner_agent.Reasoner``) taken through the paper's stages, one module
+each:
 
-  - ``run_interpret``: build the reasoner, hand it the intel packet, capture
-    a one-shot structured plan. Returns the Interpret plan dict and the
-    live reasoner context.
-  - ``run_ground_and_ask``: take the same reasoner, hand it the tools
-    packet, iterate Ground (read-only queries against the one
-    provenance-tagged world-state graph) until the reasoner signals
-    ``done_querying``, then run Ask: one structured-output tour-plan commit
-    (its bindings, question forest and observations) that the
-    deterministic validators accept. Returns the tour plan, its receipt,
-    and the full transcript.
+  - Interpret (``interpret.run_interpret``, line 2): read the instruction,
+    commit a plan and the segmentation concepts.
+  - Ground (``ground.run_ground``, line 2): Find and Inspect over the
+    Structured World State until ``done_querying``.
+  - Ask (``ask.run_ask``, line 3): commit the tour plan, the questions
+    about grounded objects and the observations that would answer them,
+    through the validators of ``question_tree``.
 
-There is no LLM critic. Interpret is one structured-output call. Ground
-iterates tools until ``done_querying``; Ask then emits the tour plan as a
-schema-enforced JSON reply.
+Between Interpret and Ground the compiler freezes the concept union across
+Reasoners (line 4), so :func:`run_ground_and_ask` is a second entry point
+taking the Reasoner Interpret built. During the sweep the same conversation
+takes one round per stop (:func:`advance_reasoner_one_round`, line 10).
 
-The compiler-side glue:
-
-    from worlds.search.reasoning.reasoner_loop import (
-        run_interpret, run_ground_and_ask,
-    )
-
-    interpreted = run_interpret(...)                    # N times in parallel
-    # ... compiler unions interpreted.plan["sam_concepts"] across reasoners,
-    #     runs SAM 3.1 once, upserts detections into the one
-    #     world-state graph each reasoner ctx shares ...
-    plan = run_ground_and_ask(interpreted, ctx=ctx, ...)  # N times in parallel
+There is no LLM critic: deterministic validators police every structured
+commit, and a miss of the wire protocol gets a ``[Repair]`` turn
+(``repair_turns``).
 """
 
 from __future__ import annotations
@@ -39,244 +29,49 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-import httpx
-
+from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
+from worlds.search.reasoning.ask import expected_anchor_names, run_ask
+from worlds.search.reasoning.errors import (
+    RETRIABLE_LLM_ERRORS,
+    ReasonerDropped,
+    is_transient_infra,
+    summarise_exc,
+)
+from worlds.search.reasoning.ground import MAX_GROUND_TOOL_TURNS, run_ground
+from worlds.search.reasoning.interpret import InterpretOutput, run_interpret
+from worlds.search.reasoning.packets import RECORD_EVIDENCE_TOOL
+from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.search.reasoning.repair_turns import (
-    ASK_GROUNDING_POLICY,
-    GROUND_EMPTY_POLICY,
-    GROUND_INVALID_TOOL_POLICY,
-    GROUND_NUDGE_POLICY,
-    GROUND_PROSE_POLICY,
-    GROUND_TEXT_TURN_FINDINGS,
     STOP_EMPTY_FINDINGS,
     STOP_EMPTY_POLICY,
-    ask_grounding_findings,
     commit_record_evidence_repair,
     commit_repair,
-    ground_empty_findings,
-    ground_nudge_findings,
-    ground_prose_findings,
     leader_invalid_findings,
     missing_leader_or_rationale_findings,
-    prose_call_hits,
 )
-
-# Transient LLM-side errors. Treated as retry rounds rather than
-# reasoner kills:
-#   - HTTPStatusError: the serve returned a non-2xx (typically 400 from
-#     the grammar refusing a malformed args envelope, or 429 backpressure).
-#   - ConnectError / ReadError / ReadTimeout: tunnel flap, SSH drop,
-#     LLM worker restart. Retrying after a short backoff lets the
-#     reasoner recover instead of marking it unresolved.
-_RETRIABLE_LLM_ERRORS: tuple[type[BaseException], ...] = (
-    httpx.HTTPStatusError,
-    httpx.ConnectError,
-    httpx.ReadError,
-    httpx.ReadTimeout,
-    httpx.RemoteProtocolError,
-    # ValueError covers ``step_structured`` raising when the response
-    # is empty or non-JSON. Most often this is a grammar /
-    # reasoning-parser interaction on the serve (the parser
-    # mis-splits reasoning_content from content and the visible
-    # channel contains fragments of the model's <think> drafts);
-    # a fresh generation usually sticks.
-    ValueError,
-)
-
-
-# LLM-visible mid-mission follow-on operator-intel turn. Built on a live
-# path (the compiler forwards ``delta_intel`` here); ``{delta_intel}`` is
-# the only interpolated field. Kept as a module-level constant so the
-# static prose is frozen wholesale by the prompt-freeze guard (T1).
-_FOLLOW_ON_INTEL_TEMPLATE = (
-    "FOLLOW-ON OPERATOR INTEL (new report, mid-mission):\n"
-    "{delta_intel}\n\n"
-    "This is an update to the same search, not a new mission. "
-    "Fold it into what you already established. Re-query the "
-    "world-state graph as needed (it now carries anything seen "
-    "in flight), resolve what this clarifies, answer or revise "
-    "the questions you raised earlier, and raise new ones if the "
-    "update demands them. You will then re-commit a tour plan "
-    "covering the updated belief."
-)
-
-
-
-def _summarise_exc(exc: BaseException) -> str:
-    return f"{type(exc).__name__}: {exc}"
-
-
-from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
-from worlds.search.reasoning.packets import (
-    DONE_QUERYING_TOOL,
-    RECORD_EVIDENCE_TOOL,
-    INTERPRET_PLAN_SCHEMA,
-    SUBMIT_TOUR_PLAN_SCHEMA,
-    build_intel_packet,
-    build_tools_packet,
-    build_tour_plan_packet,
-    combine_split_bindings,
-    infer_evidence_kind,
-    top_candidate_feature_id,
-)
-from worlds.search.reasoning.question_tree import (
-    clean_observations,
-    coerce_array_arg,
-    validate_question_tree,
-)
-from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.search.reasoning.tool_dispatch import (
     DispatchHistory,
     GroundToolHistory,
     dispatch_tool_calls,
 )
-from worlds.search.reasoning.errors import is_transient_infra
 
 log = logging.getLogger(__name__)
 
-
-# Ground has a *safety* cap (``MAX_GROUND_TOOL_TURNS``) that exists
-# only to prevent a wedged reasoner from looping forever. The intended
-# transition out of Ground is ``done_querying`` from the reasoner; the
-# packet pushes hard on judicious tool use so the model commits the
-# sentinel as soon as it has grounded every anchor. The cap is set
-# high enough that a normal flow never hits it.
-#
-# A soft nudge fires at ``GROUND_NUDGE_AT_TURN`` to remind the reasoner
-# the sentinel exists when it has already issued many queries; this
-# is how we get the model to commit without the cap doing the work.
-
-MAX_GROUND_TOOL_TURNS: int = 60
-GROUND_NUDGE_AT_TURN: int = 12
-MAX_EMPTY_RESPONSES: int = 3
+__all__ = [
+    "MAX_GROUND_TOOL_TURNS",
+    "InterpretOutput",
+    "run_interpret",
+    "run_ground_and_ask",
+    "advance_reasoner_one_round",
+    "AgentReply",
+    "CandidateBelief",
+    "CarryOnReply",
+    "QuestionVerdict",
+    "RecordEvidenceReply",
+    "VERDICT_LEVELS",
+]
 
 
-@dataclass
-class InterpretOutput:
-    """What Interpret returns. Holds the live reasoner for Ground and Ask."""
-
-    plan: dict
-    reasoner: Reasoner
-    instruction: str
-    transcript: list[dict] = field(default_factory=list)
-
-
-class ReasonerDropped(Exception):
-    """Raised by the orchestrator to drop a reasoner mid-stage.
-
-    ``reason`` is a structured short string
-    (``<failure_kind>:<detail>``) recorded into the run log and
-    surfaced into the failed-reasoner dict so the broken filter and
-    fusion code can account for the missing slot.
-    """
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-def _expected_anchor_names(plan: dict) -> list[str]:
-    """Names the tour-plan receipt is expected to cover.
-
-    ``target_noun`` first, then every ``anchors[*].name_or_concept``,
-    then every ``sam_concepts[*].class`` whose ``role == "anchor"``.
-    De-duplicated and stripped. Used by the tour-plan receipt prompt to
-    quote anchor names back to the reasoner, AND by the timeout fallback
-    to synthesise a fully-unresolved receipt.
-
-    SAM-segmented concepts that the operator named for spatial
-    grounding are first-class anchors regardless of whether they
-    prebake as named OSM features. The reasoner must address them in
-    the receipt (binding to a detected_<N> SAM mask via
-    evidence_kind=sam, or marking unresolved). A runtime detection
-    is just as valid a spatial anchor as a named OSM feature; the
-    operator chose to use it, so we treat it as load-bearing.
-    """
-    out: list[str] = []
-    target_noun = str((plan or {}).get("target_noun") or "").strip()
-    if target_noun:
-        out.append(target_noun)
-    for anchor in (plan or {}).get("anchors") or []:
-        if not isinstance(anchor, dict):
-            continue
-        name = str(anchor.get("name_or_concept") or "").strip()
-        if name and name not in out:
-            out.append(name)
-    # Promote sam_concepts with role="anchor" to first-class required
-    # bindings. These are operator-named visual concepts the reasoner
-    # must ground (or honestly mark unresolved); never just ignored.
-    for sc in (plan or {}).get("sam_concepts") or []:
-        if not isinstance(sc, dict):
-            continue
-        if str(sc.get("role") or "").strip().lower() != "anchor":
-            continue
-        cls = str(sc.get("class") or "").strip()
-        if cls and cls not in out:
-            out.append(cls)
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Interpret (one-shot structured plan)
-# ---------------------------------------------------------------------------
-def run_interpret(
-    *,
-    instruction: str,
-    tile_summary: str,
-    vllm_url: str,
-    reasoner_model: str,
-    api_key: str = "EMPTY",
-    seed: int | None = None,
-    reasoner_index: int | None = None,
-    evidence_brief: str = "",
-    sensor_description: str = "",
-    cancel_event: threading.Event | None = None,
-) -> InterpretOutput:
-    """Run Interpret as one thinking + structured-output call.
-
-    The reasoner reasons inside ``<think>...</think>`` over the operator
-    instruction + tile summary + any prior-turn evidence, then commits
-    an ``INTERPRET_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
-    xgrammar enforces the schema on the post-``</think>`` span.
-
-    Returns the plan dict and the live reasoner. ``reasoner.step_structured``
-    raises on empty / non-JSON content; the compiler catches that and
-    counts the reasoner as a failed parse.
-    """
-    reasoner = Reasoner(
-        vllm_url=vllm_url,
-        model=reasoner_model,
-        api_key=api_key,
-        seed=seed,
-        reasoner_index=reasoner_index,
-        sensor_description=sensor_description,
-        cancel_event=cancel_event,
-    )
-
-    packet = build_intel_packet(
-        instruction,
-        tile_summary,
-        evidence_brief=evidence_brief,
-    )
-    reasoner.append_user(packet)
-
-    plan = reasoner.step_structured(INTERPRET_PLAN_SCHEMA, schema_name="stage1_plan")
-
-    transcript: list[dict] = [
-        {"stage": "intel", "round": 0, "kind": "plan", "plan": plan},
-    ]
-
-    return InterpretOutput(
-        plan=plan,
-        reasoner=reasoner,
-        instruction=instruction,
-        transcript=transcript,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Ground and Ask (query loop -> tour-plan commit)
-# ---------------------------------------------------------------------------
 def run_ground_and_ask(
     interpreted: InterpretOutput,
     *,
@@ -286,7 +81,7 @@ def run_ground_and_ask(
     sam_concept_union: list[str] | None = None,
     delta_intel: str | None = None,
 ) -> dict:
-    """Run Ground and Ask (tools + tour plan).
+    """Run Ground and then Ask on the Reasoner Interpret built.
 
     ``ctx`` is the per-reasoner tool context over the one world-state
     graph (prebake seed plus any in-flight detections the SAM pass
@@ -302,12 +97,12 @@ def run_ground_and_ask(
     that reflects both turns. Single-turn calls leave ``delta_intel`` None.
 
     Returns a dict carrying ``transcript``, ``tour_plan_receipt`` (the
-    last accepted submit_resolution_receipt payload, or ``None``),
-    ``tour_plan_observations``, ``questions``, ``reasoner`` (the live
-    persistent agent), and ``dropped`` / ``dropped_reason`` (set when
-    the orchestrator escalation drops the reasoner mid-stage; the
-    compiler treats a dropped reasoner as a failed slot in the
-    ensemble).
+    accepted plan's bindings, or ``None``), ``tour_plan_observations``,
+    ``questions``, ``reasoner`` (the live persistent agent), and
+    ``dropped`` / ``dropped_reason`` / ``infra_fault`` (set when a stage
+    drops the reasoner; the compiler treats a dropped reasoner as a failed
+    slot in the ensemble, and ``infra_fault`` is the drop itself when the
+    transport caused it).
     """
     reasoner = interpreted.reasoner
     # Refresh the reasoner's per-slot cancel hook for this Ground and Ask race.
@@ -317,445 +112,32 @@ def run_ground_and_ask(
     reasoner.cancel_event = cancel_event
     transcript = list(interpreted.transcript)
     rid_tag = f"r{reasoner_id}" if reasoner_id is not None else "h?"
-    tool_history = GroundToolHistory()
-    ground_dispatch = DispatchHistory()
-
-    expected_anchors = _expected_anchor_names(interpreted.plan)
-
-    # Resolution receipt; populated either by the Ask
-    # structured-output call or, if the reasoner stalls, by the
-    # synthesised all-unresolved fallback. Declared before the try
-    # so the ReasonerDropped path can surface whatever was captured.
-    receipt_payload: dict | None = None
-
+    expected_anchors = expected_anchor_names(interpreted.plan)
     try:
-        # --------------------------------------------------------------
-        # Ground: QUERIES
-        # --------------------------------------------------------------
-        # Read-only world-state queries iterate until the reasoner signals
-        # ``done_querying``. The signal is an explicit no-arg tool
-        # call rather than an empty turn so the model's "ran out of <think>
-        # budget" empty-content failure mode does not get confused with
-        # deliberate completion.
-        log.info(
-            "%s ground begin (anchors=%d)",
-            rid_tag,
-            len(expected_anchors),
+        tool_history = run_ground(
+            reasoner,
+            ctx=ctx,
+            rid_tag=rid_tag,
+            transcript=transcript,
+            n_anchors=len(expected_anchors),
+            delta_intel=delta_intel,
         )
-        ground_t0 = time.monotonic()
-        ground_tool_turns = 0
-
-        if delta_intel and delta_intel.strip():
-            reasoner.append_user(
-                _FOLLOW_ON_INTEL_TEMPLATE.format(delta_intel=delta_intel.strip())
-            )
-            transcript.append(
-                {
-                    "stage": "tools",
-                    "kind": "follow_on_intel",
-                    "intel": delta_intel.strip(),
-                }
-            )
-
-        reasoner.append_user(build_tools_packet())
-
-        # Sentinel sets a flag the loop reads after the dispatch batch.
-        # Wrapping in a list lets the closure mutate the slot.
-        done_signal: list[bool] = [False]
-        nudged: bool = False
-
-        def _capture_done_querying(args: dict) -> dict:
-            del args  # no params; named for symmetry with extra_dispatch
-            done_signal[0] = True
-            return {"acknowledged": True}
-
-        ground_extra = {"done_querying": _capture_done_querying}
-        ground_tools = OPENAI_GRAPH_TOOLS + [DONE_QUERYING_TOOL]
-
-        empty_response_count = 0
-        ground_transient_failures = 0
-        # A transient httpx error during Ground should not kill the
-        # reasoner. Bound retries so a wedged serve does not loop forever.
-        # Race-level deadline (ground_and_ask_deadline_s, default 900s) is the
-        # real wall-clock bound; keep this generous so transport flaps
-        # do not drop a reasoner prematurely.
-        MAX_GROUND_TRANSIENT = 12
-
-        while True:
-            if ground_tool_turns >= MAX_GROUND_TOOL_TURNS:
-                log.info(
-                    "%s ground cap reached after %d tool turns; "
-                    "transitioning to receipt commit",
-                    rid_tag,
-                    ground_tool_turns,
-                )
-                transcript.append(
-                    {
-                        "stage": "tools",
-                        "kind": "ground_cap_reached",
-                        "turns": ground_tool_turns,
-                    }
-                )
-                break
-
-            try:
-                result = reasoner.step_tools(ground_tools, tool_choice="auto")
-            except _RETRIABLE_LLM_ERRORS as exc:
-                ground_transient_failures += 1
-                log.warning(
-                    "%s ground transient LLM error %d/%d: %s",
-                    rid_tag,
-                    ground_transient_failures,
-                    MAX_GROUND_TRANSIENT,
-                    _summarise_exc(exc),
-                )
-                transcript.append(
-                    {
-                        "stage": "tools",
-                        "kind": "transient_error",
-                        "attempt": ground_transient_failures,
-                        "error": _summarise_exc(exc),
-                    }
-                )
-                if ground_transient_failures >= MAX_GROUND_TRANSIENT:
-                    raise ReasonerDropped(
-                        f"ground_transient_failures: {_summarise_exc(exc)}"
-                    ) from exc
-                time.sleep(min(15.0, 1.0 + 2.0 * ground_transient_failures))
-                continue
-
-            ground_transient_failures = 0
-
-            if result["kind"] == "tool_call":
-                events, _ = dispatch_tool_calls(
-                    reasoner,
-                    result["tool_calls"],
-                    ctx,
-                    extra_dispatch=ground_extra,
-                    history=tool_history,
-                    dispatch_history=ground_dispatch,
-                    terminal_tool_names=frozenset({"done_querying"}),
-                )
-                ground_tool_turns += 1
-                empty_response_count = 0
-                transcript.append(
-                    {"stage": "tools", "kind": "tool_calls", "events": events}
-                )
-                if done_signal[0]:
-                    log.info(
-                        "%s ground done_querying after %d tool turns (%dms)",
-                        rid_tag,
-                        ground_tool_turns,
-                        int((time.monotonic() - ground_t0) * 1000),
-                    )
-                    break
-                # Soft nudge: when the reasoner has issued many queries
-                # without committing, remind it the sentinel exists.
-                # Fires once per reasoner. The aim is to get the
-                # model to commit ``done_querying`` rather than have
-                # the hard cap force the transition.
-                if not nudged and ground_tool_turns >= GROUND_NUDGE_AT_TURN:
-                    commit_repair(
-                        reasoner=reasoner,
-                        policy=GROUND_NUDGE_POLICY,
-                        findings=ground_nudge_findings(
-                            ground_tool_turns, tool_history.grounded_feature_ids()
-                        ),
-                    )
-                    nudged = True
-                continue
-
-            # Text turn (no tool call this step). Empty content is
-            # almost always the model burning <think> budget; repair the
-            # protocol miss but keep iterating until the reasoner commits
-            # a real tool call (or done_querying).
-            text = (result.get("content") or "").strip()
-            if not text:
-                empty_response_count += 1
-                commit_repair(
-                    reasoner=reasoner,
-                    policy=GROUND_EMPTY_POLICY,
-                    findings=ground_empty_findings(tool_history.grounded_feature_ids()),
-                )
-                if empty_response_count >= MAX_EMPTY_RESPONSES:
-                    raise ReasonerDropped("ground_no_progress")
-                continue
-            empty_response_count = 0
-
-            # Prose-as-call detection: post-</think> output names a
-            # registered tool with a paren but did not actually emit a
-            # tool_call envelope. Repair via the [Repair] channel.
-            prose_hits = prose_call_hits(text, ground_tools)
-            if prose_hits:
-                commit_repair(
-                    reasoner=reasoner,
-                    policy=GROUND_PROSE_POLICY,
-                    findings=ground_prose_findings(prose_hits),
-                )
-                continue
-
-            commit_repair(
-                reasoner=reasoner,
-                policy=GROUND_INVALID_TOOL_POLICY,
-                findings=GROUND_TEXT_TURN_FINDINGS,
-            )
-
-        # --------------------------------------------------------------
-        # TOUR PLAN (structured-output commit)
-        # --------------------------------------------------------------
-        # Hand the reasoner a fresh prompt quoting back the anchor names it
-        # must label, the feature ids it grounded, and the observations
-        # rubric. The reply is one thinking + structured-output call
-        # against SUBMIT_TOUR_PLAN_SCHEMA covering BOTH the receipt
-        # (resolved / unresolved bindings) and the flat observations
-        # list (target + questions). The reasoner reasons inside
-        # ``<think>...</think>`` and commits the JSON after
-        # ``</think>``; xgrammar enforces the schema on the
-        # post-``</think>`` span. The planner places the poses
-        # downstream.
-        tour_plan_packet = build_tour_plan_packet(
-            expected_anchors=list(expected_anchors),
-            grounded_feature_ids=tool_history.grounded_feature_ids(),
-            sam_concept_union=list(sam_concept_union or []),
+        plan = run_ask(
+            reasoner,
+            ctx=ctx,
+            tool_history=tool_history,
+            expected_anchors=expected_anchors,
+            sam_concept_union=sam_concept_union,
+            rid_tag=rid_tag,
+            transcript=transcript,
         )
-        reasoner.append_user(tour_plan_packet)
-        receipt_payload: dict | None = None
-        tour_plan_payload: dict | None = None
-
-        # ``MAX_ASK_TRANSIENT`` covers HTTP-level retries (5xx, read
-        # timeouts). ``MAX_ASK_GROUNDING_REPAIR`` covers semantic
-        # validation: the reasoner authored leaves or observations that
-        # reference feature ids it never grounded in Ground.
-        # ``tool_choice="auto"`` + xgrammar enforces schema shape only,
-        # not cross-field referential integrity, so the only way to
-        # close that gap is to dispatch the receipt, detect the
-        # mismatch, and ask the reasoner to re-emit the payload with the
-        # offending ids explicitly named.
-        MAX_ASK_TRANSIENT = 12  # see MAX_GROUND_TRANSIENT
-        MAX_ASK_GROUNDING_REPAIR = ASK_GROUNDING_POLICY.max_attempts
-        ask_transient = 0
-        ask_grounding_repair = 0
-        questions_payload: list[dict] = []
-        question_drops: list[dict] = []
-        question_id_remap: dict[str, str] = {}
-        observations_payload: list[dict] = []
-        observation_drops: list[dict] = []
-        valid_leaf_ids: set[str] = set()
-        raw_observations_payload: list = []
-        raw_questions_payload: list = []
-        grounded_fid_set: set[str] = set()
-        while True:
-            try:
-                tour_plan_payload = reasoner.step_structured(
-                    SUBMIT_TOUR_PLAN_SCHEMA,
-                    schema_name="stage2_tour_plan",
-                )
-            except _RETRIABLE_LLM_ERRORS as exc:
-                ask_transient += 1
-                log.warning(
-                    "%s ask transient LLM error %d/%d: %s",
-                    rid_tag,
-                    ask_transient,
-                    MAX_ASK_TRANSIENT,
-                    _summarise_exc(exc),
-                )
-                transcript.append(
-                    {
-                        "stage": "tools",
-                        "kind": "transient_error",
-                        "phase": "tour_plan",
-                        "attempt": ask_transient,
-                        "error": _summarise_exc(exc),
-                    }
-                )
-                if ask_transient >= MAX_ASK_TRANSIENT:
-                    raise ReasonerDropped(
-                        f"ask_transient_failures: {_summarise_exc(exc)}"
-                    ) from exc
-                time.sleep(min(15.0, 1.0 + 2.0 * ask_transient))
-                continue
-
-            # The tour-plan payload subsumes the receipt. Carry the
-            # receipt-shaped slice (resolved + unresolved bindings) so the
-            # downstream collapsers, prebake-snap, and candidate scorer
-            # read one shape. The observations array lives alongside
-            # under ``tour_plan_payload["observations"]`` and is handed to
-            # the tour synthesizer at finalize time.
-            if not isinstance(tour_plan_payload, dict):
-                raise ReasonerDropped("ask_returned_non_dict")
-            raw_observations_payload = coerce_array_arg(
-                tour_plan_payload.get("observations")
-            )
-            raw_questions_payload = coerce_array_arg(
-                tour_plan_payload.get("questions")
-            )
-            grounded_fid_set = set(tool_history.grounded_feature_ids())
-
-            # Validate the Question forest before the observations, since
-            # the observation cleaner needs the (reasoner-prefixed) leaf
-            # id set to filter ``question_ids``. Drops land on the
-            # transcript, which records the validator's degradation.
-            (
-                questions_payload,
-                question_drops,
-                question_id_remap,
-            ) = validate_question_tree(
-                raw_questions_payload,
-                grounded_fids=grounded_fid_set,
-                rid_tag=rid_tag,
-            )
-            if question_drops:
-                transcript.append(
-                    {
-                        "stage": "tools",
-                        "kind": "question_tree_validator",
-                        "drops": question_drops,
-                        "raw_count": len(raw_questions_payload),
-                        "clean_count": len(questions_payload),
-                    }
-                )
-            valid_leaf_ids = {
-                node["id"]
-                for node in questions_payload
-                if isinstance(node, dict) and node.get("kind") == "leaf"
-            }
-
-            observations_payload, observation_drops = clean_observations(
-                raw_observations_payload,
-                grounded_fids=grounded_fid_set,
-                valid_leaf_ids=valid_leaf_ids,
-                id_remap=question_id_remap,
-                rid_tag=rid_tag,
-            )
-            if observation_drops:
-                transcript.append(
-                    {
-                        "stage": "tools",
-                        "kind": "observation_cleaner",
-                        "drops": observation_drops,
-                        "raw_count": len(raw_observations_payload),
-                        "clean_count": len(observations_payload),
-                    }
-                )
-
-            # Semantic grounding repair pass. If the reasoner referenced
-            # feature ids it did not ground in Ground, OR left a
-            # leaf's referent_fid empty, OR submitted an observation
-            # with both target_fid and target_pose null, ask it to
-            # re-emit. The grounded set is exactly
-            # ``tool_history.grounded_feature_ids()``.
-            findings = ask_grounding_findings(
-                question_drops=question_drops,
-                observation_drops=observation_drops,
-                grounded_fids=grounded_fid_set,
-            )
-            tour_empty = not valid_leaf_ids or not observations_payload
-            if (
-                findings
-                and tour_empty
-                and ask_grounding_repair < MAX_ASK_GROUNDING_REPAIR
-            ):
-                ask_grounding_repair += 1
-                commit_repair(
-                    reasoner=reasoner, policy=ASK_GROUNDING_POLICY, findings=findings
-                )
-                continue
-
-            if not valid_leaf_ids:
-                raise ReasonerDropped(
-                    f"stage2b_no_valid_leaf_questions: raw={len(raw_questions_payload)} "
-                    f"drops={[d.get('reason') for d in question_drops]}"
-                )
-            if not observations_payload:
-                raise ReasonerDropped(
-                    f"stage2b_no_clean_observations: raw={len(raw_observations_payload)} "
-                    f"drops={[d['reason'] for d in observation_drops]}"
-                )
-            break
-
-        # Every leaf must be referenced by at least one observation;
-        # the rubric and validator are stronger when the demand is
-        # symmetric. Drop unreferenced leaves and propagate any
-        # observation drops that cascade. The drop is silent (logged
-        # only) because a partly-used tree is still useful.
-        referenced_leaves: set[str] = set()
-        for obs in observations_payload:
-            for qid in obs.get("question_ids") or []:
-                referenced_leaves.add(qid)
-        if referenced_leaves != valid_leaf_ids:
-            unused = sorted(valid_leaf_ids - referenced_leaves)
-            if unused:
-                log.info(
-                    "%s question-tree: %d leaves unused by any observation: %s",
-                    rid_tag,
-                    len(unused),
-                    unused,
-                )
-        receipt_payload = {
-            "resolved_bindings": tour_plan_payload.get("resolved_bindings") or [],
-            "unresolved_bindings": tour_plan_payload.get("unresolved_bindings") or [],
-        }
-        # Collapse the split-arrays receipt (resolved_bindings +
-        # unresolved_bindings) into the single ``bindings`` list shape
-        # downstream consumers (tour synthesizer, runtime per-stop
-        # examiner) expect.
-        receipt_payload = combine_split_bindings(receipt_payload)
-
-        # Back-fill ``evidence_kind`` for any binding the reasoner committed
-        # without it. The schema makes the field optional, so a binding
-        # can arrive without one;
-        # downstream packet shaping needs every binding to carry
-        # a kind, so we infer one from feature_index when missing. With
-        # multi-candidate resolved bindings, we pick the agent's
-        # top-ranked candidate (candidates[0]) as the representative;
-        # every candidate in one binding shares the same source_tier in
-        # practice.
-        feature_index_for_backfill: dict = getattr(ctx, "_feature_index", {}) or {}
-        if isinstance(receipt_payload, dict):
-            for binding in receipt_payload.get("bindings") or []:
-                if not isinstance(binding, dict):
-                    continue
-                if binding.get("evidence_kind"):
-                    continue
-                rep_fid = top_candidate_feature_id(binding)
-                binding["evidence_kind"] = infer_evidence_kind(
-                    feature_id=rep_fid,
-                    status=binding.get("status"),
-                    feature_index=feature_index_for_backfill,
-                )
-
-        transcript.append(
-            {
-                "stage": "tools",
-                "kind": "receipt_commit",
-                "receipt": receipt_payload,
-            }
-        )
-        log.info(
-            "%s ask: tour plan committed (%d bindings)",
-            rid_tag,
-            len((receipt_payload or {}).get("bindings") or []),
-        )
-
-        return {
-            "transcript": transcript,
-            "reasoner_messages": list(reasoner.messages),
-            "reasoner": reasoner,
-            "tour_plan_receipt": receipt_payload,
-            "tour_plan_observations": observations_payload,
-            "questions": questions_payload,
-            "dropped": False,
-            "dropped_reason": None,
-            "infra_fault": None,
-        }
-
     except ReasonerDropped as drop:
         log.warning("%s dropped: %s", rid_tag, drop.reason)
         return {
             "transcript": transcript,
             "reasoner_messages": list(reasoner.messages),
             "reasoner": reasoner,
-            "tour_plan_receipt": receipt_payload,
+            "tour_plan_receipt": None,
             "tour_plan_observations": [],
             "questions": [],
             "dropped": True,
@@ -765,8 +147,17 @@ def run_ground_and_ask(
             # from a Reasoner that failed on its own output.
             "infra_fault": drop if is_transient_infra(drop) else None,
         }
-
-
+    return {
+        "transcript": transcript,
+        "reasoner_messages": list(reasoner.messages),
+        "reasoner": reasoner,
+        "tour_plan_receipt": plan.receipt,
+        "tour_plan_observations": plan.observations,
+        "questions": plan.questions,
+        "dropped": False,
+        "dropped_reason": None,
+        "infra_fault": None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -981,18 +372,18 @@ def advance_reasoner_one_round(
     for _ in range(max_tool_turns):
         try:
             result = reasoner.step_tools(tools, tool_choice="auto")
-        except _RETRIABLE_LLM_ERRORS as exc:
+        except RETRIABLE_LLM_ERRORS as exc:
             transient_failures += 1
             log.warning(
                 "%s stop_round transient LLM error %d/%d: %s",
                 rid_tag,
                 transient_failures,
                 MAX_ROUND_TRANSIENT,
-                _summarise_exc(exc),
+                summarise_exc(exc),
             )
             if transient_failures >= MAX_ROUND_TRANSIENT:
                 return CarryOnReply(
-                    note=f"transient_failures: {_summarise_exc(exc)}",
+                    note=f"transient_failures: {summarise_exc(exc)}",
                     lost_to_transport=True,
                 )
             time.sleep(min(15.0, 0.5 + 2.0 * transient_failures))

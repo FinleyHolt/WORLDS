@@ -16,13 +16,26 @@ When pre-flight compile fails on the infrastructure rather than on a model
 or grounding outcome, the compiler raises :class:`CompileInfraError`, so the
 runner aborts with an attributed cause instead of degrading to a silent
 empty tour that reads like "no reasoner produced a plan".
+
+Inside the compile (Algorithm 1 lines 1–3), one Reasoner's failure is not
+the episode's: a Reasoner stage retries the LLM errors in
+:data:`RETRIABLE_LLM_ERRORS` (:func:`back_off_or_drop`) and gives up on the
+Reasoner with :class:`ReasonerDropped`, raised from the last transport error
+when the transport is why, so the compiler can tell an outage from a
+Reasoner that failed on its own output.
 """
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Iterator
 
+import httpx
+
 from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
+
+log = logging.getLogger(__name__)
 
 _CUDA_OOM_MARKERS = (
     "OutOfMemoryError",
@@ -145,3 +158,83 @@ def is_infra_fault(exc: BaseException) -> bool:
         or is_cuda_oom(exc)
         or is_transient_infra(exc)
     )
+
+
+# ---------------------------------------------------------------------------
+# A Reasoner's stage: retry, or drop the Reasoner
+# ---------------------------------------------------------------------------
+
+#: Transient LLM-side errors, which a Reasoner stage treats as retry rounds
+#: rather than Reasoner kills:
+#:   - HTTPStatusError: the serve returned a non-2xx (typically 400 from
+#:     the grammar refusing a malformed args envelope, or 429 backpressure).
+#:   - ConnectError / ReadError / ReadTimeout / RemoteProtocolError: tunnel
+#:     flap, SSH drop, LLM worker restart. Retrying after a short backoff
+#:     lets the Reasoner recover instead of marking it unresolved.
+#:   - ValueError: ``step_structured`` raising when the response is empty
+#:     or non-JSON. Most often this is a grammar / reasoning-parser
+#:     interaction on the serve (the parser mis-splits reasoning_content
+#:     from content and the visible channel contains fragments of the
+#:     model's <think> drafts); a fresh generation usually sticks.
+RETRIABLE_LLM_ERRORS: tuple[type[BaseException], ...] = (
+    httpx.HTTPStatusError,
+    httpx.ConnectError,
+    httpx.ReadError,
+    httpx.ReadTimeout,
+    httpx.RemoteProtocolError,
+    ValueError,
+)
+
+
+def summarise_exc(exc: BaseException) -> str:
+    """``<type>: <message>``, the form a retry's log line and record carry."""
+    return f"{type(exc).__name__}: {exc}"
+
+
+class ReasonerDropped(Exception):
+    """Raised by the orchestrator to drop a reasoner mid-stage.
+
+    ``reason`` is a structured short string
+    (``<failure_kind>:<detail>``) recorded into the run log and
+    surfaced into the failed-reasoner dict so the broken filter can
+    account for the missing slot.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def back_off_or_drop(
+    exc: BaseException,
+    *,
+    attempt: int,
+    limit: int,
+    rid_tag: str,
+    stage: str,
+    transcript: list[dict],
+    phase: str | None = None,
+) -> None:
+    """One transient error of a Reasoner's Ground or Ask call: log it,
+    record it on the transcript, and back off ``min(15, 1 + 2·attempt)``
+    seconds, or, at the ``limit``-th consecutive one, drop the Reasoner
+    (``<stage>_transient_failures``, raised from ``exc``). The race's
+    deadline is the real wall-clock bound; the limit is kept generous so
+    a transport flap does not drop a Reasoner early."""
+    log.warning(
+        "%s %s transient LLM error %d/%d: %s",
+        rid_tag,
+        stage,
+        attempt,
+        limit,
+        summarise_exc(exc),
+    )
+    record: dict = {"stage": "tools", "kind": "transient_error"}
+    if phase is not None:
+        record["phase"] = phase
+    record["attempt"] = attempt
+    record["error"] = summarise_exc(exc)
+    transcript.append(record)
+    if attempt >= limit:
+        raise ReasonerDropped(f"{stage}_transient_failures: {summarise_exc(exc)}") from exc
+    time.sleep(min(15.0, 1.0 + 2.0 * attempt))
