@@ -1,4 +1,4 @@
-"""Which failures are the infrastructure's, and the typed compile failure.
+"""Which failures are the infrastructure's, and how a Reasoner stage fails (§III-C, Algorithm 1 lines 1–3).
 
 An episode whose attempt never got a fair run (the serve unreachable, a
 segmenter outage, a device out of memory, a block whose bake or raster

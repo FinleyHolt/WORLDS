@@ -1,4 +1,4 @@
-"""Tour synthesizer: turn per-reasoner tour plans into a fixed visit list.
+"""Tour synthesis: the kept plans into one fixed visit list (§III-C "Tour synthesis", Algorithm 1 lines 4–5).
 
 Each reasoner's Ask emits a tour plan with per-observation priorities
 (``submit_tour_plan``); :func:`is_reasoner_plan_broken` drops any

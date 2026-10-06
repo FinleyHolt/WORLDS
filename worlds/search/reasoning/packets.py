@@ -1,4 +1,4 @@
-"""The prompt packets the orchestrator hands the reasoner at each stage.
+"""The packets a Reasoner is served at each stage (§III-C, Algorithm 1 lines 2–3 and 10).
 
 The reasoner is one persistent LLM context per reasoner. It does not
 hold a system prompt with all of the rules up front; instead the
@@ -17,106 +17,16 @@ runs were served):
     forest and observations rubric, terminating in one
     ``submit_tour_plan`` structured-output call.
 
+At every stop of the sweep, the stop packet
+(:func:`build_stop_decision_packet`) opens the Reasoner's stop round. The
+schemas and tools the replies are held to live here too.
+
 The packet builders return plain strings. The reasoner's
 ``Reasoner`` appends them to its message history as a user-role
 turn before calling the LLM.
 """
 
 from __future__ import annotations
-
-
-def infer_evidence_kind(
-    *,
-    feature_id: str | None,
-    status: str | None,
-    feature_index: dict | None,
-) -> str:
-    """Best-effort evidence_kind back-fill when the reasoner omitted the field.
-
-    Returns one of ``"sam"``, ``"prebake"``, ``"geometric"``,
-    ``"unresolved"``. Used when a tour-plan receipt commits without the
-    ``evidence_kind`` field, or when synthesising a receipt
-    server-side. Caller picks a representative feature_id from the
-    binding's ``candidates`` list (``candidates[0]``, the reasoner
-    agent's best) since every candidate in one binding shares the same
-    source_tier in practice.
-
-    Heuristic:
-      - status == "unresolved" or feature_id is empty → "unresolved".
-      - feature_id is in feature_index AND its feature.source_tier is
-        "runtime_detection" → "sam".
-      - Otherwise → "prebake". "geometric" cannot be inferred from a
-        single feature_id (it's a multi-feature anchor concept) so we
-        defer to the reasoner's declaration; if absent, fall through to
-        "prebake".
-    """
-    if (status or "").lower() == "unresolved" or not feature_id:
-        return "unresolved"
-    fid = str(feature_id)
-    info = (feature_index or {}).get(fid) or {}
-    feat = info.get("feature") or {}
-    if isinstance(feat, dict) and feat.get("source_tier") == "runtime_detection":
-        return "sam"
-    return "prebake"
-
-
-def top_candidate_feature_id(binding: dict | None) -> str | None:
-    """Return the reasoner agent's best candidate fid, or ``None``.
-
-    The candidates list is ordered: ``candidates[0]`` is the
-    reasoner agent's best, later entries are progressively weaker
-    alternatives. Returns the first valid entry's ``feature_id``. Used
-    by call sites that need a single representative fid for a
-    multi-candidate resolved binding (visualisation lookups,
-    evidence_kind backfill, the prebake-snap target picker).
-    """
-    if not isinstance(binding, dict):
-        return None
-    candidates = binding.get("candidates")
-    if not isinstance(candidates, list) or not candidates:
-        return None
-    for c in candidates:
-        if not isinstance(c, dict):
-            continue
-        fid = c.get("feature_id")
-        if isinstance(fid, str) and fid.strip():
-            return fid.strip()
-    return None
-
-
-def clean_candidate_list(candidates: list[dict] | None) -> list[dict]:
-    """Return a validated copy of ``candidates`` preserving order.
-
-    The list is the reasoner agent's ranking: index 0 is its best,
-    later entries are progressively weaker alternatives. Order is
-    load-bearing and is preserved verbatim. Filters out entries with a
-    missing / non-string ``feature_id``, coerces ``reason`` to string
-    (empty if missing), and carries ``co_equal_with_prev`` as a bool
-    (default ``False``) marking a candidate the agent judged
-    indistinguishable from the one before it on the resolved
-    predicates. Returns ``[]`` when no candidate survives; caller must
-    treat that as an unresolved binding.
-    """
-    if not isinstance(candidates, list):
-        return []
-    cleaned: list[dict] = []
-    for c in candidates:
-        if not isinstance(c, dict):
-            continue
-        fid = c.get("feature_id")
-        if not isinstance(fid, str) or not fid.strip():
-            continue
-        reason = c.get("reason")
-        entry = {
-            "feature_id": fid.strip(),
-            "reason": str(reason) if isinstance(reason, str) else "",
-            "co_equal_with_prev": bool(c.get("co_equal_with_prev", False)),
-        }
-        # The first surviving candidate has no predecessor to tie with.
-        if not cleaned:
-            entry["co_equal_with_prev"] = False
-        cleaned.append(entry)
-    return cleaned
 
 
 # ---------------------------------------------------------------------------
@@ -818,7 +728,7 @@ phrase per conjunct, with proper-noun spellings preserved.
 # the tour-end judge reason over that ranking and its per-candidate
 # justifications once perception evidence accumulates. Downstream
 # consumers receive a single combined ``bindings`` list via
-# ``combine_split_bindings``.
+# ``ask.combine_split_bindings``.
 _RECEIPT_BINDINGS_PROPERTIES: dict = {
     "resolved_bindings": {
         "type": "array",
@@ -2202,88 +2112,6 @@ def build_stop_decision_packet(
         "\nWhat is your call? record_evidence / carry on."
     )
     return "\n".join(parts)
-
-
-def combine_split_bindings(receipt: dict | None) -> dict:
-    """Collapse ``{resolved_bindings, unresolved_bindings}`` into a single
-    ``{bindings, unresolved}`` list downstream consumers read.
-
-    The reasoner emits the schema's two non-nullable arrays; the rest of
-    the pipeline (tour synthesizer, runtime per-stop examiner) reads a
-    single combined ``bindings`` list. Each
-    resolved entry carries its ``candidates`` list verbatim, in the
-    reasoner agent's order (index 0 = its best); unresolved entries
-    carry no ``candidates`` key.
-
-    Returns the input dict augmented in place with ``bindings`` and
-    ``unresolved`` keys. Idempotent: if ``bindings`` already exists,
-    returns the receipt unchanged.
-    """
-    if not isinstance(receipt, dict):
-        return {"bindings": [], "unresolved": []}
-    if "bindings" in receipt and isinstance(receipt["bindings"], list):
-        # Already in flattened shape (e.g. read from a checkpointed run).
-        return receipt
-    bindings: list[dict] = []
-    for b in receipt.get("resolved_bindings") or []:
-        if not isinstance(b, dict):
-            continue
-        candidates = clean_candidate_list(b.get("candidates"))
-        # If the resolved binding lost every candidate during
-        # cleaning, demote to unresolved so downstream consumers
-        # don't see a "resolved" binding with no fids.
-        if not candidates:
-            bindings.append(
-                {
-                    "name": b.get("name"),
-                    "status": "unresolved",
-                    "evidence_kind": "unresolved",
-                    "reason": (
-                        (b.get("reason") or "")
-                        + " [resolver emitted no valid candidates]"
-                    ).strip(),
-                }
-            )
-            continue
-        bindings.append(
-            {
-                "name": b.get("name"),
-                "status": "resolved",
-                "candidates": candidates,
-                "evidence_kind": b.get("evidence_kind"),
-                "reason": b.get("reason"),
-            }
-        )
-    unresolved_names: list[str] = []
-    for b in receipt.get("unresolved_bindings") or []:
-        if not isinstance(b, dict):
-            continue
-        name = b.get("name")
-        bindings.append(
-            {
-                "name": name,
-                "status": "unresolved",
-                "evidence_kind": "unresolved",
-                "reason": b.get("reason"),
-            }
-        )
-        if isinstance(name, str) and name.strip():
-            unresolved_names.append(name.strip())
-    # Pick up any resolved entries that were demoted to unresolved by
-    # the empty-candidates branch above; their names belong in the
-    # unresolved list too.
-    for b in bindings:
-        if (
-            isinstance(b, dict)
-            and b.get("status") == "unresolved"
-            and isinstance(b.get("name"), str)
-            and b["name"].strip()
-            and b["name"].strip() not in unresolved_names
-        ):
-            unresolved_names.append(b["name"].strip())
-    receipt["bindings"] = bindings
-    receipt["unresolved"] = unresolved_names
-    return receipt
 
 
 # ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Bridge from the tour plans Ask commits to tour-synth ``ReasonerPlan``.
+"""The tour plans Ask commits, as tour synthesis's ``ReasonerPlan`` (§III-C, Algorithm 1 lines 3–5).
 
 At Ask, reasoners emit a ``submit_tour_plan`` tool call directly, and
 ``plans_from_tour_plans`` turns that structured output into

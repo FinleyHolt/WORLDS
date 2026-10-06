@@ -6,7 +6,7 @@ through Ground and Ask and on through every stop round of the episode.
 Stage transitions are driven entirely by the orchestrator
 (``reasoner_loop``): it appends a stage packet at each transition (see
 ``packets.py``) and, when a reply misses the wire protocol, a deterministic
-``[Repair]`` turn (see ``repair.py``). The Reasoner replies through the
+``[Repair]`` turn (see ``repair_turns.py``). The Reasoner replies through the
 two step modes it shares with the Examiner (``chat_agent.ChatAgent``):
 
   - ``step_structured(schema)``: one structured-output reply, Interpret's
