@@ -78,6 +78,11 @@ from worlds.search.reasoning.workdir import (
     CompileWorkdir,
 )
 from worlds.search.reasoning.concept_union import ConceptUnionResult
+from worlds.search.reasoning.errors import (
+    CompileInfraError,
+    is_cuda_oom,
+    is_transient_infra,
+)
 from worlds.search.reasoning.reasoner_loop import (
     Stage1Output,
     run_stage1,
@@ -398,6 +403,22 @@ def _resolve_vllm(model: str | None) -> tuple[str, str, str]:
     return resolved_model, base_url, api_key
 
 
+def _raise_if_every_reasoner_lost_the_serve(
+    faults: dict[int, BaseException], launched: list[int], stage: str
+) -> None:
+    """Raise ``CompileInfraError(serve_unreachable)`` when every Reasoner
+    launched into ``stage`` failed on the transport, after the transport's
+    own retries. A compile with even one Reasoner that failed on its own
+    output (or was culled) stays a scored outcome."""
+    if launched and all(rid in faults for rid in launched):
+        first = faults[min(launched)]
+        raise CompileInfraError(
+            f"all {len(launched)} Reasoners launched into {stage} lost the serve: "
+            f"{type(first).__name__}: {first}",
+            cause_tag="serve_unreachable",
+        ) from first
+
+
 def _empty_result(
     grid_shape: tuple[int, int],
     error: str,
@@ -544,16 +565,18 @@ class WorldsCompiler:
         evidence_brief: str,
         n: int,
         seed_base: int,
-    ) -> tuple[dict[int, Stage1Output], list[dict]]:
+    ) -> tuple[dict[int, Stage1Output], list[dict], dict[int, BaseException]]:
         """Run N Stage-1 reasoners in parallel.
 
-        Returns ``(stage1_outputs_by_rid, reasoners_meta)`` where
-        ``reasoners_meta`` is a list of dicts carrying ``parse_tree`` and
-        ``parse_ms`` per reasoner so downstream code reads those fields
-        uniformly.
+        Returns ``(stage1_outputs_by_rid, reasoners_meta, infra_faults)``
+        where ``reasoners_meta`` is a list of dicts carrying ``parse_tree``
+        and ``parse_ms`` per reasoner so downstream code reads those fields
+        uniformly, and ``infra_faults`` maps each reasoner whose call failed
+        on the transport to that exception.
         """
         outputs: dict[int, Stage1Output] = {}
         meta: list[dict] = [None] * n  # type: ignore[list-item]
+        infra_faults: dict[int, BaseException] = {}
 
         def _run_one(
             i: int, cancel_event: threading.Event
@@ -576,6 +599,8 @@ class WorldsCompiler:
                     )
             except Exception as e:
                 log.warning("reasoner %d stage 1 failed: %s", i, e)
+                if is_transient_infra(e):
+                    infra_faults[i] = e
                 return (
                     i,
                     None,
@@ -654,7 +679,7 @@ class WorldsCompiler:
             if stage1 is not None:
                 outputs[i] = stage1
         self._last_stage1_race = race_summary
-        return outputs, meta
+        return outputs, meta, infra_faults
 
     # ------------------------------------------------------------------
     # Stage 2 + 3: parallel tools + renderer per reasoner
@@ -807,13 +832,16 @@ class WorldsCompiler:
         workdir: CompileWorkdir | None = None,
         sam_concept_union: list[str] | None = None,
         delta_intel: str | None = None,
+        infra_faults: dict[int, BaseException],
     ) -> list[dict]:
         """Run stages 2 + 3 in parallel for each reasoner.
 
         ``delta_intel`` (a follow-on operator report) is forwarded to
         every worker's :func:`run_stages_2_3`; when set, each persistent
         reasoner continues its prior-turn conversation with the new intel
-        before re-committing a tour plan.
+        before re-committing a tour plan. Each reasoner that fails on the
+        transport (raising, or dropped after its own retries) lands in
+        ``infra_faults`` under its id.
         """
         if not parseable:
             return []
@@ -895,6 +923,8 @@ class WorldsCompiler:
                     rid,
                     type(e).__name__,
                 )
+                if is_transient_infra(e):
+                    infra_faults[rid] = e
                 failed = {
                     "reasoner_id": rid,
                     "seed": h.get("seed"),
@@ -907,6 +937,8 @@ class WorldsCompiler:
                 _greedy_persist(failed)
                 return failed
             stage23_ms = (time.monotonic() - stage23_t0) * 1000.0
+            if stages_out.get("infra_fault") is not None:
+                infra_faults[rid] = stages_out["infra_fault"]
             finalized = _finalize_reasoner(
                 rid,
                 stage1.plan,
@@ -1105,7 +1137,7 @@ class WorldsCompiler:
                 graph=inp.graph,
                 cell_size_m=cell_size_m,
             )
-            stage1_outputs, reasoners = self._run_stage1_parallel(
+            stage1_outputs, reasoners, stage1_faults = self._run_stage1_parallel(
                 instruction=instruction,
                 tile_summary=tile_summary,
                 evidence_brief=evidence_brief,
@@ -1130,6 +1162,10 @@ class WorldsCompiler:
         if self._last_stage1_race is not None:
             timing_detail["stage1_race"] = dict(self._last_stage1_race)
         if not parseable:
+            if not reuse_reasoners:
+                _raise_if_every_reasoner_lost_the_serve(
+                    stage1_faults, list(range(n)), "Stage 1"
+                )
             errs = [h.get("error") for h in reasoners if h.get("error")]
             return _empty_result(
                 grid_shape,
@@ -1176,6 +1212,7 @@ class WorldsCompiler:
         # ---- Phase: Stage 2 (LLM tools + tour plan) ----
         resolve_phase_t0 = time.monotonic()
         stage23_ms_by_rid: dict[int, float] = {}
+        stage23_faults: dict[int, BaseException] = {}
         finalized = self._run_stages_2_3_parallel(
             stage1_outputs=stage1_outputs,
             ctxs_by_rid=ctxs_by_rid,
@@ -1185,6 +1222,10 @@ class WorldsCompiler:
             sam_concept_union=list(union_concepts),
             workdir=workdir,
             delta_intel=delta_intel,
+            infra_faults=stage23_faults,
+        )
+        _raise_if_every_reasoner_lost_the_serve(
+            stage23_faults, [int(h["reasoner_id"]) for h in parseable], "Stage 2"
         )
         # Drain profile-only fields. Per-reasoner finalized
         # artefacts were already written greedily inside the
@@ -1535,11 +1576,6 @@ class WorldsCompiler:
                     detail,
                 )
         except Exception as exc:
-            from worlds.search.reasoning.errors import (
-                CompileInfraError,
-                is_cuda_oom,
-            )
-
             if is_cuda_oom(exc):
                 raise CompileInfraError(
                     f"pose-resolution CUDA fault: {exc}",

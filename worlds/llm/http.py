@@ -396,31 +396,59 @@ def reasoner_timeout_s() -> float:
         raise ValueError(f"SEARCH_REASONER_TIMEOUT_S={raw!r} is not a positive number of seconds")
     return value
 
+#: HTTP statuses below 500 that are the serve's weather rather than a request
+#: built wrong: a request timeout and a rate limit. The transport retries
+#: them like a 5xx, and ``worlds.search.reasoning.errors`` classes them as
+#: infrastructure; any other 4xx is the request's own fault.
+TRANSIENT_CLIENT_STATUSES = (408, 429)
+
+#: Retries of a failed call, and the first backoff: the backoff doubles from
+#: it, so the default schedule waits 1, 2, 4, 8, 16 and 32 s (63 s over seven
+#: attempts), long enough to ride out a serve restart.
+_MAX_RETRIES = 6
+_BACKOFF_BASE_S = 1.0
+#: A timed-out attempt already waited its whole ``timeout``: it is retried at
+#: most this many times, inside the same schedule.
+_TIMEOUT_RETRIES = 2
+
+
+def _back_off(delay_s: float, cancel_event: threading.Event | None) -> None:
+    """Wait ``delay_s`` before a retry, waking at once if the call is cancelled."""
+    if cancel_event is None:
+        time.sleep(delay_s)
+    else:
+        cancel_event.wait(delay_s)
+
+
 def _chat_completions_raw(
     base_url: str,
     api_key: str | None,
     *,
     timeout: float = 14400.0,
-    max_retries: int = 2,
-    backoff_s: float = 1.5,
+    max_retries: int = _MAX_RETRIES,
+    backoff_s: float = _BACKOFF_BASE_S,
     **kwargs,
 ) -> _RawResponse:
-    """POST a chat completion, retrying transient 5xx / connection errors.
+    """POST a chat completion, retrying what a serve restart looks like.
 
-    ``extra_body`` nesting is preserved as-is. 4xx responses surface
-    immediately (a malformed request retrying would not fix), with a concise
-    diagnostic logged. The long timeout only kills a truly hung call; the
-    pipeline's stage deadlines are the real ceiling.
+    Retried: a connect or transport error, a 5xx, a 408 or a 429. The
+    backoff before retry ``k`` is ``backoff_s * 2**k``: by default 1, 2, 4,
+    8, 16 and 32 s, seven attempts over 63 s of backoff. A timed-out attempt
+    is retried at most ``_TIMEOUT_RETRIES`` times, since each one already
+    waited ``timeout``. Any other 4xx surfaces at once with a concise
+    diagnostic logged: a malformed request retrying would not fix.
+    ``extra_body`` nesting is preserved as-is. The long timeout only kills a
+    truly hung call; the pipeline's stage deadlines are the real ceiling.
 
     Under a workdir the call leaves its request record in the flight log
     before the POST and its response record after; a call that fails stays
     a pending round there, which is what it was.
 
-    A ``cancel_event`` set while the call is out aborts it on the wire and
-    raises :class:`CallCancelled`; its result is never handed back. The
-    episode's usage counts it under ``cancelled``, and every attempt that
-    times out under ``timed_out``: neither reports tokens, and the row says
-    how many requests it could not price.
+    A ``cancel_event`` set while the call is out, or while it backs off,
+    aborts it and raises :class:`CallCancelled`; its result is never handed
+    back. The episode's usage counts it under ``cancelled``, and every
+    attempt that times out under ``timed_out``: neither reports tokens, and
+    the row says how many requests it could not price.
     """
     transport_meta = {k: kwargs.pop(k, None) for k in _TRANSPORT_META_KEYS}
     cancel_event: threading.Event | None = kwargs.pop("cancel_event", None)
@@ -439,11 +467,12 @@ def _chat_completions_raw(
     if flight_dir is not None:
         _flight_request_record(flight_dir, request_id, body, transport_meta)
 
-    last_exc: Exception | None = None
+    timed_out = 0
     for attempt in range(max_retries + 1):
         if cancel_event is not None and cancel_event.is_set():
             _count_unpriced(workdir, "cancelled")
             raise CallCancelled(f"cancelled before attempt {attempt + 1}")
+        delay_s = backoff_s * (2**attempt)
         watch = _CancelWatch(cancel_event) if cancel_event is not None else None
         try:
             with httpx.Client(timeout=timeout) as client:
@@ -455,13 +484,13 @@ def _chat_completions_raw(
                 # The answer landed as the caller gave up on it: never used.
                 _count_unpriced(workdir, "cancelled")
                 raise CallCancelled("cancelled as the answer landed")
-            if 500 <= r.status_code < 600 and attempt < max_retries:
+            transient = r.status_code >= 500 or r.status_code in TRANSIENT_CLIENT_STATUSES
+            if transient and attempt < max_retries:
                 log.warning(
                     "LLM %d on attempt %d/%d; retrying in %.1fs",
-                    r.status_code, attempt + 1, max_retries + 1,
-                    backoff_s * (2**attempt),
+                    r.status_code, attempt + 1, max_retries + 1, delay_s,
                 )
-                time.sleep(backoff_s * (2**attempt))
+                _back_off(delay_s, cancel_event)
                 continue
             r.raise_for_status()
             response_json = r.json()
@@ -470,16 +499,20 @@ def _chat_completions_raw(
             _account_usage(response_json, workdir)
             return _RawResponse(response_json)
         except (httpx.RequestError, httpx.HTTPStatusError) as e:
-            last_exc = e
             if cancel_event is not None and cancel_event.is_set():
                 _count_unpriced(workdir, "cancelled")
                 raise CallCancelled("cancelled in flight") from e
             if isinstance(e, httpx.TimeoutException):
                 _count_unpriced(workdir, "timed_out")
-            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500:
+                timed_out += 1
+            if (
+                isinstance(e, httpx.HTTPStatusError)
+                and e.response.status_code < 500
+                and e.response.status_code not in TRANSIENT_CLIENT_STATUSES
+            ):
                 try:
                     detail = e.response.text[:1000]
-                except Exception:
+                except (httpx.ResponseNotRead, UnicodeDecodeError):
                     detail = "<unreadable response body>"
                 log.error(
                     "LLM %d (model=%r, n_messages=%d): %s",
@@ -488,19 +521,18 @@ def _chat_completions_raw(
                     len(body.get("messages") or []),
                     detail,
                 )
-                raise  # a <500 is a request bug; retrying won't help
-            if attempt >= max_retries:
+                raise  # the request's own fault; retrying won't help
+            if attempt >= max_retries or timed_out > _TIMEOUT_RETRIES:
                 raise
             log.warning(
                 "LLM transport error on attempt %d/%d: %s; retrying in %.1fs",
-                attempt + 1, max_retries + 1, e, backoff_s * (2**attempt),
+                attempt + 1, max_retries + 1, e, delay_s,
             )
-            time.sleep(backoff_s * (2**attempt))
+            _back_off(delay_s, cancel_event)
         finally:
             if watch is not None:
                 watch.close()
-    assert last_exc is not None
-    raise last_exc
+    raise AssertionError("unreachable: the last attempt returns or raises")
 
 
 # --- per-episode token accounting -------------------------------------------

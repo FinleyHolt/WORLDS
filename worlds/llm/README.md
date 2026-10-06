@@ -10,8 +10,10 @@ Open first:
   naming the URL. `SEARCH_REASONER_URL` is one URL, with or without its `/v1`
   root (the spec stores it with, and every chat call posts under it): the
   serve balances its own replicas behind it.
-- `http.py`: the `/chat/completions` client. It retries 5xx and transport
-  errors, aborts a call on the wire when its cancel event fires, books token
+- `http.py`: the `/chat/completions` client. It retries a transport error, a
+  5xx, a 408 or a 429 after 1, 2, 4, 8, 16 and 32 s, which rides out a serve
+  restart (a timed-out attempt at most twice), aborts a call on the wire or in
+  its backoff when its cancel event fires, books token
   usage to the workdir the call started in (`episode_usage`), and keeps the
   flight log: every call appends its request and response to
   `<workdir>/flight/llm/transcript.jsonl`. `SEARCH_COMPILE_WORKDIR` names the

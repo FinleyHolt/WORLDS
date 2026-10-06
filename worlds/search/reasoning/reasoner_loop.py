@@ -859,6 +859,7 @@ from worlds.search.reasoning.stage_prompts import (
     top_candidate_feature_id,
 )
 from worlds.search.reasoning.reasoner_agent import Reasoner
+from worlds.search.reasoning.errors import is_transient_infra
 
 log = logging.getLogger(__name__)
 
@@ -2181,6 +2182,7 @@ def run_stages_2_3(
             "questions": questions_payload,
             "dropped": False,
             "dropped_reason": None,
+            "infra_fault": None,
         }
 
     except ReasonerDropped as drop:
@@ -2194,6 +2196,10 @@ def run_stages_2_3(
             "questions": [],
             "dropped": True,
             "dropped_reason": drop.reason,
+            # The drop itself when the transport caused it (raised ``from``
+            # the last transport error), so the compiler can tell an outage
+            # from a Reasoner that failed on its own output.
+            "infra_fault": drop if is_transient_infra(drop) else None,
         }
 
 
