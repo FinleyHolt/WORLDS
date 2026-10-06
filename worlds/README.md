@@ -311,9 +311,11 @@ no terminal its schema offered), `judge_target_fid_ungroundable`, or
 `empty_target_fid`. Only the model's failures take the ladder: a
 configuration or programming error in the Judge's call (no reasoning effort
 configured, no endpoint spec installed) raises, and the episode lands
-`crashed`. A pass that has no runtime evidence at all (no Examiner
-verdict, sweep record, or ranked candidate) goes straight to the pre-flight
-tiers and reads `empty_archive_and_no_candidates:<tier>`. When nothing
+`crashed`. A Reasoner that recorded no ranking at any stop is read, by the
+Judge and by the three tiers below it, at its pre-flight ranking (its target
+binding's candidates in order). A pass with no Examiner verdict, no sweep
+record and no ranking, pre-flight ones included, goes straight to the
+pre-flight tiers and reads `empty_archive_and_no_candidates:<tier>`. When nothing
 grounds, the episode records no commitment (`none`); an episode the method
 crashed on reads `crash`. A commit the Judge names stands whenever it
 grounds. When the sweep ends without a commit,

@@ -22,9 +22,12 @@ target; apply fallback if needed"; worlds/README.md §4, "The commit"):
    first grounded binding candidate, else its first grounded question leaf
    (the paper's "best-ranked candidate before flight").
 
-A pass with no runtime evidence at all goes straight to step 4. Every pass,
-whichever tier answered, is recorded by :func:`write_judge_decision` with
-its ``commit_path`` stamped (``judge``, or ``<reason>:<tier>``).
+A Reasoner that recorded no ranking at any stop is read, by the Judge and
+by steps 1-3, at its pre-flight ranking (its target binding's candidates in
+order). A pass with no Examiner verdict, no sweep record and no ranking,
+pre-flight ones included, goes straight to step 4. Every pass, whichever
+tier answered, is recorded by :func:`write_judge_decision` with its
+``commit_path`` stamped (``judge``, or ``<reason>:<tier>``).
 
 ``SearchLoop.judge_tour_end`` is the entry point; it hands this module the
 loop's state and lock, its config, the serve's endpoint, and two readings of
@@ -113,10 +116,8 @@ def judge_tour_end(
         examiner_enabled=bool(cfg.examiner_enabled),
     )
 
-    # Degenerate fallback: no archive, no sweep, no recorded
-    # candidates. Fall through to ``_forced_preflight_choice`` and
-    # commit on the lowest-h_index pre-flight binding so the runner
-    # still has a target.
+    # No verdict, no sweep record and no ranking (pre-flight rankings
+    # included): commit the lowest-rid Reasoner's pre-flight binding.
     no_runtime_evidence = (
         not seen.examiner_verdicts
         and not seen.sweep_records
@@ -729,11 +730,10 @@ def _groundable_valid_fids(
     """Sorted, deduped fids the runtime graph can ground.
 
     The closed universe the reasoned constrained commit may pick
-    from: every alive reasoner's ranked candidate ``target_fid``
-    plus every candidate named by the runtime examiner, filtered to
-    those ``world_xy`` resolves. Pre-flight binding fids are
-    deliberately excluded; they enter only via the
-    literally-nothing-else last-resort grounder.
+    from: every alive reasoner's ranked candidate ``target_fid`` (its
+    latest ``record_evidence``, else its pre-flight ranking) plus every
+    candidate named by the runtime examiner, filtered to those
+    ``world_xy`` resolves.
     """
     out: set[str] = set()
     for cands in reasoner_candidates_snapshot.values():
