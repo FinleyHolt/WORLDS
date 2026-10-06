@@ -542,8 +542,7 @@ def reasoner_record(
             "sam_concepts": [{"class": c, "role": "target" if i == 0 else "anchor"}
                              for i, c in enumerate(concepts)],
         },
-        "receipt": {"target_noun": target_noun, "target_habitat": target_habitat,
-                    "clauses": [], "unresolved_clauses": []},
+        "receipt": {"target_noun": target_noun, "target_habitat": target_habitat},
         "error": None,
         "tour_plan_receipt": {"bindings": list(bindings)},
         "tour_plan_observations": list(observations),

@@ -49,7 +49,7 @@ from typing import Any
 
 from worlds.llm.http import CallCancelled
 from worlds.search.llm.tools import ToolContext
-from worlds.search.protocol import CompilerInput, EvidenceItem
+from worlds.search.protocol import CompilerInput
 from worlds.search.reasoning.concept_union import (
     ConceptUnionBuilder,
     ConceptUnionResult,
@@ -96,23 +96,9 @@ def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
     finalized record ``worlds.search.resume`` restores a compile from, and
     the run log read ``target_noun`` and ``sam_concepts`` off it.
     """
-    target = interpret_plan.get("target_noun") or ""
     return {
-        "target_noun": target,
+        "target_noun": interpret_plan.get("target_noun") or "",
         "target_habitat": interpret_plan.get("target_habitat") or "",
-        "target_clause_id": "target",
-        "clauses": [
-            {
-                "id": "target",
-                "raw": target,
-                "role": "target",
-                "anchor": target,
-                "anchor_kind": "common",
-                "spatial_intent": interpret_plan.get("rough_plan") or "",
-                "budget_hint": 0,
-                "sam_concept": "",
-            }
-        ],
         "sam_concepts": list(interpret_plan.get("sam_concepts") or []),
     }
 
@@ -147,15 +133,10 @@ def _finalize_reasoner(
         "reasoner_id": reasoner_id,
         "seed": seed,
         "parse_tree": parse_tree_view,
-        "program": {"layers": []},
         "receipt": {
             "target_noun": interpret_plan.get("target_noun") or "",
             "target_habitat": interpret_plan.get("target_habitat") or "",
-            "clauses": [],
-            "unresolved_clauses": [],
         },
-        "summary": interpret_plan.get("rough_plan") or "",
-        "unresolved_clauses": [],
         "transcript": transcript,
         "error": None,
         "timing_ms": {
@@ -166,20 +147,14 @@ def _finalize_reasoner(
     }
 
 
-def _unfinished_record(
-    h: dict, *, rid: Any, summary: str, error: str | None, ms: float, **extra: Any
-) -> dict:
+def _unfinished_record(h: dict, *, rid: Any, error: str, ms: float) -> dict:
     """The record of a Reasoner whose Ground and Ask produced no plan: it
-    raised, was culled, or had no Interpret to continue. It carries no
-    observations, so the broken filter drops it."""
+    raised, or had no Interpret to continue. It carries no observations,
+    so the broken filter drops it."""
     return {
         "reasoner_id": rid,
         "seed": h.get("seed"),
-        "program": None,
-        "receipt": None,
-        "summary": summary,
         "error": error,
-        **extra,
         "_ground_and_ask_ms": ms,
     }
 
@@ -198,9 +173,6 @@ def _cancelled_record(h: dict, *, reason: str) -> dict:
         "dropped": True,
         "dropped_reason": reason,
         "error": f"dropped: {reason}",
-        "program": None,
-        "receipt": None,
-        "summary": "",
         "transcript": [],
         "tour_plan_receipt": None,
         "_ground_and_ask_ms": 0.0,
@@ -350,12 +322,7 @@ def _empty_result(
             "broken_rids": [],
         },
         "alive_rids": [],
-        "broken_rids": [],
-        "program": None,
         "receipt": None,
-        "resolver_evidence": [],
-        "unresolved_anchors": [],
-        "warnings": [error],
         "error": error,
         "error_kind": error_kind,
         "reason": reason,
@@ -719,35 +686,20 @@ class WorldsCompiler:
         compile_started_at: float,
     ) -> dict:
         """The compile's result: every Reasoner's finalized record, the
-        ensemble's alive and broken ids, the best Reasoner's program and
-        receipt, the concept union, and the timings."""
-        resolver_evidence: list[EvidenceItem] = []
+        ensemble's alive and broken ids, the best Reasoner's receipt, the
+        concept union, and the timings."""
         return {
             "reasoners": finalized,
             "ensemble": {
                 "launch_l": turn.n,
                 "alive_rids": list(alive_rids),
                 "broken_rids": list(broken_rids),
-                "best_reasoner_id": best["reasoner_id"],
                 # The Reasoners the transport lost; the row counts them.
                 "lost_to_transport_rids": sorted(turn.lost),
             },
             "alive_rids": list(alive_rids),
-            "broken_rids": list(broken_rids),
-            "best_reasoner_id": best["reasoner_id"],
-            "instruction": turn.instruction,
-            "mission": turn.inp.mission,
-            "model": self.model,
-            "program": best.get("program"),
             "receipt": best.get("receipt"),
-            "resolver_evidence": resolver_evidence,
             "sam_concepts_union": list(union_result.union),
-            "sam_concepts_union_specs": [
-                {"class": s.get("class"), "roles": list(s.get("roles") or [])}
-                for s in (union_result.union_specs or [])
-            ],
-            "unresolved_anchors": [],
-            "warnings": [],
             "timing_ms": timing_ms,
             "timing_detail": dict(turn.timing_detail),
             "compile_started_at": compile_started_at,
@@ -1128,8 +1080,6 @@ class WorldsCompiler:
             finalized.append({
                 "reasoner_id": h["reasoner_id"],
                 "seed": h.get("seed"),
-                "program": None,
-                "receipt": None,
                 "error": h.get("error"),
             })
         finalized.sort(key=lambda x: x["reasoner_id"])
@@ -1137,8 +1087,7 @@ class WorldsCompiler:
 
     def _culled_rids(self) -> set[int]:
         """The Reasoners the keep-first-M race cancelled, read off its
-        summary (authoritative: the in-memory records do not reliably carry
-        the flag)."""
+        summary."""
         race = self._last_keep_m_race or self._last_ground_and_ask_race or {}
         return {
             int(r)
@@ -1176,9 +1125,7 @@ class WorldsCompiler:
             rid = h["reasoner_id"]
             interpreted = interpret_outputs.get(rid)
             if interpreted is None:
-                return _unfinished_record(
-                    h, rid=rid, summary="", error="interpret missing", ms=0.0
-                )
+                return _unfinished_record(h, rid=rid, error="interpret missing", ms=0.0)
             ctx = ctxs_by_rid[rid]
             t0 = time.monotonic()
             try:
@@ -1214,13 +1161,7 @@ class WorldsCompiler:
                 )
                 if is_transient_infra(e):
                     infra_faults[rid] = e
-                record = _unfinished_record(
-                    h,
-                    rid=rid,
-                    summary=interpreted.plan.get("rough_plan") or "",
-                    error=f"ground_and_ask: {e}",
-                    ms=ms,
-                )
+                record = _unfinished_record(h, rid=rid, error=f"ground_and_ask: {e}", ms=ms)
             else:
                 ms = (time.monotonic() - t0) * 1000.0
                 if out.get("infra_fault") is not None:
@@ -1498,7 +1439,6 @@ def _mark_no_resolvable_observation(result: dict, plans: list, *, n_finalized: i
         detail = f"{broken}/{len(plans)} reasoners broken"
     result["error_kind"] = "no_resolvable_observation"
     result["reason"] = detail
-    result.setdefault("warnings", []).append(f"no_resolvable_observation: {detail}")
     log.warning(
         "tour synthesis emitted no stops [no_resolvable_observation]: %s",
         detail,

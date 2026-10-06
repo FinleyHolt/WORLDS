@@ -9,9 +9,8 @@ write-only at runtime.
 The on-disk layout the runtime reads:
 
   finalize compile/turn_NNNN/finalized/r{i}.json
-              per-reasoner finalized dict (program, receipt, summary,
-              error, timing_ms, elapsed_s, parse_tree,
-              tour_plan_observations, questions, tour_plan_receipt)
+              per-reasoner finalized dict (parse_tree, receipt, error,
+              tour_plan_receipt, tour_plan_observations, questions)
 
   race     compile/turn_NNNN/race.json
               the Interpret and Ground-and-Ask race summaries
