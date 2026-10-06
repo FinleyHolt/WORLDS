@@ -1161,11 +1161,13 @@ _QUESTION_NODE_SCHEMA: dict = {
             "description": (
                 "Subset of the canonical Stage-1.5 SAM concept union "
                 "for kind=leaf. Empty array for kind=composition. "
-                "The match is exact set membership against the SAM "
-                "labels linked (via world-bbox IoU on the runtime "
-                "graph) to ``referent_fid``. Use an empty list when "
-                "SAM has no direct class signal and only the visual "
-                "MLLM subagent can ground the answer."
+                "At each stop the sweep intersects this list with the "
+                "classes segmented on the referent (``referent_fid``) "
+                "in that stop's marked view: a shared class is a "
+                "match, none a miss, and a referent with nothing "
+                "segmented on it is left to the Examiner. Use an "
+                "empty list when no segmented class answers the "
+                "question; the Examiner still grades the leaf."
             ),
         },
         "composition_rule": {
@@ -1543,7 +1545,7 @@ Core decomposition rules:
     any suffices, WEIGHTED_AND when some atoms matter more.
   - The cross-pollination matcher does SET INTERSECTION on
     ``expected_sam_classes``. A single leaf with ``[X, Y, Z]``
-    answers "is at least one of X/Y/Z present near the referent?"
+    answers "is at least one of X/Y/Z segmented on the referent?"
     To require all three present, emit three leaves under AND. To
     require all three co-located near the same anchor, add a
     parent composition that names the co-location predicate.
@@ -1732,18 +1734,21 @@ Observation field semantics:
     leaf to be dropped at validation.
   - ``expected_sam_classes`` lists SAM 3.1 class labels from the
     Stage-1.5 concept union (open-vocab; covers colour and
-    material directly). The matcher does exact set membership; see
+    material directly). The matcher does exact set membership
+    against the classes segmented on the referent at the stop; see
     the decomposition rules above for how to use it. Use an empty
-    list when SAM has no direct class signal (visual gestalt) so
-    the MLLM subagent grades visually.
+    list when no segmented class answers the question (a visual
+    gestalt); the Examiner still grades the leaf from the marked
+    view.
   - The Examiner answers every leaf about one object in one call
     at the stop, over that stop's marked view: PASS, FAIL or
     UNKNOWN per leaf, with a confidence. You read those verdicts at
     each stop when ranking candidates.
-  - For ``attribute_axis=spatial_relation`` leaves the sweep tests
-    geometry against the referent's world_xy. Combining a relation
-    with ``expected_sam_classes`` adds a class-existence check
-    near the referent on top of the geometric one.
+  - For ``attribute_axis=spatial_relation`` leaves the sweep scores
+    the candidate's position against the referent's for the
+    relation the leaf's text names. ``expected_sam_classes`` on a
+    relation leaf lowers that score when none of the classes is
+    segmented on the referent.
   - ``priority`` in [0, 1] is your prior on observation importance.
     The synthesizer uses it to rank observations for
     cross-reasoner dedup, not to set visit order.
@@ -1778,10 +1783,10 @@ def build_tour_plan_packet(
     to the test.
 
     ``sam_concept_union`` is the canonical Stage-1.5 union of SAM
-    class strings the runtime SAM 3.1 video adapter is told to
-    segment for. The rubric renders this list verbatim so the reasoner
-    can populate ``question_pair.expected_sam_classes`` from the
-    same closed set the runtime will output. Any class string the
+    class strings the segmenter is prompted with at every stop. The
+    rubric renders this list verbatim so the reasoner can populate a
+    leaf's ``expected_sam_classes`` from the same closed set the
+    runtime will output. Any class string the
     reasoner writes outside this set will silently never match in the
     cross-pollination sweep.
     """
@@ -1793,9 +1798,9 @@ def build_tour_plan_packet(
             "\nSAM CONCEPT UNION (the ONLY valid strings for "
             "``expected_sam_classes``):\n"
             f"{bullet_lines}\n"
-            "\nThis list is the canonical Stage-1.5 union; the runtime "
-            "SAM 3.1 video adapter is told to segment exactly these "
-            "classes. Pick the entries that match a question's intent. "
+            "\nThis list is the canonical Stage-1.5 union; the segmenter "
+            "is prompted with exactly these classes at every stop. "
+            "Pick the entries that match a question's intent. "
             "When the question covers several variants (e.g. several "
             "colours of the same class), list every matching entry. "
             "Strings you write outside this list will never match.\n"
@@ -1803,7 +1808,7 @@ def build_tour_plan_packet(
     else:
         union_block = (
             "\nSAM CONCEPT UNION: (none provided this turn; leave "
-            "``expected_sam_classes`` empty for every question_pair).\n"
+            "``expected_sam_classes`` empty for every leaf).\n"
         )
     return (
         build_receipt_packet(

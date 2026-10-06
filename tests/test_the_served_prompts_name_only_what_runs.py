@@ -54,3 +54,13 @@ def test_no_agent_is_told_of_a_critic():
 
     for text in (_REASONER_SYSTEM_PROMPT, _COMPACT_SYSTEM_PROMPT):
         assert "critic" not in text and "render spec" not in text
+
+
+def test_expected_sam_classes_is_described_as_the_sweep_checks_it():
+    """The sweep intersects a leaf's classes with the classes segmented on its
+    referent at the stop (``cross_pollinate``); the guidance says that and no
+    more: no "near the referent" radius, no IoU link, no MLLM fallback."""
+    served = _tour_plan_served()
+    for phrase in ("MLLM", "video adapter", "near the referent", "world-bbox IoU", "question_pair"):
+        assert phrase not in served, phrase
+    assert "segmented on the referent" in served
