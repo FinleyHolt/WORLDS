@@ -114,6 +114,18 @@ def delta_reuse(state: Any) -> tuple[dict[int, Any], dict[int, dict]] | None:
     return reasoners_by_rid, plans_by_rid
 
 
+def record_target(state: Any, receipt: dict | None) -> None:
+    """The receipt's target noun and habitat, recorded for the Judge's
+    reading of the instruction and the pre-flight candidates; a field the
+    receipt leaves empty keeps what the state holds. Caller holds the
+    lock."""
+    receipt = receipt or {}
+    if receipt.get("target_noun"):
+        state.last_target_noun = str(receipt["target_noun"])
+    if receipt.get("target_habitat"):
+        state.last_target_habitat = str(receipt["target_habitat"])
+
+
 def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
     """Fold one compile's result into the state. Caller holds the lock.
 
@@ -132,11 +144,7 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
         s.compile_seq += 1
         s.last_intel_text = instruction
 
-    receipt = result.get("receipt") or {}
-    if receipt.get("target_noun"):
-        s.last_target_noun = str(receipt["target_noun"])
-    if receipt.get("target_habitat"):
-        s.last_target_habitat = str(receipt["target_habitat"])
+    record_target(s, result.get("receipt"))
 
     # Capture persistent reasoners + per-reasoner
     # plans for the per-stop rounds. Reset

@@ -18,9 +18,8 @@ State (SWS) graph.
 - `detection.py`: the contract: `DetectedObject`, what `detect` returns.
 
 Also here: `class_hint.py` (a free-form label → its coarse class bucket, from
-`prompts/class_hint_map.json`), `target_spec.py` (the parser's structured
-target), `viz/color.py` (perceived colour from a mask's pixels, used for
-ordering, never as a filter).
+`prompts/class_hint_map.json`) and `viz/color.py` (perceived colour from a
+mask's pixels, used for ordering, never as a filter).
 
 ## The segmentation endpoint
 

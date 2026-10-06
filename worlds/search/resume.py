@@ -54,7 +54,7 @@ def restore_from_workdir(
     _refuse_other_words(compile_root, turn, instruction)
 
     records = _turn_records(compile_root, turn)
-    sam_concepts, union_specs = _concept_union(records, compile_root, turn)
+    sam_concepts = _concept_union(records, compile_root, turn)
 
     # Restore the reasoners, not only their concepts. The Judge grounds a
     # commit on an ALIVE reasoner's binding candidates; a restore that
@@ -75,7 +75,6 @@ def restore_from_workdir(
             instruction=instruction,
             turn=turn,
             sam_concepts=sam_concepts,
-            union_specs=union_specs,
             endpoint=endpoint,
         )
 
@@ -171,11 +170,9 @@ def _refuse_other_words(compile_root: Path, turn: int, instruction: str) -> None
             )
 
 
-def _concept_union(
-    records: list[dict], compile_root: Path, turn: int
-) -> tuple[list[str], list[dict]]:
+def _concept_union(records: list[dict], compile_root: Path, turn: int) -> list[str]:
     """The turn's concept union, rebuilt by the builder a fresh compile
-    uses: the segmenter's concepts and the role-tagged specs."""
+    uses: the segmenter's concepts."""
     from worlds.search.reasoning.concept_union import ConceptUnionBuilder
 
     proposals: dict = {}
@@ -190,14 +187,7 @@ def _concept_union(
         )
 
     result = ConceptUnionBuilder().build(proposals)
-    sam_concepts = [str(c) for c in result.union if str(c).strip()]
-    union_specs = [
-        {"class": str(spec.get("class") or ""),
-         "roles": [str(r) for r in (spec.get("roles") or [])]}
-        for spec in (result.union_specs or [])
-        if isinstance(spec, dict) and spec.get("class")
-    ]
-    return sam_concepts, union_specs
+    return [str(c) for c in result.union if str(c).strip()]
 
 
 def _arm_restored(
@@ -207,12 +197,11 @@ def _arm_restored(
     instruction: str,
     turn: int,
     sam_concepts: list[str],
-    union_specs: list[dict],
     endpoint: Any,
 ) -> None:
     """Arm the restored Reasoners on the state, as a compile would have.
     Caller holds the lock."""
-    from worlds.perception.target_spec import TargetSpec
+    from worlds.search.compile_turn import record_target
     from worlds.search.reasoning.reasoner_agent import Reasoner
 
     s = state
@@ -262,12 +251,9 @@ def _arm_restored(
         s.reasoner_status[rid] = "alive"
         s.reasoner_stop_history[rid] = []
 
-    # The target noun the compile's receipt would have named, read the
-    # way the target spec reads it: the Judge's parser decomposition
-    # and the pre-flight candidates key on it.
-    parsed = next((d.get("parse_tree") for d in restored.values()
-                   if isinstance(d.get("parse_tree"), dict)), {})
-    s.last_target_noun = TargetSpec.from_parser_output(
-        parsed, raw_instruction=instruction,
-        union_concepts=union_specs or None,
-    ).target_noun or None
+    # The target noun and habitat, read off the receipt a fresh compile
+    # reads them from: the best Reasoner's, the lowest id
+    # (``compiler._best_record``). The Judge's reading of the instruction
+    # and the pre-flight candidates key on them.
+    if restored:
+        record_target(s, restored[min(restored)].get("receipt"))

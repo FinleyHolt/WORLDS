@@ -117,3 +117,32 @@ def test_a_compile_made_for_other_words_is_refused(tmp_path: Path, loop) -> None
     with pytest.raises(ValueError, match="different instruction"):
         loop.restore_from_workdir(tmp_path, instruction="Fly to the pool.")
     assert loop.pushed == [] and loop.should_compile("Fly to the pool.") is True
+
+
+def test_a_resumed_flight_reads_the_receipt_as_a_fresh_compile_does(tmp_path, loop, monkeypatch):
+    """The Judge's REASONERS' READING is the receipt's target noun and
+    habitat. A fresh compile records both from the best Reasoner's receipt
+    (``compile_turn.arm_reasoners``); a resume recorded a lower-cased noun
+    and no habitat, so a resumed mission's Judge read less of the
+    instruction than a fresh one."""
+    from worlds.search.reasoning import judge
+
+    habitat = "on the top deck of the parking garage"
+    plans = {1: _plan([("red SUV", "target")]), 0: _plan([("red SUV", "target")])}
+    plans[0]["target_habitat"] = habitat
+    _write_turn(tmp_path, 0, plans)
+    loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
+    assert (loop.state.last_target_noun, loop.state.last_target_habitat) == ("red SUV", habitat)
+
+    seen: dict = {}
+
+    def _judge(*, blocks, **kw):
+        seen["message"] = judge.build_judge_user_message(
+            blocks, allow_extension=kw["allow_extension"],
+            extensions_so_far=kw["extensions_so_far"], max_extensions=kw["max_extensions"])
+        return {"terminal": "submit_final_target", "target_fid": "parking_0", "rationale": "r"}
+
+    monkeypatch.setattr(judge, "run_judge", _judge)
+    loop.state.cross_pollinate_records = [{"candidate_fid": "parking_0", "question_id": "r0::q1"}]
+    loop.judge_tour_end(operator_intel=INSTRUCTION, workdir=None)
+    assert f"red SUV; {habitat}" in seen["message"]
