@@ -124,8 +124,8 @@ def dispatch_one(
     attempt never got a fair run: ``cuda_oom``, the exception's class, or
     ``no_record`` when the episode returned none (a block with no answer
     key). The runner records it as ``infra`` and re-queues the episode.
-    ``provisional_sink`` takes the pre-flight floor row
-    (:func:`~benchmarks.citynav.run.finish.provisional_rec`) before takeoff.
+    ``provisional_sink`` takes the provisional row written before takeoff
+    (:func:`~benchmarks.citynav.run.finish.provisional_rec`).
     """
     try:
         rec = _run_episode(

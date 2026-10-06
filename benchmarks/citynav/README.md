@@ -54,6 +54,36 @@ criterion and the bake's content hash), `run/episode_runner.py` and
 `episodes.py` (the ledger), `run_manifest.py` (the run's identity), and
 `analysis/` (the readers, [`analysis/README.md`](analysis/README.md)).
 
+## An episode's start, and how an attempt ends
+
+**Start pose.** Every episode starts from upstream CityNav's per-episode
+start pose: the split row's `trajectory[0]` position and yaw
+(`dataset.py::start_heading_deg`; a row with no heading is refused). The
+frames the models read stay north-up whichever way the drone faces, so the
+heading reaches no prompt; only the executor pays for it, in the turns the
+replay takes from that heading toward the first stop.
+
+**Attempts.** Each attempt of an episode gets its own directory under the run
+root, `citynav_<YYYYmmdd_HHMMSS>_<episode>_<pid>-<nonce>`
+(`run/record.py::mint_workdir`), created exclusively; the readers order an
+episode's attempts by the stamp. Every attempt lands as one of four rows:
+
+| `status` | What happened | Scored | A resume |
+| --- | --- | --- | --- |
+| `ok` | the episode flew and was scored, or aborted before takeoff with no tour (a scored zero) | yes | skips it |
+| `crashed` | the method raised; the row carries `error` and `traceback`, and scores zero | yes | skips it |
+| `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, a block whose bake or raster cannot load, a split row that does not parse or carries no start heading, or a map with no answer key (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
+| `flying` | in `episode.json` only: the provisional row written before takeoff (`provisional: true`), which an attempt killed mid-flight leaves behind | no | flies it again |
+
+A row also counts what the transport cost an episode it did not fail:
+`metrics.reasoners_lost_to_transport` (Reasoners the compile lost to the
+serve), `metrics.stop_rounds_lost_to_transport`, `metrics.sam_tiles_failed`,
+and `llm_usage.transport_retries` and `llm_usage.transport_failures`
+(attempts the transport retried, and calls the serve outlasted after every
+retry). A
+Judge call the transport loses after the replay leaves the episode scored,
+with `commit_path` `judge_lost_to_transport:none`.
+
 ## Resuming a run
 
 Re-run the same command into the same `--out-dir`. Every selected episode

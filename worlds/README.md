@@ -154,7 +154,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | The Reasoner's packets (one per stage, headed "Stage 1 of 3: INTERPRET", "Stage 2 of 3: GROUND", "Stage 3 of 3: ASK"; the stop packet) | `worlds/search/reasoning/packets.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools/` (its `__init__` lists the modules): `find.py::search_features` / `inspect_feature.py::get_feature_context`; `schemas.py` serves them, `dispatch.py::dispatch_tool` runs a call |
 | Find's filters: name and tag text, class, provenance, size; spatial relation to anchors | `worlds/search/llm/tools/index.py` (text index, IDF ranking), `fuzzy.py` (fallback), `find.py`; `anchors.py` (relation, radius or direction from each anchor) |
-| The eight compass directions every reader reports (a larger row is further north) | `worlds/sws/spatial.py` (`COMPASS_8`, `compass_bearing_deg`) |
+| The eight compass directions every reader reports (a larger row is further north, on every bake) | `worlds/sws/spatial.py` (`COMPASS_8`, `compass_bearing_deg`); the graph file codes a direction by its index there (`worlds/sws/graph/io.py::GRAPH_SCHEMA_VERSION`, 3: a bake at any other version is refused, so re-bake it) |
 | A tool turn's dispatch (Find/Inspect calls, repeats, the grounded set) | `worlds/search/reasoning/tool_dispatch.py` (`dispatch_tool_calls`, `GroundToolHistory`) |
 | Ask: observations (an object and its questions) → tour plans | the question forest's rule table and the observations cleaner in `worlds/search/reasoning/question_tree.py` (`QUESTION_TREE_RULES`); `receipt_to_plan.py::plans_from_tour_plans` |
 | A [Repair] turn for a reply that misses the wire protocol | `worlds/search/reasoning/repair_turns.py` (each site's findings and policy), rendered by `repair.py` |
