@@ -1,7 +1,8 @@
 """GeoNav's prompts, byte for byte.
 
-Sources (github.com/Xhtshr/geonav-official, commit of 2026-07-06, MIT
-licence, copyright (c) 2024): ``scenegraphnav/prompt/geonav_cot.py`` in full
+Sources (github.com/Xhtshr/geonav-official, commit
+925fe1a76c096d89d35a9736f4a98efe1c9c92ce of 2026-07-06, MIT licence,
+copyright (c) 2024): ``scenegraphnav/prompt/geonav_cot.py`` in full
 (the paper's default arm, ``--ablation full``; ``geonav.py`` is the
 ``wo_cot`` ablation and is not carried) followed by ``LANDMARK_DESCRIPTION``
 and ``PLANNER_PROMPTV2`` from ``scenegraphnav/prompt/navgpt.py``. Nothing in

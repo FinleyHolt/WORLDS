@@ -35,9 +35,9 @@ covers the policy's `prompts.py`, its `policy.py`, and `seam.py`.
 worlds-bench --check --config configs/baseline_visa.yaml
 # the paper's 1,000 shared episodes: seed 1234, offset 2656
 worlds-bench --config configs/baseline_visa.yaml --split test_unseen \
-    --sample-seed 1234 --sample-offset 2656 --limit 1000 --workers 16 --out-dir output/visa
+    --sample-seed 1234 --sample-offset 2656 --limit 1000 --workers 32 --out-dir output/visa
 python -m benchmarks.citynav.analysis.run_report output/visa
-python -m benchmarks.citynav.analysis.ab_report output/worlds output/visa   # paired, McNemar
+python -m benchmarks.citynav.analysis.ab_report output/full output/visa   # paired, McNemar
 ```
 
 Every attempt directory carries `<policy>/` with each prompt, reply, render
@@ -61,8 +61,9 @@ with the reason. Anything not listed is verbatim.
 
 ### GeoNav
 
-The port follows the released code, `Xhtshr/geonav-official` (commit of
-2026-07-06, MIT), not the paper's prose where the two differ; each such place
+The port follows the released code, `Xhtshr/geonav-official` (commit
+`925fe1a76c096d89d35a9736f4a98efe1c9c92ce`, 2026-07-06, MIT), not the paper's
+prose where the two differ; each such place
 is marked `# released:` at the line. Substitutions are marked `# substitution:`.
 
 | upstream | this port | why |
@@ -79,7 +80,7 @@ is marked `# released:` at the line. Substitutions are marked `# substitution:`.
 | upstream `cropclient` 1024² crop at a fixed 50 m; extractor boxes read as pixels of that crop | the harness's 2016 px frame at the seeded start altitude; the extractor is told the frame's pixel size ahead of the verbatim prompt, and a box whose four values all lie in [0, 1] is read as fractions of the frame | the protocol held fixed across methods; the served model can answer in unit fractions, which read as pixels would put every node in the frame's corner |
 | the image part before the text part | the harness's user message puts text first | one message builder for both baselines |
 | `selected_pos` used verbatim; teleports never clamped | both clamped to the block bounds | an ortho crop outside the block is empty |
-| a Locate result becomes the pose | the Locate position is the commit and a priced teleport; unaffordable, it stays the commit and the replay's reserve flies it | the harness's budget and replay |
+| a Locate result becomes the pose | the Locate position is the commit and a priced teleport; unaffordable, it stays the commit, and the replay flies the commit leg with whatever budget the walk left | the harness's budget and replay |
 | `ExplorationAnalyzer` hue entropy via scikit-image | `matplotlib.colors.rgb_to_hsv` | not a dependency |
 | a raw-frame PNG per step | map renders as JPEG and every prompt/reply per call under `<workdir>/geonav/` | |
 

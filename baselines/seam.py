@@ -94,8 +94,8 @@ class Budget:
     ``move`` commits a leg from the current pose: the actions
     :func:`snap_to_actions` needs to reach the target, the pose it actually
     reaches. ``price`` asks without committing. The replay flies the same legs
-    from the same start with the same snap, so the two agree up to the
-    replay's commit-leg reserve.
+    from the same start with the same snap, so the two agree, and then flies
+    the commit leg with whatever budget the walk left.
     """
 
     def __init__(self, max_steps: int, start: Pose) -> None:

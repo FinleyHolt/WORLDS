@@ -5,7 +5,7 @@ data from other projects under those projects' terms.
 
 | Path | Source | License |
 | --- | --- | --- |
-| `baselines/geonav/prompts.py` | GeoNav, [Xhtshr/geonav-official](https://github.com/Xhtshr/geonav-official): `scenegraphnav/prompt/geonav_cot.py`, `LANDMARK_DESCRIPTION` and `PLANNER_PROMPTV2` from `scenegraphnav/prompt/navgpt.py` | MIT |
+| `baselines/geonav/` | GeoNav, [Xhtshr/geonav-official](https://github.com/Xhtshr/geonav-official) at commit `925fe1a76c096d89d35a9736f4a98efe1c9c92ce`: `prompts.py` copies `scenegraphnav/prompt/geonav_cot.py` and `LANDMARK_DESCRIPTION` and `PLANNER_PROMPTV2` from `scenegraphnav/prompt/navgpt.py` verbatim; `scene_graph.py` ports `scenegraphnav/city_scene_graph.py` and the graph half of `scenegraphnav/llm_controller.py`; `cognitive_map.py` ports `gsamllavanav/maps/landmark_nav_map.py`, `landmark_map.py`, `tracking_map.py` and the colour half of `gsam_map.py`; and `policy.py` ports `scenegraphnav/agent.py::GeonavAgent.run` | MIT |
 | `worlds/perception/ortho/ground_level.py` (CityNav block values) | CityNav, [water-cookie/citynav](https://github.com/water-cookie/citynav): `gsamllavanav/mapdata.py` | MIT |
 | `worlds/llm/vendor/qwen3coder_tool_parser.py` | vLLM, [vllm-project/vllm](https://github.com/vllm-project/vllm): `qwen3coder_tool_parser.py`, trimmed | Apache-2.0 |
 | `worlds/perception/viz/data/w2c.txt` | The color-name lookup table of J. van de Weijer, C. Schmid, J. Verbeek, D. Larlus, "Learning Color Names for Real-World Applications," IEEE TIP 18(7), 2009 | Distributed by the authors for research use; no license stated |
