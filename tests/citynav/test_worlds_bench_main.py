@@ -156,3 +156,21 @@ def test_an_episode_infra_at_every_attempt_is_left_out_and_reported(bench, capsy
     assert lost not in cli._done_ids(bench.out)
     bench.flown.clear()
     assert bench.main("--max-infra-attempts", "4") == 0 and bench.flown == [lost]
+
+
+def test_an_attempt_lost_landing_its_row_is_infra_and_the_run_flies_on(bench):
+    """A row write that fails past its retries (a stale NFS handle) loses
+    that attempt only: the loop lands it infra and flies the rest."""
+    lost = bench.selected[1]
+
+    def outcome(eid):
+        if eid == lost:
+            raise OSError(116, "Stale file handle")
+        return "ok"
+
+    assert bench.main(outcome=outcome) == 0
+    rows, _ = _rows.read_ledger(bench.out / _episodes.EPISODES_JSONL)
+    by_status = {(r["episode_id"], r["status"]) for r in rows}
+    assert (lost, "infra") in by_status
+    assert sum(1 for _, s in by_status if s == "ok") == 2
+    assert next(r for r in rows if r["episode_id"] == lost)["error"] == "OSError"

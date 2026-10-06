@@ -23,7 +23,10 @@ forever.
 
 ``--workers K`` fans episodes across K worker processes (each builds its own
 compiler; an episode is orchestration plus HTTP calls with no in-process model,
-so the workers do not contend for a GPU). ``--sample-seed`` shuffles the split
+so the workers do not contend for a GPU), at most K in flight
+(:func:`_run_pool`). A worker that dies (a cgroup OOM's SIGKILL) breaks the
+pool: the episodes in flight then land infra, go back on the queue while
+under the infra cap, and a fresh pool flies on; nothing hangs. ``--sample-seed`` shuffles the split
 BEFORE ``--sample-offset``/``--limit``, so a given (seed, offset, limit) names
 the same episodes on every site and two sites carve disjoint slices of one
 subset. With ``--workers 1`` the loop is byte-identical to the serial path.
@@ -32,10 +35,14 @@ subset. With ``--workers 1`` the loop is byte-identical to the serial path.
 from __future__ import annotations
 
 import argparse
+import logging
 import multiprocessing as mp
 import os
 import time
-from collections import Counter
+from collections import Counter, deque
+from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 from benchmarks import stamp_repo_provenance
@@ -49,6 +56,8 @@ from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
 from benchmarks.citynav.run.episode_runner import run_episode
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.endpoint_spec import discover_and_install, install_spec
+
+log = logging.getLogger(__name__)
 
 _DEFAULT_CONFIG = REPO_ROOT / "configs" / "citynav.yaml"
 #: How many infra attempts an episode gets before a resume leaves it out
@@ -401,48 +410,175 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
     total = len(indexed)
     landed: list[dict] = []
     infra_errors: list[str] = []
-    excluded = 0
     t0 = time.monotonic()
     if args.workers <= 1:
         cfg = load_config(args.config)
         objects_by_map = load_objects(objects_json())
         compiler = build_compiler(cfg)
         for i, (orig_idx, row) in enumerate(indexed):
-            rec, infra = _attempt(
-                compiler, objects_by_map, cfg, out_dir, orig_idx, row, i, total
-            )
+            try:
+                rec, infra = _attempt(
+                    compiler, objects_by_map, cfg, out_dir, orig_idx, row, i, total
+                )
+            except Exception as exc:  # noqa: BLE001 - the harness lost the attempt, not the method
+                # The method's own exceptions land scored inside the episode;
+                # what reaches here is the landing (a row write past its
+                # retries): the attempt is infra, and the run flies on.
+                log.exception("episode row %d: its attempt was lost landing", orig_idx)
+                infra = type(exc).__qualname__
+                _land_lost(out_dir, orig_idx, row, infra)
+                rec = None
             if rec is not None:
                 landed.append(rec)
             else:
                 infra_errors.append(str(infra))
         return landed, infra_errors
-    # spawn, not fork: a CUDA context cannot survive fork(), and a worker
-    # that inherits one dies on "cudaErrorInitializationError" at its first
-    # device call. Every worker builds its own compiler in _winit anyway,
-    # so there is no inherited state worth keeping; spawn only costs a
-    # re-import per worker at startup.
-    ctx = mp.get_context("spawn")
-    tasks = [(orig_idx, row, total) for orig_idx, row in indexed]
+    infra_tries = {
+        eid: sum(hist.values()) for eid, hist in _rows.infra_history(_ledger_rows(out_dir)).items()
+    }
+    cap = max(1, int(getattr(args, "max_infra_attempts", _DEFAULT_MAX_INFRA_ATTEMPTS)))
     n_done = 0
-    with ctx.Pool(processes=args.workers, initializer=_winit,
-                  initargs=(args.config, str(out_dir), spec)) as pool:
-        for rec, infra in pool.imap_unordered(_wtask, tasks, chunksize=1):
-            n_done += 1
-            if rec is not None:
-                landed.append(rec)
-            else:
-                excluded += 1
-                infra_errors.append(str(infra))
-            if n_done % 10 == 0 or n_done == total:
-                el = time.monotonic() - t0
-                sr = 100.0 * sum(
-                    r["metrics"]["SR"] for r in landed
-                ) / max(1, len(landed))
-                print(f"  ..{n_done}/{total} done  completed={len(landed)} "
-                      f"(crashed={_n_crashed(landed)}) excluded={excluded}  "
-                      f"running SR={sr:.1f}%  ({el:.0f}s)",
-                      flush=True)
+
+    def progress() -> None:
+        nonlocal n_done
+        n_done += 1
+        if n_done % 10 == 0 or n_done == total:
+            el = time.monotonic() - t0
+            sr = 100.0 * sum(r["metrics"]["SR"] for r in landed) / max(1, len(landed))
+            print(f"  ..{n_done} attempts  completed={len(landed)}/{total} "
+                  f"(crashed={_n_crashed(landed)}) excluded={len(infra_errors)}  "
+                  f"running SR={sr:.1f}%  ({el:.0f}s)",
+                  flush=True)
+
+    def on_result(item: tuple, result: tuple[dict | None, str | None]) -> None:
+        rec, infra = result
+        if rec is not None:
+            landed.append(rec)
+        else:
+            infra_errors.append(str(infra))
+        progress()
+
+    def on_lost(item: tuple, exc: BaseException) -> bool:
+        # The worker never landed this attempt: a dead worker took it (the
+        # pool broke under it), or its row landing failed past its retries.
+        orig_idx, row, _total = item
+        error = type(exc).__qualname__
+        _land_lost(out_dir, orig_idx, row, error)
+        infra_errors.append(error)
+        progress()
+        eid = parse_episode(row, row_index=orig_idx).episode_id
+        infra_tries[eid] = infra_tries.get(eid, 0) + 1
+        # A sibling of the episode that killed its worker is flown again in
+        # this run, under the same cap a resume keeps.
+        return isinstance(exc, BrokenProcessPool) and infra_tries[eid] < cap
+
+    _run_pool(
+        deque((orig_idx, row, total) for orig_idx, row in indexed),
+        workers=args.workers, task=_wtask, initializer=_winit,
+        initargs=(args.config, str(out_dir), spec),
+        on_result=on_result, on_lost=on_lost,
+    )
     return landed, infra_errors
+
+
+def _land_lost(out_dir: Path, orig_idx: int, row: dict, error: str) -> None:
+    """The infra row for an attempt its worker never landed, landed here."""
+    episode_id = parse_episode(row, row_index=orig_idx).episode_id
+    log.error("CITYNAV_EPISODE_INFRA_ABORT episode_id=%s type=%s (lost by its worker)",
+              episode_id, error)
+    record.infra_row(episode_id, workdir=None, out_root=out_dir, error=error)
+
+
+#: Pools in a row that may break before any task of theirs finished: past it,
+#: the workers die starting up (an initializer that fails), not at random.
+_MAX_BARREN_POOLS = 3
+
+
+def _run_pool(
+    queue: deque,
+    *,
+    workers: int,
+    task: Callable,
+    on_result: Callable[[object, object], None],
+    on_lost: Callable[[object, BaseException], bool],
+    initializer: Callable | None = None,
+    initargs: tuple = (),
+) -> None:
+    """Run ``task`` over ``queue`` on ``workers`` spawned processes, at most
+    ``workers`` in flight, until the queue is empty.
+
+    ``on_result(item, result)`` takes each answer. ``on_lost(item, exc)``
+    takes each item whose task raised instead, and returns whether to put
+    it back on the queue: an exception escaping one task loses that item
+    only, and a worker that dies (SIGKILLed by a cgroup OOM) breaks the pool,
+    every item in flight then lost with ``BrokenProcessPool``, after which a
+    fresh pool takes the rest. ``multiprocessing.Pool`` hung forever on a
+    dead worker's task, and terminated every sibling on one escaped
+    exception.
+
+    spawn, not fork: a CUDA context cannot survive fork(), and a worker that
+    inherits one dies on "cudaErrorInitializationError" at its first device
+    call. Every worker builds its own compiler in its initializer anyway, so
+    there is no inherited state worth keeping; spawn only costs a re-import
+    per worker at startup.
+    """
+    ctx = mp.get_context("spawn")
+    barren = 0
+    while queue:
+        pool = ProcessPoolExecutor(
+            max_workers=workers, mp_context=ctx, initializer=initializer, initargs=initargs,
+        )
+        in_flight: dict[Future, object] = {}
+        finished = 0
+        broken = False
+        try:
+            while (queue or in_flight) and not broken:
+                while queue and len(in_flight) < workers:
+                    item = queue.popleft()
+                    try:
+                        in_flight[pool.submit(task, item)] = item
+                    except BrokenProcessPool:
+                        queue.appendleft(item)  # never started
+                        broken = True
+                        break
+                if not in_flight:
+                    break
+                done, _ = wait(list(in_flight), return_when=FIRST_COMPLETED)
+                for fut in done:
+                    item = in_flight.pop(fut)
+                    exc = fut.exception()
+                    if exc is None:
+                        finished += 1
+                        on_result(item, fut.result())
+                        continue
+                    broken = broken or isinstance(exc, BrokenProcessPool)
+                    if on_lost(item, exc):
+                        queue.append(item)
+            if broken:
+                # Every future still in flight fails with the pool; collect them.
+                done, _ = wait(list(in_flight))
+                for fut in done:
+                    item = in_flight.pop(fut)
+                    exc = fut.exception()
+                    if exc is None:
+                        finished += 1
+                        on_result(item, fut.result())
+                    elif on_lost(item, exc):
+                        queue.append(item)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        if not broken:
+            continue
+        barren = barren + 1 if finished == 0 else 0
+        log.error("a worker process died and broke the pool; %d episode(s) left to fly on a "
+                  "fresh pool", len(queue))
+        print(f"  !! a worker died (BrokenProcessPool): its pool's in-flight episodes landed "
+              f"infra; {len(queue)} left to fly on a fresh pool", flush=True)
+        if barren >= _MAX_BARREN_POOLS:
+            raise RuntimeError(
+                f"{barren} worker pools in a row broke before any episode finished: the "
+                "workers die starting up, not under an episode; see the worker log above"
+            )
 
 
 def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], total: int,
