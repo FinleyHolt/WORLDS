@@ -86,18 +86,17 @@ Read the instruction in this order before you answer:
 You are one of N reasoners being run on the same instruction. Your
 job is one *plausible* reading of the operator's words; you do not
 have to be right, you have to be coherent. Sibling reasoners cover
-alternative readings; the runtime per-stop examiner and end-of-tour
-judge pick the right one against live perception.
+alternative readings; the per-stop examiner grades them against live
+perception and the end-of-tour judge picks the right one.
 
 Within your reading, embrace remaining ambiguity rather than guessing.
 If the instruction is consistent with several feature instances on
 the tile (e.g. several roads share a name, several intersections
 match the geometry, several detections match the class), list every
 plausible anchor in your ``anchors`` array and let Stage 2 ground
-them all. The tour synthesizer schedules a stop per surviving
-candidate; the runtime per-stop examiner + reasoner pick the right one
-against perception. Forcing a single guess at this stage discards the
-parser's job — that is what the search loop is for.
+them all. The tour looks at every candidate your observations name.
+Forcing one guess here does at parse time what the stops and the
+Judge are for.
 
 Reply with a JSON object holding these fields:
 
@@ -301,10 +300,7 @@ tool-calling layer; their roles:
     result row carries ``provenance_state``. An empty result is one
     note row: ``tokens_matching_nothing`` names the query words no
     feature carries, so drop them and search once more. Use to ground
-    named anchors to feature ids. Category resolution traverses the
-    Stage-1.5 IS-A graph: a category search for a generic class
-    returns its attribute-qualified subclasses too, when the union
-    builder declared the subclass IS-A relation. ``anchor_feature_id``
+    named anchors to feature ids. ``anchor_feature_id``
     accepts a single id OR a list of ids. With a list, filters AND
     across every anchor — candidates must satisfy the requested
     spatial constraint against EVERY anchor in the list. Multi-anchor
@@ -341,9 +337,9 @@ tool-calling layer; their roles:
     your bindings, not here.
 
 TOOL-CALL DISCIPLINE.
-Be judicious. There is no orchestrator-imposed budget but every TURN
-costs latency for THIS reasoner (your peers fan out in parallel and
-the slowest reasoner sets the per-turn wall clock). The right mental
+Be judicious. Every TURN costs latency for THIS reasoner (your peers
+fan out in parallel, and the compile keeps the first plans to finish
+and cancels the rest). The right mental
 model: resolve the whole plan in as few turns as possible — see the
 WAVE MODEL below — and commit ``done_querying`` the moment the gaps in
 the tour plan you are about to commit are closed. Most well-posed
@@ -963,7 +959,8 @@ _QUESTION_NODE_SCHEMA: dict = {
             "type": "array",
             "items": {"type": "string"},
             "description": (
-                "Subset of the canonical Stage-1.5 SAM concept union "
+                "Subset of the concept union (every Reasoner's "
+                "Stage-1 ``sam_concepts``, pooled) "
                 "for kind=leaf. Empty array for kind=composition. "
                 "At each stop the sweep intersects this list with the "
                 "classes segmented on the referent (``referent_fid``) "
@@ -1220,9 +1217,8 @@ RECORD_EVIDENCE_TOOL: dict = {
             "judge weighs cross-reasoner disagreement on "
             "per-question verdicts, so listing alternatives alongside "
             "the leader gives the judge information it needs. "
-            "There is no per-stop lock and no tour-tail revise: every "
-            "original tour stop is visited regardless of this commit, "
-            "so late evidence can dethrone an early winner. If you "
+            "Every original tour stop is visited regardless of this "
+            "commit, so late evidence can dethrone an early winner. If you "
             "have no leader yet, do NOT fire this tool — carry on "
             "instead so your prior list stays in place."
         ),
@@ -1478,9 +1474,9 @@ Observation field semantics:
     for facts about the anchor in a relation). The runtime graph
     must carry the fid at examiner time; absent fids cause the
     leaf to be dropped at validation.
-  - ``expected_sam_classes`` lists SAM 3.1 class labels from the
-    Stage-1.5 concept union (open-vocab; covers colour and
-    material directly). The matcher does exact set membership
+  - ``expected_sam_classes`` lists SAM 3.1 class labels from
+    the concept union (every Reasoner's Stage-1 ``sam_concepts``, pooled)
+    (open-vocab; covers colour and material directly). The matcher does exact set membership
     against the classes segmented on the referent at the stop; see
     the decomposition rules above for how to use it. Use an empty
     list when no segmented class answers the question (a visual
@@ -1540,7 +1536,8 @@ def build_tour_plan_packet(
             "\nSAM CONCEPT UNION (the ONLY valid strings for "
             "``expected_sam_classes``):\n"
             f"{bullet_lines}\n"
-            "\nThis list is the canonical Stage-1.5 union; the segmenter "
+            "\nThis list is the concept union (every Reasoner's Stage-1 "
+            "``sam_concepts``, pooled); the segmenter "
             "is prompted with exactly these classes at every stop. "
             "Pick the entries that match a question's intent. "
             "When the question covers several variants (e.g. several "

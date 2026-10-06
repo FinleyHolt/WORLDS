@@ -1,13 +1,13 @@
 """End-of-tour cross-reasoner judge.
 
-The runtime visits every original tour stop. At each stop every alive
-reasoner's persistent reasoner commits one ``record_evidence`` payload
-that overwrites that reasoner's current ranked candidate list. The
-judge runs at tour exhaustion: it sees every alive reasoner's
-last ranked list, the runtime examiner verdicts, and the runtime
-ObjectGraph neighbours block. One LLM call picks the operator's target,
-or asks for another pass over the objects it names (up to
-``max_extensions`` returns).
+The runtime visits every original tour stop. At a stop an alive
+Reasoner may commit a ``record_evidence`` payload that overwrites its
+current ranked candidate list. The judge runs at tour exhaustion: it
+sees every alive Reasoner's latest ranked list (its pre-flight ranking
+when it recorded none), the runtime examiner verdicts, and the
+Structured World State neighbours block. One LLM call picks the
+operator's target, or asks for another pass over the objects it names
+(up to ``max_extensions`` returns).
 
 Single-pass call: thinking enabled, response_format JSON schema
 strict. The serve's reasoning parser routes the ``<think>...</think>``
@@ -164,13 +164,12 @@ def build_forced_commit_schema(groundable_fids: list[str]) -> dict[str, Any]:
 
 _JUDGE_SYSTEM_PROMPT = """\
 You are the end-of-tour judge. The drone has finished a tour of
-every candidate the parser proposed. Every alive reasoner fired a
-record_evidence at each tour stop, committing a ranked candidate list
-with per-question ordinal verdicts and evidence sentences. The lists
-you see are each reasoner's FINAL view at tour end; earlier stops'
-commitments were overwritten by the reasoner when later evidence
-arrived. You also have the runtime examiner verdicts from
-the drone's tour-stop checks, the runtime ObjectGraph neighbours
+every candidate the Reasoners proposed. For each alive reasoner you
+see its latest record_evidence (a ranked candidate list with
+per-question ordinal verdicts and evidence sentences; a later one
+overwrites an earlier one), or its preflight ranking when it recorded
+none. You also have the runtime examiner verdicts from
+the drone's tour-stop checks, the Structured World State neighbours
 block (every SAM-detected or prebake feature within 80 m of each
 candidate), and a CROSS-HYPOTHESIS VERDICT DISAGREEMENTS table that
 lists every (candidate, question) pair the alive reasoners scored
@@ -183,7 +182,8 @@ disambiguate.
 Precedence (read in this order):
 
   OPERATOR INTEL: the verbatim instruction. Every clause matters.
-  PARSER DECOMPOSITION: the reasoners' reading of the intel.
+  REASONERS' READING: the target noun and habitat the reasoners read
+    in the intel.
   CROSS-HYPOTHESIS VERDICT DISAGREEMENTS: every (candidate,
     question) pair where alive reasoners scored different ordinal
     verdicts. These are the load-bearing rows. Resolve each
@@ -247,7 +247,7 @@ When request_second_pass is not available (extension cap reached),
 submit_final_target is your only option. Pick the candidate whose
 evidence is least bad.
 
-Reply ONLY through the structured tool the next turn requests.
+Reply with the JSON object the schema requires, after </think>.
 Reasoning prose stays inside the schema's ``rationale`` field —
 NEVER leave it empty; quote the contested verdict or the evidence
 sentence that decided the call.
@@ -313,7 +313,7 @@ def build_judge_user_message(
 ) -> str:
     """Render the judge's single user-turn prompt body.
 
-    Block order: OPERATOR INTEL, PARSER DECOMPOSITION, ALIVE
+    Block order: OPERATOR INTEL, REASONERS' READING, ALIVE
     HYPOTHESES' RANKED CANDIDATE LISTS, CROSS-HYPOTHESIS VERDICT
     DISAGREEMENTS, RUNTIME EXAMINER VERDICTS, RUNTIME NEIGHBOURS,
     EXTENSION POLICY, close.
@@ -322,7 +322,7 @@ def build_judge_user_message(
     parts.append("OPERATOR INTEL (verbatim):")
     parts.append(f"  {blocks.operator_intel.strip() or '(empty)'}")
     parts.append("")
-    parts.append("PARSER DECOMPOSITION (reasoners' reading):")
+    parts.append("REASONERS' READING:")
     parts.append(f"  {blocks.parser_decomposition.strip() or '(empty)'}")
     parts.append("")
     parts.append(
@@ -330,7 +330,7 @@ def build_judge_user_message(
         "(rank 0 is the reasoner's best, higher ranks are weaker "
         "alternatives it considered. A list tagged [preflight "
         "resolution] is the reasoner agent's justified ranking from "
-        "Stage-2 resolution because it committed no runtime "
+        "its pre-flight tour plan, because it committed no runtime "
         "record_evidence this tour; the per-candidate text is its "
         "resolution justification. (co-equal) marks a candidate the "
         "agent judged indistinguishable from the one above it):"

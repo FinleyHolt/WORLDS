@@ -47,7 +47,7 @@ def test_the_examiners_served_text_names_only_what_runs():
 
 def test_the_judges_served_text_names_only_what_runs():
     served = judge._JUDGE_SYSTEM_PROMPT + json.dumps(judge._DECISION_SCHEMA_BOTH)
-    assert set(_retired_in(served)) <= {"PARSER DECOMPOSITION"}
+    assert not _retired_in(served)
     for block in ("RUNTIME EXAMINER VERDICTS", "RUNTIME NEIGHBOURS",
                   "CROSS-HYPOTHESIS VERDICT DISAGREEMENTS"):
         assert block in judge._JUDGE_SYSTEM_PROMPT
