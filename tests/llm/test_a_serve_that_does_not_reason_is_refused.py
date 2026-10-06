@@ -1,5 +1,6 @@
 """Discovery refuses a serve whose strict ``json_schema`` answer carries no
-reasoning, or no object the schema holds.
+reasoning, or no object the schema holds, or that ignores the per-request
+reasoning effort.
 
 Interpret, Ask, the Examiner's verdict and the Judge each send a strict
 ``json_schema`` response format. A serve whose grammar applies from the
@@ -10,7 +11,10 @@ the first end-of-message, whatever the block holds); its
 request before any episode, at reasoning effort 0.99 whatever the arm's (the
 model does not think at the sweep's low rungs, and the probe tests the
 serve), through the transport and its retries, and refuses the serve when
-the reasoning is empty or the content is not the schema's object.
+the reasoning is empty or the content is not the schema's object. It then
+sends the same request at ``none`` and refuses a serve whose answer still
+reasons: that serve does not pass the per-request effort to the model, and
+the effort sweep and compaction set it per request.
 """
 
 from __future__ import annotations
@@ -40,8 +44,9 @@ def serve(served, monkeypatch):
 
 def test_a_serve_that_reasons_before_the_schema_is_installed(serve):
     spec = endpoint_spec.discover_and_install()
-    assert serve.roles() == ["probe"]
-    (probe,) = serve.bodies("probe")
+    assert serve.roles() == ["probe", "probe"]
+    probe, dial = serve.bodies("probe")
+    assert dial == {**probe, "reasoning_effort": "none"}
     schema = probe["response_format"]
     assert schema["type"] == "json_schema" and schema["json_schema"]["strict"] is True
     assert probe["reasoning_effort"] == "0.99"
@@ -54,8 +59,7 @@ def test_a_serve_that_reasons_before_the_schema_is_installed(serve):
 def test_the_probe_carries_the_id_every_request_is_sent_under(serve, monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "inkling-small-alias")
     endpoint_spec.discover_and_install()
-    (probe,) = serve.bodies("probe")
-    assert probe["model"] == "inkling-small-alias"
+    assert [p["model"] for p in serve.bodies("probe")] == ["inkling-small-alias"] * 2
 
 
 @pytest.mark.parametrize("reasoning", [None, "", "  "])
@@ -71,7 +75,8 @@ def test_a_serve_whose_schema_applies_from_the_first_token_is_refused(serve, rea
 
 def _reasons_only_near_the_top(body: dict) -> dict:
     """Inkling-Small's recorded behaviour: no reasoning below effort 0.9."""
-    if float(body["reasoning_effort"]) < 0.9:
+    effort = body["reasoning_effort"]
+    if effort == "none" or float(effort) < 0.9:
         return {"role": "assistant", "content": '{"answer": 30}', "reasoning_content": ""}
     return answer({"answer": 30})
 
@@ -81,16 +86,29 @@ def test_the_probe_runs_at_0_99_whatever_the_arms_effort(serve, monkeypatch, arm
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", arm_effort)
     serve.script["probe"] = _reasons_only_near_the_top
     endpoint_spec.discover_and_install()
-    (probe,) = serve.bodies("probe")
-    assert probe["reasoning_effort"] == "0.99"
+    assert [p["reasoning_effort"] for p in serve.bodies("probe")] == ["0.99", "none"]
 
 
 @pytest.mark.parametrize("field", ["reasoning_content", "reasoning"])
 def test_reasoning_under_either_field_name_is_read(serve, field):
-    serve.script["probe"] = lambda body: {"role": "assistant", "content": '{"answer": 30}',
-                                          field: "three spiders, eight legs each"}
+    def reply(body: dict) -> dict:
+        if body["reasoning_effort"] == "none":
+            return {"role": "assistant", "content": '{"answer": 30}'}
+        return {"role": "assistant", "content": '{"answer": 30}', field: "eight legs each"}
+
+    serve.script["probe"] = reply
     endpoint_spec.discover_and_install()
     assert endpoint_spec.spec_installed()
+
+
+@pytest.mark.parametrize("field", ["reasoning_content", "reasoning"])
+def test_a_serve_that_ignores_the_per_request_effort_is_refused(serve, field):
+    serve.script["probe"] = lambda body: {"role": "assistant", "content": '{"answer": 30}',
+                                          field: "eight legs each"}
+    with pytest.raises(EndpointDiscoveryError, match="ignores the per-request reasoning_effort"):
+        endpoint_spec.discover_and_install()
+    assert [p["reasoning_effort"] for p in serve.bodies("probe")] == ["0.99", "none"]
+    assert not endpoint_spec.spec_installed()
 
 
 @pytest.mark.parametrize("content", [
@@ -115,9 +133,9 @@ def delays(monkeypatch):
 
 def test_a_probe_the_serve_drops_once_is_retried(serve, delays):
     replies = [503]
-    serve.script["probe"] = lambda body: replies.pop() if replies else answer({"answer": 30})
+    serve.script["probe"] = lambda body: replies.pop() if replies else serve.probe(body)
     endpoint_spec.discover_and_install()
-    assert serve.roles() == ["probe", "probe"] and delays == [1.0]
+    assert serve.roles() == ["probe"] * 3 and delays == [1.0]
 
 
 def test_a_probe_the_serve_never_answers_is_refused_naming_the_url(serve, delays):

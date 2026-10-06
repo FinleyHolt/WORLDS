@@ -260,7 +260,8 @@ class ScriptedServe(_Server):
     ``script`` maps a role (``classify``) to a callable ``(body) -> message``
     returning the assistant message dict, or an int HTTP status to answer
     with instead. Every request lands in ``requests`` as ``(role, body)``.
-    The default script reasons before it answers discovery's probe, grounds
+    The default script answers discovery's probe as Inkling-Small does
+    (reasoning first, none at all at ``reasoning_effort`` "none"), grounds
     ``target_query`` with ``search_features`` then ``get_feature_context``,
     asks one question about the object it found, has the Examiner pass it,
     every Reasoner record it as leader, and the Judge commit it.
@@ -273,7 +274,7 @@ class ScriptedServe(_Server):
         self.requests: list[tuple[str, dict]] = []
         self.lock = threading.Lock()
         self.script: dict = {
-            "probe": lambda body: answer({"answer": 30}),
+            "probe": self.probe,
             "interpret": self.interpret,
             "ground": self.ground,
             "ask": self.ask,
@@ -332,6 +333,11 @@ class ScriptedServe(_Server):
         return [_last_user_text(body.get("messages") or []) for body in self.bodies(role)]
 
     # -- the default script -----------------------------------------------
+
+    def probe(self, body: dict) -> dict:
+        if body.get("reasoning_effort") == "none":
+            return {"role": "assistant", "content": json.dumps({"answer": 30})}
+        return answer({"answer": 30})
 
     def interpret(self, body: dict) -> dict:
         plan = {

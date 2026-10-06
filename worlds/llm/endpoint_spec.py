@@ -10,7 +10,8 @@ and its ``--check``, the flight harness) before the first episode:
   all naming one model;
 - the served model's tokenizer loads, since compaction sizes prompts with it;
 - one strict ``json_schema`` request comes back with its reasoning and the
-  schema's object (:func:`probe_reasoning`).
+  schema's object, and with none at reasoning effort ``none``
+  (:func:`probe_reasoning`).
 
 Each GET is tried three times; the probe rides the transport's retries.
 
@@ -250,9 +251,9 @@ def discover(
     return found
 
 
-#: Discovery's one structured request: a question a model answers after a
-#: short thought, held to a strict schema as Interpret, Ask, the Examiner's
-#: verdict and the Judge hold theirs.
+#: Discovery's structured request: a question a model answers after a short
+#: thought, held to a strict schema as Interpret, Ask, the Examiner's verdict
+#: and the Judge hold theirs.
 _REASONING_PROBE = {
     "messages": [{"role": "user", "content": (
         "Three spiders and a beetle sit on a leaf. How many legs are on the "
@@ -272,13 +273,42 @@ _REASONING_PROBE = {
 _PROBE_REASONING_EFFORT = "0.99"
 
 
+def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
+    """The assistant message the serve answers :data:`_REASONING_PROBE` with
+    at ``effort``, sent as the run's structured calls are sent (thinking on,
+    no ``max_tokens``) through the transport's retries and the Reasoner's
+    timeout."""
+    import httpx
+
+    from worlds.llm.http import post_chat_completion, reasoner_timeout_s
+    from worlds.llm.sampling import thinking_sampling_kwargs
+
+    url = f"{base_url}/chat/completions"
+    body = {"model": model_id, **_REASONING_PROBE,
+            **thinking_sampling_kwargs(temperature=1.0, reasoning_effort=effort)}
+    try:
+        reply = post_chat_completion(base_url, os.environ.get("LLM_API_KEY") or None, body,
+                                     timeout=reasoner_timeout_s())
+    except httpx.HTTPError as exc:
+        raise EndpointDiscoveryError(f"endpoint unreachable: POST {url} failed ({exc})") from exc
+    except ValueError as exc:
+        raise EndpointDiscoveryError(f"endpoint returned non-JSON: POST {url} ({exc})") from exc
+    choices = reply.get("choices") if isinstance(reply, dict) else None
+    message = (choices[0] or {}).get("message") if choices else None
+    return message if isinstance(message, dict) else {}
+
+
+def _reasoning(message: dict) -> str:
+    """The thought a reply carries, under either name a serve gives it."""
+    return str(message.get("reasoning_content") or message.get("reasoning") or "").strip()
+
+
 def probe_reasoning(base_url: str, model_id: str) -> None:
     """Refuse a serve whose strict ``json_schema`` answer carries no
-    reasoning, or no object the schema holds.
+    reasoning or no object the schema holds, or that ignores the
+    per-request reasoning effort.
 
-    Sends :data:`_REASONING_PROBE` once as the run's structured calls are
-    sent, through the transport's retries and the Reasoner's timeout:
-    thinking on, no ``max_tokens``, at reasoning effort 0.99. A serve that
+    Sends :data:`_REASONING_PROBE` at reasoning effort 0.99. A serve that
     lets the model reason before the schema's grammar applies (SGLang 0.5.18
     with ``--reasoning-parser inkling``) returns the thought in
     ``message.reasoning_content`` (or ``message.reasoning``). A serve whose
@@ -288,31 +318,21 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
     token up to the first end-of-message, whatever the block held. The
     content, read as those calls read theirs, must be the schema's object
     with an integer ``answer``.
-    """
-    import httpx
 
-    from worlds.llm.http import post_chat_completion, reasoner_timeout_s
-    from worlds.llm.sampling import thinking_sampling_kwargs
+    Then sends the same request at effort ``none``, where the model does not
+    think: a reply that still carries reasoning comes from a serve that does
+    not pass the request's ``reasoning_effort`` to the model (one exporting
+    its own default, say), and the effort sweep and compaction set it per
+    request.
+    """
     from worlds.llm.structured_json import parse_structured_json
 
-    sampling = thinking_sampling_kwargs(temperature=1.0, reasoning_effort=_PROBE_REASONING_EFFORT)
     url = f"{base_url}/chat/completions"
-    try:
-        reply = post_chat_completion(
-            base_url, os.environ.get("LLM_API_KEY") or None,
-            {"model": model_id, **_REASONING_PROBE, **sampling}, timeout=reasoner_timeout_s())
-    except httpx.HTTPError as exc:
-        raise EndpointDiscoveryError(f"endpoint unreachable: POST {url} failed ({exc})") from exc
-    except ValueError as exc:
-        raise EndpointDiscoveryError(f"endpoint returned non-JSON: POST {url} ({exc})") from exc
-    choices = reply.get("choices") if isinstance(reply, dict) else None
-    message = (choices[0] or {}).get("message") if choices else None
-    message = message if isinstance(message, dict) else {}
-    reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
-    if not str(reasoning).strip():
+    message = _probe_message(base_url, model_id, _PROBE_REASONING_EFFORT)
+    if not _reasoning(message):
         raise EndpointDiscoveryError(
             f"POST {url} (model {model_id!r}) answered a strict json_schema "
-            f"request at reasoning_effort={sampling['reasoning_effort']} with an "
+            f"request at reasoning_effort={_PROBE_REASONING_EFFORT} with an "
             f"empty message.reasoning_content: this serve applies the schema's "
             f"grammar from the first token, so Interpret, Ask, the Examiner's "
             f"verdict and the Judge would answer without reasoning. Serve with "
@@ -330,6 +350,13 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
             f"content {content[:120]!r}, not the schema's object (an integer 'answer'): this "
             f"serve does not hold an answer to its response_format, and Interpret, Ask, the "
             f"Examiner's verdict and the Judge send theirs the same way"
+        )
+    if _reasoning(_probe_message(base_url, model_id, "none")):
+        raise EndpointDiscoveryError(
+            f"POST {url} (model {model_id!r}) answered a request at reasoning_effort=none "
+            f"with reasoning: the serve ignores the per-request reasoning_effort, and the "
+            f"effort sweep and compaction depend on it. Serve without a default effort that "
+            f"overrides the request's"
         )
 
 
