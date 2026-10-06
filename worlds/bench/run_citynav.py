@@ -2219,6 +2219,13 @@ def _fly_episode(
     # Stop results the round deadline discarded: the evidence the Judge
     # never read, counted so a deadline-bound run is visible on its rows.
     rec["metrics"]["late_stop_results"] = late_stop_results
+    # What the transport cost without failing the episode: SAHI tiles the
+    # segmenter could not answer (their objects are missing from the frame)
+    # and Reasoner rounds the serve's weather ended without a ranking.
+    rec["metrics"]["sam_tiles_failed"] = int(getattr(perception, "sahi_tiles_failed", 0))
+    rec["metrics"]["stop_rounds_lost_to_transport"] = int(
+        search_loop.state.stop_rounds_lost_to_transport
+    )
     return rec
 
 

@@ -49,6 +49,11 @@ from worlds.search.protocol import CompilerInput
 
 
 
+#: How ``reasoner_loop.advance_reasoner_one_round`` notes a round whose
+#: transient LLM failures outlasted its retries.
+_ROUND_LOST_TO_TRANSPORT = "transient_failures"
+
+
 def _parse_bool(raw: str) -> bool:
     """Truthy parsing that accepts the common forms so ``SEARCH_FOO=true``
     works the way humans expect, not just ``=="1"``."""
@@ -242,6 +247,9 @@ class _State:
     # but a re-entrant call that survives the runtime gate still drops here
     # without overlapping the running pass.
     _active_compile: bool = False
+    # Reasoner stop rounds whose retries the serve's weather outlasted: the
+    # round ends with no ranking and the episode goes on. The row counts them.
+    stop_rounds_lost_to_transport: int = 0
     # Per-track 3D voxel accumulator for the SAM 3.1 video adapter. Each
     # entry: ``{"voxels": (N, 3) int32, "z_min_m": float, "z_max_m": float,
     # "last_frame": int}``. Grows by frame-union (np.unique) for as long as
@@ -2865,6 +2873,10 @@ class SearchLoop:
                     del reasoner.messages[turns_before:]
                     history_list.remove(stop_id)
                     return (None, None)
+                if isinstance(reply, CarryOnReply) and reply.note.startswith(
+                    _ROUND_LOST_TO_TRANSPORT
+                ):
+                    self.state.stop_rounds_lost_to_transport += 1
         return (reply, packet)
 
     def advance_at_stop_finalize(
