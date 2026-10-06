@@ -54,6 +54,37 @@ criterion and the bake's content hash), `run/episode_runner.py` and
 `episodes.py` (the ledger), `run_manifest.py` (the run's identity), and
 `analysis/` (the readers, [`analysis/README.md`](analysis/README.md)).
 
+## Resuming a run
+
+Re-run the same command into the same `--out-dir`. Every selected episode
+that already has a scored row in `episodes.jsonl` is skipped, whether `ok` or
+`crashed` (an exception the method raised is a scored zero and is not
+retried). An episode with no row, because the run stopped mid-flight, flies
+again, as does one whose only rows are `infra` (the attempt never got a fair
+run: an endpoint fault, a CUDA out-of-memory), up to `--max-infra-attempts`
+(3) of them; past that the episode is left out and reported as persistent
+infra with its errors, by the run and by `run_report`, until the cap is
+raised. Each attempt gets its own directory and earlier ones stay on disk. A
+run holds its root for its lifetime (`.worlds-bench.lock`), and a second run
+into the same root is refused. Before any episode flies, the run compares
+itself with the root's `run_manifest.json` and refuses, naming each key, if
+the resolved config, the split or selection, the served model, the bake, the
+split's or answer key's hash, the ortho rasters, the served prompts, the
+arm's environment flags or the method stamp differ; a new identity takes a
+new `--out-dir`. A different git commit, host or `--workers` is recorded in
+the manifest's `resumes`, not refused.
+
+## Timeouts
+
+`SEARCH_REASONER_TIMEOUT_S` (default 240 s) is how long one Reasoner call
+waits for its answer; the Examiner's is the config's `examiner_timeout_s`
+(600 s). A call that outruns its timeout is abandoned and sent again, and
+the re-send samples a new answer, so on a serve slower than the timeout the
+Reasoners spend tokens on answers nobody reads and answer differently. Raise
+it for a slow serve (`.env.example` shows 3600). Both are arm flags the
+manifest records, so set them before the first episode: a resume under
+another value is refused.
+
 **Paper anchor:** one episode = one *sensing tour* over the Structured World
 State graph, ending in a Judge commit; the drone's final replay pose is scored
 against the CityNav 20 m success radius.

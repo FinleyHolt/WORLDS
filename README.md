@@ -36,6 +36,9 @@ means flying to the garage and looking.
 - A multimodal **Examiner** grades each question against each stop's marked
   frame, and a **Judge** commits a graph object or requests another pass.
 
+The code map, from each paper concept to its module, is
+[`worlds/README.md`](worlds/README.md).
+
 No weights are trained on the benchmark. Every agent role runs the frozen
 [Inkling-Small-NVFP4](https://huggingface.co/thinkingmachines/Inkling-Small-NVFP4),
 and perception runs [SAM 3.1](https://huggingface.co/facebook/sam3.1).
@@ -98,6 +101,30 @@ the graph. The aircraft's ground station drives the same engine through
 [`benchmarks/flight/stdio_server.py`](benchmarks/flight/stdio_server.py); the
 campus prior and imagery are not distributed.
 
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [`worlds/`](worlds/README.md) | The method: Structured World State, perception client, Reasoners, Examiner, Judge, tour synthesis, and the LLM client. It imports nothing from the harnesses. Its README maps the paper's concepts to code. |
+| [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
+| [`benchmarks/citynav/`](benchmarks/citynav/README.md) | The CityNav harness: the `worlds-bench` runner (`run/`), scoring, the bake, the row contract, run manifest, and offline readers. |
+| `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin over a recorded sortie. |
+| `configs/` | The control, `citynav.yaml`, which declares every key an override may set (a key it leaves out keeps `run/config.py::RunConfig`'s default), and its ablations, the baselines and the Stanford flight, each an override whose `base:` names `citynav.yaml` and holds only the keys it changes; tests pin that. |
+| [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |
+| `scripts/` | Data scaffolding and the bake. |
+| `third_party/citynav` | The upstream CityNav benchmark, pinned. |
+
+`ruff check .` and `pytest` are the gate. `pytest` checks the shipped prior
+without a bake: every feature OSM-sourced, no CityRefer field, counts matching
+the tile metadata; it bakes two of its blocks on the CPU, checks that bake
+against the prior, and flies one episode end to end on it with only the two
+endpoints faked. With the full bake present, the bake checks run over every
+block. The conventions the tree keeps and the choices every number stands on
+are in [`worlds/README.md`](worlds/README.md#conventions-and-load-bearing-choices).
+
+This repository is the paper's code, provided as is and not maintained.
+Contact: Finley R. Holt, frholt@stanford.edu.
+
 ## Installation
 
 ```bash
@@ -132,31 +159,14 @@ Copy `.env.example` to `.env` and point it at both.
 
 **Reasoning: an OpenAI-style chat endpoint** (`SEARCH_REASONER_URL`, one
 URL, and `LLM_API_KEY`). The Reasoners, Examiner, and Judge post to
-`/v1/chat/completions`, and the endpoint must accept more than the OpenAI
-fields: every request carries `top_k`, `chat_template_kwargs`
-(`enable_thinking`), and `reasoning_effort` as a string, all at the top
-level; Reasoner and Examiner tool turns send `tools` with `tool_choice:
-"auto"`; structured steps send a `response_format` JSON schema with `strict:
-true`; and replies are read from `message.content`, `message.tool_calls`,
-`message.reasoning` (or `reasoning_content`), and `usage`
-([what the endpoint must accept](worlds/llm/README.md#what-the-endpoint-must-accept)).
-The paper's runs used SGLang. Every config names its reasoning effort, which
-the client sends on every Reasoner, Examiner, and Judge call;
-`SEARCH_SAMPLING_REASONING_EFFORT` overrides it.
-
-Discovery reads `/v1/models`, which must list exactly one model with its
-context window (`max_model_len`). An endpoint that lists several, or reports no
-window, is pinned with `SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>`
-(for example `inkling-small:262144`; a served LoRA adapter is
-`<base>:<adapter>:<max_model_len>`): the id must be one the endpoint serves,
-and a window it does report must equal the pin. `LLM_MODEL` overrides the id
-requests are sent under. Discovery also loads the served model's tokenizer from
-Hugging Face to size prompts: `thinkingmachines/Inkling-Small-NVFP4` for the
-id `inkling-small`, otherwise the served id itself. When that names no loadable
-tokenizer (a local alias, an offline host), set `SEARCH_COMPACT_TOKENIZER_NAME`
-to the repo or local directory that carries it.
-
-The paper's runs used:
+`/v1/chat/completions` with fields beyond OpenAI's, and discovery reads the
+served model, its context window and its tokenizer at startup;
+[`worlds/llm/README.md`](worlds/llm/README.md#what-the-endpoint-must-accept)
+states what the endpoint must accept, and when to pin the model with
+`SEARCH_ENDPOINT_SPEC_OVERRIDE` or name its tokenizer with
+`SEARCH_COMPACT_TOKENIZER_NAME`. Every config names its reasoning effort,
+sent on every Reasoner, Examiner, and Judge call;
+`SEARCH_SAMPLING_REASONING_EFFORT` overrides it. The paper's runs used:
 
 | Setting | Value |
 | --- | --- |
@@ -167,39 +177,14 @@ The paper's runs used:
 | Serving | SGLang 0.5.18 with the Inkling reasoning and tool-call parsers, one replica per B300 GPU |
 
 **Perception: a SAM 3.1 segmentation endpoint** (`SAM_SERVER_URL`, one URL
-per replica, comma-separated). Each `/segment` call goes to the replica with
-the least expected wait, its recent round trip times one more than the calls
-this process already has on it; a replica not yet measured, or passed over 40
-times, is tried next ([`detect_client.py`](worlds/perception/sam/detect_client.py)`::_pick_url`).
-Any server that speaks this contract works:
-
-- `GET /health` returns 2xx JSON. If the payload has a `service` field, it
-  contains `sam`.
-- `POST /segment` takes JSON `{image_b64, concepts, score_threshold,
-  min_area_px, max_per_image, resolution}`: a base64 lossless RGB PNG, always
-  1008 × 1008 (one SAHI tile; a smaller frame is resized and letterboxed), the
-  episode's concept prompts, and the client's thresholds (0.3, 32 px, 1024,
-  1008).
-- The response is `{image_shape_hw, detections}`, each detection
-  `{label, score, object_id, pixel_bbox_rcrc, mask_shape, mask_zpacked_b64}`:
-  the concept string, its score, an id unique within the image, an inclusive
-  `[r0, c0, r1, c1]` box in the posted image, and the box crop's binary mask as
-  base64 of zlib of `numpy.packbits` over the row-major crop
-  ([`worlds/util/mask_codec.py`](worlds/util/mask_codec.py)). Empty masks are
-  omitted.
-- A connection or read error, or a 502, 503, or 504, is retried up to three
-  times at the same replica; any other 5xx, a 408 or 429, or those retries
-  spent, moves the call to a newly picked replica, three attempts in all. Any
-  other 4xx is the client's own request refused: the episode lands
-  `crashed`, scored. A frame whose tiles all fail ends the episode as
-  `infra`, which a resume flies again; a frame with some tiles failed keeps
-  the rest, says so in the log, and counts them on the row
-  (`metrics.sam_tiles_failed`).
-
-The `facebook/sam3.1` weights are gated on Hugging Face: request access before
-downloading them. The paper's server ran that image model with every concept as
-one batched query at 1008 px, keeping masks with score ≥ 0.3 and area ≥ 32
-px, ordered by concept then descending score.
+per replica, comma-separated). Any server that speaks the `/health` and
+`/segment` contract in
+[`worlds/perception/README.md`](worlds/perception/README.md#the-segmentation-endpoint)
+works; that section also says how the client picks a replica and what it
+retries. The `facebook/sam3.1` weights are gated on Hugging Face: request
+access before downloading them. The paper's server ran that image model with
+every concept as one batched query at 1008 px, keeping masks with score ≥ 0.3
+and area ≥ 32 px, ordered by concept then descending score.
 
 ## Reproducing the CityNav results
 
@@ -260,9 +245,8 @@ The control on the shared 1,000 is the full run read over those episodes, not
 a separate run.
 
 **5. Read.** Every run root holds `episodes.jsonl`, one directory per attempt,
-and a `run_manifest.json` with the git commit, the config resolved through its
-`base:` chain and that resolved config's sha, the served model, the arm's
-settings, and the hashes of the bake, the split, and the answer key:
+and `run_manifest.json`, the run's identity
+([what it records](benchmarks/citynav/analysis/README.md#provenance)):
 
 ```bash
 python -m benchmarks.citynav.analysis.run_report output/full
@@ -299,9 +283,12 @@ Reasoner (L, `launch_l`: 5 in the control, K in the K-sweep); during the
 sweep, one per kept Reasoner (M, `keep_m`: 3) plus up to
 `runtime_examiner_max_concurrent` Examiner calls (3); then one Judge call. A
 worker therefore holds up to 6 requests at once in the control and 11 at
-K = 8, and a stop's SAHI tiles go to the SAM replicas together. Size
-`--workers` so that many requests are served without queueing past the
-timeouts below; the commands above use 32.
+K = 8, and sends a stop's SAHI tiles (Slicing Aided Hyper Inference: the
+frame cut into overlapping 1008 px tiles, each segmented on its own) to the
+SAM replicas together. Size `--workers` so that many requests are served
+without queueing past the call timeouts
+([`benchmarks/citynav/README.md`](benchmarks/citynav/README.md#timeouts));
+the commands above use 32.
 
 Fly one episode end to end before a campaign:
 
@@ -310,32 +297,10 @@ worlds-bench --limit 1 --out-dir output/smoke
 python -m benchmarks.citynav.analysis.run_report output/smoke
 ```
 
-**Resuming.** Re-run the same command into the same `--out-dir`. Every
-selected episode that already has a scored row in `episodes.jsonl` is
-skipped, whether `ok` or `crashed` (an exception the method raised is a
-scored zero and is not retried). An episode with no row, because the run
-stopped mid-flight, flies again, as does one whose only rows are `infra` (the
-attempt never got a fair run: an endpoint fault, a CUDA out-of-memory), up to
-`--max-infra-attempts` (3) of them; past that the episode is left out and
-reported as persistent infra with its errors, by the run and by
-`run_report`, until the cap is raised. Each attempt gets its own directory
-and earlier ones stay on disk. A run holds its root for its lifetime
-(`.worlds-bench.lock`), and a second run into the same root is refused. Before any episode flies, the run compares itself with the root's
-`run_manifest.json` and refuses, naming each key, if the resolved config,
-the split or selection, the served model, the bake, the split's or answer
-key's hash, the ortho rasters, the served prompts, the arm's environment
-flags or the method stamp differ; a new identity takes a new `--out-dir`. A
-different git commit, host or `--workers` is recorded in the manifest's
-`resumes`, not refused.
-
-**Timeouts.** `SEARCH_REASONER_TIMEOUT_S` (default 240 s) is how long one
-Reasoner call waits for its answer; the Examiner's is the config's
-`examiner_timeout_s` (600 s). A call that outruns its timeout is abandoned
-and sent again, and the re-send samples a new answer, so on a serve slower
-than the timeout the Reasoners spend tokens on answers nobody reads and
-answer differently. Raise it for a slow serve (`.env.example` shows 3600).
-It is one of the arm's flags the manifest records, so set it before the first
-episode: a resume under another value is refused.
+A run resumes when the same command is re-run into the same `--out-dir`;
+[`benchmarks/citynav/README.md`](benchmarks/citynav/README.md#resuming-a-run)
+says what a resume flies again, what it refuses, and how the call timeouts,
+which the manifest records, behave on a slow serve.
 
 ### Expected variation
 
@@ -350,30 +315,6 @@ episode by episode and prints the delta with a seeded percentile-bootstrap
 succeed only with it, 90 only without), `ab_report output/full
 output/no_examiner` prints B − A = −5.9 points, 95% CI −8.9 to −2.9, where
 differencing two unpaired runs of 1,000 would give ±4.4.
-
-## Repository layout
-
-| Path | Contents |
-| --- | --- |
-| [`worlds/`](worlds/README.md) | The method: Structured World State, perception client, Reasoners, Examiner, Judge, tour synthesis, and the LLM client. It imports nothing from the harnesses. Its README maps the paper's concepts to code. |
-| [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
-| [`benchmarks/citynav/`](benchmarks/citynav/README.md) | The CityNav harness: the `worlds-bench` runner (`run/`), scoring, the bake, the row contract, run manifest, and offline readers. |
-| `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin over a recorded sortie. |
-| `configs/` | The control, `citynav.yaml`, which declares every key an override may set (a key it leaves out keeps `run/config.py::RunConfig`'s default), and its ablations, the baselines and the Stanford flight, each an override whose `base:` names `citynav.yaml` and holds only the keys it changes; tests pin that. |
-| [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |
-| `scripts/` | Data scaffolding and the bake. |
-| `third_party/citynav` | The upstream CityNav benchmark, pinned. |
-
-`ruff check .` and `pytest` are the gate. `pytest` checks the shipped prior
-without a bake: every feature OSM-sourced, no CityRefer field, counts matching
-the tile metadata; it bakes two of its blocks on the CPU, checks that bake
-against the prior, and flies one episode end to end on it with only the two
-endpoints faked. With the full bake present, the bake checks run over every
-block. The conventions the tree keeps and the choices every number stands on
-are in [`worlds/README.md`](worlds/README.md#conventions-and-load-bearing-choices).
-
-This repository is the paper's code, provided as is and not maintained.
-Contact: Finley R. Holt, frholt@stanford.edu.
 
 ## Citation
 

@@ -36,13 +36,29 @@ from vLLM).
 
 ## What the endpoint must accept
 
-Any OpenAI-compatible server whose `/v1/models` lists exactly one model with
-its `max_model_len`. An endpoint that serves several models, or states no
-window, is pinned with `SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>`,
-which discovery still checks against the served ids. Requests carry `tools`
-with `tool_choice: "auto"`, `response_format` JSON schemas with `strict: true`,
-`top_k`, `chat_template_kwargs`, and the string `reasoning_effort`, all at the
-top level. Replies are read from `message.content`, `message.tool_calls`,
-`message.reasoning` (or `reasoning_content`), and `usage`.
+Any OpenAI-compatible server with these fields; the paper's runs used SGLang
+(the repository README lists its settings).
+
+- **Requests.** Every request carries `top_k`, `chat_template_kwargs`
+  (`enable_thinking`) and `reasoning_effort`, as a string, at the top level
+  (`sampling.py`). Reasoner and Examiner tool turns send `tools` with
+  `tool_choice: "auto"`; structured steps send a `response_format` JSON
+  schema with `strict: true`.
+- **Replies.** Read from `message.content`, `message.tool_calls`,
+  `message.reasoning` (or `reasoning_content`) and `usage`.
+- **Discovery.** `GET /v1/models` must list exactly one model with its
+  context window (`max_model_len`). An endpoint that lists several, or
+  reports no window, is pinned with
+  `SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>` (for example
+  `inkling-small:262144`; a served LoRA adapter is
+  `<base>:<adapter>:<max_model_len>`): the id must be one the endpoint
+  serves, and a window it does report must equal the pin. `LLM_MODEL`
+  overrides the id requests are sent under.
+- **Tokenizer.** Discovery loads the served model's tokenizer from Hugging
+  Face to size prompts: `thinkingmachines/Inkling-Small-NVFP4` for the id
+  `inkling-small`, otherwise the served id itself. When that names no
+  loadable tokenizer (a local alias, an offline host), set
+  `SEARCH_COMPACT_TOKENIZER_NAME` to the repo or local directory that
+  carries it.
 
 Paper anchor: every agent role in the paper is a call through this layer.
