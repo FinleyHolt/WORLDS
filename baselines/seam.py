@@ -289,16 +289,16 @@ class BaselineHarness:
                 if text.strip():
                     # The answer exists but is not the schema's JSON: reshape it.
                     shaped, _ = call(
-                        [{"role": "user", "content": EXTRACTION_PROMPT.format(answer=text[-12000:])}],
-                        dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict,
+                        [{"role": "user", "content": RESHAPE_PROMPT.format(answer=text[-12000:])}],
+                        dial="none", cap=RESHAPE_MAX_TOKENS, response_format=strict,
                     )
                     parsed = _extract_json(shaped, required)
                     if parsed is not None:
                         self.calls.append({"site": site, "mode": "free+extract", "finish": finish})
                         return parsed
-                    raise ValueError(f"{site}: the extraction call returned no schema JSON")
+                    raise ValueError(f"{site}: the reshape call returned no schema JSON")
                 # No answer at all: the reasoning span ate the cap.
-                shaped, _ = call(messages, dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict)
+                shaped, _ = call(messages, dial="none", cap=RESHAPE_MAX_TOKENS, response_format=strict)
                 parsed = _extract_json(shaped, required)
                 if parsed is not None:
                     self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish})
@@ -406,11 +406,11 @@ def _landmarks_from_rows(rows: list[dict]) -> list[Landmark]:
 #: baseline's reasoning span is bounded the way WORLDS's is.
 FREE_CALL_MAX_TOKENS = OUTPUT_RESERVE_CAP
 #: The reshaping call only restates an answer; it never reasons.
-EXTRACTION_MAX_TOKENS = 4096
+RESHAPE_MAX_TOKENS = 4096
 #: Each call's read timeout: a free call may spend the whole free-call cap.
 CALL_TIMEOUT_S = 1800.0
 
-EXTRACTION_PROMPT = (
+RESHAPE_PROMPT = (
     "Restate the answer below as one JSON object matching the schema you are "
     "given. Keep every value the answer states; invent nothing; where the "
     "answer names no value for a key, use null where the schema allows it, "

@@ -209,11 +209,11 @@ def test_the_locate_reshape_may_answer_no_position():
     required and two numbers its only shape, a reply that names no position
     was restated as ``[0, 0]`` and committed at the block's corner."""
     from baselines.geonav.policy import LOCATE_SCHEMA
-    from baselines.seam import EXTRACTION_PROMPT
+    from baselines.seam import RESHAPE_PROMPT
 
     sp = LOCATE_SCHEMA["properties"]["selected_pos"]
     assert any(alt.get("type") == "null" for alt in sp.get("anyOf", [sp]))
-    assert "null" in EXTRACTION_PROMPT
+    assert "null" in RESHAPE_PROMPT
 
 
 def test_a_locate_reply_with_no_position_commits_the_current_pose():
