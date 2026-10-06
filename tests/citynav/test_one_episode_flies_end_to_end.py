@@ -30,7 +30,7 @@ from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis import run_report
 from benchmarks.citynav.run import cli
 from benchmarks.citynav.paths import REPO_ROOT
-from tests.citynav.conftest import QUESTION, TARGET_NAME
+from tests.citynav.conftest import INSTRUCTION, QUESTION, TARGET_NAME
 
 def _ledger(out: Path) -> list[dict]:
     rows, undecodable = _rows.read_ledger(out / "episodes.jsonl")
