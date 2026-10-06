@@ -30,7 +30,7 @@ import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -252,102 +252,23 @@ class _ResolverContext:
     ortho_ground_z_m: float | None = None
 
 
-def _runtime_graph_to_prior_features(
-    runtime_graph: Any,
-) -> dict[str, list[dict[str, Any]]]:
-    """Index a runtime ObjectGraph's prior nodes by class, each as its
-    graph ``fid`` and grid centroid.
-
-    Each prior node (a ``MapObject`` with ``provenance == "prebaked"``)
-    with a non-empty footprint is listed, so ``_target_xy_from_features``
-    resolves a target by the id the reasoner bound. Detected nodes are
-    skipped: the feature dict is the prior layer, not a runtime layer.
-    """
-    out: dict[str, list[dict[str, Any]]] = {}
-    nodes = getattr(runtime_graph, "nodes", None) or {}
-    mask_cache = None
-    try:
-        from worlds.sws.graph.mask_cache import get_mask_cache
-
-        mask_cache = get_mask_cache(runtime_graph)
-    except Exception:
-        mask_cache = None
-    n_total = 0
-    n_detected = 0
-    n_no_cells = 0
-    n_empty_cells = 0
-    n_bad_cells_shape = 0
-    for nid, node in nodes.items():
-        n_total += 1
-        if not isinstance(nid, str) or getattr(node, "provenance", "prebaked") != "prebaked":
-            n_detected += 1
-            continue
-        cells = getattr(node, "cells", None)
-        if cells is None and mask_cache is not None and nid in mask_cache:
-            try:
-                cells = mask_cache.read_cells(nid)
-            except Exception:
-                cells = None
-        if cells is None:
-            n_no_cells += 1
-            continue
-        try:
-            arr = np.asarray(cells, dtype=np.int32).reshape(-1, 2)
-        except Exception:
-            n_bad_cells_shape += 1
-            continue
-        if arr.size == 0:
-            n_empty_cells += 1
-            continue
-        centroid = getattr(node, "centroid", None) or (
-            int(round(arr[:, 0].mean())),
-            int(round(arr[:, 1].mean())),
-        )
-        class_name = str(getattr(node, "class_name", "") or "unknown")
-        feat = {
-            "centroid_row": int(centroid[0]),
-            "centroid_col": int(centroid[1]),
-            "fid": nid,
-        }
-        out.setdefault(class_name, []).append(feat)
-    if not out:
-        log.warning(
-            "_runtime_graph_to_prior_features: empty result; nodes_seen=%d "
-            "detected=%d no_cells=%d empty_cells=%d bad_cells_shape=%d",
-            n_total,
-            n_detected,
-            n_no_cells,
-            n_empty_cells,
-            n_bad_cells_shape,
-        )
-    return out
-
-
-def _target_xy_from_features(
-    features: Mapping[str, Sequence[Mapping[str, Any]]],
+def _target_xy(
+    graph: Any,
     target_fid: str,
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
 ) -> tuple[float, float] | None:
-    """Resolve a target fid's world (x, y) centroid (its grid cell's
-    centre) from the feature dict, so the picker can pin the drone over
-    the target.
-    """
-    bx0, by0 = float(bounds[0]), float(bounds[1])
-    cs = float(cell_size_m)
-    for _cls, feats in features.items():
-        for ft in feats:
-            if ft.get("fid") != target_fid:
-                continue
-            cr = ft.get("centroid_row")
-            cc = ft.get("centroid_col")
-            if cr is None or cc is None:
-                return None
-            return (
-                bx0 + (float(cc) + 0.5) * cs,
-                by0 + (float(cr) + 0.5) * cs,
-            )
-    return None
+    """A graph object's world (x, y): its centroid cell's centre, for a
+    prior and a runtime detection alike; ``None`` when the graph does not
+    hold ``target_fid``."""
+    node = (getattr(graph, "nodes", None) or {}).get(target_fid)
+    centroid = getattr(node, "centroid", None)
+    if centroid is None:
+        return None
+    return (
+        float(bounds[0]) + (float(centroid[1]) + 0.5) * float(cell_size_m),
+        float(bounds[1]) + (float(centroid[0]) + 0.5) * float(cell_size_m),
+    )
 
 
 def _build_viewpoint_request(
@@ -381,22 +302,10 @@ def _build_viewpoint_request(
         return None
     from worlds.perception.viewpoint import ViewpointRequest
 
-    features = _runtime_graph_to_prior_features(ctx.runtime_graph)
-    if not features:
-        log.warning(
-            "_build_viewpoint_request: target=%s features dict empty after "
-            "_runtime_graph_to_prior_features (see prior warning for counts); "
-            "returning None",
-            obs.target_fid,
-        )
-        return None
-
-    target_xy = _target_xy_from_features(
-        features, obs.target_fid, ctx.bounds, ctx.cell_size_m
-    )
+    target_xy = _target_xy(ctx.runtime_graph, obs.target_fid, ctx.bounds, ctx.cell_size_m)
     if target_xy is None:
         log.warning(
-            "_build_viewpoint_request: target=%s no centroid in features; returning None",
+            "_build_viewpoint_request: target=%s not in the graph; returning None",
             obs.target_fid,
         )
         return None
@@ -468,9 +377,9 @@ def _resolve_observation_pose(
 ) -> tuple[float, float, float, float] | None:
     """Pick a lattice-snapped drone pose for one observation.
 
-    Returns ``None`` when the observation can't be resolved (its
-    ``target_fid`` has no prior node with a centroid in the runtime
-    graph). The caller drops unresolved observations.
+    Returns ``None`` when the observation can't be resolved (the graph
+    holds no node ``target_fid``). The caller drops unresolved
+    observations.
     """
     picked_pose = _pick_observation_pose(obs, ctx, cfg)
     if picked_pose is None:
@@ -582,23 +491,10 @@ def _build_viewpoint_request_for_leaf(
         return None
     from worlds.perception.viewpoint import ViewpointRequest
 
-    features = _runtime_graph_to_prior_features(ctx.runtime_graph)
-    if not features:
-        log.warning(
-            "_build_viewpoint_request_for_leaf: leaf=%s target=%s "
-            "features dict empty",
-            entry.get("leaf_id"),
-            target_fid,
-        )
-        return None
-
-    target_xy = _target_xy_from_features(
-        features, target_fid, ctx.bounds, ctx.cell_size_m
-    )
+    target_xy = _target_xy(ctx.runtime_graph, target_fid, ctx.bounds, ctx.cell_size_m)
     if target_xy is None:
         log.warning(
-            "_build_viewpoint_request_for_leaf: leaf=%s target=%s "
-            "no centroid in features",
+            "_build_viewpoint_request_for_leaf: leaf=%s target=%s not in the graph",
             entry.get("leaf_id"),
             target_fid,
         )
