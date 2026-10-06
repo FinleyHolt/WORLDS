@@ -54,7 +54,10 @@ def _check(n, points_of):
 
 def test_uniform_instances_match_the_permutation_oracle():
     rng = random.Random(0)
-    uniform = lambda n: [(rng.uniform(-400, 400), rng.uniform(-400, 400)) for _ in range(n)]
+
+    def uniform(n):
+        return [(rng.uniform(-400, 400), rng.uniform(-400, 400)) for _ in range(n)]
+
     for n in list(range(1, 8)) * 8:
         _check(n, uniform)
 
@@ -63,7 +66,10 @@ def test_lattice_ties_break_like_the_permutation_oracle():
     rng = random.Random(1)
     for _ in range(400):
         g = rng.choice([1, 2, 3])
-        lattice = lambda n: [(5.0 * rng.randint(-g, g), 5.0 * rng.randint(-g, g)) for _ in range(n)]
+
+        def lattice(n, g=g):
+            return [(5.0 * rng.randint(-g, g), 5.0 * rng.randint(-g, g)) for _ in range(n)]
+
         _check(rng.randint(2, 7), lattice)
 
 
