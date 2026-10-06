@@ -163,7 +163,7 @@ The paper's runs used:
 | Model | `thinkingmachines/Inkling-Small-NVFP4` (276B total, 12B active), served as `inkling-small` |
 | Context | 262,144 tokens. Reasoner, Examiner, and Judge requests send no `max_tokens`, so the serve bounds an answer (at most the window less the prompt). The client's output reserve, min(40,000, window/4), is recorded in the manifest; the baselines cap a reasoning call at the same 40,000 (`baselines/seam.py::FREE_CALL_MAX_TOKENS`); compaction calls cap at 2,048 |
 | Sampling | temperature 1.0, passed where each call is built ([`worlds/llm/sampling.py`](worlds/llm/sampling.py)`::thinking_sampling_kwargs`; 0.6 for the ViSA-inspired baseline, `baselines/seam.py`); top-p 0.95 and top-k 64 ([`worlds/llm/model_card.py`](worlds/llm/model_card.py)); no presence penalty |
-| Reasoning effort | 0.99 on every Reasoner, Examiner, and Judge call; context compaction requests `none` |
+| Reasoning effort | 0.99 on every Reasoner, Examiner, and Judge call; context compaction always sends `none` (thinking off), at every effort setting |
 | Serving | SGLang 0.5.18 with the Inkling reasoning and tool-call parsers, one replica per B300 GPU |
 
 **Perception: a SAM 3.1 segmentation endpoint** (`SAM_SERVER_URL`, one URL
@@ -290,7 +290,7 @@ the sum of episode wall clocks under parallel serving):
 | GeoNav (adapted) | 27.7 | 33.6 | 42.3 | 13 | 266 |
 
 The full split recorded a median 1.63M prompt tokens and 114 requests per
-episode over the 5,300 episodes with a token record, and 1,936 worker hours.
+episode over all 5,311 scored episodes, and 1,936 worker hours.
 It was served by six B300 replicas of the model across two GB300 nodes.
 
 `--workers` is how many episodes fly at once, one process each. While an
@@ -347,9 +347,9 @@ n = 1,000 and ±1.3 at n = 5,311, at p ≈ 50%. A paired comparison is
 tighter than two such numbers side by side: `ab_report` pairs two arms
 episode by episode and prints the delta with a seeded percentile-bootstrap
 95% CI and McNemar's exact p. For the Examiner contrast (149 episodes
-succeed only with it, 90 only without) that interval is 2.9 to 8.9 points
-around the 5.9-point delta, where differencing two unpaired runs of 1,000
-would give ±4.4.
+succeed only with it, 90 only without), `ab_report output/full
+output/no_examiner` prints B − A = −5.9 points, 95% CI −8.9 to −2.9, where
+differencing two unpaired runs of 1,000 would give ±4.4.
 
 ## Repository layout
 
@@ -359,7 +359,7 @@ would give ±4.4.
 | [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
 | [`benchmarks/citynav/`](benchmarks/citynav/README.md) | The CityNav harness: the `worlds-bench` runner (`run/`), scoring, the bake, the row contract, run manifest, and offline readers. |
 | `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin over a recorded sortie. |
-| `configs/` | The control (`citynav.yaml`, every key), and its ablations, the baselines and the Stanford flight, each a `base: citynav.yaml` override holding only the keys it changes; tests pin that. |
+| `configs/` | The control, `citynav.yaml`, which declares every key an override may set (a key it leaves out keeps `run/config.py::RunConfig`'s default), and its ablations, the baselines and the Stanford flight, each an override whose `base:` names `citynav.yaml` and holds only the keys it changes; tests pin that. |
 | [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |
 | `scripts/` | Data scaffolding and the bake. |
 | `third_party/citynav` | The upstream CityNav benchmark, pinned. |
