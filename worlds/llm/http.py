@@ -104,7 +104,7 @@ def _resolved_flight_log_dir(workdir: str) -> Path | None:
 # under one line per turn, which is how a real warning stops being read.
 _WARNED_NO_WORKDIR = False
 
-# The transcript is a SINGLE-PROCESS append stream: the K reasoners run as
+# The transcript is a SINGLE-PROCESS append stream: the Reasoners run as
 # threads of the runner process, so one module lock serializes lines. A
 # second process appending to the same file would interleave records
 # undetected; one episode's workdir belongs to one process.

@@ -1,4 +1,4 @@
-"""Autocompact for the parse-first reasoning engine.
+"""Context compaction for the Reasoner's and the Examiner's calls.
 
 When the assembled prompt for an LLM call site (the Reasoner's or the
 Examiner's) would exceed the call site's token budget,

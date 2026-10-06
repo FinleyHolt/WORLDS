@@ -1,4 +1,4 @@
-"""Search engine: the compiler, K Reasoners, Examiner, Judge, and tour synthesis.
+"""Search engine: the compiler (L Reasoners launched, the first M kept), Examiner, Judge, and tour synthesis.
 
 Open first: ``reasoning/compiler.py`` (``WorldsCompiler.compile``; pre-flight
 grounding) and ``search_loop.py`` (``SearchLoop``; the tour-sweep + Judge, its

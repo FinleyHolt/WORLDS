@@ -536,8 +536,9 @@ class WorldsCompiler:
             if ground_and_ask_deadline_s is not None
             else (env_ground_and_ask_deadline if env_ground_and_ask_deadline is not None else 900.0)
         )
-        # Short-m@k cull at the tour-plan commitment boundary (arXiv
-        # 2505.17813), the paper's M. When set, ``_race_ground_and_ask`` returns as soon as
+        # The keep-first-M cull at the tour-plan commitment boundary, the
+        # paper's M (short-m@k, arXiv 2505.17813: of k samples run in
+        # parallel, keep the first m to finish). When set, ``_race_ground_and_ask`` returns as soon as
         # ``keep_m`` reasoners commit a non-broken tour plan; the remaining
         # slots get their HTTP stream torn down. ``None`` keeps the baseline
         # wait-all behaviour. Empty / non-integer env values fall through to

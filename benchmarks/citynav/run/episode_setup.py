@@ -71,7 +71,7 @@ class EpisodeState:
     # episode's start heading and flies from there.
     heading_deg: float = 0.0
     # Camera spec resolved from cfg.sensor at episode start; its
-    # ``description`` is patched into the reasoner/scout system prompts.
+    # ``description`` is patched into the Reasoner system prompts.
     sensor_spec: SensorSpec | None = None
     # Mirror of ``SearchLoop.snapshot()`` written each step. Scoring
     # reads autonomy state through this field.

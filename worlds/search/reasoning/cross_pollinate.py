@@ -26,8 +26,8 @@ The sweep is LLM-free. Two matching rules:
     detections scores match=0.0; when nothing segmented at this stop
     covers the referent the sweep abstains.
 
-This design follows the parse-first principle: the reasoner chooses the
-SAM concepts (at Interpret) AND the leaves (at Ask), so the
+The Reasoner chooses the SAM concepts (at Interpret) AND the leaves (at
+Ask), so the
 expected_sam_classes is an exact-match key into SAM's own output
 namespace.
 

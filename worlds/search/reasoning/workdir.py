@@ -1,4 +1,4 @@
-"""Per-turn compile artefacts for the parse-first reasoning engine.
+"""Per-turn artefacts of the pre-flight compile.
 
 Every ``WorldsCompiler.compile()`` call writes its on-disk state under
 ``<workdir>/compile/turn_<step_idx:04d>/``; the per-turn artefact tree

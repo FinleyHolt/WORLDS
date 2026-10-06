@@ -26,7 +26,7 @@ on the runner's public seam, and the runner never imports them.
   | --- | --- | --- |
   | `run/block.py` | a block's baked prior loaded, walled against CityRefer descriptions, and probed before a run | inputs (G) |
   | `run/episode_setup.py` | the graph and its mask cache, the start altitude, the perception client, the search loop | inputs (G, ξ) |
-  | `run/preflight.py` | the blocking compile, the concept freeze, the tour gate | lines 1-5 |
+  | `run/preflight.py` | the blocking compile, the concept freeze, and the check that the tour has a stop (one with none aborts before takeoff, scored as a failure) | lines 1-5 |
   | `run/pass_sweep.py` | the passes, each Phase A → B+C → the Judge | lines 6-14 |
   | `run/perceive.py` | Phase A: every stop placed, rendered, segmented, folded into the graph | line 8 |
   | `run/stop_round.py` | Phases B and C: the Examiner per stop and every Reasoner's stop round, one round (and one state object) per pass, under the deadline | lines 9-10 |

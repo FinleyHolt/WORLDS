@@ -10,7 +10,8 @@ Ask when M is not set). Stragglers past the deadline get their per-slot
 ``cancel_event`` set so the call's cancel watch (``worlds.llm.http``)
 aborts their in-flight request.
 
-``wait_first_m_under_deadline`` is the keep-first-M (short-m@k) variant:
+``wait_first_m_under_deadline`` is the keep-first-M variant (short-m@k,
+arXiv 2505.17813: of k samples run in parallel, keep the first m to finish):
 same fan out and same cancellation semantics, but returns as soon as ``m``
 workers have produced a valid result (per the caller's ``is_valid``
 predicate). The remaining ``N - m`` slots get their ``cancel_event`` set

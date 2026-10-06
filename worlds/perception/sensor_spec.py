@@ -7,8 +7,8 @@ fully-populated spec.
 
 On the CityNav path the observation itself is the nadir orthographic
 crop (which ignores the intrinsics); the spec's ``description`` is the
-LIVE part; it is patched into the system prompt of every LLM agent
-that picks visual concepts (parse-compile reasoner, scout subagent), so
+LIVE part; it is patched into the Reasoner system prompts (the Reasoners
+pick the visual concepts SAM segments), so
 ``nadir_1008_90``'s description shapes the prompts every scored run is
 served. Editing a registered description is a prompt change: record it
 in the run manifest.
@@ -38,9 +38,9 @@ class SensorSpec:
     intrinsics: CameraIntrinsics
     description: str = ""
     """Operator-readable summary of what this rig observes and what it
-    does NOT observe. Patched into the system prompt of every LLM agent
-    that picks visual concepts (parse-compile reasoner, scout subagent) so
-    the agent does not request SAM segmentations the geometry cannot
+    does NOT observe. Patched into the Reasoner system prompts (the
+    Reasoners pick the visual concepts SAM segments) so a Reasoner does not
+    request SAM segmentations the geometry cannot
     confirm. Every entry in ``_REGISTRY`` populates this field."""
 
 

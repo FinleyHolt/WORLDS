@@ -6,14 +6,15 @@ object's map footprint and the detected masks are drawn" (Set-of-Marks).
 This module chooses what is drawn and on which frame:
 
 * the candidate's own footprint leads its view, projected into each wedge
-  that sees it: a map candidate's map footprint, or a detection's mask
+  (one frame of the stop's sensor: an ortho crop or a camera frame) that
+  sees it: a map candidate's map footprint, or a detection's mask
   footprint from an earlier stop when this stop did not segment it again
   (:func:`footprint_marks`);
 * then the masks segmented on or beside it, its own first when the
   candidate is itself a detection, nearest its centroid first
   (:func:`marks_for_target`), each captioned with its label, colour votes,
   confidence and place (:func:`mark_caption`);
-* one view per sensor wedge that holds marks, the two fullest, drawn on the
+* one view per wedge that holds marks, the two fullest, drawn on the
   frame of the stop being graded (:func:`marked_views`).
 
 A candidate nothing marks gets no view, and the Examiner answers from text.
@@ -173,7 +174,8 @@ def marked_views(
 ) -> list[tuple[str, bytes]]:
     """Return the marked views backing the observation, or ``[]``.
 
-    One view per sensor wedge that holds marks (the two fullest), each
+    One view per wedge (one frame of the stop's sensor) that holds marks
+    (the two fullest), each
     labelled with its legend, drawn on the frames of the stop's perception
     ``record`` (a :class:`StopPerception` that carries frames): a map
     candidate's own footprint first, then the masks on or beside it. When

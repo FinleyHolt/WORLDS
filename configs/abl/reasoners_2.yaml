@@ -1,9 +1,10 @@
 # The K-reasoners arm, K=2. One variable moves, the number of parallel
 # Reasoners whose Interpret-Ground-Ask plans reach the tour: every launched
 # Reasoner is kept (keep_m equals launch_l), so the arm
-# measures K and nothing else. The control's short-m cull (launch 5, keep the
-# first 3) is a latency device the sweep does not carry. reasoners_{1,2,4,8}
-# run on the same episodes and pair episode by episode.
+# measures K and nothing else. The control's keep-first-M race (launch 5,
+# keep the first 3 whose plans reach a grounded question) is a latency
+# device the sweep does not carry. reasoners_{1,2,4,8} run on the same
+# episodes and pair episode by episode.
 base: ../citynav.yaml
 # The arm: K = 2 Reasoners launched, all 2 kept.
 ensemble:

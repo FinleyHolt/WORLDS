@@ -1,8 +1,8 @@
 """Concept providers: what to look for on each frame.
 
 A ``ConceptProvider`` returns a ``list[str]`` of short noun phrases for
-SAM 3.1's concept-prompt segmenter. The source of truth in the v1
-parse-first stack is the canonicalized union of every active reasoner
+SAM 3.1's concept-prompt segmenter. The source of truth is the
+canonicalized union of every active reasoner
 thread's ``sam_concepts``: the reasoning engine's ``ConceptUnionBuilder``
 deduplicates and rewrites synonyms to a single canonical form, and the
 runner pushes that union into the provider via
@@ -65,8 +65,8 @@ class ReasonerUnionConceptProvider:
         # thread, so carrying stale entries from a prior call would
         # defeat the canonicalization that just happened. After freeze,
         # in-flight compile turns may still call this (the SearchLoop
-        # is unconditionally wired); those calls are no-ops. Any future
-        # scout / orchestrator that wants to grow the SAM class set
+        # is unconditionally wired); those calls are no-ops. A caller that
+        # wants to grow the SAM class set
         # MUST do so by writing additions back into reasoner threads'
         # sam_concepts and re-running the union; never by patching
         # this field directly.

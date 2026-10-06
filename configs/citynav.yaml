@@ -1,8 +1,8 @@
 # The CityNav benchmark config: the headline arm, at the GeoNav budget.
 # Key semantics and the yaml->env export mechanism: worlds/README.md
 #
-# The METHOD is the paper's: K parallel Reasoners over the Structured World
-# State, a compiled sensing tour, a per-stop Examiner, and a Judge that commits
+# The METHOD is the paper's: L Reasoners launched and the first M kept, over
+# the Structured World State, a compiled sensing tour, a per-stop Examiner, and a Judge that commits
 # a graph object, over an OSM-only prior, the hole-free ortho at native
 # resolution, a 200-action budget and a replay that flies every stop the
 # Reasoners saw -- each stamped in the run manifest.
@@ -125,7 +125,7 @@ sam:
   sahi_nms_iou: 0.5
 # Sensor identity. LIVE even though the ortho observation ignores the
 # intrinsics: resolve_sensor(cfg.sensor).description is patched into the
-# reasoner/scout system prompts, so this key is a prompt input. Changing
+# Reasoner system prompts, so this key is a prompt input. Changing
 # it is a prompt change; the run manifest stamps the served bodies.
 sensor: nadir_1008_90
 examiner_enabled: true

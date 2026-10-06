@@ -289,7 +289,7 @@ class SearchLoop:
     def should_compile(self, instruction: str) -> bool:
         """Return True iff the compile pipeline should fire for ``instruction``.
 
-        The parse-compile pipeline is operator-NL-driven: it fires once
+        The compile is driven by the operator's instruction: it fires once
         on pre-flight (when the engine has never compiled, so
         ``last_intel_text is None``) and again only when a new intel
         report changes ``instruction``. Between compiles the runtime
@@ -310,7 +310,7 @@ class SearchLoop:
         delta: bool = False,
         synthesize: bool = True,
     ) -> CompileTurnResult | None:
-        """Run the parse-compile pass and arm the Reasoners for the stops.
+        """Run the compile and arm the Reasoners for the stops.
 
         Returns a ``CompileTurnResult`` (``.info`` for the run log,
         ``.raw`` for per-turn receipt + log summary), or ``None`` when
