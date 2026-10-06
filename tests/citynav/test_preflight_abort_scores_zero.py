@@ -14,6 +14,8 @@ from __future__ import annotations
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from benchmarks.citynav.run import episode as rc
 from worlds.search import SearchLoop
 
@@ -33,16 +35,53 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(
     assert set(rec["llm_usage"]) >= {"requests", "prompt_tokens", "completion_tokens", "cancelled", "timed_out"}
 
 
-def test_the_abort_names_what_the_compile_launched_and_lost(caplog):
-    """The no-tour line reads the ensemble the compiler records: how many
-    Reasoners it launched, and which survived or broke."""
+def _abort(kind: str, monkeypatch) -> dict:
+    """A real compile that ends in the abort ``kind``: every Reasoner fails
+    on its own output at Interpret, or every one fails at Ground and Ask and
+    the tour synthesis resolves no stop."""
+    import worlds.search.reasoning.compiler as compiler_mod
+    from worlds.search.protocol import CompilerInput, RobotPose
+    from worlds.search.reasoning.reasoner_loop import InterpretOutput
+    from worlds.sws.graph.model import ObjectGraph
+
+    def own_output_fails(*_a, **_kw):
+        raise ValueError("reasoner structured step produced non-JSON")
+
+    if kind == "interpret_all_failed":
+        monkeypatch.setattr(compiler_mod, "run_interpret", own_output_fails)
+    else:
+        monkeypatch.setattr(compiler_mod, "run_interpret", lambda **kw: InterpretOutput(
+            plan={"target_noun": "car", "sam_concepts": ["car"], "anchors": []},
+            reasoner=None, instruction=kw["instruction"]))
+        monkeypatch.setattr(compiler_mod, "run_ground_and_ask", own_output_fails)
+    compiler = compiler_mod.WorldsCompiler(model="m", vllm_url="http://127.0.0.1:9/v1",
+                                           api_key="x", launch_l=3)
+    return compiler.compile(CompilerInput(
+        mission={"instruction": "the red car"}, grid_shape=(10, 10), features={},
+        tile_name="citynav::birmingham_block_1",
+        graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0),
+        robot_pose=RobotPose(x=5.0, y=5.0, z=120.0, yaw_deg=0.0),
+        tile_origin_xy=(0.0, 0.0), cell_size_m=2.0, step_idx=0,
+    ))
+
+
+@pytest.mark.parametrize("kind", ["interpret_all_failed", "no_resolvable_observation"])
+def test_the_abort_names_why_the_compile_left_no_tour(kind, tmp_path, monkeypatch, caplog):
+    """The pre-flight's no-tour reason is the compiler's own ``error_kind``,
+    read off the result a real abort returns."""
     import logging
 
     from benchmarks.citynav.run import preflight
 
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
+    result = _abort(kind, monkeypatch)
+    assert result["error_kind"] == kind
     caplog.set_level(logging.ERROR, logger="benchmarks.citynav.run.preflight")
-    episode = SimpleNamespace(description="the red car")
-    ensemble = {"launch_l": 5, "alive_rids": [], "broken_rids": [0, 1, 2, 3, 4]}
-    assert preflight._no_tour({"ensemble": ensemble}, episode) == "all_reasoners_broken"
-    (line,) = [r.getMessage() for r in caplog.records]
-    assert "launch_l=5" in line and "broken_rids=[0, 1, 2, 3, 4]" in line
+    loop = SimpleNamespace(update_compile=lambda **kw: result)
+    state = SimpleNamespace(pose_xy=(5.0, 5.0), altitude_m=120.0, heading_deg=0.0)
+    episode = SimpleNamespace(description="the red car", target_xy=(5.0, 15.0))
+    tour, reason, lost = preflight.preflight_compile(
+        search_loop=loop, state=state, episode=episode, freeze_concepts=lambda: None)
+    assert not tour.viewpoints and reason == kind and lost == 0
+    (line,) = [r.getMessage() for r in caplog.records if "no tour stops" in r.getMessage()]
+    assert f"reason={kind}" in line

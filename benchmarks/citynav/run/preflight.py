@@ -59,9 +59,10 @@ def preflight_compile(
     """Algorithm 1, lines 1-5, from the start pose: the blocking compile,
     the concept freeze, and the tour it wrote.
 
-    Returns the tour and, when it has no stop, why (``no_plans``,
-    ``no_pose_resolvable_observations`` or ``all_reasoners_broken``); the
-    caller then aborts before takeoff. A ``CompileInfraError`` propagates:
+    Returns the tour and, when it has no stop, why: the compile's own
+    ``error_kind`` (``interpret_all_failed``, ``all_reasoners_broken``,
+    ``no_resolvable_observation``), or ``no_plans`` for a compile that
+    returned none; the caller then aborts before takeoff. A ``CompileInfraError`` propagates:
     the episode never got a fair run, ``is_infra_fault`` reads it as
     infrastructure, and the attempt is re-queued, never scored.
     """
@@ -116,20 +117,13 @@ def preflight_compile(
 
 
 def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
-    """Why the compile left no stop, as the log records it."""
+    """Why the compile left no stop, as the log records it: the compile's
+    ``error_kind``, ``no_plans`` when it returned none."""
     ensemble = raw.get("ensemble") or {}
     launched = int(ensemble.get("launch_l") or 0)
     alive = list(ensemble.get("alive_rids") or [])
     broken = list(ensemble.get("broken_rids") or [])
-    if not alive and not broken:
-        reason = "no_plans"
-    elif alive:
-        # Reasoners survived the broken filter but the
-        # synthesizer produced zero stops -- every observation
-        # failed pose resolution or had no grounded leaf.
-        reason = "no_pose_resolvable_observations"
-    else:
-        reason = "all_reasoners_broken"
+    reason = raw.get("error_kind") or "no_plans"
     log.error(
         "pre-flight compile produced no tour stops "
         "(reason=%s, launch_l=%d, alive_rids=%s, broken_rids=%s); "
