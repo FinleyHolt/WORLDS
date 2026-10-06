@@ -59,8 +59,6 @@ def _node_to_dict(node: MapObject) -> dict:
     }
     if node.geo is not None:
         nd["geo"] = list(node.geo)
-    if node.boundary is not None:
-        nd["boundary"] = node.boundary
     if node.provenance != "prebaked":
         nd["provenance"] = node.provenance
     if node.observation_count:
@@ -91,7 +89,6 @@ def _dict_to_node(nd: dict) -> MapObject:
         orientation=nd.get("orientation"),
         orientation_confidence=nd.get("orientation_confidence", 0.0),
         geo=tuple(geo_raw) if geo_raw else None,
-        boundary=nd.get("boundary"),
         provenance=nd.get("provenance", "prebaked"),
         observation_count=nd.get("observation_count", 0),
         confidence=nd.get("confidence", 1.0),

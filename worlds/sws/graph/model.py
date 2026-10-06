@@ -41,7 +41,7 @@ class MapObject:
 
     Formal object tuple o = (M_o, μ_o) in the object-tuple formalism:
       μ_o   : ``centroid`` (row, col)
-      M_o   : materialized on demand from ``cells``/``boundary``
+      M_o   : materialized on demand from ``cells``
 
     Runtime fields (``provenance="detected"``) carry per-observation metadata
     so the orchestrator can trust-weight and age detected nodes independently
@@ -58,7 +58,6 @@ class MapObject:
     orientation: float | None  # Degrees [0, 180), 0=N-S, 90=E-W
     orientation_confidence: float = 0.0  # 0=round/ambiguous, 1=clearly linear
     geo: tuple[float, float] | None = None  # (lat, lon) WGS84 centroid
-    boundary: list[list[float]] | None = None  # [[row, col, nr, nc], ...]
     # A node has no slot for a natural-language description: CityRefer's
     # per-object descriptions are the superset the episode's instruction
     # was drawn from, so a catalogue carrying them would let an agent
