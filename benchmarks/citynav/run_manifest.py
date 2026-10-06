@@ -580,7 +580,9 @@ def build_manifest(
     emit_or_verify(Path(out_root), manifest, log=log)
 
 
-def _get(d: dict, keypath: tuple) -> object:
+def manifest_value(d: dict, keypath: tuple) -> object:
+    """The value at ``keypath`` in a manifest, ``None`` where any step is
+    missing."""
     cur: object = d
     for k in keypath:
         if not isinstance(cur, dict):
@@ -618,7 +620,7 @@ def identity_drift(prior: dict, current: dict) -> list[str]:
     return [
         line
         for kp in IDENTITY_KEYS
-        for line in _differences(".".join(kp), _get(prior, kp), _get(current, kp))
+        for line in _differences(".".join(kp), manifest_value(prior, kp), manifest_value(current, kp))
     ]
 
 

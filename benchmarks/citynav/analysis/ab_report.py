@@ -52,6 +52,7 @@ from benchmarks.citynav.run_manifest import (
     MANIFEST_NAME,
     ManifestIdentityError,
     load_manifest,
+    manifest_value,
 )
 from benchmarks.citynav.paths import load_env
 
@@ -174,15 +175,6 @@ REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
 }
 
 
-def _get(d: dict, keypath: tuple[str, ...]):
-    cur = d
-    for k in keypath:
-        if not isinstance(cur, dict):
-            return None
-        cur = cur.get(k)
-    return cur
-
-
 def _short(value) -> str:
     """A value as printed: a hash to its first 12 characters."""
     text = str(value)
@@ -242,7 +234,7 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
     for cls, keys in REQUIRED.items():
         bad = []
         for kp in keys:
-            va, vb = _get(manifest_a, kp), _get(manifest_b, kp)
+            va, vb = manifest_value(manifest_a, kp), manifest_value(manifest_b, kp)
             if va is None or vb is None:
                 bad.append(f"{'.'.join(kp)} unrecorded: A={va!r} B={vb!r}")
             elif va != vb:
@@ -250,7 +242,7 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
         if bad:
             out.mismatched[cls] = bad
         else:
-            out.shared[cls] = " ".join(_short(_get(manifest_a, kp)) for kp in keys)
+            out.shared[cls] = " ".join(_short(manifest_value(manifest_a, kp)) for kp in keys)
 
     # A strictly nested window under one split and seed names a subset of the
     # outer run's episodes, so the pairing covers the inner run's episodes and
@@ -258,7 +250,7 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
     # different split file, and stays a mismatch.
     if "selection" in out.mismatched:
         same_draw = all(
-            _get(manifest_a, kp) is not None and _get(manifest_a, kp) == _get(manifest_b, kp)
+            manifest_value(manifest_a, kp) is not None and manifest_value(manifest_a, kp) == manifest_value(manifest_b, kp)
             for kp in (("split",), ("selection", "sample_seed"))
         )
         (a0, a1), (b0, b1) = _window(manifest_a), _window(manifest_b)
@@ -267,7 +259,7 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
             inner = "B" if (a0 <= b0 and b1 <= a1) else "A"
             out.inner = inner
             out.nested = (
-                f"{manifest_a.get('split')} seed {_get(manifest_a, ('selection', 'sample_seed'))}: "
+                f"{manifest_a.get('split')} seed {manifest_value(manifest_a, ('selection', 'sample_seed'))}: "
                 f"A draws [{a0}, {a1}), B draws [{b0}, {b1}); "
                 f"the pairing covers {inner}'s episodes"
             )
@@ -290,7 +282,7 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
             for k in sorted(set(fa) | set(fb))
             if fa.get(k) != fb.get(k)
         ]
-    pa, pb = _get(manifest_a, ("prompts", "prompt_sha256")), _get(manifest_b, ("prompts", "prompt_sha256"))
+    pa, pb = manifest_value(manifest_a, ("prompts", "prompt_sha256")), manifest_value(manifest_b, ("prompts", "prompt_sha256"))
     if pa != pb:
         out.listed.append(f"prompts sha256: A={str(pa)[:12]} B={str(pb)[:12]}")
     return out
