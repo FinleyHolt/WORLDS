@@ -71,40 +71,18 @@ def trajectory(root: Path, workdir: str) -> dict | None:
     return traj
 
 
-def episode_inputs(root: Path, workdir: str, row: dict) -> tuple[dict, tuple, float] | None:
-    """``(trajectory, start xy, start altitude)`` for one episode, or ``None``
-    when the attempt left no trajectory (it never reached the replay).
-
-    ``tour.json`` carries the compiled start pose and cruise altitude; a
-    baseline fills the seam without compiling a tour and writes none, so the
-    start falls back to the row's ``start_xy`` and the first leg's altitude. A
-    fallback that guesses wrong fails a reader's self-check rather than
-    shifting its number.
-    """
+def load_trajectory(root: Path, workdir: str) -> dict | None:
+    """The replay's record for one episode, or ``None`` when the attempt left
+    none (it never reached the replay)."""
     tp = root / workdir / TRAJECTORY
     if not workdir or not tp.is_file():
         return None
-    traj = json.loads(tp.read_text())
-    tour_p = root / workdir / "compile" / "turn_0000" / "tour.json"
-    tour = json.loads(tour_p.read_text()) if tour_p.is_file() else {}
-    start_xy = tour.get("start_xy") or row.get("start_xy")
-    alts = traj.get("tour_alts") or []
-    start_alt = tour.get("altitude_m")
-    if start_alt is None and alts:
-        start_alt = alts[0]
-    if start_xy is None or start_alt is None:
-        return None
-    return traj, tuple(start_xy), float(start_alt)
+    return json.loads(tp.read_text())
 
 
-def refly(
-    cfg,
-    budget: int,
-    traj: dict,
-    start_xy,
-    start_alt: float,
-) -> tuple[int, ReplayState]:
-    """Re-fly a recorded tour and commit at ``budget`` actions. Returns the
+def refly(cfg, budget: int, traj: dict) -> tuple[int, ReplayState]:
+    """Re-fly a recorded tour and commit at ``budget`` actions, from the pose
+    the replay records it started at (xy, altitude, heading). Returns the
     step count and the replay's final state (pose, altitude, flown track)."""
     cfg = dataclasses.replace(cfg, max_steps=int(budget))
     state = ReplayState()
@@ -129,8 +107,8 @@ def refly(
             state=state,
             episode=SimpleNamespace(episode_id=traj.get("episode_id", "")),
             feature_tour=SimpleNamespace(viewpoints=viewpoints),
-            start_pose_xyh=(float(start_xy[0]), float(start_xy[1]), 0.0),
-            start_alt=float(start_alt),
+            start_pose_xyh=(*map(float, traj["start_xy"]), float(traj["start_heading_deg"])),
+            start_alt=float(traj["start_alt_m"]),
         )
     finally:
         if workdir is not None:

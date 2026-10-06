@@ -40,8 +40,8 @@ import math
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.analysis.replay import episode_inputs, refly
-from benchmarks.citynav.analysis.rows import is_crashed, pct
+from benchmarks.citynav.analysis.replay import load_trajectory, refly
+from benchmarks.citynav.analysis.rows import commits_nothing, is_crashed, pct
 from benchmarks.citynav.paths import load_env
 from benchmarks.citynav.run.config import load_config
 
@@ -83,22 +83,21 @@ def read(
             out["crashed"] += 1
             out["sr_kept"] += sr
             continue
-        found = episode_inputs(root, a.row.get("workdir") or "", a.row)
-        if found is None:
+        traj = load_trajectory(root, a.row.get("workdir") or "")
+        if traj is None:
             if int(a.metrics.get("steps_taken") or 0) > 0:
                 out["missing"] += 1
                 continue
             out["never_flew"] += 1
             out["sr_kept"] += sr
-            out["aborted"] += (a.row.get("commit_path") or "none") == "none"
+            out["aborted"] += commits_nothing(a.row)
             continue
-        traj, start_xy, start_alt = found
         own = int(traj.get("max_steps") or 0)
         if out["own_budget"] not in (None, own):
             raise SystemExit(f"{root}: episodes flew under budgets {out['own_budget']} and {own}")
         out["own_budget"] = own
 
-        steps, own_state = refly(cfg, own, traj, start_xy, start_alt)
+        steps, own_state = refly(cfg, own, traj)
         if (steps != int(a.metrics["steps_taken"])
                 or math.dist(own_state.pose_xy, a.row["final_pos_xy"]) > pose_tol):
             out["mismatch"] += 1
@@ -106,7 +105,7 @@ def read(
         out["replayable"] += 1
         out["sr_replayable"] += sr
 
-        pose_b = refly(cfg, budget, traj, start_xy, start_alt)[1].pose_xy
+        pose_b = refly(cfg, budget, traj)[1].pose_xy
         out["hit_budget"] += int(math.dist(pose_b, a.row["target_xy"]) <= radius)
         # Arrived as the replay's own ``commit_reached`` counts it: within the
         # flight model's arrival tolerance of the commit.

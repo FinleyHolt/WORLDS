@@ -56,7 +56,7 @@ from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
-from benchmarks.citynav.analysis.rows import is_crashed, pct
+from benchmarks.citynav.analysis.rows import commits_nothing, is_crashed, pct
 from benchmarks.citynav.paths import load_env
 
 #: The ways an entered-and-left episode ends, in print order, with their labels.
@@ -114,7 +114,7 @@ def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fals
             out["entered_left"] += 1
             way = ending(root, a.row)
             out[way] += 1
-            if way == "fallback_after_motion" and (a.row.get("commit_path") or "none") == "none":
+            if way == "fallback_after_motion" and commits_nothing(a.row):
                 out["fallback_without_commit"] += 1
     if not out["n"]:
         raise SystemExit(f"{root}: no scored episode; refusing")
