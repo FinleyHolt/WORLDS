@@ -58,7 +58,6 @@ class MapObject:
     cell_count: int
     orientation: float | None  # Degrees [0, 180), 0=N-S, 90=E-W
     orientation_confidence: float = 0.0  # 0=round/ambiguous, 1=clearly linear
-    geo: tuple[float, float] | None = None  # (lat, lon) WGS84 centroid
     # A node has no slot for a natural-language description: CityRefer's
     # per-object descriptions are the superset the episode's instruction
     # was drawn from, so a catalogue carrying them would let an agent
@@ -89,8 +88,9 @@ class MapObject:
     # Detected nodes carry the projected mask cells the perception adapter
     # stamped on ``DetectedObject.metadata["tile_cells"]``; the runtime
     # upsert feeds them to MaskCache so mask-IoU re-identification works on
-    # real mask geometry. Prebake nodes leave this ``None`` (cells come
-    # from ``features.json`` via ``cells_hint`` during cache load).
+    # real mask geometry. A prebake node carries its cells as the builder
+    # made it; one loaded from a bake leaves this ``None`` (its cells come
+    # from ``features.json`` via ``cells_hint`` when the cache is built).
     cells: np.ndarray | None = None
 
 

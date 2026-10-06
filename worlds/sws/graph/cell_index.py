@@ -5,7 +5,7 @@ array per row, with a coarse bucket index over the grid so a query
 returns only the rows that can possibly touch a given footprint.
 
 This is the representation the data already has: bakes ship cell lists
-in their ``*_nodes.json`` sidecars. Storage here is O(occupied cells), which is O(area). The dense
+in their ``*_features.json``. Storage here is O(occupied cells), which is O(area). The dense
 ``(N, H*W)`` uint8 form is O(area²): on the birmingham bake its 8,914
 footprints occupy 286,587 cells total, 1.15 MB as int32 cell lists
 against 3.92 GB dense.

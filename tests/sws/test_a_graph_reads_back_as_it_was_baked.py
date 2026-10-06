@@ -51,3 +51,17 @@ def test_a_graph_baked_at_another_schema_names_its_rebake(stem):
     with pytest.raises(ValueError, match="python -m benchmarks.citynav.bake_osm_tiles --force") as refused:
         load_graph(stem)
     assert "re-pull" not in str(refused.value)
+
+
+def test_a_baked_node_holds_the_prior_fields_alone(stem):
+    """The bake writes prior nodes only: nodes.json holds their geometry
+    summary and tags, not their cells (the features.json beside it carries
+    those, and the mask cache reads them there)."""
+    import json
+
+    nodes = json.loads(open(f"{stem}_nodes.json").read())
+    assert {tuple(sorted(n)) for n in nodes.values()} == {(
+        "bbox", "category", "cell_count", "centroid", "id", "name", "orientation",
+        "orientation_confidence", "tags")}
+    node = load_graph(stem).nodes["buildings_0"]
+    assert node.provenance == "prebaked" and node.cells is None and node.track_id is None

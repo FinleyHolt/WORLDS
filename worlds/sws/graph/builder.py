@@ -171,19 +171,7 @@ def _build_node(
         centroid = (int(round(arr[:, 0].mean())), int(round(arr[:, 1].mean())))
 
     angle, confidence = _compute_orientation(arr[:, 0], arr[:, 1])
-
-    # Read pre-computed WGS84 centroid if available
-    geo = None
-    if "centroid_lat" in feat and "centroid_lon" in feat:
-        geo = (feat["centroid_lat"], feat["centroid_lon"])
-    elif "lat" in feat and "lon" in feat:  # POIs use lat/lon directly
-        geo = (feat["lat"], feat["lon"])
-
     tags = _extract_tags(feat)
-    if "altitude_m" in feat and feat["altitude_m"] is not None:
-        tags["altitude_m"] = f"{float(feat['altitude_m']):.3f}"
-    if "height_m" in feat and feat["height_m"] is not None:
-        tags["height_m"] = f"{float(feat['height_m']):.3f}"
 
     return MapObject(
         id=fid,
@@ -195,7 +183,6 @@ def _build_node(
         cell_count=len(cells),
         orientation=angle,
         orientation_confidence=confidence,
-        geo=geo,
         cells=arr.astype(np.int32, copy=False),
     )
 

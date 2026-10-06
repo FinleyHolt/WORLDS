@@ -22,6 +22,7 @@ import pytest
 
 from worlds.sws.graph.mask_cache import (
     MaskCache,
+    _cells_from_features,
     build_mask_cache,
     cells_for_node,
 )
@@ -89,15 +90,14 @@ def _rasterised(node: MapObject, grid, cells_hint=None) -> np.ndarray:
 
 
 def _load(tiles, stem: str):
+    """Each baked node, with its cells as the cache reads them: from the
+    block's grouped features.json, by fid."""
     nodes = json.loads((tiles / f"{stem}_nodes.json").read_text())
-    raw = [
-        np.asarray(n["cells"], dtype=np.int64).reshape(-1, 2)
-        for n in nodes.values()
-        if n.get("cells")
-    ]
-    H = int(max(c[:, 0].max() for c in raw)) + 1
-    W = int(max(c[:, 1].max() for c in raw)) + 1
-    return nodes, (H, W)
+    cells = _cells_from_features(json.loads((tiles / f"{stem}_features.json").read_text()))
+    for fid, raw in nodes.items():
+        raw["cells"] = cells[fid]
+    H, W = json.loads((tiles / f"{stem}_meta.json").read_text())["grid_shape"]
+    return nodes, (int(H), int(W))
 
 
 @pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)

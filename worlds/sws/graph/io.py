@@ -46,7 +46,9 @@ _CODE_TO_CARDINAL: dict[int, str] = dict(enumerate(COMPASS_8))
 
 
 def _node_to_dict(node: MapObject) -> dict:
-    nd: dict = {
+    """A prior node's nodes.json entry. The bake writes prior nodes only,
+    and their cells live in the features.json beside it."""
+    return {
         "id": node.id,
         "category": node.class_name,
         "name": node.name,
@@ -57,51 +59,19 @@ def _node_to_dict(node: MapObject) -> dict:
         "orientation": node.orientation,
         "orientation_confidence": node.orientation_confidence,
     }
-    if node.geo is not None:
-        nd["geo"] = list(node.geo)
-    if node.provenance != "prebaked":
-        nd["provenance"] = node.provenance
-    if node.observation_count:
-        nd["observation_count"] = node.observation_count
-    if node.confidence != 1.0:
-        nd["confidence"] = node.confidence
-    if node.semantic_attributes:
-        nd["semantic_attributes"] = {
-            k: dict(v) for k, v in node.semantic_attributes.items()
-        }
-    if node.track_id is not None:
-        nd["track_id"] = node.track_id
-    if node.cells is not None:
-        nd["cells"] = [[int(r), int(c)] for r, c in node.cells]
-    return nd
 
 
 def _dict_to_node(nd: dict) -> MapObject:
-    geo_raw = nd.get("geo")
     return MapObject(
         id=nd["id"],
         class_name=nd["category"],
         name=nd["name"],
         tags=nd["tags"],
         centroid=tuple(nd["centroid"]),
-        bbox=tuple(nd.get("bbox", [0, 0, 0, 0])),
+        bbox=tuple(nd["bbox"]),
         cell_count=nd["cell_count"],
-        orientation=nd.get("orientation"),
-        orientation_confidence=nd.get("orientation_confidence", 0.0),
-        geo=tuple(geo_raw) if geo_raw else None,
-        provenance=nd.get("provenance", "prebaked"),
-        observation_count=nd.get("observation_count", 0),
-        confidence=nd.get("confidence", 1.0),
-        semantic_attributes={
-            k: {str(val): int(cnt) for val, cnt in counts.items()}
-            for k, counts in nd.get("semantic_attributes", {}).items()
-        },
-        track_id=nd.get("track_id"),
-        cells=(
-            np.asarray(nd["cells"], dtype=np.int32).reshape(-1, 2)
-            if "cells" in nd
-            else None
-        ),
+        orientation=nd["orientation"],
+        orientation_confidence=nd["orientation_confidence"],
     )
 
 
