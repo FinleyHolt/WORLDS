@@ -25,6 +25,7 @@ import uuid
 import pytest
 
 from worlds.search.llm.tools import ToolContext, search_features
+from worlds.search.llm.tools.schemas import TOOL_SCHEMAS
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 
 GRID = (60, 60)
@@ -172,6 +173,12 @@ def test_a_query_no_row_carries_is_tried_fuzzily_then_named(ctx):
     for category in ("buildings", "building", "Building"):
         assert _ids(search_features(ctx, query="Oak Hause", category=category))[0] == _named(ctx, "Oak House")
     assert _ids(search_features(ctx, query="Oak Hause", category="road")) == ["roads_0"]
+    # A row matching only some of the words carries its score to two decimals,
+    # as the served description of the query says.
+    (street,) = search_features(ctx, query="Oak Street zzz")
+    assert (street["id"], street["score"]) == ("roads_0", 0.91)
+    served = TOOL_SCHEMAS[0]["input_schema"]["properties"]["query"]["description"]
+    assert "retried fuzzily" in served and "only some of the words" in served and "`score`" in served
     (note,) = search_features(ctx, query="zeppelin hangar")
     assert note["note"] == "no feature carries every word of the query"
     assert set(note["tokens_matching_nothing"]) == {"zeppelin", "hangar"}

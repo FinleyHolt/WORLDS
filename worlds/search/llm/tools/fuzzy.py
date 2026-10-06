@@ -6,8 +6,9 @@ it again fuzzily: abbreviations expanded, plurals singularised, words within
 an edit distance, and common OSM synonyms ("gas station" for ``fuel``),
 scored in [0, 1] against each object's name and searchable text. Matches
 scoring ``_FUZZY_THRESHOLD`` or more are kept, the best ``_FUZZY_MAX`` of
-them. Prior features are reached through a per-tile trigram index; runtime
-detections, which change every turn, by a scan.
+them, each row carrying its score to two decimals. Prior features are
+reached through a per-tile trigram index; runtime detections, which change
+every turn, by a scan.
 """
 
 from __future__ import annotations
@@ -181,11 +182,15 @@ def _fuzzy_search_features(
 
     _score_detected_into(ctx, q_data, syn_values, cat_filter, candidates)
 
-    return heapq.nlargest(
+    top = heapq.nlargest(
         _FUZZY_MAX,
         candidates,
         key=lambda c: (c["score"], 1 if c.get("name") else 0, c.get("cell_count", 0)),
     )
+    # Ranked on the full score, served to two decimals.
+    for c in top:
+        c["score"] = round(c["score"], 2)
+    return top
 
 
 def _score_detected_into(

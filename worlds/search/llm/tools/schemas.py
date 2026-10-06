@@ -36,7 +36,12 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "Text search across name and OSM tags. "
                         "All tokens must appear in the feature's metadata, "
                         "except colour words (white, gray, red, ...), which "
-                        "rank matching rows first instead of filtering."
+                        "rank matching rows first instead of filtering. When "
+                        "no feature carries every token and no anchor is "
+                        "given, the search is retried fuzzily: up to 5 rows "
+                        "matching only some of the words (or a near "
+                        "spelling, an abbreviation or an OSM synonym), each "
+                        "with a `score` from 0 to 1."
                     ),
                 },
                 "category": {
