@@ -118,7 +118,7 @@ def preflight_compile(
 def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
     """Why the compile left no stop, as the log records it."""
     ensemble = raw.get("ensemble") or {}
-    n_valid = int(ensemble.get("n_valid") or 0)
+    launched = int(ensemble.get("launch_l") or 0)
     alive = list(ensemble.get("alive_rids") or [])
     broken = list(ensemble.get("broken_rids") or [])
     if not alive and not broken:
@@ -132,10 +132,10 @@ def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
         reason = "all_reasoners_broken"
     log.error(
         "pre-flight compile produced no tour stops "
-        "(reason=%s, n_valid=%d, alive_rids=%s, broken_rids=%s); "
+        "(reason=%s, launch_l=%d, alive_rids=%s, broken_rids=%s); "
         "aborting before takeoff (instruction=%r)",
         reason,
-        n_valid,
+        launched,
         alive,
         broken,
         episode.description,

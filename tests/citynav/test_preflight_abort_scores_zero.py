@@ -31,3 +31,18 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(
     assert rec["visited_xy"] == [[0.0, 0.0]] and rec["final_pos_xy"] == [0.0, 0.0]
     assert m["wall_s"] >= 0.05
     assert set(rec["llm_usage"]) >= {"requests", "prompt_tokens", "completion_tokens", "cancelled", "timed_out"}
+
+
+def test_the_abort_names_what_the_compile_launched_and_lost(caplog):
+    """The no-tour line reads the ensemble the compiler records: how many
+    Reasoners it launched, and which survived or broke."""
+    import logging
+
+    from benchmarks.citynav.run import preflight
+
+    caplog.set_level(logging.ERROR, logger="benchmarks.citynav.run.preflight")
+    episode = SimpleNamespace(description="the red car")
+    ensemble = {"launch_l": 5, "alive_rids": [], "broken_rids": [0, 1, 2, 3, 4]}
+    assert preflight._no_tour({"ensemble": ensemble}, episode) == "all_reasoners_broken"
+    (line,) = [r.getMessage() for r in caplog.records]
+    assert "launch_l=5" in line and "broken_rids=[0, 1, 2, 3, 4]" in line
