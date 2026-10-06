@@ -260,11 +260,10 @@ def _finalized_from_ground_and_ask(
 
 
 def _persist(workdir: CompileWorkdir | None, finalized: dict) -> None:
-    """Write a Reasoner's finalized record as soon as its worker finishes,
-    so the tour build can pick up its observations before the broken
-    filter runs. A failed write raises: a full or stale disk is the host's
-    (``errors.is_host_fault``, the episode re-queued) and anything else a
-    defect, never a record silently missing from the attempt."""
+    """Write a Reasoner's finalized record. A failed write raises: a full or
+    stale disk is the host's (``errors.is_host_fault``, the episode
+    re-queued) and anything else a defect, never a record silently missing
+    from the attempt."""
     if workdir is None or not workdir.is_active:
         return
     workdir.write_one_finalized(finalized)
@@ -1082,8 +1081,9 @@ class WorldsCompiler:
 
         Each Reasoner the transport lost lands in ``turn.lost``. A
         Reasoner Interpret could not parse gets a stub record; one the race
-        culled is flagged ``cancelled`` (``cull_reason``), so the accounting
-        tells a deliberate cull from a broken plan.
+        culled carries the race's ``dropped_reason`` (``first_m`` or
+        ``deadline_reached``), so the accounting tells a deliberate cull
+        from a broken plan.
         """
         resolve_phase_t0 = time.monotonic()
         parseable = interpreted.parseable
@@ -1097,10 +1097,8 @@ class WorldsCompiler:
             delta_intel=delta_intel,
             infra_faults=turn.lost,
         )
-        # Drain profile-only fields. Per-reasoner finalized
-        # artefacts were already written greedily inside the
-        # thread pool (they filter underscore-prefixed keys), so
-        # there's no batch write here on the fresh-compile path.
+        # Drain profile-only fields; the records were written once the
+        # race ended (the writer drops underscore-prefixed keys).
         ms_by_rid = {
             int(f["reasoner_id"]): float(f.pop("_ground_and_ask_ms", 0.0))
             for f in finalized
@@ -1126,24 +1124,19 @@ class WorldsCompiler:
             turn.timing_detail["keep_m_race"] = dict(self._last_keep_m_race)
 
         # A Reasoner with no parse tree never entered the race; it gets a
-        # stub, flagged when the race summary names it culled.
-        culled = self._culled_rids()
+        # stub.
         for h in interpreted.reasoners:
             if h.get("parse_tree"):
                 continue
             if any(int(f["reasoner_id"]) == int(h["reasoner_id"]) for f in finalized):
                 continue
-            stub = {
+            finalized.append({
                 "reasoner_id": h["reasoner_id"],
                 "seed": h.get("seed"),
                 "program": None,
                 "receipt": None,
                 "error": h.get("error"),
-            }
-            if int(h["reasoner_id"]) in culled:
-                stub["cancelled"] = True
-                stub["cull_reason"] = "ground_and_ask_cancelled"
-            finalized.append(stub)
+            })
         finalized.sort(key=lambda x: x["reasoner_id"])
         return finalized, resolve_phase_ms
 
@@ -1177,7 +1170,9 @@ class WorldsCompiler:
         before re-committing a tour plan. Each reasoner that fails on the
         transport (raising, or dropped after its own retries) lands in
         ``infra_faults`` under its id. Every record but the stub of a
-        Reasoner with no Interpret is written as soon as it exists.
+        Reasoner with no Interpret is written once the race ends, as the
+        race left it: a straggler that finishes after its cull never
+        overwrites its culled record.
         """
         if not parseable:
             return []
@@ -1201,27 +1196,17 @@ class WorldsCompiler:
                     delta_intel=delta_intel,
                 )
             except CallCancelled:
-                # Short-m@k cull: the race reached ``keep_m`` non-broken tour
-                # plans (or hit the stage deadline) and tore down this
-                # worker's in-flight LLM stream. This is the designed outcome
-                # of short-m@k, not a crash, so it is logged at INFO with no
-                # traceback and labelled ``cancelled``; its record carries no
-                # observations, so the broken filter routes it out of the
-                # alive set.
+                # Short-m@k cull: the race reached ``keep_m`` valid tour
+                # plans (or hit the stage deadline), recorded this slot as
+                # culled (``on_cancel``) and tore down its in-flight stream.
+                # The designed outcome, not a crash; what the worker returns
+                # now is discarded.
                 log.info(
                     "reasoner %d Ground and Ask cancelled by short-m@k cull "
                     "(keep_m reached or stage deadline); expected, not an error",
                     rid,
                 )
-                record = _unfinished_record(
-                    h,
-                    rid=rid,
-                    summary=interpreted.plan.get("rough_plan") or "",
-                    error=None,
-                    ms=(time.monotonic() - t0) * 1000.0,
-                    cancelled=True,
-                    cull_reason="ground_and_ask_cancelled",
-                )
+                return {}
             except Exception as e:
                 if not drops_a_reasoner(e):
                     raise  # a defect or a host fault: the episode's, not this Reasoner's
@@ -1248,17 +1233,16 @@ class WorldsCompiler:
                 record = _finalized_from_ground_and_ask(
                     h, interpreted, out, t_start=parse_phase_t0, ms=ms
                 )
-            _persist(workdir, record)
             return record
 
-        def _on_cancel(h: dict, reason: str) -> dict:
-            cancelled = _cancelled_record(h, reason=reason)
-            _persist(workdir, cancelled)
-            return cancelled
-
-        return self._race_ground_and_ask(
-            parseable=parseable, run_one=_run_one, on_cancel=_on_cancel
+        records = self._race_ground_and_ask(
+            parseable=parseable,
+            run_one=_run_one,
+            on_cancel=lambda h, reason: _cancelled_record(h, reason=reason),
         )
+        for record in records:
+            _persist(workdir, record)
+        return records
 
     def _race_ground_and_ask(
         self,

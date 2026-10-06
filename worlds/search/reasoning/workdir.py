@@ -107,12 +107,8 @@ class CompileWorkdir:
         return self.turn_root() / "finalized" / f"r{reasoner_id}.json"
 
     def write_one_finalized(self, h: dict) -> None:
-        """Write a single reasoner's finalized dict.
-
-        Greedy companion called from each Ground-and-Ask worker so the tour
-        build can pick up per-reasoner observations the moment that
-        reasoner commits, without waiting for the broken filter.
-        """
+        """Write a single reasoner's finalized dict, once the Ground-and-Ask
+        race has ended."""
         if not self.is_active:
             return
         rid = int(h["reasoner_id"])
