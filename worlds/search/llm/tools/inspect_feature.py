@@ -42,10 +42,6 @@ _log = logging.getLogger(__name__)
 
 
 _CANONICAL_RELATIONS: tuple[str, ...] = ("contains", "overlaps", "adjacent")
-
-#: The orientation confidence at which an object's own axis frames its
-#: scene (``spatial.oriented_frame``).
-_MIN_AXIS_CONF = 0.35
 _GFC_BUCKET_CAP = 50
 _GFC_RELATED_TO_RADIUS_DEFAULT_M = 200.0
 _GFC_RELATED_TO_RADIUS_CAP_M = 500.0
