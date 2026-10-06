@@ -243,3 +243,20 @@ def test_the_baselines_encode_frames_at_the_examiners_jpeg_quality():
     Image.fromarray(rgb).save(want, format="JPEG", quality=examiner_view.JPEG_QUALITY)
     assert h.jpeg(rgb) == want.getvalue()
     assert inspect.signature(examiner_view.render_marked_view).parameters["jpeg_quality"].default == examiner_view.JPEG_QUALITY
+
+
+def test_a_reply_whose_reasoning_ate_the_cap_is_asked_again_with_the_dial_off(scripted_llm):
+    """No answer after the reasoning span: the original messages go out
+    again under the schema's grammar with reasoning off. At the arm's
+    effort the re-ask, capped at the reshape's 4,096 tokens, spent that cap
+    reasoning on a serve whose grammar engages after the reasoning."""
+    from baselines.seam import EXTRACTION_MAX_TOKENS
+
+    h, sent = scripted_llm("visa", ["", '{"pick": 3}'])
+    schema = {"type": "object", "properties": {"pick": {"type": "integer"}}, "required": ["pick"]}
+    msgs = [{"role": "user", "content": "which?"}]
+
+    assert h.llm_json(msgs, schema, "pick") == {"pick": 3}
+    assert sent[1]["reasoning_effort"] == "none" and sent[1]["max_tokens"] == EXTRACTION_MAX_TOKENS
+    assert sent[1]["messages"] == msgs and sent[1]["response_format"]["type"] == "json_schema"
+    assert h.calls[-1]["mode"] == "truncated+constrained"

@@ -265,8 +265,9 @@ class BaselineHarness:
         schema's required keys (:func:`_extract_json`). An answer that is not
         that JSON goes through a second, grammar-constrained call with
         reasoning off that only reshapes it. A first call whose cap the
-        reasoning exhausted (no answer) falls back to the constrained call at
-        the arm's effort. ``calls`` records which of the three answered. The arm's effort is the run config's
+        reasoning exhausted (no answer) is asked again, its own messages
+        under the grammar with reasoning off. ``calls`` records which of the
+        three answered. The arm's effort is the run config's
         ``reasoning_effort`` (``thinking_sampling_kwargs``), the headline
         arm's: the controlled comparison holds the model AND its reasoning
         rung fixed.
@@ -319,7 +320,7 @@ class BaselineHarness:
                             return parsed
                         raise ValueError(f"{site}: the extraction call returned no schema JSON")
                     # No answer at all: the reasoning span ate the cap.
-                    shaped, _ = call(messages, dial=None, cap=EXTRACTION_MAX_TOKENS, response_format=strict)
+                    shaped, _ = call(messages, dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict)
                     parsed = _extract_json(shaped, required)
                     if parsed is not None:
                         self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish})
