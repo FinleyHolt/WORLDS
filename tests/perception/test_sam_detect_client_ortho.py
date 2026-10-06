@@ -118,7 +118,6 @@ def test_detect_returns_one_car_in_frame_coordinates(client) -> None:
     assert det.mask.frame_shape == (FRAME_PX, FRAME_PX)
     assert det.mask.bbox == CAR_BBOX
     assert det.pixel_bbox == CAR_BBOX
-    assert det.pixel_mask.shape == (FRAME_PX, FRAME_PX)
 
     # World position: the car sits a touch north-west of the pose, and the
     # ortho affine says by how much (0.1141 m per frame pixel at this span).

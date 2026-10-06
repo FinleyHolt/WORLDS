@@ -32,25 +32,11 @@ class DetectedObject:
     # semantic_attributes as {key: {value: 1}} counters.
 
     # Optional segmentation mask, as a crop plus where it sits in the frame
-    # (see ``worlds.util.mask_region``). Populated by segmentation-capable
-    # adapters. When present, the downstream geolocator projects it onto the
-    # tile grid and the runtime upsert consumes the resulting ground mask.
-    #
-    # A region, not a frame-sized array with a box beside it: at the ortho
-    # crop's model-input size a frame-sized mask costs 4 MP per detection and
-    # every consumer re-scanned the whole frame to rediscover a box the wire
-    # already carried.
+    # (see ``worlds.util.mask_region``), so a detection costs its object's
+    # pixels, not the frame's. When present, the downstream geolocator
+    # projects it onto the tile grid and the runtime upsert consumes the
+    # resulting ground mask.
     mask: MaskRegion | None = None
-
-    @property
-    def pixel_mask(self):
-        """The mask as a frame-sized bool array, or ``None``.
-
-        The boundary conversion, for consumers that index the frame with it
-        (the examiner crop, the step record). Inside the pipeline work through
-        the region instead: this materialises ``frame_shape`` per call.
-        """
-        return None if self.mask is None else self.mask.to_full()
 
     @property
     def pixel_bbox(self) -> tuple[int, int, int, int] | None:
