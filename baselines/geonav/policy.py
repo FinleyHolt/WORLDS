@@ -356,8 +356,8 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
                 h.save_image(f"{t:02d}_{tag}_map", h.jpeg(img))
             h.record(f"{t:02d}_{tag}", {"prompt": text, "response": action_json, "pose": pose,
                                         "geoinstruct": geo_text, "painted": painted})
-            # released: three failed tries stay put and return before
-            # get_next_position, so the move history keeps the last real move.
+            # released: when no try yields JSON the drone stays put, returning
+            # before get_next_position, so the history keeps the last real move.
             target_pos = (pose if action_json is None
                           else next_position(pose, mode, action_json, view_width, last_movement, history_actions))
             if mode == "Locate":

@@ -199,9 +199,10 @@ def test_a_locate_answer_without_two_finite_numbers_stops_where_it_is():
 
 
 def test_the_locate_reshape_may_answer_no_position():
-    """The reshape is held to ``LOCATE_SCHEMA``; with ``selected_pos``
-    required and two numbers its only shape, a reply that names no position
-    was restated as ``[0, 0]`` and committed at the block's corner."""
+    """The reshape is held to ``LOCATE_SCHEMA``; a ``selected_pos`` that
+    may be null lets a reply that names no position be restated as null,
+    where two numbers as its only shape would restate it as ``[0, 0]``, the
+    block's corner."""
     from baselines.geonav.policy import LOCATE_SCHEMA
     from baselines.seam import RESHAPE_PROMPT
 
@@ -250,9 +251,9 @@ def test_the_extractor_schema_leaves_colour_optional_and_admits_other_attributes
 
 
 def test_each_call_is_tried_as_often_as_upstream_tries_it():
-    """Upstream asks an action or Locate reply three times
-    (``agent.py:1257``), the extractor twice (``llm_controller.py:64``) and
-    the operation chain once; the port asked each twice."""
+    """Upstream gives an action or Locate call three tries
+    (``agent.py:1257``; only a call that raises spends one), the extractor
+    two (``llm_controller.py:64``) and the operation chain one."""
     from baselines.geonav.policy import run_episode
 
     canned = dict(_CANNED, geonav_chain={"operations": []})
@@ -268,7 +269,7 @@ def test_a_first_sub_goal_with_an_unknown_strategy_runs_upstreams_locate_fallbac
     Locate system prompt; ``execute_subtask`` sends it the Locate prompt on
     the raw frame without the scene-graph query; ``get_next_position``
     moves only on an exact "Locate", and ``check_subgoals`` never completes
-    it. The port raised KeyError on the system prompt."""
+    it."""
     from baselines.geonav import prompts as P
     from baselines.geonav.policy import run_episode
 
@@ -284,8 +285,7 @@ def test_a_first_sub_goal_with_an_unknown_strategy_runs_upstreams_locate_fallbac
 def test_a_later_sub_goal_with_an_unknown_strategy_never_completes_and_never_moves():
     """After Navigate, a "locate" sub-goal keeps the Navigate system prompt
     (``subtask_status`` never resets), runs the Locate prompt with no
-    operation chain, stays put and holds the loop to the timeout. The port
-    ran the scene-graph query, flew to its node and ended the plan."""
+    operation chain, stays put and holds the loop to the timeout."""
     from baselines.geonav import prompts as P
     from baselines.geonav.policy import run_episode
 

@@ -67,7 +67,7 @@ class BaselineResult:
     # node id, ...). Never a CityRefer id.
     commit_label: str
     # The ``commit_path`` tier: ``"<policy>:<mechanism>"``, one string per
-    # mechanism so ``run_report``'s histogram names how the commit was made.
+    # mechanism, so the row names how the commit was made.
     commit_tier: str
 
 
