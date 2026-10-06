@@ -29,6 +29,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from worlds.search.llm.compactor import CompactionInfeasible
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.errors import (
     RETRIABLE_LLM_ERRORS,
@@ -383,7 +384,9 @@ def advance_reasoner_one_round(
       - :data:`MAX_ROUND_EMPTY` empty turns in a row, or
         ``max_tool_turns`` turns -> returns :class:`CarryOnReply`,
       - :data:`MAX_ROUND_TRANSIENT` transport failures in a row ->
-        returns :class:`CarryOnReply` marked ``lost_to_transport``.
+        returns :class:`CarryOnReply` marked ``lost_to_transport``,
+      - a transcript no compaction fits under the Reasoner's budget ->
+        returns :class:`CarryOnReply` (``compaction_infeasible``).
 
     A transport failure (``errors.is_transient_infra``: a call the serve's
     weather outlasted) spends no tool turn, so a hiccup the round rides out
@@ -413,6 +416,9 @@ def advance_reasoner_one_round(
     while turns < max_tool_turns:
         try:
             result = reasoner.step_tools(tools, tool_choice="auto")
+        except CompactionInfeasible as exc:
+            log.warning("%s stop_round compaction infeasible: %s", rid_tag, exc)
+            return CarryOnReply(note="compaction_infeasible")
         except RETRIABLE_LLM_ERRORS as exc:
             if not is_transient_infra(exc):
                 # The model's own failed turn, not the serve's weather.
