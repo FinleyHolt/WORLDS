@@ -130,7 +130,6 @@ def episode(
         "steps_taken": steps,
         "success_criterion": "ring",
         "scoring_basis": "final_pos_xy",
-        "referent_bucket": "building",
     }
     if wall_s is not None:
         m["compile_s"] = wall_s

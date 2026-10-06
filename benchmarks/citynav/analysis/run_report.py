@@ -8,11 +8,10 @@ time), and every figure is over the episodes ``rows`` scores.
 
 Beside the headline it prints, each on its own line: the episodes that
 aborted before takeoff (no commit, never flew) and the episodes that crashed,
-both scored as failures; SR given entry (``conversion(SR|OSR)``); the
-commit-tier histogram; SR by selected-node provenance; the cost block
-(``Cost``); and what the transport, the segmenter and the round deadline
-cost without failing an episode (:func:`transport_costs`), with SR over the
-episodes they left alone.
+both scored as failures; SR given entry (``conversion(SR|OSR)``); SR by
+selected-node provenance; the cost block (``Cost``); and what the transport,
+the segmenter and the round deadline cost without failing an episode
+(:func:`transport_costs`), with SR over the episodes they left alone.
 
 ``--episodes-of <root>`` reports one run over another run's scored episodes,
 so the full run reads on the 1,000 episodes an arm drew, and every figure is
@@ -37,37 +36,6 @@ from pathlib import Path, PurePosixPath
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.rows import pct
 from benchmarks.citynav.paths import REPO_ROOT, load_env
-
-
-def run_criterion(metrics: list[dict]) -> str:
-    """The one criterion these rows were scored under.
-
-    Read off the rows (``record.ledger_row`` stamps ``success_criterion`` on
-    every row it writes). A row without the stamp was not written by this
-    runner, and rows that disagree are two runs merged into one tree: either
-    refuses, because no single SR speaks for them.
-    """
-    seen = {m.get("success_criterion") for m in metrics}
-    if None in seen:
-        raise SystemExit(
-            "a scored row carries no success_criterion: these rows were not "
-            "written by benchmarks.citynav.run.record"
-        )
-    if len(seen) > 1:
-        raise SystemExit(
-            f"run mixes success criteria {sorted(seen)}: these rows were not "
-            "all scored on the same mask, so no single SR speaks for them. "
-            "Split the run tree by criterion and report each."
-        )
-    return seen.pop()
-
-
-def criterion_label(criterion: str, ring_m: float | None) -> str:
-    """How a criterion prints, with the ring the manifest records."""
-    if criterion != "ring":
-        return criterion
-    radius = f"{ring_m:g} m" if ring_m is not None else "unrecorded-radius"
-    return f"the {radius} ring on the drone's final replay pose"
 
 
 def _local_bake_dir(resolved: str | None) -> Path | None:
@@ -144,32 +112,6 @@ def bake_line(root: Path) -> str:
         )
     return (f"bake: verified {stamped[:12]} ({local}); split and "
             f"{len(ours['ortho_rasters'])} ortho rasters match")
-
-
-def commit_paths(episodes: dict) -> dict[str, int]:
-    """Which tier made each commit, as a histogram beside SR.
-
-    The paper's claim is about the Judge, so the share of commits the Judge
-    made ITSELF is a headline number, not a footnote: ``judge`` is the Judge's
-    own answer, every other label is a deterministic tier's own ``fallback``
-    string, and ``none`` is an episode that committed nothing. A run whose
-    commits are mostly fallbacks measured the ladder, not the Judge.
-    """
-    hist: Counter = Counter(str(a.row.get("commit_path") or "unrecorded") for a in episodes.values())
-    return dict(hist.most_common())
-
-
-def sr_pred(episodes: dict) -> tuple[int, int]:
-    """SR with the budget taken out: was the COMMIT right, reachable or not,
-    as ``(correct, episodes carrying sr_pred)``.
-
-    Its own key, never ``SR``. An agent that names the right object it cannot
-    fly to in budget scores 1 here and 0 there, and the gap between the two
-    lines is what the budget costs.
-    """
-    vals = [int(a.row["sr_pred"]) for a in episodes.values()
-            if isinstance(a.row.get("sr_pred"), (int, float))]
-    return sum(vals), len(vals)
 
 
 @dataclass(frozen=True)
@@ -255,21 +197,6 @@ def cost_lines(c: dict) -> list[str]:
     ]
 
 
-def phase_medians(episodes: dict) -> dict | None:
-    """Where the wall goes, per stop phase: the runner sums each episode's
-    render / segment / project / fold / examine seconds into ``metrics.phase_s``;
-    this is each phase's median over the scored episodes that carry one."""
-    phases = [a.metrics["phase_s"] for a in episodes.values()
-              if isinstance(a.metrics.get("phase_s"), dict)]
-    if not phases:
-        return None
-    return {
-        "n": len(phases),
-        "median_s": {k: statistics.median(float(ph.get(k) or 0.0) for ph in phases)
-                     for k in phases[0]},
-    }
-
-
 def outcome_counts(episodes: dict) -> dict[str, int]:
     """The scored episodes that ended without a flown commit, by how.
 
@@ -310,13 +237,6 @@ def spl(scored: dict[str, dict]) -> tuple[float, int]:
         else:
             missing += 1
     return (total / len(scored) if scored else float("nan")), missing
-
-
-def llm_failures(episodes: dict) -> dict[str, int]:
-    """Model requests that timed out or were cancelled, summed over every
-    scored episode's ``llm_usage`` (keys ``timed_out`` and ``cancelled``)."""
-    usage = [a.row.get("llm_usage") or {} for a in episodes.values()]
-    return {k: sum(int(u.get(k) or 0) for u in usage) for k in ("timed_out", "cancelled")}
 
 
 #: What the transport, the segmenter and the stop round's deadline cost an
@@ -418,10 +338,6 @@ def provenance_lines(prov: dict[str, dict[str, int]]) -> list[str]:
     ]
 
 
-#: The referent buckets, in print order (``benchmarks.citynav.scoring.classify_referent``).
-_BUCKETS = ("car", "building", "other", "?")
-
-
 def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """This run's headline numbers. ``only`` restricts every figure to those
     episodes; the restriction lands on the pick (``rows.load_scored``), before
@@ -438,11 +354,6 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         )
     mean_spl, spl_missing = spl(scored)
     joint = Counter((bool(m.get("OSR")), bool(m.get("SR"))) for m in scored.values())
-    buckets: dict[str, dict[str, int]] = {}
-    for m in scored.values():
-        b = buckets.setdefault(m.get("referent_bucket") or "?", {"n": 0, "SR": 0})
-        b["n"] += 1
-        b["SR"] += bool(m.get("SR"))
     return {
         "root": str(root),
         "bake": bake_line(root),
@@ -458,7 +369,6 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "infra_attempts": stats.infra,
         "infra_episodes": len(stats.infra_episodes),
         "infra_errors": stats.infra_histogram(),
-        "criterion": run_criterion(list(scored.values())),
         "ring_m": read.ring_m,
         "SR": sum(1 for m in scored.values() if m.get("SR")),
         "OSR": sum(1 for m in scored.values() if m.get("OSR")),
@@ -472,14 +382,9 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "entered_left": joint[(True, False)],
         "never_entered": joint[(False, False)],
         "sr_without_osr": joint[(False, True)],
-        "sr_pred": list(sr_pred(episodes)),
-        "commit_path": commit_paths(episodes),
         "provenance": provenance(episodes),
         "cost": dataclasses.asdict(cost(episodes)),
-        "phase_s": phase_medians(episodes),
-        "llm_requests": llm_failures(episodes),
         "transport_costs": transport_costs(episodes),
-        "by_bucket": {k: buckets[k] for k in _BUCKETS if k in buckets},
     }
 
 
@@ -501,7 +406,8 @@ def render(r: dict) -> None:
         print(f"restricted: {n} scored of the {selected} episodes restricted to")
     if r["shortfall"]:
         print(f"*** PARTIAL (--allow-partial): {r['shortfall']} ***")
-    print(f"criterion: {criterion_label(r['criterion'], r['ring_m'])}")
+    ring = f"{r['ring_m']:g} m" if r["ring_m"] is not None else "unrecorded"
+    print(f"success: the {ring} ring on the drone's final replay pose")
     print(f"SR = {pct(r['SR'], n)}")
     print(f"OSR = {pct(r['OSR'], n)}")
     print(f"SPL = {r['SPL']:.3f} (mean over {n}; an unsuccessful episode scores 0"
@@ -517,22 +423,12 @@ def render(r: dict) -> None:
         f"impossible(SR w/o OSR)={r['sr_without_osr']}  "
         f"conversion(SR|OSR)={pct(r['entered_finished'], r['OSR'])}"
     )
-    correct, carrying = r["sr_pred"]
-    print(f"sr_pred (commit correct, budget aside) = {pct(correct, carrying)}" if carrying
-          else "sr_pred = -- (no row carries sr_pred)")
-    print("commit_path: " + "  ".join(f"{k}={pct(v, n)}" for k, v in r["commit_path"].items()))
     for line in provenance_lines(r["provenance"]):
         print(line)
     for line in cost_lines(r["cost"]):
         print(line)
-    if r["phase_s"]:
-        print("phase s median " + " ".join(f"{k}={v:.0f}" for k, v in r["phase_s"]["median_s"].items())
-              + f" (n={r['phase_s']['n']})")
-    print(f"llm requests: timed out={r['llm_requests']['timed_out']:,}  "
-          f"cancelled={r['llm_requests']['cancelled']:,}")
     for line in transport_cost_lines(r["transport_costs"]):
         print(line)
-    print("by bucket: " + "   ".join(f"{k}: {pct(v['SR'], v['n'])}" for k, v in r["by_bucket"].items()))
 
 
 def main(argv: list[str] | None = None) -> int:

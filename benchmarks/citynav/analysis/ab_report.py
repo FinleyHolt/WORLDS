@@ -27,10 +27,8 @@ What two arms must share, read off each root's ``run_manifest.json``:
 A mismatch in any of the four refuses, because the two numbers would answer
 different questions; ``--allow-mismatch <class>`` overrides one class and the
 report says so. Each arm is read through ``rows.load_scored``, so a run that
-scores fewer episodes than it selected is refused unless ``--allow-partial``;
-both arms' rows must carry one success criterion (``run_report``'s check),
-never overridden; and the pairing must cover every episode the inner
-selection scores. What an arm comparison varies by design is printed, never
+scores fewer episodes than it selected is refused unless ``--allow-partial``,
+and the pairing must cover every episode the inner selection scores. What an arm comparison varies by design is printed, never
 refused: the config keys that differ (the arm itself), the arm env flags, the
 method stamp, and the code commit when the two arms ran at different commits.
 ``--json`` prints the comparison and the paired statistics as JSON.
@@ -49,7 +47,6 @@ from fractions import Fraction
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.analysis.run_report import run_criterion
 from benchmarks.citynav.run_manifest import (
     MANIFEST_NAME,
     ManifestIdentityError,
@@ -351,12 +348,6 @@ def main(argv: list[str] | None = None) -> int:
     read_a = _rows.load_scored(args.run_a, allow_partial=args.allow_partial)
     read_b = _rows.load_scored(args.run_b, allow_partial=args.allow_partial)
     say(f"A {_rows.selection_line(read_a)}\nB {_rows.selection_line(read_b)}")
-    criteria = {run_criterion(list(r.metrics.values())) for r in (read_a, read_b) if r.metrics}
-    if len(criteria) > 1:
-        raise SystemExit(
-            f"the arms were scored under different success criteria {sorted(criteria)}; "
-            "their SRs answer different questions"
-        )
     a, b = _bits(read_a), _bits(read_b)
     shared = sorted(set(a) & set(b))
     if not shared:

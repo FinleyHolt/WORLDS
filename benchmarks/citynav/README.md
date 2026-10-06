@@ -39,8 +39,7 @@ on the runner's public seam, and the runner never imports them.
 - `run/action_snap.py` + `run/flight_model.py`: the six-action
   decomposition of a leg and the discrete executor the replay flies.
 - `scoring.py`: NE / SR / OSR / `spl_pos`, as upstream
-  `gsamllavanav/evaluate.py` scores them, and the car / building / other
-  referent split (`classify_referent`) `run_report` prints SR by.
+  `gsamllavanav/evaluate.py` scores them.
 - `bake_osm_tiles.py`: `tiles/citynav_2m_osmv3` → the runtime tiles (graph,
   mask cache, meta per block); `scripts/bake_data.sh` step 2. The
   graph itself is built by `worlds/sws` (`osm_prior.py` files each row under
@@ -48,8 +47,8 @@ on the runner's public seam, and the runner never imports them.
 
 Also here: `dataset.py` (a CityNav split row as an episode, its target the
 mean of the row's `target_positions`), `paths.py` (the dataset, tile
-and raster roots, the pinned split hash `UPSTREAM_SPLIT_SHA256`, the success
-criterion and the bake's content hash), `run/episode_runner.py` and
+and raster roots, the pinned split hash `UPSTREAM_SPLIT_SHA256` and the
+bake's content hash), `run/episode_runner.py` and
 `run/record.py` (one attempt's directory and its ledger row),
 `episodes.py` (the ledger), `run_manifest.py` (the run's identity), and
 `analysis/` (the readers, [`analysis/README.md`](analysis/README.md)).

@@ -30,7 +30,6 @@ def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
         success_dist_m=20.0,
     )
     metrics["steps_taken"] = steps
-    metrics["referent_bucket"] = "car"
     metrics["compile_s"] = 600.0
     return {
         "episode_id": episode_id,
@@ -73,7 +72,6 @@ def test_a_landed_row_carries_the_keys_the_reader_asks_for(tmp_path):
     row = _land(tmp_path, "block::1#0", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0))
     assert row["status"] == episodes.STATUS_OK
     assert row["metrics"]["SR"] == 1
-    assert row["metrics"]["success_criterion"] == "ring"
     assert row["metrics"]["scoring_basis"] == "final_pos_xy"
     assert row["commit_fid"] == "prior_17"
     # No ``fallback`` on the decision means the Judge answered for itself.
@@ -109,11 +107,7 @@ def test_run_report_scores_the_run_the_writer_produced(tmp_path, capsys):
     assert "scored=2  selected=3 " in out and "*** PARTIAL (--allow-partial)" in out
     assert "SR = 1/2" in out
     assert "infra_attempts=1" in out
-    assert "criterion: the 20 m ring on the drone's final replay pose" in out
-    # The two commit tiers, each named.
-    assert "judge=1" in out
-    assert "rank0_consensus=1" in out
-    assert "sr_pred" in out
+    assert "success: the 20 m ring on the drone's final replay pose" in out
     # The committed fid the writer read off flight/commit_decision.json is
     # the one the provenance strata read.
     assert "provenance prior: selected 2  SR = 1/2 (50.0%)" in out

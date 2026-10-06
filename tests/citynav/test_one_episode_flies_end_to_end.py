@@ -94,7 +94,7 @@ def test_one_episode_flies_through_the_real_pipeline(wire, capsys):
     capsys.readouterr()
     assert run_report.main([str(wire.out)]) == 0
     out = capsys.readouterr().out
-    assert "SR = 1/1 (100.0%)" in out and "commit_path: judge=1/1" in out
+    assert "SR = 1/1 (100.0%)" in out and row["commit_path"] == "judge"
 
 
 def _judge_message(serve) -> str:

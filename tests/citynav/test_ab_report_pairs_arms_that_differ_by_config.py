@@ -4,9 +4,8 @@ Two arms of one study differ in config by design, so a config difference is
 printed key by key and never refused. A different episode selection, tile
 bake, served model or split makes the two numbers answer different
 questions: the pairing refuses unless that class is overridden by name, and a
-full run pairs against an arm whose window nests inside its own. Rows scored
-under different success criteria never pair, and a pairing that misses an
-episode of the inner selection is refused. The 2x2 cells name the arms, so the
+full run pairs against an arm whose window nests inside its own, and a
+pairing that misses an episode of the inner selection is refused. The 2x2 cells name the arms, so the
 Examiner contrast reads the same whichever arm is A.
 """
 
@@ -116,15 +115,6 @@ def test_a_root_without_a_manifest_is_not_compared(tmp_path):
     (tmp_path / "b").mkdir()
     episode(tmp_path / "b", "e0", sr=1)
     with pytest.raises(SystemExit, match="run_manifest.json"):
-        ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
-
-
-def test_arms_scored_under_different_criteria_never_pair(tmp_path):
-    _arm(tmp_path / "a", manifest(), CONTROL)
-    for eid, sr in ARM.items():
-        episode(tmp_path / "b", eid, sr=sr, metrics={"success_criterion": "box"})
-    finish_run(tmp_path / "b")
-    with pytest.raises(SystemExit, match="different success criteria"):
         ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
 
 

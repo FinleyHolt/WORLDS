@@ -32,7 +32,7 @@ import traceback
 from typing import TYPE_CHECKING, Any
 
 from benchmarks.citynav.run.pass_sweep import STOP_PHASES
-from benchmarks.citynav.scoring import classify_referent, score_goal_prediction_citynav_native
+from benchmarks.citynav.scoring import score_goal_prediction_citynav_native
 from worlds.llm.http import episode_usage as _episode_usage
 
 if TYPE_CHECKING:
@@ -132,7 +132,6 @@ def finish_episode(
                 _inv,
                 _ne_pred,
             )
-    scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = steps_taken
     scores["compile_s"] = round(compile_s, 2)
     scores["phase_s"] = phase_s
@@ -203,7 +202,6 @@ def preflight_abort_rec(
     ):
         scores[key] = 0
     scores["spl_pos"] = 0.0
-    scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = 0
     scores["compile_s"] = round(compile_s, 2)
     scores["phase_s"] = dict.fromkeys(STOP_PHASES, 0.0)
@@ -264,7 +262,6 @@ def crashed_rec(
     for key in zeroed:
         scores[key] = 0
     scores["spl_pos"] = 0.0
-    scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = max(0, len(flown) - 1)
     scores["compile_s"] = round(wall_s, 2)
     scores["phase_s"] = dict.fromkeys(STOP_PHASES, 0.0)
@@ -316,7 +313,6 @@ def provisional_rec(
         pred_trajectory=[binding_xy],
         success_dist_m=cfg.success_radius_m,
     )
-    scores["referent_bucket"] = classify_referent(episode.description)
     scores["steps_taken"] = 0
     scores["compile_s"] = 0.0
     scores["phase_s"] = dict.fromkeys(STOP_PHASES, 0.0)

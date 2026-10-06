@@ -56,7 +56,7 @@ from benchmarks.citynav.run.episode import (
     make_perception,
 )
 from benchmarks.citynav.run_manifest import build_manifest
-from benchmarks.citynav.scoring import classify_referent, score_goal_prediction_citynav_native
+from benchmarks.citynav.scoring import score_goal_prediction_citynav_native
 from worlds.llm.endpoint_spec import discover_and_install
 from worlds.llm.http import episode_usage
 from worlds.perception.frame_observation import live_observation
@@ -619,7 +619,6 @@ class FlightHarness:
                 pos_trajectory=visited, pred_trajectory=[pred_xy],
                 success_dist_m=cfg.success_radius_m,
             )
-        scores["referent_bucket"] = classify_referent(m.instruction)
         scores["steps_taken"] = len(visited)
         scores["compile_s"] = round(time.monotonic() - m.t_start, 2)
         scores["phase_s"] = {k: round(v, 3) for k, v in m.phase_s.items()}

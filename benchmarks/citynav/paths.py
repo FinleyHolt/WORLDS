@@ -15,9 +15,8 @@ The variables:
 - ``SEARCH_CITYNAV_RGBD_DIR``: the upstream-rasterized RGBD tiles; default
   ``$CITYNAV_ROOT/data/rgbd_upstream``, baked by ``scripts/bake_data.sh``.
 
-Beside the paths, this module owns the bench's own scoring contract -- the
-success criterion and the bake's content identity -- because those are
-facts about the benchmark, not about the filesystem.
+Beside the paths, this module owns the bake's content identity, a fact about
+the benchmark rather than the filesystem.
 """
 
 from __future__ import annotations
@@ -179,17 +178,6 @@ def assert_available(split: str | None = None) -> None:
 #: The bake's provenance sidecar: per block, when, from where and at which
 #: commit it was baked. Not content, so :func:`bake_sha256` skips it.
 PROVENANCE_SIDECAR = "bake_provenance.json"
-
-
-# WHAT COUNTS AS ARRIVING, for this benchmark. One value, and the only thing
-# that decides which mask ``SR`` is a verdict under:
-#
-#   "ring"   within ``success_radius_m`` of the target point (CityNav, 20 m)
-#
-# READ IT AT CALL TIME (``paths.SUCCESS_CRITERION``): a ``from ... import``
-# captures this value at import, so a later bench that rebinds the name would
-# keep scoring the ring, silently and with the same signature.
-SUCCESS_CRITERION = "ring"
 
 
 def bake_sha256(bake_dir: Path | None = None) -> str | None:

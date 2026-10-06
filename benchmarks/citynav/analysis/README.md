@@ -153,8 +153,7 @@ selection (identical, or one seed-1234 window nested in the other, as the
 1,000 shared episodes sit inside the full run), the tile bake, the served
 model, and the inputs (the split's sha256);
 `--allow-mismatch selection|bake|model|inputs` overrides one class by name.
-Rows scored under different success criteria never pair, and the pairing
-must cover every episode of the inner selection. The 2x2 cells name the arm
+The pairing must cover every episode of the inner selection. The 2x2 cells name the arm
 that succeeds (`only A (full) succeeds`), so no arm reads as the treatment.
 The resolved config keys, arm flags, and code commit two arms differ in are
 printed beside the result, never refused.

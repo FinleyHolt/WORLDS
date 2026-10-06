@@ -37,7 +37,7 @@ def test_a_row_without_sr_is_scored_by_no_reader(tmp_path):
     assert set(rows.load_scored(tmp_path, allow_partial=True).episodes) == {"hit", "miss"}
     assert rows.episodes_of(tmp_path, allow_partial=True) == {"hit", "miss"}
     r = run_report.report(tmp_path, allow_partial=True)
-    assert (r["scored"], r["SR"], r["commit_path"]) == (2, 1, {"judge": 2})
+    assert (r["scored"], r["SR"]) == (2, 1)
     assert arm_table.arm_row(tmp_path, allow_partial=True)["n"] == 2
     assert to.read(tmp_path, allow_partial=True)["n"] == 2
 

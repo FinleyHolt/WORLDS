@@ -134,9 +134,7 @@ def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
 
     Adds what only this layer knows: the attempt's ``status`` and ``workdir``,
     the commit of the code that ran it (``git_commit``), the extent the coordinates live in, whether the drone flew, and the three
-    commit keys. The metrics dict gains ``success_criterion`` and
-    ``scoring_basis`` when the engine did not already stamp them, so every row
-    says which mask produced its ``SR``.
+    commit keys.
 
     ``sr_pred`` is the commit's own correctness, budget or no budget -- the
     rebuttal's SR-infinity. It is its OWN key and is never ``SR``: ``SR`` is
@@ -144,7 +142,6 @@ def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
     reach in budget scores 1 here and 0 there.
     """
     metrics = dict(rec.get("metrics") or {})
-    metrics.setdefault("success_criterion", paths.SUCCESS_CRITERION)
     metrics.setdefault("scoring_basis", "final_pos_xy")
     if status == episodes.STATUS_CRASHED:
         # The scored pose is not a commit's, whatever reached disk.

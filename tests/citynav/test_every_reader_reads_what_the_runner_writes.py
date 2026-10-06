@@ -68,14 +68,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert "aborted before takeoff (no commit, never flew; scored as failures) = 1" in out
     assert "crashed (scored as failures) = 1" in out
     assert "no commitment = 1 (aborted 1, flew without a commit 0)" in out
-    commit_line = next(line for line in out.splitlines() if line.startswith("commit_path:"))
-    for tier in ("judge=3/5 (60.0%)", "crash=1/5 (20.0%)", "none=1/5 (20.0%)"):
-        assert tier in commit_line
     assert "provenance prior: selected 3  SR = 3/3 (100.0%)" in out
-    assert "llm requests: timed out=1  cancelled=0" in out
-    # Every scored row, flown, crashed or aborted, carries its instruction's
-    # referent bucket.
-    assert "by bucket: building: 3/4 (75.0%)   other: 0/1 (0.0%)" in out
 
     assert arm_table.main([str(root), "--json"]) == 0
     (arm,) = json.loads(capsys.readouterr().out)

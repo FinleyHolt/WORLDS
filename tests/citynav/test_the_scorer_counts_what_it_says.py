@@ -1,8 +1,7 @@
 """Every number the scorer emits is pinned to its definition, not only SR.
 
 ``score_goal_prediction_citynav_native`` is the one scorer every row carries,
-``spl_pos_from_path`` the one SPL, and ``classify_referent`` the bucket
-``run_report`` prints SR by. Each field below is checked against the formula
+and ``spl_pos_from_path`` the one SPL. Each field below is checked against the formula
 its docstring states, on inputs where a neighbouring formula (the other axis,
 the other family, the oracle's max instead of its min, another rounding)
 gives a different number. ``tests/citynav/test_the_selection_and_the_ring_are_
@@ -19,7 +18,6 @@ import pytest
 from benchmarks.citynav.run.block import WorldBounds
 from benchmarks.citynav.scoring import (
     _path_length,
-    classify_referent,
     score_goal_prediction_citynav_native,
     spl_pos_from_path,
 )
@@ -68,18 +66,6 @@ def test_the_ring_defaults_to_upstreams_20_m():
     m = score_goal_prediction_citynav_native(final_pos_xy=(0.0, 20.5), pred_xy=(0.0, 20.5),
                                              target_xy=(0.0, 0.0), success_dist_m=21.0)
     assert (m["SR"], m["OSR"]) == (1, 1)
-
-
-@pytest.mark.parametrize("description, bucket", [
-    ("the red car parked by the gate", "car"),
-    ("A white SUV beside the tall building", "car"),       # a vehicle word wins over a building word
-    ("the grey building with a flat roof", "building"),
-    ("the Museum on the corner", "building"),
-    ("the fountain in the square", "other"),
-    ("a carpet stall by the bridge", "other"),             # words, not substrings
-])
-def test_the_referent_bucket_reads_the_instructions_words(description, bucket):
-    assert classify_referent(description) == bucket
 
 
 def test_world_bounds_are_frozen():

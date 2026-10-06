@@ -10,7 +10,6 @@ carries; SR given entry is SR over OSR.
 
 from __future__ import annotations
 
-import pytest
 
 from benchmarks.citynav.analysis import rows, run_report
 from tests.citynav.synthetic_run import episode, finish_run
@@ -69,10 +68,3 @@ def test_a_success_without_spl_is_counted(tmp_path):
     finish_run(tmp_path)
     mean, missing = run_report.spl(rows.load_scored(tmp_path).metrics)
     assert (mean, missing) == (0.25, 1)
-
-
-def test_a_row_without_the_criterion_stamp_refuses(tmp_path):
-    episode(tmp_path, "e0", sr=1, metrics={"success_criterion": None})
-    finish_run(tmp_path)
-    with pytest.raises(SystemExit, match="success_criterion"):
-        run_report.report(tmp_path)

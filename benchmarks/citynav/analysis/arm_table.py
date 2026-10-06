@@ -32,8 +32,7 @@ Per arm:
 the full run reads as Table III's control row on the shared 1,000.
 ``--frontier`` adds Fig. 3d's line: per policy, the rungs ordered by generated
 tokens per episode, each with the best SR any rung reaches at or below that
-spend. The success criterion is asserted identical across every root.
-``--json`` prints the rows (and the frontier) as JSON.
+spend. ``--json`` prints the rows (and the frontier) as JSON.
 
 Usage:
     python -m benchmarks.citynav.analysis.arm_table <root> [<root> ...] [--episodes-of <root>]
@@ -49,7 +48,6 @@ from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.run_report import (
     cost,
     outcome_counts,
-    run_criterion,
     spl,
 )
 from benchmarks.citynav.paths import load_env
@@ -92,7 +90,6 @@ def arm_row(root: Path, only: set[str] | None = None, *, allow_partial: bool = F
         "policy": policy,
         "K": f"{launch}/{keep}" if policy == "worlds" and launch and keep else None,
         "effort": method.get("reasoning_effort"),
-        "criterion": run_criterion(list(scored.values())) if scored else None,
         "n": len(scored),
         "selected": read.selected,
         "shortfall": read.shortfall,
@@ -122,15 +119,8 @@ def arm_row(root: Path, only: set[str] | None = None, *, allow_partial: bool = F
 
 def table(roots: list[Path], only: set[str] | None = None, *,
           allow_partial: bool = False) -> list[dict]:
-    """Every arm's row, in the order given, criterion-checked across the set."""
-    rows = [arm_row(r, only, allow_partial=allow_partial) for r in roots]
-    seen = {r["criterion"] for r in rows if r["criterion"] is not None}
-    if len(seen) > 1:
-        raise SystemExit(
-            f"arm_table: these roots mix success criteria {sorted(seen)}. "
-            "Arms scored under different masks answer different questions."
-        )
-    return rows
+    """Every arm's row, in the order given."""
+    return [arm_row(r, only, allow_partial=allow_partial) for r in roots]
 
 
 def frontier(rows: list[dict]) -> dict[str, list[dict]]:
@@ -166,8 +156,7 @@ def _cell(row: dict, key: str) -> str:
 
 
 def render(rows: list[dict], *, with_frontier: bool = False) -> None:
-    seen = {r["criterion"] for r in rows if r["criterion"] is not None}
-    print(f"criterion: {seen.pop() if seen else '--'}   arms: {len(rows)}")
+    print(f"arms: {len(rows)}")
     print("  ".join(fmt.format(head) for _, head, fmt in COLUMNS))
     for row in rows:
         print("  ".join(fmt.format(_cell(row, key)) for key, _, fmt in COLUMNS))
