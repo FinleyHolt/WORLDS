@@ -184,8 +184,8 @@ disambiguate.
 Precedence (read in this order):
 
   OPERATOR INTEL: the verbatim instruction. Every clause matters.
-  REASONERS' READING: the target noun and habitat the reasoners read
-    in the intel.
+  REASONERS' READING: the target noun and habitat each alive reasoner
+    read in the intel.
   ALIVE HYPOTHESES' RANKED CANDIDATE LISTS: each reasoner's full
     ordered list with per-question ordinal verdicts and evidence. A
     fid appearing at rank 0 across multiple reasoners is a strong
@@ -255,7 +255,9 @@ class JudgeBlocks:
     """Container for the prompt blocks the judge reads."""
 
     operator_intel: str
-    reasoners_reading: str
+    #: Each alive Reasoner's reading of the instruction, by rid: its
+    #: receipt's target noun and habitat.
+    reasoners_reading: dict[int, str]
     alive_reasoner_candidates: dict[int, list[dict[str, Any]]]
     neighbours_block: str
     runtime_examiner_verdicts: list[dict[str, Any]] = field(default_factory=list)
@@ -287,7 +289,10 @@ def build_judge_user_message(
     parts.append(f"  {blocks.operator_intel.strip() or '(empty)'}")
     parts.append("")
     parts.append("REASONERS' READING:")
-    parts.append(f"  {blocks.reasoners_reading.strip() or '(empty)'}")
+    if not blocks.reasoners_reading:
+        parts.append("  (empty)")
+    for rid in sorted(blocks.reasoners_reading):
+        parts.append(f"  r{rid}: {blocks.reasoners_reading[rid].strip() or '(empty)'}")
     parts.append("")
     parts.append(
         "ALIVE HYPOTHESES' RANKED CANDIDATE LISTS "

@@ -108,23 +108,20 @@ def delta_reuse(state: Any) -> tuple[dict[int, Any], dict[int, dict]] | None:
 
 
 def record_target(state: Any, receipt: dict | None) -> None:
-    """The receipt's target noun and habitat, recorded for the Judge's
-    reading of the instruction and the pre-flight candidates; a field the
-    receipt leaves empty keeps what the state holds. Caller holds the
-    lock."""
+    """The receipt's target noun, recorded for the pre-flight candidates; a
+    receipt that leaves it empty keeps what the state holds. Caller holds
+    the lock."""
     receipt = receipt or {}
     if receipt.get("target_noun"):
         state.last_target_noun = str(receipt["target_noun"])
-    if receipt.get("target_habitat"):
-        state.last_target_habitat = str(receipt["target_habitat"])
 
 
 def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
     """Fold one compile's result into the state. Caller holds the lock.
 
     A turn that kept at least one Reasoner, without error, counts as a
-    compile of ``instruction``. The receipt's target noun and habitat are
-    recorded for the Judge and the pre-flight candidates. Every Reasoner
+    compile of ``instruction``. The receipt's target noun is recorded for
+    the pre-flight candidates. Every Reasoner
     the compile returns with a persistent conversation is armed for the
     stops: its finalized record, its observations and question forest, and
     a fresh stop history; the ones the race kept are alive.

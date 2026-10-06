@@ -85,7 +85,7 @@ def _prompts_fit(monkeypatch, served_spec):
 
 def _blocks() -> JudgeBlocks:
     c = lambda fid, rank: {"target_fid": fid, "rank": rank, "question_verdicts": []}  # noqa: E731
-    return JudgeBlocks(operator_intel="the red roof", reasoners_reading="", neighbours_block="",
+    return JudgeBlocks(operator_intel="the red roof", reasoners_reading={}, neighbours_block="",
                        alive_reasoner_candidates={0: [c("buildings_1", 0)], 1: [c("buildings_1", 0)],
                                                   2: [c("buildings_2", 0)]})
 

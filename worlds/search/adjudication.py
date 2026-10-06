@@ -65,8 +65,8 @@ class _PassInputs:
     sweep_records: list[dict]
     runtime_graph: Any
     intel_text: str
-    target_noun: str
-    target_habitat: str
+    #: Each alive Reasoner's target noun and habitat, from its receipt.
+    readings: dict[int, str]
     alive_rids: set[int]
     finalized: dict[int, dict]
     #: Every alive Reasoner's ranked candidates as dicts: its latest
@@ -109,9 +109,7 @@ def judge_tour_end(
     blocks_with = partial(
         JudgeBlocks,
         operator_intel=operator_intel.strip() or seen.intel_text.strip(),
-        reasoners_reading="; ".join(
-            part for part in (seen.target_noun, seen.target_habitat) if part
-        ),
+        reasoners_reading=seen.readings,
         alive_reasoner_candidates=seen.candidates,
         examiner_enabled=bool(cfg.examiner_enabled),
     )
@@ -222,7 +220,6 @@ def _read_pass_inputs(state: Any) -> _PassInputs:
     runtime_graph = s.runtime_graph
     last_intel_text = getattr(s, "last_intel_text", "") or ""
     last_noun = getattr(s, "last_target_noun", "") or ""
-    last_habitat = getattr(s, "last_target_habitat", "") or ""
     preflight_alive_rids = set(s.reasoner_alive_rids or set())
     preflight_finalized = dict(s.reasoner_finalized or {})
     alive_rids = sorted(s.reasoner_alive_rids or set())
@@ -248,12 +245,24 @@ def _read_pass_inputs(state: Any) -> _PassInputs:
         sweep_records=sweep_records,
         runtime_graph=runtime_graph,
         intel_text=last_intel_text,
-        target_noun=last_noun,
-        target_habitat=last_habitat,
+        readings={
+            int(rid): _reading((preflight_finalized.get(int(rid)) or {}).get("receipt"))
+            for rid in alive_rids
+        },
         alive_rids=preflight_alive_rids,
         finalized=preflight_finalized,
         candidates=reasoner_candidates_snapshot,
         extensions_so_far=int(s.judge_extension_count),
+    )
+
+
+def _reading(receipt: Any) -> str:
+    """A receipt's target noun and habitat, as the Judge reads them."""
+    receipt = receipt if isinstance(receipt, dict) else {}
+    return "; ".join(
+        part
+        for part in (str(receipt.get(k) or "").strip() for k in ("target_noun", "target_habitat"))
+        if part
     )
 
 
@@ -935,7 +944,9 @@ def write_judge_decision(
     payload = {
         "extension_idx": int(extension_idx),
         "operator_intel": blocks.operator_intel,
-        "reasoners_reading": blocks.reasoners_reading,
+        "reasoners_reading": {
+            str(rid): reading for rid, reading in blocks.reasoners_reading.items()
+        },
         "neighbours_block": blocks.neighbours_block,
         "alive_reasoner_candidates": {
             str(rid): cands

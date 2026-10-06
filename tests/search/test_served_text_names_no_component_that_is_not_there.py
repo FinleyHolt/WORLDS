@@ -26,7 +26,7 @@ def _flat(text: str) -> str:
 
 def _judge_served() -> str:
     blocks = judge.JudgeBlocks(
-        operator_intel="the red car", reasoners_reading="car; beside Timet",
+        operator_intel="the red car", reasoners_reading={0: "car; beside Timet"},
         alive_reasoner_candidates={0: [{"target_fid": "buildings_1", "rank": 0,
                                         "prose_belief": "named", "source": "preflight_resolution"}]},
         neighbours_block="  (none)")

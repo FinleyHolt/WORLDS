@@ -192,10 +192,9 @@ class _State:
     # One item per detection upserted; the compiler's follow-on turns read
     # it as the evidence brief.
     evidence_log: list[EvidenceItem] = field(default_factory=list)
-    # The target the compile's receipt names, and where it lives; the
-    # Judge's parser decomposition and the pre-flight candidates read them.
+    # The target the compile's receipt names; the pre-flight candidates
+    # read it.
     last_target_noun: str | None = None
-    last_target_habitat: str | None = None
     # Last instruction string seen by ``update_compile``: the compile
     # fires again only when the instruction changes (``should_compile``).
     last_intel_text: str | None = None

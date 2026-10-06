@@ -123,11 +123,11 @@ def test_a_compile_made_for_other_words_is_refused(tmp_path: Path, loop) -> None
 
 
 def test_a_resumed_flight_reads_the_receipt_as_a_fresh_compile_does(tmp_path, loop, monkeypatch):
-    """The Judge's REASONERS' READING is the receipt's target noun and
-    habitat. A fresh compile records both from the best Reasoner's receipt
-    (``compile_turn.arm_reasoners``); a resume recorded a lower-cased noun
-    and no habitat, so a resumed mission's Judge read less of the
-    instruction than a fresh one."""
+    """The Judge's REASONERS' READING is each alive Reasoner's receipt's
+    target noun and habitat, and the pre-flight candidates key on the best
+    Reasoner's noun (``compile_turn.arm_reasoners``). A resume reads both
+    off the receipts a fresh compile writes, so a resumed mission's Judge
+    reads as much of the instruction as a fresh one."""
     from worlds.search.reasoning import judge
 
     habitat = "on the top deck of the parking garage"
@@ -135,7 +135,7 @@ def test_a_resumed_flight_reads_the_receipt_as_a_fresh_compile_does(tmp_path, lo
     plans[0]["target_habitat"] = habitat
     _write_turn(tmp_path, 0, plans)
     loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
-    assert (loop.state.last_target_noun, loop.state.last_target_habitat) == ("red SUV", habitat)
+    assert loop.state.last_target_noun == "red SUV"
 
     seen: dict = {}
 
@@ -148,7 +148,7 @@ def test_a_resumed_flight_reads_the_receipt_as_a_fresh_compile_does(tmp_path, lo
     monkeypatch.setattr(judge, "run_judge", _judge)
     loop.state.cross_pollinate_records = [{"candidate_fid": "parking_0", "question_id": "r0::q1"}]
     loop.judge_tour_end(operator_intel=INSTRUCTION, workdir=None)
-    assert f"red SUV; {habitat}" in seen["message"]
+    assert f"  r0: red SUV; {habitat}\n  r1: red SUV\n" in seen["message"]
 
 
 LEAF = {"id": "q1", "kind": "leaf", "text": "is it red?", "referent_fid": "parking_0"}

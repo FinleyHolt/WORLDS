@@ -289,8 +289,7 @@ class SearchLoop:
         here: a :class:`CompileInfraError` is the infrastructure's, any
         other exception the method's.
 
-        Records ``last_target_noun`` / ``last_target_habitat`` from the
-        receipt, pushes the concept union to the segmenter, and arms each
+        Records ``last_target_noun`` from the receipt, pushes the concept union to the segmenter, and arms each
         Reasoner's persistent conversation, observations and question
         forest.
 

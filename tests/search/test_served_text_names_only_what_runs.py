@@ -65,7 +65,7 @@ def test_the_judge_is_served_no_table_of_contested_verdicts():
                                         "evidence": f"r{rid} saw it"}]}]
 
     blocks = judge.JudgeBlocks(
-        operator_intel="the garage with the red roof", reasoners_reading="garage",
+        operator_intel="the garage with the red roof", reasoners_reading={0: "garage", 1: "garage"},
         alive_reasoner_candidates={0: ranked(0, "strongly_supports"),
                                    1: ranked(1, "strongly_contradicts")},
         neighbours_block="  (none)")

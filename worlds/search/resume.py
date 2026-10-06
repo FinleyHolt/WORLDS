@@ -243,9 +243,8 @@ def _arm_restored(
         s.reasoners[rid] = reasoner
         s.reasoner_stop_history[rid] = []
 
-    # The target noun and habitat, read off the receipt a fresh compile
-    # reads them from: the best Reasoner's, the lowest id
-    # (``compiler._best_record``). The Judge's reading of the instruction
-    # and the pre-flight candidates key on them.
+    # The target noun, read off the receipt a fresh compile reads it from:
+    # the best Reasoner's, the lowest id (``compiler._best_record``). The
+    # pre-flight candidates key on it.
     if restored:
         record_target(s, restored[min(restored)].get("receipt"))
