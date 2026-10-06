@@ -68,8 +68,8 @@ class GroundToolHistory:
             self._record_lookup(args, result)
 
     def _record_search(self, args: dict, result: object) -> None:
-        """A Find: the query args, the returned ids, and the name and
-        category of the first eight."""
+        """A Find: the query args, every returned id, and each one's name
+        and category."""
         ids: list[str] = []
         id_to_meta: dict[str, dict] = {}
         if isinstance(result, list):
@@ -81,10 +81,6 @@ class GroundToolHistory:
                         "name": r.get("name"),
                         "category": r.get("category"),
                     }
-                    # First 8 entries get fuller metadata; the rest
-                    # are id-only so the rendered block stays bounded.
-                    if len(id_to_meta) >= 8:
-                        break
         self.searches.append(
             {
                 "query": args.get("query"),

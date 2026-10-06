@@ -111,6 +111,16 @@ def test_an_inspect_of_an_id_nothing_returned_still_grounds_it(ctx):
     assert history.grounded_feature_ids() == [elm]
 
 
+def test_every_id_a_find_returns_is_grounded(ctx):
+    """Find returns up to twenty rows; an id it surfaced is grounded whatever
+    its rank, so a leaf citing the twentieth row stands."""
+    rows = [{"id": f"buildings_{i}", "name": f"House {i}", "category": "buildings"} for i in range(20)]
+    history = GroundToolHistory()
+    dispatch_tool_calls(_Agent(), [_call("c1", "search_features", query="house")], ctx,
+                        extra_dispatch={"search_features": lambda args: rows}, history=history)
+    assert history.grounded_feature_ids() == sorted(r["id"] for r in rows)
+
+
 def test_a_call_repeated_within_the_turn_runs_once_and_answers_each_id(ctx):
     runs = []
 
