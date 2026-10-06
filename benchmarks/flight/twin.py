@@ -16,6 +16,12 @@ observes with a recorded sortie's posed frames instead of the ortho (the
 ``geo.txt`` the sortie's geotagger writes beside the JPEGs):
 the frame nearest each stop, at the frame's own pose. Rows land under
 ``--out-root``; read them with ``benchmarks.citynav.analysis.run_report``.
+
+``--frames`` poses each frame through the bake's georef with ``pyproj``,
+which ``environment.lock.yml`` does not carry (it is the ``flight`` extra in
+``pyproject.toml``). Install it into the env first, one line::
+
+    pip install pyproj
 """
 
 from __future__ import annotations
@@ -192,7 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--start", default="786,792", help="launch xy, tile-local metres")
     ap.add_argument("--tasking", default=None, help="a follow-up spoken at --tasking-at")
     ap.add_argument("--tasking-at", type=float, default=30.0, help="seconds into the flight")
-    ap.add_argument("--frames", default=None, help="posed frames dir (geo.txt) to observe with")
+    ap.add_argument("--frames", default=None,
+                    help="posed frames dir (geo.txt) to observe with; needs pyproj (pip install pyproj)")
     ap.add_argument("--resume-from", default=None,
                     help="a prior run's workdir: restore its compile instead of making one")
     ap.add_argument("--speed", type=float, default=5.0, help="cruise, m/s")

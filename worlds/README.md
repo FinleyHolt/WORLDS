@@ -388,7 +388,7 @@ policy seam of §7 is untouched.
 | The mission: compile, one stop at a time, recompile, Judge, commit | `benchmarks/flight/harness.py::FlightHarness` (`start` / `at_stop` / `tasking` / `end`; `resume` reuses a recorded compile) |
 | The observation from a camera frame: the sensor's ground rectangle as the projection corners | `worlds/perception/frame_observation.py::live_observation` |
 | Another process as the vehicle (the aircraft's ground station): line-JSON on stdin/stdout | `benchmarks/flight/stdio_server.py` |
-| The twin: a kinematic vehicle over the ortho, a revision landing mid-leg, a recorded sortie's frames | `benchmarks/flight/twin.py` |
+| The twin: a kinematic vehicle over the ortho, a revision landing mid-leg, a recorded sortie's frames (`--frames` needs `pyproj`, which the lock does not carry: `pip install pyproj`) | `benchmarks/flight/twin.py` |
 | The paper's three field tasks: an unnamed parking lot grounded through a named building, a pool, a red SUV absent from the map | `benchmarks/stanford/paper_flights.json` (the `stanford_paper` set, `paths.LOCAL_SPLITS`) |
 | The Roble twin in this tree's tile schema (its prior and ortho are not distributed) | `scripts/bake_stanford.sh` (`tiles/roble` → `tiles/roble_v1`), `configs/stanford.yaml` |
 
