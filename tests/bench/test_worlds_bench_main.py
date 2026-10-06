@@ -95,6 +95,7 @@ def test_a_run_where_nothing_flies_exits_1_and_a_resume_reflies_its_infra_rows(b
     manifest = json.loads((bench.out / "run_manifest.json").read_text())
     sel = manifest["selection"]
     assert (sel["sample_seed"], sel["sample_offset"], sel["limit"], sel["episodes_n"]) == (SEED, OFFSET, LIMIT, LIMIT)
+    assert sel["episode_ids"] == bench.selected
 
     # The outage over, the same command into the same root flies exactly the
     # episodes that only ever landed infra, and exits 0.

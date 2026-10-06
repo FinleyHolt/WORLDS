@@ -1,12 +1,15 @@
 """A reader never shrinks its denominator in silence.
 
-The scored set must be the whole selection: as many episodes as the run's
-manifest selected, or every episode ``--episodes-of`` names. An episode whose
+The scored set must be the whole selection, by id: every episode the run's
+manifest selected (``selection.episode_ids``), or every episode
+``--episodes-of`` names. An episode whose
 only attempts are infrastructure casualties, one whose attempt was killed
 before it landed a row, and a ledger line cut short each leave a number over
 fewer episodes than the run selected. Every reader refuses such a read and
 names the shortfall; ``--allow-partial`` reads it as it stands and prints
-selected beside scored.
+selected beside scored. An episode the run never selected is no stand-in for
+one it did: one missing and one extra refuse the read though the counts
+agree. A manifest that predates the ids is read by its count.
 """
 
 from __future__ import annotations
@@ -96,3 +99,51 @@ def test_a_root_without_a_manifest_refuses_unless_partial(tmp_path, capsys):
         run_report.main([str(tmp_path)])
     assert run_report.main([str(tmp_path), "--allow-partial"]) == 0
     assert "scored=1  selected=? " in capsys.readouterr().out
+
+
+def test_one_missing_and_one_unselected_episode_refuse_though_the_counts_agree(tmp_path, capsys):
+    """Three selected, three scored: e0, e1, and e9, which the run never
+    selected, in the place of e2, which never landed."""
+    for eid, sr in (("e0", 1), ("e1", 0), ("e9", 1)):
+        episode(tmp_path, eid, sr=sr)
+    write_manifest(tmp_path, manifest(selection={"episodes_n": 3, "episode_ids": ["e0", "e1", "e2"]}))
+    shortfall = ("scores 2 of the 3 episodes its manifest selects: 0 only ever infrastructure "
+                 "casualties, 0 landed without an SR, 1 never landed a readable row, 0 undecodable "
+                 "ledger lines, and 1 scored episodes it does not select (e9)")
+    for main in (run_report.main, arm_table.main):
+        with pytest.raises(SystemExit, match=shortfall.replace("(", r"\(").replace(")", r"\)")):
+            main([str(tmp_path)])
+
+    read = rows.load_scored(tmp_path, allow_partial=True)
+    assert set(read.episodes) == {"e0", "e1"} and read.unselected == {"e9"}
+    assert read.selected_ids == {"e0", "e1", "e2"} and read.selected == 3
+    assert run_report.main([str(tmp_path), "--allow-partial"]) == 0
+    out = capsys.readouterr().out
+    assert "scored=2  selected=3 " in out and "SR = 1/2 (50.0%)" in out
+
+
+def test_the_whole_selection_by_id_reads_and_a_count_only_manifest_reads_by_count(tmp_path):
+    whole, legacy = tmp_path / "whole", tmp_path / "legacy"
+    for root in (whole, legacy):
+        episode(root, "e0", sr=1)
+        episode(root, "e9", sr=0)
+    write_manifest(whole, manifest(selection={"episodes_n": 2, "episode_ids": ["e9", "e0"]}))
+    read = rows.load_scored(whole)
+    assert read.shortfall is None and set(read.episodes) == {"e0", "e9"}
+    # Written before the ids were recorded: the count is all a reader has.
+    write_manifest(legacy, manifest(selection={"episodes_n": 2}))
+    read = rows.load_scored(legacy)
+    assert read.shortfall is None and read.selected_ids is None and read.selected == 2
+
+
+def test_the_done_set_reads_the_ledger_as_the_readers_do(tmp_path):
+    from benchmarks.citynav.run_benchmark import record
+    from worlds.bench import cli
+
+    episode(tmp_path, "e0", sr=1)
+    episode(tmp_path, "e1", sr=0, status="crashed")
+    record.infra_row("e2", workdir=None, out_root=tmp_path, error="ConnectError")
+    with (tmp_path / "episodes.jsonl").open("a") as fh:
+        fh.write('{"episode_id": "e3", "status": "ok", "metrics": {"SR"')
+    assert cli._done_ids(tmp_path) == {"e0", "e1"}
+    assert cli._done_ids(tmp_path / "absent") == set()

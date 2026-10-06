@@ -408,6 +408,10 @@ def build_manifest(
             "workers": workers,
             "episodes_n": len(ids),
             "selection_sha": hashlib.sha1("\n".join(ids).encode()).hexdigest()[:12],
+            # Every selected episode, in selection order: a reader checks the
+            # scored set against these ids, so one episode missing and one
+            # the run never selected cannot cancel out in a count.
+            "episode_ids": ids,
         },
         "endpoints": endpoints,
         "perception": _perception_section(),

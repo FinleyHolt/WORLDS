@@ -68,14 +68,17 @@ def write_manifest(root: Path, m: dict) -> None:
 
 def finish_run(root: Path, m: dict | None = None) -> Path:
     """Write the manifest of a run whose selection is exactly the episodes its
-    ledger names: ``m`` (the control's by default) with ``selection.episodes_n``
-    set to their count. Call it once the root's attempts are written."""
-    ids = set()
+    ledger names: ``m`` (the control's by default) with ``selection.episode_ids``
+    those episodes, in ledger order, and ``episodes_n`` their count, as the
+    runner's manifest records a selection. Call it once the root's attempts
+    are written."""
+    ids: list[str] = []
     ledger = root / "episodes.jsonl"
     if ledger.is_file():
-        ids = {json.loads(line)["episode_id"] for line in ledger.read_text().splitlines() if line}
+        ids = list(dict.fromkeys(json.loads(line)["episode_id"]
+                                 for line in ledger.read_text().splitlines() if line))
     m = copy.deepcopy(m if m is not None else manifest())
-    m.setdefault("selection", {})["episodes_n"] = len(ids)
+    m.setdefault("selection", {}).update(episodes_n=len(ids), episode_ids=ids)
     write_manifest(root, m)
     return root
 

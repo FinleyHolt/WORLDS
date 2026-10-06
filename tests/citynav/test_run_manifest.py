@@ -46,6 +46,7 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
         "sample_seed": 4242, "sample_offset": 0, "limit": 500,
         "workers": 24, "episodes_n": 2,
         "selection_sha": m["selection"]["selection_sha"],
+        "episode_ids": ["a::1#0", "b::2#1"],
     }
     assert m["prompts"]["prompt_sha256"]
     # The measurement changes this fork makes, each stamped so a number flown

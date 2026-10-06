@@ -28,7 +28,6 @@ subset. With ``--workers 1`` the loop is byte-identical to the serial path.
 from __future__ import annotations
 
 import argparse
-import json
 import multiprocessing as mp
 import os
 import time
@@ -86,23 +85,13 @@ def _done_ids(out_dir: Path) -> set[str]:
     binding), so a resume re-queues exactly the episodes the readers drop.
     Excluded rows stay as an audit trail.
     """
-    done: set[str] = set()
     ledger = out_dir / _episodes.EPISODES_JSONL
     if not ledger.exists():
-        return done
-    with ledger.open() as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            eid = _rows.done_qualify(row)
-            if eid is not None:
-                done.add(eid)
-    return done
+        return set()
+    # The readers' own read of the ledger: a cut line is skipped (its episode
+    # flies again) exactly as they skip it.
+    rows, _undecodable = _rows.read_ledger(ledger)
+    return {eid for eid in map(_rows.done_qualify, rows) if eid is not None}
 
 
 def _run_one(compiler, objects_by_map, cfg, out_dir: Path, orig_idx: int,

@@ -54,13 +54,17 @@ one read every reader starts from: the pick, restricted (``--episodes-of``)
 before a number is derived, holding the scored episodes only.
 
 A read never shrinks its denominator in silence. The scored set must be the
-whole selection: as many episodes as the manifest selected, or every episode
-``--episodes-of`` names. An episode whose only attempts are infrastructure
-casualties, one that never landed a row (a killed attempt), one that landed
-without an ``SR``, and an undecodable ledger line are each the run left
-unfinished, and ``load_scored`` refuses the read, naming them, unless the
-caller passes ``allow_partial`` (``--allow-partial``); the shortfall then
-rides on the read and every reader prints it.
+whole selection, episode by episode: every id the manifest's
+``selection.episode_ids`` names, or every episode ``--episodes-of`` names. An
+episode whose only attempts are infrastructure casualties, one that never
+landed a row (a killed attempt), one that landed without an ``SR``, and an
+undecodable ledger line are each the run left unfinished; an episode the
+ledger scores that the manifest does not select is another run's, and no
+number counts it. ``load_scored`` refuses such a read, naming each, unless
+the caller passes ``allow_partial`` (``--allow-partial``); the shortfall then
+rides on the read and every reader prints it. A manifest written before the
+ids were recorded holds only ``episodes_n``, and its read is checked by that
+count.
 
 Stdlib only, and imports nothing from this repo, so the batch driver
 (``worlds.bench.cli``, for its done-set) and the analysis CLIs can both
@@ -387,6 +391,13 @@ class Scored:
     selected: int | None
     #: Why the scored set is not the whole selection; ``None`` when it is.
     shortfall: str | None
+    #: The episodes the read must hold: the restriction, else the manifest's
+    #: ``selection.episode_ids``; ``None`` for a manifest that records only a
+    #: count.
+    selected_ids: frozenset[str] | None = None
+    #: Episodes the ledger scores that the manifest does not select: another
+    #: run's rows, left out of every number.
+    unselected: frozenset[str] = frozenset()
 
     @property
     def metrics(self) -> dict[str, dict]:
@@ -413,25 +424,41 @@ class Scored:
 
 def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt],
                stats: ReadStats, selected: int | None, only: set[str] | frozenset[str] | None,
+               selected_ids: frozenset[str] | None = None,
+               unselected: frozenset[str] = frozenset(),
                ) -> str | None:
-    """Why ``scored`` is not the whole selection, or ``None`` when it is."""
+    """Why ``scored`` is not the whole selection, or ``None`` when it is.
+
+    By id when the selection is known by id (``selected_ids``: the
+    restriction, else the manifest's ``selection.episode_ids``), so one
+    episode missing and one the run never selected cannot cancel out; by
+    count for a manifest that records only ``episodes_n``."""
     basis = "--episodes-of names" if only is not None else "its manifest selects"
     if selected is None:
         return (f"{root}: scores {len(scored)} episodes, and no {MANIFEST_NAME} records "
                 "how many the run selected, so nothing says the read is whole")
-    if len(scored) == selected and not stats.undecodable:
-        return None
-    infra_only = stats.infra_episodes - set(picked)
-    if only is not None:
-        infra_only &= only
-    unscored = len(picked) - len(scored)
-    never = (len(only - set(picked) - infra_only) if only is not None
-             else selected - len(picked) - len(infra_only))
+    if selected_ids is not None:
+        missing = selected_ids - set(scored)
+        if not missing and not unselected and not stats.undecodable:
+            return None
+        infra_only = (missing - set(picked)) & stats.infra_episodes
+        unscored = len(missing & set(picked))
+        never = len(missing - set(picked) - infra_only)
+    else:
+        if len(scored) == selected and not stats.undecodable:
+            return None
+        infra_only = stats.infra_episodes - set(picked)
+        unscored = len(picked) - len(scored)
+        never = selected - len(picked) - len(infra_only)
+    extra = ""
+    if unselected:
+        named = ", ".join(sorted(unselected)[:3]) + (", ..." if len(unselected) > 3 else "")
+        extra = f", and {len(unselected)} scored episodes it does not select ({named})"
     return (
         f"{root}: scores {len(scored)} of the {selected} episodes {basis}: "
         f"{len(infra_only)} only ever infrastructure casualties, {unscored} landed without "
         f"an SR, {max(never, 0)} never landed a readable row, {stats.undecodable} undecodable "
-        "ledger lines. A number over another set than the run selected is not the run's"
+        f"ledger lines{extra}. A number over another set than the run selected is not the run's"
     )
 
 
@@ -443,12 +470,22 @@ def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
     selection unless ``allow_partial`` (see the module docstring)."""
     picked, stats = load_attempts(root)
     replicates = stats.keyed - len(picked)
-    if only is not None:
-        picked = {eid: a for eid, a in picked.items() if eid in only}
     manifest = read_manifest(root)
+    selection = manifest.get("selection") or {}
+    selected_ids: frozenset[str] | None = None
+    unselected: frozenset[str] = frozenset()
+    if only is not None:
+        selected_ids = frozenset(only)
+    elif isinstance(selection.get("episode_ids"), list):
+        selected_ids = frozenset(str(e) for e in selection["episode_ids"])
+        unselected = frozenset(
+            eid for eid, a in picked.items() if eid not in selected_ids and is_scored(a)
+        )
+    if selected_ids is not None:
+        picked = {eid: a for eid, a in picked.items() if eid in selected_ids}
     scored = {eid: a for eid, a in picked.items() if is_scored(a)}
-    selected = len(only) if only is not None else (manifest.get("selection") or {}).get("episodes_n")
-    shortfall = _shortfall(root, picked, scored, stats, selected, only)
+    selected = len(selected_ids) if selected_ids is not None else selection.get("episodes_n")
+    shortfall = _shortfall(root, picked, scored, stats, selected, only, selected_ids, unselected)
     if shortfall and not allow_partial:
         raise SystemExit(
             f"{shortfall}. Resume the run into the same root to finish it, or pass "
@@ -463,6 +500,8 @@ def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
         only=frozenset(only) if only is not None else None,
         selected=selected,
         shortfall=shortfall,
+        selected_ids=selected_ids,
+        unselected=unselected,
     )
 
 
