@@ -343,7 +343,6 @@ def _run_examiner_job(
             predicates_unknown=list(questions),
             confidence=0.0,
             reasoning=f"(cancelled: {exc})",
-            raw={"fallback": "cancelled"},
             n_tool_turns=0,
         )
 
@@ -434,8 +433,6 @@ def sweep_stop(
         classes_covering = classes_covering_objects(runtime_graph, labels_by_detection)
 
     records = cross_pollinate_evidence(
-        stop_id=stop_id,
-        frame_idx=frame_idx,
         active_leaf_questions=active_leaves,
         candidate_fids=candidate_fids,
         asked_by=asked_by,

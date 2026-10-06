@@ -29,12 +29,12 @@ CAND = (0.0, 0.0)
 def _record(text: str, ref_xy, *, axis: str = "spatial_relation", classes=(), covering=None, **leaf):
     xy = {"cand": CAND, "ref": ref_xy}
     records = cross_pollinate_evidence(
-        stop_id="stop_003", frame_idx=3, candidate_fids=["cand"], asked_by={"r0::q1": {"cand"}},
+        candidate_fids=["cand"], asked_by={"r0::q1": {"cand"}},
         world_xy_of=xy.get,
         classes_covering=covering or {},
         active_leaf_questions=[{"id": "r0::q1", "text": text, "referent_fid": "ref",
                                 "attribute_axis": axis, "expected_sam_classes": list(classes),
-                                "parent_id": "r0::c1", **leaf}],
+                                **leaf}],
     )
     return records[0] if records else None
 
@@ -56,8 +56,7 @@ def test_a_spatial_claim_scores_by_how_far_off_its_bearing_is(off_by, outcome, s
     assert f"expected_bearing=90deg actual={(90.0 + off_by) % 360:.0f}deg" in rec["evidence_summary"]
     assert rec["match_score"] == pytest.approx(score)
     assert rec["visibility"] == pytest.approx(0.5)  # 60 m of the 120 m ceiling
-    assert (rec["stop_id"], rec["frame_idx"], rec["parent_id"], rec["source"]) == ("stop_003", 3, "r0::c1", "sweep")
-    assert rec["evidence_mask_fids"] == ["ref"] and rec["attribute_axis"] == "spatial_relation"
+    assert rec["attribute_axis"] == "spatial_relation"
 
 
 def test_every_compass_relation_expects_the_opposite_bearing():

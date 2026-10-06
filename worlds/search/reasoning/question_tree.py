@@ -133,6 +133,9 @@ def _entry_defect(entry: Any, nodes: dict[str, dict]) -> tuple[str, dict] | None
 
 
 def _rule_well_formed(forest: _Forest) -> None:
+    """Every node is an object with a non-empty id no earlier node took, a
+    kind of leaf or composition, and non-empty text; an entry that is not
+    is dropped by its index."""
     for idx, entry in enumerate(forest.raw):
         defect = _entry_defect(entry, forest.nodes)
         if defect is not None:
@@ -143,6 +146,9 @@ def _rule_well_formed(forest: _Forest) -> None:
 
 
 def _rule_parents_resolve(forest: _Forest) -> None:
+    """A parent_id names a node of the forest; an empty, 'null' or
+    non-string parent marks a root (the grammar emits '' where the schema
+    forbids null). A node naming any other parent is dropped."""
     # Resolved against the nodes as this rule starts: a parent this rule
     # drops still resolves for its children (the orphan rule re-roots them).
     valid_ids = set(forest.nodes)
@@ -162,6 +168,8 @@ def _rule_parents_resolve(forest: _Forest) -> None:
 
 
 def _rule_acyclic(forest: _Forest) -> None:
+    """No node is its own ancestor: a walk up from a node that revisits
+    one drops every node it passed, the cycle and the chain into it."""
     for nid in list(forest.nodes):
         if nid not in forest.nodes:
             continue
@@ -259,12 +267,18 @@ _CHECK_BY_KIND: dict[str, Callable[[_Forest, str, dict], None]] = {
 
 
 def _rule_fields_fit_the_kind(forest: _Forest) -> None:
+    """A leaf asks about one grounded object (its referent_fid, the object
+    a stop will look at) on an axis from the closed set; a composition
+    combines its children by AND, OR or WEIGHTED_AND, the last with child
+    weights. Each kind's fields are normalised and the other kind's are
+    cleared."""
     for nid in list(forest.nodes):
         node = forest.nodes[nid]
         _CHECK_BY_KIND[node["kind"]](forest, nid, node)
 
 
 def _rule_compositions_have_children(forest: _Forest) -> None:
+    """A composition with no child left combines nothing and is dropped."""
     # Children counted as this rule starts: a composition whose only child
     # is a composition this rule drops keeps its place.
     children = forest.children_of()
@@ -274,64 +288,24 @@ def _rule_compositions_have_children(forest: _Forest) -> None:
 
 
 def _rule_orphans_are_roots(forest: _Forest) -> None:
+    """A node whose parent was dropped becomes a root rather than an
+    orphan."""
     for node in forest.nodes.values():
         parent = node.get("parent_id")
         if isinstance(parent, str) and parent not in forest.nodes:
             node["parent_id"] = None
 
 
-@dataclass(frozen=True)
-class QuestionTreeRule:
-    """One rule of the question forest: its name, what it holds the forest
-    to, and the pass that applies it."""
-
-    name: str
-    purpose: str
-    apply: Callable[[_Forest], None]
-
-
 #: The question forest's rules, in the order they run; each sees only the
-#: nodes the rules before it kept.
-QUESTION_TREE_RULES: tuple[QuestionTreeRule, ...] = (
-    QuestionTreeRule(
-        "well_formed",
-        "Every node is an object with a non-empty id no earlier node took, a "
-        "kind of leaf or composition, and non-empty text; an entry that is "
-        "not is dropped by its index.",
-        _rule_well_formed,
-    ),
-    QuestionTreeRule(
-        "parents_resolve",
-        "A parent_id names a node of the forest; an empty, 'null' or "
-        "non-string parent marks a root (the grammar emits '' where the "
-        "schema forbids null). A node naming any other parent is dropped.",
-        _rule_parents_resolve,
-    ),
-    QuestionTreeRule(
-        "acyclic",
-        "No node is its own ancestor: a walk up from a node that revisits one "
-        "drops every node it passed, the cycle and the chain into it.",
-        _rule_acyclic,
-    ),
-    QuestionTreeRule(
-        "fields_fit_the_kind",
-        "A leaf asks about one grounded object (its referent_fid, the object "
-        "a stop will look at) on an axis from the closed set; a composition "
-        "combines its children by AND, OR or WEIGHTED_AND, the last with "
-        "child weights. Each kind's fields are normalised and the other "
-        "kind's are cleared.",
-        _rule_fields_fit_the_kind,
-    ),
-    QuestionTreeRule(
-        "compositions_have_children",
-        "A composition with no child left combines nothing and is dropped.",
-        _rule_compositions_have_children,
-    ),
-    QuestionTreeRule(
-        "orphans_are_roots",
-        "A node whose parent was dropped becomes a root rather than an orphan.",
-        _rule_orphans_are_roots,
-    ),
+#: nodes the rules before it kept, and its docstring says what it holds the
+#: forest to.
+QUESTION_TREE_RULES: tuple[Callable[[_Forest], None], ...] = (
+    _rule_well_formed,
+    _rule_parents_resolve,
+    _rule_acyclic,
+    _rule_fields_fit_the_kind,
+    _rule_compositions_have_children,
+    _rule_orphans_are_roots,
 )
 
 
@@ -375,7 +349,7 @@ def validate_question_tree(
     if not forest.raw:
         return [], forest.drops, {}
     for rule in QUESTION_TREE_RULES:
-        rule.apply(forest)
+        rule(forest)
     clean, id_remap = _namespaced(forest.nodes, rid_tag)
     if forest.drops:
         log.warning(

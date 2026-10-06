@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 
 from worlds.search.reasoning.question_tree import (
-    QUESTION_TREE_RULES,
     clean_observations,
     validate_question_tree,
 )
@@ -42,14 +41,6 @@ def _forest() -> list:
         {"id": "q3", "parent_id": "c2", "kind": "leaf", "text": "tall?", "referent_fid": "buildings_1"},
         {"id": "c3", "kind": "composition", "text": "empty", "composition_rule": "OR"},  # children
     ]
-
-
-def test_every_rule_states_its_purpose_and_runs_in_order():
-    assert [r.name for r in QUESTION_TREE_RULES] == [
-        "well_formed", "parents_resolve", "acyclic", "fields_fit_the_kind",
-        "compositions_have_children", "orphans_are_roots",
-    ]
-    assert all(r.purpose.strip().endswith(".") for r in QUESTION_TREE_RULES)
 
 
 def test_each_rule_drops_what_breaks_it_and_keeps_the_rest():

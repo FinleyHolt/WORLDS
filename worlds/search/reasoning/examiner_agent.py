@@ -439,7 +439,6 @@ class ExaminerVerdict:
     confidence: float = 0.0
     satisfying_fid: str | None = None
     reasoning: str = ""
-    raw: dict = field(default_factory=dict)
     n_tool_turns: int = 0
 
 
@@ -531,7 +530,6 @@ def _defensive_verdict(
         predicates_unknown=list(bundle.required_predicates),
         confidence=0.0,
         reasoning=f"(defensive fallback: {reason})",
-        raw={"fallback": reason},
         n_tool_turns=n_tool_turns,
     )
 
@@ -683,7 +681,6 @@ def _grade(
         confidence=_clamp_confidence(parsed.get("confidence")),
         satisfying_fid=_clean_fid(parsed.get("satisfying_fid")),
         reasoning=str(parsed.get("reasoning") or ""),
-        raw=parsed,
         n_tool_turns=n_tool_turns,
     )
 

@@ -82,8 +82,8 @@ def test_only_a_round_the_transport_ended_says_it_was_lost(monkeypatch):
     kept = reasoner_loop.advance_reasoner_one_round(
         reasoner=_Unmoved(), user_message="packet", ctx=None, rid_tag="r0",
     )
-    assert (lost.kind, lost.lost_to_transport) == ("carry_on", True)
-    assert (kept.kind, kept.lost_to_transport) == ("carry_on", False)
+    assert (type(lost), lost.lost_to_transport) == (stop_round.CarryOnReply, True)
+    assert (type(kept), kept.lost_to_transport) == (stop_round.CarryOnReply, False)
 
 
 class _Flaky(_Unreachable):
@@ -113,7 +113,7 @@ def test_a_ridden_out_transport_failure_spends_no_tool_turn(monkeypatch):
     reply = reasoner_loop.advance_reasoner_one_round(
         reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6,
     )
-    assert (reply.kind, reply.note, reply.lost_to_transport) == ("carry_on", "ranked", False)
+    assert reply == stop_round.CarryOnReply(note="ranked")
     assert reasoner.calls == 11
 
 

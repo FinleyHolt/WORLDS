@@ -122,7 +122,6 @@ class RecordEvidenceReply:
     leader: CandidateBelief
     alternatives: tuple[CandidateBelief, ...]
     rationale: str
-    kind: str = field(default="record_evidence", init=False)
 
     @property
     def candidates(self) -> tuple[CandidateBelief, ...]:
@@ -142,7 +141,6 @@ class CarryOnReply:
 
     note: str = ""
     lost_to_transport: bool = False
-    kind: str = field(default="carry_on", init=False)
 
 
 AgentReply = RecordEvidenceReply | CarryOnReply

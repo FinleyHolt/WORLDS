@@ -35,10 +35,10 @@ expected_sam_classes is an exact-match key into SAM's own output
 namespace.
 
 Records flow into
-:attr:`worlds.search.loop_state._State.cross_pollinate_records` with
-``source="sweep"`` so the reasoner can tell them from the Examiner's
-verdicts. Each record carries the leaf's
-``question_id`` and ``parent_id`` for tree-rooted audit trails.
+:attr:`worlds.search.loop_state._State.cross_pollinate_records`; each
+carries the candidate, the leaf's ``question_id`` and the check's score,
+visibility and one-line summary, which the stop packet renders under the
+leaf.
 """
 
 from __future__ import annotations
@@ -75,8 +75,6 @@ _SPATIAL_RE = re.compile(
 
 def cross_pollinate_evidence(
     *,
-    stop_id: str,
-    frame_idx: int,
     active_leaf_questions: list[dict],
     candidate_fids: list[str],
     asked_by: dict[str, set[str]],
@@ -88,7 +86,7 @@ def cross_pollinate_evidence(
     ``active_leaf_questions`` is the union of every alive reasoner's
     authored leaf nodes. Each leaf dict carries ``id`` (the
     reasoner-prefixed question id), ``text``, ``referent_fid``,
-    ``parent_id``, ``attribute_axis``, and ``expected_sam_classes``.
+    ``attribute_axis``, and ``expected_sam_classes``.
     ``asked_by`` maps a leaf's id to the candidates whose observations
     ask it; a non-spatial leaf is checked only on its referent and on
     those.
@@ -97,9 +95,6 @@ def cross_pollinate_evidence(
     it does not ground. ``classes_covering`` maps an object's fid to the
     labels of the objects segmented at this stop that cover it
     (:func:`classes_covering_objects`).
-
-    Records with ``visibility < 0.1`` are dropped so the archive
-    stays bounded.
     """
     out: list[dict] = []
     for cand_fid in candidate_fids:
@@ -111,7 +106,6 @@ def cross_pollinate_evidence(
             q_text = (leaf.get("text") or leaf.get("question_text") or "").strip()
             ref_fid = (leaf.get("referent_fid") or "").strip()
             axis = (leaf.get("attribute_axis") or "other").strip()
-            parent = leaf.get("parent_id")
             if not qid or not q_text or not ref_fid:
                 continue
             if (
@@ -126,8 +120,6 @@ def cross_pollinate_evidence(
                 if isinstance(c, str) and c.strip()
             }
             record = _evaluate_pair(
-                stop_id=stop_id,
-                frame_idx=frame_idx,
                 candidate_fid=cand_fid,
                 candidate_xy=cand_xy,
                 question_id=qid,
@@ -135,15 +127,11 @@ def cross_pollinate_evidence(
                 referent_fid=ref_fid,
                 referent_xy=world_xy_of(ref_fid),
                 attribute_axis=axis,
-                parent_id=(str(parent) if isinstance(parent, str) else None),
                 expected_sam_classes=expected_classes,
                 classes_covering=classes_covering,
             )
-            if record is None:
-                continue
-            if float(record.get("visibility", 0.0)) < 0.1:
-                continue
-            out.append(record)
+            if record is not None:
+                out.append(record)
     return out
 
 
@@ -182,8 +170,6 @@ def classes_covering_objects(
 
 def _evaluate_pair(
     *,
-    stop_id: str,
-    frame_idx: int,
     candidate_fid: str,
     candidate_xy: tuple[float, float] | None,
     question_id: str,
@@ -191,7 +177,6 @@ def _evaluate_pair(
     referent_fid: str,
     referent_xy: tuple[float, float] | None,
     attribute_axis: str,
-    parent_id: str | None,
     expected_sam_classes: set[str],
     classes_covering: dict[str, set[str]],
 ) -> dict | None:
@@ -199,15 +184,12 @@ def _evaluate_pair(
         if candidate_xy is None or referent_xy is None:
             return None
         spatial_record = _evaluate_spatial(
-            stop_id=stop_id,
-            frame_idx=frame_idx,
             candidate_fid=candidate_fid,
             candidate_xy=candidate_xy,
             question_id=question_id,
             question_text=question_text,
             referent_fid=referent_fid,
             referent_xy=referent_xy,
-            parent_id=parent_id,
         )
         # For spatial relations the reasoner may ALSO supply
         # expected_sam_classes (e.g., "south of the red cars on
@@ -262,14 +244,11 @@ def _evaluate_pair(
             f"covering={sorted(covering)}"
         )
     return _make_record(
-        stop_id=stop_id,
-        frame_idx=frame_idx,
         candidate_fid=candidate_fid,
         question_id=question_id,
         question_text=question_text,
         referent_fid=referent_fid,
         attribute_axis=attribute_axis,
-        parent_id=parent_id,
         match_score=match_score,
         visibility=CLASS_VISIBILITY_DEFAULT,
         evidence_summary=ev[:200],
@@ -278,15 +257,12 @@ def _evaluate_pair(
 
 def _evaluate_spatial(
     *,
-    stop_id: str,
-    frame_idx: int,
     candidate_fid: str,
     candidate_xy: tuple[float, float],
     question_id: str,
     question_text: str,
     referent_fid: str,
     referent_xy: tuple[float, float],
-    parent_id: str | None,
 ) -> dict | None:
     dx = referent_xy[0] - candidate_xy[0]
     dy = referent_xy[1] - candidate_xy[1]
@@ -298,14 +274,11 @@ def _evaluate_spatial(
     match_text = _SPATIAL_RE.search(question_text)
     if match_text is None:
         return _make_record(
-            stop_id=stop_id,
-            frame_idx=frame_idx,
             candidate_fid=candidate_fid,
             question_id=question_id,
             question_text=question_text,
             referent_fid=referent_fid,
             attribute_axis="spatial_relation",
-            parent_id=parent_id,
             match_score=0.5,
             visibility=min(1.0, max(0.1, 1.0 - distance / SPATIAL_DIST_CEIL_M)),
             evidence_summary=(
@@ -336,14 +309,11 @@ def _evaluate_spatial(
         )
     visibility = min(1.0, max(0.2, 1.0 - distance / SPATIAL_DIST_CEIL_M))
     return _make_record(
-        stop_id=stop_id,
-        frame_idx=frame_idx,
         candidate_fid=candidate_fid,
         question_id=question_id,
         question_text=question_text,
         referent_fid=referent_fid,
         attribute_axis="spatial_relation",
-        parent_id=parent_id,
         match_score=match_score,
         visibility=visibility,
         evidence_summary=ev[:200],
@@ -357,32 +327,24 @@ def _evaluate_spatial(
 
 def _make_record(
     *,
-    stop_id: str,
-    frame_idx: int,
     candidate_fid: str,
     question_id: str,
     question_text: str,
     referent_fid: str,
     attribute_axis: str,
-    parent_id: str | None,
     match_score: float,
     visibility: float,
     evidence_summary: str,
 ) -> dict:
     return {
-        "stop_id": stop_id,
-        "frame_idx": int(frame_idx),
         "candidate_fid": candidate_fid,
         "question_id": question_id,
         "question_text": question_text,
         "referent_fid": referent_fid,
-        "parent_id": parent_id,
         "attribute_axis": attribute_axis,
         "match_score": max(0.0, min(1.0, float(match_score))),
         "visibility": max(0.0, min(1.0, float(visibility))),
         "evidence_summary": evidence_summary,
-        "evidence_mask_fids": [referent_fid],
-        "source": "sweep",
     }
 
 

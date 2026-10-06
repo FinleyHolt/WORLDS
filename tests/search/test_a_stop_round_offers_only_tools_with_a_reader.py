@@ -31,7 +31,7 @@ def test_the_round_offers_the_graph_tools_and_record_evidence():
     reply = reasoner_loop.advance_reasoner_one_round(
         reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0",
     )
-    assert reply.kind == "carry_on"
+    assert isinstance(reply, reasoner_loop.CarryOnReply)
     assert reasoner.offered == [["get_feature_context", "record_evidence", "search_features"]]
 
 

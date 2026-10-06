@@ -29,13 +29,10 @@ class ConceptUnionResult:
     """Output of one ConceptUnionBuilder.build() call.
 
     ``union`` is the canonical class-string set fed to SAM 3.1 this
-    turn (SAM does not consume roles). ``union_specs`` carries the
-    same classes with their merged role tags
-    (``{"class": str, "roles": list[str]}``).
+    turn (SAM does not consume roles).
     """
 
     union: list[str] = field(default_factory=list)
-    union_specs: list[dict] = field(default_factory=list)
 
 
 def _normalize_concept(raw: str) -> str:
@@ -48,9 +45,7 @@ class ConceptUnionBuilder:
 
     Accepts either flat string proposals or role-tagged
     ``(class, role)`` tuples. The ``union`` returned to SAM is always
-    flat class strings (SAM does not consume roles); ``union_specs``
-    carries the same classes with their merged roles for downstream
-    triage.
+    flat class strings (SAM does not consume roles).
     """
 
     def build(
@@ -60,38 +55,22 @@ class ConceptUnionBuilder:
         """Canonicalize per-thread concepts into a single union.
 
         Empty thread proposals are silently dropped. Empty (or
-        whitespace-only) class strings are also dropped. When the
-        same class appears under multiple roles across threads, the
-        ``union_specs`` entry merges both roles.
+        whitespace-only) class strings are also dropped.
         """
         union: list[str] = []
         seen: set[str] = set()
-        roles_by_class: dict[str, list[str]] = {}
         for raws in proposals.values():
             for raw in raws or []:
-                if isinstance(raw, tuple) and len(raw) == 2:
-                    raw_class, raw_role = raw
-                else:
-                    raw_class, raw_role = raw, "target"
+                raw_class = raw[0] if isinstance(raw, tuple) and len(raw) == 2 else raw
                 if not isinstance(raw_class, str):
                     continue
                 normalized = _normalize_concept(raw_class)
                 if not normalized:
                     continue
-                role = str(raw_role).strip().lower() if raw_role else "target"
-                if role not in ("target", "anchor"):
-                    role = "target"
                 if normalized not in seen:
                     seen.add(normalized)
                     union.append(normalized)
-                bucket = roles_by_class.setdefault(normalized, [])
-                if role not in bucket:
-                    bucket.append(role)
-        union_specs = [
-            {"class": c, "roles": list(roles_by_class.get(c) or ["target"])}
-            for c in union
-        ]
-        return ConceptUnionResult(union=union, union_specs=union_specs)
+        return ConceptUnionResult(union=union)
 
 
 _NULL_CONCEPT_TOKENS = frozenset({"none", "null", "n/a", "na"})

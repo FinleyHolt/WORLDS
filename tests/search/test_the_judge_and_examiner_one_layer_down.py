@@ -285,7 +285,7 @@ def test_the_examiners_confidence_is_clamped_to_the_unit_interval(monkeypatch, c
 def test_a_verdict_step_that_fails_is_the_defensive_verdict(monkeypatch, answer):
     verdict, _ = _examine(monkeypatch, [_done(), answer])
     assert (verdict.predicates_passed, verdict.predicates_unknown, verdict.confidence) == ([], [QUESTION], 0.0)
-    assert verdict.raw == {"fallback": "verdict missing or unparseable"} and verdict.n_tool_turns == 1
+    assert verdict.reasoning == "(defensive fallback: verdict missing or unparseable)" and verdict.n_tool_turns == 1
 
 
 @pytest.mark.parametrize("fault", [httpx.ConnectError("Connection refused"), _status(502)],
