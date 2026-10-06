@@ -18,6 +18,7 @@ import pytest
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.reasoning.candidate_aggregator import build_runtime_neighbours_block
 from worlds.search.loop_state import StopPerception
+from worlds.search.stop_round import detections_in_view
 from worlds.sws import GridDomain, WorldState
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
@@ -48,8 +49,7 @@ def test_the_detection_row_the_neighbours_and_proximity_agree(monkeypatch, north
     loop.state.perception_by_step = {0: StopPerception(
         frames=None, corners=None, masks={"detected_2": {"wedge_idx": 0, "mask": None, "label": "car"}})}
     stop_xy = loop.world_xy_for_node("buildings_1")
-    with loop._lock:
-        (row,) = loop._detections_in_view_locked(stop_xy, frame_idx=0)
+    (row,) = detections_in_view(loop.state, frame_idx=0, pose_xy=stop_xy, world_xy=loop.world_xy_for_node)
     assert row["bearing_deg"] == bearing
 
     block = build_runtime_neighbours_block(

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from worlds.search.reasoning.packets import build_stop_decision_packet
 from worlds.search.loop_state import StopPerception
+from worlds.search.stop_round import detections_in_view
 
 
 def test_packet_renders_the_rows():
@@ -55,10 +56,10 @@ def test_rows_come_from_this_stops_masks_with_their_ground(bare_search_loop):
             1: StopPerception(frames=None, corners=None, masks={"parking_0": {}}),
         },
     ))
-    with loop._lock:
-        rows = loop._detections_in_view_locked((0.0, 0.0), frame_idx=0)
-        later = loop._detections_in_view_locked((0.0, 0.0), frame_idx=1)
-        unseen = loop._detections_in_view_locked((0.0, 0.0), frame_idx=7)
+    rows, later, unseen = (
+        detections_in_view(loop.state, frame_idx=k, pose_xy=(0.0, 0.0), world_xy=loop.world_xy_for_node)
+        for k in (0, 1, 7)
+    )
     # stop 0's packet lists stop 0's detections after stop 1 was perceived
     assert [r["fid"] for r in later] == ["parking_0"] and unseen == []
     assert [r["fid"] for r in rows] == ["detected_3", "detected_8"]

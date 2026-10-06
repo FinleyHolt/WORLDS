@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import re
 import threading
 import time
@@ -37,7 +36,7 @@ from worlds.search.commit_decision import (
     stamp_commit_path,
     write_commit_decision,
 )
-from worlds.search import examination, examiner_marks, perception_fold
+from worlds.search import examination, examiner_marks, perception_fold, stop_round
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.loop_state import (
     SearchLoopConfig,
@@ -45,36 +44,13 @@ from worlds.search.loop_state import (
     StopPrep,
     _State,
 )
-from worlds.sws.spatial import row_sign
+from worlds.search.stop_round import candidate_belief_to_dict
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.protocol import RobotPose
 from worlds.search.protocol import CompilerInput
 
 
 log = logging.getLogger(__name__)
-
-
-# ---------------------------------------------------------------------------
-# Per-stop reply serialisation for the post-mortem audit trail.
-# ---------------------------------------------------------------------------
-
-
-def _stop_reply_to_dict(reply: Any) -> dict:
-    """Serialise one :class:`AgentReply` for persistence."""
-    from worlds.search.reasoning.reasoner_loop import (
-        CarryOnReply,
-        RecordEvidenceReply,
-    )
-
-    if isinstance(reply, RecordEvidenceReply):
-        return {
-            "kind": "record_evidence",
-            "rationale": reply.rationale,
-            "candidates": [_candidate_belief_to_dict(c) for c in reply.candidates],
-        }
-    if isinstance(reply, CarryOnReply):
-        return {"kind": "carry_on", "note": reply.note}
-    return {"kind": "unknown", "repr": repr(reply)}
 
 
 def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dict]:
@@ -145,28 +121,6 @@ def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dic
             }
         )
     return out
-
-
-def _candidate_belief_to_dict(c: Any) -> dict:
-    """Serialise a CandidateBelief for persistence and the judge's
-    prompt block. Single source of truth so the shape
-    matches every consumer.
-    """
-    return {
-        "target_fid": c.target_fid,
-        "rank": int(c.rank),
-        "prose_belief": c.prose_belief,
-        "question_verdicts": [
-            {
-                "question_id": v.question_id,
-                "verdict": v.verdict,
-                "evidence": v.evidence,
-                "contributing_atomic_ids": list(v.contributing_atomic_ids),
-                "contributing_sweep_ids": list(v.contributing_sweep_ids),
-            }
-            for v in c.question_verdicts
-        ],
-    }
 
 
 class SearchLoop:
@@ -572,7 +526,7 @@ class SearchLoop:
                 cands = s.reasoner_candidates.get(int(rid)) or []
                 if cands:
                     reasoner_candidates_snapshot[int(rid)] = [
-                        _candidate_belief_to_dict(c) for c in cands
+                        candidate_belief_to_dict(c) for c in cands
                     ]
                 else:
                     # No runtime record_evidence: fall back to the
@@ -1052,17 +1006,6 @@ class SearchLoop:
                 write_commit_decision(commit_decision_path(wd_path), payload)
         except OSError as exc:
             log.warning("judge decision write failed: %s", exc)
-
-    @staticmethod
-    def _atomic_write_json(path: Path, payload: dict) -> None:
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".json.tmp")
-            with tmp.open("w") as fh:
-                json.dump(payload, fh, indent=2)
-            tmp.replace(path)
-        except OSError as e:
-            log.warning("stop artefact write failed at %s: %s", path, e)
 
     @property
     def state(self) -> _State:
@@ -1609,65 +1552,6 @@ class SearchLoop:
             cancel_event=cancel_event,
         )
 
-    def _detections_in_view_locked(
-        self, pose_xy: tuple[float, float], *, frame_idx: int, limit: int = 40
-    ) -> list[dict[str, Any]]:
-        """The runtime objects segmented at this stop, as rows for the packet.
-
-        Caller MUST hold ``self._lock``. One row per mask the last
-        perception pass produced: label, colour votes, confidence,
-        position, range and bearing from the stop, and the nearest prior
-        it sits beside. Highest confidence first.
-        """
-        s = self.state
-        rg = getattr(s, "runtime_graph", None)
-        nodes = getattr(rg, "nodes", None) or {}
-        rows: list[dict[str, Any]] = []
-        record = s.perception_by_step.get(int(frame_idx))
-        for fid in list(record.masks if record is not None else {}):
-            node = nodes.get(fid)
-            if node is None:
-                continue
-            xy = self._world_xy_for_node_locked(fid)
-            if xy is None:
-                continue
-            tags = getattr(node, "tags", None) or {}
-            votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
-            top = (
-                sorted(votes.items(), key=lambda kv: -int(kv[1]))[:2]
-                if isinstance(votes, dict)
-                else []
-            )
-            dx, dy = xy[0] - pose_xy[0], xy[1] - pose_xy[1]
-            ground = ""
-            for nb in rg.proximity(fid, 25.0, top_k=8):
-                other = nodes.get(nb.get("neighbor_id"))
-                if other is not None and getattr(other, "provenance", "prebaked") == "prebaked":
-                    ground = (
-                        f"beside {nb['neighbor_id']} "
-                        f"{float(nb.get('distance_m') or 0.0):.0f} m {nb.get('direction') or ''}"
-                    ).strip()
-                    break
-            rows.append(
-                {
-                    "fid": fid,
-                    "label": str(
-                        getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?")
-                    ),
-                    "colour": ", ".join(f"{k} x{v}" for k, v in top),
-                    "confidence": float(getattr(node, "confidence", 0.0) or 0.0),
-                    "world_xy": (round(float(xy[0]), 1), round(float(xy[1]), 1)),
-                    "distance_m": round(math.hypot(dx, dy), 1),
-                    # The graph's compass, as ``proximity`` reads ``ground``.
-                    "bearing_deg": round(
-                        (math.degrees(math.atan2(dx, -row_sign() * dy)) + 360.0) % 360.0
-                    ),
-                    "ground": ground,
-                }
-            )
-        rows.sort(key=lambda r: (-r["confidence"], r["fid"]))
-        return rows[:limit]
-
     def _build_examiner_crops_locked(
         self,
         *,
@@ -1753,36 +1637,9 @@ class SearchLoop:
             stop_id=stop_id, frame_idx=int(frame_idx), cancel_event=cancel_event
         )
 
-        # Pair observations with their verdicts in input order. Observations
-        # whose questions were empty produced no verdict; pair them with an
-        # empty verdict so the packet still lists them.
-        verdict_by_idx: dict[int, dict] = {}
-        v_iter = iter(verdicts)
-        for i, obs in enumerate(observations):
-            if not isinstance(obs, dict):
-                continue
-            qids = [
-                qid
-                for qid in (obs.get("question_ids") or [])
-                if isinstance(qid, str) and qid.strip()
-            ]
-            if not qids:
-                continue
-            try:
-                verdict_by_idx[i] = next(v_iter)
-            except StopIteration:
-                break
-
-        observations_with_verdicts: list[dict] = []
-        for i, obs in enumerate(observations):
-            if not isinstance(obs, dict):
-                continue
-            observations_with_verdicts.append(
-                {
-                    "observation": dict(obs),
-                    "verdict": verdict_by_idx.get(i, {}),
-                }
-            )
+        # Step 3: pair every observation with its verdict, an empty one for
+        # an observation that asked nothing, so the packet lists them all.
+        observations_with_verdicts = stop_round.pair_with_verdicts(observations, verdicts)
 
         with self._lock:
             ctx = self._tool_ctx_for_examiner()
@@ -1808,7 +1665,8 @@ class SearchLoop:
         cancel_event: threading.Event | None = None,
     ) -> tuple[Any | None, str | None]:
         """One persistent-reasoner round for ``rid`` against the
-        immutable ``prep_record`` from :meth:`advance_at_stop_prep`.
+        immutable ``prep_record`` from :meth:`advance_at_stop_prep`
+        (:func:`stop_round.reasoner_round`).
 
         Returns ``(reply, packet)``; ``(None, None)`` means the round
         was skipped (idempotency guard already saw this stop for this
@@ -1823,173 +1681,17 @@ class SearchLoop:
         and transcript turns are taken back. ``None`` is a round that never
         closes.
         """
-        from worlds.search.reasoning.packets import (
-            build_stop_decision_packet,
+        return stop_round.reasoner_round(
+            self.state,
+            self._lock,
+            rid=rid,
+            prep=prep_record,
+            cancel_event=cancel_event or threading.Event(),
+            reasoner_lock=lambda: self._get_per_reasoner_lock(rid),
+            cfg=self._cfg,
+            legal_targets=self._legal_target_fids_locked,
+            world_xy=self._world_xy_for_node_locked,
         )
-        from worlds.llm.http import CallCancelled
-        from worlds.search.reasoning.reasoner_loop import (
-            CarryOnReply,
-            advance_reasoner_one_round,
-        )
-
-        stop_id = prep_record.stop_id
-        step_idx = prep_record.step_idx
-        pose_xy = prep_record.pose_xy
-        alt_m = prep_record.alt_m
-        heading_deg = prep_record.heading_deg
-        observations_with_verdicts = prep_record.observations_with_verdicts
-        ctx = prep_record.ctx
-
-        cancel_event = cancel_event or threading.Event()
-        with self._lock:
-            if cancel_event.is_set():
-                return (None, None)
-            reasoner = self.state.reasoners.get(rid)
-            history_list = self.state.reasoner_stop_history.setdefault(rid, [])
-            if stop_id in history_list:
-                # Idempotency guard: same stop, same reasoner; skip.
-                return (None, None)
-            history_list.append(stop_id)
-            grounded = set()
-            finalized = self.state.reasoner_finalized.get(rid) or {}
-            receipt = finalized.get("tour_plan_receipt") or {}
-            for binding in receipt.get("bindings") or []:
-                if not isinstance(binding, dict):
-                    continue
-                for cand in binding.get("candidates") or []:
-                    fid = cand.get("feature_id") if isinstance(cand, dict) else None
-                    if isinstance(fid, str) and fid:
-                        grounded.add(fid)
-            grounded |= self._legal_target_fids_locked()
-        evidence_grounded_fids: set[str] = set()
-
-        def _add_evidence_grounded(fid: object) -> None:
-            if not isinstance(fid, str):
-                return
-            clean = fid.strip()
-            if not clean or clean == "free_look" or clean.startswith("pose::"):
-                return
-            evidence_grounded_fids.add(clean)
-
-        for entry in observations_with_verdicts:
-            if not isinstance(entry, dict):
-                continue
-            obs = entry.get("observation") or {}
-            if isinstance(obs, dict):
-                _add_evidence_grounded(obs.get("target_fid"))
-            verdict = entry.get("verdict") or {}
-            if isinstance(verdict, dict):
-                for key in ("satisfying_fid", "candidate_fid", "target_fid", "memory_key"):
-                    _add_evidence_grounded(verdict.get(key))
-        if evidence_grounded_fids:
-            grounded.update(evidence_grounded_fids)
-        if reasoner is None:
-            return (None, None)
-
-        # Build the question-tree / sweep rollups for this reasoner's view
-        # of the stop. The block walks the sweep archive as it stood when
-        # this stop's prep finished, so the reasoner sees what this stop and
-        # every prior one produced, grouped under each leaf in its Question
-        # forest, whatever a later stop's prep has appended since.
-        questions_for_h = list(self.state.reasoner_questions.get(rid) or [])
-        valid_leaf_ids_for_h: set[str] = {
-            str(n.get("id"))
-            for n in questions_for_h
-            if isinstance(n, dict) and n.get("kind") == "leaf" and n.get("id")
-        }
-        candidate_fids: list[str] = []
-        sweep_by_fid: dict[str, list[dict]] = {}
-        with self._lock:
-            obs_for_h = self.state.reasoner_observations.get(rid) or []
-            for obs in obs_for_h:
-                if not isinstance(obs, dict):
-                    continue
-                fid = obs.get("target_fid")
-                if isinstance(fid, str) and fid and fid not in candidate_fids:
-                    candidate_fids.append(fid)
-            seen_records = self.state.cross_pollinate_records[: prep_record.sweep_records_seen]
-            for rec in seen_records:
-                if not isinstance(rec, dict):
-                    continue
-                qid = rec.get("question_id") or ""
-                if qid and qid not in valid_leaf_ids_for_h:
-                    continue
-                fid = rec.get("candidate_fid") or rec.get("anchor_fid")
-                if not isinstance(fid, str) or not fid:
-                    continue
-                _add_evidence_grounded(fid)
-                sweep_by_fid.setdefault(fid, []).append(rec)
-            prior_extension_request = self.state.judge_last_extension
-        if evidence_grounded_fids:
-            grounded.update(evidence_grounded_fids)
-        # Resolve observation question_ids into leaf payloads so the
-        # per-observation block in the decision packet shows the
-        # reasoner what it actually asked about.
-        leaf_index_for_h: dict[str, dict] = {
-            str(n["id"]): n
-            for n in questions_for_h
-            if isinstance(n, dict)
-            and n.get("kind") == "leaf"
-            and isinstance(n.get("id"), str)
-        }
-        obs_with_verdicts_resolved: list[dict] = []
-        for entry in observations_with_verdicts:
-            obs_dict = dict(entry.get("observation") or {})
-            obs_dict["resolved_leaves"] = [
-                leaf_index_for_h[qid]
-                for qid in obs_dict.get("question_ids") or []
-                if isinstance(qid, str) and qid in leaf_index_for_h
-            ]
-            obs_with_verdicts_resolved.append(
-                {"observation": obs_dict, "verdict": entry.get("verdict") or {}}
-            )
-
-        with self._lock:
-            detections_in_view = self._detections_in_view_locked(
-                (float(pose_xy[0]), float(pose_xy[1])),
-                frame_idx=prep_record.frame_idx,
-            )
-        packet = build_stop_decision_packet(
-            stop_id=stop_id,
-            pose_xy=(float(pose_xy[0]), float(pose_xy[1])),
-            alt_m=float(alt_m),
-            heading_deg=float(heading_deg),
-            step_idx=int(step_idx),
-            observations_with_verdicts=obs_with_verdicts_resolved,
-            questions=questions_for_h,
-            candidate_fids=candidate_fids,
-            sweep_by_fid=sweep_by_fid,
-            examiner_enabled=bool(self._cfg.examiner_enabled),
-            prior_extension_request=prior_extension_request,
-            detections_in_view=detections_in_view,
-        )
-
-        with self._get_per_reasoner_lock(rid):
-            reasoner.cancel_event = cancel_event
-            turns_before = len(reasoner.messages)
-            try:
-                reply = advance_reasoner_one_round(
-                    reasoner=reasoner,
-                    user_message=packet,
-                    ctx=ctx,
-                    grounded_fids=grounded,
-                    valid_leaf_ids=valid_leaf_ids_for_h,
-                    max_tool_turns=int(
-                        getattr(self._cfg, "agent_max_tool_turns_per_stop", 6)
-                    ),
-                    rid_tag=f"r{rid}",
-                )
-            except CallCancelled as exc:
-                # The stop's round closed; the round is undone below.
-                reply = CarryOnReply(note=f"cancelled: {exc}")
-            with self._lock:
-                if cancel_event.is_set():
-                    del reasoner.messages[turns_before:]
-                    history_list.remove(stop_id)
-                    return (None, None)
-                if isinstance(reply, CarryOnReply) and reply.lost_to_transport:
-                    self.state.stop_rounds_lost_to_transport += 1
-        return (reply, packet)
 
     def advance_at_stop_finalize(
         self,
@@ -2001,113 +1703,21 @@ class SearchLoop:
         workdir: Path | str | None = None,
     ) -> None:
         """Fold the per-rid replies into ``_State``, release the stop's
-        perception, and persist the per-stop artefacts. Called exactly ONCE
-        per stop, in tour order, after every per-rid reasoner round for the
-        stop has finished. ``stop_round_seq`` therefore advances once per
-        stop in deterministic tour order, matching the serial path.
+        perception, and persist the per-stop artefacts
+        (:func:`stop_round.finalize_stop`). Called exactly ONCE per stop, in
+        tour order, after every per-rid reasoner round for the stop has
+        finished. ``stop_round_seq`` therefore advances once per stop in
+        deterministic tour order, matching the serial path.
         """
-        from worlds.search.reasoning.reasoner_loop import (
-            RecordEvidenceReply,
+        stop_round.finalize_stop(
+            self.state,
+            self._lock,
+            prep=prep_record,
+            alive_h=alive_h,
+            replies_by_rid=replies_by_rid,
+            packets_by_rid=packets_by_rid,
+            workdir=workdir,
         )
-
-        stop_id = prep_record.stop_id
-        step_idx = prep_record.step_idx
-        pose_xy = prep_record.pose_xy
-        alt_m = prep_record.alt_m
-        heading_deg = prep_record.heading_deg
-        observations_with_verdicts = prep_record.observations_with_verdicts
-
-        # Carry-on replies leave the prior candidate list in place; the
-        # tour is immutable mid-flight so there is no observation /
-        # plan mutation here. The candidate list overwrite IS the
-        # commit; the end-of-tour judge reads it.
-        with self._lock:
-            s = self.state
-            for rid, reply in replies_by_rid.items():
-                if isinstance(reply, RecordEvidenceReply):
-                    s.reasoner_candidates[int(rid)] = list(reply.candidates)
-            # Every reader of the stop's frame and masks has run.
-            s.perception_by_step.pop(int(prep_record.frame_idx), None)
-            s.stop_round_seq += 1
-            stop_seq_idx = int(s.stop_round_seq - 1)
-            compile_turn = int(s.compile_seq)
-
-        # Persist per-stop artefacts under
-        # ``compile/turn_<turn>/stop_<stop_seq>/`` and per-reasoner
-        # evidence under ``flight/turns/turn_<turn>/h<rid>/evidence.json``.
-        # The ``flight/turns/.../evidence.json`` mirror records how each
-        # reasoner's ranking evolved, stop by stop.
-        if workdir is not None:
-            stop_dir = (
-                Path(workdir)
-                / "compile"
-                / f"turn_{max(0, compile_turn - 1):04d}"
-                / f"stop_{stop_seq_idx:03d}"
-            )
-            payload = {
-                "stop_id": stop_id,
-                "step_idx": int(step_idx),
-                "pose_xy": [float(pose_xy[0]), float(pose_xy[1])],
-                "alt_m": float(alt_m),
-                "heading_deg": float(heading_deg),
-                "observations_with_verdicts": observations_with_verdicts,
-                "replies": {
-                    str(rid): _stop_reply_to_dict(reply)
-                    for rid, reply in replies_by_rid.items()
-                },
-            }
-            self._atomic_write_json(stop_dir / "stop_round.json", payload)
-            for rid, reply in replies_by_rid.items():
-                self._atomic_write_json(
-                    stop_dir / "agent_replies" / f"r{rid}.json",
-                    {
-                        "h_index": int(rid),
-                        "stop_id": stop_id,
-                        "reply": _stop_reply_to_dict(reply),
-                        "packet": packets_by_rid.get(rid, ""),
-                    },
-                )
-            # Evidence mirror. Overwrites per stop; this file's
-            # contents at tour end are each reasoner's current best
-            # candidate list, the list the judge reads from state.
-            with self._lock:
-                candidates_by_rid = {
-                    int(rid): list(
-                        self.state.reasoner_candidates.get(int(rid)) or []
-                    )
-                    for rid in alive_h
-                }
-            flight_turn_dir = (
-                Path(workdir)
-                / "flight"
-                / "turns"
-                / f"turn_{max(0, compile_turn - 1):04d}"
-            )
-            for rid, cands in candidates_by_rid.items():
-                reply = replies_by_rid.get(rid)
-                rationale = (
-                    reply.rationale
-                    if isinstance(reply, RecordEvidenceReply)
-                    else ""
-                )
-                cand_dicts = [_candidate_belief_to_dict(c) for c in cands]
-                leader_dict = cand_dicts[0] if cand_dicts else None
-                alt_dicts = cand_dicts[1:] if len(cand_dicts) > 1 else []
-                self._atomic_write_json(
-                    flight_turn_dir / f"r{rid}" / "evidence.json",
-                    {
-                        "h_index": int(rid),
-                        "stop_id": stop_id,
-                        "step_idx": int(step_idx),
-                        "stop_seq_idx": stop_seq_idx,
-                        "rationale": rationale,
-                        "leader": leader_dict,
-                        "alternatives": alt_dicts,
-                        "candidates": cand_dicts,
-                    },
-                )
-
-        return None
 
     def _get_per_reasoner_lock(self, rid: int) -> threading.Lock:
         """Lazily create + return the non-reentrant ``threading.Lock``
