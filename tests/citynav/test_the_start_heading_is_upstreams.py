@@ -26,7 +26,7 @@ import pytest
 
 import baselines.seam as seam
 from baselines.seam import BaselineResult, run_baseline_episode
-from benchmarks.citynav.analysis.replay import load_trajectory, refly
+from benchmarks.citynav.analysis.replay import refly, trajectory
 from benchmarks.citynav.dataset import parse_episode
 from benchmarks.citynav.run import episode_runner
 from worlds.perception.concepts import ReasonerUnionConceptProvider
@@ -173,7 +173,7 @@ def test_a_reader_re_flies_the_episode_from_its_recorded_heading(fly_worlds, rep
     before it re-flies at another; a re-fly that started north would miss every
     episode that did not, and the reader would refuse the run."""
     east = fly_worlds(EAST, "east_refly")
-    traj = load_trajectory(fly_worlds.root, east["workdir"])
+    traj = trajectory(fly_worlds.root, east["workdir"])
     steps, state = refly(replay_cfg, int(traj["max_steps"]), traj)
     assert steps == east["metrics"]["steps_taken"]
     assert math.dist(state.pose_xy, east["final_pos_xy"]) < 1e-6

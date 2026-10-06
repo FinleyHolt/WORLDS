@@ -7,21 +7,16 @@ scored the episode: the tour it flew (``tour_xy``, ``tour_alts``,
 (``max_steps``, ``n_steps``), the actions the walk over the stops spent
 before the commit leg (``walk_steps``), where each leg it started ended
 (``leg_end_poses``, ``[x, y, altitude_m]``: the stops in tour order, then the
-commit leg), and whether the commit leg arrived (``commit_reached``). A reader of how the flight went reads
-that record (:func:`trajectory`).
+commit leg), whether the commit leg arrived (``commit_reached``), and the pose
+it started from (``start_xy``, ``start_alt_m``, ``start_heading_deg``). Every
+reader of how the flight went reads that record through :func:`trajectory`.
 
 ``max_steps`` reaches exactly one place in the flight path: that replay. It
 never reaches the model, the tour compiler, the Examiner or the Judge. So a
 reader can re-fly what a run recorded under another budget without re-running
 anything expensive (:func:`refly`). This module CALLS the shipped function
 rather than reimplementing it, so a re-fly cannot drift from the replay that
-scored the run.
-
-Inputs to a re-fly, all persisted by the run:
-  ``run/compliant_trajectory.json``   the record above
-  ``compile/turn_0000/tour.json``     start_xy and cruise altitude, when a tour
-                                      was compiled; a baseline writes none
-  the row                             start_xy
+scored the run. A re-fly reads the record above and nothing else.
 """
 
 from __future__ import annotations
@@ -51,14 +46,14 @@ class ReplayState:
         self.visited_xy.append((float(self.pose_xy[0]), float(self.pose_xy[1])))
 
 
-#: What the replay records beyond the tour and the commit; a trajectory
-#: without them was flown by an earlier runner, which no reader reads.
+#: What the replay records beyond the tour, the commit and the start pose,
+#: which the readers of the flight take.
 _FLIGHT_KEYS = ("max_steps", "n_steps", "walk_steps", "leg_end_poses", "commit_reached")
 
 
 def trajectory(root: Path, workdir: str) -> dict | None:
     """The replay's record of one attempt, or ``None`` when the attempt left
-    none (it never reached the replay). Refuses a record missing the keys the
+    none (it never reached the replay). Refuses a record missing a key the
     flight readers take, naming the file."""
     tp = root / workdir / TRAJECTORY
     if not workdir or not tp.is_file():
@@ -66,17 +61,8 @@ def trajectory(root: Path, workdir: str) -> dict | None:
     traj = json.loads(tp.read_text())
     missing = [k for k in _FLIGHT_KEYS if k not in traj]
     if missing:
-        raise SystemExit(f"{tp}: no {', '.join(missing)}; flown by an earlier runner, not read")
+        raise SystemExit(f"{tp}: no {', '.join(missing)}, which the replay records; not read")
     return traj
-
-
-def load_trajectory(root: Path, workdir: str) -> dict | None:
-    """The replay's record for one episode, or ``None`` when the attempt left
-    none (it never reached the replay)."""
-    tp = root / workdir / TRAJECTORY
-    if not workdir or not tp.is_file():
-        return None
-    return json.loads(tp.read_text())
 
 
 def refly(cfg, budget: int, traj: dict) -> tuple[int, ReplayState]:

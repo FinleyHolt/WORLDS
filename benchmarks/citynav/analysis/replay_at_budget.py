@@ -40,7 +40,7 @@ import math
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.analysis.replay import load_trajectory, refly
+from benchmarks.citynav.analysis.replay import refly, trajectory
 from benchmarks.citynav.analysis.rows import commits_nothing, is_crashed, pct
 from benchmarks.citynav.paths import load_env
 from benchmarks.citynav.run.action_snap import ARRIVAL_TOL_M
@@ -84,7 +84,7 @@ def read(
             out["crashed"] += 1
             out["sr_kept"] += sr
             continue
-        traj = load_trajectory(root, a.row.get("workdir") or "")
+        traj = trajectory(root, a.row.get("workdir") or "")
         if traj is None:
             if int(a.metrics.get("steps_taken") or 0) > 0:
                 out["missing"] += 1

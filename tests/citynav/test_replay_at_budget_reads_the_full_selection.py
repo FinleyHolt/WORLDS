@@ -81,3 +81,21 @@ def test_the_budget_reader_mutes_the_replays_warnings_and_never_its_errors(tmp_p
     said = [r.getMessage() for r in caplog.records]
     assert "a fault the read must show" in said
     assert "replay budget: a cut walk" not in said
+
+
+def test_a_trajectory_missing_what_the_replay_records_is_refused(tmp_path, replay_cfg):
+    """Every reader of the flight reads the replay's record through one
+    loader, which names a record that lacks a key the readers take."""
+    import json
+
+    import pytest
+
+    workdir = flown_episode(tmp_path, "near", replay_cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0),
+                            target=(0.0, 60.0))
+    finish_run(tmp_path)
+    path = workdir / "run" / "compliant_trajectory.json"
+    record = json.loads(path.read_text())
+    del record["walk_steps"]
+    path.write_text(json.dumps(record))
+    with pytest.raises(SystemExit, match="walk_steps"):
+        replay_at_budget.read(tmp_path, 100, replay_cfg, 0.5)
