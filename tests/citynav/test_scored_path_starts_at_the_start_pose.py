@@ -32,10 +32,7 @@ def _score(tmp_path, monkeypatch, cfg, *, start, target, stops, commit):
     state = SimpleNamespace(
         pose_xy=start, altitude_m=50.0, heading_deg=0.0, visited_xy=[],
         graph=SimpleNamespace(nodes={}),
-        belief_snapshot=SimpleNamespace(
-            confirmed_target_xy=commit,
-            lock_step=0, terminate_step=None,
-        ),
+        belief_snapshot=SimpleNamespace(confirmed_target_xy=commit),
     )
     state.record_visit = lambda: state.visited_xy.append(state.pose_xy)
     episode = SimpleNamespace(

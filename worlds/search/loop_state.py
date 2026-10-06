@@ -169,17 +169,11 @@ class StopPerception:
 
 @dataclass(frozen=True)
 class SearchSnapshot:
-    """Read-only view of the commit, for the runner and the flight harness.
-
-    ``lock_step`` is set (to 0) when a commit lands and ``terminate_step``
-    is never set; the flight harness's row reads both
-    (``benchmarks/flight/harness.py::_row``).
-    """
+    """Read-only view of the commit, for the runner and the flight harness:
+    the fid committed and its world position."""
 
     locked_detection_id: str | None
     confirmed_target_xy: tuple[float, float] | None
-    lock_step: int | None
-    terminate_step: int | None
 
 
 @dataclass
@@ -198,10 +192,6 @@ class _State:
     last_intel_text: str | None = None
     locked_detection_id: str | None = None
     confirmed_target_xy: tuple[float, float] | None = None
-    # 0 once a commit lands: the engine commits after its sweep, before the
-    # replay's first action. ``terminate_step`` is never set.
-    lock_step: int | None = None
-    terminate_step: int | None = None
     # Monotonic counter; bumped in ``update_compile`` after a compile
     # call returns at least one alive reasoner. Collapsed turns (no
     # alive rids) do not bump it.

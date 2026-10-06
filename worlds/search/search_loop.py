@@ -155,8 +155,6 @@ class SearchLoop:
             return SearchSnapshot(
                 locked_detection_id=s.locked_detection_id,
                 confirmed_target_xy=s.confirmed_target_xy,
-                lock_step=s.lock_step,
-                terminate_step=s.terminate_step,
             )
 
     def alive_reasoner_ids(self) -> list[int]:

@@ -76,7 +76,7 @@ class StubEngine:
 
     def snapshot(self):
         return SimpleNamespace(locked_detection_id=self.locked, confirmed_target_xy=self.xy,
-                               lock_step=0, terminate_step=None, compile_seq=self.state.compile_seq)
+                               compile_seq=self.state.compile_seq)
 
     def should_compile(self, text):
         return text != "go"

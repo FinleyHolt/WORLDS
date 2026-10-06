@@ -326,7 +326,6 @@ def _record_commit(state: Any, lock: Any, fid: str, xy: tuple[float, float]) -> 
     with lock:
         state.locked_detection_id = fid
         state.confirmed_target_xy = (float(xy[0]), float(xy[1]))
-        state.lock_step = 0
         state.judge_last_extension = None
 
 
