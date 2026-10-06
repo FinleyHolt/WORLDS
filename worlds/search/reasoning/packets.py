@@ -1010,7 +1010,7 @@ _QUESTION_NODE_SCHEMA: dict = {
     # types (``["string", "null"]`` plus enums-with-null) caused the
     # decoder to drop 6 of 7 nodes when a reasoner authored a deeper
     # tree. Kind-specific invariants live in the Python validator
-    # (``reasoner_loop._validate_question_tree``).
+    # (``question_tree.validate_question_tree``).
     "required": [
         "id",
         "parent_id",

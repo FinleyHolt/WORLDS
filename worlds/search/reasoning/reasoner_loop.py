@@ -34,12 +34,10 @@ The compiler-side glue:
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any as _Any
 
 import httpx
 
@@ -86,18 +84,6 @@ _RETRIABLE_LLM_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
-_QUESTION_ATTRIBUTE_AXES = {
-    "colour",
-    "class",
-    "spatial_relation",
-    "material",
-    "street_membership",
-    "height",
-    "shape",
-    "other",
-}
-_QUESTION_COMPOSITION_RULES = {"AND", "OR", "WEIGHTED_AND"}
-
 # LLM-visible mid-mission follow-on operator-intel turn. Built on a live
 # path (the compiler forwards ``delta_intel`` here); ``{delta_intel}`` is
 # the only interpolated field. Kept as a module-level constant so the
@@ -116,446 +102,6 @@ _FOLLOW_ON_INTEL_TEMPLATE = (
 
 
 
-# ---------------------------------------------------------------------------
-# Shared reasoner scaffolding -- arg coercion, question-tree validation,
-# observation-payload cleaning, dispatch/tool-history bookkeeping
-# (feeds all three stages below)
-# ---------------------------------------------------------------------------
-def _coerce_array_arg(raw: _Any) -> list:
-    """Defensively coerce an LLM-emitted ``observations`` / ``questions``
-    array argument back to a Python list.
-
-    xgrammar's strict-json-schema decoder occasionally accepts a JSON
-    array encoded as a JSON STRING (the model emits
-    ``"observations": "[{...}, {...}]"`` instead of
-    ``"observations": [{...}, {...}]``). The wrapper helps recover from
-    that drift before the per-entry validator runs; without it, the
-    cleaner iterates the string character-by-character and reports
-    every char as a non-dict entry.
-
-    Accepted inputs:
-      - ``list``: returned as-is.
-      - ``str``: attempt ``json.loads``; if the result is a list,
-        return it; if the result is a single dict, wrap in a one-list;
-        otherwise fall through to empty.
-      - ``dict``: wrap in a single-element list (treats the single
-        emitted object as a one-element array).
-      - anything else: empty list.
-    """
-    if isinstance(raw, list):
-        return raw
-    if isinstance(raw, str):
-        s = raw.strip()
-        if not s:
-            return []
-        try:
-            parsed = json.loads(s)
-        except (TypeError, ValueError):
-            return []
-        if isinstance(parsed, list):
-            return parsed
-        if isinstance(parsed, dict):
-            return [parsed]
-        return []
-    if isinstance(raw, dict):
-        return [raw]
-    return []
-
-
-def _validate_question_tree(
-    raw: list,
-    *,
-    grounded_fids: set[str],
-    rid_tag: str,
-) -> tuple[list[dict], list[dict], dict[str, str]]:
-    """Post-validate the reasoner's ``questions`` forest.
-
-    Returns ``(clean_questions, drop_records, id_remap)``. ``id_remap``
-    maps each node's reasoner-authored id to the orchestrator-prefixed
-    form (``{rid_tag}::{id}``) used downstream. ``clean_questions``
-    carries the same nodes with both ``id`` and ``parent_id``
-    rewritten through the remap. The validator enforces:
-
-      - every node has a non-empty ``id``, ``kind``, ``text``;
-      - every non-null ``parent_id`` references a sibling node;
-      - the forest is cycle-free (no node is its own ancestor);
-      - ``kind=leaf`` nodes have a ``referent_fid`` in
-        ``grounded_fids`` and an ``attribute_axis`` from the closed
-        enum; ``expected_sam_classes`` is coerced to a clean string
-        list (empty is allowed); ``composition_rule`` and
-        ``children_weights`` are null;
-      - ``kind=composition`` nodes have ``composition_rule`` in
-        {AND, OR, WEIGHTED_AND}, ``referent_fid`` null,
-        ``expected_sam_classes`` empty, and at least one child
-        referencing this node. ``children_weights`` is required for
-        ``WEIGHTED_AND`` (non-negative numbers keyed by child ids).
-
-    Nodes that fail per-node checks land in ``drops`` and the rest of
-    the forest continues. Cycles drop every node on the cycle. The
-    caller drops the whole reasoner when ``clean_questions`` is
-    empty.
-    """
-    drops: list[dict] = []
-    raw = _coerce_array_arg(raw)
-    if not raw:
-        return [], drops, {}
-
-    # Pass 1: per-node well-formedness + id collation.
-    nodes_by_id: dict[str, dict] = {}
-    for idx, entry in enumerate(raw):
-        if not isinstance(entry, dict):
-            drops.append({"index": idx, "reason": "non_dict_entry", "entry": entry})
-            continue
-        nid_raw = entry.get("id")
-        if not isinstance(nid_raw, str) or not nid_raw.strip():
-            drops.append({"index": idx, "reason": "missing_id", "entry": entry})
-            continue
-        nid = nid_raw.strip()
-        if nid in nodes_by_id:
-            drops.append({"index": idx, "reason": "duplicate_id", "id": nid})
-            continue
-        kind = entry.get("kind")
-        if kind not in ("leaf", "composition"):
-            drops.append({"index": idx, "reason": "invalid_kind", "id": nid})
-            continue
-        text = entry.get("text")
-        if not isinstance(text, str) or not text.strip():
-            drops.append({"index": idx, "reason": "missing_text", "id": nid})
-            continue
-        nodes_by_id[nid] = dict(entry)
-
-    # Pass 2: parent_id resolution. Accept both null and "" (empty
-    # string sentinel) as root markers; xgrammar emits the sentinel
-    # when the schema requires non-nullable strings.
-    valid_ids = set(nodes_by_id.keys())
-    for nid in list(nodes_by_id.keys()):
-        node = nodes_by_id[nid]
-        parent_raw = node.get("parent_id")
-        if isinstance(parent_raw, str):
-            parent = parent_raw.strip()
-            if not parent or parent.lower() == "null":
-                node["parent_id"] = None
-            elif parent not in valid_ids:
-                drops.append(
-                    {
-                        "id": nid,
-                        "reason": "parent_id_unresolved",
-                        "parent_id": parent,
-                    }
-                )
-                del nodes_by_id[nid]
-            else:
-                node["parent_id"] = parent
-        else:
-            node["parent_id"] = None
-
-    # Pass 3: cycle detection. Walk each node up via parent_id; if we
-    # revisit a node, drop every node on the offending chain.
-    valid_ids = set(nodes_by_id.keys())
-    for nid in list(nodes_by_id.keys()):
-        if nid not in nodes_by_id:
-            continue
-        chain: list[str] = []
-        seen: set[str] = set()
-        cur: str | None = nid
-        while cur is not None:
-            if cur in seen:
-                for victim in chain:
-                    drops.append({"id": victim, "reason": "cycle_in_forest"})
-                    nodes_by_id.pop(victim, None)
-                break
-            if cur not in nodes_by_id:
-                break
-            seen.add(cur)
-            chain.append(cur)
-            parent = nodes_by_id[cur].get("parent_id")
-            cur = parent if isinstance(parent, str) else None
-
-    # Pass 4: kind-specific invariants.
-    children_of: dict[str, list[str]] = {nid: [] for nid in nodes_by_id}
-    for nid, node in nodes_by_id.items():
-        parent = node.get("parent_id")
-        if isinstance(parent, str) and parent in children_of:
-            children_of[parent].append(nid)
-
-    for nid in list(nodes_by_id.keys()):
-        node = nodes_by_id[nid]
-        kind = node["kind"]
-        if kind == "leaf":
-            ref_raw = node.get("referent_fid")
-            ref = ref_raw.strip() if isinstance(ref_raw, str) else ""
-            if not ref:
-                drops.append({"id": nid, "reason": "leaf_missing_referent_fid"})
-                del nodes_by_id[nid]
-                continue
-            if ref not in grounded_fids:
-                drops.append(
-                    {
-                        "id": nid,
-                        "reason": "leaf_referent_fid_not_grounded",
-                        "referent_fid": ref,
-                    }
-                )
-                del nodes_by_id[nid]
-                continue
-            axis_raw = node.get("attribute_axis")
-            axis = (
-                axis_raw.strip()
-                if isinstance(axis_raw, str) and axis_raw.strip()
-                else "other"
-            )
-            if axis == "none" or axis not in _QUESTION_ATTRIBUTE_AXES:
-                axis = "other"
-            expected = [
-                str(c).strip()
-                for c in (node.get("expected_sam_classes") or [])
-                if isinstance(c, str) and c.strip()
-            ]
-            # ``objects_to_mask`` is the catalogue-id set the MLLM examiner
-            # renders as polygon outlines for this leaf. Always include
-            # the referent itself; filter the rest to grounded fids and
-            # log any unresolved ids as a per-leaf diag (no leaf drop).
-            mask_raw = node.get("objects_to_mask") or []
-            mask_in: list[str] = []
-            if isinstance(mask_raw, list):
-                for m in mask_raw:
-                    if isinstance(m, str) and m.strip():
-                        mask_in.append(m.strip())
-            mask_clean: list[str] = []
-            mask_seen: set[str] = set()
-            if ref not in mask_seen:
-                mask_clean.append(ref)
-                mask_seen.add(ref)
-            for m in mask_in:
-                if m in mask_seen:
-                    continue
-                if m not in grounded_fids:
-                    drops.append(
-                        {
-                            "id": nid,
-                            "reason": "objects_to_mask_unresolved",
-                            "fid": m,
-                        }
-                    )
-                    continue
-                mask_clean.append(m)
-                mask_seen.add(m)
-            node["referent_fid"] = ref
-            node["objects_to_mask"] = mask_clean
-            node["attribute_axis"] = axis
-            node["expected_sam_classes"] = expected
-            # Leaves carry sentinels for the composition-only fields;
-            # downstream consumers treat None and the sentinel forms
-            # equivalently.
-            node["composition_rule"] = None
-            node["children_weights"] = None
-        else:  # composition
-            rule_raw = node.get("composition_rule")
-            rule = rule_raw.strip().upper() if isinstance(rule_raw, str) else ""
-            if rule in {"NONE", ""} or rule not in _QUESTION_COMPOSITION_RULES:
-                drops.append(
-                    {
-                        "id": nid,
-                        "reason": "composition_missing_or_invalid_rule",
-                        "composition_rule": rule_raw,
-                    }
-                )
-                del nodes_by_id[nid]
-                continue
-            weights_raw = node.get("children_weights")
-            weights: dict[str, float] | None = None
-            if isinstance(weights_raw, dict) and weights_raw:
-                cleaned: dict[str, float] = {}
-                for k, v in weights_raw.items():
-                    if not isinstance(k, str):
-                        continue
-                    try:
-                        w = float(v)
-                    except (TypeError, ValueError):
-                        continue
-                    if w < 0.0:
-                        continue
-                    cleaned[k] = w
-                weights = cleaned or None
-            if rule == "WEIGHTED_AND" and not weights:
-                drops.append(
-                    {
-                        "id": nid,
-                        "reason": "weighted_and_missing_children_weights",
-                    }
-                )
-                del nodes_by_id[nid]
-                continue
-            node["composition_rule"] = rule
-            node["children_weights"] = weights
-            # Compositions carry sentinels for the leaf-only fields;
-            # downstream consumers treat None and the sentinel forms
-            # equivalently.
-            node["referent_fid"] = None
-            node["objects_to_mask"] = []
-            node["attribute_axis"] = None
-            node["expected_sam_classes"] = []
-
-    # Pass 5: composition nodes must have at least one child.
-    children_of = {nid: [] for nid in nodes_by_id}
-    for nid, node in nodes_by_id.items():
-        parent = node.get("parent_id")
-        if isinstance(parent, str) and parent in children_of:
-            children_of[parent].append(nid)
-    for nid in list(nodes_by_id.keys()):
-        node = nodes_by_id[nid]
-        if node["kind"] == "composition" and not children_of.get(nid):
-            drops.append({"id": nid, "reason": "composition_no_children"})
-            del nodes_by_id[nid]
-
-    # Pass 6: surviving parent links must still resolve (a child whose
-    # parent was just removed becomes a root rather than an orphan).
-    valid_ids = set(nodes_by_id.keys())
-    for node in nodes_by_id.values():
-        parent = node.get("parent_id")
-        if isinstance(parent, str) and parent not in valid_ids:
-            node["parent_id"] = None
-
-    # Pass 7: namespace every id with the reasoner tag.
-    prefix = f"{rid_tag}::"
-    id_remap: dict[str, str] = {nid: f"{prefix}{nid}" for nid in nodes_by_id}
-    clean: list[dict] = []
-    for nid, node in nodes_by_id.items():
-        out = dict(node)
-        out["id"] = id_remap[nid]
-        parent = out.get("parent_id")
-        out["parent_id"] = id_remap.get(parent) if isinstance(parent, str) else None
-        if isinstance(out.get("children_weights"), dict):
-            out["children_weights"] = {
-                id_remap.get(cid, cid): w for cid, w in out["children_weights"].items()
-            }
-        clean.append(out)
-
-    if drops:
-        log.warning(
-            "%s question-tree validator dropped %d nodes: %s",
-            rid_tag,
-            len(drops),
-            [d.get("reason") for d in drops],
-        )
-    return clean, drops, id_remap
-
-
-def _clean_observations_payload(
-    raw: list,
-    *,
-    grounded_fids: set[str],
-    valid_leaf_ids: set[str],
-    id_remap: dict[str, str],
-    rid_tag: str,
-) -> tuple[list[dict], list[dict]]:
-    """Post-validate the reasoner's ``observations`` array.
-
-    xgrammar pins JSON shape but not semantic content, so a Python
-    pass after the structured-output commit enforces invariants the
-    downstream resolver depends on.
-
-    Each observation's ``question_ids`` is rewritten through
-    ``id_remap`` (reasoner-local ids -> reasoner-prefixed ids) and
-    intersected with ``valid_leaf_ids`` (leaves that survived the
-    tree validator). Observations whose ``question_ids`` is empty
-    after that join drop. Returns ``(clean_observations,
-    drop_records)``; both land on the transcript.
-    """
-    clean: list[dict] = []
-    drops: list[dict] = []
-    raw = _coerce_array_arg(raw)
-    if not raw:
-        return clean, drops
-    for idx, entry in enumerate(raw):
-        if not isinstance(entry, dict):
-            drops.append({"index": idx, "reason": "non_dict_entry", "entry": entry})
-            continue
-        target_fid_raw = entry.get("target_fid")
-        target_fid: str | None = None
-        if isinstance(target_fid_raw, str):
-            tf = target_fid_raw.strip()
-            if tf and tf.lower() != "null":
-                target_fid = tf
-        target_pose_raw = entry.get("target_pose")
-        target_pose: list[float] | None = None
-        if isinstance(target_pose_raw, (list, tuple)) and len(target_pose_raw) == 2:
-            try:
-                target_pose = [
-                    float(target_pose_raw[0]),
-                    float(target_pose_raw[1]),
-                ]
-            except (TypeError, ValueError):
-                target_pose = None
-        if target_fid is None and target_pose is None:
-            drops.append(
-                {
-                    "index": idx,
-                    "reason": "both_target_fid_and_target_pose_null",
-                    "entry": entry,
-                }
-            )
-            continue
-        if target_fid is not None and target_fid not in grounded_fids:
-            drops.append(
-                {
-                    "index": idx,
-                    "reason": "target_fid_not_grounded",
-                    "target_fid": target_fid,
-                    "entry": entry,
-                }
-            )
-            continue
-        raw_ids = entry.get("question_ids") or []
-        question_ids: list[str] = []
-        if isinstance(raw_ids, list):
-            seen: set[str] = set()
-            for qid_raw in raw_ids:
-                if not isinstance(qid_raw, str):
-                    continue
-                qid = qid_raw.strip()
-                if not qid:
-                    continue
-                remapped = id_remap.get(qid, qid)
-                if remapped not in valid_leaf_ids:
-                    continue
-                if remapped in seen:
-                    continue
-                seen.add(remapped)
-                question_ids.append(remapped)
-        if not question_ids:
-            drops.append({"index": idx, "reason": "empty_question_ids", "entry": entry})
-            continue
-        priority_raw = entry.get("priority")
-        if priority_raw is None:
-            priority = 0.5
-        else:
-            try:
-                priority = float(priority_raw)
-            except (TypeError, ValueError):
-                priority = 0.5
-        priority = max(0.0, min(1.0, priority))
-        intel_target = str(entry.get("intel_target") or "").strip()
-        clean.append(
-            {
-                "target_fid": target_fid,
-                "target_pose": target_pose,
-                "question_ids": question_ids,
-                "priority": priority,
-                "intel_target": intel_target,
-            }
-        )
-    if drops:
-        log.warning(
-            "%s observation cleaner dropped %d/%d entries: %s",
-            rid_tag,
-            len(drops),
-            len(raw),
-            [d["reason"] for d in drops],
-        )
-    return clean, drops
-
-
 def _summarise_exc(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
@@ -572,6 +118,11 @@ from worlds.search.reasoning.packets import (
     combine_split_bindings,
     infer_evidence_kind,
     top_candidate_feature_id,
+)
+from worlds.search.reasoning.question_tree import (
+    clean_observations,
+    coerce_array_arg,
+    validate_question_tree,
 )
 from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.search.reasoning.tool_dispatch import (
@@ -1032,10 +583,10 @@ def run_ground_and_ask(
             # the tour synthesizer at finalize time.
             if not isinstance(tour_plan_payload, dict):
                 raise ReasonerDropped("ask_returned_non_dict")
-            raw_observations_payload = _coerce_array_arg(
+            raw_observations_payload = coerce_array_arg(
                 tour_plan_payload.get("observations")
             )
-            raw_questions_payload = _coerce_array_arg(
+            raw_questions_payload = coerce_array_arg(
                 tour_plan_payload.get("questions")
             )
             grounded_fid_set = set(tool_history.grounded_feature_ids())
@@ -1048,7 +599,7 @@ def run_ground_and_ask(
                 questions_payload,
                 question_drops,
                 question_id_remap,
-            ) = _validate_question_tree(
+            ) = validate_question_tree(
                 raw_questions_payload,
                 grounded_fids=grounded_fid_set,
                 rid_tag=rid_tag,
@@ -1069,7 +620,7 @@ def run_ground_and_ask(
                 if isinstance(node, dict) and node.get("kind") == "leaf"
             }
 
-            observations_payload, observation_drops = _clean_observations_payload(
+            observations_payload, observation_drops = clean_observations(
                 raw_observations_payload,
                 grounded_fids=grounded_fid_set,
                 valid_leaf_ids=valid_leaf_ids,
