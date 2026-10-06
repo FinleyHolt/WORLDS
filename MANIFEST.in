@@ -1,0 +1,2 @@
+# The suite lives in tests/ at the repo root and never ships.
+prune tests

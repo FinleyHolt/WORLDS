@@ -80,5 +80,12 @@ worlds-bench = "benchmarks.citynav.run.cli:main"
 # readers), baselines (the adapted comparison policies); the repo root is the
 # only sys.path root.
 include = ["worlds*", "benchmarks*", "baselines*"]
-# The suite lives in tests/ at the repo root and never ships.
+# The suite lives in tests/ at the repo root and never ships (MANIFEST.in
+# prunes it from the sdist).
 exclude = ["tests", "tests.*"]
+
+[tool.setuptools.package-data]
+# The data files the code reads from beside its own modules.
+"worlds.perception" = ["prompts/class_hint_map.json"]  # class_hint.py
+"worlds.perception.viz" = ["data/w2c.txt"]  # color.py, the colour-name table
+"benchmarks" = ["stanford/paper_flights.json"]  # paths.LOCAL_SPLITS["stanford_paper"]
