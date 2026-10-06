@@ -65,7 +65,8 @@ _TOOL_SCHEMA_HINTS: dict[str, str] = {
         "short_side_directions, ends_xy, tags, relations{contains,overlaps,adjacent}, "
         "proximity[], related{}, short_side_neighbors{}, "
         "frame_meta{frame_of_reference,forward_bearing_deg}, "
-        "frame_neighbors[{neighbor,forward_m,left_m}], geo, view_frame"
+        "frame_neighbors[{neighbor,forward_m,left_m}], geo, "
+        "from_drone{distance_m,bearing_deg,direction}"
     ),
     "search_features": (
         "list[{id, category, cell_count, provenance_state, name?, geo?, "
@@ -97,7 +98,7 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "short_side_directions",
         "frame_meta",
         "frame_neighbors",
-        "view_frame",
+        "from_drone",
         "tags",
         "relations",
         "proximity",

@@ -15,11 +15,10 @@ CompilerInput fields:
 Two contract-carried value objects live here alongside CompilerInput:
 
 * ``RobotPose``: the drone's world-frame state at compile time, carried
-  on ``CompilerInput.robot_pose`` so view-relative modifiers (left/right/
-  front/behind) can resolve their direction at query time. World x is
+  on ``CompilerInput.robot_pose``: the tour starts from it, and Inspect
+  measures an object's ``from_drone`` from it on the compass. World x is
   east-positive metres, y north-positive, z altitude; ``yaw_deg`` 0 faces
-  north (+y), 90 faces east (+x), increasing clockwise viewed from above
-  (matches ``worlds.sws.geometry``).
+  north (+y), 90 faces east (+x), increasing clockwise viewed from above.
 
 * ``EvidenceItem``: one evidence tuple e_i = (k_i, τ_i, y_i, m_i) from the
   object-tuple formalism's "Dynamic Inputs", accumulated on
@@ -112,8 +111,7 @@ class CompilerInput:
     world_state: Union["WorldState", None] = (
         None  # W_n snapshot; preferred over loose fields
     )
-    robot_pose: RobotPose | None = None  # current drone pose; required for
-    # view-relative modifiers (left_of, right_of, front_of, behind)
+    robot_pose: RobotPose | None = None  # the drone's pose at compile time
     tile_origin_xy: tuple[float, float] | None = None  # (x_min, y_min) of the
     # tile in the same world frame as ``robot_pose``; needed to convert the
     # drone's world coords to grid (row, col). Defaults to (0.0, 0.0).

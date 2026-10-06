@@ -3,10 +3,9 @@
 The tools read the Structured World State and never write it (paper
 §III-B). ``ToolContext`` holds the tile's prior features, the one graph of
 prior and runtime objects, and the drone's pose, and derives once what every
-call reads: the text index (``index``), the priors the drone has looked at,
-and each object's place in the drone's body frame. Callers build a fresh
-context per compile pass, so nothing derived here outlives the graph state
-it was read from. ``get_graph_summary`` is the tile line the Interpret
+call reads: the text index (``index``) and the priors the drone has looked
+at. Callers build a fresh context per compile pass, so nothing derived here
+outlives the graph state it was read from. ``get_graph_summary`` is the tile line the Interpret
 packet opens with.
 """
 
@@ -20,7 +19,6 @@ from worlds.search.llm.tools.index import (
     _augment_index_with_detected,
     _build_feature_index,
 )
-from worlds.sws.geometry import ViewFrame, compute_view_frames
 from worlds.sws.graph.model import ObjectGraph
 from worlds.sws.graph.provenance import build_confirmed_set
 
@@ -52,13 +50,9 @@ class ToolContext:
     # once in __post_init__; tools read it to tag each result PRIOR vs
     # PRIOR_CONFIRMED without rescanning the graph per call.
     robot_pose: object | None = None  # RobotPose; None when no pose available
+    # Inspect's ``from_drone`` is measured from it.
     tile_origin_xy: tuple[float, float] = (0.0, 0.0)
     cell_size_m: float = 0.0  # required; caller passes the tile's true value
-    view_frame_by_id: dict[str, ViewFrame] = field(default_factory=dict, repr=False)
-    # Each graph node's place in the drone's body frame (Inspect's
-    # ``view_frame``), computed in __post_init__ when ``robot_pose`` is set.
-    # A new ToolContext per compile pass keeps it current and leaves the
-    # ``ObjectGraph`` itself unannotated.
     tool_result_cache: dict | None = field(default=None, repr=False)
     # One compile pass's memo of (tile_name, tool_name,
     # canonicalized_args_json) -> the tool's raw answer, before this ctx's
@@ -88,16 +82,6 @@ class ToolContext:
         # Read the observed priors once so every tool can tag a node
         # PRIOR vs PRIOR_CONFIRMED without rescanning the graph per call.
         self._prebake_confirmed = build_confirmed_set(self.graph)
-        # Auto-populate view-frame annotations for every graph node.
-        # Empty when no drone pose is available; recomputed each turn since a
-        # fresh ToolContext is built per compile() call.
-        if self.robot_pose is not None and self.graph is not None:
-            self.view_frame_by_id = _build_view_frame_index(
-                self.graph,
-                robot_pose=self.robot_pose,
-                tile_origin_xy=self.tile_origin_xy,
-                cell_size_m=self.cell_size_m,
-            )
 
 
     def for_another_reader(self) -> "ToolContext":
@@ -107,32 +91,6 @@ class ToolContext:
         clone = copy.copy(self)
         clone.dispatch_state = {"turn": 0, "seen": {}}
         return clone
-
-
-def _build_view_frame_index(
-    graph: ObjectGraph,
-    *,
-    robot_pose: object,
-    tile_origin_xy: tuple[float, float],
-    cell_size_m: float,
-) -> dict[str, ViewFrame]:
-    """Project every node centroid into the drone's body frame."""
-    fids = list(graph.nodes.keys())
-    if not fids:
-        return {}
-    centroids = [graph.nodes[fid].centroid for fid in fids]
-    drone_x = float(getattr(robot_pose, "x", 0.0))
-    drone_y = float(getattr(robot_pose, "y", 0.0))
-    yaw = float(getattr(robot_pose, "yaw_deg", 0.0))
-    frames = compute_view_frames(
-        centroids,
-        drone_x_m=drone_x,
-        drone_y_m=drone_y,
-        yaw_deg=yaw,
-        tile_origin_xy=tile_origin_xy,
-        cell_size_m=cell_size_m,
-    )
-    return dict(zip(fids, frames))
 
 
 def get_graph_summary(ctx: ToolContext) -> dict[str, Any]:

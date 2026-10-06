@@ -14,8 +14,9 @@ candidates. The result holds, in this order:
 - neighbours, each on request: those within a radius (``within_m``), named
   ones (``related_to``), those off each short side, and every nearby object
   placed in a frame of reference (``frame_facing``);
-- observation context: the object's geo position and its place in the
-  drone's body frame.
+- observation context: the object's geo position and where it stands
+  from the drone, on the compass every reader reports (north-up, whichever
+  way the drone faces).
 """
 
 from __future__ import annotations
@@ -115,15 +116,9 @@ def get_feature_context(
 
     if node.geo:
         result["geo"] = list(node.geo)
-    vf = ctx.view_frame_by_id.get(feature_id)
-    if vf is not None:
-        result["view_frame"] = {
-            "forward_m": round(vf.forward_m, 1),
-            "left_m": round(vf.left_m, 1),
-            "range_m": round(vf.range_m, 1),
-            "bearing_deg": round(vf.bearing_deg, 1),
-            "quadrant": vf.quadrant,
-        }
+    from_drone = _from_drone(ctx, result["world_xy"])
+    if from_drone is not None:
+        result["from_drone"] = from_drone
     if truncations:
         result["_truncated"] = {"relations": truncations}
     return result
@@ -245,6 +240,23 @@ def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
         "cell_count": node.cell_count,
         "orientation": node.orientation,
         "orientation_confidence": node.orientation_confidence,
+    }
+
+
+def _from_drone(ctx: ToolContext, world_xy: list[float] | None) -> dict[str, Any] | None:
+    """Where the object stands from the drone: its distance, compass
+    bearing and direction, north-up whichever way the drone faces; ``None``
+    with no drone pose."""
+    pose = ctx.robot_pose
+    if pose is None or world_xy is None:
+        return None
+    d_east = float(world_xy[0]) - float(pose.x)
+    d_north = float(world_xy[1]) - float(pose.y)
+    bearing = compass_bearing_deg(d_north, d_east)
+    return {
+        "distance_m": round(math.hypot(d_east, d_north), 1),
+        "bearing_deg": round(bearing, 1),
+        "direction": compass_direction(bearing),
     }
 
 

@@ -2,12 +2,12 @@
 
 One compiler serves every episode a worker flies, so anything it keeps
 between compiles reaches the next episode on the block: Inspect's answer
-carries a drone-relative ``view_frame``, which a memo keyed by tool and
+carries the object's place ``from_drone``, which a memo keyed by tool and
 arguments served at the previous episode's pose, and the Interpret packet
 carried the previous episode's bindings when its instruction recurred. Here
 episode B runs once alone and once after episode A on the same block, same
 instruction, from another pose; every model input B's compile builds must
-match. Vacuity floor: B's Inspect answer carries a ``view_frame``, and A's
+match. Vacuity floor: B's Inspect answer carries a ``from_drone``, and A's
 differs from it.
 """
 
@@ -79,6 +79,6 @@ def test_an_episode_after_another_on_its_block_compiles_as_it_would_alone(monkey
     shared = _compiler()
     first = _compile_inputs(monkeypatch, shared, (10.0, 90.0))
     after = _compile_inputs(monkeypatch, shared, (90.0, 10.0))
-    assert "view_frame" in alone[1]["inspect"]
-    assert first[1]["inspect"]["view_frame"] != alone[1]["inspect"]["view_frame"]
+    assert "from_drone" in alone[1]["inspect"]
+    assert first[1]["inspect"]["from_drone"] != alone[1]["inspect"]["from_drone"]
     assert after == alone

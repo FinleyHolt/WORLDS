@@ -10,7 +10,8 @@ touching it; building S sits due south, apart; a road runs north-east. Every
 path that turns a row/column offset or a world offset into a direction names
 B north of A: the baked edge and the runtime upsert's edge, ``proximity``,
 Find's direction filter (by edge and by centroid), Inspect's relations,
-``related`` and frames, the stop packet's bearing, the Judge's neighbours
+``related``, frames and place from the drone (north-up whichever way the
+drone faces), the stop packet's bearing, the Judge's neighbours
 block and the sweep's spatial check. Vacuity floor: every check also names
 the opposite answer for the opposite object (S south, a "south of" claim
 scored a miss), so a compass mirrored north-south fails each one.
@@ -152,12 +153,14 @@ def test_inspects_frames(world):
     assert frame("east")[B] == (0.0, 10.0) and frame("east")[S] == (0.0, -24.0)
     assert get_feature_context(_ctx(world), A, frame_facing=B)["frame_meta"]["forward_bearing_deg"] == 0.0
 
-    # The drone's body frame, from A's world position.
+    # From the drone at A's world position: north-up, whichever way it faces.
     x, y = world.loop.world_xy_for_node(A)
     facing_north = get_feature_context(_ctx(world, SimpleNamespace(x=x, y=y, yaw_deg=0.0)), B)
     facing_east = get_feature_context(_ctx(world, SimpleNamespace(x=x, y=y, yaw_deg=90.0)), B)
-    assert (facing_north["view_frame"]["forward_m"], facing_north["view_frame"]["left_m"]) == (10.0, 0.0)
-    assert (facing_east["view_frame"]["forward_m"], facing_east["view_frame"]["left_m"]) == (0.0, 10.0)
+    assert facing_north["from_drone"] == facing_east["from_drone"] == {
+        "distance_m": 10.0, "bearing_deg": 0.0, "direction": "north"}
+    assert get_feature_context(_ctx(world, SimpleNamespace(x=x, y=y, yaw_deg=90.0)), S)["from_drone"][
+        "direction"] == "south"
 
 
 def test_the_stop_packets_bearing(world):
