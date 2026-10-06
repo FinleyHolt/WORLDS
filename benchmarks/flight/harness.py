@@ -24,8 +24,10 @@ replaces the tour from the vehicle's pose instead of being flown
 pre-takeoff.
 
 Rows land through :mod:`benchmarks.citynav.run.record` and one
-``run_manifest.json`` per out root, so ``run_report`` reads a flight as it
-reads a bench run.
+``run_manifest.json`` per out root, so ``run_report`` reads a flight root
+the way it reads a bench run. The manifest selects every mission of the set,
+so a sortie that flew only some of them is partial: ``run_report`` reads it
+only with ``--allow-partial``.
 """
 
 from __future__ import annotations
@@ -318,9 +320,9 @@ class FlightHarness:
         m = self._open()
         summary = m.search_loop.restore_from_workdir(
             src, instruction=kw["instruction"], turn=turn)
-        # ponytail: the tour is the latest non-empty turn on disk, which is
-        # the turn restore_from_workdir defaults to. A turn= that disagrees
-        # with it would need from_tour_json to take one.
+        # The tour is always the latest non-empty turn's tour.json, the turn
+        # restore_from_workdir restores by default; an explicit ``turn``
+        # selects the restored concept union only, never the tour.
         m.feature_tour = FeatureTour.from_tour_json(src)
         self._say("resume", f"turn {summary['turn']} from {src.name}: "
                             f"{len(summary['sam_concepts'])} concept(s), "

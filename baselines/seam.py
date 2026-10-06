@@ -159,8 +159,8 @@ class BaselineHarness:
             cfg.max_steps,
             Pose(float(episode.start_xy[0]), float(episode.start_xy[1]), self.start_alt_m, 0.0),
         )
-        # The same per-stop wall accounting the headline arm lands, so the
-        # ``cost:`` line of run_report reads a baseline the same way.
+        # The same per-stop wall accounting the headline arm lands, so
+        # run_report's ``phase s median`` line reads a baseline the same way.
         self.phase_s: dict[str, float] = {
             "render": 0.0, "segment": 0.0, "project": 0.0, "fold": 0.0, "examine": 0.0,
         }

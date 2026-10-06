@@ -214,7 +214,7 @@ def resample_to_model_input(
     target = int(rgb_upscale_px)
     if target <= 0 or (rgb.shape[0] == target and rgb.shape[1] == target):
         return rgb
-    import cv2  # lazy: cv2 ships with the ortho extra
+    import cv2  # lazy: only a resize needs cv2 (opencv-python-headless)
 
     interp = cv2.INTER_AREA if target < rgb.shape[0] else cv2.INTER_LANCZOS4
     return cv2.resize(rgb, (target, target), interpolation=interp)

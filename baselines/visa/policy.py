@@ -24,12 +24,11 @@ DELTA_Z_M = 10.0
 # None: the seam's free-call cap, the headline arm's output reserve.
 ANALYSIS_MAX_TOKENS = None
 VERIFY_MAX_TOKENS = None
-# ponytail: a frame cap on candidates. SAM 3.1 over a 270 m view proposes
-# several hundred masks (564 measured at 155 m over a Birmingham block), and a
+# A frame cap on candidates. SAM 3.1 over a 270 m view proposes several
+# hundred masks (564 measured at 155 m over a Birmingham block), and a
 # Set-of-Mark frame with that many numbered discs is unreadable by any model.
 # The paper's VLM-proposed candidates are bounded by what a VLM will list, so
-# the top-K by detector confidence stands in for that bound; raise it if the
-# target is measured to fall outside it.
+# the top-K by detector confidence stands in for that bound.
 MAX_MARKS = 80
 
 

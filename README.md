@@ -30,8 +30,9 @@ means flying to the garage and looking.
   target absent from the map enters the graph once it is seen.
 - **Parallel Reasoners** keep competing groundings of the instruction alive and
   attach yes/no questions to the graph objects that would separate them.
-- **One shared sensing tour** serves every Reasoner's view requests, chosen as
-  a set cover and ordered as an open path.
+- **One shared sensing tour** serves every Reasoner's observations (an object
+  and the questions asked of it), its stops chosen as a set cover and ordered
+  as an open path.
 - A multimodal **Examiner** grades each question against each stop's marked
   frame, and a **Judge** commits a graph object or requests another pass.
 

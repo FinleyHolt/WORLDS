@@ -40,8 +40,9 @@ means.
   plans reach a grounded question are kept; each runs Interpret, Ground, Ask
   over the Structured World State through two read-only tools,
   `search_features` (Find) and `get_feature_context` (Inspect); a
-  deterministic planner compiles their view requests into one tour; at each
-  stop the Examiner grades every question about an object on that stop's own
+  deterministic planner compiles their observations (each an object and the
+  questions asked of it) into one tour of nadir stops; at each stop the
+  Examiner grades every question about an object on that stop's own
   marked frame, PASS/FAIL/UNKNOWN; the Judge commits a graph object or
   requests another pass.
 - The commit is a graph object. Below the Judge's answer sit rank-0
@@ -81,7 +82,8 @@ its sha, the bake's sha, the served model, the hash over every served prompt,
 the split and answer-key hashes): `run_report` prints `bake: verified` or the
 number is not comparable, and a resume under a changed arm or input is
 refused. A comparison is paired: both arms run on the same episode selection
-and `ab_report` reads them (McNemar, bootstrap CI, flip counts).
+and `ab_report` reads them (McNemar, bootstrap CI, and the 2×2 cells: the
+episodes only A succeeds on, only B, both, neither).
 
 ---
 
@@ -135,7 +137,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_interpret`, `run_ground_and_ask`) + `reasoner_agent.py` |
 | The Reasoner's packets (INTEL for Interpret, TOOLS for Ground, TOUR PLAN for Ask; the stop packet) | `worlds/search/reasoning/packets.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools.py`: `search_features` / `get_feature_context` |
-| Ask: view requests → tour plans | `worlds/search/reasoning/receipt_to_plan.py::plans_from_tour_plans`; protocol repair in `repair.py` |
+| Ask: observations (an object and its questions) → tour plans | `worlds/search/reasoning/receipt_to_plan.py::plans_from_tour_plans`; protocol repair in `repair.py` |
 | Launch L, keep the first M valid plans | `worlds/search/reasoning/race.py::wait_first_m_under_deadline`; validity is `tour_synth.py::is_reasoner_plan_broken` |
 | Cross-reasoner concept union, frozen for the episode | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py::ReasonerUnionConceptProvider` |
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |
@@ -397,6 +399,9 @@ one stop at a time, the segmenter's concept union grows with each compile
 instead of freezing after the first, and a revised instruction recompiles
 from the vehicle's pose and replaces the tour. Rows land through
 `record.write_attempt` under one `run_manifest.json` per out root, so
-`run_report` reads a flight as it reads a bench run; `metrics.ended_by` and
+`run_report` reads a flight root the way it reads a bench run, with one
+difference that follows from the manifest: it selects every mission of the
+set, so a sortie that flew only some of them is partial and reads only with
+`--allow-partial`. `metrics.ended_by` and
 `metrics.turns` say how the mission closed and how many operator turns it
 took.
