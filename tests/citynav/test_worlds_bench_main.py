@@ -126,3 +126,17 @@ def test_an_infra_attempt_leaves_no_token_record_behind_and_lands_what_it_spent(
     assert not any(w in http._USAGE for w in bench.workdirs)
     rows, _ = _rows.read_ledger(bench.out / _episodes.EPISODES_JSONL)
     assert all(r["status"] == "infra" and r["llm_usage"]["prompt_tokens"] == 7 for r in rows)
+
+
+def test_a_selected_row_that_does_not_parse_stops_the_run_before_any_episode_flies(bench):
+    """The pinned split is checksum-verified, so a row that does not parse is
+    a different file: the run stops at selection, before discovery."""
+    rows = [dict(r) for r in bench.rows]
+    for r in rows:
+        r["trajectory"] = [[1210.0, 1210.0, 120.0, 0.0]]  # no start pose upstream reads
+    split = bench.out.parent / "citynav" / "data" / "citynav" / "citynav_test_unseen.json"
+    split.write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="trajectory"):
+        bench.main()
+    assert bench.discovered == [] and bench.flown == []
+    assert not (bench.out / _episodes.EPISODES_JSONL).exists()

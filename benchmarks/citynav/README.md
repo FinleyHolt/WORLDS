@@ -75,7 +75,7 @@ episode's attempts by the stamp. Every attempt lands as one of four rows:
 | --- | --- | --- | --- |
 | `ok` | the episode flew and was scored, or aborted before takeoff with no tour (a scored zero) | yes | skips it |
 | `crashed` | the method raised; the row carries `error` and `traceback`, and scores zero | yes | skips it |
-| `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, a block whose bake or raster cannot load, a split row that does not parse or carries no start heading, or a map with no answer key (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
+| `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, a block whose bake or raster cannot load, a split row that carries no start heading, or a map with no answer key (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
 | `flying` | in `episode.json` only: the provisional row written before takeoff (`provisional: true`), which an attempt killed mid-flight leaves behind | no | flies it again |
 
 A row also counts what the transport cost an episode it did not fail:

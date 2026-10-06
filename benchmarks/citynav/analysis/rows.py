@@ -35,7 +35,7 @@ completion order picks whichever replicate ran fastest.
 scored failure, in the denominator, counted apart), ``infra`` (never a
 fair run: a CUDA OOM, a transport fault to a shared server, a segmenter
 outage, a pre-flight compile that failed on the infrastructure, a split
-row that does not parse or whose block has no answer key; no metrics,
+row with no start heading or whose block has no answer key; no metrics,
 dropped at read time), ``flying`` (the
 pre-flight floor -- lives only in an ``episode.json``, and no owner
 appends one to a ledger).

@@ -109,8 +109,8 @@ def dispatch_one(
     """Run one episode and return its row.
 
     ``_run_episode`` lands the method's own failures as scored rows, so an
-    exception reaching here never got a fair run: an infrastructure fault
-    or a row that does not parse. It is logged with its traceback, the
+    exception reaching here never got a fair run: an infrastructure fault,
+    or a row whose start pose carries no heading. It is logged with its traceback, the
     CUDA/CuPy-OOM or infra token is emitted when it applies, and no row is
     returned. Returns ``(rec, None)``, or ``(None, infra)`` naming why the
     attempt never got a fair run: ``cuda_oom``, the exception's class, or
@@ -131,10 +131,7 @@ def dispatch_one(
     except Exception as e:
         log.error("  fail row %d: %s", idx, e)
         traceback.print_exc(limit=30)
-        try:
-            _eid = parse_episode(row, row_index=orig_idx).episode_id
-        except Exception:
-            _eid = f"row{orig_idx}"
+        _eid = parse_episode(row, row_index=orig_idx).episode_id
         if is_cuda_oom(e):
             # Deterministic, greppable token for the bench accounting
             # layer: this episode died on a CUDA/CuPy contention OOM before
@@ -180,9 +177,10 @@ def _run_episode(
     """Fly one episode and return its row; ``None`` when it never got a fair run.
 
     An infrastructure failure (``is_infra_fault``) propagates, and so does a
-    row that does not parse, or whose start pose carries no heading (every
-    CityNav row does; the drone starts facing it): neither is the method's
-    doing, and the caller re-queues the episode. Any other exception is the
+    row whose start pose carries no heading (every CityNav row has one; the
+    drone starts facing it): neither is the method's doing, and the caller
+    re-queues the episode. The CLI parses every selected row before any
+    episode flies, so a row that does not parse stops the run there. Any other exception is the
     method failing on this episode, and it lands as a scored failure
     (:func:`crashed_rec`) rather than leaving the denominator.
     """
