@@ -30,154 +30,43 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 
-# Two terminals share the prompt; only the tool surface changes between
-# the "extension allowed" and "forced commit" passes.
-SUBMIT_FINAL_TARGET_TOOL: dict[str, Any] = {
-    "type": "function",
-    "function": {
-        "name": "submit_final_target",
-        "description": (
-            "Commit the operator's target. The runtime sets "
-            "confirmed_target_xy from the runtime graph's world_xy "
-            "for this fid and the executor descends."
-        ),
-        "parameters": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": ["target_fid", "rationale"],
-            "properties": {
-                "target_fid": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": (
-                        "Feature_id of the operator's target: any id the "
-                        "runtime graph can place. A reasoner's candidate, "
-                        "an archive anchor, a neighbour from the RUNTIME "
-                        "NEIGHBOURS block, or the examiner's "
-                        "satisfying_fid are all legal."
-                    ),
-                },
-                "rationale": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": (
-                        "2-4 sentences naming the specific evidence "
-                        "across reasoners that decided the call: which "
-                        "candidate lists agreed, which predicates "
-                        "passed, which sibling candidates were ruled "
-                        "out, and which scene-scout observation "
-                        "supported the call."
-                    ),
-                },
-                "runner_up_fid": {
-                    "type": "string",
-                    "description": (
-                        "Optional. Strongest alternative candidate the "
-                        "evidence could have supported, or empty when "
-                        "no plausible alternative survived."
-                    ),
-                },
-            },
-        },
-    },
-}
-
-
-REQUEST_SECOND_PASS_TOOL: dict[str, Any] = {
-    "type": "function",
-    "function": {
-        "name": "request_second_pass",
-        "description": (
-            "Request additional viewpoints when the current evidence "
-            "cannot disambiguate the candidates. The runtime appends "
-            "the requested viewpoints to the tour, the drone flies "
-            "the extension, then judge_tour_end fires again. "
-            "Use sparingly: only when one or two more observations "
-            "would genuinely change your read, not as a hedge."
-        ),
-        "parameters": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": ["viewpoints_to_revisit", "reason"],
-            "properties": {
-                "viewpoints_to_revisit": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 8,
-                    "description": (
-                        "Free-form (target_fid, view_intent, "
-                        "view_face) tuples the resolver will project "
-                        "into concrete drone poses. Same vocabulary "
-                        "Stage 2 used for the initial tour."
-                    ),
-                    "items": {
-                        "type": "object",
-                        "additionalProperties": False,
-                        "required": ["target_fid"],
-                        "properties": {
-                            "target_fid": {
-                                "type": "string",
-                                "minLength": 1,
-                                "description": (
-                                    "Feature_id to revisit. Should be "
-                                    "a candidate the existing tour "
-                                    "did not adequately observe, or a "
-                                    "graph feature the operator's "
-                                    "intel implicates."
-                                ),
-                            },
-                            "view_intent": {
-                                "type": "string",
-                                "enum": ["top_down", "side", "any"],
-                                "description": (
-                                    "Which camera band the missing evidence needs."
-                                ),
-                            },
-                            "view_face": {
-                                "type": "string",
-                                "enum": [
-                                    "north",
-                                    "south",
-                                    "east",
-                                    "west",
-                                    "principal",
-                                    "any",
-                                ],
-                                "description": ("Which face of the target to observe."),
-                            },
-                            "rationale": {
-                                "type": "string",
-                                "description": (
-                                    "1 sentence on what this viewpoint would resolve."
-                                ),
-                            },
-                        },
-                    },
-                },
-                "reason": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": (
-                        "Short summary of why the current evidence is "
-                        "insufficient and what the requested viewpoints "
-                        "would resolve."
-                    ),
-                },
-            },
-        },
-    },
-}
-
-
-_SECOND_PASS_SCHEMA: dict[str, Any] = REQUEST_SECOND_PASS_TOOL["function"]["parameters"]
-
-# Viewpoints schema relaxed to ``minItems: 0`` so the BOTH branch can
-# leave the array empty when the call committed a target. The runtime
-# path that emits ``request_second_pass`` already short-circuits on an
-# empty viewpoints list (no extension applied), so this is safe.
-_SECOND_PASS_VIEWPOINTS_RELAXED: dict[str, Any] = {
-    **_SECOND_PASS_SCHEMA["properties"]["viewpoints_to_revisit"],
+# The objects a second pass flies over again. A stop is a north-up nadir view
+# centred on its object, so a request names the object and nothing about the
+# view. ``minItems: 0`` lets the extension-allowed schema carry an empty list
+# beside a commit; a request that names no object the graph places is
+# answered by the forced pass (``SearchLoop.judge_tour_end``).
+_VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
+    "type": "array",
     "minItems": 0,
+    "maxItems": 8,
+    "description": (
+        "The graph objects to look at again: one stop is appended over "
+        "each, centred on the object."
+    ),
+    "items": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["target_fid"],
+        "properties": {
+            "target_fid": {
+                "type": "string",
+                "minLength": 1,
+                "description": (
+                    "Feature_id to revisit. Should be "
+                    "a candidate the existing tour "
+                    "did not adequately observe, or a "
+                    "graph feature the operator's "
+                    "intel implicates."
+                ),
+            },
+            "rationale": {
+                "type": "string",
+                "description": (
+                    "1 sentence on what this viewpoint would resolve."
+                ),
+            },
+        },
+    },
 }
 
 # When extensions are still allowed the schema lets the call choose
@@ -222,7 +111,7 @@ _DECISION_SCHEMA_BOTH: dict[str, Any] = {
             ),
         },
         "runner_up_fid": {"type": "string"},
-        "viewpoints_to_revisit": _SECOND_PASS_VIEWPOINTS_RELAXED,
+        "viewpoints_to_revisit": _VIEWPOINTS_TO_REVISIT,
         "reason": {
             "type": "string",
             "description": (
@@ -260,8 +149,8 @@ def build_forced_commit_schema(groundable_fids: list[str]) -> dict[str, Any]:
     ungroundable-fid hallucination can recur on this pass. xgrammar
     strict-mode enforces a top-level string ``enum`` natively on the
     post-``</think>`` JSON span (the same mechanism already in force
-    for the ``terminal`` / ``view_intent`` / ``view_face`` enums in
-    this module); no grammar change or extra dependency is involved.
+    for the ``terminal`` enum in this module); no grammar change or
+    extra dependency is involved.
 
     When ``groundable_fids`` is empty the closed enum would be
     unsatisfiable, so the plain ``_DECISION_SCHEMA_FORCED`` shape is
@@ -364,12 +253,11 @@ Decision rule:
     no neighbour fact contradicts it, submit_final_target on that
     fid.
   - If the evidence genuinely does not resolve the choice (a
-    candidate at rank 0 was never observed from a face the
-    operator's clauses require, OR the neighbours block surfaces a
-    plausible alternate building the reasoners did not visit, OR every
-    contested verdict point goes against the leader),
-    request_second_pass with the specific (target_fid, view_intent,
-    view_face) tuples that would resolve it.
+    candidate at rank 0 was never observed, OR the neighbours block
+    surfaces a plausible alternate building the reasoners did not
+    visit, OR every contested verdict point goes against the leader),
+    request_second_pass naming the target_fid of each object a second
+    look would resolve.
 
 When request_second_pass is not available (extension cap reached),
 submit_final_target is your only option. Pick the candidate whose
@@ -853,8 +741,6 @@ def _rank0_consensus_fallback(blocks: JudgeBlocks) -> dict[str, Any]:
 
 __all__ = [
     "JudgeBlocks",
-    "REQUEST_SECOND_PASS_TOOL",
-    "SUBMIT_FINAL_TARGET_TOOL",
     "build_judge_user_message",
     "run_judge",
 ]

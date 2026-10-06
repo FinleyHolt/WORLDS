@@ -608,13 +608,12 @@ def _apply_judge_extension(
     """Append judge ``request_second_pass`` revisit stops to the tour.
 
     The cross-reasoner judge emits ``viewpoints_to_revisit``, a list of
-    dicts each naming a ``target_fid`` (alias ``fid``) to fly back over.
-    Each named feature is resolved to its world centroid on the search
-    loop's runtime graph (the same ``grid_to_world_xy`` projection the
-    preflight tour uses) and appended to ``feature_tour.viewpoints`` as a
-    fresh ``TourViewpoint``. Optional ``altitude_m`` / ``heading_deg``
-    hints on the revisit dict carry through; otherwise the stop inherits
-    the held pose at flight time.
+    dicts each naming a ``target_fid`` to fly back over. Each named
+    feature is resolved to its world centroid on the search loop's
+    runtime graph (the same ``grid_to_world_xy`` projection the preflight
+    tour uses) and appended to ``feature_tour.viewpoints`` as a fresh
+    ``TourViewpoint`` that names no altitude or heading, so the stop
+    inherits the held pose at flight time.
 
     An appended stop is examined like any other: it carries every question
     the tour asked about its object (one observation naming the object when
@@ -646,7 +645,7 @@ def _apply_judge_extension(
     for vp in viewpoints:
         if not isinstance(vp, dict):
             continue
-        fid_raw = vp.get("target_fid") or vp.get("fid")
+        fid_raw = vp.get("target_fid")
         if not isinstance(fid_raw, str) or not fid_raw.strip():
             continue
         fid = fid_raw.strip()
@@ -664,16 +663,6 @@ def _apply_judge_extension(
         except (TypeError, ValueError):
             continue
         x, y = grid_to_world_xy(gr, gc, bounds_tuple, float(cell_size_m))
-        alt_raw = vp.get("altitude_m")
-        try:
-            alt_m = float(alt_raw) if alt_raw is not None else None
-        except (TypeError, ValueError):
-            alt_m = None
-        hdg_raw = vp.get("heading_deg")
-        try:
-            hdg = float(hdg_raw) if hdg_raw is not None else None
-        except (TypeError, ValueError):
-            hdg = None
         asked: dict[str, dict] = {}
         for stop in feature_tour.viewpoints:
             for obs in stop.observations:
@@ -684,8 +673,6 @@ def _apply_judge_extension(
                 fid=f"stop_{len(feature_tour.viewpoints):03d}",
                 xy=(x, y),
                 prob=0.0,
-                altitude_m=alt_m,
-                heading_deg=hdg,
                 observations=tuple(asked.values()) or ({"target_fid": fid, "question_ids": []},),
             )
         )
