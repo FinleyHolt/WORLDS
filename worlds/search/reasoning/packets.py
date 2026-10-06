@@ -35,21 +35,17 @@ from __future__ import annotations
 #
 # A tool-call envelope emitted inside <think> is invisible to the serve's
 # tool parser (the reasoning parser strips the whole <think> region into
-# reasoning_content first). We can't tell, per
-# turn, whether such a block was the model committing to a call or just
-# rehearsing options, so recovering it client-side could fire calls the
-# model never meant to commit. Instead we contract the boundary: the
-# model is told what counts as a real call. enable_thinking stays True.
+# reasoning_content first); ``ChatAgent.step_tools`` recovers it when the
+# turn emits no call after </think>. The contract tells the model where a
+# call is committed. enable_thinking stays True.
 THINK_EMIT_CONTRACT = """\
 What counts as a real tool call.
 Inside <think> you may reason in any form — prose, sketches of arguments,
-draft tool-call XML, whatever helps you decide. Anything inside <think>
-is scratch and does not execute. Only what you emit on the tool-call
-channel after </think> actually fires. When you have decided, commit by
-emitting the call after </think>; do not assume a draft inside <think>
-will be picked up. If your post-</think> output is prose describing a
-call ("I should call X(...)", "next I will search for Y"), the call has
-not happened — emit it through the tool channel."""
+whatever helps you decide. When you have decided, commit by emitting the
+call on the tool-call channel after </think>; do not assume a draft
+inside <think> will be picked up. If your post-</think> output is prose
+describing a call ("I should call X(...)", "next I will search for Y"),
+the call has not happened — emit it through the tool channel."""
 
 
 # ---------------------------------------------------------------------------
