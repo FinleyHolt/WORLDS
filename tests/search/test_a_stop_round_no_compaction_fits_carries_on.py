@@ -20,7 +20,7 @@ class _Overfull:
     def append_user(self, content) -> None:
         self.messages.append({"role": "user", "content": content})
 
-    def step_tools(self, tools, tool_choice):
+    def step_tools(self, tools):
         raise CompactionInfeasible("head + packet exceed the budget")
 
 

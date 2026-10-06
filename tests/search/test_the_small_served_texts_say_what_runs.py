@@ -181,8 +181,7 @@ def test_the_examiner_is_told_its_views_are_north_up_and_its_memory_names_no_sto
     memory = ex.ExaminerMemory()
     memory.update_from_verdict(ex.ExaminerVerdict(
         candidate_fid="buildings_1", predicates_passed=["brown roof?"], predicates_failed=[],
-        predicates_unknown=[], confidence=0.8, reasoning="seen"),
-        required_predicates=["brown roof?"], step_idx=2)
+        predicates_unknown=[], confidence=0.8, reasoning="seen"))
     assert "stop" not in memory.cache_view("buildings_2")
     for prompt in (ex._EXAMINER_SYSTEM_PROMPT, ex._VL_EXAMINER_SYSTEM_PROMPT):
         assert "cache replays" not in _flat(prompt) and "stop N-2" not in prompt

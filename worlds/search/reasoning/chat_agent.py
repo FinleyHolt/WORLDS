@@ -230,12 +230,7 @@ class ChatAgent:
         )
         return parsed
 
-    def step_tools(
-        self,
-        tools: list[dict],
-        *,
-        tool_choice: str | dict = "auto",
-    ) -> dict:
+    def step_tools(self, tools: list[dict]) -> dict:
         """One tool-using turn. Returns a dict describing the model's reply.
 
         Returned shape:
@@ -247,7 +242,7 @@ class ChatAgent:
         ``"text"`` it decides what the turn means for its stage.
         """
         resp = self._post(
-            {"tools": tools, "tool_choice": tool_choice},
+            {"tools": tools, "tool_choice": "auto"},
             site=f"{self.role}.step_tools",
             tools=tools,
         )

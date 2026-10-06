@@ -96,7 +96,7 @@ def test_a_reasoner_dropped_on_the_transport_carries_its_fault(monkeypatch, clos
         def append_user(self, content):
             self.messages.append({"role": "user", "content": content})
 
-        def step_tools(self, tools, tool_choice):
+        def step_tools(self, tools):
             _post(closed_port_url)
 
     monkeypatch.setattr(errors_mod.time, "sleep", lambda s: None)  # Ground's back-off

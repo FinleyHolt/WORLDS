@@ -163,7 +163,7 @@ def run_ground(
             return grounded
 
         try:
-            result = reasoner.step_tools(ground_tools, tool_choice="auto")
+            result = reasoner.step_tools(ground_tools)
         except RETRIABLE_LLM_ERRORS as exc:
             transient_failures += 1
             back_off_or_drop(

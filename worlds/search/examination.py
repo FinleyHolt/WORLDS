@@ -178,11 +178,7 @@ def _fold_verdicts(
         # use the same stop-start memory snapshot; updates are
         # applied here in observation order for deterministic
         # archive/memory state.
-        memory.update_from_verdict(
-            result["verdict"],
-            required_predicates=list(result["questions"]),
-            step_idx=step_idx,
-        )
+        memory.update_from_verdict(result["verdict"])
         state._examiner_verdict_archive.append(dict(verdict_record))
         verdicts.append(verdict_record)
     return verdicts

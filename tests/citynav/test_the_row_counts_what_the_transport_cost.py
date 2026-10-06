@@ -63,14 +63,14 @@ class _Unreachable:
     def append_user(self, content) -> None:
         self.messages.append({"role": "user", "content": content})
 
-    def step_tools(self, tools, tool_choice):
+    def step_tools(self, tools):
         raise httpx.ConnectError("connection refused")
 
 
 class _Unmoved(_Unreachable):
     """A Reasoner that answers and chooses to carry on."""
 
-    def step_tools(self, tools, tool_choice):
+    def step_tools(self, tools):
         return {"kind": "text", "content": "nothing here moves my ranking"}
 
 
@@ -95,7 +95,7 @@ class _Flaky(_Unreachable):
         self.drops, self.lookups, self.calls = drops, lookups, 0
         self.fault = fault or httpx.ConnectError("connection refused")
 
-    def step_tools(self, tools, tool_choice):
+    def step_tools(self, tools):
         self.calls += 1
         if self.drops:
             self.drops -= 1

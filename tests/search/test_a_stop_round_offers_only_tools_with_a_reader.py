@@ -21,7 +21,7 @@ class _Reasoner:
     def append_user(self, content):
         self.messages.append({"role": "user", "content": content})
 
-    def step_tools(self, tools, tool_choice):
+    def step_tools(self, tools):
         self.offered.append(sorted(t["function"]["name"] for t in tools))
         return {"kind": "text", "content": "nothing here moves my ranking"}
 

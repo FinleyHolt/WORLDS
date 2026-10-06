@@ -407,7 +407,7 @@ def advance_reasoner_one_round(
     turns = 0
     while turns < max_tool_turns:
         try:
-            result = reasoner.step_tools(tools, tool_choice="auto")
+            result = reasoner.step_tools(tools)
         except CompactionInfeasible as exc:
             log.warning("%s stop_round compaction infeasible: %s", rid_tag, exc)
             return CarryOnReply(note="compaction_infeasible")

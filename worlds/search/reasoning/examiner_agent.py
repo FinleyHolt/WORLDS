@@ -342,13 +342,7 @@ class ExaminerMemory:
     by_fid: dict[str, _CandidateEvidence] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def update_from_verdict(
-        self,
-        verdict: "ExaminerVerdict",
-        *,
-        required_predicates: list[str],
-        step_idx: int,
-    ) -> None:
+    def update_from_verdict(self, verdict: "ExaminerVerdict") -> None:
         """Fold a verdict into the cross-stop cache.
 
         Accumulates predicate confirmations / refutations / unknowns
@@ -356,7 +350,6 @@ class ExaminerMemory:
         end-of-tour judge both see the running history. No commit
         side-effect fires here; the judge is the only commit path.
         """
-        del required_predicates, step_idx
         with self._lock:
             ev = self.by_fid.setdefault(
                 verdict.candidate_fid, _CandidateEvidence(fid=verdict.candidate_fid)
@@ -607,7 +600,7 @@ def _grade(
                 )
                 break
             try:
-                result = agent.step_tools(examiner_tools, tool_choice="auto")
+                result = agent.step_tools(examiner_tools)
             except httpx.HTTPStatusError as exc:
                 if not _refused(exc):
                     raise
