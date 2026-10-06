@@ -150,8 +150,8 @@ class CompileInfraError(RuntimeError):
     """Pre-flight compile hit an infrastructure fault, not a model miss.
 
     ``cause_tag`` is a short machine-readable reason (``pose_resolution_oom``,
-    ``serve_unreachable``) so the failure is self-describing in the log and
-    in ``pre_flight_health.json`` without a traceback hunt.
+    ``serve_unreachable``) so the failure is self-describing in the log
+    without a traceback hunt.
     """
 
     def __init__(
