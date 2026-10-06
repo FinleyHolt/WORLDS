@@ -1,6 +1,6 @@
 # The control without the per-stop Examiner. What stays: perception at every
-# stop (SAM masks upserted into the runtime graph), the LLM-free
-# cross-pollination sweep over that graph, each Reasoner's stop round with the
+# stop (SAM masks upserted into the runtime graph), the graph's deterministic
+# checks of each question at the stop, each Reasoner's stop round with the
 # two graph tools, and the end-of-tour Judge. What goes: the one agent that
 # reads pixels. The pre-flight prompts still tell a Reasoner an examiner will
 # grade its leaves (changing them would be a second variable); the stop packet

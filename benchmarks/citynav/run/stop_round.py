@@ -16,7 +16,7 @@ A pass runs one round over its stops, pipelined:
       stop in tour order, the Examiner on the stop's own marked frame and the
       graph's deterministic checks (``SearchLoop.advance_at_stop_prep``).
       Prep is serialised by being single-threaded, so the Examiner's memory
-      and the cross-pollination records stay cumulative with no race.
+      and the graph's check records stay cumulative with no race.
   Phase C, one consumer thread per kept Reasoner
       (:meth:`StopRound.reason_over_stops`): each reads the landed preps BY
       INDEX, so every Reasoner sees the same sequence of stops, each the
@@ -242,7 +242,7 @@ def run_stop_round(
             raise raised
         if not_done:
             log.warning(
-                "greedy B+C: %d workers did not finish within %.0fs; "
+                "stop round: %d workers did not finish within %.0fs; "
                 "proceeding with %d produced stops, discarding %d "
                 "result(s) in flight or never started",
                 len(not_done),
@@ -257,7 +257,7 @@ def run_stop_round(
 
     n_frames = len(perceived.frames)
     log.info(
-        "greedy C round=%d done: %d stops produced, %d reasoners, "
+        "stop round pass=%d: %d stops produced, %d reasoners, "
         "%d frames in %.1fs (hyp_concurrent=%d, "
         "frames_with_detections=%d/%d, feed_order=%s)",
         pass_idx,

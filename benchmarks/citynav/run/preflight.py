@@ -160,7 +160,9 @@ def _summarize_turn(
     state: EpisodeState,
     target_xy: tuple[float, float],
 ) -> str:
-    """One-line per-turn summary for ``flight/turns.log``."""
+    """The pre-flight compile's one log line: the clauses by status, the
+    Reasoners alive and broken, and the start's distance to the target (the
+    log is no model's input)."""
     receipt = result.get("receipt") or {}
     clauses = receipt.get("clauses") or []
     by_status: dict[str, int] = {}

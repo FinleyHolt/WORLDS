@@ -73,7 +73,7 @@ def judge_pass(
 
     if decision is None:
         log.warning(
-            "quick-parallel Phase D round=%d: judge_tour_end returned "
+            "judge pass=%d: judge_tour_end returned "
             "None (%.1fs); falling through to post-loop forced commit",
             pass_idx,
             phase_d_s,
@@ -85,12 +85,11 @@ def judge_pass(
         state.belief_snapshot = search_loop.snapshot()
         snap_force = state.belief_snapshot
         if snap_force is not None and snap_force.confirmed_target_xy is not None:
-            # Phase D only produces the commit. The committed
-            # confirmed_target_xy lives on state.belief_snapshot;
-            # synthesize_compliant_trajectory reads it and flies the
-            # discrete descent to it. No pose pin / no force-terminate.
+            # The Judge only produces the commit: confirmed_target_xy on
+            # state.belief_snapshot, which the replay flies the commit leg
+            # to, at cruise altitude.
             log.info(
-                "quick-parallel Phase D round=%d commit (%s): fid=%s "
+                "judge pass=%d commit (%s): fid=%s "
                 "centroid=%s (%.1fs)",
                 pass_idx,
                 terminal,
@@ -100,7 +99,7 @@ def judge_pass(
             )
         else:
             log.warning(
-                "quick-parallel Phase D round=%d: %s returned but "
+                "judge pass=%d: %s returned but "
                 "confirmed_target_xy is unset (%.1fs)",
                 pass_idx,
                 terminal,
@@ -110,7 +109,7 @@ def judge_pass(
 
     if terminal != "request_second_pass":
         log.warning(
-            "quick-parallel Phase D round=%d: unrecognised terminal %r; "
+            "judge pass=%d: unrecognised terminal %r; "
             "falling through to post-loop forced commit",
             pass_idx,
             terminal,
@@ -156,7 +155,7 @@ def extend_tour(
             f"({decision.get('viewpoints_to_revisit')!r})"
         )
     log.info(
-        "quick-parallel round=%d: request_second_pass added %d viewpoints "
+        "judge pass=%d: request_second_pass added %d viewpoints "
         "(tour now %d total)",
         pass_idx,
         len(feature_tour.viewpoints) - pre_ext_len,

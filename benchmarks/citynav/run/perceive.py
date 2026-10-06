@@ -110,9 +110,8 @@ def perceive_stops(
         tile_frame=tile_frame, search_loop=search_loop, clock=clock,
     )
     log.info(
-        "quick-parallel Phase A round=%d done: %d frames over %d stops in %.1fs",
+        "perception pass=%d: %d stops in %.1fs",
         pass_idx,
-        len(frames),
         len(frames),
         time.perf_counter() - t0,
     )

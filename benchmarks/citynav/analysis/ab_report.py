@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Paired A/B report: the delta, its bootstrap CI, McNemar, and the 2x2 counts.
 
-Every SR delta the paper states passes through here. ``run_report`` prints each
-arm's SR; this pairs the two arms episode by episode, so the delta carries an
+The paper's Examiner contrast is read here. ``run_report`` prints each arm's
+SR; this pairs the two arms episode by episode, so the delta carries an
 interval, the discordant pairs carry a test, and the four cells of the paired
 2x2 table are printed by arm name (``only A (<name>) succeeds``), so neither
 arm reads as the treatment.

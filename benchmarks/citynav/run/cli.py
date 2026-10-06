@@ -29,7 +29,7 @@ pool: the episodes in flight then land infra, go back on the queue while
 under the infra cap, and a fresh pool flies on; nothing hangs. ``--sample-seed`` shuffles the split
 BEFORE ``--sample-offset``/``--limit``, so a given (seed, offset, limit) names
 the same episodes on every site and two sites carve disjoint slices of one
-subset. With ``--workers 1`` the loop is byte-identical to the serial path.
+subset. ``--workers 1`` flies the episodes in this process, one at a time.
 """
 
 from __future__ import annotations
@@ -247,15 +247,11 @@ def _wtask(item: tuple) -> tuple[dict | None, str | None]:
 
 
 def _check(config_path: str, split: str) -> int:
-    """Probe every leg a run needs and report which one is broken.
-
-    A run needs config + data + SAM + an LLM endpoint, but only the data is
-    hard-checked up front (``assert_available``), and that check deliberately
-    skips the baked artifacts. A wrong ``SAM_SERVER_URL``, a missing API
-    key, or a skipped bake step therefore surface minutes later from inside an
-    episode, where the traceback names neither the cause nor the fix. This
-    exits non-zero on the first thing a reproducer would have to fix.
-    """
+    """Probe every leg a run needs and report each one, with the fix for a
+    broken one: the config, the data (the split, the bake and the rasters
+    with their checksums), the split's hash, every SAM replica and the
+    reasoning endpoint (the discovery a run does). Exits non-zero when any
+    fails."""
     import logging
 
     import httpx
@@ -684,9 +680,10 @@ def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], t
               "       Resume into the same --out-dir once they answer.")
         return 1
     if total and len(landed) == crashed:
-        # Every episode failed. Without this the run prints n=0 and exits 0,
-        # which reads as success. The usual cause is data the harness can open
-        # but cannot use: tiles baked by a different pipeline, or a partial bake.
+        # Every landed episode crashed: exit non-zero, since a summary of
+        # scored zeros would read as a finished run. The usual cause is data
+        # the harness can open but cannot use: tiles baked by a different
+        # pipeline, or a partial bake.
         print(f"\nERROR: all {total} episode(s) failed; none flew to a scored end.\n"
               "       Check the traceback above (a crashed row carries its own).\n"
               "       If it names a missing key in a\n"

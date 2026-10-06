@@ -4,13 +4,13 @@ The CityNav harness lives in ``benchmarks.citynav`` (row contract, scoring
 seam, run manifest); the canonical SR readers in
 ``benchmarks.citynav.analysis``. This root holds only the provenance stamp.
 
-Provenance is the audit surface behind every SR number. Two packages ship
-(``worlds`` and ``benchmarks``), so an editable install can in principle bind
-them to different checkouts; ``stamp_repo_provenance()`` records each
-package's resolved path so cross-package skew is visible rather than silent.
-What it records is *which code ran*: the git commit, the resolved package
-paths, and the run's config hash / split / seed / served model. That triple -- ``(sha, run, config)`` -- is what lets any
-number be reproduced or contested.
+Provenance is the audit surface behind every SR number. Three packages ship
+(``worlds``, ``benchmarks`` and ``baselines``), so an editable install can in
+principle bind them to different checkouts; ``stamp_repo_provenance()``
+records each package's resolved path so cross-package skew is visible rather
+than silent. What it records is *which code ran*: the git commit, the
+resolved package paths, and the run's config hash, split, seed and served
+model.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def _resolved_package_paths() -> dict:
     import importlib.util
 
     out: dict = {}
-    for pkg in ("worlds", "benchmarks"):
+    for pkg in ("worlds", "benchmarks", "baselines"):
         try:
             spec = importlib.util.find_spec(pkg)
             out[pkg] = spec.origin if spec is not None else None

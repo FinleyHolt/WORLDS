@@ -161,7 +161,7 @@ def run_pass_sweep(
 
     phase_s = clock.sums()
     log.info(
-        "quick-parallel: total sweep %.1fs over %d round(s); %d frames; %s",
+        "sweep: %.1fs over %d pass(es), %d stops; %s",
         time.perf_counter() - sweep_t0,
         pass_idx + 1,
         frame_counter,
