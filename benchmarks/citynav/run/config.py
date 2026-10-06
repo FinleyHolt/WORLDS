@@ -136,9 +136,9 @@ class RunConfig:
     # env vars at startup so every LLM call site sees them; CLI / shell
     # overrides win because env vars are not overwritten when already set.
     compact: dict = field(default_factory=dict)
-    # Reasoner-wait knobs. The compiler reads ``SEARCH_LAUNCH_L`` /
-    # ``SEARCH_KEEP_M`` / ``SEARCH_STAGE{1,123}_DEADLINE_S`` directly from
-    # env, so the YAML keys translate to those env names via
+    # Reasoner-wait knobs. The compiler reads ``SEARCH_LAUNCH_L``,
+    # ``SEARCH_KEEP_M`` and ``SEARCH_{INTERPRET,GROUND_AND_ASK}_DEADLINE_S``
+    # directly from env, so the YAML keys translate to those env names via
     # ``_export_yaml_env`` when the config is loaded. Shell overrides win.
     ensemble: dict = field(default_factory=dict)
 
@@ -157,8 +157,8 @@ _COMPACT_YAML_TO_ENV: dict[str, str] = {
 _ENSEMBLE_YAML_TO_ENV: dict[str, str] = {
     "launch_l": "SEARCH_LAUNCH_L",
     "keep_m": "SEARCH_KEEP_M",
-    "stage1_deadline_s": "SEARCH_STAGE1_DEADLINE_S",
-    "stage123_deadline_s": "SEARCH_STAGE123_DEADLINE_S",
+    "interpret_deadline_s": "SEARCH_INTERPRET_DEADLINE_S",
+    "ground_and_ask_deadline_s": "SEARCH_GROUND_AND_ASK_DEADLINE_S",
 }
 
 
@@ -217,8 +217,8 @@ _REQUIRED_SETUP_FIELDS: tuple[str, ...] = (
 _REQUIRED_ENSEMBLE_KEYS: tuple[str, ...] = (
     "launch_l",
     "keep_m",
-    "stage1_deadline_s",
-    "stage123_deadline_s",
+    "interpret_deadline_s",
+    "ground_and_ask_deadline_s",
 )
 
 

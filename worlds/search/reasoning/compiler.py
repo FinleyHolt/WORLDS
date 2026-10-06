@@ -420,8 +420,8 @@ class WorldsCompiler:
         api_key: str | None = None,
         workdir: Path | None = None,
         launch_l: int | None = None,
-        stage1_deadline_s: float | None = None,
-        stage123_deadline_s: float | None = None,
+        interpret_deadline_s: float | None = None,
+        ground_and_ask_deadline_s: float | None = None,
         keep_m: int | None = None,
         sensor_description: str = "",
     ) -> None:
@@ -436,8 +436,8 @@ class WorldsCompiler:
         # ceiling to fire. Stragglers past the deadline get their HTTP
         # stream torn down by the cancel-event watchdog.
         env_launch = os.environ.get("SEARCH_LAUNCH_L")
-        env_stage1_deadline = os.environ.get("SEARCH_STAGE1_DEADLINE_S")
-        env_stage123_deadline = os.environ.get("SEARCH_STAGE123_DEADLINE_S")
+        env_interpret_deadline = os.environ.get("SEARCH_INTERPRET_DEADLINE_S")
+        env_ground_and_ask_deadline = os.environ.get("SEARCH_GROUND_AND_ASK_DEADLINE_S")
         env_keep_m = os.environ.get("SEARCH_KEEP_M")
         self.launch_l = int(
             launch_l
@@ -446,15 +446,15 @@ class WorldsCompiler:
         )
         if self.launch_l < 1:
             self.launch_l = 1
-        self.stage1_deadline_s = float(
-            stage1_deadline_s
-            if stage1_deadline_s is not None
-            else (env_stage1_deadline if env_stage1_deadline is not None else 120.0)
+        self.interpret_deadline_s = float(
+            interpret_deadline_s
+            if interpret_deadline_s is not None
+            else (env_interpret_deadline if env_interpret_deadline is not None else 120.0)
         )
-        self.stage123_deadline_s = float(
-            stage123_deadline_s
-            if stage123_deadline_s is not None
-            else (env_stage123_deadline if env_stage123_deadline is not None else 900.0)
+        self.ground_and_ask_deadline_s = float(
+            ground_and_ask_deadline_s
+            if ground_and_ask_deadline_s is not None
+            else (env_ground_and_ask_deadline if env_ground_and_ask_deadline is not None else 900.0)
         )
         # Short-m@k cull at the Stage 2 commitment boundary (arXiv 2505.17813),
         # the paper's M. When set, ``_race_stages_2_3`` returns as soon as
@@ -602,7 +602,7 @@ class WorldsCompiler:
             on_cancel=_on_stage1_cancel,
             on_worker_error=_on_stage1_worker_error,
             is_valid=lambda r: r[1] is not None,
-            deadline_s=self.stage1_deadline_s,
+            deadline_s=self.interpret_deadline_s,
         )
         for idx in range(n):
             i, stage1, h = race_results[idx]
@@ -634,7 +634,7 @@ class WorldsCompiler:
             self._last_stage123_race = {
                 "label": "stage2_3",
                 "n_launch": 0,
-                "deadline_s": float(self.stage123_deadline_s),
+                "deadline_s": float(self.ground_and_ask_deadline_s),
                 "harvested_indices": [],
                 "cancelled_indices": [],
                 "reason": "empty",
@@ -689,7 +689,7 @@ class WorldsCompiler:
                 on_cancel=lambda h, reason: on_cancel(h, reason),
                 on_worker_error=_on_worker_error,
                 is_valid=_is_alive_finalized,
-                deadline_s=self.stage123_deadline_s,
+                deadline_s=self.ground_and_ask_deadline_s,
                 keep_m=int(self.keep_m),
             )
         else:
@@ -700,7 +700,7 @@ class WorldsCompiler:
                 on_cancel=lambda h, reason: on_cancel(h, reason),
                 on_worker_error=_on_worker_error,
                 is_valid=_is_valid,
-                deadline_s=self.stage123_deadline_s,
+                deadline_s=self.ground_and_ask_deadline_s,
             )
         # Preserve original parseable order so downstream HID-indexed lookups
         # (timing arrays, the broken filter) don't shift.
@@ -1006,12 +1006,12 @@ class WorldsCompiler:
 
         log.info(
             "Generating %d reasoners on instruction %r (model=%s); "
-            "stage1 deadline=%.0fs, stage123 deadline=%.0fs",
+            "interpret deadline=%.0fs, ground-and-ask deadline=%.0fs",
             n,
             instruction[:80],
             self.model,
-            float(self.stage1_deadline_s),
-            float(self.stage123_deadline_s),
+            float(self.interpret_deadline_s),
+            float(self.ground_and_ask_deadline_s),
         )
 
         evidence_log = list(inp.evidence_log or [])

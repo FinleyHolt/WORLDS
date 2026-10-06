@@ -58,12 +58,12 @@ ARM_ENV_FLAGS = (
     "SEARCH_SAMPLING_REASONING_EFFORT",
     "SEARCH_SEED_BASE",
     # A call that outruns its timeout is re-sent and resampled, so the
-    # timeouts change what the reasoners answer on a slow serve; a stage
-    # deadline cuts the Reasoners still running.
+    # timeouts change what the reasoners answer on a slow serve; a race
+    # deadline (Interpret, Ground and Ask) cuts the Reasoners still running.
     "SEARCH_REASONER_TIMEOUT_S",
     "SEARCH_EXAMINER_TIMEOUT_S",
-    "SEARCH_STAGE1_DEADLINE_S",
-    "SEARCH_STAGE123_DEADLINE_S",
+    "SEARCH_INTERPRET_DEADLINE_S",
+    "SEARCH_GROUND_AND_ASK_DEADLINE_S",
     "SEARCH_JUDGE_MAX_EXTENSIONS",
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     "SEARCH_PAINT_MIN_ALPHA",
@@ -89,7 +89,10 @@ AUDITED_ENV = (
     "SEARCH_ENDPOINT_OFFLINE",
     "SEARCH_ENDPOINT_SPEC_OVERRIDE",
     "SEARCH_REASONER_URL",
+    # The kept count and the two race deadlines.
     "SEARCH_KEEP_M",
+    "SEARCH_INTERPRET_DEADLINE_S",
+    "SEARCH_GROUND_AND_ASK_DEADLINE_S",
     "SAM_SERVER_URL",
     "LLM_BASE_URL",
     "LLM_MODEL",
@@ -97,7 +100,7 @@ AUDITED_ENV = (
     "SLURM_JOB_NODELIST",
     "CUDA_VISIBLE_DEVICES",
 )
-AUDITED_ENV_PREFIXES = ("SEARCH_COMPACT_", "SEARCH_STAGE", "PERCEPTION_")
+AUDITED_ENV_PREFIXES = ("SEARCH_COMPACT_", "PERCEPTION_")
 # Never recorded. An unverifiable field is a place the appendix can lie; a
 # secret is a leak.
 SECRET_ENV = frozenset({"LLM_API_KEY", "HF_TOKEN"})

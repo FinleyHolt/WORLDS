@@ -1596,7 +1596,7 @@ def run_stages_2_3(
         # Same idea as Stage 3: a transient httpx error during Stage 2
         # should not kill the reasoner. Bound retries so a wedged
         # vLLM does not loop forever.
-        # Race-level deadline (stage123_deadline_s, default 900s) is the
+        # Race-level deadline (ground_and_ask_deadline_s, default 900s) is the
         # real wall-clock bound; keep this generous so transport flaps
         # do not drop a reasoner prematurely.
         MAX_STAGE2_TRANSIENT = 12

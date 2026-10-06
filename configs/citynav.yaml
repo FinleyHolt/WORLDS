@@ -105,12 +105,13 @@ llm_model: inkling-small
 # sweep); the run manifest stamps the value the run sent.
 reasoning_effort: 0.99
 # L Reasoners launch; the first M whose tour plans reach a grounded question
-# are kept (the paper's L and M).
+# are kept (the paper's L and M). Each race has a wall-clock deadline: the L
+# Interpret calls, then the Ground-and-Ask race that keeps the M.
 ensemble:
   launch_l: 5
   keep_m: 3
-  stage1_deadline_s: 14400.0
-  stage123_deadline_s: 14400.0
+  interpret_deadline_s: 14400.0
+  ground_and_ask_deadline_s: 14400.0
 # SAM 3.1 detect client. It tiles the 2016 px frame into native 1008
 # tiles and IoU-NMSes across the seams, which is what recovers dense-lot
 # car recall the full-frame encoder loses to sub-pixel cars.
