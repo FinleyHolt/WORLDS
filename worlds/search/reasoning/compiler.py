@@ -537,19 +537,14 @@ class WorldsCompiler:
         # parallel, keep the first m to finish). When set, ``_race_ground_and_ask`` returns as soon as
         # ``keep_m`` reasoners commit a non-broken tour plan; the remaining
         # slots get their HTTP stream torn down. ``None`` keeps the baseline
-        # wait-all behaviour. Empty / non-integer env values fall through to
-        # ``None``.
+        # wait-all behaviour; a value that is not an integer raises.
         keep_m_raw = keep_m if keep_m is not None else env_keep_m
-        self.keep_m: int | None
-        if keep_m_raw is None or (
-            isinstance(keep_m_raw, str) and not keep_m_raw.strip()
-        ):
-            self.keep_m = None
-        else:
+        self.keep_m: int | None = None
+        if keep_m_raw is not None:
             try:
                 self.keep_m = int(keep_m_raw)
             except (TypeError, ValueError):
-                self.keep_m = None
+                raise ValueError(f"SEARCH_KEEP_M={keep_m_raw!r} is not an integer") from None
         self.sensor_description = sensor_description or ""
         if workdir is None:
             env_workdir = os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
