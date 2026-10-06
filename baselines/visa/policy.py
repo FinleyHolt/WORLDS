@@ -61,7 +61,7 @@ def detection_concepts(analysis: dict) -> list[str]:
     class never is. A bare class returned every car in view, eighty marks on
     a car instruction, and the probe measured the verifier hitting twice as
     often on fifteen."""
-    target = analysis.get("target") or {}
+    target = analysis_target(analysis)
     phrase = str(target.get("phrase") or "").strip()
     cls = str(target.get("class") or "").strip().lower()
     out = [phrase or cls]
@@ -69,6 +69,17 @@ def detection_concepts(analysis: dict) -> list[str]:
     out += [str(x) for x in (analysis.get("landmarks") or [])]
     out += [str(x) for x in (analysis.get("concepts") or []) if str(x).strip().lower() != cls]
     return _dedup(out)
+
+
+def analysis_target(analysis: dict) -> dict:
+    """The analysis call's target as ``{phrase, class, attributes}``; a
+    target written as a bare string is its phrase."""
+    target = analysis.get("target")
+    if isinstance(target, dict):
+        return target
+    if isinstance(target, str) and target.strip():
+        return {"phrase": target.strip()}
+    return {}
 
 
 def _terms(phrases: list[str]) -> set[str]:
@@ -130,7 +141,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         prompts.ANALYSIS_SCHEMA,
         "visa_instruction_analysis",
     )
-    target = analysis.get("target") or {}
+    target = analysis_target(analysis)
     target_class = str(target.get("class") or "object")
     concepts = detection_concepts(analysis)
     matched = match_landmarks(list(analysis.get("landmarks") or []), h.landmarks())

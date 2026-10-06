@@ -295,3 +295,28 @@ def test_a_null_stage_reads_as_an_empty_one(tmp_path):
           "verdict": "move", "target_mark": None, "guidance": "", "guidance_concepts": []}
     res = run_episode(_TwoMarks(d, vm))
     assert res.commit_tier == "visa:budget" and res.commit_label == "last_stop"
+
+
+class _StringTarget(_StubHarness):
+    """The analysis names its target as a bare phrase, not an object."""
+
+    def llm_json(self, messages, schema, name, **kw):
+        out = super().llm_json(messages, schema, name, **kw)
+        if name == "visa_instruction_analysis":
+            out["target"] = "red car"
+        else:
+            self.verify_text = messages[-1]["content"]
+        return out
+
+
+def test_a_target_given_as_a_phrase_is_the_target_phrase(tmp_path):
+    """``target.get`` on a string raised AttributeError, a crash scored 0."""
+    from baselines.visa.policy import run_episode
+
+    d = tmp_path / "visa"
+    d.mkdir()
+    h = _StringTarget(d, ["stop"])
+    res = run_episode(h)
+    assert res.commit_tier == "visa:stop"
+    assert h.concepts_seen[0][0] == "red car"
+    assert "Target sought: red car (class: object; attributes: none stated)" in h.verify_text
