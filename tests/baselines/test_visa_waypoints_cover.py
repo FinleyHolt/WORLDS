@@ -185,7 +185,7 @@ def test_a_rejection_moves_on_and_its_guidance_prompts_the_next_waypoint(tmp_pat
 
 def test_policy_falls_back_to_the_pending_candidate_when_the_budget_ends_the_walk(tmp_path):
     """Every verdict "move": the walk plans six waypoints, the budget affords
-    three, and the commit is the strongest pending mark under the budget's
+    five, and the commit is the strongest pending mark under the budget's
     tier."""
     from baselines.visa.policy import run_episode
 
@@ -197,8 +197,8 @@ def test_policy_falls_back_to_the_pending_candidate_when_the_budget_ends_the_wal
     assert res.commit_label == "mark_1@step1" and res.lock_step == 1
     import json
 
-    assert len(json.loads((d / "plan.json").read_text())["waypoints"]) == 6 and len(res.stops) == 3
-    assert h.budget.used == 179
+    assert len(json.loads((d / "plan.json").read_text())["waypoints"]) == 6 and len(res.stops) == 5
+    assert h.budget.used == 182
 
 
 def test_the_mark_cap_keeps_the_described_object_before_landmark_masks():
