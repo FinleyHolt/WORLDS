@@ -2,13 +2,13 @@
 
 ``get_feature_context`` (the graph tool a Reasoner calls as Inspect) returns
 an object's identity, its footprint relations and, for an oriented object,
-its long axis (the bearings across it, the "short sides" an 'across from'
-reading looks along, and its two ends in world metres). On request it adds
+its long axis (the two bearings across it, which an 'across from' reading
+looks along, and its two ends in world metres). On request it adds
 the objects within a radius, nearest first, capped and optionally of some
 categories; the objects named by id or by name (a name resolves to the
 largest object of that name within the radius), with the graph's relation
 when there is one and the centroids' distance and direction when there is
-not; the neighbours across each short side; and every nearby object placed
+not; the neighbours across the long axis, on each side; and every nearby object placed
 in a frame of reference: a cardinal's, an object's it faces (named or by
 id), or the object's own axis when nothing resolves.
 
@@ -70,7 +70,7 @@ def test_the_default_answer_is_the_object_its_relations_and_its_axis(ctx):
     out = _inspect(ctx)
     assert (out["name"], out["world_xy"]) == ("Long Shed Works", [81.0, 81.0])
     assert [(r["neighbor"], r["direction"]) for r in out["relations"]["adjacent"]] == [("parking_0", "north")]
-    assert (out["long_axis_direction"], out["short_side_directions"]) == ("east", ["south", "north"])
+    assert (out["long_axis_direction"], out["across_directions"]) == ("east", ["south", "north"])
     assert out["ends_xy"] == [[41.0, 77.0], [119.0, 77.0]]
     assert "proximity" not in out and "related" not in out and "frame_neighbors" not in out
     assert "error" in json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_99"}))
@@ -97,8 +97,8 @@ def test_related_by_id_or_by_name_within_the_radius(ctx):
     assert (within_50["neighbor_id"], within_50["direction"]) == (NEAR_OAK, "north")
 
 
-def test_the_neighbours_across_each_short_side(ctx):
-    sides = _inspect(ctx, include_short_side_neighbors=True)["short_side_neighbors"]
+def test_the_neighbours_across_the_long_axis_on_each_side(ctx):
+    sides = _inspect(ctx, include_across_neighbors=True)["across_neighbors"]
     # Each neighbour once: the lot both touches the warehouse and stands near it.
     assert [r["neighbor"] for r in sides["south"]] == ["roads_0", FAR_OAK]
     assert [r["neighbor"] for r in sides["north"]] == ["parking_0", NEAR_OAK]

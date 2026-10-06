@@ -10,9 +10,9 @@ candidates. The result holds, in this order:
 - relations: the graph's footprint relations to other objects, bucketed by
   ``contains`` / ``overlaps`` / ``adjacent``, each bucket capped;
 - extent: the mask's long and short extent, and for an oriented object its
-  long axis, short sides and two ends;
+  long axis, the two directions across it and its two ends;
 - neighbours, each on request: those within a radius (``within_m``), named
-  ones (``related_to``), those off each short side, and every nearby object
+  ones (``related_to``), those across the long axis on each side, and every nearby object
   placed in a frame of reference (``frame_facing``);
 - observation context: the object's geo position and where it stands
   from the drone, on the compass every reader reports (north-up, whichever
@@ -47,8 +47,8 @@ _GFC_BUCKET_CAP = 50
 _GFC_RELATED_TO_RADIUS_DEFAULT_M = 200.0
 _GFC_RELATED_TO_RADIUS_CAP_M = 500.0
 _GFC_WITHIN_TOP_K_DEFAULT = 20
-_GFC_SHORT_SIDE_RADIUS_M = 100.0
-_GFC_SHORT_SIDE_PER_SIDE_CAP = 25
+_GFC_ACROSS_RADIUS_M = 100.0
+_GFC_ACROSS_PER_SIDE_CAP = 25
 # Frame-fold neighbour pull: bounded so the projected list cannot blow
 # the tool size cap on its own.
 _GFC_FRAME_RADIUS_M = 150.0
@@ -65,15 +65,16 @@ def get_feature_context(
     within_categories: list[str] | None = None,
     related_to: list[str] | None = None,
     related_to_radius_m: float | None = None,
-    include_short_side_neighbors: bool | None = None,
+    include_across_neighbors: bool | None = None,
     frame_facing: str | None = None,
 ) -> dict[str, Any]:
     """Get a feature's metadata and spatial relations.
 
     Default returns only canonical relations (contains / overlaps / adjacent).
     Proximity edges are opt-in via ``within_m`` and capped by ``within_top_k``.
-    Targeted neighbour lookup is via ``related_to`` (id or name). Short-side
-    neighbour bucketing is opt-in via ``include_short_side_neighbors``.
+    Targeted neighbour lookup is via ``related_to`` (id or name). Bucketing
+    the neighbours across the long axis is opt-in via
+    ``include_across_neighbors``.
     """
     graph = ctx.graph
     node = graph.nodes.get(feature_id) if graph else None
@@ -103,9 +104,9 @@ def get_feature_context(
         result["related"] = _related(
             graph.nodes, edge_to_target, related_to, related_to_radius_m, self_rc, cell_size_m
         )
-    short_dirs = axis.get("short_side_directions")
-    if include_short_side_neighbors and short_dirs:
-        result["short_side_neighbors"] = _short_side_neighbours(graph, feature_id, relations, *short_dirs)
+    across_dirs = axis.get("across_directions")
+    if include_across_neighbors and across_dirs:
+        result["across_neighbors"] = _across_neighbours(graph, feature_id, relations, *across_dirs)
     if frame_facing is not None:
         frame_meta, frame_neighbours = _frame_fold(
             graph, node, feature_id, frame_facing, relations,
@@ -147,7 +148,7 @@ def _relations(
     edge_to_target: dict[str, SpatialEdge] = {}
     # The bake / runtime emit only canonical-relation edges.
     # Centroid-distance proximity flows through ``graph.proximity()``
-    # (the within_m and short-side sections). Any leftover
+    # (the within_m and across sections). Any leftover
     # ``relation is None`` entry on an in-flight graph is silently ignored
     # here so the canonical bucketing stays clean.
     for edge in graph.edges.get(feature_id, []):
@@ -301,9 +302,11 @@ def _mask_extent(graph: ObjectGraph, node: Any) -> list[float] | None:
 
 
 def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
-    """An oriented object's long axis: its bearing and direction, the
-    bearings and directions of its two short sides, and the two ends of the
-    axis in world metres. Empty for an object with no orientation.
+    """An oriented object's long axis: its bearing and direction, the two
+    bearings and directions across it (perpendicular to the axis, the way
+    its long sides face: north and south of an east-west road), and the
+    two ends of the axis in world metres. Empty for an object with no
+    orientation.
 
     Long-axis derivations are cheap and small (4 scalars + 2 strings); they
     are always emitted for an oriented node, so the reasoner can name a side
@@ -313,13 +316,13 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
         return {}
     cell = float(ctx.cell_size_m) if ctx.cell_size_m else 0.0
     long_bearing = float(node.orientation) % 180.0
-    short_a = (long_bearing + 90.0) % 360.0
-    short_b = (short_a + 180.0) % 360.0
+    across_a = (long_bearing + 90.0) % 360.0
+    across_b = (across_a + 180.0) % 360.0
     out: dict[str, Any] = {
         "long_axis_bearing": round(long_bearing, 1),
-        "short_side_bearings": [round(short_a, 1), round(short_b, 1)],
+        "across_bearings": [round(across_a, 1), round(across_b, 1)],
         "long_axis_direction": compass_direction(long_bearing),
-        "short_side_directions": [compass_direction(short_a), compass_direction(short_b)],
+        "across_directions": [compass_direction(across_a), compass_direction(across_b)],
     }
     # The two ends of a long feature, in world metres (a road's terminus
     # and its far end, a long building's two ends), read off its box.
@@ -539,32 +542,32 @@ def _name_index(nodes: dict[str, Any]) -> dict[str, list[str]]:
     return name_index
 
 
-def _short_side_neighbours(
+def _across_neighbours(
     graph: ObjectGraph,
     feature_id: str,
     relations: dict[str, list[dict[str, Any]]],
-    short_a_dir: str,
-    short_b_dir: str,
+    across_a_dir: str,
+    across_b_dir: str,
 ) -> dict[str, list[dict[str, Any]]]:
-    """The neighbours off each short side of an oriented object, keyed by
-    that side's direction, nearest first and capped per side.
+    """The neighbours across an oriented object's long axis, on each side,
+    keyed by that side's direction, nearest first and capped per side.
 
     Pulls from the canonical buckets first, then proximity hits within
-    ``_GFC_SHORT_SIDE_RADIUS_M`` from the graph's lazy KD-tree (relation=null
+    ``_GFC_ACROSS_RADIUS_M`` from the graph's lazy KD-tree (relation=null
     edges are not stored); a neighbour in both is listed once, as its
     relation lists it. Proximity neighbours reach here only when the
-    caller opted in to short-side neighbours; they are NOT exposed by
+    caller opted in to the across neighbours; they are NOT exposed by
     default.
     """
     side_neighbours: dict[str, list[dict[str, Any]]] = {
-        short_a_dir: [],
-        short_b_dir: [],
+        across_a_dir: [],
+        across_b_dir: [],
     }
     candidate_pool: dict[str, dict[str, Any]] = {}
     for items in relations.values():
         for rel in items:
             candidate_pool.setdefault(rel["neighbor"], rel)
-    for hit in graph.proximity(feature_id, max_m=_GFC_SHORT_SIDE_RADIUS_M):
+    for hit in graph.proximity(feature_id, max_m=_GFC_ACROSS_RADIUS_M):
         if not hit.get("direction"):
             continue
         candidate_pool.setdefault(hit["neighbor_id"], _as_neighbour(hit))
@@ -572,13 +575,13 @@ def _short_side_neighbours(
         rd = rel.get("direction")
         if not rd:
             continue
-        if rd in DIRECTION_GROUPS.get(short_a_dir, frozenset()):
-            side_neighbours[short_a_dir].append(rel)
-        elif rd in DIRECTION_GROUPS.get(short_b_dir, frozenset()):
-            side_neighbours[short_b_dir].append(rel)
+        if rd in DIRECTION_GROUPS.get(across_a_dir, frozenset()):
+            side_neighbours[across_a_dir].append(rel)
+        elif rd in DIRECTION_GROUPS.get(across_b_dir, frozenset()):
+            side_neighbours[across_b_dir].append(rel)
     for k, v in list(side_neighbours.items()):
         v.sort(key=_gfc_distance_key)
-        side_neighbours[k] = v[:_GFC_SHORT_SIDE_PER_SIDE_CAP]
+        side_neighbours[k] = v[:_GFC_ACROSS_PER_SIDE_CAP]
     return side_neighbours
 
 

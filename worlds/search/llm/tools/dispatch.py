@@ -61,9 +61,9 @@ _TOOL_TRUNCATION_HINTS: dict[str, str] = {
 _TOOL_SCHEMA_HINTS: dict[str, str] = {
     "get_feature_context": (
         "id, name, category, source_tier, centroid, bbox, orientation, "
-        "long_axis_bearing, long_axis_direction, short_side_bearings, "
-        "short_side_directions, ends_xy, tags, relations{contains,overlaps,adjacent}, "
-        "proximity[], related{}, short_side_neighbors{}, "
+        "long_axis_bearing, long_axis_direction, across_bearings, "
+        "across_directions, ends_xy, tags, relations{contains,overlaps,adjacent}, "
+        "proximity[], related{}, across_neighbors{}, "
         "frame_meta{frame_of_reference,forward_bearing_deg}, "
         "frame_neighbors[{neighbor,forward_m,left_m}], geo, "
         "from_drone{distance_m,bearing_deg,direction}"
@@ -94,8 +94,8 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "orientation_confidence",
         "long_axis_bearing",
         "long_axis_direction",
-        "short_side_bearings",
-        "short_side_directions",
+        "across_bearings",
+        "across_directions",
         "frame_meta",
         "frame_neighbors",
         "from_drone",
@@ -103,7 +103,7 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "relations",
         "proximity",
         "related",
-        "short_side_neighbors",
+        "across_neighbors",
         "_seen_at_turn",
         "_truncated",
     ),
@@ -233,7 +233,7 @@ def _dispatch_tool_inner(ctx: ToolContext, name: str, args: dict) -> Any:
             within_categories=args.get("within_categories"),
             related_to=args.get("related_to"),
             related_to_radius_m=args.get("related_to_radius_m"),
-            include_short_side_neighbors=args.get("include_short_side_neighbors"),
+            include_across_neighbors=args.get("include_across_neighbors"),
             frame_facing=args.get("frame_facing"),
         )
     else:

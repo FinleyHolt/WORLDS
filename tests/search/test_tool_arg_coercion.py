@@ -28,8 +28,8 @@ def test_a_boolean_or_integer_sent_as_a_string_means_its_value():
 
     for said, meant in ((" Yes ", True), ("true", True), ("1", True),
                         ("no", False), ("0", False), ("", False), ("FALSE", False)):
-        assert ctx(include_short_side_neighbors=said)["include_short_side_neighbors"] is meant, said
-    assert ctx(include_short_side_neighbors="maybe")["include_short_side_neighbors"] == "maybe"
+        assert ctx(include_across_neighbors=said)["include_across_neighbors"] is meant, said
+    assert ctx(include_across_neighbors="maybe")["include_across_neighbors"] == "maybe"
     top = ctx(within_top_k="5")["within_top_k"]
     assert top == 5 and isinstance(top, int)
     assert ctx(within_top_k="five")["within_top_k"] == "five"

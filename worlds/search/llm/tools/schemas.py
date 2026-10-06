@@ -168,7 +168,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "(capped by `within_top_k`, optionally filtered by category); "
             "pass `related_to=['<id-or-name>', ...]` to look up this "
             "feature's relation to specific named features; pass "
-            "`include_short_side_neighbors=true` only for 'across from X' "
+            "`include_across_neighbors=true` only for 'across from X' "
             "intents on oriented features. Pass `frame_facing` (a feature "
             "id, a feature name, or a cardinal word) to fold the scene into "
             "this feature's frame: every nearby feature gets signed "
@@ -241,12 +241,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "Default 200, cap 500."
                     ),
                 },
-                "include_short_side_neighbors": {
+                "include_across_neighbors": {
                     "type": "boolean",
                     "description": (
-                        "When true and the feature is oriented, include a "
-                        "`short_side_neighbors` dict that buckets neighbours "
-                        "by which short-side wedge they fall on. Useful for "
+                        "When true and the feature is oriented, include an "
+                        "`across_neighbors` dict that buckets neighbours by "
+                        "which side of the feature's long axis they fall on "
+                        "(north and south of an east-west road). Useful for "
                         "'across from X' / 'opposite X' phrasings."
                     ),
                 },

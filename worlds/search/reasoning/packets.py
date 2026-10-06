@@ -317,8 +317,8 @@ tool-calling layer; their roles:
     distance-sorted proximity neighbours; related_to=[ids-or-names]
     (+ optional related_to_radius_m) to compute the relation between
     this feature and one or more specific others;
-    include_short_side_neighbors to bucket neighbours by short-side
-    wedge on oriented features. When the
+    include_across_neighbors to bucket neighbours by the side of an
+    oriented feature's long axis they fall on. When the
     instruction places the target relative to / facing / toward /
     between / which-side-of / the Nth-of something, ground the
     anchor(s) first, then re-call this on the anchor with
