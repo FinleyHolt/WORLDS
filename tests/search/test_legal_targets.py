@@ -9,7 +9,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from worlds.search.search_loop import SearchLoop
+import worlds.search.reasoning.reasoner_agent as reasoner_agent
+from worlds.search import SearchLoop, SearchLoopConfig
+from worlds.search.reasoning import judge
+from worlds.sws import GridDomain, WorldState
+from worlds.sws.graph.model import MapObject, ObjectGraph
 
 
 def test_detected_nodes_are_legal_targets(bare_search_loop):
@@ -33,9 +37,28 @@ def test_no_runtime_graph_grounds_nothing(bare_search_loop):
         assert loop._legal_target_fids_locked() == set()
 
 
-def test_judge_path_has_no_membership_refusal():
-    import inspect
+def test_the_judge_may_commit_a_detection_no_reasoner_ranked(tmp_path, monkeypatch):
+    """No membership gate stands between the Judge and the graph: a runtime
+    detection that grounds is committed as the Judge's own answer even when
+    every Reasoner ranked a map feature and no receipt bound it."""
+    lot = MapObject(id="parking_0", class_name="parking", name=None, tags={}, centroid=(10, 10),
+                    bbox=(8, 8, 12, 12), cell_count=25, orientation=None)
+    car = MapObject(id="detected_7", class_name="pois", name="red car", tags={}, centroid=(4, 9),
+                    bbox=(4, 9, 4, 9), cell_count=1, orientation=None, provenance="detected")
+    graph = ObjectGraph(nodes={"parking_0": lot, "detected_7": car}, edges={}, cell_size_m=2.0)
+    world = WorldState(grid_domain=GridDomain(height=20, width=20, cell_size_m=2.0),
+                       scene=[], object_graph=graph)
+    loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(100.0, 200.0), tile_name="t",
+                      base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
+    loop.start(prebake_graph=graph, runtime_graph=graph)
+    loop.state.reasoner_alive_rids = {0}
+    loop.state.reasoner_candidates = {0: [SimpleNamespace(
+        target_fid="parking_0", rank=0, prose_belief="the lot", question_verdicts=[])]}
+    monkeypatch.setattr(judge, "_bound_blocks_for_budget", lambda blocks, **_kw: blocks)
+    monkeypatch.setattr(reasoner_agent, "format_to_schema_with_repair", lambda **_kw: {
+        "terminal": "submit_final_target", "target_fid": "detected_7", "rationale": "the red car itself"})
 
-    src = inspect.getsource(SearchLoop)
-    assert "_legal_target_fids_locked()" in src
-    assert "not in VALID" not in src
+    decision = loop.judge_tour_end(operator_intel="the red car in the lot", workdir=tmp_path)
+
+    assert (decision["target_fid"], decision["commit_path"]) == ("detected_7", "judge")
+    assert loop.snapshot().confirmed_target_xy == (100.0 + 9.5 * 2.0, 200.0 + 4.5 * 2.0)

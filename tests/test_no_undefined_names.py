@@ -13,7 +13,7 @@ import pathlib
 import symtable
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PACKAGES = ("worlds", "benchmarks")
+PACKAGES = ("worlds", "benchmarks", "baselines")
 
 
 def undefined_globals(path: pathlib.Path) -> list[tuple[str, str]]:
@@ -43,7 +43,10 @@ def undefined_globals(path: pathlib.Path) -> list[tuple[str, str]]:
 
 
 def test_every_global_a_function_reads_exists():
-    files = [p for pkg in PACKAGES for p in (ROOT / pkg).rglob("*.py") if "/tests/" not in str(p)]
+    # A ``tests`` part of the path RELATIVE to the repo: a checkout that itself
+    # sits under a directory named tests must still be read.
+    files = [p for pkg in PACKAGES for p in (ROOT / pkg).rglob("*.py")
+             if "tests" not in p.relative_to(ROOT).parts]
     assert len(files) > 60, len(files)  # vacuity floor
     bad = {str(p.relative_to(ROOT)): undefined_globals(p) for p in files}
     bad = {k: v for k, v in bad.items() if v}

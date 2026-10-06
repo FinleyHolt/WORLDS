@@ -184,17 +184,20 @@ def test_a_rejection_moves_on_and_its_guidance_prompts_the_next_waypoint(tmp_pat
     assert vm2["guidance_in"].startswith("Search for a red car positioned behind")
 
 
-def test_policy_falls_back_to_the_pending_candidate_within_budget(tmp_path):
+def test_policy_falls_back_to_the_pending_candidate_when_the_budget_ends_the_walk(tmp_path):
+    """Every verdict "move": the walk plans six waypoints, the budget affords
+    three, and the commit is the strongest pending mark under the budget's
+    tier."""
     from baselines.visa.policy import run_episode
 
     d = tmp_path / "visa"
     d.mkdir()
     h = _StubHarness(d, [])  # every verdict "move"
     res = run_episode(h)
-    assert res.commit_tier in ("visa:pending", "visa:budget")
-    assert res.commit_label.startswith("mark_1@step")
-    assert h.budget.used <= 200
-    assert res.extra_metrics["waypoints_visited"] >= 1
+    assert res.commit_tier == "visa:budget"
+    assert res.commit_label == "mark_1@step1" and res.lock_step == 1
+    assert (res.extra_metrics["waypoints_planned"], res.extra_metrics["waypoints_visited"]) == (6, 3)
+    assert h.budget.used == 179
 
 
 def test_the_mark_cap_keeps_the_described_object_before_landmark_masks():

@@ -6,10 +6,14 @@ ends along its long axis, so "the end of Ashcroft Grove" is a place.
 """
 from __future__ import annotations
 
-import inspect
+import json
 
-from worlds.search.llm import tools
-from worlds.search.llm.tools import axis_ends_rc, unmatched_query_tokens
+import pytest
+
+from worlds.bench import run_citynav as rc
+from worlds.bench.paths import tile_stem
+from worlds.search.llm.tools import ToolContext, axis_ends_rc, dispatch_tool, unmatched_query_tokens
+from worlds.sws.graph import load_graph
 
 
 def test_unmatched_tokens_are_the_words_no_text_carries():
@@ -29,8 +33,28 @@ def test_axis_ends_follow_the_orientation():
     assert axis_ends_rc([(1, 1)], 45.0) is None
 
 
-def test_search_features_returns_the_note_on_an_empty_result():
-    src = inspect.getsource(tools.search_features)
-    assert "tokens_matching_nothing" in src and "text_query" in src
-    ctx_src = inspect.getsource(tools.get_feature_context)
-    assert '"ends_xy"' in ctx_src
+@pytest.fixture
+def block_13(on_tiny_bake) -> ToolContext:
+    """The tools' context over the tiny bake's ``birmingham_block_13``, built
+    as the compiler builds it for a Reasoner."""
+    assets = rc._load_block_assets("birmingham_block_13", 2.0)
+    return ToolContext(
+        scene=assets.scene, grid_shape=assets.grid_shape, features=assets.base_features,
+        graph=load_graph(tile_stem("birmingham_block_13")),
+        tile_origin_xy=(assets.bounds.x_min, assets.bounds.y_min), cell_size_m=assets.cell_size_m,
+    )
+
+
+def test_an_empty_search_names_the_words_no_feature_carries(block_13):
+    (note,) = json.loads(dispatch_tool(block_13, "search_features", {"query": "zebra aqueduct"}))
+    assert note["tokens_matching_nothing"] == ["zebra", "aqueduct"]
+    assert note["query"] == "zebra aqueduct" and "drop those words" in note["hint"]
+    # Vacuity floor: a word a feature carries finds it, and no note rides along.
+    (row,) = json.loads(dispatch_tool(block_13, "search_features", {"query": "Timet"}))
+    assert (row["id"], row["name"]) == ("buildings_1", "Timet") and "note" not in row
+
+
+def test_a_long_features_context_names_its_two_ends_in_world_metres(block_13):
+    road = json.loads(dispatch_tool(block_13, "get_feature_context", {"feature_id": "roads_1"}))
+    assert road["long_axis_direction"] == "north"
+    assert road["ends_xy"] == [[1241.0, 1203.0], [1253.0, 1255.0]]
