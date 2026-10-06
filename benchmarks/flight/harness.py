@@ -47,7 +47,7 @@ import numpy as np
 
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import load_split, parse_episode
-from benchmarks.citynav.paths import followups_path, rgbd_dir, split_path
+from benchmarks.citynav.paths import rgbd_dir, split_path
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
@@ -64,7 +64,6 @@ from worlds.perception.ortho.ground_level import GROUND_LEVEL
 from worlds.perception.sam.detect_client import SamServerOutage
 from worlds.perception.sensor_spec import resolve_sensor
 from worlds.search import SearchLoop
-from worlds.search.commit_decision import commit_decision_path, write_commit_decision
 from worlds.search.feature_tour import FeatureTour, apply_judge_extension
 from worlds.search.reasoning.errors import CompileInfraError
 
@@ -80,13 +79,12 @@ SAM_RETRY_S = 5.0
 
 @dataclass(frozen=True)
 class Stop:
-    """One stop to fly: where, how high, which way to face, and why."""
+    """One stop to fly: where, how high, and which way to face."""
 
     stop_id: str
     xy: tuple[float, float]
     z: float
     heading_deg: float
-    intent: str = ""
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -94,7 +92,6 @@ class Stop:
             "xy": [self.xy[0], self.xy[1]],
             "z": self.z,
             "heading_deg": self.heading_deg,
-            "intent": self.intent,
         }
 
 
@@ -403,7 +400,6 @@ class FlightHarness:
             snap = sl.snapshot()
             if snap.confirmed_target_xy is not None and m.commit is None:
                 self._note_commit(snap)
-        self._stamp_mission_end(m, reason)
         rec = self._row(snap, reason)
         landed = record.write_attempt(rec, workdir=m.workdir, out_root=self.out_root, status=_episodes.STATUS_OK)
         self._say("ended", f"{reason}: commit={landed.get('commit_fid')} via {landed.get('commit_path')}")
@@ -546,15 +542,6 @@ class FlightHarness:
         self._say("commit", f"{fid} ({name}) at ({xy[0]:.1f}, {xy[1]:.1f}) via {commit_path}")
         return m.commit
 
-    def _stamp_mission_end(self, m: _Mission, reason: str) -> None:
-        path = commit_decision_path(m.workdir)
-        try:
-            payload = json.loads(path.read_text())
-        except OSError:
-            return  # no commit reached disk: there is no decision to stamp
-        payload["decision"].update(ended_by=reason, flights_flown=m.frame_counter)
-        write_commit_decision(path, payload)
-
     def _row(self, snap, reason: str) -> dict:
         """The mission's row: scored like a bench episode's
         (``finish.score_row``) when the mission names a target, on the pose
@@ -615,19 +602,15 @@ class FlightHarness:
 
 
 def load_catalog(split: str) -> list[dict[str, Any]]:
-    """The mission set a station lists: one entry per row, with its follow-ups."""
+    """The mission set a station lists: one entry per row."""
     rows = load_split(split_path(split))
-    fp = followups_path(split)
-    followups: dict[str, Any] = json.loads(fp.read_text()) if fp.is_file() else {}
     out: list[dict[str, Any]] = []
     for i, row in enumerate(rows):
         ep = parse_episode(row, row_index=i)
-        fu = followups.get(ep.episode_id)
         out.append(
             {
                 "episode_id": ep.episode_id,
                 "instruction": ep.description,
-                "followups": [fu] if isinstance(fu, str) else list(fu or []),
                 "map": ep.map_name,
                 "start_xy": list(ep.start_xy),
                 "target_xy": list(ep.target_xy),

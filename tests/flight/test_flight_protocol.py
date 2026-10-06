@@ -27,7 +27,7 @@ class StubHarness:
         self.split = "stanford_paper"
         self.spec = SimpleNamespace(model_id="stub")
         self.catalog = [{"episode_id": "m::1#0", "instruction": "go", "map": "roble_block_0",
-                         "start_xy": [0.0, 0.0], "target_xy": [1.0, 1.0], "followups": ["later"]}]
+                         "start_xy": [0.0, 0.0], "target_xy": [1.0, 1.0]}]
         self.mission = None
         self.on_transcript = None
         self.calls: list = []
@@ -75,7 +75,7 @@ def test_every_command_answers_in_order(tmp_path):
     kinds = [e["event"] for e in events]
     assert len(events) >= 8
     assert kinds == ["ready", "catalog", "transcript", "tour", "unchanged", "tour", "commit", "ended", "error", "bye"]
-    assert events[1]["missions"][0]["followups"] == ["later"]
+    assert events[1]["missions"][0]["episode_id"] == "m::1#0"
     assert events[3]["workdir"] == str(tmp_path) and events[3]["stops"][0]["stop_id"] == "stop_000"
     assert events[5]["stops"][0]["xy"] == [30.0, 40.0]
     assert events[6]["fid"] == "parking_3" and events[6]["xy"] == [30.0, 40.0]

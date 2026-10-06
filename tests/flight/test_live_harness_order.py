@@ -6,8 +6,7 @@ tour is exhausted, hand the Judge's second pass back as stops, and turn a
 commit into the graph object's xy. A revision replaces the tour from the
 new turn's ``tour.json``. The stub engine writes its commit through the
 search loop's own writer, so the commit the harness reports is read off
-``flight/commit_decision.json``, and ``end`` stamps how the mission ended
-and how many stops it observed on that same decision. Vacuity floor: the
+``flight/commit_decision.json``. Vacuity floor: the
 engine sees at least six calls per flown stop and the row that lands names
 the commit.
 """
@@ -162,19 +161,6 @@ def test_a_revision_replaces_the_tour_from_the_new_turn(tmp_path, monkeypatch):
     # frame counter keeps counting across the recompile.
     assert engine.observations == [[{"target_fid": "parking_3"}]]
     assert d.kind == "commit" and "prep:stop_new:frame0" in engine.calls
-
-
-def test_end_stamps_how_the_mission_ended_on_the_decision(tmp_path, monkeypatch):
-    h, engine = _harness(tmp_path, monkeypatch, [{"terminal": "submit_final_target", "target_fid": "parking_3"}])
-    h.at_stop("stop_000", {"x": 10, "y": 20, "z": 86, "heading_deg": 0})
-    d = h.at_stop("stop_001", {"x": 30, "y": 40, "z": 86, "heading_deg": 45})
-    assert d.kind == "commit" and d.commit_path == "judge"
-    h.end("commit", {"x": 31, "y": 41})
-    dec = json.loads(commit_decision_path(tmp_path).read_text())["decision"]
-    assert dec["ended_by"] == "commit" and dec["flights_flown"] == 2
-    # Every key the writer stamped is still there.
-    assert dec["target_fid"] == "parking_3" and dec["commit_path"] == "judge"
-    assert dec["world_xy_resolved"] == [31.0, 41.0]
 
 
 def test_an_aborted_mission_with_no_commit_writes_no_decision(tmp_path, monkeypatch):

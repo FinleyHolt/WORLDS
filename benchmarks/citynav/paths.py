@@ -110,8 +110,7 @@ UPSTREAM_SPLIT_SHA256: dict[str, str] = {
 
 # The mission set the tree ships: the paper's three Stanford field flights.
 # Resolved before the dataset's splits so a set the repo owns needs no
-# dataset root, and a ``<stem>.followups.json`` beside one carries the operator's
-# second turn.
+# dataset root.
 LOCAL_SPLITS: dict[str, Path] = {
     "stanford_paper": REPO_ROOT / "benchmarks" / "stanford" / "paper_flights.json",
 }
@@ -124,12 +123,6 @@ def split_path(split: str) -> Path:
         known = sorted(SPLIT_FILES) + sorted(LOCAL_SPLITS)
         raise ValueError(f"Unknown split {split!r}. Known: {known}")
     return splits_dir() / SPLIT_FILES[split]
-
-
-def followups_path(split: str) -> Path:
-    """The operator's second turn per episode id, beside the split."""
-    p = split_path(split)
-    return p.with_name(p.stem + ".followups.json")
 
 
 def tile_stem(map_name: str) -> str:

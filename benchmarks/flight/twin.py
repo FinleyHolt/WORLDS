@@ -10,8 +10,8 @@ next leg is the new tour's first stop.
     python -m benchmarks.flight.twin --mission stanford_paper:0      # one row alone (0-based)
     python -m benchmarks.flight.twin --instruction "..." --map roble_block_0 --start 1204,395
 
-``--tasking-at`` is when a mission's follow-up is spoken, in seconds of
-flight; ``--tasking TEXT`` adds one to a single mission. ``--frames DIR``
+``--tasking TEXT`` revises a mission's instruction ``--tasking-at`` seconds
+into its flight. ``--frames DIR``
 observes with a recorded sortie's posed frames instead of the ortho (the
 ``geo.txt`` the sortie's geotagger writes beside the JPEGs):
 the frame nearest each stop, at the frame's own pose. Rows land under
@@ -33,7 +33,7 @@ import logging
 import math
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -53,7 +53,6 @@ class KinematicVehicle:
     heading_deg: float = 0.0
     speed_mps: float = 5.0
     t: float = 0.0
-    track: list[tuple[float, float, float]] = field(default_factory=list)
 
     def pose(self) -> dict[str, float]:
         return {"x": self.xy[0], "y": self.xy[1], "z": self.z, "heading_deg": self.heading_deg}
@@ -74,13 +73,11 @@ class KinematicVehicle:
             self.z = self.z + f * (z - self.z)
             self.heading_deg = along
             self.t = until
-            self.track.append((self.t, *self.xy))
             return False
         self.xy = (float(xy[0]), float(xy[1]))
         self.z = float(z)
         self.heading_deg = float(heading_deg)
         self.t += leg_s
-        self.track.append((self.t, *self.xy))
         return True
 
 
@@ -176,7 +173,7 @@ def _entries(harness: FlightHarness, args) -> list[dict]:
     if args.instruction:
         x, y = (float(v) for v in args.start.split(","))
         return [{"instruction": args.instruction, "map": args.map, "start_xy": [x, y],
-                 "episode_id": None, "target_xy": None, "followups": []}]
+                 "episode_id": None, "target_xy": None}]
     if args.mission:
         split, idx = args.mission.rsplit(":", 1)
         if split != harness.split:
@@ -197,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--instruction", default=None)
     ap.add_argument("--map", default="roble_block_0")
     ap.add_argument("--start", default="786,792", help="launch xy, tile-local metres")
-    ap.add_argument("--tasking", default=None, help="a follow-up spoken at --tasking-at")
+    ap.add_argument("--tasking", default=None, help="a revised instruction, spoken at --tasking-at")
     ap.add_argument("--tasking-at", type=float, default=30.0, help="seconds into the flight")
     ap.add_argument("--frames", default=None,
                     help="posed frames dir (geo.txt) to observe with; needs pyproj (pip install pyproj)")
@@ -214,9 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     frames = FrameStore(Path(args.frames), args.map) if args.frames else None
     rows = []
     for entry in _entries(harness, args):
-        taskings = [(args.tasking_at, t) for t in entry.get("followups") or []]
-        if args.tasking:
-            taskings.append((args.tasking_at, args.tasking))
+        taskings = [(args.tasking_at, args.tasking)] if args.tasking else []
         row = fly_one(harness, entry, taskings=taskings, frames=frames, speed_mps=args.speed,
                       hold_s=args.hold, resume_from=args.resume_from)
         rows.append(row)
