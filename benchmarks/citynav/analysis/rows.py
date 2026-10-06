@@ -377,6 +377,9 @@ class Scored:
     replicates: int
     manifest: dict
     only: frozenset[str] | None
+    #: How many episodes the read must hold: the restriction's size, else the
+    #: manifest's selection size; ``None`` when the root records none.
+    selected: int | None
     #: Why the scored set is not the whole selection; ``None`` when it is.
     shortfall: str | None
 
@@ -384,14 +387,6 @@ class Scored:
     def metrics(self) -> dict[str, dict]:
         """episode -> its scored metrics."""
         return {eid: a.metrics for eid, a in self.episodes.items()}
-
-    @property
-    def selected(self) -> int | None:
-        """How many episodes the read is over: the restriction's size, else
-        the manifest's selection size; ``None`` when the root records none."""
-        if self.only is not None:
-            return len(self.only)
-        return (self.manifest.get("selection") or {}).get("episodes_n")
 
     @property
     def ring_m(self) -> float | None:
@@ -461,6 +456,7 @@ def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
         replicates=replicates,
         manifest=manifest,
         only=frozenset(only) if only is not None else None,
+        selected=selected,
         shortfall=shortfall,
     )
 
