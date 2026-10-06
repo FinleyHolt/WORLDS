@@ -28,6 +28,7 @@ import json
 import pytest
 
 from worlds.search.llm.tools import ToolContext, dispatch_tool
+from worlds.search.llm.tools.schemas import TOOL_SCHEMAS
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 
 GRID = (80, 80)
@@ -73,7 +74,7 @@ def test_the_default_answer_is_the_object_its_relations_and_its_axis(ctx):
     assert [(r["neighbor"], r["direction"]) for r in out["relations"]["adjacent"]] == [("parking_0", "north")]
     assert (out["long_axis_direction"], out["across_directions"]) == ("east", ["south", "north"])
     assert out["ends_xy"] == [[41.0, 77.0], [119.0, 77.0]]
-    assert "proximity" not in out and "related" not in out and "frame_neighbors" not in out
+    assert "proximity" not in out and "related" not in out and "frame_meta" not in out
     assert "error" in json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_99"}))
 
 
@@ -145,3 +146,8 @@ def test_a_facing_nothing_resolves_falls_back_to_the_objects_own_axis(ctx):
     assert (meta["frame_of_reference"], meta["frame_basis"], meta["facing_ref"]) == (
         "intrinsic", "anchor_principal_axis", None)
     assert meta["forward_bearing_deg"] in (90.0, 270.0)
+    # As served: a facing that resolves to nothing falls back; an omitted one
+    # folds nothing (the default answer carries no frame).
+    (inspect,) = [t for t in TOOL_SCHEMAS if t["name"] == "get_feature_context"]
+    served = inspect["input_schema"]["properties"]["frame_facing"]["description"]
+    assert "A value that resolves to no feature and no cardinal uses the feature's own axis" in served

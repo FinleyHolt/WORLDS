@@ -270,8 +270,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "forward bearing) and `frame_neighbors` (each nearby "
                         "feature's signed forward_m / left_m in that frame). "
                         "It does not label side, order, or betweenness — "
-                        "derive those from the numbers. With no facing the "
-                        "feature's own axis is used (intrinsic) when it is "
+                        "derive those from the numbers. A value that "
+                        "resolves to no feature and no cardinal uses the "
+                        "feature's own axis (intrinsic) when it is "
                         "oriented, else the frame is underdetermined and no "
                         "neighbours are projected."
                     ),
