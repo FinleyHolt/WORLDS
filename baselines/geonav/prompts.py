@@ -5,17 +5,20 @@ Sources (github.com/Xhtshr/geonav-official, commit
 copyright (c) 2024): ``scenegraphnav/prompt/geonav_cot.py`` in full
 (the paper's default arm, ``--ablation full``; ``geonav.py`` is the
 ``wo_cot`` ablation and is not carried) followed by ``LANDMARK_DESCRIPTION``
-and ``PLANNER_PROMPTV2`` from ``scenegraphnav/prompt/navgpt.py``. Nothing in
-the copied region is edited: the duplicated ``QUERY_OPERATION_CHAIN_PROMPT_V2``
-(the second definition wins, as upstream) and the ``\\put`` escape in the
-planner are upstream's. ``run_manifest.prompt_sha256`` hashes this file.
+and ``PLANNER_PROMPTV2`` from ``scenegraphnav/prompt/navgpt.py``. Every
+copied string is upstream's byte for byte, the duplicated
+``QUERY_OPERATION_CHAIN_PROMPT_V2`` included (the second definition wins, as
+upstream). One source spelling differs: the backslash before ``put your
+thoughts here`` in the planner, which upstream writes as the invalid escape
+``\\p`` and this file as ``\\\\p``, the same string without the
+SyntaxWarning. ``run_manifest.prompt_sha256`` hashes this file.
 
 ``EXTRACTION_PROMPT`` at the end is this port's, not upstream's: it stands in
 for the ``processed_descriptions.json`` upstream ships (per-episode
 ``target`` / ``landmarks`` / ``surroundings`` strings, which the paper
 attributes to a GPT-3.5 extraction step).
 """
-# ruff: noqa: W605, W291, W293
+# ruff: noqa: W291, W293
 
 # --- scenegraphnav/prompt/geonav_cot.py, verbatim ---------------------------
 
@@ -481,7 +484,7 @@ Please decompose task into detailed subgoals and output the result in a structur
 <question>
 
 <thought>
-\put your thoughts here
+\\put your thoughts here
 <thought>
 
 <answer>
