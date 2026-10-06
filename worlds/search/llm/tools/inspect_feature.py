@@ -321,10 +321,10 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
         "long_axis_direction": compass_direction(long_bearing),
         "short_side_directions": [compass_direction(short_a), compass_direction(short_b)],
     }
-    # The two ends of a long feature, in world metres: a road's
-    # terminus and its far end, a long building's two ends.
-    pts_rc = [(b[0], b[1]) for b in (node.boundary or []) if len(b) >= 2]
-    if not pts_rc and node.bbox is not None:
+    # The two ends of a long feature, in world metres (a road's terminus
+    # and its far end, a long building's two ends), read off its box.
+    pts_rc: list[tuple[float, float]] = []
+    if node.bbox is not None:
         r0, c0, r1, c1 = node.bbox
         pts_rc = [(r0, c0), (r0, c1), (r1, c0), (r1, c1)]
     ends = axis_ends_rc(pts_rc, long_bearing) if cell > 0 else None
