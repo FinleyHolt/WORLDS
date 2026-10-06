@@ -157,7 +157,7 @@ The paper's runs used:
 | Setting | Value |
 | --- | --- |
 | Model | `thinkingmachines/Inkling-Small-NVFP4` (276B total, 12B active), served as `inkling-small` |
-| Context | 262,144 tokens. Reasoner, Examiner, and Judge requests send no `max_tokens`, so the serve bounds an answer (at most the window less the prompt); the client's output reserve, 40,000 tokens at this window, is recorded in the manifest and caps each baseline call; compaction calls cap at 2,048 |
+| Context | 262,144 tokens. Reasoner, Examiner, and Judge requests send no `max_tokens`, so the serve bounds an answer (at most the window less the prompt). The client's output reserve, min(40,000, window/4), is recorded in the manifest; the baselines cap a reasoning call at the same 40,000 (`baselines/seam.py::FREE_CALL_MAX_TOKENS`); compaction calls cap at 2,048 |
 | Sampling | temperature 1.0, passed where each call is built ([`worlds/llm/sampling.py`](worlds/llm/sampling.py)`::thinking_sampling_kwargs`; 0.6 for the ViSA-inspired baseline, `baselines/seam.py`); top-p 0.95 and top-k 64 ([`worlds/llm/model_card.py`](worlds/llm/model_card.py)); no presence penalty |
 | Reasoning effort | 0.99 on every Reasoner, Examiner, and Judge call; context compaction requests `none` |
 | Serving | SGLang 0.5.18 with the Inkling reasoning and tool-call parsers, one replica per B300 GPU |
