@@ -125,10 +125,9 @@ def save_graph_binary_from_columns(
 ) -> None:
     """Fast-path writer: persist already-vectorised edge columns directly.
 
-    Sorts every column by ``src`` before writing so the loader can build a
-    CSR index with a single ``np.bincount`` (no argsort at load). Also
-    writes the CSR offset array alongside the columns so the lazy loader
-    skips even the ``bincount`` step.
+    Sorts every column by ``src`` and writes each node's CSR offsets
+    (``edge_start``, ``edge_count``) beside them, which the loader reads as
+    written.
     """
     src = src.astype(np.int32, copy=False)
     order = np.argsort(src, kind="stable")
@@ -156,7 +155,6 @@ def save_graph_binary_from_columns(
         overlap_frac=overlap_frac,
         edge_start=edge_start,
         edge_count=edge_count,
-        sorted_by_src=np.bool_(True),
         cell_size_m=np.float32(cell_size_m),
         schema_version=np.int32(GRAPH_SCHEMA_VERSION),
     )
@@ -301,85 +299,37 @@ class LazyEdgeDict(dict):
 def load_graph_binary(path_stem: str) -> ObjectGraph:
     """Read ``{stem}_graph.npz`` + ``{stem}_nodes.json`` into an ObjectGraph.
 
-    Edges are kept as packed numpy columns and materialised per-node on
-    demand via :class:`LazyEdgeDict`. Tool-call access patterns
-    (``graph.edges[fid]``) pay cost proportional to the nodes they touch,
-    independent of the full 300M+ edge count.
+    The archive's edge columns come sorted by source with their CSR offsets
+    (:func:`save_graph_binary_from_columns`); :class:`LazyEdgeDict` builds a
+    node's ``SpatialEdge`` list from them when a tool asks for it, so a
+    tool call pays for the nodes it touches.
     """
     npz_path = f"{path_stem}_graph.npz"
-    nodes_path = f"{path_stem}_nodes.json"
-    # mmap_mode='r' so the edge columns never load into RAM at startup;
-    # row-slices are paged in on demand when the resolver queries
-    # individual nodes.
-    try:
-        data = np.load(npz_path, allow_pickle=True, mmap_mode="r")
-    except TypeError:
-        # Tolerate numpy builds whose ``np.load`` rejects ``mmap_mode`` for
-        # npz archives: fall back to an eager load.
-        data = np.load(npz_path, allow_pickle=True)
-    with open(nodes_path) as f:
-        nodes_doc = _json.load(f)
-
-    fids = [str(x) for x in data["fids"]]
-    nodes: dict[str, MapObject] = {fid: _dict_to_node(nodes_doc[fid]) for fid in fids}
-
-    # Schema version is required and must match the current build. The
-    # bake is the canonical producer; every tile in tiles/citynav is
-    # re-baked when the schema bumps, and the loader refuses to invent
-    # cross-version compatibility. ``scripts/bake_data.sh`` is the recipe.
+    data = np.load(npz_path, allow_pickle=True)
+    # The bake is the one producer, and a graph at any other schema version
+    # is refused rather than read across versions.
     file_schema = int(data["schema_version"]) if "schema_version" in data.files else 0
     if file_schema != GRAPH_SCHEMA_VERSION:
         raise ValueError(
             f"{npz_path} is schema v{file_schema}, expected v{GRAPH_SCHEMA_VERSION}. "
-            "Re-bake the tile (scripts/bake_data.sh) and re-pull."
+            "Re-bake it: python -m benchmarks.citynav.bake_osm_tiles --force"
         )
+    with open(f"{path_stem}_nodes.json") as f:
+        nodes_doc = _json.load(f)
 
-    src = np.asarray(data["src"])
-    dst = np.asarray(data["dst"])
-    relation = np.asarray(data["relation"])
-    cent_dir = np.asarray(data["cent_dir"])
-    cent_dist_m = np.asarray(data["cent_dist_m"])
-    overlap_frac = np.asarray(data["overlap_frac"])
-
-    # Tiles baked with ``sorted_by_src=True`` ship the columns already
-    # sorted + the CSR offsets, so we can skip argsort + bincount here.
-    is_sorted = "sorted_by_src" in data.files and bool(data["sorted_by_src"])
-    if is_sorted and "edge_start" in data.files and "edge_count" in data.files:
-        edge_start = np.asarray(data["edge_start"]).astype(np.int64, copy=False)
-        edge_count = np.asarray(data["edge_count"]).astype(np.int64, copy=False)
-    else:
-        order = np.argsort(src, kind="stable")
-        src = src[order]
-        dst = dst[order]
-        relation = relation[order]
-        cent_dir = cent_dir[order]
-        cent_dist_m = cent_dist_m[order]
-        overlap_frac = overlap_frac[order]
-        del order
-        n_nodes = len(fids)
-        edge_count = np.bincount(src, minlength=n_nodes).astype(np.int64)
-        edge_start = np.zeros(n_nodes, dtype=np.int64)
-        if n_nodes > 1:
-            edge_start[1:] = np.cumsum(edge_count[:-1])
-
+    fids = [str(x) for x in data["fids"]]
+    nodes: dict[str, MapObject] = {fid: _dict_to_node(nodes_doc[fid]) for fid in fids}
     edges = LazyEdgeDict(
         fids,
-        dst=dst,
-        relation=relation,
-        cent_dir=cent_dir,
-        cent_dist_m=cent_dist_m,
-        overlap_frac=overlap_frac,
-        edge_start=edge_start,
-        edge_count=edge_count,
+        dst=data["dst"],
+        relation=data["relation"],
+        cent_dir=data["cent_dir"],
+        cent_dist_m=data["cent_dist_m"],
+        overlap_frac=data["overlap_frac"],
+        edge_start=data["edge_start"],
+        edge_count=data["edge_count"],
     )
-
-    if "cell_size_m" not in data.files:
-        raise ValueError(
-            f"{npz_path} has no cell_size_m. Re-bake the tile via "
-            "scripts/bake_data.sh."
-        )
-    cell_size_m_val = float(np.asarray(data["cell_size_m"]).item())
-    return ObjectGraph(nodes=nodes, edges=edges, cell_size_m=cell_size_m_val)
+    return ObjectGraph(nodes=nodes, edges=edges, cell_size_m=float(data["cell_size_m"]))
 
 
 # ---------------------------------------------------------------------------
