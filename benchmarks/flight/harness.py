@@ -546,7 +546,7 @@ class FlightHarness:
         m = self._open()
         for attempt in range(1, SAM_RETRIES + 1):
             try:
-                return m.perception.detect(obs, m.state.pose_xy, instruction_hint=m.instruction)
+                return m.perception.detect(obs)
             except SamServerOutage as exc:
                 if attempt == SAM_RETRIES:
                     raise

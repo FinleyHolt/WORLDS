@@ -57,7 +57,7 @@ def _observation() -> Observation:
 
 
 class _Concepts:
-    def concepts_for(self, obs=None, instruction_hint=None):
+    def concepts_for(self):
         return ["car"]
 
 
@@ -109,7 +109,7 @@ def test_sahi_tiles_a_2016_frame_into_native_tiles() -> None:
 
 
 def test_detect_returns_one_car_in_frame_coordinates(client) -> None:
-    dets = client.detect(_observation(), POSE_XY, instruction_hint="find the red car")
+    dets = client.detect(_observation())
     assert len(dets) == 1, [d.metadata["pixel_bbox"] for d in dets]
     det = dets[0]
 
@@ -139,7 +139,7 @@ def test_detect_returns_one_car_in_frame_coordinates(client) -> None:
 def test_paint_pass_projects_and_stamps(client) -> None:
     """The A4 seam: one pass gives tile cells, a world contour and a colour."""
     obs = _observation()
-    dets = client.detect(obs, POSE_XY)
+    dets = client.detect(obs)
     tracked = project_and_stamp_ortho_detections(
         dets, view_corners_xy=obs.ortho_view_corners_xy, rgb=obs.rgb, tile=obs.tile
     )
@@ -166,7 +166,7 @@ def test_a_tile_that_never_answers_is_counted_and_logged(monkeypatch, caplog) ->
         min_area_px=32, max_per_step=1024, sahi_tile_workers=1,
     )
     with caplog.at_level("WARNING", logger=dc.__name__):
-        dets = client.detect(_observation(), POSE_XY)
+        dets = client.detect(_observation())
     assert len(dets) == 1
     assert client.sahi_tiles_failed == 1
     assert any("1/9 SAHI tiles failed" in r.getMessage() for r in caplog.records)

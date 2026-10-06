@@ -134,7 +134,7 @@ def _baseline_row(tmp_path, monkeypatch, replay_cfg, citynav_row, yaw: float, na
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(workdir))
     monkeypatch.setattr(seam, "make_perception", lambda cfg: SimpleNamespace(
         concept_provider=ReasonerUnionConceptProvider(),
-        detect=lambda obs, pose_xy, instruction_hint=None: [],
+        detect=lambda obs: [],
     ))
     harnesses = []
 

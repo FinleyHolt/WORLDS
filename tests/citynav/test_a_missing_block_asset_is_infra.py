@@ -114,7 +114,7 @@ def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, sit
     monkeypatch.setattr(_SITES[site], site, _missing)
     monkeypatch.setattr(episode_setup, "make_perception", lambda cfg: SimpleNamespace(
         concept_provider=SimpleNamespace(set_concepts=lambda c: None, freeze=lambda: None),
-        detect=lambda obs, pose_xy, instruction_hint=None: [],
+        detect=lambda obs: [],
     ))
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
     row, infra = episode_runner.run_episode(
@@ -150,7 +150,7 @@ def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch, re
     graph.write_bytes(graph.read_bytes()[:100])
     monkeypatch.setattr(episode_setup, "make_perception", lambda cfg: SimpleNamespace(
         concept_provider=SimpleNamespace(set_concepts=lambda c: None, freeze=lambda: None),
-        detect=lambda obs, pose_xy, instruction_hint=None: [],
+        detect=lambda obs: [],
     ))
     row, infra = episode_runner.run_episode(
         citynav_row(), replay_cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path,

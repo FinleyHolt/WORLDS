@@ -1,7 +1,7 @@
-"""Concept providers: what to look for on each frame.
+"""The concept provider: what the segmenter looks for on each frame.
 
-A ``ConceptProvider`` returns a ``list[str]`` of short noun phrases for
-SAM 3.1's concept-prompt segmenter. The source of truth is the
+:class:`ReasonerUnionConceptProvider` returns a ``list[str]`` of short noun
+phrases for SAM 3.1's concept-prompt segmenter. The source of truth is the
 canonicalized union of every active reasoner
 thread's ``sam_concepts``: the reasoning engine's ``ConceptUnionBuilder``
 deduplicates and rewrites synonyms to a single canonical form, and the
@@ -15,21 +15,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Iterable, Protocol
-
-from worlds.perception.observation import Observation
+from typing import Iterable
 
 log = logging.getLogger(__name__)
-
-
-class ConceptProvider(Protocol):
-    """Duck-typed source of the SAM 3.1 concept-prompt list for a frame."""
-
-    def concepts_for(
-        self, obs: Observation | None, instruction_hint: str | None = None
-    ) -> list[str]:
-        """Return the short noun-phrase concepts to segment on this frame."""
-        ...
 
 
 @dataclass
@@ -86,15 +74,9 @@ class ReasonerUnionConceptProvider:
             self._concepts,
         )
 
-    def concepts_for(
-        self, obs: Observation | None = None, instruction_hint: str | None = None
-    ) -> list[str]:
-        """Return the frozen concept union verbatim.
-
-        Ignores the per-frame ``obs`` and ``instruction_hint``: the union
-        is fixed pre-flight and served identically on every SAM call.
-        """
-        del obs, instruction_hint
+    def concepts_for(self) -> list[str]:
+        """Return the frozen concept union verbatim: it is fixed pre-flight
+        and served identically on every SAM call."""
         return list(self._concepts)
 
 

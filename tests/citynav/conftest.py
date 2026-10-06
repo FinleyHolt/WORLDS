@@ -198,7 +198,7 @@ class SweepLoop:
 class NullSensor:
     """A segmenter that finds nothing in any frame."""
 
-    def detect(self, _obs, _pose_xy, instruction_hint=None) -> list:
+    def detect(self, _obs) -> list:
         return []
 
 

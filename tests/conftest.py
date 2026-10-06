@@ -149,7 +149,7 @@ def stub_block(monkeypatch):
         if perception is None:
             perception = SimpleNamespace(
                 concept_provider=ReasonerUnionConceptProvider(),
-                detect=lambda obs, pose_xy, instruction_hint=None: [],
+                detect=lambda obs: [],
                 **perception_attrs,
             )
         monkeypatch.setattr(episode_setup, "make_perception", lambda cfg: perception)

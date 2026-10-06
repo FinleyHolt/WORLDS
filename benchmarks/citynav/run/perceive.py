@@ -102,7 +102,7 @@ def perceive_stops(
         frames, cfg=cfg, episode=episode, tile_frame=tile_frame, clock=clock, pass_idx=pass_idx
     )
     detections = segment_stops(
-        frames, observations, perception=perception, episode=episode, clock=clock, pass_idx=pass_idx
+        frames, observations, perception=perception, clock=clock, pass_idx=pass_idx
     )
     fold_stops(
         frames, observations, detections, state=state, assets=assets,
@@ -219,7 +219,6 @@ def segment_stops(
     observations: list[Any],
     *,
     perception,
-    episode: CityNavEpisode,
     clock: StopClock,
     pass_idx: int,
 ) -> list[list]:
@@ -233,11 +232,7 @@ def segment_stops(
     detections_per_frame: list[list] = []
     for obs, frame in zip(observations, frames):
         t0 = time.perf_counter()
-        detections_per_frame.append(
-            perception.detect(
-                obs, frame.pose_xy, instruction_hint=episode.description
-            )
-        )
+        detections_per_frame.append(perception.detect(obs))
         clock.spent(frame.cursor, "segment", t0)
     log.info(
         "phase_a round=%d: sequential detect n=%d wall=%.2fs total_dets=%d",

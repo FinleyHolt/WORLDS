@@ -1,12 +1,11 @@
 """Perception contract: the detection dataclass.
 
 The segmenter (:class:`perception.sam.detect_client.SamDetectClient`) converts
-an observation + pose (+ optional instruction hint) into a list of detected
-objects, via ``detect(obs, pose_xy, instruction_hint)``. Each detection
-carries enough metadata for a caller to promote it into a spatial graph, wrap
-it as evidence, or dedup it across steps (none of which is perception's job),
-including a stable ``metadata["track_id"]`` the graph upsert uses to
-re-identify objects.
+an observation into a list of detected objects, via ``detect(obs)``. Each
+detection carries enough metadata for a caller to promote it into a spatial
+graph, wrap it as evidence, or dedup it across steps (none of which is
+perception's job), including a stable ``metadata["track_id"]`` the graph
+upsert uses to re-identify objects.
 """
 
 from __future__ import annotations

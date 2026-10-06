@@ -30,7 +30,7 @@ from PIL import Image
 
 from worlds.perception.detection import DetectedObject
 from worlds.perception.class_hint import resolve_class_hint
-from worlds.perception.concepts import ConceptProvider
+from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.geolocate import (
     project_mask_to_world_ortho,
     voxelize_world_cloud,
@@ -650,7 +650,7 @@ class SamDetectClient:
     decoder runs in the same forward.
     """
 
-    concept_provider: ConceptProvider
+    concept_provider: ReasonerUnionConceptProvider
     model_id: str = "facebook/sam3.1"
     score_threshold: float = 0.3
     min_area_px: int = 16
@@ -684,18 +684,14 @@ class SamDetectClient:
         default_factory=threading.Lock, init=False, repr=False, compare=False
     )
 
-    def detect(
-        self,
-        obs: Observation,
-        pose_xy: tuple[float, float],
-        instruction_hint: str | None = None,
-    ) -> list[DetectedObject]:
-        """Stateless image-mode detection via ``POST /segment``.
+    def detect(self, obs: Observation) -> list[DetectedObject]:
+        """Stateless image-mode detection via ``POST /segment`` of the
+        provider's concepts over ``obs``; ``obs.ortho_view_corners_xy``
+        places the masks in the world.
 
         No session_id, no masklet tracking: cross-frame identity is the
         world-space tracker's.
         """
-        del pose_xy  # obs.ortho_view_corners_xy drives the nadir projection
         if obs.rgb is None:
             return []
         if obs.ortho_view_corners_xy is None:
@@ -703,7 +699,7 @@ class SamDetectClient:
                 "SamDetectClient.detect requires obs.ortho_view_corners_xy "
                 "(the ortho crop's view-square ground corners)"
             )
-        concepts_list = self.concept_provider.concepts_for(obs, instruction_hint)
+        concepts_list = self.concept_provider.concepts_for()
         if not concepts_list:
             return []
         return self._sahi_segment(obs, list(concepts_list))

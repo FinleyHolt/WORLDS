@@ -202,7 +202,7 @@ class BaselineHarness:
             return []
         t0 = time.perf_counter()
         self._concepts.set_concepts(concepts)
-        out = self._sam.detect(obs, obs.pose_xy)
+        out = self._sam.detect(obs)
         self.phase_s["segment"] += time.perf_counter() - t0
         return out
 

@@ -36,7 +36,7 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
     # The segmenter the seam builds, with no server behind it.
     monkeypatch.setattr(seam, "make_perception", lambda cfg: SimpleNamespace(
         concept_provider=ReasonerUnionConceptProvider(),
-        detect=lambda obs, pose_xy, instruction_hint=None: [],
+        detect=lambda obs: [],
     ))
     _install_stub_policy(
         monkeypatch,
