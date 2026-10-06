@@ -206,7 +206,7 @@ def _render_empty_turn(findings: Sequence[RepairFinding]) -> str:
         "Your last turn returned no committed output (no text and no "
         "tool_call). Most likely you spent the output budget inside "
         "<think> and ran out before emitting anything on the visible "
-        "channel. Only what you emit after </think> fires.\n\n"
+        "channel.\n\n"
         f"Cut the thinking short on this next turn. Commit now: "
         f"{suggested_text}."
     )

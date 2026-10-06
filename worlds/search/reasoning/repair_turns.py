@@ -161,7 +161,7 @@ def ground_nudge_findings(n_turns: int, grounded: list[str]) -> list[RepairFindi
         RepairFinding(
             kind="ground_nudge",
             explanation=(
-                f"You have issued {n_turns} queries "
+                f"You have taken {n_turns} tool turns "
                 "this stage. If you have grounded every "
                 "Stage-1 anchor (or established that an anchor "
                 "is not in the tile), call ``done_querying`` "
@@ -181,8 +181,7 @@ def ground_empty_findings(grounded: list[str]) -> list[RepairFinding]:
     if grounded:
         grounded_hint = (
             f"Feature ids you have already grounded this run: "
-            f"{_shown_ids(grounded)}. Use these directly; do not look "
-            "them up again."
+            f"{_shown_ids(grounded)}."
         )
     return [
         RepairFinding(

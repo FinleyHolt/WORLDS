@@ -90,3 +90,19 @@ def test_the_json_repair_names_no_key_a_schema_lacks():
         findings=[RepairFinding(kind="json_malformed", explanation="Expecting ','")],
     )
     assert "transforms" not in message and '("reason": "…" not reason": "…")' in message
+
+
+def test_grounds_repairs_count_turns_and_leave_the_lookups_ground_asks_for():
+    """Ground's nudge counts tool turns (a turn may carry many calls); its
+    empty-turn repair does not forbid the Inspect lookups wave 2 makes on
+    grounded ids; and no empty-turn repair calls a draft in the thinking
+    inert, since a draft fires when no call follows ``</think>``."""
+    from worlds.search.reasoning.repair_turns import (
+        GROUND_EMPTY_POLICY, ground_empty_findings, ground_nudge_findings)
+
+    (nudge,) = ground_nudge_findings(3, ["buildings_1"])
+    assert nudge.explanation.startswith("You have taken 3 tool turns this stage.")
+    empty = render_repair_message(policy=GROUND_EMPTY_POLICY,
+                                  findings=ground_empty_findings(["buildings_1"]))
+    assert "buildings_1" in empty and "look them up again" not in empty
+    assert "Only what you emit after </think> fires" not in empty
