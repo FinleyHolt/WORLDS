@@ -70,7 +70,8 @@ class StopClock:
         return " ".join(f"{k}={v:.2f}" for k, v in self._by_stop[cursor].items())
 
     def sums(self) -> dict[str, float]:
-        """Each phase summed over every stop, as the row carries them."""
+        """Each phase summed over every stop, as the sweep's closing log line
+        prints them."""
         return {
             k: round(sum(acc[k] for acc in self._by_stop.values()), 3)
             for k in STOP_PHASES
@@ -87,7 +88,7 @@ def run_pass_sweep(
     perception,
     search_loop,
     feature_tour: FeatureTour,
-) -> tuple[dict[str, float], int]:
+) -> int:
     """Algorithm 1, lines 6-14, over the pre-flight tour: pass after pass
     until the Judge commits or asks for nothing more.
 
