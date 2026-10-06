@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from worlds.search.llm import tools
+from worlds.search.llm.tools import geometry
 from worlds.sws import spatial
 
 DIAMOND_RC = (208.0, 416.7)  # leisure_156 in tiles/roble_v1
@@ -23,7 +23,7 @@ def test_image_rows_read_a_larger_row_as_south(monkeypatch):
     monkeypatch.delenv("SEARCH_ROWS_NORTHWARD", raising=False)
     assert spatial.cardinal_direction(*DIAMOND_RC, *CAGAN_RC) == "south"
     assert 150.0 < spatial._compass_bearing_deg(DIAMOND_RC, CAGAN_RC) < 170.0
-    assert tools._centroid_bearing_deg(DIAMOND_RC, CAGAN_RC) == pytest.approx(
+    assert geometry._centroid_bearing_deg(DIAMOND_RC, CAGAN_RC) == pytest.approx(
         spatial._compass_bearing_deg(DIAMOND_RC, CAGAN_RC), abs=0.1)
 
 
@@ -33,7 +33,7 @@ def test_northward_rows_put_cagan_north_of_the_diamond(monkeypatch):
     assert spatial.cardinal_direction(*DIAMOND_RC, *CAGAN_RC, n_ways=8) == "north"
     bearing = spatial._compass_bearing_deg(DIAMOND_RC, CAGAN_RC)
     assert 10.0 < bearing < 35.0
-    assert tools._centroid_bearing_deg(DIAMOND_RC, CAGAN_RC) == pytest.approx(bearing, abs=0.1)
+    assert geometry._centroid_bearing_deg(DIAMOND_RC, CAGAN_RC) == pytest.approx(bearing, abs=0.1)
     # East-west is untouched by the row direction.
     assert spatial.cardinal_direction(100.0, 100.0, 100.0, 160.0) == "east"
 

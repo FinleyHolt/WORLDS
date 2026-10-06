@@ -5,6 +5,7 @@ graph. Tools are read-only and return JSON-serializable results.
 """
 
 from __future__ import annotations
+
 import copy
 import heapq
 import json as _json
@@ -14,22 +15,32 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
 
-from worlds.sws.geometry import ViewFrame, compute_view_frames
-from worlds.sws.graph.model import (
-    ObjectGraph,
-    SpatialEdge,
+from worlds.perception.viz.color import W2C_NAMES
+from worlds.search.llm.tools.geometry import (
+    _DIRECTION_GROUP_FOR_WEDGE,
+    _bearing_to_direction,
+    _centroid_bearing_deg,
 )
+from worlds.sws.geometry import ViewFrame, compute_view_frames
 from worlds.sws.graph.builder import NON_FEATURE_KEYS
 from worlds.sws.graph.mask_cache import get_mask_cache
-from worlds.sws.graph.provenance import PRIOR_CONFIRMED, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
+from worlds.sws.graph.model import ObjectGraph, SpatialEdge
+from worlds.sws.graph.provenance import (
+    PRIOR_CONFIRMED,
+    RUNTIME,
+    build_confirmed_set,
+    classify_node,
+    iter_unified_nodes,
+)
 from worlds.sws.scene import LabelMask
-from worlds.sws.spatial import cardinal_direction as _cardinal_direction, row_sign
-from worlds.sws.spatial import oriented_frame, project_in_frame
-from worlds.perception.viz.color import W2C_NAMES
+from worlds.sws.spatial import (
+    cardinal_direction as _cardinal_direction,
+    oriented_frame,
+    project_in_frame,
+    row_sign,
+)
 
-# ---------------------------------------------------------------------------
-# OpenAI function-calling format conversion
-# ---------------------------------------------------------------------------
+_log = logging.getLogger(__name__)
 
 
 def _anthropic_to_openai(schema: dict) -> dict:
@@ -42,13 +53,6 @@ def _anthropic_to_openai(schema: dict) -> dict:
             "parameters": schema["input_schema"],
         },
     }
-
-
-# ---------------------------------------------------------------------------
-# Tool context
-# ---------------------------------------------------------------------------
-
-_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -152,11 +156,6 @@ def _build_view_frame_index(
     return dict(zip(fids, frames))
 
 
-# ---------------------------------------------------------------------------
-# Feature indexing
-# ---------------------------------------------------------------------------
-
-
 def _build_feature_index(features: dict) -> dict[str, dict]:
     """Build a stable ID -> feature dict from the features mapping.
 
@@ -184,7 +183,6 @@ def _build_feature_index(features: dict) -> dict[str, dict]:
             feat.setdefault("source_tier", "osm_prebake")
             index[fid] = {"category": category, "feature": feat}
     return index
-
 
 
 def _augment_index_with_detected(
@@ -241,11 +239,6 @@ def _augment_index_with_detected(
             ranked = sorted(counts.items(), key=lambda kv: -kv[1])
             feat[key] = [v for v, _ in ranked]
         index[fid] = {"category": node.class_name, "feature": feat}
-
-
-# ---------------------------------------------------------------------------
-# Text matching
-# ---------------------------------------------------------------------------
 
 
 _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
@@ -402,10 +395,6 @@ def _tokenize(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
 
 
-# ---------------------------------------------------------------------------
-# Search-result ranking (field-weighted token coverage + IDF)
-# ---------------------------------------------------------------------------
-
 # Per-tile IDF over the tile's prior features, cached by ``tile_name`` for
 # the worker's life. Used by _score_candidate to weight matches on rare
 # query tokens more heavily than common ones. The prior is the same for
@@ -497,10 +486,6 @@ def _score_candidate(
     return score
 
 
-# ---------------------------------------------------------------------------
-# Fuzzy matching (for fallback resolution when _feature_id is missing)
-# ---------------------------------------------------------------------------
-
 _STREET_ABBREVS: dict[str, str] = {
     "st": "street",
     "ave": "avenue",
@@ -514,6 +499,7 @@ _STREET_ABBREVS: dict[str, str] = {
     "hwy": "highway",
     "pkwy": "parkway",
 }
+
 
 _GENERAL_ABBREVS: dict[str, str] = {
     "hlth": "health",
@@ -546,7 +532,9 @@ _GENERAL_ABBREVS: dict[str, str] = {
     "sch": "school",
 }
 
+
 _FUZZY_ABBREVS: dict[str, str] = {**_GENERAL_ABBREVS, **_STREET_ABBREVS}
+
 
 _OSM_SYNONYMS: dict[str, list[str]] = {
     "bookstore": ["books", "bookshop"],
@@ -1056,10 +1044,6 @@ def _fuzzy_search_features_uncached(
         key=lambda c: (c["score"], 1 if c.get("name") else 0, c.get("cell_count", 0)),
     )
 
-
-# ---------------------------------------------------------------------------
-# Tool implementations
-# ---------------------------------------------------------------------------
 
 _MAX_RESULTS = 20
 
@@ -1627,11 +1611,6 @@ def _proximity_candidates(
         results.append(entry)
 
     return results
-
-
-# ---------------------------------------------------------------------------
-# Multi-anchor wrappers (AND-composition across anchor list)
-# ---------------------------------------------------------------------------
 
 
 def _normalize_anchor_ids(
@@ -2457,47 +2436,6 @@ def get_feature_context(
     return result
 
 
-_DIRECTION_WEDGES: list[tuple[float, float, str]] = [
-    # (lower_deg_inclusive, upper_deg_exclusive, name)
-    # Compass 0=N, 90=E, 180=S, 270=W. Wedge width 45 degrees.
-    (337.5, 360.0, "north"),
-    (0.0, 22.5, "north"),
-    (22.5, 67.5, "northeast"),
-    (67.5, 112.5, "east"),
-    (112.5, 157.5, "southeast"),
-    (157.5, 202.5, "south"),
-    (202.5, 247.5, "southwest"),
-    (247.5, 292.5, "west"),
-    (292.5, 337.5, "northwest"),
-]
-
-
-def _bearing_to_direction(bearing_deg: float) -> str:
-    """Snap a compass bearing in [0, 360) to an 8-point wedge name."""
-    b = float(bearing_deg) % 360.0
-    for lo, hi, name in _DIRECTION_WEDGES:
-        if lo <= b < hi:
-            return name
-    return "north"
-
-
-def _centroid_bearing_deg(src: tuple[float, float], tgt: tuple[float, float]) -> float:
-    """Compass bearing from src to tgt in degrees. N=0, E=90, S=180, W=270.
-
-    Mirrors the on-the-fly fallback in ``get_feature_context`` so the value
-    matches what the reasoner sees under ``related[].direction`` and what the
-    builder writes onto ``SpatialEdge.centroid_direction``.
-    """
-    sr, sc = float(src[0]), float(src[1])
-    tr, tc = float(tgt[0]), float(tgt[1])
-    dr = tr - sr
-    dc = tc - sc
-    if abs(dr) < 1e-9 and abs(dc) < 1e-9:
-        return 0.0
-    angle_rad = math.atan2(-row_sign() * dr, dc)  # math convention, +y up = -dr
-    return round((90.0 - math.degrees(angle_rad)) % 360.0, 1)
-
-
 def _stamp_anchor_relation(
     entry: dict[str, Any],
     anchor_centroid: tuple[float, float] | None,
@@ -2528,23 +2466,6 @@ def _stamp_anchor_relation(
     entry["bearing_deg"] = bearing
     cardinal = entry.get("direction") or _bearing_to_direction(bearing)
     entry["cardinal_direction"] = cardinal
-
-
-# For grouping neighbours into "same short-side". When the short-side
-# direction is "east", neighbours whose centroid_direction is "east",
-# "northeast", or "southeast" count as on that side. This expands the
-# narrow short-side wedge to a half-plane so that neighbours with
-# slightly off-axis bearings still register.
-_DIRECTION_GROUP_FOR_WEDGE: dict[str, set[str]] = {
-    "north": {"north", "northeast", "northwest"},
-    "south": {"south", "southeast", "southwest"},
-    "east": {"east", "northeast", "southeast"},
-    "west": {"west", "northwest", "southwest"},
-    "northeast": {"northeast", "north", "east"},
-    "northwest": {"northwest", "north", "west"},
-    "southeast": {"southeast", "south", "east"},
-    "southwest": {"southwest", "south", "west"},
-}
 
 
 def _orientation_matches(
@@ -2579,6 +2500,7 @@ _VALID_RELATIONS = {
     "adjacent",
 }
 
+
 # Hierarchy: contains > overlaps > adjacent.
 # Querying a weaker tier includes all stronger tiers.
 _RELATION_INCLUDES: dict[str, set[str]] = {
@@ -2605,9 +2527,6 @@ _DIRECTION_GROUPS: dict[str, set[str]] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Tool schemas (Anthropic format; graph exploration tools)
-# ---------------------------------------------------------------------------
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     # The tile line (``get_graph_summary``) is not a tool: the Interpret
     # packet opens with it.
@@ -2869,6 +2788,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
 ]
 
+
 # OpenAI function-calling format for graph tools
 OPENAI_GRAPH_TOOLS: list[dict] = [_anthropic_to_openai(s) for s in TOOL_SCHEMAS]
 
@@ -2880,9 +2800,11 @@ OPENAI_GRAPH_TOOLS: list[dict] = [_anthropic_to_openai(s) for s in TOOL_SCHEMAS]
 # ``birmingham_block_3::0#326``, where ``get_feature_context`` returned 2.1 MB).
 _DISPATCH_MAX_CHARS = 16384
 
+
 # Tools whose raw answer is stable for one compile pass: the pass reads one
 # graph state from one pose, so a repeat call returns the same answer.
 _CACHEABLE_TOOLS: frozenset[str] = frozenset({"search_features", "get_feature_context"})
+
 
 _TOOL_TRUNCATION_HINTS: dict[str, str] = {
     "get_feature_context": (
@@ -2898,15 +2820,6 @@ _TOOL_TRUNCATION_HINTS: dict[str, str] = {
     ),
 }
 
-
-# ---------------------------------------------------------------------------
-# Tool-output formatting
-# ---------------------------------------------------------------------------
-# Spatial primitives (centroid, bbox, orientation) come before nested arrays
-# (relations, proximity) so the model reads the high-signal fields before
-# wading into bucketed lists. Inner-bucket truncation is surfaced as a
-# ``_truncated`` field; re-emitted entities carry ``_seen_at_turn`` so the
-# reasoner can detect "I already queried this." JSON serialises compactly.
 
 _TOOL_SCHEMA_HINTS: dict[str, str] = {
     "get_feature_context": (
@@ -3216,3 +3129,15 @@ def _dispatch_tool_inner(ctx: ToolContext, name: str, args: dict) -> Any:
         )
     else:
         return {"error": f"Unknown tool: {name}"}
+
+
+__all__ = [
+    "OPENAI_GRAPH_TOOLS",
+    "ToolContext",
+    "axis_ends_rc",
+    "dispatch_tool",
+    "get_feature_context",
+    "get_graph_summary",
+    "search_features",
+    "unmatched_query_tokens",
+]
