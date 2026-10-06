@@ -162,6 +162,22 @@ def test_a_resume_under_a_changed_arm_is_refused(tmp_path, monkeypatch, name, fi
         rm.build_manifest(**kw)
 
 
+
+def test_a_drifted_flag_is_named_alone_not_its_whole_section(tmp_path, monkeypatch):
+    """The refusal names each flag that differs, not both sections whole."""
+    kw = _identity_kw(tmp_path)
+    monkeypatch.setenv("SEARCH_LAUNCH_L", "5")
+    monkeypatch.setenv("SEARCH_KEEP_M", "3")
+    rm.build_manifest(**kw)
+    monkeypatch.setenv("SEARCH_LAUNCH_L", "8")
+    monkeypatch.delenv("SEARCH_KEEP_M")
+    with pytest.raises(rm.ManifestIdentityError) as refused:
+        rm.build_manifest(**kw)
+    lines = [line.strip() for line in str(refused.value).splitlines()]
+    assert "search_env_flags.SEARCH_LAUNCH_L: manifest='5' now='8'" in lines
+    assert "search_env_flags.SEARCH_KEEP_M: manifest='3' now=unset" in lines
+    assert not any("SEARCH_SAMPLING_REASONING_EFFORT" in line for line in lines)
+
 def _inputs(tmp_path, monkeypatch):
     """A split and one raster the manifest stamps."""
     from benchmarks.citynav import paths

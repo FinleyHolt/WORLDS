@@ -567,13 +567,36 @@ def _get(d: dict, keypath: tuple) -> object:
     return cur
 
 
+_UNSET = object()
+
+
+def _differences(name: str, prior: object, now: object) -> list[str]:
+    """``name: manifest=... now=...`` for each value that differs, a dict
+    compared key by key, so a refusal names the one flag or raster that
+    moved rather than its whole section."""
+    if isinstance(prior, dict) and isinstance(now, dict):
+        return [
+            line
+            for key in sorted(set(prior) | set(now), key=str)
+            for line in _differences(f"{name}.{key}", prior.get(key, _UNSET), now.get(key, _UNSET))
+        ]
+    if prior == now:
+        return []
+
+    def shown(value: object) -> str:
+        return "unset" if value is _UNSET else repr(value)
+
+    return [f"{name}: manifest={shown(prior)} now={shown(now)}"]
+
+
 def identity_drift(prior: dict, current: dict) -> list[str]:
-    """The IDENTITY_KEYS on which two manifests disagree, named for the
-    refusal message. Empty means the same run identity."""
+    """Where two manifests disagree on the IDENTITY_KEYS, one line per
+    differing value, named for the refusal message. Empty means the same
+    run identity."""
     return [
-        f"{'.'.join(kp)}: manifest={_get(prior, kp)!r} now={_get(current, kp)!r}"
+        line
         for kp in IDENTITY_KEYS
-        if _get(prior, kp) != _get(current, kp)
+        for line in _differences(".".join(kp), _get(prior, kp), _get(current, kp))
     ]
 
 
