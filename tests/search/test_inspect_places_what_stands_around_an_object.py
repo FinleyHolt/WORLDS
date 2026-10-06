@@ -24,10 +24,12 @@ south-west.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
 from worlds.search.llm.tools import ToolContext, dispatch_tool
+from worlds.search.llm.tools.inspect_feature import _MIN_AXIS_CONF
 from worlds.search.llm.tools.schemas import TOOL_SCHEMAS
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 
@@ -91,6 +93,23 @@ def test_an_object_with_no_axis_reports_none_and_buckets_nothing_across_it(ctx):
     assert house["frame_meta"]["frame_of_reference"] == "underdetermined"
     shed = json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": SHED}))
     assert shed["orientation_confidence"] >= 0.35 and axis_keys <= set(shed)
+
+
+def test_find_and_inspect_serve_the_one_orientation_bar_the_code_holds(ctx):
+    """An object is oriented at ``_MIN_AXIS_CONF``: Inspect gives it a long
+    axis there, and Find's ``min_orientation_confidence`` at that bar keeps
+    exactly those objects. Both served descriptions name that bar and no
+    other."""
+    bar = f"{_MIN_AXIS_CONF:g}"
+    (find,) = [t for t in TOOL_SCHEMAS if t["name"] == "search_features"]
+    (inspect,) = [t for t in TOOL_SCHEMAS if t["name"] == "get_feature_context"]
+    served = find["input_schema"]["properties"]["min_orientation_confidence"]["description"]
+    assert re.findall(r"\d\.\d+", served) == [bar]
+    assert re.findall(r"\d\.\d+", inspect["description"]) == [bar]
+    kept = {r["id"] for r in json.loads(dispatch_tool(ctx, "search_features", {"min_orientation_confidence": _MIN_AXIS_CONF}))}
+    with_axis = {fid for fid in ctx.graph.nodes
+                 if "long_axis_bearing" in json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": fid}))}
+    assert kept == with_axis and set(ctx.graph.nodes) - kept
 
 
 def test_within_a_radius_nearest_first_capped_and_by_category(ctx):

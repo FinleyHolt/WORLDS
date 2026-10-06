@@ -53,7 +53,8 @@ _GFC_ACROSS_PER_SIDE_CAP = 25
 _GFC_FRAME_RADIUS_M = 150.0
 _GFC_FRAME_MAX = 40
 # The orientation confidence an object is oriented at: below it, it has no
-# long axis and no intrinsic frame (``oriented_frame``'s ``min_axis_conf``).
+# long axis and no intrinsic frame (passed as ``oriented_frame``'s
+# ``min_axis_conf``). The served tool descriptions state it from here.
 _MIN_AXIS_CONF = 0.35
 
 

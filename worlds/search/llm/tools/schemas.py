@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from worlds.search.llm.tools.inspect_feature import _MIN_AXIS_CONF
+
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     # The tile line (``get_graph_summary``) is not a tool: the Interpret
@@ -87,7 +89,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "type": "number",
                     "description": (
                         "Minimum orientation confidence [0-1]. "
-                        "Use 0.3+ to filter to directional/linear features."
+                        f"{_MIN_AXIS_CONF:g} or more keeps the oriented "
+                        "(directional/linear) features, the ones "
+                        "get_feature_context gives a long axis."
                     ),
                 },
                 "min_cell_count": {
@@ -169,8 +173,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "(contains / overlaps / adjacent) bucketed under `relations.*` "
             "alongside the feature's grid `centroid` and its `world_xy` "
             "(world metres), orientation, tags, and, "
-            "when the feature is oriented (orientation_confidence 0.35 or "
-            "more), its long axis and `ends_xy`, its two ends in world metres. "
+            "when the feature is oriented (orientation_confidence "
+            f"{_MIN_AXIS_CONF:g} or more), its long axis and `ends_xy`, its "
+            "two ends in world metres. "
             "These are the cheap, bounded set. Three opt-in modes expose "
             "more: pass `within_m` to get distance-sorted proximity neighbours "
             "(capped by `within_top_k`, optionally filtered by category); "
