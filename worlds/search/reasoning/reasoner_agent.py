@@ -325,7 +325,7 @@ def format_to_schema_with_repair(
         early (e.g. reasoning="...the \"corner\" location" emitted
         without backslashes; the second `"` closes the string).
       - Token-boundary mismatch where the decoder outpaces the
-        grammar and emits a malformed key (`transforms":` with no
+        grammar and emits a malformed key (`reason":` with no
         opening quote).
 
     Each repair turn appends the malformed text + the parser's

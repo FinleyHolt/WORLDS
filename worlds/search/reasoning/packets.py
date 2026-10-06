@@ -384,8 +384,9 @@ WHEN TO COMMIT ``done_querying``.
 Commit the moment you have one of these for every Stage-1 anchor
 (plus target_noun):
   (a) a feature_id surfaced by a tool call this stage, OR
-  (b) clear evidence the anchor is not in the tile (a search returned
-      no matches and a "did_you_mean" check did not find a near-spelling).
+  (b) clear evidence the anchor is not in the tile (a name search
+      returned the note row, and the retry without the words it named
+      (or a category / anchor search) found nothing).
 
 You do NOT need to verify visual attributes you already have evidence
 for. You do NOT need a context lookup on every grounded id — only on
@@ -547,7 +548,7 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
     CAN check, still emit a strict order and set
     ``co_equal_with_prev: true`` on the later entry.
   - ``resolved_bindings[i].candidates[j].feature_id`` MUST be one of
-    the ids you grounded this stage (the grounded list below). Do
+    the ids you grounded in Stage 2 (the grounded list below). Do
     not invent ids.
   - ``resolved_bindings[i].candidates[j].reason`` justifies why this
     candidate sits at this rank: what makes it better than the
@@ -570,7 +571,7 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
 Anchor names from your Stage-1 plan (cover each one):
 {expected_anchors_block}
 
-Feature ids you grounded this stage (use only these as
+Feature ids you grounded in Stage 2 (use only these as
 ``feature_id`` values inside ``resolved_bindings.candidates``):
 {grounded_ids_block}
 """
@@ -702,7 +703,7 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
         "description": (
             "One entry per anchor (and target_noun) the "
             "reasoner grounded to one or more concrete "
-            "feature_ids via tool calls this stage. Each "
+            "feature_ids via tool calls in Stage 2. Each "
             "entry carries an ordered ``candidates`` list "
             "(best first); use only ids from the grounded "
             "list. Leave this array empty if the reasoner "
@@ -764,7 +765,7 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                                     "Feature id this candidate "
                                     "refers to. MUST be a "
                                     "non-empty string returned "
-                                    "by a tool call this stage."
+                                    "by a tool call in Stage 2."
                                 ),
                             },
                             "reason": {

@@ -18,7 +18,7 @@ The sites, each a :class:`~worlds.search.reasoning.repair.RepairPolicy`:
   - Ask: a tour plan that grounds no question or no observation,
     re-asked with the offending ids named.
   - The stop round: a demoted ``record_evidence`` (revoked from the
-    history before the repair) and an empty turn.
+    history before the repair), an empty turn, and a duplicate call.
 
 A policy's ``template`` picks the renderer; its ``site`` and
 ``max_attempts`` name the site and its budget for the reader (the loops
@@ -98,18 +98,26 @@ GROUND_INVALID_TOOL_POLICY = RepairPolicy(
 
 # The duplicate-dispatch explanation, rendered verbatim into the
 # ``protocol-shape`` template; each duplicate's ``format_dup_event`` line
-# follows it.
+# follows it. ``{where}`` and ``{act}`` name the site's own terms: Ground's
+# ``done_querying``, or the stop round's ``record_evidence`` and carry-on.
 _DUP_DISPATCH_EXPLANATION_HEAD = (
-    "You re-issued tool call(s) you already executed this stage "
+    "You re-issued tool call(s) you already executed {where} "
     "with identical arguments. The cached result is shown below; "
     "you already have this information. Read the cached result, "
-    "act on what it tells you (call ``done_querying`` and commit "
-    "the tour plan with the feature_id you found, or declare the "
-    "binding unresolved if the result is empty), or move to a "
+    "act on what it tells you ({act}), or move to a "
     "different query (different feature_id, different concept, "
     "different anchor). Do not re-issue the same call.\n\n"
     "Duplicate calls and their cached results:\n"
 )
+_DUP_GROUND = {
+    "where": "this stage",
+    "act": (
+        "call ``done_querying`` and commit the tour plan with the "
+        "feature_id you found, or declare the binding unresolved if "
+        "the result is empty"
+    ),
+}
+_DUP_STOP = {"where": "at this stop", "act": "fire ``record_evidence`` or carry on"}
 
 
 def format_dup_event(
@@ -142,15 +150,20 @@ def format_dup_event(
     return "\n".join(body)
 
 
-def duplicate_dispatch_findings(dup_details: list[str]) -> list[RepairFinding]:
+def duplicate_dispatch_findings(
+    dup_details: list[str], *, terminal_tool_names: frozenset[str] = frozenset()
+) -> list[RepairFinding]:
     """The duplicate-dispatch finding: the offending calls and the cached
     results quoted inline, so the model sees the answer it already has (a
-    generic "vary the call" drew byte-identical re-issues)."""
+    generic "vary the call" drew byte-identical re-issues). A turn whose
+    terminal is ``record_evidence`` is the stop round's, and the finding
+    names that round's two answers; any other is Ground's."""
     body = "\n".join(dup_details) if dup_details else ""
+    terms = _DUP_STOP if "record_evidence" in terminal_tool_names else _DUP_GROUND
     return [
         RepairFinding(
             kind="duplicate_dispatch",
-            explanation=_DUP_DISPATCH_EXPLANATION_HEAD + body,
+            explanation=_DUP_DISPATCH_EXPLANATION_HEAD.format(**terms) + body,
         )
     ]
 

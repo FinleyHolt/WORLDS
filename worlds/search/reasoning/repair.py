@@ -97,8 +97,8 @@ class RepairPolicy:
 # "by-finding". Sites that only ever produce one finding kind do not
 # need an entry here; they set policy.template directly.
 _FINDING_KIND_TO_TEMPLATE: Mapping[str, str] = {
-    "leaf_referent_fid_not_grounded": "grounded-set-mismatch",
-    "target_fid_not_grounded": "grounded-set-mismatch",
+    "leaf_referent_fid_not_grounded": "ask-grounded-set-mismatch",
+    "target_fid_not_grounded": "ask-grounded-set-mismatch",
     "leader_target_fid_not_grounded": "grounded-set-mismatch",
     "leaf_missing_referent_fid": "missing-required-field",
     "observation_target_unset": "missing-required-field",
@@ -183,7 +183,9 @@ def _fid_list(fids: Sequence[str], cap: int = 40) -> str:
     return shown if len(fids) <= cap else f"{shown} (and {len(fids) - cap} more)"
 
 
-def _render_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
+def _grounded_and_offending(findings: Sequence[RepairFinding]) -> tuple[str, str]:
+    """The grounded fids the findings carry, and the offending ones, as
+    the two lines a grounded-set repair quotes."""
     grounded: list[str] = []
     offending: list[str] = []
     for f in findings:
@@ -194,8 +196,11 @@ def _render_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
             offending.append(f.offender_value)
         elif f.offender_id:
             offending.append(f.offender_id)
-    grounded_text = _fid_list(grounded)
-    offending_text = ", ".join(offending) if offending else "(none captured)"
+    return _fid_list(grounded), (", ".join(offending) if offending else "(none captured)")
+
+
+def _render_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
+    grounded_text, offending_text = _grounded_and_offending(findings)
     return (
         "Your call referenced feature ids the world does not carry. The "
         "grounded set is every feature id the runtime graph can place: "
@@ -205,6 +210,21 @@ def _render_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
         "Every referenced ``feature_id`` must be one of those. Drop the "
         "items that reference an id outside it, or find the id you meant "
         "with ``search_features``. Re-emit the full payload now."
+    )
+
+
+def _render_ask_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
+    """Ask's: the plan is held to the ids this Reasoner's own Stage 2
+    calls returned, and Ask offers no tool to find another."""
+    grounded_text, offending_text = _grounded_and_offending(findings)
+    return (
+        "Your tour plan cites feature ids your Stage 2 calls did not "
+        "return. Every ``feature_id``, ``referent_fid`` and "
+        "``target_fid`` must be one of the ids below.\n\n"
+        f"Grounded fids: {grounded_text}\n"
+        f"Offending fids: {offending_text}\n\n"
+        "Drop the items that cite an id outside that list, or cite a "
+        "listed id instead. Re-emit the full JSON object now."
     )
 
 
@@ -311,7 +331,7 @@ def _render_json_malformed(findings: Sequence[RepairFinding]) -> str:
         "  - Internal quote characters inside a string value must be "
         'escaped as \\"; an unescaped quote ends the string early.\n'
         "  - Every key needs surrounding double quotes "
-        '("transforms": [...] not transforms": [...]).\n'
+        '("reason": "…" not reason": "…").\n'
         "  - Trailing commas after the last item are not valid JSON; "
         "remove them.\n"
         "  - The whole reply must be one JSON object; no prose, no "
@@ -321,6 +341,7 @@ def _render_json_malformed(findings: Sequence[RepairFinding]) -> str:
 
 _REPAIR_TEMPLATES: Mapping[str, Callable[[Sequence[RepairFinding]], str]] = {
     "grounded-set-mismatch": _render_grounded_set_mismatch,
+    "ask-grounded-set-mismatch": _render_ask_grounded_set_mismatch,
     "missing-required-field": _render_missing_required_field,
     "empty-turn": _render_empty_turn,
     "protocol-shape": _render_protocol_shape,

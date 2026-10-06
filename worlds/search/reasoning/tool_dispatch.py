@@ -13,9 +13,8 @@ run through :func:`dispatch_tool_calls`:
      ``[Repair]`` turn; identical calls in one batch run once;
   2. run it: the read-only calls concurrently, the terminals serially on
      the caller's thread (their callbacks mutate the caller's state);
-  3. deliver each result in the order the model made the calls, with a
-     "did you mean" list on an empty Find whose query names no feature,
-     folding Find and Inspect into the stage's :class:`GroundToolHistory`.
+  3. deliver each result in the order the model made the calls, folding
+     Find and Inspect into the stage's :class:`GroundToolHistory`.
 """
 
 from __future__ import annotations
@@ -160,80 +159,6 @@ class GroundToolHistory:
             for fid in s.get("returned_ids") or []:
                 ids.add(fid)
         return sorted(ids)
-
-
-def _did_you_mean_features(
-    ctx: ToolContext,
-    query: str,
-    *,
-    top_k: int = 3,
-    min_ratio: float = 0.4,
-) -> list[dict]:
-    """Top-k closest feature names to ``query`` by sequence similarity.
-
-    Used to attach a "did you mean" hint to an empty ``search_features``
-    result so the model can self-correct on the spot when its own
-    Interpret plan carried an OCR-corrupted or typo'd anchor name (e.g.
-    "bluc retangleound" -> "blue rectangle ground"). Walks the entire
-    per-tile feature index, scores each named feature with
-    ``difflib.SequenceMatcher``, and returns the highest-scoring few.
-    Open-vocabulary by construction: no token list, no synonym
-    dictionary, no class filter.
-    """
-    import difflib
-
-    q = (query or "").strip().lower()
-    if not q:
-        return []
-    feature_index: dict = getattr(ctx, "_feature_index", {}) or {}
-    scored: list[tuple[float, str, str, str]] = []
-    for fid, info in feature_index.items():
-        if not isinstance(info, dict):
-            continue
-        feat = info.get("feature") or {}
-        name = (feat.get("name") if isinstance(feat, dict) else None) or ""
-        name = name.strip()
-        if not name:
-            continue
-        ratio = difflib.SequenceMatcher(None, q, name.lower()).ratio()
-        if ratio >= min_ratio:
-            scored.append((ratio, fid, info.get("category") or "?", name))
-    scored.sort(reverse=True)
-    return [
-        {"id": fid, "category": cat, "name": name, "similarity": round(r, 2)}
-        for r, fid, cat, name in scored[:top_k]
-    ]
-
-
-def _with_did_you_mean(ctx: ToolContext, args: dict, result: object) -> object:
-    """An empty Find result, replaced by a diagnostic naming the closest
-    feature names when the query (at least four characters) is close to
-    any; any other result unchanged."""
-    if not (isinstance(result, list) and len(result) == 0):
-        return result
-    query_text = str(args.get("query") or "").strip()
-    if len(query_text) < 4:
-        return result
-    hints = _did_you_mean_features(ctx, query_text)
-    if not hints:
-        return result
-    return {
-        "matches": [],
-        "no_matches": True,
-        "query": query_text,
-        "diagnostic": (
-            f"search_features returned no matches for "
-            f"query={query_text!r}. The closest feature "
-            "names in this tile by character similarity "
-            "are listed under did_you_mean. If your "
-            "query was a typo or corrupted spelling, "
-            "re-search using the canonical name. If "
-            "none of these are right, declare the "
-            "anchor unresolved in "
-            "submit_resolution_receipt."
-        ),
-        "did_you_mean": hints,
-    }
 
 
 def call_key(name: str, args: dict) -> str:
@@ -521,11 +446,6 @@ def dispatch_tool_calls(
             result: object = call.cached
         else:
             result = results_by_key[call.batch_key]
-            if name == "search_features":
-                # A later intra-batch repeat of the call reads the same
-                # diagnostic, so it is written back under the batch key.
-                result = _with_did_you_mean(ctx, args, result)
-                results_by_key[call.batch_key] = result
 
         is_terminal = bool(name) and name in terminal_tool_names
         if (
@@ -554,6 +474,8 @@ def dispatch_tool_calls(
         commit_repair(
             reasoner=agent,
             policy=GROUND_DUP_DISPATCH_POLICY,
-            findings=duplicate_dispatch_findings(batch.dup_details),
+            findings=duplicate_dispatch_findings(
+                batch.dup_details, terminal_tool_names=terminal_tool_names
+            ),
         )
     return events, batch.duplicates
