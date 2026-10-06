@@ -56,7 +56,7 @@ from worlds.llm.http import (
 )
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.structured_json import parse_structured_json
-from worlds.search.llm.compactor import budget_for, compact_transcript
+from worlds.search.llm.compactor import CompactionInfeasible, budget_for, compact_transcript
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.reasoner_agent import _recover_tool_calls_from_text
 from worlds.search.reasoning.stage_prompts import DONE_GRADING_TOOL
@@ -823,10 +823,11 @@ def score_one_candidate(
     ``<think>...</think>`` over the tool-loop evidence and emits the
     schema-conformant JSON after ``</think>``.
 
-    Returns :class:`ExaminerVerdict`. A verdict the model leaves
-    unparseable, or a request the serve refuses (a 4xx other than a
-    timeout or rate limit), is the defensive "all unknown, confidence
-    0.0" fallback, which the Judge reads as no evidence either way; a
+    Returns :class:`ExaminerVerdict`. A reply that does not parse, a
+    transcript no compaction fits under the Examiner's budget, or a
+    request the serve refuses (a 4xx other than a timeout or rate limit)
+    is the defensive "all unknown, confidence 0.0" fallback, which the
+    Judge reads as no evidence either way; a
     cancelled call is the same fallback, discarded by the closed round. A
     transport failure that outlasts the client's retries raises: the
     serve is down and the episode is infrastructure's, not the method's.
@@ -891,6 +892,9 @@ def score_one_candidate(
                     tag,
                     exc.response.status_code,
                 )
+                break
+            except (ValueError, CompactionInfeasible) as exc:
+                log.warning("%s step_tools failed (%s); committing partial verdict", tag, exc)
                 break
 
             if result["kind"] == "tool_call":
@@ -966,7 +970,7 @@ def score_one_candidate(
                 _EXAMINER_VERDICT_SCHEMA,
                 schema_name="examiner_verdict",
             )
-        except ValueError as exc:
+        except (ValueError, CompactionInfeasible) as exc:
             log.warning("%s verdict unparseable (%s); emitting fallback verdict", tag, exc)
         except httpx.HTTPStatusError as exc:
             if not _refused(exc):
@@ -1135,6 +1139,9 @@ def score_one_candidate_vlm(
                     exc.response.status_code,
                 )
                 break
+            except (ValueError, CompactionInfeasible) as exc:
+                log.warning("%s step_tools failed (%s); committing partial verdict", tag, exc)
+                break
 
             if result["kind"] == "tool_call":
                 _dispatch_tool_calls(
@@ -1206,7 +1213,7 @@ def score_one_candidate_vlm(
                 _EXAMINER_VERDICT_SCHEMA,
                 schema_name="examiner_verdict",
             )
-        except ValueError as exc:
+        except (ValueError, CompactionInfeasible) as exc:
             log.warning("%s verdict unparseable (%s); emitting fallback verdict", tag, exc)
         except httpx.HTTPStatusError as exc:
             if not _refused(exc):
