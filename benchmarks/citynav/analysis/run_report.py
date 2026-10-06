@@ -9,8 +9,10 @@ time), and every figure is over the episodes ``rows`` scores.
 Beside the headline it prints, each on its own line: the episodes that
 aborted before takeoff (no commit, never flew) and the episodes that crashed,
 both scored as failures; SR given entry (``conversion(SR|OSR)``); the
-commit-tier histogram; SR by selected-node provenance; and the cost block
-(``Cost``).
+commit-tier histogram; SR by selected-node provenance; the cost block
+(``Cost``); and what the transport, the segmenter and the round deadline
+cost without failing an episode (:func:`transport_costs`), with SR over the
+episodes they left alone.
 
 ``--episodes-of <root>`` reports one run over another run's scored episodes,
 so the full run reads on the 1,000 episodes an arm drew, and every figure is
@@ -321,6 +323,66 @@ def llm_failures(episodes: dict) -> dict[str, int]:
     return {k: sum(int(u.get(k) or 0) for u in usage) for k in ("timed_out", "cancelled")}
 
 
+#: What the transport, the segmenter and the stop round's deadline cost an
+#: episode without failing it, as its row counts it: ``(label, where, key)``.
+#: Each but the last lost the method something it never read.
+_TRANSPORT_COUNTERS = (
+    ("reasoners lost to transport", "metrics", "reasoners_lost_to_transport"),
+    ("stop rounds lost to transport", "metrics", "stop_rounds_lost_to_transport"),
+    ("late stop results", "metrics", "late_stop_results"),
+    ("SAHI tiles failed", "metrics", "sam_tiles_failed"),
+    ("calls the serve outlasted", "llm_usage", "transport_failures"),
+    # Ridden out: an attempt the transport retried and a later one answered.
+    ("attempts retried", "llm_usage", "transport_retries"),
+)
+_RIDDEN_OUT = frozenset({"transport_retries"})
+
+
+def _counter(a, where: str, key: str) -> int:
+    section = a.metrics if where == "metrics" else (a.row.get(where) or {})
+    value = section.get(key)
+    return int(value) if isinstance(value, (int, float)) else 0
+
+
+def transport_costs(episodes: dict) -> dict:
+    """Each counter's total and the episodes it touched, over the scored
+    episodes, and SR over two subsets: the episodes nothing was lost in
+    (every counter but the retries zero) and the ones no transport fault
+    touched at all. A row that predates a counter counts it zero."""
+    counts = {key: {"total": 0, "episodes": 0} for _, _, key in _TRANSPORT_COUNTERS}
+    nothing_lost = {"n": 0, "SR": 0}
+    untouched = {"n": 0, "SR": 0}
+    for a in episodes.values():
+        values = {key: _counter(a, where, key) for _, where, key in _TRANSPORT_COUNTERS}
+        for key, value in values.items():
+            counts[key]["total"] += value
+            counts[key]["episodes"] += bool(value)
+        success = bool(a.metrics.get("SR"))
+        if not any(v for k, v in values.items() if k not in _RIDDEN_OUT):
+            nothing_lost["n"] += 1
+            nothing_lost["SR"] += success
+            if not any(values.values()):
+                untouched["n"] += 1
+                untouched["SR"] += success
+    return {"counters": counts, "nothing_lost": nothing_lost, "untouched": untouched}
+
+
+def transport_cost_lines(costs: dict) -> list[str]:
+    """The counters' line, then SR over the two subsets
+    (:func:`transport_costs`)."""
+    labels = {key: label for label, _, key in _TRANSPORT_COUNTERS}
+    counters = costs["counters"]
+    lost, untouched = costs["nothing_lost"], costs["untouched"]
+    return [
+        "transport and deadline costs (total, episodes): " + "  ".join(
+            f"{labels[k]}={v['total']:,} ({v['episodes']:,})" for k, v in counters.items()
+        ),
+        f"SR over the {lost['n']} episodes nothing was lost in = {pct(lost['SR'], lost['n'])}",
+        f"SR over the {untouched['n']} episodes no transport fault touched = "
+        f"{pct(untouched['SR'], untouched['n'])}",
+    ]
+
+
 def _fid_provenance(fid) -> str:
     """``detected`` for a node perception added (the runtime graph mints every
     detection ``detected_<n>``), ``prior`` for any other committed fid, ``none``
@@ -418,6 +480,7 @@ def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = Fa
         "cost": dataclasses.asdict(cost(episodes)),
         "phase_s": phase_medians(episodes),
         "llm_requests": llm_failures(episodes),
+        "transport_costs": transport_costs(episodes),
         "by_bucket": {k: buckets[k] for k in _BUCKETS if k in buckets},
     }
 
@@ -466,6 +529,8 @@ def render(r: dict) -> None:
               + f" (n={r['phase_s']['n']})")
     print(f"llm requests: timed out={r['llm_requests']['timed_out']:,}  "
           f"cancelled={r['llm_requests']['cancelled']:,}")
+    for line in transport_cost_lines(r["transport_costs"]):
+        print(line)
     print("by bucket: " + "   ".join(f"{k}: {pct(v['SR'], v['n'])}" for k, v in r["by_bucket"].items()))
 
 
