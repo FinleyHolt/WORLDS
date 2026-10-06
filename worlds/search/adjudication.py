@@ -479,7 +479,6 @@ def _commit_reasoned_constrained_choice(
         "rationale": (
             rationale or f"Reasoned cross-reasoner commit ({fallback_tag})."
         ),
-        "runner_up_fid": "",
         "fallback": fallback_tag,
         "world_xy_resolved": [float(xy[0]), float(xy[1])],
     })

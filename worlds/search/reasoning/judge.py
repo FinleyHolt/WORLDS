@@ -109,7 +109,6 @@ _DECISION_SCHEMA_BOTH: dict[str, Any] = {
                 "viewpoint would close them."
             ),
         },
-        "runner_up_fid": {"type": "string"},
         "viewpoints_to_revisit": _VIEWPOINTS_TO_REVISIT,
         "reason": {
             "type": "string",
@@ -134,7 +133,6 @@ _DECISION_SCHEMA_FORCED: dict[str, Any] = {
         },
         "target_fid": {"type": "string", "minLength": 1},
         "rationale": {"type": "string", "minLength": 1},
-        "runner_up_fid": {"type": "string"},
     },
 }
 
@@ -653,7 +651,6 @@ def run_judge(
             "terminal": "submit_final_target",
             "target_fid": str(parsed.get("target_fid") or "").strip(),
             "rationale": str(parsed.get("rationale") or "").strip(),
-            "runner_up_fid": str(parsed.get("runner_up_fid") or "").strip(),
         }
     if terminal == "request_second_pass" and allow_extension:
         return {

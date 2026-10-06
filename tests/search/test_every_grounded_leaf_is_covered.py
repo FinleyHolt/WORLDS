@@ -38,7 +38,7 @@ def _node(fid: str, r: int, c: int) -> MapObject:
 
 def _leaf(qid: str, ref: str) -> dict:
     return {"id": qid, "parent_id": None, "kind": "leaf", "text": "is the roof red?",
-            "referent_fid": ref, "objects_to_mask": [ref], "attribute_axis": "colour",
+            "referent_fid": ref, "attribute_axis": "colour",
             "expected_sam_classes": [], "composition_rule": None, "children_weights": None}
 
 

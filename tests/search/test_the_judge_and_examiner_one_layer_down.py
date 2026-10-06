@@ -106,7 +106,7 @@ COMMIT = json.dumps({"terminal": "submit_final_target", "target_fid": "buildings
 def test_a_commit_is_the_judges(monkeypatch):
     decision, transport = _run_judge(monkeypatch, [_reply(COMMIT)])
     assert decision == {"terminal": "submit_final_target", "target_fid": "buildings_2",
-                        "rationale": "red roof, north lot", "runner_up_fid": ""}
+                        "rationale": "red roof, north lot"}
     (body,) = transport.bodies
     schema = body["response_format"]["json_schema"]
     assert schema["name"] == "judge_decision"

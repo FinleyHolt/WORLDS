@@ -183,9 +183,7 @@ def _rule_acyclic(forest: _Forest) -> None:
 
 def _check_leaf(forest: _Forest, nid: str, node: dict) -> None:
     """A leaf: a grounded referent, an axis from the closed set, the
-    non-empty expected SAM classes, the objects to mask (the referent
-    first, then the other grounded ids; an ungrounded one is recorded and
-    skipped), and no composition fields."""
+    non-empty expected SAM classes, and no composition fields."""
     ref_raw = node.get("referent_fid")
     ref = ref_raw.strip() if isinstance(ref_raw, str) else ""
     if not ref:
@@ -207,28 +205,7 @@ def _check_leaf(forest: _Forest, nid: str, node: dict) -> None:
         for c in (node.get("expected_sam_classes") or [])
         if isinstance(c, str) and c.strip()
     ]
-    # ``objects_to_mask`` is the catalogue-id set the MLLM examiner
-    # renders as polygon outlines for this leaf.
-    mask_raw = node.get("objects_to_mask") or []
-    mask_in: list[str] = []
-    if isinstance(mask_raw, list):
-        for m in mask_raw:
-            if isinstance(m, str) and m.strip():
-                mask_in.append(m.strip())
-    mask_clean: list[str] = [ref]
-    mask_seen: set[str] = {ref}
-    for m in mask_in:
-        if m in mask_seen:
-            continue
-        if m not in forest.grounded_fids:
-            forest.drops.append(
-                {"id": nid, "reason": "objects_to_mask_unresolved", "fid": m}
-            )
-            continue
-        mask_clean.append(m)
-        mask_seen.add(m)
     node["referent_fid"] = ref
-    node["objects_to_mask"] = mask_clean
     node["attribute_axis"] = axis
     node["expected_sam_classes"] = expected
     # Leaves carry sentinels for the composition-only fields;
@@ -271,7 +248,6 @@ def _check_composition(forest: _Forest, nid: str, node: dict) -> None:
     # downstream consumers treat None and the sentinel forms
     # equivalently.
     node["referent_fid"] = None
-    node["objects_to_mask"] = []
     node["attribute_axis"] = None
     node["expected_sam_classes"] = []
 

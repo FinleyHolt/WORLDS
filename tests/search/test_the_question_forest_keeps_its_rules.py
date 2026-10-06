@@ -23,8 +23,7 @@ G = {"buildings_1", "buildings_2"}
 def _forest() -> list:
     return [
         {"id": "q1", "parent_id": "", "kind": "leaf", "text": "red?", "referent_fid": "buildings_1",
-         "objects_to_mask": ["buildings_2", "buildings_9", "buildings_1"], "attribute_axis": "none",
-         "expected_sam_classes": ["car", "", 5]},
+         "attribute_axis": "none", "expected_sam_classes": ["car", "", 5]},
         {"id": "c1", "parent_id": "null", "kind": "composition", "text": "both",
          "composition_rule": "weighted_and", "children_weights": {"q2": "0.3", "q3": -1}},
         {"id": "q2", "parent_id": " c1 ", "kind": "leaf", "text": "grey?",
@@ -56,7 +55,7 @@ def test_each_rule_drops_what_breaks_it_and_keeps_the_rest():
         "non_dict_entry", "duplicate_id", "invalid_kind",
         "parent_id_unresolved",
         "cycle_in_forest", "cycle_in_forest",
-        "objects_to_mask_unresolved", "leaf_referent_fid_not_grounded",
+        "leaf_referent_fid_not_grounded",
         "composition_missing_or_invalid_rule",
         "composition_no_children",
     ]
@@ -65,7 +64,6 @@ def test_each_rule_drops_what_breaks_it_and_keeps_the_rest():
     assert remap["q1"] == "r3::q1"
     q1 = by_id["r3::q1"]
     assert (q1["attribute_axis"], q1["expected_sam_classes"]) == ("other", ["car"])
-    assert q1["objects_to_mask"] == ["buildings_1", "buildings_2"]
     assert q1["composition_rule"] is None and q1["parent_id"] is None
     c1 = by_id["r3::c1"]
     assert (c1["composition_rule"], c1["children_weights"]) == ("WEIGHTED_AND", {"r3::q2": 0.3})

@@ -12,7 +12,7 @@ re-asked with those ids named, at most ``MAX_ASK_GROUNDING_REPAIR`` times,
 and then the Reasoner is dropped. The grammar enforces the plan's shape,
 not its references, so this repair is the only way to close that gap. The
 accepted plan's bindings become the receipt the rest of the pipeline reads
-(:func:`combine_split_bindings`, each binding with an ``evidence_kind``).
+(:func:`combine_split_bindings`).
 """
 
 from __future__ import annotations
@@ -59,10 +59,10 @@ def expected_anchor_names(plan: dict) -> list[str]:
     SAM-segmented concepts that the operator named for spatial
     grounding are first-class anchors regardless of whether they
     prebake as named OSM features. The reasoner must address them in
-    the receipt (binding to a detected_<N> SAM mask via
-    evidence_kind=sam, or marking unresolved). A runtime detection
-    is just as valid a spatial anchor as a named OSM feature; the
-    operator chose to use it, so we treat it as load-bearing.
+    the receipt (binding to a feature it grounded, or marking
+    unresolved). A runtime detection is just as valid a spatial anchor
+    as a named OSM feature; the operator chose to use it, so we treat
+    it as load-bearing.
     """
     out: list[str] = []
     target_noun = str((plan or {}).get("target_noun") or "").strip()
@@ -169,65 +169,6 @@ def _validate(
 # ---------------------------------------------------------------------------
 
 
-def infer_evidence_kind(
-    *,
-    feature_id: str | None,
-    status: str | None,
-    feature_index: dict | None,
-) -> str:
-    """Best-effort evidence_kind back-fill when the reasoner omitted the field.
-
-    Returns one of ``"sam"``, ``"prebake"``, ``"geometric"``,
-    ``"unresolved"``. Used when a tour-plan receipt commits without the
-    ``evidence_kind`` field, or when synthesising a receipt
-    server-side. Caller picks a representative feature_id from the
-    binding's ``candidates`` list (``candidates[0]``, the reasoner
-    agent's best) since every candidate in one binding shares the same
-    source_tier in practice.
-
-    Heuristic:
-      - status == "unresolved" or feature_id is empty → "unresolved".
-      - feature_id is in feature_index AND its feature.source_tier is
-        "runtime_detection" → "sam".
-      - Otherwise → "prebake". "geometric" cannot be inferred from a
-        single feature_id (it's a multi-feature anchor concept) so we
-        defer to the reasoner's declaration; if absent, fall through to
-        "prebake".
-    """
-    if (status or "").lower() == "unresolved" or not feature_id:
-        return "unresolved"
-    fid = str(feature_id)
-    info = (feature_index or {}).get(fid) or {}
-    feat = info.get("feature") or {}
-    if isinstance(feat, dict) and feat.get("source_tier") == "runtime_detection":
-        return "sam"
-    return "prebake"
-
-
-def top_candidate_feature_id(binding: dict | None) -> str | None:
-    """Return the reasoner agent's best candidate fid, or ``None``.
-
-    The candidates list is ordered: ``candidates[0]`` is the
-    reasoner agent's best, later entries are progressively weaker
-    alternatives. Returns the first valid entry's ``feature_id``. Used
-    by call sites that need a single representative fid for a
-    multi-candidate resolved binding (visualisation lookups,
-    evidence_kind backfill, the prebake-snap target picker).
-    """
-    if not isinstance(binding, dict):
-        return None
-    candidates = binding.get("candidates")
-    if not isinstance(candidates, list) or not candidates:
-        return None
-    for c in candidates:
-        if not isinstance(c, dict):
-            continue
-        fid = c.get("feature_id")
-        if isinstance(fid, str) and fid.strip():
-            return fid.strip()
-    return None
-
-
 def clean_candidate_list(candidates: list[dict] | None) -> list[dict]:
     """Return a validated copy of ``candidates`` preserving order.
 
@@ -296,7 +237,6 @@ def combine_split_bindings(receipt: dict | None) -> dict:
                 {
                     "name": b.get("name"),
                     "status": "unresolved",
-                    "evidence_kind": "unresolved",
                     "reason": (
                         (b.get("reason") or "")
                         + " [resolver emitted no valid candidates]"
@@ -309,7 +249,6 @@ def combine_split_bindings(receipt: dict | None) -> dict:
                 "name": b.get("name"),
                 "status": "resolved",
                 "candidates": candidates,
-                "evidence_kind": b.get("evidence_kind"),
                 "reason": b.get("reason"),
             }
         )
@@ -322,7 +261,6 @@ def combine_split_bindings(receipt: dict | None) -> dict:
             {
                 "name": name,
                 "status": "unresolved",
-                "evidence_kind": "unresolved",
                 "reason": b.get("reason"),
             }
         )
@@ -345,35 +283,15 @@ def combine_split_bindings(receipt: dict | None) -> dict:
     return receipt
 
 
-def _receipt(payload: dict, ctx: ToolContext) -> dict:
+def _receipt(payload: dict) -> dict:
     """The plan's bindings as one ``bindings`` list (the shape the tour
-    synthesizer and the stop packets read), each carrying an
-    ``evidence_kind``.
-
-    The schema makes ``evidence_kind`` optional, so a binding the Reasoner
-    committed without one gets one inferred from the feature index of its
-    top-ranked candidate (``candidates[0]``; every candidate in one binding
-    shares a source tier in practice).
-    """
-    receipt = combine_split_bindings(
+    synthesizer and the stop packets read)."""
+    return combine_split_bindings(
         {
             "resolved_bindings": payload.get("resolved_bindings") or [],
             "unresolved_bindings": payload.get("unresolved_bindings") or [],
         }
     )
-    feature_index: dict = getattr(ctx, "_feature_index", {}) or {}
-    if isinstance(receipt, dict):
-        for binding in receipt.get("bindings") or []:
-            if not isinstance(binding, dict):
-                continue
-            if binding.get("evidence_kind"):
-                continue
-            binding["evidence_kind"] = infer_evidence_kind(
-                feature_id=top_candidate_feature_id(binding),
-                status=binding.get("status"),
-                feature_index=feature_index,
-            )
-    return receipt
 
 
 def run_ask(
@@ -463,7 +381,7 @@ def run_ask(
             unused,
         )
 
-    receipt = _receipt(payload, ctx)
+    receipt = _receipt(payload)
     transcript.append({"stage": "tools", "kind": "receipt_commit", "receipt": receipt})
     log.info(
         "%s ask: tour plan committed (%d bindings)",

@@ -50,7 +50,7 @@ def _compile_inputs(monkeypatch, compiler: WorldsCompiler, pose_xy) -> list[dict
         seen.append({"interpret": {k: kw[k] for k in sorted(kw) if k not in ("seed", "cancel_event")}})
         plan = {
             "target_noun": "car", "sam_concepts": ["car"],
-            "anchors": [{"label": "a1", "name_or_concept": "tall building", "kind": "landmark"}],
+            "anchors": [{"name_or_concept": "tall building"}],
         }
         return InterpretOutput(plan=plan, reasoner=None, instruction=kw["instruction"])
 

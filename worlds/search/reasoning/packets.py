@@ -121,8 +121,7 @@ Reply with a JSON object holding these fields:
     Named places (roads, landmarks, water bodies) you intend to ground
     via search_features in Stage 2. List only what you actually plan to
     look up; do not enumerate every noun in the instruction. Each entry
-    is {label, name_or_concept, kind, role}; ``role`` is "target" only
-    for the anchor that itself names the target region.
+    is {name_or_concept}.
 
   sam_concepts
     Visual classes the open-vocabulary instance-segmentation model
@@ -449,24 +448,6 @@ unresolved). Each binding is either:
     schedules no stop for an anchor that did not ground; the runtime
     per-stop examiner never sees it.
 
-Each binding also carries an ``evidence_kind`` field, shared across
-every candidate in the list:
-
-  - "prebake"   — a ``prior`` or ``prior_confirmed`` map feature
-                  (``roads_*``, ``buildings_*``, ``pois_*``,
-                  ``<class>_<i>``). At preflight every grounded binding
-                  lands here.
-  - "geometric" — an intersection / corner / hull anchor; no single
-                  discrete feature id was bound.
-  - "sam"       — a standalone ``runtime`` node (a ``detected_<N>``
-                  id from an in-flight detection, its own row beside
-                  the map feature it sits on).
-  - "unresolved" — unresolved bindings only.
-
-Downstream consumers (tour synthesizer, runtime per-stop examiner)
-read this field so they can format the evidence trail correctly;
-track in your head which kind each grounding is as you query.
-
 **Prefer a map footprint when the TARGET itself is a map feature.** A
 ``prior`` or ``prior_confirmed`` node carries a stable, precise
 footprint the tour synthesizer and per-stop examiner act on. When the
@@ -579,19 +560,6 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
     the binding satisfied (e.g. "corner of roads_10 and
     roads_3"). Do NOT cite feature ids in this reason — the ids
     live on the candidate entries.
-  - ``resolved_bindings[i].evidence_kind`` is one of:
-      * "prebake" — the candidates are OSM prebake
-        features (``roads_*``, ``buildings_*``, ``pois_*``,
-        named landmarks). Every preflight grounded binding falls
-        here.
-      * "geometric" — the binding refers to an intersection,
-        corner, or multi-feature hull; no single discrete feature
-        was bound. Downstream consumers fold the participating
-        feature ids when handling the binding.
-      * "sam" — the candidates came from runtime SAM detections
-        (``detected_<N>``, or ``search_features`` hits whose
-        ``source_tier`` was ``runtime_detection``). In-flight
-        compile turns only; never available at preflight.
   - ``unresolved_bindings[i].name`` is the verbatim anchor name.
     ``unresolved_bindings[i].reason`` MUST document what you tried
     before punting — which query shapes you attempted (name
@@ -700,9 +668,8 @@ Reason inside ``<think>...</think>`` (concise drafts, ~5 words per
 step). After ``</think>``, emit ONE JSON object matching the
 schema: target_noun, target_habitat, rough_plan, anchors,
 sam_concepts, discriminators. Anchor names: write the OSM-style
-proper name in full, verbatim from the operator instruction. For
-each anchor entry, both ``label`` and ``name_or_concept`` hold the
-same full name. ``target_noun``: bare singular head-noun phrase
+proper name in full in ``name_or_concept``, verbatim from the
+operator instruction. ``target_noun``: bare singular head-noun phrase
 (strip leading article, strip trailing sentence-punctuation).
 ``sam_concepts[i].class``: bare singular head-noun phrase the same
 way. ``discriminators``: every short phrase the operator used to
@@ -747,7 +714,6 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
             "required": [
                 "name",
                 "candidates",
-                "evidence_kind",
                 "reason",
             ],
             "properties": {
@@ -829,25 +795,6 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                         },
                     },
                 },
-                "evidence_kind": {
-                    "type": "string",
-                    "enum": ["sam", "prebake", "geometric"],
-                    "description": (
-                        "How this binding was grounded. "
-                        "'prebake' for OSM prebake "
-                        "features (roads_*, buildings_*, "
-                        "pois_*, named landmarks) — the "
-                        "only option at preflight. 'geometric' "
-                        "for intersection / corner / hull "
-                        "anchors. 'sam' for runtime SAM "
-                        "detections accumulated since takeoff "
-                        "(detected_<N>); in-flight compile "
-                        "turns only — never at preflight. "
-                        "Shared across every candidate in the "
-                        "list — they were grounded by the same "
-                        "query class."
-                    ),
-                },
                 "reason": {
                     "type": "string",
                     "description": (
@@ -927,7 +874,6 @@ _QUESTION_NODE_SCHEMA: dict = {
         "kind",
         "text",
         "referent_fid",
-        "objects_to_mask",
         "attribute_axis",
         "expected_sam_classes",
         "composition_rule",
@@ -986,27 +932,6 @@ _QUESTION_NODE_SCHEMA: dict = {
                 'kind=leaf. Empty string ``""`` when kind='
                 "composition. The runtime graph must carry the fid "
                 "at examiner time."
-            ),
-        },
-        "objects_to_mask": {
-            "type": "array",
-            "items": {"type": "string"},
-            "description": (
-                "Feature_ids (roads_*, buildings_*, pois_*, "
-                "detected_*) the examiner should look for when "
-                "grading this leaf; its view marks every segmented "
-                "object on the candidate's ground and the "
-                "candidate's own map footprint. Include "
-                "``referent_fid`` itself plus "
-                "every additional catalogue entity the question "
-                "prose references or relies on as a spatial cue "
-                "(e.g. for 'X between A and B', list [X, A, B]; "
-                "for 'X next to the school on Main St', list "
-                "[X, the school, the road]). Empty array ``[]`` "
-                "for kind=composition and for leaves whose "
-                "grounding needs no cue beyond the referent. "
-                "Runtime detected_* ids belong here once they exist: "
-                "the examiner's view marks every segmented object."
             ),
         },
         "attribute_axis": {
@@ -1274,21 +1199,6 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
                         "ordinal alone."
                     ),
                 },
-                "contributing_atomic_ids": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": (
-                        "Stable references (stop_id::question_id) to the "
-                        "Examiner verdicts this verdict leaned on."
-                    ),
-                },
-                "contributing_sweep_ids": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": (
-                        "Stable references (stop_id::referent::axis) to sweep records."
-                    ),
-                },
             },
         },
     },
@@ -1479,9 +1389,9 @@ or ``composition``), and ``text``. Structural rules:
 
 Write the forest as one bullet per node in any traversal order so
 long as every ``parent_id`` resolves to a node that also appears in
-the list. Every node lists ALL ten labels; sentinel values fill the
+the list. Every node lists ALL nine labels; sentinel values fill the
 slots the kind does not use (``referent_fid=""``,
-``objects_to_mask=[]``, ``attribute_axis=none``,
+``attribute_axis=none``,
 ``expected_sam_classes=[]`` on compositions, ``composition_rule=none``,
 ``children_weights={}`` on leaves). Two bullet shapes:
 
@@ -1490,7 +1400,6 @@ slots the kind does not use (``referent_fid=""``,
       kind=leaf
       text="<single-fact question about ONE referent>"
       referent_fid=<fid the examiner grounds against>
-      objects_to_mask=["<referent_fid>", "<spatial_cue_fid>", ...]
       attribute_axis=<colour|class|spatial_relation|material|street_membership|height|shape|other>
       expected_sam_classes=["<class_from_sam_union>", ...]
       composition_rule=none
@@ -1501,27 +1410,10 @@ slots the kind does not use (``referent_fid=""``,
       kind=composition
       text="<the question this composition poses>"
       referent_fid=""
-      objects_to_mask=[]
       attribute_axis=none
       expected_sam_classes=[]
       composition_rule=<AND|OR|WEIGHTED_AND>
       children_weights={"<child_id>": <weight>, ...}   # {} for AND / OR
-
-Authoring rule for ``objects_to_mask`` on leaves: the examiner sees a
-marked view of the candidate's ground in which every segmented object
-carries a numbered badge and the candidate's own map footprint is
-outlined, with a legend naming each mark; that view is drawn from the
-geometry at the stop, not from this list. The ids you list here are
-recorded on the leaf as the features the question relies on. Always
-include ``referent_fid`` itself, then every additional catalogue
-entity the question's prose names or relies on as a spatial cue:
-the second anchor in "between A and B", "next to X", "across from
-Y" relations; the road in "on Main Street" / "facing Bristol Rd"
-relations; the landmark in "left of the school". Up to ~6 ids per
-leaf is reasonable. When the leaf needs no cue beyond the referent
-itself ("is the referent red?", "is the referent a building?"),
-leave ``objects_to_mask`` containing only the referent. For
-composition nodes always use ``[]``.
 
 Composition rules describe STRUCTURE: nothing grades a composition
 or root node directly. At each stop you read the leaves' evidence up
@@ -2159,23 +2051,9 @@ INTERPRET_PLAN_SCHEMA: dict = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["label", "name_or_concept", "kind", "role"],
+                "required": ["name_or_concept"],
                 "properties": {
-                    "label": {"type": "string"},
                     "name_or_concept": {"type": "string"},
-                    "kind": {
-                        "type": "string",
-                        "enum": [
-                            "named_osm",
-                            "visual_class",
-                            "terrain",
-                            "none",
-                        ],
-                    },
-                    "role": {
-                        "type": "string",
-                        "enum": ["target", "context"],
-                    },
                 },
             },
         },
