@@ -254,12 +254,18 @@ def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
 def arm_env_stamp() -> dict:
     """The arm's settings as the run resolved them: every set
     :data:`ARM_ENV_FLAGS` and :data:`ARM_ENV_PREFIXES` key but the host's
-    paths."""
-    return {
-        k: v for k, v in sorted(os.environ.items())
+    paths, and ``SEARCH_REASONER_TIMEOUT_S`` always, as the transport
+    resolves it, so a run that names the default and one that leaves it
+    unset stamp the same arm."""
+    from worlds.llm.http import reasoner_timeout_s
+
+    stamp = {
+        k: v for k, v in os.environ.items()
         if v != "" and (k in ARM_ENV_FLAGS or k.startswith(ARM_ENV_PREFIXES))
         and k not in _HOST_ARM_FLAGS
     }
+    stamp["SEARCH_REASONER_TIMEOUT_S"] = f"{reasoner_timeout_s():g}"
+    return dict(sorted(stamp.items()))
 
 
 def _audited_env() -> dict:

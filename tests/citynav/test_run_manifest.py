@@ -178,6 +178,27 @@ def test_a_drifted_flag_is_named_alone_not_its_whole_section(tmp_path, monkeypat
     assert "search_env_flags.SEARCH_KEEP_M: manifest='3' now=unset" in lines
     assert not any("SEARCH_SAMPLING_REASONING_EFFORT" in line for line in lines)
 
+
+def test_the_reasoner_timeout_is_stamped_as_resolved_so_an_explicit_default_resumes(tmp_path, monkeypatch):
+    """The timeout changes what the Reasoners answer on a slow serve whether
+    the shell sets it or its default holds; a run that left it unset and a
+    resume that names its default are one arm."""
+    from worlds.llm.http import REASONER_TIMEOUT_DEFAULT_S
+
+    kw = _identity_kw(tmp_path)
+    default, other = f"{REASONER_TIMEOUT_DEFAULT_S:g}", f"{2 * REASONER_TIMEOUT_DEFAULT_S:g}"
+    monkeypatch.delenv("SEARCH_REASONER_TIMEOUT_S", raising=False)
+    rm.build_manifest(**kw)
+    monkeypatch.setenv("SEARCH_REASONER_TIMEOUT_S", default)
+    rm.build_manifest(**kw)
+    manifest = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
+    assert manifest["search_env_flags"]["SEARCH_REASONER_TIMEOUT_S"] == default
+    assert len(manifest["resumes"]) == 1
+    monkeypatch.setenv("SEARCH_REASONER_TIMEOUT_S", other)
+    with pytest.raises(rm.ManifestIdentityError,
+                       match=f"SEARCH_REASONER_TIMEOUT_S: manifest='{default}' now='{other}'"):
+        rm.build_manifest(**kw)
+
 def _inputs(tmp_path, monkeypatch):
     """A split and one raster the manifest stamps."""
     from benchmarks.citynav import paths
