@@ -629,9 +629,7 @@ def run_baseline_episode(
         policy=cfg.policy,
     )
     policy = importlib.import_module(f"baselines.{cfg.policy}.policy")
-    t0 = time.monotonic()
     result: BaselineResult = policy.run_episode(harness)
-    compile_s = time.monotonic() - t0
 
     stops = [((float(xy[0]), float(xy[1])), float(alt)) for xy, alt in result.stops]
     commit_xy = result.commit_xy
@@ -681,7 +679,6 @@ def run_baseline_episode(
         episode=episode,
         state=state,
         steps_taken=steps_taken,
-        compile_s=compile_s,
     )
     harness.record("calls", harness.calls)
     return rec

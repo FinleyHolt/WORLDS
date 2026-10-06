@@ -151,7 +151,7 @@ def dispatch_one(
         m["SR"],
         m["steps_taken"],
         m["detected_nodes"],
-        m["compile_s"],
+        m["wall_s"],
     )
     return rec, None
 
@@ -181,9 +181,7 @@ def _run_episode(
     flown: list[tuple[float, float]] = []
     t0 = time.monotonic()
     try:
-        return _fly_episode(
-            episode, compiler, cfg, flown=flown,
-        )
+        rec = _fly_episode(episode, compiler, cfg, flown=flown)
     except Exception as exc:  # classified, never swallowed
         if is_infra_fault(exc):
             raise
@@ -191,9 +189,11 @@ def _run_episode(
             "episode %s raised %s; it lands as a scored failure",
             episode.episode_id, type(exc).__name__,
         )
-        return crashed_rec(
-            cfg=cfg, episode=episode, exc=exc, flown=flown, wall_s=time.monotonic() - t0,
-        )
+        rec = crashed_rec(cfg=cfg, episode=episode, exc=exc, flown=flown)
+    # The episode's worker seconds, setup to row, whatever the arm or the
+    # ending: Table III's worker hours sum them.
+    rec["metrics"]["wall_s"] = round(time.monotonic() - t0, 2)
+    return rec
 
 
 def _fly_episode(
@@ -231,7 +231,6 @@ def _fly_episode(
         ground_z_m=ground_z_m,
     )
     state, search_loop = engine.state, engine.search_loop
-    t_start = time.monotonic()
     # The replay starts from the spawn pose, facing upstream's start heading:
     # CityNav's six-action contract (Lee et al. 2406.14240v3) is flown after
     # the sweep, and the turn to the first stop costs actions as the
@@ -256,7 +255,6 @@ def _fly_episode(
         return preflight_abort_rec(
             cfg=cfg,
             episode=episode,
-            compile_s=time.monotonic() - t_start,
             reasoners_lost_to_transport=reasoners_lost,
         )
 
@@ -295,7 +293,6 @@ def _fly_episode(
         episode=episode,
         state=state,
         steps_taken=steps_taken,
-        compile_s=time.monotonic() - t_start,
     )
     if lost_judge_path is not None:
         rec["commit_path"] = lost_judge_path

@@ -573,12 +573,11 @@ class FlightHarness:
         track = [(float(p[0]), float(p[1])) for p in m.state.visited_xy] or [final_xy]
         committed = snap.confirmed_target_xy
         pred_xy = (float(committed[0]), float(committed[1])) if committed is not None else final_xy
-        compile_s = time.monotonic() - m.t_start
         if m.target_xy is not None:
             rec = score_row(
                 cfg=self.cfg,
                 episode=SimpleNamespace(episode_id=m.mission_id, map_name=m.map_name, target_xy=m.target_xy),
-                track=track, pred_xy=pred_xy, steps_taken=len(track), compile_s=compile_s,
+                track=track, pred_xy=pred_xy, steps_taken=len(track),
                 detected_nodes=sum(1 for n in m.graph.nodes.values() if n.provenance == "detected"),
                 final_xy=final_xy,
             )
@@ -586,10 +585,11 @@ class FlightHarness:
             rec = {
                 "episode_id": m.mission_id, "map_name": m.map_name, "final_pos_xy": list(final_xy),
                 "visited_xy": [list(p) for p in track],
-                "metrics": {"steps_taken": len(track), "compile_s": round(compile_s, 2)},
+                "metrics": {"steps_taken": len(track)},
                 "llm_usage": episode_usage(clear=True),
             }
-        rec["metrics"].update(turns=m.turns, ended_by=reason)
+        rec["metrics"].update(turns=m.turns, ended_by=reason,
+                              wall_s=round(time.monotonic() - m.t_start, 2))
         return rec
 
     def _spend(self, phase: str, t0: float) -> float:

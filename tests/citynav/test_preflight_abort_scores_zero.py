@@ -29,5 +29,5 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(
     assert (m["SR"], m["OSR"], m["spl_pos"], m["sr_pred"]) == (0, 0, 0.0, 0)
     assert m["NE"] == 10.0 and m["steps_taken"] == 0
     assert rec["visited_xy"] == [[0.0, 0.0]] and rec["final_pos_xy"] == [0.0, 0.0]
-    assert m["compile_s"] >= 0.05
+    assert m["wall_s"] >= 0.05
     assert set(rec["llm_usage"]) >= {"requests", "prompt_tokens", "completion_tokens", "cancelled", "timed_out"}

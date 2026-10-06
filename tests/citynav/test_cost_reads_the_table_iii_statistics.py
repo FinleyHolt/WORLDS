@@ -59,7 +59,7 @@ def test_an_even_count_takes_the_true_median(tmp_path):
 
 @pytest.mark.parametrize(("row", "metrics", "named"), [
     ({"llm_usage": None}, None, "llm_usage"),
-    (None, {"compile_s": None}, "compile_s"),
+    (None, {"wall_s": None}, "wall_s"),
 ])
 def test_a_scored_row_without_a_cost_record_refuses(tmp_path, row, metrics, named):
     episode(tmp_path, "e0", sr=1, usage=_usage(100, 10, 1))

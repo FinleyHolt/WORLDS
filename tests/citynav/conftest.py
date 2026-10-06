@@ -336,7 +336,7 @@ def bench(tmp_path, monkeypatch, on_tiny_bake):
                 return None, what
             rec = {"episode_id": eid, "map_name": "birmingham_block_13",
                    "metrics": {"SR": int(what == "ok"), "OSR": 0, "NE": 5.0, "steps_taken": 3,
-                               "compile_s": 1.0},
+                               "wall_s": 1.0},
                    "llm_usage": {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0}}
             if what == "crashed":
                 rec["traceback"] = "Traceback: KeyError"

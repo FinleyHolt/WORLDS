@@ -129,7 +129,7 @@ def episode(
         "steps_taken": steps,
     }
     if wall_s is not None:
-        m["compile_s"] = wall_s
+        m["wall_s"] = wall_s
     m.update(metrics or {})
     final = final_xy if final_xy is not None else (
         (target_xy[0], target_xy[1] - 5.0) if sr else (target_xy[0], target_xy[1] - 80.0)

@@ -49,8 +49,7 @@ def _score(tmp_path, monkeypatch, cfg, *, start, target, stops, commit):
         cfg=cfg, state=state, episode=episode, feature_tour=tour,
         start_pose_xyh=(start[0], start[1], 0.0), start_alt=50.0,
     )
-    return finish_episode(cfg=cfg, episode=episode, state=state, steps_taken=steps,
-                          compile_s=0.0)
+    return finish_episode(cfg=cfg, episode=episode, state=state, steps_taken=steps)
 
 
 def test_a_flight_that_leaves_the_ring_it_started_in_reached_it(score):

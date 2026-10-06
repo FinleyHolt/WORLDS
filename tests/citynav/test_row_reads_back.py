@@ -29,7 +29,7 @@ def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
         success_dist_m=20.0,
     )
     metrics["steps_taken"] = steps
-    metrics["compile_s"] = 600.0
+    metrics["wall_s"] = 600.0
     return {
         "episode_id": episode_id,
         "map_name": "birmingham_block_5",
@@ -55,7 +55,7 @@ def _land(root, episode_id, *, final_xy, target_xy, fallback=None, usage=None, w
     if usage is not None:
         rec["llm_usage"] = usage
     if wall_s is not None:
-        rec["metrics"]["compile_s"] = wall_s
+        rec["metrics"]["wall_s"] = wall_s
     return record.write_attempt(
         rec,
         workdir=workdir,

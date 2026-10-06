@@ -125,7 +125,7 @@ class Cost:
     flies many episodes at once, so no single clock reads that figure.
 
     ``llm_usage`` is the transport's per-episode sum of every response's
-    ``usage``, and ``metrics.compile_s`` the episode's wall clock. The runner
+    ``usage``, and ``metrics.wall_s`` the episode's wall clock. The runner
     lands both on every row it scores, aborts and crashes included; an episode
     that sent no request carries the zero record and spends zero. A scored row
     without either was not written by this runner, and the read refuses it
@@ -149,8 +149,8 @@ def cost(episodes: dict) -> Cost:
     landed = list(episodes.values())
     unrecorded = [a.episode_id for a in landed if not isinstance(a.row.get("llm_usage"), dict)]
     unclocked = [a.episode_id for a in landed
-                 if not isinstance(a.metrics.get("compile_s"), (int, float))]
-    for ids, what in ((unrecorded, "an llm_usage record"), (unclocked, "a metrics.compile_s wall clock")):
+                 if not isinstance(a.metrics.get("wall_s"), (int, float))]
+    for ids, what in ((unrecorded, "an llm_usage record"), (unclocked, "a metrics.wall_s wall clock")):
         if ids:
             raise SystemExit(
                 f"cost: {len(ids)} of {len(landed)} scored episodes carry no {what} "
@@ -179,7 +179,7 @@ def cost(episodes: dict) -> Cost:
         prompt_median=_median(prompt),
         completion_median=_median(completion),
         requests_median=_median(requests),
-        worker_h=sum(float(a.metrics["compile_s"]) for a in landed) / 3600.0,
+        worker_h=sum(float(a.metrics["wall_s"]) for a in landed) / 3600.0,
     )
 
 

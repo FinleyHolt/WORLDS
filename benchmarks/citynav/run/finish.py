@@ -46,7 +46,6 @@ def score_row(
     track: list[tuple[float, float]],
     pred_xy: tuple[float, float],
     steps_taken: int,
-    compile_s: float,
     detected_nodes: int = 0,
     final_xy: tuple[float, float] | None = None,
 ) -> dict:
@@ -61,9 +60,7 @@ def score_row(
         pos_trajectory=track,
         success_dist_m=cfg.success_radius_m,
     )
-    metrics.update(
-        steps_taken=int(steps_taken), compile_s=round(compile_s, 2), detected_nodes=int(detected_nodes),
-    )
+    metrics.update(steps_taken=int(steps_taken), detected_nodes=int(detected_nodes))
     return {
         "episode_id": episode.episode_id,
         "map_name": episode.map_name,
@@ -81,7 +78,6 @@ def finish_episode(
     episode: CityNavEpisode,
     state: EpisodeState,
     steps_taken: int,
-    compile_s: float,
 ) -> dict:
     """Score the flown episode and build its row.
 
@@ -98,7 +94,6 @@ def finish_episode(
     pred_xy = (float(committed[0]), float(committed[1])) if committed is not None else track[-1]
     return score_row(
         cfg=cfg, episode=episode, track=track, pred_xy=pred_xy, steps_taken=steps_taken,
-        compile_s=compile_s,
         detected_nodes=sum(1 for n in state.graph.nodes.values() if n.provenance == "detected"),
     )
 
@@ -107,17 +102,15 @@ def preflight_abort_rec(
     *,
     cfg: RunConfig,
     episode: CityNavEpisode,
-    compile_s: float,
     reasoners_lost_to_transport: int = 0,
 ) -> dict:
     """The row of an episode that aborted before takeoff: a scored failure
     at the start pose, on every success key (an episode that starts within
     the ring never flew and committed nothing). The compile the episode
-    spent is on the row like any other's: its wall (``compile_s``), its
-    tokens, and the Reasoners the transport lost in it."""
+    spent is on the row like any other's: its tokens and the Reasoners the
+    transport lost in it."""
     start = (float(episode.start_xy[0]), float(episode.start_xy[1]))
-    rec = score_row(cfg=cfg, episode=episode, track=[start], pred_xy=start, steps_taken=0,
-               compile_s=compile_s)
+    rec = score_row(cfg=cfg, episode=episode, track=[start], pred_xy=start, steps_taken=0)
     rec["metrics"].update(dict.fromkeys((*_SUCCESS_KEYS, "OSR"), 0), spl_pos=0.0,
                           reasoners_lost_to_transport=int(reasoners_lost_to_transport))
     return rec
@@ -129,7 +122,6 @@ def crashed_rec(
     episode: CityNavEpisode,
     exc: BaseException,
     flown: list[tuple[float, float]],
-    wall_s: float,
 ) -> dict:
     """The row of an episode the method raised on: a scored failure.
 
@@ -137,12 +129,12 @@ def crashed_rec(
     track when the replay ran before the raise; OSR reads it, and with
     nothing flown the drone stands at its start and OSR is 0, as for a
     pre-flight abort. The error and its traceback ride on the row, beside
-    the wall and the tokens spent until the raise.
+    the tokens spent until the raise.
     """
     start = (float(episode.start_xy[0]), float(episode.start_xy[1]))
     track = [(float(p[0]), float(p[1])) for p in flown] or [start]
     rec = score_row(cfg=cfg, episode=episode, track=track, pred_xy=track[-1],
-               steps_taken=max(0, len(flown) - 1), compile_s=wall_s)
+                    steps_taken=max(0, len(flown) - 1))
     zeroed = (*_SUCCESS_KEYS, "OSR") if not flown else _SUCCESS_KEYS
     rec["metrics"].update(dict.fromkeys(zeroed, 0), spl_pos=0.0)
     rec["error"] = f"{type(exc).__name__}: {exc}"
