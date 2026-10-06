@@ -226,3 +226,45 @@ def test_the_detector_is_prompted_with_the_instruction_phrases_never_the_bare_cl
     assert got[0] == "black car"
     assert "car" not in [g.lower() for g in got]
     assert {"white car", "road", "Willmore Road"} <= set(got)
+
+
+class _TwoMarks(_StubHarness):
+    """Two marks per frame, mark 1 the stronger, and one verification
+    answer on every frame."""
+
+    def __init__(self, tmp, vm):
+        super().__init__(tmp, [])
+        self._vm = vm
+
+    def detect(self, obs, concepts):
+        from worlds.perception.detection import DetectedObject
+        from worlds.util.mask_region import MaskRegion
+
+        out = []
+        for conf, (r, c), dxy in ((0.9, (50, 50), (1.0, 2.0)), (0.5, (150, 150), (5.0, 6.0))):
+            m = np.zeros((200, 200), dtype=bool)
+            m[r - 8 : r + 8, c - 8 : c + 8] = True
+            out.append(DetectedObject(world_xy=(obs.pose_xy[0] + dxy[0], obs.pose_xy[1] + dxy[1]), label="car",
+                                      confidence=conf, attributes={}, mask=MaskRegion.from_full(m)))
+        return out
+
+    def llm_json(self, messages, schema, name, **kw):
+        if name == "visa_instruction_analysis":
+            return super().llm_json(messages, schema, name, **kw)
+        self.calls.append(name)
+        return self._vm
+
+
+def test_a_pending_mark_ranks_below_every_attribute_matched_one(tmp_path):
+    """The fallback commits the attribute-matched mark 1 over mark 2, which
+    stage one left pending though the later stages listed it."""
+    from baselines.visa.policy import run_episode
+
+    d = tmp_path / "visa"
+    d.mkdir()
+    vm = {"attribute_match": {"candidate_marks": [1], "pending_marks": [2], "reasoning": ""},
+          "spatial_topology": {"consistent_marks": [2], "reasoning": ""},
+          "geographic_boundary": {"valid_marks": [2], "reasoning": ""},
+          "verdict": "move", "target_mark": 0, "guidance": "", "guidance_concepts": []}
+    res = run_episode(_TwoMarks(d, vm))
+    assert res.commit_tier == "visa:budget" and res.commit_label == "mark_1@step1"
