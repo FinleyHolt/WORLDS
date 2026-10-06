@@ -15,9 +15,9 @@
 # most 60.9 m above ground. The view square is 2*(altitude - GROUND_LEVEL),
 # the ground the PX4 quadrotor's 90 deg (across-track) nadir camera sees at
 # that height. GROUND_LEVEL for roble_block_0, 34.85 m, is in
-# worlds/perception/ortho/ground_level.py and comes from the Roble rasters,
-# which this release neither builds nor distributes; altitude_m below is that
-# ground level plus 70 m, so rasters with another ground level move both. A
+# worlds/perception/ortho/ground_level.py, copied from the Roble tile build,
+# which this release neither ships nor runs; altitude_m below is that ground
+# level plus 70 m, so a rebuild with another ground level moves both. A
 # different launch or a different height moves these numbers, not the method.
 base: citynav.yaml
 # The twin's cruise, GROUND_LEVEL + 70 (re-derive after a re-bake).
