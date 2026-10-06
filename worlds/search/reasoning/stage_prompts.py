@@ -2129,8 +2129,7 @@ def _render_prior_extension_request_block(
         if rationale:
             lines.append(f"      rationale: {rationale}")
     lines.append(
-        "  Focus your observations and scoring at this stop on resolving the "
-        "question(s) above."
+        "  Focus your reading of this stop on resolving the question(s) above."
     )
     return "\n".join(lines)
 
