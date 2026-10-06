@@ -273,7 +273,8 @@ def _wtask(item: tuple) -> tuple[dict | None, str | None]:
 def _check(config_path: str, split: str) -> int:
     """Probe every leg a run needs and report each one, with the fix for a
     broken one: the config, the data (the split, the bake and the rasters
-    with their checksums), the split's hash, every SAM replica and the
+    with their checksums, and the run's own block checks over every block
+    the split flies over), the split's hash, every SAM replica and the
     reasoning endpoint (the discovery a run does). Exits non-zero when any
     fails."""
     import logging
@@ -304,21 +305,28 @@ def _check(config_path: str, split: str) -> int:
 
     # Data: the splits assert_available covers, then the two baked artifacts it
     # deliberately does not (a skipped bake is the failure that surfaces late).
+    bake = f"python -m benchmarks.citynav.bake_osm_tiles --force --out {tiles_dir()}"
+    rasterize = "scripts/bake_data.sh (step 1, needs the rasterize env)"
     try:
         assert_available(split)
         if not any(tiles_dir().glob("*_graph.npz")):
             raise FileNotFoundError(
-                f"no *_graph.npz under {tiles_dir()}; run scripts/bake_data.sh "
-                "(step 2), or point SEARCH_CITYNAV_TILES at your bake"
+                f"no *_graph.npz under {tiles_dir()}; bake it: {bake}, or point "
+                "SEARCH_CITYNAV_TILES at your bake"
             )
         if not any(rgbd_dir().glob("*.png")):
-            raise FileNotFoundError(
-                f"no rasters under {rgbd_dir()}; run "
-                "scripts/bake_data.sh (step 1, needs the rasterize env)"
-            )
+            raise FileNotFoundError(f"no rasters under {rgbd_dir()}; run {rasterize}")
         # The manifest names the rasters by the checksums step 1 writes
         # beside them, and a run is refused without them.
         ortho_raster_sums(rgbd_dir())
+        # The run refuses a block it would fail to load (a graph of another
+        # schema, a missing raster): the same check, over the whole split.
+        problems = _block_problems(_selected(split, 0, 0, 0))
+        if problems:
+            n_raster = sum(": raster " in problem for problem in problems)
+            recipes = ([f"re-bake: {bake}"] if n_raster < len(problems) else []) + (
+                [f"rasters: {rasterize}"] if n_raster else [])
+            raise FileNotFoundError("\n".join([*problems, *recipes]))
         rows.append(("data", True, str(tiles_dir())))
     except Exception as exc:  # noqa: BLE001
         rows.append(("data", False, str(exc)))

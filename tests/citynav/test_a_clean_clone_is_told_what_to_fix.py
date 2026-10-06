@@ -132,3 +132,66 @@ def test_check_fails_on_rasters_without_their_checksums(fetched_root, tmp_path, 
     assert data_line().startswith("FAIL")
     write_sha256sums(rgbd)
     assert data_line().startswith("OK")
+
+
+
+def _restamp_schema(npz, version: int) -> None:
+    """Rewrite a baked graph as another schema's bake would have written it."""
+    import numpy as np
+
+    with np.load(npz, allow_pickle=True) as data:
+        arrays = {key: data[key] for key in data.files}
+    arrays["schema_version"] = np.int32(version)
+    np.savez(npz, **arrays)
+
+
+def test_check_runs_the_runs_own_block_checks_over_the_split(bench, tmp_path, monkeypatch, capsys):
+    """``--check`` fails on what makes the run refuse: a block the split
+    flies over whose graph is another schema's, or whose raster is missing,
+    each named with its recipe."""
+    import json
+    import shutil
+
+    from tests.conftest import write_sha256sums
+    from worlds.sws.graph.io import GRAPH_SCHEMA_VERSION
+
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    monkeypatch.setattr(cli, "discover_and_install", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
+
+    def data_lines() -> list[str]:
+        """The data row and its continuation lines."""
+        cli._check("configs/citynav.yaml", "test_unseen")
+        lines = capsys.readouterr().out.splitlines()
+        start = next(i for i, ln in enumerate(lines) if " data " in ln)
+        rows = [lines[start].strip()]
+        for line in lines[start + 1:]:
+            if not line.startswith(" " * 16):
+                break
+            rows.append(line.strip())
+        return rows
+
+    assert data_lines()[0].startswith("OK")
+
+    baked = paths.tiles_dir()
+    tiles = tmp_path / "tiles"
+    shutil.copytree(baked, tiles)
+    monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
+    _restamp_schema(tiles / "birmingham_block_13_graph.npz", GRAPH_SCHEMA_VERSION - 1)
+    lines = data_lines()
+    assert lines[0].startswith("FAIL") and "birmingham_block_13: graph" in lines[0]
+    assert f"schema v{GRAPH_SCHEMA_VERSION - 1}" in lines[0]
+    assert f"python -m benchmarks.citynav.bake_osm_tiles --force --out {tiles}" in "\n".join(lines)
+
+    monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(baked))
+    split = bench.out.parent / "citynav" / "data" / "citynav" / "citynav_test_unseen.json"
+    split.write_text(json.dumps([*bench.rows, bench.row(6, block="11")]))
+    rgbd = tmp_path / "rgbd"
+    shutil.copytree(paths.rgbd_dir(), rgbd)
+    for suffix in (".png", ".tif"):
+        (rgbd / f"birmingham_block_11{suffix}").unlink()
+    write_sha256sums(rgbd)
+    monkeypatch.setenv("SEARCH_CITYNAV_RGBD_DIR", str(rgbd))
+    lines = data_lines()
+    assert lines[0].startswith("FAIL") and "birmingham_block_11: raster birmingham_block_11.png" in lines[0]
+    assert any("birmingham_block_11: raster birmingham_block_11.tif" in ln for ln in lines)
+    assert "scripts/bake_data.sh (step 1" in "\n".join(lines)
