@@ -10,8 +10,9 @@ node (``tests/sws/test_no_detection_folds_into_a_prior.py``).
 
 A *tracked* detection (one the world-space tracker stamped with a stable
 ``track_id``) is matched by :func:`_find_track_3d` when it carries a voxel
-set, else by :func:`_find_track`: the exact track id first, then footprint
-overlap within its class. An *untracked* batch is matched by
+set (the exact track id, then 3D voxel coverage of any runtime node: no
+class gate), else by :func:`_find_track`: the exact track id first, then
+footprint overlap within its class. An *untracked* batch is matched by
 :class:`DedupClassBucket`: mask IoU within the class, else the nearest
 same-class centroid inside the dedup radius, earlier members of the same
 batch included.
@@ -347,14 +348,14 @@ def _find_track_3d(
     *,
     voxel_set: np.ndarray,
     voxel_z_range: tuple[float, float],
-    sam_label: str | None,
     z_gap_max_m: float = Z_GAP_MAX_M,
 ) -> tuple[str | None, dict]:
     """Locate the detected node for ``track_id`` via 3D voxel coverage.
 
     Primary: exact ``track_id`` match. Fallback: dual-rule asymmetric 3D
-    coverage (:func:`_rules_match`) against every detected node of a
-    compatible class, with the z gap gate. Returns ``(fid, info)`` where
+    coverage (:func:`_rules_match`) against every detected node, whatever
+    its class (no class gate, unlike the 2D path's IoU), with the z gap
+    gate. Returns ``(fid, info)`` where
     ``info`` is a debug dict carrying the match score, intersection count,
     and the best near-miss candidate so callers can stamp a dedup record.
     """
@@ -487,9 +488,10 @@ def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
 
     ``replace`` holds :func:`~worlds.sws.graph.runtime.upsert_tracked_detected`'s
     arguments. A detection with a voxel set is matched in 3D
-    (:func:`_find_track_3d`, whose debug record is stamped on ``replace`` as
-    ``_track_info``); one without, by track id then footprint IoU within its
-    class (:func:`_find_track`).
+    (:func:`_find_track_3d`, by track id then voxel coverage of any runtime
+    node, whose debug record is stamped on ``replace`` as ``_track_info``);
+    one without, by track id then footprint IoU within its class
+    (:func:`_find_track`).
     """
     voxel_set = replace.get("voxel_set")
     voxel_z_range = replace.get("voxel_z_range")
@@ -499,7 +501,6 @@ def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
             replace["track_id"],
             voxel_set=voxel_set,
             voxel_z_range=voxel_z_range,
-            sam_label=replace.get("sam_label"),
         )
         replace["_track_info"] = track_info
         return existing

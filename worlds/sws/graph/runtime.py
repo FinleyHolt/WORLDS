@@ -656,7 +656,6 @@ def upsert_tracked_detected(
     shrink_on_miss: bool = False,
     voxel_set: np.ndarray | None = None,
     voxel_z_range: tuple[float, float] | None = None,
-    sam_label: str | None = None,
 ) -> str:
     """Upsert a tracked detection with a full ground mask.
 
@@ -696,7 +695,6 @@ def upsert_tracked_detected(
             track_id,
             voxel_set=voxel_set,
             voxel_z_range=voxel_z_range,
-            sam_label=sam_label,
         )
         prior = graph.nodes[existing_fid].mask_belief if existing_fid is not None else None
         belief = _fold_voxels(
@@ -762,7 +760,7 @@ def upsert_tracked_detected_batch(
     ``replaces`` is a list of dicts, each with the kwargs that
     :func:`upsert_tracked_detected` consumes (``track_id``, ``base_node``,
     ``grid_mask``, ``cells``, ``confidence``, ``now``, ``evidence_id``,
-    ``voxel_set``, ``voxel_z_range``, ``sam_label``). The steps:
+    ``voxel_set``, ``voxel_z_range``). The steps:
 
     1. match every replace against the graph as it stood (``_match_tracks``);
     2. insert the first sightings one at a time through
@@ -861,7 +859,6 @@ def _upsert_one_track(
         shrink_on_miss=shrink_on_miss,
         voxel_set=r.get("voxel_set"),
         voxel_z_range=r.get("voxel_z_range"),
-        sam_label=r.get("sam_label"),
     )
 
 

@@ -353,7 +353,6 @@ def _tracked_batch(
                 "evidence_id": evidence_by_idx[i].id,
                 "voxel_set": voxel_set_acc,
                 "voxel_z_range": voxel_z_range_acc,
-                "sam_label": det.label,
             }
         )
         batch_index_map.append(i)
