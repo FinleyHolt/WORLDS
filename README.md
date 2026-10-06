@@ -344,9 +344,9 @@ would give ±4.4.
 
 | Path | Contents |
 | --- | --- |
-| [`worlds/`](worlds/README.md) | The method: Structured World State, perception client, Reasoners, Examiner, Judge, tour synthesis, and the episode runner. Its README maps the paper's concepts to code. |
+| [`worlds/`](worlds/README.md) | The method: Structured World State, perception client, Reasoners, Examiner, Judge, tour synthesis, and the LLM client. It imports nothing from the harnesses. Its README maps the paper's concepts to code. |
 | [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
-| `benchmarks/citynav/` | The CityNav row contract, run manifest, and offline readers. |
+| [`benchmarks/citynav/`](benchmarks/citynav/README.md) | The CityNav harness: the `worlds-bench` runner (`run/`), scoring, the bake, the row contract, run manifest, and offline readers. |
 | `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin over a recorded sortie. |
 | `configs/` | The control (`citynav.yaml`, every key), and its ablations, the baselines and the Stanford flight, each a `base: citynav.yaml` override holding only the keys it changes; tests pin that. |
 | [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |

@@ -12,22 +12,25 @@ and `visa/policy.py` are one method each.
 
 | part | value | where |
 | --- | --- | --- |
-| episode loop, selection, resume, rows | the bench's | `worlds/bench/cli.py`, `benchmarks/citynav/run_benchmark/` |
+| episode loop, selection, resume, rows | the bench's | `benchmarks/citynav/run/` (`cli.py`, `episode_runner.py`, `record.py`) |
 | served model | discovered from `/v1/models` at startup, the same serve as the headline arm | `worlds/llm/endpoint_spec.py` |
 | sampling envelope | `thinking_sampling_kwargs(temperature=T)`, T per method (`seam.TEMPERATURE`) | `worlds/llm/sampling.py` |
 | thinking dial | the run config's `reasoning_effort` (0.99), sent on every call through `thinking_sampling_kwargs`; nothing sent rides the server default | `seam.BaselineHarness.llm_json` |
 | sensor | upstream's view square from the 0.1 m/px ortho, resampled to `rgb_upscale_px`, north-up | `seam.BaselineHarness.observe` → `worlds/perception/observation.py` |
-| start altitude | the seeded 100–150 m band | `worlds/bench/run_citynav.py::_sample_start_altitude` |
+| start altitude | the seeded 100–150 m band | `benchmarks/citynav/run/episode.py::_sample_start_altitude` |
 | prior | the OSM rows of the block; a landmark is a row with a `name` tag | `seam.BaselineHarness.landmarks` |
 | detector | the run's SAM 3.1 client and `sam:` block | `seam.BaselineHarness.detect` |
 | budget | 200 actions, priced per teleport in the six-action space | `seam.Budget` |
-| replay and score | the visited stops and the commit through `_synthesize_compliant_trajectory`, the 20 m ring on the replay pose | `seam.run_baseline_episode` |
+| replay and score | the visited stops and the commit through `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory`, the 20 m ring on the replay pose (`episode.finish_episode`) | `seam.run_baseline_episode` |
 | row | the headline row; `commit_path` is the policy's tier, the policy's own numbers ride as `metrics.<policy>_*` | `seam.run_baseline_episode`, `flight/commit_decision.json` |
 
 `configs/baseline_<policy>.yaml` names `base: citynav.yaml` and sets only
 `policy:`; `tests/baselines/test_baseline_configs_differ_by_policy_only.py` pins that. The manifest
 stamps `method.policy` and `method.reasoning_effort`, and its prompt hash
-covers the policy's `prompts.py`, its `policy.py`, and `seam.py`.
+covers every file of the policy's package, `seam.py`, the method trees a
+baseline serves through (`worlds/llm`, `worlds/perception`, `worlds/util`) and
+the harness modules that decide what a model reads
+(`benchmarks/citynav/run_manifest.py::prompt_sources`).
 
 ## Running
 

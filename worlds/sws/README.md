@@ -12,7 +12,7 @@ Open first:
 - `graph/builder.py`: the prior graph from a block's feature rows, edges included.
 
 `osm_prior.py` files each OSM prior row under its node class by tag family;
-`worlds/bench/bake_osm_tiles.py` prebakes the graph per block from those
+`benchmarks/citynav/bake_osm_tiles.py` prebakes the graph per block from those
 rows; `scene.py` holds the `LabelMask` tile primitive and the scene sidecar's
 reader and writer; `spatial.py` / `geometry.py` are the pure
 spatial-geometry helpers the graph and the Find / Inspect tools call

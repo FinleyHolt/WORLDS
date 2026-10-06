@@ -16,13 +16,19 @@ every call samples under that envelope, whatever alias the endpoint serves.
 
 ## Conventions and load-bearing choices
 
-**Working in the tree.** Run from the repo root. Three packages ship:
-`worlds` (the method), `benchmarks` (the CityNav and flight harnesses and
-their readers) and `baselines` (the adapted comparison policies). The gate is
+**Working in the tree.** Run from the repo root. Three packages ship, as
+layers: `worlds` (the method: the Structured World State, the perception
+client, the Reasoners, Examiner and Judge, the LLM client), `benchmarks` (the
+CityNav and flight harnesses that drive it, and the readers) and `baselines`
+(the adapted comparison policies, which fill the CityNav runner's policy
+seam). Every import points down: nothing under `worlds/` imports
+`benchmarks` or `baselines`, and the runner resolves a baseline by the name
+its policy table holds instead of importing it
+(`tests/test_the_layers_import_downward.py`). The gate is
 `ruff check .` and `pytest`, over the one `tests/` tree. Every `pytest` bakes
 two shipped blocks on the CPU and flies one episode end to end on them
 against loopback stand-ins for the two endpoints
-(`tests/bench/test_one_episode_flies_end_to_end.py`); with the full bake at
+(`tests/citynav/test_one_episode_flies_end_to_end.py`); with the full bake at
 `tiles/citynav_2m_osmv3_v1`, the bake checks also run over every baked block
 and one more checks it holds them all, and the fetched split enables one
 more. A number lives in a table beside the reader that derives it.
@@ -45,7 +51,7 @@ means.
 - The prior is OSM tags, verbatim, and nothing else: `tiles/citynav_2m_osmv3`.
   No CityRefer object, name, description or type reaches a bake, a tool or a
   prompt; `objects.json` is the answer key, and
-  `tests/bench/test_prior_is_osm_only.py` keeps it there. Footprint relations are
+  `tests/citynav/test_prior_is_osm_only.py` keeps it there. Footprint relations are
   baked into the graph's edges and built for runtime detections at upsert;
   distances and bearings come from centroids at tool-call time.
 - The sensor is the hole-free ortho at native resolution. The view square is
@@ -88,15 +94,15 @@ server for either.
 ```
   ┌────────────────────────────┐  HTTP  ┌──────────────────────────────┐
   │     worlds-bench process   │◄──────►│  SAM 3.1 segmentation        │
-  │  worlds/bench   (episode   │        │  POST /segment, GET /health  │
-  │    loop, replay, scoring)  │        └──────────────────────────────┘
-  │  worlds/search  (Reasoners,│  HTTP  ┌──────────────────────────────┐
-  │    Examiner, Judge, tour)  │◄──────►│  OpenAI-compatible chat      │
-  │  worlds/sws     (graph)    │        │  GET /v1/models,             │
-  │  worlds/perception (ortho, │        │  POST /v1/chat/completions   │
-  │    SAM client)             │        └──────────────────────────────┘
-  │  benchmarks/citynav (rows, │
-  │    manifest, readers)      │
+  │  benchmarks/citynav/run    │        │  POST /segment, GET /health  │
+  │    (episode loop, replay,  │        └──────────────────────────────┘
+  │    scoring, rows, manifest)│  HTTP  ┌──────────────────────────────┐
+  │  worlds/search  (Reasoners,│◄──────►│  OpenAI-compatible chat      │
+  │    Examiner, Judge, tour)  │        │  GET /v1/models,             │
+  │  worlds/sws     (graph)    │        │  POST /v1/chat/completions   │
+  │  worlds/perception (ortho, │        └──────────────────────────────┘
+  │    SAM client)             │
+  │  worlds/llm (chat client)  │
   └────────────────────────────┘
 ```
 
@@ -125,7 +131,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Structured World State (SWS) graph G=(O,E) | `worlds/sws/graph/model.py` (`ObjectGraph`, `MapObject`, `SpatialEdge`) |
 | Node provenance: prior / prior-confirmed / runtime | `worlds/sws/graph/provenance.py` |
 | Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
-| OSM-prior seeding + runtime detection merge | `worlds/sws/graph/runtime.py`, bake `worlds/bench/bake_osm_tiles.py` |
+| OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class), `worlds/sws/graph/runtime.py`; bake `benchmarks/citynav/bake_osm_tiles.py` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_stage1`, `run_stages_2_3`) + `reasoner_agent.py` |
 | Stage prompts (INTEL / TOOLS / TOUR PLAN packets) | `worlds/search/reasoning/stage_prompts.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools.py`: `search_features` / `get_feature_context` |
@@ -143,8 +149,8 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Fallback when the Judge names no valid object | `SearchLoop.judge_tour_end` (§4, "The commit") |
 | SAM 3.1 detection (SAHI-tiled client) | `worlds/perception/sam/detect_client.py` |
 | Ortho nadir crop | `worlds/perception/ortho/`, `worlds/perception/observation.py`, `geolocate.py` |
-| 6-action contract + discrete executor | `worlds/bench/action_snap.py` + `worlds/bench/flight_model.py` |
-| Metrics (NE / SR / OSR; Anderson SPL under `spl_pos`) | `worlds/bench/eval.py` |
+| 6-action contract + discrete executor | `benchmarks/citynav/run/action_snap.py` + `benchmarks/citynav/run/flight_model.py` |
+| Metrics (NE / SR / OSR; Anderson SPL under `spl_pos`) | `benchmarks/citynav/scoring.py` |
 
 ---
 
@@ -171,14 +177,14 @@ Only the identifiers you meet in filenames or code, mapped to the paper term.
 
 The pipeline in source order (this is also the reading order):
 
-1. `worlds/bench/cli.py::main`: selects the episodes, refuses to start while
-   any block they fly over is incomplete (`run_citynav.block_asset_problems`
+1. `benchmarks/citynav/run/cli.py::main`: selects the episodes, refuses to start while
+   any block they fly over is incomplete (`episode.block_asset_problems`
    names each missing or unreadable piece), discovers the endpoints, writes
    `run_manifest.json`, and fans episodes over `--workers`.
-2. `benchmarks/citynav/run_benchmark/episode_runner.py::run_episode`: mints
+2. `benchmarks/citynav/run/episode_runner.py::run_episode`: mints
    the attempt directory, points `SEARCH_COMPILE_WORKDIR` at it, and lands the
    row (`record.write_attempt`).
-3. `worlds/bench/run_citynav.py::_run_episode` → `_fly_episode`: loads the
+3. `benchmarks/citynav/run/episode.py::_run_episode` → `_fly_episode`: loads the
    block, hands a baseline policy to `baselines/seam.py`, and lands an
    exception the method raises as a scored `crashed` row; only an
    infrastructure fault re-queues the episode
@@ -194,7 +200,7 @@ The pipeline in source order (this is also the reading order):
    loop each Reasoner runs (prompts in `stage_prompts.py`).
 6. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
    sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
-7. `run_citynav.py::_compliant_parallel_sweep`: Phase A renders each stop's
+7. `episode.py::_compliant_parallel_sweep`: Phase A renders each stop's
    ortho crop, segments it, and folds the masks into the graph. Phases B and C
    run the Examiner on each stop's own frame (`SearchLoop.advance_at_stop_prep`
    → `score_one_candidate_vlm`), the graph's deterministic checks of every
@@ -216,10 +222,10 @@ The pipeline in source order (this is also the reading order):
    places adds no stop, and the Judge's forced pass answers it at once, so
    its commit is flown. An appended stop is examined like any other, at the
    pose its frame was rendered from.
-8. `run_citynav.py::_synthesize_compliant_trajectory`: replays every stop in
+8. `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory`: replays every stop in
    tour order, then the commit leg aimed at the committed target, as a
-   discrete 6-action flight cut at `max_steps`; `_finish_episode` scores it
-   through `worlds/bench/eval.py`.
+   discrete 6-action flight cut at `max_steps`; `episode.finish_episode`
+   scores it through `benchmarks/citynav/scoring.py`.
 
 ### The commit
 
@@ -259,10 +265,10 @@ best-ranked candidate before flight is the two pre-flight tiers.
 
 `configs/citynav.yaml` is the control and holds every key. Every other config
 names `base: <path relative to the file>` and holds only the keys its arm
-changes, each commented with what the arm is; `run_citynav.resolve_config`
+changes, each commented with what the arm is; `run/config.py::resolve_config`
 merges an override onto its base key by key (nested blocks included, bases
 chaining) and refuses a key the base does not declare, so a file's own keys
-are its whole difference from the control. `run_citynav.py` is
+are its whole difference from the control. `run/config.py::load_config` is
 YAML-authoritative: it fails loudly on missing required keys
 (`_REQUIRED_SETUP_FIELDS`, `_REQUIRED_ENSEMBLE_KEYS`) and on unknown ones. The observation (the ortho
 crop, north-up), the perception (SAM 3.1, SAHI-tiled), the tour planner and
@@ -302,13 +308,13 @@ directory beneath it.
 | Path | Written by | Contents |
 | --- | --- | --- |
 | `run_manifest.json` | `benchmarks/citynav/run_manifest.py` | the run's identity: git commit, config, served model, bake, split and answer-key hashes, the hash over every served prompt |
-| `episodes.jsonl` | `benchmarks/citynav/run_benchmark/record.py::write_attempt` | one row per attempt |
+| `episodes.jsonl` | `benchmarks/citynav/run/record.py::write_attempt` | one row per attempt |
 | `<attempt>/episode.json` | the same | that attempt's row |
 | `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
 | `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json` |
 | `<attempt>/flight/commit_decision.json` | `worlds/search/commit_decision.py` | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
 | `<attempt>/flight/llm/transcript.jsonl` | `worlds/llm/http.py` | every LLM call's exact I/O |
-| `<attempt>/run/compliant_trajectory.json` | `run_citynav._synthesize_compliant_trajectory` | the replay |
+| `<attempt>/run/compliant_trajectory.json` | `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory` | the replay |
 
 The flight log takes a `request` record before each POST (the thread's
 message delta, image parts as sha refs, params deduplicated by sha) and a
@@ -327,12 +333,12 @@ stay byte-identical for every method the tree evaluates:
 
 | Fixed part | Where |
 | --- | --- |
-| Episode loop, selection, resume, rows | `worlds/bench/cli.py` → `run_citynav._run_episode` |
+| Episode loop, selection, resume, rows | `benchmarks/citynav/run/cli.py` → `episode._run_episode` |
 | Observation: the hole-free ortho over upstream's view square | `worlds/perception/observation.py::crop_observation` |
-| Prior: the OSM tags-only bake | `tiles/citynav_2m_osmv3_v1` (`paths.TILES_DIR`) |
-| Flight: the six-action replay, every stop the reasoner saw and then the commit leg | `worlds/bench/flight_model.py`, `run_citynav._synthesize_compliant_trajectory` |
+| Prior: the OSM tags-only bake | `tiles/citynav_2m_osmv3_v1` (`benchmarks/citynav/paths.py::tiles_dir`) |
+| Flight: the six-action replay, every stop the reasoner saw and then the commit leg | `benchmarks/citynav/run/flight_model.py`, `replay.synthesize_compliant_trajectory` |
 | Budget | `max_steps` in `configs/citynav.yaml`; `benchmarks/citynav/analysis/replay_at_budget.py` re-flies a run's recorded decisions under another |
-| Scoring: the 20 m ring on the drone's final replay pose | `worlds/bench/eval.py::score_goal_prediction_citynav_native` |
+| Scoring: the 20 m ring on the drone's final replay pose | `benchmarks/citynav/scoring.py::score_goal_prediction_citynav_native` |
 | Readers and pairing | `benchmarks/citynav/analysis/{run_report,ab_report}.py` |
 
 The policy seam is what runs between "episode loaded" and "stops flown,
@@ -341,7 +347,9 @@ tour) and `SearchLoop` (the Examiner, the Judge, the commit). A second
 method fills that seam and nothing else; its rows land in the same row
 format and pair against this method's run episode by episode (`ab_report`).
 `configs/*.yaml` name the method with `policy:` (`worlds`, or a package under
-`baselines/`), and [`baselines/README.md`](../baselines/README.md) carries the
+`baselines/`; `benchmarks/citynav/run/config.py::POLICIES` names the entry the
+runner resolves for each, so the runner never imports a baseline), and
+[`baselines/README.md`](../baselines/README.md) carries the
 two ports, GeoNav and ViSA, with every substitution each makes for this
 substrate.
 

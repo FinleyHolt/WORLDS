@@ -53,14 +53,14 @@ class RunConfig:
     max_steps: int = 200
     altitude_m: float = 50.0
     # SAM 3.1 detect-client knobs, forwarded verbatim to
-    # ``SamDetectClient`` (see ``_make_perception``). ``color_palette`` is
+    # ``SamDetectClient`` (see ``episode.make_perception``). ``color_palette`` is
     # the exception: it selects a module-global colour calibration.
     sam: dict = field(default_factory=dict)
     # Sensor identity. String = registered sensor (see
     # ``perception.sensor_spec.list_sensors``); dict = inline override.
     # YAML-authoritative (see _REQUIRED). CityNav runs use
     # ``nadir_1008_90``; its ``description`` is patched into the
-    # Reasoner system prompts by ``_build_compiler`` (LIVE; it
+    # Reasoner system prompts by ``episode.build_compiler`` (LIVE; it
     # shapes the prompts even though the ortho observation
     # ignores the intrinsics).
     sensor: str | dict = _REQUIRED  # type: ignore[assignment]

@@ -33,7 +33,7 @@ their reports, and the tile builder are not part of this release
 scene per block. Each baked block stamps `bake.v1_graph.features_set_sha256`
 over these files; the paper's bake reads
 `0a69a5ffe1cff8a31da8f780d87e493b87e78ed79dabf7187a7108a0fe6b015d`
-(`tests/bench/test_prior_is_osm_only.py` checks it).
+(`tests/citynav/test_prior_is_osm_only.py` checks it).
 
 The field study's twin bakes the same way: `scripts/bake_stanford.sh` turns
 `roble/`, the OSM-only prior of Stanford's Roble Field district, into
