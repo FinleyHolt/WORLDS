@@ -463,8 +463,8 @@ EXTRACTION_MAX_TOKENS = 4096
 EXTRACTION_PROMPT = (
     "Restate the answer below as one JSON object matching the schema you are "
     "given. Keep every value the answer states; invent nothing; where the "
-    "answer names no value for a key, use an empty string, an empty list, 0 "
-    "or false.\n\nAnswer:\n{answer}"
+    "answer names no value for a key, use null where the schema allows it, "
+    "else an empty string, an empty list, 0 or false.\n\nAnswer:\n{answer}"
 )
 
 

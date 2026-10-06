@@ -7,9 +7,12 @@ render are the pieces a wrong port would get wrong silently.
 
 from __future__ import annotations
 
+import io
 import math
+from types import SimpleNamespace
 
 import numpy as np
+from PIL import Image
 
 from baselines.geonav.cognitive_map import CognitiveMap
 from baselines.geonav.policy import direction_map, next_position
@@ -96,84 +99,86 @@ def test_cognitive_map_renders_the_released_canvas():
     assert cmap.semantic_map_array().max() > 0
 
 
+class _Stub:
+    """A harness with canned model replies keyed by call name, no LLM, no SAM."""
+
+    def __init__(self, canned: dict, calls: list[str]) -> None:
+        from benchmarks.citynav.run.action_snap import Pose
+        from baselines.seam import Budget
+
+        self.canned, self.calls = canned, calls
+        self.episode = SimpleNamespace(description="the red car parked on Davey Road", start_xy=(100.0, 100.0), map_name="m")
+        self.assets = SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=400.0, y_max=400.0))
+        self.start_alt_m = 125.0
+        self.ground_z_m = 20.0
+        self.budget = Budget(200, Pose(100.0, 100.0, 125.0, 0.0))
+
+    def observe(self, xy, alt):
+        half = alt - self.ground_z_m
+        corners = ((xy[0] - half, xy[1] + half), (xy[0] + half, xy[1] + half),
+                   (xy[0] + half, xy[1] - half), (xy[0] - half, xy[1] - half))
+        return SimpleNamespace(rgb=np.zeros((256, 256, 3), np.uint8), ortho_view_corners_xy=corners, pose_xy=xy)
+
+    def view_half_m(self, alt=None):
+        return (alt or self.start_alt_m) - self.ground_z_m
+
+    def pixel_to_world(self, obs, row, col):
+        hh, ww = obs.rgb.shape[:2]
+        u, v = col / (ww - 1), row / (hh - 1)
+        (flx, fly), (frx, fry), _b, (blx, bly) = obs.ortho_view_corners_xy
+        return (flx + u * (frx - flx) + v * (blx - flx), fly + u * (fry - fly) + v * (bly - fly))
+
+    def detect(self, obs, concepts):
+        return []
+
+    def landmarks(self):
+        return [_lm("Davey Road", 140.0, 140.0, 60.0), _lm("Far", 380.0, 380.0)]
+
+    def jpeg(self, rgb):
+        buf = io.BytesIO()
+        Image.fromarray(np.asarray(rgb, np.uint8)).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    def user_message(self, text, images=None):
+        return {"role": "user", "content": text}
+
+    def llm_json(self, messages, schema, name, **kw):
+        self.calls.append(name)
+        return dict(self.canned[name])
+
+    def record(self, name, payload):
+        return None
+
+    def save_image(self, name, rgb):
+        return None
+
+
+_CANNED = {
+    "geonav_extract": {"target": "red car", "landmarks": ["Davey Road"], "surroundings": ["tree"]},
+    "geonav_plan": {"plan": "p", "sub_goals": [
+        {"goal": "go", "desired_state": "s", "strategy": "Navigate"},
+        {"goal": "look", "desired_state": "s", "strategy": "Search"},
+        {"goal": "red car parked on Davey Road", "desired_state": "s", "strategy": "Locate"},
+    ]},
+    "geonav_action": {"reason": "r", "movement": "Move north"},
+    "geonav_understand": {"nodes": [{"id": "Red01", "object_type": "vehicle", "bbox": [100, 100, 140, 120], "color": "red"}],
+                          "edges": []},
+    "geonav_chain": {"operations": [
+        {"method": "get_geonode_by_name", "args": ["Davey Road"], "kwargs": {"relation_type": ""}},
+        {"method": "get_child_nodes", "args": [], "kwargs": {"relation_type": "contains"}},
+        {"method": "filter_by_class", "args": ["vehicle"], "kwargs": {"relation_type": ""}},
+    ]},
+    "geonav_locate": {"reason": "r", "selected_pos": [120.0, 130.0]},
+}
+
+
 def test_run_episode_over_a_stub_harness():
     """The loop end to end with canned model replies: it plans, navigates,
     searches, locates through the graph, and commits with a policy tier."""
-    from types import SimpleNamespace
-
-    from PIL import Image
-    import io
-
     from baselines.geonav.policy import run_episode
-    from baselines.seam import Budget
-    from benchmarks.citynav.run.action_snap import Pose
 
-    canned = {
-        "geonav_extract": {"target": "red car", "landmarks": ["Davey Road"], "surroundings": ["tree"]},
-        "geonav_plan": {"plan": "p", "sub_goals": [
-            {"goal": "go", "desired_state": "s", "strategy": "Navigate"},
-            {"goal": "look", "desired_state": "s", "strategy": "Search"},
-            {"goal": "red car parked on Davey Road", "desired_state": "s", "strategy": "Locate"},
-        ]},
-        "geonav_action": {"reason": "r", "movement": "Move north"},
-        "geonav_understand": {"nodes": [{"id": "Red01", "object_type": "vehicle", "bbox": [100, 100, 140, 120], "color": "red"}],
-                              "edges": []},
-        "geonav_chain": {"operations": [
-            {"method": "get_geonode_by_name", "args": ["Davey Road"], "kwargs": {"relation_type": ""}},
-            {"method": "get_child_nodes", "args": [], "kwargs": {"relation_type": "contains"}},
-            {"method": "filter_by_class", "args": ["vehicle"], "kwargs": {"relation_type": ""}},
-        ]},
-        "geonav_locate": {"reason": "r", "selected_pos": [120.0, 130.0]},
-    }
     calls: list[str] = []
-
-    class Stub:
-        episode = SimpleNamespace(description="the red car parked on Davey Road", start_xy=(100.0, 100.0), map_name="m")
-        assets = SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=400.0, y_max=400.0))
-        start_alt_m = 125.0
-        ground_z_m = 20.0
-        budget = Budget(200, Pose(100.0, 100.0, 125.0, 0.0))
-
-        def observe(self, xy, alt):
-            half = alt - self.ground_z_m
-            corners = ((xy[0] - half, xy[1] + half), (xy[0] + half, xy[1] + half),
-                       (xy[0] + half, xy[1] - half), (xy[0] - half, xy[1] - half))
-            return SimpleNamespace(rgb=np.zeros((256, 256, 3), np.uint8), ortho_view_corners_xy=corners, pose_xy=xy)
-
-        def view_half_m(self, alt=None):
-            return (alt or self.start_alt_m) - self.ground_z_m
-
-        def pixel_to_world(self, obs, row, col):
-            hh, ww = obs.rgb.shape[:2]
-            u, v = col / (ww - 1), row / (hh - 1)
-            (flx, fly), (frx, fry), _b, (blx, bly) = obs.ortho_view_corners_xy
-            return (flx + u * (frx - flx) + v * (blx - flx), fly + u * (fry - fly) + v * (bly - fly))
-
-        def detect(self, obs, concepts):
-            return []
-
-        def landmarks(self):
-            return [_lm("Davey Road", 140.0, 140.0, 60.0), _lm("Far", 380.0, 380.0)]
-
-        def jpeg(self, rgb):
-            buf = io.BytesIO()
-            Image.fromarray(np.asarray(rgb, np.uint8)).save(buf, format="JPEG")
-            return buf.getvalue()
-
-        def user_message(self, text, images=None):
-            return {"role": "user", "content": text}
-
-        def llm_json(self, messages, schema, name, **kw):
-            calls.append(name)
-            return dict(canned[name])
-
-        def record(self, name, payload):
-            return None
-
-        def save_image(self, name, rgb):
-            return None
-
-    res = run_episode(Stub())
+    res = run_episode(_Stub(_CANNED, calls))
     assert calls[:2] == ["geonav_extract", "geonav_plan"]
     assert "geonav_action" in calls and "geonav_chain" in calls
     # The chain resolves the graph's vehicle under Davey Road: the graph tier,
@@ -181,3 +186,39 @@ def test_run_episode_over_a_stub_harness():
     assert res.commit_tier == "geonav:graph" and res.extra_metrics["locate_path"] == "graph"
     assert res.stops and res.extra_metrics["landmarks_matched"] == 1
     assert res.lock_step is not None and res.commit_xy is not None
+
+
+def test_a_locate_answer_without_two_finite_numbers_stops_where_it_is():
+    """Upstream reads a Locate reply without ``selected_pos`` as "stop". A
+    null, empty, string or malformed position is the same answer: the pose
+    stays, never a crash and never an invented coordinate."""
+    for sp in (None, [], "[1210.5, 1230.0]", {"x": 1.0, "y": 2.0}, [[1.0, 2.0]], ["1210", "1230"],
+               [float("nan"), 1.0], [1.0, float("inf")], [True, 2.0], [1.0, 2.0, 3.0]):
+        hist: list[str] = []
+        assert next_position((5.0, 6.0), "Locate", {"reason": "r", "selected_pos": sp}, 240.0, "", hist) == (5.0, 6.0)
+        assert hist == ["stop"]
+    assert next_position((5.0, 6.0), "Locate", {"reason": "r"}, 240.0, "", []) == (5.0, 6.0)
+    assert next_position((5.0, 6.0), "Locate", {"reason": "r", "selected_pos": [120, 130.5]}, 240.0, "", []) == (120.0, 130.5)
+
+
+def test_the_locate_reshape_may_answer_no_position():
+    """The reshape is held to ``LOCATE_SCHEMA``; with ``selected_pos``
+    required and two numbers its only shape, a reply that names no position
+    was restated as ``[0, 0]`` and committed at the block's corner."""
+    from baselines.geonav.policy import LOCATE_SCHEMA
+    from baselines.seam import EXTRACTION_PROMPT
+
+    sp = LOCATE_SCHEMA["properties"]["selected_pos"]
+    assert any(alt.get("type") == "null" for alt in sp.get("anyOf", [sp]))
+    assert "null" in EXTRACTION_PROMPT
+
+
+def test_a_locate_reply_with_no_position_commits_the_current_pose():
+    """The scene graph finds nothing and the Locate prompt answers a null
+    position: the episode commits where it stands, under its own tier."""
+    from baselines.geonav.policy import run_episode
+
+    canned = dict(_CANNED, geonav_chain={"operations": []}, geonav_locate={"reason": "not in view", "selected_pos": None})
+    res = run_episode(_Stub(canned, []))
+    assert res.commit_tier == "geonav:stop" and res.commit_label == "geonav:stop"
+    assert res.stops and res.commit_xy == res.stops[-1][0]

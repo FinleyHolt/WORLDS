@@ -83,12 +83,14 @@ is marked `# released:` at the line. Substitutions are marked `# substitution:`.
 | upstream `cropclient` 1024² crop at a fixed 50 m; extractor boxes read as pixels of that crop | the harness's 2016 px frame at the seeded start altitude; the extractor is told the frame's pixel size ahead of the verbatim prompt, and a box whose four values all lie in [0, 1] is read as fractions of the frame | the protocol held fixed across methods; the served model can answer in unit fractions, which read as pixels would put every node in the frame's corner |
 | the image part before the text part | the harness's user message puts text first | one message builder for both baselines |
 | `selected_pos` used verbatim; teleports never clamped | both clamped to the block bounds | an ortho crop outside the block is empty |
+| `agent.py:1089-1096`: a Locate reply without `selected_pos` is "stop"; a null or malformed one raises in the pose update | anything but two finite numbers is "stop" at the current pose; the reshape's schema lets `selected_pos` be null | a crash scores 0 and discards the walk; a reshape held to two numbers restates "no position" as `[0, 0]` |
 | a Locate result becomes the pose | the Locate position is the commit and a priced teleport; unaffordable, it stays the commit, and the replay flies the commit leg with whatever budget the walk left | the harness's budget and replay |
 | `ExplorationAnalyzer` hue entropy via scikit-image | `matplotlib.colors.rgb_to_hsv` | not a dependency |
 | a raw-frame PNG per step | map renders as JPEG and every prompt/reply per call under `<workdir>/geonav/` | |
 
 Commit tiers: `geonav:graph` (a scene-graph node answered the query),
-`geonav:vlm_pos` (the Locate prompt's `selected_pos`), `geonav:budget` (the
+`geonav:vlm_pos` (the Locate prompt's `selected_pos`), `geonav:stop` (the
+Locate prompt named no position; the current pose), `geonav:budget` (the
 budget ended the walk), `geonav:timeout` (twenty iterations without a Locate).
 
 ### ViSA

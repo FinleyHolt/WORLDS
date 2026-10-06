@@ -69,9 +69,14 @@ PLAN_SCHEMA = _obj({
     })},
 })
 ACTION_SCHEMA = _obj({"reason": _STR, "movement": _STR})
+# selected_pos is nullable so the reshape restates a reply that names no
+# position as null, which next_position reads as "stop".
 LOCATE_SCHEMA = _obj({
     "reason": _STR,
-    "selected_pos": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "selected_pos": {"anyOf": [
+        {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+        {"type": "null"},
+    ]},
 })
 GRAPH_SCHEMA = _obj({
     "nodes": {"type": "array", "items": _obj({
@@ -126,12 +131,23 @@ def next_position(pose, mode: str, target_json, view_width: float, last_movement
         scale = ACTION_SCALE.get(mode, 1)
         return (pose[0] + dx / scale, pose[1] + dy / scale)
     if mode == "Locate":
-        if "selected_pos" in target_json:
-            sp = target_json["selected_pos"]
+        sp = target_json.get("selected_pos")
+        if is_position(sp):
             history_actions.append(str(sp))
             return (float(sp[0]), float(sp[1]))
+        # released: a reply without selected_pos is "stop" at the current
+        # pose. substitution: a null, empty or malformed one, which crashes
+        # upstream's pose update, reads the same.
         history_actions.append("stop")
     return pose
+
+
+def is_position(v) -> bool:
+    """Two finite numbers: the only ``selected_pos`` a teleport can use."""
+    return (
+        isinstance(v, (list, tuple)) and len(v) == 2
+        and all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in v)
+    )
 
 
 def is_complex_query(query: str) -> bool:
@@ -327,8 +343,11 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             h.record(f"{t:02d}_{mode.lower()}", {"prompt": text, "response": action_json, "pose": pose,
                                                   "geoinstruct": geo_text, "painted": painted})
             target_pos = next_position(pose, mode, action_json, view_width, last_movement, history_actions)
-            if mode == "Locate" and isinstance(action_json, dict) and "selected_pos" in action_json:
-                commit_label, commit_tier, locate_path = "geonav:selected_pos", "geonav:vlm_pos", "vlm_pos"
+            if mode == "Locate":
+                if isinstance(action_json, dict) and is_position(action_json.get("selected_pos")):
+                    commit_label, commit_tier, locate_path = "geonav:selected_pos", "geonav:vlm_pos", "vlm_pos"
+                else:
+                    commit_label, commit_tier = "geonav:stop", "geonav:stop"
 
         next_pos = clamp_to_bounds(target_pos if target_pos is not None else pose, bounds)
         if mode == "Locate":
