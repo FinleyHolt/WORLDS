@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from worlds.search.llm.compactor import CompactionInfeasible
+from worlds.search.reasoning import chat_agent
 from worlds.search.reasoning import examiner_agent as ex
 
 
@@ -43,7 +44,7 @@ def test_a_prompt_no_compaction_fits_is_the_fallback_verdict(monkeypatch, crops)
         raised.append(kw["site"])
         raise CompactionInfeasible("no strategy fits the budget")
 
-    monkeypatch.setattr(ex, "compact_transcript", _infeasible)
+    monkeypatch.setattr(chat_agent, "compact_transcript", _infeasible)
     monkeypatch.setattr("worlds.llm.vlm.build_vision_user_content", lambda text, jpegs: text)
     bundle = _bundle()
     bundle.crops = crops

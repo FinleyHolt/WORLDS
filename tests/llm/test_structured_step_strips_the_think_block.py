@@ -45,9 +45,9 @@ def test_no_object_still_raises(text: str):
 
 @pytest.fixture
 def served(monkeypatch):
-    """Both agents' transport answers ``served.text``; prompts fit the window."""
-    import worlds.search.reasoning.examiner_agent as examiner_agent
-    import worlds.search.reasoning.reasoner_agent as reasoner_agent
+    """Both agents' transport (the chat turn they share) answers
+    ``served.text``; prompts fit the window."""
+    import worlds.search.reasoning.chat_agent as chat_agent
     from worlds.llm.http import _RawResponse
     from worlds.search.llm import compactor
 
@@ -58,8 +58,7 @@ def served(monkeypatch):
 
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 100)
-    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
-    monkeypatch.setattr(examiner_agent, "chat_completions_raw", transport)
+    monkeypatch.setattr(chat_agent, "chat_completions_raw", transport)
     return holder
 
 

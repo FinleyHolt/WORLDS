@@ -25,6 +25,7 @@ import httpx
 import pytest
 
 import worlds.search.reasoning.examiner_agent as ex
+import worlds.search.reasoning.chat_agent as chat_agent
 import worlds.search.reasoning.reasoner_agent as reasoner_agent
 from worlds.llm.http import _RawResponse
 from worlds.search import SearchLoop, SearchLoopConfig
@@ -254,7 +255,7 @@ def _verdict(**over) -> _RawResponse:
 
 def _examine(monkeypatch, answers):
     transport = _Transport(answers)
-    monkeypatch.setattr(ex, "chat_completions_raw", transport)
+    monkeypatch.setattr(chat_agent, "chat_completions_raw", transport)
     verdict = ex.score_one_candidate_vlm(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="u")
     return verdict, transport
 

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import worlds.search.reasoning.chat_agent as chat_agent
 import worlds.search.reasoning.reasoner_agent as reasoner_agent
 from benchmarks.citynav.paths import REPO_ROOT
 from benchmarks.citynav.run import config as run_config
@@ -43,7 +44,7 @@ def test_a_reasoner_request_carries_the_configs_effort_or_the_override(monkeypat
         message = SimpleNamespace(content='{"ok": true}', reasoning=None)
         return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")])
 
-    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", _post)
+    monkeypatch.setattr(chat_agent, "chat_completions_raw", _post)
     reasoner = reasoner_agent.Reasoner(vllm_url="http://serve.invalid/v1", model="inkling-small")
     reasoner.append_user("which building?")
     assert reasoner.step_structured({"type": "object"}) == {"ok": True}

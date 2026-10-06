@@ -1,117 +1,40 @@
-"""Reasoner LLM context for one reasoner.
+"""A Reasoner's persistent conversation (§III-C, Algorithm 1 lines 2–3 and 10).
 
-The reasoner is one persistent message history per reasoner. Stage
-transitions are driven entirely by the orchestrator: it appends a stage
-prompt packet at each transition (see ``packets.py``) and, when a
-reply misses the wire protocol, a deterministic ``[Repair]`` turn (see
-``repair.py``). There is no separate critic agent; the shipped Ground
-loop just iterates ``step_tools`` until the reasoner emits
-``done_querying`` (``reasoner_loop.advance_reasoner_one_round``). The
-reasoner replies through two modes:
+One :class:`Reasoner` per launched Reasoner: one message history under the
+Reasoner system prompt (plus the run's sensor rig), carried from Interpret
+through Ground and Ask and on through every stop round of the episode.
+Stage transitions are driven entirely by the orchestrator
+(``reasoner_loop``): it appends a stage packet at each transition (see
+``packets.py``) and, when a reply misses the wire protocol, a deterministic
+``[Repair]`` turn (see ``repair.py``). The Reasoner replies through the
+two step modes it shares with the Examiner (``chat_agent.ChatAgent``):
 
-  - ``step_structured(schema)``: one-shot structured-output reply
-    against a JSON schema. Used in Interpret (rough plan) and for the
-    tour-plan commit at Ask.
-  - ``step_tools(tools, ctx, on_tool_call=...)``: one tool-using turn.
-    Returns either a ``"tool_call"`` event (the orchestrator dispatches
-    the tool, appends the result, and calls ``step_tools`` again) or a
-    ``"text"`` event when the reasoner emits a plain reply.
+  - ``step_structured(schema)``: one structured-output reply, Interpret's
+    plan and Ask's tour plan.
+  - ``step_tools(tools)``: one tool-using turn, Ground's Find/Inspect loop
+    and the stop round's ``record_evidence``.
 
-The reasoner only knows its own context; stage advancement and
-validation live in the orchestrator, not in this class.
+The Reasoner only knows its own context; stage advancement and validation
+live in the orchestrator, not in this class. :func:`format_to_schema` and
+:func:`format_to_schema_with_repair` are the history-free structured call
+the Judge makes.
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-from worlds.search.llm.compactor import budget_for, compact_transcript
 from worlds.llm.http import CallCancelled, chat_completions_raw, reasoner_timeout_s
-from worlds.llm.structured_json import parse_structured_json
 from worlds.llm.sampling import thinking_sampling_kwargs
-from worlds.llm.vendor.qwen3coder_tool_parser import (
-    extract_tool_calls as _qwen3coder_extract_tool_calls,
-    mint_tool_call_id as _qwen3coder_mint_tool_call_id,
-)
+from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,
     run_with_repairs,
 )
-
-log = logging.getLogger(__name__)
-
-
-def _normalize_tool_call_arguments(tc: dict) -> dict:
-    """Return a copy of ``tc`` whose ``function.arguments`` parses as a JSON
-    mapping.
-
-    A chat template that renders ``tool_call.arguments|items`` needs a
-    mapping: the serve ``json.loads``-es a non-empty arguments string into
-    a dict before templating, then raises if the JSON is malformed and
-    400s when the decoded value is not a mapping.
-    ``tool_choice="auto"`` engages no grammar, so the model can
-    emit envelopes whose ``arguments`` body is malformed JSON, valid
-    JSON of the wrong shape, or a JSON-decoded scalar. Normalising at
-    the point of history append keeps every subsequent dispatch's
-    chat-template render safe.
-    """
-    fn = dict(tc.get("function") or {})
-    raw = fn.get("arguments")
-    if not isinstance(raw, str) or not raw.strip():
-        fn["arguments"] = "{}"
-    else:
-        try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError:
-            fn["arguments"] = "{}"
-        else:
-            fn["arguments"] = json.dumps(parsed) if isinstance(parsed, dict) else "{}"
-    out = dict(tc)
-    out["function"] = fn
-    return out
-
-
-def _recover_tool_calls_from_text(
-    text: str, tools: list[dict], registered_names: set[str]
-) -> list[dict]:
-    """Recover qwen3_coder XML tool-call envelopes from ``text``.
-
-    Uses the upstream qwen3_coder parser, vendored from vLLM /
-    Qwen3-Coder-30B-A3B's Apache-2.0 ``qwen3coder_tool_parser.py`` and
-    trimmed to non-streaming (``worlds/llm/vendor/README.md``). A serve's
-    reasoning parser captures everything before ``</think>`` into
-    ``reasoning_content``; the server-side tool parser only sees
-    post-``</think>``. When the model emits a tool_call envelope inside
-    ``<think>``, the call surfaces as ``content=""``, ``tool_calls=[]``.
-    We re-parse the full reasoning + content here.
-
-    Only envelopes whose function name is in ``registered_names`` are
-    returned; the dispatcher must not invoke a tool the reasoner was
-    not offered.
-    """
-    if not text:
-        return []
-    parsed = _qwen3coder_extract_tool_calls(text, tools)
-    out: list[dict] = []
-    for entry in parsed:
-        name = entry.get("name")
-        if not isinstance(name, str) or name not in registered_names:
-            continue
-        args = entry.get("arguments")
-        args_str = args if isinstance(args, str) else json.dumps(args or {})
-        out.append(
-            {
-                "id": _qwen3coder_mint_tool_call_id(),
-                "type": "function",
-                "function": {"name": name, "arguments": args_str},
-            }
-        )
-    return out
 
 
 _REASONER_SYSTEM_PROMPT = """\
@@ -192,8 +115,10 @@ def _format_sensor_system_message(description: str) -> str:
 
 
 @dataclass
-class Reasoner:
-    """Persistent message history for one reasoner's reasoner LLM."""
+class Reasoner(ChatAgent):
+    """One Reasoner's persistent message history."""
+
+    role = "reasoner"
 
     vllm_url: str
     model: str
@@ -216,278 +141,12 @@ class Reasoner:
                 )
             self.messages.append({"role": "system", "content": content})
 
-    # ------------------------------------------------------------------
-    # Message-history helpers
-    # ------------------------------------------------------------------
-
-    def append_user(self, content: str) -> None:
-        """Append a user-role turn (stage prompt packet)."""
-        self.messages.append({"role": "user", "content": content})
-
-    def append_repair(self, message: str) -> None:
-        """Append a system-level repair turn for a known LLM-protocol miss.
-
-        A repair message addresses a protocol violation by the model
-        (prose-emitted call, duplicate call, malformed envelope). The
-        orchestrator counts repair rounds separately so repair traffic
-        does not consume the reasoner's tool-turn budget.
-        """
-        body = f"[Repair] {message.strip()}"
-        self.append_user(body)
-
-    # ------------------------------------------------------------------
-    # Step modes
-    # ------------------------------------------------------------------
-
     def step_structured(
         self, schema: dict, *, schema_name: str = "stage_output"
     ) -> dict:
-        """One-shot structured-output reply against ``schema``.
-
-        Appends the parsed JSON object to the message history as the
-        assistant turn (verbatim string content) and returns the parsed
-        dict.
-        """
-        # Sampling lives in `worlds.llm.sampling.thinking_sampling_kwargs`
-        # so the reasoner's structured and tool turns stay in lock-step.
-        # See that module's docstring for the empty-turn rationale
-        # (min_p floor + <|im_end|> logit_bias).
-        kwargs: dict[str, Any] = {
-            "timeout": self.timeout,
-            "model": self.model,
-            "messages": self.messages,
-            **thinking_sampling_kwargs(temperature=1.0),
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "schema": schema,
-                    "strict": True,
-                },
-            },
-            "transport_kind": "reasoner",
-        }
-        if self.seed is not None:
-            kwargs["seed"] = self.seed
-        sub_id = (
-            str(self.reasoner_index) if self.reasoner_index is not None else None
-        )
-        if sub_id is not None:
-            kwargs["transport_subagent_id"] = sub_id
-        if self.cancel_event is not None:
-            if self.cancel_event.is_set():
-                raise CallCancelled(
-                    "reasoner.step_structured: cancel_event set before dispatch"
-                )
-            kwargs["cancel_event"] = self.cancel_event
-        kwargs["messages"] = compact_transcript(
-            self.messages,
-            target_input_tokens=budget_for("reasoner"),
-            model=self.model,
-            vllm_url=self.vllm_url,
-            api_key=self.api_key,
-            site="reasoner.step_structured",
-            transport_subagent_id=sub_id,
-            cancel_event=self.cancel_event,
-        )
-
-        resp = chat_completions_raw(
-            self.vllm_url, self.api_key, **kwargs
-        )
-        choice = resp.choices[0]
-        text = choice.message.content or ""
-        if not text.strip():
-            raise ValueError(
-                f"reasoner structured step returned empty content "
-                f"(finish_reason={choice.finish_reason})"
-            )
-        try:
-            parsed = parse_structured_json(text)
-        except json.JSONDecodeError as e:
-            raise ValueError(
-                f"reasoner structured step produced non-JSON: {e}; text={text[:500]!r}"
-            ) from e
-        # Round-trip the reasoning channel back to the model on the next
-        # request (interleaved thinking): prior thinking is preserved on
-        # the assistant turn so the chat template renders it as
-        # `<think>...</think>` in the next prompt. Empty string (rather
-        # than absent key) keeps the field shape stable across turns and
-        # across models that require it. The field name is the
-        # chat-completions extension key the serve reads.
-        reasoning_text = (
-            (choice.message.reasoning or "") if choice.message.reasoning else ""
-        )
-        self.messages.append(
-            {
-                "role": "assistant",
-                "content": text,
-                "reasoning_content": reasoning_text,
-            }
-        )
-        return parsed
-
-    def step_tools(
-        self,
-        tools: list[dict],
-        *,
-        tool_choice: str | dict = "auto",
-    ) -> dict:
-        """One tool-using turn. Returns a dict describing the model's reply.
-
-        Returned shape:
-            {"kind": "tool_call", "tool_calls": [...], "raw_message": {...}}
-            {"kind": "text", "content": "<assistant text>"}
-
-        On ``"tool_call"`` the orchestrator dispatches each tool, appends
-        the tool-result message, and calls ``step_tools`` again. On
-        ``"text"`` the orchestrator advances the reasoner to the next
-        stage.
-        """
-        # Same sampling envelope as the structured path; see
-        # `worlds.llm.sampling.thinking_sampling_kwargs`.
-        kwargs: dict[str, Any] = {
-            "timeout": self.timeout,
-            "model": self.model,
-            "messages": self.messages,
-            **thinking_sampling_kwargs(temperature=1.0),
-            "tools": tools,
-            "tool_choice": tool_choice,
-            "transport_kind": "reasoner",
-        }
-        if self.seed is not None:
-            kwargs["seed"] = self.seed
-        sub_id = (
-            str(self.reasoner_index) if self.reasoner_index is not None else None
-        )
-        if sub_id is not None:
-            kwargs["transport_subagent_id"] = sub_id
-        if self.cancel_event is not None:
-            if self.cancel_event.is_set():
-                raise CallCancelled(
-                    "reasoner.step_tools: cancel_event set before dispatch"
-                )
-            kwargs["cancel_event"] = self.cancel_event
-        kwargs["messages"] = compact_transcript(
-            self.messages,
-            target_input_tokens=budget_for("reasoner"),
-            model=self.model,
-            vllm_url=self.vllm_url,
-            api_key=self.api_key,
-            tools=tools,
-            site="reasoner.step_tools",
-            transport_subagent_id=sub_id,
-            cancel_event=self.cancel_event,
-        )
-
-        resp = chat_completions_raw(
-            self.vllm_url, self.api_key, **kwargs
-        )
-        choice = resp.choices[0]
-        msg = choice.message
-        # Reconstruct the assistant message dict for history. The
-        # `reasoning_content` field is preserved on every assistant
-        # turn so the next request body carries prior thinking back to
-        # the chat template (interleaved thinking).
-        # Empty string when the model returned none; keeps the field
-        # shape stable across turns.
-        reasoning_text = msg.reasoning or ""
-        assistant_msg: dict[str, Any] = {
-            "role": "assistant",
-            "reasoning_content": reasoning_text,
-        }
-        registered = {
-            (t.get("function") or {}).get("name", "")
-            for t in tools
-            if (t.get("function") or {}).get("name")
-        }
-        if msg.tool_calls:
-            server_calls = [
-                _normalize_tool_call_arguments(
-                    {
-                        "id": tc.id,
-                        "type": tc.type or "function",
-                        "function": {
-                            "name": tc.function.name,
-                            "arguments": tc.function.arguments,
-                        },
-                    }
-                )
-                for tc in msg.tool_calls
-            ]
-            if all(tc["function"]["name"] in registered for tc in server_calls):
-                assistant_msg["content"] = msg.content or ""
-                assistant_msg["tool_calls"] = server_calls
-                self.messages.append(assistant_msg)
-                return {
-                    "kind": "tool_call",
-                    "tool_calls": server_calls,
-                    "raw_message": assistant_msg,
-                }
-            # The serve's tool parser sometimes returns malformed function
-            # names that are fragments of the XML envelope itself
-            # (e.g. ``query_runtime_graph</parameter<detection_id``).
-            # Treat any unregistered name as a parser failure and fall
-            # through to the vendored re-parse, which sees the full
-            # structured stream and pairs function/parameter tags
-            # reliably.
-            log.info(
-                "reasoner server returned %d tool_call(s) with unregistered "
-                "names, dropping and re-parsing transcript (names=%s)",
-                len(server_calls),
-                [tc["function"]["name"][:80] for tc in server_calls],
-            )
-        text = msg.content or ""
-        # The serve's reasoning parser strips everything before </think>
-        # into ``message.reasoning_content``; the tool parser only sees
-        # post-</think>. When the model emitted a
-        # <tool_call>...</tool_call> envelope inside <think>, or when
-        # the server-side tool parser dropped a malformed envelope,
-        # recover it here so the call still fires instead of surfacing
-        # as an empty turn.
-        recovered = _recover_tool_calls_from_text(
-            reasoning_text, tools, registered
-        ) + _recover_tool_calls_from_text(text, tools, registered)
-        if recovered:
-            recovered = [_normalize_tool_call_arguments(tc) for tc in recovered]
-            assistant_msg["content"] = text
-            assistant_msg["tool_calls"] = recovered
-            self.messages.append(assistant_msg)
-            log.info(
-                "recovered %d tool_call(s) from reasoning (names=%s)",
-                len(recovered),
-                [tc["function"]["name"] for tc in recovered],
-            )
-            return {
-                "kind": "tool_call",
-                "tool_calls": recovered,
-                "raw_message": assistant_msg,
-                "recovered_from_reasoning": True,
-            }
-        assistant_msg["content"] = text
-        self.messages.append(assistant_msg)
-        return {"kind": "text", "content": text}
-
-    def append_tool_result(self, tool_call_id: str, name: str, result: Any) -> None:
-        """Append a tool-result message after dispatching a tool call.
-
-        ``dispatch_tool`` returns a pre-serialised JSON string; non-string
-        results (test fixtures, custom dispatchers) are JSON-encoded here.
-        """
-        if isinstance(result, str):
-            content = result
-        else:
-            try:
-                content = json.dumps(result, default=str)
-            except (TypeError, ValueError):
-                content = str(result)
-        self.messages.append(
-            {
-                "role": "tool",
-                "tool_call_id": tool_call_id,
-                "name": name,
-                "content": content,
-            }
-        )
+        """One-shot structured-output reply against ``schema``
+        (:meth:`ChatAgent.step_structured`)."""
+        return super().step_structured(schema, schema_name=schema_name)
 
     def revoke_last_tool_call(self, tool_call_id: str) -> bool:
         """Drop the tool-result for ``tool_call_id`` and the assistant turn

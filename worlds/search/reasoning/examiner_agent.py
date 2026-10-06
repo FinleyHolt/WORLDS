@@ -40,7 +40,6 @@ reasoner's last ``record_evidence`` to pick the operator's target.
 from __future__ import annotations
 
 import dataclasses
-import json
 import logging
 import threading
 from dataclasses import dataclass, field
@@ -51,14 +50,11 @@ import httpx
 from worlds.llm.http import (
     TRANSIENT_CLIENT_STATUSES,
     CallCancelled,
-    chat_completions_raw,
     reasoner_timeout_s,
 )
-from worlds.llm.sampling import thinking_sampling_kwargs
-from worlds.llm.structured_json import parse_structured_json
-from worlds.search.llm.compactor import CompactionInfeasible, budget_for, compact_transcript
+from worlds.search.llm.compactor import CompactionInfeasible
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
-from worlds.search.reasoning.reasoner_agent import _recover_tool_calls_from_text
+from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.packets import DONE_GRADING_TOOL
 from worlds.search.reasoning.repair import (
     RepairFinding,
@@ -292,9 +288,10 @@ _EXAMINER_VLM_INVALID_TOOL_POLICY = RepairPolicy(
 
 
 @dataclass
-class ExaminerAgent:
+class ExaminerAgent(ChatAgent):
     """The Examiner's LLM call: a fresh message history per candidate,
-    driven through two step modes the scoring loop owns.
+    driven through the two step modes it shares with the Reasoner
+    (``chat_agent.ChatAgent``), which the scoring loop owns.
 
       - ``step_tools(tools)``: one tool-using turn against the graph tool
         surface plus the terminal ``done_grading``; the loop dispatches
@@ -306,6 +303,8 @@ class ExaminerAgent:
     ``transport_kind="examiner"`` is set on every request so the flight
     log attributes Examiner calls apart from the Reasoner's.
     """
+
+    role = "examiner"
 
     vllm_url: str
     model: str
@@ -322,229 +321,12 @@ class ExaminerAgent:
         if not self.messages:
             self.messages.append({"role": "system", "content": self.system_prompt})
 
-    def _watch(self, kwargs: dict[str, Any], site: str) -> None:
-        """Hand the call the cancel event, or refuse it when already set."""
-        if self.cancel_event is None:
-            return
-        if self.cancel_event.is_set():
-            raise CallCancelled(f"{site}: cancel_event set before dispatch")
-        kwargs["cancel_event"] = self.cancel_event
-
-    # ------------------------------------------------------------------
-    # Message-history helpers
-    # ------------------------------------------------------------------
-
-    def append_user(self, content: str) -> None:
-        """Append the candidate's bundle (or any user-role turn)."""
-        self.messages.append({"role": "user", "content": content})
-
-    def append_repair(self, message: str) -> None:
-        """Same shape as Reasoner.append_repair: signal a protocol miss."""
-        body = f"[Repair] {message.strip()}"
-        self.append_user(body)
-
-    # ------------------------------------------------------------------
-    # Step modes
-    # ------------------------------------------------------------------
-
     def step_structured(
         self, schema: dict, *, schema_name: str = "examiner_verdict"
     ) -> dict:
-        """One-shot structured-output reply against ``schema``.
-
-        Mirrors ``Reasoner.step_structured`` byte-for-byte; only the
-        ``transport_kind`` tag differs so the flight log can attribute
-        Examiner calls.
-        """
-        kwargs: dict[str, Any] = {
-            "timeout": self.timeout,
-            "model": self.model,
-            "messages": self.messages,
-            **thinking_sampling_kwargs(temperature=1.0),
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "schema": schema,
-                    "strict": True,
-                },
-            },
-            "transport_kind": "examiner",
-        }
-        if self.seed is not None:
-            kwargs["seed"] = self.seed
-        sub_id = (
-            str(self.reasoner_index) if self.reasoner_index is not None else None
-        )
-        if sub_id is not None:
-            kwargs["transport_subagent_id"] = sub_id
-        self._watch(kwargs, "examiner.step_structured")
-        kwargs["messages"] = compact_transcript(
-            self.messages,
-            target_input_tokens=budget_for("examiner"),
-            model=self.model,
-            vllm_url=self.vllm_url,
-            api_key=self.api_key,
-            site="examiner.step_structured",
-            transport_subagent_id=sub_id,
-            cancel_event=self.cancel_event,
-        )
-
-        resp = chat_completions_raw(
-            self.vllm_url, self.api_key, **kwargs
-        )
-        choice = resp.choices[0]
-        text = choice.message.content or ""
-        if not text.strip():
-            raise ValueError(
-                f"examiner structured step returned empty content "
-                f"(finish_reason={choice.finish_reason})"
-            )
-        try:
-            parsed = parse_structured_json(text)
-        except json.JSONDecodeError as e:
-            raise ValueError(
-                f"examiner structured step produced non-JSON: {e}; text={text[:500]!r}"
-            ) from e
-        reasoning_text = (
-            (choice.message.reasoning or "") if choice.message.reasoning else ""
-        )
-        self.messages.append(
-            {
-                "role": "assistant",
-                "content": text,
-                "reasoning_content": reasoning_text,
-            }
-        )
-        return parsed
-
-    def step_tools(
-        self,
-        tools: list[dict],
-        *,
-        tool_choice: str | dict = "auto",
-    ) -> dict:
-        """One tool-using turn. Same return shape as ``Reasoner.step_tools``.
-
-        Returned shape:
-            {"kind": "tool_call", "tool_calls": [...], "raw_message": {...}}
-            {"kind": "text", "content": "<assistant text>"}
-        """
-        kwargs: dict[str, Any] = {
-            "timeout": self.timeout,
-            "model": self.model,
-            "messages": self.messages,
-            **thinking_sampling_kwargs(temperature=1.0),
-            "tools": tools,
-            "tool_choice": tool_choice,
-            "transport_kind": "examiner",
-        }
-        if self.seed is not None:
-            kwargs["seed"] = self.seed
-        sub_id = (
-            str(self.reasoner_index) if self.reasoner_index is not None else None
-        )
-        if sub_id is not None:
-            kwargs["transport_subagent_id"] = sub_id
-        self._watch(kwargs, "examiner.step_tools")
-        kwargs["messages"] = compact_transcript(
-            self.messages,
-            target_input_tokens=budget_for("examiner"),
-            model=self.model,
-            vllm_url=self.vllm_url,
-            api_key=self.api_key,
-            tools=tools,
-            site="examiner.step_tools",
-            transport_subagent_id=sub_id,
-            cancel_event=self.cancel_event,
-        )
-
-        resp = chat_completions_raw(
-            self.vllm_url, self.api_key, **kwargs
-        )
-        choice = resp.choices[0]
-        msg = choice.message
-        reasoning_text = msg.reasoning or ""
-        assistant_msg: dict[str, Any] = {
-            "role": "assistant",
-            "reasoning_content": reasoning_text,
-        }
-        registered = {
-            (t.get("function") or {}).get("name", "")
-            for t in tools
-            if (t.get("function") or {}).get("name")
-        }
-        if msg.tool_calls:
-            server_calls = [
-                {
-                    "id": tc.id,
-                    "type": tc.type or "function",
-                    "function": {
-                        "name": tc.function.name,
-                        "arguments": tc.function.arguments,
-                    },
-                }
-                for tc in msg.tool_calls
-            ]
-            if all(tc["function"]["name"] in registered for tc in server_calls):
-                assistant_msg["content"] = msg.content or ""
-                assistant_msg["tool_calls"] = server_calls
-                self.messages.append(assistant_msg)
-                return {
-                    "kind": "tool_call",
-                    "tool_calls": server_calls,
-                    "raw_message": assistant_msg,
-                }
-            log.info(
-                "examiner server returned %d tool_call(s) with unregistered "
-                "names, dropping and re-parsing transcript (names=%s)",
-                len(server_calls),
-                [tc["function"]["name"][:80] for tc in server_calls],
-            )
-        text = msg.content or ""
-        recovered = _recover_tool_calls_from_text(
-            reasoning_text, tools, registered
-        ) + _recover_tool_calls_from_text(text, tools, registered)
-        if recovered:
-            assistant_msg["content"] = text
-            assistant_msg["tool_calls"] = recovered
-            self.messages.append(assistant_msg)
-            log.info(
-                "examiner recovered %d tool_call(s) from reasoning (names=%s)",
-                len(recovered),
-                [tc["function"]["name"] for tc in recovered],
-            )
-            return {
-                "kind": "tool_call",
-                "tool_calls": recovered,
-                "raw_message": assistant_msg,
-                "recovered_from_reasoning": True,
-            }
-        assistant_msg["content"] = text
-        self.messages.append(assistant_msg)
-        return {"kind": "text", "content": text}
-
-    def append_tool_result(self, tool_call_id: str, name: str, result: Any) -> None:
-        """Append a tool-result message after dispatching a tool call.
-
-        Same contract as ``Reasoner.append_tool_result`` so
-        ``_dispatch_reasoner_tool_calls`` works against either agent.
-        """
-        if isinstance(result, str):
-            content = result
-        else:
-            try:
-                content = json.dumps(result, default=str)
-            except (TypeError, ValueError):
-                content = str(result)
-        self.messages.append(
-            {
-                "role": "tool",
-                "tool_call_id": tool_call_id,
-                "name": name,
-                "content": content,
-            }
-        )
+        """One-shot structured-output reply against ``schema``
+        (:meth:`ChatAgent.step_structured`)."""
+        return super().step_structured(schema, schema_name=schema_name)
 
 
 def _commit_examiner_repair(
