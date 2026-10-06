@@ -80,3 +80,5 @@ worlds-bench = "worlds.bench.cli:main"
 # readers), baselines (the adapted comparison policies); the repo root is the
 # only sys.path root.
 include = ["worlds*", "benchmarks*", "baselines*"]
+# The suite lives in tests/ at the repo root and never ships.
+exclude = ["tests", "tests.*"]

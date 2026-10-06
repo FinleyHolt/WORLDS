@@ -16,10 +16,13 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PACKAGES = ("worlds", "benchmarks", "baselines")
+#: Where the imports are read: the packages, and the suite, whose own imports
+#: of the packages must resolve as well.
+SCANNED = (*PACKAGES, "tests")
 
 
 def _imports():
-    for pkg in PACKAGES:
+    for pkg in SCANNED:
         for path in sorted((ROOT / pkg).rglob("*.py")):
             rel = path.relative_to(ROOT).with_suffix("")
             parts = list(rel.parts)

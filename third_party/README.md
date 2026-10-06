@@ -16,7 +16,7 @@ WORLDS imports nothing from it at run time. It uses the submodule three ways:
   per-block ground levels in `worlds/perception/ortho/ground_level.py` (MIT,
   attributed in that file).
 - `gsamllavanav/observation/cropclient.py` defines the view square, pinned in
-  [`../tests/test_ortho_observation_geometry.py`](../tests/test_ortho_observation_geometry.py)
+  [`../tests/perception/test_ortho_observation_geometry.py`](../tests/perception/test_ortho_observation_geometry.py)
   against values captured from it.
 
 Clone with `--recursive` (or run `git submodule update --init`) to populate this

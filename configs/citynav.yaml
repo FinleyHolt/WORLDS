@@ -56,7 +56,7 @@
 # startup; ``llm_model`` below is a card label, not a wire id.
 #
 # The VIEW SQUARE is upstream's, corner for corner
-# (tests/test_ortho_observation_geometry.py pins it against values
+# (tests/perception/test_ortho_observation_geometry.py pins it against values
 # captured from upstream's own cropclient). The PIXELS are not: the crop
 # is resampled from the 0.1 m/px ortho at its native resolution
 # (2*(alt-ground)*10 px, capped at 2048) instead of upstream's 224 warp,

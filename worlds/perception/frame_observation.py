@@ -13,7 +13,7 @@ along track, yaw-rotated, corners ``[FL, FR, BR, BL]`` in the convention
 :func:`worlds.perception.observation.view_square_corners_xy` fixes (image
 top row is the vehicle's front, image left column its left). A 90 degree
 square sensor reproduces the bench's view square exactly, which
-``tests/test_live_observation_corners.py`` pins.
+``tests/perception/test_live_observation_corners.py`` pins.
 
 The frame is turned by the heading before anything reads it, so the model
 sees every frame the way the bench renders its crops:

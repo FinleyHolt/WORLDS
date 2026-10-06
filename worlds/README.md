@@ -42,7 +42,7 @@ means.
 - The prior is OSM tags, verbatim, and nothing else: `tiles/citynav_2m_osmv3`.
   No CityRefer object, name, description or type reaches a bake, a tool or a
   prompt; `objects.json` is the answer key, and
-  `tests/test_prior_is_osm_only.py` keeps it there. Footprint relations are
+  `tests/bench/test_prior_is_osm_only.py` keeps it there. Footprint relations are
   baked into the graph's edges and built for runtime detections at upsert;
   distances and bearings come from centroids at tool-call time.
 - The sensor is the hole-free ortho at native resolution. The view square is
@@ -110,7 +110,7 @@ model id and context window come off `/v1/models`, every SAM replica answers
 The CityNav observation is upstream's own view square (`side =
 2*(altitude - GROUND_LEVEL[map])`, corners `[FL, FR, BR, BL]`), pinned against
 values captured from upstream's cropclient in
-[`tests/test_ortho_observation_geometry.py`](../tests/test_ortho_observation_geometry.py),
+[`tests/perception/test_ortho_observation_geometry.py`](../tests/perception/test_ortho_observation_geometry.py),
 and cropped from the hole-free 0.1 m/px ortho.
 
 ---
