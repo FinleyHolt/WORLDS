@@ -5,9 +5,10 @@ The recorded tours and commits are re-flown through ``analysis.replay`` at the
 chosen budget; no model runs. Two readings per root, both printed:
 
 * the full selection: every scored episode. An episode that never flew (a
-  pre-takeoff abort, or a crash before the replay) did not move at any budget,
-  so it keeps its recorded outcome, a failure. At the run's own budget this
-  row's SR is ``run_report``'s SR.
+  pre-takeoff abort) did not move at any budget, and one the method raised on
+  (``status: crashed``) is a scored failure wherever its replay got to, so
+  both keep their recorded outcome, a failure, and are counted. At the run's
+  own budget this row's SR is ``run_report``'s SR.
 * the replayable episodes: the ones whose recorded tour re-flies, the set
   Fig. 3c draws both budgets on (5,300 of the full split's 5,311, the 11
   aborts excluded). Its SR at the run's own budget is the recorded SR restated
@@ -32,7 +33,7 @@ import math
 from pathlib import Path
 
 from benchmarks.citynav.analysis.replay import episode_inputs, refly
-from benchmarks.citynav.analysis.rows import load_attempts, scored_episode_ids
+from benchmarks.citynav.analysis.rows import is_crashed, load_attempts, scored_episode_ids
 from worlds.bench.run_citynav import _load_config
 
 RING_M = 20.0
@@ -54,7 +55,8 @@ def read(
         "sr_selected": 0,    # recorded SR over them
         "never_flew": 0,     # no trajectory and zero steps
         "aborted": 0,        # of never_flew: no commit
-        "sr_never_flew": 0,  # recorded SR over never_flew
+        "crashed": 0,        # the method raised: a scored failure, never re-flown
+        "sr_kept": 0,        # recorded SR over never_flew and crashed
         "replayable": 0,     # reproduced at the run's own budget
         "sr_replayable": 0,  # recorded SR over replayable
         "hit_budget": 0,     # SR at ``budget`` over replayable
@@ -68,13 +70,19 @@ def read(
         sr = int(a.metrics["SR"])
         out["selected"] += 1
         out["sr_selected"] += sr
+        if is_crashed(a.row):
+            # Whatever pose its replay reached, the run scored it a failure;
+            # a re-fly would credit that pose at any budget.
+            out["crashed"] += 1
+            out["sr_kept"] += sr
+            continue
         found = episode_inputs(root, a.row.get("workdir") or "", a.row)
         if found is None:
             if int(a.metrics.get("steps_taken") or 0) > 0:
                 out["missing"] += 1
                 continue
             out["never_flew"] += 1
-            out["sr_never_flew"] += sr
+            out["sr_kept"] += sr
             out["aborted"] += (a.row.get("commit_path") or "none") == "none"
             continue
         traj, start_xy, start_alt = found
@@ -120,16 +128,17 @@ def render(r: dict, budget: int) -> None:
     own = r["own_budget"]
     excluded = r["mismatch"] + r["missing"]
     full_n = r["selected"] - excluded
-    full_own = r["sr_replayable"] + r["sr_never_flew"]
-    full_b = r["hit_budget"] + r["sr_never_flew"]
+    full_own = r["sr_replayable"] + r["sr_kept"]
+    full_b = r["hit_budget"] + r["sr_kept"]
     print(f"\n=== {r['root']} ===")
     print(
         f"scored {r['selected']}; replayable {r['replayable']}; never flew {r['never_flew']} "
-        f"(aborted before takeoff {r['aborted']}); excluded {excluded} "
+        f"(aborted before takeoff {r['aborted']}); crashed {r['crashed']}; excluded {excluded} "
         f"({r['mismatch']} do not reproduce, {r['missing']} left no trajectory)"
     )
     print(
-        f"full selection (n={full_n}; an episode that never flew keeps its recorded outcome): "
+        f"full selection (n={full_n}; an episode that never flew or crashed keeps its "
+        f"recorded outcome): "
         f"SR@{own} = {_pct(full_own, full_n)}  SR@{budget} = {_pct(full_b, full_n)}"
     )
     rep = r["replayable"]

@@ -223,7 +223,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert out.count("    100.0%        0.0%") == 2
 
     r = replay_at_budget.read(root, 100, cfg, 20.0, 0.5)
-    assert (r["selected"], r["replayable"], r["never_flew"], r["aborted"]) == (4, 2, 2, 1)
+    assert (r["selected"], r["replayable"], r["never_flew"], r["aborted"], r["crashed"]) == (4, 2, 1, 1, 1)
     assert (r["mismatch"], r["missing"], r["sr_replayable"]) == (0, 0, 2)
     replay_at_budget.render(r, 100)
     assert "full selection (n=4;" in capsys.readouterr().out
