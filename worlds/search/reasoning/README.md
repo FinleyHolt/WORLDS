@@ -43,7 +43,7 @@ sent for a reply that misses the wire protocol, which `repair.py` renders.
 `concept_union.py` unions the Reasoners' SAM concepts; `cross_pollinate.py`
 is the graph's deterministic checks of each Reasoner's spatial and class
 questions, without a model call;
-`candidate_aggregator.py` renders the Judge's neighbours block;
+`neighbours_block.py` renders the Judge's neighbours block;
 `workdir.py` writes a compile turn's records, and
 `errors.py` holds `is_infra_fault`, the one test of whether a failure was the
 infrastructure's (re-queued) or the method's (scored), which the compiler and

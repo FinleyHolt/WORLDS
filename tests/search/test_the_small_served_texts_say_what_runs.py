@@ -45,7 +45,7 @@ def _blocks() -> judge.JudgeBlocks:
                                 "evidence": "seen"}]}
     d = dict(c, question_verdicts=[{"question_id": "r1::q1", "verdict": "weakly_contradicts",
                                     "evidence": "not seen"}])
-    return judge.JudgeBlocks(operator_intel="the red roof", parser_decomposition="",
+    return judge.JudgeBlocks(operator_intel="the red roof", reasoners_reading="",
                              neighbours_block="", alive_reasoner_candidates={1: [c], 2: [d]})
 
 

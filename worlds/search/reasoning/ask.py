@@ -356,12 +356,12 @@ def run_ask(
 
         if not checked.valid_leaf_ids:
             raise ReasonerDropped(
-                f"stage2b_no_valid_leaf_questions: raw={checked.n_raw_questions} "
+                f"ask_no_valid_leaf_questions: raw={checked.n_raw_questions} "
                 f"drops={[d.get('reason') for d in checked.question_drops]}"
             )
         if not checked.observations:
             raise ReasonerDropped(
-                f"stage2b_no_clean_observations: raw={checked.n_raw_observations} "
+                f"ask_no_clean_observations: raw={checked.n_raw_observations} "
                 f"drops={[d['reason'] for d in checked.observation_drops]}"
             )
         break

@@ -1,8 +1,6 @@
-"""Runtime-neighbours block builder for the tour-end judge.
-
-The judge prompt embeds a block listing every runtime
-ObjectGraph node within radius of each candidate fid. This module
-provides the renderer. No I/O.
+"""The Judge's neighbours block: every graph object within
+``NEIGHBOUR_RADIUS_M`` of each candidate, with its distance and bearing,
+and a detection's label and colour votes. No I/O.
 """
 
 from __future__ import annotations

@@ -28,7 +28,7 @@ from typing import Any
 import httpx
 
 from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
-from worlds.search.reasoning.candidate_aggregator import NEIGHBOUR_RADIUS_M
+from worlds.search.reasoning.neighbours_block import NEIGHBOUR_RADIUS_M
 
 log = logging.getLogger(__name__)
 
@@ -299,7 +299,7 @@ class JudgeBlocks:
     """Container for the prompt blocks the judge reads."""
 
     operator_intel: str
-    parser_decomposition: str
+    reasoners_reading: str
     alive_reasoner_candidates: dict[int, list[dict[str, Any]]]
     neighbours_block: str
     runtime_examiner_verdicts: list[dict[str, Any]] = field(default_factory=list)
@@ -332,7 +332,7 @@ def build_judge_user_message(
     parts.append(f"  {blocks.operator_intel.strip() or '(empty)'}")
     parts.append("")
     parts.append("REASONERS' READING:")
-    parts.append(f"  {blocks.parser_decomposition.strip() or '(empty)'}")
+    parts.append(f"  {blocks.reasoners_reading.strip() or '(empty)'}")
     parts.append("")
     parts.append(
         "ALIVE HYPOTHESES' RANKED CANDIDATE LISTS "

@@ -601,7 +601,7 @@ class SearchLoop:
         observations_with_verdicts = stop_round.pair_with_verdicts(observations, verdicts)
 
         with self._lock:
-            ctx = self._tool_ctx_for_examiner()
+            ctx = self._tool_ctx()
             sweep_records_seen = len(self.state.cross_pollinate_records)
 
         return StopPrep(
@@ -641,7 +641,7 @@ class SearchLoop:
             endpoint=self._compiler,
             world_xy=self._world_xy_for_node_locked,
             marked_views=self._build_examiner_crops_locked,
-            tool_ctx=self._tool_ctx_for_examiner,
+            tool_ctx=self._tool_ctx,
             stop_id=stop_id,
             observations=observations,
             operator_intel=operator_intel,
@@ -693,14 +693,13 @@ class SearchLoop:
             world_xy=self.world_xy_for_node,
         )
 
-    def _tool_ctx_for_examiner(self):
-        """Build a :class:`ToolContext` the examiner can run tool calls against.
-
-        Mirrors the per-reasoner context the reasoner used at Ground: the
-        runtime graph (a shared mutable reference) and the tile metadata
-        for spatial filters. ``grid_shape`` is unused by the tool surface
-        the examiner touches (``search_features`` /
-        ``get_feature_context`` read graph-only), so (0, 0) stands in.
+    def _tool_ctx(self):
+        """A :class:`ToolContext` over the graph as it stands, for the
+        Examiner's grading and the Reasoners' rounds at a stop: the graph
+        (a shared mutable reference) and the tile metadata for spatial
+        filters. ``grid_shape`` is unused by the tool surface
+        (``search_features`` / ``get_feature_context`` read graph-only), so
+        (0, 0) stands in.
         """
         from worlds.search.llm.tools import ToolContext
 

@@ -69,7 +69,7 @@ class StubEngine:
         if d.get("terminal") == "submit_final_target":
             self.locked, self.xy = d["target_fid"], (31.0, 41.0)
             d["world_xy_resolved"] = list(self.xy)
-        blocks = SimpleNamespace(operator_intel="go", parser_decomposition={}, neighbours_block="",
+        blocks = SimpleNamespace(operator_intel="go", reasoners_reading={}, neighbours_block="",
                                  alive_reasoner_candidates={}, runtime_examiner_verdicts=[])
         write_judge_decision(workdir=self.workdir, decision=d, extension_idx=len(self.calls), blocks=blocks,
                              candidate_world_xy={})

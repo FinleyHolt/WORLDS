@@ -91,7 +91,7 @@ def test_the_packet_lists_observations_without_verdicts():
 
 
 def test_the_judge_block_says_no_examiner_ran():
-    kw = dict(operator_intel="x", parser_decomposition="", alive_reasoner_candidates={}, neighbours_block="")
+    kw = dict(operator_intel="x", reasoners_reading="", alive_reasoner_candidates={}, neighbours_block="")
     off = build_judge_user_message(JudgeBlocks(examiner_enabled=False, **kw), allow_extension=False,
                                    extensions_so_far=0, max_extensions=0)
     assert "this arm runs no runtime examiner" in off

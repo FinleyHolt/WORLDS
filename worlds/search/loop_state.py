@@ -135,7 +135,7 @@ class StopPrep:
     stop's shared inputs. ``observations_with_verdicts`` is a list whose
     elements are only ever read downstream (never appended/mutated), so
     the list identity is safe to share across the concurrent per-rid
-    consumer threads. ``ctx`` is the examiner ``ToolContext`` snapshot.
+    consumer threads. ``ctx`` is the stop's ``ToolContext``, which each round copies.
     ``sweep_records_seen`` is how many cross-pollination records existed
     when this stop's prep finished: a Reasoner round on this stop reads
     those and none a later stop's prep appends while the round runs.

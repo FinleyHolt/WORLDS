@@ -10,7 +10,7 @@ Vacuity floor: a map feature's row is unchanged.
 
 from __future__ import annotations
 
-from worlds.search.reasoning.candidate_aggregator import build_runtime_neighbours_block
+from worlds.search.reasoning.neighbours_block import build_runtime_neighbours_block
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 

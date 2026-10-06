@@ -23,7 +23,7 @@ def test_a_full_disk_at_the_judges_record_raises_as_infra(tmp_path, monkeypatch)
         raise OSError(errno.ENOSPC, "No space left on device", str(path))
 
     monkeypatch.setattr(adjudication, "write_commit_decision", full)
-    blocks = SimpleNamespace(operator_intel="the red car", parser_decomposition={}, neighbours_block="",
+    blocks = SimpleNamespace(operator_intel="the red car", reasoners_reading={}, neighbours_block="",
                              alive_reasoner_candidates={0: [{"target_fid": "car_4"}]},
                              runtime_examiner_verdicts=[])
     with pytest.raises(OSError) as raised:

@@ -92,7 +92,7 @@ def judge_tour_end(
         JudgeBlocks,
         run_judge,
     )
-    from worlds.search.reasoning.candidate_aggregator import (
+    from worlds.search.reasoning.neighbours_block import (
         build_runtime_neighbours_block,
     )
 
@@ -109,7 +109,7 @@ def judge_tour_end(
     blocks_with = partial(
         JudgeBlocks,
         operator_intel=operator_intel.strip() or seen.intel_text.strip(),
-        parser_decomposition="; ".join(
+        reasoners_reading="; ".join(
             part for part in (seen.target_noun, seen.target_habitat) if part
         ),
         alive_reasoner_candidates=seen.candidates,
@@ -937,7 +937,7 @@ def write_judge_decision(
     payload = {
         "extension_idx": int(extension_idx),
         "operator_intel": blocks.operator_intel,
-        "parser_decomposition": blocks.parser_decomposition,
+        "reasoners_reading": blocks.reasoners_reading,
         "neighbours_block": blocks.neighbours_block,
         "alive_reasoner_candidates": {
             str(h): cands

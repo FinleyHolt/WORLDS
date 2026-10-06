@@ -20,7 +20,7 @@ from worlds.search.commit_decision import COMMIT_PATH_NONE, commit_decision_path
 def _pass(workdir, decision: dict, extension_idx: int = 0) -> None:
     blocks = SimpleNamespace(
         operator_intel="the red car by the gate",
-        parser_decomposition={},
+        reasoners_reading={},
         neighbours_block="",
         alive_reasoner_candidates={0: [{"target_fid": "car_4"}]},
         runtime_examiner_verdicts=[],

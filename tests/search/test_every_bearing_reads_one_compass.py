@@ -28,7 +28,7 @@ from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools.find import search_features
 from worlds.search.llm.tools.inspect_feature import get_feature_context
 from worlds.search.loop_state import StopPerception
-from worlds.search.reasoning.candidate_aggregator import build_runtime_neighbours_block
+from worlds.search.reasoning.neighbours_block import build_runtime_neighbours_block
 from worlds.search.reasoning.cross_pollinate import cross_pollinate_evidence
 from worlds.search.reasoning.packets import _render_detections_in_view_block
 from worlds.search.stop_round import detections_in_view

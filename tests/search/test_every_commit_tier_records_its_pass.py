@@ -65,7 +65,7 @@ def test_every_tier_writes_the_judge_pass_record(tmp_path, monkeypatch, ranked, 
 
     record = json.loads((tmp_path / "flight" / "judge" / "extension_00.json").read_text())
     assert set(record) == {
-        "extension_idx", "operator_intel", "parser_decomposition", "neighbours_block",
+        "extension_idx", "operator_intel", "reasoners_reading", "neighbours_block",
         "alive_reasoner_candidates", "runtime_examiner_verdicts", "candidate_world_xy", "decision",
     }
     assert record["operator_intel"] == "the red roof"
