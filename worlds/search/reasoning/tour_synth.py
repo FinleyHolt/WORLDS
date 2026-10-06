@@ -76,11 +76,12 @@ class TourSynthesizerConfig:
     # multiple observations when its FOV / view square happens to
     # include them; fewer stops directly reduce step count.
     # CP-SAT primary, greedy weighted set-cover fallback. CP-SAT is
-    # exact at this scale (5-15 reqs x 1 candidate / req under the v1
-    # picker = small ILP). Greedy ships as the safety net (CP-SAT
-    # INFEASIBLE / timeout / ortools missing).
+    # exact at this scale (5-15 reqs x 1 candidate / req = small ILP).
+    # Greedy ships as the safety net (CP-SAT INFEASIBLE / no solution
+    # within its budget / ortools missing). The budget is CP-SAT
+    # deterministic time, so the cover never depends on the clock.
     viewpoint_collective_solver: str = "cp_sat"
-    viewpoint_collective_solver_timeout_s: float = 5.0
+    viewpoint_collective_solver_deterministic_time: float = 5.0
     # The picker's view-square safety margin: a target this close to the
     # square's edge does not count as covered.
     viewpoint_collective_ortho_margin_m: float = 5.0
@@ -834,7 +835,7 @@ def dedup_and_aggregate_collective(
         start_xy,
         req_keys,
         solver=os.environ.get("WORLDS_TOUR_SOLVER") or str(cfg.viewpoint_collective_solver),
-        solver_timeout_s=float(cfg.viewpoint_collective_solver_timeout_s),
+        solver_deterministic_time=float(cfg.viewpoint_collective_solver_deterministic_time),
     )
 
     stops: list[TourStop] = []

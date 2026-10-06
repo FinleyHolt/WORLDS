@@ -11,9 +11,16 @@ Primary solver: OR-tools CP-SAT with ``add_circuit`` for the tour
 structure and linear coverage constraints. Optimal for the scale we
 operate at (5-15 reqs, ~60-180 candidates).
 
+The solve is bounded in CP-SAT's deterministic time on one worker, never
+by the wall clock, so the cover is a function of its input: a solve that
+stops short of an optimality proof returns the same FEASIBLE cover on any
+machine. ``summary["solver_status"]`` (OPTIMAL or FEASIBLE) rides in every
+stop's ``pose_picker_diag`` into ``tour.json``.
+
 Fallback: greedy weighted set-cover with insertion-cost tie-break.
-Triggered when CP-SAT returns INFEASIBLE, when the ``ortools`` import
-fails, or when CP-SAT times out (defensive). Approximation factor is
+Triggered when CP-SAT returns INFEASIBLE or no solution within its
+deterministic-time budget, or when the ``ortools`` import
+fails. Approximation factor is
 ``ln(n_reqs)`` for the cover; the tie-break uses the marginal
 tour-length increase to keep the path tight.
 
@@ -43,7 +50,7 @@ def plan_collective_tour(
     req_keys: Sequence[str] | None = None,
     *,
     solver: str = "cp_sat",
-    solver_timeout_s: float = 5.0,
+    solver_deterministic_time: float = 5.0,
 ) -> tuple[list[CandidatePose], dict[str, Any]]:
     """Pick the ordered set of poses with minimum tour length whose
     union covers every req's target.
@@ -59,7 +66,10 @@ def plan_collective_tour(
 
     ``solver`` is ``"cp_sat"`` (CP-SAT primary, greedy fallback) or
     ``"greedy"`` (skip CP-SAT, use greedy only). The runner sets this
-    via ``cfg.viewpoint_collective_solver``.
+    via ``cfg.viewpoint_collective_solver``. ``solver_deterministic_time``
+    bounds CP-SAT in its deterministic-time units (a work count, about a
+    second each on a typical core), so the result never depends on the
+    clock.
     """
     if not reqs:
         return [], {
@@ -112,7 +122,10 @@ def plan_collective_tour(
     if coverable_keys and solver == "cp_sat":
         try:
             result = _solve_cp_sat(
-                pool, coverable_keys, start_xy, timeout_s=solver_timeout_s
+                pool,
+                coverable_keys,
+                start_xy,
+                deterministic_time=solver_deterministic_time,
             )
         except Exception:  # solver crash -> greedy fallback
             log.warning("plan_collective_tour: CP-SAT crashed", exc_info=True)
@@ -155,7 +168,7 @@ def _solve_cp_sat(
     req_keys: list[str],
     start_xy: tuple[float, float],
     *,
-    timeout_s: float,
+    deterministic_time: float,
 ) -> dict[str, Any] | None:
     """CP-SAT primal solve. Returns ``None`` on INFEASIBLE / UNKNOWN.
 
@@ -237,10 +250,12 @@ def _solve_cp_sat(
     model.Minimize(sum(obj_terms))
 
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = float(timeout_s)
+    # A deterministic-time budget, not a wall-clock one: the incumbent at
+    # the limit is the same on every machine and under any load.
+    solver.parameters.max_deterministic_time = float(deterministic_time)
     # Single-threaded: CP-SAT's internal worker threads segfault when Solve() is
-    # called from a Python worker thread (the reasoner pool). One worker stays
-    # deterministic and optimal for this small set-cover, so the tour is unchanged.
+    # called from a Python worker thread (the reasoner pool), and one worker
+    # under a deterministic budget is reproducible.
     solver.parameters.num_search_workers = 1
 
     status = solver.Solve(model)
