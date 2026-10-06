@@ -584,22 +584,18 @@ def landmark_distance(lm: Landmark, xy: tuple[float, float]) -> float:
 
 
 def endpoint_base_url() -> str:
-    """The reasoner endpoint, the way the engine's own workers find it.
+    """The reasoner endpoint, as discovery normalised it: the installed
+    spec's ``base_url`` (the ``/v1`` root every engine call posts under).
 
-    The bench discovers the serve once in its entry process and exports the
-    wire facts (``LLM_BASE_URL``, ``LLM_MODEL``) before the worker pool
-    spawns; a spawned worker carries that environment and no installed spec,
-    so asking the spec there raises. Env first, the spec where one is
-    installed, and the site default last.
+    One source of truth. The runner discovers the serve once in its entry
+    process and installs that spec in every worker it spawns (``cli._winit``),
+    so the seam reads the URL discovery validated, never the raw
+    ``SEARCH_REASONER_URL``. With no spec installed this raises, as every
+    reader of the spec does, instead of posting to a guess.
     """
-    from worlds.llm.endpoint_spec import spec, spec_installed
+    from worlds.llm.endpoint_spec import spec
 
-    url = os.environ.get("LLM_BASE_URL") or os.environ.get("SEARCH_REASONER_URL")
-    if url:
-        return url
-    if spec_installed():
-        return spec().base_url
-    return "http://127.0.0.1:8001/v1"
+    return spec().base_url
 
 
 def _jsonable(o: Any) -> Any:

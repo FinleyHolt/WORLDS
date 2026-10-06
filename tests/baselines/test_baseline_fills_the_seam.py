@@ -14,6 +14,8 @@ import sys
 import types
 from types import SimpleNamespace
 
+import pytest
+
 import baselines.seam as seam
 from baselines.seam import BaselineResult, Landmark, _extract_json, _landmarks_from_rows, endpoint_base_url, landmark_distance, match_landmarks, run_baseline_episode
 from benchmarks.citynav.run import record
@@ -88,15 +90,23 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
     assert (tmp_path / "stub").is_dir()
 
 
-def test_a_spawned_worker_finds_the_endpoint_in_its_environment(monkeypatch):
-    """The pool's workers carry the exported wire env and no installed spec;
-    the seam must resolve the serve from that env, the way the engine's own
-    workers do, or every worker episode dies at its first call."""
-    monkeypatch.setenv("LLM_BASE_URL", "http://serve.example:8001/v1")
-    monkeypatch.setenv("SEARCH_REASONER_URL", "http://other.example:8001/v1")
+def test_the_seam_posts_where_discovery_normalised_the_serve(monkeypatch):
+    """The seam's URL is the installed spec's, the ``/v1`` root discovery
+    probed (every worker the runner spawns installs it), not the raw
+    ``SEARCH_REASONER_URL`` nor a stale env copy; with no spec installed it
+    raises rather than post to a guess."""
+    from worlds.llm import endpoint_spec
+
+    monkeypatch.setenv("SEARCH_REASONER_URL", "http://serve.example:8001")
+    monkeypatch.setenv("LLM_BASE_URL", "http://stale.example:9/v1")
+    monkeypatch.setattr(endpoint_spec, "_SPEC", endpoint_spec.EndpointSpec(
+        base_url="http://serve.example:8001/v1", model_id="inkling-small",
+        max_model_len=262_144, tokenizer_name="t", output_reserve=40_000,
+    ))
     assert endpoint_base_url() == "http://serve.example:8001/v1"
-    monkeypatch.delenv("LLM_BASE_URL")
-    assert endpoint_base_url() == "http://other.example:8001/v1"
+    monkeypatch.setattr(endpoint_spec, "_SPEC", None)
+    with pytest.raises(endpoint_spec.EndpointDiscoveryError):
+        endpoint_base_url()
 
 
 def _lm(name, contour):
@@ -163,6 +173,7 @@ def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
     reshape reasoned at the arm's effort."""
     from baselines.seam import BaselineHarness
     import worlds.llm.http as http
+    from worlds.llm import endpoint_spec
 
     sent: list[dict] = []
     replies = iter(["The answer is the left building.", '{"pick": 3}'])
@@ -174,7 +185,10 @@ def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch):
         return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")], usage=usage)
 
     monkeypatch.setattr(http, "chat_completions_raw", fake)
-    monkeypatch.setenv("LLM_BASE_URL", "http://serve.example:8001/v1")
+    monkeypatch.setattr(endpoint_spec, "_SPEC", endpoint_spec.EndpointSpec(
+        base_url="http://serve.example:8001/v1", model_id="inkling-small",
+        max_model_len=262_144, tokenizer_name="t", output_reserve=40_000,
+    ))
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.9")
     h = BaselineHarness.__new__(BaselineHarness)
     h.policy, h.cfg = "visa", SimpleNamespace(llm_model="inkling-small")
