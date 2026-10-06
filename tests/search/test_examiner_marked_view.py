@@ -3,8 +3,9 @@ name the mark that IS the operator's object.
 
 Pins: the view renders with a legend in mark order; masks on or beside
 the candidate are chosen spatially (a car on a lot rides the lot's view,
-a far mask does not), nearest first; each stop is graded on its own frame;
-the examiner-named fid enters the Judge's candidate set first; the verdict
+a far mask does not), nearest first; each stop is graded on its own frame,
+and a candidate the frame does not show is graded from text; the
+examiner-named fid enters the Judge's candidate set first; the verdict
 schema requires the field. The views are read off the Examiner's request
 to the loopback serve, the stop's frame folded through the loop's own
 perception step.
@@ -187,6 +188,22 @@ def test_each_stop_is_graded_on_its_own_frame(engine):
     assert len(own[1]) == 1 and np.median(own[1][0]) < 120, "stop 0 was drawn on another frame"
     assert len(later[1]) == 1 and np.median(later[1][0]) > 150
     assert released[1] == [] and "CROPS" not in released[0]
+
+
+def test_a_candidate_the_frame_does_not_show_is_examined_from_text(engine):
+    """A stop whose frame neither shows the candidate's footprint nor holds a
+    mask on or beside it gives the Examiner no view: its request carries no
+    image and no marked view, and the candidate is still graded."""
+    loop = _a_lot(engine)
+    far_car = [("car", _box(45, 54, 45, 54), 0.9)]  # the frame's centre: grid rows and cols 84-86
+    perceive_stop(loop, 0, far_car, center_xy=(170.0, 170.0), half_m=20.0, tile=engine.tile,
+                  frame_px=FRAME_PX, rgb=_frame(110, far_car))
+    _grade(loop, 0)
+
+    (body,) = engine.serve.bodies("examine")
+    text, views = examined(body)
+    assert views == [] and "marked view" not in text
+    assert "parking_0" in text
 
 
 def test_examiner_named_fid_leads_the_judges_candidates():

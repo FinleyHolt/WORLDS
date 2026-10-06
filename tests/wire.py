@@ -17,9 +17,11 @@ returning one mask over the red pixels it finds, encoded with
 Beside the two servers, what a test needs to put a ``SearchLoop`` where the
 runner leaves it without running the runner: a compile on disk as the
 compiler writes it (:func:`write_compile`, which
-``SearchLoop.restore_from_workdir`` arms the Reasoners from), and a stop's
+``SearchLoop.restore_from_workdir`` arms the Reasoners from), a stop's
 frame segmented and projected through the segmenter's own ortho geometry
-(:func:`segment_stop`, :func:`perceive_stop`).
+(:func:`segment_stop`, :func:`perceive_stop`), a stop graded through the
+loop's own prep, rounds and finalize (:func:`grade_stop`), and what the
+Examiner was shown, read back off its request (:func:`examined`).
 
 A support module of the suite, not a test module: the fixtures in the
 conftests serve these.
