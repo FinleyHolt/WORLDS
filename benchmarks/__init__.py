@@ -68,13 +68,11 @@ def repo_provenance(
     split: str | None = None,
     seed: int | None = None,
     limit: int | None = None,
-    search_flags: dict | None = None,
     served_model: str | None = None,
-    served_build: str | None = None,
 ) -> dict:
     """The full provenance record: git + resolved package paths + (optional)
-    the run's config hash, split/seed/limit, flag set, and served model. Pure
-    data, so it embeds into a row as readily as it logs.
+    the run's config hash, split/seed/limit, and served model. Pure data, so
+    it embeds into a row as readily as it logs.
 
     The config hash is over the settings the run obeys, its ``base:`` chain
     merged in (``benchmarks.citynav.run.config.ResolvedConfig.sha256``)."""
@@ -94,16 +92,8 @@ def repo_provenance(
         prov["seed"] = seed
     if limit is not None:
         prov["limit"] = limit
-    if search_flags is not None:
-        prov["search_env_flags"] = dict(search_flags)
     if served_model is not None:
         prov["served_model"] = served_model
-    # The served ALIAS is not the served build: two sites serve one set of
-    # weights under different names, and a pair read as a NULL through any
-    # comparability check. The tokenizer identity is the finest-grained build
-    # fact the endpoint spec measures.
-    if served_build is not None:
-        prov["served_build"] = served_build
     return prov
 
 
@@ -126,7 +116,5 @@ def stamp_repo_provenance(*, logger=None, **kwargs) -> dict:
     ctx = {k: prov[k] for k in ("split", "seed", "limit", "served_model") if k in prov}
     if ctx:
         lines.append("  " + "  ".join(f"{k}={v}" for k, v in ctx.items()))
-    if "search_env_flags" in prov:
-        lines.append(f"  search_env_flags={prov['search_env_flags']}")
     log.info("\n".join(lines))
     return prov

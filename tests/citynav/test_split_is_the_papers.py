@@ -3,8 +3,8 @@
 A selection is ``(seed, offset, limit)`` over the split file's rows, so a
 different file selects different episodes under the same numbers and
 nothing fails. The upstream ``test_unseen`` file's sha256 is pinned; the
-manifest stamps whether the file a run read matches it, and ``--check``
-fails on a mismatch. With the dataset present, the pinned file yields the
+manifest stamps the sha256 of the file a run read and the run warns when it
+is not the pinned one, and ``--check`` fails on a mismatch. With the dataset present, the pinned file yields the
 published selections: the shared 1,000 (seed 1234, offset 2656, limit
 1000) and the full split.
 """
@@ -45,8 +45,8 @@ def test_the_manifest_stamps_a_split_that_is_not_the_papers(tmp_path, monkeypatc
     rm.build_manifest(out_root=out, config_path=cfg, split="test_unseen", sample_seed=1234,
                       sample_offset=2656, limit=1000, workers=1, episode_ids=[], log=said.append)
     inputs = json.loads((out / rm.MANIFEST_NAME).read_text())["inputs"]
-    assert inputs["split_upstream_sha256"] == citynav_paths.UPSTREAM_SPLIT_SHA256["test_unseen"]
-    assert inputs["split_matches_upstream"] is False
+    assert inputs["split_sha256"] == hashlib.sha256(b"[]").hexdigest()
+    assert inputs["split_sha256"] != citynav_paths.UPSTREAM_SPLIT_SHA256["test_unseen"]
     assert any("NOT the split the paper drew from" in line for line in said)
 
 

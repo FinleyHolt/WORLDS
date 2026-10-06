@@ -91,14 +91,13 @@ Every run writes `run_manifest.json` at flight start
 listed:
 
 - the git commit, the host and the start time;
-- the config resolved through its `base:` chain, the chain, and the resolved
-  config's sha;
+- the config resolved through its `base:` chain, and its sha;
 - the episode selection: the split, `--sample-seed`, `--sample-offset`,
   `--limit`, every selected episode id and their hash, and `--workers`;
 - the served model, the id requests are sent under, its context window, its
   tokenizer (by name and by the sha256 of the `tokenizer.json` it loaded), and
   the model the SAM replicas' `/health` names, as discovery measured them;
-- the bake's name and content sha;
+- the bake's path, name and content sha;
 - the inputs it is scored against: the split's and the answer key's sha256,
   and each ortho raster's sha256 from the `SHA256SUMS` that
   `scripts/bake_data.sh` step 1 writes beside them (a run over rasters
@@ -108,23 +107,23 @@ listed:
 - `scoring_sha256`, over the modules that turn a commit into a score
   (`run_manifest.SCORING_SOURCES`: the replay, its flight model and action
   snap, the rows and the scorer);
-- the arm's environment flags (`run_manifest.ARM_ENV_FLAGS`, and every set
-  `SEARCH_COMPACT_*` and `PERCEPTION_*`) and the method stamp (the policy, the
-  reasoning effort, the replay walk);
-- the Python and package versions loaded, the audited ambient environment,
-  and every resume with the endpoints, environment and package versions it
-  ran under.
+- the arm's environment flags, `search_env_flags` (`run_manifest.ARM_ENV_FLAGS`,
+  and every set `SEARCH_COMPACT_*` and `PERCEPTION_*`), and the method stamp
+  (the policy, the reasoning effort, the replay walk);
+- the Python and package versions loaded, the host's environment
+  (`run_manifest.AUDITED_ENV`: the data, bake and tokenizer paths and the
+  endpoint URLs), and every resume with the commit, host, endpoints,
+  environment and package versions it ran under.
 
 Its identity keys (`run_manifest.IDENTITY_KEYS`) are the resolved config's
 sha, the scoring hash, the split and selection, the served model, the id
 requests are sent under, the served window, the tokenizer's sha256, the SAM
 model, the ortools and OpenCV versions, the bake's sha, the split's and answer
 key's hashes, the ortho rasters' checksums, the prompt hash, the arm's flags
-and the method stamp: a resume that differs on any of them is refused, and a
-different git commit, host or `--workers` is recorded in `resumes`. Where a
-host keeps the bake or the tokenizer (`SEARCH_CITYNAV_TILES`,
-`SEARCH_COMPACT_TOKENIZER_NAME`) is no part of the identity; their content
-is.
+and the method stamp: a resume that differs on any of them is refused, and
+one that differs elsewhere is recorded in `resumes`. Where a host keeps the
+bake or the tokenizer (`SEARCH_CITYNAV_TILES`, `SEARCH_COMPACT_TOKENIZER_NAME`)
+is no part of the identity; their content is.
 
 The prompt hash is over source, by one rule
 (`run_manifest.py::prompt_sources`): every file git tracks under `worlds/`

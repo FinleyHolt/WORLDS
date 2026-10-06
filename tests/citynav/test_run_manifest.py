@@ -40,10 +40,9 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     m = json.loads((out / rm.MANIFEST_NAME).read_text())
 
     assert m["split"] == "test_unseen"
-    # The config is inlined as the settings the run obeys, with the files
-    # they came from; its sha is over those settings.
+    # The config is inlined as the settings the run obeys; its sha is over
+    # those settings.
     assert m["config_resolved"] == {"max_steps": 200}
-    assert m["config_chain"] == [str(cfg_path.resolve())]
     assert m["config_sha256"] == run_config.resolve_config(cfg_path).sha256
     assert m["selection"] == {
         "sample_seed": 4242, "sample_offset": 0, "limit": 500,
@@ -52,10 +51,10 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
         "episode_ids": ["a::1#0", "b::2#1"],
     }
     assert m["prompts"]["prompt_sha256"]
-    # The measurement changes this fork makes, each stamped so a number flown
+    # The method's and the replay's choices, each stamped so a number flown
     # under a different one is known not to be comparable.
     assert m["method"] == {
-        "replay_walk": "every_stop", "phase_b": "deleted", "relations": "baked",
+        "replay_walk": "every_stop", "relations": "baked",
         "target_universe": "runtime_grounded",
         "examiner_view": "marked", "stop_packet": "detections_listed",
         "prior_match": "none", "prior_percept": "projected_footprint",
@@ -63,15 +62,15 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
         # headline arm is the paper's engine at the config's 0.99.
         "policy": "worlds", "reasoning_effort": "0.99",
     }
-    # Vacuity floor: the audited-env inventory and the prompt-source list are
-    # derived scans, and an emptied one would pass every assertion above.
-    assert len(rm.AUDITED_ENV) >= 10
+    # Vacuity floor: the prompt-source list is a derived scan, and an emptied
+    # one would pass every assertion above.
     assert len(rm.prompt_sources()) >= 3
     assert all(
         (rm.Path(benchmarks._REPO_ROOT) / rel).is_file() for rel in rm.prompt_sources()
     ), "a prompt source the hash names is not on disk — the freeze claim is empty"
-    # No secret ever reaches the record.
-    assert not (set(m["env"]) & rm.SECRET_ENV)
+    # The environment is an allowlist, so no credential reaches the record.
+    monkeypatch.setenv("LLM_API_KEY", "sk-not-a-real-key")
+    assert set(rm._audited_env()) <= set(rm.AUDITED_ENV) and "LLM_API_KEY" not in rm._audited_env()
 
 
 def test_a_resumed_run_under_a_different_identity_is_refused(tmp_path):
@@ -336,7 +335,7 @@ def test_the_tokenizer_is_identified_by_its_content_not_its_path(discovered_run,
     loaded = os.environ["SEARCH_COMPACT_TOKENIZER_NAME"]
     assert first["endpoints"]["tokenizer_sha256"] == hashlib.sha256(
         (Path(loaded) / "tokenizer.json").read_bytes()).hexdigest()
-    assert "SEARCH_COMPACT_TOKENIZER_NAME" not in first["arm"]
+    assert "SEARCH_COMPACT_TOKENIZER_NAME" not in first["search_env_flags"]
     same = tmp_path / "elsewhere" / "tokenizer"
     shutil.copytree(loaded, same)
     monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(same))
@@ -349,3 +348,23 @@ def test_the_tokenizer_is_identified_by_its_content_not_its_path(discovered_run,
     monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(other))
     with pytest.raises(rm.ManifestIdentityError, match="tokenizer_sha256"):
         discovered_run()
+
+
+def test_the_manifest_records_each_fact_once(discovered_run):
+    """Every field is part of the identity, read by a reader, or the record of
+    when, where and under what a run or resume ran; a host's paths are in
+    ``env`` alone, and the arm's settings in ``search_env_flags`` alone."""
+    m = discovered_run()
+    assert set(m) == {
+        "schema", "created_ts", "hostname", "git_commit", "git_dirty", "config_sha256",
+        "config_resolved", "scoring_sha256", "split", "selection", "endpoints", "perception",
+        "inputs", "prompts", "search_env_flags", "method", "env", "packages", "resumes",
+    }
+    assert set(m["endpoints"]) == {"model_id", "wire_model_id", "max_model_len", "tokenizer",
+                                   "tokenizer_sha256", "sam_model_id"}
+    assert set(m["perception"]) == {"tiles_dir_resolved", "tile_bake", "bake_sha256"}
+    assert set(m["inputs"]) == {"split_sha256", "answer_key_sha256", "ortho_rasters"}
+    assert set(m["prompts"]) == {"prompt_sha256", "sources_listed_by"}
+    assert "phase_b" not in m["method"]
+    assert m["env"]["SEARCH_COMPACT_TOKENIZER_NAME"] and m["env"]["SAM_SERVER_URL"]
+    assert not set(m["env"]) & set(m["search_env_flags"])

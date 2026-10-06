@@ -5,16 +5,17 @@ emitted at flight start -- after argv, endpoint discovery and episode selection
 have resolved, before the first episode flies -- and its identity fields are
 MEASURED, not copied from declarations: the served model and window come off
 ``/v1/models`` through the installed endpoint spec, the tile bake off its own
-bytes. The record is self-contained (the resolved config is inlined with the
-chain of files it came from, every path resolved), so an appendix cites
-``(manifest, git sha)`` and a reader chases nothing.
+bytes. The resolved config is inlined, so an appendix cites
+``(manifest, git sha)`` and a reader chases nothing. Each fact is recorded
+once: a field is part of the identity, read by a reader, or the record of
+when, where and under what the run ran.
 
 Write-once semantics: the first emit writes the file; every re-entry into the
-same run root (a resume, a second shard) verifies the current resolution
-against it and REFUSES on identity drift -- a resumed run under a different
-bake, model, config or selection is two runs wearing one run id. Git-sha drift
-on resume is recorded, not refused: a mid-campaign fix is routine and the entry
-makes it visible.
+same run root (a resume) verifies the current resolution against it and
+REFUSES on identity drift -- a resumed run under a different bake, model,
+config or selection is two runs wearing one run id. Git-sha drift on resume
+is recorded, not refused: each resume's entry names the commit, host,
+endpoints, environment and packages it ran under.
 """
 
 from __future__ import annotations
@@ -35,25 +36,16 @@ from benchmarks import repo_provenance
 SCHEMA = "worlds.run_manifest/v1"
 MANIFEST_NAME = "run_manifest.json"
 
-# The replay flies every stop the reasoner saw, in tour order, then the
-# commit leg; the budget cuts wherever it cuts, and the pose it cuts at is
-# the pose scored. A run flown under a replay that reserved or dropped legs
-# answers a different question, so the ledger refuses to pair the two.
-REPLAY_METHOD = {"replay_walk": "every_stop"}
-
 
 class ManifestIdentityError(RuntimeError):
-    """Two runs are wearing one run id, or a replay does not reproduce one."""
+    """Two runs are wearing one run id, or a run's inputs cannot be named."""
 
 
-# Arm auditability: the load-bearing launcher pins must be readable off the
-# run itself, never inferred from side-effect artifacts. Set-only (an unset
-# flag stays absent), except the tile bake, which is RESOLVED -- a default-bake
-# run has to prove its bake, not read as "unrecorded". The config exports its
-# own keys to these names, and a shell setting wins over the config, so the
-# stamp is the arm as the run resolved it.
+# The arm's settings, readable off the run itself (``search_env_flags``):
+# set-only, so an unset flag stays absent. The config exports its own keys to
+# these names, and a shell setting wins over the config, so the stamp is the
+# arm as the run resolved it.
 ARM_ENV_FLAGS = (
-    "SEARCH_CITYNAV_TILES",
     "SEARCH_EXAMINER",
     "SEARCH_LAUNCH_L",
     "SEARCH_KEEP_M",
@@ -70,41 +62,33 @@ ARM_ENV_FLAGS = (
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     "WORLDS_TOUR_SOLVER",
 )
-# The arm flags that name a place rather than a setting: two hosts read one
-# bake, or one tokenizer, at two paths, and ``perception.bake_sha256`` and
-# ``endpoints.tokenizer_sha256`` are their identities.
-_HOST_ARM_FLAGS = frozenset({"SEARCH_CITYNAV_TILES", "SEARCH_COMPACT_TOKENIZER_NAME"})
 # Set keys under these prefixes join the stamp the same way: a compaction
 # budget changes what the reasoner sees, and a perception threshold what the
 # segmenter's masks become, so each changes the arm.
 ARM_ENV_PREFIXES = ("SEARCH_COMPACT_", "PERCEPTION_")
+# The flags under those prefixes that name a place rather than a setting: two
+# hosts read one tokenizer at two paths, and ``endpoints.tokenizer_sha256`` is
+# its identity. It is recorded in ``env``.
+_HOST_ARM_FLAGS = frozenset({"SEARCH_COMPACT_TOKENIZER_NAME"})
 
-# The audited ambient-env inventory: vars that select WHAT runs, toggle an arm,
-# or place the work. Argv-selected facts (split, seed, limit, workers) are
-# explicit manifest fields and do not ride this map.
+# The ambient environment the run records (``env``), where set: where the
+# data, the bake, the tokenizer and the endpoints are on this host, the
+# override, and the scheduler's job. The arm's own settings are in
+# ``search_env_flags``, the discovered model in ``endpoints``.
 AUDITED_ENV = (
     "BENCH_SAMPLE_SEED",
     "BENCH_SAMPLE_OFFSET",
     "CITYNAV_ROOT",
     "SEARCH_CITYNAV_RGBD_DIR",
     "SEARCH_CITYNAV_TILES",
+    "SEARCH_COMPACT_TOKENIZER_NAME",
     "SEARCH_ENDPOINT_SPEC_OVERRIDE",
     "SEARCH_REASONER_URL",
-    # The kept count and the two race deadlines.
-    "SEARCH_KEEP_M",
-    "SEARCH_INTERPRET_DEADLINE_S",
-    "SEARCH_GROUND_AND_ASK_DEADLINE_S",
     "SAM_SERVER_URL",
-    "LLM_BASE_URL",
-    "LLM_MODEL",
     "SLURM_JOB_ID",
     "SLURM_JOB_NODELIST",
     "CUDA_VISIBLE_DEVICES",
 )
-AUDITED_ENV_PREFIXES = ARM_ENV_PREFIXES
-# Never recorded. An unverifiable field is a place the appendix can lie; a
-# secret is a leak.
-SECRET_ENV = frozenset({"LLM_API_KEY", "HF_TOKEN"})
 
 # What two manifests must agree on to be the same run. Everything else (host,
 # git sha, wall clock) may differ across a resume.
@@ -128,9 +112,8 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("inputs", "answer_key_sha256"),
     ("inputs", "ortho_rasters"),
     ("prompts", "prompt_sha256"),
-    ("arm",),
+    ("search_env_flags",),
     ("method", "replay_walk"),
-    ("method", "phase_b"),
     ("method", "target_universe"),
     ("method", "examiner_view"),
     ("method", "stop_packet"),
@@ -263,33 +246,23 @@ def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
 
 
 def arm_env_stamp() -> dict:
-    """The set arm flags, plus the one resolution the comparability class
-    stands on: the tile bake."""
-    stamp = {k: os.environ[k] for k in ARM_ENV_FLAGS if os.environ.get(k, "") != ""}
-    stamp.update(
-        {k: v for k, v in os.environ.items()
-         if k.startswith(ARM_ENV_PREFIXES) and v != ""}
-    )
-    if "SEARCH_CITYNAV_TILES" not in stamp:
-        from benchmarks.citynav import paths
-
-        stamp["SEARCH_CITYNAV_TILES"] = str(paths.tiles_dir())
-    return stamp
-
-
-def _audited_env() -> dict:
-    keys = set(AUDITED_ENV)
-    keys.update(k for k in os.environ if k.startswith(AUDITED_ENV_PREFIXES))
+    """The arm's settings as the run resolved them: every set
+    :data:`ARM_ENV_FLAGS` and :data:`ARM_ENV_PREFIXES` key but the host's
+    paths."""
     return {
-        k: os.environ[k]
-        for k in sorted(keys - SECRET_ENV)
-        if os.environ.get(k) is not None
+        k: v for k, v in sorted(os.environ.items())
+        if v != "" and (k in ARM_ENV_FLAGS or k.startswith(ARM_ENV_PREFIXES))
+        and k not in _HOST_ARM_FLAGS
     }
 
 
+def _audited_env() -> dict:
+    return {k: os.environ[k] for k in AUDITED_ENV if k in os.environ}
+
+
 def _policy_of(cfg) -> str:
-    """The method behind the run: the config's ``policy``, ``worlds`` when the
-    config predates the key."""
+    """The method behind the run: the config's ``policy``, ``worlds`` when
+    there is none to read."""
     return str(getattr(cfg, "policy", None) or "worlds")
 
 
@@ -309,12 +282,8 @@ def _reasoning_effort() -> str:
 
 def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:
     """One hash over every source file that can shape a prompt this run
-    (:func:`prompt_sources`), and the sensor string patched into them.
-
-    Prompts change in this fork -- the sensor string and the OSM prior packet
-    both differ from the release -- so the freeze claim is a stamped hash, not
-    a test that would have to be rewritten each time a packet moves.
-    """
+    (:func:`prompt_sources`), and the sensor string patched into them: the
+    prompts are assembled by code, so their freeze is a stamped hash."""
     return _sources_sha256(prompt_sources(policy), sensor_description.encode())
 
 
@@ -365,17 +334,15 @@ def packages_section() -> dict:
 def _endpoint_section() -> dict:
     """The installed endpoint spec: served facts as validated at startup.
 
-    Empty when nothing was discovered -- a run that never probed says so
-    rather than inventing a served model.
+    Empty when nothing was discovered: a run that never probed records no
+    served model rather than inventing one.
     """
     from worlds.llm.endpoint_spec import spec, spec_installed
 
     if not spec_installed():
-        return {"discovered": False}
+        return {}
     s = spec()
     return {
-        "discovered": True,
-        "base_url": s.base_url,
         "model_id": s.model_id,
         # The id every request is sent under: an operator's LLM_MODEL wins
         # over the served id discovery exports.
@@ -388,31 +355,16 @@ def _endpoint_section() -> dict:
 
 
 def _perception_section() -> dict:
-    """Which bake this run flew, by path AND by content.
-
-    Every other provenance check compares names. ``bake_sha256`` is the one
-    content check, so a reader can tell two same-named bakes apart after the
-    fact -- a retired bake once scored the same episodes 0.351 where the
-    current one scored 0.169, and nothing failed.
-    """
+    """Which bake this run flew, by path AND by content: two bakes of one
+    name score the same episodes differently, and ``bake_sha256`` tells them
+    apart where a name cannot."""
     from benchmarks.citynav import paths
 
     tiles_dir = paths.tiles_dir()
-    prior_sha = None
-    try:
-        prior_sha = json.loads(
-            (tiles_dir / "bake.json").read_text()
-        ).get("features_set_sha256")
-    except Exception:  # noqa: BLE001 -- a bake without the stamp reads as unknown, never as passing
-        prior_sha = None
     return {
         "tiles_dir_resolved": str(tiles_dir),
         "tile_bake": tiles_dir.name,
         "bake_sha256": paths.bake_sha256(tiles_dir),
-        # The prior's own identity: the sha over the source osm feature rows
-        # the bake was built from, shared with the v2 bake it was baked from.
-        "prior_sha256": prior_sha,
-        "sam_url": os.environ.get("SAM_SERVER_URL"),
     }
 
 
@@ -499,19 +451,16 @@ def inputs_section(split: str, *, strict: bool = False) -> dict:
 
 
 def _method_section(cfg=None) -> dict:
-    """What this engine does that the released one did not.
-
-    Each entry is a measurement change, so a number carrying a different value
-    here answers a different question and the ledger refuses to pair the two.
-    """
+    """What the run measures with: each entry names one choice of the method
+    or the replay, so a number carrying a different value here answers a
+    different question and the ledger refuses to pair the two."""
     return {
-        **REPLAY_METHOD,
-        # The per-leaf image Examiner is gone; the stop feed is tour order.
-        "phase_b": "deleted",
-        # Which fids the Judge may commit and a reasoner may rank. Every
-        # fid the runtime graph grounds, detections included; the
-        # release closed the universe to the receipt's binding
-        # candidates, which under an OSM-only prior held no car.
+        # The replay flies every stop the Reasoners saw, in tour order, then
+        # the commit leg; the budget cuts wherever it cuts, and the pose it
+        # cuts at is the pose scored.
+        "replay_walk": "every_stop",
+        # Which fids the Judge may commit and a Reasoner may rank: every fid
+        # the runtime graph grounds, detections included.
         "target_universe": "runtime_grounded",
         # What the examiner sees: one marked view per wedge, every mask on
         # the candidate's ground outlined and badged, a legend in the text,
@@ -543,7 +492,6 @@ def build_manifest(
     sample_offset: int,
     limit: int,
     workers: int,
-    run_id: str | None = None,
     episode_ids: list[str] | None = None,
     sensor_description: str = "",
     cfg=None,
@@ -557,31 +505,22 @@ def build_manifest(
     """
     from benchmarks.citynav.run.config import resolve_config
 
-    arm = arm_env_stamp()
-    endpoints = _endpoint_section()
     config = resolve_config(config_path)
+    split_check = inputs_section(split, strict=True)
+    git = repo_provenance()
     ids = list(episode_ids or [])
-    prov = repo_provenance(
-        config_path=str(config_path),
-        split=split,
-        seed=sample_seed,
-        limit=limit,
-        search_flags=arm,
-        served_model=endpoints.get("model_id"),
-        served_build=endpoints.get("tokenizer"),
-    )
     manifest = {
         "schema": SCHEMA,
         "created_ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "hostname": socket.gethostname(),
-        # The run's name is its out root; a manifest never carries a None id.
-        "run_id": run_id or Path(out_root).name,
-        "out_root": str(out_root),
-        **prov,
-        # The settings the run obeys, its base chain merged in, and the files
-        # they came from: the config's sha is over these settings.
+        "git_commit": git["git_commit"],
+        "git_dirty": git["git_dirty"],
+        # The settings the run obeys, its base chain merged in; the config's
+        # sha is over these settings.
+        "config_sha256": config.sha256,
         "config_resolved": config.mapping,
-        "config_chain": [str(p) for p in config.chain],
+        "scoring_sha256": scoring_sha256(),
+        "split": split,
         "selection": {
             "sample_seed": sample_seed,
             "sample_offset": sample_offset,
@@ -594,29 +533,25 @@ def build_manifest(
             # the run never selected cannot cancel out in a count.
             "episode_ids": ids,
         },
-        "endpoints": endpoints,
+        "endpoints": _endpoint_section(),
         "perception": _perception_section(),
-        "inputs": inputs_section(split, strict=True),
+        "inputs": {k: split_check[k] for k in ("split_sha256", "answer_key_sha256", "ortho_rasters")},
         "prompts": {
             "prompt_sha256": prompt_sha256(sensor_description, policy=_policy_of(cfg)),
-            "sources": list(prompt_sources(_policy_of(cfg))),
             "sources_listed_by": prompt_sources_listed_by(),
-            "sensor_description": sensor_description or None,
         },
-        "scoring_sha256": scoring_sha256(),
         # The settings that define the arm, as the run resolved them.
-        "arm": {k: v for k, v in arm.items() if k not in _HOST_ARM_FLAGS},
+        "search_env_flags": arm_env_stamp(),
         "method": _method_section(cfg),
         "env": _audited_env(),
         "packages": packages_section(),
         "resumes": [],
     }
-    inputs = manifest["inputs"]
-    if inputs["split_matches_upstream"] is False:
+    if split_check["split_matches_upstream"] is False:
         log(
-            f"run_manifest: WARNING -- {inputs['split_file']} (sha256 "
-            f"{str(inputs['split_sha256'])[:12]}) is NOT the split the paper drew from "
-            f"({inputs['split_upstream_sha256'][:12]}): this (seed, offset, limit) "
+            f"run_manifest: WARNING -- {split_check['split_file']} (sha256 "
+            f"{str(split_check['split_sha256'])[:12]}) is NOT the split the paper drew from "
+            f"({split_check['split_upstream_sha256'][:12]}): this (seed, offset, limit) "
             "selects other episodes than the paper's."
         )
     return emit_or_verify(Path(out_root), manifest, log=log)
@@ -655,8 +590,8 @@ def load_manifest(path: str | Path) -> dict:
 
 
 def _write_atomic(path: Path, text: str) -> None:
-    """Rename a complete file into place. Prepares run concurrently against one
-    out_root, and a reader must never catch a half-written manifest."""
+    """Rename a complete file into place: a reader of a running root must
+    never catch a half-written manifest."""
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
