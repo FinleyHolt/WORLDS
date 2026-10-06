@@ -1,0 +1,129 @@
+"""Inspect places what stands around an object, each way the model can ask.
+
+``get_feature_context`` (the graph tool a Reasoner calls as Inspect) returns
+an object's identity, its footprint relations and, for an oriented object,
+its long axis (the bearings across it, the "short sides" an 'across from'
+reading looks along, and its two ends in world metres). On request it adds
+the objects within a radius, nearest first, capped and optionally of some
+categories; the objects named by id or by name (a name resolves to the
+largest object of that name within the radius), with the graph's relation
+when there is one and the centroids' distance and direction when there is
+not; the neighbours across each short side; and every nearby object placed
+in a frame of reference: a cardinal's, an object's it faces (named or by
+id), or the object's own axis when nothing resolves.
+
+The block is baked by the bake's own builder, written and read back, and
+read through the tool dispatch, as the Reasoner reads it. Larger row is
+north; the warehouse is long east to west, a lot touches its north face, a
+road runs south of it, a shed and a kiosk stand off its east and west ends,
+and two houses share a name: a small one 32 m north, a large one 96 m
+south-west.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from worlds.search.llm.tools import ToolContext, dispatch_tool
+from worlds.sws.graph import build_object_graph, load_graph, save_graph
+
+GRID = (80, 80)
+
+
+def _block(r0: int, r1: int, c0: int, c1: int) -> list[list[int]]:
+    return [[r, c] for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)]
+
+
+FEATURES = {
+    "buildings": [
+        {"cells": _block(38, 42, 20, 59), "building": "warehouse", "name": "Long Shed Works"},
+        {"cells": _block(38, 42, 62, 65), "building": "shed"},
+        {"cells": _block(39, 41, 14, 17), "building": "kiosk"},
+        {"cells": _block(55, 58, 38, 41), "building": "house", "name": "Oak House"},
+        {"cells": _block(2, 9, 2, 9), "building": "house", "name": "Oak House"},
+    ],
+    "parking": [{"cells": _block(43, 50, 30, 45), "amenity": "parking"}],
+    "roads": [{"cells": _block(30, 30, 5, 75), "highway": "residential", "name": "Mill Road"}],
+}
+WAREHOUSE, SHED, KIOSK, NEAR_OAK, FAR_OAK = (f"buildings_{i}" for i in range(5))
+
+
+@pytest.fixture(scope="module")
+def ctx(tmp_path_factory) -> ToolContext:
+    stem = str(tmp_path_factory.mktemp("inspect") / "block")
+    save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
+    return ToolContext(grid_shape=GRID, features=FEATURES, graph=load_graph(stem), cell_size_m=2.0)
+
+
+def _inspect(ctx, **args) -> dict:
+    return json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": WAREHOUSE, **args}))
+
+
+def _ids(rows: list[dict]) -> list[str]:
+    return list(dict.fromkeys(row["neighbor"] for row in rows))
+
+
+def test_the_default_answer_is_the_object_its_relations_and_its_axis(ctx):
+    out = _inspect(ctx)
+    assert (out["name"], out["world_xy"]) == ("Long Shed Works", [81.0, 81.0])
+    assert [(r["neighbor"], r["direction"]) for r in out["relations"]["adjacent"]] == [("parking_0", "north")]
+    assert (out["long_axis_direction"], out["short_side_directions"]) == ("east", ["south", "north"])
+    assert out["ends_xy"] == [[41.0, 77.0], [119.0, 77.0]]
+    assert "proximity" not in out and "related" not in out and "frame_neighbors" not in out
+    assert "error" in json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_99"}))
+
+
+def test_within_a_radius_nearest_first_capped_and_by_category(ctx):
+    near = _inspect(ctx, within_m=40, within_top_k=3)["proximity"]
+    assert [(r["neighbor"], r["distance_m"], r["direction"]) for r in near] == [
+        ("parking_0", 12.6, "north"), ("roads_0", 20.0, "south"), (NEAR_OAK, 32.0, "north")]
+    assert _ids(_inspect(ctx, within_m=40, within_categories=["roads"])["proximity"]) == ["roads_0"]
+    assert _inspect(ctx, within_m=40, within_top_k=0)["proximity"] == []
+
+
+def test_related_by_id_or_by_name_within_the_radius(ctx):
+    related = _inspect(ctx, related_to=["parking_0", "Oak House", "Mill Road", "nowhere"])["related"]
+    assert (related["parking_0"]["relation"], related["parking_0"]["direction"]) == ("adjacent", "north")
+    # Two houses share the name: within the default 200 m, the larger one.
+    oak = related["Oak House"]
+    assert (oak["neighbor_id"], oak["relation"], oak["distance_m"], oak["direction"]) == (
+        FAR_OAK, None, 96.2, "southwest")
+    assert (related["Mill Road"]["distance_m"], related["Mill Road"]["direction"]) == (20.0, "south")
+    assert related["nowhere"] == {"error": "not found"}
+    within_50 = _inspect(ctx, related_to=["Oak House"], related_to_radius_m=50)["related"]["Oak House"]
+    assert (within_50["neighbor_id"], within_50["direction"]) == (NEAR_OAK, "north")
+
+
+def test_the_neighbours_across_each_short_side(ctx):
+    sides = _inspect(ctx, include_short_side_neighbors=True)["short_side_neighbors"]
+    assert _ids(sides["south"]) == ["roads_0", FAR_OAK]
+    assert _ids(sides["north"]) == ["parking_0", NEAR_OAK]
+    assert SHED not in _ids(sides["south"] + sides["north"])  # off an end, not across
+
+
+def test_a_cardinal_frame_places_every_neighbour_ahead_or_aside(ctx):
+    out = _inspect(ctx, frame_facing="north")
+    assert out["frame_meta"]["frame_of_reference"] == "absolute"
+    placed = {r["neighbor"]: (r["forward_m"], r["left_m"]) for r in out["frame_neighbors"]}
+    assert placed["roads_0"] == (-20.0, 0.0) and placed[NEAR_OAK][0] == 32.0
+    assert placed[KIOSK] == (0.0, 48.0) and placed[SHED] == (0.0, -48.0)
+    assert [r["distance_m"] for r in out["frame_neighbors"]] == sorted(r["distance_m"] for r in out["frame_neighbors"])
+
+
+def test_an_object_frame_faces_what_it_names_and_leaves_it_out(ctx):
+    out = _inspect(ctx, frame_facing="Oak House")
+    meta = out["frame_meta"]
+    assert (meta["frame_of_reference"], meta["facing_ref"], meta["forward_bearing_deg"]) == (
+        "relative", FAR_OAK, 225.0)
+    placed = {r["neighbor"]: (r["forward_m"], r["left_m"]) for r in out["frame_neighbors"]}
+    assert FAR_OAK not in placed and placed["roads_0"] == (14.1, 14.1)
+    assert _inspect(ctx, frame_facing=FAR_OAK)["frame_meta"]["facing_ref"] == FAR_OAK
+
+
+def test_a_facing_nothing_resolves_falls_back_to_the_objects_own_axis(ctx):
+    meta = _inspect(ctx, frame_facing="the moon")["frame_meta"]
+    assert (meta["frame_of_reference"], meta["frame_basis"], meta["facing_ref"]) == (
+        "intrinsic", "anchor_principal_axis", None)
+    assert meta["forward_bearing_deg"] in (90.0, 270.0)
