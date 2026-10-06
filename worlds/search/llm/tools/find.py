@@ -104,27 +104,29 @@ def search_features(
     # row matches the resolved tuple, not the raw label. Colour words are
     # out of the text filter: they order, never drop.
     resolved_categories = _resolve_category_label(ctx, category) if category else None
-    results = [
+    # Every filter, then the ranking, then the cut.
+    results = _tag_provenance(ctx, [
         cand
         for cand in candidates
         if (not category or cand.get("category") in resolved_categories)
         and (not text_query or _carries_every_word(ctx, cand["id"], text_query))
         and shape.admits(ctx, cand)
-    ]
+    ], provenance_filter)
     if query:
         _rank_by_relevance(ctx, results, query, q_colors)
     results = results[:_MAX_RESULTS]
 
     # A text query with no anchor that kept nothing is tried fuzzily, under
-    # the same orientation and size filters.
+    # the same orientation, size and provenance filters.
     if not results and query and not anchors:
         fuzzy = _fuzzy_search_features(ctx, query, category)
-        results = [cand for cand in fuzzy if shape.admits(ctx, cand)][:_MAX_RESULTS]
+        results = _tag_provenance(
+            ctx, [cand for cand in fuzzy if shape.admits(ctx, cand)], provenance_filter
+        )[:_MAX_RESULTS]
 
-    tagged = _tag_provenance(ctx, results, provenance_filter)
-    if not tagged and text_query:
+    if not results and text_query:
         return [_no_feature_carries(ctx, query, text_query)]
-    return tagged
+    return results
 
 
 def _candidates(

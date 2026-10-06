@@ -139,3 +139,20 @@ def test_a_query_no_row_carries_is_tried_fuzzily_then_named(ctx):
     (note,) = search_features(ctx, query="zeppelin hangar")
     assert note["note"] == "no feature carries every word of the query"
     assert set(note["tokens_matching_nothing"]) == {"zeppelin", "hangar"}
+
+
+def test_the_provenance_filter_keeps_its_rows_before_the_cut():
+    """Twenty-five prior buildings stand nearer the park than the one runtime
+    detection; Find's twenty-row cut applies after the provenance filter, so
+    an anchored search for runtime objects returns the detection."""
+    from tests.wire import map_object
+    from worlds.sws.graph.model import ObjectGraph
+
+    nodes = [map_object("leisure_0", (25, 25), cls="leisure", half=1)]
+    nodes += [map_object(f"buildings_{i}", (26 + i % 5, 26 + i // 5), half=0) for i in range(25)]
+    nodes.append(map_object("detected_1", (40, 40), cls="car", half=1, provenance="detected"))
+    graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=2.0)
+    ctx = ToolContext(grid_shape=GRID, features={}, graph=graph, tile_name="t", cell_size_m=2.0)
+    rows = search_features(ctx, anchor_feature_id="leisure_0", radius_m=100.0, provenance_filter="runtime")
+    assert [(r["id"], r["provenance_state"]) for r in rows] == [("detected_1", "runtime")]
+    assert len(search_features(ctx, anchor_feature_id="leisure_0", radius_m=100.0)) == 20
