@@ -559,9 +559,9 @@ _PNG_WIRE_LEVEL = 1
 def _png_wire_bytes(canvas: np.ndarray) -> bytes:
     """Encode a letterboxed frame for the ``/segment`` wire.
 
-    cv2 rather than PIL: measured on a real 1008 tile at the same level, cv2
-    encodes in 65.8 ms against PIL's 78.0 and produces slightly SMALLER bytes
-    (2337 vs 2361 KB) — better on both axes, at every level.
+    cv2 rather than PIL: at the same level cv2 encodes a 1008 tile faster and
+    smaller. The SUB row filter cuts the encode by about a third for a few
+    percent more bytes; every PNG filter is lossless.
 
     ``[:, :, ::-1]`` is load-bearing, not tidying. cv2 writes its input as BGR,
     and the server decodes with PIL as RGB, so encoding the RGB canvas
@@ -572,7 +572,14 @@ def _png_wire_bytes(canvas: np.ndarray) -> bytes:
     import cv2
 
     ok, buf = cv2.imencode(
-        ".png", canvas[:, :, ::-1], [cv2.IMWRITE_PNG_COMPRESSION, _PNG_WIRE_LEVEL]
+        ".png",
+        canvas[:, :, ::-1],
+        [
+            cv2.IMWRITE_PNG_COMPRESSION,
+            _PNG_WIRE_LEVEL,
+            cv2.IMWRITE_PNG_FILTER,
+            cv2.IMWRITE_PNG_FILTER_SUB,
+        ],
     )
     if not ok:
         raise RuntimeError("cv2 refused to PNG-encode the SAM wire frame")
