@@ -1,0 +1,404 @@
+"""The two endpoints a run talks to, served on loopback, scripted.
+
+``ScriptedServe`` speaks the OpenAI chat-completions API the way the paper's
+SGLang serve does (``GET /v1/models`` with ``max_model_len``, ``POST
+/v1/chat/completions`` answering ``message.content`` / ``message.tool_calls``
+and ``usage``). It answers by ROLE, read off the request itself (the
+response-format schema's name, the tool surface offered, the system prompt),
+never by call order, and within a role by the state of the conversation the
+request carries (which tools have answered since the last user turn), so a
+harmless reordering of the pipeline's calls changes nothing it answers.
+
+``SegmentServe`` speaks the SAM 3.1 ``/segment`` + ``/health`` contract
+(README, "Endpoints"): it segments the posted tile for real, by colour,
+returning one mask over the red pixels it finds, encoded with
+``worlds.util.mask_codec``.
+
+A support module of the suite, not a test module: the fixtures in the
+conftests serve these.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import re
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+
+from worlds.util.mask_codec import encode_mask_record
+
+#: The served model and window discovery reads.
+MODEL_ID = "inkling-small"
+MAX_MODEL_LEN = 262_144
+
+
+class _QuietServer(ThreadingHTTPServer):
+    """A client that hangs up mid-answer (a call the run cancelled) is the
+    run's business, not a server error worth a traceback."""
+
+    def handle_error(self, request, client_address) -> None:
+        import sys
+
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            super().handle_error(request, client_address)
+
+
+class _Server:
+    """A ThreadingHTTPServer on an ephemeral loopback port, in a thread."""
+
+    def __init__(self, handler_factory) -> None:
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_a) -> None:  # quiet
+                return
+
+            def _send(self, status: int, payload) -> None:
+                body = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:
+                status, payload = owner.get(self.path)
+                self._send(status, payload)
+
+            def do_POST(self) -> None:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+                status, payload = owner.post(self.path, body)
+                self._send(status, payload)
+
+        self.httpd = _QuietServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def get(self, path: str):  # pragma: no cover - overridden
+        return 404, {}
+
+    def post(self, path: str, body: dict):  # pragma: no cover - overridden
+        return 404, {}
+
+
+# ---------------------------------------------------------------------------
+# The chat serve
+# ---------------------------------------------------------------------------
+
+
+def _tool_names(body: dict) -> set[str]:
+    return {(t.get("function") or {}).get("name", "") for t in body.get("tools") or []}
+
+
+def _schema_name(body: dict) -> str:
+    rf = body.get("response_format") or {}
+    return str((rf.get("json_schema") or {}).get("name") or "")
+
+
+def _system(body: dict) -> str:
+    for m in body.get("messages") or []:
+        if m.get("role") == "system":
+            c = m.get("content")
+            return c if isinstance(c, str) else json.dumps(c)
+    return ""
+
+
+def _since_last_user(messages: list[dict]) -> list[dict]:
+    """The turns after the last user message: this round's tool traffic."""
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i].get("role") == "user":
+            return messages[i + 1:]
+    return list(messages)
+
+
+def _last_user_text(messages: list[dict]) -> str:
+    for m in reversed(messages):
+        if m.get("role") == "user":
+            c = m.get("content")
+            if isinstance(c, list):
+                return " ".join(str(p.get("text") or "") for p in c if isinstance(p, dict))
+            return str(c or "")
+    return ""
+
+
+def classify(body: dict) -> str:
+    """The pipeline role a chat request plays, read off the request alone.
+
+    ``stage1`` (Interpret, the plan schema), ``ground`` (Stage 2a, the graph
+    tools and ``done_querying``), ``ask`` (the tour plan schema), ``examine``
+    (the Examiner's tool turn, ``done_grading``), ``verdict`` (the Examiner's
+    structured verdict), ``stop_round`` (a Reasoner's round at a stop,
+    ``record_evidence``), ``judge`` (the Judge's decision schema), ``compact``
+    (the summarizer, which thinks at ``none``), ``baseline`` (a baseline
+    policy's call), or ``unknown``.
+    """
+    name = _schema_name(body)
+    tools = _tool_names(body)
+    if name == "stage1_plan":
+        return "stage1"
+    if name == "stage2_tour_plan":
+        return "ask"
+    if name == "examiner_verdict":
+        return "verdict"
+    if name == "judge_decision":
+        return "judge"
+    if "done_querying" in tools:
+        return "ground"
+    if "record_evidence" in tools:
+        return "stop_round"
+    if "done_grading" in tools:
+        return "examine"
+    if (body.get("chat_template_kwargs") or {}).get("enable_thinking") is False:
+        return "compact"
+    if "You are one of several reasoners" in _system(body):
+        return "reasoner_text"
+    return "baseline" if body.get("max_tokens") else "unknown"
+
+
+def _tool_call(name: str, args: dict) -> dict:
+    return {"id": f"call_{uuid.uuid4().hex[:12]}", "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def _feature_ids(text: str) -> list[str]:
+    """Every feature id a tool result names (``id`` / ``feature_id``), in order."""
+    return list(dict.fromkeys(re.findall(r'"(?:feature_)?id":\s*"([^"]+)"', text)))
+
+
+class ScriptedServe(_Server):
+    """The chat serve, answering each role from ``script``.
+
+    ``script`` maps a role (``classify``) to a callable ``(body) -> message``
+    returning the assistant message dict, or an int HTTP status to answer
+    with instead. Every request lands in ``requests`` as ``(role, body)``.
+    The default script grounds ``target_query`` with ``search_features``
+    then ``get_feature_context``, asks one question about the object it
+    found, has the Examiner pass it, every Reasoner record it as leader, and
+    the Judge commit it.
+    """
+
+    def __init__(self, *, target_query: str, question: str, concepts: list[str]) -> None:
+        self.target_query = target_query
+        self.question = question
+        self.concepts = list(concepts)
+        self.requests: list[tuple[str, dict]] = []
+        self.lock = threading.Lock()
+        self.script: dict = {
+            "stage1": self.stage1,
+            "ground": self.ground,
+            "ask": self.ask,
+            "examine": self.examine,
+            "verdict": self.verdict,
+            "stop_round": self.stop_round,
+            "judge": self.judge,
+            "compact": lambda body: {"role": "assistant", "content": "a summary"},
+            "reasoner_text": lambda body: {"role": "assistant", "content": "carry on"},
+        }
+        #: The fid the Judge commits; the first one Ground found unless set.
+        self.commit_fid: str | None = None
+        super().__init__(None)
+
+    # -- the routes -------------------------------------------------------
+
+    def get(self, path: str):
+        if path.rstrip("/").endswith("/v1/models"):
+            return 200, {"object": "list", "data": [
+                {"id": MODEL_ID, "object": "model", "max_model_len": MAX_MODEL_LEN}]}
+        return 404, {"error": path}
+
+    def post(self, path: str, body: dict):
+        if not path.rstrip("/").endswith("/chat/completions"):
+            return 404, {"error": path}
+        role = classify(body)
+        with self.lock:
+            self.requests.append((role, body))
+        answer = self.script.get(role)
+        if answer is None:
+            return 400, {"error": f"no script for role {role!r}"}
+        message = answer(body)
+        if isinstance(message, int):
+            return message, {"error": f"scripted {message}"}
+        return 200, {
+            "id": f"chatcmpl-{uuid.uuid4().hex[:8]}",
+            "object": "chat.completion",
+            "model": body.get("model"),
+            "choices": [{"index": 0, "message": message,
+                         "finish_reason": "tool_calls" if message.get("tool_calls") else "stop"}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110},
+        }
+
+    def roles(self) -> list[str]:
+        with self.lock:
+            return [role for role, _ in self.requests]
+
+    def bodies(self, role: str) -> list[dict]:
+        with self.lock:
+            return [body for r, body in self.requests if r == role]
+
+    # -- the default script -----------------------------------------------
+
+    def stage1(self, body: dict) -> dict:
+        plan = {
+            "target_noun": self.target_query,
+            "target_habitat": f"the building named {self.target_query}",
+            "rough_plan": f"Find the feature named {self.target_query} and look at it.",
+            "anchors": [{"label": self.target_query, "name_or_concept": self.target_query,
+                         "kind": "named_osm", "role": "target"}],
+            "sam_concepts": [{"class": c, "role": "target" if i == 0 else "anchor"}
+                             for i, c in enumerate(self.concepts)],
+            "discriminators": [{"phrase": self.target_query, "kind": "named"}],
+        }
+        return {"role": "assistant", "content": json.dumps(plan), "reasoning_content": "plan"}
+
+    def _found(self, messages: list[dict]) -> list[str]:
+        found: list[str] = []
+        for m in messages:
+            if m.get("role") == "tool" and m.get("name") == "search_features":
+                found += _feature_ids(str(m.get("content") or ""))
+        return found
+
+    def ground(self, body: dict) -> dict:
+        """Wave 1 searches for the target by name, wave 2 inspects what it
+        returned, then ``done_querying``."""
+        messages = body.get("messages") or []
+        names = [m.get("name") for m in _since_last_user(messages) if m.get("role") == "tool"]
+        if "search_features" not in names:
+            calls = [_tool_call("search_features", {"query": self.target_query})]
+        elif "get_feature_context" not in names:
+            found = self._found(messages)
+            calls = [_tool_call("get_feature_context", {"feature_id": found[0]})] if found else []
+            if not calls:
+                calls = [_tool_call("done_querying", {})]
+        else:
+            calls = [_tool_call("done_querying", {})]
+        return {"role": "assistant", "content": "", "tool_calls": calls, "reasoning_content": "go"}
+
+    def ask(self, body: dict) -> dict:
+        found = self._found(body.get("messages") or [])
+        fid = found[0] if found else "none"
+        plan = {
+            "resolved_bindings": [{
+                "name": self.target_query,
+                "candidates": [{"feature_id": fid, "reason": "the name matches",
+                                "co_equal_with_prev": False}],
+                "evidence_kind": "prebake", "reason": "named in the instruction",
+            }],
+            "unresolved_bindings": [],
+            "questions": [{
+                "id": "q1", "parent_id": "", "kind": "leaf", "text": self.question,
+                "referent_fid": fid, "objects_to_mask": [fid], "attribute_axis": "other",
+                "expected_sam_classes": self.concepts[:1], "composition_rule": "none",
+                "children_weights": {},
+            }],
+            "observations": [{"target_fid": fid, "target_pose": None, "question_ids": ["q1"],
+                              "priority": 0.9, "intel_target": self.target_query}],
+        }
+        return {"role": "assistant", "content": json.dumps(plan), "reasoning_content": "plan"}
+
+    def examine(self, body: dict) -> dict:
+        return {"role": "assistant", "content": "",
+                "tool_calls": [_tool_call("done_grading", {})], "reasoning_content": "seen"}
+
+    def verdict(self, body: dict) -> dict:
+        v = {"reasoning": "the marked view shows it", "predicates_passed": [self.question],
+             "predicates_failed": [], "predicates_unknown": [], "confidence": 0.85,
+             "satisfying_fid": None}
+        return {"role": "assistant", "content": json.dumps(v), "reasoning_content": "judged"}
+
+    def leader(self, messages: list[dict]) -> str:
+        found = self._found(messages)
+        return self.commit_fid or (found[0] if found else "none")
+
+    def stop_round(self, body: dict) -> dict:
+        messages = body.get("messages") or []
+        packet = _last_user_text(messages)
+        qids = list(dict.fromkeys(re.findall(r"\br\d+::q1\b", packet)))
+        verdicts = [{"question_id": qids[0], "verdict": "strongly_supports",
+                     "evidence": "the Examiner passed it at this stop"}] if qids else []
+        args = {"leader": {"target_fid": self.leader(messages),
+                           "prose_belief": "named as the operator said and examined",
+                           "question_verdicts": verdicts},
+                "alternatives": [], "rationale": "the only grounded candidate, and it passed"}
+        return {"role": "assistant", "content": "",
+                "tool_calls": [_tool_call("record_evidence", args)], "reasoning_content": "rank"}
+
+    def judge(self, body: dict) -> dict:
+        user = _last_user_text(body.get("messages") or [])
+        fid = self.commit_fid or (re.findall(r"\b(buildings_\d+|roads_\d+|parking_\d+|detected_\d+)\b",
+                                             user) or ["none"])[0]
+        decision = {"terminal": "submit_final_target", "target_fid": fid,
+                    "rationale": "every reasoner ranks it first and the Examiner passed it"}
+        return {"role": "assistant", "content": json.dumps(decision), "reasoning_content": "decide"}
+
+
+# ---------------------------------------------------------------------------
+# The segmenter
+# ---------------------------------------------------------------------------
+
+
+class SegmentServe(_Server):
+    """A SAM 3.1 replica that segments red: each posted tile's pixels that
+    read red become one mask, labelled with the first concept the client
+    sent. Every request lands in ``requests``."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+        self.lock = threading.Lock()
+        super().__init__(None)
+
+    def get(self, path: str):
+        if path.rstrip("/").endswith("/health"):
+            return 200, {"status": "ok", "service": "sam3.1", "model_id": "facebook/sam3.1"}
+        return 404, {"error": path}
+
+    def post(self, path: str, body: dict):
+        if not path.rstrip("/").endswith("/segment"):
+            return 404, {"error": path}
+        from PIL import Image
+
+        with self.lock:
+            self.requests.append({k: v for k, v in body.items() if k != "image_b64"})
+        rgb = np.asarray(Image.open(io.BytesIO(base64.b64decode(body["image_b64"]))).convert("RGB"))
+        red = (rgb[..., 0] > 150) & (rgb[..., 1] < 90) & (rgb[..., 2] < 90)
+        detections = []
+        concepts = list(body.get("concepts") or [])
+        if red.sum() >= int(body.get("min_area_px") or 32) and concepts:
+            record = encode_mask_record(red)
+            detections.append({"label": concepts[0], "score": 0.9, "object_id": 0, **record})
+        return 200, {"image_shape_hw": [int(rgb.shape[0]), int(rgb.shape[1])],
+                     "detections": detections}
+
+
+def write_tiny_tokenizer(directory) -> None:
+    """A word-level tokenizer with a chat template, loadable by
+    ``transformers.AutoTokenizer.from_pretrained(directory)``: discovery's
+    tokenizer load and the compactor's prompt sizing run on it as they run on
+    Inkling's, with no download."""
+    from tokenizers import Tokenizer, models, pre_tokenizers
+
+    vocab = {"[UNK]": 0, "[PAD]": 1, "<s>": 2, "</s>": 3}
+    tok = Tokenizer(models.WordLevel(vocab=vocab, unk_token="[UNK]"))
+    tok.pre_tokenizer = pre_tokenizers.Whitespace()
+    directory.mkdir(parents=True, exist_ok=True)
+    tok.save(str(directory / "tokenizer.json"))
+    (directory / "tokenizer_config.json").write_text(json.dumps({
+        "tokenizer_class": "PreTrainedTokenizerFast",
+        "unk_token": "[UNK]", "pad_token": "[PAD]", "bos_token": "<s>", "eos_token": "</s>",
+        "model_max_length": MAX_MODEL_LEN,
+        "chat_template": (
+            "{% for m in messages %}{{ m['role'] }}: {{ m['content'] }}\n{% endfor %}"
+            "{% if add_generation_prompt %}assistant:{% endif %}"
+        ),
+    }))
