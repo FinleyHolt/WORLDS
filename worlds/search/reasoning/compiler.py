@@ -91,12 +91,10 @@ _DEFAULT_LLM_MODEL = os.environ.get("LLM_MODEL", "inkling-small")
 
 
 def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
-    """Adapt an Interpret plan into a parse_tree-shaped dict.
-
-    Downstream consumers (CityNav runner's TargetSpec build, the
-    benchmark adapter) read parse_tree.target_noun / sam_concepts. The
-    stub keeps that surface alive without dragging in the deleted
-    parser schema.
+    """Adapt an Interpret plan into the parse_tree-shaped dict a compile's
+    records carry: the concept union (``extract_reasoner_concepts``), the
+    finalized record ``worlds.search.resume`` restores a compile from, and
+    the run log read ``target_noun`` and ``sam_concepts`` off it.
     """
     target = interpret_plan.get("target_noun") or ""
     return {
@@ -834,7 +832,7 @@ class WorldsCompiler:
         )
 
     # ------------------------------------------------------------------
-    # Stage 1: Interpret (Algorithm 1 lines 1–2)
+    # Interpret (Algorithm 1 lines 1–2)
     # ------------------------------------------------------------------
 
     def _phase_interpret(
@@ -1028,7 +1026,7 @@ class WorldsCompiler:
         return outputs, meta, infra_faults
 
     # ------------------------------------------------------------------
-    # Stage 2: the concept union (Algorithm 1 line 4)
+    # The concept union (Algorithm 1 line 4)
     # ------------------------------------------------------------------
 
     def _phase_concept_union(
@@ -1072,7 +1070,7 @@ class WorldsCompiler:
         return union_result
 
     # ------------------------------------------------------------------
-    # Stage 3: Ground and Ask, keeping the first M (Algorithm 1 lines 2–4)
+    # Ground and Ask, keeping the first M (Algorithm 1 lines 2–4)
     # ------------------------------------------------------------------
 
     def _phase_ground_and_ask(
@@ -1349,7 +1347,7 @@ class WorldsCompiler:
         return ordered
 
     # ------------------------------------------------------------------
-    # Stage 4: the broken-plan filter (Algorithm 1 line 4)
+    # The broken-plan filter (Algorithm 1 line 4)
     # ------------------------------------------------------------------
 
     def _phase_broken_filter(self, *, finalized: list[dict], n: int) -> tuple[list[int], list[int]]:
@@ -1399,7 +1397,7 @@ class WorldsCompiler:
         return alive_rids, sorted(broken_set)
 
     # ------------------------------------------------------------------
-    # Stage 5: tour synthesis (Algorithm 1 line 5)
+    # Tour synthesis (Algorithm 1 line 5)
     # ------------------------------------------------------------------
 
     def _phase_tour_synthesis(

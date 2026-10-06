@@ -378,8 +378,9 @@ def _shutdown(sock: socket.socket) -> None:
 
 
 def reasoner_timeout_s() -> float:
-    """Per-call transport timeout of the Reasoner and Examiner agents, from
-    ``SEARCH_REASONER_TIMEOUT_S``.
+    """Per-call transport timeout of a Reasoner's calls, from
+    ``SEARCH_REASONER_TIMEOUT_S`` (the Examiner's is the run config's
+    ``examiner_timeout_s``).
 
     Unset or blank takes the default. A slower serve needs more: an effort
     0.99 thinking request on an 8x L40S serve outruns 240 s, and the retry

@@ -127,6 +127,6 @@ def _build_view_frame_index(
 
 def get_graph_summary(ctx: ToolContext) -> dict[str, Any]:
     """The tile's grid shape and cell size: the tile line the Interpret
-    packet opens with (``compiler._render_tile_summary``)."""
+    packet opens with (``interpret.build_tile_summary``)."""
     H, W = ctx.grid_shape
     return {"grid_size": [H, W], "cell_size_m": ctx.cell_size_m}

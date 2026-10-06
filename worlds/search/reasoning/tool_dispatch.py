@@ -180,7 +180,7 @@ class DispatchHistory:
     JSON-serialised result is replayed and a repair message is appended
     to the reasoner's transcript; the underlying tool is not re-run.
 
-    Why local rather than reusing ``ToolContext.cache``: the upstream
+    Why local rather than reusing ``ToolContext.tool_result_cache``: that
     cache exists so live calls and replays produce byte-identical
     payloads; it does not signal "this is a duplicate" back to the
     caller. We need that signal here so the repair-round counter and

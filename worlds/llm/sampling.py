@@ -70,13 +70,16 @@ def thinking_sampling_kwargs(
     was handed, answers 400 on EVERY request of the arm. What that costs
     is worth stating plainly, because it is deterministic in the request
     and the loop above cannot tell: ``llm.http`` logs the response body
-    and a request summary naming the field and its value, then raises;
-    ``reasoner_loop`` counts an ``HTTPStatusError`` as a transient round
-    (only an oversize rejection is read as deterministic there), re-sends
-    the same bytes to its cap, and ends the episode
-    ``transient_failures`` — which drops it from SR as infra. So a
-    misspelled effort costs the arm every episode, and the ONE place that
-    says why is the request summary in the log.
+    and a request summary naming the field and its value, then raises. A
+    4xx is the method's own request refused, never infra
+    (``worlds.search.reasoning.errors.is_transient_infra``): Interpret
+    drops each Reasoner on its first refused call, and a Reasoner stage
+    that retries ``errors.RETRIABLE_LLM_ERRORS`` (Ground, Ask, the stop
+    round) re-sends the same bytes to its cap before it gives up. With
+    every Reasoner dropped, the compile keeps no plan and the episode
+    aborts before flight, a scored zero. So a misspelled effort costs the
+    arm every episode, and the ONE place that says why is the request
+    summary in the log.
     """
     temp_override = _env_float("SEARCH_SAMPLING_TEMPERATURE")
     pp_override = _env_float("SEARCH_SAMPLING_PRESENCE_PENALTY")

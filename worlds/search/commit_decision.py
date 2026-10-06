@@ -19,7 +19,7 @@ carries:
 * ``commit_path``: ``fallback`` verbatim, else ``judge``. The row's
   ``commit_path`` is this value, and ``run_report`` histograms it beside
   SR.
-* ``rationale``, ``runner_up_fid``: the Judge's own words, when given.
+* ``rationale``: the Judge's own words, when given.
 
 A flown mission's decision also carries ``ended_by`` and ``flights_flown``,
 stamped by ``benchmarks.flight.harness.FlightHarness.end``; the bench leaves

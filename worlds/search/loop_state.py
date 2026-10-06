@@ -282,7 +282,7 @@ class _State:
     # Per-reasoner CURRENT ranked candidate list. Overwritten per stop
     # by every ``record_evidence`` reply; carry-on leaves the prior list
     # in place. Read by the tour-end judge. Each value is a list
-    # of :class:`reasoning.reasoner_loop.CandidateBelief`.
+    # of :class:`reasoning.stop_round.CandidateBelief`.
     reasoner_candidates: dict[int, list[Any]] = field(default_factory=dict)
     # Number of ``request_second_pass`` returns the tour-end judge
     # has emitted this episode. Bumped by

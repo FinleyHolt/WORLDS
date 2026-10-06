@@ -32,7 +32,7 @@ expected_sam_classes is an exact-match key into SAM's own output
 namespace.
 
 Records flow into
-:attr:`worlds.search.search_loop._State.cross_pollinate_records` with
+:attr:`worlds.search.loop_state._State.cross_pollinate_records` with
 ``source="sweep"`` so the reasoner can tell them from the Examiner's
 verdicts. Each record carries the leaf's
 ``question_id`` and ``parent_id`` for tree-rooted audit trails.
