@@ -19,7 +19,6 @@ from datetime import datetime
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.run import cli, record
-from tests.citynav.test_worlds_bench_main import bench  # noqa: F401 - the fixture
 
 
 class _OneSecond(datetime):

@@ -1,7 +1,8 @@
 """What the CityNav runner and reader tests share: the sweep's stand-ins
-(``sweep``), a run root the runner itself writes (``flown_run``), and
+(``sweep``), a run root the runner itself writes (``flown_run``),
 ``worlds-bench`` over the tiny bake with only the two endpoints faked
-(``wire``, ``tests/citynav/test_one_episode_flies_end_to_end.py``).
+(``wire``, ``tests/citynav/test_one_episode_flies_end_to_end.py``), and
+``worlds-bench``'s CLI with every model-facing step stubbed (``bench``).
 
 ``sweep`` runs the pass sweep (``pass_sweep.run_pass_sweep``) over a stand-in for the engine
 surface it touches and a segmenter that sees nothing.
@@ -30,13 +31,14 @@ import httpx
 import pytest
 
 import worlds.search.reasoning.judge as judge_mod
+from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav import paths as citynav_paths
 from benchmarks.citynav.dataset import parse_episode
 from benchmarks.citynav.run import cli
 from benchmarks.citynav.run import episode as rc
-from benchmarks.citynav.run import pass_sweep, perceive
+from benchmarks.citynav.run import pass_sweep, perceive, record
 from benchmarks.citynav.run_manifest import build_manifest
-from worlds.llm.http import chat_completions_raw
+from worlds.llm.http import _account_usage, chat_completions_raw
 from tests.conftest import write_sha256sums
 from tests.wire import ScriptedServe, SegmentServe
 from worlds.search import SearchLoop
@@ -300,3 +302,68 @@ def wire(tmp_path, monkeypatch, on_tiny_bake, served):
     yield SimpleNamespace(serve=serve, sam=sam, out=out, target=target, run=run)
     serve.close()
     sam.close()
+
+
+BENCH_SEED, BENCH_OFFSET, BENCH_LIMIT = 1234, 2, 3
+
+
+def _bench_row(i: int, block: str = "13") -> dict:
+    return {"area": "birmingham", "block": block, "descriptions": [f"the building {i}"],
+            "ann_ids": [100 + i], "target_positions": [[1230.0, 1230.0, 0.0]],
+            "trajectory": [[1210.0, 1210.0, 120.0, math.pi / 2, 0.0]]}
+
+
+@pytest.fixture
+def bench(tmp_path, monkeypatch, on_tiny_bake):
+    """``worlds-bench`` (``cli.main``) with only what reaches a model stubbed:
+    a CITYNAV_ROOT of six rows on the tiny bake, and ``main(*argv, outcome=)``:
+    ``outcome(episode_id)`` names what the stubbed flight lands, ``ok``,
+    ``crashed`` or an infra error string; ``spend`` books that many prompt
+    tokens to the attempt's workdir first, as the transport would."""
+    root = tmp_path / "citynav"
+    (root / "data" / "citynav").mkdir(parents=True)
+    (root / "data" / "cityrefer").mkdir(parents=True)
+    rows = [_bench_row(i) for i in range(6)]
+    (root / "data" / "citynav" / "citynav_test_unseen.json").write_text(json.dumps(rows))
+    (root / "data" / "cityrefer" / "objects.json").write_text(json.dumps(
+        {"birmingham_block_13": [{"id": 1, "position": [0, 0, 0], "dimension": [1, 1, 1]}]}))
+    monkeypatch.setenv("CITYNAV_ROOT", str(root))
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    discovered: list[str] = []
+    monkeypatch.setattr(cli, "discover_and_install", lambda: discovered.append("probe") or SimpleNamespace(
+        model_id="inkling-small", base_url="http://serve.invalid/v1", max_model_len=262144,
+        tokenizer_name="t"))
+    monkeypatch.setattr(cli, "build_compiler", lambda cfg: None)
+    flown: list[str] = []
+    workdirs: list[str] = []
+    out = tmp_path / "run"
+
+    def main(*argv: str, outcome=lambda eid: "ok", spend: int = 0) -> int:
+        def run_episode(row, cfg, objects_by_map, compiler, out_root, *, orig_idx, idx, total, workdir):
+            eid = parse_episode(row, row_index=orig_idx).episode_id
+            flown.append(eid)
+            workdirs.append(str(workdir))
+            if spend:  # the attempt's calls, booked under its workdir by the transport
+                _account_usage({"usage": {"prompt_tokens": spend, "completion_tokens": 1}}, str(workdir))
+            what = outcome(eid)
+            if what not in ("ok", "crashed"):
+                return None, what
+            rec = {"episode_id": eid, "map_name": "birmingham_block_13",
+                   "metrics": {"SR": int(what == "ok"), "OSR": 0, "NE": 5.0, "steps_taken": 3,
+                               "compile_s": 1.0},
+                   "llm_usage": {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0}}
+            if what == "crashed":
+                rec["traceback"] = "Traceback: KeyError"
+            workdir.mkdir(parents=True, exist_ok=True)
+            return record.write_attempt(rec, workdir=workdir, out_root=out_root, status=what), None
+
+        monkeypatch.setattr(cli, "run_episode", run_episode)
+        return cli.main(["--sample-seed", str(BENCH_SEED), "--sample-offset", str(BENCH_OFFSET),
+                         "--limit", str(BENCH_LIMIT), "--out-dir", str(out), *argv])
+
+    selected = [parse_episode(r, row_index=i).episode_id
+                for i, r in _episodes.select_shard(list(enumerate(rows)), seed=BENCH_SEED, offset=BENCH_OFFSET, limit=BENCH_LIMIT)]
+    return SimpleNamespace(main=main, out=out, flown=flown, discovered=discovered, rows=rows,
+                           selected=selected, workdirs=workdirs, row=_bench_row,
+                           seed=BENCH_SEED, offset=BENCH_OFFSET, limit=BENCH_LIMIT)

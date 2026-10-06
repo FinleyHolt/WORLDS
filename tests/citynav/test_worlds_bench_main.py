@@ -18,79 +18,10 @@ errors, never re-flown forever; raising the cap flies it again.
 from __future__ import annotations
 
 import json
-import math
-from types import SimpleNamespace
-
-import pytest
 
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.run import record
 from benchmarks.citynav.run import cli
-from benchmarks.citynav.dataset import parse_episode
-from worlds.llm.http import _account_usage
-
-SEED, OFFSET, LIMIT = 1234, 2, 3
-
-
-def _row(i: int, block: str = "13") -> dict:
-    return {"area": "birmingham", "block": block, "descriptions": [f"the building {i}"],
-            "ann_ids": [100 + i], "target_positions": [[1230.0, 1230.0, 0.0]],
-            "trajectory": [[1210.0, 1210.0, 120.0, math.pi / 2, 0.0]]}
-
-
-@pytest.fixture
-def bench(tmp_path, monkeypatch, on_tiny_bake):
-    """A CITYNAV_ROOT of six rows on the tiny bake, and ``main(*argv, outcome=)``:
-    ``outcome(episode_id)`` names what the stubbed flight lands, ``ok``,
-    ``crashed`` or an infra error string; ``spend`` books that many prompt
-    tokens to the attempt's workdir first, as the transport would."""
-    root = tmp_path / "citynav"
-    (root / "data" / "citynav").mkdir(parents=True)
-    (root / "data" / "cityrefer").mkdir(parents=True)
-    rows = [_row(i) for i in range(6)]
-    (root / "data" / "citynav" / "citynav_test_unseen.json").write_text(json.dumps(rows))
-    (root / "data" / "cityrefer" / "objects.json").write_text(json.dumps(
-        {"birmingham_block_13": [{"id": 1, "position": [0, 0, 0], "dimension": [1, 1, 1]}]}))
-    monkeypatch.setenv("CITYNAV_ROOT", str(root))
-    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
-    monkeypatch.setattr(cli, "load_env", lambda: None)
-    discovered: list[str] = []
-    monkeypatch.setattr(cli, "discover_and_install", lambda: discovered.append("probe") or SimpleNamespace(
-        model_id="inkling-small", base_url="http://serve.invalid/v1", max_model_len=262144,
-        tokenizer_name="t"))
-    monkeypatch.setattr(cli, "build_compiler", lambda cfg: None)
-    flown: list[str] = []
-    workdirs: list[str] = []
-    out = tmp_path / "run"
-
-    def main(*argv: str, outcome=lambda eid: "ok", spend: int = 0) -> int:
-        def run_episode(row, cfg, objects_by_map, compiler, out_root, *, orig_idx, idx, total, workdir):
-            eid = parse_episode(row, row_index=orig_idx).episode_id
-            flown.append(eid)
-            workdirs.append(str(workdir))
-            if spend:  # the attempt's calls, booked under its workdir by the transport
-                _account_usage({"usage": {"prompt_tokens": spend, "completion_tokens": 1}}, str(workdir))
-            what = outcome(eid)
-            if what not in ("ok", "crashed"):
-                return None, what
-            rec = {"episode_id": eid, "map_name": "birmingham_block_13",
-                   "metrics": {"SR": int(what == "ok"), "OSR": 0, "NE": 5.0, "steps_taken": 3,
-                               "compile_s": 1.0},
-                   "llm_usage": {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0}}
-            if what == "crashed":
-                rec["traceback"] = "Traceback: KeyError"
-            workdir.mkdir(parents=True, exist_ok=True)
-            return record.write_attempt(rec, workdir=workdir, out_root=out_root, status=what), None
-
-        monkeypatch.setattr(cli, "run_episode", run_episode)
-        return cli.main(["--sample-seed", str(SEED), "--sample-offset", str(OFFSET),
-                         "--limit", str(LIMIT), "--out-dir", str(out), *argv])
-
-    selected = [parse_episode(r, row_index=i).episode_id
-                for i, r in _episodes.select_shard(list(enumerate(rows)), seed=SEED, offset=OFFSET, limit=LIMIT)]
-    return SimpleNamespace(main=main, out=out, flown=flown, discovered=discovered, rows=rows,
-                           selected=selected, workdirs=workdirs)
 
 
 def _statuses(out) -> list[str]:
@@ -103,11 +34,11 @@ def test_a_run_where_nothing_flies_exits_1_and_a_resume_reflies_its_infra_rows(b
     out = capsys.readouterr().out
     assert "every attempt of the 3 pending landed infra (ConnectError=3)" in out
     assert "crashed row" not in out and "tile archive" not in out
-    assert bench.flown == bench.selected and len(bench.flown) == LIMIT
-    assert _statuses(bench.out) == ["infra"] * LIMIT
+    assert bench.flown == bench.selected and len(bench.flown) == bench.limit
+    assert _statuses(bench.out) == ["infra"] * bench.limit
     manifest = json.loads((bench.out / "run_manifest.json").read_text())
     sel = manifest["selection"]
-    assert (sel["sample_seed"], sel["sample_offset"], sel["limit"], sel["episodes_n"]) == (SEED, OFFSET, LIMIT, LIMIT)
+    assert (sel["sample_seed"], sel["sample_offset"], sel["limit"], sel["episodes_n"]) == (bench.seed, bench.offset, bench.limit, bench.limit)
     assert sel["episode_ids"] == bench.selected
 
     # The outage over, the same command into the same root flies exactly the
@@ -115,7 +46,7 @@ def test_a_run_where_nothing_flies_exits_1_and_a_resume_reflies_its_infra_rows(b
     bench.flown.clear()
     assert bench.main() == 0
     assert bench.flown == bench.selected
-    assert _statuses(bench.out) == ["infra"] * LIMIT + ["ok"] * LIMIT
+    assert _statuses(bench.out) == ["infra"] * bench.limit + ["ok"] * bench.limit
     # Nothing left: a third pass flies nothing and still exits 0.
     bench.flown.clear()
     assert bench.main() == 0 and bench.flown == []
@@ -136,7 +67,7 @@ def test_a_run_whose_every_landed_row_crashed_exits_1(bench, capsys):
 
 
 def test_an_incomplete_block_is_refused_before_discovery(bench, capsys):
-    rows = bench.rows[:5] + [_row(5, block="0")]  # birmingham_block_0 is not in the tiny bake
+    rows = bench.rows[:5] + [bench.row(5, block="0")]  # birmingham_block_0 is not in the tiny bake
     split = bench.out.parent / "citynav" / "data" / "citynav" / "citynav_test_unseen.json"
     split.write_text(json.dumps(rows))
     assert bench.main("--limit", "0", "--sample-offset", "0") == 1
@@ -191,7 +122,7 @@ def test_an_infra_attempt_leaves_no_token_record_behind_and_lands_what_it_spent(
     from worlds.llm import http
 
     assert bench.main(outcome=lambda eid: "ConnectError", spend=7) == 1
-    assert len(bench.workdirs) == LIMIT
+    assert len(bench.workdirs) == bench.limit
     assert not any(w in http._USAGE for w in bench.workdirs)
     rows, _ = _rows.read_ledger(bench.out / _episodes.EPISODES_JSONL)
     assert all(r["status"] == "infra" and r["llm_usage"]["prompt_tokens"] == 7 for r in rows)
