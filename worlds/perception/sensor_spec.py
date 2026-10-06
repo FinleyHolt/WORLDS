@@ -45,7 +45,7 @@ class SensorSpec:
 _NADIR_1008_INTRINSICS = CameraIntrinsics(hfov_deg=90.0, vfov_deg=90.0)
 
 _NADIR_1008_90_DESCRIPTION = (
-    "RGB, 1008×1008 square FOV (90° HFOV × 90° VFOV). The view is "
+    "RGB, a square view (90° HFOV × 90° VFOV). The view is "
     "always straight down: an altitude-driven orthographic nadir crop, "
     "north-up.\n\n"
     "OBSERVABILITY (use this to judge whether absent attributes are "
