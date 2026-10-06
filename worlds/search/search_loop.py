@@ -47,7 +47,6 @@ from worlds.search.commit_decision import (
 from worlds.search.compile_info import CompileTurnResult, build_compile_info
 from worlds.search.protocol import EvidenceItem
 from worlds.search.reasoning.compiler import WorldsCompiler
-from worlds.search.reasoning.errors import CompileInfraError
 from worlds.search.protocol import RobotPose
 from worlds.search.protocol import CompilerInput
 from worlds.search.unresolved import UnresolvedAnchor, UnresolvedAnchorQueue
@@ -1984,8 +1983,10 @@ class SearchLoop:
 
         Returns a ``CompileTurnResult`` (``.info`` for the run log,
         ``.raw`` for per-turn receipt + log summary), or ``None`` when
-        compile raised, when the gating predicate skips the call, or
-        when a re-entrant call hits the back-pressure flag.
+        the gating predicate skips the call, or when a re-entrant call
+        hits the back-pressure flag. A compile that raises raises out of
+        here: a :class:`CompileInfraError` is the infrastructure's, any
+        other exception the method's.
 
         Populates ``SearchSnapshot`` fields ``committed_detected_ids``,
         ``last_target_noun``,
@@ -2052,10 +2053,7 @@ class SearchLoop:
             with self._lock:
                 # Push concept union into a SAM concept setter when supplied.
                 if self._sam_concept_setter is not None:
-                    try:
-                        self._sam_concept_setter(result.get("sam_concepts_union") or [])
-                    except Exception as e:
-                        log.warning("sam concept setter failed: %s", e)
+                    self._sam_concept_setter(result.get("sam_concepts_union") or [])
 
                 # Stash the Stage-1 reasoner's distinguishing phrases on
                 # _State so the apply-time scout citation gate can read
@@ -2184,19 +2182,6 @@ class SearchLoop:
                     wall_s=time.monotonic() - t_c0,
                 )
                 return CompileTurnResult(info=info, raw=result)
-        except CompileInfraError:
-            # Infrastructure fault (CUDA OOM / device error in the pose
-            # raycaster). The reasoners were valid; this is not a
-            # compile miss. Propagate so the runner aborts loudly with
-            # the attributed cause instead of degrading to None ->
-            # silent empty tour.
-            raise
-        except Exception as e:
-            log.error("  compile fail step %d: %s", step_idx, e)
-            import traceback
-
-            traceback.print_exc(limit=2)
-            return None
         finally:
             with self._lock:
                 s._active_compile = False
@@ -2339,6 +2324,7 @@ class SearchLoop:
         ``cancel_event``, the stop's round: when the round closes first,
         the calls are aborted and nothing is folded or returned.
         """
+        from worlds.llm.http import CallCancelled
         from worlds.search.reasoning.examiner_agent import (
             ExaminerBundle,
             ExaminerVerdict,
@@ -2486,23 +2472,16 @@ class SearchLoop:
                     timeout=float(self._cfg.examiner_timeout_s),
                     cancel_event=cancel_event,
                 )
-            except Exception as exc:
-                log.exception(
-                    "examiner.%s worker raised %s; emitting fallback verdict",
-                    bundle.candidate_fid,
-                    type(exc).__name__,
-                )
+            except CallCancelled as exc:
+                # The stop's round closed: the verdict is discarded below.
                 verdict = ExaminerVerdict(
                     candidate_fid=str(job["key"]),
                     predicates_passed=[],
                     predicates_failed=[],
                     predicates_unknown=list(questions),
                     confidence=0.0,
-                    reasoning=(
-                        f"(defensive fallback: examiner worker raised "
-                        f"{type(exc).__name__})"
-                    ),
-                    raw={"fallback": "worker_exception"},
+                    reasoning=f"(cancelled: {exc})",
+                    raw={"fallback": "cancelled"},
                     n_tool_turns=0,
                 )
 
@@ -2661,18 +2640,14 @@ class SearchLoop:
             )
             dx, dy = xy[0] - pose_xy[0], xy[1] - pose_xy[1]
             ground = ""
-            if hasattr(rg, "proximity"):
-                try:
-                    for nb in rg.proximity(fid, 25.0, top_k=8):
-                        other = nodes.get(nb.get("neighbor_id"))
-                        if other is not None and getattr(other, "provenance", "prebaked") == "prebaked":
-                            ground = (
-                                f"beside {nb['neighbor_id']} "
-                                f"{float(nb.get('distance_m') or 0.0):.0f} m {nb.get('direction') or ''}"
-                            ).strip()
-                            break
-                except Exception:  # a listing never blocks a stop
-                    ground = ""
+            for nb in rg.proximity(fid, 25.0, top_k=8):
+                other = nodes.get(nb.get("neighbor_id"))
+                if other is not None and getattr(other, "provenance", "prebaked") == "prebaked":
+                    ground = (
+                        f"beside {nb['neighbor_id']} "
+                        f"{float(nb.get('distance_m') or 0.0):.0f} m {nb.get('direction') or ''}"
+                    ).strip()
+                    break
             rows.append(
                 {
                     "fid": fid,
@@ -2937,12 +2912,9 @@ class SearchLoop:
         # ``_State.cross_pollinate_records`` for the next stop's decision
         # packet renderer and into the judge's atomic evidence
         # table.
-        try:
-            self._run_cross_pollination_sweep(
-                stop_id=stop_id, frame_idx=int(frame_idx), cancel_event=cancel_event
-            )
-        except Exception as exc:
-            log.warning("cross_pollinate sweep raised (non-fatal): %s", exc)
+        self._run_cross_pollination_sweep(
+            stop_id=stop_id, frame_idx=int(frame_idx), cancel_event=cancel_event
+        )
 
         # Pair observations with their verdicts in input order. Observations
         # whose questions were empty produced no verdict; pair them with an
@@ -3017,7 +2989,9 @@ class SearchLoop:
         from worlds.search.reasoning.stage_prompts import (
             build_stop_decision_packet,
         )
+        from worlds.llm.http import CallCancelled
         from worlds.search.reasoning.reasoner_loop import (
+            CarryOnReply,
             advance_reasoner_one_round,
         )
 
@@ -3201,17 +3175,9 @@ class SearchLoop:
                     ),
                     rid_tag=f"r{rid}",
                 )
-            except Exception as exc:
-                log.exception(
-                    "advance_reasoner_one_round raised for h%d at %s",
-                    rid,
-                    stop_id,
-                )
-                from worlds.search.reasoning.reasoner_loop import (
-                    CarryOnReply,
-                )
-
-                reply = CarryOnReply(note=f"exception: {exc}")
+            except CallCancelled as exc:
+                # The stop's round closed; the round is undone below.
+                reply = CarryOnReply(note=f"cancelled: {exc}")
             with self._lock:
                 if cancel_event.is_set():
                     del reasoner.messages[turns_before:]
@@ -3266,77 +3232,74 @@ class SearchLoop:
         # The ``flight/turns/.../evidence.json`` mirror records how each
         # reasoner's ranking evolved, stop by stop.
         if workdir is not None:
-            try:
-                stop_dir = (
-                    Path(workdir)
-                    / "compile"
-                    / f"turn_{max(0, compile_turn - 1):04d}"
-                    / f"stop_{stop_seq_idx:03d}"
-                )
-                payload = {
-                    "stop_id": stop_id,
-                    "step_idx": int(step_idx),
-                    "pose_xy": [float(pose_xy[0]), float(pose_xy[1])],
-                    "alt_m": float(alt_m),
-                    "heading_deg": float(heading_deg),
-                    "observations_with_verdicts": observations_with_verdicts,
-                    "replies": {
-                        str(rid): _stop_reply_to_dict(reply)
-                        for rid, reply in replies_by_rid.items()
+            stop_dir = (
+                Path(workdir)
+                / "compile"
+                / f"turn_{max(0, compile_turn - 1):04d}"
+                / f"stop_{stop_seq_idx:03d}"
+            )
+            payload = {
+                "stop_id": stop_id,
+                "step_idx": int(step_idx),
+                "pose_xy": [float(pose_xy[0]), float(pose_xy[1])],
+                "alt_m": float(alt_m),
+                "heading_deg": float(heading_deg),
+                "observations_with_verdicts": observations_with_verdicts,
+                "replies": {
+                    str(rid): _stop_reply_to_dict(reply)
+                    for rid, reply in replies_by_rid.items()
+                },
+            }
+            self._atomic_write_json(stop_dir / "stop_round.json", payload)
+            for rid, reply in replies_by_rid.items():
+                self._atomic_write_json(
+                    stop_dir / "agent_replies" / f"r{rid}.json",
+                    {
+                        "h_index": int(rid),
+                        "stop_id": stop_id,
+                        "reply": _stop_reply_to_dict(reply),
+                        "packet": packets_by_rid.get(rid, ""),
                     },
-                }
-                self._atomic_write_json(stop_dir / "stop_round.json", payload)
-                for rid, reply in replies_by_rid.items():
-                    self._atomic_write_json(
-                        stop_dir / "agent_replies" / f"r{rid}.json",
-                        {
-                            "h_index": int(rid),
-                            "stop_id": stop_id,
-                            "reply": _stop_reply_to_dict(reply),
-                            "packet": packets_by_rid.get(rid, ""),
-                        },
-                    )
-                # Evidence mirror. Overwrites per stop; this file's
-                # contents at tour end are each reasoner's current best
-                # candidate list, the list the judge reads from state.
-                with self._lock:
-                    candidates_by_rid = {
-                        int(rid): list(
-                            self.state.reasoner_candidates.get(int(rid)) or []
-                        )
-                        for rid in alive_h
-                    }
-                flight_turn_dir = (
-                    Path(workdir)
-                    / "flight"
-                    / "turns"
-                    / f"turn_{max(0, compile_turn - 1):04d}"
                 )
-                for rid, cands in candidates_by_rid.items():
-                    reply = replies_by_rid.get(rid)
-                    rationale = (
-                        reply.rationale
-                        if isinstance(reply, RecordEvidenceReply)
-                        else ""
+            # Evidence mirror. Overwrites per stop; this file's
+            # contents at tour end are each reasoner's current best
+            # candidate list, the list the judge reads from state.
+            with self._lock:
+                candidates_by_rid = {
+                    int(rid): list(
+                        self.state.reasoner_candidates.get(int(rid)) or []
                     )
-                    cand_dicts = [_candidate_belief_to_dict(c) for c in cands]
-                    leader_dict = cand_dicts[0] if cand_dicts else None
-                    alt_dicts = cand_dicts[1:] if len(cand_dicts) > 1 else []
-                    self._atomic_write_json(
-                        flight_turn_dir / f"r{rid}" / "evidence.json",
-                        {
-                            "h_index": int(rid),
-                            "stop_id": stop_id,
-                            "step_idx": int(step_idx),
-                            "stop_seq_idx": stop_seq_idx,
-                            "rationale": rationale,
-                            "leader": leader_dict,
-                            "alternatives": alt_dicts,
-                            "candidates": cand_dicts,
-                        },
-                    )
-            except Exception:
-                log.exception("stop_round persistence write failed for %s", stop_id)
+                    for rid in alive_h
+                }
+            flight_turn_dir = (
+                Path(workdir)
+                / "flight"
+                / "turns"
+                / f"turn_{max(0, compile_turn - 1):04d}"
+            )
+            for rid, cands in candidates_by_rid.items():
+                reply = replies_by_rid.get(rid)
+                rationale = (
+                    reply.rationale
+                    if isinstance(reply, RecordEvidenceReply)
+                    else ""
+                )
+                cand_dicts = [_candidate_belief_to_dict(c) for c in cands]
+                leader_dict = cand_dicts[0] if cand_dicts else None
+                alt_dicts = cand_dicts[1:] if len(cand_dicts) > 1 else []
+                self._atomic_write_json(
+                    flight_turn_dir / f"r{rid}" / "evidence.json",
+                    {
+                        "h_index": int(rid),
+                        "stop_id": stop_id,
+                        "step_idx": int(step_idx),
+                        "stop_seq_idx": stop_seq_idx,
+                        "rationale": rationale,
+                        "leader": leader_dict,
+                        "alternatives": alt_dicts,
+                        "candidates": cand_dicts,
+                    },
+                )
 
         return None
 

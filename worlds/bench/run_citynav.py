@@ -86,7 +86,7 @@ def _write_pre_flight_health(workdir: Path | None, payload: dict) -> None:
         tmp = target.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(payload, indent=2))
         os.replace(tmp, target)
-    except Exception as exc:
+    except OSError as exc:
         log.warning("pre_flight_health.json write failed: %s", exc)
 
 
@@ -992,10 +992,7 @@ def _compliant_parallel_sweep(
         else:
             import threading as _threading
 
-            try:
-                alive_rids = sorted(search_loop.state.reasoner_alive_rids or set())
-            except Exception:
-                alive_rids = []
+            alive_rids = sorted(search_loop.state.reasoner_alive_rids or set())
 
             # The round's cancel event, handed to every prep and Reasoner
             # round with its work, so one that starts after the round closed
@@ -1035,13 +1032,6 @@ def _compliant_parallel_sweep(
                         operator_intel=episode.description,
                         cancel_event=round_cancel,
                     )
-                except Exception:
-                    log.exception(
-                        "greedy prep raised at stop %d (%s); skipping", c, vp_l.fid
-                    )
-                    with cv:
-                        in_flight.discard(key)
-                    return
                 finally:
                     _spent(c, "examine", t0)
                     log.info(
@@ -1076,11 +1066,15 @@ def _compliant_parallel_sweep(
                 # never fired, and the only thing the executor produced was a
                 # nondeterministic feed order. The Examiner that runs is
                 # verify_arrival, one call per stop observation.
-                for c in sorted(remaining):
-                    _produce_stop(c)
-                with cv:
-                    producer_done[0] = True
-                    cv.notify_all()
+                try:
+                    for c in sorted(remaining):
+                        _produce_stop(c)
+                finally:
+                    # A producer that raised produces no more; the consumers
+                    # drain what landed and stop waiting.
+                    with cv:
+                        producer_done[0] = True
+                        cv.notify_all()
 
             def _consumer(rid: int) -> None:
                 i = 0
@@ -1092,17 +1086,9 @@ def _compliant_parallel_sweep(
                             return
                         prep = ready[i]
                         in_flight.add((prep.stop_id, rid))
-                    try:
-                        reply, packet = search_loop.advance_at_stop_reasoner_for_rid(
-                            rid=rid, prep_record=prep, cancel_event=round_cancel
-                        )
-                    except Exception:
-                        log.exception(
-                            "greedy reasoner round raised for h%d at %s; non-fatal",
-                            rid,
-                            prep.stop_id,
-                        )
-                        reply, packet = None, None
+                    reply, packet = search_loop.advance_at_stop_reasoner_for_rid(
+                        rid=rid, prep_record=prep, cancel_event=round_cancel
+                    )
                     with cv:
                         in_flight.discard((prep.stop_id, rid))
                         if closed[0]:
@@ -1121,13 +1107,11 @@ def _compliant_parallel_sweep(
                 cons_futs = [ex_bc.submit(_consumer, h) for h in alive_rids]
                 all_futs = [prod_fut, *cons_futs]
                 done, not_done = _cf.wait(
-                    all_futs, timeout=float(cfg.stop_round_deadline_s)
+                    all_futs,
+                    timeout=float(cfg.stop_round_deadline_s),
+                    return_when=_cf.FIRST_EXCEPTION,
                 )
-                for fut in done:
-                    try:
-                        fut.result()
-                    except Exception:
-                        log.exception("greedy C worker raised; non-fatal")
+                raised = next((f.exception() for f in done if f.exception() is not None), None)
                 # Close the round and read what landed. Waking any consumer
                 # parked on cv lets it observe the closure and exit rather
                 # than block forever. The round's calls are cancelled under
@@ -1141,6 +1125,10 @@ def _compliant_parallel_sweep(
                     landed_results = dict(results)
                     round_late = len(in_flight)
                 late_results += round_late
+                if raised is not None:
+                    # A worker's exception is the episode's: the round is
+                    # closed and its stragglers cancelled before it leaves.
+                    raise raised
                 if not_done:
                     log.warning(
                         "greedy B+C: %d workers did not finish within %.0fs; "
@@ -1194,26 +1182,19 @@ def _compliant_parallel_sweep(
                         packets_by_rid[rid] = packet
                     if reply is not None:
                         replies_by_rid[rid] = reply
-                try:
-                    search_loop.advance_at_stop_finalize(
-                        prep_record=prep,
-                        alive_h=alive_rids,
-                        replies_by_rid=replies_by_rid,
-                        packets_by_rid=packets_by_rid,
-                        workdir=workdir_env,
-                    )
-                except Exception:
-                    log.exception("greedy finalize raised at %s; non-fatal", sid)
+                search_loop.advance_at_stop_finalize(
+                    prep_record=prep,
+                    alive_h=alive_rids,
+                    replies_by_rid=replies_by_rid,
+                    packets_by_rid=packets_by_rid,
+                    workdir=workdir_env,
+                )
 
         phase_d_t0 = time.perf_counter()
-        try:
-            decision = search_loop.judge_tour_end(
-                operator_intel=episode.description,
-                workdir=workdir_env,
-            )
-        except Exception as exc:
-            log.exception("quick-parallel judge_tour_end raised: %s", exc)
-            decision = None
+        decision = search_loop.judge_tour_end(
+            operator_intel=episode.description,
+            workdir=workdir_env,
+        )
         phase_d_s = time.perf_counter() - phase_d_t0
 
         if decision is None:
@@ -2070,9 +2051,6 @@ def _fly_episode(
                 exc.cause_tag,
             )
             return None
-        except Exception as exc:
-            log.error("pre-flight compile raised: %s", exc)
-            pre_result = None
         _drain_compile_result(0, pre_result)
         log.info(
             "Pre-flight: initial compile done in %.1fs (belief_snapshot=%s)",
@@ -2207,7 +2185,7 @@ def _fly_episode(
                     start_xy=state.pose_xy,
                 )
             )
-        except Exception as exc:
+        except OSError as exc:
             log.warning("provisional prediction write failed (non-fatal): %s", exc)
 
     # Compliant-parallel branch: Phase A
@@ -2281,14 +2259,10 @@ def _fly_episode(
             search_loop.state.judge_extension_count = max(
                 search_loop.state.judge_extension_count, max_ext
             )
-        try:
-            decision = search_loop.judge_tour_end(
-                operator_intel="",
-                workdir=workdir,
-            )
-        except Exception as exc:
-            log.exception("forced post-loop judge_tour_end raised: %s", exc)
-            decision = None
+        decision = search_loop.judge_tour_end(
+            operator_intel="",
+            workdir=workdir,
+        )
         if decision is not None:
             state.belief_snapshot = search_loop.snapshot()
             snap_force = state.belief_snapshot
