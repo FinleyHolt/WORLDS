@@ -27,7 +27,7 @@ def _served() -> dict[str, str]:
             expected_anchors=["the red car"], grounded_feature_ids=["buildings_0"],
             sam_concept_union=["car"]),
         "stop": packets.build_stop_decision_packet(
-            stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0, heading_deg=0.0,
+            stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0,
             step_idx=0, observations_with_verdicts=[]),
         "schemas": json.dumps([packets.INTERPRET_PLAN_SCHEMA, packets.SUBMIT_TOUR_PLAN_SCHEMA,
                                packets.RECORD_EVIDENCE_TOOL, packets.DONE_QUERYING_TOOL]),

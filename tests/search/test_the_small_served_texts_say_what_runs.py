@@ -82,7 +82,7 @@ def test_inspects_description_names_what_it_returns():
 
 def _stop(rows=None, request=None) -> str:
     return packets.build_stop_decision_packet(
-        stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, heading_deg=0.0, step_idx=3,
+        stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
         observations_with_verdicts=[], detections_in_view=rows, prior_extension_request=request)
 
 
@@ -205,3 +205,18 @@ def test_interpret_asks_for_anchor_names_verbatim_only():
     packet = _flat(packets._INTERPRET_TAIL)
     assert "in full" not in packet
     assert "Anchor names: write each proper name in ``name_or_concept`` verbatim from the operator instruction." in packet
+
+
+def test_the_stop_packet_says_it_lists_every_observation_at_the_stop():
+    """The packet lists every object observed at the stop, another
+    Reasoner's included, and shows no heading beside its north-up evidence."""
+    asked = {"target_fid": "buildings_2", "question_ids": ["r1::q1"]}
+    for examiner in (True, False):
+        packet = _flat(packets.build_stop_decision_packet(
+            stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
+            observations_with_verdicts=[{"observation": asked, "verdict": {}}],
+            examiner_enabled=examiner))
+        assert "heading" not in packet
+        for claim in ("YOU asked about", "YOU planned", "on your observations", "Your observations"):
+            assert claim not in packet, claim
+        assert "every object observed at this stop" in packet

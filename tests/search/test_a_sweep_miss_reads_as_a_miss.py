@@ -17,7 +17,7 @@ def _packet(score) -> str:
     if score is not None:
         record["match_score"] = score
     return build_stop_decision_packet(
-        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0, heading_deg=0.0, step_idx=0,
+        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=0,
         observations_with_verdicts=[],
         questions=[{"id": "r0::q1", "kind": "leaf", "text": "is the roof red?",
                     "referent_fid": "buildings_1"}],

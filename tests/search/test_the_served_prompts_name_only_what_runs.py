@@ -40,7 +40,7 @@ def test_the_tools_packet_names_no_legacy_field():
 
 def test_the_ask_and_the_stop_packet_describe_the_examiner_that_runs():
     stop = packets.build_stop_decision_packet(
-        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=120.0, heading_deg=0.0, step_idx=0,
+        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=120.0, step_idx=0,
         observations_with_verdicts=[],
     )
     for text in (_tour_plan_served(), stop):

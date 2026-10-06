@@ -327,7 +327,6 @@ def reasoner_round(
         stop_id=stop_id,
         pose_xy=pose_xy,
         alt_m=float(prep.alt_m),
-        heading_deg=float(prep.heading_deg),
         step_idx=int(prep.step_idx),
         observations_with_verdicts=_resolve_leaves(
             prep.observations_with_verdicts, questions_for_rid

@@ -86,7 +86,7 @@ def test_the_stop_packet_takes_only_the_blocks_the_loop_fills():
     params = set(inspect.signature(build_stop_decision_packet).parameters)
     assert not params & {"atomic_rollup_by_fid", "scene_scout_by_fid", "mllm_evidence_by_leaf"}
     packet = build_stop_decision_packet(
-        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0, heading_deg=0.0, step_idx=0,
+        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=0,
         observations_with_verdicts=[{"observation": {"target_fid": "buildings_1", "resolved_leaves": [
             {"id": "r0::q1", "text": "is the roof red?", "referent_fid": "buildings_1"}]},
             "verdict": {}}],

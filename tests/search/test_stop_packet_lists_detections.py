@@ -22,7 +22,6 @@ def test_packet_renders_the_rows():
         stop_id="stop_000",
         pose_xy=(10.0, 20.0),
         alt_m=120.0,
-        heading_deg=0.0,
         step_idx=3,
         observations_with_verdicts=[],
         detections_in_view=[
@@ -35,7 +34,7 @@ def test_packet_renders_the_rows():
     assert "ground: 6 m north of parking_0" in packet
     assert "runtime row is a candidate like any map feature" in packet
     empty = build_stop_decision_packet(
-        stop_id="s", pose_xy=(0.0, 0.0), alt_m=1.0, heading_deg=0.0, step_idx=0, observations_with_verdicts=[]
+        stop_id="s", pose_xy=(0.0, 0.0), alt_m=1.0, step_idx=0, observations_with_verdicts=[]
     )
     assert "(none)" in empty
 

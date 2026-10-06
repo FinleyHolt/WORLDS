@@ -1544,18 +1544,19 @@ this turn:
 """
 
 _STOP_DECISION_STREAM_EXAMINER = """\
-  1. Examiner verdicts on the leaf questions YOU asked about (your
-     known unknowns). Each observation lists the leaves it ran and
-     the Examiner's verdict on them, from this stop's marked view:
-     the predicates that passed, failed, or stayed unknown, its
-     confidence, and its reasoning.
+  1. Examiner verdicts on every object observed at this stop. Each
+     observation lists the leaves of yours it ran (its question ids
+     when it ran none of yours) and the Examiner's verdict, from this
+     stop's marked view: the predicates that passed, failed, or stayed
+     unknown, its confidence, and its reasoning.
 """
 
 _STOP_DECISION_STREAM_NO_EXAMINER = """\
-  1. The observations YOU planned for this stop (the leaves you
-     asked about), listed without verdicts: no examiner runs in this
-     arm. Grade each leaf from the segmented objects above, the
-     sweep records under it, and the graph tools.
+  1. The observations of every object observed at this stop (the
+     leaves of yours each runs, its question ids when it runs none of
+     yours), listed without verdicts: no examiner runs in this arm.
+     Grade each leaf from the segmented objects above, the sweep
+     records under it, and the graph tools.
 """
 
 _STOP_DECISION_HEADER_TAIL = """\
@@ -1887,7 +1888,6 @@ def build_stop_decision_packet(
     stop_id: str,
     pose_xy: tuple[float, float],
     alt_m: float,
-    heading_deg: float,
     step_idx: int,
     observations_with_verdicts: list[dict],
     questions: list[dict] | None = None,
@@ -1903,7 +1903,7 @@ def build_stop_decision_packet(
     per-call payload after):
 
       1. STOP DECISION header + decision rubric.
-      2. Stop pose block (stop_id, pose, alt, heading, step_idx).
+      2. Stop pose block (stop_id, pose, alt, step_idx).
       3. (optional) Judge extension request block when the cross-
          reasoner judge emitted ``request_second_pass`` on the
          prior round. Omitted entirely on the first pass so round-0
@@ -1932,7 +1932,6 @@ def build_stop_decision_packet(
         f"  stop_id={stop_id}\n"
         f"  pose_xy={pose_repr}\n"
         f"  alt_m={float(alt_m):.0f}\n"
-        f"  heading_deg={float(heading_deg):.0f}\n"
         f"  step_idx={int(step_idx)}"
     )
     ext_block = _render_prior_extension_request_block(prior_extension_request)
@@ -1940,9 +1939,9 @@ def build_stop_decision_packet(
         parts.append(ext_block)
     parts.append(_render_detections_in_view_block(detections_in_view))
     parts.append(
-        "\n--- Examiner results on your observations ---"
+        "\n--- Examiner results on this stop's observations ---"
         if examiner_enabled
-        else "\n--- Your observations at this stop (no examiner in this arm) ---"
+        else "\n--- The observations at this stop (no examiner in this arm) ---"
     )
     if observations_with_verdicts:
         for i, obs_with_verdict in enumerate(observations_with_verdicts):
@@ -1954,7 +1953,7 @@ def build_stop_decision_packet(
                 )
             )
     else:
-        parts.append("  (no observations of yours at this stop.)")
+        parts.append("  (no observations at this stop.)")
     parts.append("\n--- Your question forest ---")
     parts.append(
         _render_question_tree_block(

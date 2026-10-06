@@ -60,7 +60,7 @@ def test_off_skips_the_examiner_and_keeps_the_sweep(graded):
     assert serve.roles() == ["stop_round"]
     assert prep.observations_with_verdicts == [{"observation": ASKED, "verdict": {}}]
     (packet,) = serve.user_texts("stop_round")
-    assert "Your observations at this stop (no examiner in this arm)" in packet
+    assert "The observations at this stop (no examiner in this arm)" in packet
     assert "relation='north of'" in _sweep_line(packet) and "outcome=match" in _sweep_line(packet)
 
 
@@ -70,23 +70,23 @@ def test_on_is_the_headline_call(graded):
     (paired,) = prep.observations_with_verdicts
     assert paired["verdict"]["predicates_passed"] == [LEAF["text"]]
     (packet,) = serve.user_texts("stop_round")
-    assert "Examiner results on your observations" in packet
+    assert "Examiner results on this stop's observations" in packet
     assert "outcome=match" in _sweep_line(packet)
 
 
 def test_the_packet_lists_observations_without_verdicts():
     entry = {"observation": {"target_fid": "building_1", "resolved_leaves": [{"id": "h0.q1", "text": "is the roof red?"}]},
              "verdict": {}}
-    kw = dict(stop_id="s", pose_xy=(0.0, 0.0), alt_m=120.0, heading_deg=0.0, step_idx=1,
+    kw = dict(stop_id="s", pose_xy=(0.0, 0.0), alt_m=120.0, step_idx=1,
               observations_with_verdicts=[entry])
     off = build_stop_decision_packet(examiner_enabled=False, **kw)
     assert "listed without verdicts: no examiner runs in this" in off
-    assert "Your observations at this stop (no examiner in this arm)" in off
+    assert "The observations at this stop (no examiner in this arm)" in off
     assert "is the roof red?" in off
     assert "predicates_" not in off and "Examiner results" not in off
     on = build_stop_decision_packet(**kw)
-    assert "Examiner verdicts on the leaf questions" in on
-    assert "Examiner results on your observations" in on
+    assert "Examiner verdicts on every object observed at this stop" in on
+    assert "Examiner results on this stop's observations" in on
     assert "predicates_passed: []" in on
 
 
