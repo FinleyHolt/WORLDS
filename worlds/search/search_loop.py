@@ -50,11 +50,6 @@ from worlds.search.protocol import CompilerInput
 
 
 
-#: How ``reasoner_loop.advance_reasoner_one_round`` notes a round whose
-#: transient LLM failures outlasted its retries.
-_ROUND_LOST_TO_TRANSPORT = "transient_failures"
-
-
 def _parse_bool(raw: str) -> bool:
     """Truthy parsing that accepts the common forms so ``SEARCH_FOO=true``
     works the way humans expect, not just ``=="1"``."""
@@ -2905,9 +2900,7 @@ class SearchLoop:
                     del reasoner.messages[turns_before:]
                     history_list.remove(stop_id)
                     return (None, None)
-                if isinstance(reply, CarryOnReply) and reply.note.startswith(
-                    _ROUND_LOST_TO_TRANSPORT
-                ):
+                if isinstance(reply, CarryOnReply) and reply.lost_to_transport:
                     self.state.stop_rounds_lost_to_transport += 1
         return (reply, packet)
 

@@ -2183,9 +2183,15 @@ class RecordEvidenceReply:
 @dataclass(frozen=True)
 class CarryOnReply:
     """No terminal fired this round. The reasoner's current candidate
-    list stays in place; the tour proceeds unchanged."""
+    list stays in place; the tour proceeds unchanged.
+
+    ``lost_to_transport`` is set when the round ended because the serve's
+    transient failures outlasted its retries, not because the Reasoner
+    chose to carry on; the search loop counts those rounds on the row.
+    ``note`` is free text for the record."""
 
     note: str = ""
+    lost_to_transport: bool = False
     kind: str = field(default="carry_on", init=False)
 
 
@@ -2298,7 +2304,10 @@ def advance_reasoner_one_round(
                 _summarise_exc(exc),
             )
             if transient_failures >= MAX_ROUND_TRANSIENT:
-                return CarryOnReply(note=f"transient_failures: {_summarise_exc(exc)}")
+                return CarryOnReply(
+                    note=f"transient_failures: {_summarise_exc(exc)}",
+                    lost_to_transport=True,
+                )
             time.sleep(min(15.0, 0.5 + 2.0 * transient_failures))
             continue
 
