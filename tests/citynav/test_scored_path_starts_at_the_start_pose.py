@@ -33,7 +33,7 @@ def _score(tmp_path, monkeypatch, cfg, *, start, target, stops, commit):
         pose_xy=start, altitude_m=50.0, heading_deg=0.0, visited_xy=[],
         graph=SimpleNamespace(nodes={}),
         belief_snapshot=SimpleNamespace(
-            confirmed_target_xy=commit, committed_descent_xy=None,
+            confirmed_target_xy=commit,
             lock_step=0, terminate_step=None,
         ),
     )

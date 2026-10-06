@@ -4,8 +4,8 @@
 float is absent, at any depth), a JSON file whole into a directory it
 creates, the shard a ``(seed, offset, limit)`` names, and every row on a
 line of its own, whatever cut line a killed writer left.
-``benchmarks.citynav.analysis.rows`` reads: an episode's id off its metrics
-first, the attempt's start stamp off its workdir (an unstamped attempt sorts
+``benchmarks.citynav.analysis.rows`` reads: an episode's id off the row,
+the attempt's start stamp off its workdir (an unstamped attempt sorts
 first), the FIRST complete attempt by start time whatever order the ledger
 holds, and with none complete the LAST attempt carrying metrics, then the
 last at all; a blank line is no line, a JSON value that is not an object is
@@ -45,8 +45,7 @@ def test_offset_and_limit_cut_the_shuffled_list(offset, limit, want):
     assert picked == full[offset: offset + limit if limit else None]
 
 
-def test_an_episode_id_is_read_off_its_metrics_first():
-    assert rows.episode_id({"metrics": {"episode_id": "m"}, "episode_id": "r"}) == "m"
+def test_an_episode_id_is_read_off_the_row():
     assert rows.episode_id({"episode_id": "r"}) == "r"
     assert rows.episode_id({"metrics": {}}) is None
 
@@ -129,13 +128,14 @@ def test_unselected_episodes_are_named_three_at_a_time(tmp_path, extra, named):
     assert set(read.episodes) == {"e0"}
 
 
-def test_a_count_only_manifest_names_infra_and_never_landed_episodes_apart(tmp_path):
+def test_a_shortfall_names_infra_and_never_landed_episodes_apart(tmp_path):
     ledger = tmp_path / "episodes.jsonl"
     _write(ledger, [
         {"episode_id": "e0", "status": "ok", "metrics": {"SR": 1}},
         {"episode_id": "e1", "status": "infra", "error": "ConnectError"},
     ])
-    (tmp_path / "run_manifest.json").write_text(json.dumps({"selection": {"episodes_n": 4}}))
+    (tmp_path / "run_manifest.json").write_text(json.dumps(
+        {"selection": {"episode_ids": ["e0", "e1", "e2", "e3"]}}))
     with pytest.raises(SystemExit, match=r"scores 1 of the 4 episodes its manifest selects: 1 only ever "
                                          r"infrastructure casualties \(ConnectError=1\), 0 landed without "
                                          r"an SR, 2 never landed a readable row"):

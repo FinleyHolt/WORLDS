@@ -276,8 +276,6 @@ class FlightHarness:
             cell_size_m=float(assets.cell_size_m), grid_shape=tuple(assets.grid_shape),
         )
         sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
-        state.sensor_spec = sensor
-        search_loop.state.sensor_spec = sensor
 
         self.mission = _Mission(
             mission_id=mission_id, map_name=map_name, instruction=instruction, workdir=workdir,
@@ -374,7 +372,6 @@ class FlightHarness:
         cursor = m.feature_tour.cursor
         self._set_pose(pose)
         k = m.frame_counter
-        m.state.step_idx = k
         m.state.record_visit()
 
         t = time.perf_counter()

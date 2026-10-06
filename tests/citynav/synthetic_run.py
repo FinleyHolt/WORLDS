@@ -190,7 +190,7 @@ def flown_episode(
     workdir = workdir_of(root, eid, row_kw.get("stamp", "20260101_000000"))
     alts = stop_alts or [alt] * len(stops)
     state = ReplayState()
-    state.belief_snapshot = SimpleNamespace(committed_descent_xy=commit, confirmed_target_xy=None)
+    state.belief_snapshot = SimpleNamespace(confirmed_target_xy=commit)
     prior = os.environ.get("SEARCH_COMPILE_WORKDIR")
     os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
     try:

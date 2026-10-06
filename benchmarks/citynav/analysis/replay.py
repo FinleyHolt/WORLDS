@@ -86,10 +86,7 @@ def refly(cfg, budget: int, traj: dict) -> tuple[int, ReplayState]:
     cfg = dataclasses.replace(cfg, max_steps=int(budget))
     state = ReplayState()
     descent = traj.get("descent_xy")
-    state.belief_snapshot = SimpleNamespace(
-        committed_descent_xy=(tuple(descent) if descent else None),
-        confirmed_target_xy=None,
-    )
+    state.belief_snapshot = SimpleNamespace(confirmed_target_xy=tuple(descent) if descent else None)
     legs = list(zip(
         traj.get("tour_xy") or [],
         traj.get("tour_alts") or [],

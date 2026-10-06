@@ -39,7 +39,7 @@ from benchmarks.citynav.run.config import RunConfig
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.geolocate import TileFrame
 from worlds.perception.sam.detect_client import SamDetectClient, set_color_palette
-from worlds.perception.sensor_spec import SensorSpec, resolve_sensor
+from worlds.perception.sensor_spec import resolve_sensor
 from worlds.search import SearchLoop, SearchLoopConfig, SearchSnapshot, WorldsCompiler
 from worlds.search.reasoning.errors import BlockAssetError
 from worlds.sws import GridDomain, WorldState
@@ -65,14 +65,10 @@ class EpisodeState:
     altitude_m: float
     graph: ObjectGraph  # frozen prior graph (prebaked OSM)
     visited_xy: list[tuple[float, float]] = field(default_factory=list)
-    step_idx: int = 0
     # Degrees clockwise from north (+y). The method works north-up (0)
     # through the compile and the sweep; the replay starts it at the
     # episode's start heading and flies from there.
     heading_deg: float = 0.0
-    # Camera spec resolved from cfg.sensor at episode start; its
-    # ``description`` is patched into the Reasoner system prompts.
-    sensor_spec: SensorSpec | None = None
     # Mirror of ``SearchLoop.snapshot()`` written each step. Scoring
     # reads autonomy state through this field.
     belief_snapshot: SearchSnapshot | None = None
@@ -255,11 +251,4 @@ def start_engine(
         cell_size_m=float(assets.cell_size_m),
         grid_shape=tuple(assets.grid_shape),
     )
-    # Resolve the per-episode SensorSpec. Its ``description`` is patched
-    # into the Reasoner system prompts by ``build_compiler``; the
-    # ortho observation itself is the nadir orthographic crop
-    # and does not use the intrinsics.
-    sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
-    state.sensor_spec = sensor
-    search_loop.state.sensor_spec = sensor
     return Engine(state=state, search_loop=search_loop, perception=perception, tile_frame=tile_frame)

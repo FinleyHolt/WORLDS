@@ -52,8 +52,7 @@ def synthesize_compliant_trajectory(
     flight; return the discrete step count.
 
     The sweep leaves only the commit
-    (``state.belief_snapshot.confirmed_target_xy``, or its
-    ``committed_descent_xy``) and the tour it flew, whose stops keep the
+    (``state.belief_snapshot.confirmed_target_xy``) and the tour it flew, whose stops keep the
     poses their frames were rendered from. This replays them, from the start
     pose, as a deterministic six-action flight and leaves the flown track on
     ``state.visited_xy`` and the final pose on ``state.pose_xy``, which is
@@ -144,16 +143,10 @@ def _tour_legs(
 
 
 def _commit_xy(snap) -> tuple[float, float] | None:
-    """Where the commit leg aims: the committed descent point, else the
-    confirmed target; ``None`` with no commit."""
-    descent_xy = None
-    if snap is not None:
-        committed = getattr(snap, "committed_descent_xy", None)
-        confirmed = getattr(snap, "confirmed_target_xy", None)
-        descent_xy = committed or confirmed
-    if descent_xy is not None:
-        descent_xy = (float(descent_xy[0]), float(descent_xy[1]))
-    return descent_xy
+    """Where the commit leg aims: the confirmed target; ``None`` with no
+    commit."""
+    confirmed = snap.confirmed_target_xy if snap is not None else None
+    return (float(confirmed[0]), float(confirmed[1])) if confirmed is not None else None
 
 
 class _Replay:

@@ -9,7 +9,7 @@ fewer episodes than the run selected. Every reader refuses such a read and
 names the shortfall; ``--allow-partial`` reads it as it stands and prints
 selected beside scored. An episode the run never selected is no stand-in for
 one it did: one missing and one extra refuse the read though the counts
-agree. A manifest that predates the ids is read by its count.
+agree.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def _two_of_three(root):
     """Two episodes landed; the third's attempt was killed before it landed a row."""
     episode(root, "e0", sr=1)
     episode(root, "e1", sr=0)
-    write_manifest(root, manifest(selection={"episodes_n": 3}))
+    write_manifest(root, manifest(selection={"episodes_n": 3, "episode_ids": ["e0", "e1", "e2"]}))
     return root
 
 
@@ -57,7 +57,7 @@ def test_a_cut_ledger_line_is_counted_and_refuses(tmp_path):
     # A live run's partial last write: the attempt it held is not in the read.
     with (tmp_path / "episodes.jsonl").open("a") as fh:
         fh.write('{"episode_id": "e0", "status": "ok", "metrics": {"SR"')
-    write_manifest(tmp_path, manifest(selection={"episodes_n": 2}))
+    write_manifest(tmp_path, manifest(selection={"episodes_n": 2, "episode_ids": ["e0", "e1"]}))
 
     _, stats = rows.load_attempts(tmp_path)
     assert (stats.rows, stats.undecodable) == (2, 1)
@@ -95,7 +95,7 @@ def test_a_partial_root_names_no_restriction(tmp_path):
 
 def test_a_root_without_a_manifest_refuses_unless_partial(tmp_path, capsys):
     episode(tmp_path, "e0", sr=1)
-    with pytest.raises(SystemExit, match="no run_manifest.json records how many the run selected"):
+    with pytest.raises(SystemExit, match="no run_manifest.json records which episodes the run selected"):
         run_report.main([str(tmp_path)])
     assert run_report.main([str(tmp_path), "--allow-partial"]) == 0
     assert "scored=1  selected=? " in capsys.readouterr().out
@@ -122,18 +122,12 @@ def test_one_missing_and_one_unselected_episode_refuse_though_the_counts_agree(t
     assert "scored=2  selected=3 " in out and "SR = 1/2 (50.0%)" in out
 
 
-def test_the_whole_selection_by_id_reads_and_a_count_only_manifest_reads_by_count(tmp_path):
-    whole, legacy = tmp_path / "whole", tmp_path / "legacy"
-    for root in (whole, legacy):
-        episode(root, "e0", sr=1)
-        episode(root, "e9", sr=0)
-    write_manifest(whole, manifest(selection={"episodes_n": 2, "episode_ids": ["e9", "e0"]}))
-    read = rows.load_scored(whole)
+def test_the_whole_selection_by_id_reads_in_any_order(tmp_path):
+    episode(tmp_path, "e0", sr=1)
+    episode(tmp_path, "e9", sr=0)
+    write_manifest(tmp_path, manifest(selection={"episodes_n": 2, "episode_ids": ["e9", "e0"]}))
+    read = rows.load_scored(tmp_path)
     assert read.shortfall is None and set(read.episodes) == {"e0", "e9"}
-    # Written before the ids were recorded: the count is all a reader has.
-    write_manifest(legacy, manifest(selection={"episodes_n": 2}))
-    read = rows.load_scored(legacy)
-    assert read.shortfall is None and read.selected_ids is None and read.selected == 2
 
 
 def test_the_done_set_reads_the_ledger_as_the_readers_do(tmp_path):

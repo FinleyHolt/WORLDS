@@ -261,7 +261,6 @@ def fold_stops(
     search loop. Sequential: each fold mutates the runtime graph and the
     loop's state the next one reads."""
     for frame, obs, detections in zip(frames, observations, detections_per_frame):
-        state.step_idx = frame.step_idx
         state.pose_xy = frame.pose_xy
         state.altitude_m = frame.altitude_m
         state.heading_deg = frame.yaw_deg

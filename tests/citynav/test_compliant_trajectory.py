@@ -40,7 +40,7 @@ class _State:
         self.heading_deg = 0.0
         self.visited_xy: list = []
         self.belief_snapshot = SimpleNamespace(
-            confirmed_target_xy=target_xy, committed_descent_xy=None
+            confirmed_target_xy=target_xy
         )
 
     def record_visit(self):
