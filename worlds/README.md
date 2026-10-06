@@ -301,7 +301,7 @@ The Judge commits any graph object with a world position. `judge_tour_end`
 | Constrained re-judge | the Judge gives no valid answer, or its object does not ground | the Judge re-run with `target_fid` restricted to the groundable candidates | `<reason>:reasoned_constrained` |
 | Rank-0 consensus | the re-judge names nothing groundable | the object most Reasoners rank first (ties: more `strongly_supports` verdicts, then the lower Reasoner id, then the id), if it grounds | `<reason>:rank0_consensus` |
 | Ground walk | still nothing | every Reasoner's rank 0, then every rank 1, …, then the objects the Examiner named; the first that grounds | `<reason>:rank0_then_groundwalk` |
-| Pre-flight binding | still nothing | the lowest-id Reasoner's first grounded binding candidate | `<reason>:preflight_binding` |
+| Pre-flight binding | still nothing | the lowest-id Reasoner's first grounded binding candidate, its target binding walked first | `<reason>:preflight_binding` |
 | Pre-flight leaf | still nothing | the lowest-id Reasoner's first grounded question-tree leaf referent | `<reason>:preflight_leaf` |
 
 `<reason>` is `judge_unanswered` (the answer stayed unparseable through its

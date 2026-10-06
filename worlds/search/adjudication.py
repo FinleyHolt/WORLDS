@@ -662,7 +662,10 @@ def _forced_preflight_choice(
 
     ``preflight_binding`` walks alive reasoner ids ascending and
     returns the first binding candidate (the agents' ranked best
-    first) whose fid grounds. ``preflight_leaf`` is the guarantee:
+    first) whose fid grounds, walking the target binding first (the
+    one the Judge reads the Reasoner's pre-flight ranking from,
+    :func:`_target_binding`) and the anchors' bindings after it.
+    ``preflight_leaf`` is the guarantee:
     every alive reasoner is alive because its question forest carries
     at least one grounded leaf ``referent_fid`` (a potential target the
     broken filter kept it for), so when no binding candidate grounds
@@ -671,6 +674,7 @@ def _forced_preflight_choice(
     feature resolves whether or not it reached the runtime graph.
     """
     ordered = sorted(int(h) for h in preflight_alive_rids)
+    target_noun = getattr(state, "last_target_noun", "") or ""
     for rid in ordered:
         finalized = preflight_finalized.get(int(rid))
         if not isinstance(finalized, dict):
@@ -678,7 +682,10 @@ def _forced_preflight_choice(
         receipt = finalized.get("tour_plan_receipt") or finalized.get("receipt") or {}
         if not isinstance(receipt, dict):
             continue
-        bindings = receipt.get("bindings") or receipt.get("resolved_bindings") or []
+        bindings = list(receipt.get("bindings") or receipt.get("resolved_bindings") or [])
+        target = _target_binding(bindings, target_noun)
+        if target is not None:
+            bindings = [target] + [b for b in bindings if b is not target]
         for binding in bindings:
             if not isinstance(binding, dict):
                 continue
