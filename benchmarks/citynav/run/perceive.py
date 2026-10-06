@@ -38,6 +38,7 @@ import numpy as np
 
 from benchmarks.citynav.paths import rgbd_dir
 from benchmarks.citynav.run.block import BLOCK_ASSET_FAULTS
+from benchmarks.citynav.run.episode_setup import clamp_altitude
 from worlds.perception.observation import crop_observation
 from worlds.perception.ortho.detection_stamping import project_and_stamp_ortho_detections
 from worlds.perception.ortho.ground_level import GROUND_LEVEL
@@ -147,9 +148,7 @@ def place_stops(
             # Keep an unresolved stop at the held altitude (the start
             # altitude, or the stop before).
             new_alt = float(state.altitude_m)
-        new_alt = float(
-            min(max(new_alt, ground_z + 1.0), float(cfg.altitude_cap_m))
-        )
+        new_alt = clamp_altitude(new_alt, ground_z, cfg)
         new_heading = (
             float(vp.heading_deg)
             if vp.heading_deg is not None

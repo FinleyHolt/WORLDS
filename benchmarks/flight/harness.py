@@ -51,7 +51,12 @@ from benchmarks.citynav.paths import rgbd_dir, split_path
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
-from benchmarks.citynav.run.episode_setup import load_block_graph, sensor_description, start_engine
+from benchmarks.citynav.run.episode_setup import (
+    clamp_altitude,
+    load_block_graph,
+    sensor_description,
+    start_engine,
+)
 from benchmarks.citynav.run.finish import score_row
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.endpoint_spec import discover_and_install
@@ -224,8 +229,8 @@ class FlightHarness:
         ground = float(GROUND_LEVEL.get(map_name, 0.0))
         # The tour is compiled and flown at the config's cruise; the vehicle's
         # own height at start only says where it is now.
-        cruise_z = min(max(float(cfg.altitude_m), ground + 1.0), float(cfg.altitude_cap_m))
-        alt = cruise_z if altitude_m is None else min(max(float(altitude_m), ground + 1.0), float(cfg.altitude_cap_m))
+        cruise_z = clamp_altitude(cfg.altitude_m, ground, cfg)
+        alt = cruise_z if altitude_m is None else clamp_altitude(altitude_m, ground, cfg)
         engine = start_engine(
             cfg=cfg, start_xy=start_xy, assets=assets, graph=graph, compiler=self.compiler,
             start_alt_m=cruise_z, ground_z_m=ground, grow_concepts=True,
@@ -290,7 +295,7 @@ class FlightHarness:
         stops: list[Stop] = []
         for vp in vps[m.feature_tour.cursor:]:
             z = float(vp.altitude_m) if vp.altitude_m is not None else float(m.cruise_z)
-            z = min(max(z, m.ground_z + 1.0), float(self.cfg.altitude_cap_m))
+            z = clamp_altitude(z, m.ground_z, self.cfg)
             heading = float(vp.heading_deg) if vp.heading_deg is not None else bearing_deg(prev, vp.xy)
             stops.append(Stop(stop_id=str(vp.fid), xy=(float(vp.xy[0]), float(vp.xy[1])), z=z, heading_deg=heading))
             prev = vp.xy
@@ -419,7 +424,7 @@ class FlightHarness:
         m = self._open()
         m.state.pose_xy = (float(pose["x"]), float(pose["y"]))
         if pose.get("z") is not None:
-            m.state.altitude_m = min(max(float(pose["z"]), m.ground_z + 1.0), float(self.cfg.altitude_cap_m))
+            m.state.altitude_m = clamp_altitude(pose["z"], m.ground_z, self.cfg)
         if pose.get("heading_deg") is not None:
             m.state.heading_deg = float(pose["heading_deg"]) % 360.0
 

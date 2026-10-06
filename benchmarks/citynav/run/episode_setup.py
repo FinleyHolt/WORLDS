@@ -113,12 +113,17 @@ def load_block_graph(map_name: str) -> tuple[BlockAssets, ObjectGraph]:
     return assets, graph
 
 
+def clamp_altitude(z: float, ground: float, cfg: RunConfig) -> float:
+    """``z`` held to the flight envelope: at least a metre above ``ground``,
+    at most ``cfg.altitude_cap_m``."""
+    return min(max(float(z), float(ground) + 1.0), float(cfg.altitude_cap_m))
+
+
 def start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, float]:
     """The episode's start altitude and the block's ground datum.
 
     The altitude is upstream's start z, the split row's ``trajectory[0]``
-    z, held to the flight envelope: at least a metre above the block's
-    ground, at most ``cfg.altitude_cap_m``. One function for every method
+    z, held to the flight envelope (:func:`clamp_altitude`). One function for every method
     the seam runs, so a baseline starts where the headline arm does. The
     ground datum sizes the view square from the scalar the crop uses
     (``side = 2 * (alt - ground)``).
@@ -126,7 +131,7 @@ def start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, floa
     from worlds.perception.ortho.ground_level import GROUND_LEVEL
 
     ground = float(GROUND_LEVEL.get(episode.map_name, 0.0))
-    start_alt_m = min(max(float(episode.start_z), ground + 1.0), float(cfg.altitude_cap_m))
+    start_alt_m = clamp_altitude(episode.start_z, ground, cfg)
     log.info(
         "  ortho start altitude: %.2f m (row z=%.2f, ground=%.2f, cap=%.0f, episode=%s)",
         start_alt_m,
