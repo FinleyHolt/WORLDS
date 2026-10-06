@@ -227,12 +227,10 @@ runs the tiers below in order and stamps the one that answered on
 verdict, sweep record, or ranked candidate) goes straight to the pre-flight
 tier and reads `empty_archive_and_no_candidates`. When nothing grounds, the
 episode records no commitment (`none`); an episode the method crashed on reads
-`crash`. While extensions remain, a commit with a vacuous rationale, or one
-resting on class-level support beside unresolved same-class neighbours, is
-turned into a request for another pass (`run_judge`,
-`SearchLoop._second_pass_if_weak_judge_commit`). When the sweep ends without
-a commit, `_fly_episode` calls the Judge once more with its extensions spent,
-after the replay, so that commit leaves the scored pose unchanged.
+`crash`. A commit the Judge names stands whenever it grounds. When the sweep
+ends without a commit, `_fly_episode` calls the Judge once more with its
+extensions spent, after the replay, so that commit leaves the scored pose
+unchanged.
 
 The paper (§III, Adjudication) summarizes this ladder in three steps: the
 re-run under tighter constraints is the constrained re-judge; the candidate

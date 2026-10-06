@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import copy
 import logging
-import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -275,16 +274,6 @@ def build_forced_commit_schema(groundable_fids: list[str]) -> dict[str, Any]:
     schema = copy.deepcopy(_DECISION_SCHEMA_FORCED)
     schema["properties"]["target_fid"] = {"type": "string", "enum": fids}
     return schema
-
-
-def _rationale_is_vacuous(rationale: object) -> bool:
-    text = str(rationale or "").strip().lower()
-    if not text:
-        return True
-    compact = re.sub(r"[\s.。…_\\/-]+", "", text)
-    if not compact:
-        return True
-    return compact in {"na", "n/a", "none", "null", "tbd", "todo"}
 
 
 _JUDGE_SYSTEM_PROMPT = """\
@@ -776,36 +765,10 @@ def run_judge(
 
     terminal = str(parsed.get("terminal") or "").strip()
     if terminal == "submit_final_target":
-        fid = str(parsed.get("target_fid") or "").strip()
-        rationale = str(parsed.get("rationale") or "").strip()
-        if allow_extension and _rationale_is_vacuous(rationale):
-            return {
-                "terminal": "request_second_pass",
-                "target_fid": fid,
-                "reason": (
-                    "Judge produced a vacuous final rationale; "
-                    "requesting one more observation before committing."
-                ),
-                "viewpoints_to_revisit": (
-                    [
-                        {
-                            "target_fid": fid,
-                            "view_intent": "side",
-                            "view_face": "principal",
-                            "rationale": (
-                                "Refresh discriminating visual evidence "
-                                "before final commit."
-                            ),
-                        }
-                    ]
-                    if fid
-                    else []
-                ),
-            }
         return {
             "terminal": "submit_final_target",
-            "target_fid": fid,
-            "rationale": rationale,
+            "target_fid": str(parsed.get("target_fid") or "").strip(),
+            "rationale": str(parsed.get("rationale") or "").strip(),
             "runner_up_fid": str(parsed.get("runner_up_fid") or "").strip(),
         }
     if terminal == "request_second_pass" and allow_extension:
