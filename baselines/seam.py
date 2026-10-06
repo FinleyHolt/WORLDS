@@ -55,13 +55,6 @@ from worlds.search.commit_decision import (
 #: server's default, 1.0 here; ViSA states 0.6.
 TEMPERATURE: dict[str, float] = {"geonav": 1.0, "visa": 0.6}
 
-#: The prompt file the manifest hashes for a policy.
-PROMPT_SOURCES: dict[str, str] = {
-    "geonav": "baselines/geonav/prompts.py",
-    "visa": "baselines/visa/prompts.py",
-}
-
-
 @dataclass
 class BaselineResult:
     """What a policy hands back: the stops it flew, and the commit."""
@@ -719,7 +712,6 @@ def run_baseline_episode(
 
 
 __all__ = [
-    "PROMPT_SOURCES",
     "endpoint_base_url",
     "landmark_distance",
     "match_landmarks",

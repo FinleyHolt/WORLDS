@@ -130,26 +130,63 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("method", "reasoning_effort"),
 )
 
+
+#: The method's trees a baseline serves through: the LLM client builds its
+#: request bodies and message content (``worlds/llm``), and perception crops
+#: its frames and segments the masks it marks (``worlds/perception``, with the
+#: mask codec in ``worlds/util``).
+SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util")
+
+#: The harness modules whose code decides what reaches a model, beside the
+#: trees that build the served text itself: which split row's description is
+#: the instruction (``dataset``), which config key reaches which knob a prompt
+#: reads (``run/config``), which stops a pass serves and in which order, at
+#: which pose, step index and instruction, with which sensor string and model
+#: (``run/episode``), and the same per stop and per revision for a flight
+#: (``flight/harness``). Every other harness module runs before or after the
+#: model (selection, replay, scoring, the ledger, the readers) or is hashed by
+#: content elsewhere (the bake, the split, the answer key).
+HARNESS_PROMPT_SOURCES = (
+    "benchmarks/citynav/dataset.py",
+    "benchmarks/citynav/run/config.py",
+    "benchmarks/citynav/run/episode.py",
+    "benchmarks/flight/harness.py",
+)
+
+
 def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
     """The source files whose bodies can reach the model under ``policy``.
 
     Hashed as SOURCE, because the packets are assembled by code rather than
     declared as constants, and the rule is the simplest one that cannot miss
-    a file: every ``.py`` under ``worlds/`` for the engine; every ``.py``
-    under ``baselines/<policy>/`` plus ``baselines/seam.py`` for a baseline,
-    whose own prompts, the policy that assembles them and the seam that
-    reshapes its answers take the engine's place. A change anywhere in these
-    files is a change the freeze claim has to admit; an unrelated edit moves
-    the hash too, which is the safe direction.
+    a file. For the engine: every ``.py`` under ``worlds/``, the method tree
+    that builds every served text (the stage packets, the stop packet, the
+    tile summary, the tool schemas, the Examiner's, Judge's and compaction
+    prompts) and imports nothing from the harness. For a baseline: every
+    ``.py`` under ``baselines/<policy>/`` plus ``baselines/seam.py`` (its own
+    prompts, the policy that assembles them, the seam that reshapes its
+    answers) and the method trees it serves through (:data:`SUBSTRATE_TREES`).
+    For both, the harness modules that decide the model's inputs
+    (:data:`HARNESS_PROMPT_SOURCES`). A change anywhere in these files is a
+    change the freeze claim has to admit; an unrelated edit moves the hash
+    too, which is the safe direction.
     """
     from benchmarks.citynav.paths import REPO_ROOT
 
-    root = REPO_ROOT / ("worlds" if policy == "worlds" else f"baselines/{policy}")
-    if not root.is_dir():
-        raise ValueError(f"policy {policy!r} has no source tree at {root}")
-    files = sorted(p.relative_to(REPO_ROOT).as_posix() for p in root.rglob("*.py"))
-    if policy != "worlds":
-        files.append("baselines/seam.py")
+    def tree(rel: str) -> list[str]:
+        return sorted(p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / rel).rglob("*.py"))
+
+    if policy == "worlds":
+        if not (REPO_ROOT / "worlds").is_dir():
+            raise ValueError(f"policy {policy!r} has no source tree at {REPO_ROOT / 'worlds'}")
+        files = tree("worlds")
+    else:
+        root = REPO_ROOT / "baselines" / policy
+        if not root.is_dir():
+            raise ValueError(f"policy {policy!r} has no source tree at {root}")
+        files = tree(f"baselines/{policy}") + ["baselines/seam.py"]
+        files += [f for sub in SUBSTRATE_TREES for f in tree(sub)]
+    files += list(HARNESS_PROMPT_SOURCES)
     return tuple(files)
 
 
