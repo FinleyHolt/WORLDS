@@ -1,16 +1,20 @@
-"""Concurrent-reasoner primitives for the compile pipeline.
+"""The races that launch L Reasoners and keep the first M (§III-C, Algorithm 1 lines 1 and 4).
+
+The compiler launches L Reasoners in parallel, differing only in sampling
+seed, and retains the first M whose plans are valid; independent sampling
+diversifies the hypotheses, and the race bounds the compile's wall clock.
 
 ``wait_all_under_deadline`` fans out N workers and waits for every
-one to finish or for the hard deadline to fire. Stragglers past the
-deadline get their per-slot ``cancel_event`` set so the call's cancel
-watch (``worlds.llm.http``) aborts their in-flight request.
+one to finish or for the hard deadline to fire (Interpret, and Ground and
+Ask when M is not set). Stragglers past the deadline get their per-slot
+``cancel_event`` set so the call's cancel watch (``worlds.llm.http``)
+aborts their in-flight request.
 
-``wait_first_m_under_deadline`` is the short-m@k variant: same fan
-out and same cancellation semantics, but returns as soon as ``m``
-workers have produced a valid result (per the caller's
-``is_valid`` predicate). The remaining ``N - m`` slots get their
-``cancel_event`` set and are recorded via the caller's
-``on_cancel`` callback.
+``wait_first_m_under_deadline`` is the keep-first-M (short-m@k) variant:
+same fan out and same cancellation semantics, but returns as soon as ``m``
+workers have produced a valid result (per the caller's ``is_valid``
+predicate). The remaining ``N - m`` slots get their ``cancel_event`` set
+and are recorded via the caller's ``on_cancel`` callback.
 
 Each worker runs on its own daemon thread (``_start_on_daemon_thread``),
 so a cancelled straggler never keeps the orchestrator alive past its main
@@ -54,6 +58,66 @@ def _start_on_daemon_thread(name: str, fn: Callable[..., Any], *args: Any) -> Fu
     return fut
 
 
+def _launch(
+    label: str, items: list, run: Callable[[int, Any, threading.Event], Any]
+) -> tuple[dict[Future, int], dict[int, threading.Event]]:
+    """Start ``run(idx, item, cancel_event)`` for every item, each on a
+    daemon thread named ``<label>_<idx>`` with its own cancel event."""
+    fut_to_idx: dict[Future, int] = {}
+    cancel_events: dict[int, threading.Event] = {}
+    for idx, item in enumerate(items):
+        cancel_events[idx] = threading.Event()
+        fut = _start_on_daemon_thread(f"{label}_{idx}", run, idx, item, cancel_events[idx])
+        fut_to_idx[fut] = idx
+    return fut_to_idx, cancel_events
+
+
+def _cancel_pending(
+    fut_to_idx: dict[Future, int],
+    cancel_events: dict[int, threading.Event],
+    items: list,
+    on_cancel: Callable[[Any, str], Any],
+    reason: str,
+    results_by_idx: dict[int, Any],
+) -> list[int]:
+    """Cancel every slot still running and record each through
+    ``on_cancel(item, reason)``; returns their indices in launch order."""
+    cancelled: list[int] = []
+    for fut, idx in list(fut_to_idx.items()):
+        # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
+        # only aborts not-yet-started futures, so the call's cancel watch
+        # (``worlds.llm.http``) is the actual teardown mechanism for an
+        # in-flight request.
+        cancel_events[idx].set()
+        fut.cancel()
+        cancelled.append(idx)
+        results_by_idx[idx] = on_cancel(items[idx], reason)
+    return cancelled
+
+
+def _summary(
+    label: str,
+    n: int,
+    deadline_s: float,
+    *,
+    durations: list[float],
+    cancelled_idx: list[int],
+    reason: str,
+    keep_m: int | None = None,
+) -> dict[str, Any]:
+    """The race's summary: what it launched, how long each valid finisher
+    took (ms from the start), which slots it harvested and cancelled, and
+    why it ended."""
+    summary: dict[str, Any] = {"label": label, "n_launch": n, "deadline_s": float(deadline_s)}
+    if keep_m is not None:
+        summary["keep_m"] = keep_m
+    summary["valid_durations_ms"] = [round(d * 1000.0, 1) for d in durations]
+    summary["harvested_indices"] = [i for i in range(n) if i not in cancelled_idx]
+    summary["cancelled_indices"] = list(cancelled_idx)
+    summary["reason"] = reason
+    return summary
+
+
 def wait_all_under_deadline(
     *,
     label: str,
@@ -81,23 +145,12 @@ def wait_all_under_deadline(
     """
     n = len(items)
     if n == 0:
-        return {}, {
-            "label": label,
-            "n_launch": 0,
-            "deadline_s": float(deadline_s),
-            "valid_durations_ms": [],
-            "harvested_indices": [],
-            "cancelled_indices": [],
-            "reason": "empty",
-        }
+        return {}, _summary(label, 0, deadline_s, durations=[], cancelled_idx=[], reason="empty")
 
     race_t0 = time.monotonic()
     hard_deadline_at = race_t0 + float(deadline_s)
     results_by_idx: dict[int, Any] = {}
     durations: list[float] = []
-    cancelled_idx: list[int] = []
-    fut_to_idx: dict[Future, int] = {}
-    cancel_events: dict[int, threading.Event] = {}
     cutoff_reason: str | None = None
 
     log.info(
@@ -106,11 +159,9 @@ def wait_all_under_deadline(
         n,
         float(deadline_s),
     )
-
-    for idx, item in enumerate(items):
-        cancel_events[idx] = threading.Event()
-        fut = _start_on_daemon_thread(f"{label}_{idx}", run_one, item, cancel_events[idx])
-        fut_to_idx[fut] = idx
+    fut_to_idx, cancel_events = _launch(
+        label, items, lambda _idx, item, cancel_event: run_one(item, cancel_event)
+    )
     while fut_to_idx:
         timeout = max(0.0, hard_deadline_at - time.monotonic())
         done, _pending = wait(
@@ -146,17 +197,10 @@ def wait_all_under_deadline(
                     (finisher_at - race_t0) * 1000.0,
                     len(durations),
                 )
-    for fut, idx in list(fut_to_idx.items()):
-        # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
-        # only aborts not-yet-started futures, so the call's cancel watch
-        # (``worlds.llm.http``) is the actual teardown mechanism for an
-        # in-flight request.
-        cancel_events[idx].set()
-        fut.cancel()
-        cancelled_idx.append(idx)
-        results_by_idx[idx] = on_cancel(
-            items[idx], cutoff_reason or "deadline_reached"
-        )
+    cancelled_idx = _cancel_pending(
+        fut_to_idx, cancel_events, items, on_cancel,
+        cutoff_reason or "deadline_reached", results_by_idx,
+    )
     if cancelled_idx:
         log.info(
             "%s wait_all cancelling %s; reason=%s",
@@ -164,18 +208,10 @@ def wait_all_under_deadline(
             cancelled_idx,
             cutoff_reason or "deadline_reached",
         )
-
-    harvested_idx = [i for i in range(n) if i not in cancelled_idx]
-    summary = {
-        "label": label,
-        "n_launch": n,
-        "deadline_s": float(deadline_s),
-        "valid_durations_ms": [round(d * 1000.0, 1) for d in durations],
-        "harvested_indices": harvested_idx,
-        "cancelled_indices": list(cancelled_idx),
-        "reason": cutoff_reason or "all_done",
-    }
-    return results_by_idx, summary
+    return results_by_idx, _summary(
+        label, n, deadline_s, durations=durations, cancelled_idx=cancelled_idx,
+        reason=cutoff_reason or "all_done",
+    )
 
 
 def wait_first_m_under_deadline(
@@ -216,24 +252,16 @@ def wait_first_m_under_deadline(
     n = len(items)
     keep_m_clamped = max(1, min(int(keep_m), n)) if n > 0 else 0
     if n == 0:
-        return {}, {
-            "label": label,
-            "n_launch": 0,
-            "deadline_s": float(deadline_s),
-            "keep_m": int(keep_m),
-            "valid_durations_ms": [],
-            "harvested_indices": [],
-            "cancelled_indices": [],
-            "reason": "empty",
-        }
+        return {}, _summary(
+            label, 0, deadline_s, durations=[], cancelled_idx=[], reason="empty",
+            keep_m=int(keep_m),
+        )
 
     race_t0 = time.monotonic()
     hard_deadline_at = race_t0 + float(deadline_s)
     results_by_idx: dict[int, Any] = {}
     durations: list[float] = []
     cancelled_idx: list[int] = []
-    fut_to_idx: dict[Future, int] = {}
-    cancel_events: dict[int, threading.Event] = {}
     finished_at: dict[int, float] = {}
     cutoff_reason: str | None = None
 
@@ -250,11 +278,7 @@ def wait_first_m_under_deadline(
         keep_m_clamped,
         float(deadline_s),
     )
-
-    for idx, item in enumerate(items):
-        cancel_events[idx] = threading.Event()
-        fut = _start_on_daemon_thread(f"{label}_{idx}", _timed, idx, item, cancel_events[idx])
-        fut_to_idx[fut] = idx
+    fut_to_idx, cancel_events = _launch(label, items, _timed)
     while fut_to_idx:
         timeout = max(0.0, hard_deadline_at - time.monotonic())
         done, _pending = wait(
@@ -312,15 +336,9 @@ def wait_first_m_under_deadline(
                 len(fut_to_idx),
             )
             break
-    for fut, idx in list(fut_to_idx.items()):
-        # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
-        # only aborts not-yet-started futures, so the call's cancel watch
-        # (``worlds.llm.http``) is the actual teardown mechanism for an
-        # in-flight request.
-        cancel_events[idx].set()
-        fut.cancel()
-        cancelled_idx.append(idx)
-        results_by_idx[idx] = on_cancel(items[idx], cutoff_reason or "first_m")
+    cancelled_idx += _cancel_pending(
+        fut_to_idx, cancel_events, items, on_cancel, cutoff_reason or "first_m", results_by_idx
+    )
     if cancelled_idx:
         log.info(
             "%s wait_first_m cancelling %s; reason=%s",
@@ -328,16 +346,7 @@ def wait_first_m_under_deadline(
             cancelled_idx,
             cutoff_reason or "first_m",
         )
-
-    harvested_idx = [i for i in range(n) if i not in cancelled_idx]
-    summary = {
-        "label": label,
-        "n_launch": n,
-        "deadline_s": float(deadline_s),
-        "keep_m": keep_m_clamped,
-        "valid_durations_ms": [round(d * 1000.0, 1) for d in durations],
-        "harvested_indices": harvested_idx,
-        "cancelled_indices": list(cancelled_idx),
-        "reason": cutoff_reason or "all_done",
-    }
-    return results_by_idx, summary
+    return results_by_idx, _summary(
+        label, n, deadline_s, durations=durations, cancelled_idx=cancelled_idx,
+        reason=cutoff_reason or "all_done", keep_m=keep_m_clamped,
+    )
