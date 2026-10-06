@@ -164,7 +164,6 @@ class BaselineHarness:
         self.calls: list[dict] = []
         self._sam = make_perception(cfg)
         self._concepts = self._sam.concept_provider
-        self._landmarks: list[Landmark] | None = None
 
     # -- the sensor ---------------------------------------------------------
 
@@ -230,9 +229,7 @@ class BaselineHarness:
         street) are unioned and the largest piece stands for the name, the
         way GeoNav's own loader keeps the largest object per name.
         """
-        if self._landmarks is None:
-            self._landmarks = _landmarks_from_rows(self.prior_rows())
-        return list(self._landmarks)
+        return _landmarks_from_rows(self.prior_rows())
 
     # -- the model ----------------------------------------------------------
 
