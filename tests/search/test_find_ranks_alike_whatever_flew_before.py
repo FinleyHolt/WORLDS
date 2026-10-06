@@ -6,19 +6,18 @@ tile from the first feature index a query saw, runtime detections included,
 so a later episode ranked its answers with an earlier episode's detections.
 The weights come from the tile's prior alone. Here episode B runs once in a
 fresh worker and once after episode A, whose detections make "brick" common;
-B's ranking must not move. Vacuity floor: the two rows B ranks trade places
-when "brick" is weighed as common, so the weights decide their order.
+B's ranking must not move. A fresh worker is a tile name no search has seen.
+Vacuity floor: on a tile whose prior makes "brick" common the two rows B
+ranks trade places, so the weights decide their order.
 """
 
 from __future__ import annotations
 
-import pytest
+import uuid
 
-from worlds.search.llm.tools import index
 from worlds.search.llm.tools import ToolContext, search_features
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
-_TILE = "citynav::test_block_idf"
 _PRIOR = [
     {"name": "Brick Works", "tags": {"building": "garage"}},
     {"name": "Garage Row", "tags": {"building": "yes", "building:material": "brick"}},
@@ -34,17 +33,19 @@ def _node(fid: str, cls: str, name: str | None, tags: dict, rc: int, provenance:
     )
 
 
-def _ctx(n_brick_detections: int) -> ToolContext:
-    features = {"buildings": [dict(f, cells=[[i * 5, i * 5]]) for i, f in enumerate(_PRIOR)]}
+def _ctx(tile: str, n_brick_detections: int = 0, prior: list[dict] = _PRIOR) -> ToolContext:
+    """An episode on ``tile``: its prior, and ``n_brick_detections`` brick
+    walls segmented in flight."""
+    features = {"buildings": [dict(f, cells=[[i * 5, i * 5]]) for i, f in enumerate(prior)]}
     nodes = {
         f"buildings_{i}": _node(f"buildings_{i}", "buildings", f["name"], f["tags"], i * 5, "prebaked")
-        for i, f in enumerate(_PRIOR)
+        for i, f in enumerate(prior)
     }
     for k in range(n_brick_detections):
         fid = f"detected_{k}"
         nodes[fid] = _node(fid, "wall", None, {"material": "brick"}, 40 + k, "detected")
     graph = ObjectGraph(nodes=nodes, edges={}, cell_size_m=2.0)
-    return ToolContext(grid_shape=(100, 100), features=features, tile_name=_TILE,
+    return ToolContext(grid_shape=(200, 200), features=features, tile_name=tile,
                        graph=graph, cell_size_m=2.0)
 
 
@@ -52,28 +53,21 @@ def _ranked(ctx: ToolContext) -> list[str]:
     return [row["id"] for row in search_features(ctx, query="brick garage") if "id" in row]
 
 
-@pytest.fixture(autouse=True)
-def _fresh_worker(monkeypatch):
-    monkeypatch.setattr(index, "_TILE_IDF_CACHE", {})
+def _a_tile() -> str:
+    """A tile no worker has searched yet, as a fresh worker meets it."""
+    return f"citynav::test_block_idf_{uuid.uuid4().hex}"
 
 
-def test_episode_b_ranks_the_same_alone_and_after_episode_a(monkeypatch):
-    alone = _ranked(_ctx(n_brick_detections=0))
-    monkeypatch.setattr(index, "_TILE_IDF_CACHE", {})
-    _ranked(_ctx(n_brick_detections=30))
-    after_a = _ranked(_ctx(n_brick_detections=0))
+def test_episode_b_ranks_the_same_alone_and_after_episode_a():
+    alone = _ranked(_ctx(_a_tile()))
+    tile = _a_tile()
+    _ranked(_ctx(tile, n_brick_detections=30))
+    after_a = _ranked(_ctx(tile))
     assert after_a == alone == ["buildings_0", "buildings_1"]
 
 
 def test_the_weights_decide_the_order_of_the_two_rows():
-    ctx = _ctx(n_brick_detections=0)
-    q = ["brick", "garage"]
-    rows = {fid: ctx._feature_index[fid]["feature"] for fid in ("buildings_0", "buildings_1")}
-
-    def order(idf):
-        score = {fid: index._score_candidate(q, "brick garage", {"name": f["name"], "cell_count": 1}, f, idf)
-                 for fid, f in rows.items()}
-        return sorted(score, key=score.get, reverse=True)
-
-    assert order({"brick": 3.0, "garage": 1.2}) == ["buildings_0", "buildings_1"]
-    assert order({"brick": 1.1, "garage": 1.2}) == ["buildings_1", "buildings_0"]
+    """On a tile whose prior is full of brick, "brick" weighs little and the
+    two rows trade places: the order is the weights'."""
+    common = _PRIOR + [{"name": f"Brick Wall {i}", "tags": {"barrier": "wall"}} for i in range(30)]
+    assert _ranked(_ctx(_a_tile(), prior=common))[:2] == ["buildings_1", "buildings_0"]

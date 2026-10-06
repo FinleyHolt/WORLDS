@@ -3,22 +3,39 @@
 The bench's post-sweep forced choice and a flight that ends with no commit
 both count every Judge extension as spent, so the next Judge call offers
 only ``submit_final_target``; they read the alive Reasoners the same way.
-Spending raises the count to the config's cap and never lowers one already
-past it.
+Spending raises the count to the config's cap, from wherever the Judge's
+own requests left it, and spending again changes nothing.
 """
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
+from tests.wire import answer, map_object, reasoner_record
+from worlds.search import SearchLoopConfig
 
-def test_spending_raises_the_count_to_the_cap_and_never_lowers_it(bare_search_loop):
-    state = SimpleNamespace(judge_extension_count=0, reasoner_alive_rids={3, 0, 2})
-    loop = bare_search_loop(state=state, _cfg=SimpleNamespace(judge_max_extensions=2))
-    assert loop.judge_max_extensions == 2
+
+def _reasoner(rid: int) -> dict:
+    leaf = {"id": f"r{rid}::q1", "kind": "leaf", "text": "is the roof red?", "referent_fid": "buildings_1"}
+    return reasoner_record(rid, target_noun="building", questions=[leaf])
+
+
+def test_spending_raises_the_count_to_the_cap_and_never_lowers_it(engine):
+    loop = engine([map_object("buildings_1", (10, 20)), map_object("buildings_2", (30, 40))],
+                  reasoners=[_reasoner(rid) for rid in (3, 0, 2)],
+                  cfg=SearchLoopConfig(judge_max_extensions=2))
+    serve = engine.serve
+    assert loop.judge_max_extensions == 2 and loop.alive_reasoner_ids() == [0, 2, 3]
+    loop.state.reasoner_candidates = {0: [SimpleNamespace(
+        target_fid="buildings_1", rank=0, prose_belief="the roof", question_verdicts=[])]}
+    serve.script["judge"] = lambda body: answer({
+        "terminal": "request_second_pass", "target_fid": "buildings_1", "rationale": "unsure",
+        "reason": "look at the other one", "viewpoints_to_revisit": [{"target_fid": "buildings_2"}]})
+    loop.judge_tour_end(operator_intel="the red roof")  # one extension spent
+
     loop.spend_judge_extensions()
-    assert state.judge_extension_count == 2
-    state.judge_extension_count = 5
-    loop.spend_judge_extensions()
-    assert state.judge_extension_count == 5
-    assert loop.alive_reasoner_ids() == [0, 2, 3]
+    loop.spend_judge_extensions()  # spending what is spent changes nothing
+    serve.script["judge"] = serve.judge
+    decision = loop.judge_tour_end(operator_intel="the red roof")
+    assert "Extension cap reached (2/2)" in serve.user_texts("judge")[-1]
+    assert decision["terminal"] == "submit_final_target"

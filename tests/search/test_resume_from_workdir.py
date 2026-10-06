@@ -97,10 +97,14 @@ def test_a_workdir_no_record_of_which_names_a_concept_is_refused(tmp_path, loop)
         loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
 
 
-def test_the_method_refuses_before_start(bare_search_loop) -> None:
-    loop = bare_search_loop(state=None)
+def test_the_method_refuses_before_start() -> None:
+    graph = ObjectGraph(nodes={}, edges={}, cell_size_m=2.0)
+    world = WorldState(grid_domain=GridDomain(height=10, width=10, cell_size_m=2.0),
+                       scene=[], object_graph=graph)
+    unstarted = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
+                           base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
     with pytest.raises(RuntimeError, match="start must be called"):
-        loop.restore_from_workdir("/nonexistent", instruction="x")
+        unstarted.restore_from_workdir("/nonexistent", instruction="x")
 
 
 def test_a_compile_made_for_other_words_is_refused(tmp_path: Path, loop) -> None:

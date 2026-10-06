@@ -30,8 +30,6 @@ from worlds.search import SearchLoop
 import worlds.llm.http as http
 from benchmarks.citynav.analysis import rows as _rows
 from tests.wire import _since_last_user, _tool_call
-from worlds.search.reasoning.reasoner_agent import Reasoner
-from worlds.search.reasoning.reasoner_loop import CarryOnReply
 
 def test_the_row_counts_lost_rounds_and_failed_tiles(
     tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row,
@@ -42,13 +40,11 @@ def test_the_row_counts_lost_rounds_and_failed_tiles(
     def _compiled(self, **_kw):
         self.state.last_intel_text = "the red car"
         self.state.reasoner_alive_rids = {0}
-        self.state.reasoners = {0: Reasoner(vllm_url="", model="m")}
+        self.state.reasoners = {0: _Unreachable()}  # its serve refuses every connection
 
     monkeypatch.setattr(SearchLoop, "update_compile", _compiled)
     monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
-    monkeypatch.setattr(reasoner_loop, "advance_reasoner_one_round",
-                        lambda **_kw: CarryOnReply(note="the serve stopped answering",
-                                                   lost_to_transport=True))
+    monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
     replay_cfg.perception_resume_mask_cache = False
     row, infra = episode_runner.run_episode(
         citynav_row(), replay_cfg, {"birmingham_block_1": [{}]}, SimpleNamespace(workdir=None),

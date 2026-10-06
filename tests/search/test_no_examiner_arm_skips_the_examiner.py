@@ -4,46 +4,47 @@
 stop the loop then pairs every observation with an empty verdict without
 calling the Examiner, the stop packet lists the observations under a header
 that says no examiner ran (no verdict lines), and the Judge's verdict block
-says the same. With the flag on, the packet and the call are the headline's.
+says the same; the graph's deterministic checks run in both arms. With the
+flag on, the packet and the call are the headline's. The arm is read off
+what reaches the loopback serve.
 """
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from benchmarks.citynav.run.config import _SCALAR_YAML_TO_ENV, _fmt_env
+from tests.wire import grade_stop, map_object, reasoner_record
+from worlds.search.feature_tour import TourViewpoint
 from worlds.search.reasoning.judge import JudgeBlocks, build_judge_user_message
 from worlds.search.reasoning.packets import build_stop_decision_packet
-from worlds.search.search_loop import SearchLoop, SearchLoopConfig
+from worlds.search.search_loop import SearchLoopConfig
 
-OBS = [{"target_fid": "building_1", "question_ids": ["h0.q1"]}]
+LEAF = {"id": "r0::q1", "kind": "leaf", "text": "Is it north of the lot?",
+        "referent_fid": "parking_0", "attribute_axis": "spatial_relation"}
+ASKED = {"target_fid": "buildings_1", "question_ids": ["r0::q1"]}
 
 
 @pytest.fixture
-def _loop(bare_search_loop):
-    """A loop whose Examiner and sweep only record that they ran."""
+def graded(engine):
+    """``graded(examiner_enabled)``: one stop graded in that arm, a Reasoner
+    asking whether the building is north of the lot; the stop's prep and
+    the serve."""
 
-    def make(examiner_enabled: bool, verdicts: list[dict]) -> tuple[SearchLoop, list[str]]:
-        calls: list[str] = []
-        loop = bare_search_loop(
-            state=SimpleNamespace(cross_pollinate_records=[]),
-            _cfg=SimpleNamespace(examiner_enabled=examiner_enabled),
-            verify_arrival=lambda **kw: (calls.append("examiner"), verdicts)[1],
-            _run_cross_pollination_sweep=lambda **kw: calls.append("sweep") or 0,
-            _tool_ctx_for_examiner=lambda: None,
-        )
-        return loop, calls
+    def grade(examiner_enabled: bool):
+        loop = engine([map_object("buildings_1", (40, 20)), map_object("parking_0", (10, 20), cls="parking", half=4)],
+                      reasoners=[reasoner_record(0, target_noun="building", observations=[ASKED], questions=[LEAF])],
+                      cfg=SearchLoopConfig(examiner_enabled=examiner_enabled))
+        engine.serve.question, engine.serve.commit_fid = LEAF["text"], "buildings_1"
+        prep, _ = grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 81.0), observations=(ASKED,)),
+                             step_idx=0)
+        return prep, engine.serve
 
-    return make
+    return grade
 
 
-def _prep(loop: SearchLoop):
-    return loop.advance_at_stop_prep(
-        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=120.0, heading_deg=0.0,
-        observations=OBS, step_idx=1, frame_idx=1,
-    )
+def _sweep_line(packet: str) -> str:
+    return next(line for line in packet.splitlines() if "sweep qid=r0::q1" in line)
 
 
 def test_the_flag_reaches_the_loop_from_the_yaml(monkeypatch):
@@ -54,18 +55,23 @@ def test_the_flag_reaches_the_loop_from_the_yaml(monkeypatch):
     assert SearchLoopConfig.from_env().examiner_enabled is True
 
 
-def test_off_skips_the_examiner_and_keeps_the_sweep(_loop):
-    loop, calls = _loop(False, [{"predicates_passed": ["p"]}])
-    prep = _prep(loop)
-    assert calls == ["sweep"]
-    assert prep.observations_with_verdicts == [{"observation": OBS[0], "verdict": {}}]
+def test_off_skips_the_examiner_and_keeps_the_sweep(graded):
+    prep, serve = graded(False)
+    assert serve.roles() == ["stop_round"]
+    assert prep.observations_with_verdicts == [{"observation": ASKED, "verdict": {}}]
+    (packet,) = serve.user_texts("stop_round")
+    assert "Your observations at this stop (no examiner in this arm)" in packet
+    assert "relation='north of'" in _sweep_line(packet) and "outcome=match" in _sweep_line(packet)
 
 
-def test_on_is_the_headline_call(_loop):
-    loop, calls = _loop(True, [{"predicates_passed": ["p"]}])
-    prep = _prep(loop)
-    assert calls == ["examiner", "sweep"]
-    assert prep.observations_with_verdicts[0]["verdict"] == {"predicates_passed": ["p"]}
+def test_on_is_the_headline_call(graded):
+    prep, serve = graded(True)
+    assert serve.roles()[:2] == ["examine", "verdict"] and serve.roles()[-1] == "stop_round"
+    (paired,) = prep.observations_with_verdicts
+    assert paired["verdict"]["predicates_passed"] == [LEAF["text"]]
+    (packet,) = serve.user_texts("stop_round")
+    assert "Examiner results on your observations" in packet
+    assert "outcome=match" in _sweep_line(packet)
 
 
 def test_the_packet_lists_observations_without_verdicts():

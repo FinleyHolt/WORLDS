@@ -25,7 +25,7 @@ import worlds.search.reasoning.compiler as compiler_mod
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.run import cli, episode_runner
-from worlds.search import SearchLoop
+from worlds.search import SearchLoop, examination
 from worlds.search.reasoning.workdir import CompileWorkdir
 
 def _defect(*_a, **_k):
@@ -34,7 +34,9 @@ def _defect(*_a, **_k):
 
 @pytest.fixture
 def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
-    """One episode through the batch runner with the given SearchLoop methods replaced."""
+    """One episode through the batch runner with the given stages replaced:
+    a ``SearchLoop`` method by name, the stage module's entry point
+    ``examination.<name>``, or the compiler's ``compile``."""
 
     def run(injected: dict):
         workdir = write_tour(tmp_path / "citynav_20260101_000000_ep", [
@@ -42,11 +44,17 @@ def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
         ])
         stub_block()
         monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
+        compiler = SimpleNamespace(workdir=None)
         for name, fn in injected.items():
-            monkeypatch.setattr(SearchLoop, name, fn)
+            if name == "compiler.compile":
+                compiler.compile = fn
+            elif name.startswith("examination."):
+                monkeypatch.setattr(examination, name.split(".", 1)[1], fn)
+            else:
+                monkeypatch.setattr(SearchLoop, name, fn)
         replay_cfg.perception_resume_mask_cache = False
         return episode_runner.run_episode(
-            citynav_row(), replay_cfg, {"birmingham_block_1": [{}]}, SimpleNamespace(workdir=None),
+            citynav_row(), replay_cfg, {"birmingham_block_1": [{}]}, compiler,
             tmp_path, workdir=workdir,
         )
 
@@ -60,10 +68,10 @@ def _alive(self, **_kw):
 
 
 @pytest.mark.parametrize("injected", [
-    {"_compile": _defect},
+    {"compiler.compile": _defect},
     {"update_compile": lambda self, **kw: None, "judge_tour_end": _defect},
     {"update_compile": lambda self, **kw: None, "advance_at_stop_prep": _defect},
-    {"update_compile": lambda self, **kw: None, "_run_cross_pollination_sweep": _defect},
+    {"update_compile": lambda self, **kw: None, "examination.sweep_stop": _defect},
     {"update_compile": _alive, "advance_at_stop_reasoner_for_rid": _defect},
     {"update_compile": lambda self, **kw: None, "advance_at_stop_finalize": _defect},
 ], ids=["compile", "judge", "prep", "sweep", "reasoner_round", "finalize"])
