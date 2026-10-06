@@ -4,13 +4,6 @@ Given the drone's final pose, the predicted target `(x, y)`, the
 ground-truth target, and the flown trajectory, returns CityNav's canonical
 metrics (NE / SR / OSR), the commit's own success (``sr_pred``), and Anderson
 SPL as ``spl_pos``.
-
-Coordinate convention:
-  world XYZ with Z=up, metric
-  grid[row, col]: row index varies with Y (north), col index varies with X (east)
-  cell at (row, col) centres on world (x, y) where
-    x = x_min + (col + 0.5) * cell_size_m
-    y = y_min + (row + 0.5) * cell_size_m
 """
 
 from __future__ import annotations

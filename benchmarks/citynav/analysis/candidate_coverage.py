@@ -21,7 +21,7 @@ Objects and stops are means over the paired episodes. Coverage is positional,
 not object identity, and a lower bound: a candidate is placed from the Judge
 record's own ``candidate_world_xy`` when the runner logged one, else, for a
 prior fid ``<category>_<i>``, at its cell centroid in the bake's
-``<map>_features.json`` (``world = min + (index + 0.5) * cell``, the
+``<map>_features.json`` (``worlds.sws.spatial.cell_centre_xy``, the
 coordinates the Judge was shown). An episode with no placed candidate inside
 the ring and at least one candidate it cannot place is unresolved and counts
 as uncovered; the share is printed beside the coverage. A bake missing the
@@ -48,6 +48,7 @@ from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.paths import load_env
+from worlds.sws.spatial import cell_centre_xy
 
 _PRIOR_FID = re.compile(r"^([a-z_]+)_(\d+)$")
 _PASS = re.compile(r"^extension_(\d+)\.json$")
@@ -80,11 +81,10 @@ def place_prior(tiles: Path, map_name: str, fid: str) -> tuple[float, float] | N
     f = rows[idx]
     if f.get("centroid_col") is None or f.get("centroid_row") is None:
         return None
-    b, cell = meta["bounds"], float(meta["cell_size_m"])
-    return (
-        b["x_min"] + (float(f["centroid_col"]) + 0.5) * cell,
-        b["y_min"] + (float(f["centroid_row"]) + 0.5) * cell,
-    )
+    b = meta["bounds"]
+    x, y = cell_centre_xy(float(f["centroid_row"]), float(f["centroid_col"]),
+                          (b["x_min"], b["y_min"]), float(meta["cell_size_m"]))
+    return float(x), float(y)
 
 
 def initial_tour(workdir: Path) -> dict | None:

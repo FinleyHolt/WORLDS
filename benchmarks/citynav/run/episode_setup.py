@@ -150,8 +150,8 @@ def make_perception(cfg: RunConfig) -> SamDetectClient:
 
     ``cfg.sam`` is the YAML block verbatim, minus ``color_palette``, which
     names a module-global calibration rather than a per-client field: the
-    detection path and the prior-percept enrichment path both read the
-    active palette, so it is activated here for the process.
+    segmenter's colour naming reads the active palette, so it is activated
+    here for the process.
 
     The reasoners drive SAM 3.1's class set: the runner pushes the
     canonicalized concept union of every reasoner into the client's

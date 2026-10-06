@@ -108,7 +108,6 @@ ensemble:
 # color_palette selects the perceived-RGB calibration for these nadir
 # rasters; colour is ORDERING-only and never a filter.
 sam:
-  model_id: facebook/sam3.1
   color_palette: citynav
   score_threshold: 0.3
   min_area_px: 32

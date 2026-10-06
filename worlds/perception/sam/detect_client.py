@@ -644,7 +644,6 @@ class SamDetectClient:
     """
 
     concept_provider: ReasonerUnionConceptProvider
-    model_id: str = "facebook/sam3.1"
     score_threshold: float = 0.3
     min_area_px: int = 16
     max_per_step: int = 64
