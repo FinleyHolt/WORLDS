@@ -241,7 +241,7 @@ def _flight_request_record(
                 "n_messages": len(scrubbed),
                 "new_messages": scrubbed[n_prefix:],
             })
-        except Exception as exc:  # noqa: BLE001 — never fail the LLM call
+        except Exception as exc:  # never fail the LLM call
             log.warning("flight request record failed at %s: %s",
                         directory, exc)
 

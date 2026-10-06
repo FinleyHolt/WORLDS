@@ -50,7 +50,7 @@ def _pose(d: dict) -> dict[str, float]:
 
 
 def _frame(path: str) -> np.ndarray:
-    from PIL import Image  # noqa: PLC0415
+    from PIL import Image
 
     return np.asarray(Image.open(path).convert("RGB"))
 
@@ -62,10 +62,10 @@ def _frame_bytes(b64: str) -> np.ndarray:
     field and the field link is the weak one: the frame's bytes then cross
     that link once, and every reasoner call happens on the far side of it.
     """
-    import base64  # noqa: PLC0415
-    import io  # noqa: PLC0415
+    import base64
+    import io
 
-    from PIL import Image  # noqa: PLC0415
+    from PIL import Image
 
     return np.asarray(Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB"))
 
@@ -125,7 +125,7 @@ def serve(harness: FlightHarness, inp, out) -> int:
                 return 0
             else:
                 emit({"event": "error", "detail": f"unknown cmd {cmd!r}"})
-        except Exception as exc:  # noqa: BLE001 -- the station hears every failure by name
+        except Exception as exc:  # the station hears every failure by name
             log.exception("%s failed", cmd)
             emit({"event": "fatal", "cmd": cmd, "detail": f"{type(exc).__name__}: {exc}"})
     return 0

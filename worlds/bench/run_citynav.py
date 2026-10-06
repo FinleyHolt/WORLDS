@@ -1007,7 +1007,7 @@ def _compliant_parallel_sweep(
 
             try:
                 alive_rids = sorted(search_loop.state.reasoner_alive_rids or set())
-            except Exception:  # noqa: BLE001
+            except Exception:
                 alive_rids = []
 
             # The round's cancel event, handed to every prep and Reasoner
@@ -1048,7 +1048,7 @@ def _compliant_parallel_sweep(
                         operator_intel=episode.description,
                         cancel_event=round_cancel,
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:
                     log.exception(
                         "greedy prep raised at stop %d (%s); skipping", c, vp_l.fid
                     )
@@ -1109,7 +1109,7 @@ def _compliant_parallel_sweep(
                         reply, packet = search_loop.advance_at_stop_reasoner_for_rid(
                             rid=rid, prep_record=prep, cancel_event=round_cancel
                         )
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         log.exception(
                             "greedy reasoner round raised for h%d at %s; non-fatal",
                             rid,
@@ -1139,7 +1139,7 @@ def _compliant_parallel_sweep(
                 for fut in done:
                     try:
                         fut.result()
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         log.exception("greedy C worker raised; non-fatal")
                 # Close the round and read what landed. Waking any consumer
                 # parked on cv lets it observe the closure and exit rather
@@ -1215,7 +1215,7 @@ def _compliant_parallel_sweep(
                         packets_by_rid=packets_by_rid,
                         workdir=workdir_env,
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:
                     log.exception("greedy finalize raised at %s; non-fatal", sid)
 
         phase_d_t0 = time.perf_counter()
@@ -1224,7 +1224,7 @@ def _compliant_parallel_sweep(
                 operator_intel=episode.description,
                 workdir=workdir_env,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("quick-parallel judge_tour_end raised: %s", exc)
             decision = None
         phase_d_s = time.perf_counter() - phase_d_t0
@@ -1816,7 +1816,7 @@ def _run_episode(
             episode, compiler, objects_by_map, cfg,
             provisional_sink=provisional_sink, flown=flown,
         )
-    except Exception as exc:  # noqa: BLE001 -- classified, never swallowed
+    except Exception as exc:  # classified, never swallowed
         if _exc_is_infra(exc):
             raise
         log.exception(
@@ -2220,7 +2220,7 @@ def _fly_episode(
                     start_xy=state.pose_xy,
                 )
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("provisional prediction write failed (non-fatal): %s", exc)
 
     # Compliant-parallel branch: Phase A
@@ -2299,7 +2299,7 @@ def _fly_episode(
                 operator_intel="",
                 workdir=workdir,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("forced post-loop judge_tour_end raised: %s", exc)
             decision = None
         if decision is not None:

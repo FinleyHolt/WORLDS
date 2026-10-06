@@ -393,7 +393,7 @@ def _iter_nodes(runtime_graph: Any) -> list[tuple[str, Any]]:
     if hasattr(runtime_graph, "iter_nodes"):
         try:
             return [(str(n.fid), n) for n in runtime_graph.iter_nodes()]
-        except Exception:  # noqa: BLE001
+        except Exception:
             return []
     return []
 

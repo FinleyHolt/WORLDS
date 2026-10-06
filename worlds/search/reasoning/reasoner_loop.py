@@ -2359,7 +2359,7 @@ def _capture_terminal_factory(
         if accepted and on_high_level_scores is not None:
             try:
                 on_high_level_scores(accepted)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.warning(
                     "on_high_level_scores callback raised; scores recorded "
                     "on captured but not persisted"

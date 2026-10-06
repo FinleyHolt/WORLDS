@@ -452,7 +452,7 @@ class FlightHarness:
                 )
             try:
                 sl.judge_tour_end(operator_intel="", workdir=str(m.workdir))
-            except Exception:  # noqa: BLE001 -- the row still lands, with no commit
+            except Exception:  # the row still lands, with no commit
                 log.exception("forced judge_tour_end raised")
             snap = sl.snapshot()
             if snap.confirmed_target_xy is not None and m.commit is None:

@@ -108,7 +108,7 @@ def live_observation(
         raise ValueError(f"live_observation wants an (h, w, 3) RGB frame, got {rgb.shape}")
     if upscale_px and max(rgb.shape[:2]) < int(upscale_px):
         factor = -(-int(upscale_px) // max(rgb.shape[:2]))
-        from PIL import Image  # noqa: PLC0415
+        from PIL import Image
 
         rgb = np.asarray(Image.fromarray(rgb).resize(
             (rgb.shape[1] * factor, rgb.shape[0] * factor), Image.LANCZOS), dtype=np.uint8)
@@ -171,7 +171,7 @@ def _turn_north_up(
     ``yaw_deg`` clockwise from north, so the picture turns clockwise by that
     angle; the canvas grows to hold the whole frame, which is the footprint's
     north-aligned bounding box at the frame's own ground sample."""
-    from PIL import Image  # noqa: PLC0415
+    from PIL import Image
 
     across, along = m_per_px
     if abs(across - along) > 0.01 * max(across, along):

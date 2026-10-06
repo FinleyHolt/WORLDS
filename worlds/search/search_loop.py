@@ -1618,7 +1618,7 @@ class SearchLoop:
                     seed=None,
                     forced_target_enum=groundable,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.exception("reasoned constrained commit raised: %s", exc)
                 rdec = {}
             cand = str(rdec.get("target_fid") or "").strip()
@@ -2733,7 +2733,7 @@ class SearchLoop:
                     timeout=float(self._cfg.examiner_timeout_s),
                     cancel_event=cancel_event,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.exception(
                     "examiner.%s worker raised %s; emitting fallback verdict",
                     bundle.candidate_fid,
@@ -2918,7 +2918,7 @@ class SearchLoop:
                                 f"{float(nb.get('distance_m') or 0.0):.0f} m {nb.get('direction') or ''}"
                             ).strip()
                             break
-                except Exception:  # noqa: BLE001 - a listing never blocks a stop
+                except Exception:  # a listing never blocks a stop
                     ground = ""
             rows.append(
                 {
@@ -3187,7 +3187,7 @@ class SearchLoop:
             self._run_cross_pollination_sweep(
                 stop_id=stop_id, frame_idx=int(frame_idx), cancel_event=cancel_event
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("cross_pollinate sweep raised (non-fatal): %s", exc)
 
         # Pair observations with their verdicts in input order. Observations
@@ -3447,7 +3447,7 @@ class SearchLoop:
                     ),
                     rid_tag=f"r{rid}",
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.exception(
                     "advance_reasoner_one_round raised for h%d at %s",
                     rid,

@@ -3,9 +3,9 @@
 
 target-version = "py311"
 
-# Exclude vendored third-party code
 exclude = [
-    # Vendored upstream tool-call parser, kept verbatim.
+    # The vendored vLLM tool-call parser (THIRD_PARTY_NOTICES.md), trimmed to
+    # its non-streaming entry points and otherwise as upstream wrote it.
     "worlds/llm/vendor/",
     # Build artifacts
     "build",
@@ -14,7 +14,6 @@ exclude = [
 ]
 
 [lint]
-# Start with minimal rule set - expand over time
 select = [
     "E",   # pycodestyle errors
     "F",   # Pyflakes
@@ -22,15 +21,11 @@ select = [
 ]
 
 ignore = [
-    "E501",  # Line too long - enforced by formatter instead
-    "F401",  # Unused imports - common in __init__.py for re-exports
-    "F841",  # Unused variable - often intentional placeholders
-    # The four below match the existing tree's accepted style (they have no
-    # safe autofix, so flagging them would only churn working code):
-    "E402",  # Import not at top - intentional after sys.path prepend
+    "E501",  # Line too long - line length is not enforced
+    # The three below are the tree's accepted style (none has a safe autofix):
+    "E402",  # Import not at top - after setup code (matplotlib's backend before pyplot, the CUDA loader path before cupy) or below a module's first definitions
     "E702",  # Multiple statements on one line (semicolon) - terse guards
-    "E731",  # Lambda assignment - occasional local shorthand
-    "E741",  # Ambiguous variable name (l/I/O) - a few math locals
+    "E741",  # Ambiguous variable name (l/I/O) - a math local
 ]
 
 [format]

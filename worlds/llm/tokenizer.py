@@ -16,7 +16,7 @@ from worlds.llm.model_card import INKLING_ALIAS, INKLING_TOKENIZER
 
 try:  # optional dep: tokenizer-only, never loads model weights
     from transformers import AutoTokenizer
-except Exception:  # noqa: BLE001 (transformers absent or import-incompatible)
+except Exception:  # transformers absent or import-incompatible
     AutoTokenizer = None  # type: ignore[assignment]
 
 log = logging.getLogger(__name__)
@@ -52,7 +52,7 @@ def _tokenizer(model: str):
         return None
     try:
         tok = AutoTokenizer.from_pretrained(hf_name)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         _TOKENIZER_LOAD_FAILURES.add(hf_name)
         log.warning(
             "tokenizer load failed for %r: %s; compaction skipped "

@@ -144,8 +144,8 @@ def bake_ortho_from_rasters(
     the world extent, so it co-registers with ``GROUND_LEVEL``/view-square
     geometry exactly as the vendored cropclient did.
     """
-    import rasterio  # noqa: PLC0415
-    from PIL import Image  # noqa: PLC0415
+    import rasterio
+    from PIL import Image
 
     rgbd_dir = Path(rgbd_dir)
     rgb = np.asarray(Image.open(rgbd_dir / f"{map_name}.png").convert("RGB"), dtype=np.uint8)
@@ -164,7 +164,7 @@ def bake_ortho_from_rasters(
     # Upstream nodata is literal 0 RGB; coverage = any nonzero channel.
     alpha = (rgb.max(axis=2) > 0).astype(np.uint8) * 255
     if fill:
-        from worlds.perception.ortho.ortho_fill import fill_ortho_holes  # noqa: PLC0415
+        from worlds.perception.ortho.ortho_fill import fill_ortho_holes
 
         rgb, height, alpha = fill_ortho_holes(rgb, height, alpha)
         height = height.copy()

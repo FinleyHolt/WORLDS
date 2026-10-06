@@ -114,7 +114,7 @@ def plan_collective_tour(
             result = _solve_cp_sat(
                 pool, coverable_keys, start_xy, timeout_s=solver_timeout_s
             )
-        except Exception:  # noqa: BLE001 - solver crash -> greedy fallback
+        except Exception:  # solver crash -> greedy fallback
             log.warning("plan_collective_tour: CP-SAT crashed", exc_info=True)
             result = None
         if result is not None:

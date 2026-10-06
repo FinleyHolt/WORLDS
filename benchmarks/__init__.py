@@ -38,7 +38,7 @@ def _git_provenance() -> dict:
         )
         if status.returncode == 0:
             out["git_dirty"] = bool(status.stdout.strip())
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     return out
 
@@ -57,7 +57,7 @@ def _resolved_package_paths() -> dict:
         try:
             spec = importlib.util.find_spec(pkg)
             out[pkg] = spec.origin if spec is not None else None
-        except Exception:  # noqa: BLE001
+        except Exception:
             out[pkg] = None
     return out
 

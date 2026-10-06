@@ -103,9 +103,9 @@ def crop_ortho_observation(
     Out-of-raster border is ``validity=0`` with ``depth=0`` so the projection's
     validity gate drops it (instead of trusting an ``altitude - 0`` depth).
     """
-    import cv2  # noqa: PLC0415
+    import cv2
 
-    from worlds.perception.ortho.camera_model import load_ortho_or_rasters  # noqa: PLC0415
+    from worlds.perception.ortho.camera_model import load_ortho_or_rasters
 
     ortho = load_ortho_or_rasters(map_name, rgbd_dir=rgbd_dir, m_per_px=m_per_px)
     if ortho is None:
@@ -214,7 +214,7 @@ def resample_to_model_input(
     target = int(rgb_upscale_px)
     if target <= 0 or (rgb.shape[0] == target and rgb.shape[1] == target):
         return rgb
-    import cv2  # noqa: PLC0415  (lazy: cv2 ships with the ortho extra)
+    import cv2  # lazy: cv2 ships with the ortho extra
 
     interp = cv2.INTER_AREA if target < rgb.shape[0] else cv2.INTER_LANCZOS4
     return cv2.resize(rgb, (target, target), interpolation=interp)

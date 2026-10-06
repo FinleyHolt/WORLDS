@@ -83,7 +83,7 @@ class FrameStore:
     """A recorded sortie's posed frames, the nearest one served per stop."""
 
     def __init__(self, frames_dir: Path, map_name: str) -> None:
-        from pyproj import Transformer  # noqa: PLC0415
+        from pyproj import Transformer
 
         meta = json.loads(Path(f"{tile_stem(map_name)}_meta.json").read_text())
         geo = meta["georef"]
@@ -101,7 +101,7 @@ class FrameStore:
             raise ValueError(f"no posed frame in {self.dir / 'geo.txt'}")
 
     def nearest(self, xy: tuple[float, float]) -> tuple[np.ndarray, dict[str, float], float]:
-        from PIL import Image  # noqa: PLC0415
+        from PIL import Image
 
         name, x, y, z, yaw = min(self.rows, key=lambda r: math.hypot(r[1] - xy[0], r[2] - xy[1]))
         rgb = np.asarray(Image.open(self.dir / name).convert("RGB"))

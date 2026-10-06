@@ -16,13 +16,14 @@ import math
 import cv2
 import matplotlib
 
+# The headless backend, chosen before pyplot loads.
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-from matplotlib.colors import rgb_to_hsv  # noqa: E402
-from matplotlib.patches import Patch  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.colors import rgb_to_hsv
+from matplotlib.patches import Patch
 
-from baselines.seam import Landmark  # noqa: E402
+from baselines.seam import Landmark
 
 # gsamllavanav/parser.py: map_size 480 over map_meters 410.
 PX_PER_M = 480.0 / 410.0

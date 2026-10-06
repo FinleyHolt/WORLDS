@@ -397,7 +397,7 @@ def _build_edges_gpu_streamed(
 
     try:
         import cupy as cp
-    except Exception:  # noqa: BLE001 (GPU optional; numpy fallback below)
+    except Exception:  # GPU optional; numpy fallback below
         cp = None
 
     H, W = next(iter(masks.values())).shape
@@ -453,7 +453,7 @@ def _build_edges_gpu_streamed(
                         del A_chunk, B_chunk
                         cp.get_default_memory_pool().free_all_blocks()
                         continue
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logging.warning(
                             "edge matmul: GPU path failed (%s); exact-integer "
                             "numpy fallback for the rest of this bake", exc

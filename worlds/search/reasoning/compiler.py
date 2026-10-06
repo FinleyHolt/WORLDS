@@ -719,7 +719,7 @@ class WorldsCompiler:
 
             try:
                 plans = plans_from_tour_plans(finalized=[result])
-            except Exception:  # noqa: BLE001 - never block the race on a malformed plan
+            except Exception:  # never block the race on a malformed plan
                 return False
             if not plans:
                 return False

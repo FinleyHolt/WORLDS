@@ -111,8 +111,8 @@ def _ensure_cupy_runtime_libs() -> None:
 _ensure_cupy_headers()
 _ensure_cupy_runtime_libs()
 try:
-    import cupy as cp  # noqa: E402 (must follow the loader-path setup above)
-except Exception:  # noqa: BLE001 (GPU optional; the bake falls back to numpy)
+    import cupy as cp  # must follow the loader-path setup above
+except Exception:  # GPU optional; the bake falls back to numpy
     cp = None  # type: ignore[assignment]
 
 # Best-effort GPU warm-probe: a tiny NVRTC compile so a header-missing
@@ -134,7 +134,7 @@ try:
         _ = cp.asnumpy((_probe_a @ _probe_b.T).astype(cp.int32))
         del _probe_a, _probe_b
         _CUPY_PROBE_OK = True
-except Exception:  # noqa: BLE001 - advisory probe; real ops have a CPU fallback
+except Exception:  # advisory probe; real ops have a CPU fallback
     _CUPY_PROBE_OK = False
 
 # Canonical cardinal ordering, matches ``io._CARDINAL_ORDER`` so bake and

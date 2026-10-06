@@ -816,7 +816,7 @@ def dedup_and_aggregate_collective(
 
     try:
         from worlds.perception.viewpoint.planner import plan_collective_tour
-    except Exception:  # noqa: BLE001 - import failure -> per-obs fallback
+    except Exception:  # import failure -> per-obs fallback
         log.warning(
             "dedup_and_aggregate_collective: planner import failed; "
             "falling back to per-leaf single-pose path for all %d leaves",

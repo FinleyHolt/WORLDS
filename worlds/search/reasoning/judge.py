@@ -770,7 +770,7 @@ def run_judge(
             site="judge",
             transport_kind="judge",
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.exception("judge call raised: %s", exc)
         return consensus_fallback
 

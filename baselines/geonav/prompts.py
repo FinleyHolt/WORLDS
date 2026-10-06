@@ -15,7 +15,7 @@ for the ``processed_descriptions.json`` upstream ships (per-episode
 ``target`` / ``landmarks`` / ``surroundings`` strings, which the paper
 attributes to a GPT-3.5 extraction step).
 """
-# ruff: noqa: F811, W605, W291, W293
+# ruff: noqa: W605, W291, W293
 
 # --- scenegraphnav/prompt/geonav_cot.py, verbatim ---------------------------
 

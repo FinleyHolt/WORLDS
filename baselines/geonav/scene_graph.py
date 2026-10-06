@@ -209,7 +209,7 @@ def ingest_subgraph(graph: KnowledgeGraph, subgraph: dict, timestep: int, bbox_t
                     if isinstance(gn, GeoNode):
                         for rel in object_geo_relations(pos, corners, gn):
                             graph.add_edge(gn.id, global_id, rel)
-        except Exception:  # noqa: BLE001 -- released: a bad node is skipped, never fatal
+        except Exception:  # released: a bad node is skipped, never fatal
             continue
     for edge in subgraph.get("edges", []):
         if not isinstance(edge, dict) or "source" not in edge or "target" not in edge:
@@ -382,7 +382,7 @@ class QueryEngine:
                         current_nodes = temp
                 all_results.append(current_nodes)
                 fallback_modes.append(fallback_step)
-            except Exception:  # noqa: BLE001 -- released: an error keeps the previous step's result
+            except Exception:  # released: an error keeps the previous step's result
                 if not fallback:
                     break
                 if i > 0 and all_results:
@@ -462,5 +462,5 @@ def recursive_query(engine: QueryEngine, operation_chain, max_depth=5, current_d
                     op["kwargs"]["relation_type"] = "contains"
         current_nodes = engine.robust_subgraph_query(operation_chain, fallback=True, min_results=1)
         return current_nodes or None
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None

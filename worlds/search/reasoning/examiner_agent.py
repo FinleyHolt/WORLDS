@@ -906,7 +906,7 @@ def score_one_candidate(
             try:
                 with net_meter_stage("examiner_tools"):
                     result = agent.step_tools(examiner_tools, tool_choice="auto")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.warning(
                     "%s step_tools raised %s; committing partial verdict",
                     tag,
@@ -988,14 +988,14 @@ def score_one_candidate(
                     _EXAMINER_VERDICT_SCHEMA,
                     schema_name="examiner_verdict",
                 )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning(
                 "%s verdict commit raised %s; emitting fallback verdict",
                 tag,
                 type(exc).__name__,
             )
             parsed = None
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.exception("%s unhandled examiner error: %s", tag, exc)
         parsed = None
 
@@ -1147,7 +1147,7 @@ def score_one_candidate_vlm(
             try:
                 with net_meter_stage("examiner_vl_tools"):
                     result = agent.step_tools(examiner_tools, tool_choice="auto")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.warning(
                     "%s step_tools raised %s; committing partial verdict",
                     tag,
@@ -1226,14 +1226,14 @@ def score_one_candidate_vlm(
                     _EXAMINER_VERDICT_SCHEMA,
                     schema_name="examiner_verdict",
                 )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning(
                 "%s verdict commit raised %s; emitting fallback verdict",
                 tag,
                 type(exc).__name__,
             )
             parsed = None
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.exception("%s unhandled examiner error: %s", tag, exc)
         parsed = None
 

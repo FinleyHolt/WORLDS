@@ -44,7 +44,7 @@ def slow_endpoint():
     class Handler(BaseHTTPRequestHandler):
         delay_s = 3.0
 
-        def do_POST(self):  # noqa: N802 -- http.server's name
+        def do_POST(self):  # http.server's name
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
             received.append(time.monotonic())
             time.sleep(self.delay_s)
