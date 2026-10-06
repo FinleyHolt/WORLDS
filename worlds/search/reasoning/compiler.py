@@ -103,9 +103,7 @@ def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
     }
 
 
-def _interpret_row(
-    rid: int, seed: int | None, plan: dict | None, *, error: str | None, parse_ms: float
-) -> dict:
+def _interpret_row(rid: int, seed: int | None, plan: dict | None, *, error: str | None) -> dict:
     """One Reasoner's row out of Interpret: its parse tree (``None`` when
     Interpret failed, with ``error`` saying why)."""
     return {
@@ -113,7 +111,6 @@ def _interpret_row(
         "seed": seed,
         "parse_tree": _interpret_to_parse_tree_stub(plan) if plan is not None else None,
         "error": error,
-        "parse_ms": parse_ms,
     }
 
 
@@ -122,8 +119,6 @@ def _finalize_reasoner(
     interpret_plan: dict,
     transcript: list[dict],
     *,
-    t_start: float,
-    parse_ms: float,
     seed: int | None,
 ) -> dict:
     """Assemble the per-reasoner finalized dict consumed by the
@@ -139,15 +134,10 @@ def _finalize_reasoner(
         },
         "transcript": transcript,
         "error": None,
-        "timing_ms": {
-            "parse": parse_ms,
-            "total": round((time.monotonic() - t_start) * 1000, 1),
-        },
-        "elapsed_s": round(time.monotonic() - t_start, 3),
     }
 
 
-def _unfinished_record(h: dict, *, rid: Any, error: str, ms: float) -> dict:
+def _unfinished_record(h: dict, *, rid: Any, error: str) -> dict:
     """The record of a Reasoner whose Ground and Ask produced no plan: it
     raised, or had no Interpret to continue. It carries no observations,
     so the broken filter drops it."""
@@ -155,7 +145,6 @@ def _unfinished_record(h: dict, *, rid: Any, error: str, ms: float) -> dict:
         "reasoner_id": rid,
         "seed": h.get("seed"),
         "error": error,
-        "_ground_and_ask_ms": ms,
     }
 
 
@@ -175,13 +164,10 @@ def _cancelled_record(h: dict, *, reason: str) -> dict:
         "error": f"dropped: {reason}",
         "transcript": [],
         "tour_plan_receipt": None,
-        "_ground_and_ask_ms": 0.0,
     }
 
 
-def _finalized_from_ground_and_ask(
-    h: dict, interpreted: InterpretOutput, out: dict, *, t_start: float, ms: float
-) -> dict:
+def _finalized_from_ground_and_ask(h: dict, interpreted: InterpretOutput, out: dict) -> dict:
     """The finalized record of a Reasoner whose Ground and Ask returned:
     its tour plan (receipt, observations, question forest), or the drop."""
     rid = h["reasoner_id"]
@@ -189,11 +175,8 @@ def _finalized_from_ground_and_ask(
         rid,
         interpreted.plan,
         out["transcript"],
-        t_start=t_start,
-        parse_ms=h["parse_ms"],
         seed=h.get("seed"),
     )
-    finalized["_ground_and_ask_ms"] = ms
     finalized["tour_plan_receipt"] = out.get("tour_plan_receipt")
     # ``submit_tour_plan`` carries the per-reasoner observation
     # flat list. The tour synthesizer reads these via
@@ -331,8 +314,7 @@ def _empty_result(
 
 @dataclass
 class _Turn:
-    """One compile turn's inputs, read once off the ``CompilerInput``, and
-    the per-stage timings it accumulates (``result["timing_detail"]``)."""
+    """One compile turn's inputs, read once off the ``CompilerInput``."""
 
     inp: CompilerInput
     instruction: str
@@ -345,7 +327,6 @@ class _Turn:
     workdir: CompileWorkdir
     tool_result_cache: dict | None
     tool_cache_counters: dict | None
-    timing_detail: dict[str, dict] = field(default_factory=dict)
     #: The Reasoners the transport lost, by id, at Interpret or at Ground
     #: and Ask: the fault that took each.
     lost: dict[int, BaseException] = field(default_factory=dict)
@@ -354,16 +335,13 @@ class _Turn:
 @dataclass
 class _Interpreted:
     """What the Interpret stage hands on: the live Reasoners by id, one row
-    per Reasoner (its parse tree, or the error), the plans by id, the
-    Reasoners whose call failed on the transport, and the stage's start
-    (each finalized record's clock runs from it) and wall time."""
+    per Reasoner (its parse tree, or the error), the plans by id, and the
+    Reasoners whose call failed on the transport."""
 
     outputs: dict[int, InterpretOutput]
     reasoners: list[dict]
     plans: dict[int, dict]
     faults: dict[int, BaseException]
-    t0: float
-    wall_ms: float
 
     @property
     def parseable(self) -> list[dict]:
@@ -555,8 +533,6 @@ class WorldsCompiler:
         if not instruction:
             return _empty_result("no instruction in mission", error_kind="no_instruction")
 
-        t0 = time.monotonic()
-        compile_started_at = time.time()
         turn = self._open_turn(inp, instruction=instruction, grid_shape=grid_shape)
 
         # Algorithm 1 lines 1–2: Interpret, L Reasoners in parallel.
@@ -576,22 +552,11 @@ class WorldsCompiler:
 
         # Line 4: the concept union, frozen for the episode; one tool
         # context per Reasoner over the one shared world-state graph.
-        sam_phase_t0 = time.monotonic()
-        union_stats: dict[str, float] = {}
-        union_result = self._phase_concept_union(parseable=parseable, stats_out=union_stats)
-        turn.timing_detail["concept_union"] = {
-            "wall_ms": round(float(union_stats.get("concept_union_ms", 0.0)), 1),
-        }
+        union_result = self._phase_concept_union(parseable=parseable)
         ctxs_by_rid = {h["reasoner_id"]: self._tool_context(turn) for h in parseable}
-        sam_phase_ms = (time.monotonic() - sam_phase_t0) * 1000
-        log.info(
-            "SAM phase: %d reasoners prepped in %.0fms",
-            len(parseable),
-            sam_phase_ms,
-        )
 
         # Lines 2–4: Ground and Ask, the first M valid plans kept.
-        finalized, resolve_phase_ms = self._phase_ground_and_ask(
+        finalized = self._phase_ground_and_ask(
             turn,
             interpreted,
             ctxs_by_rid=ctxs_by_rid,
@@ -600,10 +565,7 @@ class WorldsCompiler:
         )
 
         # Line 4: the broken-plan filter.
-        filter_t0 = time.monotonic()
         alive_rids, broken_rids = self._phase_broken_filter(finalized=finalized, n=turn.n)
-        filter_ms = (time.monotonic() - filter_t0) * 1000
-        turn.timing_detail["broken_filter"] = {"wall_ms": round(filter_ms, 1)}
         if not alive_rids:
             _raise_if_the_serve_cost_the_compile(turn.lost, turn.n, "Ground and Ask")
         if turn.lost:
@@ -622,14 +584,11 @@ class WorldsCompiler:
             )
 
         if turn.tool_cache_counters is not None:
-            hits = int(turn.tool_cache_counters.get("hits", 0))
-            misses = int(turn.tool_cache_counters.get("misses", 0))
-            log.info("tool cache: %d hits / %d misses", hits, misses)
-            turn.timing_detail["compile_cache"] = {
-                "tool_hits": hits,
-                "tool_misses": misses,
-            }
-        elapsed = time.monotonic() - t0
+            log.info(
+                "tool cache: %d hits / %d misses",
+                int(turn.tool_cache_counters.get("hits", 0)),
+                int(turn.tool_cache_counters.get("misses", 0)),
+            )
         result = self._result(
             turn,
             finalized=finalized,
@@ -637,14 +596,6 @@ class WorldsCompiler:
             broken_rids=broken_rids,
             best=best,
             union_result=union_result,
-            timing_ms={
-                "parse_phase": round(interpreted.wall_ms, 1),
-                "sam_phase": round(sam_phase_ms, 1),
-                "resolve_phase": round(resolve_phase_ms, 1),
-                "broken_filter": round(filter_ms, 1),
-                "total": round(elapsed * 1000, 1),
-            },
-            compile_started_at=compile_started_at,
         )
 
         if not synthesize:
@@ -678,12 +629,10 @@ class WorldsCompiler:
         broken_rids: list[int],
         best: dict,
         union_result: ConceptUnionResult,
-        timing_ms: dict[str, float],
-        compile_started_at: float,
     ) -> dict:
         """The compile's result: every Reasoner's finalized record, the
-        ensemble's alive and broken ids, the best Reasoner's receipt, the
-        concept union, and the timings."""
+        ensemble's alive and broken ids, the best Reasoner's receipt, and
+        the concept union."""
         return {
             "reasoners": finalized,
             "ensemble": {
@@ -696,10 +645,6 @@ class WorldsCompiler:
             "alive_rids": list(alive_rids),
             "receipt": best.get("receipt"),
             "sam_concepts_union": list(union_result.union),
-            "timing_ms": timing_ms,
-            "timing_detail": dict(turn.timing_detail),
-            "compile_started_at": compile_started_at,
-            "compile_finished_at": time.time(),
         }
 
     def _open_turn(
@@ -810,28 +755,13 @@ class WorldsCompiler:
                 seed_base=turn.seed_base,
             )
             plans = {rid: s.plan for rid, s in outputs.items()}
-        interpreted = _Interpreted(
-            outputs=outputs,
-            reasoners=reasoners,
-            plans=plans,
-            faults=faults,
-            t0=parse_phase_t0,
-            wall_ms=(time.monotonic() - parse_phase_t0) * 1000,
-        )
+        interpreted = _Interpreted(outputs=outputs, reasoners=reasoners, plans=plans, faults=faults)
         log.info(
             "Interpret: %d/%d reasoners produced a plan in %.0fms",
             len(interpreted.parseable),
             turn.n,
-            interpreted.wall_ms,
+            (time.monotonic() - parse_phase_t0) * 1000,
         )
-        turn.timing_detail["interpret"] = {
-            "wall_ms": round(interpreted.wall_ms, 1),
-            "per_reasoner_ms": [
-                round(float(h.get("parse_ms") or 0.0), 1) for h in reasoners
-            ],
-        }
-        if self._last_interpret_race is not None:
-            turn.timing_detail["interpret_race"] = dict(self._last_interpret_race)
         return interpreted
 
     def _reuse_reasoners(
@@ -859,7 +789,7 @@ class WorldsCompiler:
                 transcript=[],
             )
             plans[rid] = plan
-            reasoners.append(_interpret_row(rid, None, plan, error=None, parse_ms=0.0))
+            reasoners.append(_interpret_row(rid, None, plan, error=None))
         log.info(
             "Follow-on turn: reusing %d persistent reasoner(s) %s (Interpret "
             "skipped)",
@@ -917,10 +847,7 @@ class WorldsCompiler:
                 )
                 if is_transient_infra(e):
                     infra_faults[i] = e
-                parse_ms = round((time.monotonic() - t0) * 1000, 1)
-                return i, None, _interpret_row(
-                    i, seed, None, error=f"interpret: {e}", parse_ms=parse_ms
-                )
+                return i, None, _interpret_row(i, seed, None, error=f"interpret: {e}")
             stub = _interpret_to_parse_tree_stub(interpreted.plan)
             log.info(
                 "reasoner %d interpret: target_noun=%r habitat=%r sam_concepts=%d (%.0fms)",
@@ -930,13 +857,10 @@ class WorldsCompiler:
                 len(stub.get("sam_concepts", [])),
                 (time.monotonic() - t0) * 1000,
             )
-            parse_ms = round((time.monotonic() - t0) * 1000, 1)
-            return i, interpreted, _interpret_row(
-                i, seed, interpreted.plan, error=None, parse_ms=parse_ms
-            )
+            return i, interpreted, _interpret_row(i, seed, interpreted.plan, error=None)
 
         def _on_cancel(idx: int, reason: str) -> tuple[int, None, dict]:
-            return idx, None, _interpret_row(idx, _seed(idx), None, error=reason, parse_ms=0.0)
+            return idx, None, _interpret_row(idx, _seed(idx), None, error=reason)
 
         def _on_worker_error(idx: int, exc: BaseException) -> tuple[int, None, dict]:
             # ``_run_one`` keeps every failure that is one Reasoner's; what
@@ -968,7 +892,6 @@ class WorldsCompiler:
         self,
         *,
         parseable: list[dict],
-        stats_out: dict[str, float] | None = None,
     ) -> ConceptUnionResult:
         """Run the cross-reasoner concept unionizer.
 
@@ -976,9 +899,6 @@ class WorldsCompiler:
         fairness requires the drone to discover features in flight, not
         from a privileged top-down peek. The concept-union string-dedup
         step feeds the SAM concept union forwarded to the runtime.
-
-        When ``stats_out`` is provided, fills it with ``concept_union_ms``
-        for telemetry.
         """
         per_reasoner_specs: dict[int, list[tuple[str, str]]] = {
             h["reasoner_id"]: extract_reasoner_concepts(h["parse_tree"])
@@ -991,11 +911,7 @@ class WorldsCompiler:
         }
         raw_count = sum(len(v) for v in proposals.values())
 
-        union_builder = ConceptUnionBuilder()
-        union_t0 = time.monotonic()
-        union_result = union_builder.build(proposals)
-        if stats_out is not None:
-            stats_out["concept_union_ms"] = (time.monotonic() - union_t0) * 1000.0
+        union_result = ConceptUnionBuilder().build(proposals)
 
         log.info(
             "Concept union: %d raw -> %d canonical",
@@ -1016,10 +932,10 @@ class WorldsCompiler:
         ctxs_by_rid: dict[int, ToolContext],
         sam_concept_union: list[str],
         delta_intel: str | None,
-    ) -> tuple[list[dict], float]:
+    ) -> list[dict]:
         """Race every parseable Reasoner through Ground and Ask, keeping the
         first M valid plans, and return one finalized record per Reasoner
-        (by id) with the stage's wall time.
+        (by id).
 
         Each Reasoner the transport lost lands in ``turn.lost``. A
         Reasoner Interpret could not parse gets a stub record; one the race
@@ -1027,41 +943,22 @@ class WorldsCompiler:
         ``deadline_reached``), so the accounting tells a deliberate cull
         from a broken plan.
         """
-        resolve_phase_t0 = time.monotonic()
+        t0 = time.monotonic()
         parseable = interpreted.parseable
         finalized = self._run_ground_and_ask_parallel(
             interpret_outputs=interpreted.outputs,
             ctxs_by_rid=ctxs_by_rid,
             parseable=parseable,
-            parse_phase_t0=interpreted.t0,
             sam_concept_union=list(sam_concept_union),
             workdir=turn.workdir,
             delta_intel=delta_intel,
             infra_faults=turn.lost,
         )
-        # Drain profile-only fields; the records were written once the
-        # race ended (the writer drops underscore-prefixed keys).
-        ms_by_rid = {
-            int(f["reasoner_id"]): float(f.pop("_ground_and_ask_ms", 0.0))
-            for f in finalized
-        }
-        resolve_phase_ms = (time.monotonic() - resolve_phase_t0) * 1000
         log.info(
             "Ground and Ask: %d reasoners in %.0fms",
             len(parseable),
-            resolve_phase_ms,
+            (time.monotonic() - t0) * 1000,
         )
-        # Greedy ground_and_ask snapshot in HID order (zeros for resume paths).
-        per_reasoner_ms = [
-            round(ms_by_rid.get(int(h["reasoner_id"]), 0.0), 1)
-            for h in interpreted.reasoners
-        ]
-        turn.timing_detail["ground_and_ask"] = {
-            "wall_ms": round(sum(per_reasoner_ms), 1),
-            "per_reasoner_ms": per_reasoner_ms,
-        }
-        if self._last_ground_and_ask_race is not None:
-            turn.timing_detail["ground_and_ask_race"] = dict(self._last_ground_and_ask_race)
 
         # A Reasoner with no parse tree never entered the race; it gets a
         # stub.
@@ -1076,7 +973,7 @@ class WorldsCompiler:
                 "error": h.get("error"),
             })
         finalized.sort(key=lambda x: x["reasoner_id"])
-        return finalized, resolve_phase_ms
+        return finalized
 
     def _culled_rids(self) -> set[int]:
         """The Reasoners the keep-first-M race cancelled, read off its
@@ -1093,7 +990,6 @@ class WorldsCompiler:
         interpret_outputs: dict[int, InterpretOutput],
         ctxs_by_rid: dict[int, ToolContext],
         parseable: list[dict],
-        parse_phase_t0: float,
         workdir: CompileWorkdir | None = None,
         sam_concept_union: list[str] | None = None,
         delta_intel: str | None = None,
@@ -1118,9 +1014,8 @@ class WorldsCompiler:
             rid = h["reasoner_id"]
             interpreted = interpret_outputs.get(rid)
             if interpreted is None:
-                return _unfinished_record(h, rid=rid, error="interpret missing", ms=0.0)
+                return _unfinished_record(h, rid=rid, error="interpret missing")
             ctx = ctxs_by_rid[rid]
-            t0 = time.monotonic()
             try:
                 out = run_ground_and_ask(
                     interpreted,
@@ -1145,7 +1040,6 @@ class WorldsCompiler:
             except Exception as e:
                 if not drops_a_reasoner(e):
                     raise  # a defect or a host fault: the episode's, not this Reasoner's
-                ms = (time.monotonic() - t0) * 1000.0
                 log.warning(
                     "reasoner %d Ground and Ask failed: %s; marking unresolved",
                     rid,
@@ -1154,14 +1048,11 @@ class WorldsCompiler:
                 )
                 if is_transient_infra(e):
                     infra_faults[rid] = e
-                record = _unfinished_record(h, rid=rid, error=f"ground_and_ask: {e}", ms=ms)
+                record = _unfinished_record(h, rid=rid, error=f"ground_and_ask: {e}")
             else:
-                ms = (time.monotonic() - t0) * 1000.0
                 if out.get("infra_fault") is not None:
                     infra_faults[rid] = out["infra_fault"]
-                record = _finalized_from_ground_and_ask(
-                    h, interpreted, out, t_start=parse_phase_t0, ms=ms
-                )
+                record = _finalized_from_ground_and_ask(h, interpreted, out)
             return record
 
         records = self._race_ground_and_ask(

@@ -48,8 +48,7 @@ def _race(tmp_path, monkeypatch, *, slow: int):
     plan = {"target_noun": "car", "sam_concepts": [{"class": "car", "role": "target"}]}
     records = compiler._run_ground_and_ask_parallel(
         interpret_outputs={i: SimpleNamespace(plan=plan) for i in (0, 1)}, ctxs_by_rid={0: None, 1: None},
-        parseable=[{"reasoner_id": i, "seed": i, "parse_ms": 0.0} for i in (0, 1)],
-        parse_phase_t0=time.monotonic(), workdir=workdir, infra_faults={})
+        parseable=[{"reasoner_id": i, "seed": i} for i in (0, 1)], workdir=workdir, infra_faults={})
     return records, workdir, finished
 
 
