@@ -1,10 +1,13 @@
 """An arm comparison pairs runs that differ in config and refuses runs that differ in what they score.
 
 Two arms of one study differ in config by design, so a config difference is
-printed key by key and never refused. A different episode selection, tile bake
-or served model makes the two numbers answer different questions: the pairing
-refuses unless that class is overridden by name, and a full run pairs against
-an arm whose window nests inside its own.
+printed key by key and never refused. A different episode selection, tile
+bake, served model, split or answer key makes the two numbers answer different
+questions: the pairing refuses unless that class is overridden by name, and a
+full run pairs against an arm whose window nests inside its own. Rows scored
+under different success criteria never pair, and a pairing that misses an
+episode of the inner selection is refused. The 2x2 cells name the arms, so the
+Examiner contrast reads the same whichever arm is A.
 """
 
 from __future__ import annotations
@@ -38,7 +41,9 @@ def test_the_documented_examiner_pairing_exits_zero_and_names_the_config_key(tmp
     assert "config examiner_enabled: True -> False" in out
     assert "code commit" not in out  # one commit: nothing to list
     assert "n=10" in out
-    assert "only A succeeds (losses)=4  only B succeeds (wins)=1  both succeed=3  neither=2" in out
+    assert ("only A (control) succeeds=4  only B (no_examiner) succeeds=1  both succeed=3  "
+            "neither=2") in out
+    assert "Δ (B - A)=-0.300" in out
     assert "exact_binomial" in out
 
 
@@ -48,6 +53,8 @@ def test_the_documented_examiner_pairing_exits_zero_and_names_the_config_key(tmp
         ("model", {"endpoints": {"model_id": "another-model"}}),
         ("bake", {"perception": {"bake_sha256": "f" * 64}}),
         ("selection", {"selection": {"sample_seed": 99, "selection_sha": "0" * 12}}),
+        ("inputs", {"inputs": {"answer_key_sha256": "f" * 64}}),
+        ("inputs", {"inputs": {"split_sha256": None}}),
     ],
 )
 def test_a_different_selection_bake_or_model_refuses_unless_overridden(tmp_path, capsys, cls, override):
@@ -78,7 +85,7 @@ def test_a_full_run_pairs_against_an_arm_nested_in_its_window(tmp_path, capsys):
     assert ab_report.main([str(tmp_path / "full"), str(tmp_path / "arm")]) == 0
     out = capsys.readouterr().out
     assert "selection: nested" in out and "B draws [2656, 3656)" in out
-    assert "n=10" in out and "only_a=2" in out
+    assert "n=10" in out and "scored by A alone=2" in out
 
 
 def test_one_window_under_another_selection_hash_refuses(tmp_path):
@@ -110,3 +117,25 @@ def test_a_root_without_a_manifest_is_not_compared(tmp_path):
     episode(tmp_path / "b", "e0", sr=1)
     with pytest.raises(SystemExit, match="run_manifest.json"):
         ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
+
+
+def test_arms_scored_under_different_criteria_never_pair(tmp_path):
+    _arm(tmp_path / "a", manifest(), CONTROL)
+    for eid, sr in ARM.items():
+        episode(tmp_path / "b", eid, sr=sr, metrics={"success_criterion": "box"})
+    finish_run(tmp_path / "b")
+    with pytest.raises(SystemExit, match="different success criteria"):
+        ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")])
+
+
+def test_a_pairing_that_misses_an_inner_episode_refuses(tmp_path, capsys):
+    # The full run's selection holds the arm's, yet its ledger names another
+    # episode where the arm's e9 should be: the pair is lost, not unpaired.
+    full = {**{e: v for e, v in CONTROL.items() if e != "e9"}, "elsewhere": 0, "outside_0": 1}
+    _arm(tmp_path / "full", manifest(selection={"sample_offset": 0, "limit": 0,
+                                                "selection_sha": "f00"}), full)
+    _arm(tmp_path / "arm", manifest(NO_EXAMINER), ARM)
+    with pytest.raises(SystemExit, match="misses 1 of the 10 episodes the inner selection scores"):
+        ab_report.main([str(tmp_path / "full"), str(tmp_path / "arm")])
+    assert ab_report.main([str(tmp_path / "full"), str(tmp_path / "arm"), "--allow-partial"]) == 0
+    assert "n=9" in capsys.readouterr().out

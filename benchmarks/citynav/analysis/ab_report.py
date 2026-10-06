@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Paired A/B report: the delta, its bootstrap CI, McNemar, and the flip counts.
+"""Paired A/B report: the delta, its bootstrap CI, McNemar, and the 2x2 counts.
 
 Every SR delta the paper states passes through here. ``run_report`` prints each
 arm's SR; this pairs the two arms episode by episode, so the delta carries an
-interval, the discordant pairs carry a test, and the success->fail count (the
-episodes the treatment lost) is printed beside the net.
+interval, the discordant pairs carry a test, and the four cells of the paired
+2x2 table are printed by arm name (``only A (<name>) succeeds``), so neither
+arm reads as the treatment.
 
 Two entry points:
   * ``ab_stats(pairs)``: the library core. ``pairs`` is a list of
     ``(bit_a, bit_b)`` in {0, 1} over the shared episodes. Returns both rates,
-    the delta, a seeded percentile bootstrap CI on it, McNemar (exact binomial
-    p over the discordant pairs), and the four cells of the 2x2 table.
+    the delta ``B - A``, a seeded percentile bootstrap CI on it, McNemar
+    (exact binomial p over the discordant pairs), and the four cells.
   * the CLI: pair two run roots by episode id and print the verdict.
 
 What two arms must share, read off each root's ``run_manifest.json``:
@@ -21,53 +22,49 @@ What two arms must share, read off each root's ``run_manifest.json``:
              the pairing covers the inner window's episodes.
   bake       the tile bake's name and content hash.
   model      the served model id and its tokenizer build.
+  inputs     the sha256 of the episode split and of the answer key.
 
-A mismatch in any of the three refuses, because the two numbers would answer
+A mismatch in any of the four refuses, because the two numbers would answer
 different questions; ``--allow-mismatch <class>`` overrides one class and the
-report says so. What an arm comparison varies by design is printed, never
+report says so. Each arm is read through ``rows.load_scored``, so a run that
+scores fewer episodes than it selected is refused unless ``--allow-partial``;
+both arms' rows must carry one success criterion (``run_report``'s check),
+never overridden; and the pairing must cover every episode the inner
+selection scores. What an arm comparison varies by design is printed, never
 refused: the config keys that differ (the arm itself), the arm env flags, the
 method stamp, and the code commit when the two arms ran at different commits.
+``--json`` prints the comparison and the paired statistics as JSON.
 
 Usage:
-  python -m benchmarks.citynav.analysis.ab_report <run_a> <run_b> [--label "..."]
+  python -m benchmarks.citynav.analysis.ab_report <run_a> <run_b>
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import math
+import random
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-
 from benchmarks.citynav.analysis import rows as _rows
+from benchmarks.citynav.analysis.run_report import run_criterion
 from benchmarks.citynav.run_manifest import MANIFEST_NAME, ManifestIdentityError, load_manifest
 
 
 def _bootstrap_ci(
     diffs: list[float], *, iters: int = 10000, seed: int = 12345, alpha: float = 0.05,
-    stat: str = "mean",
 ) -> tuple[float, float]:
-    """Percentile bootstrap CI for the mean (or median) of per-episode (b - a).
+    """Percentile bootstrap CI for the mean of per-episode (b - a).
 
     Deterministic (seeded) so a re-run reproduces the interval. Pure stdlib.
-    ``stat="median"`` is for the continuous metrics (NE), whose tail of 1 km
-    misses drags a mean far off the typical episode.
     """
-    import random
-    import statistics
-
     n = len(diffs)
     if n == 0:
         return (float("nan"), float("nan"))
     rng = random.Random(seed)
-    means = []
-    for _ in range(iters):
-        draw = [diffs[rng.randrange(n)] for _ in range(n)]
-        means.append(statistics.median(draw) if stat == "median" else sum(draw) / n)
-    means.sort()
+    means = sorted(sum(diffs[rng.randrange(n)] for _ in range(n)) / n for _ in range(iters))
     lo = means[int((alpha / 2) * iters)]
     hi = means[min(iters - 1, int((1 - alpha / 2) * iters))]
     return (lo, hi)
@@ -76,7 +73,7 @@ def _bootstrap_ci(
 def _mcnemar(pairs: list[tuple[int, int]]) -> dict:
     """McNemar's test over the discordant pairs.
 
-    b = A-success & B-fail (losses), c = A-fail & B-success (wins). Under the
+    b = A succeeds and B fails, c = A fails and B succeeds. Under the
     null each discordant pair is a fair coin, so b ~ Binomial(b + c, 1/2), and
     the two-sided exact p is 2 * P(X <= min(b, c)), capped at 1. That is the
     p reported, at every b + c (``method: exact_binomial``): the sum is done in
@@ -89,18 +86,18 @@ def _mcnemar(pairs: list[tuple[int, int]]) -> dict:
     max keeps the statistic at 0 rather than squaring the correction into
     evidence against the null.
     """
-    b = sum(1 for a, bb in pairs if a == 1 and bb == 0)  # success->fail
-    c = sum(1 for a, bb in pairs if a == 0 and bb == 1)  # fail->success
+    b = sum(1 for a, bb in pairs if a == 1 and bb == 0)  # only A succeeds
+    c = sum(1 for a, bb in pairs if a == 0 and bb == 1)  # only B succeeds
     n = b + c
     if n == 0:
-        return {"b_loss": 0, "c_win": 0, "p_value": 1.0, "method": "none",
+        return {"b": 0, "c": 0, "p_value": 1.0, "method": "none",
                 "chi2_cc": 0.0, "chi2_cc_p": 1.0}
     tail = Fraction(sum(math.comb(n, i) for i in range(min(b, c) + 1)), 2 ** n)
     p = float(min(Fraction(1), 2 * tail))
     chi2 = max(0, abs(b - c) - 1) ** 2 / n
     return {
-        "b_loss": b,
-        "c_win": c,
+        "b": b,
+        "c": c,
         "p_value": p,
         "method": "exact_binomial",
         "chi2_cc": round(chi2, 3),
@@ -108,115 +105,43 @@ def _mcnemar(pairs: list[tuple[int, int]]) -> dict:
     }
 
 
-def ab_stats(
-    pairs: list[tuple[int, int]],
-    *,
-    label: str = "",
-    metric: str = "SR",
-) -> dict:
-    """Paired statistics over (a, b) in {0,1}. The shared-set core.
+def ab_stats(pairs: list[tuple[int, int]], *, a: str = "A", b: str = "B") -> dict:
+    """Paired statistics over (bit_a, bit_b) in {0,1}. The shared-set core.
 
-    ``metric`` names which bit was paired (SR, OSR). The arithmetic is the
-    same either way; the name keeps an OSR delta from printing under an SR
-    heading. The four cells are the paired 2x2 table: ``both_success`` and
-    ``both_fail`` beside the two discordant counts McNemar tests."""
+    ``a`` and ``b`` name the arms. The four cells are the paired 2x2 table:
+    the two discordant counts McNemar tests (``only_a_succeeds``,
+    ``only_b_succeeds``) beside ``both_succeed`` and ``neither_succeeds``."""
     n = len(pairs)
-    sr_a = sum(a for a, _ in pairs) / n if n else float("nan")
-    sr_b = sum(b for _, b in pairs) / n if n else float("nan")
-    diffs = [float(b - a) for a, b in pairs]
-    lo, hi = _bootstrap_ci(diffs)
+    sr_a = sum(x for x, _ in pairs) / n if n else float("nan")
+    sr_b = sum(y for _, y in pairs) / n if n else float("nan")
+    lo, hi = _bootstrap_ci([float(y - x) for x, y in pairs])
     mc = _mcnemar(pairs)
     return {
-        "label": label,
-        "metric": metric,
+        "A": a,
+        "B": b,
         "n": n,
         "SR_a": round(sr_a, 4),
         "SR_b": round(sr_b, 4),
         "delta": round(sr_b - sr_a, 4),
         "delta_ci95": [round(lo, 4), round(hi, 4)],
-        "wins_fail_to_success": mc["c_win"],
-        "losses_success_to_fail": mc["b_loss"],
-        "both_success": sum(1 for a, b in pairs if a == 1 and b == 1),
-        "both_fail": sum(1 for a, b in pairs if a == 0 and b == 0),
+        "only_a_succeeds": mc["b"],
+        "only_b_succeeds": mc["c"],
+        "both_succeed": sum(1 for x, y in pairs if x == 1 and y == 1),
+        "neither_succeeds": sum(1 for x, y in pairs if x == 0 and y == 0),
         "mcnemar": mc,
         "significant_95": bool(mc["p_value"] < 0.05),
     }
 
 
-def paired_continuous(
-    pairs: list[tuple[float, float]],
-    *,
-    label: str = "",
-    metric: str = "",
-    boot_seed: int = 12345,
-) -> dict:
-    """Paired Wilcoxon signed-rank on a CONTINUOUS metric (e.g. ``ne_pos_to_goal``).
-
-    A 20 m success cut discards most of a distance's information, so a run can
-    move the distribution while SR barely moves; this reads the distance.
-
-    The MEDIAN of the per-episode difference is the reported point (the
-    statistic Wilcoxon tests is the symmetry of the signed ranks, and the mean
-    is dragged by a handful of 1 km misses). Both the median and the mean carry
-    the same seeded percentile bootstrap CI the SR delta uses. scipy supplies
-    only the exact/normal signed-rank p."""
-    import statistics
-
-    from scipy.stats import wilcoxon
-
-    n = len(pairs)
-    diffs = [float(b - a) for a, b in pairs]
-    nz = [d for d in diffs if d != 0.0]
-    med_lo, med_hi = _bootstrap_ci(diffs, seed=boot_seed, stat="median")
-    mean_lo, mean_hi = _bootstrap_ci(diffs, seed=boot_seed)
-    p = float(wilcoxon(diffs).pvalue) if nz else float("nan")
-    med = statistics.median(diffs) if n else float("nan")
-    return {
-        "label": label,
-        "metric": metric,
-        "n": n,
-        "mean_a": round(sum(a for a, _ in pairs) / n, 4) if n else float("nan"),
-        "mean_b": round(sum(b for _, b in pairs) / n, 4) if n else float("nan"),
-        "median_delta": round(med, 4),
-        "median_delta_ci95": [round(med_lo, 4), round(med_hi, 4)],
-        "mean_delta": round(sum(diffs) / n, 4) if n else float("nan"),
-        "mean_delta_ci95": [round(mean_lo, 4), round(mean_hi, 4)],
-        "n_nonzero": len(nz),
-        "n_improved": sum(1 for d in nz if d < 0),
-        "n_worsened": sum(1 for d in nz if d > 0),
-        "wilcoxon_p": p,
-        "significant_95": bool(p < 0.05),
-    }
-
-
-def render_continuous(st: dict) -> str:
-    ci = st["median_delta_ci95"]
-    mci = st["mean_delta_ci95"]
-    sig = "SIGNIFICANT" if st["significant_95"] else "not significant"
-    return (
-        f"paired {st['metric']} ({st['label']}): n={st['n']}  "
-        f"mean_a={st['mean_a']:.2f}  mean_b={st['mean_b']:.2f}\n"
-        f"  mean   Δ={st['mean_delta']:+.2f}  "
-        f"95%CI[{mci[0]:+.2f},{mci[1]:+.2f}]\n"
-        f"  median Δ={st['median_delta']:+.2f}  "
-        f"95%CI[{ci[0]:+.2f},{ci[1]:+.2f}]  "
-        f"improved={st['n_improved']}  worsened={st['n_worsened']}  "
-        f"ties={st['n'] - st['n_nonzero']}\n"
-        f"  Wilcoxon signed-rank p={st['wilcoxon_p']:.4g} -> {sig}"
-    )
-
-
 def render(st: dict) -> str:
     ci = st["delta_ci95"]
     sig = "SIGNIFICANT" if st["significant_95"] else "not significant"
-    m = st.get("metric", "SR")
+    a, b = f"A ({st['A']})", f"B ({st['B']})"
     return (
-        f"A/B paired ({st['label']}): n={st['n']}  "
-        f"{m}_a={st['SR_a']:.3f}  {m}_b={st['SR_b']:.3f}  "
-        f"Δ={st['delta']:+.3f}  95%CI[{ci[0]:+.3f},{ci[1]:+.3f}]\n"
-        f"  only A succeeds (losses)={st['losses_success_to_fail']}  "
-        f"only B succeeds (wins)={st['wins_fail_to_success']}  "
-        f"both succeed={st['both_success']}  neither={st['both_fail']}\n"
+        f"A/B paired: n={st['n']}  SR {a}={st['SR_a']:.3f}  SR {b}={st['SR_b']:.3f}  "
+        f"Δ (B - A)={st['delta']:+.3f}  95%CI[{ci[0]:+.3f},{ci[1]:+.3f}]\n"
+        f"  only {a} succeeds={st['only_a_succeeds']}  only {b} succeeds={st['only_b_succeeds']}  "
+        f"both succeed={st['both_succeed']}  neither={st['neither_succeeds']}\n"
         f"  McNemar p={st['mcnemar']['p_value']:.4g} ({st['mcnemar']['method']}; "
         f"chi2_cc={st['mcnemar']['chi2_cc']} p={st['mcnemar']['chi2_cc_p']:.4g}) -> {sig}"
     )
@@ -240,6 +165,10 @@ REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
     "model": (
         ("endpoints", "model_id"),
         ("endpoints", "tokenizer"),
+    ),
+    "inputs": (
+        ("inputs", "split_sha256"),
+        ("inputs", "answer_key_sha256"),
     ),
 }
 
@@ -298,6 +227,10 @@ class Comparison:
     shared: dict[str, str] = field(default_factory=dict)
     #: Set when the selections differ only by one window nesting in the other.
     nested: str | None = None
+    #: The arm whose selection the pairing covers: "A" or "B" when one window
+    #: nests in the other, "both" when the selections are identical, ``None``
+    #: when the selection class is a mismatch.
+    inner: str | None = None
     #: What an arm varies by design: printed, never refused.
     listed: list[str] = field(default_factory=list)
 
@@ -331,12 +264,15 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
         nests = (a0 <= b0 and b1 <= a1) or (b0 <= a0 and a1 <= b1)
         if same_draw and nests and (a0, a1) != (b0, b1):
             inner = "B" if (a0 <= b0 and b1 <= a1) else "A"
+            out.inner = inner
             out.nested = (
                 f"{manifest_a.get('split')} seed {_get(manifest_a, ('selection', 'sample_seed'))}: "
                 f"A draws [{a0}, {a1}), B draws [{b0}, {b1}); "
                 f"the pairing covers {inner}'s episodes"
             )
             del out.mismatched["selection"]
+    elif "selection" in out.shared:
+        out.inner = "both"
 
     if manifest_a.get("git_commit") != manifest_b.get("git_commit"):
         out.listed.append(
@@ -366,49 +302,24 @@ def _manifest(root: Path) -> dict:
         raise SystemExit(f"{root}: no readable {MANIFEST_NAME} ({exc}); nothing to compare") from exc
 
 
-def _bits(read: _rows.Scored, key: str = "SR") -> dict[str, int]:
-    """Binary metric bit per scored episode, through the canonical read.
-    ``key`` names which served bit (SR, OSR); it is never recomputed from
-    poses."""
-    return {eid: int(bool(m.get(key))) for eid, m in read.metrics.items()}
-
-
-def _continuous(read: _rows.Scored, key: str) -> dict[str, float]:
-    """A served continuous metric per scored episode, same pick. An episode
-    whose pick carries no value is absent rather than defaulted: a 0.0 fill on
-    a distance reads as a perfect landing."""
-    scored = read.metrics
-    return {eid: float(m[key]) for eid, m in scored.items() if m.get(key) is not None}
+def _bits(read: _rows.Scored) -> dict[str, int]:
+    """The SR bit per scored episode, through the canonical read; never
+    recomputed from poses."""
+    return {eid: int(bool(m.get("SR"))) for eid, m in read.metrics.items()}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("run_a", type=Path, help="baseline run root")
-    ap.add_argument("run_b", type=Path, help="treatment run root")
-    ap.add_argument("--label", default=None)
+    ap.add_argument("run_a", type=Path, help="one arm's run root (A)")
+    ap.add_argument("run_b", type=Path, help="the other arm's run root (B)")
     ap.add_argument("--allow-mismatch", action="append", default=[], choices=sorted(REQUIRED),
-                    help="pair across a differing selection, bake or model (repeatable); "
-                         "the report names what differs")
-    ap.add_argument("--min-overlap-frac", type=float, default=0.8,
-                    help="refuse if shared/min(n_a,n_b) is below this (seed/limit mismatch)")
-    ap.add_argument("--allow-low-overlap", action="store_true")
-    ap.add_argument("--dump-flips", default=None, metavar="FILE",
-                    help="write the flip lists as JSON: {wins: [...], losses: [...]}; "
-                         "wins are fail(A)->success(B), losses success(A)->fail(B)")
-    ap.add_argument("--subset", default=None, metavar="FILE",
-                    help="episode-id list file (one per line): pair and test only these "
-                         "episodes, reported beside the full-set headline")
-    ap.add_argument("--metric", default="SR", metavar="KEY",
-                    help="which served binary metric to pair on (SR, OSR)")
-    ap.add_argument("--continuous", default=None, metavar="KEY",
-                    help="also run a paired Wilcoxon signed-rank on a continuous served "
-                         "metric (ne_pos_to_goal)")
+                    help="pair across a differing selection, bake, model or inputs "
+                         "(repeatable); the report names what differs")
     _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
-    label = args.label or f"{args.run_a.name} vs {args.run_b.name}"
     # With --json the JSON is the whole output.
     say = (lambda *_a, **_k: None) if args.json else print
 
@@ -435,62 +346,41 @@ def main(argv: list[str] | None = None) -> int:
     read_a = _rows.load_scored(args.run_a, allow_partial=args.allow_partial)
     read_b = _rows.load_scored(args.run_b, allow_partial=args.allow_partial)
     say(f"A {_rows.selection_line(read_a)}\nB {_rows.selection_line(read_b)}")
-    a = _bits(read_a, args.metric)
-    b = _bits(read_b, args.metric)
+    criteria = {run_criterion(list(r.metrics.values())) for r in (read_a, read_b) if r.metrics}
+    if len(criteria) > 1:
+        raise SystemExit(
+            f"the arms were scored under different success criteria {sorted(criteria)}; "
+            "their SRs answer different questions"
+        )
+    a, b = _bits(read_a), _bits(read_b)
     shared = sorted(set(a) & set(b))
     if not shared:
         raise SystemExit("no shared scored episodes between the two runs")
-
-    # A low shared/total overlap means the selections disagree, not noise.
-    # Assessed on the full pairing, before any --subset narrowing.
-    min_n = min(len(a), len(b)) or 1
-    if len(shared) < args.min_overlap_frac * min_n and not args.allow_low_overlap:
+    # Under one selection, or one nested in the other, the pairing covers the
+    # inner selection's every episode; one it misses is a pair the read lost.
+    inner = {"A": set(a), "B": set(b), "both": set(a) | set(b)}.get(cmp.inner or "")
+    unpaired = sorted(inner - set(shared)) if inner is not None else []
+    if unpaired and not args.allow_partial:
         raise SystemExit(
-            f"low paired overlap shared={len(shared)} / min(n)={min_n} "
-            f"(< {args.min_overlap_frac:.0%}): the selections disagree; "
-            "pass --allow-low-overlap to override"
+            f"the pairing misses {len(unpaired)} of the {len(inner)} episodes the inner "
+            f"selection scores (first: {unpaired[0]}); pass --allow-partial to pair the "
+            f"{len(shared)} both arms score"
         )
 
-    if args.subset:
-        want = {ln.strip() for ln in Path(args.subset).read_text().splitlines() if ln.strip()}
-        n_before = len(shared)
-        shared = [e for e in shared if e in want]
-        say(f"subset filter: {len(shared)}/{n_before} shared episodes "
-              f"(subset file lists {len(want)})")
-        if not shared:
-            raise SystemExit("no shared scored episodes inside --subset")
-
-    st = ab_stats([(a[e], b[e]) for e in shared], label=label, metric=args.metric)
-    if args.dump_flips:
-        flips = {
-            "wins": [e for e in shared if a[e] == 0 and b[e] == 1],
-            "losses": [e for e in shared if a[e] == 1 and b[e] == 0],
-        }
-        Path(args.dump_flips).write_text(json.dumps(flips, indent=1))
-        say(f"-> flips dumped to {args.dump_flips} "
-              f"(wins={len(flips['wins'])} losses={len(flips['losses'])})")
+    st = ab_stats([(a[e], b[e]) for e in shared], a=args.run_a.name, b=args.run_b.name)
     if args.json:
         _rows.print_json({
             "A": str(args.run_a), "B": str(args.run_b), "shared": cmp.shared,
             "nested": cmp.nested, "mismatched": cmp.mismatched, "listed": cmp.listed,
+            "selection_a": _rows.selection_line(read_a),
+            "selection_b": _rows.selection_line(read_b),
             "unpaired_a": len(set(a) - set(b)), "unpaired_b": len(set(b) - set(a)),
             "paired": st,
         })
         return 0
     print(render(st))
-    print(f"shared={len(shared)}  only_a={len(set(a) - set(b))}  only_b={len(set(b) - set(a))}")
-    if args.continuous:
-        ca = _continuous(read_a, args.continuous)
-        cb = _continuous(read_b, args.continuous)
-        ids = [e for e in shared if e in ca and e in cb]
-        if len(ids) < 0.9 * len(shared):
-            raise SystemExit(
-                f"--continuous {args.continuous}: only {len(ids)}/{len(shared)} "
-                "shared episodes carry the key on both sides; a paired test over a "
-                "silently shrunken set is not the test that was asked for"
-            )
-        print(render_continuous(paired_continuous(
-            [(ca[e], cb[e]) for e in ids], label=label, metric=args.continuous)))
+    print(f"paired={len(shared)}  scored by A alone={len(set(a) - set(b))}  "
+          f"scored by B alone={len(set(b) - set(a))}")
     return 0
 
 

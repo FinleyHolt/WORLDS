@@ -250,7 +250,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert ab_report.main([str(root), str(twin), "--allow-mismatch", "model"]) == 0
     out = capsys.readouterr().out
     assert "selection: identical" in out and "bake: identical" in out
-    assert "A/B paired" in out and "n=5" in out and "Δ=+0.000" in out
+    assert "A/B paired: n=5" in out and "Δ (B - A)=+0.000" in out
 
     assert candidate_coverage.main([str(root), str(twin)]) == 0
     out = capsys.readouterr().out

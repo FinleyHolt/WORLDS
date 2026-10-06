@@ -1,6 +1,6 @@
 """The paired test reports McNemar's exact binomial p and never reads a tie as evidence.
 
-``b`` counts A-success/B-fail pairs and ``c`` the reverse. The p is
+``b`` counts the pairs only A succeeds on and ``c`` the pairs only B does. The p is
 ``2 * P(X <= min(b, c))`` for ``X ~ Binomial(b + c, 1/2)``, capped at 1, at
 every count. The continuity-corrected chi-square beside it clamps
 ``|b - c| - 1`` at zero, so a tie scores 0 rather than a positive statistic.
@@ -44,7 +44,7 @@ def test_one_apart_is_clamped_to_zero_not_squared():
 def test_small_counts_take_the_exact_binomial_tail(b, c, p):
     mc = _mcnemar(_pairs(b, c, both=3, neither=2))
     assert mc["p_value"] == pytest.approx(p, rel=1e-12)
-    assert (mc["b_loss"], mc["c_win"]) == (b, c)
+    assert (mc["b"], mc["c"]) == (b, c)
 
 
 def test_the_papers_examiner_counts():
@@ -62,10 +62,11 @@ def test_no_discordant_pair_is_no_test():
     assert mc["method"] == "none" and mc["p_value"] == 1.0
 
 
-def test_ab_stats_counts_flips_in_the_direction_it_names():
-    st = ab_stats(_pairs(149, 90, both=351, neither=410))
-    assert st["n"] == 1000
-    assert st["losses_success_to_fail"] == 149 and st["wins_fail_to_success"] == 90
+def test_ab_stats_names_each_cell_by_the_arm_that_succeeds():
+    st = ab_stats(_pairs(149, 90, both=351, neither=410), a="full", b="no_examiner")
+    assert (st["n"], st["A"], st["B"]) == (1000, "full", "no_examiner")
+    assert st["only_a_succeeds"] == 149 and st["only_b_succeeds"] == 90
+    assert st["both_succeed"] == 351 and st["neither_succeeds"] == 410
     assert st["SR_a"] == 0.5 and st["SR_b"] == 0.441
     assert st["delta"] == pytest.approx(-0.059)
     assert st["significant_95"] is True
