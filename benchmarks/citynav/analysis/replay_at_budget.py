@@ -42,6 +42,7 @@ from pathlib import Path
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import episode_inputs, refly
 from benchmarks.citynav.analysis.rows import is_crashed, pct
+from worlds.bench.paths import load_env
 from worlds.bench.run_citynav import _load_config
 
 
@@ -156,6 +157,7 @@ def render(r: dict, budget: int) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

@@ -47,6 +47,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
+from worlds.bench.paths import load_env
 
 _PRIOR_FID = re.compile(r"^([a-z_]+)_(\d+)$")
 _PASS = re.compile(r"^extension_(\d+)\.json$")
@@ -196,6 +197,7 @@ def render(t: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     from benchmarks.citynav import paths
 
     ap = argparse.ArgumentParser(

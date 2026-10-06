@@ -34,6 +34,7 @@ from pathlib import Path, PurePosixPath
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.rows import pct
+from worlds.bench.paths import load_env
 
 
 def run_criterion(metrics: list[dict]) -> str:
@@ -468,6 +469,7 @@ def render(r: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

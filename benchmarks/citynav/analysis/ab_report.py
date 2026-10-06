@@ -50,7 +50,12 @@ from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.run_report import run_criterion
-from benchmarks.citynav.run_manifest import MANIFEST_NAME, ManifestIdentityError, load_manifest
+from benchmarks.citynav.run_manifest import (
+    MANIFEST_NAME,
+    ManifestIdentityError,
+    load_manifest,
+)
+from worlds.bench.paths import load_env
 
 
 def _bootstrap_ci(
@@ -309,6 +314,7 @@ def _bits(read: _rows.Scored) -> dict[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
