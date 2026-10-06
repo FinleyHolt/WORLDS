@@ -1,0 +1,124 @@
+"""A block whose bake or raster is missing never flies, and never scores.
+
+An episode that cannot load its block (the meta, the graph, the ortho
+raster) never got a fair run: the attempt is infra and re-queued, not a
+``crashed`` zero. And the run refuses to start while any selected block is
+incomplete, naming every missing piece, so a partial bake surfaces before
+the first episode rather than as a run of infra rows. The block here is
+baked by the repo's own baker from a tiny prior. Vacuity floor: the complete
+block reports nothing, and each removed piece is named.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import rasterio
+from PIL import Image
+from rasterio.transform import Affine
+
+from benchmarks.citynav import episodes as _episodes
+from benchmarks.citynav.run_benchmark import episode_runner
+from worlds.bench import bake_osm_tiles
+from worlds.bench import cli
+from worlds.bench import run_citynav as rc
+from worlds.bench.flight_model import FlightModelConfig
+
+BLOCK = "birmingham_block_1"
+_ROW = {
+    "area": "birmingham", "block": "1", "descriptions": ["the red car"],
+    "ann_ids": [7], "target_positions": [[0.0, 10.0, 0.0]], "trajectory": [[0.0, 0.0, 120.0]],
+}
+
+
+def _bake(tmp_path: Path) -> tuple[Path, Path]:
+    """One baked block and its two rasters, as ``scripts/bake_data.sh`` lays them out."""
+    src, tiles, rgbd = tmp_path / "src", tmp_path / "tiles", tmp_path / "rgbd"
+    for d in (src, tiles, rgbd):
+        d.mkdir()
+    rows = [
+        {"building": "yes", "source": "osm", "cells": [[r, c] for r in range(4, 9) for c in range(4, 9)]},
+        {"amenity": "parking", "source": "osm", "cells": [[r, c] for r in range(12, 18) for c in range(3, 10)]},
+    ]
+    (src / f"{BLOCK}_features.json").write_text(json.dumps({"prior": rows}))
+    (src / f"{BLOCK}_meta.json").write_text(json.dumps({
+        "grid_shape": [20, 20], "cell_size_m": 2.0,
+        "bounds": {"x_min": 0.0, "y_min": 0.0, "x_max": 40.0, "y_max": 40.0},
+    }))
+    bake_osm_tiles.bake_block(BLOCK, src, tiles, set_sha="s")
+    Image.fromarray(np.full((40, 40, 3), 90, np.uint8)).save(rgbd / f"{BLOCK}.png")
+    with rasterio.open(rgbd / f"{BLOCK}.tif", "w", driver="GTiff", height=40, width=40, count=1,
+                       dtype="float32", transform=Affine(1.0, 0.0, 0.0, 0.0, -1.0, 40.0)) as dst:
+        dst.write(np.zeros((1, 40, 40), np.float32))
+    return tiles, rgbd
+
+
+def _point_at(monkeypatch, tiles: Path, rgbd: Path) -> None:
+    monkeypatch.setattr(rc, "tile_stem", lambda map_name: str(tiles / map_name))
+    monkeypatch.setattr(rc, "rgbd_dir", lambda: rgbd)
+
+
+def test_a_complete_block_reports_nothing_and_each_missing_piece_is_named(tmp_path, monkeypatch):
+    tiles, rgbd = _bake(tmp_path)
+    _point_at(monkeypatch, tiles, rgbd)
+    assert rc.block_asset_problems(BLOCK, 2.0) == []
+
+    for piece, name in (
+        (tiles / f"{BLOCK}_mask_cache.npz", "mask cache"),
+        (tiles / f"{BLOCK}_graph.npz", "graph"),
+        (rgbd / f"{BLOCK}.tif", f"{BLOCK}.tif"),
+        (tiles / f"{BLOCK}_meta.json", "meta"),
+    ):
+        piece.unlink()
+        assert any(name in p for p in rc.block_asset_problems(BLOCK, 2.0)), name
+
+
+def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch, capsys):
+    tiles, rgbd = _bake(tmp_path)
+    _point_at(monkeypatch, tiles, rgbd)
+    (tiles / f"{BLOCK}_graph.npz").unlink()
+    monkeypatch.setattr(cli, "assert_available", lambda: None)
+    monkeypatch.setattr(cli, "_selected", lambda *_a: [(0, _ROW)])
+    # The config's load exports its keys into the process env; this run
+    # needs only its cell size.
+    monkeypatch.setattr(cli, "_load_config", lambda _path: SimpleNamespace(cell_size_m=2.0))
+
+    def _no_discovery():
+        raise AssertionError("the run discovered its serve before checking its blocks")
+
+    monkeypatch.setattr(cli, "discover_and_install", _no_discovery)
+    code = cli.main(["--out-dir", str(tmp_path / "out")])
+    assert code == 1
+    assert f"{BLOCK}: graph" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("site", ["_load_block_assets", "load_graph", "crop_observation"])
+def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, site):
+    tiles, rgbd = _bake(tmp_path)
+    _point_at(monkeypatch, tiles, rgbd)
+    workdir = tmp_path / "citynav_20260101_000000_ep"
+    turn = workdir / "compile" / "turn_0000"
+    turn.mkdir(parents=True)
+    (turn / "tour.json").write_text(json.dumps({"stops": [
+        {"stop_id": "stop_000", "pose": {"x": 0.0, "y": 0.0, "alt_m": 120.0, "heading_deg": 0.0}},
+    ]}))
+
+    def _missing(*_a, **_k):
+        raise FileNotFoundError(f"[Errno 2] No such file: {site}")
+
+    monkeypatch.setattr(rc, site, _missing)
+    monkeypatch.setattr(rc, "_make_perception", lambda cfg: SimpleNamespace(
+        concept_provider=SimpleNamespace(set_concepts=lambda c: None, freeze=lambda: None),
+        detect=lambda obs, pose_xy, instruction_hint=None: [],
+    ))
+    monkeypatch.setattr(rc.SearchLoop, "update_compile", lambda self, **kw: None)
+    cfg = rc.RunConfig(sensor="nadir_1008_90", flight_model=FlightModelConfig())
+    row, infra = episode_runner.run_episode(
+        _ROW, cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path, workdir=workdir,
+    )
+    assert row is None and infra == "BlockAssetError"
+    assert not (tmp_path / _episodes.EPISODES_JSONL).exists()

@@ -562,6 +562,58 @@ def _load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
     )
 
 
+class BlockAssetError(RuntimeError):
+    """A block's bake or ortho raster is missing or unreadable. The episode
+    never got a fair run: it is infrastructure's (re-queued), not a score."""
+
+
+def block_asset_problems(map_name: str, cell_size_m: float) -> list[str]:
+    """What an episode on ``map_name`` would fail to load, one line per
+    piece; empty when the block is complete.
+
+    The pieces are the ones an episode reads: the meta, scene and features
+    (``_load_block_assets``), the graph, the mask-cache sidecar the bake
+    ships beside it, and the two ortho rasters the observation is cropped
+    from. Each is opened, not only found, so a truncated file is named too.
+    """
+    from PIL import Image
+
+    # Lifts PIL's pixel ceiling for the baked orthos, as every reader does.
+    import worlds.perception.ortho.camera_model  # noqa: F401
+    import rasterio
+
+    problems: list[str] = []
+    stem = tile_stem(map_name)
+    assets = graph = None
+    try:
+        assets = _load_block_assets(map_name, cell_size_m)
+    except Exception as exc:  # a probe: every failure is reported, none swallowed
+        problems.append(f"{map_name}: meta/scene/features: {exc}")
+    try:
+        graph = load_graph(stem)
+    except Exception as exc:  # a probe
+        problems.append(f"{map_name}: graph: {exc}")
+    if assets is not None and graph is not None and load_mask_cache(
+        stem, graph, expected_grid_shape=tuple(assets.grid_shape)
+    ) is None:
+        problems.append(
+            f"{map_name}: mask cache: {stem}_mask_cache.npz is missing or does "
+            "not match the graph"
+        )
+    rgbd = rgbd_dir()
+    try:
+        with Image.open(rgbd / f"{map_name}.png") as im:
+            im.size
+    except Exception as exc:  # a probe
+        problems.append(f"{map_name}: raster {map_name}.png: {exc}")
+    try:
+        with rasterio.open(rgbd / f"{map_name}.tif") as src:
+            src.bounds
+    except Exception as exc:  # a probe
+        problems.append(f"{map_name}: raster {map_name}.tif: {exc}")
+    return problems
+
+
 # ---------------------------------------------------------------------------
 # Perception factory
 # ---------------------------------------------------------------------------
@@ -831,15 +883,17 @@ def _compliant_parallel_sweep(
         obs_list: list = []
         for t in triples:
             t0 = time.perf_counter()
-            obs_list.append(
-                crop_observation(
+            try:
+                obs = crop_observation(
                     t["pose_xy"],
                     altitude_m=t["altitude_m"],
                     rgbd_dir=rgbd_dir(),
                     map_name=episode.map_name,
                     rgb_upscale_px=cfg.rgb_upscale_px,
                 )
-            )
+            except OSError as exc:
+                raise BlockAssetError(f"{episode.map_name}: ortho: {exc}") from exc
+            obs_list.append(obs)
             _spent(int(t["cursor"]), "render", t0)
         for obs in obs_list:
             if obs is not None:
@@ -1869,31 +1923,34 @@ def _fly_episode(
         log.warning("  skip %s: no CityRefer objects", episode.episode_id)
         return None
 
-    assets = _load_block_assets(episode.map_name, cfg.cell_size_m)
     graph_stem = tile_stem(episode.map_name)
     log.info("tile_stem=%s map_name=%s", graph_stem, episode.map_name)
-    # The bake ships every block's graph; a missing one fails loud
-    # rather than rebuilding edges on a bench worker with no GPU.
-    graph = load_graph(graph_stem)
+    try:
+        assets = _load_block_assets(episode.map_name, cfg.cell_size_m)
+        # The bake ships every block's graph; a missing one fails loud
+        # rather than rebuilding edges on a bench worker with no GPU.
+        graph = load_graph(graph_stem)
 
-    # Attach a mask cache so runtime upserts produce the same
-    # contains/overlaps/adjacent/None edge semantics as the tile bake.
-    # Seeded from the per-tile features.json so prebake masks use their
-    # precise cell lists; detected nodes extend the stack row by row.
-    #
-    # Resume path: try a co-located ``_mask_cache.npz`` sidecar first;
-    # skips the ~400ms rebuild when the prebake graph hasn't moved under
-    # it. Hash mismatch just warns and falls back to the in-process
-    # rebuild.
-    loaded_cache = None
-    if cfg.perception_resume_mask_cache:
-        loaded_cache = load_mask_cache(
-            tile_stem(episode.map_name),
-            graph,
-            expected_grid_shape=tuple(assets.grid_shape),
-        )
-    if loaded_cache is None:
-        attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
+        # Attach a mask cache so runtime upserts produce the same
+        # contains/overlaps/adjacent/None edge semantics as the tile bake.
+        # Seeded from the per-tile features.json so prebake masks use their
+        # precise cell lists; detected nodes extend the stack row by row.
+        #
+        # Resume path: try a co-located ``_mask_cache.npz`` sidecar first;
+        # skips the ~400ms rebuild when the prebake graph hasn't moved under
+        # it. Hash mismatch just warns and falls back to the in-process
+        # rebuild.
+        loaded_cache = None
+        if cfg.perception_resume_mask_cache:
+            loaded_cache = load_mask_cache(
+                graph_stem,
+                graph,
+                expected_grid_shape=tuple(assets.grid_shape),
+            )
+        if loaded_cache is None:
+            attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
+    except OSError as exc:
+        raise BlockAssetError(f"{episode.map_name}: {exc}") from exc
 
     start_xy = episode.start_xy
     start_alt_m, ortho_ground_z_m = _sample_start_altitude(cfg, episode)
@@ -2435,12 +2492,13 @@ def _exc_is_transient_infra(exc: BaseException) -> bool:
 
 def _exc_is_infra(exc: BaseException) -> bool:
     """True iff the attempt never got a fair run: a CUDA/CuPy OOM, a
-    transient fault of a shared server, or a compile that reports the
+    transient fault of a shared server, a compile that reports the
     infrastructure (``CompileInfraError``: every Reasoner failed on
-    transport, a device fault). Everything else the method raises is its
-    own failure."""
+    transport, a device fault), or a block that cannot load
+    (``BlockAssetError``). Everything else the method raises is its own
+    failure."""
     return (
-        isinstance(exc, CompileInfraError)
+        isinstance(exc, (CompileInfraError, BlockAssetError))
         or is_cuda_oom(exc)
         or _exc_is_transient_infra(exc)
     )

@@ -45,7 +45,7 @@ from benchmarks.citynav.run_benchmark import record
 from benchmarks.citynav.run_benchmark.episode_runner import run_episode
 from worlds.bench.adapter import load_objects, load_split, parse_episode
 from worlds.bench.paths import assert_available, load_env, objects_json, split_path
-from worlds.bench.run_citynav import _build_compiler, _load_config
+from worlds.bench.run_citynav import _build_compiler, _load_config, block_asset_problems
 
 _DEFAULT_CONFIG = _REPO_ROOT / "configs" / "citynav.yaml"
 
@@ -291,6 +291,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[{args.split}] selected={len(selected)} done={len(done)} pending={total} "
           f"seed={args.sample_seed} offset={args.sample_offset} limit={args.limit}",
           flush=True)
+
+    # Every block a pending episode flies over must load, or the run would
+    # spend its episodes landing infra rows for a partial bake.
+    cell_size_m = _load_config(args.config).cell_size_m
+    problems = [
+        problem
+        for block in sorted({parse_episode(r, row_index=i).map_name for i, r in indexed})
+        for problem in block_asset_problems(block, cell_size_m)
+    ]
+    if problems:
+        print("refusing to fly: selected blocks are incomplete:\n  " + "\n  ".join(problems))
+        return 1
 
     # Discovery first: the served model id is a MEASUREMENT off /v1/models,
     # and the config's llm_model is a card label. An unreachable serve or an

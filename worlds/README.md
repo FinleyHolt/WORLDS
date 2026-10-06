@@ -168,15 +168,19 @@ Only the identifiers you meet in filenames or code, mapped to the paper term.
 
 The pipeline in source order (this is also the reading order):
 
-1. `worlds/bench/cli.py::main`: selects the episodes, discovers the endpoints,
-   writes `run_manifest.json`, and fans episodes over `--workers`.
+1. `worlds/bench/cli.py::main`: selects the episodes, refuses to start while
+   any block they fly over is incomplete (`run_citynav.block_asset_problems`
+   names each missing or unreadable piece), discovers the endpoints, writes
+   `run_manifest.json`, and fans episodes over `--workers`.
 2. `benchmarks/citynav/run_benchmark/episode_runner.py::run_episode`: mints
    the attempt directory, points `SEARCH_COMPILE_WORKDIR` at it, and lands the
    row (`record.write_attempt`).
 3. `worlds/bench/run_citynav.py::_run_episode` → `_fly_episode`: loads the
    block, hands a baseline policy to `baselines/seam.py`, and lands an
    exception the method raises as a scored `crashed` row; only an
-   infrastructure fault re-queues the episode.
+   infrastructure fault re-queues the episode (`_exc_is_infra`: a serve that
+   outlasts the transport's retries, a CUDA OOM, a `CompileInfraError`, or a
+   block whose bake or raster cannot load).
 4. `SearchLoop.update_compile` → `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`:
    pre-flight grounding. It launches L Reasoners, unions their concepts, keeps
    the first M whose tour plans reach a grounded question, grades them, and
