@@ -62,3 +62,22 @@ def test_a_crashed_episode_keeps_its_recorded_failure_at_every_budget(tmp_path, 
     out = capsys.readouterr().out
     assert "never flew 0 (aborted before takeoff 0); crashed 1;" in out
     assert "SR@200 = 1/2 (50.0%)  SR@100 = 1/2 (50.0%)" in out
+
+
+def test_the_budget_reader_mutes_the_replays_warnings_and_never_its_errors(tmp_path, monkeypatch, caplog):
+    """A shorter budget cuts walks by design, and the replay warns of each
+    cut; an error is something else, and reaches the log."""
+    import logging
+
+    def read(*a, **k):
+        logging.getLogger("benchmarks.citynav.run.replay").warning("replay budget: a cut walk")
+        logging.getLogger("benchmarks.citynav.run.replay").error("a fault the read must show")
+        return {}
+
+    monkeypatch.setattr(replay_at_budget, "read", read)
+    monkeypatch.setattr(replay_at_budget, "render", lambda r, budget: None)
+    caplog.set_level(logging.WARNING)
+    replay_at_budget.main([str(tmp_path), "--budget", "100"])
+    said = [r.getMessage() for r in caplog.records]
+    assert "a fault the read must show" in said
+    assert "replay budget: a cut walk" not in said

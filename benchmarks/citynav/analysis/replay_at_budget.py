@@ -178,10 +178,10 @@ def main(argv: list[str] | None = None) -> int:
     only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
 
     cfg = load_config(args.config)
-    # The replay narrates every truncation and every unreachable commit. A
+    # The replay warns of every truncation and every unreachable commit. A
     # shorter budget produces both by design, and the unreachable ones are
-    # counted rather than read from the log.
-    logging.disable(logging.ERROR)
+    # counted rather than read from the log; an error still shows.
+    logging.disable(logging.WARNING)
     try:
         reads = [read(root, args.budget, cfg, args.pose_tol, args.max_mismatch, only,
                       allow_partial=args.allow_partial)
