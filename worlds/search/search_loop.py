@@ -2840,24 +2840,23 @@ class SearchLoop:
 
         Caller must already hold ``self._lock``. One view per sensor
         wedge that holds marks (the two fullest), each labelled with its
-        legend, drawn on the frames of the stop ``frame_idx`` names. A stop
-        with no perception record yields no views and the examiner falls
-        back to the text path inside ``score_one_candidate_vlm``.
+        legend, drawn on the frames of the stop ``frame_idx`` names: a map
+        candidate's own footprint first, then the masks on or beside it.
+        A stop with no perception record, or one where nothing marks the
+        candidate, yields no views and the examiner falls back to the text
+        path inside ``score_one_candidate_vlm``.
         """
-        record = self.state.perception_by_step.get(int(frame_idx))
-        if record is None or record.frames is None or not record.masks:
-            return []
-        frames, masks = record.frames, record.masks
-        entries = self._examiner_marks_for_target_locked(target_fid, masks)
-        if not entries:
-            return []
         from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 
+        record = self.state.perception_by_step.get(int(frame_idx))
+        if record is None or record.frames is None:
+            return []
+        frames = record.frames
         by_wedge: dict[int, list[Mark]] = {}
         own = self._candidate_footprint_marks_locked(target_fid, frames, record.corners)
         for wedge_idx, mark in own.items():
             by_wedge.setdefault(wedge_idx, []).append(mark)
-        for fid, entry in entries:
+        for fid, entry in self._examiner_marks_for_target_locked(target_fid, record.masks):
             wedge_idx = int(entry.get("wedge_idx", 0))
             region = entry.get("mask")
             if region is None or not (0 <= wedge_idx < len(frames)):
@@ -2865,6 +2864,8 @@ class SearchLoop:
             by_wedge.setdefault(wedge_idx, []).append(
                 Mark(fid=fid, region=region, caption=self._mark_caption_locked(fid))
             )
+        if not by_wedge:
+            return []
         question_hint = "+".join(q[:32] for q in questions[:2]) or "(no questions)"
         crops: list[tuple[str, bytes]] = []
         for wedge_idx, marks in sorted(by_wedge.items(), key=lambda kv: -len(kv[1]))[:2]:
