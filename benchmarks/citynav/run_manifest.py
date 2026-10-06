@@ -142,7 +142,8 @@ SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util")
 
 #: The harness modules whose code decides what reaches a model, beside the
 #: trees that build the served text itself: which split row's description is
-#: the instruction (``dataset``), which config key reaches which knob a prompt
+#: the instruction (``dataset``), which of a block's baked features the tools
+#: read (``run/block``), which config key reaches which knob a prompt
 #: reads (``run/config``), which stops a pass serves and in which order, at
 #: which pose, step index and instruction, with which sensor string and model
 #: (``run/episode``), and the same per stop and per revision for a flight
@@ -151,6 +152,7 @@ SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util")
 #: content elsewhere (the bake, the split, the answer key).
 HARNESS_PROMPT_SOURCES = (
     "benchmarks/citynav/dataset.py",
+    "benchmarks/citynav/run/block.py",
     "benchmarks/citynav/run/config.py",
     "benchmarks/citynav/run/episode.py",
     "benchmarks/flight/harness.py",

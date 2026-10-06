@@ -45,7 +45,6 @@ import math
 import os
 import time
 import traceback
-import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -55,6 +54,13 @@ import numpy as np
 
 from benchmarks.citynav.dataset import CityNavEpisode, parse_episode
 from benchmarks.citynav.paths import rgbd_dir, tile_stem
+from benchmarks.citynav.run.block import (
+    BLOCK_ASSET_FAULTS,
+    BlockAssets,
+    WorldBounds,
+    block_asset_problems,
+    load_block_assets,
+)
 from benchmarks.citynav.run.config import POLICIES, RunConfig
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 from benchmarks.citynav.scoring import classify_referent, score_goal_prediction_citynav_native
@@ -82,13 +88,28 @@ from worlds.search.reasoning.errors import (
     is_infra_fault,
     is_transient_infra,
 )
-from worlds.sws import GridDomain, LabelMask, WorldState
+from worlds.sws import GridDomain, WorldState
 from worlds.sws.graph import attach_mask_cache, load_graph
 from worlds.sws.graph.mask_cache import load_mask_cache
 from worlds.sws.graph.model import ObjectGraph
-from worlds.sws.scene import load_scene
 
 log = logging.getLogger(__name__)
+
+#: The seam the other harnesses build on (module docstring): a baseline
+#: (``baselines/seam.py``), a flight (``benchmarks/flight/harness.py``) and
+#: the CLI import these names from here.
+__all__ = [
+    "BlockAssets",
+    "EpisodeState",
+    "WorldBounds",
+    "block_asset_problems",
+    "build_compiler",
+    "dispatch_one",
+    "finish_episode",
+    "load_block_assets",
+    "make_perception",
+    "policy_entry",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -135,194 +156,6 @@ def _write_pre_flight_health(workdir: Path | None, payload: dict) -> None:
         os.replace(tmp, target)
     except OSError as exc:
         log.warning("pre_flight_health.json write failed: %s", exc)
-
-
-# ---------------------------------------------------------------------------
-# Block state caching
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class WorldBounds:
-    """Axis-aligned world extent for the tile, metres."""
-
-    x_min: float
-    y_min: float
-    x_max: float
-    y_max: float
-
-
-@dataclass
-class BlockAssets:
-    """Prebaked state shared across episodes on the same block."""
-
-    map_name: str
-    bounds: WorldBounds
-    cell_size_m: float
-    scene: list[LabelMask]
-    grid_shape: tuple[int, int]
-    base_features: dict  # Prebaked features dict, loaded once per block.
-
-
-def _assert_descriptions_wall(features: object, source_path: str) -> None:
-    """CityRefer descriptions-wall regression guard. Walks the loaded
-    features dict (the LLM-bound catalogue) and aborts loudly if any
-    nested entry carries a ``description`` or ``descriptions`` field.
-
-    The per-episode operator instruction is one item of the CityRefer
-    object's NL description list. If the bake (or any upstream change)
-    ever surfaces ``descriptions`` into the LLM-bound catalogue, the
-    ranker can string-match the instruction back to the catalogue node
-    that contains it and recover ground-truth position at rank 0 --
-    silently flipping SR toward ~100% via label leak. The load-bearing
-    wall is the bake (``benchmarks/citynav/bake_osm_tiles.py`` writes OSM rows,
-    which carry no description); this is a defence-in-depth assertion that
-    catches a regression at load time, before any LLM call. Ground-truth
-    labels stay out of the agent loop.
-    """
-
-    def _walk(obj: object, path: str) -> None:
-        if isinstance(obj, dict):
-            for key, val in obj.items():
-                if key in ("description", "descriptions"):
-                    raise RuntimeError(
-                        f"CityRefer descriptions-wall REGRESSION at "
-                        f"{source_path}{path}: field {key!r} reached the "
-                        f"LLM-bound features catalogue. This is a "
-                        f"ground-truth label leak (the agent's per-episode "
-                        f"instruction is one item of this list; the ranker "
-                        f"would recover GT position by string-match). "
-                        f"Re-bake with bake_osm_tiles.py; do NOT rely on "
-                        f"the runtime denylist alone."
-                    )
-                _walk(val, f"{path}/{key}")
-        elif isinstance(obj, list):
-            for i, val in enumerate(obj):
-                _walk(val, f"{path}[{i}]")
-
-    _walk(features, "")
-
-
-def load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
-    """A baked block's meta, scene and features (the agent-facing catalogue,
-    walled against CityRefer descriptions), loaded once per episode.
-
-    The bake's own ``cell_size_m`` wins over the config's. A missing sidecar
-    raises ``FileNotFoundError`` naming the bake to run; the runner and a
-    flight's harness both load a block through here.
-    """
-    stem = tile_stem(map_name)
-    meta_path = Path(f"{stem}_meta.json")
-    if not meta_path.exists():
-        raise FileNotFoundError(
-            f"Missing {meta_path}. Run benchmarks.citynav.bake_osm_tiles for this block first."
-        )
-    meta = json.loads(meta_path.read_text())
-    bounds = WorldBounds(
-        x_min=meta["bounds"]["x_min"],
-        y_min=meta["bounds"]["y_min"],
-        x_max=meta["bounds"]["x_max"],
-        y_max=meta["bounds"]["y_max"],
-    )
-    H, W = meta["grid_shape"]
-    grid_shape = (int(H), int(W))
-
-    # The tile's baked cell_size_m is authoritative; bounds + grid_shape
-    # in the meta are computed against it, so any cfg-supplied value that
-    # disagrees is a bug (would scale cell→world by the wrong factor and
-    # send the planner off-tile). Prefer meta; fall back to the cfg arg
-    # only when meta is missing the field (older bakes).
-    meta_cell_size = meta.get("cell_size_m")
-    if meta_cell_size is not None:
-        meta_cell_size = float(meta_cell_size)
-        if abs(meta_cell_size - cell_size_m) > 1e-6:
-            log.warning(
-                "  %s: meta cell_size_m=%.3f overrides cfg cell_size_m=%.3f",
-                map_name,
-                meta_cell_size,
-                cell_size_m,
-            )
-        cell_size_m = meta_cell_size
-
-    scene_path = Path(f"{stem}_scene.npz")
-    if not scene_path.exists():
-        raise FileNotFoundError(
-            f"Missing {scene_path}. Run benchmarks.citynav.bake_osm_tiles for this block first."
-        )
-    scene, loaded_shape = load_scene(scene_path)
-    if loaded_shape != grid_shape:
-        grid_shape = loaded_shape
-
-    feat_path = Path(f"{stem}_features.json")
-    if not feat_path.exists():
-        raise FileNotFoundError(
-            f"Missing {feat_path}. Run benchmarks.citynav.bake_osm_tiles for this block first."
-        )
-    base_features = json.loads(feat_path.read_text())
-    _assert_descriptions_wall(base_features, str(feat_path))
-
-    return BlockAssets(
-        map_name=map_name,
-        bounds=bounds,
-        cell_size_m=cell_size_m,
-        scene=scene,
-        grid_shape=grid_shape,
-        base_features=base_features,
-    )
-
-
-#: What a corrupt or missing block file raises as it loads: a file that is
-#: not there or not readable, an archive cut short, a JSON sidecar cut short.
-_BLOCK_ASSET_FAULTS = (OSError, EOFError, zipfile.BadZipFile, json.JSONDecodeError)
-
-
-def block_asset_problems(
-    map_name: str, cell_size_m: float, *, reads_mask_cache: bool
-) -> list[str]:
-    """What an episode on ``map_name`` would fail to load, one line per
-    piece; empty when the block is complete.
-
-    The pieces are the ones an episode reads: the meta, scene and features
-    (``load_block_assets``), the graph, the mask-cache sidecar the bake
-    ships beside it when the config reads it (``reads_mask_cache``), and the
-    two ortho rasters the observation is cropped from. Each is opened, not
-    only found, so a truncated file is named too. A sidecar that opens but
-    no longer matches the graph is no problem: the episode rebuilds it.
-    """
-    from PIL import Image
-
-    # Lifts PIL's pixel ceiling for the baked orthos, as every reader does.
-    import worlds.perception.ortho.camera_model  # noqa: F401
-    import rasterio
-
-    problems: list[str] = []
-    stem = tile_stem(map_name)
-    try:
-        load_block_assets(map_name, cell_size_m)
-    except Exception as exc:  # a probe: every failure is reported, none swallowed
-        problems.append(f"{map_name}: meta/scene/features: {exc}")
-    try:
-        load_graph(stem)
-    except Exception as exc:  # a probe
-        problems.append(f"{map_name}: graph: {exc}")
-    if reads_mask_cache:
-        try:
-            with np.load(f"{stem}_mask_cache.npz", allow_pickle=True) as sidecar:
-                sidecar.files
-        except Exception as exc:  # a probe
-            problems.append(f"{map_name}: mask cache: {exc}")
-    rgbd = rgbd_dir()
-    try:
-        with Image.open(rgbd / f"{map_name}.png") as im:
-            im.size
-    except Exception as exc:  # a probe
-        problems.append(f"{map_name}: raster {map_name}.png: {exc}")
-    try:
-        with rasterio.open(rgbd / f"{map_name}.tif") as src:
-            src.bounds
-    except Exception as exc:  # a probe
-        problems.append(f"{map_name}: raster {map_name}.tif: {exc}")
-    return problems
 
 
 # ---------------------------------------------------------------------------
@@ -509,7 +342,7 @@ def _compliant_parallel_sweep(
                     map_name=episode.map_name,
                     rgb_upscale_px=cfg.rgb_upscale_px,
                 )
-            except _BLOCK_ASSET_FAULTS as exc:
+            except BLOCK_ASSET_FAULTS as exc:
                 raise BlockAssetError(f"{episode.map_name}: ortho: {exc}") from exc
             obs_list.append(obs)
             _spent(int(t["cursor"]), "render", t0)
@@ -1289,7 +1122,7 @@ def _fly_episode(
             )
         if loaded_cache is None:
             attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
-    except _BLOCK_ASSET_FAULTS as exc:
+    except BLOCK_ASSET_FAULTS as exc:
         raise BlockAssetError(f"{episode.map_name}: {exc}") from exc
 
     start_xy = episode.start_xy

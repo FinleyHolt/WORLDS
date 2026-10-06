@@ -25,6 +25,7 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.run import episode_runner
 from benchmarks.citynav import bake_osm_tiles
 from benchmarks.citynav.run import cli
+from benchmarks.citynav.run import block
 from benchmarks.citynav.run import episode as rc
 
 BLOCK = "birmingham_block_1"
@@ -53,8 +54,9 @@ def _bake(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def _point_at(monkeypatch, tiles: Path, rgbd: Path) -> None:
-    monkeypatch.setattr(rc, "tile_stem", lambda map_name: str(tiles / map_name))
-    monkeypatch.setattr(rc, "rgbd_dir", lambda: rgbd)
+    for module in (block, rc):
+        monkeypatch.setattr(module, "tile_stem", lambda map_name: str(tiles / map_name))
+        monkeypatch.setattr(module, "rgbd_dir", lambda: rgbd)
 
 
 def test_a_complete_block_reports_nothing_and_each_missing_piece_is_named(tmp_path, monkeypatch):

@@ -4,7 +4,7 @@ The operator's instruction is one item of a CityRefer object's description
 list, so a catalogue row carrying ``description``/``descriptions`` would let a
 Reasoner string-match the instruction back to the answer. The bake writes OSM
 rows, which carry none; the runner's ``_assert_descriptions_wall``
-(``benchmarks.citynav.run.episode``) is the check at load, before any model
+(``benchmarks.citynav.run.block``) is the check at load, before any model
 call, that walks every nested entry of a block's features and refuses the
 block naming where the field sat. Vacuity floor: the
 tiny bake's real features load through the same path and pass.
@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from benchmarks.citynav.run import block
 from benchmarks.citynav.run import episode as rc
 from worlds.search import SearchLoop
 
@@ -39,12 +40,12 @@ def test_the_baked_features_pass_the_wall(on_tiny_bake):
 ])
 def test_a_description_anywhere_in_the_features_is_refused_with_its_path(features, where):
     with pytest.raises(RuntimeError, match="descriptions-wall") as err:
-        rc._assert_descriptions_wall(features, "x_features.json")
+        block._assert_descriptions_wall(features, "x_features.json")
     assert f"at x_features.json{where}:" in str(err.value)
 
 
 def test_a_feature_named_description_by_its_value_is_not_a_leak():
-    rc._assert_descriptions_wall({"pois": [{"name": "description", "note": ["descriptions"]}]}, "f")
+    block._assert_descriptions_wall({"pois": [{"name": "description", "note": ["descriptions"]}]}, "f")
 
 
 @pytest.fixture
