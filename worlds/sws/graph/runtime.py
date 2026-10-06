@@ -812,28 +812,14 @@ def upsert_tracked_detected_batch(
     replaced_indices, replaced_fids = _merge_repeat_tracks(
         graph, cache, replaces, repeat, shrink_on_miss=shrink_on_miss
     )
-
-    # One batched purge over all replaced fids; avoids the per-track
-    # linear scan of graph.edges that dominated the profile before B6.
+    # One batched purge and one emit over every replaced row.
     purge_edges(graph, cache, replaced_fids)
-
-    if not replaced_indices:
-        # All repeats had empty masks after belief update; still record
-        # fids for the caller.
-        for idx in repeat:
-            results[idx] = _find_track(graph, replaces[idx]["track_id"]) or ""
-        return [results[i] for i in range(len(replaces))]
-
-    emit_edges_for_rows(graph, cache, np.array(replaced_indices, dtype=np.int32))
-
-    # Record the repeat fids back into results at their original indices,
-    # in order: each repeat takes the next replaced fid. (A repeat whose
-    # mask was empty replaced no row, so the repeats after it read one fid
-    # ahead and the last reads "".)
-    repeat_iter = iter(replaced_fids)
+    if replaced_indices:
+        emit_edges_for_rows(graph, cache, np.array(replaced_indices, dtype=np.int32))
+    # A repeat lands on the node it matched, its mask empty or not.
     for idx in repeat:
-        results[idx] = next(repeat_iter, "")
-    return [results.get(i, "") for i in range(len(replaces))]
+        results[idx] = replaces[idx]["_existing_fid"]
+    return [results[i] for i in range(len(replaces))]
 
 
 def _match_tracks(graph: ObjectGraph, replaces: list[dict]) -> tuple[list[int], list[int]]:
