@@ -55,7 +55,7 @@ ls "$TARGET_DIR"/*.png >/dev/null 2>&1 || {
   exit 1
 }
 
-echo "Step 2/2: bake the SWS graphs from the OSM prior ($SRC_TILES_DIR -> $TILES_DIR; edges on the GPU)"
+echo "Step 2/2: bake the SWS graphs from the OSM prior ($SRC_TILES_DIR -> $TILES_DIR; edges on the GPU when cupy finds one, else numpy)"
 ls "$SRC_TILES_DIR"/*_features.json >/dev/null 2>&1 || {
   echo "ERROR: no OSM prior tiles under $SRC_TILES_DIR (the tags-verbatim bake)." >&2
   exit 1

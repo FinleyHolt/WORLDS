@@ -1,8 +1,11 @@
 """Feature graph construction from tile features.
 
 Computes three topological primitives between features (contains,
-overlaps, and adjacent) using mask operations. Uses EDT for pairwise
-distance computation (GPU-accelerated via cupy when available).
+overlaps, and adjacent) from their footprint masks: two mask-stack matmuls
+(on the GPU when cupy finds one, else in numpy, bit-identical) count each
+pair's shared cells and the cells one footprint's one-cell dilation shares
+with the other, and :mod:`worlds.sws.graph.edge_ops` turns the counts into
+edge columns.
 """
 
 from __future__ import annotations
@@ -16,7 +19,6 @@ from worlds.sws.graph.edge_ops import emit_edge_columns, empty_edge_columns
 from worlds.sws.graph.model import (
     ObjectGraph,
     MapObject,
-    SpatialEdge,
 )
 
 # Keys in the ``features`` dict that carry non-feature metadata (not a
@@ -213,51 +215,16 @@ def build_object_graph(
     ``get_feature_context(within_m=...)`` tool routes through that API per
     call, so the radius is chosen at query time.
 
-    Uses EDT for pairwise distance computation (GPU-accelerated via cupy
-    when available).
+    The edges come out as columns (:func:`_edge_columns`), stashed on the
+    graph for ``save_graph`` to write without materialising a
+    ``SpatialEdge`` per edge.
     """
-    from scipy.ndimage import distance_transform_edt as _cpu_edt
-
-    # Try cupy for GPU-accelerated EDT
-    _gpu_edt = None
-    _cp = None
-    try:
-        from cupyx.scipy.ndimage import distance_transform_edt as _cupy_edt
-        import cupy as _cupy
-
-        # Verify GPU is available
-        _cupy.cuda.runtime.getDeviceCount()
-        _gpu_edt = _cupy_edt
-        _cp = _cupy
-        logging.info("GPU EDT available (cupy)")
-    except Exception:
-        logging.info("GPU EDT unavailable, using CPU scipy")
-
-    # Mutable holder so the inner function can disable GPU on first failure.
-    _gpu_state: dict = {"edt": _gpu_edt, "cp": _cp}
-
-    def _edt(mask: np.ndarray) -> np.ndarray:
-        """Compute EDT, GPU if available; fall back to CPU on JIT/runtime errors."""
-        gpu_fn = _gpu_state["edt"]
-        cp_mod = _gpu_state["cp"]
-        if gpu_fn is not None and cp_mod is not None:
-            try:
-                result = gpu_fn(cp_mod.asarray(mask))
-                return cp_mod.asnumpy(result)
-            except Exception as e:
-                # Common in dev envs: cupy installed but CUDA dev headers
-                # (cuda_fp16.h) missing → JIT compilation fails. Disable GPU
-                # path for the rest of this call so we don't retry every mask.
-                logging.warning("GPU EDT failed (%s), falling back to CPU", e)
-                _gpu_state["edt"] = None
-        out = _cpu_edt(mask)
-        return out if isinstance(out, np.ndarray) else out[0]  # type: ignore[index]
+    from scipy.ndimage import binary_dilation
 
     H, W = grid_shape
 
     # 1. Build nodes and masks
     nodes: dict[str, MapObject] = {}
-    cell_lists: dict[str, list[list[int]]] = {}
     masks: dict[str, np.ndarray] = {}  # bool masks on (H, W) grid
 
     for class_name, feats in features.items():
@@ -274,10 +241,8 @@ def build_object_graph(
                 if class_name == "buildings" and not node.name:
                     node.name = f"Building [{fid}]"
                 nodes[fid] = node
-                cells = _get_cells(feat)
-                cell_lists[fid] = cells
                 mask = np.zeros((H, W), dtype=bool)
-                for r, c in cells:
+                for r, c in _get_cells(feat):
                     if 0 <= r < H and 0 <= c < W:
                         mask[r, c] = True
                 masks[fid] = mask
@@ -286,45 +251,19 @@ def build_object_graph(
     n = len(fids)
     logging.info("Building graph: %d features", n)
 
-    # 2. Precompute all EDTs (GPU-accelerated)
-    edts: dict[str, np.ndarray] = {}
-    for fid in fids:
-        edts[fid] = _edt(~masks[fid])
-    logging.info("EDTs computed for %d features", n)
-
-    # 4. Precompute np.where for all masks (avoid redundant calls in inner loop)
-    mask_indices: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    cell_arrays: dict[str, np.ndarray] = {}
-    for fid in fids:
-        r, c = np.where(masks[fid])
-        mask_indices[fid] = (r, c)
-        cell_arrays[fid] = np.array(cell_lists[fid], dtype=float)
-
-    # 5. Precompute dilated masks for adjacency (1-cell dilation in all 8 dirs)
-    from scipy.ndimage import binary_dilation
-
+    # 2. Dilated masks for adjacency (1-cell dilation in all 8 dirs)
     dilated_masks: dict[str, np.ndarray] = {}
     for fid in fids:
         dilated_masks[fid] = binary_dilation(masks[fid], structure=_DILATION_STRUCT)
     logging.info("Dilated masks computed for %d features", n)
 
-    # 6. Compute edges; single code path.
-    #
-    # Every bake goes through the GPU streamed-matmul + vectorised
-    # columnar emission. cupy is a hard requirement; other GPU tenants
-    # share the box but we pin ``CUDA_VISIBLE_DEVICES`` upstream so the
-    # bake sees headroom. Falling through to a Python pair loop was the
-    # source of 0-edges / "fast for mosaics, slow for per-block" drift.
-    edges: dict[str, list[SpatialEdge]] = {fid: [] for fid in nodes}
-    n_pairs_total = n * (n - 1) // 2
-    logging.info("Computing edges for %d pairs", n_pairs_total)
-
-    _build_edges_gpu_streamed(
+    # 3. Edges, as the columns ``save_graph`` writes.
+    logging.info("Computing edges for %d pairs", n * (n - 1) // 2)
+    columns = _edge_columns(
         fids=fids,
         nodes=nodes,
         masks=masks,
         dilated_masks=dilated_masks,
-        edges=edges,
         cell_size_m=cell_size_m,
     )
 
@@ -333,17 +272,8 @@ def build_object_graph(
     for fid, node in nodes.items():
         objects_by_class.setdefault(node.class_name, {})[fid] = node
 
-    # GPU emission left prebuilt columns under a sentinel key. Stash them
-    # on the ObjectGraph so ``save_graph`` writes the binary form without
-    # materialising SpatialEdge objects; ``edges`` stays a dict of empty
-    # lists so in-memory consumers use the LazyEdgeDict on load.
-    columns: dict | None = edges.pop("__columns__", None)  # type: ignore[arg-type,assignment]
-    if columns is None:
-        raise RuntimeError(
-            "build_object_graph: GPU edge build did not produce columns. "
-            "Ensure cupy + CUDA env are visible (CUDA_VISIBLE_DEVICES, "
-            "LD_LIBRARY_PATH with libcublas*.so.12, CPATH with cuda_fp16.h)."
-        )
+    # ``edges`` stays a dict of empty lists so in-memory consumers use the
+    # LazyEdgeDict on load.
     total_edges = int(columns["src"].shape[0])
     logging.info("Graph complete: %d nodes, %d edges (columnar)", n, total_edges)
     graph = ObjectGraph(
@@ -356,21 +286,21 @@ def build_object_graph(
     return graph
 
 
-def _build_edges_gpu_streamed(
+def _edge_columns(
     *,
     fids: list[str],
     nodes: dict[str, MapObject],
     masks: dict[str, np.ndarray],
     dilated_masks: dict[str, np.ndarray],
-    edges: dict[str, list[SpatialEdge]],
     cell_size_m: float,
-) -> None:
-    """GPU streamed-matmul + vectorised columnar emission; single code path.
+) -> dict:
+    """Every pair's edges as columns, ``fids`` first.
 
-    All pairwise mask overlaps, adjacency checks, centroid distances, and
-    centroid directions come out of two tile-streamed ``uint8 → fp32``
-    matmuls on cupy, followed by vectorised numpy emission straight into
-    ``_edge_columns``. Raises if cupy isn't importable.
+    Two tile-streamed mask-stack matmuls count each pair's overlap and the
+    overlap of one footprint's dilation with the other: on the GPU through
+    cupy when one is usable, else (no cupy, or any cupy failure) as an
+    exact-integer numpy matmul, bit-identical. :func:`emit_edge_columns`
+    classifies the touching pairs and emits their columns.
     """
     import time as _time
 
@@ -379,9 +309,8 @@ def _build_edges_gpu_streamed(
     if n < 2:
         # Zero or one feature: no pairs to emit; the empty columns
         # ``edge_ops`` emits, so downstream save / load works identically.
-        edges["__columns__"] = {"fids": fids, **empty_edge_columns()}  # type: ignore[assignment]
-        logging.info("  GPU edge build: n=%d, skipping (no pairs)", n)
-        return
+        logging.info("  edge build: n=%d, skipping (no pairs)", n)
+        return {"fids": fids, **empty_edge_columns()}
 
     try:
         import cupy as cp
@@ -391,7 +320,7 @@ def _build_edges_gpu_streamed(
     H, W = next(iter(masks.values())).shape
     hw = H * W
     logging.info(
-        "  GPU edge build: n=%d, grid=%dx%d (%.1f MB mask stack)", n, H, W, n * hw / 1e6
+        "  edge build: n=%d, grid=%dx%d (%.1f MB mask stack)", n, H, W, n * hw / 1e6
     )
 
     # Masks live persistently on CPU as uint8; only small row-chunks are
@@ -488,13 +417,10 @@ def _build_edges_gpu_streamed(
     )
     del overlap_h, dilated_overlap_h
 
-    # Stash the columns on the caller's edges dict via a sentinel key that
-    # ``build_object_graph`` picks up to skip the CPU-path re-materialisation
-    # and drive ``save_graph_binary_from_columns`` directly.
-    edges["__columns__"] = {"fids": fids, **columns}  # type: ignore[assignment]
     logging.info(
         "  emitted %d edges from %d touching pairs in %.2fs",
         int(columns["src"].shape[0]),
         int(iu.shape[0]),
         _time.monotonic() - t0,
     )
+    return {"fids": fids, **columns}
