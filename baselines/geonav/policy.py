@@ -344,7 +344,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             # released: image part first, then text; the harness builds text first.
             messages = [{"role": "system", "content": sys_prompt}, h.user_message(text + JSON_SUFFIX, [img])]
             try:
-                action_json = h.llm_json(messages, schema, name)
+                action_json = h.llm_json(messages, schema, name, attempts=3)
             except RuntimeError:
                 action_json = None  # released: three failed tries stay put
             if mode != "Locate":
@@ -440,10 +440,10 @@ def _operation_chain(h: BaselineHarness, goal: str, t: int) -> list[dict]:
     try:
         out = h.llm_json(
             [{"role": "user", "content": P.QUERY_OPERATION_CHAIN_PROMPT.format(instruction=goal)}],
-            CHAIN_SCHEMA, "geonav_chain", array_key="operations",
+            CHAIN_SCHEMA, "geonav_chain", attempts=1, array_key="operations",
         )
     except RuntimeError:
-        return []
+        return []  # released: one call; a reply that does not parse is no chain
     chain = []
     for op in out.get("operations") or []:
         if not isinstance(op, dict):

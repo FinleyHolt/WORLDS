@@ -273,7 +273,9 @@ class BaselineHarness:
     ) -> dict:
         """One JSON answer at the policy's temperature and the arm's reasoning effort.
 
-        Two calls at most. The first carries no output grammar, as upstream
+        ``attempts`` tries, each of at most two calls; a try that yields no
+        schema JSON is followed by the next, and the last raises
+        ``RuntimeError``. The first call carries no output grammar, as upstream
         GeoNav's planner, action and chain calls carry none and its parser
         reads the JSON out of the reply text: the model reasons, then
         answers, and the answer is read out of the reply against the

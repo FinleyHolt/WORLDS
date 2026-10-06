@@ -107,6 +107,7 @@ class _Stub:
         from baselines.seam import Budget
 
         self.canned, self.calls = canned, calls
+        self.kwargs: dict[str, dict] = {}
         self.episode = SimpleNamespace(description="the red car parked on Davey Road", start_xy=(100.0, 100.0), map_name="m")
         self.assets = SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=400.0, y_max=400.0))
         self.start_alt_m = 125.0
@@ -144,6 +145,7 @@ class _Stub:
 
     def llm_json(self, messages, schema, name, **kw):
         self.calls.append(name)
+        self.kwargs.setdefault(name, kw)
         return dict(self.canned[name])
 
     def record(self, name, payload):
@@ -250,3 +252,17 @@ def test_the_extractor_schema_leaves_colour_optional_and_admits_other_attributes
     node = GRAPH_SCHEMA["properties"]["nodes"]["items"]
     assert "color" in node["properties"] and "color" not in node["required"]
     assert node.get("additionalProperties", True) is not False
+
+
+def test_each_call_is_tried_as_often_as_upstream_tries_it():
+    """Upstream asks an action or Locate reply three times
+    (``agent.py:1257``), the extractor twice (``llm_controller.py:64``) and
+    the operation chain once; the port asked each twice."""
+    from baselines.geonav.policy import run_episode
+
+    canned = dict(_CANNED, geonav_chain={"operations": []})
+    stub = _Stub(canned, [])
+    run_episode(stub)
+    tries = {name: kw.get("attempts", 2) for name, kw in stub.kwargs.items()}
+    assert tries == {"geonav_extract": 2, "geonav_plan": 2, "geonav_action": 3, "geonav_understand": 2,
+                     "geonav_chain": 1, "geonav_locate": 3}
