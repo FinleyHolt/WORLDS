@@ -958,8 +958,8 @@ class WorldsCompiler:
                 finalized["tour_plan_observations"] = tour_observations
             # Per-reasoner Question forest from the tour plan (leaves
             # + compositions; ids prefixed with the reasoner tag). The
-            # per-stop reasoner Reasoner scores any node it wants;
-            # the end-of-tour reasoner reads the rolled-up scores.
+            # Examiner grades its leaves at the stops, and the Reasoner
+            # reads it back in every stop packet.
             tour_questions = stages_out.get("questions")
             if isinstance(tour_questions, list):
                 finalized["questions"] = list(tour_questions)

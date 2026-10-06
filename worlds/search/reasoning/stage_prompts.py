@@ -281,8 +281,9 @@ Reply with a JSON object holding these fields:
     that list rather than to a built-in observability table.
     Attributes the rig cannot surface at all (text on signs,
     brand / function / ownership labels, temporal predicates)
-    belong in ``discriminators`` for the examiner, not in
-    ``sam_concepts``.
+    belong in ``discriminators``, not in ``sam_concepts``: the
+    segmenter cannot see them, and your Stage-2 questions carry
+    them to the examiner.
 
     Form of the class string.
       - Bare singular head-noun phrase, no leading article.
@@ -304,11 +305,12 @@ Reply with a JSON object holding these fields:
     ``{"phrase": <as the operator wrote it>, "kind":
     "attribute"|"spatial"|"named"}``.
 
-    The runtime scout citation gate requires every ``target_yes``
-    verdict to substring-cite at least one entry from this list,
-    so include EVERY phrase that distinguishes the target. Missing
-    a distinguishing phrase here lets a same-class sibling that
-    happens to share one of the other attributes pass the gate.
+    This list is your own record of what separates the target from
+    its siblings: the leaf questions you ask in Stage 2 test these
+    phrases, so include EVERY phrase that distinguishes the target.
+    A phrase missing here is a question you will not think to ask,
+    and a same-class sibling that shares the other attributes then
+    passes for the target.
 
     Conjunctive lists decompose fully — one entry per conjunct.
 
@@ -582,9 +584,7 @@ When the TARGET binding is ``unresolved`` (you cannot pick a single
 SAM mask as THE target), just mark it unresolved with a short
 narrative reason. Your job in this receipt is the anchors; the
 runtime per-stop examiner picks the target against live perception
-evidence once the drone reaches each candidate stop. The
-``candidate_mask_ids`` schema field is legacy and need not be
-filled.
+evidence once the drone reaches each candidate stop.
 
 Listing an anchor as "unresolved" is the supported exit when the tile
 does not contain a feature matching that anchor name. It does not fail
@@ -1084,9 +1084,10 @@ _QUESTION_NODE_SCHEMA: dict = {
             "description": (
                 "``leaf`` grounds against one referent_fid and one "
                 "fact; the examiner and the sweep grade leaves "
-                "directly. ``composition`` derives its score from its "
-                "children; the reasoner agent composes children "
-                "scores via the node's ``composition_rule``."
+                "directly. ``composition`` joins its children by the "
+                "node's ``composition_rule``: nothing grades it "
+                "directly, and you read its children's evidence "
+                "through that rule when you rank candidates."
             ),
         },
         "text": {
@@ -1242,10 +1243,8 @@ _OBSERVATION_SCHEMA: dict = {
                 "Ids of leaf questions (kind=leaf in the reasoner's "
                 "``questions`` forest) the examiner should grade at "
                 "this stop. Each id must reference a leaf the same "
-                "reasoner authored. The examiner never grades a "
-                "composition node directly; the end-of-tour reasoner "
-                "composes leaf verdicts up the tree by walking each "
-                "composition node's ``composition_rule``."
+                "reasoner authored. The examiner grades leaves only, "
+                "never a composition node."
             ),
         },
         "priority": {
@@ -1313,10 +1312,9 @@ SUBMIT_TOUR_PLAN_TOOL: dict = {
                         "as deeply as the operator's intent demands. "
                         "Every leaf grounds against one referent_fid "
                         "and is referenced by at least one "
-                        "observation's ``question_ids``. The "
-                        "reasoner agent at each tour stop scores any "
-                        "node it wants, with roots covered for every "
-                        "candidate."
+                        "observation's ``question_ids``. At each tour "
+                        "stop you read the forest with the evidence on "
+                        "every candidate."
                     ),
                     "items": _QUESTION_NODE_SCHEMA,
                 },
@@ -1361,7 +1359,7 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
         "minLength": 1,
         "description": (
             "1-2 sentences naming why this candidate sits where "
-            "it does, citing the specific atomic verdicts and "
+            "it does, citing the specific Examiner verdicts and "
             "sweep records that drove the judgment."
         ),
     },
@@ -1410,8 +1408,8 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
                     "minLength": 1,
                     "description": (
                         "1-2 sentences citing the specific "
-                        "atomic / sweep records that drove the "
-                        "verdict. Load-bearing field — the "
+                        "Examiner verdicts / sweep records that drove "
+                        "the verdict. Load-bearing field — the "
                         "judge reads the prose, not the "
                         "ordinal alone."
                     ),
@@ -1420,7 +1418,8 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": (
-                        "Stable references (stop_id::question_id) to atomic visits."
+                        "Stable references (stop_id::question_id) to the "
+                        "Examiner verdicts this verdict leaned on."
                     ),
                 },
                 "contributing_sweep_ids": {
@@ -1529,8 +1528,8 @@ become a composition node above the leaves with the rule that joins
 them (AND, OR, WEIGHTED_AND).
 
 Harder atoms (relations, quantifiers) cite easier atoms (existence,
-class) by sharing a parent AND composition. The reasoner agent at
-each stop reads the composed leaf scores and judges the parent.
+class) by sharing a parent AND composition. At each stop you read
+the evidence on the leaves and judge the parent through its rule.
 Dependency rule: a relational leaf ("X south of Y") sits as a
 sibling of the existence + class leaves it depends on, all under
 one AND parent, so the agent can reason about the conjunction
@@ -1576,9 +1575,9 @@ Core decomposition rules:
     the operator's wedge-shape description").
   - Per-candidate symmetry. When one anchor name binds to N
     candidates, author the SAME leaves against EACH candidate. The
-    examiner grades them independently; the agent at each stop
-    composes per-candidate scores. Skipping a candidate biases the
-    judgment toward the candidate you tested. Question ids are
+    examiner grades them independently, and at each stop you
+    compare the candidates leaf by leaf. Skipping a candidate biases
+    the judgment toward the candidate you tested. Question ids are
     candidate-local: do not reuse a leaf whose ``referent_fid``
     names candidate A inside an observation whose ``target_fid``
     names candidate B. Duplicate the leaf for candidate B instead.
@@ -1664,11 +1663,10 @@ itself ("is the referent red?", "is the referent a building?"),
 leave ``objects_to_mask`` containing only the referent. For
 composition nodes always use ``[]``.
 
-Composition rules describe STRUCTURE; the agent never scores
-composition or root nodes. The end-of-tour reasoner walks the
-forest and composes leaf verdicts up through the rule on each
-composition node. Pick the rule that names the relationship between
-the children so the reasoner can compose correctly:
+Composition rules describe STRUCTURE: nothing grades a composition
+or root node directly. At each stop you read the leaves' evidence up
+through the rule on each composition node, so pick the rule that
+names the relationship between the children:
 
   - ``AND``: every child must hold.
   - ``OR``: any one child suffices.
@@ -1738,12 +1736,10 @@ Observation field semantics:
     the decomposition rules above for how to use it. Use an empty
     list when SAM has no direct class signal (visual gestalt) so
     the MLLM subagent grades visually.
-  - The MLLM SUBAGENT answers each leaf one at a time at its
-    own pose with a 1-3 sentence prose paragraph reporting what
-    it sees relevant to the question (and saying so when the
-    answer is not visible from this pose). It does NOT emit an
-    ordinal verdict. The reasoner agent reads each leaf's
-    prose answer at each stop when ranking candidates.
+  - The Examiner answers every leaf about one object in one call
+    at the stop, over that stop's marked view: PASS, FAIL or
+    UNKNOWN per leaf, with a confidence. You read those verdicts at
+    each stop when ranking candidates.
   - For ``attribute_axis=spatial_relation`` leaves the sweep tests
     geometry against the referent's world_xy. Combining a relation
     with ``expected_sam_classes`` adds a class-existence check
@@ -2448,8 +2444,8 @@ STAGE1_PLAN_SCHEMA: dict = {
             "type": "array",
             "description": (
                 "Visual classes the open-vocabulary segmentation model "
-                "should segment, each tagged with a role so downstream "
-                "scouts can triage detections. Pooled across "
+                "should segment, each tagged with a role (the target "
+                "itself, or an anchor that locates it). Pooled across "
                 "reasoners; a single SAM pass covers the union. "
                 "Class strings must name attributes the active "
                 "sensor rig can resolve. Atomize compound "
@@ -2494,10 +2490,9 @@ STAGE1_PLAN_SCHEMA: dict = {
             "type": "array",
             "description": (
                 "Short phrases the operator used to single this "
-                "target out from same-class siblings. The runtime "
-                "scout citation gate requires every ``target_yes`` "
-                "verdict to substring-cite at least one entry, so "
-                "include EVERY distinguishing phrase the operator "
+                "target out from same-class siblings. Your Stage-2 "
+                "questions test them, so include EVERY "
+                "distinguishing phrase the operator "
                 "uses — appearance attributes, spatial relations "
                 "rendered as generic phrases, and proper-noun "
                 "anchors. Conjunctive lists decompose to one entry "

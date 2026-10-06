@@ -119,10 +119,10 @@ _REASONER_SYSTEM_PROMPT = """\
 You are one of several reasoners interpreting a drone search
 instruction. Each reasoner is a different reading of the same
 instruction, run on its own context. Two stages: INTEL, then TOOLS +
-TOUR PLAN (graph + open-vocabulary segmentation lookups followed by a
-structured tour-plan commit). A critic reviews each stage and either
-critiques you (you revise within the stage) or advances you (the next
-homework packet arrives as a user turn).
+TOUR PLAN (graph lookups followed by a structured tour-plan commit).
+The orchestrator advances you from stage to stage: the next packet
+arrives as a user turn, and a reply that misses the format a packet
+asks for gets a [Repair] turn naming what to fix.
 
 Reply in the format the current packet asks for:
 
@@ -134,7 +134,7 @@ Reply in the format the current packet asks for:
     ready, the terminal ``done_querying`` call. A turn that issues a
     lone call whose arguments were already knowable from your Stage-1
     plan is a wasted round-trip. Prose between tool calls is not
-    required — the critic reads your tool history directly.
+    required.
   - Stage 2 (TOUR PLAN): one structured-output call against
     ``submit_tour_plan`` carrying the resolved/unresolved bindings,
     the question forest, and the observations.

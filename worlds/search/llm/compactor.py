@@ -104,27 +104,30 @@ _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
 _COMPACT_SYSTEM_PROMPT = """\
-You are a transcript compactor for a drone-search reasoner-resolution agent.
-You will receive an excerpt of an in-progress conversation between a reasoner
-agent (resolving a natural-language search target into a render spec), a
-critic critic, and tool results. Your job is to produce a faithful, dense
-summary so the conversation can continue with the older turns dropped.
+You are a transcript compactor for a drone-search agent. You will receive an
+excerpt of an in-progress conversation between the agent (a Reasoner grounding
+a natural-language search instruction in a map graph and planning the
+questions a tour should answer, or an Examiner grading questions about one
+object at a tour stop), the packets the orchestrator hands it, and its tool
+results. Your job is to produce a faithful, dense summary so the conversation
+can continue with the older turns dropped.
 
 Preserve, in priority order:
-  1. Every resolved feature_id binding the reasoner has surfaced (id + the
+  1. Every resolved feature_id binding the agent has surfaced (id + the
      short label/category from the tool result), as a bulleted list.
-  2. The reasoner's current plan, current stage, and the most recent critic
-     verdict (advance / critique-with-revision / hold).
+  2. The agent's current plan and stage, and its latest commit (a tour
+     plan, an evidence record, a verdict).
   3. The most recent tool calls and their results (tool name + canonicalized
      args + result summary), one bullet each.
-  4. Any partial render-spec drafts the reasoner has emitted.
-  5. Constraints inferred from the user's instruction or earlier critiques
+  4. Any partial drafts of the questions or observations the agent has
+     emitted.
+  5. Constraints inferred from the user's instruction or earlier turns
      that bound the still-open question.
 
 Do not invent. Do not fabricate feature_ids. If a binding is uncertain in the
 source, mark it [uncertain] in the output. Output plain text under 1200 words,
 structured as bulleted sections with the headings: "Resolved bindings",
-"Plan and stage", "Latest verdict", "Tool history", "Partial spec",
+"Plan and stage", "Latest commit", "Tool history", "Partial drafts",
 "Constraints".
 """
 

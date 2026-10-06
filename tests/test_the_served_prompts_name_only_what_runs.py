@@ -25,3 +25,32 @@ def test_the_ask_has_no_open_questions_and_no_scout():
     assert "open_questions" not in served
     assert "scout" not in served
     assert "open_questions" not in json.dumps(stage_prompts.DONE_GRADING_TOOL)
+
+
+def test_the_intel_packet_names_no_citation_gate():
+    packet = stage_prompts.build_intel_packet("find the red car", "grid 10x10")
+    schema = json.dumps(stage_prompts.STAGE1_PLAN_SCHEMA)
+    for text in (packet, schema):
+        assert "citation gate" not in text and "scout" not in text
+
+
+def test_the_tools_packet_names_no_legacy_field():
+    assert "candidate_mask_ids" not in stage_prompts.build_tools_packet()
+
+
+def test_the_ask_and_the_stop_packet_describe_the_examiner_that_runs():
+    stop = stage_prompts.build_stop_decision_packet(
+        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=120.0, heading_deg=0.0, step_idx=0,
+        observations_with_verdicts=[],
+    )
+    for text in (_tour_plan_served(), stop):
+        for phrase in ("SUBAGENT", "prose answer", "end-of-tour reasoner", "atomic answers"):
+            assert phrase not in text, phrase
+
+
+def test_no_agent_is_told_of_a_critic():
+    from worlds.search.llm.compactor import _COMPACT_SYSTEM_PROMPT
+    from worlds.search.reasoning.reasoner_agent import _REASONER_SYSTEM_PROMPT
+
+    for text in (_REASONER_SYSTEM_PROMPT, _COMPACT_SYSTEM_PROMPT):
+        assert "critic" not in text and "render spec" not in text
