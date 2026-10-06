@@ -27,6 +27,10 @@ import logging
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+import httpx
+
+from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
+
 log = logging.getLogger(__name__)
 
 
@@ -597,8 +601,11 @@ def run_judge(
 
     Returns a dict with a ``terminal`` key and the terminal-specific
     payload, or ``None`` when the call gives no valid answer (it raised,
-    stayed unparseable through the repair turns, or named a terminal the
-    schema did not offer); the caller's fallback ladder answers then.
+    stayed unparseable through the repair turns, the serve refused the
+    request, or it named a terminal the schema did not offer); the
+    caller's fallback ladder answers then. A transport failure that
+    outlasts the client's retries raises: the serve is down, and the
+    episode is infrastructure's, not the method's.
 
     When ``forced_target_enum`` is set the call is a constrained
     forced commit: the schema locks ``terminal`` to
@@ -647,7 +654,15 @@ def run_judge(
             site="judge",
             transport_kind="judge",
         )
-    except Exception as exc:
+    except httpx.RequestError:
+        raise
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status >= 500 or status in TRANSIENT_CLIENT_STATUSES:
+            raise
+        log.warning("judge request refused (%d); no answer", status)
+        return None
+    except Exception as exc:  # no answer: the ladder below the Judge answers
         log.exception("judge call raised: %s", exc)
         return None
 

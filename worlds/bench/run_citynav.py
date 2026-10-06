@@ -2040,17 +2040,9 @@ def _fly_episode(
                 exc.cause_tag,
                 episode.description,
             )
-            # Deterministic, greppable token for the bench accounting /
-            # retry layer (same contract as the mid-flight OOM path):
-            # this episode died on an INFRASTRUCTURE fault before
-            # committing any prediction, so it must be EXCLUDED from SR
-            # and fully RE-QUEUED, never recorded as a completed zero.
-            log.error(
-                "CITYNAV_EPISODE_OOM_ABORT episode_id=%s cause=%s",
-                getattr(episode, "episode_id", "?"),
-                exc.cause_tag,
-            )
-            return None
+            # The episode never got a fair run: ``_exc_is_infra`` reads it
+            # as infrastructure, and the attempt is re-queued, never scored.
+            raise
         _drain_compile_result(0, pre_result)
         log.info(
             "Pre-flight: initial compile done in %.1fs (belief_snapshot=%s)",
@@ -2442,10 +2434,16 @@ def _exc_is_transient_infra(exc: BaseException) -> bool:
 
 
 def _exc_is_infra(exc: BaseException) -> bool:
-    """True iff the attempt never got a fair run: a CUDA/CuPy OOM or a
-    transient fault of a shared server. Everything else the method raises
-    is its own failure."""
-    return is_cuda_oom(exc) or _exc_is_transient_infra(exc)
+    """True iff the attempt never got a fair run: a CUDA/CuPy OOM, a
+    transient fault of a shared server, or a compile that reports the
+    infrastructure (``CompileInfraError``: every Reasoner failed on
+    transport, a device fault). Everything else the method raises is its
+    own failure."""
+    return (
+        isinstance(exc, CompileInfraError)
+        or is_cuda_oom(exc)
+        or _exc_is_transient_infra(exc)
+    )
 
 
 def _build_compiler(cfg: RunConfig) -> WorldsCompiler | None:

@@ -47,7 +47,14 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-from worlds.llm.http import CallCancelled, _chat_completions_raw, reasoner_timeout_s
+import httpx
+
+from worlds.llm.http import (
+    TRANSIENT_CLIENT_STATUSES,
+    CallCancelled,
+    _chat_completions_raw,
+    reasoner_timeout_s,
+)
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.structured_json import parse_structured_json
 from worlds.search._stage import stage as net_meter_stage
@@ -825,6 +832,14 @@ def _defensive_verdict(
 # Top-level examiner call
 # ---------------------------------------------------------------------------
 
+def _refused(exc: httpx.HTTPStatusError) -> bool:
+    """The serve refused the request the Examiner built (an oversize prompt,
+    a malformed body): the call's own failure, answered by a fallback
+    verdict. Any other status error (a 5xx, or the serve's weather in
+    ``TRANSIENT_CLIENT_STATUSES``) is the serve being down and raises."""
+    status = exc.response.status_code
+    return status < 500 and status not in TRANSIENT_CLIENT_STATUSES
+
 
 def score_one_candidate(
     *,
@@ -848,10 +863,13 @@ def score_one_candidate(
     ``<think>...</think>`` over the tool-loop evidence and emits the
     schema-conformant JSON after ``</think>``.
 
-    Returns :class:`ExaminerVerdict`. On error the verdict is the
-    defensive "all unknown, confidence 0.0" fallback; the caller
-    treats that as "no lock, keep dwelling" rather than evidence
-    against the candidate.
+    Returns :class:`ExaminerVerdict`. A verdict the model leaves
+    unparseable, or a request the serve refuses (a 4xx other than a
+    timeout or rate limit), is the defensive "all unknown, confidence
+    0.0" fallback, which the Judge reads as no evidence either way; a
+    cancelled call is the same fallback, discarded by the closed round. A
+    transport failure that outlasts the client's retries raises: the
+    serve is down and the episode is infrastructure's, not the method's.
     """
     if cancel_event is not None and cancel_event.is_set():
         return _defensive_verdict(bundle, "cancelled before send")
@@ -906,11 +924,13 @@ def score_one_candidate(
             try:
                 with net_meter_stage("examiner_tools"):
                     result = agent.step_tools(examiner_tools, tool_choice="auto")
-            except Exception as exc:
+            except httpx.HTTPStatusError as exc:
+                if not _refused(exc):
+                    raise
                 log.warning(
-                    "%s step_tools raised %s; committing partial verdict",
+                    "%s step_tools refused (%d); committing partial verdict",
                     tag,
-                    type(exc).__name__,
+                    exc.response.status_code,
                 )
                 break
 
@@ -988,16 +1008,18 @@ def score_one_candidate(
                     _EXAMINER_VERDICT_SCHEMA,
                     schema_name="examiner_verdict",
                 )
-        except Exception as exc:
+        except ValueError as exc:
+            log.warning("%s verdict unparseable (%s); emitting fallback verdict", tag, exc)
+        except httpx.HTTPStatusError as exc:
+            if not _refused(exc):
+                raise
             log.warning(
-                "%s verdict commit raised %s; emitting fallback verdict",
+                "%s verdict commit refused (%d); emitting fallback verdict",
                 tag,
-                type(exc).__name__,
+                exc.response.status_code,
             )
-            parsed = None
-    except Exception as exc:
-        log.exception("%s unhandled examiner error: %s", tag, exc)
-        parsed = None
+    except CallCancelled:
+        return _defensive_verdict(bundle, "cancelled in flight", n_tool_turns=n_tool_turns)
 
     tool_cache = dict(examiner_ctx.tool_cache_counters or {})
     if not isinstance(parsed, dict):
@@ -1147,11 +1169,13 @@ def score_one_candidate_vlm(
             try:
                 with net_meter_stage("examiner_vl_tools"):
                     result = agent.step_tools(examiner_tools, tool_choice="auto")
-            except Exception as exc:
+            except httpx.HTTPStatusError as exc:
+                if not _refused(exc):
+                    raise
                 log.warning(
-                    "%s step_tools raised %s; committing partial verdict",
+                    "%s step_tools refused (%d); committing partial verdict",
                     tag,
-                    type(exc).__name__,
+                    exc.response.status_code,
                 )
                 break
 
@@ -1226,16 +1250,18 @@ def score_one_candidate_vlm(
                     _EXAMINER_VERDICT_SCHEMA,
                     schema_name="examiner_verdict",
                 )
-        except Exception as exc:
+        except ValueError as exc:
+            log.warning("%s verdict unparseable (%s); emitting fallback verdict", tag, exc)
+        except httpx.HTTPStatusError as exc:
+            if not _refused(exc):
+                raise
             log.warning(
-                "%s verdict commit raised %s; emitting fallback verdict",
+                "%s verdict commit refused (%d); emitting fallback verdict",
                 tag,
-                type(exc).__name__,
+                exc.response.status_code,
             )
-            parsed = None
-    except Exception as exc:
-        log.exception("%s unhandled examiner error: %s", tag, exc)
-        parsed = None
+    except CallCancelled:
+        return _defensive_verdict(bundle, "cancelled in flight", n_tool_turns=n_tool_turns)
 
     tool_cache = dict(examiner_ctx.tool_cache_counters or {})
     if not isinstance(parsed, dict):
