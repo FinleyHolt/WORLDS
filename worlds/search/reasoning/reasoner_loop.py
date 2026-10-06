@@ -2250,7 +2250,6 @@ def advance_reasoner_one_round(
     ctx: ToolContext,
     grounded_fids: set[str] | None = None,
     valid_leaf_ids: set[str] | None = None,
-    id_remap: dict[str, str] | None = None,
     max_tool_turns: int = 8,
     rid_tag: str = "h?",
 ) -> AgentReply:
@@ -2277,7 +2276,6 @@ def advance_reasoner_one_round(
     dispatch_history = _DispatchHistory()
     grounded_fids = set(grounded_fids or [])
     valid_leaf_ids = set(valid_leaf_ids or [])
-    id_remap = dict(id_remap or {})
 
     reasoner.append_user(user_message)
 
@@ -2343,11 +2341,10 @@ def advance_reasoner_one_round(
                     ``drops`` row when the entry must be rejected so the
                     demotion surfaces in runner.log.
                     """
-                    fid_raw = str(entry.get("target_fid") or "").strip()
-                    if not fid_raw:
+                    fid = str(entry.get("target_fid") or "").strip()
+                    if not fid:
                         drops.append({"reason": "empty_target_fid", "role": role})
                         return None
-                    fid = id_remap.get(fid_raw, fid_raw)
                     if grounded_fids and fid not in grounded_fids:
                         drops.append(
                             {
@@ -2375,10 +2372,9 @@ def advance_reasoner_one_round(
                     for v in raw_verdicts:
                         if not isinstance(v, dict):
                             continue
-                        qid_raw = str(v.get("question_id") or "").strip()
-                        if not qid_raw:
+                        qid = str(v.get("question_id") or "").strip()
+                        if not qid:
                             continue
-                        qid = id_remap.get(qid_raw, qid_raw)
                         if valid_leaf_ids and qid not in valid_leaf_ids:
                             recovered = _recover_drifted_qid(qid, valid_leaf_ids)
                             if recovered is None:

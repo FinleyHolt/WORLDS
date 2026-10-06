@@ -659,7 +659,7 @@ def run_baseline_episode(
     )
     feature_tour = SimpleNamespace(
         viewpoints=[
-            TourViewpoint(fid=f"{cfg.policy}_stop_{i}", xy=xy, prob=0.0, altitude_m=alt)
+            TourViewpoint(fid=f"{cfg.policy}_stop_{i}", xy=xy, altitude_m=alt)
             for i, (xy, alt) in enumerate(stops)
         ]
     )

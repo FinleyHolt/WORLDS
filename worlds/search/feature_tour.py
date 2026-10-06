@@ -24,13 +24,11 @@ class TourViewpoint:
     """One waypoint on the feature tour.
 
     ``fid`` is the stop's id, unique within the tour (``stop_<NNN>``);
-    ``xy`` is the stop's world position in tile UTM frame; ``prob`` is the
-    candidate prior (0.0 for anchor-only feature_ids).
+    ``xy`` is the stop's world position in tile UTM frame.
     """
 
     fid: str
     xy: tuple[float, float]
-    prob: float
     # Per-stop geometric altitude (m AGL) baked by the tour synth.
     # ``None`` (a Judge's appended stop) holds the altitude the vehicle is
     # at when the stop is rendered; the sweep writes the rendered pose back,
@@ -131,7 +129,6 @@ class FeatureTour:
                     TourViewpoint(
                         fid=str(stop.get("stop_id") or "?"),
                         xy=(x, y),
-                        prob=0.0,
                         altitude_m=alt_m,
                         heading_deg=heading_deg,
                         observations=tuple(
@@ -224,7 +221,6 @@ def apply_judge_extension(
             TourViewpoint(
                 fid=f"stop_{len(feature_tour.viewpoints):03d}",
                 xy=(x, y),
-                prob=0.0,
                 observations=tuple(asked.values()) or ({"target_fid": fid, "question_ids": []},),
             )
         )

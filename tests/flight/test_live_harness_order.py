@@ -106,7 +106,7 @@ def _harness(tmp_path, monkeypatch, decisions):
                                                        cell_size_m=2.0, grid_shape=(50, 50)),
         graph=graph, state=state, perception=SimpleNamespace(detect=lambda obs, xy, instruction_hint=None: []),
         search_loop=engine, tile_frame=TileFrame(0.0, 0.0, 2.0, (50, 50)), sensor=None, ground_z=16.74, cruise_z=86.0,
-        feature_tour=FeatureTour([TourViewpoint("stop_000", (10.0, 20.0), 0.5), TourViewpoint("stop_001", (30.0, 40.0), 0.5, 86.0, 45.0)]),
+        feature_tour=FeatureTour([TourViewpoint("stop_000", (10.0, 20.0)), TourViewpoint("stop_001", (30.0, 40.0), 86.0, 45.0)]),
     )
     fake_obs = SimpleNamespace(rgb=np.zeros((4, 4, 3), np.uint8), ortho_view_corners_xy=((0, 1), (1, 1), (1, 0), (0, 0)), tile=None)
     monkeypatch.setattr(H, "crop_observation", lambda *a, **k: fake_obs)
@@ -114,7 +114,7 @@ def _harness(tmp_path, monkeypatch, decisions):
 
     def extend(*, search_loop, feature_tour, viewpoints, bounds_tuple, cell_size_m):
         for vp in viewpoints:
-            feature_tour.viewpoints.append(TourViewpoint(vp["target_fid"], (50.0, 50.0), 0.0))
+            feature_tour.viewpoints.append(TourViewpoint(vp["target_fid"], (50.0, 50.0)))
         return (50.0, 50.0)
 
     monkeypatch.setattr(H, "apply_judge_extension", extend)

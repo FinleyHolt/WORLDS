@@ -23,8 +23,8 @@ def test_each_stop_logs_its_phases_and_the_sweep_returns_the_sums(monkeypatch, c
     caplog.set_level(logging.INFO, logger=rc.log.name)
 
     phase_s, _late = sweep(sweep.Loop(), [
-        TourViewpoint(fid="osm_a", xy=(10.0, 20.0), prob=0.5),
-        TourViewpoint(fid="osm_b", xy=(40.0, 50.0), prob=0.5),
+        TourViewpoint(fid="osm_a", xy=(10.0, 20.0)),
+        TourViewpoint(fid="osm_b", xy=(40.0, 50.0)),
     ], map_name="birmingham_block_0", grid_shape=(10, 10))
 
     assert set(phase_s) == set(rc._STOP_PHASES)

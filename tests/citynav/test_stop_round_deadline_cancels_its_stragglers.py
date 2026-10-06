@@ -77,8 +77,8 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatc
     # The first stop asks nothing, so its prep lands and the Reasoner's round
     # on it starts; the second stop's prep calls the Examiner.
     _phase_s, late = sweep(loop, [
-        TourViewpoint(fid="stop_000", xy=(10.0, 20.0), prob=0.5, altitude_m=90.0, heading_deg=0.0),
-        TourViewpoint(fid="stop_001", xy=(40.0, 50.0), prob=0.5, altitude_m=90.0, heading_deg=0.0,
+        TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
+        TourViewpoint(fid="stop_001", xy=(40.0, 50.0), altitude_m=90.0, heading_deg=0.0,
                       observations=(ASKED,)),
     ], description="the red roof", stop_round_deadline_s=0.3, grid_shape=(50, 50))
 

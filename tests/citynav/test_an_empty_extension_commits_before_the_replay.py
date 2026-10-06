@@ -83,7 +83,7 @@ def test_the_replay_flies_the_commit_leg(tmp_path, monkeypatch, sweep):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     loop = _loop()
     tour = types.SimpleNamespace(viewpoints=[
-        TourViewpoint(fid="stop_000", xy=(100.0, 100.0), prob=0.5, altitude_m=90.0, heading_deg=0.0),
+        TourViewpoint(fid="stop_000", xy=(100.0, 100.0), altitude_m=90.0, heading_deg=0.0),
     ], cursor=0)
     state = types.SimpleNamespace(pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0,
                                   step_idx=0, belief_snapshot=None, visited_xy=[])
