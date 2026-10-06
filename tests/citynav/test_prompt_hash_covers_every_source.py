@@ -3,10 +3,12 @@
 Prompts are assembled by code, so the hash is over source files, and a
 hand-kept list missed some that reach the model (the compiler's tile
 summary, the concept union, a baseline's mark renderer and scene graph).
-The rule is the simplest one that cannot miss: every ``.py`` under
-``worlds/`` for the engine, every ``.py`` under ``baselines/<policy>/`` plus
-the seam and the method trees it serves through for a baseline, and for
-both the harness modules that decide the model's inputs. Nothing under
+The rule is the simplest one that cannot miss: every file git tracks under
+``worlds/`` for the engine (its data files included), every one under
+``baselines/<policy>/`` plus the seam and the method trees it serves through
+for a baseline, and for both the harness modules that decide the model's
+inputs. An untracked file is no source; outside a git checkout every file
+counts, and the manifest says which rule listed them. Nothing under
 ``worlds/`` imports the harness (``tests/test_the_layers_import_downward.py``),
 so every served text is built inside the hashed trees; and every harness
 module that hands the method or the transport a model's input is one of the
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import ast
 import shutil
+import subprocess
 
 import pytest
 
@@ -49,9 +52,9 @@ def test_every_source_under_the_policy_is_hashed(policy, named):
     assert set(rm.HARNESS_PROMPT_SOURCES) <= set(sources)
     assert all((paths.REPO_ROOT / rel).is_file() for rel in sources)
     roots = ["worlds/"] if policy == "worlds" else [f"baselines/{policy}/", *(f"{t}/" for t in rm.SUBSTRATE_TREES)]
-    on_disk = {p.relative_to(paths.REPO_ROOT).as_posix()
-               for root in roots for p in (paths.REPO_ROOT / root).rglob("*.py")}
-    assert on_disk <= set(sources)
+    tracked = subprocess.run(["git", "-C", str(paths.REPO_ROOT), "ls-files", "--", *roots],
+                             capture_output=True, text=True, check=True).stdout.split()
+    assert tracked and set(tracked) <= set(sources)
 
 
 def _hands_a_model_its_inputs(path) -> bool:
@@ -98,3 +101,48 @@ def test_an_edit_to_the_runner_moves_the_hash(tmp_path, monkeypatch):
     runner = copy / "benchmarks" / "citynav" / "run" / "episode.py"
     runner.write_text(runner.read_text() + "\n# a changed stop order\n")
     assert rm.prompt_sha256("nadir", "worlds") != before
+
+
+def _tracked_copy(tmp_path, monkeypatch, *, git: bool = True):
+    """A copy of ``worlds/`` at a repo root of its own, every file tracked
+    there when ``git``."""
+    import subprocess
+
+    copy = tmp_path / "repo"
+    shutil.copytree(paths.REPO_ROOT / "worlds", copy / "worlds",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    if git:
+        subprocess.run(["git", "init", "-q", str(copy)], check=True)
+        subprocess.run(["git", "-C", str(copy), "add", "worlds"], check=True)
+    monkeypatch.setattr(paths, "REPO_ROOT", copy)
+    return copy
+
+
+@pytest.mark.parametrize("rel", ["worlds/perception/viz/data/w2c.txt",
+                                 "worlds/perception/prompts/class_hint_map.json"])
+def test_a_data_file_a_prompt_reads_moves_the_hash(tmp_path, monkeypatch, rel):
+    """The colour-name table names the colour a stop packet states, and the
+    class-hint map the class a detection is served under."""
+    assert rel in rm.prompt_sources("worlds") and rel in rm.prompt_sources("visa")
+    copy = _tracked_copy(tmp_path, monkeypatch)
+    before = rm.prompt_sha256("nadir", "worlds")
+    data = copy / rel
+    data.write_bytes(data.read_bytes() + b"\n")
+    assert rm.prompt_sha256("nadir", "worlds") != before
+
+
+def test_an_untracked_file_leaves_the_hash(tmp_path, monkeypatch):
+    """An editor's lock file is no source the run imports."""
+    copy = _tracked_copy(tmp_path, monkeypatch)
+    before = rm.prompt_sha256("nadir", "worlds")
+    (copy / "worlds" / "search" / ".#notes.py").write_text("x = 1\n")
+    assert rm.prompt_sha256("nadir", "worlds") == before
+    assert rm.prompt_sources_listed_by() == "git ls-files"
+
+
+def test_outside_a_git_checkout_every_file_is_hashed_and_the_manifest_says_so(tmp_path, monkeypatch):
+    copy = _tracked_copy(tmp_path, monkeypatch, git=False)
+    before = rm.prompt_sha256("nadir", "worlds")
+    (copy / "worlds" / "search" / ".#notes.py").write_text("x = 1\n")
+    assert rm.prompt_sha256("nadir", "worlds") != before
+    assert "not a git checkout" in rm.prompt_sources_listed_by()

@@ -25,7 +25,9 @@ import json
 import os
 import platform
 import socket
+import subprocess
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 from benchmarks import repo_provenance
@@ -68,9 +70,10 @@ ARM_ENV_FLAGS = (
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     "WORLDS_TOUR_SOLVER",
 )
-# The one arm flag that names a place rather than a setting: two hosts read
-# one bake at two paths, and ``perception.bake_sha256`` is its identity.
-_HOST_ARM_FLAGS = frozenset({"SEARCH_CITYNAV_TILES"})
+# The arm flags that name a place rather than a setting: two hosts read one
+# bake, or one tokenizer, at two paths, and ``perception.bake_sha256`` and
+# ``endpoints.tokenizer_sha256`` are their identities.
+_HOST_ARM_FLAGS = frozenset({"SEARCH_CITYNAV_TILES", "SEARCH_COMPACT_TOKENIZER_NAME"})
 # Set keys under these prefixes join the stamp the same way: a compaction
 # budget changes what the reasoner sees, and a perception threshold what the
 # segmenter's masks become, so each changes the arm.
@@ -108,6 +111,7 @@ SECRET_ENV = frozenset({"LLM_API_KEY", "HF_TOKEN"})
 # git sha, wall clock) may differ across a resume.
 IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("config_sha256",),
+    ("scoring_sha256",),
     ("split",),
     ("selection", "sample_seed"),
     ("selection", "sample_offset"),
@@ -117,6 +121,7 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("endpoints", "wire_model_id"),
     ("endpoints", "max_model_len"),
     ("endpoints", "sam_model_id"),
+    ("endpoints", "tokenizer_sha256"),
     ("packages", "ortools"),
     ("packages", "opencv"),
     ("perception", "bake_sha256"),
@@ -155,8 +160,9 @@ SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util")
 #: instruction (``run/pass_sweep``, ``run/perceive``, ``run/stop_round``,
 #: ``run/adjudicate``); and the same per stop and per revision for a flight
 #: (``flight/harness``). Every other harness module runs before or after the
-#: model (selection, replay, scoring and the rows, the ledger, the readers) or
-#: is hashed by content elsewhere (the bake, the split, the answer key).
+#: model (selection, the replay and scoring, :data:`SCORING_SOURCES`; the
+#: ledger, the readers) or is hashed by content elsewhere (the bake, the
+#: split, the answer key).
 HARNESS_PROMPT_SOURCES = (
     "benchmarks/citynav/dataset.py",
     "benchmarks/citynav/run/block.py",
@@ -172,16 +178,68 @@ HARNESS_PROMPT_SOURCES = (
 )
 
 
+#: The harness modules that turn the method's commit into a score, none of
+#: which builds anything a model reads: the replay that flies the stops and
+#: the commit leg, the flight model and action snap it flies with, the rows
+#: it lands, and the scorer. Their hash is ``scoring_sha256``: an arrival
+#: tolerance that only a default holds moves every score and no config.
+SCORING_SOURCES = (
+    "benchmarks/citynav/run/replay.py",
+    "benchmarks/citynav/run/flight_model.py",
+    "benchmarks/citynav/run/action_snap.py",
+    "benchmarks/citynav/run/finish.py",
+    "benchmarks/citynav/scoring.py",
+)
+
+
+def _git_checkout(root: Path) -> bool:
+    """Whether ``root`` is the top of a git checkout."""
+    try:
+        top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return top.returncode == 0 and Path(top.stdout.strip()).resolve() == Path(root).resolve()
+
+
+def _tracked(trees: Sequence[str]) -> list[str]:
+    """Every file under ``trees`` (repo-relative), as git tracks it; outside a
+    git checkout, every file on disk but bytecode (:func:`prompt_sources_listed_by`)."""
+    from benchmarks.citynav.paths import REPO_ROOT
+
+    if _git_checkout(REPO_ROOT):
+        listed = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", *trees],
+                                capture_output=True, timeout=30, check=True)
+        return sorted(f for f in listed.stdout.decode("utf-8").split("\0") if f)
+    return sorted(
+        p.relative_to(REPO_ROOT).as_posix()
+        for tree in trees for p in (REPO_ROOT / tree).rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts
+    )
+
+
+def prompt_sources_listed_by() -> str:
+    """How :func:`prompt_sources` listed the trees' files, as the manifest
+    records it: git's tracked files, or, outside a git checkout, every file
+    on disk, where an untracked file moves the hash too."""
+    from benchmarks.citynav.paths import REPO_ROOT
+
+    if _git_checkout(REPO_ROOT):
+        return "git ls-files"
+    return "every file on disk: not a git checkout"
+
+
 def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
     """The source files whose bodies can reach the model under ``policy``.
 
     Hashed as SOURCE, because the packets are assembled by code rather than
     declared as constants, and the rule is the simplest one that cannot miss
-    a file. For the engine: every ``.py`` under ``worlds/``, the method tree
-    that builds every served text (the stage packets, the stop packet, the
-    tile summary, the tool schemas, the Examiner's, Judge's and compaction
-    prompts) and imports nothing from the harness. For a baseline: every
-    ``.py`` under ``baselines/<policy>/`` plus ``baselines/seam.py`` (its own
+    a file. For the engine: every file git tracks under ``worlds/``, the
+    method tree that builds every served text (the stage packets, the stop
+    packet, the tile summary, the tool schemas, the Examiner's, Judge's and
+    compaction prompts, the colour-name table and the class-hint map) and
+    imports nothing from the harness. For a baseline: every tracked file
+    under ``baselines/<policy>/`` plus ``baselines/seam.py`` (its own
     prompts, the policy that assembles them, the seam that reshapes its
     answers) and the method trees it serves through (:data:`SUBSTRATE_TREES`).
     For both, the harness modules that decide the model's inputs
@@ -191,19 +249,16 @@ def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
     """
     from benchmarks.citynav.paths import REPO_ROOT
 
-    def tree(rel: str) -> list[str]:
-        return sorted(p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / rel).rglob("*.py"))
-
     if policy == "worlds":
         if not (REPO_ROOT / "worlds").is_dir():
             raise ValueError(f"policy {policy!r} has no source tree at {REPO_ROOT / 'worlds'}")
-        files = tree("worlds")
+        files = _tracked(["worlds"])
     else:
         root = REPO_ROOT / "baselines" / policy
         if not root.is_dir():
             raise ValueError(f"policy {policy!r} has no source tree at {root}")
-        files = tree(f"baselines/{policy}") + ["baselines/seam.py"]
-        files += [f for sub in SUBSTRATE_TREES for f in tree(sub)]
+        files = _tracked([f"baselines/{policy}"]) + ["baselines/seam.py"]
+        files += _tracked(SUBSTRATE_TREES)
     files += list(HARNESS_PROMPT_SOURCES)
     return tuple(files)
 
@@ -261,10 +316,20 @@ def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:
     both differ from the release -- so the freeze claim is a stamped hash, not
     a test that would have to be rewritten each time a packet moves.
     """
+    return _sources_sha256(prompt_sources(policy), sensor_description.encode())
+
+
+def scoring_sha256() -> str:
+    """One hash over the replay and scoring modules (:data:`SCORING_SOURCES`)."""
+    return _sources_sha256(SCORING_SOURCES)
+
+
+def _sources_sha256(files: Sequence[str], tail: bytes = b"") -> str:
+    """sha256 over each repo-relative file's name and bytes, then ``tail``."""
     from benchmarks.citynav.paths import REPO_ROOT
 
     h = hashlib.sha256()
-    for rel in prompt_sources(policy):
+    for rel in files:
         h.update(rel.encode())
         h.update(b"\0")
         try:
@@ -272,7 +337,7 @@ def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:
         except OSError:
             h.update(b"<missing>")
         h.update(b"\0")
-    h.update(sensor_description.encode())
+    h.update(tail)
     return h.hexdigest()
 
 
@@ -319,6 +384,7 @@ def _endpoint_section() -> dict:
         "max_model_len": s.max_model_len,
         "server_declared_window": s.server_declared_window,
         "tokenizer": s.tokenizer_name,
+        "tokenizer_sha256": s.tokenizer_sha256,
         "output_reserve": s.output_reserve,
         "input_budget": s.input_budget,
         "max_output_tokens": s.max_output_tokens,
@@ -363,15 +429,54 @@ def _file_sha256(path: Path) -> str | None:
         return None
 
 
-def inputs_section(split: str) -> dict:
+#: Beside the rasters: ``sha256sum *.png *.tif``, as ``scripts/bake_data.sh``
+#: step 1 writes it.
+RASTER_SUMS = "SHA256SUMS"
+
+
+def ortho_raster_sums(rgbd: Path) -> dict[str, str]:
+    """Each raster's sha256 by file name, read off :data:`RASTER_SUMS` in
+    ``rgbd`` (the rasters run to gigabytes, so they are hashed once, when
+    step 1 writes them). ``{}`` when ``rgbd`` holds no raster.
+
+    Raises :class:`ManifestIdentityError` when ``rgbd`` holds rasters and no
+    sums, or sums that do not list exactly the rasters beside them.
+    """
+    rasters = sorted(f.name for f in rgbd.iterdir() if f.suffix in (".png", ".tif")) if rgbd.is_dir() else []
+    if not rasters:
+        return {}
+    sums_file = rgbd / RASTER_SUMS
+    fix = (f"run scripts/bake_data.sh step 1, or write them where the rasters are: "
+           f"(cd {rgbd} && sha256sum *.png *.tif > {RASTER_SUMS})")
+    try:
+        lines = sums_file.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise ManifestIdentityError(
+            f"no {RASTER_SUMS} beside the rasters in {rgbd}: the manifest names the rasters "
+            f"by their checksums; {fix}") from exc
+    sums = {}
+    for line in lines:
+        digest, _, name = line.strip().partition(" ")
+        if digest:
+            sums[name.strip().lstrip("*")] = digest
+    unlisted, gone = sorted(set(rasters) - set(sums)), sorted(set(sums) - set(rasters))
+    if unlisted or gone:
+        raise ManifestIdentityError(
+            f"{sums_file} does not list the rasters beside it (unlisted: {unlisted}; "
+            f"listed but absent: {gone}); {fix}")
+    return dict(sorted(sums.items()))
+
+
+def inputs_section(split: str, *, strict: bool = False) -> dict:
     """What the run scores against besides the bake, by content.
 
     The episode split and the answer key are hashed: a different split
     file selects different episodes under the same ``(seed, offset,
     limit)``, and a different answer key moves every target. The ortho
-    rasters are too large to hash at every start, so each is named and
-    sized. Absent files read as ``None`` and an empty list, never as a
-    match.
+    rasters are named by the checksums step 1 wrote beside them
+    (:func:`ortho_raster_sums`). Absent files read as ``None``, never as a
+    match; rasters without sums are ``None`` too, or refused when
+    ``strict``, as the manifest's writer asks.
     """
     from benchmarks.citynav import paths
 
@@ -379,11 +484,12 @@ def inputs_section(split: str) -> dict:
     split_sha = _file_sha256(split_file)
     upstream_sha = paths.UPSTREAM_SPLIT_SHA256.get(split)
     rgbd = paths.rgbd_dir()
-    rasters = (
-        [{"name": f.name, "bytes": f.stat().st_size}
-         for f in sorted(rgbd.iterdir()) if f.is_file()]
-        if rgbd.is_dir() else []
-    )
+    try:
+        rasters = ortho_raster_sums(rgbd)
+    except ManifestIdentityError:
+        if strict:
+            raise
+        rasters = None
     return {
         "split_file": str(split_file),
         "split_sha256": split_sha,
@@ -496,12 +602,14 @@ def build_manifest(
         },
         "endpoints": endpoints,
         "perception": _perception_section(),
-        "inputs": inputs_section(split),
+        "inputs": inputs_section(split, strict=True),
         "prompts": {
             "prompt_sha256": prompt_sha256(sensor_description, policy=_policy_of(cfg)),
             "sources": list(prompt_sources(_policy_of(cfg))),
+            "sources_listed_by": prompt_sources_listed_by(),
             "sensor_description": sensor_description or None,
         },
+        "scoring_sha256": scoring_sha256(),
         # The settings that define the arm, as the run resolved them.
         "arm": {k: v for k, v in arm.items() if k not in _HOST_ARM_FLAGS},
         "method": _method_section(cfg),

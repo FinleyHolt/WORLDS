@@ -33,8 +33,8 @@ Open first:
 Every file whose text reaches the model (the stage prompts, the Examiner's
 and the Judge's, the tool schemas, the compaction prompt) is hashed into the
 run manifest's `prompts.prompt_sha256`
-(`benchmarks/citynav/run_manifest.py::prompt_sources`: every `.py` under
-`worlds/`, and the harness modules that decide the model's inputs), so an
+(`benchmarks/citynav/run_manifest.py::prompt_sources`: every file git tracks
+under `worlds/`, and the harness modules that decide the model's inputs), so an
 edit to one makes a run that does not match the paper's prompts and a resume
 that is refused.
 

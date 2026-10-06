@@ -6,14 +6,17 @@ wearing one id, which the manifest has to refuse rather than silently absorb.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import types
+from pathlib import Path
 
 import pytest
 
 import benchmarks
 from benchmarks.citynav import run_manifest as rm
 from benchmarks.citynav.run import config as run_config
+from tests.conftest import write_sha256sums
 
 
 @pytest.fixture(autouse=True)
@@ -160,9 +163,8 @@ def test_a_resume_under_a_changed_arm_is_refused(tmp_path, monkeypatch, name, fi
         rm.build_manifest(**kw)
 
 
-def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
-    """The episode split and the answer key score the run as much as the
-    bake does; the ortho rasters are named and sized, not hashed."""
+def _inputs(tmp_path, monkeypatch):
+    """A split, an answer key and one raster the manifest stamps."""
     from benchmarks.citynav import paths
 
     split = tmp_path / "citynav_test_unseen.json"
@@ -175,18 +177,75 @@ def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "split_path", lambda name: split)
     monkeypatch.setattr(paths, "objects_json", lambda: objects)
     monkeypatch.setattr(paths, "rgbd_dir", lambda: rgbd)
+    return split, objects, rgbd
+
+
+def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
+    """The episode split, the answer key and the ortho rasters score the run as
+    much as the bake does; the rasters by the checksums step 1 wrote."""
+    split, objects, rgbd = _inputs(tmp_path, monkeypatch)
+    write_sha256sums(rgbd)
     kw = _identity_kw(tmp_path)
     rm.build_manifest(**kw)
-    m = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
-    assert m["inputs"]["ortho_rasters"] == [{"name": "birmingham_block_1.png", "bytes": 10}]
     for path, changed in ((objects, '{"a": 1}'), (split, '[{"a": 1}]')):
         original = path.read_text()
         path.write_text(changed)
         with pytest.raises(rm.ManifestIdentityError, match="inputs"):
             rm.build_manifest(**kw)
         path.write_text(original)
-    (rgbd / "birmingham_block_1.png").write_bytes(b"0" * 11)
+    # The reviewer's repaint: the same size, other pixels, re-summed.
+    (rgbd / "birmingham_block_1.png").write_bytes(b"1" * 10)
+    write_sha256sums(rgbd)
     with pytest.raises(rm.ManifestIdentityError, match="ortho_rasters"):
+        rm.build_manifest(**kw)
+
+
+def test_the_rasters_are_named_by_their_checksums(tmp_path, monkeypatch):
+    """``scripts/bake_data.sh`` step 1 writes ``SHA256SUMS`` beside the
+    rasters; the manifest records those sums and refuses rasters without
+    them, or with a raster they do not list."""
+    import hashlib
+
+    _split, _objects, rgbd = _inputs(tmp_path, monkeypatch)
+    kw = _identity_kw(tmp_path)
+    with pytest.raises(rm.ManifestIdentityError, match="SHA256SUMS") as refused:
+        rm.build_manifest(**kw)
+    assert "sha256sum" in str(refused.value) and str(rgbd) in str(refused.value)
+    assert not (kw["out_root"] / rm.MANIFEST_NAME).exists()
+    write_sha256sums(rgbd)
+    (rgbd / "birmingham_block_2.tif").write_bytes(b"1")
+    with pytest.raises(rm.ManifestIdentityError, match="birmingham_block_2.tif"):
+        rm.build_manifest(**kw)
+    (rgbd / "birmingham_block_2.tif").unlink()
+    rm.build_manifest(**kw)
+    m = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
+    assert m["inputs"]["ortho_rasters"] == {
+        "birmingham_block_1.png": hashlib.sha256(b"0" * 10).hexdigest()}
+
+
+def test_a_resume_under_a_changed_replay_or_scorer_is_refused(tmp_path, monkeypatch):
+    """The replay, its flight model and action snap, the rows and the scorer
+    decide the score without reaching a model, so the prompt hash cannot see
+    them: an arrival tolerance that only a default holds moves the score."""
+    import shutil
+
+    from benchmarks.citynav import paths
+
+    copy = tmp_path / "repo"
+    for rel in ("benchmarks/citynav/run/replay.py", "benchmarks/citynav/run/flight_model.py",
+                "benchmarks/citynav/run/action_snap.py", "benchmarks/citynav/run/finish.py",
+                "benchmarks/citynav/scoring.py"):
+        (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(paths.REPO_ROOT / rel, copy / rel)
+    (copy / "worlds").mkdir()
+    monkeypatch.setattr(paths, "REPO_ROOT", copy)
+    kw = _identity_kw(tmp_path)
+    rm.build_manifest(**kw)
+    flight_model = copy / "benchmarks" / "citynav" / "run" / "flight_model.py"
+    text = flight_model.read_text()
+    assert "arrival_tol_m: float = 2.5" in text
+    flight_model.write_text(text.replace("arrival_tol_m: float = 2.5", "arrival_tol_m: float = 5.0"))
+    with pytest.raises(rm.ManifestIdentityError, match="scoring_sha256"):
         rm.build_manifest(**kw)
 
 
@@ -206,9 +265,10 @@ def discovered_run(tmp_path, monkeypatch, served):
     monkeypatch.setenv("SEARCH_REASONER_URL", chat.url)
     monkeypatch.setenv("SAM_SERVER_URL", f"http://127.0.0.1:{sam.port}")
     kw = _identity_kw(tmp_path)
+    served(None)  # the local tokenizer
 
     def manifest() -> dict:
-        served(None)
+        monkeypatch.setattr(endpoint_spec, "_SPEC", None)
         endpoint_spec.discover_and_install()
         rm.build_manifest(**kw)
         return json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
@@ -263,3 +323,29 @@ def test_every_resume_records_what_it_ran_under(discovered_run, monkeypatch):
     assert resume["packages"]["scipy"] == "0.0.0"
     assert resume["endpoints"]["wire_model_id"] == "inkling-small"
     assert resume["env"]["SEARCH_REASONER_URL"] == discovered_run.chat.url
+
+
+def test_the_tokenizer_is_identified_by_its_content_not_its_path(discovered_run, monkeypatch, tmp_path):
+    """The tokenizer a host loads sizes every prompt the compaction trims. Its
+    path is the host's (``SEARCH_COMPACT_TOKENIZER_NAME``); the
+    ``tokenizer.json`` it loaded is the run's."""
+    import os
+    import shutil
+
+    first = discovered_run()
+    loaded = os.environ["SEARCH_COMPACT_TOKENIZER_NAME"]
+    assert first["endpoints"]["tokenizer_sha256"] == hashlib.sha256(
+        (Path(loaded) / "tokenizer.json").read_bytes()).hexdigest()
+    assert "SEARCH_COMPACT_TOKENIZER_NAME" not in first["arm"]
+    same = tmp_path / "elsewhere" / "tokenizer"
+    shutil.copytree(loaded, same)
+    monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(same))
+    assert len(discovered_run()["resumes"]) == 1
+    other = tmp_path / "other" / "tokenizer"
+    shutil.copytree(loaded, other)
+    vocab = json.loads((other / "tokenizer.json").read_text())
+    vocab["model"]["vocab"]["drone"] = len(vocab["model"]["vocab"])
+    (other / "tokenizer.json").write_text(json.dumps(vocab))
+    monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(other))
+    with pytest.raises(rm.ManifestIdentityError, match="tokenizer_sha256"):
+        discovered_run()

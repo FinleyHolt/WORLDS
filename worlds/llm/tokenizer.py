@@ -9,8 +9,10 @@ aborts naming the repo when it cannot (``endpoint_spec._require_tokenizer``).
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 from worlds.llm.model_card import INKLING_ALIAS, INKLING_TOKENIZER
@@ -72,3 +74,14 @@ def load_tokenizer(model: str):
         return None
     _TOKENIZER_CACHE[hf_name] = tok
     return tok
+
+
+def tokenizer_json_sha256(model: str) -> str | None:
+    """sha256 of the ``tokenizer.json`` :func:`load_tokenizer` loads for
+    ``model``, found as ``from_pretrained`` finds it (a local directory, or
+    the Hugging Face cache); ``None`` when the tokenizer has no such file."""
+    from transformers.utils import cached_file
+
+    path = cached_file(_hf_tokenizer_name(model), "tokenizer.json",
+                       _raise_exceptions_for_missing_entries=False)
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path else None

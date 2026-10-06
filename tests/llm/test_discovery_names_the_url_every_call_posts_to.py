@@ -65,7 +65,7 @@ def serve():
 
 @pytest.mark.parametrize("suffix", ["", "/", "/v1", "/v1/"])
 def test_with_or_without_v1_the_chat_call_reaches_the_serve(serve, suffix, monkeypatch):
-    monkeypatch.setattr(endpoint_spec, "_require_tokenizer", lambda model_id: model_id)
+    monkeypatch.setattr(endpoint_spec, "_require_tokenizer", lambda model_id: (model_id, None))
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     spec = endpoint_spec.discover(serve + suffix)
     assert spec.base_url == serve + "/v1"

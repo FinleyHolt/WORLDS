@@ -2,8 +2,9 @@
 
 A run is scored against more than its bake: the split file decides which
 episodes a ``(seed, offset, limit)`` names, the answer key places every
-target, and the ortho rasters are what the sensor sees. The manifest stamps
-each, and ``run_report`` verifies a run only when this checkout's copy of each
+target, and the ortho rasters are what the sensor sees (named by the
+checksums ``scripts/bake_data.sh`` step 1 writes beside them). The manifest
+stamps each, and ``run_report`` verifies a run only when this checkout's copy of each
 matches what the run stamped; a differing input is named, a missing one is
 unknown, and a run that stamped none is unverified. Vacuity floor: the same
 root verifies before any input is touched.
@@ -18,6 +19,7 @@ import pytest
 from benchmarks.citynav import paths as citynav_paths
 from benchmarks.citynav import run_manifest as rm
 from benchmarks.citynav.analysis.run_report import bake_line
+from tests.conftest import write_sha256sums
 
 
 @pytest.fixture
@@ -33,6 +35,7 @@ def run_root(tmp_path, monkeypatch):
     rasters = tmp_path / "rgbd"
     rasters.mkdir()
     (rasters / "birmingham_block_1.png").write_bytes(b"png")
+    write_sha256sums(rasters)
     monkeypatch.setattr(citynav_paths, "tiles_dir", lambda: bake)
     monkeypatch.setattr(citynav_paths, "split_path", lambda _split: split)
     monkeypatch.setattr(citynav_paths, "objects_json", lambda: answer_key)
@@ -59,8 +62,8 @@ def test_a_run_verifies_when_every_input_matches(run_root):
 @pytest.mark.parametrize("change, named", [
     (lambda split, key, rasters: key.write_text('{"moved": 1}'), "answer key"),
     (lambda split, key, rasters: split.write_text("[{}]"), "split"),
-    (lambda split, key, rasters: (rasters / "birmingham_block_1.png").write_bytes(b"png2"),
-     "ortho rasters"),
+    (lambda split, key, rasters: ((rasters / "birmingham_block_1.png").write_bytes(b"png2"),
+                                  write_sha256sums(rasters)), "ortho rasters"),
 ])
 def test_a_differing_input_is_a_named_mismatch(run_root, change, named):
     root, split, key, rasters = run_root

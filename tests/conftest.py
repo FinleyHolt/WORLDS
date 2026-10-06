@@ -188,6 +188,16 @@ def finish_in_order():
 _ABSENT = object()
 
 
+def write_sha256sums(rgbd: Path) -> None:
+    """``SHA256SUMS`` over the rasters in ``rgbd``, as ``scripts/bake_data.sh``
+    step 1 writes it (``sha256sum *.png *.tif``)."""
+    import hashlib
+
+    rasters = sorted(f for f in rgbd.iterdir() if f.suffix in (".png", ".tif"))
+    (rgbd / "SHA256SUMS").write_text("".join(
+        f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in rasters))
+
+
 def _write_ortho(rgbd: Path, block: str, bounds: tuple[float, float, float, float]) -> None:
     """``<block>.png`` + ``<block>.tif`` at 0.1 m/px over ``bounds``, as
     ``scripts/bake_data.sh`` step 1 lays them out: a grey ground, a darker
@@ -213,7 +223,8 @@ def tiny_bake(tmp_path_factory):
     """A bake of ``TINY_BLOCKS`` from the shipped prior through the repo's own
     bake entry point (``python -m benchmarks.citynav.bake_osm_tiles``, its CPU
     path), and a synthetic ortho raster set beside it: a ``<map>.png`` +
-    GeoTIFF over each baked block's extent and over ``GEOMETRY_BLOCKS``.
+    GeoTIFF over each baked block's extent and over ``GEOMETRY_BLOCKS``, and
+    their ``SHA256SUMS``.
 
     Returns ``tiles`` (the bake), ``rgbd`` (the rasters) and ``blocks``. The
     directories are the session's; a test that changes a file copies first.
@@ -242,6 +253,7 @@ def tiny_bake(tmp_path_factory):
         _write_ortho(rgbd, block, (b["x_min"], b["y_min"], b["x_max"], b["y_max"]))
     _write_ortho(rgbd, "birmingham_block_1", (150.0, 550.0, 260.0, 650.0))
     _write_ortho(rgbd, "cambridge_block_4", (200.0, 1650.0, 300.0, 1750.0))
+    write_sha256sums(rgbd)
     return SimpleNamespace(tiles=tiles, rgbd=rgbd, blocks=TINY_BLOCKS)
 
 

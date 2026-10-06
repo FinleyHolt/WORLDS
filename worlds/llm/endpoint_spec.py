@@ -125,6 +125,9 @@ class EndpointSpec:
     max_model_len: int
     tokenizer_name: str
     output_reserve: int
+    # The sha256 of the tokenizer.json the tokenizer loaded from: the
+    # tokenizer's identity, wherever a host keeps it.
+    tokenizer_sha256: str | None = None
     sam_url: str = ""
     # The model every SAM replica's ``/health`` names ("" when none names one).
     sam_model_id: str = ""
@@ -344,15 +347,16 @@ def _probe_service_health(name: str, urls: str) -> str:
     return next(iter(model_ids.values()), "")
 
 
-def _require_tokenizer(model_id: str) -> str:
-    """Resolve + load the tokenizer for ``model_id`` (case g).
+def _require_tokenizer(model_id: str) -> tuple[str, str | None]:
+    """Resolve + load the tokenizer for ``model_id``: its name and the
+    sha256 of the ``tokenizer.json`` it loaded.
 
     The tokenizer is a discovered fact: a served model whose tokenizer
     cannot load aborts at startup naming the unresolved repo, instead of
     the compactor silently skipping token estimation into an overflow.
     Lazy import keeps ``spec()``/``install_spec()`` readers free of the
     transformers import."""
-    from worlds.llm.tokenizer import _hf_tokenizer_name, load_tokenizer
+    from worlds.llm.tokenizer import _hf_tokenizer_name, load_tokenizer, tokenizer_json_sha256
 
     tokenizer_name = _hf_tokenizer_name(model_id)
     if load_tokenizer(model_id) is None:
@@ -361,7 +365,7 @@ def _require_tokenizer(model_id: str) -> str:
             f"failed to load — the discovered window would be unmeasurable. "
             f"Set SEARCH_COMPACT_TOKENIZER_NAME to the HF repo or local directory that carries it."
         )
-    return tokenizer_name
+    return tokenizer_name, tokenizer_json_sha256(model_id)
 
 
 # ---------------------------------------------------------------------------
@@ -427,13 +431,14 @@ def discover(
             sam_model_id = _probe_service_health("sam", services["sam"])
 
     output_reserve = _output_reserve_for(max_model_len)
-    tokenizer_name = _require_tokenizer(model_id)
+    tokenizer_name, tokenizer_sha256 = _require_tokenizer(model_id)
 
     spec = EndpointSpec(
         base_url=url,
         model_id=model_id,
         max_model_len=max_model_len,
         tokenizer_name=tokenizer_name,
+        tokenizer_sha256=tokenizer_sha256,
         output_reserve=output_reserve,
         sam_url=services.get("sam", ""),
         sam_model_id=sam_model_id,

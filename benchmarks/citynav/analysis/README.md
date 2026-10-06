@@ -96,13 +96,19 @@ listed:
 - the episode selection: the split, `--sample-seed`, `--sample-offset`,
   `--limit`, every selected episode id and their hash, and `--workers`;
 - the served model, the id requests are sent under, its context window, its
-  tokenizer and the client's output reserve, and the model the SAM replicas'
-  `/health` names, as discovery measured them;
+  tokenizer (by name and by the sha256 of the `tokenizer.json` it loaded) and
+  the client's output reserve, and the model the SAM replicas' `/health`
+  names, as discovery measured them;
 - the bake's name and content sha;
 - the inputs it is scored against: the split's and the answer key's sha256,
-  each ortho raster's name and size;
+  and each ortho raster's sha256 from the `SHA256SUMS` that
+  `scripts/bake_data.sh` step 1 writes beside them (a run over rasters
+  without it is refused);
 - the prompt hash, `prompts.prompt_sha256`, over every source that can build
   a served text (below) and the sensor description;
+- `scoring_sha256`, over the modules that turn a commit into a score
+  (`run_manifest.SCORING_SOURCES`: the replay, its flight model and action
+  snap, the rows and the scorer);
 - the arm's environment flags (`run_manifest.ARM_ENV_FLAGS`, and every set
   `SEARCH_COMPACT_*` and `PERCEPTION_*`) and the method stamp (the policy, the
   reasoning effort, the replay walk);
@@ -111,15 +117,20 @@ listed:
   ran under.
 
 Its identity keys (`run_manifest.IDENTITY_KEYS`) are the resolved config's
-sha, the split and selection, the served model, the id requests are sent
-under, the served window, the SAM model, the ortools and OpenCV versions, the
-bake's sha, the split's and answer key's hashes, the ortho rasters, the prompt
-hash, the arm's flags and the method stamp: a resume that differs on any of them is refused, and a
-different git commit, host or `--workers` is recorded in `resumes`.
+sha, the scoring hash, the split and selection, the served model, the id
+requests are sent under, the served window, the tokenizer's sha256, the SAM
+model, the ortools and OpenCV versions, the bake's sha, the split's and answer
+key's hashes, the ortho rasters' checksums, the prompt hash, the arm's flags
+and the method stamp: a resume that differs on any of them is refused, and a
+different git commit, host or `--workers` is recorded in `resumes`. Where a
+host keeps the bake or the tokenizer (`SEARCH_CITYNAV_TILES`,
+`SEARCH_COMPACT_TOKENIZER_NAME`) is no part of the identity; their content
+is.
 
 The prompt hash is over source, by one rule
-(`run_manifest.py::prompt_sources`): every `.py` under `worlds/`, where every
-served text is built and which imports no harness, plus the harness modules
+(`run_manifest.py::prompt_sources`): every file git tracks under `worlds/`
+(its data files included), where every served text is built and which
+imports no harness, plus the harness modules
 whose code decides what a model reads (`benchmarks/citynav/dataset.py`, which
 description is the instruction; `run/config.py`, which key reaches which knob
 a prompt reads; `run/block.py`, which of a block's features the tools read;
@@ -129,9 +140,10 @@ the episode's phases, `run/episode.py`, `run/episode_setup.py`,
 which pose and step, through which search loop; and
 `benchmarks/flight/harness.py`, the same for a flight). A baseline's hash
 swaps `worlds/` for its own package, `baselines/seam.py` and the method trees
-it serves through (`worlds/llm`, `worlds/perception`, `worlds/util`). A test
-holds that every harness module handing the method or the transport a
-model's input is hashed.
+it serves through (`worlds/llm`, `worlds/perception`, `worlds/util`). Outside
+a git checkout every file on disk counts, and `prompts.sources_listed_by`
+says so. A test holds that every harness module handing the method or the
+transport a model's input is hashed.
 
 `run_report` checks the bake and the inputs against this checkout and prints
 `bake: verified` only when every one matches, else names the mismatch or

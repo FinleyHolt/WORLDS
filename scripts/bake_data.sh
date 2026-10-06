@@ -4,6 +4,7 @@
 # defaults):
 #   $SEARCH_CITYNAV_RGBD_DIR, default $CITYNAV_ROOT/data/rgbd_upstream:
 #       <block>.{tif,png}   nadir RGBD rasters (the observation)
+#       SHA256SUMS          their checksums, which the run manifest records
 #   $SEARCH_CITYNAV_TILES, default tiles/citynav_2m_osmv3_v1:
 #       <block>_*           the SWS graph, mask cache, scene, and grouped
 #                           features per block, baked from the OSM-only prior
@@ -54,6 +55,8 @@ ls "$TARGET_DIR"/*.png >/dev/null 2>&1 || {
   echo "       SensatUrban PLYs under $CITYNAV_ROOT/raw_ply/{train,test}/?)" >&2
   exit 1
 }
+# The rasters' identity in every run manifest (run_manifest.ortho_raster_sums).
+(cd "$TARGET_DIR" && sha256sum -- *.png *.tif > SHA256SUMS)
 
 echo "Step 2/2: bake the SWS graphs from the OSM prior ($SRC_TILES_DIR -> $TILES_DIR; edges on the GPU when cupy finds one, else numpy)"
 ls "$SRC_TILES_DIR"/*_features.json >/dev/null 2>&1 || {

@@ -37,6 +37,7 @@ from benchmarks.citynav.run import episode as rc
 from benchmarks.citynav.run import pass_sweep, perceive
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.http import chat_completions_raw
+from tests.conftest import write_sha256sums
 from tests.wire import ScriptedServe, SegmentServe
 from worlds.search import SearchLoop
 from worlds.sws.graph import load_graph
@@ -100,6 +101,7 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
     rasters = tmp_path / "rgbd"
     rasters.mkdir()
     (rasters / "birmingham_block_1.png").write_bytes(b"png")
+    write_sha256sums(rasters)
     monkeypatch.setattr(citynav_paths, "tiles_dir", lambda: bake)
     monkeypatch.setattr(citynav_paths, "split_path", lambda _split: split)
     monkeypatch.setattr(citynav_paths, "objects_json", lambda: answer_key)
