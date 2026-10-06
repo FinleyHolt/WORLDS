@@ -124,8 +124,11 @@ def crop_ortho_observation(
     view_extent_m = float(2.0 * half)
     out_w = out_h = None  # derived from the ortho span below
 
+    # World -> ortho pixel coordinates, row 0 = y_max. Pixel (i, j)'s centre
+    # is half a pixel in from its edges: x_min + (j + 0.5)/ppm east,
+    # y_min + (H - i - 0.5)/ppm north.
     corners_px = np.array(
-        [[(x - ox_min) * ppm, (H_o - 1) - (y - oy_min) * ppm] for (x, y) in corners_world],
+        [[(x - ox_min) * ppm - 0.5, (H_o - 0.5) - (y - oy_min) * ppm] for (x, y) in corners_world],
         dtype=np.float32,
     )
     if out_w is None:
