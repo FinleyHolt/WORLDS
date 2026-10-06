@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import httpx
 
 import worlds.search.reasoning.reasoner_loop as reasoner_loop
+import worlds.search.reasoning.stop_round as stop_round
 from benchmarks.citynav.run import episode_runner
 from worlds.search import SearchLoop
 from worlds.search.reasoning.reasoner_agent import Reasoner
@@ -70,7 +71,7 @@ class _Unmoved(_Unreachable):
 
 
 def test_only_a_round_the_transport_ended_says_it_was_lost(monkeypatch):
-    monkeypatch.setattr(reasoner_loop.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
     lost = reasoner_loop.advance_reasoner_one_round(
         reasoner=_Unreachable(), user_message="packet", ctx=None, rid_tag="r0",
     )

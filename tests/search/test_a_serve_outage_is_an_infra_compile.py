@@ -16,6 +16,7 @@ import httpx
 import pytest
 
 import worlds.search.reasoning.compiler as compiler_mod
+import worlds.search.reasoning.errors as errors_mod
 import worlds.search.reasoning.reasoner_loop as loop_mod
 from worlds.llm import http as llm_http
 from worlds.search.protocol import CompilerInput, RobotPose
@@ -95,7 +96,7 @@ def test_a_reasoner_dropped_on_the_transport_carries_its_fault(monkeypatch, clos
         def step_tools(self, tools, tool_choice):
             _post(closed_port_url)
 
-    monkeypatch.setattr(loop_mod.time, "sleep", lambda s: None)
+    monkeypatch.setattr(errors_mod.time, "sleep", lambda s: None)  # Ground's back-off
     out = loop_mod.run_ground_and_ask(
         InterpretOutput(plan=dict(_PLAN), reasoner=_Unreachable(), instruction="the red car"),
         ctx=None, reasoner_id=0,
