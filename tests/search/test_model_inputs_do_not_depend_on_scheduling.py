@@ -20,7 +20,7 @@ import pytest
 import worlds.search.reasoning.reasoner_loop as reasoner_loop_mod
 import worlds.search.reasoning.packets as packets_mod
 from worlds.search import SearchLoop, SearchLoopConfig
-from worlds.search.llm import tools
+from worlds.search.llm.tools import anchors as find_anchors
 from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.sws import GridDomain, WorldState
 from worlds.sws.graph.model import MapObject, ObjectGraph
@@ -29,8 +29,8 @@ TIED = [f"buildings_{i}" for i in range(30)]
 
 
 @pytest.mark.parametrize("multi, single", [
-    (lambda ctx, anchors: tools._proximity_candidates_multi(ctx, anchors, 50.0), "_proximity_candidates"),
-    (lambda ctx, anchors: tools._spatial_candidates_multi(ctx, anchors, "near"), "_spatial_candidates"),
+    (lambda ctx, anchors: find_anchors._proximity_candidates_multi(ctx, anchors, 50.0), "_proximity_candidates"),
+    (lambda ctx, anchors: find_anchors._spatial_candidates_multi(ctx, anchors, "near"), "_spatial_candidates"),
 ])
 def test_equidistant_candidates_list_in_fid_order(monkeypatch, multi, single):
     def _per_anchor(_ctx, _anchor, *_a, **_k):
@@ -38,8 +38,8 @@ def test_equidistant_candidates_list_in_fid_order(monkeypatch, multi, single):
         random.Random(len(_anchor)).shuffle(shuffled)
         return [{"id": fid, "distance_m": 10.0} for fid in shuffled]
 
-    monkeypatch.setattr(tools, single, _per_anchor)
-    monkeypatch.setattr(tools, "_anchor_centroid", lambda _ctx, _fid: None)
+    monkeypatch.setattr(find_anchors, single, _per_anchor)
+    monkeypatch.setattr(find_anchors, "_anchor_centroid", lambda _ctx, _fid: None)
     out = multi(SimpleNamespace(cell_size_m=2.0), ("roads_1", "parking_22"))
     assert [c["id"] for c in out] == sorted(TIED)
 
