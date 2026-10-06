@@ -267,29 +267,10 @@ MAX_EXAMINER_TOOL_TURNS: int = 16
 MAX_EXAMINER_EMPTY_RESPONSES: int = 3
 
 
-# Examiner protocol-miss policies. Used by both ``score_one_candidate``
-# (text path) and ``score_one_candidate_vlm`` (vision path); the ``site``
-# differentiates the two.
-_EXAMINER_EMPTY_POLICY = RepairPolicy(
-    site="examiner_empty",
-    max_attempts=1,
-    template="empty-turn",
-)
-_EXAMINER_INVALID_TOOL_POLICY = RepairPolicy(
-    site="examiner_invalid_tool",
-    max_attempts=1,
-    template="protocol-shape",
-)
-_EXAMINER_VLM_EMPTY_POLICY = RepairPolicy(
-    site="examiner_vlm_empty",
-    max_attempts=1,
-    template="empty-turn",
-)
-_EXAMINER_VLM_INVALID_TOOL_POLICY = RepairPolicy(
-    site="examiner_vlm_invalid_tool",
-    max_attempts=1,
-    template="protocol-shape",
-)
+# Examiner protocol-miss policies, on the text path
+# (``score_one_candidate``) and the vision path (``score_one_candidate_vlm``).
+_EXAMINER_EMPTY_POLICY = RepairPolicy(template="empty-turn")
+_EXAMINER_INVALID_TOOL_POLICY = RepairPolicy(template="protocol-shape")
 
 
 @dataclass
@@ -905,8 +886,8 @@ def score_one_candidate_vlm(
         examiner_ctx,
         cancel_event=cancel_event,
         tag=f"examiner_vl.{bundle.candidate_fid}",
-        empty_policy=_EXAMINER_VLM_EMPTY_POLICY,
-        invalid_policy=_EXAMINER_VLM_INVALID_TOOL_POLICY,
+        empty_policy=_EXAMINER_EMPTY_POLICY,
+        invalid_policy=_EXAMINER_INVALID_TOOL_POLICY,
     )
 
 

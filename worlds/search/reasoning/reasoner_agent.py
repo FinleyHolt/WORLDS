@@ -25,16 +25,15 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import dataclass, field
-from typing import Any
 
-from worlds.llm.http import CallCancelled, chat_completions_raw, reasoner_timeout_s
+from worlds.llm.http import chat_completions_raw, reasoner_timeout_s
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.structured_json import parse_structured_json
 from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,
-    run_with_repairs,
+    render_repair_message,
 )
 
 
@@ -203,7 +202,7 @@ class Reasoner(ChatAgent):
 
 
 # ---------------------------------------------------------------------------
-# Structured-output helper
+# The Judge's structured call
 # ---------------------------------------------------------------------------
 #
 # One call to the serve with ``response_format`` set to a strict JSON schema.
@@ -222,12 +221,8 @@ def format_to_schema(
     schema: dict,
     schema_name: str,
     timeout: float = 600.0,
-    seed: int | None = None,
-    reasoner_index: int | None = None,
     site: str = "format_to_schema",
     transport_kind: str = "reasoner",
-    cancel_event: threading.Event | None = None,
-    max_tokens: int | None = None,
 ) -> dict:
     """Run a thinking-mode structured-output call against ``schema``.
 
@@ -241,35 +236,19 @@ def format_to_schema(
 
     Raises ``ValueError`` on empty / non-JSON output (caller retries).
     """
-    _sampling = thinking_sampling_kwargs(temperature=1.0)
-    kwargs: dict[str, Any] = {
-        "timeout": timeout,
-        "model": model,
-        "messages": messages,
-        **_sampling,
-        "response_format": {
+    resp = chat_completions_raw(
+        vllm_url,
+        api_key,
+        timeout=timeout,
+        model=model,
+        messages=messages,
+        **thinking_sampling_kwargs(temperature=1.0),
+        response_format={
             "type": "json_schema",
-            "json_schema": {
-                "name": schema_name,
-                "schema": schema,
-                "strict": True,
-            },
+            "json_schema": {"name": schema_name, "schema": schema, "strict": True},
         },
-        "transport_kind": transport_kind,
-    }
-    if max_tokens is not None:
-        kwargs["max_tokens"] = max_tokens
-    if seed is not None:
-        kwargs["seed"] = seed
-    sub_id = str(reasoner_index) if reasoner_index is not None else None
-    if sub_id is not None:
-        kwargs["transport_subagent_id"] = sub_id
-    if cancel_event is not None:
-        if cancel_event.is_set():
-            raise CallCancelled(f"{site}: cancel_event set before dispatch")
-        kwargs["cancel_event"] = cancel_event
-
-    resp = chat_completions_raw(vllm_url, api_key, **kwargs)
+        transport_kind=transport_kind,
+    )
     choice = resp.choices[0]
     text = choice.message.content or ""
     if not text.strip():
@@ -288,9 +267,7 @@ def format_to_schema(
     return parsed
 
 
-# ---------------------------------------------------------------------------
-# Repair-aware structured-output helper
-# ---------------------------------------------------------------------------
+_JSON_MALFORMED_POLICY = RepairPolicy(template="json-malformed")
 
 
 def format_to_schema_with_repair(
@@ -302,13 +279,9 @@ def format_to_schema_with_repair(
     schema: dict,
     schema_name: str,
     timeout: float = 600.0,
-    seed: int | None = None,
-    reasoner_index: int | None = None,
     site: str = "format_to_schema_with_repair",
     max_attempts: int = 8,
     transport_kind: str = "reasoner",
-    cancel_event: threading.Event | None = None,
-    max_tokens: int | None = None,
 ) -> dict:
     """``format_to_schema`` with an informed repair retry on non-JSON output.
 
@@ -322,12 +295,10 @@ def format_to_schema_with_repair(
         grammar and emits a malformed key (`reason":` with no
         opening quote).
 
-    Each repair turn appends the malformed text + the parser's
-    complaint to the user message and asks for a corrected JSON
-    object. The repair pass is informed (it sees what failed and
-    why); blind re-runs on the same messages tend to reproduce the
-    same failure because the seed + grammar state are
-    deterministic-ish at the server.
+    Each repair turn appends the parser's complaint, as a ``[Repair]``
+    user turn, to the original messages and asks for a corrected JSON
+    object: an informed retry, where a blind re-run on the same messages
+    tends to reproduce the same failure.
 
     Transport-level errors (httpx) are NOT retried here; let the
     caller decide whether to retry the network. Only ``ValueError``
@@ -337,72 +308,24 @@ def format_to_schema_with_repair(
     ``ValueError`` after ``max_attempts``; raises any non-``ValueError``
     exception immediately.
     """
-    policy = RepairPolicy(
-        # Eight attempts: the documented bug class is unescaped-quote +
-        # token-boundary mismatch from xgrammar, and eight retries are
-        # enough to clear that failure mode.
-        site="format_to_schema",
-        max_attempts=max_attempts,
-        template="json-malformed",
-    )
-    # The standalone wrapper owns its own conversation list; repair
-    # turns mutate this slot in place rather than calling
-    # ``reasoner.append_repair``. The driver's contract over
-    # ``commit_repair`` is what makes both shapes fit one primitive.
-    cur_messages_slot: list[list[dict]] = [list(messages)]
-    last_exc_holder: list[ValueError | None] = [None]
-
-    def fire(attempt: int) -> dict | None:
-        if cancel_event is not None and cancel_event.is_set():
-            raise CallCancelled(f"{site}: cancel_event set before attempt {attempt}")
+    attempt_messages = list(messages)
+    for attempt in range(1, max_attempts + 1):
         try:
             return format_to_schema(
                 vllm_url=vllm_url,
                 api_key=api_key,
                 model=model,
-                messages=cur_messages_slot[0],
+                messages=attempt_messages,
                 schema=schema,
                 schema_name=schema_name,
                 timeout=timeout,
-                seed=(seed + attempt - 1) if seed is not None else None,
-                reasoner_index=reasoner_index,
                 site=f"{site}#attempt={attempt}",
                 transport_kind=transport_kind,
-                cancel_event=cancel_event,
-                max_tokens=max_tokens,
             )
         except ValueError as exc:
-            last_exc_holder[0] = exc
-            return None
-
-    def validate(payload: dict | None) -> list[RepairFinding]:
-        if payload is not None:
-            return []
-        err = last_exc_holder[0]
-        err_msg = str(err) if err is not None else "(no parser detail)"
-        return [
-            RepairFinding(
-                kind="json_malformed",
-                explanation=err_msg,
-            )
-        ]
-
-    def commit_repair(message: str, attempt: int) -> None:
-        # The render produces the full body (with the leading "[Repair
-        # pass]" line); append directly as a user turn rather than
-        # routing through ``Reasoner.append_repair`` because this
-        # wrapper has no reasoner.
-        del attempt
-        cur_messages_slot[0] = list(messages) + [{"role": "user", "content": message}]
-
-    payload, findings = run_with_repairs(
-        fire=fire,
-        validate=validate,
-        commit_repair=commit_repair,
-        policy=policy,
-    )
-    if not findings:
-        return payload  # type: ignore[return-value]
-    last_exc = last_exc_holder[0]
-    assert last_exc is not None
-    raise last_exc
+            if attempt == max_attempts:
+                raise
+            finding = RepairFinding(kind="json_malformed", explanation=str(exc))
+            repair = render_repair_message(policy=_JSON_MALFORMED_POLICY, findings=[finding])
+            attempt_messages = list(messages) + [{"role": "user", "content": repair}]
+    raise AssertionError("unreachable: the last attempt returns or raises")

@@ -579,7 +579,6 @@ def run_judge(
     allow_extension: bool,
     extensions_so_far: int,
     max_extensions: int,
-    seed: int | None = None,
     forced_target_enum: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """One thinking-mode structured-output call.
@@ -647,7 +646,6 @@ def run_judge(
             schema=schema,
             schema_name="judge_decision",
             timeout=600.0,
-            seed=seed,
             site="judge",
             transport_kind="judge",
         )

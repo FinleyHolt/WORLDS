@@ -58,8 +58,8 @@ log = logging.getLogger(__name__)
 #: retries) that end the round as lost to the transport. They spend no tool
 #: turn: this is their own bound.
 MAX_ROUND_TRANSIENT: int = 6
-#: Consecutive empty turns that end the round.
-MAX_ROUND_EMPTY: int = STOP_EMPTY_POLICY.max_attempts
+#: Consecutive empty turns that end the round (the first is repaired).
+MAX_ROUND_EMPTY: int = 2
 
 
 VERDICT_LEVELS = (

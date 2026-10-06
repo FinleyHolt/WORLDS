@@ -1,36 +1,16 @@
-"""Unified reasoner-side repair / retry primitive.
+"""The [Repair] turn: what a model reply missed, rendered for the model.
 
 Every site that catches a model-output protocol violation (empty turn,
 prose-emitted call, invalid tool name, ungrounded feature id, missing
-required field, malformed JSON) routes through one driver here:
-``run_with_repairs``. The site supplies three callables and a policy:
-
-  - ``fire(attempt)``: invoke the reasoner (``step_tools`` /
-    ``step_structured`` / ``format_to_schema`` / etc.) and return its
-    payload.
-  - ``validate(payload)``: inspect the payload and return zero or more
-    :class:`RepairFinding` objects naming the protocol misses.
-  - ``commit_repair(message, attempt)``: deliver the rendered [Repair]
-    turn back to the model. For agent-side callers this is a thin
-    closure over ``reasoner.append_repair``; for the standalone
-    ``format_to_schema_with_repair`` it appends a user message to a
-    local conversation list.
-
-Two cross-site rules govern the design:
-
-1. **Revoke is a terminal-site concern.** Sites that dispatched a
-   terminal tool the orchestrator demoted (``record_evidence``)
-   revoke the assistant + tool-result pair
-   before the [Repair] turn so the next ``step_tools`` walks a clean
-   history. Sites whose error already lives in a tool-result (graph
-   dispatch error, parser error) leave history alone because the error
-   itself is informative feedback. The driver exposes an optional
-   ``on_repair`` hook; only terminal sites pass one.
-
-2. **Sampling and seed strategy belong to the ``fire`` closure.** The
-   driver passes the attempt number; closures decide whether to bump
-   seed (``format_to_schema_with_repair`` does;
-   ``reasoner.step_tools`` does not).
+required field, malformed JSON) collects :class:`RepairFinding` objects
+naming the misses and renders them with :func:`render_repair_message`
+under its :class:`RepairPolicy`, the template its turns use. Each site's
+own loop owns how many repairs it allows (``repair_turns.py`` names them).
+A site that dispatched a terminal tool the orchestrator demoted
+(``record_evidence``) revokes the assistant and tool-result pair before
+the [Repair] turn, so the next step walks a clean history; a site whose
+error already lives in a tool result leaves the history alone, the error
+itself being informative feedback.
 """
 
 from __future__ import annotations
@@ -70,32 +50,19 @@ class RepairFinding:
 
 @dataclass(frozen=True)
 class RepairPolicy:
-    """Per-site retry policy.
+    """A site's repair policy: the template its [Repair] turns render.
 
-    One ``RepairPolicy`` per call site. ``max_attempts`` is the cap
-    *within* the driver loop; sites whose outer loop already owns a
-    turn budget set ``max_attempts=1`` so the driver fires once per
-    outer-loop turn. ``template`` selects the named renderer in
-    ``_REPAIR_TEMPLATES``; the sentinel ``"by-finding"`` instructs the
-    driver to pick a template per finding kind (used when one site
-    surfaces structurally different findings, e.g. per-stop
-    ``record_evidence`` returns either ``missing-required-field`` or
-    ``grounded-set-mismatch``).
+    ``template`` names a renderer in ``_REPAIR_TEMPLATES``; the sentinel
+    ``"by-finding"`` picks one per finding kind, for a site whose
+    findings differ in shape (a ``record_evidence`` can miss a field or
+    cite an ungrounded id).
     """
 
-    site: str
-    max_attempts: int
     template: str
 
 
-# --------------------------------------------------------------------------
-# Driver
-# --------------------------------------------------------------------------
-
-
 # Map RepairFinding.kind onto template names when policy.template ==
-# "by-finding". Sites that only ever produce one finding kind do not
-# need an entry here; they set policy.template directly.
+# "by-finding": the kinds the Ask and stop-round sites find.
 _FINDING_KIND_TO_TEMPLATE: Mapping[str, str] = {
     "leaf_referent_fid_not_grounded": "ask-grounded-set-mismatch",
     "target_fid_not_grounded": "ask-grounded-set-mismatch",
@@ -103,46 +70,7 @@ _FINDING_KIND_TO_TEMPLATE: Mapping[str, str] = {
     "leaf_missing_referent_fid": "missing-required-field",
     "observation_target_unset": "missing-required-field",
     "missing_leader_or_rationale": "missing-required-field",
-    "empty_turn": "empty-turn",
-    "prose_call_hit": "protocol-shape",
-    "invalid_tool_name": "protocol-shape",
-    "duplicate_dispatch": "protocol-shape",
-    "ground_nudge": "protocol-shape",
-    "json_malformed": "json-malformed",
 }
-
-
-def run_with_repairs(
-    *,
-    fire: Callable[[int], Any],
-    validate: Callable[[Any], list[RepairFinding]],
-    commit_repair: Callable[[str, int], None],
-    policy: RepairPolicy,
-    on_repair: Callable[[list[RepairFinding], int], None] | None = None,
-) -> tuple[Any, list[RepairFinding]]:
-    """Generic call -> validate -> repair -> re-fire loop.
-
-    Returns ``(last_payload, final_findings)``. ``final_findings`` is
-    empty when the payload validated clean; non-empty when the
-    ``max_attempts`` cap was reached with the cap-reached payload still
-    carrying findings. Callers decide what to do with a capped payload
-    (drop, carry on, or pass it through to a deterministic fallback).
-    """
-    last_payload: Any = None
-    last_findings: list[RepairFinding] = []
-    for attempt in range(1, policy.max_attempts + 1):
-        last_payload = fire(attempt)
-        last_findings = list(validate(last_payload))
-        if not last_findings:
-            return last_payload, []
-        cap_reached = attempt >= policy.max_attempts
-        if cap_reached:
-            return last_payload, last_findings
-        if on_repair is not None:
-            on_repair(last_findings, attempt)
-        message = render_repair_message(policy=policy, findings=last_findings)
-        commit_repair(message, attempt)
-    return last_payload, last_findings
 
 
 # --------------------------------------------------------------------------
@@ -155,7 +83,7 @@ def render_repair_message(
     policy: RepairPolicy,
     findings: Sequence[RepairFinding],
 ) -> str:
-    """Render the [Repair] body for one driver iteration.
+    """Render the [Repair] body for one repair turn.
 
     When ``policy.template == "by-finding"`` the first finding's kind
     selects the renderer (and remaining findings are passed in for the
@@ -365,6 +293,5 @@ def _as_str_list(raw: Any) -> list[str]:
 __all__ = [
     "RepairFinding",
     "RepairPolicy",
-    "run_with_repairs",
     "render_repair_message",
 ]

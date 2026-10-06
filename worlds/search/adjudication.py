@@ -155,7 +155,6 @@ def judge_tour_end(
         allow_extension=allow_extension,
         extensions_so_far=seen.extensions_so_far,
         max_extensions=max_extensions,
-        seed=None,
     )
     if decision is None:
         log.warning("judge: no valid answer; routing to the constrained re-judge")
@@ -524,7 +523,6 @@ def _reasoned_constrained_tier(
         allow_extension=False,
         extensions_so_far=0,
         max_extensions=0,
-        seed=None,
         forced_target_enum=groundable,
     ) or {}
     cand = str(rdec.get("target_fid") or "").strip()

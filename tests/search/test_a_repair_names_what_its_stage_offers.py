@@ -86,7 +86,7 @@ def test_an_empty_find_reads_as_empty_and_names_no_receipt_tool():
 
 def test_the_json_repair_names_no_key_a_schema_lacks():
     message = render_repair_message(
-        policy=RepairPolicy(site="t", max_attempts=2, template="json-malformed"),
+        policy=RepairPolicy(template="json-malformed"),
         findings=[RepairFinding(kind="json_malformed", explanation="Expecting ','")],
     )
     assert "transforms" not in message and '("reason": "…" not reason": "…")' in message

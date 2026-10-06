@@ -67,34 +67,13 @@ def _shown_ids(grounded: list[str]) -> str:
 # Ground: the tool loop until ``done_querying``
 # ---------------------------------------------------------------------------
 
-# The tool loop owns the turn budget (``MAX_GROUND_TOOL_TURNS``);
-# each site validates once per turn (max_attempts=1) and the next
-# iteration carries the repair forward.
-GROUND_DUP_DISPATCH_POLICY = RepairPolicy(
-    site="ground_dup_dispatch",
-    max_attempts=1,
-    template="protocol-shape",
-)
-GROUND_NUDGE_POLICY = RepairPolicy(
-    site="ground_nudge",
-    max_attempts=1,
-    template="protocol-shape",
-)
-GROUND_EMPTY_POLICY = RepairPolicy(
-    site="ground_empty",
-    max_attempts=1,
-    template="empty-turn",
-)
-GROUND_PROSE_POLICY = RepairPolicy(
-    site="ground_prose",
-    max_attempts=1,
-    template="protocol-shape",
-)
-GROUND_INVALID_TOOL_POLICY = RepairPolicy(
-    site="ground_invalid_tool",
-    max_attempts=1,
-    template="protocol-shape",
-)
+# The tool loop owns the turn budget (``MAX_GROUND_TOOL_TURNS``); each
+# miss gets one repair turn and the next iteration carries it forward.
+GROUND_DUP_DISPATCH_POLICY = RepairPolicy(template="protocol-shape")
+GROUND_NUDGE_POLICY = RepairPolicy(template="protocol-shape")
+GROUND_EMPTY_POLICY = RepairPolicy(template="empty-turn")
+GROUND_PROSE_POLICY = RepairPolicy(template="protocol-shape")
+GROUND_INVALID_TOOL_POLICY = RepairPolicy(template="protocol-shape")
 
 # The duplicate-dispatch explanation, rendered verbatim into the
 # ``protocol-shape`` template; each duplicate's ``format_dup_event`` line
@@ -305,14 +284,9 @@ GROUND_TEXT_TURN_FINDINGS = [
 # Ask: the tour-plan commit
 # ---------------------------------------------------------------------------
 
-# Two attempts: a tour plan that grounds nothing is a hard failure state,
-# so two informative fix attempts are the budget before the Reasoner is
-# dropped (``MAX_ASK_GROUNDING_REPAIR``).
-ASK_GROUNDING_POLICY = RepairPolicy(
-    site="ask_grounding",
-    max_attempts=2,
-    template="by-finding",
-)
+# A tour plan that grounds nothing is repaired at most
+# ``ask.MAX_ASK_GROUNDING_REPAIR`` times before the Reasoner is dropped.
+ASK_GROUNDING_POLICY = RepairPolicy(template="by-finding")
 
 
 def ask_grounding_findings(
@@ -402,18 +376,10 @@ def ask_grounding_findings(
 
 # Per-stop record_evidence demotion. The stop round's tool-turn budget
 # (``max_tool_turns``) owns the retries; each demotion is one repair.
-STOP_RECORD_EVIDENCE_POLICY = RepairPolicy(
-    site="stop_record_evidence",
-    max_attempts=1,
-    template="by-finding",
-)
-# Two informative attempts to drag the Reasoner out of <think> before the
-# stop is yielded (``MAX_ROUND_EMPTY``).
-STOP_EMPTY_POLICY = RepairPolicy(
-    site="stop_empty",
-    max_attempts=2,
-    template="empty-turn",
-)
+STOP_RECORD_EVIDENCE_POLICY = RepairPolicy(template="by-finding")
+# An empty stop-round turn is repaired; ``stop_round.MAX_ROUND_EMPTY``
+# empty turns in a row end the round.
+STOP_EMPTY_POLICY = RepairPolicy(template="empty-turn")
 
 
 class _Revocable(RepairTarget, Protocol):

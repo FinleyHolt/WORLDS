@@ -43,8 +43,10 @@ log = logging.getLogger(__name__)
 
 #: Consecutive transient LLM errors before the Reasoner is dropped (as Ground's).
 MAX_ASK_TRANSIENT: int = 12
-#: Re-asks of a plan that grounds no question or no observation.
-MAX_ASK_GROUNDING_REPAIR: int = ASK_GROUNDING_POLICY.max_attempts
+#: Re-asks of a plan that grounds no question or no observation: a plan
+#: that grounds nothing is a hard failure, so two informative repairs are
+#: the budget before the Reasoner is dropped.
+MAX_ASK_GROUNDING_REPAIR: int = 2
 
 
 def expected_anchor_names(plan: dict) -> list[str]:
