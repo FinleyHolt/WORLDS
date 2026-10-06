@@ -45,7 +45,6 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
             commit_xy=(0.0, 100.0),
             commit_label="stub_object",
             commit_tier="stub:tier",
-            lock_step=1,
         )
     )
     episode = SimpleNamespace(
@@ -63,6 +62,14 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
         base_features={"prior": []},
     )
     replay_cfg.policy = "stub"
+    snapshots = []
+    finish = seam.finish_episode
+
+    def finish_and_keep_the_snapshot(**kw):
+        snapshots.append(kw["state"].belief_snapshot)
+        return finish(**kw)
+
+    monkeypatch.setattr(seam, "finish_episode", finish_and_keep_the_snapshot)
     rec = run_baseline_episode(
         cfg=replay_cfg,
         episode=episode,
@@ -83,6 +90,8 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
     # The readers stamp commit_path off the decision the seam wrote.
     assert record.read_commit(tmp_path) == ("stub_object", "stub:tier")
     assert (tmp_path / "stub").is_dir()
+    # The snapshot carries the one field the replay and the epilogue read.
+    assert [vars(s) for s in snapshots] == [{"confirmed_target_xy": (0.0, 100.0)}]
 
 
 def test_the_seam_posts_where_discovery_normalised_the_serve(monkeypatch, served):

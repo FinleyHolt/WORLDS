@@ -188,7 +188,7 @@ def test_run_episode_over_a_stub_harness():
     # The chain resolves a scene-graph node: the graph tier, never the VLM's
     # own position.
     assert res.commit_tier == "geonav:graph" and res.stops
-    assert res.lock_step is not None and res.commit_xy is not None
+    assert res.commit_xy is not None
 
 
 def test_a_locate_answer_without_two_finite_numbers_stops_where_it_is():

@@ -226,7 +226,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
     commit_xy = None
     commit_label = ""
     commit_tier = ""
-    lock_step = None
     # The guidance signal of the last verification, the textual prompt of
     # the next perception round wherever the executor takes the UAV.
     guidance: str | None = None
@@ -255,7 +254,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
                 commit_xy = mark_world_xy(by_id[target_mark])
                 commit_label = f"mark_{target_mark}"
                 commit_tier = "visa:stop"
-                lock_step = step
                 break
             signal(vm)
             if verdict in ("ascend", "descend") and not changed_alt:
@@ -279,16 +277,14 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             commit_xy = mark_world_xy(best["mark"])
             commit_label = f"mark_{best['mark']['id']}@step{best['step']}"
             commit_tier = commit_tier or "visa:pending"
-            lock_step = best["step"]
         else:
             commit_label = "last_stop"
             commit_tier = commit_tier or "visa:exhausted"
     h.record("result", {"commit_xy": commit_xy, "commit_label": commit_label, "commit_tier": commit_tier,
-                        "lock_step": lock_step, "stops": stops, "actions_priced": h.budget.used})
+                        "stops": stops, "actions_priced": h.budget.used})
     return BaselineResult(
         stops=stops,
         commit_xy=commit_xy,
         commit_label=commit_label,
         commit_tier=commit_tier,
-        lock_step=lock_step,
     )

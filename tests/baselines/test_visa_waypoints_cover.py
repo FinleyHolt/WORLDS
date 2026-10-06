@@ -194,7 +194,7 @@ def test_policy_falls_back_to_the_pending_candidate_when_the_budget_ends_the_wal
     h = _StubHarness(d, [])  # every verdict "move"
     res = run_episode(h)
     assert res.commit_tier == "visa:budget"
-    assert res.commit_label == "mark_1@step1" and res.lock_step == 1
+    assert res.commit_label == "mark_1@step1"
     import json
 
     assert len(json.loads((d / "plan.json").read_text())["waypoints"]) == 6 and len(res.stops) == 5

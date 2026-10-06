@@ -244,7 +244,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
     commit_xy = None
     commit_label = "geonav:none"
     commit_tier = "geonav:timeout"
-    lock_step = None
 
     while t < MAX_TIMESTEPS:
         obs = h.observe(pose, alt)
@@ -368,11 +367,10 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         next_pos = clamp_to_bounds(target_pos if target_pos is not None else pose, bounds)
         if mode == "Locate":
             commit_xy = next_pos
-            lock_step = t
         if next_pos != pose:
             if not h.budget.affords(next_pos, alt):
                 if mode != "Locate":
-                    commit_xy, commit_label, commit_tier, lock_step = pose, "geonav:budget", "geonav:budget", t
+                    commit_xy, commit_label, commit_tier = pose, "geonav:budget", "geonav:budget"
                 break
             h.budget.move(next_pos, alt)
             pose = next_pos
@@ -411,7 +409,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         commit_xy=commit_xy,
         commit_label=commit_label,
         commit_tier=commit_tier,
-        lock_step=lock_step,
     )
 
 

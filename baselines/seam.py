@@ -70,8 +70,6 @@ class BaselineResult:
     # The ``commit_path`` tier: ``"<policy>:<mechanism>"``, one string per
     # mechanism so ``run_report``'s histogram names how the commit was made.
     commit_tier: str
-    # The policy's own step index at which it committed, if it did.
-    lock_step: int | None = None
 
 
 @dataclass(frozen=True)
@@ -638,13 +636,7 @@ def run_baseline_episode(
     commit_xy = (float(commit_xy[0]), float(commit_xy[1]))
 
     # What the replay and the epilogue read off the belief snapshot.
-    state.belief_snapshot = SimpleNamespace(
-        confirmed_target_xy=commit_xy,
-        committed_descent_xy=None,
-        lock_step=result.lock_step,
-        terminate_step=None,
-        locked_detection_id=result.commit_label,
-    )
+    state.belief_snapshot = SimpleNamespace(confirmed_target_xy=commit_xy)
     feature_tour = SimpleNamespace(
         viewpoints=[
             TourViewpoint(fid=f"{cfg.policy}_stop_{i}", xy=xy, altitude_m=alt)
