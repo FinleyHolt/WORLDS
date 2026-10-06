@@ -211,7 +211,7 @@ def build_object_graph(
 
     Emits **canonical** edges only: ``contains``, ``overlaps``, ``adjacent``.
     Each carries ``centroid_distance_m``; ``overlaps`` adds
-    ``overlap_fraction``; ``adjacent`` adds AVS direction + confidence.
+    ``overlap_fraction``.
 
     Centroid-distance proximity queries go through
     :meth:`worlds.sws.graph.model.ObjectGraph.proximity`, which

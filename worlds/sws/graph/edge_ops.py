@@ -3,8 +3,8 @@
 The tile bake in :mod:`worlds.sws.graph.builder` and runtime upsert in
 :mod:`worlds.sws.graph.runtime` both produce edges via the same rule
 table: overlap + dilation counts classified into contains / overlaps /
-adjacent / None, the compass direction of (dr, dc), AVS direction on
-adjacent+disjoint only, overlap_fraction on partial overlaps. This module
+adjacent, the compass direction of (dr, dc), overlap_fraction on partial
+overlaps. This module
 holds the single source of truth for:
 
 * :func:`emit_edge_columns` : vectorised relation classification plus
@@ -45,11 +45,8 @@ def empty_edge_columns() -> dict:
         "dst": np.empty((0,), dtype=np.int32),
         "relation": np.empty((0,), dtype=np.int8),
         "cent_dir": np.empty((0,), dtype=np.int8),
-        "avs_dir": np.empty((0,), dtype=np.int8),
-        "avs_conf": np.empty((0,), dtype=np.float32),
         "cent_dist_m": np.empty((0,), dtype=np.float32),
         "overlap_frac": np.empty((0,), dtype=np.float32),
-        "avs_dist_m": np.empty((0,), dtype=np.float32),
     }
 
 
@@ -85,7 +82,6 @@ def emit_edge_columns(
     """
     is_overlap = overlap > 0
     is_adjacent = (~is_overlap) & (dilated_hit > 0)
-    is_disjoint = (~is_overlap) & (~is_adjacent)
     keep = is_overlap | is_adjacent
 
     if not np.any(keep):
@@ -101,7 +97,6 @@ def emit_edge_columns(
     cb = cb[keep]
     is_overlap = is_overlap[keep]
     is_adjacent = is_adjacent[keep]
-    is_disjoint = is_disjoint[keep]
     n_kept = int(src_idx.shape[0])
 
     bucket_fwd = offset_compass_indices(dr, dc)
@@ -139,11 +134,6 @@ def emit_edge_columns(
         b_contains_a | mutual, np.int8(-1), bucket_rev.astype(np.int8)
     )
 
-    avs_active = is_adjacent | is_disjoint
-    avs_dir_ij = np.where(avs_active, bucket_fwd.astype(np.int8), np.int8(-1))
-    avs_dir_ji = np.where(avs_active, bucket_rev.astype(np.int8), np.int8(-1))
-    avs_conf = np.where(avs_active, np.float32(1.0), np.float32(np.nan))
-
     cent_dist_arr = np.round(cent_dist_m.astype(np.float32), 1)
     overlap_smaller = np.minimum(ca, cb).astype(np.float32)
     overlap_frac = np.where(
@@ -151,7 +141,6 @@ def emit_edge_columns(
         np.round(overlap.astype(np.float32) / np.maximum(overlap_smaller, 1e-9), 3),
         np.float32(np.nan),
     )
-    avs_dist = np.where(is_disjoint, cent_dist_arr, np.float32(np.nan))
 
     fwd_src = src_idx.astype(np.int32)
     fwd_dst = dst_idx.astype(np.int32)
@@ -161,26 +150,20 @@ def emit_edge_columns(
             "dst": np.concatenate([fwd_dst[keep_ij], fwd_src[keep_ji]]),
             "relation": np.concatenate([rel_ij[keep_ij], rel_ji[keep_ji]]),
             "cent_dir": np.concatenate([cent_dir_ij[keep_ij], cent_dir_ji[keep_ji]]),
-            "avs_dir": np.concatenate([avs_dir_ij[keep_ij], avs_dir_ji[keep_ji]]),
-            "avs_conf": np.concatenate([avs_conf[keep_ij], avs_conf[keep_ji]]),
             "cent_dist_m": np.concatenate(
                 [cent_dist_arr[keep_ij], cent_dist_arr[keep_ji]]
             ),
             "overlap_frac": np.concatenate(
                 [overlap_frac[keep_ij], overlap_frac[keep_ji]]
             ),
-            "avs_dist_m": np.concatenate([avs_dist[keep_ij], avs_dist[keep_ji]]),
         }
     return {
         "src": fwd_src[keep_ij],
         "dst": fwd_dst[keep_ij],
         "relation": rel_ij[keep_ij],
         "cent_dir": cent_dir_ij[keep_ij],
-        "avs_dir": avs_dir_ij[keep_ij],
-        "avs_conf": avs_conf[keep_ij],
         "cent_dist_m": cent_dist_arr[keep_ij],
         "overlap_frac": overlap_frac[keep_ij],
-        "avs_dist_m": avs_dist[keep_ij],
     }
 
 

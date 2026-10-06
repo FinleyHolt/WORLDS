@@ -28,12 +28,12 @@ from worlds.sws.spatial import COMPASS_8
 # Relation / cardinal encoding for the binary format
 # ---------------------------------------------------------------------------
 
-# Version 3 emits no ``relation=null`` proximity edges (proximity flows
-# through ObjectGraph.proximity), reads a larger row as further north in
-# every edge direction and node orientation, and codes a direction by its
-# index in ``COMPASS_8``. A bake at any other version is refused rather than
-# read (a version 2 bake mirrors north and south): re-bake it.
-GRAPH_SCHEMA_VERSION = 3
+# Version 4 stores an edge as its two ends, relation, centroid direction and
+# distance, and overlap fraction; a larger row is further north in every edge
+# direction and node orientation, and a direction is coded by its index in
+# ``COMPASS_8``. A bake at any other version is refused rather than read:
+# re-bake it.
+GRAPH_SCHEMA_VERSION = 4
 
 # The relation codes are ``edge_ops``'s, the module that writes the
 # columns; a direction code indexes the compass.
@@ -134,11 +134,8 @@ def save_graph_binary_from_columns(
     dst: np.ndarray,
     relation: np.ndarray,
     cent_dir: np.ndarray,
-    avs_dir: np.ndarray,
-    avs_conf: np.ndarray,
     cent_dist_m: np.ndarray,
     overlap_frac: np.ndarray,
-    avs_dist_m: np.ndarray,
     cell_size_m: float,
     step_index: int = 0,
     tau: float | None = None,
@@ -156,11 +153,8 @@ def save_graph_binary_from_columns(
     dst = dst.astype(np.int32, copy=False)[order]
     relation = relation.astype(np.int8, copy=False)[order]
     cent_dir = cent_dir.astype(np.int8, copy=False)[order]
-    avs_dir = avs_dir.astype(np.int8, copy=False)[order]
-    avs_conf = avs_conf.astype(np.float32, copy=False)[order]
     cent_dist_m = cent_dist_m.astype(np.float32, copy=False)[order]
     overlap_frac = overlap_frac.astype(np.float32, copy=False)[order]
-    avs_dist_m = avs_dist_m.astype(np.float32, copy=False)[order]
 
     n_nodes = len(fids)
     edge_count = np.bincount(src, minlength=n_nodes).astype(np.int64)
@@ -175,11 +169,8 @@ def save_graph_binary_from_columns(
         dst=dst,
         relation=relation,
         cent_dir=cent_dir,
-        avs_dir=avs_dir,
-        avs_conf=avs_conf,
         cent_dist_m=cent_dist_m,
         overlap_frac=overlap_frac,
-        avs_dist_m=avs_dist_m,
         edge_start=edge_start,
         edge_count=edge_count,
         sorted_by_src=np.bool_(True),
@@ -217,11 +208,8 @@ class LazyEdgeDict(dict):
         dst: np.ndarray,
         relation: np.ndarray,
         cent_dir: np.ndarray,
-        avs_dir: np.ndarray,
-        avs_conf: np.ndarray,
         cent_dist_m: np.ndarray,
         overlap_frac: np.ndarray,
-        avs_dist_m: np.ndarray,
         edge_start: np.ndarray,
         edge_count: np.ndarray,
     ) -> None:
@@ -232,11 +220,8 @@ class LazyEdgeDict(dict):
         self._dst = dst
         self._relation = relation
         self._cent_dir = cent_dir
-        self._avs_dir = avs_dir
-        self._avs_conf = avs_conf
         self._cent_dist_m = cent_dist_m
         self._overlap_frac = overlap_frac
-        self._avs_dist_m = avs_dist_m
         self._edge_start = edge_start
         self._edge_count = edge_count
 
@@ -257,11 +242,8 @@ class LazyEdgeDict(dict):
         dst_list = self._dst[start:end].tolist()
         rel_list = self._relation[start:end].tolist()
         cent_dir_list = self._cent_dir[start:end].tolist()
-        avs_dir_list = self._avs_dir[start:end].tolist()
-        avs_conf_list = self._avs_conf[start:end].tolist()
         cent_dist_list = self._cent_dist_m[start:end].tolist()
         overlap_list = self._overlap_frac[start:end].tolist()
-        avs_dist_list = self._avs_dist_m[start:end].tolist()
         relation_map = CODE_TO_RELATION
         cardinal_map = _CODE_TO_CARDINAL
         isnan = math.isnan
@@ -272,15 +254,10 @@ class LazyEdgeDict(dict):
                 centroid_direction=(
                     None if cent_dir_list[k] < 0 else cardinal_map.get(cent_dir_list[k])
                 ),
-                avs_direction=(
-                    None if avs_dir_list[k] < 0 else cardinal_map.get(avs_dir_list[k])
-                ),
-                avs_confidence=(None if isnan(avs_conf_list[k]) else avs_conf_list[k]),
                 centroid_distance_m=(
                     None if isnan(cent_dist_list[k]) else cent_dist_list[k]
                 ),
                 overlap_fraction=(None if isnan(overlap_list[k]) else overlap_list[k]),
-                avs_distance_m=(None if isnan(avs_dist_list[k]) else avs_dist_list[k]),
             )
             for k in range(count)
         ]
@@ -384,11 +361,8 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
     dst = np.asarray(data["dst"])
     relation = np.asarray(data["relation"])
     cent_dir = np.asarray(data["cent_dir"])
-    avs_dir = np.asarray(data["avs_dir"])
-    avs_conf = np.asarray(data["avs_conf"])
     cent_dist_m = np.asarray(data["cent_dist_m"])
     overlap_frac = np.asarray(data["overlap_frac"])
-    avs_dist_m = np.asarray(data["avs_dist_m"])
 
     # Tiles baked with ``sorted_by_src=True`` ship the columns already
     # sorted + the CSR offsets, so we can skip argsort + bincount here.
@@ -402,11 +376,8 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
         dst = dst[order]
         relation = relation[order]
         cent_dir = cent_dir[order]
-        avs_dir = avs_dir[order]
-        avs_conf = avs_conf[order]
         cent_dist_m = cent_dist_m[order]
         overlap_frac = overlap_frac[order]
-        avs_dist_m = avs_dist_m[order]
         del order
         n_nodes = len(fids)
         edge_count = np.bincount(src, minlength=n_nodes).astype(np.int64)
@@ -420,11 +391,8 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
         dst=dst,
         relation=relation,
         cent_dir=cent_dir,
-        avs_dir=avs_dir,
-        avs_conf=avs_conf,
         cent_dist_m=cent_dist_m,
         overlap_frac=overlap_frac,
-        avs_dist_m=avs_dist_m,
         edge_start=edge_start,
         edge_count=edge_count,
     )
@@ -468,11 +436,8 @@ def save_graph(graph: ObjectGraph, path_stem: str) -> None:
         dst=columns["dst"],
         relation=columns["relation"],
         cent_dir=columns["cent_dir"],
-        avs_dir=columns["avs_dir"],
-        avs_conf=columns["avs_conf"],
         cent_dist_m=columns["cent_dist_m"],
         overlap_frac=columns["overlap_frac"],
-        avs_dist_m=columns["avs_dist_m"],
         cell_size_m=float(graph.cell_size_m),
         step_index=graph.step_index,
         tau=graph.tau,

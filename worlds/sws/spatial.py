@@ -15,7 +15,6 @@ direction (the baked and runtime edges, ``proximity``, Find and Inspect,
 the stop packet, the Judge's neighbours block, the sweep) reads it here.
 
 Key references:
-    - AVS: Regier & Carlson (2001) Attentional Vector Sum model
     - Elongation / Orientation: PCA eigenvalue decomposition for shape
 """
 

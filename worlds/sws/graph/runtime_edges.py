@@ -67,11 +67,8 @@ def apply_edge_columns(graph: ObjectGraph, cache: MaskCache, columns: dict) -> N
     dst_idx = columns["dst"].tolist()
     rels = columns["relation"].tolist()
     cents = columns["cent_dir"].tolist()
-    avs_dirs = columns["avs_dir"].tolist()
-    avs_confs = columns["avs_conf"].tolist()
     cent_dists = columns["cent_dist_m"].tolist()
     overlap_fracs = columns["overlap_frac"].tolist()
-    avs_dists = columns["avs_dist_m"].tolist()
 
     isnan = math.isnan
     rel_lookup = CODE_TO_RELATION
@@ -80,20 +77,14 @@ def apply_edge_columns(graph: ObjectGraph, cache: MaskCache, columns: dict) -> N
         src_fid = fids[src_idx[i]]
         dst_fid = fids[dst_idx[i]]
         cent_code = cents[i]
-        avs_code = avs_dirs[i]
-        avs_conf = avs_confs[i]
         cent_dist = cent_dists[i]
         overlap_frac = overlap_fracs[i]
-        avs_dist = avs_dists[i]
         edge = SpatialEdge(
             target_id=dst_fid,
             relation=rel_lookup.get(rels[i]),
             centroid_direction=None if cent_code < 0 else COMPASS_8[cent_code],
-            avs_direction=None if avs_code < 0 else COMPASS_8[avs_code],
-            avs_confidence=None if isnan(avs_conf) else avs_conf,
             centroid_distance_m=None if isnan(cent_dist) else cent_dist,
             overlap_fraction=None if isnan(overlap_frac) else overlap_frac,
-            avs_distance_m=None if isnan(avs_dist) else avs_dist,
         )
         lst = edges.get(src_fid)
         if lst is None:

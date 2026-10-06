@@ -109,50 +109,22 @@ class MapObject:
 
 @dataclass(slots=True)
 class SpatialEdge:
-    """A directed spatial edge between two MapObjects.
+    """A directed footprint relation between two MapObjects.
 
-    Every edge carries ``centroid_distance_m``. Directions come in two flavors
-    because they convey different things:
-
-    * ``centroid_direction`` : cardinal from source centroid to target centroid.
-      "Which side is the other object's bulk on?" Populated on every edge
-      except ``contains`` (containment has no side; B sits inside A).
-    * ``avs_direction`` + ``avs_confidence`` : shape-aware direction via
-      Attention Vector Sum over the source's cells weighted by proximity to
-      the nearest cell of the target. "Which side is the other object's
-      closest point on, adjusted for my shape?" Populated only on ``adjacent``
-      and ``None`` (relation) edges; for ``overlaps`` the proximal cell sits
-      inside the source mask and AVS degenerates, and ``contains`` has no
-      direction at all.
-
-    Other fields per relation:
-
-    * ``contains``  : A fully contains B (overlap == B.cell_count).
-                      No directions. Only ``centroid_distance_m``.
-    * ``overlaps``  : Partial overlap. ``overlap_fraction`` +
-                      ``centroid_direction``. No AVS.
-    * ``adjacent``  : Touching within one cell. Both direction flavors.
-    * ``None``      : No topological relation. Both directions plus
-                      ``avs_distance_m`` (nearest-cell distance at which AVS
-                      was measured). Centroid distance and AVS distance
-                      differ for elongated objects: a building 50 m from a
-                      river bend has avs≈50m but centroid distance can be
-                      200m to the river's mass center.
-
-    Pairs too far apart to be interesting (configurable cutoff in the builder)
-    emit no edge at all.
+    ``relation`` is ``contains`` (A's footprint holds all of B's),
+    ``overlaps`` (they share cells, ``overlap_fraction`` of the smaller
+    one's) or ``adjacent`` (they touch within one cell). Every edge carries
+    ``centroid_distance_m``; ``centroid_direction``, the compass direction
+    from the source's centroid to the target's, is set on every edge except
+    ``contains``, which has no side. Pairs that do not touch have no edge:
+    distance and direction to any node come from ``ObjectGraph.proximity``.
     """
 
     target_id: str  # The neighbor feature ID
-    relation: str | None  # "contains" | "overlaps" | "adjacent" | None
+    relation: str | None  # "contains" | "overlaps" | "adjacent"
     centroid_direction: str | None = None  # centroid-to-centroid; unset for "contains"
-    avs_direction: str | None = None  # AVS at proximal cell; adjacent + None only
-    avs_confidence: float | None = (
-        None  # AVS directional confidence; pairs with avs_direction
-    )
     centroid_distance_m: float | None = None  # Populated on every edge
     overlap_fraction: float | None = None  # Populated only when relation == "overlaps"
-    avs_distance_m: float | None = None  # Populated only when relation is None
 
 
 @dataclass

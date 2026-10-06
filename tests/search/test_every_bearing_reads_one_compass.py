@@ -101,10 +101,9 @@ def test_the_baked_and_the_runtime_edges(world):
     a, b = fids.index(A), fids.index(B)
     (row,) = [k for k in range(len(cols["src"])) if (cols["src"][k], cols["dst"][k]) == (a, b)]
     assert COMPASS_8[cols["cent_dir"][row]] == "north"
-    assert COMPASS_8[cols["avs_dir"][row]] == "north"
     ab, ba = _edge(world.graph, A, B), _edge(world.graph, B, A)
-    assert (ab.relation, ab.centroid_direction, ab.avs_direction) == ("adjacent", "north", "north")
-    assert (ba.centroid_direction, ba.avs_direction) == ("south", "south")
+    assert (ab.relation, ab.centroid_direction) == ("adjacent", "north")
+    assert ba.centroid_direction == "south"
     # The runtime upsert's relation update (the sparse walk) reads the same.
     assert _edge(world.graph, B, world.det).centroid_direction == "north"
     assert _edge(world.graph, world.det, B).centroid_direction == "south"

@@ -100,28 +100,22 @@ def _canon(d: dict) -> list[tuple]:
             int(t),
             int(rel),
             int(cd),
-            int(ad),
-            clean(ac),
             clean(dist),
             clean(of),
-            clean(avd),
         )
-        for s, t, rel, cd, ad, ac, dist, of, avd in zip(
+        for s, t, rel, cd, dist, of in zip(
             d["src"],
             d["dst"],
             d["relation"],
             d["cent_dir"],
-            d["avs_dir"],
-            d["avs_conf"],
             d["cent_dist_m"],
             d["overlap_frac"],
-            d["avs_dist_m"],
         )
     )
 
 
 def test_sparse_matches_dense_edge_columns():
-    """Dense and sparse agree on all nine emitted columns.
+    """Dense and sparse agree on all six emitted columns.
 
     The dense oracle scores every unordered pair once from the full mask
     products, larger row first as the sparse walk visits it. The sparse

@@ -155,7 +155,7 @@ def _spatial_candidates(
     # Forward edges
     for edge in ctx.graph.edges.get(anchor_id, []):
         if edge.relation in match_relations and edge.target_id not in seen:
-            edge_dir = edge.centroid_direction or edge.avs_direction
+            edge_dir = edge.centroid_direction
             if dir_filter and (not edge_dir or edge_dir not in dir_filter):
                 continue
             seen.add(edge.target_id)
@@ -176,7 +176,7 @@ def _spatial_candidates(
                             fwd.target_id == other_id
                             and fwd.relation in match_relations
                         ):
-                            fwd_dir = fwd.centroid_direction or fwd.avs_direction
+                            fwd_dir = fwd.centroid_direction
                             break
                     if not fwd_dir or fwd_dir not in dir_filter:
                         break
@@ -236,10 +236,6 @@ def _edge_row(
     if edge_from_anchor:
         if edge.centroid_direction:
             entry["direction"] = edge.centroid_direction
-        if edge.avs_direction and edge.avs_direction != edge.centroid_direction:
-            entry["avs_direction"] = edge.avs_direction
-            if edge.avs_confidence is not None:
-                entry["avs_confidence"] = edge.avs_confidence
     if edge.overlap_fraction is not None:
         entry["overlap_fraction"] = edge.overlap_fraction
         entry["overlap_quality"] = _classify_crossing(edge.overlap_fraction)
@@ -311,10 +307,6 @@ def _proximity_candidates(
         cedge = rel_by_target.get(nfid)
         if cedge is not None:
             entry["relation"] = cedge.relation
-            if cedge.avs_direction and cedge.avs_direction != hit.get("direction"):
-                entry["avs_direction"] = cedge.avs_direction
-                if cedge.avs_confidence is not None:
-                    entry["avs_confidence"] = cedge.avs_confidence
         else:
             entry["relation"] = None
         cand_centroid = (
