@@ -42,7 +42,6 @@ def test_a_terse_commit_beside_a_same_class_neighbour_is_the_judges(tmp_path, mo
         target_fid="buildings_1", rank=0, prose_belief="a building",
         question_verdicts=[SimpleNamespace(
             question_id="r0::q1", verdict="unknown", evidence="red roof not seen",
-            contributing_atomic_ids=(), contributing_sweep_ids=(),
         )],
     )]}
     monkeypatch.setattr(judge, "_bound_blocks_for_budget", lambda blocks, **_kw: blocks)

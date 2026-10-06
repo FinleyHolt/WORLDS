@@ -83,8 +83,6 @@ class QuestionVerdict:
     question_id: str
     verdict: str
     evidence: str
-    contributing_atomic_ids: tuple[str, ...] = ()
-    contributing_sweep_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -201,19 +199,6 @@ def _recover_drifted_qid(qid: str, valid_leaf_ids: set[str]) -> str | None:
     return cands[0] if len(cands) == 1 else None
 
 
-def _clean_id_list(verdict: dict, key: str) -> tuple[str, ...]:
-    """The non-empty ids a verdict cites under ``key``."""
-    raw_list = verdict.get(key) or []
-    if not isinstance(raw_list, list):
-        return ()
-    out: list[str] = []
-    for item in raw_list:
-        s = str(item or "").strip()
-        if s:
-            out.append(s)
-    return tuple(out)
-
-
 @dataclass
 class _CandidateParser:
     """Sanitises ``record_evidence`` candidates against the grounded set and
@@ -278,8 +263,6 @@ class _CandidateParser:
             question_id=qid,
             verdict=verdict_raw,
             evidence=evidence,
-            contributing_atomic_ids=_clean_id_list(v, "contributing_atomic_ids"),
-            contributing_sweep_ids=_clean_id_list(v, "contributing_sweep_ids"),
         )
 
     def _drop_verdict(self, fid: str, qid: str, reason: str, role: str) -> None:

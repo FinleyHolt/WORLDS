@@ -555,8 +555,6 @@ def candidate_belief_to_dict(c: Any) -> dict:
                 "question_id": v.question_id,
                 "verdict": v.verdict,
                 "evidence": v.evidence,
-                "contributing_atomic_ids": list(v.contributing_atomic_ids),
-                "contributing_sweep_ids": list(v.contributing_sweep_ids),
             }
             for v in c.question_verdicts
         ],
