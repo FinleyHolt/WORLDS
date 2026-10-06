@@ -535,11 +535,9 @@ class SearchLoop:
         cell_size_m: float | None = None,
         sensor_frames_rgb: list[np.ndarray | None] | None = None,
         view_corners_by_wedge: list[tuple | None] | None = None,
-    ) -> list[dict]:
+    ) -> None:
         """Fold one stop's detections into the graph and record the stop's
         perception for its grading (:func:`perception_fold.fold_stop`).
-
-        Returns the per-step detections record (a serialisable shape).
 
         ``sensor_frames_rgb`` is the per-wedge RGB frame list kept, with
         ``view_corners_by_wedge`` and each detection's mask, as the stop's
@@ -547,7 +545,7 @@ class SearchLoop:
         ``None`` for wedges whose adapter did not render an RGB frame.
         """
         with self._lock:
-            return perception_fold.fold_stop(
+            perception_fold.fold_stop(
                 self.state,
                 tracker=self._world_tracker,
                 step_idx=step_idx,

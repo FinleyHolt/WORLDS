@@ -280,8 +280,6 @@ def fold_stops(
             if obs is not None and obs.rgb is not None
             else None
         )
-        # Only the fold and the stop's recorded perception matter
-        # here; the step's detections it returns go unread.
         t0 = time.perf_counter()
         search_loop.update_perception(
             step_idx=frame.step_idx,

@@ -51,13 +51,12 @@ def fold_stop(
     cell_size_m: float,
     sensor_frames_rgb: list[np.ndarray | None] | None,
     view_corners_by_wedge: list[tuple | None] | None,
-) -> list[dict]:
+) -> None:
     """Fold one stop's detections into the graph and record the stop's
-    perception for its grading. Returns the per-step detections record (a
-    serialisable shape)."""
+    perception for its grading."""
     now = time.time()
 
-    step_detections = upsert_detections(
+    upsert_detections(
         state,
         tracker=tracker,
         detections=detections,
@@ -97,7 +96,6 @@ def fold_stop(
         float(pose_xy[0]),
         float(pose_xy[1]),
     )
-    return step_detections
 
 
 def _masks_by_runtime_node(
@@ -224,9 +222,9 @@ def upsert_detections(
     now: float,
     bounds_min: tuple[float, float],
     cell_size_m: float,
-) -> list[dict]:
-    """Upsert one stop's detections into the runtime graph, log one
-    evidence item each, and return the per-step detections record."""
+) -> None:
+    """Upsert one stop's detections into the runtime graph and log one
+    evidence item each."""
     from worlds.sws.graph import upsert_detected, upsert_tracked_detected_batch
 
     s = state
@@ -270,7 +268,6 @@ def upsert_detections(
             upsert_ids[src_i] = fid
         _evict_stale_track_voxels(s, current_frame=step)
 
-    step_detections: list[dict] = []
     for i, det in enumerate(detections):
         ev = evidence_by_idx[i]
         if i in upsert_ids:
@@ -289,9 +286,6 @@ def upsert_detections(
         if raw_id and isinstance(upserted_id, str):
             s._raw_to_detected[raw_id] = upserted_id
         s.evidence_log.append(ev)
-        step_detections.append(_detection_record(det))
-
-    return step_detections
 
 
 def _tracked_batch(
@@ -333,34 +327,6 @@ def _tracked_batch(
         )
         batch_index_map.append(i)
     return batch_replaces, batch_index_map
-
-
-def _detection_record(det) -> dict:
-    """One detection as the per-step JSON record carries it."""
-    # ``world_xy_cloud`` is a numpy array; drop it before the
-    # per-step JSON sidecar, which has no use for the raw per-pixel
-    # cloud.
-    md_for_json = {
-        k: v for k, v in (det.metadata or {}).items() if k != "world_xy_cloud"
-    }
-    det_record = {
-        "world_xy": list(det.world_xy),
-        "label": det.label,
-        "confidence": float(det.confidence),
-        "class_hint": det.class_hint,
-        "source_tier": det.source_tier,
-        "description": det.description,
-        "attributes": dict(det.attributes or {}),
-        "metadata": {k: _json_safe(v) for k, v in md_for_json.items()},
-    }
-    if det.mask is not None:
-        # The BBOX CROP plus its box, not a frame-sized canvas: the
-        # crop carries every set pixel and the box says where it sits,
-        # so the record is the same information at the object's cost
-        # rather than the sensor's.
-        det_record["pixel_mask_b64"] = _encode_mask_b64(det.mask.crop)
-        det_record["pixel_bbox"] = list(det.mask.bbox)
-    return det_record
 
 
 def _accumulate_track_voxels(
@@ -536,27 +502,3 @@ def _detection_to_evidence(det, now: float) -> EvidenceItem:
             "provenance": "worlds.bench.citynav",
         },
     )
-
-
-def _json_safe(v):
-    if isinstance(v, (str, int, float, bool, type(None))):
-        return v
-    if isinstance(v, (list, tuple)):
-        return [_json_safe(x) for x in v]
-    if isinstance(v, dict):
-        return {str(k): _json_safe(x) for k, x in v.items()}
-    return str(v)
-
-
-def _encode_mask_b64(mask) -> str:
-    """PNG-encode a bool mask crop to base64."""
-    import base64
-    import io
-
-    from PIL import Image
-
-    arr = np.asarray(mask, dtype=bool)
-    img = Image.fromarray((arr.astype(np.uint8) * 255), mode="L")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
-    return base64.b64encode(buf.getvalue()).decode("ascii")
