@@ -134,8 +134,12 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
 #: The method's trees a baseline serves through: the LLM client builds its
 #: request bodies and message content (``worlds/llm``), and perception crops
 #: its frames and segments the masks it marks (``worlds/perception``, with the
-#: mask codec in ``worlds/util``).
-SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util")
+#: mask codec in ``worlds/util`` and the prior's categories and grid in
+#: ``worlds/sws``).
+SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util", "worlds/sws")
+#: The search modules the seam reads a tour stop and writes a commit
+#: through.
+SEAM_METHOD_SOURCES = ("worlds/search/feature_tour.py", "worlds/search/commit_decision.py")
 
 #: The harness modules whose code decides what reaches a model, beside the
 #: trees that build the served text itself: which split row's description is
@@ -229,7 +233,8 @@ def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
     imports nothing from the harness. For a baseline: every tracked file
     under ``baselines/<policy>/`` plus ``baselines/seam.py`` (its own
     prompts, the policy that assembles them, the seam that reshapes its
-    answers) and the method trees it serves through (:data:`SUBSTRATE_TREES`).
+    answers) and the method trees and modules it serves through
+    (:data:`SUBSTRATE_TREES`, :data:`SEAM_METHOD_SOURCES`).
     For both, the harness modules that decide the model's inputs
     (:data:`HARNESS_PROMPT_SOURCES`). A change anywhere in these files is a
     change the freeze claim has to admit; an unrelated edit moves the hash
@@ -245,7 +250,7 @@ def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
         root = REPO_ROOT / "baselines" / policy
         if not root.is_dir():
             raise ValueError(f"policy {policy!r} has no source tree at {root}")
-        files = _tracked([f"baselines/{policy}"]) + ["baselines/seam.py"]
+        files = _tracked([f"baselines/{policy}"]) + ["baselines/seam.py", *SEAM_METHOD_SOURCES]
         files += _tracked(SUBSTRATE_TREES)
     files += list(HARNESS_PROMPT_SOURCES)
     return tuple(files)

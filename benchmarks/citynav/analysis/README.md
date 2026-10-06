@@ -139,9 +139,10 @@ the episode's phases, `run/episode.py`, `run/episode_setup.py`,
 which pose and step, through which search loop; and
 `benchmarks/flight/harness.py`, the same for a flight). A baseline's hash
 swaps `worlds/` for its own package, `baselines/seam.py` and the method trees
-it serves through (`worlds/llm`, `worlds/perception`, `worlds/util`). Outside
-a git checkout every file on disk counts, and `prompts.sources_listed_by`
-says so. A test holds that every harness module handing the method or the
+it serves through (`worlds/llm`, `worlds/perception`, `worlds/util`,
+`worlds/sws`, and the two `worlds/search` modules the seam reads a stop and
+writes a commit through). Outside a git checkout every file on disk counts,
+and `prompts.sources_listed_by` says so. A test holds that every harness module handing the method or the
 transport a model's input is hashed.
 
 `run_report` checks the bake and the inputs against this checkout and prints

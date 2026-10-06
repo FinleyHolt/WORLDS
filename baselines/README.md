@@ -28,8 +28,9 @@ and `visa/policy.py` are one method each.
 `policy:`; `tests/baselines/test_baseline_configs_differ_by_policy_only.py` pins that. The manifest
 stamps `method.policy` and `method.reasoning_effort`, and its prompt hash
 covers every file of the policy's package, `seam.py`, the method trees a
-baseline serves through (`worlds/llm`, `worlds/perception`, `worlds/util`) and
-the harness modules that decide what a model reads
+baseline serves through (`worlds/llm`, `worlds/perception`, `worlds/util`,
+`worlds/sws`, and the seam's two `worlds/search` modules) and the harness
+modules that decide what a model reads
 (`benchmarks/citynav/run_manifest.py::prompt_sources`).
 
 ## Running

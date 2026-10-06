@@ -146,3 +146,23 @@ def test_outside_a_git_checkout_every_file_is_hashed_and_the_manifest_says_so(tm
     (copy / "worlds" / "search" / ".#notes.py").write_text("x = 1\n")
     assert rm.prompt_sha256("nadir", "worlds") != before
     assert "not a git checkout" in rm.prompt_sources_listed_by()
+
+
+@pytest.mark.parametrize("policy", ["visa", "geonav"])
+def test_every_method_module_a_baseline_imports_is_hashed(policy):
+    """The substrate a baseline serves through imports other method trees
+    (perception's class hints read the prior's categories); each module it
+    reaches is hashed with it."""
+    sources = set(rm.prompt_sources(policy))
+    served = ("baselines/", *(f"{t}/" for t in rm.SUBSTRATE_TREES))
+    unhashed = set()
+    for rel in sorted(s for s in sources if s.endswith(".py") and s.startswith(served)):
+        tree = ast.parse((paths.REPO_ROOT / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("worlds."):
+                base = node.module.replace(".", "/")
+                module = next((c for c in (f"{base}.py", f"{base}/__init__.py")
+                               if (paths.REPO_ROOT / c).is_file()), None)
+                if module is not None and module not in sources:
+                    unhashed.add(module)
+    assert not unhashed, sorted(unhashed)
