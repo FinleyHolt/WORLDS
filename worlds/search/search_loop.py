@@ -2409,19 +2409,20 @@ class SearchLoop:
             else:
                 key = "free_look"
 
-            # Anchor context from the runtime graph (no extra tool call
-            # when we already have the centroid + category at hand).
+            # Anchor context from the graph: the object's class, its name
+            # when it has one, and where it stands in the world frame.
             anchor_summary = ""
             attrs: dict[str, dict[str, int]] = {}
             crops: list[tuple[str, bytes]] = []
             with self._lock:
-                node = None
-                if target_fid and hasattr(s.runtime_graph, "nodes"):
-                    node = s.runtime_graph.nodes.get(target_fid)
-                if node is not None:
-                    cat = getattr(node, "category", "?")
-                    centroid = getattr(node, "centroid", None)
-                    anchor_summary = f"category={cat}, centroid_grid={centroid}"
+                node = s.runtime_graph.nodes.get(target_fid) if target_fid else None
+                xy = self._world_xy_for_node_locked(target_fid) if node is not None else None
+                if node is not None and xy is not None:
+                    named = f", name={node.name!r}" if node.name else ""
+                    anchor_summary = (
+                        f"class={node.class_name}{named}, "
+                        f"world_xy=({xy[0]:.1f}, {xy[1]:.1f})"
+                    )
                 if target_fid and target_fid in attrs_map:
                     attrs = dict(attrs_map[target_fid])
                 cache_view = memory.cache_view(key)
