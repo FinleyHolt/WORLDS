@@ -139,10 +139,47 @@ def test_landmark_distance_reads_the_area_not_the_centroid():
     assert abs(landmark_distance(street, (900.0, 20.0)) - 14.0) < 1e-6
 
 
-def test_the_first_json_object_is_read_out_of_prose_or_a_fence():
+def test_the_json_object_is_read_out_of_prose_or_a_fence():
     assert _extract_json('thinking... ```json\n{"verdict": "move", "n": 2}\n``` trailing') == {"verdict": "move", "n": 2}
     assert _extract_json('Here is my answer: {"a": [1, 2], "b": {"c": "x"}} and a tail {') == {"a": [1, 2], "b": {"c": "x"}}
     assert _extract_json("no json here") is None
+
+
+def test_the_last_object_with_every_required_key_is_the_answer():
+    """A format template echoed ahead of the answer carries the same keys;
+    reading the first object moved the drone by the template's
+    "Move [northwest|...]"."""
+    req = ("reason", "movement")
+    echo = ('Format: {"reason": "Explain your reasoning here", "movement": "Move [northwest|northeast|north]"}\n'
+            'Answer: {"reason": "landmark NE", "movement": "Move northeast"}')
+    assert _extract_json(echo, req) == {"reason": "landmark NE", "movement": "Move northeast"}
+    # An object without the keys is prose, wherever it sits.
+    assert _extract_json('```json\n{"reason": "r", "movement": "Move east"}\n``` aside {"note": 1}', req)["movement"] == "Move east"
+    assert _extract_json('{"note": 1}', req) is None
+
+
+def test_upstreams_comment_and_trailing_comma_cleanups_run_before_the_reshape():
+    """Upstream's parsers strip ``//`` comments (the chain prompt's own
+    examples carry them) and trailing commas; a reply with either went to
+    the reasoning-off reshape here."""
+    assert _extract_json('```json\n{"reason": "go", "movement": "Move north",}\n```', ("reason", "movement")) == {
+        "reason": "go", "movement": "Move north"}
+    assert _extract_json('```json\n{"reason": "go", // why\n "movement": "Move east"}\n```', ("reason", "movement")) == {
+        "reason": "go", "movement": "Move east"}
+    chain = '[\n {"method": "get_geonode_by_name", "args": [""]},  // all\n {"method": "filter_by_class", "args": ["building"]},\n]'
+    assert _extract_json(chain, ("operations",), array_key="operations") == {"operations": [
+        {"method": "get_geonode_by_name", "args": [""]}, {"method": "filter_by_class", "args": ["building"]}]}
+    # Valid JSON is read as written: a URL's "//" is no comment.
+    assert _extract_json('{"src": "http://x.org/a", "n": 1}', ("src",)) == {"src": "http://x.org/a", "n": 1}
+
+
+def test_the_reshape_reads_the_tail_of_a_long_answer(scripted_llm):
+    """The answer comes last; the reshape read the first 12,000 characters."""
+    h, sent = scripted_llm("visa", ["draft " * 3000 + "FINAL: pick mark three.", '{"pick": 3}'])
+    schema = {"type": "object", "properties": {"pick": {"type": "integer"}}, "required": ["pick"]}
+
+    assert h.llm_json([{"role": "user", "content": "which?"}], schema, "pick") == {"pick": 3}
+    assert "FINAL: pick mark three." in sent[1]["messages"][0]["content"]
 
 
 def test_a_street_is_widened_to_its_carriageway_from_its_tags():

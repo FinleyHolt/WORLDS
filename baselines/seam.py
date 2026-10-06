@@ -325,19 +325,19 @@ class BaselineHarness:
                         messages if array_key else _with_answer_shape(messages, schema),
                         dial=None, cap=max_tokens or FREE_CALL_MAX_TOKENS,
                     )
-                    parsed = _extract_json(text, array_key=array_key)
-                    if isinstance(parsed, dict) and all(k in parsed for k in required):
+                    parsed = _extract_json(text, required, array_key=array_key)
+                    if parsed is not None:
                         self.calls.append({"site": site, "mode": "free", "finish": finish,
                                            "reasoning_tokens": usage.reasoning_tokens, "completion_tokens": usage.completion_tokens})
                         return parsed
                     if text.strip():
                         # The answer exists but is not the schema's JSON: reshape it.
                         shaped, finish2, usage2 = call(
-                            [{"role": "user", "content": EXTRACTION_PROMPT.format(answer=text[:12000])}],
+                            [{"role": "user", "content": EXTRACTION_PROMPT.format(answer=text[-12000:])}],
                             dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict,
                         )
-                        parsed = _extract_json(shaped)
-                        if isinstance(parsed, dict) and all(k in parsed for k in required):
+                        parsed = _extract_json(shaped, required)
+                        if parsed is not None:
                             self.extraction_calls += 1
                             self.calls.append({"site": site, "mode": "free+extract", "finish": finish,
                                                "reasoning_tokens": usage.reasoning_tokens,
@@ -347,8 +347,8 @@ class BaselineHarness:
                     # No answer at all: the reasoning span ate the cap.
                     self.reasoning_truncated += 1
                     shaped, finish3, usage3 = call(messages, dial=None, cap=EXTRACTION_MAX_TOKENS, response_format=strict)
-                    parsed = _extract_json(shaped)
-                    if isinstance(parsed, dict) and all(k in parsed for k in required):
+                    parsed = _extract_json(shaped, required)
+                    if parsed is not None:
                         self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish,
                                            "reasoning_tokens": usage.reasoning_tokens,
                                            "completion_tokens": usage.completion_tokens + usage3.completion_tokens})
@@ -494,36 +494,46 @@ def _with_answer_shape(messages: list[dict], schema: dict) -> list[dict]:
     return out
 
 
-def _extract_json(text: str, *, array_key: str | None = None) -> dict | None:
-    """The first JSON object in ``text``: a fenced block, else the first
-    ``{`` that decodes. Prose before or after it is ignored. With
-    ``array_key``, a JSON array of objects is also an answer, read as
-    ``{array_key: array}``."""
+def _extract_json(text: str, required=(), *, array_key: str | None = None) -> dict | None:
+    """The answer in ``text``: the last top-level JSON object that carries
+    every ``required`` key, so a format template echoed ahead of the answer
+    never wins. Prose and fences around it are ignored. The text is read as
+    written, then after upstream GeoNav's two cleanups (``//`` comments and
+    trailing commas, as ``extract_json_from_msg`` and
+    ``LLMController.understand`` strip them). With ``array_key``, a JSON
+    array of objects is an answer too, read as ``{array_key: array}``."""
     if not text:
         return None
-    m = re.search(r"```(?:json)?\s*([{\[].*?[}\]])\s*```", text, re.S)
-    candidates = [m.group(1)] if m else []
-    candidates.append(text)
+    for cand in (text, _without_comments_and_trailing_commas(text)):
+        found = [v for v in _top_level_json(cand, array_key) if all(k in v for k in required)]
+        if found:
+            return found[-1]
+    return None
+
+
+def _without_comments_and_trailing_commas(text: str) -> str:
+    text = re.sub(r"(?<=[\s,\[{])//[^\n]*", "", text)
+    return re.sub(r",(\s*[}\]])", r"\1", text)
+
+
+def _top_level_json(text: str, array_key: str | None):
+    """Each JSON object in ``text`` that is not inside another, in order
+    (and each array of objects, as ``{array_key: array}``)."""
     opens = re.compile(r"[{\[]" if array_key else r"\{")
     dec = json.JSONDecoder()
-    for cand in candidates:
-        start = 0
-        for _ in range(64):
-            hit = opens.search(cand, start)
-            if hit is None:
-                break
-            k = hit.start()
-            try:
-                obj, _end = dec.raw_decode(cand[k:])
-            except json.JSONDecodeError:
-                start = k + 1
-                continue
-            if isinstance(obj, dict):
-                return obj
-            if array_key and isinstance(obj, list) and all(isinstance(o, dict) for o in obj):
-                return {array_key: obj}
+    start = 0
+    while (hit := opens.search(text, start)) is not None:
+        k = hit.start()
+        try:
+            obj, end = dec.raw_decode(text, k)
+        except json.JSONDecodeError:
             start = k + 1
-    return None
+            continue
+        start = end
+        if isinstance(obj, dict):
+            yield obj
+        elif array_key and isinstance(obj, list) and all(isinstance(o, dict) for o in obj):
+            yield {array_key: obj}
 
 
 # Words a landmark name shares with every other landmark of its kind. A match
