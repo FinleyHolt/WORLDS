@@ -29,6 +29,7 @@ from typing import Any
 
 from worlds.llm.http import CallCancelled, chat_completions_raw, reasoner_timeout_s
 from worlds.llm.sampling import thinking_sampling_kwargs
+from worlds.llm.structured_json import parse_structured_json
 from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.repair import (
     RepairFinding,
@@ -275,15 +276,8 @@ def format_to_schema(
         raise ValueError(
             f"{site}: empty content (finish_reason={choice.finish_reason})"
         )
-    # Use raw_decode rather than json.loads so a trailing prose tail
-    # after the JSON object does not fail the parse. xgrammar enforces
-    # the object but does not enforce stop-at-end-of-object, so the
-    # model occasionally trails extra commentary. raw_decode parses
-    # the first complete JSON value and ignores the rest.
-    decoder = json.JSONDecoder()
-    stripped = text.lstrip()
     try:
-        parsed, _end = decoder.raw_decode(stripped)
+        parsed = parse_structured_json(text)
     except json.JSONDecodeError as e:
         raise ValueError(f"{site}: non-JSON content: {e}; text={text[:500]!r}") from e
     if not isinstance(parsed, dict):

@@ -115,6 +115,14 @@ def test_a_commit_is_the_judges(monkeypatch):
     assert body["timeout"] == 600.0  # the Judge waits ten minutes for its one call
 
 
+def test_a_commit_after_a_leaked_think_block_is_the_judges_at_once(monkeypatch):
+    """The serve leaks its think block into the content on a share of
+    structured calls; the Judge reads the object after it, as every other
+    structured step does, without a repair turn."""
+    decision, transport = _run_judge(monkeypatch, [_reply(f"<think>red roof, north</think>\n{COMMIT}")])
+    assert decision["target_fid"] == "buildings_2" and len(transport.bodies) == 1
+
+
 def test_an_answer_that_does_not_parse_gets_repair_turns(monkeypatch):
     decision, transport = _run_judge(monkeypatch, [_reply("the north lot, I think"), _reply(COMMIT)])
     assert decision["target_fid"] == "buildings_2"
