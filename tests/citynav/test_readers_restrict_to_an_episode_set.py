@@ -12,7 +12,7 @@ from pathlib import Path
 
 from benchmarks.citynav.analysis import replay_at_budget, run_report
 from benchmarks.citynav.analysis.rows import episodes_of
-from tests.citynav.synthetic_run import finish_run, flown_episode, replay_cfg
+from tests.citynav.synthetic_run import finish_run, flown_episode
 
 
 def _episode(root: Path, name: str, *, stop, commit, target, cfg) -> None:
@@ -20,8 +20,8 @@ def _episode(root: Path, name: str, *, stop, commit, target, cfg) -> None:
     flown_episode(root, name, cfg, stops=[stop], commit=commit, target=target)
 
 
-def test_both_readers_cover_exactly_the_episodes_restricted_to(tmp_path, capsys):
-    cfg = replay_cfg()
+def test_both_readers_cover_exactly_the_episodes_restricted_to(tmp_path, capsys, replay_cfg):
+    cfg = replay_cfg
     control = tmp_path / "control"
     control.mkdir()
     # Two episodes the arm also drew, and one only the control flew.
@@ -60,8 +60,8 @@ def test_both_readers_cover_exactly_the_episodes_restricted_to(tmp_path, capsys)
     assert subset["selected"] == 2 and subset["replayable"] == 2 and subset["sr_replayable"] == 1
 
 
-def test_the_documented_command_reads_the_full_run_over_an_arms_episodes(tmp_path, capsys):
-    cfg = replay_cfg()
+def test_the_documented_command_reads_the_full_run_over_an_arms_episodes(tmp_path, capsys, replay_cfg):
+    cfg = replay_cfg
     full, arm = tmp_path / "full", tmp_path / "arm"
     full.mkdir()
     arm.mkdir()

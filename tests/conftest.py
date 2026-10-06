@@ -1,0 +1,167 @@
+"""What the suite shares: the process environment, the run config, a CityNav
+row, and the stand-ins for a block, a tour and the search loop.
+
+Every fixture here replaces a construction that more than one test file built
+for itself. A test asks for what it needs by name; nothing here is a test,
+and no test module imports another.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from worlds.bench.paths import REPO_ROOT
+
+#: The control config every run config here is read from.
+CONTROL_CONFIG = REPO_ROOT / "configs" / "citynav.yaml"
+
+
+@pytest.fixture(autouse=True)
+def _the_environment_is_restored():
+    """Whatever a test sets in ``os.environ`` is undone after it.
+
+    The runner points ``SEARCH_COMPILE_WORKDIR`` at each attempt it flies and
+    a config's load exports its keys with ``setdefault``, both straight into
+    the process environment; without this, one test's episode would decide
+    where the next test's calls are recorded, and the order the suite runs in
+    would decide what it checks.
+    """
+    saved = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(saved)
+
+
+@pytest.fixture
+def isolated_env():
+    """The process environment, for a test that loads a config or sets a
+    variable: every change is undone after the test (as for every test, by
+    ``_the_environment_is_restored``); asking for it by name says the test
+    writes the environment."""
+    return os.environ
+
+
+@pytest.fixture
+def replay_cfg(isolated_env):
+    """The control's run config, ``configs/citynav.yaml`` read through the
+    runner's own loader (its env exports undone after the test), so a test
+    flies the shipped flight model, budget and ring rather than a hand-built
+    approximation of them."""
+    from worlds.bench.run_citynav import _load_config
+
+    return _load_config(CONTROL_CONFIG)
+
+
+@pytest.fixture
+def citynav_row():
+    """A CityNav split row, as ``scripts/fetch_upstream.sh`` delivers them:
+    ``citynav_row(description, target=(x, y), start=(x, y))``."""
+
+    def make(
+        description: str = "the red car",
+        *,
+        target: tuple[float, float] = (0.0, 10.0),
+        start: tuple[float, float] = (0.0, 0.0),
+        area: str = "birmingham",
+        block: str = "1",
+        ann_id: int = 7,
+    ) -> dict:
+        return {
+            "area": area, "block": block, "descriptions": [description], "ann_ids": [ann_id],
+            "target_positions": [[float(target[0]), float(target[1]), 0.0]],
+            "trajectory": [[float(start[0]), float(start[1]), 120.0]],
+        }
+
+    return make
+
+
+@pytest.fixture
+def write_tour():
+    """``write_tour(workdir, stops)``: the ``compile/turn_0000/tour.json`` the
+    compiler would have written into an attempt directory, each stop
+    ``(x, y)`` or ``(x, y, observations)``. Returns the workdir."""
+
+    def write(workdir: Path, stops, *, alt_m: float = 120.0, **header) -> Path:
+        turn = Path(workdir) / "compile" / "turn_0000"
+        turn.mkdir(parents=True, exist_ok=True)
+        rows = []
+        for i, stop in enumerate(stops):
+            x, y, *rest = stop
+            row = {"stop_id": f"stop_{i:03d}",
+                   "pose": {"x": float(x), "y": float(y), "alt_m": alt_m, "heading_deg": 0.0}}
+            if rest:
+                row["observations"] = list(rest[0])
+            rows.append(row)
+        (turn / "tour.json").write_text(json.dumps({**header, "stops": rows}))
+        return Path(workdir)
+
+    return write
+
+
+@pytest.fixture
+def stub_block(monkeypatch):
+    """The block-asset stub set: the runner loads a 200 m block centred on the
+    origin (``birmingham_block_1``, 100 x 100 cells of 2 m) holding ``nodes``,
+    crops no frame, and segments nothing, unless told otherwise.
+
+    ``stub_block(nodes=(), perception=None, crop=True)`` installs it and
+    returns the ``BlockAssets``. ``perception`` replaces the segmenter;
+    ``crop=False`` leaves the real ortho crop in place.
+    """
+    from worlds.bench import run_citynav as rc
+    from worlds.bench.eval import WorldBounds
+    from worlds.perception.concepts import ReasonerUnionConceptProvider
+    from worlds.sws.graph.model import ObjectGraph
+
+    def install(*, nodes=(), perception=None, crop: bool = True, **perception_attrs):
+        assets = rc.BlockAssets(
+            map_name="birmingham_block_1",
+            bounds=WorldBounds(x_min=-100.0, y_min=-100.0, x_max=100.0, y_max=100.0),
+            cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
+        )
+        graph_nodes = {n.id: n for n in nodes}
+        monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: assets)
+        monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(
+            nodes=dict(graph_nodes), edges={}, cell_size_m=2.0))
+        monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
+        if crop:
+            monkeypatch.setattr(rc, "crop_observation", lambda *a, **k: None)
+        if perception is None:
+            perception = SimpleNamespace(
+                concept_provider=ReasonerUnionConceptProvider(),
+                detect=lambda obs, pose_xy, instruction_hint=None: [],
+                **perception_attrs,
+            )
+        monkeypatch.setattr(rc, "_make_perception", lambda cfg: perception)
+        return assets
+
+    return install
+
+
+@pytest.fixture
+def bare_search_loop():
+    """A ``SearchLoop`` built without ``__init__``, for a test that calls one
+    locked helper: ``bare_search_loop(state=..., graph=..., origin=(x, y),
+    cell_size_m=2.0, **attrs)``. ``state`` and ``graph`` are the runtime
+    state and the prebake graph the helper reads; ``attrs`` set any other
+    private attribute."""
+    from worlds.search import SearchLoop
+
+    def make(*, state=None, graph=None, origin=(0.0, 0.0), cell_size_m: float = 2.0, **attrs):
+        loop = SearchLoop.__new__(SearchLoop)
+        loop._state = state
+        loop._graph = graph
+        loop._lock = threading.RLock()
+        loop._world_state = SimpleNamespace(grid_domain=SimpleNamespace(cell_size_m=cell_size_m))
+        loop._tile_origin_xy = tuple(origin)
+        for name, value in attrs.items():
+            setattr(loop, name, value)
+        return loop
+
+    return make

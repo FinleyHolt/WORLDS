@@ -15,14 +15,14 @@ import pytest
 
 from benchmarks.citynav.analysis import leg_accuracy as la
 from benchmarks.citynav.analysis.replay import refly
-from tests.citynav.synthetic_run import episode, finish_run, flown_episode, replay_cfg
+from tests.citynav.synthetic_run import episode, finish_run, flown_episode
 
 TARGET = (0.0, 100.0)
 OFF_GRID = (13.0, 101.0)
 
 
-def test_cut_and_unstarted_legs_are_counted_and_left_out(tmp_path, capsys):
-    cfg = replay_cfg()
+def test_cut_and_unstarted_legs_are_counted_and_left_out(tmp_path, capsys, replay_cfg):
+    cfg = replay_cfg
     flown_episode(tmp_path, "two", cfg, stops=[(0.0, 100.0), (0.0, 200.0)], commit=TARGET, target=TARGET)
     # The second leg is 1,300 m: the budget cuts it.
     flown_episode(tmp_path, "cut", cfg, stops=[(0.0, 100.0), (0.0, 1500.0)], commit=TARGET, target=TARGET)
@@ -52,8 +52,8 @@ def test_cut_and_unstarted_legs_are_counted_and_left_out(tmp_path, capsys):
     assert f"altitude error: median 0.00 m, max {off_z:.2f} m" in out
 
 
-def test_a_flown_episode_without_its_trajectory_refuses(tmp_path):
-    cfg = replay_cfg()
+def test_a_flown_episode_without_its_trajectory_refuses(tmp_path, replay_cfg):
+    cfg = replay_cfg
     flown_episode(tmp_path, "two", cfg, stops=[(0.0, 100.0), (0.0, 200.0)], commit=TARGET, target=TARGET)
     episode(tmp_path, "abort", sr=0, steps=0)  # never flew: no legs, and nothing missing
     # Raised mid-replay, before the replay wrote its record: no legs to read.

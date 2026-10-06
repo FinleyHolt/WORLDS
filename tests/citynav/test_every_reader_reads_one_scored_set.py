@@ -22,7 +22,6 @@ from tests.citynav.synthetic_run import (
     finish_run,
     flown_episode,
     manifest,
-    replay_cfg,
 )
 
 
@@ -44,8 +43,8 @@ def test_a_row_without_sr_is_scored_by_no_reader(tmp_path):
 
 
 @pytest.mark.parametrize(("ring", "hits"), [(20.0, 0), (30.0, 1)])
-def test_the_ring_is_the_one_the_manifest_records(tmp_path, capsys, ring, hits):
-    cfg = replay_cfg()
+def test_the_ring_is_the_one_the_manifest_records(tmp_path, capsys, ring, hits, replay_cfg):
+    cfg = replay_cfg
     # The replay ends at the commit, 25 m short of the target.
     flown_episode(tmp_path, "short", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 85.0))
     finish_run(tmp_path, manifest({**CONTROL_CONFIG, "success_radius_m": ring}))
@@ -56,8 +55,8 @@ def test_the_ring_is_the_one_the_manifest_records(tmp_path, capsys, ring, hits):
     assert f"against the {ring:g} m region" in capsys.readouterr().out
 
 
-def test_a_manifest_without_a_ring_refuses_the_readers_that_measure_against_it(tmp_path):
-    cfg = replay_cfg()
+def test_a_manifest_without_a_ring_refuses_the_readers_that_measure_against_it(tmp_path, replay_cfg):
+    cfg = replay_cfg
     flown_episode(tmp_path, "near", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 60.0))
     finish_run(tmp_path, manifest({"max_steps": 200}))
     with pytest.raises(SystemExit, match="success_radius_m"):

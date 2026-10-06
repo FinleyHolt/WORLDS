@@ -10,11 +10,11 @@ draws both budgets on.
 from __future__ import annotations
 
 from benchmarks.citynav.analysis import replay_at_budget, run_report
-from tests.citynav.synthetic_run import episode, finish_run, flown_episode, replay_cfg
+from tests.citynav.synthetic_run import episode, finish_run, flown_episode
 
 
-def test_the_full_selection_keeps_aborts_as_failures_and_matches_run_report(tmp_path, capsys):
-    cfg = replay_cfg()
+def test_the_full_selection_keeps_aborts_as_failures_and_matches_run_report(tmp_path, capsys, replay_cfg):
+    cfg = replay_cfg
     # Reached well inside 100 actions.
     flown_episode(tmp_path, "near", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 60.0))
     # 650 m north: 130 forward moves, so 100 actions end short and 200 arrive.
@@ -37,8 +37,8 @@ def test_the_full_selection_keeps_aborts_as_failures_and_matches_run_report(tmp_
     assert "SR = 2/4 (50.0%)" in capsys.readouterr().out
 
 
-def test_a_flown_episode_without_a_trajectory_is_excluded_and_counted(tmp_path):
-    cfg = replay_cfg()
+def test_a_flown_episode_without_a_trajectory_is_excluded_and_counted(tmp_path, replay_cfg):
+    cfg = replay_cfg
     flown_episode(tmp_path, "near", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 60.0))
     episode(tmp_path, "lost", sr=1, steps=40)  # flew, but its trajectory is not on disk
     finish_run(tmp_path)
@@ -46,8 +46,8 @@ def test_a_flown_episode_without_a_trajectory_is_excluded_and_counted(tmp_path):
     assert (r["selected"], r["replayable"], r["missing"]) == (2, 1, 1)
 
 
-def test_a_crashed_episode_keeps_its_recorded_failure_at_every_budget(tmp_path, capsys):
-    cfg = replay_cfg()
+def test_a_crashed_episode_keeps_its_recorded_failure_at_every_budget(tmp_path, capsys, replay_cfg):
+    cfg = replay_cfg
     flown_episode(tmp_path, "near", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(0.0, 60.0))
     # The same flight, then the method raised: the runner scored it a failure,
     # and re-flying its replay at 100 actions would land it inside the ring.

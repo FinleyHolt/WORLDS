@@ -16,31 +16,18 @@ import time
 from types import SimpleNamespace
 
 from worlds.bench import run_citynav as rc
-from worlds.bench.eval import WorldBounds
 from worlds.search import SearchLoop
-from worlds.sws.graph.model import ObjectGraph
 
 
-def test_an_aborted_episode_scores_zero_inside_the_ring(tmp_path, monkeypatch):
+def test_an_aborted_episode_scores_zero_inside_the_ring(
+    tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row,
+):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    assets = rc.BlockAssets(
-        map_name="birmingham_block_1",
-        bounds=WorldBounds(x_min=-100.0, y_min=-100.0, x_max=100.0, y_max=100.0),
-        cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
-    )
-    monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: assets)
-    monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
-    monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
+    stub_block()
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: time.sleep(0.05))
-    cfg = rc.RunConfig(
-        sensor="nadir_1008_90",
-    )
-    cfg.perception_resume_mask_cache = False
-    row = {
-        "area": "birmingham", "block": "1", "descriptions": ["the red car"],
-        "ann_ids": [7], "target_positions": [[0.0, 10.0, 0.0]], "trajectory": [[0.0, 0.0, 120.0]],
-    }
-    rec = rc._run_episode(row, SimpleNamespace(workdir=tmp_path), {"birmingham_block_1": [{}]}, cfg, row_index=0)
+    replay_cfg.perception_resume_mask_cache = False
+    rec = rc._run_episode(citynav_row(), SimpleNamespace(workdir=tmp_path),
+                          {"birmingham_block_1": [{}]}, replay_cfg, row_index=0)
     m = rec["metrics"]
     assert m["no_tour_reason"] == "no_plans"
     assert (m["SR"], m["OSR"], m["spl_pos"]) == (0, 0, 0.0)

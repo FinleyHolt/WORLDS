@@ -9,8 +9,9 @@ says the same. With the flag on, the packet and the call are the headline's.
 
 from __future__ import annotations
 
-import threading
 from types import SimpleNamespace
+
+import pytest
 
 from worlds.bench.run_citynav import _SCALAR_YAML_TO_ENV, _fmt_env
 from worlds.search.reasoning.judge import JudgeBlocks, build_judge_user_message
@@ -20,16 +21,22 @@ from worlds.search.search_loop import SearchLoop, SearchLoopConfig
 OBS = [{"target_fid": "building_1", "question_ids": ["h0.q1"]}]
 
 
-def _loop(examiner_enabled: bool, verdicts: list[dict]) -> tuple[SearchLoop, list[str]]:
-    calls: list[str] = []
-    loop = SearchLoop.__new__(SearchLoop)
-    loop._cfg = SimpleNamespace(examiner_enabled=examiner_enabled)
-    loop._lock = threading.RLock()
-    loop._state = SimpleNamespace(cross_pollinate_records=[])
-    loop.verify_arrival = lambda **kw: (calls.append("examiner"), verdicts)[1]
-    loop._run_cross_pollination_sweep = lambda **kw: calls.append("sweep") or 0
-    loop._tool_ctx_for_examiner = lambda: None
-    return loop, calls
+@pytest.fixture
+def _loop(bare_search_loop):
+    """A loop whose Examiner and sweep only record that they ran."""
+
+    def make(examiner_enabled: bool, verdicts: list[dict]) -> tuple[SearchLoop, list[str]]:
+        calls: list[str] = []
+        loop = bare_search_loop(
+            state=SimpleNamespace(cross_pollinate_records=[]),
+            _cfg=SimpleNamespace(examiner_enabled=examiner_enabled),
+            verify_arrival=lambda **kw: (calls.append("examiner"), verdicts)[1],
+            _run_cross_pollination_sweep=lambda **kw: calls.append("sweep") or 0,
+            _tool_ctx_for_examiner=lambda: None,
+        )
+        return loop, calls
+
+    return make
 
 
 def _prep(loop: SearchLoop):
@@ -47,14 +54,14 @@ def test_the_flag_reaches_the_loop_from_the_yaml(monkeypatch):
     assert SearchLoopConfig.from_env().examiner_enabled is True
 
 
-def test_off_skips_the_examiner_and_keeps_the_sweep():
+def test_off_skips_the_examiner_and_keeps_the_sweep(_loop):
     loop, calls = _loop(False, [{"predicates_passed": ["p"]}])
     prep = _prep(loop)
     assert calls == ["sweep"]
     assert prep.observations_with_verdicts == [{"observation": OBS[0], "verdict": {}}]
 
 
-def test_on_is_the_headline_call():
+def test_on_is_the_headline_call(_loop):
     loop, calls = _loop(True, [{"predicates_passed": ["p"]}])
     prep = _prep(loop)
     assert calls == ["examiner", "sweep"]

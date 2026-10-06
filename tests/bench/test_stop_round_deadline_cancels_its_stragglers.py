@@ -20,7 +20,6 @@ import types
 
 import worlds.search.reasoning.examiner_agent as examiner_mod
 import worlds.search.reasoning.reasoner_loop as reasoner_loop_mod
-from worlds.bench import run_citynav as rc
 from worlds.bench.feature_tour import TourViewpoint
 from worlds.llm.http import CallCancelled
 from worlds.search import SearchLoop, SearchLoopConfig
@@ -31,11 +30,6 @@ from worlds.sws.graph.model import MapObject, ObjectGraph
 
 LEAF = {"id": "r0::q1", "kind": "leaf", "text": "is the roof red?"}
 ASKED = {"target_fid": "buildings_1", "question_ids": ["r0::q1"]}
-
-
-class _Sensor:
-    def detect(self, _obs, _pose_xy, instruction_hint=None) -> list:
-        return []
 
 
 def _loop() -> SearchLoop:
@@ -57,7 +51,7 @@ def _loop() -> SearchLoop:
     return loop
 
 
-def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatch):
+def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatch, sweep):
     seen: dict[str, threading.Event] = {}
 
     def _examine(*, bundle, cancel_event, **_kw):
@@ -75,31 +69,18 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(monkeypatc
     monkeypatch.setattr(examiner_mod, "score_one_candidate_vlm", _examine)
     monkeypatch.setattr(reasoner_loop_mod, "advance_reasoner_one_round", _round)
     monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
-    monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
 
     loop = _loop()
     reasoner = loop.state.reasoners[0]
     turns_before = list(reasoner.messages)
-    cfg = rc.RunConfig(
-        sensor="nadir_1008_90", stop_round_deadline_s=0.3,
-    )
     # The first stop asks nothing, so its prep lands and the Reasoner's round
     # on it starts; the second stop's prep calls the Examiner.
-    tour = types.SimpleNamespace(viewpoints=[
+    _phase_s, late = sweep(loop, [
         TourViewpoint(fid="stop_000", xy=(10.0, 20.0), prob=0.5, altitude_m=90.0, heading_deg=0.0),
         TourViewpoint(fid="stop_001", xy=(40.0, 50.0), prob=0.5, altitude_m=90.0, heading_deg=0.0,
                       observations=(ASKED,)),
-    ], cursor=0)
-    state = types.SimpleNamespace(pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0,
-                                  step_idx=0, belief_snapshot=None)
-    assets = types.SimpleNamespace(bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0),
-                                   cell_size_m=2.0, grid_shape=(50, 50))
-    _phase_s, late = rc._compliant_parallel_sweep(
-        cfg=cfg, state=state, assets=assets,
-        episode=types.SimpleNamespace(map_name="birmingham_block_1", description="the red roof"),
-        tile_frame=None, perception=_Sensor(), search_loop=loop, feature_tour=tour,
-    )
+    ], description="the red roof", stop_round_deadline_s=0.3, grid_shape=(50, 50))
 
     assert late == 2
     assert seen["examiner"].wait(1.0) and seen["reasoner"].wait(1.0)

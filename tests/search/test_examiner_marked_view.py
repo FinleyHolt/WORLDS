@@ -9,10 +9,10 @@ candidate set first; the verdict schema requires the field.
 from __future__ import annotations
 
 import io
-import threading
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
@@ -62,17 +62,16 @@ def test_marked_view_refuses_flecks_and_foreign_frames():
     assert MAX_MARKS >= 20
 
 
-def _loop(runtime_nodes, prebake_nodes):
-    loop = SearchLoop.__new__(SearchLoop)
-    loop._state = SimpleNamespace(runtime_graph=SimpleNamespace(nodes=runtime_nodes))
-    loop._graph = SimpleNamespace(nodes=prebake_nodes)
-    loop._lock = threading.RLock()
-    loop._world_state = SimpleNamespace(grid_domain=SimpleNamespace(cell_size_m=2.0))
-    loop._tile_origin_xy = (0.0, 0.0)
-    return loop
+@pytest.fixture
+def _loop(bare_search_loop):
+    """A loop over these runtime and prebake nodes, for one locked helper."""
+    return lambda runtime_nodes, prebake_nodes: bare_search_loop(
+        state=SimpleNamespace(runtime_graph=SimpleNamespace(nodes=runtime_nodes)),
+        graph=SimpleNamespace(nodes=prebake_nodes),
+    )
 
 
-def test_marks_on_the_candidates_ground_are_chosen_spatially():
+def test_marks_on_the_candidates_ground_are_chosen_spatially(_loop):
     shape = (300, 300)
     node = lambda bbox, centroid: SimpleNamespace(bbox=bbox, centroid=centroid)  # noqa: E731
     runtime = {
@@ -120,9 +119,8 @@ def test_stop_packet_shows_the_named_mark():
     assert "satisfying_fid=detected_3" in block
 
 
-def test_update_perception_forwards_the_view_corners():
-    loop = SearchLoop.__new__(SearchLoop)
-    loop._lock = threading.RLock()
+def test_update_perception_forwards_the_view_corners(bare_search_loop):
+    loop = bare_search_loop()
     seen = {}
     loop._update_perception_locked = lambda **kw: seen.update(kw) or []  # type: ignore[method-assign]
     loop.update_perception(
@@ -133,7 +131,7 @@ def test_update_perception_forwards_the_view_corners():
     assert seen["view_corners_by_wedge"] == [((0, 0), (1, 0), (1, 1), (0, 1))]
 
 
-def test_each_stop_is_graded_on_its_own_frame():
+def test_each_stop_is_graded_on_its_own_frame(_loop):
     """A pass perceives every stop before it grades any. The Examiner's view
     for stop 0 is drawn on stop 0's frame after stop 1 is perceived; a stop
     whose own frame holds no mask of the candidate gets no view."""

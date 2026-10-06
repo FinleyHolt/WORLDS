@@ -22,19 +22,11 @@ import worlds.llm.endpoint_spec as endpoint_spec
 import worlds.llm.http as http
 from benchmarks.citynav import episodes as _episodes
 from worlds.bench import cli
-from worlds.bench import run_citynav as rc
-from worlds.bench.eval import WorldBounds
-from worlds.bench.flight_model import FlightModelConfig
-from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.search import SearchLoop
 from worlds.search.llm import compactor
 from worlds.search.reasoning.errors import CompileInfraError
-from worlds.sws.graph.model import MapObject, ObjectGraph
+from worlds.sws.graph.model import MapObject
 
-_ROW = {
-    "area": "birmingham", "block": "1", "descriptions": ["the red car"],
-    "ann_ids": [7], "target_positions": [[0.0, 10.0, 0.0]], "trajectory": [[0.0, 0.0, 120.0]],
-}
 LEAF = {"id": "r0::q1", "kind": "leaf", "text": "is the roof red?"}
 
 
@@ -58,7 +50,12 @@ def _raise_infra(self, **_kw):
     raise CompileInfraError("every reasoner failed on transport", cause_tag="serve_unreachable")
 
 
-def _run(tmp_path, monkeypatch, *, compile_fn, examiner: bool, judge_stub: bool):
+@pytest.fixture
+def run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
+    return lambda **kw: _run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row(), **kw)
+
+
+def _run(tmp_path, monkeypatch, stub_block, cfg, row, *, compile_fn, examiner: bool, judge_stub: bool):
     root = tmp_path / "run"
     root.mkdir()
     url = _refusing_url()
@@ -73,20 +70,9 @@ def _run(tmp_path, monkeypatch, *, compile_fn, examiner: bool, judge_stub: bool)
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(http, "_back_off", lambda _delay_s, _cancel_event: None)
     monkeypatch.setenv("SEARCH_EXAMINER", "1" if examiner else "0")
-    monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: rc.BlockAssets(
-        map_name=map_name, bounds=WorldBounds(x_min=-100.0, y_min=-100.0, x_max=100.0, y_max=100.0),
-        cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
-    ))
-    node = MapObject(id="buildings_1", class_name="buildings", name=None, tags={},
-                     centroid=(50, 50), bbox=(49, 49, 51, 51), cell_count=9, orientation=None)
-    monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(
-        nodes={"buildings_1": node}, edges={}, cell_size_m=2.0))
-    monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
-    monkeypatch.setattr(rc, "crop_observation", lambda *a, **k: None)
-    monkeypatch.setattr(rc, "_make_perception", lambda cfg: SimpleNamespace(
-        concept_provider=ReasonerUnionConceptProvider(),
-        detect=lambda obs, pose_xy, instruction_hint=None: [],
-    ))
+    stub_block(nodes=[MapObject(id="buildings_1", class_name="buildings", name=None, tags={},
+                                centroid=(50, 50), bbox=(49, 49, 51, 51), cell_count=9,
+                                orientation=None)])
     monkeypatch.setattr(SearchLoop, "update_compile", compile_fn)
     if judge_stub:
         monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
@@ -105,10 +91,9 @@ def _run(tmp_path, monkeypatch, *, compile_fn, examiner: bool, judge_stub: bool)
         return workdir
 
     monkeypatch.setattr(cli.record, "mint_workdir", _mint)
-    cfg = rc.RunConfig(sensor="nadir_1008_90", flight_model=FlightModelConfig())
     cfg.perception_resume_mask_cache = False
     compiler = SimpleNamespace(workdir=None, vllm_url=url, api_key="", model="m")
-    rec = cli._run_one(compiler, {"birmingham_block_1": [{}]}, cfg, root, 0, _ROW, 0, 1)
+    rec = cli._run_one(compiler, {"birmingham_block_1": [{}]}, cfg, root, 0, row, 0, 1)
     rows = [json.loads(line) for line in
             (root / _episodes.EPISODES_JSONL).read_text().splitlines() if line.strip()]
     return rec, rows, root
@@ -120,10 +105,9 @@ def _run(tmp_path, monkeypatch, *, compile_fn, examiner: bool, judge_stub: bool)
     (_raise_infra, True, True, "CompileInfraError"),
 ], ids=["examiner", "judge", "compile"])
 def test_a_refused_serve_lands_an_infra_row_a_resume_flies_again(
-    tmp_path, monkeypatch, compile_fn, examiner, judge_stub, error,
+    run, compile_fn, examiner, judge_stub, error,
 ):
-    rec, rows, root = _run(tmp_path, monkeypatch, compile_fn=compile_fn,
-                           examiner=examiner, judge_stub=judge_stub)
+    rec, rows, root = run(compile_fn=compile_fn, examiner=examiner, judge_stub=judge_stub)
     assert rec is None
     (row,) = rows
     assert row["status"] == _episodes.STATUS_INFRA and row["error"] == error

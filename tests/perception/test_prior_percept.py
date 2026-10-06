@@ -7,7 +7,6 @@ lands on the prior under the best-view rule.
 """
 from __future__ import annotations
 
-import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -15,7 +14,6 @@ import numpy as np
 from worlds.perception.geolocate import footprint_region, frame_px_of_world
 from worlds.perception.viz.color import color_from_mask_m6, color_from_mask_m6_bounded
 from worlds.util.mask_region import MaskRegion
-from worlds.search.search_loop import SearchLoop
 from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, upsert_prior_percept
 from worlds.sws.graph.provenance import build_confirmed_set
 from worlds.sws.graph.runtime import apply_best_view_color
@@ -58,15 +56,13 @@ def test_best_view_replaces_only_from_a_larger_view():
     assert build_confirmed_set(graph) == {"parking_0"}
 
 
-def test_sweep_reads_the_lot_red_off_the_frame():
+def test_sweep_reads_the_lot_red_off_the_frame(bare_search_loop):
     lot = _lot()
     graph = ObjectGraph(nodes={"parking_0": lot}, edges={}, cell_size_m=2.0)
     attach_mask_cache(graph, (20, 20))
     frame = np.full((200, 200, 3), 40, dtype=np.uint8)
     frame[50:100, 50:100] = (220, 30, 30)  # the lot's cells 5..9 at 0.2 m/px
-    loop = SearchLoop.__new__(SearchLoop)
-    loop._state = SimpleNamespace(runtime_graph=graph)
-    loop._lock = threading.RLock()
+    loop = bare_search_loop(state=SimpleNamespace(runtime_graph=graph))
     with loop._lock:
         n = loop._read_prior_percepts_locked(
             frames=[frame], corners=[VIEW], bounds_min=(0.0, 0.0), cell_size_m=2.0, now=5.0

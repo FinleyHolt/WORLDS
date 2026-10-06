@@ -14,9 +14,11 @@ import json
 import math
 from types import SimpleNamespace
 
+import pytest
+
 from worlds.bench.action_snap import ALTITUDE_STEP_M
 from worlds.bench.flight_model import FlightModelConfig
-from worlds.bench.run_citynav import RunConfig, _synthesize_compliant_trajectory
+from worlds.bench.run_citynav import _synthesize_compliant_trajectory
 
 SIDECAR_KEYS = {
     "episode_id", "tour_fids", "tour_xy", "tour_alts", "descent_xy",
@@ -39,18 +41,16 @@ class _State:
         self.visited_xy.append(self.pose_xy)
 
 
-def _cfg(max_steps: int) -> RunConfig:
-    cfg = RunConfig()
-    cfg.flight_model = FlightModelConfig()
-    cfg.max_steps = max_steps
-    cfg.altitude_m = 50.0
-    cfg.descend_to_land = False
-    cfg.landing_altitude_m = 5.0
-    return cfg
+@pytest.fixture
+def fly(monkeypatch, replay_cfg):
+    """The control's replay, its budget set to ``max_steps``, over ``stops``
+    to a commit at ``target_xy``."""
+    return lambda tmp_path, **kw: _fly(tmp_path, monkeypatch, replay_cfg, **kw)
 
 
-def _fly(tmp_path, monkeypatch, *, max_steps, stops, target_xy=(100.0, 0.0), alts=None):
+def _fly(tmp_path, monkeypatch, cfg, *, max_steps, stops, target_xy=(100.0, 0.0), alts=None):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
+    cfg.max_steps = max_steps
     state = _State(target_xy)
     alts = alts or [50.0] * len(stops)
     tour = SimpleNamespace(viewpoints=[
@@ -58,7 +58,7 @@ def _fly(tmp_path, monkeypatch, *, max_steps, stops, target_xy=(100.0, 0.0), alt
         for i, (xy, alt) in enumerate(zip(stops, alts))
     ])
     steps = _synthesize_compliant_trajectory(
-        cfg=_cfg(max_steps),
+        cfg=cfg,
         state=state,
         episode=SimpleNamespace(episode_id="unit::0"),
         feature_tour=tour,
@@ -69,24 +69,24 @@ def _fly(tmp_path, monkeypatch, *, max_steps, stops, target_xy=(100.0, 0.0), alt
     return state, steps, traj
 
 
-def test_the_scored_pose_is_the_pose_the_drone_reached(tmp_path, monkeypatch):
+def test_the_scored_pose_is_the_pose_the_drone_reached(tmp_path, fly):
     """One action of budget cannot reach a commit 100 m away. The honest final
     pose is what the record carries -- never the committed centroid."""
-    state, _steps, traj = _fly(tmp_path, monkeypatch, max_steps=1, stops=[])
+    state, _steps, traj = fly(tmp_path, max_steps=1, stops=[])
     assert tuple(traj["pred_xy"]) == state.pose_xy
     assert traj["pred_xy"] != traj["descent_xy"]
     assert traj["commit_reached"] is False
     assert math.hypot(*state.pose_xy) < 100.0
 
 
-def test_a_long_tour_spends_the_budget_walking(tmp_path, monkeypatch):
+def test_a_long_tour_spends_the_budget_walking(tmp_path, fly):
     """Nine stops at 5 m per forward action is far more walking than 60
     actions buys. The drone ends mid-walk, short of the stops it never reached
     and short of the commit; nothing is dropped to pay for the commit leg."""
     tol = FlightModelConfig().arrival_tol_m
     stops = [(0.0, 60.0 * (i + 1)) for i in range(9)]
-    state, steps, traj = _fly(
-        tmp_path, monkeypatch, max_steps=60, stops=stops, target_xy=(0.0, 40.0)
+    state, steps, traj = fly(
+        tmp_path, max_steps=60, stops=stops, target_xy=(0.0, 40.0)
     )
     assert 0 < traj["stops_reached"] < len(stops)
     assert traj["commit_reached"] is False
@@ -94,15 +94,15 @@ def test_a_long_tour_spends_the_budget_walking(tmp_path, monkeypatch):
     assert steps <= 60
 
 
-def test_a_short_tour_reaches_every_stop_and_the_commit(tmp_path, monkeypatch):
+def test_a_short_tour_reaches_every_stop_and_the_commit(tmp_path, fly):
     """One stop and a commit well inside the budget: every stop is reached,
     the commit leg arrives, and the drone stands within one tolerance of the
     commit. Vacuity floor: the sidecar carries exactly the keys a reader may
     depend on."""
     tol = FlightModelConfig().arrival_tol_m
     stops = [(0.0, 20.0)]
-    state, steps, traj = _fly(
-        tmp_path, monkeypatch, max_steps=100, stops=stops, target_xy=(0.0, 43.0)
+    state, steps, traj = fly(
+        tmp_path, max_steps=100, stops=stops, target_xy=(0.0, 43.0)
     )
     assert traj["stops_reached"] == len(stops)
     assert traj["commit_reached"] is True
@@ -116,26 +116,26 @@ def test_a_short_tour_reaches_every_stop_and_the_commit(tmp_path, monkeypatch):
     assert traj["leg_end_poses"][-1][:2] == traj["pred_xy"]
 
 
-def test_the_final_approach_aims_at_the_commit(tmp_path, monkeypatch):
+def test_the_final_approach_aims_at_the_commit(tmp_path, fly):
     """Upstream's executor steers at the goal itself and stops within reach
     of it (``gsamllavanav/evaluate.py::move`` over
     ``teacher/algorithm/lookahead.py``). The snap already stops at the 5 m
     lattice point nearest the aim, so a commit 96 m north ends at 95 m, 1 m
     short; aiming one tolerance past it flew on to 100 m, 4 m long."""
-    state, _steps, traj = _fly(
-        tmp_path, monkeypatch, max_steps=200, stops=[], target_xy=(0.0, 96.0)
+    state, _steps, traj = fly(
+        tmp_path, max_steps=200, stops=[], target_xy=(0.0, 96.0)
     )
     assert abs(state.pose_xy[1] - 95.0) < 1e-6
     assert traj["commit_reached"] is True
 
 
-def test_a_stop_revisited_at_another_altitude_pays_its_altitude_actions(tmp_path, monkeypatch):
+def test_a_stop_revisited_at_another_altitude_pays_its_altitude_actions(tmp_path, fly):
     """A tour can stand over one xy twice at two altitudes. The second stop is
     already under the drone, and its vertical leg is flown and counted all the
     same: every action the sensing cost is on the budget."""
-    one = _fly(tmp_path / "one", monkeypatch, max_steps=200,
+    one = fly(tmp_path / "one", max_steps=200,
                stops=[(0.0, 30.0)], target_xy=(0.0, 30.0))
-    two = _fly(tmp_path / "two", monkeypatch, max_steps=200,
+    two = fly(tmp_path / "two", max_steps=200,
                stops=[(0.0, 30.0), (0.0, 30.0)], alts=[50.0, 40.0], target_xy=(0.0, 30.0))
     assert two[2]["stops_reached"] == 2
     assert two[1] - one[1] == round(10.0 / ALTITUDE_STEP_M)

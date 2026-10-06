@@ -17,33 +17,19 @@ from types import SimpleNamespace
 from baselines.seam import BaselineResult, Landmark, _extract_json, _landmarks_from_rows, endpoint_base_url, landmark_distance, match_landmarks, run_baseline_episode
 from benchmarks.citynav.run_benchmark import record
 from worlds.bench import run_citynav
-from worlds.bench.flight_model import FlightModelConfig
-from worlds.bench.run_citynav import RunConfig
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 
 
-def _cfg() -> RunConfig:
-    cfg = RunConfig()
-    cfg.policy = "stub"
-    cfg.flight_model = FlightModelConfig()
-    cfg.max_steps = 200
-    cfg.altitude_m = 50.0
-    cfg.success_radius_m = 20.0
-    cfg.descend_to_land = False
-    cfg.landing_altitude_m = 5.0
-    return cfg
-
-
-def _install_stub_policy(result: BaselineResult) -> None:
+def _install_stub_policy(monkeypatch, result: BaselineResult) -> None:
     pkg = types.ModuleType("baselines.stub")
     pkg.__path__ = []  # a package, so the dotted import resolves
     mod = types.ModuleType("baselines.stub.policy")
     mod.run_episode = lambda harness: result
-    sys.modules["baselines.stub"] = pkg
-    sys.modules["baselines.stub.policy"] = mod
+    monkeypatch.setitem(sys.modules, "baselines.stub", pkg)
+    monkeypatch.setitem(sys.modules, "baselines.stub.policy", mod)
 
 
-def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monkeypatch):
+def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monkeypatch, replay_cfg):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     # The segmenter the seam builds, with no server behind it.
     monkeypatch.setattr(run_citynav, "_make_perception", lambda cfg: SimpleNamespace(
@@ -51,6 +37,7 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
         detect=lambda obs, pose_xy, instruction_hint=None: [],
     ))
     _install_stub_policy(
+        monkeypatch,
         BaselineResult(
             stops=[((0.0, 60.0), 50.0), ((0.0, 120.0), 50.0)],
             commit_xy=(0.0, 100.0),
@@ -73,8 +60,9 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
         grid_shape=(500, 500),
         base_features={"prior": []},
     )
+    replay_cfg.policy = "stub"
     rec = run_baseline_episode(
-        cfg=_cfg(),
+        cfg=replay_cfg,
         episode=episode,
         assets=assets,
         graph=SimpleNamespace(nodes={}),

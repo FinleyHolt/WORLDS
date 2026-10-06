@@ -20,53 +20,28 @@ import pytest
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.run_benchmark import episode_runner
 from worlds.bench import run_citynav as rc
-from worlds.bench.eval import WorldBounds
-from worlds.bench.flight_model import FlightModelConfig
-from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.search import SearchLoop
-from worlds.sws.graph.model import ObjectGraph
 
-_ROW = {
-    "area": "birmingham", "block": "1", "descriptions": ["the red car"],
-    "ann_ids": [7], "target_positions": [[0.0, 10.0, 0.0]], "trajectory": [[0.0, 0.0, 120.0]],
-}
+@pytest.fixture
+def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
+    """One episode through the batch runner, the named runner functions raising."""
 
+    def run(raising: dict):
+        workdir = write_tour(tmp_path / "citynav_20260101_000000_ep", [(0.0, 60.0)])
+        stub_block()
+        monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
+        monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
+        for name, exc in raising.items():
+            def _raise(*_a, _exc=exc, **_k):
+                raise _exc
+            monkeypatch.setattr(rc, name, _raise)
+        replay_cfg.perception_resume_mask_cache = False
+        return episode_runner.run_episode(
+            citynav_row(), replay_cfg, {"birmingham_block_1": [{}]}, SimpleNamespace(workdir=None),
+            tmp_path, workdir=workdir,
+        )
 
-def _fly(tmp_path, monkeypatch, raising):
-    """One episode through the batch runner, its sweep or scoring raising."""
-    workdir = tmp_path / "citynav_20260101_000000_ep"
-    turn = workdir / "compile" / "turn_0000"
-    turn.mkdir(parents=True)
-    (turn / "tour.json").write_text(json.dumps({"stops": [
-        {"stop_id": "stop_000", "pose": {"x": 0.0, "y": 60.0, "alt_m": 120.0, "heading_deg": 0.0}},
-    ]}))
-    assets = rc.BlockAssets(
-        map_name="birmingham_block_1",
-        bounds=WorldBounds(x_min=-100.0, y_min=-100.0, x_max=100.0, y_max=100.0),
-        cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
-    )
-    monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: assets)
-    monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
-    monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
-    monkeypatch.setattr(rc, "crop_observation", lambda *a, **k: None)
-    monkeypatch.setattr(rc, "_make_perception", lambda cfg: SimpleNamespace(
-        concept_provider=ReasonerUnionConceptProvider(),
-        detect=lambda obs, pose_xy, instruction_hint=None: [],
-    ))
-    monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
-    monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
-    for name, exc in raising.items():
-        def _raise(*_a, _exc=exc, **_k):
-            raise _exc
-        monkeypatch.setattr(rc, name, _raise)
-    cfg = rc.RunConfig(
-        sensor="nadir_1008_90", flight_model=FlightModelConfig(),
-    )
-    cfg.perception_resume_mask_cache = False
-    return episode_runner.run_episode(
-        _ROW, cfg, {"birmingham_block_1": [{}]}, SimpleNamespace(workdir=None), tmp_path,
-        workdir=workdir,
-    )
+    return run
 
 
 def _ledger(tmp_path) -> list[dict]:
@@ -74,8 +49,8 @@ def _ledger(tmp_path) -> list[dict]:
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-def test_an_algorithm_crash_lands_scored_with_its_traceback(tmp_path, monkeypatch):
-    row, infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": KeyError("buildings_9")})
+def test_an_algorithm_crash_lands_scored_with_its_traceback(tmp_path, fly):
+    row, infra = fly({"_compliant_parallel_sweep": KeyError("buildings_9")})
     assert infra is None and row is not None
     (landed,) = _ledger(tmp_path)
     assert landed["status"] == "crashed" and landed["commit_path"] == "crash"
@@ -86,8 +61,8 @@ def test_an_algorithm_crash_lands_scored_with_its_traceback(tmp_path, monkeypatc
     assert m["NE"] == 10.0 and landed["final_pos_xy"] == [0.0, 0.0]
 
 
-def test_a_crash_after_the_replay_keeps_the_oracle_of_what_flew(tmp_path, monkeypatch):
-    _fly(tmp_path, monkeypatch, {"_finish_episode": ValueError("bad score")})
+def test_a_crash_after_the_replay_keeps_the_oracle_of_what_flew(tmp_path, fly):
+    fly({"_finish_episode": ValueError("bad score")})
     (landed,) = _ledger(tmp_path)
     m = landed["metrics"]
     # The replay flew north through the target's ring to the stop at y=60.
@@ -100,13 +75,13 @@ def test_a_crash_after_the_replay_keeps_the_oracle_of_what_flew(tmp_path, monkey
     (type("SamServerOutage", (RuntimeError,), {})("no replica answered"), "SamServerOutage"),
     (RuntimeError("CUDA error: out of memory"), "cuda_oom"),
 ])
-def test_an_outage_is_an_infra_attempt_named_by_its_class(tmp_path, monkeypatch, exc, infra):
-    row, why = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": exc})
+def test_an_outage_is_an_infra_attempt_named_by_its_class(tmp_path, fly, exc, infra):
+    row, why = fly({"_compliant_parallel_sweep": exc})
     assert row is None and why == infra
     assert not (tmp_path / _episodes.EPISODES_JSONL).exists()
 
 
-def test_a_request_the_serve_refuses_is_the_methods_failure(tmp_path, monkeypatch):
+def test_a_request_the_serve_refuses_is_the_methods_failure(tmp_path, fly):
     """A 4xx is a request the method built wrong (an oversize prompt, a
     malformed body): re-sending it fails the same way, so it is scored, not
     re-queued forever."""
@@ -114,7 +89,7 @@ def test_a_request_the_serve_refuses_is_the_methods_failure(tmp_path, monkeypatc
         "400 Bad Request", request=httpx.Request("POST", "http://serve.invalid/v1"),
         response=httpx.Response(400),
     )
-    row, infra = _fly(tmp_path, monkeypatch, {"_compliant_parallel_sweep": refused})
+    row, infra = fly({"_compliant_parallel_sweep": refused})
     assert infra is None and row is not None
     (landed,) = _ledger(tmp_path)
     assert landed["status"] == "crashed" and landed["error"].startswith("HTTPStatusError")

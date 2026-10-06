@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 
 import pytest
 
@@ -51,9 +50,8 @@ def test_the_manifest_stamps_a_split_that_is_not_the_papers(tmp_path, monkeypatc
     assert any("NOT the split the paper drew from" in line for line in said)
 
 
-def test_check_fails_on_a_split_that_is_not_the_papers(tmp_path, monkeypatch, capsys):
+def test_check_fails_on_a_split_that_is_not_the_papers(tmp_path, monkeypatch, capsys, isolated_env):
     _another_split(tmp_path, monkeypatch)
-    monkeypatch.setattr(os, "environ", os.environ.copy())
     monkeypatch.setattr("worlds.perception.sam.detect_client._endpoints", lambda: [])
 
     def offline():

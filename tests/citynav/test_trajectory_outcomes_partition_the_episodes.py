@@ -19,15 +19,14 @@ from tests.citynav.synthetic_run import (
     episode,
     finish_run,
     flown_episode,
-    replay_cfg,
     write_json,
 )
 
 TARGET = (0.0, 100.0)
 
 
-def _root(tmp_path):
-    cfg = replay_cfg()
+def _root(tmp_path, replay_cfg):
+    cfg = replay_cfg
     flown_episode(tmp_path, "finished", cfg, stops=[(0.0, 30.0)], commit=TARGET, target=TARGET)
     flown_episode(tmp_path, "never", cfg, stops=[(0.0, 30.0)], commit=(0.0, 60.0), target=(300.0, 0.0))
     # Flies over the target at its stop, then commits 200 m past it.
@@ -53,8 +52,8 @@ def _root(tmp_path):
     finish_run(tmp_path)
 
 
-def test_every_episode_lands_in_one_flow_and_one_ending(tmp_path, capsys):
-    _root(tmp_path)
+def test_every_episode_lands_in_one_flow_and_one_ending(tmp_path, capsys, replay_cfg):
+    _root(tmp_path, replay_cfg)
     r = to.read(tmp_path)
     assert (r["n"], r["finished"], r["entered_left"], r["never_entered"]) == (9, 1, 7, 1)
     assert r["sr_without_entry"] == 0
@@ -86,14 +85,14 @@ def test_a_trajectory_an_earlier_runner_wrote_is_refused(tmp_path):
         to.read(tmp_path)
 
 
-def test_a_restriction_covers_only_the_restricted_episodes(tmp_path):
-    _root(tmp_path)
+def test_a_restriction_covers_only_the_restricted_episodes(tmp_path, replay_cfg):
+    _root(tmp_path, replay_cfg)
     r = to.read(tmp_path, only={"finished", "during"})
     assert (r["n"], r["finished"], r["entered_left"], r["budget_during_transit"]) == (2, 1, 1, 1)
 
 
-def test_an_entered_and_left_episode_without_its_trajectory_refuses(tmp_path):
-    cfg = replay_cfg()
+def test_an_entered_and_left_episode_without_its_trajectory_refuses(tmp_path, replay_cfg):
+    cfg = replay_cfg
     flown_episode(tmp_path, "finished", cfg, stops=[(0.0, 30.0)], commit=TARGET, target=TARGET)
     episode(tmp_path, "lost", sr=0, osr=1)  # flew, but its trajectory is not on disk
     finish_run(tmp_path)

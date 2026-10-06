@@ -26,12 +26,13 @@ from benchmarks.citynav.analysis import (
     run_report,
     trajectory_outcomes,
 )
-from tests.citynav.flown_run import ABORTS, COMMITS, COMMITTED, CRASHES, SLOW, fly_run
 from worlds.bench import run_citynav as rc
 
 
-def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, capsys):
-    root, cfg, resume = fly_run(tmp_path, monkeypatch)
+def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, capsys, flown_run):
+    root, cfg, resume = flown_run.root, flown_run.cfg, flown_run.resume
+    COMMITS, SLOW, CRASHES, ABORTS = flown_run.COMMITS, flown_run.SLOW, flown_run.CRASHES, flown_run.ABORTS
+    COMMITTED = flown_run.COMMITTED
     ledger = [json.loads(line) for line in (root / "episodes.jsonl").read_text().splitlines()]
     by_desc = {r.get("description"): r for r in ledger}
     assert [r["status"] for r in ledger] == ["ok", "ok", "crashed", "ok", "infra"]

@@ -7,29 +7,19 @@ prior no car was ever in it (0 detected commits in 634 episodes).
 """
 from __future__ import annotations
 
-import threading
 from types import SimpleNamespace
 
 from worlds.search.search_loop import SearchLoop
 
 
-def _loop(nodes: dict, prebake_nodes: dict | None = None) -> SearchLoop:
-    loop = SearchLoop.__new__(SearchLoop)
-    loop._state = SimpleNamespace(runtime_graph=SimpleNamespace(nodes=nodes))
-    loop._graph = SimpleNamespace(nodes=prebake_nodes) if prebake_nodes else None
-    loop._lock = threading.RLock()
-    loop._world_state = SimpleNamespace(grid_domain=SimpleNamespace(cell_size_m=2.0))
-    loop._tile_origin_xy = (100.0, 200.0)
-    return loop
-
-
-def test_detected_nodes_are_legal_targets():
+def test_detected_nodes_are_legal_targets(bare_search_loop):
     nodes = {
         "roads_1": SimpleNamespace(centroid=(0, 0)),
         "detected_7": SimpleNamespace(centroid=(4, 9)),
         "ghost": SimpleNamespace(centroid=None),
     }
-    loop = _loop(nodes)
+    loop = bare_search_loop(state=SimpleNamespace(runtime_graph=SimpleNamespace(nodes=nodes)),
+                            origin=(100.0, 200.0))
     with loop._lock:
         legal = loop._legal_target_fids_locked()
     assert legal == {"roads_1", "detected_7"}
@@ -37,9 +27,8 @@ def test_detected_nodes_are_legal_targets():
     assert loop.world_xy_for_node("ghost") is None
 
 
-def test_no_runtime_graph_grounds_nothing():
-    loop = _loop({})
-    loop._state = SimpleNamespace()
+def test_no_runtime_graph_grounds_nothing(bare_search_loop):
+    loop = bare_search_loop(state=SimpleNamespace())
     with loop._lock:
         assert loop._legal_target_fids_locked() == set()
 

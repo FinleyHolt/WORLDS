@@ -6,11 +6,10 @@ position and the ground it sits on.
 """
 from __future__ import annotations
 
-import threading
 from types import SimpleNamespace
 
 from worlds.search.reasoning.stage_prompts import build_stop_decision_packet
-from worlds.search.search_loop import SearchLoop, StopPerception
+from worlds.search.search_loop import StopPerception
 
 
 def test_packet_renders_the_rows():
@@ -36,7 +35,7 @@ def test_packet_renders_the_rows():
     assert "(none)" in empty
 
 
-def test_rows_come_from_this_stops_masks_with_their_ground():
+def test_rows_come_from_this_stops_masks_with_their_ground(bare_search_loop):
     nodes = {
         "detected_3": SimpleNamespace(name="white car", tags={"label": "white car"}, centroid=(10, 15),
                                       semantic_attributes={"color": {"white": 4, "gray": 1}}, confidence=0.91,
@@ -49,18 +48,13 @@ def test_rows_come_from_this_stops_masks_with_their_ground():
     def proximity(fid, max_m, *, top_k=None, categories=None):
         return [{"neighbor_id": "detected_8", "distance_m": 3.0, "direction": "N"},
                 {"neighbor_id": "parking_0", "distance_m": 2.0, "direction": "S"}]
-    loop = SearchLoop.__new__(SearchLoop)
-    loop._state = SimpleNamespace(
+    loop = bare_search_loop(state=SimpleNamespace(
         runtime_graph=SimpleNamespace(nodes=nodes, proximity=proximity),
         perception_by_step={
             0: StopPerception(frames=None, corners=None, masks={"detected_3": {}, "detected_8": {}, "ghost": {}}),
             1: StopPerception(frames=None, corners=None, masks={"parking_0": {}}),
         },
-    )
-    loop._graph = None
-    loop._lock = threading.RLock()
-    loop._world_state = SimpleNamespace(grid_domain=SimpleNamespace(cell_size_m=2.0))
-    loop._tile_origin_xy = (0.0, 0.0)
+    ))
     with loop._lock:
         rows = loop._detections_in_view_locked((0.0, 0.0), frame_idx=0)
         later = loop._detections_in_view_locked((0.0, 0.0), frame_idx=1)

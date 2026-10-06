@@ -26,13 +26,8 @@ from benchmarks.citynav.run_benchmark import episode_runner
 from worlds.bench import bake_osm_tiles
 from worlds.bench import cli
 from worlds.bench import run_citynav as rc
-from worlds.bench.flight_model import FlightModelConfig
 
 BLOCK = "birmingham_block_1"
-_ROW = {
-    "area": "birmingham", "block": "1", "descriptions": ["the red car"],
-    "ann_ids": [7], "target_positions": [[0.0, 10.0, 0.0]], "trajectory": [[0.0, 0.0, 120.0]],
-}
 
 
 def _bake(tmp_path: Path) -> tuple[Path, Path]:
@@ -77,12 +72,12 @@ def test_a_complete_block_reports_nothing_and_each_missing_piece_is_named(tmp_pa
         assert any(name in p for p in rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True)), name
 
 
-def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch, capsys):
+def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch, capsys, citynav_row):
     tiles, rgbd = _bake(tmp_path)
     _point_at(monkeypatch, tiles, rgbd)
     (tiles / f"{BLOCK}_graph.npz").unlink()
     monkeypatch.setattr(cli, "assert_available", lambda: None)
-    monkeypatch.setattr(cli, "_selected", lambda *_a: [(0, _ROW)])
+    monkeypatch.setattr(cli, "_selected", lambda *_a: [(0, citynav_row())])
     # The config's load exports its keys into the process env; this run
     # needs only its cell size.
     monkeypatch.setattr(cli, "_load_config", lambda _path: SimpleNamespace(
@@ -98,15 +93,10 @@ def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("site", ["_load_block_assets", "load_graph", "crop_observation"])
-def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, site):
+def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, site, replay_cfg, citynav_row, write_tour):
     tiles, rgbd = _bake(tmp_path)
     _point_at(monkeypatch, tiles, rgbd)
-    workdir = tmp_path / "citynav_20260101_000000_ep"
-    turn = workdir / "compile" / "turn_0000"
-    turn.mkdir(parents=True)
-    (turn / "tour.json").write_text(json.dumps({"stops": [
-        {"stop_id": "stop_000", "pose": {"x": 0.0, "y": 0.0, "alt_m": 120.0, "heading_deg": 0.0}},
-    ]}))
+    workdir = write_tour(tmp_path / "citynav_20260101_000000_ep", [(0.0, 0.0)])
 
     def _missing(*_a, **_k):
         raise FileNotFoundError(f"[Errno 2] No such file: {site}")
@@ -117,9 +107,9 @@ def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, sit
         detect=lambda obs, pose_xy, instruction_hint=None: [],
     ))
     monkeypatch.setattr(rc.SearchLoop, "update_compile", lambda self, **kw: None)
-    cfg = rc.RunConfig(sensor="nadir_1008_90", flight_model=FlightModelConfig())
     row, infra = episode_runner.run_episode(
-        _ROW, cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path, workdir=workdir,
+        citynav_row(), replay_cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path,
+        workdir=workdir,
     )
     assert row is None and infra == "BlockAssetError"
     assert not (tmp_path / _episodes.EPISODES_JSONL).exists()
@@ -143,7 +133,7 @@ def test_a_stale_mask_cache_is_rebuilt_not_refused(tmp_path, monkeypatch):
     assert rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=False) == []
 
 
-def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch):
+def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch, replay_cfg, citynav_row):
     tiles, rgbd = _bake(tmp_path)
     _point_at(monkeypatch, tiles, rgbd)
     graph = tiles / f"{BLOCK}_graph.npz"
@@ -152,9 +142,8 @@ def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch):
         concept_provider=SimpleNamespace(set_concepts=lambda c: None, freeze=lambda: None),
         detect=lambda obs, pose_xy, instruction_hint=None: [],
     ))
-    cfg = rc.RunConfig(sensor="nadir_1008_90", flight_model=FlightModelConfig())
     row, infra = episode_runner.run_episode(
-        _ROW, cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path,
+        citynav_row(), replay_cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path,
         workdir=tmp_path / "citynav_20260101_000000_ep",
     )
     assert row is None and infra == "BlockAssetError"

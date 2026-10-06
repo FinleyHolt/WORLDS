@@ -15,15 +15,19 @@ from __future__ import annotations
 import math
 from types import SimpleNamespace
 
-from worlds.bench.flight_model import FlightModelConfig
-from worlds.bench.run_citynav import RunConfig, _finish_episode, _synthesize_compliant_trajectory
+import pytest
+
+from worlds.bench.run_citynav import _finish_episode, _synthesize_compliant_trajectory
 
 
-def _score(tmp_path, monkeypatch, *, start, target, stops, commit):
+@pytest.fixture
+def score(tmp_path, monkeypatch, replay_cfg):
+    """One replay under the control's config, scored by the runner's own epilogue."""
+    return lambda **kw: _score(tmp_path, monkeypatch, replay_cfg, **kw)
+
+
+def _score(tmp_path, monkeypatch, cfg, *, start, target, stops, commit):
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    cfg = RunConfig()
-    cfg.flight_model = FlightModelConfig()
-    cfg.max_steps = 200
     state = SimpleNamespace(
         pose_xy=start, altitude_m=50.0, heading_deg=0.0, visited_xy=[],
         graph=SimpleNamespace(nodes={}),
@@ -48,8 +52,8 @@ def _score(tmp_path, monkeypatch, *, start, target, stops, commit):
                            phase_s={}, compile_s=0.0)
 
 
-def test_a_flight_that_leaves_the_ring_it_started_in_reached_it(tmp_path, monkeypatch):
-    rec = _score(tmp_path, monkeypatch, start=(0.0, 0.0), target=(0.0, -18.0),
+def test_a_flight_that_leaves_the_ring_it_started_in_reached_it(score):
+    rec = score(start=(0.0, 0.0), target=(0.0, -18.0),
                  stops=[(0.0, 60.0)], commit=(0.0, 60.0))
     m = rec["metrics"]
     assert rec["visited_xy"][0] == [0.0, 0.0]
@@ -57,18 +61,18 @@ def test_a_flight_that_leaves_the_ring_it_started_in_reached_it(tmp_path, monkey
     assert (m["SR"], m["OSR"], m["spl_pos"]) == (0, 1, 0.0)
 
 
-def test_a_drone_that_never_moves_scores_its_sr_as_spl(tmp_path, monkeypatch):
-    rec = _score(tmp_path, monkeypatch, start=(0.0, 0.0), target=(0.0, -18.0),
+def test_a_drone_that_never_moves_scores_its_sr_as_spl(score):
+    rec = score(start=(0.0, 0.0), target=(0.0, -18.0),
                  stops=[], commit=(0.0, 0.0))
     m = rec["metrics"]
     assert m["steps_taken"] == 0
     assert (m["SR"], m["OSR"], m["spl_pos"]) == (1, 1, 1.0)
 
 
-def test_spl_divides_the_straight_line_by_the_path_from_the_start(tmp_path, monkeypatch):
+def test_spl_divides_the_straight_line_by_the_path_from_the_start(score):
     # North 50 m to a stop, then back south 50 m to a commit beside the
     # start: L = 10 m to the target, P = 100 m flown, SR = 1.
-    rec = _score(tmp_path, monkeypatch, start=(0.0, 0.0), target=(0.0, -10.0),
+    rec = score(start=(0.0, 0.0), target=(0.0, -10.0),
                  stops=[(0.0, 50.0)], commit=(0.0, 0.0))
     m = rec["metrics"]
     assert m["SR"] == 1 and math.dist(rec["final_pos_xy"], (0.0, 0.0)) < 1e-6

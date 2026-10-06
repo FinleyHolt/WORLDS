@@ -58,12 +58,11 @@ def test_a_record_naming_no_concept_is_not_restorable(tmp_path: Path) -> None:
     assert _restorable(rec) == []
 
 
-def test_the_method_exists_and_refuses_before_start() -> None:
+def test_the_method_exists_and_refuses_before_start(bare_search_loop) -> None:
     from worlds.search.search_loop import SearchLoop
 
     assert hasattr(SearchLoop, "restore_from_workdir")
-    loop = SearchLoop.__new__(SearchLoop)
-    loop._state = None
+    loop = bare_search_loop(state=None)
     with pytest.raises(RuntimeError, match="start must be called"):
         loop.restore_from_workdir("/nonexistent", instruction="x")
 
@@ -92,7 +91,7 @@ def test_a_real_flight_workdir_restores_when_one_is_present() -> None:
     assert all(u for u in found.values()), found
 
 
-def test_a_compile_made_for_other_words_is_refused(tmp_path: Path) -> None:
+def test_a_compile_made_for_other_words_is_refused(tmp_path: Path, bare_search_loop) -> None:
     """The quiet failure this guard exists for.
 
     A resumed compile keyed to superseded words would rebuild the OLD
@@ -102,8 +101,6 @@ def test_a_compile_made_for_other_words_is_refused(tmp_path: Path) -> None:
     between preflight and flight is precisely when a resume gets reached
     for, so the mismatch has to be loud.
     """
-    from worlds.search.search_loop import SearchLoop
-
     turn = tmp_path / "compile" / "turn_0000"
     (turn / "finalized").mkdir(parents=True)
     (turn / "finalized" / "r0.json").write_text(json.dumps({
@@ -112,7 +109,6 @@ def test_a_compile_made_for_other_words_is_refused(tmp_path: Path) -> None:
     }))
     (turn / "tour.json").write_text(json.dumps({"operator_text": "Find my red SUV."}))
 
-    loop = SearchLoop.__new__(SearchLoop)
-    loop._state = object()          # past the start() guard; the check fires first
+    loop = bare_search_loop(state=object())  # past the start() guard; the check fires first
     with pytest.raises(ValueError, match="different instruction"):
         loop.restore_from_workdir(tmp_path, instruction="Fly to the pool.")

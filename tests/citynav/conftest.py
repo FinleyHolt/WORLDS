@@ -1,4 +1,5 @@
-"""A run root the runner itself writes, for the reader tests that need one.
+"""The run root the runner itself writes, for the reader tests that need one
+(``flown_run``).
 
 Five attempts land through the batch loop's per-episode step
 (``worlds.bench.cli._run_one``): one the Judge commits and the replay flies
@@ -20,6 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 import worlds.search.reasoning.judge as judge_mod
 from benchmarks.citynav import paths as citynav_paths
@@ -28,12 +30,9 @@ from worlds.bench import cli
 from worlds.bench import paths as bench_paths
 from worlds.bench import run_citynav as rc
 from worlds.bench.adapter import parse_episode
-from worlds.bench.eval import WorldBounds
-from worlds.bench.flight_model import FlightModelConfig
 from worlds.llm.http import _chat_completions_raw
-from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.search import SearchLoop
-from worlds.sws.graph.model import MapObject, ObjectGraph
+from worlds.sws.graph.model import MapObject
 
 TARGET = (0.0, 60.0)
 #: The building the Judge commits: grid (80, 50) on a 2 m grid from (-100, -100)
@@ -44,20 +43,6 @@ COMMITS, SLOW, CRASHES, ABORTS, OUTAGE = (
     "the grey building", "the building past the slow serve", "the building that raises",
     "nothing anyone can plan", "the building under an outage",
 )
-
-
-def _row(description: str) -> dict:
-    return {
-        "area": "birmingham", "block": "1", "descriptions": [description], "ann_ids": [7],
-        "target_positions": [[*TARGET, 0.0]], "trajectory": [[0.0, 0.0, 120.0]],
-    }
-
-
-def _graph(_stem) -> ObjectGraph:
-    node = MapObject(id=COMMITTED, class_name="buildings", name=None, tags={},
-                     centroid=(80, 50), bbox=(79, 49, 81, 51), cell_count=9,
-                     orientation=None, provenance="prebaked")
-    return ObjectGraph(nodes={COMMITTED: node}, edges={}, cell_size_m=2.0)
 
 
 def _compile(self, *, pose_xy, altitude_m, instruction, **_kw):
@@ -87,14 +72,14 @@ def _compile(self, *, pose_xy, altitude_m, instruction, **_kw):
     return None
 
 
-def fly_run(tmp_path, monkeypatch):
+@pytest.fixture
+def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
     """Fly the five episodes into ``tmp_path / "run"`` through the batch loop's
-    per-episode step. Returns ``(root, cfg, resume)``: ``resume()`` lifts the
-    outage and runs the batch loop's next pass, which re-flies only the
-    episode the root has not answered."""
+    per-episode step. Returns a namespace: ``root``, the run's ``cfg``,
+    ``resume()`` (lifts the outage and runs the batch loop's next pass, which
+    re-flies only the episode the root has not answered), and the episode
+    descriptions and committed fid above."""
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", "")
-    # As the run config's ``reasoning_effort`` exports it.
-    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     # The runner's inputs, local to this run: the bake, the split, the answer
     # key and the ortho rasters the manifest stamps and run_report verifies.
     bake = tmp_path / "bake_under_test"
@@ -112,19 +97,9 @@ def fly_run(tmp_path, monkeypatch):
     monkeypatch.setattr(bench_paths, "objects_json", lambda: answer_key)
     monkeypatch.setattr(bench_paths, "rgbd_dir", lambda: rasters)
 
-    assets = rc.BlockAssets(
-        map_name="birmingham_block_1",
-        bounds=WorldBounds(x_min=-100.0, y_min=-100.0, x_max=100.0, y_max=100.0),
-        cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
-    )
-    monkeypatch.setattr(rc, "_load_block_assets", lambda map_name, cell_size_m: assets)
-    monkeypatch.setattr(rc, "load_graph", _graph)
-    monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
-    monkeypatch.setattr(rc, "crop_observation", lambda *a, **k: None)
-    monkeypatch.setattr(rc, "_make_perception", lambda cfg: SimpleNamespace(
-        concept_provider=ReasonerUnionConceptProvider(),
-        detect=lambda obs, pose_xy, instruction_hint=None: [],
-    ))
+    stub_block(nodes=[MapObject(id=COMMITTED, class_name="buildings", name=None, tags={},
+                                centroid=(80, 50), bbox=(79, 49, 81, 51), cell_count=9,
+                                orientation=None, provenance="prebaked")])
     monkeypatch.setattr(SearchLoop, "update_compile", _compile)
     monkeypatch.setattr(judge_mod, "run_judge", lambda **kw: {
         "terminal": "submit_final_target", "target_fid": COMMITTED,
@@ -148,14 +123,11 @@ def fly_run(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rc, "_compliant_parallel_sweep", _sweep)
 
-    cfg = rc.RunConfig(
-        sensor="nadir_1008_90", flight_model=FlightModelConfig(),
-        max_steps=200,
-    )
+    cfg = replay_cfg
     cfg.perception_resume_mask_cache = False
     root = tmp_path / "run"
     root.mkdir()
-    rows = [_row(d) for d in (COMMITS, SLOW, CRASHES, ABORTS, OUTAGE)]
+    rows = [citynav_row(d, target=TARGET) for d in (COMMITS, SLOW, CRASHES, ABORTS, OUTAGE)]
     build_manifest(
         out_root=root, config_path=rc.REPO_ROOT / "configs" / "citynav.yaml", split="test_unseen",
         sample_seed=1234, sample_offset=0, limit=len(rows), workers=1,
@@ -179,4 +151,7 @@ def fly_run(tmp_path, monkeypatch):
         fly()
 
     fly()
-    return root, cfg, resume
+    return SimpleNamespace(
+        root=root, cfg=cfg, resume=resume, rows=rows, COMMITS=COMMITS, SLOW=SLOW,
+        CRASHES=CRASHES, ABORTS=ABORTS, OUTAGE=OUTAGE, COMMITTED=COMMITTED,
+    )

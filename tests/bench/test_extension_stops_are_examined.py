@@ -19,57 +19,49 @@ from __future__ import annotations
 import json
 import types
 
-from worlds.bench import run_citynav as rc
+import pytest
+
 from worlds.bench.feature_tour import FeatureTour
 
 _QUESTION = {"target_fid": "buildings_7", "question_ids": ["r0:q1"], "priority": 1.0}
 
 
-class _Loop:
-    """The engine surface the sweep touches; the Judge asks for two passes."""
+@pytest.fixture
+def swept(tmp_path, monkeypatch, sweep, write_tour):
+    """The sweep over a two-stop tour whose Judge asks to see ``buildings_7``
+    twice, then falls through to the forced commit. Returns the loop and the
+    tour as the sweep left them."""
 
-    def __init__(self) -> None:
-        self.state = types.SimpleNamespace(reasoner_alive_rids={0})
-        self.runtime_graph = types.SimpleNamespace(
-            nodes={"buildings_7": types.SimpleNamespace(centroid=(10.0, 20.0))}
-        )
-        self.preps: list[dict] = []
-        self.rendered: list[tuple[float, float]] = []
-        self.rounds: list[str] = []
-        self.decisions = [
-            {"terminal": "request_second_pass", "viewpoints_to_revisit": [{"target_fid": "buildings_7"}]},
-            {"terminal": "request_second_pass", "viewpoints_to_revisit": [{"target_fid": "buildings_7"}]},
-            None,
-        ]
+    class Loop(sweep.Loop):
+        def __init__(self) -> None:
+            super().__init__(alive={0})
+            self.runtime_graph = types.SimpleNamespace(
+                nodes={"buildings_7": types.SimpleNamespace(centroid=(10.0, 20.0))}
+            )
+            self.preps: list[dict] = []
+            self.rendered: list[tuple[float, float]] = []
+            self.rounds: list[str] = []
+            self.decisions = [
+                {"terminal": "request_second_pass", "viewpoints_to_revisit": [{"target_fid": "buildings_7"}]},
+                {"terminal": "request_second_pass", "viewpoints_to_revisit": [{"target_fid": "buildings_7"}]},
+                None,
+            ]
 
-    def update_perception(self, *, altitude_m, heading_deg, **_kw) -> list:
-        self.rendered.append((altitude_m, heading_deg))
-        return []
+        def update_perception(self, *, altitude_m, heading_deg, **_kw) -> list:
+            self.rendered.append((altitude_m, heading_deg))
+            return []
 
-    def snapshot(self):
-        return None
+        def advance_at_stop_prep(self, **kw):
+            self.preps.append(kw)
+            return types.SimpleNamespace(stop_id=kw["stop_id"])
 
-    def advance_at_stop_prep(self, **kw):
-        self.preps.append(kw)
-        return types.SimpleNamespace(stop_id=kw["stop_id"])
+        def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record, cancel_event):
+            self.rounds.append(prep_record.stop_id)
+            return None, None
 
-    def advance_at_stop_reasoner_for_rid(self, *, rid, prep_record, cancel_event):
-        self.rounds.append(prep_record.stop_id)
-        return None, None
+        def judge_tour_end(self, **_kw):
+            return self.decisions.pop(0)
 
-    def advance_at_stop_finalize(self, **_kw) -> None:
-        return None
-
-    def judge_tour_end(self, **_kw):
-        return self.decisions.pop(0)
-
-
-class _Sensor:
-    def detect(self, _obs, _pose_xy, instruction_hint=None) -> list:
-        return []
-
-
-def _sweep(tmp_path, monkeypatch) -> tuple[_Loop, FeatureTour]:
     turn = tmp_path / "compile" / "turn_0000"
     turn.mkdir(parents=True)
     (turn / "tour.json").write_text(json.dumps({"stops": [
@@ -79,29 +71,16 @@ def _sweep(tmp_path, monkeypatch) -> tuple[_Loop, FeatureTour]:
          "observations": [{"target_fid": "roads_2", "question_ids": ["r1:q4"], "priority": 0.5}]},
     ]}))
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
-    cfg = rc.RunConfig(
-        sensor="nadir_1008_90", altitude_m=125.0,
-    )
     tour = FeatureTour.from_tour_json(tmp_path)
-    loop = _Loop()
-    state = types.SimpleNamespace(
-        pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0, step_idx=0, belief_snapshot=None,
-    )
-    assets = types.SimpleNamespace(
-        bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0, x_max=200.0, y_max=200.0),
-        cell_size_m=2.0, grid_shape=(100, 100),
-    )
-    episode = types.SimpleNamespace(map_name="birmingham_block_1", description="the tall building")
-    rc._compliant_parallel_sweep(
-        cfg=cfg, state=state, assets=assets, episode=episode, tile_frame=None,
-        perception=_Sensor(), search_loop=loop, feature_tour=tour,
-    )
+    loop = Loop()
+    # The control's cruise is 125 m: an appended stop must not fly at it.
+    assert sweep.cfg.altitude_m == 125.0
+    sweep(loop, tour, description="the tall building")
     return loop, tour
 
 
-def test_an_appended_stop_carries_its_objects_questions_and_its_own_id(tmp_path, monkeypatch):
-    loop, tour = _sweep(tmp_path, monkeypatch)
+def test_an_appended_stop_carries_its_objects_questions_and_its_own_id(swept):
+    loop, tour = swept
     ids = [p["stop_id"] for p in loop.preps]
     assert len(ids) == 4 and len(set(ids)) == 4
     assert [vp.fid for vp in tour.viewpoints] == ids
@@ -112,8 +91,8 @@ def test_an_appended_stop_carries_its_objects_questions_and_its_own_id(tmp_path,
     assert loop.rounds == ids
 
 
-def test_every_stop_is_prepped_and_replayed_at_the_pose_it_was_rendered_from(tmp_path, monkeypatch):
-    loop, tour = _sweep(tmp_path, monkeypatch)
+def test_every_stop_is_prepped_and_replayed_at_the_pose_it_was_rendered_from(swept):
+    loop, tour = swept
     assert [(p["alt_m"], p["heading_deg"]) for p in loop.preps] == loop.rendered
     assert [vp.altitude_m for vp in tour.viewpoints] == [alt for alt, _ in loop.rendered]
     # The appended stops hold the last stop's pose, not the 125 m cruise.

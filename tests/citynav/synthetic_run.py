@@ -165,22 +165,6 @@ def write_json(path: Path, payload: dict) -> Path:
     return path
 
 
-def replay_cfg():
-    """The run config the replay readers re-fly under: the shipped flight model
-    at a 200-action budget and a 50 m cruise."""
-    from worlds.bench.flight_model import FlightModelConfig
-    from worlds.bench.run_citynav import RunConfig
-
-    cfg = RunConfig()
-    cfg.flight_model = FlightModelConfig()
-    cfg.max_steps = 200
-    cfg.altitude_m = 50.0
-    cfg.descend_to_land = False
-    cfg.landing_altitude_m = 5.0
-    cfg.success_radius_m = 20.0
-    return cfg
-
-
 def flown_episode(
     root: Path,
     eid: str,

@@ -18,12 +18,7 @@ from worlds.bench import run_citynav as rc
 from worlds.search.llm.compactor import budget_for
 
 
-@pytest.fixture
-def _env(monkeypatch):
-    monkeypatch.setattr(os, "environ", os.environ.copy())
-
-
-def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites(_env):
+def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites(isolated_env):
     for name in ("SEARCH_COMPACT_STAGE2_3_BUDGET", "SEARCH_COMPACT_EXAMINER_BUDGET"):
         os.environ.pop(name, None)
     rc._load_config(str(rc.REPO_ROOT / "configs" / "citynav.yaml"))
@@ -31,7 +26,7 @@ def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites(_env):
 
 
 @pytest.mark.parametrize("block, key", [("compact", "judge_budget"), ("ensemble", "critic_count")])
-def test_a_key_no_consumer_reads_is_named(tmp_path, _env, block, key):
+def test_a_key_no_consumer_reads_is_named(tmp_path, isolated_env, block, key):
     data = yaml.safe_load((rc.REPO_ROOT / "configs" / "citynav.yaml").read_text())
     data[block][key] = 8000
     path = tmp_path / "stray.yaml"

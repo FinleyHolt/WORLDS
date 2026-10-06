@@ -2,7 +2,7 @@
 
 ``benchmarks/citynav/analysis/README.md`` maps each number in the paper to a
 reader command over the run roots the repository README's commands write.
-This builds those roots from one run the runner itself writes (``flown_run``),
+This builds those roots from one run the runner itself writes (the ``flown_run`` fixture),
 each arm's manifest stamped as that arm's run would stamp it, runs every
 command in the table with ``output/`` under the test's directory and its globs
 expanded as a shell would, and checks that each exits 0 and prints every line
@@ -21,7 +21,6 @@ import shutil
 from pathlib import Path
 
 from benchmarks.citynav.analysis import replay_at_budget
-from tests.citynav.flown_run import fly_run
 from worlds.bench import run_citynav as rc
 from worlds.bench.paths import REPO_ROOT
 
@@ -82,8 +81,8 @@ def _argv(command: str, base: Path) -> list[str]:
     return argv
 
 
-def test_every_paper_number_command_runs_as_written(tmp_path, monkeypatch, capsys):
-    root, cfg, resume = fly_run(tmp_path, monkeypatch)
+def test_every_paper_number_command_runs_as_written(tmp_path, monkeypatch, capsys, flown_run):
+    root, cfg, resume = flown_run.root, flown_run.cfg, flown_run.resume
     resume()
     _arms(root, tmp_path / "output")
     # The replay readers' flight model is the run's; loading the config file

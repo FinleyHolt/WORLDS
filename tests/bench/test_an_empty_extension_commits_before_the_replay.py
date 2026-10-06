@@ -78,33 +78,23 @@ def test_a_request_that_adds_no_stop_is_answered_by_the_forced_judge(tmp_path, m
     assert asked["decision"]["target_fid"] == "buildings_1"
 
 
-def test_the_replay_flies_the_commit_leg(tmp_path, monkeypatch):
+def test_the_replay_flies_the_commit_leg(tmp_path, monkeypatch, sweep):
     _answers(monkeypatch, [{"target_fid": "gone_9"}])
-    monkeypatch.setattr(rc, "crop_observation", lambda *_a, **_k: None)
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     loop = _loop()
-    cfg = rc.RunConfig(sensor="nadir_1008_90")
     tour = types.SimpleNamespace(viewpoints=[
         TourViewpoint(fid="stop_000", xy=(100.0, 100.0), prob=0.5, altitude_m=90.0, heading_deg=0.0),
     ], cursor=0)
     state = types.SimpleNamespace(pose_xy=(0.0, 0.0), altitude_m=120.0, heading_deg=0.0,
                                   step_idx=0, belief_snapshot=None, visited_xy=[])
     state.record_visit = lambda: state.visited_xy.append(tuple(state.pose_xy))
-    assets = types.SimpleNamespace(
-        bounds=types.SimpleNamespace(x_min=0.0, y_min=0.0, x_max=100.0, y_max=100.0),
-        cell_size_m=2.0, grid_shape=(50, 50),
-    )
     episode = types.SimpleNamespace(map_name="birmingham_block_1", description="the red roof",
                                     episode_id="ep")
-    sensor = types.SimpleNamespace(detect=lambda *_a, **_k: [])
-    rc._compliant_parallel_sweep(
-        cfg=cfg, state=state, assets=assets, episode=episode, tile_frame=None,
-        perception=sensor, search_loop=loop, feature_tour=tour,
-    )
+    sweep(loop, tour, state=state, description=episode.description, grid_shape=(50, 50))
     assert state.belief_snapshot.confirmed_target_xy == (41.0, 21.0)
 
     rc._synthesize_compliant_trajectory(
-        cfg=cfg, state=state, episode=episode, feature_tour=tour,
+        cfg=sweep.cfg, state=state, episode=episode, feature_tour=tour,
         start_pose_xyh=(0.0, 0.0, 0.0), start_alt=120.0,
     )
     flown = json.loads((tmp_path / "run" / "compliant_trajectory.json").read_text())
