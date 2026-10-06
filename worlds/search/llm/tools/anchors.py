@@ -193,8 +193,6 @@ def _edge_row(
     }
     if neighbor:
         entry["cell_count"] = neighbor.cell_count
-        if neighbor.geo:
-            entry["geo"] = list(neighbor.geo)
     if neighbor and neighbor.name:
         entry["name"] = neighbor.name
     if edge_from_anchor:
@@ -226,7 +224,7 @@ def _proximity_candidates(
 
     The returned shape is preserved for ``search_features``: each entry
     carries id / category / distance_m / direction plus opportunistic
-    name / geo / cell_count / relation fields. Canonical relations
+    name / cell_count / relation fields. Canonical relations
     (``contains`` / ``overlaps`` / ``adjacent``) are looked up from the
     edge dict by anchor → neighbour and folded in when present.
     """
@@ -261,8 +259,6 @@ def _proximity_candidates(
             "distance_m": hit["distance_m"],
         }
         entry["cell_count"] = neighbor.cell_count
-        if neighbor.geo:
-            entry["geo"] = list(neighbor.geo)
         if neighbor.name:
             entry["name"] = neighbor.name
         if hit.get("direction"):
@@ -451,8 +447,6 @@ def _every_candidate_multi(
         }
         if node.name:
             entry["name"] = node.name
-        if node.geo:
-            entry["geo"] = list(node.geo)
         _stamp_multi_anchor_relations(entry, anchor_centroids, cand_rc, ctx.cell_size_m)
         _stamp_anchor_relation(entry, anchor_centroids[anchors[0]], cand_rc, ctx.cell_size_m)
         results.append(entry)

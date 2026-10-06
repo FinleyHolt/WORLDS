@@ -58,28 +58,11 @@ _TOOL_TRUNCATION_HINTS: dict[str, str] = {
 }
 
 
-_TOOL_SCHEMA_HINTS: dict[str, str] = {
-    "get_feature_context": (
-        "id, name, category, source_tier, centroid, bbox, orientation, "
-        "long_axis_bearing, long_axis_direction, across_bearings, "
-        "across_directions, ends_xy, tags, relations{contains,overlaps,adjacent}, "
-        "proximity[], related{}, across_neighbors{}, "
-        "frame_meta{frame_of_reference,forward_bearing_deg}, "
-        "frame_neighbors[{neighbor,forward_m,left_m}], geo, "
-        "from_drone{distance_m,bearing_deg,direction}"
-    ),
-    "search_features": (
-        "list[{id, category, cell_count, provenance_state, name?, geo?, "
-        "source_tier?, sam_label?}] or, when empty, "
-        "[{note, query, tokens_matching_nothing, hint}]"
-    ),
-}
-
-
-# Per-tool key order for the reorder pass. Unknown tools fall back to the
-# generic primitives-first heuristic in ``_reorder_dict``. The pseudo-key
+# Per-tool key order for the reorder pass: every key an answer can carry,
+# in the order it is served. Unknown tools fall back to the generic
+# primitives-first heuristic in ``_reorder_dict``. The pseudo-key
 # ``_search_feature`` applies to *items* inside ``search_features``'
-# list result.
+# list result. The truncation summary's schema hint names these keys.
 _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
     "get_feature_context": (
         "id",
@@ -88,8 +71,6 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "source_tier",
         "cell_count",
         "centroid",
-        "bbox",
-        "geo",
         "orientation",
         "orientation_confidence",
         "long_axis_bearing",
@@ -106,6 +87,10 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "across_neighbors",
         "_seen_at_turn",
         "_truncated",
+        "provenance_state",
+        "world_xy",
+        "cells_extent_m",
+        "ends_xy",
     ),
     "_search_feature": (
         "id",
@@ -119,9 +104,32 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "distance_m_by_anchor",
         "bearing_deg_by_anchor",
         "cardinal_direction_by_anchor",
-        "geo",
         "source_tier",
         "_seen_at_turn",
+        "relation",
+        "overlap_fraction",
+        "overlap_quality",
+        "tags",
+        "score",
+        "provenance_state",
+        "observation_count",
+        "confidence",
+    ),
+}
+
+
+def _keys_hint(order: tuple[str, ...]) -> str:
+    """``{k1, k2, ...}``: the data keys of a key order, its tags left out."""
+    return "{" + ", ".join(k for k in order if not k.startswith("_")) + "}"
+
+
+# The result's shape, which a truncation summary names: the keys an answer
+# can carry.
+_TOOL_SCHEMA_HINTS: dict[str, str] = {
+    "get_feature_context": _keys_hint(_TOOL_KEY_ORDER["get_feature_context"]),
+    "search_features": (
+        f"list[{_keys_hint(_TOOL_KEY_ORDER['_search_feature'])}] or, when empty, "
+        "[{note, query, tokens_matching_nothing, hint}]"
     ),
 }
 

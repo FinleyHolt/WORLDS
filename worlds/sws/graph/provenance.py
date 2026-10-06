@@ -23,12 +23,6 @@ PRIOR = "prior"
 PRIOR_CONFIRMED = "prior_confirmed"
 RUNTIME = "runtime"
 
-# How many open-vocab attribute keys to surface per node, ranked by total
-# observation count, so the agent context stays bounded under a runaway
-# vocabulary.
-_TOP_ATTRS_K = 5
-
-
 def build_confirmed_set(graph: ObjectGraph | None) -> set[str]:
     """Prebake ids the drone has looked at (a percept landed on them)."""
     if graph is None:
@@ -49,24 +43,11 @@ def classify_node(node: MapObject, confirmed_set: set[str]) -> str:
 
 
 def node_evidence(node: MapObject) -> dict:
-    """Read-only perception evidence carried by a node: its top attributes,
-    the most-observed ``sam_label``, and its sighting counts."""
-    attrs = getattr(node, "semantic_attributes", {}) or {}
-    sam_bucket = attrs.get("sam_label") or {}
-    sam_label = max(sam_bucket.items(), key=lambda kv: kv[1])[0] if sam_bucket else None
-    ranked: list[tuple[str, str, int]] = []
-    for key, counts in attrs.items():
-        if not counts:
-            continue
-        top_value = max(counts.items(), key=lambda kv: kv[1])[0]
-        ranked.append((key, str(top_value), sum(counts.values())))
-    ranked.sort(key=lambda t: (-t[2], t[0]))
+    """The perception evidence a node carries, as Find serves it: how many
+    times it was seen and its detection confidence."""
     return {
-        "sam_label": sam_label,
-        "attributes": {k: v for (k, v, _) in ranked[:_TOP_ATTRS_K]},
         "observation_count": int(getattr(node, "observation_count", 0)),
         "confidence": float(getattr(node, "confidence", 0.0)),
-        "track_id": getattr(node, "track_id", None),
     }
 
 

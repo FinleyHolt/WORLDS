@@ -14,9 +14,8 @@ candidates. The result holds, in this order:
 - neighbours, each on request: those within a radius (``within_m``), named
   ones (``related_to``), those across the long axis on each side, and every nearby object
   placed in a frame of reference (``frame_facing``);
-- observation context: the object's geo position and where it stands
-  from the drone, on the compass every reader reports (north-up, whichever
-  way the drone faces).
+- observation context: where the object stands from the drone, on the
+  compass every reader reports (north-up, whichever way the drone faces).
 """
 
 from __future__ import annotations
@@ -119,8 +118,6 @@ def get_feature_context(
         if frame_neighbours is not None:
             result["frame_neighbors"] = frame_neighbours
 
-    if node.geo:
-        result["geo"] = list(node.geo)
     from_drone = _from_drone(ctx, result["world_xy"])
     if from_drone is not None:
         result["from_drone"] = from_drone

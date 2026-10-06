@@ -34,10 +34,10 @@ class ToolContext:
     """
 
     grid_shape: tuple[int, int]  # (H, W)
-    features: dict = field(default_factory=dict)  # per-feature metadata
-    # (name/tags/cells/cell_count/centroid/bbox/geo/orientation). Open-vocab:
-    # any category key is allowed. The text index, the IDF weights and the
-    # fuzzy fallback read it.
+    features: dict = field(default_factory=dict)  # the prior's rows by
+    # category, as the bake wrote them (cells, centroid, name, OSM tags).
+    # Open-vocab: any category key is allowed. The text index, the IDF
+    # weights and the fuzzy fallback read it.
     tile_name: str = ""  # the tile's stable name; keys the per-tile caches
     _feature_index: dict = field(default_factory=dict, repr=False)
     graph: ObjectGraph | None = field(default=None, repr=False)

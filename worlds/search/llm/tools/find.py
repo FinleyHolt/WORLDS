@@ -313,12 +313,7 @@ def _all_candidates(
         name = getattr(node, "name", None)
         if name:
             entry["name"] = name
-        geo = getattr(node, "geo", None)
-        if geo:
-            entry["geo"] = list(geo)
         if state in (PRIOR_CONFIRMED, RUNTIME):
-            if evidence.get("sam_label"):
-                entry["sam_label"] = evidence["sam_label"]
             if evidence.get("observation_count"):
                 entry["observation_count"] = evidence["observation_count"]
             if evidence.get("confidence"):
