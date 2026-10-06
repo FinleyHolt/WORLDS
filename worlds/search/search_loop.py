@@ -1,23 +1,20 @@
-"""Per-episode belief state machine.
+"""Per-episode search loop: the engine between the compile and the commit.
 
-Wraps ``WorldsCompiler`` with the surrounding orchestration: graph
-upsert, scout subagent + target lock, per-frame lock refresh,
-paint-layer TTL + orchestrator subagent,
-target-evidence assembly, update_perception wiring, parse-compile call,
-and the per-turn artefact build (target spec, resolved features,
-reasoner threads, committed detected ids).
+``SearchLoop`` holds one episode's state and runs the method around the
+compiler (``WorldsCompiler``):
 
-Two-phase ``update`` so the harness can read an early-step snapshot
-between perception and compile:
+  1. ``update_compile`` runs the pre-flight compile (L Reasoners, the
+     concept union, the first M valid plans, the tour) and arms the
+     persistent Reasoners for the stops.
+  2. ``update_perception`` folds one stop's segmented objects into the
+     graph and records the stop's frame, corners and masks for its grading.
+  3. ``advance_at_stop_prep`` / ``advance_at_stop_reasoner_for_rid`` /
+     ``advance_at_stop_finalize`` grade a stop: the Examiner on the stop's
+     marked views, the graph's deterministic checks, every Reasoner's round.
+  4. ``judge_tour_end`` runs the Judge and the fallback ladder below it,
+     and commits a graph object or requests another pass.
 
-  1. ``update_perception(detections, ...)`` runs phases that do not need
-     a fresh compile output: graph upsert, scout, lock refresh, paint
-     TTL, target-evidence assembly, ``update_perception``.
-  2. ``update_compile(...)`` runs the parse-compile pass and the per-turn
-     artefacts that depend on its receipt.
-
-Both phases mutate internal state. ``snapshot()`` returns the current
-view at any point.
+``snapshot()`` returns the commit at any point.
 """
 
 from __future__ import annotations
@@ -49,7 +46,6 @@ from worlds.search.protocol import EvidenceItem
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.protocol import RobotPose
 from worlds.search.protocol import CompilerInput
-from worlds.search.unresolved import UnresolvedAnchor, UnresolvedAnchorQueue
 
 
 
@@ -107,8 +103,6 @@ class SearchLoopConfig:
     # independent examiner transcript; run them concurrently and fold
     # results back into memory in observation order.
     runtime_examiner_max_concurrent: int = 3
-    # Adaptive paint layers below this alpha feed no belief evidence.
-    paint_min_alpha: float = 0.2
     # graph upsert
     belief_shrink_on_miss: bool = False
 
@@ -130,9 +124,6 @@ class SearchLoopConfig:
         base = cls()
         return dataclasses.replace(
             base,
-            paint_min_alpha=_env_override(
-                "SEARCH_PAINT_MIN_ALPHA", base.paint_min_alpha, float
-            ),
             judge_max_extensions=_env_override(
                 "SEARCH_JUDGE_MAX_EXTENSIONS",
                 base.judge_max_extensions,
@@ -208,50 +199,17 @@ class StopPerception:
 
 @dataclass(frozen=True)
 class SearchSnapshot:
-    """Read-only view consumed by the planner and tests.
+    """Read-only view of the commit, for the runner and the flight harness.
 
-    Fields that were once mutable lists / sets / dicts on ``EpisodeState``
-    are returned as immutable tuples / frozensets to keep the snapshot
-    safe to share across callers.
+    ``lock_step`` is set (to 0) when a commit lands and ``terminate_step``
+    is never set; the flight harness's row reads both
+    (``benchmarks/flight/harness.py::_row``).
     """
 
-    runtime_graph: object  # ObjectGraph
-    evidence_log: tuple[EvidenceItem, ...]
-    thread_history: tuple[dict, ...]
-    committed_detected_ids: frozenset[str]
-    last_target_noun: str | None
-    last_target_habitat: str | None
-    last_target_spec: object | None
-    last_resolved_features: tuple[dict, ...]
     locked_detection_id: str | None
     confirmed_target_xy: tuple[float, float] | None
     lock_step: int | None
     terminate_step: int | None
-    lock_lost_step: int | None
-    lock_decision: dict | None
-    lock_phase: str | None
-    committed_descent_xy: tuple[float, float] | None
-    adaptive_paint_layers: tuple[dict, ...]
-    retracted_paint_ids: frozenset[str]
-    last_scout_step: int
-    last_orchestrator_step: int
-    last_termination_step: int
-    termination_decisions: tuple[dict, ...]
-    lock_fired_this_step: bool
-    unresolved_outstanding: tuple[UnresolvedAnchor, ...]
-    # Monotonic counter incremented once per successful compile drain.
-    # Lets event-driven consumers (e.g. the planner replan gate) tell
-    # "no-op turn" from "fresh intel applied" without diffing engine
-    # state.
-    compile_seq: int = 0
-
-
-# Lifecycle parameters for the per-track prebake attribution state machine.
-# δ is the margin a competitor's per-frame score must exceed the held
-# attribution's EMA-smoothed score by before counting against the streak;
-# K is the consecutive-frame streak length that triggers a switch; α is
-# the EMA weight on the held attribution's accumulated score
-# (accumulated_score <- α * accumulated_score + (1 - α) * frame_score).
 
 
 @dataclass
@@ -259,56 +217,29 @@ class _State:
     """Mutable per-episode autonomy state owned by ``SearchLoop``."""
 
     runtime_graph: object  # ObjectGraph
+    # One item per detection upserted; the compiler's follow-on turns read
+    # it as the evidence brief.
     evidence_log: list[EvidenceItem] = field(default_factory=list)
-    unresolved_queue: UnresolvedAnchorQueue = field(
-        default_factory=UnresolvedAnchorQueue
-    )
+    # The target the compile's receipt names, and where it lives; the
+    # Judge's parser decomposition and the pre-flight candidates read them.
     last_target_noun: str | None = None
     last_target_habitat: str | None = None
-    # Last instruction string seen by ``update_compile``. Compares against
-    # the next call's instruction so a recompile of the same intel can
-    # cold-start (uniform prior, zeta=1) instead of fusing against its
-    # own previous output, which would leak the prior turn's painter
-    # shape back in as a "donut" residual.
+    # Last instruction string seen by ``update_compile``: the compile
+    # fires again only when the instruction changes (``should_compile``).
     last_intel_text: str | None = None
-    thread_history: list[dict] = field(default_factory=list)
-    committed_detected_ids: set[str] = field(default_factory=set)
     locked_detection_id: str | None = None
     confirmed_target_xy: tuple[float, float] | None = None
     lock_step: int | None = None
     terminate_step: int | None = None
-    lock_lost_step: int | None = None
-    lock_decision: dict | None = None
-    # Post-lock state. ``lock_phase`` is None until a lock fires;
-    # ``"transit_to_mask"`` while the drone flies toward the locked
-    # SAM mask's projected world centroid, with a per-frame visibility
-    # guard; ``"committed_descent"`` once drone XY reaches the centroid,
-    # after which Z descends blind. ``committed_descent_xy`` is frozen at
-    # lock-fire to the mask centroid and read-only thereafter.
-    lock_phase: str | None = None
-    committed_descent_xy: tuple[float, float] | None = None
-    termination_decisions: list[dict] = field(default_factory=list)
-    last_termination_step: int = -10000
-    adaptive_paint_layers: list[dict] = field(default_factory=list)
-    last_scout_step: int = -10000
-    last_orchestrator_step: int = -10000
-    retracted_paint_ids: set[str] = field(default_factory=set)
-    last_target_spec: object | None = None
-    last_resolved_features: list[dict] = field(default_factory=list)
-    # Reset at the start of every ``update_perception`` call.
-    lock_fired_this_step: bool = False
     # Monotonic counter; bumped in ``update_compile`` after a compile
     # call returns at least one alive reasoner. Collapsed turns (no
-    # alive rids, or compile raised) do not bump it.
+    # alive rids) do not bump it.
     compile_seq: int = 0
-    # Back-pressure flags. ``_active_compile`` is defense-in-depth
-    # against an overlapping compile worker; the primary gate is
-    # ``should_compile`` (operator-NL change), but a re-entrant call
-    # that survives the runtime gate still drops here without
-    # overlapping the running pass. ``_scout_in_flight`` protects scout
-    # subagent calls from re-entry inside ``update_perception``.
+    # Back-pressure flag: defense-in-depth against an overlapping compile
+    # worker; the primary gate is ``should_compile`` (operator-NL change),
+    # but a re-entrant call that survives the runtime gate still drops here
+    # without overlapping the running pass.
     _active_compile: bool = False
-    _last_known_detection_ids: set[str] = field(default_factory=set)
     # Per-track 3D voxel accumulator for the SAM 3.1 video adapter. Each
     # entry: ``{"voxels": (N, 3) int32, "z_min_m": float, "z_max_m": float,
     # "last_frame": int}``. Grows by frame-union (np.unique) for as long as
@@ -318,83 +249,10 @@ class _State:
     # single-frame voxel set, so asymmetric coverage improves with time
     # as the drone observes from multiple angles.
     _track_voxel_sets: dict[str, dict] = field(default_factory=dict)
-    # Per-frame raw_sam_id -> detected_<N> map populated by the upsert in
-    # ``_upsert_detections``. World-state's world-bbox IoU match collapses
-    # cross-frame re-identifications inside ``upsert_tracked_detected`` /
-    # ``upsert_detected_batch``, so this map carries only the current
-    # frame's churned raw SAM ids back to the stable ``detected_<N>`` they
-    # resolved to. Every downstream scout cache (votes, verdicts,
-    # snapshots, dispatch count, in-flight pool keys) keys off
-    # ``detected_<N>`` directly.
+    # Per-frame raw detection id -> ``detected_<N>`` map populated by the
+    # upsert in ``_upsert_detections``; ``update_perception`` reads it to
+    # key each stop's masks by the runtime node they landed on.
     _raw_to_detected: dict[str, str] = field(default_factory=dict)
-    # Identity map from detection id to itself (``detected_<N>`` ->
-    # ``detected_<N>``); the broad scattering of ``_sam_to_detected``
-    # reads through the engine resolve through it. Populated in
-    # ``_upsert_detections`` alongside ``_raw_to_detected``.
-    _sam_to_detected: dict[str, str] = field(default_factory=dict)
-    # Latest world-XY of each SAM-track id, captured during
-    # ``_build_sam_delta``. ``_apply_classify_verdicts`` reads this
-    # to stamp ``MaskVerdict.detection_pose.mask_world_xy`` so a
-    # follow-on go-back-and-land phase has the geotag.
-    _sam_to_world_xy: dict[str, tuple[float, float]] = field(default_factory=dict)
-    # Track-stability counter: how many consecutive frames each
-    # ``sam3_1_<N>`` id has been visible. Bumped per visible detection
-    # in ``_build_sam_delta``; entry dropped when the track disappears.
-    _track_seen_count: dict[str, int] = field(default_factory=dict)
-    # Per-frame SAM-track dedup mapping: raw sam_track_id -> canonical
-    # sam_track_id. Multiple SAM concepts (a class plus a sub-part
-    # attribute of the same class) segment the same physical object as
-    # distinct tracks; the per-frame dedup pass in ``_build_sam_delta``
-    # collapses near-IoU siblings of compatible class to the largest
-    # mask's id. Canonicals map to themselves. Persists across frames
-    # so a sibling track that briefly disappears and reappears resolves
-    # straight back to the same canonical id.
-    _canonical_mask_id: dict[str, str] = field(default_factory=dict)
-    # Sibling SAM-track labels absorbed into each canonical id during
-    # dedup. Rendered into the canonical detection's attributes as
-    # ``merged_concepts`` so the scout still sees every concept the
-    # mask represents.
-    _canonical_merged_labels: dict[str, set[str]] = field(default_factory=dict)
-    # SAM 3.1 video reuses integer track ids when the original physical
-    # object exits the frame. ``_sam_track_alias`` maps a raw
-    # ``sam3_1_<N>`` id to its currently-active canonical UUID. Every
-    # downstream cache (verdicts, votes, snapshots, dispatch counts,
-    # in-flight pool keys) uses the canonical UUID. When SAM reuses a
-    # raw id for a brand-new physical object, ``_check_track_reuse``
-    # mints a fresh UUID, retires the old one, and rewrites this map.
-    _sam_track_alias: dict[str, str] = field(default_factory=dict)
-    # Debug-only audit map: canonical UUID -> ordered list of raw SAM
-    # track ids that have ever aliased onto it. Each canonical UUID
-    # represents exactly one physical object's lifetime, so in steady
-    # state the list is ``[raw_id]``. Useful for human log
-    # correlation; NOT consumed by any control-flow path. Bounded at
-    # 20 entries per UUID (oldest evicted) so long-running tracks
-    # cannot grow it unboundedly.
-    _canonical_provenance: dict[str, list[str]] = field(default_factory=dict)
-    # Per-active-canonical identity fingerprint captured at the previous
-    # frame: ``(world_xy, class_hint_lower)``. Drives the drift /
-    # class-change detection in ``_check_track_reuse``. Keyed by the
-    # EFFECTIVE id (post-alias), so retiring ``sam3_1_30`` and minting
-    # ``sam3_1_30_v2`` cleanly seeds a fresh entry under the new id.
-    _sam_track_identity: dict[str, tuple[tuple[float, float], str]] = field(
-        default_factory=dict
-    )
-    # Audit trail for retired canonical ids. Keyed by retired id;
-    # value carries the reuse-event metadata. Bounded to the most
-    # recent 64 entries so long episodes don't grow it unbounded.
-    _retired_canonical_ids: dict[str, dict] = field(default_factory=dict)
-    # Per-active-canonical world-frame bbox cached from the most
-    # recent frame's matched detection. Tuple ``(x_min, y_min, x_max,
-    # y_max)`` in metres, populated from ``det.metadata["world_bbox"]``
-    # (the sam3_1 video adapter projects the four pixel-bbox corners
-    # through the same nadir projection as the centroid). The
-    # world-IoU re-association in ``_check_track_reuse`` matches each
-    # new detection against this set; a successful match preserves
-    # the canonical's accumulated state regardless of which SAM
-    # integer id carries the detection.
-    _sam_track_bbox_world: dict[str, tuple[float, float, float, float]] = field(
-        default_factory=dict
-    )
     # Per-episode examiner memory. Carries predicate confirmations,
     # refutations, and consecutive-pass counters across tour stops so
     # the examiner at stop N+k can credit predicates already confirmed
@@ -1516,7 +1374,7 @@ class SearchLoop:
                 json.dump(payload, fh, indent=2)
             tmp.replace(path)
         except OSError as e:
-            log.warning("lock-state write failed at %s: %s", path, e)
+            log.warning("stop artefact write failed at %s: %s", path, e)
 
     @property
     def state(self) -> _State:
@@ -1532,7 +1390,7 @@ class SearchLoop:
         return self.state.runtime_graph
 
     # ------------------------------------------------------------------ #
-    # Per-frame perception (graph upsert, target evidence accumulation)
+    # Per-stop perception (graph upsert, the stop's frame and masks)
     # ------------------------------------------------------------------ #
 
     def update_perception(
@@ -1551,16 +1409,17 @@ class SearchLoop:
         sensor_frames_rgb: list[np.ndarray | None] | None = None,
         view_corners_by_wedge: list[tuple | None] | None = None,
     ) -> list[dict]:
-        """Run phases 1–7 of the original step loop.
+        """Fold one stop's detections into the graph and record the stop's
+        perception for its grading.
 
-        Returns the per-step detections record (a serialisable
-        shape).
+        Returns the per-step detections record (a serialisable shape).
 
-        ``sensor_frames_rgb`` is the per-wedge RGB frame list the engine
-        stashes on ``_State`` for the VL examiner crop pipeline. Entries
-        may be ``None`` for wedges whose adapter did not render an RGB
-        frame. The text examiner ignores the cache; callers may pass
-        ``None`` to skip the bookkeeping entirely.
+        ``sensor_frames_rgb`` is the per-wedge RGB frame list kept, with
+        ``view_corners_by_wedge`` and each detection's mask, as the stop's
+        :class:`StopPerception` until the stop is finalized. Entries may be
+        ``None`` for wedges whose adapter did not render an RGB frame.
+        ``altitude_m``, ``heading_deg``, ``instruction`` and ``grid_shape``
+        are the flight harness's call shape and are not read.
         """
         with self._lock:
             return self._update_perception_locked(
@@ -1595,22 +1454,11 @@ class SearchLoop:
         view_corners_by_wedge: list[tuple | None] | None = None,
     ) -> list[dict]:
         s = self.state
-        s.lock_fired_this_step = False
         bounds_min = bounds_xy_min or self._tile_origin_xy
         cell = float(cell_size_m or self._world_state.grid_domain.cell_size_m)
-        H, W = (
-            tuple(grid_shape)
-            if grid_shape is not None
-            else (
-                int(self._world_state.grid_domain.height),
-                int(self._world_state.grid_domain.width),
-            )
-        )
-
         now = time.time()
 
-        # --- Phase 1: graph upsert + unresolved anchor resolution -----------
-        upsert_ids, evidence_by_idx, step_detections = self._upsert_detections(
+        step_detections = self._upsert_detections(
             detections=detections,
             projected_masks=projected_masks or {},
             step=step_idx,
@@ -1658,57 +1506,18 @@ class SearchLoop:
                     "label": str(getattr(det, "label", "") or ""),
                 }
         s.perception_by_step[int(step_idx)] = record
-
-        # --- Phase 2: target_noun bootstrap (cold start) --------------------
-        target_noun = (s.last_target_noun or "").strip().lower()
-        if not target_noun:
-            desc = (instruction or "").strip().lower()
-            tokens = [t for t in desc.replace(",", " ").split() if t.isalpha()]
-            stop = {"the", "a", "an", "this", "that"}
-            for t in tokens:
-                if t not in stop:
-                    target_noun = t
-                    break
-
-        if not target_noun:
-            return step_detections
-
-        # Stage B per-thread match scoring set: prefer LLM-committed
-        # detection ids over generic class-noun matching.
-        committed_detected_ids: set[str] = set(s.committed_detected_ids or set())
-
-        # Adaptive paint TTL drop: the hints are short-lived, so stale ones
-        # do not accumulate across stops.
-        s.adaptive_paint_layers = [
-            lay
-            for lay in s.adaptive_paint_layers
-            if lay.get("expires_at_step", 0) > step_idx
-        ]
-
-        # Target evidence assembly. The examiner + per-stop reasoner consume
-        # ``target_evidence`` per stop; here we just thread it through so
-        # the per-step log line records the running counts.
-        target_evidence, counts = self._assemble_target_evidence(
-            detections=detections,
-            upsert_ids=upsert_ids,
-            committed_detected_ids=committed_detected_ids,
-        )
         log.info(
-            "perception update: target=%r evidence=%d (paint=%d committed=%d) "
-            "active_paints=%d at pose=(%.1f, %.1f)",
-            target_noun,
-            len(target_evidence),
-            counts["adaptive_paint"],
-            counts["committed"],
-            len(s.adaptive_paint_layers),
+            "perception update: step=%d detections=%d masks=%d at pose=(%.1f, %.1f)",
+            int(step_idx),
+            len(detections),
+            len(record.masks),
             float(pose_xy[0]),
             float(pose_xy[1]),
         )
-
         return step_detections
 
     # ------------------------------------------------------------------ #
-    # Phase 8: parse-compile + per-turn artefacts
+    # Compile: restore, gate, fresh and follow-on turns
     # ------------------------------------------------------------------ #
 
     def restore_from_workdir(
@@ -1890,20 +1699,15 @@ class SearchLoop:
                 s.reasoner_status[rid] = "alive"
                 s.reasoner_stop_history[rid] = []
 
-            # The target spec is what the runtime aims at; without it the
-            # perception path reads the instruction's first word as the noun.
+            # The target noun the compile's receipt would have named, read the
+            # way the target spec reads it: the Judge's parser decomposition
+            # and the pre-flight candidates key on it.
             parsed = next((d.get("parse_tree") for d in restored.values()
                            if isinstance(d.get("parse_tree"), dict)), {})
-            s.last_target_spec = TargetSpec.from_parser_output(
+            s.last_target_noun = TargetSpec.from_parser_output(
                 parsed, raw_instruction=instruction,
                 union_concepts=union_specs or None,
-            )
-            # The noun is carried in TWO places and the perception path reads
-            # this one (update_perception's bootstrap); restoring only the
-            # spec left it to bootstrap the instruction's first word, so a
-            # resumed run logged target='find' where the cold run logged the
-            # real noun.
-            s.last_target_noun = getattr(s.last_target_spec, "target_noun", None) or None
+            ).target_noun or None
 
         if self._sam_concept_setter is not None and sam_concepts:
             self._sam_concept_setter(sam_concepts)
@@ -1913,7 +1717,7 @@ class SearchLoop:
             "turn": int(turn),
             "sam_concepts": sam_concepts,
             "reasoners_armed": sorted(restored),
-            "target_noun": getattr(s.last_target_spec, "target_noun", None),
+            "target_noun": s.last_target_noun,
             "compile_seq": int(s.compile_seq),
         }
         log.info(
@@ -1975,11 +1779,10 @@ class SearchLoop:
         altitude_m: float,
         heading_deg: float,
         instruction: str,
-        success_radius_m: float | None = None,
         delta: bool = False,
         synthesize: bool = True,
     ) -> CompileTurnResult | None:
-        """Run the parse-compile pass + per-turn artefact build.
+        """Run the parse-compile pass and arm the Reasoners for the stops.
 
         Returns a ``CompileTurnResult`` (``.info`` for the run log,
         ``.raw`` for per-turn receipt + log summary), or ``None`` when
@@ -1988,10 +1791,10 @@ class SearchLoop:
         here: a :class:`CompileInfraError` is the infrastructure's, any
         other exception the method's.
 
-        Populates ``SearchSnapshot`` fields ``committed_detected_ids``,
-        ``last_target_noun``,
-        ``last_target_habitat``, ``last_target_spec``,
-        ``last_resolved_features`` from the receipt.
+        Records ``last_target_noun`` / ``last_target_habitat`` from the
+        receipt, pushes the concept union to the segmenter, and arms each
+        Reasoner's persistent conversation, observations and question
+        forest.
 
         Gating: the compile is operator-NL-driven. It fires iff
         ``should_compile(instruction)`` is True (pre-flight or new intel).
@@ -2055,86 +1858,22 @@ class SearchLoop:
                 if self._sam_concept_setter is not None:
                     self._sam_concept_setter(result.get("sam_concepts_union") or [])
 
-                # Stash the Stage-1 reasoner's distinguishing phrases on
-                # _State so the apply-time scout citation gate can read
-                # them. The compile result carries
-                # ``discriminators_union`` as a list of
-                # ``{"phrase": str, "kind": str}`` entries; the gate
-                # only needs the phrase substrings, so flatten here.
-                discriminator_phrases: list[str] = []
-                for entry in result.get("discriminators_union") or []:
-                    if isinstance(entry, dict):
-                        phrase = entry.get("phrase")
-                    else:
-                        phrase = entry
-                    if isinstance(phrase, str) and phrase.strip():
-                        discriminator_phrases.append(phrase.strip())
-                # ``discriminator_phrases`` is gathered from the receipt
-                # here but no downstream consumer reads it, so drop it.
-                del discriminator_phrases
-
-                # Pull detected_* ids the resolver committed across all alive
-                # reasoners' receipts. Populates Stage B's match-scoring set.
                 ensemble = result.get("ensemble") or {}
                 reasoners_payload = result.get("reasoners") or []
-                alive_rids_set = {int(h) for h in (ensemble.get("alive_rids") or [])}
-                this_turn_committed: set[str] = set()
-                for h in reasoners_payload:
-                    if int(h.get("reasoner_id", -1)) not in alive_rids_set:
-                        continue
-                    receipt = h.get("receipt") or {}
-                    for clause in receipt.get("clauses") or []:
-                        src = str(clause.get("source") or "")
-                        if src.startswith("features:ids="):
-                            ids_part = src[len("features:ids=") :]
-                            for tok in ids_part.replace("&", "|").split("|"):
-                                tok = tok.strip()
-                                if tok.startswith("detected_"):
-                                    this_turn_committed.add(tok)
-                        fid = clause.get("feature_id") or ""
-                        if isinstance(fid, str) and fid.startswith("detected_"):
-                            this_turn_committed.add(fid)
-
-                # Persist committed ids across turns (union with prior set,
-                # bounded by node existence in runtime_graph).
-                live_detected = {
-                    nid
-                    for nid, node in s.runtime_graph.nodes.items()
-                    if str(getattr(node, "provenance", "")) == "detected"
-                }
-                s.committed_detected_ids = (
-                    s.committed_detected_ids | this_turn_committed
-                ) & live_detected
 
                 if (result.get("alive_rids") or []) and not result.get("error"):
                     s.compile_seq += 1
                     s.last_intel_text = instruction
 
-                # Fold compiler-surfaced unresolved anchors into the queue.
-                s.unresolved_queue.fold_in(
-                    result.get("unresolved_anchors"), step_idx=step_idx
-                )
                 receipt = result.get("receipt") or {}
                 if receipt.get("target_noun"):
                     s.last_target_noun = str(receipt["target_noun"])
                 if receipt.get("target_habitat"):
                     s.last_target_habitat = str(receipt["target_habitat"])
 
-                # Build target spec for the per-frame alignment scorer.
-                self._build_target_spec(result=result, instruction=instruction)
-                # Build resolved_features list from each valid reasoner's program.
-                self._build_resolved_features(result=result, pose_xy=pose_xy)
-
-                outstanding = s.unresolved_queue.outstanding()
-                if outstanding:
-                    log.info(
-                        "Unresolved queue now: %s",
-                        [f"'{e.anchor}'(x{e.mention_count})" for e in outstanding[:6]],
-                    )
-
                 # Capture persistent reasoners + per-reasoner
                 # plans for the per-stop rounds. Reset
-                # the per-stop bookkeeping (status, history, queue) at
+                # the per-stop bookkeeping (status, history) at
                 # every compile commit so a new compile turn restarts
                 # the conversation lineup.
                 s.reasoners = {}
@@ -3348,41 +3087,15 @@ class SearchLoop:
         )
 
     def snapshot(self) -> SearchSnapshot:
-        """Return a read-only :class:`SearchSnapshot` of current episode
-        state for the planner and tests.
-
-        Taken under the state lock; mutable lists/sets/dicts are copied
-        into immutable tuples/frozensets so the returned view is safe to
-        share across callers.
-        """
+        """Return a read-only :class:`SearchSnapshot` of the commit, taken
+        under the state lock."""
         with self._lock:
             s = self.state
             return SearchSnapshot(
-                runtime_graph=s.runtime_graph,
-                evidence_log=tuple(s.evidence_log),
-                thread_history=tuple(s.thread_history),
-                committed_detected_ids=frozenset(s.committed_detected_ids),
-                last_target_noun=s.last_target_noun,
-                last_target_habitat=s.last_target_habitat,
-                last_target_spec=s.last_target_spec,
-                last_resolved_features=tuple(s.last_resolved_features),
                 locked_detection_id=s.locked_detection_id,
                 confirmed_target_xy=s.confirmed_target_xy,
                 lock_step=s.lock_step,
                 terminate_step=s.terminate_step,
-                lock_lost_step=s.lock_lost_step,
-                lock_decision=dict(s.lock_decision) if s.lock_decision else None,
-                lock_phase=s.lock_phase,
-                committed_descent_xy=s.committed_descent_xy,
-                adaptive_paint_layers=tuple(s.adaptive_paint_layers),
-                retracted_paint_ids=frozenset(s.retracted_paint_ids),
-                last_scout_step=s.last_scout_step,
-                last_orchestrator_step=s.last_orchestrator_step,
-                last_termination_step=s.last_termination_step,
-                termination_decisions=tuple(s.termination_decisions),
-                lock_fired_this_step=s.lock_fired_this_step,
-                unresolved_outstanding=tuple(s.unresolved_queue.outstanding()),
-                compile_seq=s.compile_seq,
             )
 
     # ------------------------------------------------------------------ #
@@ -3467,11 +3180,9 @@ class SearchLoop:
         now: float,
         bounds_min: tuple[float, float],
         cell_size_m: float,
-    ) -> tuple[dict[int, str], dict[int, EvidenceItem], list[dict]]:
-        """Project + upsert detections and resolve unresolved anchors.
-
-        Mirrors the logic at run_citynav.py:1085–1198.
-        """
+    ) -> list[dict]:
+        """Upsert one stop's detections into the runtime graph, log one
+        evidence item each, and return the per-step detections record."""
         from worlds.sws.graph import (
             upsert_detected,
             upsert_tracked_detected_batch,
@@ -3571,42 +3282,6 @@ class SearchLoop:
             raw_id = self._detection_id(det)
             if raw_id and isinstance(upserted_id, str):
                 s._raw_to_detected[raw_id] = upserted_id
-                # Identity entry so the ``_sam_to_detected`` lookups
-                # scattered through ``_build_sam_delta`` /
-                # ``_build_cached_verdict_refs`` / cached-verdict resolution
-                # paths resolve to the same ``detected_<N>``. This map is a
-                # plain identity: ``detected_<N>`` -> ``detected_<N>``.
-                s._sam_to_detected[upserted_id] = upserted_id
-            resolved = s.unresolved_queue.try_resolve_from_detection(
-                upserted_id, det.attributes, det.label
-            )
-            if resolved is not None:
-                log.info(
-                    "Unresolved anchor %r resolved at runtime: detected_id=%s label=%r",
-                    resolved.anchor,
-                    upserted_id,
-                    det.label,
-                )
-                grounding_ev = EvidenceItem(
-                    kind="anchor_grounded",
-                    reference_time=now,
-                    raw={
-                        "anchor": resolved.anchor,
-                        "anchor_kind": resolved.anchor_kind,
-                        "resolved_to": upserted_id,
-                        "label": det.label,
-                        "confidence": float(det.confidence),
-                        "attributes": dict(det.attributes or {}),
-                        "centroid_xy": list(det.world_xy),
-                    },
-                    metadata={
-                        "source": "runtime_grounding",
-                        "source_tier": det.source_tier,
-                        "step": step,
-                        "provenance": "worlds.bench.citynav",
-                    },
-                )
-                s.evidence_log.append(grounding_ev)
             s.evidence_log.append(ev)
             # ``world_xy_cloud`` is a numpy array; drop it before the
             # per-step JSON sidecar, which has no use for the raw per-pixel
@@ -3633,7 +3308,7 @@ class SearchLoop:
                 det_record["pixel_bbox"] = list(det.mask.bbox)
             step_detections.append(det_record)
 
-        return upsert_ids, evidence_by_idx, step_detections
+        return step_detections
 
     @staticmethod
     def _detection_id(det) -> str:
@@ -3660,60 +3335,6 @@ class SearchLoop:
         label = str(getattr(det, "label", "?") or "?")
         xy = getattr(det, "world_xy", None) or (0.0, 0.0)
         return f"{label}@{float(xy[0]):.0f},{float(xy[1]):.0f}"
-
-    def _assemble_target_evidence(
-        self,
-        *,
-        detections: list,
-        upsert_ids: dict[int, str],
-        committed_detected_ids: set[str],
-    ) -> tuple[list[tuple[float, float, float]], dict[str, int]]:
-        """Build the per-frame ``target_evidence`` list for ``update_perception``.
-
-        Two sources only:
-
-        - **Adaptive paint layers**: the scout appends world-XY paint
-          records (dicts with ``world_xy``/``alpha``/``weight``) to
-          ``state.adaptive_paint_layers`` and the orchestrator
-          decays/reweights them. They feed the belief at ``alpha * weight``.
-        - **Scout-committed detections**: when the scout fires
-          ``commit_target`` on a SAM mask, that detection's id is added
-          to ``state.committed_detected_ids`` and every subsequent frame
-          contributes weight 1.0 evidence at the detection centroid.
-
-        No heuristic class/anchor/attribute scoring runs here. The scout
-        owns target verification; this function just assembles whatever
-        the scout has already decided is evidence.
-        """
-        s = self.state
-        target_evidence: list[tuple[float, float, float]] = []
-        adaptive_paint = 0
-        committed_match = 0
-
-        paint_min_alpha_for_use = self._cfg.paint_min_alpha
-        for lay in s.adaptive_paint_layers:
-            xy = lay.get("world_xy")
-            a = float(lay.get("alpha", 1.0))
-            w = float(lay.get("weight", 1.0))
-            if xy and len(xy) == 2 and a >= paint_min_alpha_for_use:
-                target_evidence.append(
-                    (float(xy[0]), float(xy[1]), max(0.0, min(1.0, a * w)))
-                )
-                adaptive_paint += 1
-
-        if committed_detected_ids:
-            for i, det in enumerate(detections):
-                upserted_id = upsert_ids.get(i)
-                if upserted_id in committed_detected_ids:
-                    target_evidence.append(
-                        (float(det.world_xy[0]), float(det.world_xy[1]), 1.0)
-                    )
-                    committed_match += 1
-
-        return target_evidence, {
-            "adaptive_paint": adaptive_paint,
-            "committed": committed_match,
-        }
 
     def _build_compiler_input(
         self,
@@ -3835,143 +3456,6 @@ class SearchLoop:
             delta_intel=instruction,
             synthesize=synthesize,
         )
-
-    def _build_target_spec(self, *, result: dict, instruction: str) -> None:
-        s = self.state
-        ensemble_dict = result.get("ensemble") or {}
-        reasoners = ensemble_dict.get("reasoners") or []
-        parsed_for_spec = None
-        best_clause_count = -1
-        for h in reasoners:
-            p = (h or {}).get("parse_tree")
-            if not p or not isinstance(p, dict):
-                continue
-            if not p.get("target_noun"):
-                continue
-            n_clauses = len(p.get("clauses") or [])
-            if n_clauses > best_clause_count:
-                best_clause_count = n_clauses
-                parsed_for_spec = p
-        if parsed_for_spec is None:
-            rcpt = result.get("receipt") or {}
-            if rcpt.get("target_noun") and rcpt.get("clauses"):
-                parsed_for_spec = dict(rcpt)
-        if parsed_for_spec is not None:
-            try:
-                from worlds.perception.target_spec import TargetSpec
-
-                # Compile result already carries the Stage-1.5 union;
-                # surface it so runtime SAM segments the same set
-                # preflight covered.
-                union_specs_raw = result.get("sam_concepts_union_specs") or []
-                if not union_specs_raw:
-                    flat = result.get("sam_concepts_union") or []
-                    union_specs_raw = [
-                        {"class": str(c), "roles": ["target"]} for c in flat
-                    ]
-                s.last_target_spec = TargetSpec.from_parser_output(
-                    parsed_for_spec,
-                    raw_instruction=instruction,
-                    union_concepts=union_specs_raw or None,
-                )
-                log.info(
-                    "target_spec: noun=%r anchors=%s neighbor_classes=%s "
-                    "visual_attrs=%s visual_concepts=%s",
-                    s.last_target_spec.target_noun,
-                    s.last_target_spec.anchor_names,
-                    s.last_target_spec.neighbor_classes,
-                    {
-                        k: list(v)
-                        for k, v in s.last_target_spec.visual_attributes.items()
-                    },
-                    s.last_target_spec.visual_concepts,
-                )
-            except Exception as e:
-                log.warning("TargetSpec build failed: %s", e)
-
-    def _build_resolved_features(
-        self, *, result: dict, pose_xy: tuple[float, float]
-    ) -> None:
-        s = self.state
-        try:
-            drone_x_now = float(pose_xy[0])
-            drone_y_now = float(pose_xy[1])
-            bx_min = float(self._tile_origin_xy[0])
-            by_min = float(self._tile_origin_xy[1])
-            csz = float(self._world_state.grid_domain.cell_size_m)
-            nodes = getattr(self._graph, "nodes", None) or {}
-
-            def _feature_world_xy(fid: str) -> tuple[float, float] | None:
-                node = nodes.get(fid)
-                if node is None:
-                    return None
-                cen = getattr(node, "centroid", None)
-                if cen is not None and len(cen) == 2:
-                    row, col = cen
-                    x = bx_min + (float(col) + 0.5) * csz
-                    y = by_min + (float(row) + 0.5) * csz
-                    return (x, y)
-                return None
-
-            resolved: list[dict] = []
-            ensemble_obj = result.get("ensemble") or {}
-            alive_rids_set = {int(h) for h in (ensemble_obj.get("alive_rids") or [])}
-            for h in ensemble_obj.get("reasoners") or []:
-                rid_val = h.get("reasoner_id")
-                is_alive = isinstance(rid_val, int) and int(rid_val) in alive_rids_set
-                if not is_alive:
-                    continue
-                prog = h.get("program") or {}
-                layers = [
-                    lay
-                    for lay in (prog.get("layers") or [])
-                    if isinstance(lay, dict) and lay.get("role") == "target"
-                ]
-                for lay in layers:
-                    src = str(lay.get("source") or "")
-                    anchor_phrase = lay.get("anchor")
-                    role = lay.get("role")
-                    fids: list[str] = []
-                    if src.startswith("feature:"):
-                        want = src[len("feature:") :].strip().lower()
-                        for nid, n in nodes.items():
-                            if (getattr(n, "name", "") or "").strip().lower() == want:
-                                fids.append(nid)
-                    elif src.startswith("features:ids="):
-                        spec_ids = src[len("features:ids=") :]
-                        for tok in spec_ids.replace("&", "|").split("|"):
-                            tok = tok.strip()
-                            if tok in nodes:
-                                fids.append(tok)
-                    xys = []
-                    dists = []
-                    for fid in fids:
-                        xy = _feature_world_xy(fid)
-                        if xy is None:
-                            continue
-                        xys.append([round(xy[0], 1), round(xy[1], 1)])
-                        dists.append(
-                            round(
-                                math.hypot(xy[0] - drone_x_now, xy[1] - drone_y_now),
-                                1,
-                            )
-                        )
-                    if fids:
-                        resolved.append(
-                            {
-                                "reasoner_id": h.get("reasoner_id"),
-                                "alive": bool(is_alive),
-                                "source": src,
-                                "anchor": anchor_phrase,
-                                "role": role,
-                                "feature_ids": fids[:8],
-                                "feature_world_xys": xys[:8],
-                                "feature_distances_m": dists[:8],
-                            }
-                        )
-            s.last_resolved_features = resolved
-        except Exception as e:
-            log.warning("resolved_features build failed: %s", e)
 
 
 # ---------------------------------------------------------------------------
