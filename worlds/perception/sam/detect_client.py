@@ -1017,15 +1017,13 @@ class SamDetectClient:
         }
         return decoded, class_ref, coverage_by_label
 
-    def _pack(self, region, det_idx, obj_id, score, label, comp_idx, n_comp, *, obs: Observation):
+    def _pack(self, region, det_idx, score, label, comp_idx, n_comp, *, obs: Observation):
         """Project + color + pack one region into a DetectedObject, or None
         if it fails depth-projection.
 
         No frame-sized array is built anywhere on this path: the region
         travels from the wire, through the split, into the projection and
         the colour read, and out on the DetectedObject."""
-        r0, c0, r1, c1 = region.bbox
-        area = region.area
         # Real depth or no detection: the projector drops the mask when
         # fewer than ``PERCEPTION_MIN_VALID_DEPTH_PIXELS`` pixels have
         # finite, positive depth. The ortho path inverts the yaw-rotated
@@ -1036,7 +1034,6 @@ class SamDetectClient:
             depth=obs.depth,
             altitude_m=obs.altitude_m,
             view_corners_xy=obs.ortho_view_corners_xy,
-            return_xy_cloud=True,
             return_xyz_cloud=obs.tile is not None,
             tile=obs.tile,
         )
@@ -1049,24 +1046,13 @@ class SamDetectClient:
         # unique so no pre-tracker consumer folds two split instances).
         suffix = f"_c{comp_idx}" if n_comp > 1 else ""
         track_id = f"sam3_1_img_{det_idx}{suffix}"
-        metadata: dict[str, object] = {
-            "concept": label,
-            "sam3_1_object_id": obj_id,
-            "sam3_1_score": score,
-            "track_id": track_id,
-            "pixel_bbox": [r0, c0, r1, c1],
-            "pixel_area": area,
-            "world_xy_cloud": projected.world_xy_cloud,
-            "mask_pixel_count": int(projected.n_valid_pixels),
-            "model_id": self.model_id,
-            "frame_index": -1,
-        }
+        metadata: dict[str, object] = {"track_id": track_id}
         if projected.tile_cells is not None and projected.tile_cells.size:
             metadata["tile_cells"] = projected.tile_cells.astype(
                 np.int32, copy=False
             )
-        # The 3-D prebake matcher (``sws.graph.runtime``) intersects
-        # detection voxels with prebake voxels on a shared lattice, so the
+        # The 3D track matcher (``sws.graph.runtime_match``) intersects a
+        # detection's voxels with runtime nodes' on a shared lattice, so the
         # detection carries its own voxel set and z range.
         if projected.world_xyz_cloud is not None and obs.tile is not None:
             voxels, z_range = voxelize_world_cloud(
@@ -1104,7 +1090,6 @@ class SamDetectClient:
         path would have kept."""
         det_idx, det, region = item
         label = str(det["label"])
-        obj_id = int(det["object_id"])
         score = float(det["score"])
         components = split_into_instances(
             region,
@@ -1116,11 +1101,11 @@ class SamDetectClient:
         n_comp = len(components)
         packs = []
         for comp_idx, comp in enumerate(components):
-            d = self._pack(comp, det_idx, obj_id, score, label, comp_idx, n_comp, obs=obs)
+            d = self._pack(comp, det_idx, score, label, comp_idx, n_comp, obs=obs)
             if d is not None:
                 packs.append(d)
         fallback = (
-            self._pack(region, det_idx, obj_id, score, label, 0, 1, obs=obs)
+            self._pack(region, det_idx, score, label, 0, 1, obs=obs)
             if not packs
             else None
         )

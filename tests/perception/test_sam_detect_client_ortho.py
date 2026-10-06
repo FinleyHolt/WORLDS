@@ -110,7 +110,7 @@ def test_sahi_tiles_a_2016_frame_into_native_tiles() -> None:
 
 def test_detect_returns_one_car_in_frame_coordinates(client) -> None:
     dets = client.detect(_observation())
-    assert len(dets) == 1, [d.metadata["pixel_bbox"] for d in dets]
+    assert len(dets) == 1, [d.pixel_bbox for d in dets]
     det = dets[0]
 
     # The mask is a region in FRAME coordinates, boxed on the car.

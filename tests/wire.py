@@ -609,8 +609,7 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
     for i, (label, mask, conf) in enumerate(masks):
         region = MaskRegion.from_full(np.asarray(mask, bool))
         pm = project_mask_to_world_ortho(region, depth=depth, altitude_m=altitude_m,
-                                         view_corners_xy=corners, return_xy_cloud=True,
-                                         return_xyz_cloud=True, tile=tile)
+                                         view_corners_xy=corners, return_xyz_cloud=True, tile=tile)
         metadata = {"concept": label, "track_id": f"sam3_1_img_{i}", "tile_cells": pm.tile_cells}
         voxel_set, z_range = voxelize_world_cloud(pm.world_xyz_cloud, tile)
         if voxels and voxel_set.shape[0]:

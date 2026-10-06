@@ -52,14 +52,7 @@ class ProjectedMask:
     """
 
     world_xy: tuple[float, float]
-    n_valid_pixels: int
-    # Per-valid-mask-pixel world (x, y), shape ``(n_valid_pixels, 2)``,
-    # float32. Used by callers that need to re-project the mask through
-    # a different 2D frame for visualization at pixel fidelity. None means the caller asked the adapter to
-    # skip computing it (default in the runtime hot path, where the
-    # centroid + tile_cells are all the re-id matcher needs).
-    world_xy_cloud: np.ndarray | None = None
-    # Per-valid-mask-pixel world (x, y, z), shape ``(n_valid_pixels, 3)``,
+    # Per-valid-mask-pixel world (x, y, z), shape ``(n_valid, 3)``,
     # float32. The 3D voxel matcher consumes this directly: it floor-divides
     # by the voxel length and unique-rounds to a sparse voxel set. None
     # when the caller did not request 3D output.
@@ -253,7 +246,6 @@ def project_mask_to_world_ortho(
     altitude_m: float,
     view_corners_xy: tuple,
     min_valid_depth_pixels: int | None = None,
-    return_xy_cloud: bool = False,
     return_xyz_cloud: bool = False,
     tile: TileFrame | None = None,
 ) -> ProjectedMask | None:
@@ -277,8 +269,7 @@ def project_mask_to_world_ortho(
     nearest-neighbour.
 
     Returns a ``ProjectedMask`` matching the perspective path's shape
-    (``world_xy``, ``n_valid_pixels``, optional ``world_xy_cloud`` /
-    ``world_xyz_cloud`` / ``tile_cells``). Drop semantics mirror
+    (``world_xy``, optional ``world_xyz_cloud`` / ``tile_cells``). Drop semantics mirror
     :func:`project_mask_to_world`: ``None`` when ``depth`` is absent or
     fewer than ``min_valid_depth_pixels`` mask pixels have finite,
     positive depth. There is no ``max_range_m`` gate (no sensor in the
@@ -318,17 +309,12 @@ def project_mask_to_world_ortho(
     ys = ys[finite]
     zs = altitude_m - d[finite]
     world_xy = (float(xs.mean()), float(ys.mean()))
-    cloud: np.ndarray | None = None
-    if return_xy_cloud:
-        cloud = np.stack([xs, ys], axis=1).astype(np.float32, copy=False)
     xyz_cloud: np.ndarray | None = None
     if return_xyz_cloud:
         xyz_cloud = np.stack([xs, ys, zs], axis=1).astype(np.float32, copy=False)
     tile_cells = _tile_cells(xs, ys, tile) if tile is not None else None
     return ProjectedMask(
         world_xy=world_xy,
-        n_valid_pixels=n_valid,
-        world_xy_cloud=cloud,
         world_xyz_cloud=xyz_cloud,
         tile_cells=tile_cells,
     )

@@ -143,7 +143,6 @@ class WorldTracker:
                     trk.confirmed = True
                 matched_track_idx.add(r)
                 detections[det_i].metadata["track_id"] = f"wt_{trk.track_id}"
-                _stamp(detections[det_i], trk)  # after confirm flip
                 dets[c] = (-1, z, "")  # consume
 
         # --- unmatched detections -> births ---------------------------
@@ -165,7 +164,6 @@ class WorldTracker:
             self._tracks.append(trk)
             born_idx.add(len(self._tracks) - 1)
             detections[det_i].metadata["track_id"] = f"wt_{trk.track_id}"
-            _stamp(detections[det_i], trk)
 
         # --- true misses -> dormant (confirmed tracks never deleted) --
         survivors: list[_Track] = []
@@ -237,13 +235,6 @@ class WorldTracker:
         k = trk.p @ sinv  # Kalman gain (2,2)
         trk.x = trk.x + k @ (z - trk.x)
         trk.p = (np.eye(2) - k) @ trk.p
-
-
-def _stamp(det: DetectedObject, trk: _Track) -> None:
-    """Record tracker provenance for downstream/debug (inert metadata)."""
-    md = det.metadata
-    md["world_track_confirmed"] = bool(trk.confirmed)
-    md["world_track_hits"] = int(trk.hits)
 
 
 __all__ = ["WorldTracker", "WorldTrackerConfig"]
