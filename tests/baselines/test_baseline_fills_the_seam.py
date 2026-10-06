@@ -163,34 +163,28 @@ def test_a_street_is_widened_to_its_carriageway_from_its_tags():
     assert landmark_distance(by["Foot Path"], (50.0, 3.0)) > 0.5
 
 
-def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(monkeypatch, served):
+def test_an_answer_that_is_not_json_is_reshaped_with_the_dial_off(scripted_llm):
     """The reshape call turns reasoning off the way every call sets its
     effort: the top-level ``reasoning_effort`` the sampling layer builds,
     which Inkling reads, over the arm's own rung. A dial nested under
     ``chat_template_kwargs`` rode beside the arm's top-level rung, and the
     reshape reasoned at the arm's effort."""
-    from baselines.seam import BaselineHarness
-    import worlds.llm.http as http
-
-    sent: list[dict] = []
-    replies = iter(["The answer is the left building.", '{"pick": 3}'])
-
-    def fake(base_url, api_key, **kw):
-        sent.append(kw)
-        msg = SimpleNamespace(content=next(replies))
-        usage = SimpleNamespace(reasoning_tokens=0, completion_tokens=1)
-        return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")], usage=usage)
-
-    monkeypatch.setattr(http, "chat_completions_raw", fake)
-    served("http://serve.example:8001")
-    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.9")
-    h = BaselineHarness.__new__(BaselineHarness)
-    h.policy, h.cfg = "visa", SimpleNamespace(llm_model="inkling-small")
-    h.llm_calls = h.reasoning_tokens = h.extraction_calls = h.reasoning_truncated = 0
-    h.calls, h.phase_s = [], {"examine": 0.0}
+    h, sent = scripted_llm("visa", ["The answer is the left building.", '{"pick": 3}'])
     schema = {"type": "object", "properties": {"pick": {"type": "integer"}}, "required": ["pick"]}
 
     assert h.llm_json([{"role": "user", "content": "which?"}], schema, "pick") == {"pick": 3}
     assert sent[0]["reasoning_effort"] == "0.9"
     assert sent[1]["reasoning_effort"] == "none"
     assert all("reasoning_effort" not in kw["chat_template_kwargs"] for kw in sent)
+
+
+def test_a_call_whose_prompt_asks_for_an_array_reads_the_array_under_its_key(scripted_llm):
+    """GeoNav's chain prompt says "MUST return a JSON array directly, do not
+    wrap"; an appended "answer with ONE JSON object" contradicted it, and a
+    reply that obeyed the prompt went to the reasoning-off reshape."""
+    h, sent = scripted_llm("geonav", ['```json\n[{"method": "a"}, {"method": "b"}]\n```'])
+    schema = {"type": "object", "properties": {"operations": {"type": "array"}}, "required": ["operations"]}
+    msgs = [{"role": "user", "content": "Return a JSON array."}]
+
+    assert h.llm_json(msgs, schema, "chain", array_key="operations") == {"operations": [{"method": "a"}, {"method": "b"}]}
+    assert len(sent) == 1 and sent[0]["messages"] == msgs

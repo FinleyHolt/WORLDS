@@ -222,3 +222,31 @@ def test_a_locate_reply_with_no_position_commits_the_current_pose():
     res = run_episode(_Stub(canned, []))
     assert res.commit_tier == "geonav:stop" and res.commit_label == "geonav:stop"
     assert res.stops and res.commit_xy == res.stops[-1][0]
+
+
+def test_the_chain_call_sends_the_verbatim_prompt_and_reads_its_bare_array(scripted_llm):
+    from baselines.geonav import prompts as P
+    from baselines.geonav.policy import _operation_chain
+
+    reply = ('```json\n[\n {"method": "get_geonode_by_name", "args": ["Davey Road"]},\n'
+             ' {"method": "get_child_nodes", "kwargs": {"relation_type": "contains"}},\n'
+             ' {"method": "filter_by_class", "args": ["vehicle"]}\n]\n```')
+    h, sent = scripted_llm("geonav", [reply])
+    chain = _operation_chain(h, "the red car on Davey Road", 3)
+    assert chain == [
+        {"method": "get_geonode_by_name", "args": ["Davey Road"]},
+        {"method": "get_child_nodes", "kwargs": {"relation_type": "contains"}},
+        {"method": "filter_by_class", "args": ["vehicle"]},
+    ]
+    assert len(sent) == 1
+    assert sent[0]["messages"] == [{"role": "user", "content": P.QUERY_OPERATION_CHAIN_PROMPT.format(instruction="the red car on Davey Road")}]
+
+
+def test_the_extractor_schema_leaves_colour_optional_and_admits_other_attributes():
+    """``LOCAL_GRAPH_PROMPT`` lists colour as optional, and upstream keeps
+    every attribute a node carries."""
+    from baselines.geonav.policy import GRAPH_SCHEMA
+
+    node = GRAPH_SCHEMA["properties"]["nodes"]["items"]
+    assert "color" in node["properties"] and "color" not in node["required"]
+    assert node.get("additionalProperties", True) is not False

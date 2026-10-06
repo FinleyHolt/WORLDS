@@ -78,12 +78,18 @@ LOCATE_SCHEMA = _obj({
         {"type": "null"},
     ]},
 })
+# LOCAL_GRAPH_PROMPT: id, object_type and bbox are mandatory, colour is
+# optional, and build_scene_graph keeps any other attribute a node carries.
 GRAPH_SCHEMA = _obj({
-    "nodes": {"type": "array", "items": _obj({
-        "id": _STR, "object_type": _STR,
-        "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
-        "color": _STR,
-    })},
+    "nodes": {"type": "array", "items": {
+        "type": "object",
+        "properties": {
+            "id": _STR, "object_type": _STR,
+            "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+            "color": _STR,
+        },
+        "required": ["id", "object_type", "bbox"],
+    }},
     "edges": {"type": "array", "items": _obj({"source": _STR, "target": _STR, "relationship": _STR})},
 })
 CHAIN_SCHEMA = _obj({
@@ -426,16 +432,19 @@ def _understand(h: BaselineHarness, frame: bytes, instruction: str, objects: lis
 
 
 def _operation_chain(h: BaselineHarness, goal: str, t: int) -> list[dict]:
-    """``GeonavAgent.generate_operation_chain``: text-only, through call_response."""
+    """``GeonavAgent.generate_operation_chain``: text-only, through call_response.
+    The prompt asks for a bare JSON array, read as ``{"operations": [...]}``."""
     try:
         out = h.llm_json(
             [{"role": "user", "content": P.QUERY_OPERATION_CHAIN_PROMPT.format(instruction=goal)}],
-            CHAIN_SCHEMA, "geonav_chain",
+            CHAIN_SCHEMA, "geonav_chain", array_key="operations",
         )
     except RuntimeError:
         return []
     chain = []
     for op in out.get("operations") or []:
+        if not isinstance(op, dict):
+            continue
         step: dict = {"method": str(op.get("method", ""))}
         if op.get("args"):
             step["args"] = list(op["args"])

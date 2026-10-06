@@ -269,6 +269,7 @@ class BaselineHarness:
         max_tokens: int | None = None,
         timeout: float = 1800.0,
         attempts: int = 2,
+        array_key: str | None = None,
     ) -> dict:
         """One JSON answer at the policy's temperature and the arm's reasoning effort.
 
@@ -287,6 +288,10 @@ class BaselineHarness:
         ``reasoning_effort`` (``thinking_sampling_kwargs``), the headline
         arm's: the controlled comparison holds the model AND its reasoning
         rung fixed.
+
+        ``array_key`` is for a prompt that asks for a bare JSON array: that
+        call carries no answer-shape sentence, and an array answer is read
+        as ``{array_key: array}``.
         """
         from worlds.llm.http import chat_completions_raw
         from worlds.llm.sampling import thinking_sampling_kwargs
@@ -317,9 +322,10 @@ class BaselineHarness:
             for _ in range(max(1, attempts)):
                 try:
                     text, finish, usage = call(
-                        _with_answer_shape(messages, schema), dial=None, cap=max_tokens or FREE_CALL_MAX_TOKENS,
+                        messages if array_key else _with_answer_shape(messages, schema),
+                        dial=None, cap=max_tokens or FREE_CALL_MAX_TOKENS,
                     )
-                    parsed = _extract_json(text)
+                    parsed = _extract_json(text, array_key=array_key)
                     if isinstance(parsed, dict) and all(k in parsed for k in required):
                         self.calls.append({"site": site, "mode": "free", "finish": finish,
                                            "reasoning_tokens": usage.reasoning_tokens, "completion_tokens": usage.completion_tokens})
@@ -488,21 +494,25 @@ def _with_answer_shape(messages: list[dict], schema: dict) -> list[dict]:
     return out
 
 
-def _extract_json(text: str) -> dict | None:
+def _extract_json(text: str, *, array_key: str | None = None) -> dict | None:
     """The first JSON object in ``text``: a fenced block, else the first
-    ``{`` that decodes. Prose before or after it is ignored."""
+    ``{`` that decodes. Prose before or after it is ignored. With
+    ``array_key``, a JSON array of objects is also an answer, read as
+    ``{array_key: array}``."""
     if not text:
         return None
-    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+    m = re.search(r"```(?:json)?\s*([{\[].*?[}\]])\s*```", text, re.S)
     candidates = [m.group(1)] if m else []
     candidates.append(text)
+    opens = re.compile(r"[{\[]" if array_key else r"\{")
     dec = json.JSONDecoder()
     for cand in candidates:
         start = 0
         for _ in range(64):
-            k = cand.find("{", start)
-            if k < 0:
+            hit = opens.search(cand, start)
+            if hit is None:
                 break
+            k = hit.start()
             try:
                 obj, _end = dec.raw_decode(cand[k:])
             except json.JSONDecodeError:
@@ -510,6 +520,8 @@ def _extract_json(text: str) -> dict | None:
                 continue
             if isinstance(obj, dict):
                 return obj
+            if array_key and isinstance(obj, list) and all(isinstance(o, dict) for o in obj):
+                return {array_key: obj}
             start = k + 1
     return None
 
