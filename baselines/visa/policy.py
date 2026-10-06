@@ -97,6 +97,24 @@ def mark_tier(label: str, target_terms: set[str], surround_terms: set[str]) -> i
     return 0
 
 
+def mark_id(v) -> int | None:
+    """A mark number as the verifier wrote it (``3``, ``"3"``, ``"[3]"``,
+    ``"mark 3"``): its first integer, ``None`` when it has none."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return int(v) if math.isfinite(v) else None
+    m = re.search(r"\d+", str(v))
+    return int(m.group()) if m else None
+
+
+def _marks(stage, key: str) -> set[int]:
+    """One verification stage's mark list, read by number; a null or
+    missing stage is an empty one."""
+    stage = stage if isinstance(stage, dict) else {}
+    return {i for i in map(mark_id, stage.get(key) or []) if i is not None}
+
+
 def _dedup(seq):
     out = []
     for s in seq:
@@ -146,14 +164,14 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
     def consider(marks: list[dict], vm: dict) -> None:
         nonlocal best
         stages = [
-            set(vm.get("attribute_match", {}).get("candidate_marks") or []),
-            set(vm.get("spatial_topology", {}).get("consistent_marks") or []),
-            set(vm.get("geographic_boundary", {}).get("valid_marks") or []),
+            _marks(vm.get("attribute_match"), "candidate_marks"),
+            _marks(vm.get("spatial_topology"), "consistent_marks"),
+            _marks(vm.get("geographic_boundary"), "valid_marks"),
         ]
         # A mark the first stage deferred ("pending") is a candidate the
         # fallback may still commit, below every attribute-matched one; then
         # the most stages passed, then the detector's confidence.
-        pending = set(vm.get("attribute_match", {}).get("pending_marks") or [])
+        pending = _marks(vm.get("attribute_match"), "pending_marks")
         for m in marks:
             if m["id"] not in stages[0] and m["id"] not in pending:
                 continue
@@ -231,7 +249,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         changed_alt = False
         while True:
             verdict = vm.get("verdict")
-            target_mark = int(vm.get("target_mark") or 0)
+            target_mark = mark_id(vm.get("target_mark"))
             by_id = {m["id"]: m for m in marks}
             if verdict == "stop" and target_mark in by_id:
                 commit_xy = mark_world_xy(by_id[target_mark])

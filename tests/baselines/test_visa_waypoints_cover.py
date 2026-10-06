@@ -268,3 +268,29 @@ def test_a_pending_mark_ranks_below_every_attribute_matched_one(tmp_path):
           "verdict": "move", "target_mark": 0, "guidance": "", "guidance_concepts": []}
     res = run_episode(_TwoMarks(d, vm))
     assert res.commit_tier == "visa:budget" and res.commit_label == "mark_1@step1"
+
+
+def test_a_mark_written_as_text_is_read_by_its_number(tmp_path):
+    """``int("[1]")`` raised and the episode crashed, scored 0."""
+    from baselines.visa.policy import run_episode
+
+    d = tmp_path / "visa"
+    d.mkdir()
+    vm = {"attribute_match": {"candidate_marks": ["[1]"], "pending_marks": [], "reasoning": ""},
+          "spatial_topology": {"consistent_marks": [[1]], "reasoning": ""},
+          "geographic_boundary": {"valid_marks": ["mark 1"], "reasoning": ""},
+          "verdict": "stop", "target_mark": "[1]", "guidance": "", "guidance_concepts": []}
+    res = run_episode(_TwoMarks(d, vm))
+    assert res.commit_tier == "visa:stop" and res.commit_label == "mark_1"
+
+
+def test_a_null_stage_reads_as_an_empty_one(tmp_path):
+    """A null ``attribute_match`` raised AttributeError and crashed the episode."""
+    from baselines.visa.policy import run_episode
+
+    d = tmp_path / "visa"
+    d.mkdir()
+    vm = {"attribute_match": None, "spatial_topology": None, "geographic_boundary": None,
+          "verdict": "move", "target_mark": None, "guidance": "", "guidance_concepts": []}
+    res = run_episode(_TwoMarks(d, vm))
+    assert res.commit_tier == "visa:budget" and res.commit_label == "last_stop"
