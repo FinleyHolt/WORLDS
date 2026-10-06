@@ -105,7 +105,6 @@ def run_ground_and_ask(
         )
         plan = run_ask(
             reasoner,
-            ctx=ctx,
             tool_history=tool_history,
             expected_anchors=expected_anchors,
             sam_concept_union=sam_concept_union,

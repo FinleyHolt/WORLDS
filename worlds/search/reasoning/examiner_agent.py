@@ -470,7 +470,6 @@ class ExaminerVerdict:
     reasoning: str = ""
     raw: dict = field(default_factory=dict)
     n_tool_turns: int = 0
-    tool_cache: dict = field(default_factory=dict)
 
 
 def _render_bundle_user_message(bundle: ExaminerBundle) -> str:
@@ -727,13 +726,10 @@ def _grade(
     except CallCancelled:
         return _defensive_verdict(bundle, "cancelled in flight", n_tool_turns=n_tool_turns)
 
-    tool_cache = dict(examiner_ctx.tool_cache_counters or {})
     if not isinstance(parsed, dict):
-        verdict = _defensive_verdict(
+        return _defensive_verdict(
             bundle, "verdict missing or unparseable", n_tool_turns=n_tool_turns
         )
-        verdict.tool_cache = tool_cache
-        return verdict
 
     return ExaminerVerdict(
         candidate_fid=bundle.candidate_fid,
@@ -745,7 +741,6 @@ def _grade(
         reasoning=str(parsed.get("reasoning") or ""),
         raw=parsed,
         n_tool_turns=n_tool_turns,
-        tool_cache=tool_cache,
     )
 
 
@@ -783,7 +778,9 @@ def score_one_candidate(
     if cancel_event is not None and cancel_event.is_set():
         return _defensive_verdict(bundle, "cancelled before send")
 
-    examiner_ctx = dataclasses.replace(ctx, tool_cache_counters={"hits": 0, "misses": 0})
+    # A context of the Examiner's own, its index read off the graph as it
+    # stands when the grading starts.
+    examiner_ctx = dataclasses.replace(ctx)
 
     agent = ExaminerAgent(
         vllm_url=vllm_url,
@@ -873,7 +870,9 @@ def score_one_candidate_vlm(
     if cancel_event is not None and cancel_event.is_set():
         return _defensive_verdict(bundle, "cancelled before send")
 
-    examiner_ctx = dataclasses.replace(ctx, tool_cache_counters={"hits": 0, "misses": 0})
+    # A context of the Examiner's own, its index read off the graph as it
+    # stands when the grading starts.
+    examiner_ctx = dataclasses.replace(ctx)
 
     agent = ExaminerAgent(
         vllm_url=vllm_url,

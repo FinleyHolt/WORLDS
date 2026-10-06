@@ -99,14 +99,12 @@ class WorldTracker:
     cfg: WorldTrackerConfig = field(default_factory=WorldTrackerConfig)
     _tracks: list[_Track] = field(default_factory=list, init=False)
     _next_id: int = field(default=0, init=False)
-    _frame: int = field(default=0, init=False)
 
     def update(self, detections: list[DetectedObject]) -> None:
         """Predict → Mahalanobis-assign → KF-update → lifecycle, then
         stamp a stable ``metadata['track_id']`` ('wt_<int>') in place on
         every detection that bound to (or spawned) a track. Detections
         below ``birth_score`` that match nothing are left untouched."""
-        self._frame += 1
         cfg = self.cfg
 
         # --- predict (constant position; covariance inflates, capped) --

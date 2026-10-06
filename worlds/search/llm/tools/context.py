@@ -93,7 +93,6 @@ class ToolContext:
                 robot_pose=self.robot_pose,
                 tile_origin_xy=self.tile_origin_xy,
                 cell_size_m=self.cell_size_m,
-                grid_height=int(self.grid_shape[0]),
             )
 
 
@@ -103,7 +102,6 @@ def _build_view_frame_index(
     robot_pose: object,
     tile_origin_xy: tuple[float, float],
     cell_size_m: float,
-    grid_height: int,
 ) -> dict[str, ViewFrame]:
     """Project every node centroid into the drone's body frame."""
     fids = list(graph.nodes.keys())
@@ -120,7 +118,6 @@ def _build_view_frame_index(
         yaw_deg=yaw,
         tile_origin_xy=tile_origin_xy,
         cell_size_m=cell_size_m,
-        grid_height=grid_height,
     )
     return dict(zip(fids, frames))
 

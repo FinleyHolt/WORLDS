@@ -35,7 +35,6 @@ class TileProjectedMask:
 
     grid_mask: np.ndarray  # (tile_H, tile_W) bool
     cells: list[list[int]]  # list of [row, col] for non-zero cells
-    centroid_rc: tuple[int, int]
     cell_count: int
     centroid_xy: tuple[float, float]
 
@@ -273,7 +272,6 @@ def project_mask_to_tile_cells_ortho(
     return TileProjectedMask(
         grid_mask=grid_mask,
         cells=cells,
-        centroid_rc=(centroid_row, centroid_col),
         cell_count=len(cells),
         centroid_xy=(world_cx, world_cy),
     )
@@ -404,9 +402,8 @@ def world_contour_from_region(
     NATIVE pixel precision, simplify it (``cv2.approxPolyDP``, epsilon ~1.5% of
     the perimeter), and map crop-px -> world metres via the SAME exact
     view-square affine the ortho projector uses (``world = FL + u*(FR-FL) +
-    v*(BL-FL)``, u = col/(w-1), v = row/(h-1)); the axis-aligned
-    ``world_window`` alone is NOT sufficient because the crop may be
-    yaw-rotated. Decimated to ``max_vertices`` (uniform stride), rounded to
+    v*(BL-FL)``, u = col/(w-1), v = row/(h-1)); the square's axis-aligned
+    extent alone is NOT sufficient because the crop may be yaw-rotated. Decimated to ``max_vertices`` (uniform stride), rounded to
     2 dp, and returned CLOSED — the chain ends on the vertex it started from,
     which is how a reader tells a ring from a way.
 

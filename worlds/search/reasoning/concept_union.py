@@ -31,17 +31,11 @@ class ConceptUnionResult:
     ``union`` is the canonical class-string set fed to SAM 3.1 this
     turn (SAM does not consume roles). ``union_specs`` carries the
     same classes with their merged role tags
-    (``{"class": str, "roles": list[str]}``). ``mutations[thread_id]
-    [raw_concept] == canonical_concept`` for every raw concept the
-    thread proposed; entries where raw == canonical mean the
-    proposal was accepted as-is. ``raw_to_canonical`` is a flat
-    accumulation over every thread's proposals.
+    (``{"class": str, "roles": list[str]}``).
     """
 
     union: list[str] = field(default_factory=list)
     union_specs: list[dict] = field(default_factory=list)
-    mutations: dict[str, dict[str, str]] = field(default_factory=dict)
-    raw_to_canonical: dict[str, str] = field(default_factory=dict)
 
 
 def _normalize_concept(raw: str) -> str:
@@ -72,11 +66,8 @@ class ConceptUnionBuilder:
         """
         union: list[str] = []
         seen: set[str] = set()
-        mutations: dict[str, dict[str, str]] = {}
-        raw_to_canonical: dict[str, str] = {}
         roles_by_class: dict[str, list[str]] = {}
-        for thread_id, raws in proposals.items():
-            per: dict[str, str] = {}
+        for raws in proposals.values():
             for raw in raws or []:
                 if isinstance(raw, tuple) and len(raw) == 2:
                     raw_class, raw_role = raw
@@ -90,25 +81,17 @@ class ConceptUnionBuilder:
                 role = str(raw_role).strip().lower() if raw_role else "target"
                 if role not in ("target", "anchor"):
                     role = "target"
-                per[raw_class] = normalized
-                raw_to_canonical[raw_class] = normalized
                 if normalized not in seen:
                     seen.add(normalized)
                     union.append(normalized)
                 bucket = roles_by_class.setdefault(normalized, [])
                 if role not in bucket:
                     bucket.append(role)
-            mutations[thread_id] = per
         union_specs = [
             {"class": c, "roles": list(roles_by_class.get(c) or ["target"])}
             for c in union
         ]
-        return ConceptUnionResult(
-            union=union,
-            union_specs=union_specs,
-            mutations=mutations,
-            raw_to_canonical=raw_to_canonical,
-        )
+        return ConceptUnionResult(union=union, union_specs=union_specs)
 
 
 _NULL_CONCEPT_TOKENS = frozenset({"none", "null", "n/a", "na"})

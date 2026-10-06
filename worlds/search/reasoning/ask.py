@@ -20,7 +20,6 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from worlds.search.llm.tools import ToolContext
 from worlds.search.reasoning.errors import (
     RETRIABLE_LLM_ERRORS,
     ReasonerDropped,
@@ -297,7 +296,6 @@ def _receipt(payload: dict) -> dict:
 def run_ask(
     reasoner: Reasoner,
     *,
-    ctx: ToolContext,
     tool_history: GroundToolHistory,
     expected_anchors: list[str],
     sam_concept_union: list[str] | None,

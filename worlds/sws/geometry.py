@@ -52,7 +52,6 @@ def compute_view_frames(
     yaw_deg: float,
     tile_origin_xy: tuple[float, float],
     cell_size_m: float,
-    grid_height: int,
 ) -> list[ViewFrame]:
     """Vectorised projection of N node centroids into the drone's body frame.
 
@@ -62,10 +61,6 @@ def compute_view_frames(
     the bake (verified end-to-end against CityRefer object positions). One
     matmul + a few comparisons per call;
     sub-millisecond for thousands of nodes.
-
-    ``grid_height`` is a reserved keyword accepted for a symmetric call
-    signature across projection helpers; the forward affine here does not
-    need it, so it is not used in the projection.
     """
     arr = np.asarray(list(centroids_rowcol), dtype=np.float32)
     if arr.size == 0:
@@ -77,7 +72,6 @@ def compute_view_frames(
     # axes: row 0 is south (= y_min), col 0 is west (= x_min).
     cell_world_x = x0 + (cols + 0.5) * cell_size_m
     cell_world_y = y0 + (rows + 0.5) * cell_size_m
-    _ = grid_height  # retained kwarg; intentionally unused
     dx = cell_world_x - drone_x_m
     dy = cell_world_y - drone_y_m
     yaw_rad = math.radians(yaw_deg)

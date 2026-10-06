@@ -197,8 +197,7 @@ class TourStop:
     # Authoritative per-leaf evidence payload the runtime examiner fires
     # against. Each entry carries
     # ``{req_key, leaf_id, h_index, obs_idx, referent_fid, question_text,
-    #   attribute_axis, objects_to_mask, priority, intel_target,
-    #   obs_target_fid}``. Populated by the leaf-grained collective
+    #   attribute_axis, priority, intel_target, obs_target_fid}``. Populated by the leaf-grained collective
     # synthesizer (and its per-leaf fallback for a leaf the cover misses).
     leaves: list[dict] = field(default_factory=list)
     # The picker's diag (source / target_xy / altitude, or the collective
@@ -498,7 +497,7 @@ def _per_leaf_entries(
     gets an entry, so the cover places a view over its object. Each
     entry carries everything the picker, the examiner, and the runtime
     need: the leaf's id, owning reasoner + observation indices,
-    ``referent_fid``, question text + axis + ``objects_to_mask``, plus
+    ``referent_fid``, question text + axis, plus
     the owning observation's priority, intel_target and target_fid.
     Returns entries in a stable iteration order (by reasoner index, then
     observation index, then leaf id) so cross-process planner runs land
@@ -544,11 +543,6 @@ def _per_leaf_entries(
                         "referent_fid": referent,
                         "question_text": str(leaf.get("text") or ""),
                         "attribute_axis": str(leaf.get("attribute_axis") or "other"),
-                        "objects_to_mask": [
-                            str(m)
-                            for m in (leaf.get("objects_to_mask") or [])
-                            if isinstance(m, str) and m.strip()
-                        ],
                         "priority": float(obs.priority),
                         "intel_target": str(obs.intel_target or ""),
                         "obs_target_fid": obs.target_fid,
@@ -747,7 +741,7 @@ def dedup_and_aggregate_collective(
             len(eligible),
             exc_info=True,
         )
-        return _per_leaf_fallback_stops(eligible, ctx, cfg)
+        return _per_leaf_fallback_stops(eligible, cfg)
 
     ordered_cands, summary = plan_collective_tour(
         reqs,
@@ -827,7 +821,7 @@ def dedup_and_aggregate_collective(
     # CP-SAT + greedy).
     uncovered = [e for e in eligible if e["entry"]["req_key"] not in covered_keys]
     if uncovered:
-        stops.extend(_per_leaf_fallback_stops(uncovered, ctx, cfg, planner_summary=summary))
+        stops.extend(_per_leaf_fallback_stops(uncovered, cfg, planner_summary=summary))
 
     stops.sort(
         key=lambda s: (
@@ -840,7 +834,6 @@ def dedup_and_aggregate_collective(
 
 def _per_leaf_fallback_stops(
     eligible: list[dict],
-    ctx: _ResolverContext,
     cfg: TourSynthesizerConfig,
     *,
     planner_summary: dict | None = None,

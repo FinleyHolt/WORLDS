@@ -347,7 +347,6 @@ def _tracked_batch(
                 "track_id": track_id,
                 "base_node": base,
                 "grid_mask": getattr(tp, "grid_mask", None),
-                "cells": getattr(tp, "cells", None),
                 "confidence": float(det.confidence),
                 "now": now,
                 "evidence_id": evidence_by_idx[i].id,

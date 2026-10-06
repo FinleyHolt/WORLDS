@@ -21,12 +21,10 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class CameraIntrinsics:
-    """A nadir camera's field of view and image dimensions."""
+    """A nadir camera's field of view."""
 
     hfov_deg: float
     vfov_deg: float
-    image_width: int
-    image_height: int
 
 
 @dataclass(frozen=True)
@@ -44,9 +42,7 @@ class SensorSpec:
     confirm. Every entry in ``_REGISTRY`` populates this field."""
 
 
-_NADIR_1008_INTRINSICS = CameraIntrinsics(
-    hfov_deg=90.0, vfov_deg=90.0, image_width=1008, image_height=1008
-)
+_NADIR_1008_INTRINSICS = CameraIntrinsics(hfov_deg=90.0, vfov_deg=90.0)
 
 _NADIR_1008_90_DESCRIPTION = (
     "RGB, 1008×1008 square FOV (90° HFOV × 90° VFOV). The view is "
@@ -68,9 +64,7 @@ _NADIR_1008_90_DESCRIPTION = (
 )
 
 
-_ARCHER_IMX290_NADIR_INTRINSICS = CameraIntrinsics(
-    hfov_deg=90.0, vfov_deg=73.7398, image_width=1024, image_height=768
-)
+_ARCHER_IMX290_NADIR_INTRINSICS = CameraIntrinsics(hfov_deg=90.0, vfov_deg=73.7398)
 
 _ARCHER_IMX290_NADIR_DESCRIPTION = (
     "RGB, 1024x768 (90 deg HFOV x 73.7 deg VFOV), a nadir camera on a "

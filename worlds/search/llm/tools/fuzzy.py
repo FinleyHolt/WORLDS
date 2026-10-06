@@ -121,7 +121,7 @@ def _fuzzy_search_features(
     q_norm = q_data[0]
 
     if cache is None:
-        return _fuzzy_search_features_uncached(ctx, query, category, q_data, syn_values)
+        return _fuzzy_search_features_uncached(ctx, category, q_data, syn_values)
 
     q_tris = set(_trigrams(q_norm))
     if syn_values:
@@ -247,7 +247,6 @@ def _score_detected_into(
 
 def _fuzzy_search_features_uncached(
     ctx: "ToolContext",
-    query: str,
     category: str | None,
     q_data: tuple,
     syn_values: tuple | None,
@@ -314,7 +313,6 @@ class _FuzzyTileCache:
     text_tokens: list[set[str]]
     text_lower: list[str]
     cell_counts: list[int]
-    has_name: list[bool]
     feats: list[dict]
     tri_to_idx: dict[str, list[int]]
 
@@ -330,12 +328,12 @@ def _get_fuzzy_tile_cache(
     cached = _FUZZY_TILE_CACHE.get(tile_name)
     if cached is not None:
         return cached
-    built = _build_fuzzy_tile_cache(tile_name, features)
+    built = _build_fuzzy_tile_cache(features)
     _FUZZY_TILE_CACHE[tile_name] = built
     return built
 
 
-def _build_fuzzy_tile_cache(tile_name: str, features: dict) -> _FuzzyTileCache:
+def _build_fuzzy_tile_cache(features: dict) -> _FuzzyTileCache:
     fids: list[str] = []
     cats: list[str] = []
     name_norm: list[str] = []
@@ -345,7 +343,6 @@ def _build_fuzzy_tile_cache(tile_name: str, features: dict) -> _FuzzyTileCache:
     text_tokens: list[set[str]] = []
     text_lower: list[str] = []
     cell_counts: list[int] = []
-    has_name: list[bool] = []
     feats: list[dict] = []
     tri_to_idx: dict[str, list[int]] = {}
 
@@ -374,7 +371,6 @@ def _build_fuzzy_tile_cache(tile_name: str, features: dict) -> _FuzzyTileCache:
                 searchable
             )  # already lowercase from _extract_searchable_text
             cell_counts.append(len(feat["cells"]) if "cells" in feat else 0)
-            has_name.append(bool(name))
             feats.append(feat)
 
             for tri in _trigrams(n_norm):
@@ -393,7 +389,6 @@ def _build_fuzzy_tile_cache(tile_name: str, features: dict) -> _FuzzyTileCache:
         text_tokens=text_tokens,
         text_lower=text_lower,
         cell_counts=cell_counts,
-        has_name=has_name,
         feats=feats,
         tri_to_idx=tri_to_idx,
     )

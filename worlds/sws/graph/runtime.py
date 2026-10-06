@@ -648,7 +648,6 @@ def upsert_tracked_detected(
     track_id: str,
     base_node: MapObject,
     grid_mask: np.ndarray,
-    cells: list[list[int]],
     confidence: float,
     now: float | None = None,
     evidence_id: str | None = None,
@@ -669,8 +668,8 @@ def upsert_tracked_detected(
     them against the current graph (the relation update).
 
     ``base_node`` carries the class/tags/label for fresh
-    inserts; its centroid and mask are overwritten from ``cells`` so the
-    caller doesn't have to pre-populate them.
+    inserts; its centroid and mask are overwritten from ``grid_mask`` so
+    the caller doesn't have to pre-populate them.
     """
     if base_node.provenance != "detected":
         raise ValueError(
@@ -759,7 +758,7 @@ def upsert_tracked_detected_batch(
 
     ``replaces`` is a list of dicts, each with the kwargs that
     :func:`upsert_tracked_detected` consumes (``track_id``, ``base_node``,
-    ``grid_mask``, ``cells``, ``confidence``, ``now``, ``evidence_id``,
+    ``grid_mask``, ``confidence``, ``now``, ``evidence_id``,
     ``voxel_set``, ``voxel_z_range``). The steps:
 
     1. match every replace against the graph as it stood (``_match_tracks``);
@@ -851,7 +850,6 @@ def _upsert_one_track(
         track_id=r["track_id"],
         base_node=r["base_node"],
         grid_mask=r["grid_mask"],
-        cells=r["cells"],
         confidence=r["confidence"],
         now=r.get("now"),
         evidence_id=r.get("evidence_id"),
