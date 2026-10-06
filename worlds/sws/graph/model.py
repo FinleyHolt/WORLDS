@@ -1,11 +1,12 @@
 """Feature graph data structures for spatial relationship modelling.
 
 Core types:
-  MapObject  : a spatial feature with geometry, metadata, and descriptors
-  SpatialEdge  : a directed spatial relationship (contains, overlaps, adjacent)
-  ObjectGraph : dict-backed spatial graph with per-class object sets O_n^{(c)}
-  GridDomain   : raster grid X = {1..H} × {1..W} in the object-tuple formalism
-  WorldState   : W_n snapshot carrying (I, V_n, {M_n^c, O_n^c}_c) pieces
+  MapObject   : a spatial feature: geometry, OSM tags, and for a runtime
+                node its observation counters and attribute votes
+  SpatialEdge : a directed spatial relationship (contains, overlaps, adjacent)
+  ObjectGraph : dict-backed spatial graph, nodes keyed by id
+  GridDomain  : raster grid X = {1..H} × {1..W} in the object-tuple formalism
+  WorldState  : the grid the search loop places the graph's cells on
 """
 
 from __future__ import annotations
@@ -43,9 +44,9 @@ class MapObject:
       μ_o   : ``centroid`` (row, col)
       M_o   : materialized on demand from ``cells``
 
-    Runtime fields (``provenance="detected"``) carry per-observation metadata
-    so the orchestrator can trust-weight and age detected nodes independently
-    of prebaked OSM nodes.
+    Runtime fields (``provenance="detected"``) carry per-observation metadata:
+    how often the node was seen, its running confidence and its attribute
+    votes.
     """
 
     id: str  # "roads_5", "water_0", "pois_12", "detected_0"
@@ -120,8 +121,6 @@ class ObjectGraph:
     nodes: dict[str, MapObject]  # id -> node
     edges: dict[str, list[SpatialEdge]]  # id -> [edges]
     cell_size_m: float  # metres per grid cell; sourced from the tile's _meta.json
-    step_index: int = 0  # n in W_n, bumped by upsert_detected when threaded
-    tau: float | None = None  # τ_n, wall-clock seconds of the latest update
     # Lazy proximity index: ``(fids, cKDTree)`` over node centroids in grid
     # cells, or ``None`` until the first ``proximity()`` call. Mutators
     # (upsert_*) reset this to None to force a rebuild on next query. Not
@@ -251,8 +250,6 @@ class ObjectGraph:
 
 @dataclass
 class WorldState:
-    """W_n snapshot assembling the formal pieces in a single object."""
+    """The grid the search loop places the graph's cells on."""
 
     grid_domain: GridDomain
-    object_graph: ObjectGraph | None = None
-    step_index: int = 0  # n

@@ -122,8 +122,6 @@ def save_graph_binary_from_columns(
     cent_dist_m: np.ndarray,
     overlap_frac: np.ndarray,
     cell_size_m: float,
-    step_index: int = 0,
-    tau: float | None = None,
 ) -> None:
     """Fast-path writer: persist already-vectorised edge columns directly.
 
@@ -160,8 +158,6 @@ def save_graph_binary_from_columns(
         edge_count=edge_count,
         sorted_by_src=np.bool_(True),
         cell_size_m=np.float32(cell_size_m),
-        step_index=np.int64(step_index),
-        tau=np.float64(tau if tau is not None else np.nan),
         schema_version=np.int32(GRAPH_SCHEMA_VERSION),
     )
     nodes_doc = {fid: _node_to_dict(node) for fid, node in nodes.items()}
@@ -383,14 +379,7 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
             "scripts/bake_data.sh."
         )
     cell_size_m_val = float(np.asarray(data["cell_size_m"]).item())
-    graph = ObjectGraph(nodes=nodes, edges=edges, cell_size_m=cell_size_m_val)
-    step_index = int(data["step_index"]) if "step_index" in data.files else 0
-    tau_arr = data["tau"] if "tau" in data.files else None
-    graph.step_index = step_index
-    if tau_arr is not None:
-        tau_val = float(tau_arr)
-        graph.tau = None if np.isnan(tau_val) else tau_val
-    return graph
+    return ObjectGraph(nodes=nodes, edges=edges, cell_size_m=cell_size_m_val)
 
 
 # ---------------------------------------------------------------------------
@@ -417,8 +406,6 @@ def save_graph(graph: ObjectGraph, path_stem: str) -> None:
         cent_dist_m=columns["cent_dist_m"],
         overlap_frac=columns["overlap_frac"],
         cell_size_m=float(graph.cell_size_m),
-        step_index=graph.step_index,
-        tau=graph.tau,
     )
 
 

@@ -31,7 +31,7 @@ def test_a_fractional_centroid_is_placed_alike_by_every_reader():
     graph = ObjectGraph(nodes={car.id: car}, edges={}, cell_size_m=CELL)
     want = cell_centre_xy(45.75, 20.5, ORIGIN, CELL)
 
-    world = WorldState(grid_domain=GridDomain(height=100, width=100, cell_size_m=CELL), object_graph=graph)
+    world = WorldState(grid_domain=GridDomain(height=100, width=100, cell_size_m=CELL))
     loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=ORIGIN, tile_name="t::alike",
                       base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
     loop.start(graph=graph)

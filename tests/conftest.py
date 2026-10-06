@@ -373,8 +373,7 @@ def engine(tmp_path, chat_serve):
             graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=cell_size_m)
         attach_mask_cache(graph, tuple(grid_shape), features=features)
         world = WorldState(grid_domain=GridDomain(height=grid_shape[0], width=grid_shape[1],
-                                                  cell_size_m=cell_size_m),
-                           object_graph=graph)
+                                                  cell_size_m=cell_size_m))
         loop = SearchLoop(cfg or SearchLoopConfig(), world, tile_origin_xy=tuple(origin),
                           tile_name="t::engine", base_features=features or {},
                           compiler=compiler or SimpleNamespace(vllm_url=chat_serve.url, api_key="",

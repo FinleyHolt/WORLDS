@@ -27,8 +27,7 @@ def _loop() -> SearchLoop:
                      centroid=(10, 20), bbox=(9, 19, 11, 21), cell_count=9,
                      orientation=None, provenance="prebaked")
     graph = ObjectGraph(nodes={"buildings_1": node}, edges={}, cell_size_m=2.0)
-    world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0),
-                       object_graph=graph)
+    world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0))
     loop = SearchLoop(
         SearchLoopConfig(), world, tile_origin_xy=(100.0, 200.0), tile_name="t",
         base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
