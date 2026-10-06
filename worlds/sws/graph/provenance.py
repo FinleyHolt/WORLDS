@@ -23,10 +23,8 @@ PRIOR = "prior"
 PRIOR_CONFIRMED = "prior_confirmed"
 RUNTIME = "runtime"
 
-def build_confirmed_set(graph: ObjectGraph | None) -> set[str]:
+def build_confirmed_set(graph: ObjectGraph) -> set[str]:
     """Prebake ids the drone has looked at (a percept landed on them)."""
-    if graph is None:
-        return set()
     return {
         fid
         for fid, node in graph.nodes.items()
@@ -51,13 +49,9 @@ def node_evidence(node: MapObject) -> dict:
     }
 
 
-def iter_unified_nodes(
-    graph: ObjectGraph | None,
-) -> Iterator[tuple[str, MapObject, str, dict]]:
+def iter_unified_nodes(graph: ObjectGraph) -> Iterator[tuple[str, MapObject, str, dict]]:
     """Yield ``(fid, node, provenance_state, evidence)`` over the one graph,
     every node once, in insertion order."""
-    if graph is None:
-        return
     confirmed = build_confirmed_set(graph)
     for fid, node in graph.nodes.items():
         state = classify_node(node, confirmed)

@@ -4,13 +4,12 @@
 tool turn's dispatcher can split: :func:`tool_answer`, the raw answer,
 which the calls of one turn compute together, and
 :func:`render_tool_answer`, which the turn applies in the model's call
-order. The answer's keys come in a fixed order, spatial scalars (centroid,
-orientation) before nested lists (relations, proximity), so the model reads
-the high-signal fields first; an object an earlier call of the same reader
-returned is tagged ``_seen_at_turn`` (``ToolContext.dispatch_state``); the
-JSON is compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by
-a summary naming the tool, the size, the result's shape and how to narrow
-the call. The Reasoners of one compile pass share a cache of raw answers:
+order. The answer's keys come in a fixed order per tool
+(``_TOOL_KEY_ORDER``); an object an earlier call of the same reader returned
+is tagged ``_seen_at_turn`` (``ToolContext.dispatch_state``); the JSON is
+compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by a
+summary naming the tool, the size, the result's shape and how to narrow the
+call. The Reasoners of one compile pass share a cache of raw answers:
 the pass reads one graph state from one pose, so a repeat call is answered
 from it, then tagged and capped for its caller as a live call is.
 """
@@ -59,10 +58,10 @@ _TOOL_TRUNCATION_HINTS: dict[str, str] = {
 
 
 # Per-tool key order for the reorder pass: every key an answer can carry,
-# in the order it is served. Unknown tools fall back to the generic
-# primitives-first heuristic in ``_reorder_dict``. The pseudo-key
-# ``_search_feature`` applies to *items* inside ``search_features``'
-# list result. The truncation summary's schema hint names these keys.
+# in the order it is served; any other tool's answer keeps its own order.
+# The pseudo-key ``_search_feature`` applies to *items* inside
+# ``search_features``' list result. The truncation summary's schema hint
+# names these keys.
 _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
     "get_feature_context": (
         "id",
@@ -180,9 +179,8 @@ def render_tool_answer(ctx: ToolContext, name: str, args: dict, result: Any) -> 
 
     Counts the call on this reader's dispatch state, tags objects an
     earlier call of the reader returned with ``_seen_at_turn``, reorders
-    the keys (primitives before arrays, derived spatial fields before
-    nested relations) and serialises compactly; past the 16 KB cap the
-    answer is a truncation summary that names the tool, the actual
+    the keys (``_TOOL_KEY_ORDER``) and serialises compactly; past the 16 KB
+    cap the answer is a truncation summary that names the tool, the actual
     serialised size, a schema hint, and a tool-specific recall hint. It
     changes the reader's state, so a turn's calls render one at a time,
     in the model's order.
@@ -268,10 +266,8 @@ def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
             seen[fid] = current_turn
 
     if isinstance(result, dict):
-        return _reorder_dict(result, _TOOL_KEY_ORDER.get(name))
-    item_order: tuple[str, ...] | None = None
-    if name == "search_features":
-        item_order = _TOOL_KEY_ORDER.get("_search_feature")
+        return _reorder_dict(result, _TOOL_KEY_ORDER.get(name, ()))
+    item_order = _TOOL_KEY_ORDER["_search_feature"] if name == "search_features" else ()
     return [
         _reorder_dict(item, item_order) if isinstance(item, dict) else item
         for item in result
@@ -310,28 +306,12 @@ def _collect_ids(result: Any, out: list[str]) -> None:
             _collect_ids(item, out)
 
 
-def _reorder_dict(d: dict[str, Any], order: tuple[str, ...] | None) -> dict[str, Any]:
+def _reorder_dict(d: dict[str, Any], order: tuple[str, ...]) -> dict[str, Any]:
     """Reorder a dict per ``order``; unknown keys keep insertion order at end.
 
-    With no order given, falls back to "primitives first, dicts next, lists
-    last." Preserves Python's dict insertion-order contract so the JSON
-    serializer emits keys in the chosen order; short primitives before
-    arrays reduce forgetting in the model's read pass.
+    Preserves Python's dict insertion-order contract so the JSON serializer
+    emits keys in the chosen order.
     """
-    if not isinstance(d, dict):
-        return d
-    if order is None:
-        prim: list[tuple[str, Any]] = []
-        deep_d: list[tuple[str, Any]] = []
-        deep_l: list[tuple[str, Any]] = []
-        for k, v in d.items():
-            if isinstance(v, list):
-                deep_l.append((k, v))
-            elif isinstance(v, dict):
-                deep_d.append((k, v))
-            else:
-                prim.append((k, v))
-        return dict(prim + deep_d + deep_l)
     out: dict[str, Any] = {}
     seen_keys: set[str] = set()
     for k in order:
