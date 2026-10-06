@@ -21,8 +21,8 @@ The phase runs four steps, each over the pass's stops in tour order:
            fold reads the graph the last one wrote.
 
 Each stop keeps the pose its frame was rendered from, so the Examiner's prep
-(Phase B) and the replay read that pose, a Judge's appended stop (which
-names none) included.
+(:mod:`benchmarks.citynav.run.stop_round`) and the replay read that pose, a
+Judge's appended stop (which names none) included.
 """
 
 from __future__ import annotations
