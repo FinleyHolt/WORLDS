@@ -25,8 +25,9 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.run import episode_runner
 from benchmarks.citynav import bake_osm_tiles
 from benchmarks.citynav.run import cli
-from benchmarks.citynav.run import block
+from benchmarks.citynav.run import block, episode_setup
 from benchmarks.citynav.run import episode as rc
+from worlds.search import SearchLoop
 
 BLOCK = "birmingham_block_1"
 
@@ -53,9 +54,16 @@ def _bake(tmp_path: Path) -> tuple[Path, Path]:
     return tiles, rgbd
 
 
+#: Where the runner reads each block path, and where it calls each loader.
+_TILE_STEM_READERS = (block, episode_setup)
+_RGBD_DIR_READERS = (block, rc)
+_SITES = {"load_block_assets": episode_setup, "load_graph": episode_setup, "crop_observation": rc}
+
+
 def _point_at(monkeypatch, tiles: Path, rgbd: Path) -> None:
-    for module in (block, rc):
+    for module in _TILE_STEM_READERS:
         monkeypatch.setattr(module, "tile_stem", lambda map_name: str(tiles / map_name))
+    for module in _RGBD_DIR_READERS:
         monkeypatch.setattr(module, "rgbd_dir", lambda: rgbd)
 
 
@@ -103,12 +111,12 @@ def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, sit
     def _missing(*_a, **_k):
         raise FileNotFoundError(f"[Errno 2] No such file: {site}")
 
-    monkeypatch.setattr(rc, site, _missing)
-    monkeypatch.setattr(rc, "make_perception", lambda cfg: SimpleNamespace(
+    monkeypatch.setattr(_SITES[site], site, _missing)
+    monkeypatch.setattr(episode_setup, "make_perception", lambda cfg: SimpleNamespace(
         concept_provider=SimpleNamespace(set_concepts=lambda c: None, freeze=lambda: None),
         detect=lambda obs, pose_xy, instruction_hint=None: [],
     ))
-    monkeypatch.setattr(rc.SearchLoop, "update_compile", lambda self, **kw: None)
+    monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
     row, infra = episode_runner.run_episode(
         citynav_row(), replay_cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path,
         workdir=workdir,
@@ -140,7 +148,7 @@ def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch, re
     _point_at(monkeypatch, tiles, rgbd)
     graph = tiles / f"{BLOCK}_graph.npz"
     graph.write_bytes(graph.read_bytes()[:100])
-    monkeypatch.setattr(rc, "make_perception", lambda cfg: SimpleNamespace(
+    monkeypatch.setattr(episode_setup, "make_perception", lambda cfg: SimpleNamespace(
         concept_provider=SimpleNamespace(set_concepts=lambda c: None, freeze=lambda: None),
         detect=lambda obs, pose_xy, instruction_hint=None: [],
     ))

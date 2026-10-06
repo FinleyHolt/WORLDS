@@ -126,6 +126,7 @@ def stub_block(monkeypatch):
     ``crop=False`` leaves the real ortho crop in place.
     """
     from benchmarks.citynav.run import episode as rc
+    from benchmarks.citynav.run import episode_setup
     from benchmarks.citynav.run.episode import WorldBounds
     from worlds.perception.concepts import ReasonerUnionConceptProvider
     from worlds.sws.graph.model import ObjectGraph
@@ -137,10 +138,10 @@ def stub_block(monkeypatch):
             cell_size_m=2.0, scene=[], grid_shape=(100, 100), base_features={},
         )
         graph_nodes = {n.id: n for n in nodes}
-        monkeypatch.setattr(rc, "load_block_assets", lambda map_name, cell_size_m: assets)
-        monkeypatch.setattr(rc, "load_graph", lambda stem: ObjectGraph(
+        monkeypatch.setattr(episode_setup, "load_block_assets", lambda map_name, cell_size_m: assets)
+        monkeypatch.setattr(episode_setup, "load_graph", lambda stem: ObjectGraph(
             nodes=dict(graph_nodes), edges={}, cell_size_m=2.0))
-        monkeypatch.setattr(rc, "attach_mask_cache", lambda *a, **k: None)
+        monkeypatch.setattr(episode_setup, "attach_mask_cache", lambda *a, **k: None)
         if crop:
             monkeypatch.setattr(rc, "crop_observation", lambda *a, **k: None)
         if perception is None:
@@ -149,7 +150,7 @@ def stub_block(monkeypatch):
                 detect=lambda obs, pose_xy, instruction_hint=None: [],
                 **perception_attrs,
             )
-        monkeypatch.setattr(rc, "make_perception", lambda cfg: perception)
+        monkeypatch.setattr(episode_setup, "make_perception", lambda cfg: perception)
         return assets
 
     return install

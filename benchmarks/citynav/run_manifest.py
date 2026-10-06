@@ -145,8 +145,9 @@ SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util")
 #: the instruction (``dataset``), which of a block's baked features the tools
 #: read (``run/block``), which config key reaches which knob a prompt
 #: reads (``run/config``), which stops a pass serves and in which order, at
-#: which pose, step index and instruction, with which sensor string and model
-#: (``run/episode``), and the same per stop and per revision for a flight
+#: which pose, step index and instruction (``run/episode``), with which
+#: sensor string, model and search loop (``run/episode_setup``), and the same
+#: per stop and per revision for a flight
 #: (``flight/harness``). Every other harness module runs before or after the
 #: model (selection, replay, scoring, the ledger, the readers) or is hashed by
 #: content elsewhere (the bake, the split, the answer key).
@@ -155,6 +156,7 @@ HARNESS_PROMPT_SOURCES = (
     "benchmarks/citynav/run/block.py",
     "benchmarks/citynav/run/config.py",
     "benchmarks/citynav/run/episode.py",
+    "benchmarks/citynav/run/episode_setup.py",
     "benchmarks/flight/harness.py",
 )
 

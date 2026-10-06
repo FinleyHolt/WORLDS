@@ -24,7 +24,7 @@ from benchmarks.citynav.run.flight_model import DiscreteFlightSimulator
 if TYPE_CHECKING:
     from benchmarks.citynav.dataset import CityNavEpisode
     from benchmarks.citynav.run.config import RunConfig
-    from benchmarks.citynav.run.episode import EpisodeState
+    from benchmarks.citynav.run.episode_setup import EpisodeState
     from worlds.search.feature_tour import FeatureTour
 
 log = logging.getLogger(__name__)
