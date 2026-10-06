@@ -34,6 +34,7 @@ from typing import Any
 
 import numpy as np
 
+from worlds.perception.viewpoint.planner import plan_collective_tour
 
 log = logging.getLogger(__name__)
 
@@ -76,9 +77,9 @@ class TourSynthesizerConfig:
     # include them; fewer stops directly reduce step count.
     # CP-SAT primary, greedy weighted set-cover fallback. CP-SAT is
     # exact at this scale (5-15 reqs x 1 candidate / req = small ILP).
-    # Greedy ships as the safety net (CP-SAT INFEASIBLE / no solution
-    # within its budget / ortools missing). The budget is CP-SAT
-    # deterministic time, so the cover never depends on the clock.
+    # Greedy covers when CP-SAT finds no solution within its budget. The
+    # budget is CP-SAT deterministic time, so the cover never depends on
+    # the clock.
     viewpoint_collective_solver: str = "cp_sat"
     viewpoint_collective_solver_deterministic_time: float = 5.0
     # The picker's view-square safety margin: a target this close to the
@@ -628,17 +629,6 @@ def dedup_and_aggregate_collective(
     reqs = [e["vp_req"] for e in eligible]
     entry_by_key = {e["entry"]["req_key"]: e["entry"] for e in eligible}
 
-    try:
-        from worlds.perception.viewpoint.planner import plan_collective_tour
-    except Exception:  # import failure -> per-obs fallback
-        log.warning(
-            "dedup_and_aggregate_collective: planner import failed; "
-            "falling back to per-leaf single-pose path for all %d leaves",
-            len(eligible),
-            exc_info=True,
-        )
-        return _per_leaf_fallback_stops(eligible, cfg)
-
     ordered_cands, summary = plan_collective_tour(
         reqs,
         start_xy,
@@ -734,12 +724,8 @@ def _per_leaf_fallback_stops(
     *,
     planner_summary: dict | None = None,
 ) -> list[TourStop]:
-    """One TourStop per leaf via the single-pose path.
-
-    Used by ``dedup_and_aggregate_collective`` for leaves the
-    collective planner could not cover, and for every leaf when the
-    planner cannot be imported.
-    """
+    """One TourStop per leaf via the single-pose path, for the leaves the
+    collective planner could not cover."""
     from worlds.perception.viewpoint import pick_viewpoint
 
     stops: list[TourStop] = []
