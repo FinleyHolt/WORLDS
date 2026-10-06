@@ -196,7 +196,7 @@ class FlightHarness:
         sensor = resolve_sensor(self.cfg.sensor) if self.cfg.sensor else None
         build_manifest(
             out_root=self.out_root, config_path=self.config_path, split=split,
-            sample_seed=0, sample_offset=0, limit=0, workers=1,
+            sample_seed=0, sample_offset=0, limit=0,
             episode_ids=[m["episode_id"] for m in self.catalog],
             sensor_description=sensor.description if sensor else "", cfg=self.cfg,
             log=log.info,

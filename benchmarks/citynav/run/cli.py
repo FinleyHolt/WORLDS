@@ -133,7 +133,7 @@ def _sensor_description(cfg) -> str:
 def _selected(split: str, seed: int, offset: int, limit: int) -> list[tuple[int, dict]]:
     """The ``(row index, row)`` pairs this shard flies.
 
-    The pairs, not the ids: ``_run_one`` needs the row it flies and the index
+    The pairs, not the ids: ``_attempt`` needs the row it flies and the index
     that disambiguates its episode_id. The SELECTION is
     ``episodes.select_shard``, so a ``(seed, offset, limit)`` shard names the
     identical episodes on every host and an interrupted run resumes in place.
@@ -216,12 +216,6 @@ def _attempt(compiler, cfg, out_dir: Path, orig_idx: int,
                          llm_usage=episode_usage(str(workdir), clear=True))
         return None, str(infra)
     return rec, None
-
-
-def _run_one(compiler, cfg, out_dir: Path, orig_idx: int,
-             row: dict, idx: int, total: int) -> dict | None:
-    """:func:`_attempt`'s landed row, or ``None`` when the attempt landed infra."""
-    return _attempt(compiler, cfg, out_dir, orig_idx, row, idx, total)[0]
 
 
 # --- worker-process state (one compiler per process; built post-fork) ---
@@ -357,13 +351,11 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--config", default=str(_DEFAULT_CONFIG), help="Run config YAML.")
     p.add_argument("--limit", type=int, default=0,
                    help="Fly at most N episodes of the shuffled selection (0 = all).")
-    p.add_argument("--sample-seed", type=int,
-                   default=int(os.environ.get("BENCH_SAMPLE_SEED", "1234")),
+    p.add_argument("--sample-seed", type=int, default=1234,
                    help="Seed the shuffle applied before --sample-offset/--limit "
                         "(default 1234). A given (seed, offset, limit) names the "
                         "same episodes on every site.")
-    p.add_argument("--sample-offset", type=int,
-                   default=int(os.environ.get("BENCH_SAMPLE_OFFSET", "0")),
+    p.add_argument("--sample-offset", type=int, default=0,
                    help="Drop the first N of the shuffled selection before --limit. "
                         "With a shared seed, (offset, limit) carves a disjoint slice.")
     p.add_argument("--workers", type=int, default=1,
@@ -457,7 +449,7 @@ def _run(args, out_dir: Path) -> int:
     build_manifest(
         out_root=out_dir, config_path=Path(args.config), split=args.split,
         sample_seed=args.sample_seed, sample_offset=args.sample_offset,
-        limit=args.limit, workers=args.workers,
+        limit=args.limit,
         episode_ids=[parse_episode(r, row_index=i).episode_id for i, r in selected],
         sensor_description=_sensor_description(cfg),
         cfg=cfg,

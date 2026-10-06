@@ -8,7 +8,7 @@
 surface it touches and a segmenter that sees nothing.
 
 ``flown_run``: five attempts land through the batch loop's per-episode step
-(``benchmarks.citynav.run.cli._run_one``): one the Judge commits and the
+(``benchmarks.citynav.run.cli._attempt``): one the Judge commits and the
 replay flies home (``COMMITS``); one whose model request timed out on the
 wire, which still committed (``SLOW``); one the method raised on, landed
 ``crashed`` (``CRASHES``); one that aborted before takeoff (``ABORTS``); and
@@ -138,7 +138,7 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
     rows = [citynav_row(d, target=TARGET) for d in (COMMITS, SLOW, CRASHES, ABORTS, OUTAGE)]
     build_manifest(
         out_root=root, config_path=citynav_paths.REPO_ROOT / "configs" / "citynav.yaml", split="test_unseen",
-        sample_seed=1234, sample_offset=0, limit=len(rows), workers=1,
+        sample_seed=1234, sample_offset=0, limit=len(rows),
         episode_ids=[parse_episode(r, row_index=i).episode_id for i, r in enumerate(rows)],
         cfg=cfg, log=lambda *_: None,
     )
@@ -149,7 +149,7 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
         pending = [(i, r) for i, r in enumerate(rows)
                    if parse_episode(r, row_index=i).episode_id not in done]
         for n, (i, row) in enumerate(pending):
-            cli._run_one(compiler, cfg, root, i, row, n, len(pending))
+            cli._attempt(compiler, cfg, root, i, row, n, len(pending))
 
     def resume() -> None:
         """The outage over, the run resumes into its own root."""

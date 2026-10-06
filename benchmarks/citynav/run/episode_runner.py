@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 
 from benchmarks.citynav import episodes as _episodes
-from benchmarks.citynav.dataset import parse_episode
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.episode import dispatch_one
 
@@ -36,10 +35,10 @@ def run_episode(
     compiler,
     out_root: Path,
     *,
+    workdir: Path,
     orig_idx: int = 0,
     idx: int = 0,
     total: int = 1,
-    workdir: Path | None = None,
 ) -> tuple[dict | None, str | None]:
     """Fly one episode; return ``(landed row, None)`` or ``(None, infra)``.
 
@@ -56,9 +55,6 @@ def run_episode(
     scored zero. An episode the method raised on lands scored, as
     ``crashed``: the engine's row carries its traceback.
     """
-    if workdir is None:
-        episode_id = parse_episode(row, row_index=orig_idx).episode_id
-        workdir = record.mint_workdir(out_root, episode_id)
     (workdir / "flight").mkdir(parents=True, exist_ok=True)
     os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
     if compiler is not None:

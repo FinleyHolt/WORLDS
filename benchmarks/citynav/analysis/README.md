@@ -93,7 +93,7 @@ listed:
 - the git commit, the host and the start time;
 - the config resolved through its `base:` chain, and its sha;
 - the episode selection: the split, `--sample-seed`, `--sample-offset`,
-  `--limit`, every selected episode id and their hash, and `--workers`;
+  `--limit`, and every selected episode id and their hash;
 - the served model, the id requests are sent under, its context window, its
   tokenizer (by name and by the sha256 of the `tokenizer.json` it loaded), and
   the model the SAM replicas' `/health` names, as discovery measured them;

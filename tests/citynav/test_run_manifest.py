@@ -34,7 +34,7 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
 
     rm.build_manifest(
         out_root=out, config_path=cfg_path, split="test_unseen",
-        sample_seed=4242, sample_offset=0, limit=500, workers=24,
+        sample_seed=4242, sample_offset=0, limit=500,
         episode_ids=["a::1#0", "b::2#1"], log=lambda *_: None,
     )
     m = json.loads((out / rm.MANIFEST_NAME).read_text())
@@ -46,7 +46,7 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     assert m["config_sha256"] == run_config.resolve_config(cfg_path).sha256
     assert m["selection"] == {
         "sample_seed": 4242, "sample_offset": 0, "limit": 500,
-        "workers": 24, "episodes_n": 2,
+        "episodes_n": 2,
         "selection_sha": m["selection"]["selection_sha"],
         "episode_ids": ["a::1#0", "b::2#1"],
     }
@@ -81,7 +81,7 @@ def test_a_resumed_run_under_a_different_identity_is_refused(tmp_path):
     b = tmp_path / "b.yaml"
     b.write_text("max_steps: 100\n")
     kw = dict(out_root=out, split="test_unseen", sample_seed=1234,
-              sample_offset=0, limit=0, workers=1, episode_ids=["x::1#0"],
+              sample_offset=0, limit=0, episode_ids=["x::1#0"],
               log=lambda *_: None)
     rm.build_manifest(config_path=a, **kw)
     # Same out-root, same selection, DIFFERENT config: two runs, one id.
@@ -141,7 +141,7 @@ def _identity_kw(tmp_path) -> dict:
     cfg = tmp_path / "citynav.yaml"
     cfg.write_text("max_steps: 200\n")
     return dict(out_root=out, config_path=cfg, split="test_unseen", sample_seed=1234,
-                sample_offset=0, limit=0, workers=1, episode_ids=["x::1#0"],
+                sample_offset=0, limit=0, episode_ids=["x::1#0"],
                 log=lambda *_: None)
 
 

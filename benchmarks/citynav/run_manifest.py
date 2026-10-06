@@ -76,8 +76,6 @@ _HOST_ARM_FLAGS = frozenset({"SEARCH_COMPACT_TOKENIZER_NAME"})
 # override, and the scheduler's job. The arm's own settings are in
 # ``search_env_flags``, the discovered model in ``endpoints``.
 AUDITED_ENV = (
-    "BENCH_SAMPLE_SEED",
-    "BENCH_SAMPLE_OFFSET",
     "CITYNAV_ROOT",
     "SEARCH_CITYNAV_RGBD_DIR",
     "SEARCH_CITYNAV_TILES",
@@ -487,7 +485,6 @@ def build_manifest(
     sample_seed: int,
     sample_offset: int,
     limit: int,
-    workers: int,
     episode_ids: list[str] | None = None,
     sensor_description: str = "",
     cfg=None,
@@ -521,7 +518,6 @@ def build_manifest(
             "sample_seed": sample_seed,
             "sample_offset": sample_offset,
             "limit": limit,
-            "workers": workers,
             "episodes_n": len(ids),
             "selection_sha": hashlib.sha1("\n".join(ids).encode()).hexdigest()[:12],
             # Every selected episode, in selection order: a reader checks the

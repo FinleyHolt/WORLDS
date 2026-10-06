@@ -103,9 +103,9 @@ itself with the root's `run_manifest.json` and refuses, naming each key, if
 the resolved config, the split or selection, the served model, the bake, the
 split's hash, the ortho rasters, the served prompts, the
 arm's environment flags or the method stamp differ; a new identity takes a
-new `--out-dir`. A different git commit, host or `--workers` is recorded in
-the manifest's `resumes`, not refused, and every row names the commit that
-ran it (`git_commit`).
+new `--out-dir`. A different git commit or host is recorded in the
+manifest's `resumes`, not refused, and every row names the commit that ran
+it (`git_commit`).
 
 ## Timeouts
 

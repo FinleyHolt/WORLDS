@@ -168,23 +168,16 @@ def ledger_row(rec: dict, *, workdir: Path, status: str) -> dict:
     return row
 
 
-def write_attempt(
-    rec: dict, *, workdir: Path, out_root: Path | None, status: str
-) -> dict:
+def write_attempt(rec: dict, *, workdir: Path, out_root: Path, status: str) -> dict:
     """Land one attempt: ``<workdir>/episode.json`` and one ledger line.
 
     ``workdir`` on the ledger row is relative to the ledger's own directory, so
     a run tree stays movable; ``episode.json`` keeps the absolute path this
-    process wrote to.
-
-    ``out_root=None`` writes only ``episode.json`` and appends no ledger line,
-    for a caller that owns the ledger itself. Each write is tried again on
-    an ``OSError`` (:func:`_land`).
+    process wrote to. Each write is tried again on an ``OSError``
+    (:func:`_land`).
     """
     row = ledger_row(rec, workdir=workdir, status=status)
     _land(lambda: episodes.write_episode_json(workdir, row), f"{workdir}/episode.json")
-    if out_root is None:
-        return row
     ledger = dict(row)
     try:
         ledger["workdir"] = str(Path(workdir).relative_to(out_root))

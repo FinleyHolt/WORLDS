@@ -43,7 +43,7 @@ def test_the_manifest_stamps_a_split_that_is_not_the_papers(tmp_path, monkeypatc
     cfg.write_text("max_steps: 200\n")
     said: list[str] = []
     rm.build_manifest(out_root=out, config_path=cfg, split="test_unseen", sample_seed=1234,
-                      sample_offset=2656, limit=1000, workers=1, episode_ids=[], log=said.append)
+                      sample_offset=2656, limit=1000, episode_ids=[], log=said.append)
     inputs = json.loads((out / rm.MANIFEST_NAME).read_text())["inputs"]
     assert inputs["split_sha256"] == hashlib.sha256(b"[]").hexdigest()
     assert inputs["split_sha256"] != citynav_paths.UPSTREAM_SPLIT_SHA256["test_unseen"]

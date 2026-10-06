@@ -44,7 +44,7 @@ def run_root(tmp_path, monkeypatch):
     config.write_text("max_steps: 200\n")
     rm.build_manifest(
         out_root=root, config_path=config, split="test_unseen", sample_seed=1234,
-        sample_offset=0, limit=1, workers=1, episode_ids=["e"], log=lambda *_: None,
+        sample_offset=0, limit=1, episode_ids=["e"], log=lambda *_: None,
     )
     return root, split, rasters
 

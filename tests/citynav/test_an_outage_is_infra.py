@@ -6,7 +6,7 @@ of the denominator), never an Examiner verdict of all UNKNOWN, a Judge that
 falls to its consensus, or a pre-flight abort. A compile that reports the
 infrastructure (``CompileInfraError``) is infra the same way. The serve here
 is a local port nothing listens on, reached through the batch loop's own
-``_run_one``. Vacuity floor: the refused call is the one that made the row,
+``_attempt``. Vacuity floor: the refused call is the one that made the row,
 and a resume flies the episode again.
 """
 
@@ -87,7 +87,7 @@ def _run(tmp_path, monkeypatch, stub_block, cfg, row, served, *, compile_fn, exa
 
     monkeypatch.setattr(cli.record, "mint_workdir", _mint)
     compiler = SimpleNamespace(workdir=None, vllm_url=url, api_key="", model="m")
-    rec = cli._run_one(compiler, cfg, root, 0, row, 0, 1)
+    rec, _infra = cli._attempt(compiler, cfg, root, 0, row, 0, 1)
     rows = [json.loads(line) for line in
             (root / _episodes.EPISODES_JSONL).read_text().splitlines() if line.strip()]
     return rec, rows, root
