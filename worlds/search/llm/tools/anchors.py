@@ -127,7 +127,11 @@ def _spatial_candidates(
     relation: str,
     direction: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Generate candidates from spatial graph edges (reuses search_spatial logic)."""
+    """The anchor's neighbours in ``relation`` or a stronger one, read off the
+    graph's edges in either direction, optionally only those in
+    ``direction`` from the anchor (a cardinal also admits its two
+    subcardinals); nearest first, or for ``overlaps`` the largest overlap
+    first."""
     if not ctx.graph or anchor_id not in ctx.graph.nodes:
         return []
     if relation not in _VALID_RELATIONS:
@@ -156,37 +160,9 @@ def _spatial_candidates(
             if dir_filter and (not edge_dir or edge_dir not in dir_filter):
                 continue
             seen.add(edge.target_id)
-            neighbor = ctx.graph.nodes.get(edge.target_id)
-            entry: dict[str, Any] = {
-                "id": edge.target_id,
-                "category": neighbor.class_name if neighbor else "unknown",
-                "relation": edge.relation,
-                "distance_m": edge.centroid_distance_m,
-            }
-            if neighbor:
-                entry["cell_count"] = neighbor.cell_count
-                if neighbor.geo:
-                    entry["geo"] = list(neighbor.geo)
-            if neighbor and neighbor.name:
-                entry["name"] = neighbor.name
-            if edge.centroid_direction:
-                entry["direction"] = edge.centroid_direction
-            if edge.avs_direction and edge.avs_direction != edge.centroid_direction:
-                entry["avs_direction"] = edge.avs_direction
-                if edge.avs_confidence is not None:
-                    entry["avs_confidence"] = edge.avs_confidence
-            if edge.overlap_fraction is not None:
-                entry["overlap_fraction"] = edge.overlap_fraction
-                entry["overlap_quality"] = _classify_crossing(edge.overlap_fraction)
-            cand_centroid = (
-                (float(neighbor.centroid[0]), float(neighbor.centroid[1]))
-                if neighbor is not None and getattr(neighbor, "centroid", None)
-                else None
+            results.append(
+                _edge_row(ctx, edge.target_id, edge, anchor_centroid, edge_from_anchor=True)
             )
-            _stamp_anchor_relation(
-                entry, anchor_centroid, cand_centroid, ctx.cell_size_m
-            )
-            results.append(entry)
 
     # Reverse edges
     for other_id, edge_list in ctx.graph.edges.items():
@@ -206,31 +182,9 @@ def _spatial_candidates(
                     if not fwd_dir or fwd_dir not in dir_filter:
                         break
                 seen.add(other_id)
-                neighbor = ctx.graph.nodes.get(other_id)
-                entry = {
-                    "id": other_id,
-                    "category": neighbor.class_name if neighbor else "unknown",
-                    "relation": edge.relation,
-                    "distance_m": edge.centroid_distance_m,
-                }
-                if neighbor:
-                    entry["cell_count"] = neighbor.cell_count
-                    if neighbor.geo:
-                        entry["geo"] = list(neighbor.geo)
-                if neighbor and neighbor.name:
-                    entry["name"] = neighbor.name
-                if edge.overlap_fraction is not None:
-                    entry["overlap_fraction"] = edge.overlap_fraction
-                    entry["overlap_quality"] = _classify_crossing(edge.overlap_fraction)
-                cand_centroid = (
-                    (float(neighbor.centroid[0]), float(neighbor.centroid[1]))
-                    if neighbor is not None and getattr(neighbor, "centroid", None)
-                    else None
+                results.append(
+                    _edge_row(ctx, other_id, edge, anchor_centroid, edge_from_anchor=False)
                 )
-                _stamp_anchor_relation(
-                    entry, anchor_centroid, cand_centroid, ctx.cell_size_m
-                )
-                results.append(entry)
                 break
 
     # Surface tags on overlap/contains results
@@ -250,6 +204,55 @@ def _spatial_candidates(
         )
 
     return results
+
+
+def _edge_row(
+    ctx: ToolContext,
+    fid: str,
+    edge: Any,
+    anchor_centroid: tuple[float, float] | None,
+    *,
+    edge_from_anchor: bool,
+) -> dict[str, Any]:
+    """One relation row: the neighbour ``fid``, the edge's relation,
+    distance and overlap, and the anchored distance and bearing.
+
+    An edge stored on the anchor (``edge_from_anchor``) also gives its
+    directions; one stored on the neighbour points back at the anchor, so
+    its directions are not the row's.
+    """
+    neighbor = ctx.graph.nodes.get(fid)
+    entry: dict[str, Any] = {
+        "id": fid,
+        "category": neighbor.class_name if neighbor else "unknown",
+        "relation": edge.relation,
+        "distance_m": edge.centroid_distance_m,
+    }
+    if neighbor:
+        entry["cell_count"] = neighbor.cell_count
+        if neighbor.geo:
+            entry["geo"] = list(neighbor.geo)
+    if neighbor and neighbor.name:
+        entry["name"] = neighbor.name
+    if edge_from_anchor:
+        if edge.centroid_direction:
+            entry["direction"] = edge.centroid_direction
+        if edge.avs_direction and edge.avs_direction != edge.centroid_direction:
+            entry["avs_direction"] = edge.avs_direction
+            if edge.avs_confidence is not None:
+                entry["avs_confidence"] = edge.avs_confidence
+    if edge.overlap_fraction is not None:
+        entry["overlap_fraction"] = edge.overlap_fraction
+        entry["overlap_quality"] = _classify_crossing(edge.overlap_fraction)
+    cand_centroid = (
+        (float(neighbor.centroid[0]), float(neighbor.centroid[1]))
+        if neighbor is not None and getattr(neighbor, "centroid", None)
+        else None
+    )
+    _stamp_anchor_relation(
+        entry, anchor_centroid, cand_centroid, ctx.cell_size_m
+    )
+    return entry
 
 
 def _proximity_candidates(
@@ -336,55 +339,43 @@ def _spatial_candidates_multi(
     if not anchors:
         return []
     per_anchor = [_spatial_candidates(ctx, a, relation, direction) for a in anchors]
+    return _intersect_per_anchor(ctx, anchors, per_anchor, drop_anchors=False)
+
+
+def _proximity_candidates_multi(
+    ctx: ToolContext, anchors: tuple[str, ...], radius_m: float
+) -> list[dict[str, Any]]:
+    """Intersection of per-anchor ``_proximity_candidates`` results, the
+    anchors themselves left out (so an anchor does not surface as its own
+    neighbour)."""
+    if not anchors:
+        return []
+    per_anchor = [_proximity_candidates(ctx, a, radius_m) for a in anchors]
+    return _intersect_per_anchor(ctx, anchors, per_anchor, drop_anchors=True)
+
+
+def _intersect_per_anchor(
+    ctx: ToolContext,
+    anchors: tuple[str, ...],
+    per_anchor: list[list[dict[str, Any]]],
+    *,
+    drop_anchors: bool,
+) -> list[dict[str, Any]]:
+    """The candidates every anchor's list holds, nearest to the anchors on
+    average first.
+
+    Each row is the first anchor's, with any field it lacks taken from the
+    other anchors' rows, plus its distance, bearing and direction from each
+    anchor.
+    """
     if not all(per_anchor):
         return []
     by_id_each: list[dict[str, dict[str, Any]]] = [
         {c["id"]: c for c in lst if c.get("id")} for lst in per_anchor
     ]
     common: set[str] = set(by_id_each[0].keys())
-    for other in by_id_each[1:]:
-        common &= other.keys()
-    if not common:
-        return []
-    primary = by_id_each[0]
-    anchor_centroids: dict[str, tuple[float, float]] = {}
-    for a in anchors:
-        rc = _anchor_centroid(ctx, a)
-        if rc is not None:
-            anchor_centroids[a] = rc
-    results: list[dict[str, Any]] = []
-    # By id, so a distance tie sorts the same in every process: ``common`` is
-    # a set of strings, whose order the interpreter's hash seed decides.
-    for cid in sorted(common):
-        entry = dict(primary[cid])
-        for other in by_id_each[1:]:
-            entry = _merge_candidate_entries(entry, other.get(cid, {}))
-        cand_centroid = _anchor_centroid(ctx, cid)
-        if cand_centroid is not None:
-            _stamp_multi_anchor_relations(
-                entry, anchor_centroids, cand_centroid, float(ctx.cell_size_m)
-            )
-        results.append(entry)
-    results.sort(key=_mean_anchor_distance_key)
-    return results
-
-
-def _proximity_candidates_multi(
-    ctx: ToolContext, anchors: tuple[str, ...], radius_m: float
-) -> list[dict[str, Any]]:
-    """Intersection of per-anchor ``_proximity_candidates`` results."""
-    if not anchors:
-        return []
-    per_anchor = [_proximity_candidates(ctx, a, radius_m) for a in anchors]
-    if not all(per_anchor):
-        return []
-    by_id_each: list[dict[str, dict[str, Any]]] = [
-        {c["id"]: c for c in lst if c.get("id")} for lst in per_anchor
-    ]
-    # Also intersect candidate ids with the anchor set removed (so anchors
-    # don't surface as their own neighbours).
-    anchor_set = set(anchors)
-    common: set[str] = set(by_id_each[0].keys()) - anchor_set
+    if drop_anchors:
+        common -= set(anchors)
     for other in by_id_each[1:]:
         common &= other.keys()
     if not common:
