@@ -8,10 +8,15 @@ upsert in :mod:`worlds.sws.graph.runtime`. Every matcher here considers only
 ``provenance="detected"`` nodes, so a detection never folds into a prior
 node (``tests/sws/test_no_detection_folds_into_a_prior.py``).
 
+"Class" is a node's ``class_name``: for a detection, the class bucket
+:func:`~worlds.perception.class_hint.resolve_class_hint` gives its label.
+Prior nodes are never candidates, so only that vocabulary is compared, and
+:func:`same_class` is the one rule every matcher applies.
+
 A *tracked* detection (one the world-space tracker stamped with a stable
 ``track_id``) is matched by :func:`_find_track_3d` when it carries a voxel
-set (the exact track id, then 3D voxel coverage of any runtime node: no
-class gate), else by :func:`_find_track`: the exact track id first, then
+set (the exact track id, then 3D voxel coverage of a runtime node of its
+class), else by :func:`_find_track`: the exact track id first, then
 footprint overlap within its class. An *untracked* batch is matched by
 :class:`DedupClassBucket`: mask IoU within the class, else the nearest
 same-class centroid inside the dedup radius, earlier members of the same
@@ -31,6 +36,13 @@ from worlds.sws.graph.classmap import (
 )
 from worlds.sws.graph.mask_cache import cells_from_source, get_mask_cache
 from worlds.sws.graph.model import MapObject, ObjectGraph
+
+
+def same_class(node: MapObject, class_name: str) -> bool:
+    """Whether a detection of ``class_name`` may merge into runtime node
+    ``node``: both carry the same class bucket, so a car never merges into
+    the lot it is parked on."""
+    return node.class_name == class_name
 
 
 # ---------------------------------------------------------------------------
@@ -62,7 +74,8 @@ def _cells_for_detected_node(node: MapObject, H: int, W: int) -> np.ndarray:
 class DedupClassBucket:
     """Class-bucketed snapshot of detected centroids for batched dedup.
 
-    Per class, the centroids of detected nodes already present at
+    A bucket holds the nodes of one ``class_name``, so every lookup in it is
+    :func:`same_class`'s rule. Per class, the centroids of detected nodes already present at
     construction (the *static* bucket) live in a precomputed
     :class:`scipy.spatial.cKDTree`, so per-new-node lookup is one
     O(log N) tree query instead of an O(N) ``np.linalg.norm`` scan.
@@ -346,6 +359,7 @@ def _find_track_3d(
     graph: ObjectGraph,
     track_id: str,
     *,
+    class_name: str,
     voxel_set: np.ndarray,
     voxel_z_range: tuple[float, float],
     z_gap_max_m: float = Z_GAP_MAX_M,
@@ -353,9 +367,9 @@ def _find_track_3d(
     """Locate the detected node for ``track_id`` via 3D voxel coverage.
 
     Primary: exact ``track_id`` match. Fallback: dual-rule asymmetric 3D
-    coverage (:func:`_rules_match`) against every detected node, whatever
-    its class (no class gate, unlike the 2D path's IoU), with the z gap
-    gate. Returns ``(fid, info)`` where
+    coverage (:func:`_rules_match`) against every detected node of
+    ``class_name`` (:func:`same_class`), with the z gap gate. Returns
+    ``(fid, info)`` where
     ``info`` is a debug dict carrying the match score, intersection count,
     and the best near-miss candidate so callers can stamp a dedup record.
     """
@@ -378,7 +392,7 @@ def _find_track_3d(
     near_frac_in = 0.0
     near_fid: str | None = None
     for fid, node in graph.nodes.items():
-        if node.provenance != "detected":
+        if node.provenance != "detected" or not same_class(node, class_name):
             continue
         cand_voxels = _node_voxels(node)
         if cand_voxels.shape[0] == 0:
@@ -471,7 +485,7 @@ def _find_track(
     for fid, node in graph.nodes.items():
         if node.provenance != "detected":
             continue
-        if class_name is not None and node.class_name != class_name:
+        if class_name is not None and not same_class(node, class_name):
             continue
         idx = cache._fid_to_idx.get(fid)
         if idx is None:
@@ -488,8 +502,8 @@ def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
 
     ``replace`` holds :func:`~worlds.sws.graph.runtime.upsert_tracked_detected`'s
     arguments. A detection with a voxel set is matched in 3D
-    (:func:`_find_track_3d`, by track id then voxel coverage of any runtime
-    node, whose debug record is stamped on ``replace`` as ``_track_info``);
+    (:func:`_find_track_3d`, by track id then voxel coverage within its
+    class, whose debug record is stamped on ``replace`` as ``_track_info``);
     one without, by track id then footprint IoU within its class
     (:func:`_find_track`).
     """
@@ -499,6 +513,7 @@ def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
         existing, track_info = _find_track_3d(
             graph,
             replace["track_id"],
+            class_name=replace["base_node"].class_name,
             voxel_set=voxel_set,
             voxel_z_range=voxel_z_range,
         )

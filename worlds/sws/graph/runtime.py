@@ -692,6 +692,7 @@ def upsert_tracked_detected(
         existing_fid, _ = _find_track_3d(
             graph,
             track_id,
+            class_name=base_node.class_name,
             voxel_set=voxel_set,
             voxel_z_range=voxel_z_range,
         )
