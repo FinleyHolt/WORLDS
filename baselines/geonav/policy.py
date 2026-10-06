@@ -300,8 +300,9 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         task = plan["sub_goals"][task_idx]
         if subtask_status == "pending":
             # released: subtask_status never returns to "pending", so this
-            # system prompt (the Navigate one) serves the whole episode.
-            sys_prompt = SYS_PROMPT[task["strategy"]]
+            # system prompt (the Navigate one) serves the whole episode; any
+            # strategy but Navigate and Search gets the Locate one.
+            sys_prompt = SYS_PROMPT.get(task["strategy"], P.GOAL_DESCRIPTION_LOC)
             subtask_status = "running"
 
         mode = task["strategy"]
@@ -315,7 +316,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             objs = [(n.id, n.position, n.target) for n in graph.query_radius(pose, 500.0) if isinstance(n, ObjectNode)]
             img = cmap.render("semantic", objs)
             text = P.OBJECT_SEARCH_PROMPT.format(geoinstruct=geoinstruct, goal=task["goal"], state=task["desired_state"])
-        else:  # Locate
+        elif mode == "Locate":
             complex_query = is_complex_query(task["goal"])
             # released: the complex path raises on a return-shape mismatch
             # and falls through to this chain path, so the chain path is
@@ -333,19 +334,27 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             else:
                 img = obs.rgb
                 text = P.TARGET_LOCATE_PROMPT.format(pos=pose, area=xyxy, goal=instruction)
+        else:
+            # released: any other strategy sends the Locate prompt on the raw
+            # frame without the scene-graph query; next_position moves only
+            # on an exact "Locate", and the sub-goal never completes.
+            img = obs.rgb
+            text = P.TARGET_LOCATE_PROMPT.format(pos=pose, area=xyxy, goal=instruction)
 
         if text is not None:
-            schema, name = (LOCATE_SCHEMA, "geonav_locate") if mode == "Locate" else (ACTION_SCHEMA, "geonav_action")
+            locate_prompt = mode not in ("Navigate", "Search")
+            schema, name = (LOCATE_SCHEMA, "geonav_locate") if locate_prompt else (ACTION_SCHEMA, "geonav_action")
             # released: image part first, then text; the harness builds text first.
             messages = [{"role": "system", "content": sys_prompt}, h.user_message(text + JSON_SUFFIX, [img])]
             try:
                 action_json = h.llm_json(messages, schema, name, attempts=3)
             except RuntimeError:
                 action_json = None  # released: three failed tries stay put
-            if mode != "Locate":
-                h.save_image(f"{t:02d}_{mode.lower()}_map", h.jpeg(img))
-            h.record(f"{t:02d}_{mode.lower()}", {"prompt": text, "response": action_json, "pose": pose,
-                                                  "geoinstruct": geo_text, "painted": painted})
+            tag = "locate" if locate_prompt else mode.lower()
+            if not locate_prompt:
+                h.save_image(f"{t:02d}_{tag}_map", h.jpeg(img))
+            h.record(f"{t:02d}_{tag}", {"prompt": text, "response": action_json, "pose": pose,
+                                        "geoinstruct": geo_text, "painted": painted})
             target_pos = next_position(pose, mode, action_json, view_width, last_movement, history_actions)
             if mode == "Locate":
                 if isinstance(action_json, dict) and is_position(action_json.get("selected_pos")):
@@ -385,7 +394,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
                     previous_sem_map = sem.copy()
                 else:
                     done = True
-        else:
+        elif mode == "Locate":
             done = True
         if done:
             task_idx += 1

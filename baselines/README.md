@@ -77,6 +77,7 @@ The prompts the released loop sends are in `geonav/prompts.py`, byte for byte.
 | upstream | this port | why |
 | --- | --- | --- |
 | `agent.py:1645-1648`: `subtask_status` never resets, so the Navigate system prompt serves the whole episode | replicated | the released behaviour is the baseline |
+| `agent.py:1126-1132`, `:1252-1255`, `:1515`: a sub-goal strategy other than exactly `Navigate`, `Search` or `Locate` gets the Locate system prompt and the Locate prompt on the raw frame with no scene-graph query; its reply moves nothing and the sub-goal never completes | replicated | the released behaviour is the baseline |
 | `city_scene_graph.py:174-201`: the merge score compares node kind, not class (α 0.95, ρ 4 m, threshold 0.8), so two object nodes merge only within ~1 m | replicated; the cross-kind semantic term is 0.0 where upstream loads MiniLM | `sentence-transformers` is not a dependency; the term moves the cross-kind merge radius by 7 cm |
 | `llm_controller.py:475-477`: the complex-query path raises on a one-vs-two return mismatch and falls through to the operation-chain path | the chain path is called directly and the fall-through recorded | the same control flow without replaying dead calls |
 | `city_scene_graph.py:1024-1042` and `agent.py:1743-1747`: two relation validators coerce in opposite directions (`adjacent_to`/`near_corner` → `contains`, and back) | both replicated | |

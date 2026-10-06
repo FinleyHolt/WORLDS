@@ -108,6 +108,7 @@ class _Stub:
 
         self.canned, self.calls = canned, calls
         self.kwargs: dict[str, dict] = {}
+        self.sent: list[tuple[str, list[dict]]] = []
         self.episode = SimpleNamespace(description="the red car parked on Davey Road", start_xy=(100.0, 100.0), map_name="m")
         self.assets = SimpleNamespace(bounds=SimpleNamespace(x_min=0.0, y_min=0.0, x_max=400.0, y_max=400.0))
         self.start_alt_m = 125.0
@@ -146,6 +147,7 @@ class _Stub:
     def llm_json(self, messages, schema, name, **kw):
         self.calls.append(name)
         self.kwargs.setdefault(name, kw)
+        self.sent.append((name, messages))
         return dict(self.canned[name])
 
     def record(self, name, payload):
@@ -265,3 +267,39 @@ def test_each_call_is_tried_as_often_as_upstream_tries_it():
     tries = {name: kw.get("attempts", 2) for name, kw in stub.kwargs.items()}
     assert tries == {"geonav_extract": 2, "geonav_plan": 2, "geonav_action": 3, "geonav_understand": 2,
                      "geonav_chain": 1, "geonav_locate": 3}
+
+
+def test_a_first_sub_goal_with_an_unknown_strategy_runs_upstreams_locate_fallback():
+    """``initialize_subtask`` gives any strategy but Navigate and Search the
+    Locate system prompt; ``execute_subtask`` sends it the Locate prompt on
+    the raw frame without the scene-graph query; ``get_next_position``
+    moves only on an exact "Locate", and ``check_subgoals`` never completes
+    it. The port raised KeyError on the system prompt."""
+    from baselines.geonav import prompts as P
+    from baselines.geonav.policy import run_episode
+
+    canned = dict(_CANNED, geonav_plan={"plan": "p", "sub_goals": [
+        {"goal": "find the red car", "desired_state": "s", "strategy": "navigate"}]})
+    stub = _Stub(canned, [])
+    res = run_episode(stub)
+    assert stub.calls == ["geonav_extract", "geonav_plan"] + ["geonav_locate"] * 20
+    assert all(m[0]["content"] == P.GOAL_DESCRIPTION_LOC for n, m in stub.sent if n == "geonav_locate")
+    assert res.stops == [] and res.commit_xy == (100.0, 100.0) and res.commit_tier == "geonav:timeout"
+
+
+def test_a_later_sub_goal_with_an_unknown_strategy_never_completes_and_never_moves():
+    """After Navigate, a "locate" sub-goal keeps the Navigate system prompt
+    (``subtask_status`` never resets), runs the Locate prompt with no
+    operation chain, stays put and holds the loop to the timeout. The port
+    ran the scene-graph query, flew to its node and ended the plan."""
+    from baselines.geonav import prompts as P
+    from baselines.geonav.policy import run_episode
+
+    canned = dict(_CANNED, geonav_plan={"plan": "p", "sub_goals": [
+        {"goal": "go", "desired_state": "s", "strategy": "Navigate"},
+        {"goal": "red car parked on Davey Road", "desired_state": "s", "strategy": "locate"}]})
+    stub = _Stub(canned, [])
+    res = run_episode(stub)
+    assert stub.calls == ["geonav_extract", "geonav_plan", "geonav_action"] + ["geonav_locate"] * 19
+    assert all(m[0]["content"] == P.GOAL_DESCRIPTION_NAV for n, m in stub.sent if n == "geonav_locate")
+    assert len(res.stops) == 1 and res.commit_xy == res.stops[0][0] and res.commit_tier == "geonav:timeout"
