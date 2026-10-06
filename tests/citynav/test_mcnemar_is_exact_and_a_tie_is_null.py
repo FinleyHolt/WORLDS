@@ -85,12 +85,8 @@ def test_the_bootstrap_interval_is_the_seeded_percentile_interval_of_the_mean():
     """Percentile bootstrap of the mean of per-episode (b - a), seeded so a
     re-run reproduces it: a constant difference is its own interval, and a
     balanced one straddles zero symmetrically enough to hold it."""
-    assert _bootstrap_ci([0.25] * 30, iters=500) == (0.25, 0.25)
+    assert _bootstrap_ci([0.25] * 30) == (0.25, 0.25)
     assert all(math.isnan(x) for x in _bootstrap_ci([]))  # no pairs, no interval
     diffs = [-1.0] * 10 + [1.0] * 10 + [0.0] * 20
-    lo, hi = _bootstrap_ci(diffs, iters=2000)
-    assert lo < 0.0 < hi and abs(lo + hi) < 0.05
-    assert (lo, hi) == _bootstrap_ci(diffs, iters=2000)
-    assert (lo, hi) == (-0.225, 0.225)
-    narrow = _bootstrap_ci(diffs, iters=2000, alpha=0.5)
-    assert lo < narrow[0] <= narrow[1] < hi
+    lo, hi = _bootstrap_ci(diffs)
+    assert (lo, hi) == _bootstrap_ci(diffs) == (-0.225, 0.225)

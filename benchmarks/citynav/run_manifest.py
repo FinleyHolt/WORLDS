@@ -520,7 +520,7 @@ def build_manifest(
     sensor_description: str = "",
     cfg=None,
     log=print,
-) -> Path:
+) -> None:
     """Compose the resolved record and land it (write-once, verify on resume).
 
     Every field is committed config, argv selection, runtime measurement, or
@@ -577,7 +577,7 @@ def build_manifest(
             f"({split_check['split_upstream_sha256'][:12]}): this (seed, offset, limit) "
             "selects other episodes than the paper's."
         )
-    return emit_or_verify(Path(out_root), manifest, log=log)
+    emit_or_verify(Path(out_root), manifest, log=log)
 
 
 def _get(d: dict, keypath: tuple) -> object:
@@ -635,14 +635,14 @@ def load_manifest(path: str | Path) -> dict:
     return data
 
 
-def emit_or_verify(out_root: Path, manifest: dict, log=print) -> Path:
+def emit_or_verify(out_root: Path, manifest: dict, log=print) -> None:
     """First entry writes the manifest; re-entry verifies identity and appends
     a ``resumes`` entry. Raises on drift -- the caller refuses the run."""
     path = Path(out_root) / MANIFEST_NAME
     if not path.exists():
         write_json_atomic(path, manifest)
         log(f"run_manifest: wrote {path}")
-        return path
+        return
     prior = load_manifest(path)
     drift = identity_drift(prior, manifest)
     if drift:
@@ -666,4 +666,3 @@ def emit_or_verify(out_root: Path, manifest: dict, log=print) -> Path:
     )
     write_json_atomic(path, prior)
     log(f"run_manifest: identity verified, resume #{len(prior['resumes'])} recorded")
-    return path

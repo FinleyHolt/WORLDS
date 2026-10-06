@@ -56,21 +56,20 @@ from benchmarks.citynav.run_manifest import (
 from benchmarks.citynav.paths import load_env
 
 
-def _bootstrap_ci(
-    diffs: list[float], *, iters: int = 10000, seed: int = 12345, alpha: float = 0.05,
-) -> tuple[float, float]:
-    """Percentile bootstrap CI for the mean of per-episode (b - a).
+#: The bootstrap's resamples, and its seed: a re-run reproduces the interval.
+_BOOTSTRAP_ITERS, _BOOTSTRAP_SEED = 10000, 12345
 
-    Deterministic (seeded) so a re-run reproduces the interval. Pure stdlib.
-    """
+
+def _bootstrap_ci(diffs: list[float]) -> tuple[float, float]:
+    """Percentile bootstrap 95% CI for the mean of per-episode (b - a),
+    seeded. Pure stdlib."""
     n = len(diffs)
     if n == 0:
         return (float("nan"), float("nan"))
-    rng = random.Random(seed)
+    rng = random.Random(_BOOTSTRAP_SEED)
+    iters = _BOOTSTRAP_ITERS
     means = sorted(sum(diffs[rng.randrange(n)] for _ in range(n)) / n for _ in range(iters))
-    lo = means[int((alpha / 2) * iters)]
-    hi = means[min(iters - 1, int((1 - alpha / 2) * iters))]
-    return (lo, hi)
+    return (means[int(0.025 * iters)], means[min(iters - 1, int(0.975 * iters))])
 
 
 def _mcnemar(pairs: list[tuple[int, int]]) -> dict:
