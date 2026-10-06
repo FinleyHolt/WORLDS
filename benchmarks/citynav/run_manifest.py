@@ -32,6 +32,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from benchmarks import repo_provenance
+from benchmarks.citynav.episodes import write_json_atomic
 
 SCHEMA = "worlds.run_manifest/v1"
 MANIFEST_NAME = "run_manifest.json"
@@ -581,20 +582,12 @@ def load_manifest(path: str | Path) -> dict:
     return data
 
 
-def _write_atomic(path: Path, text: str) -> None:
-    """Rename a complete file into place: a reader of a running root must
-    never catch a half-written manifest."""
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def emit_or_verify(out_root: Path, manifest: dict, log=print) -> Path:
     """First entry writes the manifest; re-entry verifies identity and appends
     a ``resumes`` entry. Raises on drift -- the caller refuses the run."""
     path = Path(out_root) / MANIFEST_NAME
     if not path.exists():
-        _write_atomic(path, json.dumps(manifest, indent=2, default=str) + "\n")
+        write_json_atomic(path, manifest)
         log(f"run_manifest: wrote {path}")
         return path
     prior = load_manifest(path)
@@ -618,6 +611,6 @@ def emit_or_verify(out_root: Path, manifest: dict, log=print) -> Path:
             "packages": manifest.get("packages"),
         }
     )
-    _write_atomic(path, json.dumps(prior, indent=2, default=str) + "\n")
+    write_json_atomic(path, prior)
     log(f"run_manifest: identity verified, resume #{len(prior['resumes'])} recorded")
     return path
