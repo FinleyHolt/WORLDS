@@ -100,7 +100,8 @@ def build_tile_summary(
 
     Two lines: grid shape + per-category named/total counts. The reasoner
     uses the category line to decide whether ``features:category=`` is a
-    viable source.
+    viable source. The placeholder ``Building [<fid>]`` the bake gives an
+    unnamed building is not a name.
     """
     ctx = ToolContext(
         grid_shape=grid_shape,
@@ -124,7 +125,8 @@ def build_tile_summary(
             if not cls:
                 continue
             cat_counts[cls] = cat_counts.get(cls, 0) + 1
-            if getattr(node, "name", None):
+            name = getattr(node, "name", None)
+            if name and name != f"Building [{node.id}]":
                 named_counts[cls] = named_counts.get(cls, 0) + 1
         if cat_counts:
             ordered = sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0]))

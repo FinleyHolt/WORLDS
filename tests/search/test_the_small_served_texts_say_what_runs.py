@@ -145,3 +145,26 @@ def test_ask_says_the_sweep_checks_the_referent_and_the_examiner_reads_the_text(
     assert "the sweep checks it" in ask
     assert ("The Examiner reads the leaf's text over the observation's target, "
             "so name the object in the text.") in ask
+
+
+def test_the_tile_summary_counts_only_a_building_the_map_names():
+    """The bake names an unnamed building ``Building [<fid>]``; that
+    placeholder is not a name the Interpret packet counts."""
+    from worlds.search.reasoning.interpret import build_tile_summary
+    from worlds.sws.graph import build_object_graph
+
+    def block(r0: int, c0: int) -> list[list[int]]:
+        return [[r, c] for r in range(r0, r0 + 3) for c in range(c0, c0 + 3)]
+
+    features = {
+        "buildings": [{"cells": block(2, 2), "building": "yes", "name": "Oak House"},
+                      {"cells": block(10, 10), "building": "yes"},
+                      {"cells": block(20, 20), "building": "garage"}],
+        "roads": [{"cells": [[30, c] for c in range(40)], "highway": "residential",
+                   "name": "Oak Street"}],
+    }
+    graph = build_object_graph(features, cell_size_m=2.0, grid_shape=(40, 40))
+    assert graph.nodes["buildings_1"].name == "Building [buildings_1]"
+    summary = build_tile_summary(grid_shape=(40, 40), inp_features=features, tile_name="t::named",
+                                 graph=graph, cell_size_m=2.0)
+    assert "buildings(1 named / 3 total)" in summary and "roads(1 named / 1 total)" in summary
