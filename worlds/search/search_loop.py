@@ -306,9 +306,10 @@ class _State:
     # Per-reasoner observation list authored at Stage 2. Initialised
     # from each finalized's ``tour_plan_observations`` at compile
     # commit; read-only thereafter. The tour is immutable mid-flight:
-    # the tour-end judge may request second-pass viewpoints via the
-    # runner's :func:`run_citynav._apply_judge_extension`, which appends
-    # new stops without mutating this dict.
+    # the tour-end judge may request second-pass viewpoints, which the
+    # executor appends through
+    # :func:`worlds.search.feature_tour.apply_judge_extension` without
+    # mutating this dict.
     reasoner_observations: dict[int, list[dict]] = field(default_factory=dict)
     # Per-reasoner CURRENT ranked candidate list. Overwritten per stop
     # by every ``record_evidence`` reply; carry-on leaves the prior list
@@ -832,7 +833,7 @@ class SearchLoop:
           * ``{"terminal": "request_second_pass",
               "viewpoints_to_revisit": [...], "reason": str, ...}``;
               the runner is expected to project the requested viewpoints
-              via :func:`run_citynav._apply_judge_extension` and append
+              via :func:`worlds.search.feature_tour.apply_judge_extension` and append
               them to the tour. The list keeps only the objects the graph
               places; a request that places none is never returned, the
               forced pass answers it at once. The engine bumps
@@ -1048,7 +1049,7 @@ class SearchLoop:
             )
         else:
             # A stop is appended over each object the runtime graph places
-            # (``run_citynav._apply_judge_extension`` reads that graph); a
+            # (``feature_tour.apply_judge_extension`` reads that graph); a
             # request that places none would fly nothing, so the forced pass
             # answers now.
             with self._lock:

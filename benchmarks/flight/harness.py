@@ -48,10 +48,9 @@ from benchmarks.citynav.run_manifest import build_manifest
 from worlds.bench.adapter import load_split, parse_episode
 from worlds.bench.episode import EpisodeState
 from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
-from worlds.bench.feature_tour import FeatureTour
+from worlds.search.feature_tour import FeatureTour, apply_judge_extension
 from worlds.bench.paths import followups_path, rgbd_dir, split_path, tile_stem
 from worlds.bench.run_citynav import (
-    _apply_judge_extension,
     _build_compiler,
     _load_block_assets,
     _load_config,
@@ -565,7 +564,7 @@ class FlightHarness:
             asked = decision.get("viewpoints_to_revisit") or []
             pre = len(m.feature_tour.viewpoints)
             b = m.assets.bounds
-            _apply_judge_extension(
+            apply_judge_extension(
                 search_loop=sl, feature_tour=m.feature_tour, viewpoints=asked,
                 bounds_tuple=(float(b.x_min), float(b.y_min), float(b.x_max), float(b.y_max)),
                 cell_size_m=float(m.assets.cell_size_m),

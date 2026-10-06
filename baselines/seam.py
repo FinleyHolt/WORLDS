@@ -35,7 +35,7 @@ from PIL import Image
 
 from worlds.bench.action_snap import Pose, snap_to_actions
 from worlds.bench.episode import EpisodeState
-from worlds.bench.feature_tour import TourViewpoint
+from worlds.search.feature_tour import TourViewpoint
 from worlds.bench.paths import rgbd_dir
 from worlds.llm.vlm import build_vision_user_content
 from worlds.perception.geolocate import TileFrame

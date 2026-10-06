@@ -24,7 +24,7 @@ from benchmarks.flight.harness import FlightHarness, _Mission
 from worlds.search import SearchLoop
 from worlds.search.commit_decision import commit_decision_path
 from worlds.bench.episode import EpisodeState
-from worlds.bench.feature_tour import FeatureTour, TourViewpoint
+from worlds.search.feature_tour import FeatureTour, TourViewpoint
 from worlds.perception.geolocate import TileFrame
 
 
@@ -117,7 +117,7 @@ def _harness(tmp_path, monkeypatch, decisions):
             feature_tour.viewpoints.append(TourViewpoint(vp["target_fid"], (50.0, 50.0), 0.0))
         return (50.0, 50.0)
 
-    monkeypatch.setattr(H, "_apply_judge_extension", extend)
+    monkeypatch.setattr(H, "apply_judge_extension", extend)
     monkeypatch.setattr(H.record, "write_attempt", lambda rec, **kw: {**rec, "commit_fid": "parking_3", "commit_path": "judge"})
     monkeypatch.setattr(H, "episode_usage", lambda **kw: {})
     return h, engine

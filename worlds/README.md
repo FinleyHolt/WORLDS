@@ -211,7 +211,7 @@ The pipeline in source order (this is also the reading order):
    marks the object.
    Phase D calls the Judge (`SearchLoop.judge_tour_end` → `judge.py`), which
    commits, or appends stops over the objects it names
-   (`_apply_judge_extension`) for another pass, at most
+   (`worlds/search/feature_tour.py::apply_judge_extension`) for another pass, at most
    `judge_max_extensions` times; a request that names no object the graph
    places adds no stop, and the Judge's forced pass answers it at once, so
    its commit is flown. An appended stop is examined like any other, at the
@@ -305,7 +305,7 @@ directory beneath it.
 | `episodes.jsonl` | `benchmarks/citynav/run_benchmark/record.py::write_attempt` | one row per attempt |
 | `<attempt>/episode.json` | the same | that attempt's row |
 | `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
-| `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/bench/feature_tour.py::FeatureTour.from_tour_json` |
+| `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json` |
 | `<attempt>/flight/commit_decision.json` | `worlds/search/commit_decision.py` | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
 | `<attempt>/flight/llm/transcript.jsonl` | `worlds/llm/http.py` | every LLM call's exact I/O |
 | `<attempt>/run/compliant_trajectory.json` | `run_citynav._synthesize_compliant_trajectory` | the replay |

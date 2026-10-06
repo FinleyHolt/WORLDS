@@ -17,7 +17,7 @@ The on-disk layout the runtime reads:
               the per-turn synthesized waypoint plan (schema owned by
               ``tour_synth.write_tour_json``)
 
-``tour.json`` is read back by ``worlds.bench.feature_tour`` and both by
+``tour.json`` is read back by ``worlds.search.feature_tour`` and both by
 ``SearchLoop.restore_from_workdir``. Live agents
 (``Reasoner``, ``ConceptUnionBuilder``, the Examiner bundle) are never
 serialized.
@@ -77,7 +77,7 @@ class CompileWorkdir:
     A single instance is constructed per ``WorldsCompiler.compile()`` call
     with the workdir and the current ``step_idx`` of that compile turn.
     All writes are atomic (tmp + ``os.replace``); the artefacts are read
-    back later by ``worlds.bench.feature_tour``.
+    back later by ``worlds.search.feature_tour``.
     """
 
     def __init__(self, workdir: Path | None, turn_id: int) -> None:

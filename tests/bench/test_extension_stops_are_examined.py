@@ -21,7 +21,7 @@ import types
 
 import pytest
 
-from worlds.bench.feature_tour import FeatureTour
+from worlds.search.feature_tour import FeatureTour
 
 _QUESTION = {"target_fid": "buildings_7", "question_ids": ["r0:q1"], "priority": 1.0}
 

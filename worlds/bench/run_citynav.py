@@ -45,7 +45,7 @@ from worlds.bench.episode import EpisodeState
 from worlds.bench.flight_model import DiscreteFlightSimulator, FlightModelConfig
 from worlds.bench.eval import classify_referent, score_goal_prediction_citynav_native
 from worlds.bench.paths import REPO_ROOT, rgbd_dir, tile_stem
-from worlds.bench.feature_tour import FeatureTour, TourViewpoint
+from worlds.search.feature_tour import FeatureTour, apply_judge_extension
 from worlds.perception.observation import crop_observation
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.ortho.detection_stamping import (
@@ -651,94 +651,8 @@ def _make_perception(cfg: RunConfig) -> SamDetectClient:
 
 
 # ---------------------------------------------------------------------------
-# Step function
+# The sweep
 # ---------------------------------------------------------------------------
-
-
-
-
-def _apply_judge_extension(
-    *,
-    search_loop,
-    feature_tour: "FeatureTour",
-    viewpoints: list,
-    bounds_tuple: tuple[float, float, float, float],
-    cell_size_m: float,
-) -> tuple[float, float] | None:
-    """Append judge ``request_second_pass`` revisit stops to the tour.
-
-    The cross-reasoner judge emits ``viewpoints_to_revisit``, a list of
-    dicts each naming a ``target_fid`` to fly back over. Each named
-    feature is resolved to its world centroid on the search loop's
-    runtime graph (the same ``grid_to_world_xy`` projection the preflight
-    tour uses) and appended to ``feature_tour.viewpoints`` as a fresh
-    ``TourViewpoint`` that names no altitude or heading, so the stop
-    inherits the held pose at flight time.
-
-    An appended stop is examined like any other: it carries every question
-    the tour asked about its object (one observation naming the object when
-    the tour asked none) and the next ``stop_<NNN>`` id, so the
-    per-Reasoner idempotency guard never takes a second pass over an
-    object for the first.
-
-    Returns the world xy of the last appended viewpoint, or ``None`` when
-    no requested viewpoint resolved to a graph node (the caller then
-    falls through to the post-loop forced commit).
-    """
-    if not viewpoints:
-        return None
-
-    from worlds.search.reasoning.catalogue import grid_to_world_xy
-
-    rg = getattr(search_loop, "runtime_graph", None)
-    if rg is None:
-        state_obj = getattr(search_loop, "state", None)
-        rg = getattr(state_obj, "runtime_graph", None)
-    nodes = getattr(rg, "nodes", None)
-    if not isinstance(nodes, dict):
-        log.warning(
-            "judge extension: runtime graph has no .nodes dict; no stops added"
-        )
-        return None
-
-    added_xy: tuple[float, float] | None = None
-    for vp in viewpoints:
-        if not isinstance(vp, dict):
-            continue
-        fid_raw = vp.get("target_fid")
-        if not isinstance(fid_raw, str) or not fid_raw.strip():
-            continue
-        fid = fid_raw.strip()
-        node = nodes.get(fid)
-        if node is None:
-            log.info("judge extension: %s not in runtime graph, skipping", fid)
-            continue
-        centroid = getattr(node, "centroid", None)
-        if not isinstance(centroid, (list, tuple)) or len(centroid) != 2:
-            log.info("judge extension: %s has no centroid, skipping", fid)
-            continue
-        try:
-            gr = float(centroid[0])
-            gc = float(centroid[1])
-        except (TypeError, ValueError):
-            continue
-        x, y = grid_to_world_xy(gr, gc, bounds_tuple, float(cell_size_m))
-        asked: dict[str, dict] = {}
-        for stop in feature_tour.viewpoints:
-            for obs in stop.observations:
-                if obs.get("target_fid") == fid:
-                    asked.setdefault(json.dumps(obs, sort_keys=True), obs)
-        feature_tour.viewpoints.append(
-            TourViewpoint(
-                fid=f"stop_{len(feature_tour.viewpoints):03d}",
-                xy=(x, y),
-                prob=0.0,
-                observations=tuple(asked.values()) or ({"target_fid": fid, "question_ids": []},),
-            )
-        )
-        added_xy = (x, y)
-
-    return added_xy
 
 
 #: Where a stop's wall goes, in the order the sweep spends it. One log line
@@ -803,7 +717,7 @@ def _compliant_parallel_sweep(
 
     # Outer extension loop. Round 0 walks the original pre-flight tour.
     # When the cross-reasoner judge emits ``request_second_pass``,
-    # ``_apply_judge_extension`` appends new viewpoints to
+    # ``apply_judge_extension`` appends new viewpoints to
     # ``feature_tour.viewpoints``; the next round runs Phase A→D over the
     # appended slice only. Per-rid reasoner transcripts persist on the
     # engine across rounds, so accumulated evidence carries forward
@@ -1260,11 +1174,11 @@ def _compliant_parallel_sweep(
             break
 
         # request_second_pass: append new stops and loop. Infra exceptions
-        # from _apply_judge_extension (CUDA OOM, pose / ingest server
+        # from apply_judge_extension (CUDA OOM, pose / ingest server
         # outage, transient transport) propagate by design so the episode
         # is correctly re-queued by the bench infra-fault handler.
         pre_ext_len = len(feature_tour.viewpoints)
-        ext_xy = _apply_judge_extension(
+        ext_xy = apply_judge_extension(
             search_loop=search_loop,
             feature_tour=feature_tour,
             viewpoints=decision.get("viewpoints_to_revisit") or [],

@@ -13,8 +13,7 @@ from __future__ import annotations
 
 import types
 
-from worlds.bench import run_citynav as rc
-from worlds.bench.feature_tour import FeatureTour
+from worlds.search.feature_tour import FeatureTour, apply_judge_extension
 from worlds.search.reasoning import judge
 
 
@@ -32,7 +31,7 @@ def test_the_runner_reads_only_the_schemas_fields():
     loop = types.SimpleNamespace(runtime_graph=types.SimpleNamespace(
         nodes={"buildings_7": types.SimpleNamespace(centroid=(10.0, 20.0))},
     ))
-    xy = rc._apply_judge_extension(
+    xy = apply_judge_extension(
         search_loop=loop, feature_tour=tour,
         viewpoints=[
             {"target_fid": "buildings_7", "altitude_m": 40.0, "heading_deg": 90.0,

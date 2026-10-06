@@ -2,8 +2,11 @@
 
 The disambiguating signal between candidate targets is obtained by
 physically visiting each one. The tour is read from the synthesizer's
-``compile/turn_NNNN/tour.json``; the compliant-parallel sweep drives the
-cursor directly, capturing one nadir frame per stop.
+``compile/turn_NNNN/tour.json``; an executor (the CityNav runner's
+compliant-parallel sweep, a flight's harness) drives the cursor, capturing
+one nadir frame per stop. :func:`apply_judge_extension` appends the stops a
+Judge's ``request_second_pass`` names, so both executors extend a pass the
+same way.
 """
 
 from __future__ import annotations
@@ -144,3 +147,87 @@ class FeatureTour:
                 )
                 return cls(viewpoints=viewpoints)
         return cls.empty()
+
+
+def apply_judge_extension(
+    *,
+    search_loop,
+    feature_tour: FeatureTour,
+    viewpoints: list,
+    bounds_tuple: tuple[float, float, float, float],
+    cell_size_m: float,
+) -> tuple[float, float] | None:
+    """Append judge ``request_second_pass`` revisit stops to the tour.
+
+    The cross-reasoner judge emits ``viewpoints_to_revisit``, a list of
+    dicts each naming a ``target_fid`` to fly back over. Each named
+    feature is resolved to its world centroid on the search loop's
+    runtime graph (the same ``grid_to_world_xy`` projection the preflight
+    tour uses) and appended to ``feature_tour.viewpoints`` as a fresh
+    ``TourViewpoint`` that names no altitude or heading, so the stop
+    inherits the held pose at flight time.
+
+    An appended stop is examined like any other: it carries every question
+    the tour asked about its object (one observation naming the object when
+    the tour asked none) and the next ``stop_<NNN>`` id, so the
+    per-Reasoner idempotency guard never takes a second pass over an
+    object for the first.
+
+    Returns the world xy of the last appended viewpoint, or ``None`` when
+    no requested viewpoint resolved to a graph node (the caller then
+    falls through to the post-loop forced commit).
+    """
+    if not viewpoints:
+        return None
+
+    from worlds.search.reasoning.catalogue import grid_to_world_xy
+
+    rg = getattr(search_loop, "runtime_graph", None)
+    if rg is None:
+        state_obj = getattr(search_loop, "state", None)
+        rg = getattr(state_obj, "runtime_graph", None)
+    nodes = getattr(rg, "nodes", None)
+    if not isinstance(nodes, dict):
+        log.warning(
+            "judge extension: runtime graph has no .nodes dict; no stops added"
+        )
+        return None
+
+    added_xy: tuple[float, float] | None = None
+    for vp in viewpoints:
+        if not isinstance(vp, dict):
+            continue
+        fid_raw = vp.get("target_fid")
+        if not isinstance(fid_raw, str) or not fid_raw.strip():
+            continue
+        fid = fid_raw.strip()
+        node = nodes.get(fid)
+        if node is None:
+            log.info("judge extension: %s not in runtime graph, skipping", fid)
+            continue
+        centroid = getattr(node, "centroid", None)
+        if not isinstance(centroid, (list, tuple)) or len(centroid) != 2:
+            log.info("judge extension: %s has no centroid, skipping", fid)
+            continue
+        try:
+            gr = float(centroid[0])
+            gc = float(centroid[1])
+        except (TypeError, ValueError):
+            continue
+        x, y = grid_to_world_xy(gr, gc, bounds_tuple, float(cell_size_m))
+        asked: dict[str, dict] = {}
+        for stop in feature_tour.viewpoints:
+            for obs in stop.observations:
+                if obs.get("target_fid") == fid:
+                    asked.setdefault(json.dumps(obs, sort_keys=True), obs)
+        feature_tour.viewpoints.append(
+            TourViewpoint(
+                fid=f"stop_{len(feature_tour.viewpoints):03d}",
+                xy=(x, y),
+                prob=0.0,
+                observations=tuple(asked.values()) or ({"target_fid": fid, "question_ids": []},),
+            )
+        )
+        added_xy = (x, y)
+
+    return added_xy

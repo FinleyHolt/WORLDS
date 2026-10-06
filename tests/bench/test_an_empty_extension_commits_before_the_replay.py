@@ -18,7 +18,7 @@ import pytest
 
 import worlds.search.reasoning.reasoner_agent as reasoner_agent
 from worlds.bench import run_citynav as rc
-from worlds.bench.feature_tour import TourViewpoint
+from worlds.search.feature_tour import TourViewpoint
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.reasoning import judge
 from worlds.sws import GridDomain, WorldState

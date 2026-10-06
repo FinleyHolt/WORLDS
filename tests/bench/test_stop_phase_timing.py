@@ -10,7 +10,7 @@ import logging
 import re
 
 from worlds.bench import run_citynav as rc
-from worlds.bench.feature_tour import TourViewpoint
+from worlds.search.feature_tour import TourViewpoint
 
 _LINE = re.compile(
     r"stop=(?P<fid>\S+) render=\d+\.\d{2} segment=\d+\.\d{2} "

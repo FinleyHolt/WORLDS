@@ -13,7 +13,7 @@ from __future__ import annotations
 import threading
 import time
 
-from worlds.bench.feature_tour import TourViewpoint
+from worlds.search.feature_tour import TourViewpoint
 
 
 def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch, sweep):

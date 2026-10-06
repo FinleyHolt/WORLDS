@@ -18,8 +18,6 @@ scoring and the view square are checked against (`third_party/README.md`).
   (`classify_referent`) the summary reports beside them.
 - `action_snap.py` + `flight_model.py`: the six-action decomposition of a leg
   and the discrete executor the replay flies.
-- `feature_tour.py`: the cursor over `tour.json`'s stops, and the stops a
-  Judge pass appends.
 - `bake_osm_tiles.py`: `tiles/citynav_2m_osmv3` → the runtime tiles (graph,
   mask cache, scene, meta per block); `scripts/bake_data.sh` step 2.
 

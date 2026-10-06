@@ -20,7 +20,7 @@ import types
 
 import worlds.search.reasoning.examiner_agent as examiner_mod
 import worlds.search.reasoning.reasoner_loop as reasoner_loop_mod
-from worlds.bench.feature_tour import TourViewpoint
+from worlds.search.feature_tour import TourViewpoint
 from worlds.llm.http import CallCancelled
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.reasoning.examiner_agent import ExaminerVerdict
