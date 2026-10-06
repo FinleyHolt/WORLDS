@@ -11,7 +11,8 @@ not mistaken for deliberate completion. Its misses are repaired
 call was due, a call already made. ``GROUND_NUDGE_AT_TURN`` tool turns in,
 the Reasoner is reminded once that the sentinel exists;
 ``MAX_GROUND_TOOL_TURNS`` is only a safety cap against a wedged Reasoner,
-set high enough that a normal flow never hits it. The loop's record of Find
+set high enough that a normal flow never hits it; every turn counts against
+it, a repaired one included. The loop's record of Find
 and Inspect (:class:`~worlds.search.reasoning.tool_dispatch.GroundToolHistory`)
 is the grounded set Ask's plan is held to.
 """
@@ -157,23 +158,25 @@ def run_ground(
     ground_extra = {"done_querying": _capture_done_querying}
     ground_tools = OPENAI_GRAPH_TOOLS + [DONE_QUERYING_TOOL]
 
+    turns = 0
     ground_tool_turns = 0
     nudged = False
     empty_response_count = 0
     transient_failures = 0
     while True:
-        if ground_tool_turns >= MAX_GROUND_TOOL_TURNS:
+        if turns >= MAX_GROUND_TOOL_TURNS:
             log.info(
-                "%s ground cap reached after %d tool turns; "
+                "%s ground cap reached after %d turns (%d with tool calls); "
                 "transitioning to receipt commit",
                 rid_tag,
+                turns,
                 ground_tool_turns,
             )
             transcript.append(
                 {
                     "stage": "tools",
                     "kind": "ground_cap_reached",
-                    "turns": ground_tool_turns,
+                    "turns": turns,
                 }
             )
             return tool_history
@@ -192,6 +195,7 @@ def run_ground(
             )
             continue
         transient_failures = 0
+        turns += 1
 
         if result["kind"] != "tool_call":
             empty_response_count = _repair_text_turn(

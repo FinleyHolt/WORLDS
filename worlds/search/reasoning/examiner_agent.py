@@ -260,9 +260,9 @@ _EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
 }
 
 
-# Cap on tool turns before the examiner is forced to commit (defensive
-# fence against pathological loops). Per-episode cache means typical
-# stops finish in 1-3 turns; 16 leaves plenty of headroom.
+# Cap on the Examiner's turns before it is forced to commit, a repaired
+# turn included (a fence against a loop). Typical stops finish in 1-3
+# turns; 16 leaves plenty of headroom.
 MAX_EXAMINER_TOOL_TURNS: int = 16
 MAX_EXAMINER_EMPTY_RESPONSES: int = 3
 
@@ -615,8 +615,9 @@ def _grade(
     invalid_policy: RepairPolicy,
 ) -> ExaminerVerdict:
     """The Examiner's turn once its bundle is in the history: graph tools
-    until ``done_grading`` (at most :data:`MAX_EXAMINER_TOOL_TURNS`), then one
-    structured verdict against :data:`_EXAMINER_VERDICT_SCHEMA`.
+    until ``done_grading`` (at most :data:`MAX_EXAMINER_TOOL_TURNS` turns,
+    whatever each answered), then one structured verdict against
+    :data:`_EXAMINER_VERDICT_SCHEMA`.
 
     An empty turn and a text turn each get a ``[Repair]`` turn; the third
     empty turn in a row ends the tool loop. A step the serve refuses (a 4xx
@@ -636,6 +637,7 @@ def _grade(
     extra_dispatch = {"done_grading": _capture_done}
     terminal_names = frozenset({"done_grading"})
 
+    n_turns = 0
     n_tool_turns = 0
     empty_response_count = 0
 
@@ -646,7 +648,7 @@ def _grade(
                 return _defensive_verdict(
                     bundle, "cancelled mid-loop", n_tool_turns=n_tool_turns
                 )
-            if n_tool_turns >= MAX_EXAMINER_TOOL_TURNS:
+            if n_turns >= MAX_EXAMINER_TOOL_TURNS:
                 log.warning(
                     "%s tool-turn cap (%d) reached before done_grading; "
                     "committing partial verdict",
@@ -668,6 +670,7 @@ def _grade(
             except (ValueError, CompactionInfeasible) as exc:
                 log.warning("%s step_tools failed (%s); committing partial verdict", tag, exc)
                 break
+            n_turns += 1
 
             if result["kind"] == "tool_call":
                 dispatch_tool_calls(
