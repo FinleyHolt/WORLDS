@@ -51,7 +51,7 @@ from benchmarks.citynav.paths import rgbd_dir, split_path
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
-from benchmarks.citynav.run.episode_setup import load_block_graph, start_engine
+from benchmarks.citynav.run.episode_setup import load_block_graph, sensor_description, start_engine
 from benchmarks.citynav.run.finish import score_row
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.endpoint_spec import discover_and_install
@@ -182,12 +182,11 @@ class FlightHarness:
         self.compiler = build_compiler(self.cfg)
         self.split = split
         self.catalog = load_catalog(split)
-        sensor = resolve_sensor(self.cfg.sensor) if self.cfg.sensor else None
         build_manifest(
             out_root=self.out_root, config_path=self.config_path, split=split,
             sample_seed=0, sample_offset=0, limit=0,
             episode_ids=[m["episode_id"] for m in self.catalog],
-            sensor_description=sensor.description if sensor else "", cfg=self.cfg,
+            sensor_description=sensor_description(self.cfg), cfg=self.cfg,
             log=log.info,
         )
         self.mission: _Mission | None = None
@@ -239,7 +238,7 @@ class FlightHarness:
             target_xy=(float(target_xy[0]), float(target_xy[1])) if target_xy else None,
             assets=assets, graph=graph, state=state, perception=engine.perception,
             search_loop=engine.search_loop, tile_frame=engine.tile_frame,
-            sensor=resolve_sensor(cfg.sensor) if cfg.sensor else None, ground_z=ground,
+            sensor=resolve_sensor(cfg.sensor), ground_z=ground,
             cruise_z=cruise_z, log_handler=handler,
         )
         log.info("mission %s: %r from %s (vehicle z=%.1f, cruise z=%.1f)", mission_id, instruction,
@@ -475,8 +474,6 @@ class FlightHarness:
                 rgb_upscale_px=cfg.rgb_upscale_px,
             )
         else:
-            if m.sensor is None:
-                raise RuntimeError("a camera frame needs cfg.sensor to size its footprint")
             obs = live_observation(
                 frame_rgb, pose_xy=m.state.pose_xy, altitude_m=m.state.altitude_m,
                 yaw_deg=float(m.state.heading_deg), sensor=m.sensor,

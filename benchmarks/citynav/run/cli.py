@@ -49,7 +49,6 @@ from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wai
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
-from benchmarks import stamp_repo_provenance
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.dataset import load_split, parse_episode
@@ -64,6 +63,7 @@ from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import load_config
 from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
 from benchmarks.citynav.run.episode_runner import run_episode
+from benchmarks.citynav.run.episode_setup import sensor_description
 from benchmarks.citynav.run_manifest import (
     ManifestIdentityError,
     build_manifest,
@@ -129,18 +129,6 @@ def _hold_run_root(out_dir: Path):
     lock.write(f"pid {os.getpid()} on {os.uname().nodename}\n")
     lock.flush()
     return lock
-
-
-def _sensor_description(cfg) -> str:
-    """The sensor string the reasoner prompts are patched with.
-
-    It reaches the served bytes, so it belongs in the manifest's prompt hash: a
-    sensor change is a prompt change, and the freeze claim has to admit it.
-    """
-    from worlds.perception.sensor_spec import resolve_sensor
-
-    sensor = resolve_sensor(cfg.sensor) if cfg.sensor else None
-    return sensor.description if sensor is not None else ""
 
 
 def _selected(split: str, seed: int, offset: int, limit: int) -> list[tuple[int, dict]]:
@@ -487,10 +475,6 @@ def _run(args, out_dir: Path) -> int:
         # workers into it.
         for name, value in WORKER_THREAD_ENV.items():
             os.environ.setdefault(name, value)
-    stamp_repo_provenance(
-        config_path=args.config, split=args.split,
-        seed=args.sample_seed, limit=args.limit, served_model=spec.model_id,
-    )
     # The manifest is the run's evidence, and a drifted resume is two runs
     # wearing one id -- so a failure to write it stops the run rather than
     # letting episodes fly unrecorded.
@@ -499,7 +483,7 @@ def _run(args, out_dir: Path) -> int:
         sample_seed=args.sample_seed, sample_offset=args.sample_offset,
         limit=args.limit,
         episode_ids=[parse_episode(r, row_index=i).episode_id for i, r in selected],
-        sensor_description=_sensor_description(cfg),
+        sensor_description=sensor_description(cfg),
         cfg=cfg,
     )
 

@@ -168,6 +168,12 @@ def make_perception(cfg: RunConfig) -> SamDetectClient:
     )
 
 
+def sensor_description(cfg: RunConfig) -> str:
+    """The config's sensor's description, which the Reasoner prompts are
+    patched with: a prompt input, so the manifest's prompt hash covers it."""
+    return resolve_sensor(cfg.sensor).description
+
+
 def build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
     """The WorldsCompiler, ``None`` for a baseline (which fills the seam
     itself). The sensor's description is patched into the Reasoner system
@@ -178,7 +184,7 @@ def build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
         return None
     return WorldsCompiler(
         model=os.environ.get("LLM_MODEL"),
-        sensor_description=resolve_sensor(cfg.sensor).description,
+        sensor_description=sensor_description(cfg),
     )
 
 
