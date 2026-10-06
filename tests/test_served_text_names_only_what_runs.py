@@ -51,3 +51,25 @@ def test_the_judges_served_text_names_only_what_runs():
     for block in ("RUNTIME EXAMINER VERDICTS", "RUNTIME NEIGHBOURS",
                   "CROSS-HYPOTHESIS VERDICT DISAGREEMENTS"):
         assert block in judge._JUDGE_SYSTEM_PROMPT
+
+
+def test_the_stop_packet_takes_only_the_blocks_the_loop_fills():
+    import inspect
+
+    from worlds.search.reasoning.stage_prompts import build_stop_decision_packet
+
+    params = set(inspect.signature(build_stop_decision_packet).parameters)
+    assert not params & {"atomic_rollup_by_fid", "scene_scout_by_fid", "mllm_evidence_by_leaf"}
+    packet = build_stop_decision_packet(
+        stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0, heading_deg=0.0, step_idx=0,
+        observations_with_verdicts=[{"observation": {"target_fid": "buildings_1", "resolved_leaves": [
+            {"id": "r0::q1", "text": "is the roof red?", "referent_fid": "buildings_1"}]},
+            "verdict": {}}],
+        questions=[{"id": "r0::q1", "kind": "leaf", "text": "is the roof red?",
+                    "referent_fid": "buildings_1"}],
+        candidate_fids=["buildings_1"],
+        sweep_by_fid={"buildings_1": [{"question_id": "r0::q1", "match_score": 1.0,
+                                       "visibility": 0.7, "evidence_summary": "outcome=match"}]},
+    )
+    assert "sweep qid=r0::q1" in packet and "outcome=match" in packet
+    assert not _retired_in(packet)

@@ -2852,7 +2852,6 @@ class SearchLoop:
                     ctx=ctx,
                     grounded_fids=grounded,
                     valid_leaf_ids=valid_leaf_ids_for_h,
-                    id_remap={},
                     max_tool_turns=int(
                         getattr(self._cfg, "agent_max_tool_turns_per_stop", 6)
                     ),

@@ -22,10 +22,6 @@ turn before calling the LLM.
 
 from __future__ import annotations
 
-from typing import Any
-
-
-
 
 def infer_evidence_kind(
     *,
@@ -1840,26 +1836,17 @@ def _render_question_tree_block(
     *,
     questions: list[dict],
     candidate_fids: list[str],
-    atomic_rollup_by_fid: dict[str, dict[str, list[dict]]] | None = None,
     sweep_by_fid: dict[str, list[dict]] | None = None,
-    scene_scout_by_fid: dict[str, list[dict[str, Any]]] | None = None,
 ) -> str:
     """Render the QUESTIONS section of the stop decision packet.
 
     Walks the reasoner's Question forest depth-first. For each node
-    and each candidate fid, lists the leaf evidence (MLLM SUBAGENT
-    ordinal answers and cross-pollinated sweep records) that hangs off
-    the subtree rooted at the node; the reasoner reads it when it
-    ranks candidates.
+    and each candidate fid, lists the sweep records (the graph's
+    deterministic checks) that hang off the subtree rooted at the node;
+    the reasoner reads them when it ranks candidates.
 
-    ``atomic_rollup_by_fid`` maps candidate_fid → leaf question_id →
-    list of visit dicts (one per MLLM call that answered this leaf for
-    this candidate). Each visit carries the MLLM's free-text
-    ``prose_answer`` along with the ``stop_id`` the call ran under. ``sweep_by_fid`` maps
-    candidate_fid → list of sweep records, each carrying a
-    ``question_id`` (the leaf the sweep evaluated).
-    ``scene_scout_by_fid`` is an optional parameter that the per-leaf
-    examiner leaves empty; the runtime passes ``None`` / ``{}``.
+    ``sweep_by_fid`` maps candidate_fid → list of sweep records, each
+    carrying a ``question_id`` (the leaf the sweep evaluated).
     """
     if not questions:
         return "  (no questions authored this round.)"
@@ -1930,24 +1917,7 @@ def _render_question_tree_block(
         leaves_under = [nid] if kind == "leaf" else _descendant_leaves(nid)
         for fid in candidate_fids:
             lines.append(f"{indent}    candidate {fid}:")
-            rollup_for_fid = (atomic_rollup_by_fid or {}).get(fid, {})
             any_visit = False
-            for leaf_id in leaves_under:
-                for visit in rollup_for_fid.get(leaf_id, []):
-                    any_visit = True
-                    q_text = (visit.get("question_text") or "").strip()
-                    ref = visit.get("referent_fid") or "-"
-                    axis = visit.get("attribute_axis") or "other"
-                    src = visit.get("source") or "mllm"
-                    prose = (visit.get("prose_answer") or "").strip()
-                    stop_label = (visit.get("stop_id") or "?").strip() or "?"
-                    if not prose:
-                        prose = (visit.get("evidence") or "").strip() or "(no prose)"
-                    lines.append(
-                        f"{indent}      atom [{src}] qid={leaf_id} "
-                        f"{q_text!r} ref={ref} axis={axis} "
-                        f"stop={stop_label} :: {prose}"
-                    )
             sweep_for_fid = (sweep_by_fid or {}).get(fid, [])
             leaf_set = set(leaves_under)
             for r in sweep_for_fid:
@@ -1990,7 +1960,6 @@ def _format_xy(xy: tuple[float, float] | list[float] | None) -> str:
 def _render_observation_verdict_block(
     obs_with_verdict: dict,
     *,
-    mllm_evidence_by_leaf: dict[str, str] | None = None,
     with_verdict: bool = True,
 ) -> str:
     """Render one observation + examiner verdict block for the stop packet.
@@ -2016,10 +1985,6 @@ def _render_observation_verdict_block(
     dicts the caller resolved from ``question_ids`` against the
     reasoner's tree. Rendering falls back to ``question_ids`` alone
     when no resolution is supplied.
-
-    ``mllm_evidence_by_leaf`` maps leaf_id to the MLLM subagent's most
-    recent prose answer for that leaf; when present, each rendered
-    leaf row is followed by the prose answer indented underneath.
     """
     obs = obs_with_verdict.get("observation") or {}
     verdict = obs_with_verdict.get("verdict") or {}
@@ -2029,7 +1994,6 @@ def _render_observation_verdict_block(
     priority = obs.get("priority")
     question_ids = obs.get("question_ids") or []
     resolved_leaves = obs.get("resolved_leaves") or []
-    evidence_map = dict(mllm_evidence_by_leaf or {})
 
     passed = verdict.get("predicates_passed") or []
     failed = verdict.get("predicates_failed") or []
@@ -2059,9 +2023,6 @@ def _render_observation_verdict_block(
                 f"    - {lid}: {q_text}  [referent={ref}, axis={axis}, "
                 f"parent={parent}, expected_sam_classes={expected}]"
             )
-            prose = evidence_map.get(str(lid))
-            if isinstance(prose, str) and prose.strip():
-                lines.append(f"      MLLM: {prose.strip()}")
     elif question_ids:
         lines.append(f"  question_ids: {list(question_ids)!r}")
     if not with_verdict:
@@ -2164,10 +2125,7 @@ def build_stop_decision_packet(
     observations_with_verdicts: list[dict],
     questions: list[dict] | None = None,
     candidate_fids: list[str] | None = None,
-    atomic_rollup_by_fid: dict[str, dict[str, list[dict]]] | None = None,
     sweep_by_fid: dict[str, list[dict]] | None = None,
-    scene_scout_by_fid: dict[str, list[dict[str, Any]]] | None = None,
-    mllm_evidence_by_leaf: dict[str, str] | None = None,
     prior_extension_request: dict | None = None,
     detections_in_view: list[dict] | None = None,
     examiner_enabled: bool = True,
@@ -2220,13 +2178,11 @@ def build_stop_decision_packet(
         else "\n--- Your observations at this stop (no examiner in this arm) ---"
     )
     if observations_with_verdicts:
-        evidence_map = dict(mllm_evidence_by_leaf or {})
         for i, obs_with_verdict in enumerate(observations_with_verdicts):
             parts.append(f"\nobservation {i}:")
             parts.append(
                 _render_observation_verdict_block(
                     obs_with_verdict,
-                    mllm_evidence_by_leaf=evidence_map,
                     with_verdict=examiner_enabled,
                 )
             )
@@ -2237,9 +2193,7 @@ def build_stop_decision_packet(
         _render_question_tree_block(
             questions=list(questions or []),
             candidate_fids=list(candidate_fids or []),
-            atomic_rollup_by_fid=atomic_rollup_by_fid,
             sweep_by_fid=sweep_by_fid,
-            scene_scout_by_fid=scene_scout_by_fid,
         )
     )
     parts.append(
