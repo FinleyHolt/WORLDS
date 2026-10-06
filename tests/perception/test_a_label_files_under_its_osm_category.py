@@ -37,6 +37,13 @@ def test_every_class_a_label_can_take_is_a_graph_category():
         ("river", {"waterway": "river"}),
         ("tree", {"natural": "tree"}),
         ("cemetery", {"landuse": "cemetery"}),
+        ("grass", {"landuse": "grass"}),
+        ("lawn", {"landuse": "grass"}),
+        ("meadow", {"landuse": "meadow"}),
+        ("tennis court", {"leisure": "pitch", "sport": "tennis"}),
+        ("office building", {"building": "office"}),
+        ("garage", {"building": "garage"}),
+        ("parking area", {"amenity": "parking"}),
         ("car", {}),
     ],
 )
