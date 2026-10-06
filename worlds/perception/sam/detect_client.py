@@ -155,26 +155,16 @@ def _release_url(url: str, seconds: float) -> None:
 
 
 def tile_pool_width(n_tiles: int, configured: int | None) -> int:
-    """How many SAHI tiles are in flight at once.
+    """How many SAHI tiles are in flight at once: one thread per tile unless
+    ``configured`` pins fewer.
 
-    ONE THREAD PER TILE when nothing is configured. A pool sized off the
-    replica list alone (``len(endpoints) + 1``) leaves a TAIL WAVE whenever
-    there are more tiles than that: a 3x3-tiled stop fires 9 tiles at a width
-    of 8, so the ninth waits for a whole wave of its own and the stop pays
-    two round trips to do one tile's work (``segment=1.4`` of a 3.5 s stop,
-    measured).
-
-    Width costs threads, not GPU. Each one is a blocking HTTP call, and how
-    much SAM work actually runs at once is the servers' own admission
-    control, not this number — so covering the tiles removes the tail
-    without asking the plane for more than it already bounds.
-
-    It cannot change what comes back: ``ex.map`` preserves bounds order, so
-    tile order and per-tile wire order are the same at any width. A pinned
-    ``1`` is still serial semantics, the triage knob.
+    Width costs threads, not GPU: each is a blocking HTTP call, and how much
+    SAM work runs at once is the servers' own admission control. It cannot
+    change what comes back: ``ex.map`` preserves bounds order, so tile order
+    and per-tile wire order are the same at any width. A pinned ``1`` is
+    serial semantics.
     """
-    width = configured or max(len(sam_endpoints()) + 1, n_tiles)
-    return max(1, min(int(width), n_tiles or 1))
+    return max(1, min(int(configured or n_tiles), n_tiles or 1))
 
 
 def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
@@ -669,10 +659,7 @@ class SamDetectClient:
     # decode / projection / color CPU. Both preserve serial output order
     # exactly; 1 = serial semantics (settable via YAML sam:).
     #
-    # None = one thread per tile, or replicas+1 when that is wider
-    # (:func:`tile_pool_width`), so the width follows the frame and
-    # SAM_SERVER_URL rather than sitting at a number that goes stale the next
-    # time replicas move.
+    # None = one thread per tile (:func:`tile_pool_width`).
     sahi_tile_workers: int | None = None
     decode_workers: int = 4
     # SAHI tiles whose ``/segment`` gave no usable response after retries,
