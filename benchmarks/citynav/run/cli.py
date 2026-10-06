@@ -62,7 +62,7 @@ from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import load_config
 from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
 from benchmarks.citynav.run.episode_runner import run_episode
-from benchmarks.citynav.run_manifest import build_manifest
+from benchmarks.citynav.run_manifest import build_manifest, inputs_section, ortho_raster_sums
 from worlds.llm.endpoint_spec import discover_and_install, install_spec
 from worlds.llm.http import episode_usage
 
@@ -289,14 +289,15 @@ def _check(config_path: str, split: str) -> int:
                 f"no rasters under {rgbd_dir()}; run "
                 "scripts/bake_data.sh (step 1, needs the rasterize env)"
             )
+        # The manifest names the rasters by the checksums step 1 writes
+        # beside them, and a run is refused without them.
+        ortho_raster_sums(rgbd_dir())
         rows.append(("data", True, str(tiles_dir())))
     except Exception as exc:  # noqa: BLE001
         rows.append(("data", False, str(exc)))
 
     # Split: the file a selection is drawn from. Any other file selects other
     # episodes under the same (seed, offset, limit), and nothing else fails.
-    from benchmarks.citynav.run_manifest import inputs_section
-
     inputs = inputs_section(split)
     if inputs["split_sha256"] is None:
         rows.append(("split", False, f"{inputs['split_file']} is missing"))

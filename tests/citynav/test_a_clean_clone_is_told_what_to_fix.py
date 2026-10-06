@@ -104,3 +104,31 @@ def test_a_tree_with_no_configs_is_no_clone_and_is_refused(tmp_path, monkeypatch
     monkeypatch.setattr(cli, "load_env", lambda: None)
     with pytest.raises(SystemExit, match="install editable from a clone"):
         cli.main(["--check"])
+
+
+def test_check_fails_on_rasters_without_their_checksums(fetched_root, tmp_path, monkeypatch, capsys):
+    """The manifest names the rasters by the ``SHA256SUMS`` step 1 writes
+    beside them, and refuses a run without it; ``--check`` says so first."""
+    from tests.conftest import write_sha256sums
+
+    (fetched_root / "data" / "citynav" / "citynav_test_unseen.json").write_text("[]")
+    tiles, rgbd = tmp_path / "tiles", tmp_path / "rgbd"
+    tiles.mkdir()
+    rgbd.mkdir()
+    (tiles / "birmingham_block_1_graph.npz").write_bytes(b"graph")
+    (rgbd / "birmingham_block_1.png").write_bytes(b"png")
+    monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
+    monkeypatch.setenv("SEARCH_CITYNAV_RGBD_DIR", str(rgbd))
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    monkeypatch.setattr(cli, "discover_and_install", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
+
+    def data_line() -> str:
+        cli._check("configs/citynav.yaml", "test_unseen")
+        (line,) = [ln for ln in capsys.readouterr().out.splitlines() if " data " in ln]
+        return line.strip()
+
+    assert data_line().startswith("FAIL") and "SHA256SUMS" in data_line()
+    (rgbd / "SHA256SUMS").write_text("0" * 64 + "  another.png\n")
+    assert data_line().startswith("FAIL")
+    write_sha256sums(rgbd)
+    assert data_line().startswith("OK")
