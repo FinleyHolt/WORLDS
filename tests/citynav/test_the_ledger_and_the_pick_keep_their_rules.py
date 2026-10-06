@@ -2,7 +2,8 @@
 
 ``benchmarks.citynav.episodes`` writes: rows made strict JSON (a non-finite
 float is absent, at any depth), an attempt's ``episode.json`` into a
-directory it creates, and the shard a ``(seed, offset, limit)`` names.
+directory it creates, the shard a ``(seed, offset, limit)`` names, and every
+row on a line of its own, whatever cut line a killed writer left.
 ``benchmarks.citynav.analysis.rows`` reads: an episode's id off its metrics
 first, the attempt's start stamp off its workdir (an unstamped attempt sorts
 first), the FIRST complete attempt by start time whatever order the ledger
@@ -162,3 +163,19 @@ def test_an_episodes_of_root_must_be_whole_unless_told(tmp_path):
         rows.episodes_of(tmp_path)
     assert rows.episodes_of(tmp_path, allow_partial=True) == {"e0"}
     assert rows.episodes_of(None) is None
+
+
+def test_a_cut_last_line_loses_only_its_own_row(tmp_path):
+    """A worker killed mid-append leaves a cut last line; the next append
+    starts a line of its own instead of gluing onto it, so the next
+    episode's completed row is read, and only the cut one is lost."""
+    from benchmarks.citynav.run import cli
+
+    episodes.append_row(tmp_path, {"episode_id": "A", "status": "ok", "metrics": {"SR": 1}})
+    cut = json.dumps({"episode_id": "B", "status": "ok", "metrics": {"SR": 0}})
+    with (tmp_path / episodes.EPISODES_JSONL).open("a") as fh:
+        fh.write(cut[: len(cut) // 2])
+    episodes.append_row(tmp_path, {"episode_id": "C", "status": "ok", "metrics": {"SR": 1}})
+    parsed, undecodable = rows.read_ledger(tmp_path / episodes.EPISODES_JSONL)
+    assert [r["episode_id"] for r in parsed] == ["A", "C"] and undecodable == 1
+    assert cli._done_ids(tmp_path) == {"A", "C"}
