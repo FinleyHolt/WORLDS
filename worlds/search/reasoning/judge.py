@@ -608,26 +608,6 @@ def run_judge(
     """
     from worlds.search.reasoning.reasoner_agent import format_to_schema_with_repair
 
-    # Keep the rendered prompt under the deployed context window so a
-    # heavy episode does not 400 and fall to the ladder. The candidate
-    # lists (which the ladder reads) are never trimmed.
-    blocks = _bound_blocks_for_budget(
-        blocks,
-        model=model,
-        allow_extension=allow_extension,
-        extensions_so_far=extensions_so_far,
-        max_extensions=max_extensions,
-    )
-    user_message = build_judge_user_message(
-        blocks,
-        allow_extension=allow_extension,
-        extensions_so_far=extensions_so_far,
-        max_extensions=max_extensions,
-    )
-    messages = [
-        {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
-        {"role": "user", "content": user_message},
-    ]
     if forced_target_enum is not None:
         schema = build_forced_commit_schema(forced_target_enum)
     elif allow_extension:
@@ -635,6 +615,26 @@ def run_judge(
     else:
         schema = _DECISION_SCHEMA_FORCED
     try:
+        # Keep the rendered prompt under the deployed context window so a
+        # heavy episode does not 400 and fall to the ladder. The candidate
+        # lists (which the ladder reads) are never trimmed.
+        blocks = _bound_blocks_for_budget(
+            blocks,
+            model=model,
+            allow_extension=allow_extension,
+            extensions_so_far=extensions_so_far,
+            max_extensions=max_extensions,
+        )
+        user_message = build_judge_user_message(
+            blocks,
+            allow_extension=allow_extension,
+            extensions_so_far=extensions_so_far,
+            max_extensions=max_extensions,
+        )
+        messages = [
+            {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
+            {"role": "user", "content": user_message},
+        ]
         parsed = format_to_schema_with_repair(
             vllm_url=vllm_url,
             api_key=api_key,
