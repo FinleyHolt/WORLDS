@@ -37,6 +37,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -100,8 +101,17 @@ def judge_tour_end(
 
     max_extensions = int(getattr(cfg, "judge_max_extensions", 2))
     allow_extension = seen.extensions_so_far < max_extensions
-    effective_intel = operator_intel.strip() or seen.intel_text.strip()
-    parser_decomp = "; ".join(part for part in (seen.target_noun, seen.target_habitat) if part)
+    # What the Judge reads, less the verdicts and the neighbours, which the
+    # no-evidence path leaves empty.
+    blocks_with = partial(
+        JudgeBlocks,
+        operator_intel=operator_intel.strip() or seen.intel_text.strip(),
+        parser_decomposition="; ".join(
+            part for part in (seen.target_noun, seen.target_habitat) if part
+        ),
+        alive_reasoner_candidates=seen.candidates,
+        examiner_enabled=bool(cfg.examiner_enabled),
+    )
 
     # Degenerate fallback: no archive, no sweep, no recorded
     # candidates. Fall through to ``_forced_preflight_choice`` and
@@ -114,14 +124,7 @@ def judge_tour_end(
     )
     if no_runtime_evidence:
         return _commit_forced_preflight_choice(
-            blocks=JudgeBlocks(
-                operator_intel=effective_intel,
-                parser_decomposition=parser_decomp,
-                alive_reasoner_candidates=seen.candidates,
-                runtime_examiner_verdicts=[],
-                neighbours_block="",
-                examiner_enabled=bool(cfg.examiner_enabled),
-            ),
+            blocks=blocks_with(runtime_examiner_verdicts=[], neighbours_block=""),
             extension_idx=seen.extensions_so_far,
             preflight_alive_rids=seen.alive_rids,
             preflight_finalized=seen.finalized,
@@ -139,17 +142,12 @@ def judge_tour_end(
         world_xy_resolver=world_xy,
     )
 
-    blocks = JudgeBlocks(
-        operator_intel=effective_intel,
-        parser_decomposition=parser_decomp,
-        alive_reasoner_candidates=seen.candidates,
+    judge_blocks = blocks_with(
         runtime_examiner_verdicts=seen.examiner_verdicts,
         neighbours_block=neighbours_block,
-        examiner_enabled=bool(cfg.examiner_enabled),
     )
-
     decision = run_judge(
-        blocks=blocks,
+        blocks=judge_blocks,
         vllm_url=endpoint.vllm_url,
         api_key=endpoint.api_key,
         model=endpoint.model,
@@ -167,7 +165,7 @@ def judge_tour_end(
         reason = None
     if reason is not None:
         return _commit_reasoned_constrained_choice(
-            blocks=blocks,
+            blocks=judge_blocks,
             extension_idx=seen.extensions_so_far,
             reasoner_candidates_snapshot=seen.candidates,
             preflight_alive_rids=seen.alive_rids,
@@ -181,15 +179,7 @@ def judge_tour_end(
         )
     terminal = decision["terminal"]
     if terminal == "submit_final_target":
-        _record_commit(state, lock, fid, xy)
-        decision["world_xy_resolved"] = list(xy)
-        log.info(
-            "judge: submit_final_target fid=%s extensions_used=%d "
-            "world_xy=%s",
-            fid,
-            seen.extensions_so_far,
-            xy,
-        )
+        _accept_commit(state, lock, decision, fid, xy, seen.extensions_so_far)
     else:
         _accept_extension(state, lock, decision, place, seen.extensions_so_far, max_extensions)
 
@@ -199,7 +189,7 @@ def judge_tour_end(
             workdir=workdir,
             decision=decision,
             extension_idx=seen.extensions_so_far,
-            blocks=blocks,
+            blocks=judge_blocks,
             candidate_world_xy=_candidate_world_xy(seen.candidates, world_xy),
         )
     if terminal == "request_second_pass" and not decision["viewpoints_to_revisit"]:
@@ -332,6 +322,27 @@ def _record_commit(state: Any, lock: Any, fid: str, xy: tuple[float, float]) -> 
         state.confirmed_target_xy = (float(xy[0]), float(xy[1]))
         state.lock_step = 0
         state.judge_last_extension = None
+
+
+def _accept_commit(
+    state: Any,
+    lock: Any,
+    decision: dict,
+    fid: str,
+    xy: tuple[float, float],
+    extensions_used: int,
+) -> None:
+    """The Judge's own commit, whose fid grounds: lock it onto the state and
+    say where it stands on the decision."""
+    _record_commit(state, lock, fid, xy)
+    decision["world_xy_resolved"] = list(xy)
+    log.info(
+        "judge: submit_final_target fid=%s extensions_used=%d "
+        "world_xy=%s",
+        fid,
+        extensions_used,
+        xy,
+    )
 
 
 def _accept_extension(

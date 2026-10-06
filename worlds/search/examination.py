@@ -116,8 +116,28 @@ def examine_stop(
             step_idx=step_idx,
         )
 
-    results_by_obs_idx: dict[int, dict] = {}
     max_workers = max(1, int(getattr(cfg, "runtime_examiner_max_concurrent", 1)))
+    results_by_obs_idx = _dispatch(jobs, _run, max_workers=max_workers, stop_id=stop_id)
+
+    with lock:
+        if cancel_event.is_set():
+            # The round closed while the Examiner was out: its verdicts
+            # go with it.
+            return []
+        return _fold_verdicts(state, memory, results_by_obs_idx, step_idx=step_idx)
+
+
+def _dispatch(
+    jobs: list[dict],
+    run: Callable[[dict], dict],
+    *,
+    max_workers: int,
+    stop_id: str,
+) -> dict[int, dict]:
+    """Run every job, concurrently when there are several and the config
+    allows; the results keyed by observation index. Each observation has an
+    independent Examiner transcript."""
+    results_by_obs_idx: dict[int, dict] = {}
     if len(jobs) > 1 and max_workers > 1:
         worker_count = min(max_workers, len(jobs))
         log.info(
@@ -131,39 +151,40 @@ def examine_stop(
             thread_name_prefix="runtime-examiner",
         ) as pool:
             future_to_idx = {
-                pool.submit(_run, job): int(job["obs_idx"])
+                pool.submit(run, job): int(job["obs_idx"])
                 for job in jobs
             }
             for fut in as_completed(future_to_idx):
                 results_by_obs_idx[future_to_idx[fut]] = fut.result()
     else:
         for job in jobs:
-            results_by_obs_idx[int(job["obs_idx"])] = _run(job)
+            results_by_obs_idx[int(job["obs_idx"])] = run(job)
+    return results_by_obs_idx
 
+
+def _fold_verdicts(
+    state: Any, memory: Any, results_by_obs_idx: dict[int, dict], *, step_idx: int
+) -> list[dict]:
+    """Fold each verdict into the Examiner's memory and the Judge's archive,
+    in observation order; the verdict records. Caller holds the lock."""
     verdicts: list[dict] = []
-    with lock:
-        if cancel_event.is_set():
-            # The round closed while the Examiner was out: its verdicts
-            # go with it.
-            return []
-        for obs_idx in sorted(results_by_obs_idx):
-            result = results_by_obs_idx[obs_idx]
-            verdict_record = dict(result["record"])
-            # Fold the verdict into the per-candidate cache so the
-            # next stop's examiner prompt can read the cross-stop
-            # predicate history. The serializable archive is what
-            # tour-end judgment reads. Parallel examiner calls
-            # use the same stop-start memory snapshot; updates are
-            # applied here in observation order for deterministic
-            # archive/memory state.
-            memory.update_from_verdict(
-                result["verdict"],
-                required_predicates=list(result["questions"]),
-                step_idx=step_idx,
-            )
-            state._examiner_verdict_archive.append(dict(verdict_record))
-            verdicts.append(verdict_record)
-
+    for obs_idx in sorted(results_by_obs_idx):
+        result = results_by_obs_idx[obs_idx]
+        verdict_record = dict(result["record"])
+        # Fold the verdict into the per-candidate cache so the
+        # next stop's examiner prompt can read the cross-stop
+        # predicate history. The serializable archive is what
+        # tour-end judgment reads. Parallel examiner calls
+        # use the same stop-start memory snapshot; updates are
+        # applied here in observation order for deterministic
+        # archive/memory state.
+        memory.update_from_verdict(
+            result["verdict"],
+            required_predicates=list(result["questions"]),
+            step_idx=step_idx,
+        )
+        state._examiner_verdict_archive.append(dict(verdict_record))
+        verdicts.append(verdict_record)
     return verdicts
 
 
