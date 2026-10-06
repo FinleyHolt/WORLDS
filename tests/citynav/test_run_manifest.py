@@ -163,40 +163,53 @@ def test_a_resume_under_a_changed_arm_is_refused(tmp_path, monkeypatch, name, fi
 
 
 def _inputs(tmp_path, monkeypatch):
-    """A split, an answer key and one raster the manifest stamps."""
+    """A split and one raster the manifest stamps."""
     from benchmarks.citynav import paths
 
     split = tmp_path / "citynav_test_unseen.json"
     split.write_text("[]")
-    objects = tmp_path / "objects.json"
-    objects.write_text("{}")
     rgbd = tmp_path / "rgbd"
     rgbd.mkdir()
     (rgbd / "birmingham_block_1.png").write_bytes(b"0" * 10)
     monkeypatch.setattr(paths, "split_path", lambda name: split)
-    monkeypatch.setattr(paths, "objects_json", lambda: objects)
     monkeypatch.setattr(paths, "rgbd_dir", lambda: rgbd)
-    return split, objects, rgbd
+    return split, rgbd
 
 
 def test_a_resume_over_changed_inputs_is_refused(tmp_path, monkeypatch):
-    """The episode split, the answer key and the ortho rasters score the run as
-    much as the bake does; the rasters by the checksums step 1 wrote."""
-    split, objects, rgbd = _inputs(tmp_path, monkeypatch)
+    """The episode split and the ortho rasters score the run as much as the
+    bake does; the rasters by the checksums step 1 wrote."""
+    split, rgbd = _inputs(tmp_path, monkeypatch)
     write_sha256sums(rgbd)
     kw = _identity_kw(tmp_path)
     rm.build_manifest(**kw)
-    for path, changed in ((objects, '{"a": 1}'), (split, '[{"a": 1}]')):
-        original = path.read_text()
-        path.write_text(changed)
-        with pytest.raises(rm.ManifestIdentityError, match="inputs"):
-            rm.build_manifest(**kw)
-        path.write_text(original)
-    # The reviewer's repaint: the same size, other pixels, re-summed.
+    split.write_text('[{"a": 1}]')
+    with pytest.raises(rm.ManifestIdentityError, match="inputs.split_sha256"):
+        rm.build_manifest(**kw)
+    split.write_text("[]")
+    # A raster repainted at the same size, then re-summed.
     (rgbd / "birmingham_block_1.png").write_bytes(b"1" * 10)
     write_sha256sums(rgbd)
     with pytest.raises(rm.ManifestIdentityError, match="ortho_rasters"):
         rm.build_manifest(**kw)
+
+
+def test_the_answer_key_is_no_input_of_the_run(tmp_path, monkeypatch):
+    """The scorer reads each episode's target off its split row, so CityRefer's
+    ``objects.json`` neither names the run nor refuses its resume."""
+    from benchmarks.citynav import paths
+
+    _split, rgbd = _inputs(tmp_path, monkeypatch)
+    write_sha256sums(rgbd)
+    objects = tmp_path / "objects.json"
+    objects.write_text("{}")
+    monkeypatch.setattr(paths, "objects_json", lambda: objects, raising=False)
+    kw = _identity_kw(tmp_path)
+    rm.build_manifest(**kw)
+    objects.write_text('{"moved": 1}')
+    rm.build_manifest(**kw)
+    m = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
+    assert len(m["resumes"]) == 1 and set(m["inputs"]) == {"split_sha256", "ortho_rasters"}
 
 
 def test_the_rasters_are_named_by_their_checksums(tmp_path, monkeypatch):
@@ -205,7 +218,7 @@ def test_the_rasters_are_named_by_their_checksums(tmp_path, monkeypatch):
     them, or with a raster they do not list."""
     import hashlib
 
-    _split, _objects, rgbd = _inputs(tmp_path, monkeypatch)
+    _split, rgbd = _inputs(tmp_path, monkeypatch)
     kw = _identity_kw(tmp_path)
     with pytest.raises(rm.ManifestIdentityError, match="SHA256SUMS") as refused:
         rm.build_manifest(**kw)
@@ -363,7 +376,7 @@ def test_the_manifest_records_each_fact_once(discovered_run):
     assert set(m["endpoints"]) == {"model_id", "wire_model_id", "max_model_len", "tokenizer",
                                    "tokenizer_sha256", "sam_model_id"}
     assert set(m["perception"]) == {"tiles_dir_resolved", "tile_bake", "bake_sha256"}
-    assert set(m["inputs"]) == {"split_sha256", "answer_key_sha256", "ortho_rasters"}
+    assert set(m["inputs"]) == {"split_sha256", "ortho_rasters"}
     assert set(m["prompts"]) == {"prompt_sha256", "sources_listed_by"}
     assert "phase_b" not in m["method"]
     assert m["env"]["SEARCH_COMPACT_TOKENIZER_NAME"] and m["env"]["SAM_SERVER_URL"]

@@ -2,8 +2,7 @@
 
 Two arms of one study differ in config by design, so a config difference is
 printed key by key and never refused. A different episode selection, tile
-bake, served model, split or answer key makes the two numbers answer different
-questions: the pairing refuses unless that class is overridden by name, and a
+bake, served model or split makes the two numbers answer different questions: the pairing refuses unless that class is overridden by name, and a
 full run pairs against an arm whose window nests inside its own. Rows scored
 under different success criteria never pair, and a pairing that misses an
 episode of the inner selection is refused. The 2x2 cells name the arms, so the
@@ -53,7 +52,7 @@ def test_the_documented_examiner_pairing_exits_zero_and_names_the_config_key(tmp
         ("model", {"endpoints": {"model_id": "another-model"}}),
         ("bake", {"perception": {"bake_sha256": "f" * 64}}),
         ("selection", {"selection": {"sample_seed": 99, "selection_sha": "0" * 12}}),
-        ("inputs", {"inputs": {"answer_key_sha256": "f" * 64}}),
+        ("inputs", {"inputs": {"split_sha256": "f" * 64}}),
         ("inputs", {"inputs": {"split_sha256": None}}),
     ],
 )

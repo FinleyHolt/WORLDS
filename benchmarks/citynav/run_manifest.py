@@ -109,7 +109,6 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("packages", "opencv"),
     ("perception", "bake_sha256"),
     ("inputs", "split_sha256"),
-    ("inputs", "answer_key_sha256"),
     ("inputs", "ortho_rasters"),
     ("prompts", "prompt_sha256"),
     ("search_env_flags",),
@@ -144,7 +143,7 @@ SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util")
 #: (``flight/harness``). Every other harness module runs before or after the
 #: model (selection, the replay and scoring, :data:`SCORING_SOURCES`; the
 #: ledger, the readers) or is hashed by content elsewhere (the bake, the
-#: split, the answer key).
+#: split, the rasters).
 HARNESS_PROMPT_SOURCES = (
     "benchmarks/citynav/dataset.py",
     "benchmarks/citynav/run/block.py",
@@ -416,13 +415,12 @@ def ortho_raster_sums(rgbd: Path) -> dict[str, str]:
 def inputs_section(split: str, *, strict: bool = False) -> dict:
     """What the run scores against besides the bake, by content.
 
-    The episode split and the answer key are hashed: a different split
-    file selects different episodes under the same ``(seed, offset,
-    limit)``, and a different answer key moves every target. The ortho
-    rasters are named by the checksums step 1 wrote beside them
-    (:func:`ortho_raster_sums`). Absent files read as ``None``, never as a
-    match; rasters without sums are ``None`` too, or refused when
-    ``strict``, as the manifest's writer asks.
+    The episode split is hashed: a different split file selects different
+    episodes under the same ``(seed, offset, limit)`` and places their
+    targets. The ortho rasters are named by the checksums step 1 wrote
+    beside them (:func:`ortho_raster_sums`). An absent split reads as
+    ``None``, never as a match; rasters without sums are ``None`` too, or
+    refused when ``strict``, as the manifest's writer asks.
     """
     from benchmarks.citynav import paths
 
@@ -443,8 +441,6 @@ def inputs_section(split: str, *, strict: bool = False) -> dict:
         # paper drew no selection from.
         "split_upstream_sha256": upstream_sha,
         "split_matches_upstream": None if upstream_sha is None else split_sha == upstream_sha,
-        "answer_key": str(paths.objects_json()),
-        "answer_key_sha256": _file_sha256(paths.objects_json()),
         "ortho_rasters_dir": str(rgbd),
         "ortho_rasters": rasters,
     }
@@ -535,7 +531,7 @@ def build_manifest(
         },
         "endpoints": _endpoint_section(),
         "perception": _perception_section(),
-        "inputs": {k: split_check[k] for k in ("split_sha256", "answer_key_sha256", "ortho_rasters")},
+        "inputs": {k: split_check[k] for k in ("split_sha256", "ortho_rasters")},
         "prompts": {
             "prompt_sha256": prompt_sha256(sensor_description, policy=_policy_of(cfg)),
             "sources_listed_by": prompt_sources_listed_by(),

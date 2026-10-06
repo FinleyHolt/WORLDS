@@ -90,10 +90,9 @@ def _local_bake_dir(resolved: str | None) -> Path | None:
 
 
 #: The inputs besides the bake a run is scored against, as ``inputs_section``
-#: stamps them: the episode split, the answer key, and the ortho rasters.
+#: stamps them: the episode split and the ortho rasters.
 _INPUT_KEYS = (
     ("split_sha256", "split"),
-    ("answer_key_sha256", "answer key"),
     ("ortho_rasters", "ortho rasters"),
 )
 
@@ -104,8 +103,8 @@ def bake_line(root: Path) -> str:
     Names cannot tell two bakes of one block set apart; content can. The
     manifest's ``perception.bake_sha256`` is compared against this checkout's
     copy of the tiles dir the run recorded resolving (``tiles_dir_resolved``),
-    else the default bake; its ``inputs`` (the split's and the answer key's
-    sha256, each ortho raster's name and size) against the same files here.
+    else the default bake; its ``inputs`` (the split's sha256, each ortho
+    raster's checksum from its ``SHA256SUMS``) against the same files here.
     ``verified`` means every one matches. Never raises: a missing stamp or a
     missing local file is reported as unverified or unknown, never as a pass.
     """
@@ -135,7 +134,7 @@ def bake_line(root: Path) -> str:
     if absent:
         return (f"bake: UNKNOWN (bake {stamped[:12]} matches; no local "
                 f"{', '.join(absent)} to check under {ours['split_file']}, "
-                f"{ours['answer_key']}, {ours['ortho_rasters_dir']})")
+                f"{ours['ortho_rasters_dir']})")
     differ = [label for key, label in _INPUT_KEYS if ours[key] != run_inputs[key]]
     if differ:
         return (
@@ -143,7 +142,7 @@ def bake_line(root: Path) -> str:
             f"{', '.join(differ)} here differ from the run's. The SR below was scored "
             f"against other inputs; it is not comparable to a number scored against these."
         )
-    return (f"bake: verified {stamped[:12]} ({local}); split, answer key and "
+    return (f"bake: verified {stamped[:12]} ({local}); split and "
             f"{len(ours['ortho_rasters'])} ortho rasters match")
 
 

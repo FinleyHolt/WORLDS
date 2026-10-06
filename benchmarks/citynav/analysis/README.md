@@ -98,8 +98,8 @@ listed:
   tokenizer (by name and by the sha256 of the `tokenizer.json` it loaded), and
   the model the SAM replicas' `/health` names, as discovery measured them;
 - the bake's path, name and content sha;
-- the inputs it is scored against: the split's and the answer key's sha256,
-  and each ortho raster's sha256 from the `SHA256SUMS` that
+- the inputs it is scored against: the split's sha256, and each ortho
+  raster's sha256 from the `SHA256SUMS` that
   `scripts/bake_data.sh` step 1 writes beside them (a run over rasters
   without it is refused);
 - the prompt hash, `prompts.prompt_sha256`, over every source that can build
@@ -118,9 +118,9 @@ listed:
 Its identity keys (`run_manifest.IDENTITY_KEYS`) are the resolved config's
 sha, the scoring hash, the split and selection, the served model, the id
 requests are sent under, the served window, the tokenizer's sha256, the SAM
-model, the ortools and OpenCV versions, the bake's sha, the split's and answer
-key's hashes, the ortho rasters' checksums, the prompt hash, the arm's flags
-and the method stamp: a resume that differs on any of them is refused, and
+model, the ortools and OpenCV versions, the bake's sha, the split's hash, the
+ortho rasters' checksums, the prompt hash, the arm's flags and the method
+stamp: a resume that differs on any of them is refused, and
 one that differs elsewhere is recorded in `resumes`. Where a host keeps the
 bake or the tokenizer (`SEARCH_CITYNAV_TILES`, `SEARCH_COMPACT_TOKENIZER_NAME`)
 is no part of the identity; their content is.
@@ -151,7 +151,7 @@ not comparable to the paper's.
 `ab_report` pairs two roots only when their manifests agree on the episode
 selection (identical, or one seed-1234 window nested in the other, as the
 1,000 shared episodes sit inside the full run), the tile bake, the served
-model, and the inputs (the split's and the answer key's sha256);
+model, and the inputs (the split's sha256);
 `--allow-mismatch selection|bake|model|inputs` overrides one class by name.
 Rows scored under different success criteria never pair, and the pairing
 must cover every episode of the inner selection. The 2x2 cells name the arm

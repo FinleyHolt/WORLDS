@@ -22,7 +22,7 @@ What two arms must share, read off each root's ``run_manifest.json``:
              the pairing covers the inner window's episodes.
   bake       the tile bake's name and content hash.
   model      the served model id and its tokenizer build.
-  inputs     the sha256 of the episode split and of the answer key.
+  inputs     the sha256 of the episode split.
 
 A mismatch in any of the four refuses, because the two numbers would answer
 different questions; ``--allow-mismatch <class>`` overrides one class and the
@@ -173,7 +173,6 @@ REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
     ),
     "inputs": (
         ("inputs", "split_sha256"),
-        ("inputs", "answer_key_sha256"),
     ),
 }
 
