@@ -17,12 +17,11 @@ stops short of an optimality proof returns the same FEASIBLE cover on any
 machine. ``summary["solver_status"]`` (OPTIMAL or FEASIBLE) rides in every
 stop's ``pose_picker_diag`` into ``tour.json``.
 
-Fallback: greedy weighted set-cover with insertion-cost tie-break.
-Triggered when CP-SAT returns INFEASIBLE or no solution within its
-deterministic-time budget, or when the ``ortools`` import
-fails. Approximation factor is
-``ln(n_reqs)`` for the cover; the tie-break uses the marginal
-tour-length increase to keep the path tight.
+Fallback: greedy weighted set-cover with insertion-cost tie-break, when
+CP-SAT returns INFEASIBLE or no solution within its deterministic-time
+budget; the summary then names ``greedy``. A CP-SAT crash or a missing
+``ortools`` raises. Approximation factor is ``ln(n_reqs)`` for the cover;
+the tie-break uses the marginal tour-length increase to keep the path tight.
 
 """
 
@@ -120,16 +119,12 @@ def plan_collective_tour(
     selected: list[CandidatePose] = []
     cp_sat_status = "skipped"
     if coverable_keys and solver == "cp_sat":
-        try:
-            result = _solve_cp_sat(
-                pool,
-                coverable_keys,
-                start_xy,
-                deterministic_time=solver_deterministic_time,
-            )
-        except Exception:  # solver crash -> greedy fallback
-            log.warning("plan_collective_tour: CP-SAT crashed", exc_info=True)
-            result = None
+        result = _solve_cp_sat(
+            pool,
+            coverable_keys,
+            start_xy,
+            deterministic_time=solver_deterministic_time,
+        )
         if result is not None:
             selected = result["selected"]
             cp_sat_status = result["status"]
@@ -137,7 +132,7 @@ def plan_collective_tour(
             summary["solver_objective_mm"] = result["objective"]
 
     if coverable_keys and not selected:
-        # Greedy fallback (CP-SAT skipped, infeasible, or crashed)
+        # Greedy fallback (CP-SAT skipped, or no solution within its budget)
         if solver == "cp_sat":
             log.info(
                 "plan_collective_tour: CP-SAT did not return a solution "
@@ -181,11 +176,7 @@ def _solve_cp_sat(
         length (the closing edge cost is 0 so this is effectively an
         OPEN path from start through the selected subset).
     """
-    try:
-        from ortools.sat.python import cp_model
-    except ImportError:
-        log.warning("plan_collective_tour: ortools not installed; CP-SAT unavailable")
-        return None
+    from ortools.sat.python import cp_model
 
     n_cands = len(pool)
     if n_cands == 0:

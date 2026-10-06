@@ -9,22 +9,18 @@ ORDERING-only, never a filter or gate). The w2c color lattice lives in
    "color_flag": "" | "look"}
 where color_shade drives the dk/lt prefix on the compact surface render and
 color_flag=='look' is the uncertain '?' that routes to a viewpoint.
-Returns ``None`` on an empty/degenerate mask (never raises on the detect path).
+Returns ``None`` on an empty/degenerate mask; any other failure raises.
 
 Body pixels are selected by an erode plus a luminance drop, so the reported
 color comes from the object's interior rather than its edges or its shadow.
 """
 from __future__ import annotations
-import logging
 import math
 import os
 
 import numpy as np
 
 from worlds.util.mask_region import MaskRegion
-
-_log = logging.getLogger(__name__)
-_M6_FAIL_N = 0  # systematic-failure counter for the rate-limited warn below
 
 _W2C_PATH = os.path.join(os.path.dirname(__file__), "data", "w2c.txt")
 
@@ -147,69 +143,45 @@ def color_from_mask_m6_bounded(rgb, region, *, max_pixels: int = 2000) -> "dict 
 
 
 def color_from_mask_m6(rgb_crop, region) -> "dict | None":
-    """M6 runtime color extraction. See module docstring for the returned dict. Robust: None on
-    empty/degenerate input, never raises on the detection path.
+    """M6 runtime color extraction. See module docstring for the returned dict.
+    ``None`` on empty or degenerate input; any other failure raises.
 
     ``region`` is a ``MaskRegion``: the crop and where it sits, so the read
-    never touches the frame.
-
-    A wrong TYPE raises rather than joining the degenerate-input path below.
-    The except is deliberately broad because a genuine failure here must not
-    kill a flight, but that same breadth turned an un-migrated caller passing a
-    bare array into colour silently returning None on every frame — visible only as
-    "no colour anywhere". A signature mismatch is a programming error and has
-    to fail at the call site."""
+    never touches the frame."""
     if region is not None and not isinstance(region, MaskRegion):
         raise TypeError(
             f"color_from_mask_m6 takes a MaskRegion, got {type(region).__name__}"
         )
-    try:
-        sp = _survivors(rgb_crop, region)
-        if sp is None or sp[2] == 0:
-            return None
-        surv, n_orig, n_surv = sp
-        L, C = _median_lab(surv)
-        post = _posterior(surv).mean(axis=0)
-        vdist = {}
-        for i in range(11):
-            w = _VDW_TO_VOCAB[W2C_NAMES[i]]
-            vdist[w] = vdist.get(w, 0.0) + float(post[i])
-        # soft blend: value-axis achromatic dist (by L*) mixed with the hue posterior by p_achr
-        pa = 1.0 / (1.0 + math.exp((C - _CMID) / _CSCALE))
-        ad = {k: math.exp(-abs(L - c) / _ACHR_T) for k, c in _ACHR_CENTERS.items()}
-        sa = sum(ad.values()) or 1.0
-        ad = {k: v / sa for k, v in ad.items()}
-        final = {}
-        for k in set(list(vdist) + list(ad)):
-            final[k] = pa * ad.get(k, 0.0) + (1.0 - pa) * vdist.get(k, 0.0)
-        s = sum(final.values()) or 1.0
-        final = {k: v / s for k, v in final.items()}
-        ranked = sorted(final.items(), key=lambda kv: -kv[1])
-        p1 = ranked[0][1]
-        p2 = ranked[1][1] if len(ranked) > 1 else 0.0
-        comps = [(k, v) for k, v in ranked[:_MAX_COMP] if v >= _MIN_COMP_FRAC] or [ranked[0]]
-        gate_conf = min(1.0, abs(C - _CMID) / (_CMID - _CLO))
-        conf = round(max(0.05, min(1.0, 0.5 * (p1 - p2) + 0.5 * gate_conf)), 3)
-        shade = "dk" if L < 50.0 else ("lt" if L > 75.0 else "mid")
-        flag = "look" if _CLO <= C <= _CHI else ""
-        color = " / ".join(f"{w} {frac:.2f}" for w, frac in comps)
-        return {"color": color, "color_conf": conf, "color_shade": shade, "color_flag": flag}
-    except Exception:
-        # A degenerate/empty mask already returned None above (``sp is None``); a
-        # failure THIS deep is SYSTEMATIC (missing data/w2c.txt, a cv2/numpy break)
-        # and — now that BOTH detections and priors route color through M6 — would
-        # silently kill color on every frame, surfacing only as "no color anywhere".
-        # Log rate-limited so it is VISIBLE, but never raise (color must not crash a
-        # flight; the caller treats None as "no color this frame").
-        global _M6_FAIL_N
-        _M6_FAIL_N += 1
-        if _M6_FAIL_N == 1 or _M6_FAIL_N % 100 == 0:
-            _log.warning(
-                "color_from_mask_m6 failed (n=%d) — color extraction may be "
-                "systematically broken (check perception/viz/data/w2c.txt, cv2)",
-                _M6_FAIL_N, exc_info=True,
-            )
+    sp = _survivors(rgb_crop, region)
+    if sp is None or sp[2] == 0:
         return None
+    surv, n_orig, n_surv = sp
+    L, C = _median_lab(surv)
+    post = _posterior(surv).mean(axis=0)
+    vdist = {}
+    for i in range(11):
+        w = _VDW_TO_VOCAB[W2C_NAMES[i]]
+        vdist[w] = vdist.get(w, 0.0) + float(post[i])
+    # soft blend: value-axis achromatic dist (by L*) mixed with the hue posterior by p_achr
+    pa = 1.0 / (1.0 + math.exp((C - _CMID) / _CSCALE))
+    ad = {k: math.exp(-abs(L - c) / _ACHR_T) for k, c in _ACHR_CENTERS.items()}
+    sa = sum(ad.values()) or 1.0
+    ad = {k: v / sa for k, v in ad.items()}
+    final = {}
+    for k in set(list(vdist) + list(ad)):
+        final[k] = pa * ad.get(k, 0.0) + (1.0 - pa) * vdist.get(k, 0.0)
+    s = sum(final.values()) or 1.0
+    final = {k: v / s for k, v in final.items()}
+    ranked = sorted(final.items(), key=lambda kv: -kv[1])
+    p1 = ranked[0][1]
+    p2 = ranked[1][1] if len(ranked) > 1 else 0.0
+    comps = [(k, v) for k, v in ranked[:_MAX_COMP] if v >= _MIN_COMP_FRAC] or [ranked[0]]
+    gate_conf = min(1.0, abs(C - _CMID) / (_CMID - _CLO))
+    conf = round(max(0.05, min(1.0, 0.5 * (p1 - p2) + 0.5 * gate_conf)), 3)
+    shade = "dk" if L < 50.0 else ("lt" if L > 75.0 else "mid")
+    flag = "look" if _CLO <= C <= _CHI else ""
+    color = " / ".join(f"{w} {frac:.2f}" for w, frac in comps)
+    return {"color": color, "color_conf": conf, "color_shade": shade, "color_flag": flag}
 
 
 def colour_reading(votes: object) -> str:
