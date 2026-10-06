@@ -65,7 +65,7 @@ def _point_at(monkeypatch, tiles: Path, rgbd: Path) -> None:
 def test_a_complete_block_reports_nothing_and_each_missing_piece_is_named(tmp_path, monkeypatch):
     tiles, rgbd = _bake(tmp_path)
     _point_at(monkeypatch, tiles, rgbd)
-    assert rc.block_asset_problems(BLOCK, 2.0) == []
+    assert rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True) == []
 
     for piece, name in (
         (tiles / f"{BLOCK}_mask_cache.npz", "mask cache"),
@@ -74,7 +74,7 @@ def test_a_complete_block_reports_nothing_and_each_missing_piece_is_named(tmp_pa
         (tiles / f"{BLOCK}_meta.json", "meta"),
     ):
         piece.unlink()
-        assert any(name in p for p in rc.block_asset_problems(BLOCK, 2.0)), name
+        assert any(name in p for p in rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True)), name
 
 
 def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch, capsys):
@@ -85,7 +85,8 @@ def test_the_run_refuses_to_start_with_an_incomplete_block(tmp_path, monkeypatch
     monkeypatch.setattr(cli, "_selected", lambda *_a: [(0, _ROW)])
     # The config's load exports its keys into the process env; this run
     # needs only its cell size.
-    monkeypatch.setattr(cli, "_load_config", lambda _path: SimpleNamespace(cell_size_m=2.0))
+    monkeypatch.setattr(cli, "_load_config", lambda _path: SimpleNamespace(
+        cell_size_m=2.0, perception_resume_mask_cache=True))
 
     def _no_discovery():
         raise AssertionError("the run discovered its serve before checking its blocks")
@@ -122,3 +123,38 @@ def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, sit
     )
     assert row is None and infra == "BlockAssetError"
     assert not (tmp_path / _episodes.EPISODES_JSONL).exists()
+
+
+def test_a_stale_mask_cache_is_rebuilt_not_refused(tmp_path, monkeypatch):
+    """The episode rebuilds a sidecar that no longer matches the graph, so
+    only a missing or unreadable one is a missing piece, and only when the
+    config reads it."""
+    import numpy as np
+
+    tiles, rgbd = _bake(tmp_path)
+    _point_at(monkeypatch, tiles, rgbd)
+    sidecar = tiles / f"{BLOCK}_mask_cache.npz"
+    data = dict(np.load(sidecar, allow_pickle=True))
+    data["dilation_struct_hash"] = np.asarray("stale")
+    np.savez_compressed(sidecar, **data)
+    assert rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True) == []
+    sidecar.unlink()
+    assert any("mask cache" in p for p in rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=True))
+    assert rc.block_asset_problems(BLOCK, 2.0, reads_mask_cache=False) == []
+
+
+def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch):
+    tiles, rgbd = _bake(tmp_path)
+    _point_at(monkeypatch, tiles, rgbd)
+    graph = tiles / f"{BLOCK}_graph.npz"
+    graph.write_bytes(graph.read_bytes()[:100])
+    monkeypatch.setattr(rc, "_make_perception", lambda cfg: SimpleNamespace(
+        concept_provider=SimpleNamespace(set_concepts=lambda c: None, freeze=lambda: None),
+        detect=lambda obs, pose_xy, instruction_hint=None: [],
+    ))
+    cfg = rc.RunConfig(sensor="nadir_1008_90", flight_model=FlightModelConfig())
+    row, infra = episode_runner.run_episode(
+        _ROW, cfg, {BLOCK: [{}]}, SimpleNamespace(workdir=None), tmp_path,
+        workdir=tmp_path / "citynav_20260101_000000_ep",
+    )
+    assert row is None and infra == "BlockAssetError"

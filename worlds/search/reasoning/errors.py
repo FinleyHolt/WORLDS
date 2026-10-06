@@ -1,7 +1,8 @@
 """Which failures are the infrastructure's, and the typed compile failure.
 
 An episode whose attempt never got a fair run (the serve unreachable, a
-segmenter outage, a device out of memory) is re-queued and left out of the
+segmenter outage, a device out of memory, a block whose bake or raster
+cannot load) is re-queued and left out of the
 denominator; every other exception the method raises is its own failure and
 scores zero. :func:`is_infra_fault` is the one classifier the compiler and
 the runner share.
@@ -128,13 +129,19 @@ class CompileInfraError(RuntimeError):
         self.cause_tag = cause_tag
 
 
+class BlockAssetError(RuntimeError):
+    """A block's bake or ortho raster is missing or unreadable: the episode
+    never got a fair run on it, and is re-queued, not scored."""
+
+
 def is_infra_fault(exc: BaseException) -> bool:
     """True iff the attempt that raised ``exc`` never got a fair run: a
-    compile the infrastructure failed (:class:`CompileInfraError`), a
-    CUDA/CuPy OOM, or a transient fault of a shared server. Everything else
-    the method raises is its own failure, and it scores."""
+    compile the infrastructure failed (:class:`CompileInfraError`), a block
+    that cannot load (:class:`BlockAssetError`), a CUDA/CuPy OOM, or a
+    transient fault of a shared server. Everything else the method raises
+    is its own failure, and it scores."""
     return (
-        any(isinstance(cur, CompileInfraError) for cur in _cause_chain(exc))
+        any(isinstance(cur, (CompileInfraError, BlockAssetError)) for cur in _cause_chain(exc))
         or is_cuda_oom(exc)
         or is_transient_infra(exc)
     )

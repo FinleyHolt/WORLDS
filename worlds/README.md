@@ -178,9 +178,10 @@ The pipeline in source order (this is also the reading order):
 3. `worlds/bench/run_citynav.py::_run_episode` → `_fly_episode`: loads the
    block, hands a baseline policy to `baselines/seam.py`, and lands an
    exception the method raises as a scored `crashed` row; only an
-   infrastructure fault re-queues the episode (`_exc_is_infra`: a serve that
-   outlasts the transport's retries, a CUDA OOM, a `CompileInfraError`, or a
-   block whose bake or raster cannot load).
+   infrastructure fault re-queues the episode
+   (`worlds/search/reasoning/errors.py::is_infra_fault`: a serve that outlasts
+   the transport's retries, a CUDA OOM, a `CompileInfraError`, or a
+   `BlockAssetError`, a block whose bake or raster cannot load).
 4. `SearchLoop.update_compile` → `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`:
    pre-flight grounding. It launches L Reasoners, unions their concepts, keeps
    the first M whose tour plans reach a grounded question, grades them, and

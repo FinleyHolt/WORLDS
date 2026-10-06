@@ -294,11 +294,13 @@ def main(argv: list[str] | None = None) -> int:
 
     # Every block a pending episode flies over must load, or the run would
     # spend its episodes landing infra rows for a partial bake.
-    cell_size_m = _load_config(args.config).cell_size_m
+    block_cfg = _load_config(args.config)
     problems = [
         problem
         for block in sorted({parse_episode(r, row_index=i).map_name for i, r in indexed})
-        for problem in block_asset_problems(block, cell_size_m)
+        for problem in block_asset_problems(
+            block, block_cfg.cell_size_m, reads_mask_cache=block_cfg.perception_resume_mask_cache
+        )
     ]
     if problems:
         print("refusing to fly: selected blocks are incomplete:\n  " + "\n  ".join(problems))

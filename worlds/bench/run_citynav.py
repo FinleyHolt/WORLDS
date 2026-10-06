@@ -32,6 +32,7 @@ import math
 import os
 import time
 import traceback
+import zipfile
 import dataclasses
 from dataclasses import dataclass, field
 from collections.abc import Callable
@@ -59,7 +60,13 @@ from worlds.search import (
     SearchLoopConfig,
     CompileTurnResult,
 )
-from worlds.search.reasoning.errors import CompileInfraError, is_cuda_oom
+from worlds.search.reasoning.errors import (
+    BlockAssetError,
+    CompileInfraError,
+    is_cuda_oom,
+    is_infra_fault,
+    is_transient_infra,
+)
 from worlds.bench.adapter import CityNavEpisode, load_scene, parse_episode
 from worlds.bench.eval import WorldBounds
 from worlds.sws import GridDomain, LabelMask, WorldState
@@ -561,19 +568,23 @@ def _load_block_assets(map_name: str, cell_size_m: float) -> BlockAssets:
     )
 
 
-class BlockAssetError(RuntimeError):
-    """A block's bake or ortho raster is missing or unreadable. The episode
-    never got a fair run: it is infrastructure's (re-queued), not a score."""
+#: What a corrupt or missing block file raises as it loads: a file that is
+#: not there or not readable, an archive cut short, a JSON sidecar cut short.
+_BLOCK_ASSET_FAULTS = (OSError, EOFError, zipfile.BadZipFile, json.JSONDecodeError)
 
 
-def block_asset_problems(map_name: str, cell_size_m: float) -> list[str]:
+def block_asset_problems(
+    map_name: str, cell_size_m: float, *, reads_mask_cache: bool
+) -> list[str]:
     """What an episode on ``map_name`` would fail to load, one line per
     piece; empty when the block is complete.
 
     The pieces are the ones an episode reads: the meta, scene and features
     (``_load_block_assets``), the graph, the mask-cache sidecar the bake
-    ships beside it, and the two ortho rasters the observation is cropped
-    from. Each is opened, not only found, so a truncated file is named too.
+    ships beside it when the config reads it (``reads_mask_cache``), and the
+    two ortho rasters the observation is cropped from. Each is opened, not
+    only found, so a truncated file is named too. A sidecar that opens but
+    no longer matches the graph is no problem: the episode rebuilds it.
     """
     from PIL import Image
 
@@ -583,22 +594,20 @@ def block_asset_problems(map_name: str, cell_size_m: float) -> list[str]:
 
     problems: list[str] = []
     stem = tile_stem(map_name)
-    assets = graph = None
     try:
-        assets = _load_block_assets(map_name, cell_size_m)
+        _load_block_assets(map_name, cell_size_m)
     except Exception as exc:  # a probe: every failure is reported, none swallowed
         problems.append(f"{map_name}: meta/scene/features: {exc}")
     try:
-        graph = load_graph(stem)
+        load_graph(stem)
     except Exception as exc:  # a probe
         problems.append(f"{map_name}: graph: {exc}")
-    if assets is not None and graph is not None and load_mask_cache(
-        stem, graph, expected_grid_shape=tuple(assets.grid_shape)
-    ) is None:
-        problems.append(
-            f"{map_name}: mask cache: {stem}_mask_cache.npz is missing or does "
-            "not match the graph"
-        )
+    if reads_mask_cache:
+        try:
+            with np.load(f"{stem}_mask_cache.npz", allow_pickle=True) as sidecar:
+                sidecar.files
+        except Exception as exc:  # a probe
+            problems.append(f"{map_name}: mask cache: {exc}")
     rgbd = rgbd_dir()
     try:
         with Image.open(rgbd / f"{map_name}.png") as im:
@@ -883,7 +892,7 @@ def _compliant_parallel_sweep(
                     map_name=episode.map_name,
                     rgb_upscale_px=cfg.rgb_upscale_px,
                 )
-            except OSError as exc:
+            except _BLOCK_ASSET_FAULTS as exc:
                 raise BlockAssetError(f"{episode.map_name}: ortho: {exc}") from exc
             obs_list.append(obs)
             _spent(int(t["cursor"]), "render", t0)
@@ -1762,7 +1771,7 @@ def _run_episode(
 ) -> dict | None:
     """Fly one episode and return its row; ``None`` when it never got a fair run.
 
-    An infrastructure failure (``_exc_is_infra``) propagates, and so does a
+    An infrastructure failure (``is_infra_fault``) propagates, and so does a
     row that does not parse: neither is the method's doing, and the caller
     re-queues the episode. Any other exception is the method failing on this
     episode, and it lands as a scored failure (``_crashed_rec``) rather than
@@ -1777,7 +1786,7 @@ def _run_episode(
             provisional_sink=provisional_sink, flown=flown,
         )
     except Exception as exc:  # classified, never swallowed
-        if _exc_is_infra(exc):
+        if is_infra_fault(exc):
             raise
         log.exception(
             "episode %s raised %s; it lands as a scored failure",
@@ -1886,7 +1895,7 @@ def _fly_episode(
             )
         if loaded_cache is None:
             attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
-    except OSError as exc:
+    except _BLOCK_ASSET_FAULTS as exc:
         raise BlockAssetError(f"{episode.map_name}: {exc}") from exc
 
     start_xy = episode.start_xy
@@ -2016,7 +2025,7 @@ def _fly_episode(
             exc.cause_tag,
             episode.description,
         )
-        # The episode never got a fair run: ``_exc_is_infra`` reads it
+        # The episode never got a fair run: ``is_infra_fault`` reads it
         # as infrastructure, and the attempt is re-queued, never scored.
         raise
     _drain_compile_result(0, pre_result)
@@ -2269,95 +2278,6 @@ def _summarize_turn(
 # CLI
 # ---------------------------------------------------------------------------
 
-# Transient infrastructure faults that are NOT the algorithm's doing: a
-# shared server (vLLM / SAM / FlightSim render) momentarily unreachable,
-# 5xx, connection reset, or a read/connect timeout under contention. An
-# episode that dies on one of these never got a fair run, so (like the
-# OOM/ingest paths) it is excluded from the SR denominator and fully
-# re-queued, not recorded as a completed grounding zero. A genuine
-# algorithm bug (KeyError/assert/etc. in the worlds packages) is deliberately
-# NOT matched here: that is the algorithm's failure, and the episode lands
-# as a scored failure (``_crashed_rec``).
-# HTTP-client modules that ONLY talk to the shared inference services
-# (vLLM / SAM / FlightSim / ingest). An exception whose type lives in
-# one of these is a transport fault to a shared server: infra, never
-# the algorithm. Constrained to these modules on purpose: a bare
-# builtin ``TimeoutError`` / ``ConnectionError`` / ``OSError`` can be
-# raised by algorithm or file code for non-infra reasons, and
-# misclassifying one as infra would silently drop a real CityNav
-# failure and inflate SR. CityNav-compliant rule: algorithm fault =
-# scored miss; only an external shared-server transport fault is
-# excluded.
-_HTTP_CLIENT_MODULES = ("httpx", "httpcore", "requests", "urllib3", "aiohttp")
-_TRANSIENT_INFRA_MARKERS = (
-    "Server disconnected",
-    "Connection reset by peer",
-    "Connection refused",
-    "Remote end closed connection",
-    "peer closed connection",
-    "503 Service Unavailable",
-    "502 Bad Gateway",
-    "504 Gateway Timeout",
-)
-#: Exception TYPES a perception client raises when its whole plane is out. Named
-#: rather than imported: the classifier must not pull the perception stack into
-#: every module that catches an episode, and a client that renames its outage
-#: class has renamed a contract. ``SamServerOutage`` is raised when a
-#: whole-frame segment call finds no replica answering -- the segmenter died
-#: under the episode, which is the cluster's weather, not the model's skill, so
-#: the row is infra and the episode is re-queued rather than scored zero.
-_TRANSIENT_INFRA_TYPES = ("SamServerOutage",)
-#: HTTP statuses below 500 that are the serve's weather rather than a request
-#: the method built wrong: a request timeout and a rate limit. Any other 4xx
-#: (an oversize prompt, a malformed body) is the method's own failure.
-_INFRA_CLIENT_STATUSES = (408, 429)
-
-
-def _exc_is_transient_infra(exc: BaseException) -> bool:
-    """True iff a link in the chain is a transport fault to a shared inference
-    server: its exception type comes from an HTTP-client module, it is a
-    perception client's own outage type, or the message is an explicit
-    server-transport phrase. CUDA-OOM is classified by its own predicate first.
-
-    Deliberately strict: a generic builtin error is NOT infra, so a real
-    algorithm failure is never excluded from SR."""
-    seen: set[int] = set()
-    cur: BaseException | None = exc
-    while cur is not None and id(cur) not in seen:
-        seen.add(id(cur))
-        mod = (type(cur).__module__ or "").split(".", 1)[0]
-        status = getattr(getattr(cur, "response", None), "status_code", None)
-        if (
-            mod in _HTTP_CLIENT_MODULES
-            and isinstance(status, int)
-            and status < 500
-            and status not in _INFRA_CLIENT_STATUSES
-        ):
-            return False
-        if (
-            mod in _HTTP_CLIENT_MODULES
-            or type(cur).__qualname__ in _TRANSIENT_INFRA_TYPES
-            or any(m in str(cur) for m in _TRANSIENT_INFRA_MARKERS)
-        ):
-            return True
-        cur = cur.__cause__ or cur.__context__
-    return False
-
-
-def _exc_is_infra(exc: BaseException) -> bool:
-    """True iff the attempt never got a fair run: a CUDA/CuPy OOM, a
-    transient fault of a shared server, a compile that reports the
-    infrastructure (``CompileInfraError``: every Reasoner failed on
-    transport, a device fault), or a block that cannot load
-    (``BlockAssetError``). Everything else the method raises is its own
-    failure."""
-    return (
-        isinstance(exc, (CompileInfraError, BlockAssetError))
-        or is_cuda_oom(exc)
-        or _exc_is_transient_infra(exc)
-    )
-
-
 def _build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
     """Construct the WorldsCompiler (sensor-patched system prompts).
 
@@ -2431,7 +2351,7 @@ def _dispatch_one(
             # and exclude from SR, not a genuine zero.
             log.error("CITYNAV_EPISODE_OOM_ABORT episode_id=%s", _eid)
             return None, "cuda_oom"
-        if _exc_is_transient_infra(e):
+        if is_transient_infra(e):
             # Transient shared-server / network fault: the reasoner or the
             # segmenter unreachable, a 5xx, a reset, a timeout under
             # contention. The algorithm never got a fair run.
