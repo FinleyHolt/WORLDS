@@ -4,10 +4,20 @@ The paper's contribution. `WorldsCompiler.compile` (`compiler.py`) launches
 the Reasoners pre-flight, then tour synthesis merges the kept plans into one
 sensing tour; the Examiner and the Judge run at tour time.
 
-Open first:
-- `compiler.py`: `WorldsCompiler.compile`, the pre-flight orchestrator.
-- `reasoner_loop.py` + `reasoner_agent.py`: the Reasoner's Interpret-Ground-Ask
-  loop and its per-call LLM message history.
+Open first (paper §III-C, Algorithm 1):
+- `compiler.py`: `WorldsCompiler.compile`, the pre-flight orchestrator (lines
+  1–5), one method per stage: the Interpret race, the concept union, the
+  Ground/Ask race keeping the first M, the broken-plan filter, tour synthesis.
+- `reasoner_loop.py`: one Reasoner through its stages, and the names the
+  compiler and the search loop import. One module per stage:
+  `interpret.py` (Interpret, line 2), `ground.py` (Ground's Find/Inspect loop
+  to `done_querying`, line 2), `ask.py` (Ask's tour-plan commit and its
+  receipt, line 3), `stop_round.py` (a Reasoner's round at a stop, line 10).
+- `question_tree.py`: the validators Ask's plan passes through, the question
+  forest as a rule table (`QUESTION_TREE_RULES`) and the observations.
+- `reasoner_agent.py` + `chat_agent.py`: the Reasoner's persistent message
+  history, and the chat turn (`step_tools`, `step_structured`) it shares
+  with the Examiner.
 - `packets.py`: the Interpret, Ground and Ask prompt packets (they still
   head their turns "Stage 1" and "Stage 2", the wording the paper's runs
   were served), the stop packet, and their schemas.
@@ -18,21 +28,24 @@ Open first:
   ordering, per-stop pose resolution.
 - `examiner_agent.py`: the multimodal Examiner: one call per observation at
   a stop (an object and its questions), Pass / Fail / Unknown per question
-  over the stop's marked views, each on a fresh `ExaminerAgent` (its
-  message history and tool loop).
+  over the stop's marked views, each on a fresh `ExaminerAgent` through one
+  grading loop (`_grade`).
 - `judge.py`: the end-of-tour Judge, its forced-commit schemas, and the
   rank-0 consensus fallback; `SearchLoop.judge_tour_end` runs the rest of the
   ladder (`worlds/README.md` §4).
 
-Supporting modules: `receipt_to_plan.py` turns a Reasoner's submitted
-tour plan into a `ReasonerPlan`, and `repair.py` sends a [Repair] turn for a
-reply that misses the wire protocol. `concept_union.py` unions the Reasoners'
-SAM concepts; `cross_pollinate.py` reuses evidence across Reasoners without a
-model call; `candidate_aggregator.py` renders the Judge's neighbours block;
+Supporting modules: `tool_dispatch.py` dispatches one tool turn's Find and
+Inspect calls (repeats answered from a cache, the grounded set recorded);
+`receipt_to_plan.py` turns a Reasoner's submitted tour plan into a
+`ReasonerPlan`; `repair_turns.py` builds every [Repair] turn a Reasoner is
+sent for a reply that misses the wire protocol, which `repair.py` renders.
+`concept_union.py` unions the Reasoners' SAM concepts; `cross_pollinate.py`
+reuses evidence across Reasoners without a model call;
+`candidate_aggregator.py` renders the Judge's neighbours block;
 `catalogue.py` and `workdir.py` are the plumbing the loop calls into, and
 `errors.py` holds `is_infra_fault`, the one test of whether a failure was the
 infrastructure's (re-queued) or the method's (scored), which the compiler and
-the runner share.
+the runner share, and `ReasonerDropped`, a Reasoner a stage gave up on.
 
 Every module whose text reaches the model is a prompt source the run manifest
 hashes (`worlds/search/README.md`).

@@ -146,19 +146,21 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
 | OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class), `worlds/sws/graph/runtime.py`; bake `benchmarks/citynav/bake_osm_tiles.py` |
 | Updates from perception: a stop's detections into the graph | `worlds/search/perception_fold.py::fold_stop` |
-| Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_interpret`, `run_ground_and_ask`) + `reasoner_agent.py` |
+| Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_ground_and_ask`: Ground, then Ask), one module per stage (`interpret.py`, `ground.py`, `ask.py`); the conversation is `reasoner_agent.py`, on the chat turn it shares with the Examiner (`chat_agent.py`) |
 | The Reasoner's packets (INTEL for Interpret, TOOLS for Ground, TOUR PLAN for Ask; the stop packet) | `worlds/search/reasoning/packets.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools/` (its `__init__` lists the modules): `find.py::search_features` / `inspect_feature.py::get_feature_context`; `schemas.py` serves them, `dispatch.py::dispatch_tool` runs a call |
 | Find's filters: name and tag text, class, provenance, size; spatial relation to anchors | `worlds/search/llm/tools/index.py` (text index, IDF ranking), `fuzzy.py` (fallback), `find.py`; `anchors.py` (relation, radius or direction from each anchor) |
 | The eight compass directions Find and Inspect report | `worlds/search/llm/tools/geometry.py`, on the graph's row convention (`worlds/sws/spatial.py::row_sign`) |
-| Ask: observations (an object and its questions) → tour plans | `worlds/search/reasoning/receipt_to_plan.py::plans_from_tour_plans`; protocol repair in `repair.py` |
-| Launch L, keep the first M valid plans | `worlds/search/reasoning/race.py::wait_first_m_under_deadline`; validity is `tour_synth.py::is_reasoner_plan_broken` |
+| A tool turn's dispatch (Find/Inspect calls, repeats, the grounded set) | `worlds/search/reasoning/tool_dispatch.py` (`dispatch_tool_calls`, `GroundToolHistory`) |
+| Ask: observations (an object and its questions) → tour plans | the question forest's rule table and the observations cleaner in `worlds/search/reasoning/question_tree.py` (`QUESTION_TREE_RULES`); `receipt_to_plan.py::plans_from_tour_plans` |
+| A [Repair] turn for a reply that misses the wire protocol | `worlds/search/reasoning/repair_turns.py` (each site's findings and policy), rendered by `repair.py` |
+| Launch L, keep the first M valid plans | `worlds/search/reasoning/race.py::wait_first_m_under_deadline`, raced by `compiler.py::WorldsCompiler._phase_ground_and_ask`; validity is `tour_synth.py::is_reasoner_plan_broken` |
 | Cross-reasoner concept union, frozen for the episode | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py::ReasonerUnionConceptProvider` |
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py::plan_collective_tour` |
 | Open-path TSP stop ordering | `worlds/search/reasoning/tour_synth.py::shortest_hamiltonian_path` |
 | Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/orthographic.py` (`pick_viewpoint`, `pick_viewpoint_set`) |
-| Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate_vlm`), invoked once per observation at a stop by `worlds/search/examination.py::examine_stop` |
+| Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate_vlm`, one grading loop `_grade`, on `chat_agent.py`), invoked once per observation at a stop by `worlds/search/examination.py::examine_stop` |
 | The Examiner's marked view (Set-of-Marks) | `worlds/perception/examiner_view.py::render_marked_view`; the marks each view carries, `worlds/search/examiner_marks.py` |
 | Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py`, run at each stop by `worlds/search/examination.py::sweep_stop` |
 | The Reasoners update evidence and rankings at each stop | `worlds/search/stop_round.py` (`reasoner_round`, `finalize_stop`) |
@@ -189,11 +191,11 @@ would change what the paper's runs were served.
 | Reasoner | `Reasoner` (one persistent conversation per Reasoner) | `worlds/search/reasoning/reasoner_agent.py` |
 | L, the Reasoners launched | `ensemble.launch_l` / `SEARCH_LAUNCH_L`; `WorldsCompiler.launch_l` | `configs/citynav.yaml`, `worlds/search/reasoning/compiler.py` |
 | M, the first valid plans retained | `ensemble.keep_m` / `SEARCH_KEEP_M`; `race.wait_first_m_under_deadline` | `compiler.py`, `worlds/search/reasoning/race.py` |
-| Interpret | `run_interpret` → `InterpretOutput`; packet `build_intel_packet` (INTEL), schema `INTERPRET_PLAN_SCHEMA`; the race's `interpret_deadline_s` | `worlds/search/reasoning/reasoner_loop.py`, `packets.py` |
+| Interpret | `run_interpret` → `InterpretOutput`; packet `build_intel_packet` (INTEL), schema `INTERPRET_PLAN_SCHEMA`; the race (`_phase_interpret`) under `interpret_deadline_s` | `worlds/search/reasoning/interpret.py`, `packets.py`, `compiler.py` |
 | the concept union, frozen for the episode | `ConceptUnionBuilder`; `ReasonerUnionConceptProvider` | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py` |
-| Ground | the tool loop of `run_ground_and_ask` until `done_querying`, capped at `MAX_GROUND_TOOL_TURNS`; packet `build_tools_packet` (TOOLS) | `reasoner_loop.py`, `packets.py` |
-| Ask | the tour-plan commit of `run_ground_and_ask` (`submit_tour_plan`: bindings, the question forest, observations; its `tour_plan_receipt`); packet `build_tour_plan_packet` (TOUR PLAN), schema `SUBMIT_TOUR_PLAN_SCHEMA` | `reasoner_loop.py`, `packets.py`, `receipt_to_plan.py` |
-| the Ground-and-Ask race | `_race_ground_and_ask` under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |
+| Ground | `run_ground`, the tool loop until `done_querying`, capped at `MAX_GROUND_TOOL_TURNS`; packet `build_tools_packet` (TOOLS) | `worlds/search/reasoning/ground.py`, `tool_dispatch.py`, `packets.py` |
+| Ask | `run_ask`, the tour-plan commit (`submit_tour_plan`: bindings, the question forest, observations; its `tour_plan_receipt`), held to `QUESTION_TREE_RULES` and `clean_observations`; packet `build_tour_plan_packet` (TOUR PLAN), schema `SUBMIT_TOUR_PLAN_SCHEMA` | `worlds/search/reasoning/ask.py`, `question_tree.py`, `packets.py`, `receipt_to_plan.py` |
+| the Ground-and-Ask race | `_phase_ground_and_ask` → `_race_ground_and_ask` under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |
 | a valid plan | not `tour_synth.is_reasoner_plan_broken` (`_phase_broken_filter`) | `worlds/search/reasoning/tour_synth.py`, `compiler.py` |
 | tour synthesis: set cover, open path | `plan_collective_tour`; `shortest_hamiltonian_path` | `worlds/perception/viewpoint/planner.py`, `tour_synth.py` |
 | a pass; an extension's stops | the sweep's rounds; `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/episode.py`, `worlds/search/feature_tour.py` |
@@ -201,7 +203,7 @@ would change what the paper's runs were served.
 | Examiner | `ExaminerAgent`, `score_one_candidate_vlm` | `worlds/search/reasoning/examiner_agent.py` |
 | the Examiner at a stop; its views | `examine_stop` (one call per observation); `marked_views` | `worlds/search/examination.py`, `worlds/search/examiner_marks.py` |
 | the graph's deterministic checks | the sweep: `sweep_stop` → `cross_pollinate_evidence` | `worlds/search/examination.py`, `worlds/search/reasoning/cross_pollinate.py` |
-| the Reasoners update evidence and rankings | the stop round: `advance_reasoner_one_round`, `record_evidence` | `reasoner_loop.py` |
+| the Reasoners update evidence and rankings | the stop round: `advance_reasoner_one_round`, `record_evidence` | `worlds/search/reasoning/stop_round.py` |
 | a stop's round, from the loop's side | `pair_with_verdicts`, `reasoner_round` (the stop packet's inputs, the round, its undo), `finalize_stop` (the rankings, the stop's records) | `worlds/search/stop_round.py` |
 | Judge; its fallback ladder | `run_judge`; `SearchLoop.judge_tour_end` and the `commit_path` tiers (§4) | `worlds/search/reasoning/judge.py`, `worlds/search/adjudication.py` |
 | the per-episode loop; its state | `SearchLoop`; `_State`, `SearchLoopConfig`, `StopPrep`, `StopPerception` | `worlds/search/search_loop.py`, `worlds/search/loop_state.py` |
@@ -231,14 +233,17 @@ The pipeline in source order (this is also the reading order):
    the transport's retries, a CUDA OOM, a `CompileInfraError`, or a
    `BlockAssetError`, a block whose bake or raster cannot load).
 4. `SearchLoop.update_compile` → `worlds/search/reasoning/compiler.py::WorldsCompiler.compile`:
-   pre-flight grounding. It launches L Reasoners, unions their concepts, keeps
-   the first M whose tour plans reach a grounded question, grades them, and
-   synthesizes the tour. A compile with no valid plan aborts before takeoff
-   and scores SR, OSR and SPL of zero. The loop then arms every kept
-   Reasoner's conversation, observations and question forest for the stops
-   (`worlds/search/compile_turn.py::arm_reasoners`).
-5. `reasoner_loop.py::run_interpret` + `run_ground_and_ask`: the Interpret-Ground-Ask
-   loop each Reasoner runs (prompts in `packets.py`).
+   pre-flight grounding, one method per stage of Algorithm 1. It launches L
+   Reasoners (`_phase_interpret`), unions their concepts
+   (`_phase_concept_union`), keeps the first M whose tour plans reach a
+   grounded question (`_phase_ground_and_ask`, `_phase_broken_filter`), and
+   synthesizes the tour (`_phase_tour_synthesis`). A compile with no valid
+   plan aborts before takeoff and scores SR, OSR and SPL of zero. The loop
+   then arms every kept Reasoner's conversation, observations and question
+   forest for the stops (`worlds/search/compile_turn.py::arm_reasoners`).
+5. `interpret.py::run_interpret`, then `reasoner_loop.py::run_ground_and_ask`
+   (`ground.py::run_ground`, `ask.py::run_ask`): the Interpret-Ground-Ask loop
+   each Reasoner runs (prompts in `packets.py`, repairs in `repair_turns.py`).
 6. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →
    sensing tour: set-cover selection, TSP ordering, per-stop pose resolution.
 7. `episode.py::_compliant_parallel_sweep`: Phase A renders each stop's
