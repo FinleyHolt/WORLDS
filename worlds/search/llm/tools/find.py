@@ -18,12 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from worlds.search.llm.tools.anchors import (
-    _direction_candidates_multi,
-    _normalize_anchor_ids,
-    _proximity_candidates_multi,
-    _spatial_candidates_multi,
-)
+from worlds.search.llm.tools.anchors import _anchored_candidates, _normalize_anchor_ids
 from worlds.search.llm.tools.context import ToolContext
 from worlds.search.llm.tools.fuzzy import _fuzzy_search_features
 from worlds.search.llm.tools.index import (
@@ -145,18 +140,12 @@ def _candidates(
     category: str | None,
     provenance_filter: str | None,
 ) -> list[dict[str, Any]]:
-    """The rows Find filters: those in the requested relation, radius or
-    direction from every anchor, or with no anchor every object (of the
-    class and provenance state asked for)."""
-    if anchors and relation:
-        return _spatial_candidates_multi(ctx, anchors, relation, direction)
-    elif anchors and radius_m is not None:
-        return _proximity_candidates_multi(ctx, anchors, radius_m)
-    elif anchors and direction:
-        return _direction_candidates_multi(ctx, anchors, direction)
-    elif anchors:
-        # Anchor(s) without relation/radius/direction; default to within 200m
-        return _proximity_candidates_multi(ctx, anchors, 200.0)
+    """The rows Find filters: with anchors, those in the requested relation
+    to, within the radius of and in the direction from every anchor
+    (``_anchored_candidates``); with none, every object (of the class and
+    provenance state asked for)."""
+    if anchors:
+        return _anchored_candidates(ctx, anchors, relation, radius_m, direction)
     return _all_candidates(ctx, category, provenance_filter)
 
 

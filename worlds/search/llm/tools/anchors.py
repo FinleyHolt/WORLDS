@@ -2,11 +2,13 @@
 
 An instruction locates its target by relation to anchors, the reference
 objects it names ("the warehouse west of the park"; paper §III-B). Find
-takes one anchor id or a list, and a footprint relation read off the graph's
-edges (``contains``, ``overlaps``, ``adjacent``; a weaker relation includes
-the stronger ones), a radius in metres between centroids, or a compass
-direction (``worlds.sws.spatial``'s compass). With a list, a candidate must
-satisfy the constraint against every anchor, and its row also carries its
+takes one anchor id or a list, and any of a footprint relation read off the
+graph's edges (``contains``, ``overlaps``, ``adjacent``; a weaker relation
+includes the stronger ones), a radius in metres between centroids, and a
+compass direction (``worlds.sws.spatial``'s compass: the wedge named and the
+one on each side of it). The three compose by AND: a candidate stands in the
+relation to, within the radius of and in the direction from every anchor
+(:func:`_anchored_candidates`). With a list, a row also carries its
 distance, bearing and direction from each anchor. Every anchored row carries
 ``distance_m``, ``bearing_deg`` and ``cardinal_direction`` from the first
 anchor.
@@ -41,11 +43,9 @@ _RELATION_INCLUDES: dict[str, set[str]] = {
 }
 
 
-# What a direction filter over the graph's edges admits: a cardinal and the
-# wedge on each side of it; any other direction, itself alone.
-_DIRECTION_GROUPS: dict[str, frozenset[str]] = {
-    d: DIRECTION_GROUPS[d] for d in ("north", "south", "east", "west")
-}
+# The radius an anchor searches within when the call names no relation,
+# radius or direction.
+_DEFAULT_RADIUS_M = 200.0
 
 
 def _normalize_anchor_ids(
@@ -109,23 +109,16 @@ def _spatial_candidates(
     ctx: ToolContext,
     anchor_id: str,
     relation: str,
-    direction: str | None = None,
 ) -> list[dict[str, Any]]:
     """The anchor's neighbours in ``relation`` or a stronger one, read off the
-    graph's edges in either direction, optionally only those in
-    ``direction`` from the anchor (a cardinal also admits its two
-    subcardinals); nearest first, or for ``overlaps`` the largest overlap
-    first."""
+    graph's edges in either direction; nearest first, or for ``overlaps``
+    the largest overlap first."""
     if not ctx.graph or anchor_id not in ctx.graph.nodes:
         return []
     if relation not in _VALID_RELATIONS:
         return []
 
     match_relations = _RELATION_INCLUDES[relation]
-    dir_filter: set[str] | None = None
-    if direction:
-        d = direction.lower()
-        dir_filter = _DIRECTION_GROUPS.get(d, {d})
 
     anchor_node = ctx.graph.nodes.get(anchor_id)
     anchor_centroid: tuple[float, float] | None = (
@@ -140,9 +133,6 @@ def _spatial_candidates(
     # Forward edges
     for edge in ctx.graph.edges.get(anchor_id, []):
         if edge.relation in match_relations and edge.target_id not in seen:
-            edge_dir = edge.centroid_direction
-            if dir_filter and (not edge_dir or edge_dir not in dir_filter):
-                continue
             seen.add(edge.target_id)
             results.append(
                 _edge_row(ctx, edge.target_id, edge, anchor_centroid, edge_from_anchor=True)
@@ -154,17 +144,6 @@ def _spatial_candidates(
             continue
         for edge in edge_list:
             if edge.target_id == anchor_id and edge.relation in match_relations:
-                if dir_filter:
-                    fwd_dir = None
-                    for fwd in ctx.graph.edges.get(anchor_id, []):
-                        if (
-                            fwd.target_id == other_id
-                            and fwd.relation in match_relations
-                        ):
-                            fwd_dir = fwd.centroid_direction
-                            break
-                    if not fwd_dir or fwd_dir not in dir_filter:
-                        break
                 seen.add(other_id)
                 results.append(
                     _edge_row(ctx, other_id, edge, anchor_centroid, edge_from_anchor=False)
@@ -305,16 +284,73 @@ def _proximity_candidates(
     return results
 
 
+def _anchored_candidates(
+    ctx: ToolContext,
+    anchors: tuple[str, ...],
+    relation: str | None,
+    radius_m: float | None,
+    direction: str | None,
+) -> list[dict[str, Any]]:
+    """The rows an anchored Find filters, nearest to the anchors first.
+
+    The set comes from the relation when one is asked (the edges of every
+    anchor), else from the radius (``_DEFAULT_RADIUS_M`` when neither a
+    radius nor a direction is asked), else from every object; then, on
+    every path, a row is kept only within ``radius_m`` of every anchor and
+    in ``direction`` from every one, the wedge named or the one on each
+    side of it (``DIRECTION_GROUPS``), so a direction means the same with a
+    relation as without one. A direction off the compass keeps nothing.
+    """
+    if relation:
+        rows = _spatial_candidates_multi(ctx, anchors, relation)
+    elif radius_m is None and direction:
+        rows = _every_candidate_multi(ctx, anchors)
+    else:
+        rows = _proximity_candidates_multi(
+            ctx, anchors, _DEFAULT_RADIUS_M if radius_m is None else radius_m
+        )
+    if radius_m is None and not direction:
+        return rows
+    allowed = DIRECTION_GROUPS.get(direction.lower()) if direction else None
+    if direction and allowed is None:
+        return []
+    anchor_centroids = [_anchor_centroid(ctx, a) for a in anchors]
+    if None in anchor_centroids:
+        return []
+    cell = float(ctx.cell_size_m)
+    kept: list[dict[str, Any]] = []
+    for row in rows:
+        cand = _anchor_centroid(ctx, row["id"])
+        if cand is None:
+            continue
+        if all(
+            (radius_m is None or _centroid_distance_m(arc, cand, cell) <= radius_m)
+            and (allowed is None or cardinal_direction(arc[0], arc[1], cand[0], cand[1]) in allowed)
+            for arc in anchor_centroids
+        ):
+            kept.append(row)
+    return kept
+
+
+def _centroid_distance_m(
+    a_rc: tuple[float, float], b_rc: tuple[float, float], cell_size_m: float
+) -> float:
+    """Metres between two grid centroids, measured as ``ObjectGraph.proximity``
+    measures them."""
+    dr = b_rc[0] - a_rc[0]
+    dc = b_rc[1] - a_rc[1]
+    return ((dr * dr + dc * dc) ** 0.5) * cell_size_m
+
+
 def _spatial_candidates_multi(
     ctx: ToolContext,
     anchors: tuple[str, ...],
     relation: str,
-    direction: str | None = None,
 ) -> list[dict[str, Any]]:
     """Intersection of per-anchor ``_spatial_candidates`` results."""
     if not anchors:
         return []
-    per_anchor = [_spatial_candidates(ctx, a, relation, direction) for a in anchors]
+    per_anchor = [_spatial_candidates(ctx, a, relation) for a in anchors]
     return _intersect_per_anchor(ctx, anchors, per_anchor, drop_anchors=False)
 
 
@@ -379,21 +415,14 @@ def _intersect_per_anchor(
     return results
 
 
-def _direction_candidates_multi(
-    ctx: ToolContext, anchors: tuple[str, ...], direction: str
+def _every_candidate_multi(
+    ctx: ToolContext, anchors: tuple[str, ...]
 ) -> list[dict[str, Any]]:
-    """Candidates that sit in ``direction`` from EVERY anchor in the list.
-
-    Direction tolerance matches the rest of the tool surface: the requested
-    wedge plus its two adjacent 8-way wedges (``DIRECTION_GROUPS``).
-    Enumerates over the one world-state graph; ``search_features``'s
-    provenance post-pass tags every row.
+    """Every object but the anchors, each placed from every anchor, nearest
+    to the anchors on average first: the set a direction alone filters.
+    ``search_features``'s provenance post-pass tags every row.
     """
     if not anchors or not ctx.graph:
-        return []
-    d = direction.lower()
-    allowed = DIRECTION_GROUPS.get(d)
-    if allowed is None:
         return []
     anchor_centroids: dict[str, tuple[float, float]] = {}
     for a in anchors:
@@ -415,14 +444,6 @@ def _direction_candidates_multi(
         except (TypeError, ValueError, IndexError):
             continue
         cand_rc = (cr, cc)
-        ok = True
-        for arc in anchor_centroids.values():
-            observed = cardinal_direction(arc[0], arc[1], cr, cc)
-            if observed not in allowed:
-                ok = False
-                break
-        if not ok:
-            continue
         entry: dict[str, Any] = {
             "id": fid,
             "category": node.class_name,
@@ -433,14 +454,7 @@ def _direction_candidates_multi(
         if node.geo:
             entry["geo"] = list(node.geo)
         _stamp_multi_anchor_relations(entry, anchor_centroids, cand_rc, ctx.cell_size_m)
-        # Singular case: still stamp the scalar fields so the row looks like
-        # any other anchored result.
-        if len(anchor_centroids) == 1:
-            only_arc = next(iter(anchor_centroids.values()))
-            _stamp_anchor_relation(entry, only_arc, cand_rc, ctx.cell_size_m)
-        else:
-            primary_arc = anchor_centroids[anchors[0]]
-            _stamp_anchor_relation(entry, primary_arc, cand_rc, ctx.cell_size_m)
+        _stamp_anchor_relation(entry, anchor_centroids[anchors[0]], cand_rc, ctx.cell_size_m)
         results.append(entry)
     results.sort(key=_mean_anchor_distance_key)
     return results

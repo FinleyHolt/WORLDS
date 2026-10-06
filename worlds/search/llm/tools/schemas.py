@@ -139,8 +139,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "northwest",
                     ],
                     "description": (
-                        "Direction from anchor. Broad cardinals match "
-                        "subcardinals (e.g. 'south' matches southeast too)."
+                        "Direction from anchor. Each direction also "
+                        "matches the one on either side of it (e.g. 'south' "
+                        "matches southeast and southwest; 'northeast' "
+                        "matches north and east)."
                     ),
                 },
                 "radius_m": {

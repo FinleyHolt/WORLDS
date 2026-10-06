@@ -111,6 +111,35 @@ def test_a_radius_keeps_what_stands_within_it_nearest_first(ctx):
     assert all(r["distance_m"] <= 30.0 for r in rows)
 
 
+COMPASS = ("north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest")
+
+
+def test_a_relation_a_radius_and_a_direction_compose_with_and(ctx):
+    """Each anchored filter keeps what it keeps alone, whichever others are
+    set; a direction means one thing with or without a relation, the wedge
+    named and the one on each side of it."""
+    oak, elm = _named(ctx, "Oak House"), _named(ctx, "Elm Kiosk")
+
+    def ids(**filters) -> set[str]:
+        return set(_ids(search_features(ctx, anchor_feature_id="parking_0", **filters)))
+
+    adjacent, within_20, within_30 = ids(relation="adjacent"), ids(radius_m=20.0), ids(radius_m=30.0)
+    # Oak House is adjacent to the lot, its centroid 22 m from the lot's.
+    assert ids(relation="adjacent", radius_m=20.0) == adjacent & within_20 == {elm, "roads_0"}
+    assert ids(radius_m=30.0, direction="north") == within_30 & ids(direction="north") == {oak}
+    # Oak House stands north of the lot: a diagonal admits the cardinal beside it.
+    assert ids(relation="adjacent", direction="northeast") == {oak}
+    for d in COMPASS:
+        toward = ids(direction=d)
+        assert ids(relation="adjacent", direction=d) == adjacent & toward, d
+        assert ids(radius_m=30.0, direction=d) == within_30 & toward, d
+        assert ids(relation="adjacent", radius_m=20.0, direction=d) == adjacent & within_20 & toward, d
+    # Against every anchor: south of the lot and of Ash House, within 50 m of both.
+    ash, garage_row = _named(ctx, "Ash House"), _named(ctx, "Garage Row Oak")
+    both = search_features(ctx, anchor_feature_id=["parking_0", ash], radius_m=50.0, direction="south")
+    assert set(_ids(both)) == {"roads_0", garage_row}
+
+
 def test_several_anchors_keep_what_satisfies_every_one(ctx):
     oak, elm, ash = _named(ctx, "Oak House"), _named(ctx, "Elm Kiosk"), _named(ctx, "Ash House")
     garage_row = _named(ctx, "Garage Row Oak")
