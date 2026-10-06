@@ -440,9 +440,9 @@ unresolved). Each binding is either:
   - resolved, carrying an ORDERED candidates list — one entry per
     feature_id that survived the resolved predicates, ranked best
     first, each with its own ``reason`` justifying that candidate and
-    an optional ``co_equal_with_prev`` flag. Single-candidate is the
-    degenerate case (``[{{feature_id, reason}}]``); always use the
-    list form. OR
+    a ``co_equal_with_prev`` flag. Single-candidate is the
+    degenerate case (``[{feature_id, reason, co_equal_with_prev}]``);
+    always use the list form. OR
   - unresolved if no search returned a matching feature and you
     cannot make further progress on that anchor. The tour synthesizer
     schedules no stop for an anchor that did not ground; the runtime
@@ -553,9 +553,9 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
     candidate sits at this rank: what makes it better than the
     entries after it, or why it is co-equal with the entry before it.
   - ``resolved_bindings[i].candidates[j].co_equal_with_prev`` (bool,
-    optional, default false) marks a candidate the resolved
-    predicates cannot distinguish from the one immediately before it.
-    Never set it on the first candidate.
+    required) is ``true`` for a candidate the resolved predicates
+    cannot distinguish from the one immediately before it, else
+    ``false``. Never ``true`` on the first candidate.
   - ``resolved_bindings[i].reason`` names the RESOLVED constraint
     the binding satisfied (e.g. "corner of roads_10 and
     roads_3"). Do NOT cite feature ids in this reason — the ids
@@ -746,8 +746,8 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                         "and set ``co_equal_with_prev: true`` on "
                         "the later one. Single-candidate is the "
                         "degenerate case: emit "
-                        "``[{feature_id, reason}]`` — never a "
-                        "single-fid string."
+                        "``[{feature_id, reason, co_equal_with_prev}]`` "
+                        "— never a single-fid string."
                     ),
                     "items": {
                         "type": "object",
@@ -787,9 +787,9 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                                     "distinguish this candidate "
                                     "from the one immediately "
                                     "before it, so the order "
-                                    "between them is arbitrary. "
-                                    "Default false. Never set on "
-                                    "the first candidate."
+                                    "between them is arbitrary; "
+                                    "false otherwise, and on the "
+                                    "first candidate."
                                 ),
                             },
                         },
@@ -1096,7 +1096,7 @@ SUBMIT_TOUR_PLAN_SCHEMA: dict = {
             "description": (
                 "Forest of Question nodes. Each operator-intel "
                 "clause yields one or more roots "
-                "(``parent_id=null``); compound clauses nest "
+                '(``parent_id=""``); compound clauses nest '
                 "as deeply as the operator's intent demands. "
                 "Every leaf grounds against one referent_fid "
                 "and is referenced by at least one "
@@ -1287,7 +1287,7 @@ RECORD_EVIDENCE_TOOL: dict = {
 
 
 _TOUR_PLAN_RUBRIC = """\
-DECOMPOSITION PHASE (do this BEFORE writing any node bullet):
+DECOMPOSITION PHASE (do this BEFORE writing any node):
 
 Read the operator clue verbatim and break it into atoms. An atom is
 one separable fact answerable against ONE referent_fid by ONE
@@ -1368,8 +1368,8 @@ Core decomposition rules:
     it. The same rule applies to every unresolved anchor: a leaf
     cannot ground against an anchor the receipt did not bind.
 
-QUESTIONS (list these AFTER the decomposition phase, BEFORE the
-observations block):
+QUESTIONS (the ``questions`` array, AFTER the decomposition phase,
+BEFORE the observations):
 
 The forest carries one node per atom plus parents. Every node has
 ``id``, ``parent_id`` (empty string at the root), ``kind`` (``leaf``
@@ -1387,33 +1387,31 @@ or ``composition``), and ``text``. Structural rules:
     prefixes every id with this reasoner's tag after Stage 3
     finalises, so collisions across reasoners are impossible.
 
-Write the forest as one bullet per node in any traversal order so
-long as every ``parent_id`` resolves to a node that also appears in
-the list. Every node lists ALL nine labels; sentinel values fill the
-slots the kind does not use (``referent_fid=""``,
-``attribute_axis=none``,
-``expected_sam_classes=[]`` on compositions, ``composition_rule=none``,
-``children_weights={}`` on leaves). Two bullet shapes:
+Write the forest as one JSON object per node, in any order so long
+as every ``parent_id`` names a node that also appears in the array.
+Every node carries ALL nine fields; sentinel values fill the ones its
+kind does not use (``"referent_fid": ""``, ``"attribute_axis":
+"none"`` and ``"expected_sam_classes": []`` on compositions;
+``"composition_rule": "none"`` and ``"children_weights": {}`` on
+leaves). The two shapes:
 
-  * question <id>:
-      parent_id=<parent_id_or_empty_string>
-      kind=leaf
-      text="<single-fact question about ONE referent>"
-      referent_fid=<fid the examiner grounds against>
-      attribute_axis=<colour|class|spatial_relation|material|street_membership|height|shape|other>
-      expected_sam_classes=["<class_from_sam_union>", ...]
-      composition_rule=none
-      children_weights={}
+  {"id": "<id>", "parent_id": "" or "<parent id>",
+   "kind": "leaf",
+   "text": "<single-fact question about ONE referent>",
+   "referent_fid": "<fid the examiner grounds against>",
+   "attribute_axis": "<colour|class|spatial_relation|material|street_membership|height|shape|other>",
+   "expected_sam_classes": ["<class from the SAM union>", ...],
+   "composition_rule": "none",
+   "children_weights": {}}
 
-  * question <id>:
-      parent_id=<parent_id_or_empty_string>
-      kind=composition
-      text="<the question this composition poses>"
-      referent_fid=""
-      attribute_axis=none
-      expected_sam_classes=[]
-      composition_rule=<AND|OR|WEIGHTED_AND>
-      children_weights={"<child_id>": <weight>, ...}   # {} for AND / OR
+  {"id": "<id>", "parent_id": "" or "<parent id>",
+   "kind": "composition",
+   "text": "<the question this composition poses>",
+   "referent_fid": "",
+   "attribute_axis": "none",
+   "expected_sam_classes": [],
+   "composition_rule": "<AND|OR|WEIGHTED_AND>",
+   "children_weights": {"<child id>": <weight>, ...}}   ({} for AND / OR)
 
 Composition rules describe STRUCTURE: nothing grades a composition
 or root node directly. At each stop you read the leaves' evidence up
@@ -1426,8 +1424,8 @@ names the relationship between the children:
     ``children_weights``. Use weights when some sub-facts matter
     more than others (a colour list that ranks the roof above the
     walls, a relation where the named anchor's class is the
-    load-bearing piece). Omit ``children_weights`` for ``AND`` /
-    ``OR``.
+    load-bearing piece). ``children_weights`` is ``{}`` for
+    ``AND`` / ``OR``.
 
 Every stop sees its objects from directly above: one nadir, north-up
 frame at the flight altitude (the sensor rig in the system message says
@@ -1436,27 +1434,25 @@ over the object each observation names (its ``target_fid``, else each
 leaf's ``referent_fid``) and covers all your leaves with the fewest
 stops; you do not pick poses. Ask what a top-down view can answer.
 
-OBSERVATIONS (after QUESTIONS, list one bullet per observation in
-your preferred visit order):
+OBSERVATIONS (the ``observations`` array, after the questions):
 
 An observation groups leaf questions under a target; the planner
 places a view over that target.
 
-For each observation write a bullet of this exact shape (every
-label present, even when its value is ``null`` or empty):
+Write each observation as one JSON object of this exact shape (every
+field present, ``null`` where it has no value):
 
-  * observation <i>:
-      target_fid=<feature_id_or_null>
-      target_pose=<(x,y)_or_null>
-      intel_target=<short label>
-      priority=<float in [0,1]>
-      question_ids=["<leaf_id>", "<leaf_id>", ...]
+  {"target_fid": "<feature_id>" or null,
+   "target_pose": [<x_m>, <y_m>] or null,
+   "intel_target": "<short label>",
+   "priority": <number in [0, 1]>,
+   "question_ids": ["<leaf_id>", "<leaf_id>", ...]}
 
 Every id in ``question_ids`` must reference a leaf you authored
 above. Mix leaves under different roots in one observation
 freely; the planner decides which leaves share a stop.
 
-Per-target predicate grouping (do this BEFORE writing bullets):
+Per-target predicate grouping (do this BEFORE writing the observations):
 
   - For each candidate target, list the leaves whose
     ``referent_fid`` is this target (or whose ``referent_fid`` is
@@ -1472,11 +1468,10 @@ Observation field semantics:
 
   - ``target_fid`` is the feature_id of the thing to look at: a
     resolved road / building / poi, or a runtime
-    ``detected_<N>``. Set it null and supply
-    ``target_pose=(x_m, y_m)`` when the thing is an area with no
-    graph feature. Exactly one of ``target_fid`` and
-    ``target_pose`` must be set; the schema rejects observations
-    with both null.
+    ``detected_<N>``. Set it null and supply ``target_pose`` as
+    ``[x_m, y_m]`` when the thing is an area with no graph
+    feature. Exactly one of ``target_fid`` and ``target_pose``
+    must be set.
   - ``referent_fid`` on a leaf is what the examiner grounds against
     (the target's own fid for facts about it, or the anchor's fid
     for facts about the anchor in a relation). The runtime graph
@@ -1506,13 +1501,9 @@ Observation field semantics:
     than the observation count, since one view covers every object
     inside it.
 
-Coordinate-frame note. The grid ``centroid`` returned by
-``get_feature_context`` is in pixel (row, col) coordinates; the
-``world_xy`` field is the same feature in world metres. The
-resolver works in world metres, so when you supply a
-``target_pose`` always read it from ``world_xy`` (or compute
-``tile_origin_xy + (col + 0.5) * cell_size_m``); never paste a
-grid centroid into ``target_pose``.
+Coordinate-frame note. The ``centroid`` returned by
+``get_feature_context`` is a grid cell (row, col); copy ``world_xy``
+into ``target_pose``.
 """
 
 
