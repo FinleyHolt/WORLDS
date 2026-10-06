@@ -1,10 +1,9 @@
 """The run config: one YAML, its ``base:`` chain merged, read once per process.
 
-``configs/citynav.yaml`` is the control and declares every key an override
-may set; a key it leaves out keeps :class:`RunConfig`'s default. Every other
-config names ``base: <path relative to the file>`` and holds only the keys its
+``configs/citynav.yaml`` is the control and declares every key; none has a
+default. Every other config names ``base: <path relative to the file>`` and holds only the keys its
 arm changes (:func:`resolve_config`). :func:`load_config` refuses a key nothing
-reads and a required key the chain does not supply, and exports the keys the
+reads and a key the chain does not supply, and exports the keys the
 method reads from the environment (the compiler, the compactor and
 ``SearchLoopConfig.from_env``) under their env names; a shell or ``.env``
 setting wins. :data:`POLICIES` names every method a config may select.
@@ -15,104 +14,84 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from benchmarks.citynav.paths import REPO_ROOT
 
 
-class _Required:
-    """Sentinel for a sim-setup knob that the named YAML must supply.
-
-    Fields defaulted to ``_REQUIRED`` carry no usable value out of the
-    dataclass; ``load_config`` raises and names every still-sentinel key
-    plus the config-file path. The YAML is the single source of truth for
-    sim setup, so a missing key fails loudly instead of falling back to a
-    silent dataclass default.
-    """
-
-    def __repr__(self) -> str:  # pragma: no cover - debug aid only
-        return "<REQUIRED-from-YAML>"
-
-
-_REQUIRED = _Required()
-
-
 @dataclass
 class RunConfig:
+    """Every key a run config sets. None has a default: the control
+    (``configs/citynav.yaml``) declares each one, an override inherits it
+    through ``base:``, and :func:`load_config` refuses a config that leaves
+    one out."""
+
     # The method that fills the seam between "episode loaded" and "stops
     # flown, target committed" (worlds/README.md §7). "worlds" is the paper's
     # engine; a baseline name routes the episode to ``baselines/<name>``.
-    policy: str = "worlds"
-    # Step budget per episode. Under the strict CityNav action space
-    # (5m forward / 30deg turn / 2m altitude) an episode needs many
-    # discrete steps to walk to several tour stops and descend. The
-    # shipped configs/citynav.yaml supplies 200; this dataclass default
-    # mirrors it so a config that omits the key still runs at the shipped
-    # budget.
-    max_steps: int = 200
-    altitude_m: float = 50.0
+    policy: str
+    # The replay's budget per episode, in CityNav's discrete actions
+    # (5 m forward / 30 deg turn / 2 m altitude).
+    max_steps: int
+    # The flight harness's cruise altitude; a CityNav stop flies at the
+    # episode's start altitude.
+    altitude_m: float
     # SAM 3.1 detect-client knobs, forwarded verbatim to
     # ``SamDetectClient`` (see ``episode.make_perception``). ``color_palette`` is
     # the exception: it selects a module-global colour calibration.
-    sam: dict = field(default_factory=dict)
-    # Sensor identity: a registered sensor's name (see
-    # ``perception.sensor_spec.list_sensors``).
-    # YAML-authoritative (see _REQUIRED). CityNav runs use
-    # ``nadir_1008_90``; its ``description`` is patched into the
-    # Reasoner system prompts by ``episode.build_compiler`` (LIVE; it
-    # shapes the prompts even though the ortho observation
-    # ignores the intrinsics).
-    sensor: str = _REQUIRED  # type: ignore[assignment]
+    sam: dict
+    # A registered sensor's name (``perception.sensor_spec.list_sensors``).
+    # Its ``description`` is patched into the Reasoner system prompts by
+    # ``episode.build_compiler``, so it shapes the prompts even though the
+    # ortho observation ignores the intrinsics.
+    sensor: str
     # The reasoning effort every reasoning call sends, a named rung or a
-    # number (``0.99``). YAML-authoritative (see _REQUIRED); exported as
-    # ``SEARCH_SAMPLING_REASONING_EFFORT``, which a shell setting overrides.
-    reasoning_effort: str | float = _REQUIRED  # type: ignore[assignment]
-    success_radius_m: float = 20.0
+    # number (``0.99``); exported as ``SEARCH_SAMPLING_REASONING_EFFORT``,
+    # which a shell setting overrides.
+    reasoning_effort: str | float
+    success_radius_m: float
     # Hard physical flight ceiling (paper caps at 200 m). The start altitude
     # (upstream's start z) and every stop's altitude are held to
     # [GROUND_LEVEL[map] + 1, altitude_cap_m].
-    altitude_cap_m: float = 200.0
+    altitude_cap_m: float
     # Model-input size for the ortho crop. The native crop spans
     # ``10 * side_m`` pixels at 0.1 m/px (1799 px at 100 m over
     # birmingham_block_1, capped at 2048), then resamples to this square
     # size before SAM / overlays / VLM. 2016 is 2 x SAM 3.1's 1008 encoder
     # input, so the SAHI tiler feeds a 3x3 grid of native 1008 tiles 1:1.
     # Geometry is untouched (pixel->world keys off normalised coords).
-    # ``None`` = the native crop at whatever size the altitude gives.
-    rgb_upscale_px: int | None = None
+    # ``null`` = the native crop at whatever size the altitude gives.
+    rgb_upscale_px: int | None
     # Examiner knobs, exported to the ``SEARCH_EXAMINER*`` env vars
     # ``SearchLoopConfig.from_env`` reads (see ``_export_yaml_env``).
-    examiner_enabled: bool = True
-    examiner_timeout_s: float = 120.0
+    examiner_enabled: bool
+    examiner_timeout_s: float
     # Tool-turn ceiling per reasoner-agent stop round. Forwarded as
     # ``SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP``.
-    agent_max_tool_turns_per_stop: int = 6
+    agent_max_tool_turns_per_stop: int
     # Runtime examiner LLM calls in flight per tour stop. Forwarded as
-    # ``SEARCH_EXAMINER_MAX_CONCURRENT`` when the YAML sets it; shell / .env
-    # overrides win. Unset, the loop's own default applies
-    # (``SearchLoopConfig.runtime_examiner_max_concurrent``), mirrored here.
-    runtime_examiner_max_concurrent: int = 3
+    # ``SEARCH_EXAMINER_MAX_CONCURRENT``; a shell setting wins.
+    runtime_examiner_max_concurrent: int
     # End-of-tour judge: max ``request_second_pass`` returns
     # tolerated before the next call uses the forced-commit tool
     # surface (``submit_final_target`` only). Forwarded as
     # ``SEARCH_JUDGE_MAX_EXTENSIONS``.
-    judge_max_extensions: int = 2
-    # ``stop_round_deadline_s`` is a 3 h whole-Phase-C ceiling so a
-    # legitimately long run isn't truncated; the per-call LLM timeout
-    # is the inner-call gate.
-    stop_round_deadline_s: float = 10800.0
+    judge_max_extensions: int
+    # A whole-stop-round ceiling, so a legitimately long run isn't
+    # truncated; the per-call LLM timeout is the inner-call gate.
+    stop_round_deadline_s: float
     # Autocompact (LLM-summary context compaction). Per-stage budgets are
     # input-token caps; calls under budget pass through identity. ``enable``
     # toggles the whole subsystem. Values get exported as ``SEARCH_COMPACT_*``
-    # env vars at startup so every LLM call site sees them; CLI / shell
-    # overrides win because env vars are not overwritten when already set.
-    compact: dict = field(default_factory=dict)
+    # env vars at startup so every LLM call site sees them; a shell setting
+    # wins.
+    compact: dict
     # Reasoner-wait knobs. The compiler reads ``SEARCH_LAUNCH_L``,
     # ``SEARCH_KEEP_M`` and ``SEARCH_{INTERPRET,GROUND_AND_ASK}_DEADLINE_S``
     # directly from env, so the YAML keys translate to those env names via
     # ``_export_yaml_env`` when the config is loaded. Shell overrides win.
-    ensemble: dict = field(default_factory=dict)
+    ensemble: dict
 
 
 # The two budgets a call site reads, each named for the role it budgets: the
@@ -159,8 +138,7 @@ def _export_yaml_env(data: dict) -> None:
     the compactor (``SEARCH_COMPACT_*``) and ``SearchLoopConfig.from_env`` read env
     vars directly, so the YAML values must land in the environment
     before the compiler / loop are built. ``setdefault`` preserves the
-    shell-overrides-win contract. Only keys explicitly present in the
-    YAML are exported; absent keys keep their consumers' own defaults.
+    shell-overrides-win contract. A key set to ``null`` is not exported.
     """
     blocks: tuple[tuple[dict, dict[str, str]], ...] = (
         (data.get("ensemble") or {}, _ENSEMBLE_YAML_TO_ENV),
@@ -174,23 +152,6 @@ def _export_yaml_env(data: dict) -> None:
             val = src.get(key)
             if val is not None:
                 os.environ.setdefault(env_name, _fmt_env(val))
-
-
-# Sim-setup knobs the named YAML must supply. Each defaults to ``_REQUIRED``
-# on ``RunConfig``; the YAML is the single source of truth for sim setup.
-_REQUIRED_SETUP_FIELDS: tuple[str, ...] = (
-    "reasoning_effort",
-    "sensor",
-)
-# Reasoner/deadline block. The compiler reads the ``SEARCH_*`` env vars
-# these map to (see ``_ENSEMBLE_YAML_TO_ENV``); the ``ensemble:`` YAML block
-# is the single source of truth, so every key must be present.
-_REQUIRED_ENSEMBLE_KEYS: tuple[str, ...] = (
-    "launch_l",
-    "keep_m",
-    "interpret_deadline_s",
-    "ground_and_ask_deadline_s",
-)
 
 
 #: Every method the seam accepts, and the callable that flies an episode
@@ -208,27 +169,14 @@ POLICIES: dict[str, str | None] = {
 }
 
 
-def _validate_required(cfg: RunConfig, src: str) -> None:
-    """Fail loudly if the named config omits any required sim-setup knob.
-
-    Names every missing key and the config path so the operator knows
-    exactly what to add and where. No silent dataclass fallback.
-    """
-    missing: list[str] = [
-        name for name in _REQUIRED_SETUP_FIELDS if getattr(cfg, name) is _REQUIRED
-    ]
-    ens = cfg.ensemble if isinstance(cfg.ensemble, dict) else {}
-    missing += [f"ensemble.{k}" for k in _REQUIRED_ENSEMBLE_KEYS if k not in ens]
-    if missing:
-        raise RuntimeError(
-            f"{src}: missing required sim-setup keys: {sorted(missing)}. "
-            f"Sim setup is YAML-authoritative; add the listed key(s) to "
-            f"{src} (no dataclass fallback)."
-        )
-    if cfg.policy not in POLICIES:
-        raise RuntimeError(
-            f"{src}: policy={cfg.policy!r} is not one of {list(POLICIES)}."
-        )
+def _missing_keys(data: dict) -> list[str]:
+    """The keys a config leaves out: every :class:`RunConfig` field, and
+    every key of the ``compact`` and ``ensemble`` blocks."""
+    missing = [f.name for f in dataclasses.fields(RunConfig) if f.name not in data]
+    for block, known in (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV)):
+        have = data.get(block) if isinstance(data.get(block), dict) else {}
+        missing += [f"{block}.{k}" for k in known if k not in have]
+    return missing
 
 
 @dataclass(frozen=True)
@@ -316,8 +264,8 @@ def load_config(path: str | Path | None) -> RunConfig:
     exported (``setdefault``: a shell setting wins).
 
     Refuses a key the config does not know, at the top level and in the
-    ``compact`` and ``ensemble`` blocks, and a required key the chain does
-    not supply, naming each and the file."""
+    ``compact`` and ``ensemble`` blocks, and a key the chain does not
+    supply, naming each and the file."""
     resolved = resolve_config(path)
     p = resolved.chain[0]
     data = dict(resolved.mapping)
@@ -339,7 +287,14 @@ def load_config(path: str | Path | None) -> RunConfig:
                 f"{p}: unknown {_block} key(s) {sorted(_stray)}; this "
                 f"release reads {sorted(_known)}."
             )
+    missing = _missing_keys(data)
+    if missing:
+        raise RuntimeError(
+            f"{p}: missing key(s) {missing}; every key is the config's: add them "
+            "to it, or name configs/citynav.yaml as its base."
+        )
     cfg = RunConfig(**data)
-    _validate_required(cfg, str(p))
+    if cfg.policy not in POLICIES:
+        raise RuntimeError(f"{p}: policy={cfg.policy!r} is not one of {list(POLICIES)}.")
     _export_yaml_env(data)
     return cfg

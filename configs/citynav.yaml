@@ -4,9 +4,9 @@
 # benchmarks/citynav/README.md states the protocol against upstream CityNav's;
 # worlds/README.md maps the keys to the paper.
 #
-# This file declares every key an override may set; a key it leaves out keeps
-# RunConfig's default (benchmarks/citynav/run/config.py). Every other config
-# names this file as its ``base:`` and holds only the keys its arm changes.
+# This file declares every key a run config sets; none has a default
+# (benchmarks/citynav/run/config.py). Every other config names this file as
+# its ``base:`` and holds only the keys its arm changes.
 # The ensemble:/compact: blocks and the examiner/judge/agent knobs are exported
 # to the env vars their consumers read when the config loads (a shell-set env
 # var wins).
