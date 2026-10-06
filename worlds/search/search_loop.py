@@ -279,7 +279,6 @@ class SearchLoop:
         heading_deg: float,
         instruction: str,
         delta: bool = False,
-        synthesize: bool = True,
     ) -> dict | None:
         """Run the compile and arm the Reasoners for the stops.
 
@@ -315,7 +314,6 @@ class SearchLoop:
                 altitude_m=altitude_m,
                 heading_deg=heading_deg,
                 step_idx=step_idx,
-                synthesize=synthesize,
             )
             if result is None:
                 log.info(
@@ -345,27 +343,21 @@ class SearchLoop:
         altitude_m: float,
         heading_deg: float,
         instruction: str,
-        synthesize: bool = True,
-    ) -> dict | None:
+    ) -> None:
         """Follow-on operator turn: feed ``instruction`` (a new intel
         report) into the live persistent reasoners so they update
-        their beliefs and re-commit a tour, then re-arm engine state from
-        the result. Falls back to a fresh compile when no reasoners are armed
-        (e.g. the first turn never completed). See :meth:`update_compile`.
-
-        ``synthesize=True`` (pre-flight / pre-sweep clarification)
-        re-synthesizes the whole tour. ``synthesize=False`` (mid-flight)
-        re-arms the observations only; the runner then extends the live
-        tour, preserving the flown prefix.
+        their beliefs and re-commit a tour, re-synthesized whole, then
+        re-arm engine state from the result. Falls back to a fresh compile
+        when no reasoners are armed (e.g. the first turn never completed).
+        See :meth:`update_compile`.
         """
-        return self.update_compile(
+        self.update_compile(
             step_idx=step_idx,
             pose_xy=pose_xy,
             altitude_m=altitude_m,
             heading_deg=heading_deg,
             instruction=instruction,
             delta=True,
-            synthesize=synthesize,
         )
 
     def _compile(
@@ -395,7 +387,6 @@ class SearchLoop:
         altitude_m: float,
         heading_deg: float,
         step_idx: int,
-        synthesize: bool = True,
     ) -> dict | None:
         """Follow-on (delta) compile: reuse the live persistent reasoners
         from the prior turn and feed them ``instruction`` as new intel.
@@ -422,7 +413,6 @@ class SearchLoop:
             reuse_reasoners=reasoners_by_rid,
             reuse_plans=plans_by_rid,
             delta_intel=instruction,
-            synthesize=synthesize,
         )
 
     def _build_compiler_input(

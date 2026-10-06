@@ -478,7 +478,6 @@ class WorldsCompiler:
         reuse_reasoners: dict[int, Any] | None = None,
         reuse_plans: dict[int, dict] | None = None,
         delta_intel: str | None = None,
-        synthesize: bool = True,
     ) -> dict:
         """Run one compile turn.
 
@@ -489,13 +488,6 @@ class WorldsCompiler:
         updates its belief and re-commits a tour plan. The cheap concept
         union, ctx build, broken filter, and tour synthesis all run
         unchanged. Single-turn calls leave all three None.
-
-        ``synthesize=False`` returns after the broken filter without
-        re-synthesizing a whole tour or writing ``tour.json``: the result
-        still carries the re-armed reasoners, ensemble, and per-reasoner
-        observations. Used by a mid-flight follow-on, where the runner
-        extends the live tour from the updated observations (preserving the
-        flown prefix) rather than replacing it.
         """
         grid_shape: tuple[int, int] = (int(inp.grid_shape[0]), int(inp.grid_shape[1]))
         instruction = _build_instruction(inp.mission)
@@ -568,18 +560,6 @@ class WorldsCompiler:
             best=best,
             union_result=union_result,
         )
-
-        if not synthesize:
-            # Mid-flight follow-on (delta) turn: the reasoners have re-armed
-            # their observations; skip the whole-tour re-synthesis and the
-            # tour.json write so the in-flight tour is not replaced. The
-            # runner extends the live FeatureTour from these observations.
-            log.info(
-                "compile: synthesize=False (follow-on); returning %d "
-                "alive reasoners without re-synthesizing the tour",
-                len(alive_rids),
-            )
-            return result
 
         # Line 5: the shared tour.
         self._phase_tour_synthesis(

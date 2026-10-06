@@ -442,7 +442,7 @@ class FlightHarness:
             else:
                 sl.update_compile_delta(
                     step_idx=seq, pose_xy=m.state.pose_xy, altitude_m=m.state.altitude_m,
-                    heading_deg=m.state.heading_deg, instruction=text, synthesize=True,
+                    heading_deg=m.state.heading_deg, instruction=text,
                 )
         except CompileInfraError as exc:
             self._say("compile", f"turn {seq} failed on infrastructure: {exc}")
