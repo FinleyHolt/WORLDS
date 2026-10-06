@@ -7,7 +7,6 @@ the pre-flight floor into it, land the row.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
@@ -17,31 +16,18 @@ from worlds.bench.adapter import parse_episode
 from worlds.bench.run_citynav import _dispatch_one
 
 
-class ProvisionalSink:
-    """The file-shaped sink ``_dispatch_one`` streams rows into.
+def _land_floor(workdir: Path):
+    """Where ``_dispatch_one`` lands the pre-flight floor: ``episode.json``,
+    as ``status: flying``, so a mid-flight SIGKILL leaves the compiler's
+    pre-flight plan on disk instead of nothing. The landed row overwrites
+    it, and no reader ever scores a ``flying`` row."""
 
-    Only the pre-flight floor is kept: it lands in ``episode.json`` as
-    ``status: flying`` so a mid-flight SIGKILL leaves the compiler's best
-    pre-flight binding on disk instead of nothing. The landed row overwrites
-    it, and no reader ever scores a ``flying`` row.
-    """
+    def land(row: dict) -> None:
+        _episodes.write_episode_json(
+            workdir, {**row, "status": _episodes.STATUS_FLYING, "workdir": str(workdir)}
+        )
 
-    def __init__(self, workdir: Path) -> None:
-        self._workdir = workdir
-
-    def write(self, line: str) -> None:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            return
-        if not row.get("provisional"):
-            return
-        row["status"] = _episodes.STATUS_FLYING
-        row["workdir"] = str(self._workdir)
-        _episodes.write_episode_json(self._workdir, row)
-
-    def flush(self) -> None:
-        pass
+    return land
 
 
 def run_episode(
@@ -81,7 +67,7 @@ def run_episode(
     rec, infra = _dispatch_one(
         row=row, orig_idx=orig_idx, idx=idx, total=total, compiler=compiler,
         objects_by_map=objects_by_map, cfg=cfg,
-        pred_fh=ProvisionalSink(workdir),
+        provisional_sink=_land_floor(workdir),
     )
     if rec is None:
         return None, infra

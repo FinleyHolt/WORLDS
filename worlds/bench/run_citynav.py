@@ -2395,9 +2395,9 @@ def _dispatch_one(
     compiler: WorldsCompiler | None,
     objects_by_map: dict,
     cfg: RunConfig,
-    pred_fh,
+    provisional_sink: Callable[[dict], None],
 ) -> tuple[dict | None, str | None]:
-    """Run one episode and stream its result row.
+    """Run one episode and return its row.
 
     ``_run_episode`` lands the method's own failures as scored rows, so an
     exception reaching here never got a fair run: an infrastructure fault
@@ -2405,18 +2405,11 @@ def _dispatch_one(
     CUDA/CuPy-OOM or infra token is emitted when it applies, and no row is
     returned. Returns ``(rec, None)``, or ``(None, infra)`` naming why the
     attempt never got a fair run: ``cuda_oom``, the exception's class, or
-    ``no_record`` when the episode returned none (a pre-flight compile that
-    failed on the infrastructure, a block with no answer key). The runner
-    records it as ``infra`` and re-queues the episode.
+    ``no_record`` when the episode returned none (a block with no answer
+    key). The runner records it as ``infra`` and re-queues the episode.
+    ``provisional_sink`` takes the pre-flight floor row
+    (:func:`_build_provisional_rec`) before takeoff.
     """
-
-    def _provisional_sink(rec_provisional: dict) -> None:
-        # Stream the pre-flight floor row to the same sink
-        # the committed row is written to. Flushed so a SIGKILL between
-        # here and the commit still leaves it on disk.
-        pred_fh.write(json.dumps(rec_provisional) + "\n")
-        pred_fh.flush()
-
     try:
         rec = _run_episode(
             row,
@@ -2424,7 +2417,7 @@ def _dispatch_one(
             objects_by_map,
             cfg,
             row_index=orig_idx,
-            provisional_sink=_provisional_sink,
+            provisional_sink=provisional_sink,
         )
     except Exception as e:
         log.error("  fail row %d: %s", idx, e)
@@ -2452,8 +2445,6 @@ def _dispatch_one(
         return None, type(e).__qualname__
     if rec is None:
         return None, "no_record"
-    pred_fh.write(json.dumps(rec) + "\n")
-    pred_fh.flush()
     m = rec["metrics"]
     log.info(
         "[%d/%d] %s NE=%.1f SR=%d steps=%d det=%d (%.1fs)",
