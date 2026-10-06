@@ -12,7 +12,9 @@ Per arm:
   arm        the root's name
   policy     ``method.policy`` from the run manifest (worlds, geonav, visa)
   K          the Reasoners launched / retained (``SEARCH_N_LAUNCH`` /
-             ``SEARCH_STAGE2_KEEP_M`` from the manifest's arm flags)
+             ``SEARCH_STAGE2_KEEP_M`` from the manifest's arm flags), for a
+             ``worlds`` arm only: a baseline launches no Reasoners, whatever
+             flags its config inherits
   effort     ``method.reasoning_effort`` from the manifest
   n, selected  the episodes the arm scores, and the selection they must be
              (the manifest's, or ``--episodes-of``'s); a run that scores fewer
@@ -77,11 +79,12 @@ def arm_row(root: Path, only: set[str] | None = None, *, allow_partial: bool = F
     method = manifest.get("method") or {}
     flags = manifest.get("search_env_flags") or {}
     launch, keep = flags.get("SEARCH_N_LAUNCH"), flags.get("SEARCH_STAGE2_KEEP_M")
+    policy = method.get("policy")
     row: dict = {
         "root": str(root),
         "label": root.name,
-        "policy": method.get("policy"),
-        "K": f"{launch}/{keep}" if launch and keep else None,
+        "policy": policy,
+        "K": f"{launch}/{keep}" if policy == "worlds" and launch and keep else None,
         "effort": method.get("reasoning_effort"),
         "criterion": run_criterion(list(scored.values())) if scored else None,
         "n": len(scored),

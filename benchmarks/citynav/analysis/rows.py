@@ -76,7 +76,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Sequence
+from typing import Iterable
 
 #: The run's one ledger. Byte-identical to ``benchmarks.citynav.episodes.
 #: EPISODES_JSONL`` (the producer).
@@ -191,17 +191,6 @@ def attempt_stamp(row: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Where the attempts are recorded
-# ---------------------------------------------------------------------------
-
-def result_files(root: Path) -> tuple[list[Path], str]:
-    """(files, tier name) for a run root: the run's own ledger, one row per
-    attempt, carrying status / workdir."""
-    ledger = root / EPISODES_JSONL
-    return ([ledger], "ledger") if ledger.is_file() else ([], "none")
-
-
-# ---------------------------------------------------------------------------
 # The pick
 # ---------------------------------------------------------------------------
 
@@ -215,7 +204,6 @@ class Attempt:
     metrics: dict
     stamp: str
     seq: int
-    source: Path | None
     complete: bool
 
     @property
@@ -228,8 +216,6 @@ class Attempt:
 class ReadStats:
     """What the read SAW, so a caller can print an honest denominator."""
 
-    tier: str
-    files: int
     rows: int
     keyed: int
     no_metrics: int
@@ -273,10 +259,8 @@ def read_ledger(path: Path) -> tuple[list[dict], int]:
     return rows, undecodable
 
 
-def read_attempts(
-    files: Sequence[Path], tier: str = ""
-) -> tuple[list[Attempt], ReadStats]:
-    """Parse ledger files into Attempts, plus the audit counters.
+def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
+    """Parse a run's ledger into Attempts, plus the audit counters.
 
     Infra rows are counted and DROPPED -- they never got a fair run, so
     they must not represent their episode even through the last-resort
@@ -284,42 +268,35 @@ def read_attempts(
     dropped too, but still count in ``rows`` and ``no_metrics``.
     """
     attempts: list[Attempt] = []
-    rows = no_metrics = crashed = infra = undecodable = 0
+    rows = no_metrics = crashed = infra = 0
     infra_episodes: set[str] = set()
-    seq = 0
-    for source in files:
-        ledger, bad = read_ledger(source)
-        undecodable += bad
-        for row in ledger:
-            rows += 1
-            m = metrics(row)
-            if not m:
-                no_metrics += 1
-            if is_crashed(row):
-                crashed += 1
-            if is_infra_abort(row):
-                infra += 1
-                if episode_id(row, m):
-                    infra_episodes.add(episode_id(row, m))
-                continue
-            eid = episode_id(row, m)
-            if not eid:
-                continue
-            attempts.append(
-                Attempt(
-                    episode_id=eid,
-                    row=row,
-                    metrics=m,
-                    stamp=attempt_stamp(row),
-                    seq=seq,
-                    source=source,
-                    complete=is_complete(row, m),
-                )
+    parsed, undecodable = read_ledger(ledger)
+    for row in parsed:
+        rows += 1
+        m = metrics(row)
+        if not m:
+            no_metrics += 1
+        if is_crashed(row):
+            crashed += 1
+        eid = episode_id(row, m)
+        if is_infra_abort(row):
+            infra += 1
+            if eid:
+                infra_episodes.add(eid)
+            continue
+        if not eid:
+            continue
+        attempts.append(
+            Attempt(
+                episode_id=eid,
+                row=row,
+                metrics=m,
+                stamp=attempt_stamp(row),
+                seq=len(attempts),
+                complete=is_complete(row, m),
             )
-            seq += 1
+        )
     return attempts, ReadStats(
-        tier=tier,
-        files=len(files),
         rows=rows,
         keyed=len(attempts),
         no_metrics=no_metrics,
@@ -354,9 +331,15 @@ def pick_attempts(attempts: Iterable[Attempt]) -> dict[str, Attempt]:
 
 
 def load_attempts(root: Path) -> tuple[dict[str, Attempt], ReadStats]:
-    """The one canonical read of a run root: episode -> its result."""
-    files, tier = result_files(root)
-    attempts, stats = read_attempts(files, tier)
+    """The one canonical read of a run root: episode -> its result.
+
+    Refuses a path that is not a run root (no ledger), so a mistyped root or
+    an unmatched shell glob is an error, never a row of empty numbers.
+    """
+    ledger = root / EPISODES_JSONL
+    if not ledger.is_file():
+        raise SystemExit(f"{root}: not a run root (no {EPISODES_JSONL}); refusing")
+    attempts, stats = read_attempts(ledger)
     return pick_attempts(attempts), stats
 
 

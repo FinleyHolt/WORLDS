@@ -9,6 +9,10 @@ read on an arm's episodes.
 
 from __future__ import annotations
 
+import re
+
+import pytest
+
 from benchmarks.citynav.analysis import arm_table
 from benchmarks.citynav.tests.synthetic_run import episode, finish_run, manifest
 
@@ -64,3 +68,22 @@ def test_the_frontier_carries_the_best_sr_at_or_below_each_spend(tmp_path, capsy
     ]
     assert arm_table.main([*map(str, roots), "--frontier"]) == 0
     assert "frontier, worlds: best SR within a per-episode generated-token budget" in capsys.readouterr().out
+
+
+def test_a_path_that_is_not_a_run_root_refuses(tmp_path):
+    episode(tmp_path / "visa", "e0", sr=1)
+    finish_run(tmp_path / "visa", manifest(method={"policy": "visa"}))
+    # An unmatched shell glob reaches the reader as its own literal text.
+    for missing in (tmp_path / "effort" / "visa_*", tmp_path):
+        with pytest.raises(SystemExit, match=re.escape(f"{missing}: not a run root")):
+            arm_table.main([str(tmp_path / "visa"), str(missing)])
+
+
+def test_k_is_a_worlds_arms_alone(tmp_path):
+    # A baseline's config inherits the Reasoner flags it never reads.
+    flags = {"SEARCH_N_LAUNCH": "5", "SEARCH_STAGE2_KEEP_M": "3"}
+    for policy in ("worlds", "visa", "geonav"):
+        episode(tmp_path / policy, "e0", sr=1)
+        finish_run(tmp_path / policy, manifest(method={"policy": policy}, search_env_flags=flags))
+    rows = arm_table.table([tmp_path / p for p in ("worlds", "visa", "geonav")])
+    assert [r["K"] for r in rows] == ["5/3", None, None]
