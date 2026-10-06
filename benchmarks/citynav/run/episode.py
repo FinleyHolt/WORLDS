@@ -63,7 +63,7 @@ from benchmarks.citynav.run.episode_setup import (
     build_compiler,
     load_block_graph,
     make_perception,
-    sample_start_altitude,
+    start_altitude,
     start_engine,
 )
 from benchmarks.citynav.run.finish import (
@@ -229,7 +229,7 @@ def _fly_episode(
 
     # Setup: Algorithm 1's inputs.
     assets, graph = load_block_graph(episode.map_name, cfg)
-    start_alt_m, ground_z_m = sample_start_altitude(cfg, episode)
+    start_alt_m, ground_z_m = start_altitude(cfg, episode)
     if cfg.policy != "worlds":
         # The seam: a baseline takes the loaded episode from here and hands
         # back the same row the scoring epilogue below would. Its entry is

@@ -58,6 +58,9 @@ class CityNavEpisode:
     episode_id: str  # stable string id for logging
     description: str  # the NL instruction
     start_xy: tuple[float, float]  # first trajectory pose xy
+    #: Upstream's start altitude, the row's ``trajectory[0]`` z (absolute, as
+    #: every altitude here is).
+    start_z: float
     target_xy: tuple[float, float]  # mean of target_positions (xy)
     target_object_ids: list[int]
     marker_positions: list[tuple[float, float, float]]
@@ -199,6 +202,7 @@ def parse_episode(row: dict, row_index: int | None = None) -> CityNavEpisode:
         episode_id=episode_id,
         description=descriptions[0] if descriptions else "",
         start_xy=start_xy,
+        start_z=float(trajectory[0][2]),
         target_xy=(tx, ty),
         target_object_ids=list(row.get("object_ids") or []),
         marker_positions=markers,

@@ -7,8 +7,8 @@ assembles them for one CityNav episode, before the pre-flight compile:
 - G, the Structured World State (§III-B): the block's baked prior graph
   with the mask cache a runtime upsert extends (:func:`load_block_graph`),
   wrapped in the ``WorldState`` the search loop reads;
-- ξ: the episode's start pose at an altitude drawn from CityNav's
-  100-150 m band (:func:`sample_start_altitude`), held on the harness's
+- ξ: upstream's start pose, the split row's ``trajectory[0]``, its z held
+  to the flight envelope (:func:`start_altitude`), held on the harness's
   :class:`EpisodeState` (the replay flies it from upstream's start
   heading, ``CityNavEpisode.start_heading_deg``);
 - the perception client (§III-B, "Updates from perception": an
@@ -120,46 +120,25 @@ def load_block_graph(map_name: str, cfg: RunConfig) -> tuple[BlockAssets, Object
     return assets, graph
 
 
-def sample_start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, float]:
+def start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, float]:
     """The episode's start altitude and the block's ground datum.
 
-    One function for every method the seam runs, so a baseline flies the
-    same seeded 100-150 m band the headline arm does; the manifest's
-    comparability class stands on it.
+    The altitude is upstream's start z, the split row's ``trajectory[0]``
+    z, held to the flight envelope: at least a metre above the block's
+    ground, at most ``cfg.altitude_cap_m``. One function for every method
+    the seam runs, so a baseline starts where the headline arm does. The
+    ground datum sizes the view square from the scalar the crop uses
+    (``side = 2 * (alt - ground)``).
     """
-    # Start altitude: CityNav's 100-150 m band (Lee et al., arXiv
-    # 2406.14240, §3.2), sampled per episode, deterministic (seeded by
-    # episode_id) so a run is reproducible and parallel-safe. The block's
-    # upstream ground datum is threaded to the viewpoint picker so it sizes
-    # the view square from the same scalar the crop uses
-    # (``side = 2 * (alt - ground)``) instead of any per-object height prior.
-    import hashlib as _hashlib
+    from worlds.perception.ortho.ground_level import GROUND_LEVEL
 
-    from worlds.perception.ortho.ground_level import (
-        GROUND_LEVEL as _GROUND_LEVEL,
-    )
-
-    lo_m, hi_m = (
-        float(cfg.start_altitude_band_m[0]),
-        float(cfg.start_altitude_band_m[1]),
-    )
-    _seed = int(
-        _hashlib.sha256(str(episode.episode_id).encode()).hexdigest()[:16], 16
-    )
-    _frac = _seed / float(0xFFFFFFFFFFFFFFFF)
-    start_alt_m = lo_m + _frac * (hi_m - lo_m)
-    _ground = float(_GROUND_LEVEL.get(episode.map_name, 0.0))
-    ortho_ground_z_m = _ground
-    start_alt_m = float(
-        min(max(start_alt_m, _ground + 1.0), float(cfg.altitude_cap_m))
-    )
+    ground = float(GROUND_LEVEL.get(episode.map_name, 0.0))
+    start_alt_m = min(max(float(episode.start_z), ground + 1.0), float(cfg.altitude_cap_m))
     log.info(
-        "  ortho start altitude: %.2f m (band [%.0f, %.0f], "
-        "ground=%.2f, cap=%.0f, episode=%s)",
+        "  ortho start altitude: %.2f m (row z=%.2f, ground=%.2f, cap=%.0f, episode=%s)",
         start_alt_m,
-        lo_m,
-        hi_m,
-        _ground,
+        float(episode.start_z),
+        ground,
         float(cfg.altitude_cap_m),
         episode.episode_id,
     )
@@ -170,7 +149,7 @@ def sample_start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[floa
         cfg.rgb_upscale_px,
         cfg.sensor,
     )
-    return start_alt_m, ortho_ground_z_m
+    return start_alt_m, ground
 
 
 def make_perception(cfg: RunConfig) -> SamDetectClient:

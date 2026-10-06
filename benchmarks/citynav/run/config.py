@@ -76,12 +76,9 @@ class RunConfig:
     reasoning_effort: str | float = _REQUIRED  # type: ignore[assignment]
     cell_size_m: float = 2.0
     success_radius_m: float = 20.0
-    # Upstream start-altitude band [lo, hi] (paper SS3.2: random 100-150 m).
-    # Sampled per episode deterministically (seeded by episode_id).
-    start_altitude_band_m: tuple[float, float] = (100.0, 150.0)
-    # Hard physical flight ceiling (paper caps at 200 m). The ortho
-    # altitude executor clamps GO_UP / per-target altitude into
-    # [GROUND_LEVEL[map] + eps, altitude_cap_m].
+    # Hard physical flight ceiling (paper caps at 200 m). The start altitude
+    # (upstream's start z) and every stop's altitude are held to
+    # [GROUND_LEVEL[map] + 1, altitude_cap_m].
     altitude_cap_m: float = 200.0
     # Model-input size for the ortho crop. The native crop spans
     # ``10 * side_m`` pixels at 0.1 m/px (1799 px at 100 m over
@@ -321,8 +318,8 @@ def resolve_config(path: str | Path | None) -> ResolvedConfig:
         raise RuntimeError(
             "a --config YAML is required; sim setup is YAML-authoritative. "
             "Pass --config configs/citynav.yaml (the shipped benchmark "
-            "profile: the 100-150 m start band and the 200-action budget over "
-            "the upstream view square, the paper's headline arm)."
+            "profile: the 200-action budget over the upstream view square, "
+            "the paper's headline arm)."
         )
     candidates = [Path(path)]
     if not candidates[0].is_absolute():

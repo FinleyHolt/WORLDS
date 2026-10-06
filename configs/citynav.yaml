@@ -19,7 +19,7 @@
 #     into a shared mmap ortho.
 # The eval PROTOCOL is paper-comparable to the upstream CityNav benchmark
 # (water-cookie/citynav, package gsamllavanav, Lee et al. arXiv 2406.14240,
-# MIT): the same scoring math, view-square geometry and altitude band.
+# MIT): the same scoring math, view-square geometry and start pose.
 #
 #   - 200-action budget, the step budget GeoNav reports (arXiv 2504.09587
 #     §3); the inputs differ from GeoNav's native protocol. Upstream
@@ -28,9 +28,9 @@
 #
 #     The 100-action number is read off the same run's recorded tours and
 #     commits by benchmarks/citynav/analysis/replay_at_budget.py --budget 100.
-#   - start altitude band 100-150 m (CityNav's task definition: Lee et al.,
-#     arXiv 2406.14240, §3.2), hard ceiling 200 m. Sampled
-#     per episode deterministically, seeded by episode_id.
+#   - start pose: upstream's, the split row's trajectory[0] (position, z
+#     and yaw), the z held to [ground + 1 m, altitude_cap_m]; hard ceiling
+#     200 m.
 #   - success radius 20 m; NE/SR/OSR exactly as upstream
 #     gsamllavanav/evaluate.py (2D .xy, pos_to_goal + pred_to_goal). Scoring is
 #     2D over (x, y) ONLY: SR = ||final_pos_xy - target_xy|| <= 20 m, measured
@@ -60,7 +60,7 @@
 # captured from upstream's own cropclient). The PIXELS are not: the crop
 # is resampled from the 0.1 m/px ortho at its native resolution
 # (2*(alt-ground)*10 px, capped at 2048) instead of upstream's 224 warp,
-# so a car spans 35-50 px over the 100-150 m band where it spanned 4-6.
+# so a car spans 35-50 px at 100-150 m where it spanned 4-6.
 # The MODEL INPUT normalises that to rgb_upscale_px square. The scored
 # quantities (NE/SR in world metres) are independent of the model-input
 # resolution; the view-square contract with upstream is preserved. The
@@ -78,11 +78,9 @@ policy: worlds
 stop_round_deadline_s: 10800.0
 # THE BUDGET, in primitive actions.
 max_steps: 200
-# Per-episode start altitude is sampled from start_altitude_band_m (100-150 m)
-# seeded by episode_id; altitude_m is the fallback for tour viewpoints that
-# carry none. altitude_cap_m is the hard flight ceiling.
+# altitude_m is the fallback for tour viewpoints that carry none.
+# altitude_cap_m is the hard flight ceiling.
 altitude_m: 125.0
-start_altitude_band_m: [100.0, 150.0]
 altitude_cap_m: 200.0
 # Belief-grid cell size hint. The baked tile's _meta.json overrides this at
 # load time (the bake is 2 m), so it only matters for a tile with no meta.

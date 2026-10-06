@@ -12,8 +12,9 @@ the replay's (:mod:`benchmarks.citynav.run.replay`).
 
 The phase runs four steps, each over the pass's stops in tour order:
 
-  place    (A1) each stop's pose: its altitude clamped to the band, an
-           unresolved altitude or heading held from the stop before;
+  place    (A1) each stop's pose: its altitude clamped to the flight
+           envelope, an unresolved altitude or heading held from the stop
+           before;
   render   (A2) the stop's ortho crop;
   segment  (A3) one ``/segment`` call per frame;
   fold     (A4) the masks projected onto the grid and folded into G
@@ -130,7 +131,7 @@ def place_stops(
     first_step: int,
 ) -> list[StopFrame]:
     """A1: each stop's frame pose, one nadir frame per stop. An unresolved
-    altitude holds the pose's (the upstream band, or the stop before), and
+    altitude holds the pose's (the start altitude, or the stop before), and
     every altitude is clamped to [ground + 1 m, ``altitude_cap_m``]; an
     unresolved heading holds too. The stop is rewritten with that pose, and
     the harness state moves to it. Nothing is rendered or recorded here:
@@ -144,8 +145,8 @@ def place_stops(
         if vp.altitude_m is not None:
             new_alt = float(vp.altitude_m)
         else:
-            # Keep an unresolved stop at the held altitude (the
-            # upstream band / the AGL cruise).
+            # Keep an unresolved stop at the held altitude (the start
+            # altitude, or the stop before).
             new_alt = float(state.altitude_m)
         new_alt = float(
             min(max(new_alt, ground_z + 1.0), float(cfg.altitude_cap_m))

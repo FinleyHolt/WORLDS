@@ -57,8 +57,11 @@ criterion and the bake's content hash), `run/episode_runner.py` and
 ## An episode's start, and how an attempt ends
 
 **Start pose.** Every episode starts from upstream CityNav's per-episode
-start pose: the split row's `trajectory[0]` position and yaw
-(`dataset.py::start_heading_deg`; a row with no heading is refused). The
+start pose: the split row's `trajectory[0]` position, altitude and yaw
+(`dataset.py::start_heading_deg`; a row with no heading is refused), the
+altitude held to [ground + 1 m, `altitude_cap_m`]
+(`run/episode_setup.py::start_altitude`). Every sensing stop flies at that
+altitude, so it sets each frame's footprint. The
 frames the models read stay north-up whichever way the drone faces, so the
 heading reaches no prompt; only the executor pays for it, in the turns the
 replay takes from that heading toward the first stop.
