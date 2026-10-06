@@ -200,7 +200,8 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert "crashed (scored as failures) = 1" in out
     assert "no commitment = 1 (aborted 1, flew without a commit 0)" in out
     commit_line = next(line for line in out.splitlines() if line.startswith("commit_path:"))
-    assert {"judge=2(50%)", "crash=1(25%)", "none=1(25%)"} <= set(commit_line.split()[1:])
+    for tier in ("judge=2/4 (50.0%)", "crash=1/4 (25.0%)", "none=1/4 (25.0%)"):
+        assert tier in commit_line
     assert "provenance prior: selected 2  SR = 2/2 (100.0%)" in out
     assert "llm requests: timed out=1  cancelled=0" in out
 
@@ -222,7 +223,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert "Table II over the 2 episodes every arm planned and judged (of 4 every arm scored)" in out
     assert out.count("    100.0%        0.0%") == 2
 
-    r = replay_at_budget.read(root, 100, cfg, 20.0, 0.5)
+    r = replay_at_budget.read(root, 100, cfg, 0.5)
     assert (r["selected"], r["replayable"], r["never_flew"], r["aborted"], r["crashed"]) == (4, 2, 1, 1, 1)
     assert (r["mismatch"], r["missing"], r["sr_replayable"]) == (0, 0, 2)
     replay_at_budget.render(r, 100)
@@ -231,9 +232,24 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert trajectory_outcomes.main([str(root)]) == 0
     out = capsys.readouterr().out
     assert "trajectory outcomes over 4 scored episodes" in out
-    assert "    finished inside            2 ( 50.0%)" in out
+    assert "    finished inside      2/4 (50.0%)" in out
 
     legs = leg_accuracy.read(root, cfg)
     assert (legs["episodes"], len(legs["completed"]), legs["cut"], legs["not_started"]) == (2, 2, 0, 0)
-    leg_accuracy.render(root, legs)
+    leg_accuracy.render(leg_accuracy.summary(root, legs))
     assert "sensing legs over 2 episodes with a recorded flight: 2 completed" in capsys.readouterr().out
+
+    # Every reader prints the same numbers as JSON on --json, and nothing else.
+    monkeypatch.setattr(replay_at_budget, "_load_config", lambda _path: cfg)
+    monkeypatch.setattr(rc, "_load_config", lambda _path: cfg)
+    for main, argv, headline, expected in (
+        (run_report.main, [root], lambda j: j[0]["scored"], 4),
+        (arm_table.main, [root], lambda j: j[0]["n"], 4),
+        (ab_report.main, [root, twin, "--allow-mismatch", "model"], lambda j: j["paired"]["n"], 4),
+        (candidate_coverage.main, [root, twin], lambda j: j["paired"], 2),
+        (replay_at_budget.main, [root, "--budget", "100"], lambda j: j["roots"][0]["selected"], 4),
+        (trajectory_outcomes.main, [root], lambda j: j[0]["n"], 4),
+        (leg_accuracy.main, [root], lambda j: j[0]["completed"], 2),
+    ):
+        assert main([*map(str, argv), "--json"]) == 0
+        assert headline(json.loads(capsys.readouterr().out)) == expected, main.__module__

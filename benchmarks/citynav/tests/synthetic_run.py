@@ -65,6 +65,20 @@ def write_manifest(root: Path, m: dict) -> None:
     (root / MANIFEST_NAME).write_text(json.dumps(m))
 
 
+def finish_run(root: Path, m: dict | None = None) -> Path:
+    """Write the manifest of a run whose selection is exactly the episodes its
+    ledger names: ``m`` (the control's by default) with ``selection.episodes_n``
+    set to their count. Call it once the root's attempts are written."""
+    ids = set()
+    ledger = root / "episodes.jsonl"
+    if ledger.is_file():
+        ids = {json.loads(line)["episode_id"] for line in ledger.read_text().splitlines() if line}
+    m = copy.deepcopy(m if m is not None else manifest())
+    m.setdefault("selection", {})["episodes_n"] = len(ids)
+    write_manifest(root, m)
+    return root
+
+
 #: The ``llm_usage`` the runner lands for an episode that sent no request.
 NO_USAGE = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0, "cancelled": 0, "timed_out": 0}
 

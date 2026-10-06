@@ -1,10 +1,10 @@
 """The headline report for one run root: Table I's SR, OSR and SPL, and what sits behind them.
 
 The per-episode record is the ledger row (``episodes.jsonl``, read through
-``analysis.rows``); its ``metrics`` dict carries the runner's own ``SR`` and
-``OSR``, which are never recomputed from poses. Which attempt represents an
-episode is ``analysis.rows``'s rule: the first fully complete attempt by start
-time.
+``rows.load_scored``); its ``metrics`` dict carries the runner's own ``SR``
+and ``OSR``, which are never recomputed from poses. Which attempt represents
+an episode is ``rows``'s rule (the first fully complete attempt by start
+time), and every figure is over the episodes ``rows`` scores.
 
 Beside the headline it prints, each on its own line: the episodes that
 aborted before takeoff (no commit, never flew) and the episodes that crashed,
@@ -14,7 +14,7 @@ commit-tier histogram; SR by selected-node provenance; and the cost block
 
 ``--episodes-of <root>`` reports one run over another run's scored episodes,
 so the full run reads on the 1,000 episodes an arm drew, and every figure is
-over that one set.
+over that one set. ``--json`` prints the same numbers as JSON.
 
 Usage:
     python -m benchmarks.citynav.analysis.run_report <root> [<root> ...]
@@ -24,33 +24,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
+import dataclasses
 import statistics
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from benchmarks.citynav.analysis import rows as _rows
-
-
-def load_run(root: Path) -> tuple[dict[str, dict], int]:
-    """``(episode_id -> its scored metrics, ledger rows carrying no metrics)``.
-
-    The pick is ``rows.pick_attempts``. An episode whose pick carries no
-    metrics is absent from the first map; the second count is of ROWS, not
-    episodes, since one episode can leave both an unscored and a scored row.
-    """
-    picked, stats = _rows.load_attempts(root)
-    scored = {eid: a.metrics for eid, a in picked.items() if a.metrics}
-    return scored, stats.no_metrics
-
-
-def _pct(num: int, den: int) -> str:
-    return f"{num}/{den} ({100 * num / den:.1f}%)" if den else f"{num}/0 (--)"
-
-
-#: How each criterion prints.
-_CRITERION_LABEL = {"ring": "the 20 m ring on the drone's final replay pose"}
+from benchmarks.citynav.analysis.rows import pct
 
 
 def run_criterion(metrics: list[dict]) -> str:
@@ -76,16 +57,15 @@ def run_criterion(metrics: list[dict]) -> str:
     return seen.pop()
 
 
+def criterion_label(criterion: str, ring_m: float | None) -> str:
+    """How a criterion prints, with the ring the manifest records."""
+    if criterion != "ring":
+        return criterion
+    radius = f"{ring_m:g} m" if ring_m is not None else "unrecorded-radius"
+    return f"the {radius} ring on the drone's final replay pose"
+
+
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-def read_manifest(root: Path) -> dict:
-    """The run's receipt, ``<root>/run_manifest.json``; ``{}`` when the root
-    carries none."""
-    try:
-        return json.loads((root / "run_manifest.json").read_text())
-    except (OSError, ValueError):
-        return {}
 
 
 def _local_bake_dir(resolved: str | None) -> Path | None:
@@ -130,7 +110,7 @@ def bake_line(root: Path) -> str:
     from benchmarks.citynav import paths
     from benchmarks.citynav.run_manifest import inputs_section
 
-    manifest = read_manifest(root)
+    manifest = _rows.read_manifest(root)
     perception = manifest.get("perception") or {}
     stamped = perception.get("bake_sha256")
     run_inputs = manifest.get("inputs") or {}
@@ -165,7 +145,7 @@ def bake_line(root: Path) -> str:
             f"{len(ours['ortho_rasters'])} ortho rasters match")
 
 
-def commit_path_line(picked: dict) -> str:
+def commit_paths(episodes: dict) -> dict[str, int]:
     """Which tier made each commit, as a histogram beside SR.
 
     The paper's claim is about the Judge, so the share of commits the Judge
@@ -174,31 +154,21 @@ def commit_path_line(picked: dict) -> str:
     string, and ``none`` is an episode that committed nothing. A run whose
     commits are mostly fallbacks measured the ladder, not the Judge.
     """
-    hist: Counter = Counter(
-        str(a.row.get("commit_path") or "unrecorded")
-        for a in picked.values()
-        if a.metrics
-    )
-    total = sum(hist.values()) or 1
-    return "commit_path: " + "  ".join(
-        f"{k}={v}({100 * v / total:.0f}%)" for k, v in hist.most_common()
-    )
+    hist: Counter = Counter(str(a.row.get("commit_path") or "unrecorded") for a in episodes.values())
+    return dict(hist.most_common())
 
 
-def sr_pred_line(picked: dict) -> str:
-    """SR with the budget taken out: was the COMMIT right, reachable or not.
+def sr_pred(episodes: dict) -> tuple[int, int]:
+    """SR with the budget taken out: was the COMMIT right, reachable or not,
+    as ``(correct, episodes carrying sr_pred)``.
 
     Its own key, never ``SR``. An agent that names the right object it cannot
     fly to in budget scores 1 here and 0 there, and the gap between the two
     lines is what the budget costs.
     """
-    vals = [
-        a.row.get("sr_pred") for a in picked.values()
-        if a.metrics and isinstance(a.row.get("sr_pred"), (int, float))
-    ]
-    if not vals:
-        return "sr_pred = -- (no row carries sr_pred)"
-    return f"sr_pred (commit correct, budget aside) = {_pct(sum(vals), len(vals))}"
+    vals = [int(a.row["sr_pred"]) for a in episodes.values()
+            if isinstance(a.row.get("sr_pred"), (int, float))]
+    return sum(vals), len(vals)
 
 
 @dataclass(frozen=True)
@@ -231,9 +201,9 @@ class Cost:
     worker_h: float
 
 
-def cost(picked: dict) -> Cost:
-    """The cost statistics over every scored pick (``rows.load_attempts``)."""
-    landed = [a for a in picked.values() if a.metrics]
+def cost(episodes: dict) -> Cost:
+    """The cost statistics over every scored episode (``rows.load_scored``)."""
+    landed = list(episodes.values())
     unrecorded = [a.episode_id for a in landed if not isinstance(a.row.get("llm_usage"), dict)]
     unclocked = [a.episode_id for a in landed
                  if not isinstance(a.metrics.get("compile_s"), (int, float))]
@@ -270,40 +240,36 @@ def cost(picked: dict) -> Cost:
     )
 
 
-def cost_lines(c: Cost) -> list[str]:
-    """The cost block: the per-episode statistics over every scored episode,
-    and the totals."""
-    lines = []
-    if c.scored:
-        lines.append(
-            f"cost per episode (over all {c.scored} scored): "
-            f"mean input={c.prompt_mean / 1000:,.1f}k "
-            f"generated={c.completion_mean / 1000:,.1f}k  "
-            f"median input={c.prompt_median:,.0f} generated={c.completion_median:,.0f} "
-            f"requests={c.requests_median:g}"
-        )
-    lines.append(
-        f"cost totals: worker h={c.worker_h:,.0f}  input={c.prompt_total:,}  "
-        f"generated={c.completion_total:,}  requests={c.requests_total:,}"
-    )
-    return lines
+def cost_lines(c: dict) -> list[str]:
+    """The cost block (``Cost`` as a dict): the per-episode statistics over
+    every scored episode, and the totals."""
+    return [
+        f"cost per episode (over all {c['scored']} scored): "
+        f"mean input={c['prompt_mean'] / 1000:,.1f}k "
+        f"generated={c['completion_mean'] / 1000:,.1f}k  "
+        f"median input={c['prompt_median']:,.0f} generated={c['completion_median']:,.0f} "
+        f"requests={c['requests_median']:g}",
+        f"cost totals: worker h={c['worker_h']:,.0f}  input={c['prompt_total']:,}  "
+        f"generated={c['completion_total']:,}  requests={c['requests_total']:,}",
+    ]
 
 
-def phase_line(picked: dict) -> str | None:
+def phase_medians(episodes: dict) -> dict | None:
     """Where the wall goes, per stop phase: the runner sums each episode's
     render / segment / project / fold / examine seconds into ``metrics.phase_s``;
-    the line prints each phase's median over the scored episodes."""
-    phases = [a.metrics["phase_s"] for a in picked.values()
-              if a.metrics and isinstance(a.metrics.get("phase_s"), dict)]
+    this is each phase's median over the scored episodes that carry one."""
+    phases = [a.metrics["phase_s"] for a in episodes.values()
+              if isinstance(a.metrics.get("phase_s"), dict)]
     if not phases:
         return None
-    return "phase s median " + " ".join(
-        f"{k}={statistics.median(float(ph.get(k) or 0.0) for ph in phases):.0f}"
-        for k in phases[0]
-    ) + f" (n={len(phases)})"
+    return {
+        "n": len(phases),
+        "median_s": {k: statistics.median(float(ph.get(k) or 0.0) for ph in phases)
+                     for k in phases[0]},
+    }
 
 
-def outcome_counts(picked: dict) -> dict[str, int]:
+def outcome_counts(episodes: dict) -> dict[str, int]:
     """The scored episodes that ended without a flown commit, by how.
 
     ``crashed``: the runner's attempt raised outside the infrastructure and
@@ -313,9 +279,7 @@ def outcome_counts(picked: dict) -> dict[str, int]:
     aborted or flown; the K sweep's no-commitment count.
     """
     out = {"crashed": 0, "aborted": 0, "no_commit": 0}
-    for a in picked.values():
-        if not a.metrics:
-            continue
+    for a in episodes.values():
         if _rows.is_crashed(a.row):
             out["crashed"] += 1
             continue
@@ -346,98 +310,11 @@ def spl(scored: dict[str, dict]) -> tuple[float, int]:
     return (total / len(scored) if scored else float("nan")), missing
 
 
-def llm_failure_line(picked: dict) -> str:
+def llm_failures(episodes: dict) -> dict[str, int]:
     """Model requests that timed out or were cancelled, summed over every
     scored episode's ``llm_usage`` (keys ``timed_out`` and ``cancelled``)."""
-    usage = [a.row["llm_usage"] for a in picked.values() if a.metrics]
-    timed_out = sum(int(u.get("timed_out") or 0) for u in usage)
-    cancelled = sum(int(u.get("cancelled") or 0) for u in usage)
-    return f"llm requests: timed out={timed_out:,}  cancelled={cancelled:,}"
-
-
-def report(root: Path, only: set[str] | None = None) -> dict[str, dict]:
-    """This run's headline. ``only`` restricts every figure to those episodes.
-
-    The restriction lands on the pick, before a single number is derived, so
-    every line below covers one set.
-    """
-    picked, stats = _rows.load_attempts(root)
-    # Counted before the restriction: the read line describes the ROOT's read,
-    # and a restriction discards no replicate.
-    replicates = stats.keyed - len(picked)
-    if only is not None:
-        picked = {eid: a for eid, a in picked.items() if eid in only}
-    scored = {eid: a.metrics for eid, a in picked.items() if a.metrics}
-    n = len(scored)
-    if n == 0:
-        raise SystemExit(
-            f"run_report: no scored rows under {root} "
-            f"(tier: {stats.tier}, files: {stats.files}, "
-            f"attempt rows: {stats.rows}, no_metrics: {stats.no_metrics}, "
-            f"infra: {stats.infra})"
-        )
-    criterion = run_criterion(list(scored.values()))
-    selected = (read_manifest(root).get("selection") or {}).get("episodes_n")
-    print(f"\n=== {root} ===")
-    print(bake_line(root))
-    # ``scored`` and ``selected`` count EPISODES; every other field counts
-    # ATTEMPTS (ledger rows), superseded ones included.
-    print(
-        f"scored={n}  selected={selected if selected is not None else '?'}  "
-        f"attempts={stats.rows}  replicates_discarded={replicates}  "
-        f"no_metrics={stats.no_metrics}  crashed_attempts={stats.crashed}  "
-        f"infra_attempts={stats.infra}"
-    )
-    if only is not None:
-        print(f"restricted: {n} scored of the {len(only)} episodes restricted to")
-    print(f"criterion: {_CRITERION_LABEL.get(criterion, criterion)}")
-
-    sr = sum(1 for m in scored.values() if m.get("SR"))
-    osr = sum(1 for m in scored.values() if m.get("OSR"))
-    mean_spl, spl_missing = spl(scored)
-    print(f"SR = {_pct(sr, n)}")
-    print(f"OSR = {_pct(osr, n)}")
-    print(f"SPL = {mean_spl:.3f} (mean over {n}; an unsuccessful episode scores 0"
-          + (f"; {spl_missing} successes carry no spl_pos and score 0)" if spl_missing else ")"))
-    outcomes = outcome_counts(picked)
-    print(f"aborted before takeoff (no commit, never flew; scored as failures) = {outcomes['aborted']}")
-    print(f"crashed (scored as failures) = {outcomes['crashed']}")
-    print(f"no commitment = {outcomes['no_commit']} "
-          f"(aborted {outcomes['aborted']}, flew without a commit "
-          f"{outcomes['no_commit'] - outcomes['aborted']})")
-    # SR given entry. OSR=0,SR=1 is impossible by construction (SR is the
-    # final pose inside R, OSR any pose inside R), so a nonzero count there
-    # means the two metrics came from different geometry.
-    joint = Counter((bool(m.get("OSR")), bool(m.get("SR"))) for m in scored.values())
-    print(
-        f"OSRxSR: entered+finished={joint[(True, True)]}  "
-        f"entered+left={joint[(True, False)]}  never_entered={joint[(False, False)]}  "
-        f"impossible(SR w/o OSR)={joint[(False, True)]}  "
-        f"conversion(SR|OSR)={_pct(joint[(True, True)], osr)}"
-    )
-    print(sr_pred_line(picked))
-    print(commit_path_line(picked))
-    for line in provenance_lines(picked):
-        print(line)
-    for line in cost_lines(cost(picked)):
-        print(line)
-    phases = phase_line(picked)
-    if phases:
-        print(phases)
-    print(llm_failure_line(picked))
-
-    # SR by referent bucket (a text proxy for the target's class).
-    bt: Counter = Counter()
-    bs: Counter = Counter()
-    for m in scored.values():
-        b = m.get("referent_bucket") or "?"
-        bt[b] += 1
-        bs[b] += bool(m.get("SR"))
-    print("by bucket: " + "   ".join(_label(k, bs[k], bt[k]) for k in _BUCKETS if bt[k]))
-    return scored
-
-
-_BUCKETS = ("car", "building", "other", "?")
+    usage = [a.row.get("llm_usage") or {} for a in episodes.values()]
+    return {k: sum(int(u.get(k) or 0) for u in usage) for k in ("timed_out", "cancelled")}
 
 
 def _fid_provenance(fid) -> str:
@@ -449,34 +326,140 @@ def _fid_provenance(fid) -> str:
     return "detected" if str(fid).startswith("detected_") else "prior"
 
 
-def provenance_lines(picked: dict) -> list[str]:
+#: The selected-node strata, in print order.
+_STRATA = ("detected", "prior", "none")
+
+
+def provenance(episodes: dict) -> dict[str, dict[str, int]]:
     """SR by the provenance of the node the episode selected.
 
-    One line per stratum over the scored episodes: how many selected such a
-    node, how many of those succeeded and at what rate, and that stratum's
-    share of ALL the run's successes. The strata describe the selected node's
+    Per stratum over the scored episodes: how many selected such a node and
+    how many of those succeeded. The strata describe the selected node's
     origin and positional success; a detected node can coincide with an object
     the prior also holds.
     """
-    total: Counter = Counter()
-    wins: Counter = Counter()
-    for a in picked.values():
-        if not a.metrics:
-            continue
-        stratum = _fid_provenance(a.row.get("commit_fid"))
-        total[stratum] += 1
-        wins[stratum] += bool(a.metrics.get("SR"))
-    all_wins = sum(wins.values())
+    out = {k: {"selected": 0, "SR": 0} for k in _STRATA}
+    for a in episodes.values():
+        stratum = out[_fid_provenance(a.row.get("commit_fid"))]
+        stratum["selected"] += 1
+        stratum["SR"] += bool(a.metrics.get("SR"))
+    return {k: v for k, v in out.items() if v["selected"]}
+
+
+def provenance_lines(prov: dict[str, dict[str, int]]) -> list[str]:
+    """One line per stratum: its SR, and its share of ALL the run's successes."""
+    all_wins = sum(v["SR"] for v in prov.values())
     return [
-        f"provenance {k}: selected {total[k]}  SR = {_pct(wins[k], total[k])}  "
-        f"share of successes = {_pct(wins[k], all_wins)}"
-        for k in ("detected", "prior", "none")
-        if total[k]
+        f"provenance {k}: selected {v['selected']}  SR = {pct(v['SR'], v['selected'])}  "
+        f"share of successes = {pct(v['SR'], all_wins)}"
+        for k, v in prov.items()
     ]
 
 
-def _label(name: str, suc: int, tot: int) -> str:
-    return f"{name}:{suc}/{tot}({100 * suc / tot:.0f}%)" if tot else f"{name}:0"
+#: The referent buckets, in print order (``worlds.bench.eval.classify_referent``).
+_BUCKETS = ("car", "building", "other", "?")
+
+
+def report(root: Path, only: set[str] | None = None) -> dict:
+    """This run's headline numbers. ``only`` restricts every figure to those
+    episodes; the restriction lands on the pick (``rows.load_scored``), before
+    a single number is derived, so every figure covers one set."""
+    read = _rows.load_scored(root, only)
+    episodes, stats = read.episodes, read.stats
+    scored = read.metrics
+    n = len(scored)
+    if n == 0:
+        raise SystemExit(
+            f"run_report: no scored rows under {root} "
+            f"(attempt rows: {stats.rows}, no_metrics: {stats.no_metrics}, "
+            f"infra: {stats.infra})"
+        )
+    mean_spl, spl_missing = spl(scored)
+    joint = Counter((bool(m.get("OSR")), bool(m.get("SR"))) for m in scored.values())
+    buckets: dict[str, dict[str, int]] = {}
+    for m in scored.values():
+        b = buckets.setdefault(m.get("referent_bucket") or "?", {"n": 0, "SR": 0})
+        b["n"] += 1
+        b["SR"] += bool(m.get("SR"))
+    return {
+        "root": str(root),
+        "bake": bake_line(root),
+        "scored": n,
+        "selected": read.selected,
+        "restricted": read.only is not None,
+        # ATTEMPTS (ledger rows), superseded ones included.
+        "attempts": stats.rows,
+        "replicates_discarded": read.replicates,
+        "no_metrics": stats.no_metrics,
+        "crashed_attempts": stats.crashed,
+        "infra_attempts": stats.infra,
+        "criterion": run_criterion(list(scored.values())),
+        "ring_m": read.ring_m,
+        "SR": sum(1 for m in scored.values() if m.get("SR")),
+        "OSR": sum(1 for m in scored.values() if m.get("OSR")),
+        "SPL": round(mean_spl, 3),
+        "spl_missing": spl_missing,
+        **outcome_counts(episodes),
+        # SR given entry. OSR=0,SR=1 is impossible by construction (SR is the
+        # final pose inside R, OSR any pose inside R), so a nonzero count there
+        # means the two metrics came from different geometry.
+        "entered_finished": joint[(True, True)],
+        "entered_left": joint[(True, False)],
+        "never_entered": joint[(False, False)],
+        "sr_without_osr": joint[(False, True)],
+        "sr_pred": list(sr_pred(episodes)),
+        "commit_path": commit_paths(episodes),
+        "provenance": provenance(episodes),
+        "cost": dataclasses.asdict(cost(episodes)),
+        "phase_s": phase_medians(episodes),
+        "llm_requests": llm_failures(episodes),
+        "by_bucket": {k: buckets[k] for k in _BUCKETS if k in buckets},
+    }
+
+
+def render(r: dict) -> None:
+    n = r["scored"]
+    print(f"\n=== {r['root']} ===")
+    print(r["bake"])
+    selected = r["selected"] if r["selected"] is not None else "?"
+    print(
+        f"scored={n}  selected={selected}  "
+        f"attempts={r['attempts']}  replicates_discarded={r['replicates_discarded']}  "
+        f"no_metrics={r['no_metrics']}  crashed_attempts={r['crashed_attempts']}  "
+        f"infra_attempts={r['infra_attempts']}"
+    )
+    if r["restricted"]:
+        print(f"restricted: {n} scored of the {selected} episodes restricted to")
+    print(f"criterion: {criterion_label(r['criterion'], r['ring_m'])}")
+    print(f"SR = {pct(r['SR'], n)}")
+    print(f"OSR = {pct(r['OSR'], n)}")
+    print(f"SPL = {r['SPL']:.3f} (mean over {n}; an unsuccessful episode scores 0"
+          + (f"; {r['spl_missing']} successes carry no spl_pos and score 0)"
+             if r["spl_missing"] else ")"))
+    print(f"aborted before takeoff (no commit, never flew; scored as failures) = {r['aborted']}")
+    print(f"crashed (scored as failures) = {r['crashed']}")
+    print(f"no commitment = {r['no_commit']} "
+          f"(aborted {r['aborted']}, flew without a commit {r['no_commit'] - r['aborted']})")
+    print(
+        f"OSRxSR: entered+finished={r['entered_finished']}  "
+        f"entered+left={r['entered_left']}  never_entered={r['never_entered']}  "
+        f"impossible(SR w/o OSR)={r['sr_without_osr']}  "
+        f"conversion(SR|OSR)={pct(r['entered_finished'], r['OSR'])}"
+    )
+    correct, carrying = r["sr_pred"]
+    print(f"sr_pred (commit correct, budget aside) = {pct(correct, carrying)}" if carrying
+          else "sr_pred = -- (no row carries sr_pred)")
+    print("commit_path: " + "  ".join(f"{k}={pct(v, n)}" for k, v in r["commit_path"].items()))
+    for line in provenance_lines(r["provenance"]):
+        print(line)
+    for line in cost_lines(r["cost"]):
+        print(line)
+    if r["phase_s"]:
+        print("phase s median " + " ".join(f"{k}={v:.0f}" for k, v in r["phase_s"]["median_s"].items())
+              + f" (n={r['phase_s']['n']})")
+    print(f"llm requests: timed out={r['llm_requests']['timed_out']:,}  "
+          f"cancelled={r['llm_requests']['cancelled']:,}")
+    print("by bucket: " + "   ".join(f"{k}: {pct(v['SR'], v['n'])}" for k, v in r["by_bucket"].items()))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -484,16 +467,18 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("roots", nargs="+", type=Path, help="run roots, each reported in turn")
-    ap.add_argument("--episodes-of", type=Path, default=None,
-                    help="restrict every root to the episodes this run root scores")
+    _rows.add_episodes_of(ap)
+    _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = _rows.scored_episode_ids(args.episodes_of) if args.episodes_of else None
-    if args.episodes_of and not only:
-        raise SystemExit(f"--episodes-of {args.episodes_of}: scores no episode; refusing")
-    for root in args.roots:
+    only = _rows.episodes_of(args.episodes_of)
+    reports = [report(root, only) for root in args.roots]
+    if args.json:
+        _rows.print_json(reports)
+        return 0
+    for r in reports:
         if only is not None:
-            print(f"\nover the {len(only)} episodes {args.episodes_of} scores")
-        report(root, only)
+            print(f"\n{_rows.restriction_line(only, args.episodes_of)}")
+        render(r)
     return 0
 
 

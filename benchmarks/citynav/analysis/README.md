@@ -11,9 +11,12 @@ python -m benchmarks.citynav.analysis.<reader> <run_root> [...]
 Never hand-parse `episodes.jsonl`: an episode can carry several attempts, and
 some rows are infrastructure casualties that never got a fair run.
 `rows.py` is the one definition of which attempt is an episode's result (its
-first fully complete attempt, by start time); every reader selects through it,
-and every reader takes the success bit from the row's `metrics.SR` rather than
-recomputing it.
+first fully complete attempt, by start time) and of which episodes a reader
+scores (those whose result carries `metrics.SR`). Every reader reads through
+`rows.load_scored`, takes the success bit from the row's `metrics.SR` rather
+than recomputing it, and takes the ring from the run manifest's resolved
+config (`success_radius_m`). `--episodes-of <root>` means one thing in every
+reader that takes it, and every reader prints its numbers as JSON on `--json`.
 
 The readers read what this tree's runner writes and nothing older: the ledger
 row `run_benchmark/record.py` lands, the root's `run_manifest.json`, and the

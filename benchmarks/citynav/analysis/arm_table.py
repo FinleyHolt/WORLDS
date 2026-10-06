@@ -1,7 +1,7 @@
 """One row per run root: the arms of a sweep side by side (Table III, Fig. 3a, 3b, 3d).
 
 ``run_report`` speaks for one root; a study reads several at once. This defines
-no metric of its own. The pick is ``rows.load_attempts``; SR and OSR are the
+no metric of its own. The read is ``rows.load_scored``; SR and OSR are the
 rows' own bits; SPL, the no-commitment and crash counts, and the cost
 statistics are ``run_report``'s (``spl``, ``outcome_counts``, ``cost``), so a
 column here and the line ``run_report`` prints for the same root are one
@@ -28,6 +28,7 @@ the full run reads as Table III's control row on the shared 1,000.
 ``--frontier`` adds Fig. 3d's line: per policy, the rungs ordered by generated
 tokens per episode, each with the best SR any rung reaches at or below that
 spend. The success criterion is asserted identical across every root.
+``--json`` prints the rows (and the frontier) as JSON.
 
 Usage:
     python -m benchmarks.citynav.analysis.arm_table <root> [<root> ...] [--episodes-of <root>]
@@ -37,18 +38,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
-import sys
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.analysis.run_report import (
-    cost,
-    outcome_counts,
-    read_manifest,
-    run_criterion,
-    spl,
-)
+from benchmarks.citynav.analysis.run_report import cost, outcome_counts, run_criterion, spl
 
 #: (key, header, format). ``None`` prints as ``--``: absent, not zero.
 COLUMNS = (
@@ -74,11 +67,9 @@ def arm_row(root: Path, only: set[str] | None = None) -> dict:
     """One arm's row. An arm with no scored episode is reported with its
     counts and empty metrics, never skipped: in a sweep, a dead arm is the
     finding, and dropping its row would leave a table that looks complete."""
-    picked, stats = _rows.load_attempts(root)
-    if only is not None:
-        picked = {eid: a for eid, a in picked.items() if eid in only}
-    scored = {eid: a.metrics for eid, a in picked.items() if a.metrics}
-    manifest = read_manifest(root)
+    read = _rows.load_scored(root, only)
+    scored = read.metrics
+    manifest = read.manifest
     method = manifest.get("method") or {}
     flags = manifest.get("search_env_flags") or {}
     launch, keep = flags.get("SEARCH_N_LAUNCH"), flags.get("SEARCH_STAGE2_KEEP_M")
@@ -90,15 +81,15 @@ def arm_row(root: Path, only: set[str] | None = None) -> dict:
         "effort": method.get("reasoning_effort"),
         "criterion": run_criterion(list(scored.values())) if scored else None,
         "n": len(scored),
-        "infra": stats.infra,
+        "infra": read.stats.infra,
         **dict.fromkeys(("SR_pct", "OSR_pct", "SPL", "no_commit", "crashed",
                          "input_k", "generated_k", "generated_M", "requests", "worker_h")),
     }
     if not scored:
         return row
     n = len(scored)
-    outcomes = outcome_counts(picked)
-    c = cost(picked)
+    outcomes = outcome_counts(read.episodes)
+    c = cost(read.episodes)
     row.update({
         "SR_pct": round(100.0 * sum(1 for m in scored.values() if m.get("SR")) / n, 1),
         "OSR_pct": round(100.0 * sum(1 for m in scored.values() if m.get("OSR")) / n, 1),
@@ -170,31 +161,26 @@ def render(rows: list[dict], *, with_frontier: bool = False) -> None:
                       f"SR {p['SR_pct']:5.1f}%  best {p['best_SR_pct']:5.1f}%")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("roots", nargs="+", type=Path, help="run roots, one per arm")
-    ap.add_argument("--episodes-of", type=Path, default=None,
-                    help="restrict every arm to the episodes this run root scores")
+    _rows.add_episodes_of(ap)
     ap.add_argument("--frontier", action="store_true",
                     help="add the best-SR-within-a-token-budget line per policy (Fig. 3d)")
-    ap.add_argument("--json", action="store_true", help="emit the rows as JSON")
+    _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = _rows.scored_episode_ids(args.episodes_of) if args.episodes_of else None
-    if args.episodes_of and not only:
-        raise SystemExit(f"--episodes-of {args.episodes_of}: scores no episode; refusing")
+    only = _rows.episodes_of(args.episodes_of)
     rows = table(args.roots, only)
     if args.json:
-        payload = {"arms": rows, "frontier": frontier(rows)} if args.frontier else rows
-        json.dump(payload, sys.stdout, indent=2, sort_keys=True)
-        print()
-    else:
-        if only is not None:
-            print(f"over the {len(only)} episodes {args.episodes_of} scores")
-        render(rows, with_frontier=args.frontier)
+        _rows.print_json({"arms": rows, "frontier": frontier(rows)} if args.frontier else rows)
+        return 0
+    if only is not None:
+        print(_rows.restriction_line(only, args.episodes_of))
+    render(rows, with_frontier=args.frontier)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main())

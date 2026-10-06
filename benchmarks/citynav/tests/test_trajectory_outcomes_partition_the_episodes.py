@@ -16,6 +16,7 @@ import pytest
 from benchmarks.citynav.analysis import trajectory_outcomes as to
 from benchmarks.citynav.tests.synthetic_run import (
     episode,
+    finish_run,
     flown_episode,
     replay_cfg,
     write_json,
@@ -49,6 +50,7 @@ def _root(tmp_path):
     # Raised after its replay: counted apart, whatever its trajectory says.
     flown_episode(tmp_path, "crashed", cfg, stops=[TARGET], commit=(0.0, 300.0), target=TARGET,
                   status="crashed", commit_path="crash", commit_fid=None)
+    finish_run(tmp_path)
 
 
 def test_every_episode_lands_in_one_flow_and_one_ending(tmp_path, capsys):
@@ -67,18 +69,20 @@ def test_every_episode_lands_in_one_flow_and_one_ending(tmp_path, capsys):
     }
     assert r["fallback_without_commit"] == 1
 
-    to.render(tmp_path, r)
+    to.render(r)
     out = capsys.readouterr().out
-    assert "entered                      9 ( 90.0%)" in out
-    assert "    entered and left           8 ( 80.0%)" in out
-    assert "  never entered                1 ( 10.0%)" in out
-    assert "incorrect positional selection 1 ( 12.5%); movement-budget exhaustion 2 ( 25.0%)" in out
+    assert "against the 20 m region" in out
+    assert "  entered                9/10 (90.0%)" in out
+    assert "    entered and left     8/10 (80.0%)" in out
+    assert "  never entered          1/10 (10.0%)" in out
+    assert "incorrect positional selection 1/8 (12.5%); movement-budget exhaustion 2/8 (25.0%)" in out
 
 
 def test_a_trajectory_an_earlier_runner_wrote_is_refused(tmp_path):
     wd = episode(tmp_path, "old", sr=0, osr=1)
     write_json(wd / "run" / "compliant_trajectory.json",
                {"descent_xy": [0.0, 119.0], "n_steps": 200, "max_steps": 200, "commit_reached": False})
+    finish_run(tmp_path)
     with pytest.raises(SystemExit, match="walk_steps"):
         to.read(tmp_path)
 

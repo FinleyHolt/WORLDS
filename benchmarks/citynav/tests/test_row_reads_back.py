@@ -97,12 +97,12 @@ def test_run_report_scores_the_run_the_writer_produced(tmp_path, capsys):
     record.infra_row("block::3#2", workdir=None, out_root=tmp_path,
                      error="cuda_oom")
 
-    scored = run_report.report(tmp_path)
+    assert run_report.main([str(tmp_path)]) == 0
     out = capsys.readouterr().out
 
     # Two scored episodes; the infra attempt never got a fair run and is
     # excluded rather than counted as a miss.
-    assert len(scored) == 2
+    assert "scored=2 " in out
     assert "SR = 1/2" in out
     assert "infra_attempts=1" in out
     assert "criterion: 20 m ring" in out or "ring" in out
@@ -143,7 +143,7 @@ def test_cost_is_over_every_row_the_writer_produced(tmp_path, capsys):
           usage={"prompt_tokens": 3000, "completion_tokens": 200, "requests": 3})
     _land(tmp_path, "block::3#2", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0), wall_s=3600.0)
 
-    run_report.report(tmp_path)
+    run_report.main([str(tmp_path)])
     out = capsys.readouterr().out
     assert "cost per episode (over all 3 scored): mean input=1.3k generated=0.1k" in out
     assert "cost totals: worker h=2  input=4,000  generated=300  requests=10" in out

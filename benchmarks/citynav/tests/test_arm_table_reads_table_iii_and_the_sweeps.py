@@ -35,7 +35,7 @@ def test_table_iii_columns_over_the_arms_episodes(tmp_path, capsys):
 
     assert arm_table.main([str(full), str(k1), "--episodes-of", str(k1)]) == 0
     out = capsys.readouterr().out
-    rows = arm_table.table([full, k1], arm_table._rows.scored_episode_ids(k1))
+    rows = arm_table.table([full, k1], arm_table._rows.episodes_of(k1))
     control, one = rows
     assert (control["n"], control["SR_pct"], control["K"]) == (3, 66.7, "5/3")
     assert control["input_k"] == 3000.0  # (1M + 2M + 6M) / 3, the outside episode left out

@@ -1,4 +1,4 @@
-"""Which attempt is an episode's result — one definition, every reader.
+"""Which attempt is an episode's result, and which episodes a reader scores — one definition, every reader.
 
 A run's ledger is ``<run>/episodes.jsonl``: one line per ATTEMPT, appended
 by the run-root owner when the attempt lands, in the shape
@@ -46,6 +46,13 @@ retry still supersedes its earlier failure), then the LAST attempt at all,
 so an episode with only unscored rows keeps its slot in the read rather
 than vanishing from it.
 
+An episode is SCORED when its picked attempt carries ``metrics.SR``. The
+runner lands every ``ok`` and every ``crashed`` attempt with one, and an
+``infra`` attempt with no metrics, so the scored episodes are the ones whose
+result is a success or a failure the method earned. ``load_scored`` is the
+one read every reader starts from: the pick, restricted (``--episodes-of``)
+before a number is derived, holding the scored episodes only.
+
 Stdlib only, and imports nothing from this repo, so the batch driver
 (``worlds.bench.cli``, for its done-set) and the analysis CLIs can both
 depend on it without a cycle. It is not folded into ``run_report``, a
@@ -54,8 +61,10 @@ report CLI the driver must not import.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Iterator, Sequence
@@ -63,6 +72,9 @@ from typing import Iterable, Iterator, Sequence
 #: The run's one ledger. Byte-identical to ``benchmarks.citynav.episodes.
 #: EPISODES_JSONL`` (the producer).
 EPISODES_JSONL = "episodes.jsonl"
+#: The run's receipt. Byte-identical to ``benchmarks.citynav.run_manifest.
+#: MANIFEST_NAME`` (the producer).
+MANIFEST_NAME = "run_manifest.json"
 
 # ---------------------------------------------------------------------------
 # One row
@@ -326,17 +338,133 @@ def load_attempts(root: Path) -> tuple[dict[str, Attempt], ReadStats]:
     return pick_attempts(attempts), stats
 
 
-def scored_episode_ids(root: Path) -> set[str]:
-    """The episodes a run root SCORES: its picked attempts carrying an ``SR``.
+# ---------------------------------------------------------------------------
+# What a reader scores
+# ---------------------------------------------------------------------------
 
-    The set one reader restricts another to, so a control read over an
-    ablation's episodes uses the ablation's OWN denominator rather than a
-    subset listed by hand. Defined here because the pick is defined here:
-    a restriction built from any other read of a root would answer a
-    different question from the report it restricts.
-    """
-    picked, _ = load_attempts(root)
-    return {eid for eid, a in picked.items() if a.metrics.get("SR") is not None}
+
+def is_scored(attempt: Attempt) -> bool:
+    """THE definition of a scored episode: its picked attempt carries
+    ``metrics.SR`` (see the module docstring)."""
+    return attempt.metrics.get("SR") is not None
+
+
+def read_manifest(root: Path) -> dict:
+    """The run's receipt, ``<root>/run_manifest.json``; ``{}`` when the root
+    carries none."""
+    try:
+        return json.loads((root / MANIFEST_NAME).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+@dataclass(frozen=True)
+class Scored:
+    """One run root as every reader scores it."""
+
+    root: Path
+    #: episode -> the attempt the pick names, scored episodes only, restricted
+    #: to ``only`` when a restriction was given.
+    episodes: dict[str, Attempt]
+    stats: ReadStats
+    #: Keyed attempts the pick passed over, counted over the whole root: a
+    #: restriction discards no replicate.
+    replicates: int
+    manifest: dict
+    only: frozenset[str] | None
+
+    @property
+    def metrics(self) -> dict[str, dict]:
+        """episode -> its scored metrics."""
+        return {eid: a.metrics for eid, a in self.episodes.items()}
+
+    @property
+    def selected(self) -> int | None:
+        """How many episodes the read is over: the restriction's size, else
+        the manifest's selection size; ``None`` when the root records none."""
+        if self.only is not None:
+            return len(self.only)
+        return (self.manifest.get("selection") or {}).get("episodes_n")
+
+    @property
+    def ring_m(self) -> float | None:
+        """The success ring the run scored against, ``success_radius_m`` in
+        the manifest's resolved config; ``None`` when unrecorded."""
+        radius = (self.manifest.get("config_resolved") or {}).get("success_radius_m")
+        return float(radius) if isinstance(radius, (int, float)) else None
+
+    def require_ring_m(self) -> float:
+        """``ring_m`` for a reader that measures against it; refuses when the
+        manifest records none."""
+        if self.ring_m is None:
+            raise SystemExit(
+                f"{self.root}: the manifest records no config_resolved.success_radius_m, "
+                "the ring this reader measures against; refusing"
+            )
+        return self.ring_m
+
+
+def load_scored(root: Path, only: set[str] | frozenset[str] | None = None) -> Scored:
+    """The one read every reader starts from: the pick over ``root``, the
+    restriction to ``only`` applied before any number is derived, and the
+    scored episodes kept."""
+    picked, stats = load_attempts(root)
+    replicates = stats.keyed - len(picked)
+    if only is not None:
+        picked = {eid: a for eid, a in picked.items() if eid in only}
+    return Scored(
+        root=root,
+        episodes={eid: a for eid, a in picked.items() if is_scored(a)},
+        stats=stats,
+        replicates=replicates,
+        manifest=read_manifest(root),
+        only=frozenset(only) if only is not None else None,
+    )
+
+
+# ---------------------------------------------------------------------------
+# What every reader's command line shares
+# ---------------------------------------------------------------------------
+
+
+def add_episodes_of(ap: argparse.ArgumentParser) -> None:
+    """``--episodes-of ROOT``: restrict every root to the episodes ROOT scores."""
+    ap.add_argument("--episodes-of", type=Path, default=None, metavar="ROOT",
+                    help="restrict every root to the episodes this run root scores")
+
+
+def add_json(ap: argparse.ArgumentParser) -> None:
+    """``--json``: print the reader's numbers as JSON instead of its table."""
+    ap.add_argument("--json", action="store_true",
+                    help="print the numbers as JSON instead of the table")
+
+
+def episodes_of(root: Path | None) -> set[str] | None:
+    """The restriction ``--episodes-of`` names: every episode ``root``
+    scores, so a control read over an ablation's episodes uses the ablation's
+    OWN denominator rather than a subset listed by hand. ``None`` without a
+    restriction; refuses a root that scores no episode."""
+    if root is None:
+        return None
+    only = set(load_scored(root).episodes)
+    if not only:
+        raise SystemExit(f"--episodes-of {root}: scores no episode; refusing")
+    return only
+
+
+def restriction_line(only: set[str] | None, root: Path | None) -> str | None:
+    """The line a reader prints above a restricted read."""
+    return None if only is None else f"over the {len(only)} episodes {root} scores"
+
+
+def print_json(payload: object) -> None:
+    json.dump(payload, sys.stdout, indent=2, sort_keys=True)
+    print()
+
+
+def pct(num: int | float, den: int) -> str:
+    """The one way a reader prints a rate: ``num/den (x.x%)``."""
+    return f"{num}/{den} ({100 * num / den:.1f}%)" if den else f"{num}/0 (--)"
 
 
 def done_qualify(row: dict) -> str | None:

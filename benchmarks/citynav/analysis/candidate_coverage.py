@@ -3,7 +3,7 @@
 
 One row per arm, every row over the same episodes: those every arm scored AND,
 in every arm, produced a plan and a Judge record. For each, read from the
-attempt the ledger scores (``rows.load_attempts``), never from another attempt
+attempt the ledger scores (``rows.load_scored``), never from another attempt
 directory:
 
   requested map objects  the distinct ``observation.target_fid`` the retained
@@ -14,7 +14,8 @@ directory:
   candidate coverage     whether any Reasoner-ranked candidate at adjudication
                          (``alive_reasoner_candidates`` in the last Judge pass,
                          ``flight/judge/extension_<n>.json`` with the highest
-                         n) lies inside the target's ring
+                         n) lies inside the target's ring, the
+                         ``success_radius_m`` every arm's manifest records
 
 Objects and stops are means over the paired episodes. Coverage is positional,
 not object identity, and a lower bound: a candidate is placed from the Judge
@@ -26,7 +27,7 @@ the ring and at least one candidate it cannot place is unresolved and counts
 as uncovered; the share is printed beside the coverage.
 
 Each arm's label is its retained Reasoner count, ``SEARCH_STAGE2_KEEP_M`` in
-the run manifest's arm flags.
+the run manifest's arm flags. ``--json`` prints the table as JSON.
 
 Usage:
   python -m benchmarks.citynav.analysis.candidate_coverage <k1> <k2> <k4> <k8> [--tiles DIR]
@@ -41,10 +42,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from benchmarks.citynav.analysis.rows import load_attempts
-from benchmarks.citynav.analysis.run_report import read_manifest
+from benchmarks.citynav.analysis import rows as _rows
 
-RING_M = 20.0
 _PRIOR_FID = re.compile(r"^([a-z_]+)_(\d+)$")
 _PASS = re.compile(r"^extension_(\d+)\.json$")
 
@@ -136,35 +135,35 @@ def coverage(record: dict, row: dict, tiles: Path, radius: float) -> str:
     return "unresolved" if unplaced else "uncovered"
 
 
-def read_arm(root: Path) -> tuple[set[str], dict[str, tuple[dict, dict, dict]]]:
-    """``(scored episodes, episode -> (row, initial tour, last Judge pass))``,
-    the second over the scored episodes with both a plan and a Judge record."""
-    picked, _ = load_attempts(root)
-    scored: set[str] = set()
+def read_arm(scored: _rows.Scored) -> dict[str, tuple[dict, dict, dict]]:
+    """episode -> (row, initial tour, last Judge pass), over the arm's scored
+    episodes with both a plan and a Judge record."""
     ready = {}
-    for eid, a in picked.items():
-        if a.metrics.get("SR") is None:
-            continue
-        scored.add(eid)
+    for eid, a in scored.episodes.items():
         if not a.row.get("workdir"):
             continue
-        workdir = root / a.row["workdir"]
+        workdir = scored.root / a.row["workdir"]
         tour, record = initial_tour(workdir), last_judge_pass(workdir)
         if tour is not None and record is not None:
             ready[eid] = (a.row, tour, record)
-    return scored, ready
+    return ready
 
 
-def table(roots: list[Path], tiles: Path, radius: float = RING_M) -> dict:
+def table(roots: list[Path], tiles: Path) -> dict:
     """Table II over the episodes every arm planned and judged."""
-    arms = {root: read_arm(root) for root in roots}
-    shared = set.intersection(*(scored for scored, _ in arms.values()))
+    reads = [_rows.load_scored(root) for root in roots]
+    rings = {r.require_ring_m() for r in reads}
+    if len(rings) > 1:
+        raise SystemExit(f"the arms scored against different rings {sorted(rings)} m; refusing")
+    (radius,) = rings
+    arms = {r.root: (r, read_arm(r)) for r in reads}
+    shared = set.intersection(*(set(r.episodes) for r in reads))
     paired = sorted(set.intersection(*(set(ready) for _, ready in arms.values())) & shared)
     if not paired:
         raise SystemExit("no episode has a plan and a Judge record in every arm; refusing")
     rows = []
-    for root, (_, arm) in arms.items():
-        flags = read_manifest(root).get("search_env_flags") or {}
+    for root, (read, arm) in arms.items():
+        flags = read.manifest.get("search_env_flags") or {}
         cov = [coverage(arm[e][2], arm[e][0], tiles, radius) for e in paired]
         rows.append({
             "root": root.name,
@@ -175,13 +174,13 @@ def table(roots: list[Path], tiles: Path, radius: float = RING_M) -> dict:
             "covered": cov.count("covered"),
             "unresolved": cov.count("unresolved"),
         })
-    return {"shared": len(shared), "paired": len(paired), "arms": rows}
+    return {"ring_m": radius, "shared": len(shared), "paired": len(paired), "arms": rows}
 
 
 def render(t: dict) -> None:
     n = t["paired"]
     print(f"Table II over the {n} episodes every arm planned and judged "
-          f"(of {t['shared']} every arm scored)")
+          f"(of {t['shared']} every arm scored); coverage inside the {t['ring_m']:g} m ring")
     print(f"{'K':>3}  {'arm':<28} {'objects':>8} {'stops':>6} {'coverage':>9} {'unresolved':>11}")
     for r in t["arms"]:
         print(f"{r['K'] or '?':>3}  {r['root'][:28]:<28} {r['objects']:>8.2f} {r['stops']:>6.2f} "
@@ -197,9 +196,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("roots", nargs="+", type=Path, help="one run root per arm")
     ap.add_argument("--tiles", type=Path, default=paths.TILES_DIR,
                     help="the bake prior fids are placed from (default: the runner's)")
-    ap.add_argument("--radius", type=float, default=RING_M)
+    _rows.add_json(ap)
     args = ap.parse_args(argv)
-    render(table(args.roots, args.tiles, args.radius))
+    t = table(args.roots, args.tiles)
+    if args.json:
+        _rows.print_json(t)
+    else:
+        render(t)
     return 0
 
 

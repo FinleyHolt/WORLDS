@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""Where each trajectory ended against the target's 20 m region (Fig. 2), and
-how the episodes that entered it and then left it ended.
+"""Where each trajectory ended against the target's region (Fig. 2), and how
+the episodes that entered it and then left it ended.
+
+The region is the ring the run scored against, ``success_radius_m`` in the
+manifest's resolved config (the paper's 20 m).
 
 Every scored episode lands in one Fig. 2 flow, read off the row's own ``OSR``
 (some pose along the replayed trajectory inside the region) and ``SR`` (the
@@ -37,6 +40,8 @@ actions the walk spent before the commit leg (``walk_steps``). Incorrect
 positional selection is the first way's share; movement-budget exhaustion is
 the two budget ways together.
 
+``--json`` prints the counts as JSON.
+
 Usage:
   python -m benchmarks.citynav.analysis.trajectory_outcomes <root> [--episodes-of <root>]
 """
@@ -46,8 +51,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import trajectory
-from benchmarks.citynav.analysis.rows import is_crashed, load_attempts, scored_episode_ids
+from benchmarks.citynav.analysis.rows import is_crashed, pct
 
 #: The ways an entered-and-left episode ends, in print order, with their labels.
 ENDINGS = (
@@ -84,15 +90,12 @@ def ending(root: Path, row: dict) -> str:
 def read(root: Path, only: set[str] | None = None) -> dict:
     """The Fig. 2 flows and the entered-and-left endings over ``root``'s scored
     episodes (restricted to ``only`` on the pick)."""
-    picked, _ = load_attempts(root)
-    if only is not None:
-        picked = {eid: a for eid, a in picked.items() if eid in only}
-    out = {"n": 0, "finished": 0, "entered_left": 0, "never_entered": 0,
+    scored = _rows.load_scored(root, only)
+    out = {"root": str(root), "ring_m": scored.require_ring_m(),
+           "n": 0, "finished": 0, "entered_left": 0, "never_entered": 0,
            "sr_without_entry": 0, "fallback_without_commit": 0,
            **{key: 0 for key, _ in ENDINGS}}
-    for a in picked.values():
-        if a.metrics.get("SR") is None:
-            continue
+    for a in scored.episodes.values():
         out["n"] += 1
         osr, sr = bool(a.metrics.get("OSR")), bool(a.metrics.get("SR"))
         if sr and osr:
@@ -112,32 +115,29 @@ def read(root: Path, only: set[str] | None = None) -> dict:
     return out
 
 
-def _pct(num: int, den: int) -> str:
-    return f"{num:>6} ({100 * num / den:5.1f}%)" if den else f"{num:>6} (  --  )"
-
-
-def render(root: Path, r: dict) -> None:
+def render(r: dict) -> None:
     n, el = r["n"], r["entered_left"]
     entered = r["finished"] + el
-    print(f"\n=== {root} ===")
-    print(f"trajectory outcomes over {n} scored episodes (Fig. 2), against the 20 m region:")
-    print(f"  entered                 {_pct(entered, n)}")
-    print(f"    finished inside       {_pct(r['finished'], n)}")
-    print(f"    entered and left      {_pct(el, n)}")
-    print(f"  never entered           {_pct(r['never_entered'], n)}")
+    print(f"\n=== {r['root']} ===")
+    print(f"trajectory outcomes over {n} scored episodes (Fig. 2), "
+          f"against the {r['ring_m']:g} m region:")
+    print(f"  {'entered':<22} {pct(entered, n)}")
+    print(f"    {'finished inside':<20} {pct(r['finished'], n)}")
+    print(f"    {'entered and left':<20} {pct(el, n)}")
+    print(f"  {'never entered':<22} {pct(r['never_entered'], n)}")
     if r["sr_without_entry"]:
         print(f"  *** finished inside without entering: {r['sr_without_entry']} "
               "(OSR and SR came from different geometry) ***")
     print(f"entered and left, by how the episode ended (n={el}):")
     for key, label in ENDINGS:
         if r[key] or key not in _RARE:
-            print(f"  {label:<72} {_pct(r[key], el)}")
+            print(f"  {label:<72} {pct(r[key], el)}")
     if r["fallback_without_commit"]:
         print(f"    (of the fallback-after-motion episodes, {r['fallback_without_commit']} "
               "selected nothing)")
     budget = r["budget_before_transit"] + r["budget_during_transit"]
-    print(f"incorrect positional selection {_pct(r['selected_outside'], el).strip()}; "
-          f"movement-budget exhaustion {_pct(budget, el).strip()}")
+    print(f"incorrect positional selection {pct(r['selected_outside'], el)}; "
+          f"movement-budget exhaustion {pct(budget, el)}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -145,14 +145,18 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("roots", nargs="+", type=Path)
-    ap.add_argument("--episodes-of", type=Path, default=None,
-                    help="restrict every root to the episodes this run root scores")
+    _rows.add_episodes_of(ap)
+    _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = scored_episode_ids(args.episodes_of) if args.episodes_of else None
-    if args.episodes_of and not only:
-        raise SystemExit(f"--episodes-of {args.episodes_of}: scores no episode; refusing")
-    for root in args.roots:
-        render(root, read(root, only))
+    only = _rows.episodes_of(args.episodes_of)
+    reads = [read(root, only) for root in args.roots]
+    if args.json:
+        _rows.print_json(reads)
+        return 0
+    if only is not None:
+        print(_rows.restriction_line(only, args.episodes_of))
+    for r in reads:
+        render(r)
     return 0
 
 

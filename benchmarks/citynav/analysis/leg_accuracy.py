@@ -14,6 +14,8 @@ Where each leg ended is the replay's own record, ``leg_end_poses`` in
 ``run/compliant_trajectory.json``; whether the budget cut the last leg the
 walk started is read off ``walk_steps``, the actions the walk spent.
 
+``--json`` prints the counts and the two distance summaries as JSON.
+
 Usage:
   python -m benchmarks.citynav.analysis.leg_accuracy <root> [--episodes-of <root>]
 """
@@ -25,8 +27,8 @@ import math
 import statistics
 from pathlib import Path
 
+from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import trajectory
-from benchmarks.citynav.analysis.rows import load_attempts, scored_episode_ids
 
 
 def legs(traj: dict, tol: float) -> list[dict]:
@@ -61,14 +63,9 @@ def legs(traj: dict, tol: float) -> list[dict]:
 def read(root: Path, cfg, only: set[str] | None = None) -> dict:
     """Every sensing leg over ``root``'s scored episodes with a recorded
     flight. ``cfg`` supplies the arrival tolerance the replay flew under."""
-    picked, _ = load_attempts(root)
-    if only is not None:
-        picked = {eid: a for eid, a in picked.items() if eid in only}
     tol = float(cfg.flight_model.arrival_tol_m)
     out = {"episodes": 0, "completed": [], "cut": 0, "not_started": 0}
-    for a in picked.values():
-        if a.metrics.get("SR") is None:
-            continue
+    for a in _rows.load_scored(root, only).episodes.values():
         traj = trajectory(root, a.row.get("workdir") or "")
         if traj is None:
             continue
@@ -83,19 +80,32 @@ def read(root: Path, cfg, only: set[str] | None = None) -> dict:
     return out
 
 
-def render(root: Path, r: dict) -> None:
-    done = r["completed"]
-    h = [d for d, _ in done]
-    z = [d for _, d in done]
-    print(f"\n=== {root} ===")
+def summary(root: Path, r: dict) -> dict:
+    """The counts and the median and max of each error over the completed legs."""
+    h = [d for d, _ in r["completed"]]
+    z = [d for _, d in r["completed"]]
+    return {
+        "root": str(root),
+        "episodes": r["episodes"],
+        "completed": len(h),
+        "cut": r["cut"],
+        "not_started": r["not_started"],
+        "horizontal_m": {"median": statistics.median(h), "max": max(h)},
+        "altitude_m": {"median": statistics.median(z), "max": max(z)},
+    }
+
+
+def render(s: dict) -> None:
+    print(f"\n=== {s['root']} ===")
     print(
-        f"sensing legs over {r['episodes']} episodes with a recorded flight: "
-        f"{len(done)} completed, {r['cut']} cut by the budget, "
-        f"{r['not_started']} never started"
+        f"sensing legs over {s['episodes']} episodes with a recorded flight: "
+        f"{s['completed']} completed, {s['cut']} cut by the budget, "
+        f"{s['not_started']} never started"
     )
-    print(f"completed legs, distance from the requested centre: median {statistics.median(h):.2f} m, "
-          f"max {max(h):.2f} m")
-    print(f"completed legs, altitude error: median {statistics.median(z):.2f} m, max {max(z):.2f} m")
+    h, z = s["horizontal_m"], s["altitude_m"]
+    print(f"completed legs, distance from the requested centre: median {h['median']:.2f} m, "
+          f"max {h['max']:.2f} m")
+    print(f"completed legs, altitude error: median {z['median']:.2f} m, max {z['max']:.2f} m")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -105,18 +115,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("roots", nargs="+", type=Path)
     ap.add_argument("--config", default="configs/citynav.yaml",
                     help="the run config whose flight model the replay flew under")
-    ap.add_argument("--episodes-of", type=Path, default=None,
-                    help="restrict every root to the episodes this run root scores")
+    _rows.add_episodes_of(ap)
+    _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = scored_episode_ids(args.episodes_of) if args.episodes_of else None
-    if args.episodes_of and not only:
-        raise SystemExit(f"--episodes-of {args.episodes_of}: scores no episode; refusing")
+    only = _rows.episodes_of(args.episodes_of)
 
     from worlds.bench.run_citynav import _load_config
 
     cfg = _load_config(args.config)
-    for root in args.roots:
-        render(root, read(root, cfg, only))
+    summaries = [summary(root, read(root, cfg, only)) for root in args.roots]
+    if args.json:
+        _rows.print_json(summaries)
+        return 0
+    if only is not None:
+        print(_rows.restriction_line(only, args.episodes_of))
+    for s in summaries:
+        render(s)
     return 0
 
 

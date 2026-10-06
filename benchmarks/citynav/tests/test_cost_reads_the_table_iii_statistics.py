@@ -30,8 +30,7 @@ def test_means_medians_and_sums_are_over_every_scored_episode(tmp_path, capsys):
     # A pre-takeoff abort that sent no request: the runner's zero record.
     episode(tmp_path, "e4", sr=0, commit_path="none", commit_fid=None, steps=0, wall_s=3600.0)
 
-    picked, _ = rows.load_attempts(tmp_path)
-    c = run_report.cost(picked)
+    c = run_report.cost(rows.load_scored(tmp_path).episodes)
     assert c.scored == 5
     # Mean over all five, the abort's zero included.
     assert c.prompt_mean == pytest.approx(320_000)
@@ -42,7 +41,7 @@ def test_means_medians_and_sums_are_over_every_scored_episode(tmp_path, capsys):
     assert c.worker_h == pytest.approx(4.0)
     assert (c.prompt_total, c.requests_total) == (1_600_000, 24)
 
-    run_report.report(tmp_path)
+    run_report.main([str(tmp_path)])
     out = capsys.readouterr().out
     assert ("cost per episode (over all 5 scored): mean input=320.0k generated=32.0k  "
             "median input=200,000 generated=20,000 requests=2") in out
@@ -52,8 +51,7 @@ def test_means_medians_and_sums_are_over_every_scored_episode(tmp_path, capsys):
 def test_an_even_count_takes_the_true_median(tmp_path):
     for i, (prompt, req) in enumerate(((100, 1), (200, 2), (400, 11), (900, 10))):
         episode(tmp_path, f"e{i}", sr=0, usage=_usage(prompt, prompt // 10, req))
-    picked, _ = rows.load_attempts(tmp_path)
-    c = run_report.cost(picked)
+    c = run_report.cost(rows.load_scored(tmp_path).episodes)
     assert (c.prompt_median, c.requests_median) == (300.0, 6.0)
 
 
@@ -64,14 +62,12 @@ def test_an_even_count_takes_the_true_median(tmp_path):
 def test_a_scored_row_without_a_cost_record_refuses(tmp_path, row, metrics, named):
     episode(tmp_path, "e0", sr=1, usage=_usage(100, 10, 1))
     episode(tmp_path, "e1", sr=0, row=row, metrics=metrics)
-    picked, _ = rows.load_attempts(tmp_path)
     with pytest.raises(SystemExit, match=f"1 of 2 scored episodes carry no .*{named}"):
-        run_report.cost(picked)
+        run_report.cost(rows.load_scored(tmp_path).episodes)
 
 
 def test_a_restriction_reads_cost_over_the_restricted_episodes(tmp_path):
     episode(tmp_path, "e0", sr=1, usage=_usage(100, 10, 1), wall_s=3600.0)
     episode(tmp_path, "e1", sr=1, usage=_usage(900, 90, 9), wall_s=7200.0)
-    picked, _ = rows.load_attempts(tmp_path)
-    c = run_report.cost({k: v for k, v in picked.items() if k == "e1"})
+    c = run_report.cost(rows.load_scored(tmp_path, {"e1"}).episodes)
     assert (c.scored, c.prompt_mean, c.requests_median, c.worker_h) == (1, 900, 9, 2.0)

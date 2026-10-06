@@ -20,8 +20,7 @@ def test_each_stratum_states_its_rate_and_its_share(tmp_path):
         episode(tmp_path, f"p{i}", sr=sr, commit_fid=f"buildings_{i}")
     episode(tmp_path, "n0", sr=0, commit_fid=None, commit_path="none", steps=0)
 
-    picked, _ = rows.load_attempts(tmp_path)
-    lines = run_report.provenance_lines(picked)
+    lines = run_report.provenance_lines(run_report.provenance(rows.load_scored(tmp_path).episodes))
     assert lines == [
         "provenance detected: selected 3  SR = 2/3 (66.7%)  share of successes = 2/3 (66.7%)",
         "provenance prior: selected 4  SR = 1/4 (25.0%)  share of successes = 1/3 (33.3%)",

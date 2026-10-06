@@ -43,7 +43,7 @@ def test_cut_and_unstarted_legs_are_counted_and_left_out(tmp_path, capsys):
     assert h == pytest.approx([0.0, 0.0, 0.0, off_h])
     assert statistics.median(h) == 0.0  # the median, not the mean of 0.25 * off_h
 
-    la.render(tmp_path, r)
+    la.render(la.summary(tmp_path, r))
     out = capsys.readouterr().out
     assert "4 completed, 2 cut by the budget, 1 never started" in out
     assert f"median 0.00 m, max {off_h:.2f} m" in out

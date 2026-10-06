@@ -42,7 +42,7 @@ from fractions import Fraction
 from pathlib import Path
 
 
-from benchmarks.citynav.analysis.run_report import load_run
+from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.run_manifest import MANIFEST_NAME, ManifestIdentityError, load_manifest
 
 
@@ -369,15 +369,14 @@ def _manifest(root: Path) -> dict:
 def _bits(run_root: Path, key: str = "SR") -> dict[str, int]:
     """Binary metric bit per scored episode, through the canonical pick. ``key``
     names which served bit (SR, OSR); it is never recomputed from poses."""
-    scored, _ = load_run(run_root)
-    return {eid: int(bool(m.get(key))) for eid, m in scored.items()}
+    return {eid: int(bool(m.get(key))) for eid, m in _rows.load_scored(run_root).metrics.items()}
 
 
 def _continuous(run_root: Path, key: str) -> dict[str, float]:
     """A served continuous metric per scored episode, same pick. An episode
     whose pick carries no value is absent rather than defaulted: a 0.0 fill on
     a distance reads as a perfect landing."""
-    scored, _ = load_run(run_root)
+    scored = _rows.load_scored(run_root).metrics
     return {eid: float(m[key]) for eid, m in scored.items() if m.get(key) is not None}
 
 
@@ -405,20 +404,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--continuous", default=None, metavar="KEY",
                     help="also run a paired Wilcoxon signed-rank on a continuous served "
                          "metric (ne_pos_to_goal)")
+    _rows.add_json(ap)
     args = ap.parse_args(argv)
     label = args.label or f"{args.run_a.name} vs {args.run_b.name}"
+    # With --json the JSON is the whole output.
+    say = (lambda *_a, **_k: None) if args.json else print
 
     cmp = compare(_manifest(args.run_a), _manifest(args.run_b))
-    print(f"A: {args.run_a}\nB: {args.run_b}")
+    say(f"A: {args.run_a}\nB: {args.run_b}")
     for cls in REQUIRED:
         if cls in cmp.shared:
-            print(f"{cls}: identical ({cmp.shared[cls]})")
+            say(f"{cls}: identical ({cmp.shared[cls]})")
     if cmp.nested:
-        print(f"selection: nested ({cmp.nested})")
+        say(f"selection: nested ({cmp.nested})")
     refused = {c: v for c, v in cmp.mismatched.items() if c not in args.allow_mismatch}
     for cls, lines in cmp.mismatched.items():
         tag = "OVERRIDDEN" if cls in args.allow_mismatch else "MISMATCH"
-        print(f"{cls}: *** {tag} ***\n  - " + "\n  - ".join(lines))
+        say(f"{cls}: *** {tag} ***\n  - " + "\n  - ".join(lines))
     if refused:
         raise SystemExit(
             "not a paired comparison: the runs differ in "
@@ -426,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
             + ", so the two numbers answer different questions "
             "(--allow-mismatch <class> overrides one class)"
         )
-    print("what the arms vary:" + ("".join(f"\n  - {line}" for line in cmp.listed) or " nothing"))
+    say("what the arms vary:" + ("".join(f"\n  - {line}" for line in cmp.listed) or " nothing"))
 
     a = _bits(args.run_a, args.metric)
     b = _bits(args.run_b, args.metric)
@@ -448,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         want = {ln.strip() for ln in Path(args.subset).read_text().splitlines() if ln.strip()}
         n_before = len(shared)
         shared = [e for e in shared if e in want]
-        print(f"subset filter: {len(shared)}/{n_before} shared episodes "
+        say(f"subset filter: {len(shared)}/{n_before} shared episodes "
               f"(subset file lists {len(want)})")
         if not shared:
             raise SystemExit("no shared scored episodes inside --subset")
@@ -460,8 +462,16 @@ def main(argv: list[str] | None = None) -> int:
             "losses": [e for e in shared if a[e] == 1 and b[e] == 0],
         }
         Path(args.dump_flips).write_text(json.dumps(flips, indent=1))
-        print(f"-> flips dumped to {args.dump_flips} "
+        say(f"-> flips dumped to {args.dump_flips} "
               f"(wins={len(flips['wins'])} losses={len(flips['losses'])})")
+    if args.json:
+        _rows.print_json({
+            "A": str(args.run_a), "B": str(args.run_b), "shared": cmp.shared,
+            "nested": cmp.nested, "mismatched": cmp.mismatched, "listed": cmp.listed,
+            "unpaired_a": len(set(a) - set(b)), "unpaired_b": len(set(b) - set(a)),
+            "paired": st,
+        })
+        return 0
     print(render(st))
     print(f"shared={len(shared)}  only_a={len(set(a) - set(b))}  only_b={len(set(b) - set(a))}")
     if args.continuous:
