@@ -182,6 +182,27 @@ sent on every Reasoner, Examiner, and Judge call;
 | Reasoning effort | 0.99 on every Reasoner, Examiner, and Judge call; context compaction always sends `none` (thinking off), at every effort setting |
 | Serving | SGLang 0.5.18 with the Inkling reasoning and tool-call parsers, one replica per B300 GPU |
 
+**Serve used for the paper.** Stock SGLang 0.5.18, unpatched, one worker
+per GPU, launched with the Inkling card's flags:
+
+```bash
+SGLANG_ENABLE_UNIFIED_RADIX_TREE=1 python -m sglang.launch_server \
+  --model-path <Inkling-Small-NVFP4> --tp-size 1 --context-length 262144 \
+  --served-model-name inkling-small --mem-fraction-static 0.85 \
+  --tool-call-parser inkling --reasoning-parser inkling --quantization modelopt_fp4 \
+  --attention-backend fa4 --page-size 128 --fp4-gemm-backend flashinfer_trtllm \
+  --moe-runner-backend flashinfer_trtllm_routed --mamba-radix-cache-strategy extra_buffer \
+  --swa-full-tokens-ratio 0.1 --mamba-full-memory-ratio 0.1 --enable-multimodal \
+  --enable-metrics --enable-cache-report --trust-remote-code
+```
+
+The FP4 GEMM and MoE backends are named explicitly; `auto` is not the
+same serve. The workers sit behind sglang-router with `--policy cache_aware`
+and `--request-timeout-secs 3600`, started once every worker answers
+`/health`. The router's `/v1/models` reports no context window, so behind
+it set `SEARCH_ENDPOINT_SPEC_OVERRIDE=inkling-small:262144`. On the SAM
+server, keep a request's queue wait below the client's 120 s read timeout.
+
 **Perception: a SAM 3.1 segmentation endpoint** (`SAM_SERVER_URL`, one URL
 per replica, comma-separated). Any server that speaks the `/health` and
 `/segment` contract in
