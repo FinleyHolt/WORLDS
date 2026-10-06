@@ -10,7 +10,8 @@ each side), and with several anchors only what satisfies every one, each row
 then placed from every anchor; an anchor id the graph does not hold is named
 in an error. A text query ranks: the exact name first,
 wherever the index holds it; a query no row carries every word of is tried
-fuzzily, and one nothing carries says which words matched nothing.
+fuzzily, under the same open-vocab category, and one nothing carries says
+which words matched nothing.
 
 The block is baked from features by the bake's own builder, so the relations
 are the bake's edges.
@@ -138,6 +139,10 @@ def test_the_exact_name_leads_wherever_the_index_holds_it(ctx):
 def test_a_query_no_row_carries_is_tried_fuzzily_then_named(ctx):
     fuzzy = _ids(search_features(ctx, query="Oak Hause"))
     assert fuzzy and fuzzy[0] == _named(ctx, "Oak House")
+    # The retry reads the category as the first try does, open-vocab.
+    for category in ("buildings", "building", "Building"):
+        assert _ids(search_features(ctx, query="Oak Hause", category=category))[0] == _named(ctx, "Oak House")
+    assert _ids(search_features(ctx, query="Oak Hause", category="road")) == ["roads_0"]
     (note,) = search_features(ctx, query="zeppelin hangar")
     assert note["note"] == "no feature carries every word of the query"
     assert set(note["tokens_matching_nothing"]) == {"zeppelin", "hangar"}

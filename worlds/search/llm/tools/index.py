@@ -25,6 +25,18 @@ if TYPE_CHECKING:
     from worlds.search.llm.tools.context import ToolContext
 
 
+def singularize(word: str) -> str:
+    """Simple English plural suffix stripping: the one rule Find's category
+    matching and the fuzzy fallback's token matching share."""
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith(("ches", "shes", "ses", "xes")):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 2:
+        return word[:-1]
+    return word
+
+
 def _build_feature_index(features: dict) -> dict[str, dict]:
     """Build a stable ID -> feature dict from the features mapping.
 

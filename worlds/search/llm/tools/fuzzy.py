@@ -21,6 +21,7 @@ from worlds.search.llm.tools.context import ToolContext
 from worlds.search.llm.tools.index import (
     _SEARCH_FEATURES_PASTE_WHITELIST,
     _extract_searchable_text,
+    singularize,
 )
 from worlds.sws.graph.builder import NON_FEATURE_KEYS
 
@@ -99,9 +100,11 @@ _FUZZY_MAX = 5
 
 
 def _fuzzy_search_features(
-    ctx: "ToolContext", query: str, category: str | None = None
+    ctx: "ToolContext", query: str, categories: tuple[str, ...] | None = None
 ) -> list[dict[str, Any]]:
-    """Fuzzy search tile features by name/tags. Returns scored matches.
+    """Fuzzy search tile features by name/tags. Returns scored matches,
+    of the classes in ``categories`` when it is given (Find's resolution
+    of the requested label).
 
     Uses a per-tile cache (``_FuzzyTileCache``) of pre-normalised feature
     strings + a trigram inverted index. The trigram index restricts the
@@ -135,11 +138,11 @@ def _fuzzy_search_features(
     else:
         idx_iter = list(range(len(cache.fids)))
 
-    cat_filter = category if category else None
+    cat_filter = categories
 
     candidates: list[dict[str, Any]] = []
     for idx in idx_iter:
-        if cat_filter is not None and cache.cats[idx] != cat_filter:
+        if cat_filter is not None and cache.cats[idx] not in cat_filter:
             continue
         n_norm = cache.name_norm[idx]
         name_score = (
@@ -189,7 +192,7 @@ def _score_detected_into(
     ctx: "ToolContext",
     q_data: tuple,
     syn_values: tuple | None,
-    cat_filter: str | None,
+    cat_filter: tuple[str, ...] | None,
     candidates: list[dict[str, Any]],
 ) -> None:
     """Linear-scan SAM-detected runtime nodes and append fuzzy matches.
@@ -208,7 +211,7 @@ def _score_detected_into(
         if getattr(node, "provenance", "prebaked") != "detected":
             continue
         cls = getattr(node, "class_name", None) or ""
-        if cat_filter is not None and cls != cat_filter:
+        if cat_filter is not None and cls not in cat_filter:
             continue
         name = getattr(node, "name", None) or ""
         # Build a searchable string from semantic_attributes so the fuzzy
@@ -441,7 +444,7 @@ def _fuzzy_score_text(q_data: tuple, candidate: str) -> float:
     runtime detection's."""
     c = _fuzzy_normalize(candidate)
     ct = set(c.split())
-    ct |= {_singularize(t) for t in ct}
+    ct |= {singularize(t) for t in ct}
     return _fuzzy_score(q_data, c, ct, candidate.lower())
 
 
@@ -453,21 +456,10 @@ def _fuzzy_normalize(text: str) -> str:
     return " ".join(_FUZZY_ABBREVS.get(t, t) for t in text.split())
 
 
-def _singularize(word: str) -> str:
-    """Simple English plural suffix stripping."""
-    if word.endswith("ies") and len(word) > 4:
-        return word[:-3] + "y"
-    if word.endswith(("ches", "shes", "ses", "xes")):
-        return word[:-2]
-    if word.endswith("s") and not word.endswith("ss") and len(word) > 2:
-        return word[:-1]
-    return word
-
-
 def _fuzzy_expand_tokens(text: str) -> set[str]:
     """Token set after normalization + singularization."""
     tokens = set(_fuzzy_normalize(text).split())
-    return tokens | {_singularize(t) for t in tokens} - tokens | tokens
+    return tokens | {singularize(t) for t in tokens} - tokens | tokens
 
 
 def _edit_distance(a: str, b: str) -> int:

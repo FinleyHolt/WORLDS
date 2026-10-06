@@ -35,6 +35,7 @@ from worlds.search.llm.tools.index import (
     _split_color_words,
     _tile_idf,
     _tokenize,
+    singularize,
     unmatched_query_tokens,
 )
 from worlds.sws.graph.provenance import (
@@ -125,7 +126,7 @@ def search_features(
     # A text query with no anchor that kept nothing is tried fuzzily, under
     # the same orientation, size and provenance filters.
     if not results and query and not anchors:
-        fuzzy = _fuzzy_search_features(ctx, query, category)
+        fuzzy = _fuzzy_search_features(ctx, query, resolved_categories)
         results = _tag_provenance(
             ctx, [cand for cand in fuzzy if shape.admits(ctx, cand)], provenance_filter
         )[:_MAX_RESULTS]
@@ -398,22 +399,10 @@ def _resolve_category_label(ctx: ToolContext, requested: str) -> tuple[str, ...]
 
 
 def _normalize_category_label(raw: str) -> str:
-    """Lowercase + strip a trailing plural ``s``/``es``/``ies``.
-
-    Used to match user-supplied category labels against the tile's actual
-    class names in a tolerant way, so ``search_features(category='buildings')``
-    matches a graph whose class is ``building``.
-    """
-    s = str(raw or "").strip().lower()
-    if not s:
-        return s
-    if s.endswith("ies") and len(s) > 3:
-        return s[:-3] + "y"
-    if s.endswith("es") and len(s) > 2:
-        return s[:-2]
-    if s.endswith("s") and len(s) > 1:
-        return s[:-1]
-    return s
+    """Lowercase, strip and singularize a category label (``singularize``),
+    so ``search_features(category='buildings')`` matches a graph whose
+    class is ``building`` and the other way round."""
+    return singularize(str(raw or "").strip().lower())
 
 
 def _orientation_matches(
