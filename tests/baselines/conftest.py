@@ -23,8 +23,7 @@ def scripted_llm(monkeypatch, served):
         def fake(base_url, api_key, **kw):
             sent.append(kw)
             msg = SimpleNamespace(content=next(it))
-            usage = SimpleNamespace(reasoning_tokens=0, completion_tokens=1)
-            return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")], usage=usage)
+            return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")])
 
         monkeypatch.setattr(http, "chat_completions_raw", fake)
         served("http://serve.example:8001")
@@ -32,7 +31,6 @@ def scripted_llm(monkeypatch, served):
         monkeypatch.setenv("LLM_MODEL", "inkling-small")
         h = BaselineHarness.__new__(BaselineHarness)
         h.policy = policy
-        h.llm_calls = h.reasoning_tokens = h.extraction_calls = h.reasoning_truncated = 0
         h.calls, h.phase_s = [], {"examine": 0.0}
         return h, sent
 

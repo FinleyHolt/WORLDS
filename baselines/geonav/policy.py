@@ -245,9 +245,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
     commit_label = "geonav:none"
     commit_tier = "geonav:timeout"
     lock_step = None
-    understand_calls = 0
-    locate_path = None
-    complex_query = None
 
     while t < MAX_TIMESTEPS:
         obs = h.observe(pose, alt)
@@ -286,7 +283,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
                 lambda bbox, _o=obs: _bbox_corners_world(h, _o, bbox[1], bbox[0], bbox[3], bbox[2]),
             )
             engine = QueryEngine(graph)
-            understand_calls += 1
             last_vlm_t, last_vlm_pos = t, pose
             h.record(f"{t:02d}_understand", {"response": sub, "nodes_landed": landed, "graph_nodes": len(graph.nodes)})
 
@@ -333,7 +329,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             if nodes:
                 best = max(nodes, key=lambda n: getattr(n, "confidence", 0))
                 target_pos = best.position
-                commit_label, commit_tier, locate_path = f"geonav:{best.id}", "geonav:graph", "graph"
+                commit_label, commit_tier = f"geonav:{best.id}", "geonav:graph"
                 img, text = None, None
             else:
                 img = obs.rgb
@@ -354,7 +350,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             target_pos = next_position(pose, mode, action_json, view_width, last_movement, history_actions)
             if mode == "Locate":
                 if isinstance(action_json, dict) and is_position(action_json.get("selected_pos")):
-                    commit_label, commit_tier, locate_path = "geonav:selected_pos", "geonav:vlm_pos", "vlm_pos"
+                    commit_label, commit_tier = "geonav:selected_pos", "geonav:vlm_pos"
                 else:
                     commit_label, commit_tier = "geonav:stop", "geonav:stop"
 
@@ -405,15 +401,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         commit_label=commit_label,
         commit_tier=commit_tier,
         lock_step=lock_step,
-        extra_metrics={
-            "stage_at_end": strategy or "none",
-            "timesteps": t,
-            "understand_calls": understand_calls,
-            "graph_nodes": len(graph.nodes),
-            "landmarks_matched": len(matched),
-            "locate_path": locate_path or "none",
-            "complex_query": bool(complex_query),
-        },
     )
 
 

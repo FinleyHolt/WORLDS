@@ -46,7 +46,6 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
             commit_label="stub_object",
             commit_tier="stub:tier",
             lock_step=1,
-            extra_metrics={"marks": 3},
         )
     )
     episode = SimpleNamespace(
@@ -82,9 +81,6 @@ def test_a_stub_policy_lands_a_scored_row_with_its_commit_stamped(tmp_path, monk
     # owns the trajectory.
     assert rec["visited_xy"][0] == [0.0, 0.0]
     assert len(rec["visited_xy"]) == rec["metrics"]["steps_taken"] + 1
-    # The policy's own numbers ride under its name.
-    assert rec["metrics"]["stub_stops"] == 2
-    assert rec["metrics"]["stub_marks"] == 3
     assert rec["metrics"]["commit_step"] == 1
     # The readers stamp commit_path off the decision the seam wrote.
     assert record.read_commit(tmp_path) == ("stub_object", "stub:tier")

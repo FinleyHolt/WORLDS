@@ -154,9 +154,9 @@ def test_policy_stops_on_a_verified_mark_and_records_the_figure_inputs(tmp_path)
     h = _StubHarness(d, ["descend+g", "stop"])
     res = run_episode(h)
     assert res.commit_tier == "visa:stop" and res.commit_label == "mark_1"
-    assert res.extra_metrics["altitude_changes"] == 1 and res.extra_metrics["guided_moves"] == 0
-    assert res.extra_metrics["landmarks_matched"] == 2 and res.extra_metrics["waypoints_visited"] == 1
-    assert res.stops[-1][1] == pytest.approx(115.0)  # the descend leg
+    # one waypoint, then the descend leg over it
+    assert len(res.stops) == 2 and res.stops[0][0] == res.stops[1][0]
+    assert res.stops[-1][1] == pytest.approx(115.0)
     assert res.commit_xy == (res.stops[-1][0][0] + 1.0, res.stops[-1][0][1] + 2.0)
     # the descend's guidance was the prompt of the re-observation at the new height
     assert "red car behind the depot" in h.concepts_seen[1]
@@ -174,8 +174,7 @@ def test_a_rejection_moves_on_and_its_guidance_prompts_the_next_waypoint(tmp_pat
     d.mkdir()
     h = _StubHarness(d, ["move+g", "stop"])
     res = run_episode(h)
-    assert res.commit_tier == "visa:stop"
-    assert res.extra_metrics["waypoints_visited"] == 2 and res.extra_metrics["guided_moves"] == 1
+    assert res.commit_tier == "visa:stop" and len(res.stops) == 2
     assert "red car behind the depot" not in h.concepts_seen[0]
     assert "red car behind the depot" in h.concepts_seen[1]
     import json
@@ -196,7 +195,9 @@ def test_policy_falls_back_to_the_pending_candidate_when_the_budget_ends_the_wal
     res = run_episode(h)
     assert res.commit_tier == "visa:budget"
     assert res.commit_label == "mark_1@step1" and res.lock_step == 1
-    assert (res.extra_metrics["waypoints_planned"], res.extra_metrics["waypoints_visited"]) == (6, 3)
+    import json
+
+    assert len(json.loads((d / "plan.json").read_text())["waypoints"]) == 6 and len(res.stops) == 3
     assert h.budget.used == 179
 
 
@@ -294,15 +295,3 @@ def test_a_null_stage_reads_as_an_empty_one(tmp_path):
           "verdict": "move", "target_mark": None, "guidance": "", "guidance_concepts": []}
     res = run_episode(_TwoMarks(d, vm))
     assert res.commit_tier == "visa:budget" and res.commit_label == "last_stop"
-
-
-def test_a_guided_move_is_counted_when_its_signal_reaches_the_next_waypoint(tmp_path):
-    """Every verdict "move" with guidance; the budget affords three of six
-    waypoints, so two signals reach a perception round. The signal of the
-    last waypoint flown was counted as a move that never happened."""
-    from baselines.visa.policy import run_episode
-
-    d = tmp_path / "visa"
-    d.mkdir()
-    res = run_episode(_StubHarness(d, ["move+g"] * 6))
-    assert res.extra_metrics["waypoints_visited"] == 3 and res.extra_metrics["guided_moves"] == 2

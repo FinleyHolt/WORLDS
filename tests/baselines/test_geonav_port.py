@@ -183,10 +183,9 @@ def test_run_episode_over_a_stub_harness():
     res = run_episode(_Stub(_CANNED, calls))
     assert calls[:2] == ["geonav_extract", "geonav_plan"]
     assert "geonav_action" in calls and "geonav_chain" in calls
-    # The chain resolves the graph's vehicle under Davey Road: the graph tier,
-    # never the VLM's own position.
-    assert res.commit_tier == "geonav:graph" and res.extra_metrics["locate_path"] == "graph"
-    assert res.stops and res.extra_metrics["landmarks_matched"] == 1
+    # The chain resolves a scene-graph node: the graph tier, never the VLM's
+    # own position.
+    assert res.commit_tier == "geonav:graph" and res.stops
     assert res.lock_step is not None and res.commit_xy is not None
 
 

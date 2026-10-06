@@ -28,7 +28,7 @@ import math
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -73,8 +73,6 @@ class BaselineResult:
     commit_tier: str
     # The policy's own step index at which it committed, if it did.
     lock_step: int | None = None
-    # Extra per-episode numbers, landed under ``metrics.<policy>_<key>``.
-    extra_metrics: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -169,10 +167,8 @@ class BaselineHarness:
         self.phase_s: dict[str, float] = {
             "render": 0.0, "segment": 0.0, "project": 0.0, "fold": 0.0, "examine": 0.0,
         }
-        self.llm_calls = 0
-        self.reasoning_tokens = 0
-        self.extraction_calls = 0
-        self.reasoning_truncated = 0
+        # One record per answered call: its site, how it was answered and
+        # the first call's finish reason; landed as ``<policy>/calls.json``.
         self.calls: list[dict] = []
         self._sam = make_perception(cfg)
         self._concepts = self._sam.concept_provider
@@ -282,7 +278,7 @@ class BaselineHarness:
         that JSON goes through a second, grammar-constrained call with
         reasoning off that only reshapes it. A first call whose cap the
         reasoning exhausted (no answer) falls back to the constrained call at
-        the arm's effort and is counted under ``reasoning_truncated``. The arm's effort is the run config's
+        the arm's effort. ``calls`` records which of the three answered. The arm's effort is the run config's
         ``reasoning_effort`` (``thinking_sampling_kwargs``), the headline
         arm's: the controlled comparison holds the model AND its reasoning
         rung fixed.
@@ -301,55 +297,44 @@ class BaselineHarness:
         required = list(schema.get("required") or [])
 
         def call(msgs, *, dial, cap, response_format=None):
-            kw = thinking_sampling_kwargs(
-                temperature=TEMPERATURE.get(self.policy, 1.0), reasoning_effort=dial,
-            )
+            kw = thinking_sampling_kwargs(temperature=TEMPERATURE[self.policy], reasoning_effort=dial)
             resp = chat_completions_raw(
                 base_url, api_key, timeout=CALL_TIMEOUT_S, model=model, messages=msgs,
                 max_tokens=cap, response_format=response_format, transport_kind="reasoner", **kw,
             )
             choice = resp.choices[0]
-            self.llm_calls += 1
-            self.reasoning_tokens += int(resp.usage.reasoning_tokens or 0)
-            return (choice.message.content or ""), choice.finish_reason, resp.usage
+            return (choice.message.content or ""), choice.finish_reason
 
         strict = {"type": "json_schema", "json_schema": {"name": schema_name, "schema": schema, "strict": True}}
         t0 = time.perf_counter()
         last: Exception | None = None
         try:
-            for _ in range(max(1, attempts)):
+            for _ in range(attempts):
                 try:
-                    text, finish, usage = call(
+                    text, finish = call(
                         messages if array_key else _with_answer_shape(messages, schema),
                         dial=None, cap=FREE_CALL_MAX_TOKENS,
                     )
                     parsed = _extract_json(text, required, array_key=array_key)
                     if parsed is not None:
-                        self.calls.append({"site": site, "mode": "free", "finish": finish,
-                                           "reasoning_tokens": usage.reasoning_tokens, "completion_tokens": usage.completion_tokens})
+                        self.calls.append({"site": site, "mode": "free", "finish": finish})
                         return parsed
                     if text.strip():
                         # The answer exists but is not the schema's JSON: reshape it.
-                        shaped, finish2, usage2 = call(
+                        shaped, _ = call(
                             [{"role": "user", "content": EXTRACTION_PROMPT.format(answer=text[-12000:])}],
                             dial="none", cap=EXTRACTION_MAX_TOKENS, response_format=strict,
                         )
                         parsed = _extract_json(shaped, required)
                         if parsed is not None:
-                            self.extraction_calls += 1
-                            self.calls.append({"site": site, "mode": "free+extract", "finish": finish,
-                                               "reasoning_tokens": usage.reasoning_tokens,
-                                               "completion_tokens": usage.completion_tokens + usage2.completion_tokens})
+                            self.calls.append({"site": site, "mode": "free+extract", "finish": finish})
                             return parsed
                         raise ValueError(f"{site}: the extraction call returned no schema JSON")
                     # No answer at all: the reasoning span ate the cap.
-                    self.reasoning_truncated += 1
-                    shaped, finish3, usage3 = call(messages, dial=None, cap=EXTRACTION_MAX_TOKENS, response_format=strict)
+                    shaped, _ = call(messages, dial=None, cap=EXTRACTION_MAX_TOKENS, response_format=strict)
                     parsed = _extract_json(shaped, required)
                     if parsed is not None:
-                        self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish,
-                                           "reasoning_tokens": usage.reasoning_tokens,
-                                           "completion_tokens": usage.completion_tokens + usage3.completion_tokens})
+                        self.calls.append({"site": site, "mode": "truncated+constrained", "finish": finish})
                         return parsed
                     raise ValueError(f"{site}: no schema JSON after a truncated reasoning span")
                 except ValueError as exc:
@@ -701,16 +686,12 @@ def run_baseline_episode(
     write_commit_decision(
         commit_decision_path(workdir),
         {
-            "policy": cfg.policy,
             "decision": stamp_commit_path({
                 "terminal": COMMIT_TERMINAL,
                 "target_fid": result.commit_label,
                 "world_xy_resolved": [commit_xy[0], commit_xy[1]],
                 "fallback": result.commit_tier,
             }),
-            "stops": [[xy[0], xy[1], alt] for xy, alt in stops],
-            "policy_actions_priced": harness.budget.used,
-            "llm_calls": harness.llm_calls,
         },
     )
 
@@ -722,16 +703,7 @@ def run_baseline_episode(
         phase_s=dict(harness.phase_s),
         compile_s=compile_s,
     )
-    metrics = rec["metrics"]
-    metrics[f"{cfg.policy}_actions_priced"] = harness.budget.used
-    metrics[f"{cfg.policy}_llm_calls"] = harness.llm_calls
-    metrics[f"{cfg.policy}_reasoning_tokens"] = harness.reasoning_tokens
-    metrics[f"{cfg.policy}_extraction_calls"] = harness.extraction_calls
-    metrics[f"{cfg.policy}_reasoning_truncated"] = harness.reasoning_truncated
     harness.record("calls", harness.calls)
-    metrics[f"{cfg.policy}_stops"] = len(stops)
-    for k, v in (result.extra_metrics or {}).items():
-        metrics[f"{cfg.policy}_{k}"] = v
     return rec
 
 

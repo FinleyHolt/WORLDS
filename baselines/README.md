@@ -22,7 +22,7 @@ and `visa/policy.py` are one method each.
 | detector | the run's SAM 3.1 client and `sam:` block | `seam.BaselineHarness.detect` |
 | budget | 200 actions, priced per teleport in the six-action space | `seam.Budget` |
 | replay and score | the visited stops and the commit through `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory`, the 20 m ring on the replay pose (`benchmarks/citynav/run/finish.py::finish_episode`) | `seam.run_baseline_episode` |
-| row | the headline row; `commit_path` is the policy's tier, the policy's own numbers ride as `metrics.<policy>_*` | `seam.run_baseline_episode`, `flight/commit_decision.json` |
+| row | the headline row; `commit_path` is the policy's tier | `seam.run_baseline_episode`, `flight/commit_decision.json` |
 
 `configs/baseline_<policy>.yaml` names `base: citynav.yaml` and sets only
 `policy:`; `tests/baselines/test_baseline_configs_differ_by_policy_only.py` pins that. The manifest
@@ -57,9 +57,9 @@ for a bare array keeps its own words, and the array is read under the
 schema's one key). The answer is the reply's last JSON object that carries
 the schema's required keys. An answer that is not that JSON is reshaped by a
 second, constrained call with reasoning off. A first call whose cap the reasoning exhausted falls back to
-the constrained call and is counted under `metrics.<policy>_reasoning_truncated`.
-Each call's reply, its `reasoning_content` included, is in the attempt's
-`flight/llm/transcript.jsonl`.
+the constrained call. `<policy>/calls.json` records which of the three
+answered each call, and the attempt's `flight/llm/transcript.jsonl` holds
+each call's reply, its `reasoning_content` included.
 
 ## Substitutions, per method
 

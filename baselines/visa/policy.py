@@ -152,9 +152,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
     stops: list[tuple[tuple[float, float], float]] = []
     best: dict | None = None  # the strongest fallback candidate: its key, mark and step
     step = 0
-    guided_moves = 0
-    altitude_changes = 0
-    visited = 0
     alt_lo = h.ground_z_m + 20.0
     alt_hi = float(cfg.altitude_cap_m)
 
@@ -238,9 +235,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
             break
         h.budget.move(wp, alt)
         stops.append(((float(wp[0]), float(wp[1])), alt))
-        visited += 1
-        if guidance:
-            guided_moves += 1
         obs = h.observe(wp, alt)
         marked, marks = perceive(obs, guidance_concepts, "guided" if guidance else "initial")
         vm = verify(obs, marks, marked, guidance)
@@ -262,7 +256,6 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
                     h.budget.move(wp, new_alt)
                     alt = new_alt
                     changed_alt = True
-                    altitude_changes += 1
                     stops.append(((float(wp[0]), float(wp[1])), alt))
                     obs = h.observe(wp, alt)
                     marked, marks = perceive(obs, guidance_concepts, verdict)
@@ -290,11 +283,4 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         commit_label=commit_label,
         commit_tier=commit_tier,
         lock_step=lock_step,
-        extra_metrics={
-            "waypoints_planned": len(plan.waypoints),
-            "waypoints_visited": visited,
-            "guided_moves": guided_moves,
-            "altitude_changes": altitude_changes,
-            "landmarks_matched": len(matched),
-        },
     )
