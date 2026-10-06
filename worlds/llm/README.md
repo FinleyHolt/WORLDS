@@ -28,8 +28,9 @@ Open first:
   own, else the arm's (`SEARCH_SAMPLING_REASONING_EFFORT`, which the run
   config sets). A call with neither raises.
 - `tokenizer.py`: the served model's HF tokenizer: Inkling's repo for its
-  alias, else the served id, unless `SEARCH_COMPACT_TOKENIZER_NAME` names one. Compaction sizes prompts with it, so
-  discovery aborts when it cannot load.
+  alias, else the served id, unless `SEARCH_COMPACT_TOKENIZER_NAME` names
+  one. Compaction sizes prompts with it, so discovery aborts when it cannot
+  load.
 
 Also here: `structured_json.py` (reads the JSON object a structured step asked
 for out of content that opens with a think block), `vlm.py` (image content
@@ -65,6 +66,7 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
   `inkling-small`, otherwise the served id itself. When that names no
   loadable tokenizer (a local alias, an offline host), set
   `SEARCH_COMPACT_TOKENIZER_NAME` to the repo or local directory that
-  carries it.
+  carries it. The run manifest names the tokenizer by the sha256 of the
+  `tokenizer.json` it loaded, so where a host keeps it does not matter.
 
 Paper anchor: every agent role in the paper is a call through this layer.
