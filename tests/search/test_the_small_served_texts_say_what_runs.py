@@ -197,3 +197,11 @@ def test_ask_says_the_tour_covers_every_leaf_along_the_shortest_open_path():
     assert "fewest" not in ask
     assert "covers all your leaves along the shortest open path from the start" in ask
     assert "covers them all along the shortest open path from the start" in ask
+
+
+def test_interpret_asks_for_anchor_names_verbatim_only():
+    """"In full" and "verbatim" disagree when the operator abbreviates; Find
+    expands abbreviations, so the name is copied as the operator wrote it."""
+    packet = _flat(packets._INTERPRET_TAIL)
+    assert "in full" not in packet
+    assert "Anchor names: write each proper name in ``name_or_concept`` verbatim from the operator instruction." in packet

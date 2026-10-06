@@ -664,9 +664,9 @@ _INTERPRET_TAIL = """\
 Reason inside ``<think>...</think>`` (concise drafts, ~5 words per
 step). After ``</think>``, emit ONE JSON object matching the
 schema: target_noun, target_habitat, rough_plan, anchors,
-sam_concepts, discriminators. Anchor names: write the OSM-style
-proper name in full in ``name_or_concept``, verbatim from the
-operator instruction. ``target_noun``: bare singular head-noun phrase
+sam_concepts, discriminators. Anchor names: write each proper name
+in ``name_or_concept`` verbatim from the operator instruction.
+``target_noun``: bare singular head-noun phrase
 (strip leading article, strip trailing sentence-punctuation).
 ``sam_concepts[i].class``: bare singular head-noun phrase the same
 way. ``discriminators``: every short phrase the operator used to
