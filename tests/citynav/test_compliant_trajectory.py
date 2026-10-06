@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -193,3 +194,38 @@ def test_a_second_replay_into_one_attempt_rewrites_its_sidecar(tmp_path, fly):
     fly(tmp_path, max_steps=200, stops=[(0.0, 20.0)])
     _state, _steps, traj = fly(tmp_path, max_steps=200, stops=[(0.0, 30.0), (0.0, 40.0)])
     assert traj["tour_fids"] == ["prior_0", "prior_1"]
+
+
+def test_a_trajectory_that_cannot_be_written_fails_the_replay(tmp_path, monkeypatch, replay_cfg):
+    """Fig. 2, Fig. 3c and leg_accuracy read this file and refuse a root
+    without it, so a write that fails raises rather than leaving the episode
+    scored with no trajectory."""
+    (tmp_path / "run" / "compliant_trajectory.json").mkdir(parents=True)
+    with pytest.raises(IsADirectoryError):
+        _replay_only(tmp_path, monkeypatch, replay_cfg)
+
+
+def _replay_only(tmp_path, monkeypatch, cfg) -> int:
+    """The replay of a one-stop tour into ``tmp_path``, the sidecar unread."""
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
+    tour = SimpleNamespace(viewpoints=[SimpleNamespace(xy=(0.0, 20.0), altitude_m=50.0, fid="prior_0")])
+    return synthesize_compliant_trajectory(
+        cfg=cfg, state=_State(), episode=SimpleNamespace(episode_id="unit::0"),
+        feature_tour=tour, start_pose_xyh=(0.0, 0.0, 0.0), start_alt=50.0,
+    )
+
+
+def test_the_trajectory_lands_whole_or_not_at_all(tmp_path, fly, monkeypatch):
+    """Written to a temporary file and renamed into place: a write cut
+    short leaves the last whole trajectory, never a truncated one."""
+    fly(tmp_path, max_steps=200, stops=[(0.0, 20.0)])
+    whole = (tmp_path / "run" / "compliant_trajectory.json").read_text()
+
+    def disk_full(fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", disk_full)
+    with pytest.raises(OSError):
+        fly(tmp_path, max_steps=200, stops=[(0.0, 30.0)])
+    monkeypatch.undo()
+    assert (tmp_path / "run" / "compliant_trajectory.json").read_text() == whole

@@ -80,7 +80,10 @@ def append_row(root: Path, row: dict) -> None:
             fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
-def _atomic_write_json(path: Path, payload: dict) -> None:
+def write_json_atomic(path: Path, payload: dict) -> None:
+    """``payload`` as JSON at ``path``, whole or not at all: written to a
+    temporary file beside it, flushed to disk, then renamed into place. A
+    failure raises."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w") as fh:
@@ -91,7 +94,7 @@ def _atomic_write_json(path: Path, payload: dict) -> None:
 
 
 def write_episode_json(episode_dir: Path, row: dict) -> None:
-    _atomic_write_json(Path(episode_dir) / EPISODE_JSON, strict(row))
+    write_json_atomic(Path(episode_dir) / EPISODE_JSON, strict(row))
 
 
 def select_shard(indexed: list, *, seed: int, offset: int, limit: int) -> list:

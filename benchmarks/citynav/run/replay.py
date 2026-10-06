@@ -20,13 +20,13 @@ run's recorded decisions under another budget through this same function
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from benchmarks.citynav.episodes import write_json_atomic
 from benchmarks.citynav.run.flight_model import DiscreteFlightSimulator
 
 if TYPE_CHECKING:
@@ -304,13 +304,9 @@ def _log_budget_cut(
 
 def _write_trajectory(record: dict) -> None:
     """``run/compliant_trajectory.json`` under the attempt's directory
-    (``SEARCH_COMPILE_WORKDIR``); nothing without one, which is how an
-    offline re-fly runs."""
+    (``SEARCH_COMPILE_WORKDIR``), atomically; nothing without one, which is
+    how an offline re-fly runs. The readers of the flight refuse a root
+    without it, so a failed write raises."""
     workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
     if workdir_env:
-        try:
-            run_dir = Path(workdir_env) / "run"
-            run_dir.mkdir(parents=True, exist_ok=True)
-            (run_dir / "compliant_trajectory.json").write_text(json.dumps(record, indent=2))
-        except OSError as exc:
-            log.warning("compliant_trajectory.json write failed: %s", exc)
+        write_json_atomic(Path(workdir_env) / "run" / "compliant_trajectory.json", record)
