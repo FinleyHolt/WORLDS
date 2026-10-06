@@ -41,11 +41,15 @@ import json
 import logging
 import subprocess
 import time
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
+
 from benchmarks.citynav.paths import PROVENANCE_SIDECAR, REPO_ROOT
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
+from worlds.sws.graph.io import GRAPH_SCHEMA_VERSION
 from worlds.sws.graph.mask_cache import build_mask_cache, save_mask_cache
 from worlds.sws.osm_prior import split_by_category
 
@@ -81,6 +85,17 @@ def _git_sha() -> str | None:
         ).decode().strip()
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def is_baked(block: str, out: Path) -> bool:
+    """Whether ``out`` holds ``block``'s graph at this code's schema
+    (``GRAPH_SCHEMA_VERSION``): a graph of another schema, or one that does
+    not open, is baked again, since a run refuses to load it."""
+    try:
+        with np.load(out / f"{block}_graph.npz") as data:
+            return int(data["schema_version"]) == GRAPH_SCHEMA_VERSION
+    except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile):
+        return False
 
 
 def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
@@ -140,10 +155,15 @@ def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("--src", default="tiles/citynav_2m_osmv3")
-    ap.add_argument("--out", default="tiles/citynav_2m_osmv3_v1")
+    ap.add_argument("--src", default="tiles/citynav_2m_osmv3",
+                    help="the OSM prior: one <block>_features.json and <block>_meta.json per "
+                         "block (default: %(default)s)")
+    ap.add_argument("--out", default="tiles/citynav_2m_osmv3_v1",
+                    help="where the baked blocks go; SEARCH_CITYNAV_TILES points the run at it "
+                         "(default: %(default)s)")
     ap.add_argument("--filter", default=None, help="only blocks containing this substring")
-    ap.add_argument("--force", action="store_true", help="rebake blocks whose _graph.npz exists")
+    ap.add_argument("--force", action="store_true",
+                    help="re-bake every block, including those already baked at this schema")
     args = ap.parse_args(argv)
 
     src = Path(args.src)
@@ -159,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     out.mkdir(parents=True, exist_ok=True)
     if not args.force:
-        blocks = [b for b in blocks if not (out / f"{b}_graph.npz").exists()]
+        blocks = [b for b in blocks if not is_baked(b, out)]
     if not blocks:
         log.info("nothing to bake under %s", out)
         return 0
