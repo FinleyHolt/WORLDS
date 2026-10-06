@@ -928,8 +928,7 @@ _QUESTION_NODE_SCHEMA: dict = {
                 "Feature_id the leaf grounds against (roads_*, "
                 "buildings_*, pois_*, or runtime detected_*) when "
                 'kind=leaf. Empty string ``""`` when kind='
-                "composition. The runtime graph must carry the fid "
-                "at examiner time."
+                "composition. The runtime graph must carry the fid."
             ),
         },
         "attribute_axis": {
@@ -1371,7 +1370,7 @@ leaves). The two shapes:
   {"id": "<id>", "parent_id": "" or "<parent id>",
    "kind": "leaf",
    "text": "<single-fact question about ONE referent>",
-   "referent_fid": "<fid the examiner grounds against>",
+   "referent_fid": "<fid of the object the leaf is about>",
    "attribute_axis": "<colour|class|spatial_relation|material|street_membership|height|shape|other>",
    "expected_sam_classes": ["<class from the SAM union>", ...],
    "composition_rule": "none",
@@ -1441,11 +1440,13 @@ Observation field semantics:
   - ``target_fid`` is the feature_id of the thing to look at: a
     resolved road / building / poi, or a runtime
     ``detected_<N>``.
-  - ``referent_fid`` on a leaf is what the examiner grounds against
+  - ``referent_fid`` on a leaf is the object the leaf is about
     (the target's own fid for facts about it, or the anchor's fid
-    for facts about the anchor in a relation). The runtime graph
-    must carry the fid at examiner time; absent fids cause the
-    leaf to be dropped at validation.
+    for facts about the anchor in a relation); the sweep checks it.
+    The Examiner reads the leaf's text over the observation's
+    target, so name the object in the text. The runtime graph must
+    carry the fid; absent fids cause the leaf to be dropped at
+    validation.
   - ``expected_sam_classes`` lists SAM 3.1 class labels from
     the concept union (every Reasoner's Stage-1 ``sam_concepts``, pooled)
     (open-vocab; covers colour and material directly). The matcher does exact set membership

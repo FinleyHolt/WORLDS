@@ -134,3 +134,14 @@ def test_ask_says_the_sweep_scores_a_cardinal_direction():
         expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"]))
     assert "for the relation the leaf's text names" not in ask
     assert "cardinal direction" in ask and "graph positions" in ask
+
+
+def test_ask_says_the_sweep_checks_the_referent_and_the_examiner_reads_the_text():
+    """The Examiner is shown the observation's target and the leaf's text,
+    never the leaf's ``referent_fid``; the sweep reads the referent."""
+    ask = _flat(packets.build_tour_plan_packet(
+        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"]))
+    assert "examiner grounds against" not in ask
+    assert "the sweep checks it" in ask
+    assert ("The Examiner reads the leaf's text over the observation's target, "
+            "so name the object in the text.") in ask
