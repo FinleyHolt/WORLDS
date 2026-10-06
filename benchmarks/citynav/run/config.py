@@ -19,7 +19,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from benchmarks.citynav.paths import REPO_ROOT
-from benchmarks.citynav.run.flight_model import FlightModelConfig
 
 
 class _Required:
@@ -88,9 +87,6 @@ class RunConfig:
     # Geometry is untouched (pixel->world keys off normalised coords).
     # ``None`` = the native crop at whatever size the altitude gives.
     rgb_upscale_px: int | None = None
-    # Kinematics for the discrete 6-action simulator that produces the
-    # submittable trajectory. See benchmarks/citynav/run/flight_model.py.
-    flight_model: FlightModelConfig = field(default_factory=FlightModelConfig)
     # Examiner knobs, exported to the ``SEARCH_EXAMINER*`` env vars
     # ``SearchLoopConfig.from_env`` reads (see ``_export_yaml_env``).
     examiner_enabled: bool = True
@@ -340,26 +336,13 @@ def load_config(path: str | Path | None) -> RunConfig:
     exported (``setdefault``: a shell setting wins).
 
     Refuses a key the config does not know, at the top level and in the
-    ``flight_model``, ``compact`` and ``ensemble`` blocks, and a required
-    key the chain does not supply, naming each and the file."""
+    ``compact`` and ``ensemble`` blocks, and a required key the chain does
+    not supply, naming each and the file."""
     resolved = resolve_config(path)
     p = resolved.chain[0]
     data = dict(resolved.mapping)
     # Name unknown keys explicitly (with the config path) so the
     # dataclass splat does not raise a bare TypeError.
-    fm_block = data.pop("flight_model", None)
-    if fm_block is not None:
-        _fm_unknown = set(fm_block) - {
-            f.name for f in dataclasses.fields(FlightModelConfig)
-        }
-        if _fm_unknown:
-            raise RuntimeError(
-                f"{p}: unknown flight_model key(s) "
-                f"{sorted(_fm_unknown)}; this release's "
-                "FlightModelConfig accepts only "
-                f"{sorted(f.name for f in dataclasses.fields(FlightModelConfig))}."
-            )
-        data["flight_model"] = FlightModelConfig(**fm_block)
     _unknown = set(data) - {f.name for f in dataclasses.fields(RunConfig)}
     if _unknown:
         raise RuntimeError(

@@ -5,8 +5,9 @@ The paper states it as: completed sensing legs end a median 1.44 m and at most
 2.59 m from the requested centres, with altitude error below 1 m. A sensing leg
 is the replay's flight from wherever the previous leg ended to one tour stop's
 requested centre (``tour_xy``) and altitude (``tour_alts``). It COMPLETED when
-the action budget did not cut it: it arrived within the flight model's arrival
-tolerance, or the snap made no further progress before the budget ran out. A
+the action budget did not cut it: it arrived within the arrival tolerance
+(``action_snap.ARRIVAL_TOL_M``), or the snap made no further progress before
+the budget ran out. A
 leg the budget cut, and a leg the budget never let start, are counted and left
 out of the distances.
 
@@ -35,9 +36,10 @@ from pathlib import Path
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import TRAJECTORY, trajectory
 from benchmarks.citynav.paths import load_env
+from benchmarks.citynav.run.action_snap import ARRIVAL_TOL_M
 
 
-def legs(traj: dict, tol: float) -> list[dict]:
+def legs(traj: dict) -> list[dict]:
     """One record per tour stop: ``status`` (``completed``, ``cut``,
     ``not_started``), and for a flown leg the horizontal and altitude error at
     its end.
@@ -57,7 +59,7 @@ def legs(traj: dict, tol: float) -> list[dict]:
             continue
         x, y, z = ends[i]
         horizontal = math.dist((x, y), xy)
-        cut = i == started - 1 and walk >= budget and horizontal > tol
+        cut = i == started - 1 and walk >= budget and horizontal > ARRIVAL_TOL_M
         out.append({
             "status": "cut" if cut else "completed",
             "horizontal_m": horizontal,
@@ -66,10 +68,9 @@ def legs(traj: dict, tol: float) -> list[dict]:
     return out
 
 
-def read(root: Path, cfg, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
+def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """Every sensing leg over ``root``'s scored episodes with a recorded
-    flight. ``cfg`` supplies the arrival tolerance the replay flew under."""
-    tol = float(cfg.flight_model.arrival_tol_m)
+    flight."""
     scored = _rows.load_scored(root, only, allow_partial=allow_partial)
     out = {"selection": _rows.selection_line(scored),
            "episodes": 0, "completed": [], "cut": 0, "not_started": 0}
@@ -81,7 +82,7 @@ def read(root: Path, cfg, only: set[str] | None = None, *, allow_partial: bool =
                                  "its legs cannot be measured. Refusing")
             continue
         out["episodes"] += 1
-        for leg in legs(traj, tol):
+        for leg in legs(traj):
             if leg["status"] == "completed":
                 out["completed"].append((leg["horizontal_m"], leg["altitude_m"]))
             else:
@@ -127,18 +128,12 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("roots", nargs="+", type=Path)
-    ap.add_argument("--config", default="configs/citynav.yaml",
-                    help="the run config whose flight model the replay flew under")
     _rows.add_episodes_of(ap)
     _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
     only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
-
-    from benchmarks.citynav.run.config import load_config
-
-    cfg = load_config(args.config)
-    summaries = [summary(root, read(root, cfg, only, allow_partial=args.allow_partial))
+    summaries = [summary(root, read(root, only, allow_partial=args.allow_partial))
                  for root in args.roots]
     if args.json:
         _rows.print_json(summaries)

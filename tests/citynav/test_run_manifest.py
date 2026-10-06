@@ -253,10 +253,10 @@ def test_a_resume_under_a_changed_replay_or_scorer_is_refused(tmp_path, monkeypa
     monkeypatch.setattr(paths, "REPO_ROOT", copy)
     kw = _identity_kw(tmp_path)
     rm.build_manifest(**kw)
-    flight_model = copy / "benchmarks" / "citynav" / "run" / "flight_model.py"
-    text = flight_model.read_text()
-    assert "arrival_tol_m: float = 2.5" in text
-    flight_model.write_text(text.replace("arrival_tol_m: float = 2.5", "arrival_tol_m: float = 5.0"))
+    action_snap = copy / "benchmarks" / "citynav" / "run" / "action_snap.py"
+    text = action_snap.read_text()
+    assert "ARRIVAL_TOL_M: float = 2.5" in text
+    action_snap.write_text(text.replace("ARRIVAL_TOL_M: float = 2.5", "ARRIVAL_TOL_M: float = 5.0"))
     with pytest.raises(rm.ManifestIdentityError, match="scoring_sha256"):
         rm.build_manifest(**kw)
 

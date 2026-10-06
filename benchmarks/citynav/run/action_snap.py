@@ -51,6 +51,9 @@ class Pose:
 FORWARD_STEP_M: float = 5.0
 TURN_STEP_DEG: float = 30.0
 ALTITUDE_STEP_M: float = 2.0
+#: How close to a leg's target counts as arrived: the snap stops a leg
+#: within it, and the replay counts a leg reached within it.
+ARRIVAL_TOL_M: float = 2.5
 
 
 def _wrap_signed(angle_deg: float) -> float:
@@ -117,7 +120,7 @@ def snap_to_actions(
     start: Pose,
     end: Pose,
     *,
-    xy_tol_m: float = 2.5,
+    xy_tol_m: float = ARRIVAL_TOL_M,
     alt_tol_m: float = 1.0,
     max_actions: int = 1024,
 ) -> tuple[list[CityNavAction], Pose]:
@@ -126,7 +129,7 @@ def snap_to_actions(
     Returns ``(actions, achieved_pose)``. ``achieved_pose`` may differ
     from ``end`` when the discrete action set cannot exactly reach it.
     ``max_actions`` is a non-binding runaway guard; the per-episode
-    budget is enforced one level up by the runner's ``_drive_to`` loop.
+    budget is enforced one level up, by the replay's ``_Replay.drive_to``.
     """
     actions: list[CityNavAction] = []
     pose = start
@@ -194,6 +197,7 @@ def snap_to_actions(
 
 __all__ = [
     "ALTITUDE_STEP_M",
+    "ARRIVAL_TOL_M",
     "FORWARD_STEP_M",
     "TURN_STEP_DEG",
     "CityNavAction",

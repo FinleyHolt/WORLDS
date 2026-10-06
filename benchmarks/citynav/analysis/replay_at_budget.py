@@ -43,6 +43,7 @@ from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis.replay import load_trajectory, refly
 from benchmarks.citynav.analysis.rows import commits_nothing, is_crashed, pct
 from benchmarks.citynav.paths import load_env
+from benchmarks.citynav.run.action_snap import ARRIVAL_TOL_M
 from benchmarks.citynav.run.config import load_config
 
 
@@ -108,9 +109,9 @@ def read(
         pose_b = refly(cfg, budget, traj)[1].pose_xy
         out["hit_budget"] += int(math.dist(pose_b, a.row["target_xy"]) <= radius)
         # Arrived as the replay's own ``commit_reached`` counts it: within the
-        # flight model's arrival tolerance of the commit.
+        # arrival tolerance of the commit.
         commit = traj.get("descent_xy")
-        if commit and math.dist(pose_b, commit) > cfg.flight_model.arrival_tol_m:
+        if commit and math.dist(pose_b, commit) > ARRIVAL_TOL_M:
             out["unreached"] += 1
 
     if not out["replayable"]:

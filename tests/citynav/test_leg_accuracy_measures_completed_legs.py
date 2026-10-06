@@ -32,7 +32,7 @@ def test_cut_and_unstarted_legs_are_counted_and_left_out(tmp_path, capsys, repla
     flown_episode(tmp_path, "off", cfg, stops=[OFF_GRID], stop_alts=[55.0], commit=TARGET, target=TARGET)
     finish_run(tmp_path)
 
-    r = la.read(tmp_path, cfg)
+    r = la.read(tmp_path)
     assert (r["episodes"], len(r["completed"]), r["cut"], r["not_started"]) == (4, 4, 2, 1)
 
     # Where the walk alone ends on the off-lattice stop: the replay with no commit.
@@ -60,8 +60,8 @@ def test_a_flown_episode_without_its_trajectory_refuses(tmp_path, replay_cfg):
     # Raised mid-replay, before the replay wrote its record: no legs to read.
     episode(tmp_path, "raised", sr=0, steps=12, status="crashed", commit_path="crash", commit_fid=None)
     finish_run(tmp_path)
-    assert la.read(tmp_path, cfg)["episodes"] == 1
+    assert la.read(tmp_path)["episodes"] == 1
     episode(tmp_path, "lost", sr=0, steps=40)  # flew, but its trajectory is not on disk
     finish_run(tmp_path)
     with pytest.raises(SystemExit, match="lost flew but left no run/compliant_trajectory.json"):
-        la.read(tmp_path, cfg)
+        la.read(tmp_path)

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from benchmarks.citynav.episodes import write_json_atomic
+from benchmarks.citynav.run.action_snap import ARRIVAL_TOL_M, Pose
 from benchmarks.citynav.run.flight_model import DiscreteFlightSimulator
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ def synthesize_compliant_trajectory(
             "pred_xy": list(pred_xy),
             "max_steps": int(cfg.max_steps),
             # How far the budget carried the flight: the stops the
-            # walk arrived at within ``arrival_tol_m`` (a stop it
+            # walk arrived at within ``ARRIVAL_TOL_M`` (a stop it
             # never started is not reached), and whether the commit
             # leg arrived within it of the commit. False with no
             # commit to fly to.
@@ -180,14 +181,10 @@ class _Replay:
         start_alt: float,
     ) -> None:
         self.max_frames = int(cfg.max_steps)
-        # How close counts as arrived, read off the flight model rather than
-        # restated.
-        self.tol_m = float(cfg.flight_model.arrival_tol_m)
-        self.sim = DiscreteFlightSimulator(
-            cfg=cfg.flight_model,
-            start_pose=start_pose_xyh,
-            start_altitude_m=float(start_alt),
-        )
+        self.sim = DiscreteFlightSimulator(Pose(
+            float(start_pose_xyh[0]), float(start_pose_xyh[1]), float(start_alt),
+            float(start_pose_xyh[2]) % 360.0,
+        ))
         self.state = state
         state.visited_xy = []
         state.pose_xy = (float(start_pose_xyh[0]), float(start_pose_xyh[1]))
@@ -238,15 +235,12 @@ class _Replay:
         """Fly out the queued actions until the budget is spent."""
         state = self.state
         while self.steps < self.max_frames and self.sim.has_pending_target():
-            fp = next(self.sim)
-            if fp.frame_idx >= self.max_frames:
-                break
-            state.pose_xy = (float(fp.x), float(fp.y))
-            state.heading_deg = float(fp.heading_deg)
-            if fp.altitude_m is not None:
-                state.altitude_m = float(fp.altitude_m)
+            pose = self.sim.step()
+            state.pose_xy = (float(pose.x), float(pose.y))
+            state.heading_deg = float(pose.heading_deg)
+            state.altitude_m = float(pose.altitude_m)
             state.record_visit()
-            self.steps = fp.frame_idx + 1
+            self.steps += 1
 
     def short_of(self, target_xy: tuple[float, float]) -> float:
         """The drone's distance from ``target_xy``."""
@@ -267,9 +261,9 @@ class _Replay:
                 break  # the snap yields no actions: already there, at altitude
             before = self.steps
             self.drain()
-            if self.steps == before or self.short_of(target_xy) <= self.tol_m:
+            if self.steps == before or self.short_of(target_xy) <= ARRIVAL_TOL_M:
                 break  # no progress from here, or arrived
-        return self.short_of(target_xy) <= self.tol_m
+        return self.short_of(target_xy) <= ARRIVAL_TOL_M
 
     def leg_end(self) -> None:
         """Record where the leg just flown ended."""

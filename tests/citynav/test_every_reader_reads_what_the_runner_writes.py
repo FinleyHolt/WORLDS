@@ -108,7 +108,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert "trajectory outcomes over 5 scored episodes" in out
     assert "    finished inside      3/5 (60.0%)" in out
 
-    legs = leg_accuracy.read(root, cfg)
+    legs = leg_accuracy.read(root)
     assert (legs["episodes"], len(legs["completed"]), legs["cut"], legs["not_started"]) == (3, 3, 0, 0)
     leg_accuracy.render(leg_accuracy.summary(root, legs))
     assert "sensing legs over 3 episodes with a recorded flight: 3 completed" in capsys.readouterr().out

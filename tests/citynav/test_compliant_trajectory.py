@@ -17,8 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from benchmarks.citynav.run.action_snap import ALTITUDE_STEP_M
-from benchmarks.citynav.run.flight_model import FlightModelConfig
+from benchmarks.citynav.run.action_snap import ALTITUDE_STEP_M, ARRIVAL_TOL_M
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 
 SIDECAR_KEYS = {
@@ -87,7 +86,7 @@ def test_a_long_tour_spends_the_budget_walking(tmp_path, fly):
     """Nine stops at 5 m per forward action is far more walking than 60
     actions buys. The drone ends mid-walk, short of the stops it never reached
     and short of the commit; nothing is dropped to pay for the commit leg."""
-    tol = FlightModelConfig().arrival_tol_m
+    tol = ARRIVAL_TOL_M
     stops = [(0.0, 60.0 * (i + 1)) for i in range(9)]
     state, steps, traj = fly(
         tmp_path, max_steps=60, stops=stops, target_xy=(0.0, 40.0)
@@ -103,7 +102,7 @@ def test_a_short_tour_reaches_every_stop_and_the_commit(tmp_path, fly):
     the commit leg arrives, and the drone stands within one tolerance of the
     commit. Vacuity floor: the sidecar carries exactly the keys a reader may
     depend on."""
-    tol = FlightModelConfig().arrival_tol_m
+    tol = ARRIVAL_TOL_M
     stops = [(0.0, 20.0)]
     state, steps, traj = fly(
         tmp_path, max_steps=100, stops=stops, target_xy=(0.0, 43.0)
@@ -166,7 +165,7 @@ def test_with_no_commit_the_commit_leg_is_neither_flown_nor_reached(tmp_path, fl
 def test_a_stop_exactly_one_tolerance_away_is_reached(tmp_path, fly):
     """Arrival is within the flight model's tolerance, its edge included: a
     stop 2.5 m ahead needs no action and counts as reached."""
-    tol = FlightModelConfig().arrival_tol_m
+    tol = ARRIVAL_TOL_M
     state, steps, traj = fly(tmp_path, max_steps=200, stops=[(0.0, tol)], target_xy=(0.0, tol))
     assert (steps, traj["stops_reached"], traj["commit_reached"]) == (0, 1, True)
 
