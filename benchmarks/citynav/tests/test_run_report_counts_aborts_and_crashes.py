@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from benchmarks.citynav.analysis import rows, run_report
-from benchmarks.citynav.tests.synthetic_run import episode
+from benchmarks.citynav.tests.synthetic_run import episode, finish_run
 
 
 def _run(root) -> None:
@@ -25,6 +25,7 @@ def _run(root) -> None:
     episode(root, "crash", sr=0, osr=0, status="crashed", commit_path="crash", commit_fid=None,
             steps=0, row={"error": "ValueError: boom"})
     episode(root, "flew_no_commit", sr=0, osr=0, commit_path="none", commit_fid=None, steps=30)
+    finish_run(root)
 
 
 def test_aborts_and_crashes_are_their_own_lines_and_stay_in_the_denominator(tmp_path, capsys):
@@ -46,6 +47,7 @@ def test_aborts_and_crashes_are_their_own_lines_and_stay_in_the_denominator(tmp_
 def test_a_clean_attempt_supersedes_a_crashed_one(tmp_path, capsys):
     episode(tmp_path, "e0", sr=0, status="crashed", stamp="20260101_000000")
     episode(tmp_path, "e0", sr=1, stamp="20260101_010000")
+    finish_run(tmp_path)
     episodes = rows.load_scored(tmp_path).episodes
     assert episodes["e0"].metrics["SR"] == 1
     assert run_report.outcome_counts(episodes)["crashed"] == 0
@@ -60,11 +62,13 @@ def test_a_clean_attempt_supersedes_a_crashed_one(tmp_path, capsys):
 def test_a_success_without_spl_is_counted(tmp_path):
     episode(tmp_path, "e0", sr=1, metrics={"spl_pos": None})
     episode(tmp_path, "e1", sr=1, spl=0.5)
+    finish_run(tmp_path)
     mean, missing = run_report.spl(rows.load_scored(tmp_path).metrics)
     assert (mean, missing) == (0.25, 1)
 
 
 def test_a_row_without_the_criterion_stamp_refuses(tmp_path):
     episode(tmp_path, "e0", sr=1, metrics={"success_criterion": None})
+    finish_run(tmp_path)
     with pytest.raises(SystemExit, match="success_criterion"):
         run_report.report(tmp_path)

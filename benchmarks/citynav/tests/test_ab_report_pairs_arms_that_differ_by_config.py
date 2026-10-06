@@ -12,15 +12,15 @@ from __future__ import annotations
 import pytest
 
 from benchmarks.citynav.analysis import ab_report
-from benchmarks.citynav.tests.synthetic_run import CONTROL_CONFIG, episode, manifest, write_manifest
+from benchmarks.citynav.tests.synthetic_run import CONTROL_CONFIG, episode, finish_run, manifest
 
 NO_EXAMINER = {**CONTROL_CONFIG, "examiner_enabled": False}
 
 
 def _arm(root, m, outcomes: dict[str, int]) -> None:
-    write_manifest(root, m)
     for eid, sr in outcomes.items():
         episode(root, eid, sr=sr)
+    finish_run(root, m)
 
 
 # 2x2 over ten episodes: both=3, only control=4, only arm=1, neither=2.

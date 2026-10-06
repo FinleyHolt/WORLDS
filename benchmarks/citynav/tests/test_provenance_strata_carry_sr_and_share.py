@@ -9,7 +9,7 @@ over every success in the run, so the shares sum to the whole.
 from __future__ import annotations
 
 from benchmarks.citynav.analysis import rows, run_report
-from benchmarks.citynav.tests.synthetic_run import episode
+from benchmarks.citynav.tests.synthetic_run import episode, finish_run
 
 
 def test_each_stratum_states_its_rate_and_its_share(tmp_path):
@@ -19,6 +19,7 @@ def test_each_stratum_states_its_rate_and_its_share(tmp_path):
     for i, sr in enumerate([1, 0, 0, 0]):
         episode(tmp_path, f"p{i}", sr=sr, commit_fid=f"buildings_{i}")
     episode(tmp_path, "n0", sr=0, commit_fid=None, commit_path="none", steps=0)
+    finish_run(tmp_path)
 
     lines = run_report.provenance_lines(run_report.provenance(rows.load_scored(tmp_path).episodes))
     assert lines == [

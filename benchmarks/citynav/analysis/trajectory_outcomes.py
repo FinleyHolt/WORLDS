@@ -40,7 +40,8 @@ actions the walk spent before the commit leg (``walk_steps``). Incorrect
 positional selection is the first way's share; movement-budget exhaustion is
 the two budget ways together.
 
-``--json`` prints the counts as JSON.
+A run that scores fewer episodes than it selected is refused unless
+``--allow-partial``. ``--json`` prints the counts as JSON.
 
 Usage:
   python -m benchmarks.citynav.analysis.trajectory_outcomes <root> [--episodes-of <root>]
@@ -87,11 +88,12 @@ def ending(root: Path, row: dict) -> str:
     return "selected_inside" if sr_pred else "selected_outside"
 
 
-def read(root: Path, only: set[str] | None = None) -> dict:
+def read(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """The Fig. 2 flows and the entered-and-left endings over ``root``'s scored
     episodes (restricted to ``only`` on the pick)."""
-    scored = _rows.load_scored(root, only)
+    scored = _rows.load_scored(root, only, allow_partial=allow_partial)
     out = {"root": str(root), "ring_m": scored.require_ring_m(),
+           "selection": _rows.selection_line(scored),
            "n": 0, "finished": 0, "entered_left": 0, "never_entered": 0,
            "sr_without_entry": 0, "fallback_without_commit": 0,
            **{key: 0 for key, _ in ENDINGS}}
@@ -119,6 +121,7 @@ def render(r: dict) -> None:
     n, el = r["n"], r["entered_left"]
     entered = r["finished"] + el
     print(f"\n=== {r['root']} ===")
+    print(r["selection"])
     print(f"trajectory outcomes over {n} scored episodes (Fig. 2), "
           f"against the {r['ring_m']:g} m region:")
     print(f"  {'entered':<22} {pct(entered, n)}")
@@ -146,10 +149,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("roots", nargs="+", type=Path)
     _rows.add_episodes_of(ap)
+    _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of)
-    reads = [read(root, only) for root in args.roots]
+    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
+    reads = [read(root, only, allow_partial=args.allow_partial) for root in args.roots]
     if args.json:
         _rows.print_json(reads)
         return 0

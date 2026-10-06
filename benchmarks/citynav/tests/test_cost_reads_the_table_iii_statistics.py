@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 from benchmarks.citynav.analysis import rows, run_report
-from benchmarks.citynav.tests.synthetic_run import episode
+from benchmarks.citynav.tests.synthetic_run import episode, finish_run
 
 
 def _usage(prompt: int, completion: int, requests: int) -> dict:
@@ -29,6 +29,7 @@ def test_means_medians_and_sums_are_over_every_scored_episode(tmp_path, capsys):
     episode(tmp_path, "e3", sr=0, usage=_usage(400_000, 40_000, 11), wall_s=3600.0)
     # A pre-takeoff abort that sent no request: the runner's zero record.
     episode(tmp_path, "e4", sr=0, commit_path="none", commit_fid=None, steps=0, wall_s=3600.0)
+    finish_run(tmp_path)
 
     c = run_report.cost(rows.load_scored(tmp_path).episodes)
     assert c.scored == 5
@@ -51,6 +52,7 @@ def test_means_medians_and_sums_are_over_every_scored_episode(tmp_path, capsys):
 def test_an_even_count_takes_the_true_median(tmp_path):
     for i, (prompt, req) in enumerate(((100, 1), (200, 2), (400, 11), (900, 10))):
         episode(tmp_path, f"e{i}", sr=0, usage=_usage(prompt, prompt // 10, req))
+    finish_run(tmp_path)
     c = run_report.cost(rows.load_scored(tmp_path).episodes)
     assert (c.prompt_median, c.requests_median) == (300.0, 6.0)
 
@@ -62,6 +64,7 @@ def test_an_even_count_takes_the_true_median(tmp_path):
 def test_a_scored_row_without_a_cost_record_refuses(tmp_path, row, metrics, named):
     episode(tmp_path, "e0", sr=1, usage=_usage(100, 10, 1))
     episode(tmp_path, "e1", sr=0, row=row, metrics=metrics)
+    finish_run(tmp_path)
     with pytest.raises(SystemExit, match=f"1 of 2 scored episodes carry no .*{named}"):
         run_report.cost(rows.load_scored(tmp_path).episodes)
 
@@ -69,5 +72,6 @@ def test_a_scored_row_without_a_cost_record_refuses(tmp_path, row, metrics, name
 def test_a_restriction_reads_cost_over_the_restricted_episodes(tmp_path):
     episode(tmp_path, "e0", sr=1, usage=_usage(100, 10, 1), wall_s=3600.0)
     episode(tmp_path, "e1", sr=1, usage=_usage(900, 90, 9), wall_s=7200.0)
+    finish_run(tmp_path)
     c = run_report.cost(rows.load_scored(tmp_path, {"e1"}).episodes)
     assert (c.scored, c.prompt_mean, c.requests_median, c.worker_h) == (1, 900, 9, 2.0)

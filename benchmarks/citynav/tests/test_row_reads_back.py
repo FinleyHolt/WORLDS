@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from benchmarks.citynav import episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.analysis import run_report
 from benchmarks.citynav.run_benchmark import record
-from benchmarks.citynav.tests.synthetic_run import NO_USAGE
+from benchmarks.citynav.tests.synthetic_run import NO_USAGE, finish_run
 from worlds.bench.eval import score_goal_prediction_citynav_native
 from worlds.search import commit_decision
 
@@ -96,16 +98,20 @@ def test_run_report_scores_the_run_the_writer_produced(tmp_path, capsys):
           fallback="rank0_consensus")
     record.infra_row("block::3#2", workdir=None, out_root=tmp_path,
                      error="cuda_oom")
+    finish_run(tmp_path)
 
-    assert run_report.main([str(tmp_path)]) == 0
+    # The infra attempt never got a fair run: it is no miss, and a run that
+    # has not re-flown it is unfinished, so the read refuses it ...
+    with pytest.raises(SystemExit, match="scores 2 of the 3 episodes its manifest selects: "
+                                         "1 only ever infrastructure casualties"):
+        run_report.main([str(tmp_path)])
+    # ... and reads its two scored episodes when told the run is partial.
+    assert run_report.main([str(tmp_path), "--allow-partial"]) == 0
     out = capsys.readouterr().out
-
-    # Two scored episodes; the infra attempt never got a fair run and is
-    # excluded rather than counted as a miss.
-    assert "scored=2 " in out
+    assert "scored=2  selected=3 " in out and "*** PARTIAL (--allow-partial)" in out
     assert "SR = 1/2" in out
     assert "infra_attempts=1" in out
-    assert "criterion: 20 m ring" in out or "ring" in out
+    assert "criterion: the 20 m ring on the drone's final replay pose" in out
     # The two commit tiers, each named.
     assert "judge=1" in out
     assert "rank0_consensus=1" in out
@@ -120,6 +126,7 @@ def test_arm_table_reads_the_run_the_writer_produced(tmp_path):
 
     _land(tmp_path, "block::1#0", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0), wall_s=3600.0,
           usage={"prompt_tokens": 1000, "completion_tokens": 100, "requests": 7})
+    finish_run(tmp_path)
     row = arm_table.arm_row(tmp_path)
     assert (row["n"], row["SR_pct"], row["no_commit"], row["requests"], row["worker_h"]) == (1, 100.0, 0, 7, 1)
 
@@ -142,6 +149,7 @@ def test_cost_is_over_every_row_the_writer_produced(tmp_path, capsys):
     _land(tmp_path, "block::2#1", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0), wall_s=1800.0,
           usage={"prompt_tokens": 3000, "completion_tokens": 200, "requests": 3})
     _land(tmp_path, "block::3#2", final_xy=(5.0, 0.0), target_xy=(0.0, 0.0), wall_s=3600.0)
+    finish_run(tmp_path)
 
     run_report.main([str(tmp_path)])
     out = capsys.readouterr().out

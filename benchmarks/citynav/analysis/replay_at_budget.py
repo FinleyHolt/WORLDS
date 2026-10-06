@@ -25,7 +25,8 @@ episodes the read tolerates, default 0.0: a run measured at this commit
 reproduces exactly.
 
 ``--episodes-of <root>`` restricts every root to that root's scored episodes;
-``--json`` prints the counts as JSON.
+a run that scores fewer episodes than it selected is refused unless
+``--allow-partial``; ``--json`` prints the counts as JSON.
 
 Usage:
   python -m benchmarks.citynav.analysis.replay_at_budget <root>... --budget 100
@@ -46,18 +47,20 @@ from worlds.bench.run_citynav import _load_config
 
 def read(
     root: Path, budget: int, cfg, pose_tol: float, max_mismatch: float = 0.0,
-    only: set[str] | None = None,
+    only: set[str] | None = None, *, allow_partial: bool = False,
 ) -> dict:
     """SR at ``budget`` over ``root``. ``only`` restricts it to those episodes,
     on the pick, so both readings cover one set."""
-    scored = _rows.load_scored(root, only)
+    scored = _rows.load_scored(root, only, allow_partial=allow_partial)
     radius = scored.require_ring_m()
     out = {
         "root": root.name,
         "ring_m": radius,
+        "selected": scored.selected,
+        "shortfall": scored.shortfall,
         "own_budget": None,
-        "selected": 0,       # scored episodes
-        "sr_selected": 0,    # recorded SR over them
+        "scored": 0,         # scored episodes
+        "sr_scored": 0,      # recorded SR over them
         "never_flew": 0,     # no trajectory and zero steps
         "aborted": 0,        # of never_flew: no commit
         "crashed": 0,        # the method raised: a scored failure, never re-flown
@@ -71,8 +74,8 @@ def read(
     }
     for a in scored.episodes.values():
         sr = int(a.metrics["SR"])
-        out["selected"] += 1
-        out["sr_selected"] += sr
+        out["scored"] += 1
+        out["sr_scored"] += sr
         if is_crashed(a.row):
             # Whatever pose its replay reached, the run scored it a failure;
             # a re-fly would credit that pose at any budget.
@@ -126,12 +129,15 @@ def read(
 def render(r: dict, budget: int) -> None:
     own = r["own_budget"]
     excluded = r["mismatch"] + r["missing"]
-    full_n = r["selected"] - excluded
+    full_n = r["scored"] - excluded
     full_own = r["sr_replayable"] + r["sr_kept"]
     full_b = r["hit_budget"] + r["sr_kept"]
     print(f"\n=== {r['root']} === (ring {r['ring_m']:g} m)")
+    if r["shortfall"]:
+        print(f"*** PARTIAL (--allow-partial): {r['shortfall']} ***")
     print(
-        f"scored {r['selected']}; replayable {r['replayable']}; never flew {r['never_flew']} "
+        f"scored {r['scored']} of {r['selected']} selected; replayable {r['replayable']}; "
+        f"never flew {r['never_flew']} "
         f"(aborted before takeoff {r['aborted']}); crashed {r['crashed']}; excluded {excluded} "
         f"({r['mismatch']} do not reproduce, {r['missing']} left no trajectory)"
     )
@@ -165,9 +171,10 @@ def main(argv: list[str] | None = None) -> int:
         help="share of flown episodes that may fail to re-fly, excluded and counted (default 0.0)",
     )
     _rows.add_episodes_of(ap)
+    _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of)
+    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
 
     cfg = _load_config(args.config)
     # The replay narrates every truncation and every unreachable commit. A
@@ -175,7 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     # counted rather than read from the log.
     logging.disable(logging.ERROR)
     try:
-        reads = [read(root, args.budget, cfg, args.pose_tol, args.max_mismatch, only)
+        reads = [read(root, args.budget, cfg, args.pose_tol, args.max_mismatch, only,
+                      allow_partial=args.allow_partial)
                  for root in args.roots]
     finally:
         logging.disable(logging.NOTSET)

@@ -14,6 +14,9 @@ Per arm:
   K          the Reasoners launched / retained (``SEARCH_N_LAUNCH`` /
              ``SEARCH_STAGE2_KEEP_M`` from the manifest's arm flags)
   effort     ``method.reasoning_effort`` from the manifest
+  n, selected  the episodes the arm scores, and the selection they must be
+             (the manifest's, or ``--episodes-of``'s); a run that scores fewer
+             is refused unless ``--allow-partial``
   SR OSR SPL Table I's metrics over the arm's scored episodes
   no-commit  episodes that committed nothing (Fig. 3a's 45/16/14/4 and 1)
   crashed    episodes the runner landed as scored failures
@@ -50,6 +53,7 @@ COLUMNS = (
     ("K", "K", "{:>5}"),
     ("effort", "effort", "{:>14}"),
     ("n", "n", "{:>5}"),
+    ("selected", "of", "{:>5}"),
     ("SR_pct", "SR%", "{:>5}"),
     ("OSR_pct", "OSR%", "{:>5}"),
     ("SPL", "SPL", "{:>5}"),
@@ -63,11 +67,11 @@ COLUMNS = (
 )
 
 
-def arm_row(root: Path, only: set[str] | None = None) -> dict:
+def arm_row(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """One arm's row. An arm with no scored episode is reported with its
     counts and empty metrics, never skipped: in a sweep, a dead arm is the
     finding, and dropping its row would leave a table that looks complete."""
-    read = _rows.load_scored(root, only)
+    read = _rows.load_scored(root, only, allow_partial=allow_partial)
     scored = read.metrics
     manifest = read.manifest
     method = manifest.get("method") or {}
@@ -81,6 +85,8 @@ def arm_row(root: Path, only: set[str] | None = None) -> dict:
         "effort": method.get("reasoning_effort"),
         "criterion": run_criterion(list(scored.values())) if scored else None,
         "n": len(scored),
+        "selected": read.selected,
+        "shortfall": read.shortfall,
         "infra": read.stats.infra,
         **dict.fromkeys(("SR_pct", "OSR_pct", "SPL", "no_commit", "crashed",
                          "input_k", "generated_k", "generated_M", "requests", "worker_h")),
@@ -105,9 +111,10 @@ def arm_row(root: Path, only: set[str] | None = None) -> dict:
     return row
 
 
-def table(roots: list[Path], only: set[str] | None = None) -> list[dict]:
+def table(roots: list[Path], only: set[str] | None = None, *,
+          allow_partial: bool = False) -> list[dict]:
     """Every arm's row, in the order given, criterion-checked across the set."""
-    rows = [arm_row(r, only) for r in roots]
+    rows = [arm_row(r, only, allow_partial=allow_partial) for r in roots]
     seen = {r["criterion"] for r in rows if r["criterion"] is not None}
     if len(seen) > 1:
         raise SystemExit(
@@ -153,6 +160,9 @@ def render(rows: list[dict], *, with_frontier: bool = False) -> None:
     print("  ".join(fmt.format(head) for _, head, fmt in COLUMNS))
     for row in rows:
         print("  ".join(fmt.format(_cell(row, key)) for key, _, fmt in COLUMNS))
+    for row in rows:
+        if row["shortfall"]:
+            print(f"*** PARTIAL (--allow-partial): {row['shortfall']} ***")
     if with_frontier:
         for policy, line in frontier(rows).items():
             print(f"\nfrontier, {policy}: best SR within a per-episode generated-token budget")
@@ -169,10 +179,11 @@ def main(argv: list[str] | None = None) -> int:
     _rows.add_episodes_of(ap)
     ap.add_argument("--frontier", action="store_true",
                     help="add the best-SR-within-a-token-budget line per policy (Fig. 3d)")
+    _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of)
-    rows = table(args.roots, only)
+    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
+    rows = table(args.roots, only, allow_partial=args.allow_partial)
     if args.json:
         _rows.print_json({"arms": rows, "frontier": frontier(rows)} if args.frontier else rows)
         return 0

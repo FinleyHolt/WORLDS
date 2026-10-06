@@ -366,17 +366,18 @@ def _manifest(root: Path) -> dict:
         raise SystemExit(f"{root}: no readable {MANIFEST_NAME} ({exc}); nothing to compare") from exc
 
 
-def _bits(run_root: Path, key: str = "SR") -> dict[str, int]:
-    """Binary metric bit per scored episode, through the canonical pick. ``key``
-    names which served bit (SR, OSR); it is never recomputed from poses."""
-    return {eid: int(bool(m.get(key))) for eid, m in _rows.load_scored(run_root).metrics.items()}
+def _bits(read: _rows.Scored, key: str = "SR") -> dict[str, int]:
+    """Binary metric bit per scored episode, through the canonical read.
+    ``key`` names which served bit (SR, OSR); it is never recomputed from
+    poses."""
+    return {eid: int(bool(m.get(key))) for eid, m in read.metrics.items()}
 
 
-def _continuous(run_root: Path, key: str) -> dict[str, float]:
+def _continuous(read: _rows.Scored, key: str) -> dict[str, float]:
     """A served continuous metric per scored episode, same pick. An episode
     whose pick carries no value is absent rather than defaulted: a 0.0 fill on
     a distance reads as a perfect landing."""
-    scored = _rows.load_scored(run_root).metrics
+    scored = read.metrics
     return {eid: float(m[key]) for eid, m in scored.items() if m.get(key) is not None}
 
 
@@ -404,6 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--continuous", default=None, metavar="KEY",
                     help="also run a paired Wilcoxon signed-rank on a continuous served "
                          "metric (ne_pos_to_goal)")
+    _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
     label = args.label or f"{args.run_a.name} vs {args.run_b.name}"
@@ -430,8 +432,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     say("what the arms vary:" + ("".join(f"\n  - {line}" for line in cmp.listed) or " nothing"))
 
-    a = _bits(args.run_a, args.metric)
-    b = _bits(args.run_b, args.metric)
+    read_a = _rows.load_scored(args.run_a, allow_partial=args.allow_partial)
+    read_b = _rows.load_scored(args.run_b, allow_partial=args.allow_partial)
+    say(f"A {_rows.selection_line(read_a)}\nB {_rows.selection_line(read_b)}")
+    a = _bits(read_a, args.metric)
+    b = _bits(read_b, args.metric)
     shared = sorted(set(a) & set(b))
     if not shared:
         raise SystemExit("no shared scored episodes between the two runs")
@@ -475,8 +480,8 @@ def main(argv: list[str] | None = None) -> int:
     print(render(st))
     print(f"shared={len(shared)}  only_a={len(set(a) - set(b))}  only_b={len(set(b) - set(a))}")
     if args.continuous:
-        ca = _continuous(args.run_a, args.continuous)
-        cb = _continuous(args.run_b, args.continuous)
+        ca = _continuous(read_a, args.continuous)
+        cb = _continuous(read_b, args.continuous)
         ids = [e for e in shared if e in ca and e in cb]
         if len(ids) < 0.9 * len(shared):
             raise SystemExit(

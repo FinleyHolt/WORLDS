@@ -14,7 +14,9 @@ Where each leg ended is the replay's own record, ``leg_end_poses`` in
 ``run/compliant_trajectory.json``; whether the budget cut the last leg the
 walk started is read off ``walk_steps``, the actions the walk spent.
 
-``--json`` prints the counts and the two distance summaries as JSON.
+A run that scores fewer episodes than it selected is refused unless
+``--allow-partial``. ``--json`` prints the counts and the two distance
+summaries as JSON.
 
 Usage:
   python -m benchmarks.citynav.analysis.leg_accuracy <root> [--episodes-of <root>]
@@ -60,12 +62,14 @@ def legs(traj: dict, tol: float) -> list[dict]:
     return out
 
 
-def read(root: Path, cfg, only: set[str] | None = None) -> dict:
+def read(root: Path, cfg, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """Every sensing leg over ``root``'s scored episodes with a recorded
     flight. ``cfg`` supplies the arrival tolerance the replay flew under."""
     tol = float(cfg.flight_model.arrival_tol_m)
-    out = {"episodes": 0, "completed": [], "cut": 0, "not_started": 0}
-    for a in _rows.load_scored(root, only).episodes.values():
+    scored = _rows.load_scored(root, only, allow_partial=allow_partial)
+    out = {"selection": _rows.selection_line(scored),
+           "episodes": 0, "completed": [], "cut": 0, "not_started": 0}
+    for a in scored.episodes.values():
         traj = trajectory(root, a.row.get("workdir") or "")
         if traj is None:
             continue
@@ -86,6 +90,7 @@ def summary(root: Path, r: dict) -> dict:
     z = [d for _, d in r["completed"]]
     return {
         "root": str(root),
+        "selection": r["selection"],
         "episodes": r["episodes"],
         "completed": len(h),
         "cut": r["cut"],
@@ -97,6 +102,7 @@ def summary(root: Path, r: dict) -> dict:
 
 def render(s: dict) -> None:
     print(f"\n=== {s['root']} ===")
+    print(s["selection"])
     print(
         f"sensing legs over {s['episodes']} episodes with a recorded flight: "
         f"{s['completed']} completed, {s['cut']} cut by the budget, "
@@ -116,14 +122,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default="configs/citynav.yaml",
                     help="the run config whose flight model the replay flew under")
     _rows.add_episodes_of(ap)
+    _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of)
+    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
 
     from worlds.bench.run_citynav import _load_config
 
     cfg = _load_config(args.config)
-    summaries = [summary(root, read(root, cfg, only)) for root in args.roots]
+    summaries = [summary(root, read(root, cfg, only, allow_partial=args.allow_partial))
+                 for root in args.roots]
     if args.json:
         _rows.print_json(summaries)
         return 0

@@ -14,7 +14,7 @@ import pytest
 
 from benchmarks.citynav.analysis import leg_accuracy as la
 from benchmarks.citynav.analysis.replay import refly
-from benchmarks.citynav.tests.synthetic_run import flown_episode, replay_cfg
+from benchmarks.citynav.tests.synthetic_run import finish_run, flown_episode, replay_cfg
 
 TARGET = (0.0, 100.0)
 OFF_GRID = (13.0, 101.0)
@@ -29,6 +29,7 @@ def test_cut_and_unstarted_legs_are_counted_and_left_out(tmp_path, capsys):
     flown_episode(tmp_path, "never", cfg, stops=[(0.0, 1500.0), (0.0, 100.0)], commit=TARGET, target=TARGET)
     # Off the 5 m lattice and an odd altitude away: a nonzero error on both axes.
     flown_episode(tmp_path, "off", cfg, stops=[OFF_GRID], stop_alts=[55.0], commit=TARGET, target=TARGET)
+    finish_run(tmp_path)
 
     r = la.read(tmp_path, cfg)
     assert (r["episodes"], len(r["completed"]), r["cut"], r["not_started"]) == (4, 4, 2, 1)

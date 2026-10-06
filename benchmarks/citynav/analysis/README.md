@@ -18,6 +18,14 @@ than recomputing it, and takes the ring from the run manifest's resolved
 config (`success_radius_m`). `--episodes-of <root>` means one thing in every
 reader that takes it, and every reader prints its numbers as JSON on `--json`.
 
+A reader never shrinks a denominator in silence. Every reader refuses a root
+whose scored episodes are not its whole selection (the manifest's
+`selection.episodes_n`, or every episode `--episodes-of` names) and names the
+shortfall: an episode only ever an infrastructure casualty, an attempt killed
+before it landed a row, a row without an `SR`, an undecodable ledger line.
+Resuming the run into the same root finishes it; `--allow-partial` reads it as
+it stands and prints the shortfall beside every number.
+
 The readers read what this tree's runner writes and nothing older: the ledger
 row `run_benchmark/record.py` lands, the root's `run_manifest.json`, and the
 attempt's `flight/commit_decision.json`, `flight/judge/extension_<n>.json`,

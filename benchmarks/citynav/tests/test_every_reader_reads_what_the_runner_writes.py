@@ -8,11 +8,14 @@ Five attempts land through the batch loop's per-episode step
 (``worlds.bench.cli._run_one``): one the Judge commits and the replay flies
 home; one whose model request timed out on the wire, which still committed;
 one the method raised on (``crashed``); one that aborted before takeoff; and
-one the infrastructure failed under (``infra``). The manifest is the
+one the infrastructure failed under (``infra``). A run that has not re-flown
+its infrastructure casualty is unfinished, and every reader refuses it; the
+run then resumes into its own root as the batch loop does, re-flying only
+that episode, and every reader reads the finished root. The manifest is the
 runner's. Stubbed are the compile (it writes the tour the compiler would),
 the Judge's model call, the segmenter and the wire; the sweep, the Judge's
 commit record, the replay, the row and the ledger are the runner's own.
-Vacuity floor: every reader's headline names all four scored episodes.
+Vacuity floor: every reader's headline names all five episodes.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 import worlds.search.reasoning.judge as judge_mod
 from benchmarks.citynav import paths as citynav_paths
@@ -145,12 +149,13 @@ def _fly_run(tmp_path, monkeypatch):
 
     monkeypatch.setattr(httpx.Client, "post", _timeout)
     sweep = rc._compliant_parallel_sweep
+    outages = {OUTAGE}
 
     def _sweep(**kw):
         description = kw["episode"].description
         if description == CRASHES:
             raise KeyError("buildings_9")
-        if description == OUTAGE:
+        if description in outages:
             raise httpx.ConnectError("Connection refused")
         return sweep(**kw)
 
@@ -172,13 +177,26 @@ def _fly_run(tmp_path, monkeypatch):
     )
     compiler = SimpleNamespace(workdir=None, vllm_url="http://serve.invalid/v1", api_key="", model="m")
     objects = {"birmingham_block_1": [{}]}
-    for i, row in enumerate(rows):
-        cli._run_one(compiler, objects, cfg, root, i, row, i, len(rows))
-    return root, cfg
+
+    def fly() -> None:
+        """One pass of the batch loop: every episode the root has not answered."""
+        done = cli._done_ids(root)
+        pending = [(i, r) for i, r in enumerate(rows)
+                   if parse_episode(r, row_index=i).episode_id not in done]
+        for n, (i, row) in enumerate(pending):
+            cli._run_one(compiler, objects, cfg, root, i, row, n, len(pending))
+
+    def resume() -> None:
+        """The outage over, the run resumes into its own root."""
+        outages.clear()
+        fly()
+
+    fly()
+    return root, cfg, resume
 
 
 def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, capsys):
-    root, cfg = _fly_run(tmp_path, monkeypatch)
+    root, cfg, resume = _fly_run(tmp_path, monkeypatch)
     ledger = [json.loads(line) for line in (root / "episodes.jsonl").read_text().splitlines()]
     by_desc = {r.get("description"): r for r in ledger}
     assert [r["status"] for r in ledger] == ["ok", "ok", "crashed", "ok", "infra"]
@@ -189,25 +207,41 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     (outage,) = [r for r in ledger if r["status"] == "infra"]
     assert outage["error"] == "ConnectError" and "metrics" not in outage
 
+    # Unfinished: the infrastructure casualty is no miss, and no reader scores
+    # the run without it.
+    monkeypatch.setattr(replay_at_budget, "_load_config", lambda _path: cfg)
+    monkeypatch.setattr(rc, "_load_config", lambda _path: cfg)
+    for main in (run_report.main, arm_table.main, candidate_coverage.main, replay_at_budget.main,
+                 trajectory_outcomes.main, leg_accuracy.main):
+        with pytest.raises(SystemExit, match="scores 4 of the 5 episodes its manifest selects: "
+                                             "1 only ever infrastructure casualties"):
+            main([str(root)])
+
+    resume()
+    statuses = [json.loads(line)["status"] for line in (root / "episodes.jsonl").read_text().splitlines()]
+    assert statuses == ["ok", "ok", "crashed", "ok", "infra", "ok"]
+
     capsys.readouterr()
     assert run_report.main([str(root)]) == 0
     out = capsys.readouterr().out
     assert "bake: verified " in out and "split, answer key and 1 ortho rasters match" in out
-    assert ("scored=4  selected=5  attempts=5  replicates_discarded=0  "
+    assert ("scored=5  selected=5  attempts=6  replicates_discarded=0  "
             "no_metrics=1  crashed_attempts=1  infra_attempts=1") in out
-    assert "SR = 2/4 (50.0%)" in out and "OSR = 2/4 (50.0%)" in out
+    assert "PARTIAL" not in out
+    assert "SR = 3/5 (60.0%)" in out and "OSR = 3/5 (60.0%)" in out
     assert "aborted before takeoff (no commit, never flew; scored as failures) = 1" in out
     assert "crashed (scored as failures) = 1" in out
     assert "no commitment = 1 (aborted 1, flew without a commit 0)" in out
     commit_line = next(line for line in out.splitlines() if line.startswith("commit_path:"))
-    for tier in ("judge=2/4 (50.0%)", "crash=1/4 (25.0%)", "none=1/4 (25.0%)"):
+    for tier in ("judge=3/5 (60.0%)", "crash=1/5 (20.0%)", "none=1/5 (20.0%)"):
         assert tier in commit_line
-    assert "provenance prior: selected 2  SR = 2/2 (100.0%)" in out
+    assert "provenance prior: selected 3  SR = 3/3 (100.0%)" in out
     assert "llm requests: timed out=1  cancelled=0" in out
 
     assert arm_table.main([str(root), "--json"]) == 0
     (arm,) = json.loads(capsys.readouterr().out)
-    assert (arm["n"], arm["SR_pct"], arm["crashed"], arm["no_commit"], arm["infra"]) == (4, 50.0, 1, 1, 1)
+    assert (arm["n"], arm["selected"], arm["SR_pct"], arm["crashed"], arm["no_commit"], arm["infra"]) == (
+        5, 5, 60.0, 1, 1, 1)
     assert arm["policy"] == "worlds" and arm["effort"] == "0.99"
 
     # A second arm: the same run under another root, as a paired reader sees it.
@@ -216,40 +250,39 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert ab_report.main([str(root), str(twin), "--allow-mismatch", "model"]) == 0
     out = capsys.readouterr().out
     assert "selection: identical" in out and "bake: identical" in out
-    assert "A/B paired" in out and "n=4" in out and "Δ=+0.000" in out
+    assert "A/B paired" in out and "n=5" in out and "Δ=+0.000" in out
 
     assert candidate_coverage.main([str(root), str(twin)]) == 0
     out = capsys.readouterr().out
-    assert "Table II over the 2 episodes every arm planned and judged (of 4 every arm scored)" in out
+    assert "Table II over the 3 episodes every arm planned and judged (of 5 every arm scored)" in out
     assert out.count("    100.0%        0.0%") == 2
 
     r = replay_at_budget.read(root, 100, cfg, 0.5)
-    assert (r["selected"], r["replayable"], r["never_flew"], r["aborted"], r["crashed"]) == (4, 2, 1, 1, 1)
-    assert (r["mismatch"], r["missing"], r["sr_replayable"]) == (0, 0, 2)
+    assert (r["scored"], r["selected"], r["replayable"], r["never_flew"], r["aborted"], r["crashed"]) == (
+        5, 5, 3, 1, 1, 1)
+    assert (r["mismatch"], r["missing"], r["sr_replayable"]) == (0, 0, 3)
     replay_at_budget.render(r, 100)
-    assert "full selection (n=4;" in capsys.readouterr().out
+    assert "full selection (n=5;" in capsys.readouterr().out
 
     assert trajectory_outcomes.main([str(root)]) == 0
     out = capsys.readouterr().out
-    assert "trajectory outcomes over 4 scored episodes" in out
-    assert "    finished inside      2/4 (50.0%)" in out
+    assert "trajectory outcomes over 5 scored episodes" in out
+    assert "    finished inside      3/5 (60.0%)" in out
 
     legs = leg_accuracy.read(root, cfg)
-    assert (legs["episodes"], len(legs["completed"]), legs["cut"], legs["not_started"]) == (2, 2, 0, 0)
+    assert (legs["episodes"], len(legs["completed"]), legs["cut"], legs["not_started"]) == (3, 3, 0, 0)
     leg_accuracy.render(leg_accuracy.summary(root, legs))
-    assert "sensing legs over 2 episodes with a recorded flight: 2 completed" in capsys.readouterr().out
+    assert "sensing legs over 3 episodes with a recorded flight: 3 completed" in capsys.readouterr().out
 
     # Every reader prints the same numbers as JSON on --json, and nothing else.
-    monkeypatch.setattr(replay_at_budget, "_load_config", lambda _path: cfg)
-    monkeypatch.setattr(rc, "_load_config", lambda _path: cfg)
     for main, argv, headline, expected in (
-        (run_report.main, [root], lambda j: j[0]["scored"], 4),
-        (arm_table.main, [root], lambda j: j[0]["n"], 4),
-        (ab_report.main, [root, twin, "--allow-mismatch", "model"], lambda j: j["paired"]["n"], 4),
-        (candidate_coverage.main, [root, twin], lambda j: j["paired"], 2),
-        (replay_at_budget.main, [root, "--budget", "100"], lambda j: j["roots"][0]["selected"], 4),
-        (trajectory_outcomes.main, [root], lambda j: j[0]["n"], 4),
-        (leg_accuracy.main, [root], lambda j: j[0]["completed"], 2),
+        (run_report.main, [root], lambda j: j[0]["scored"], 5),
+        (arm_table.main, [root], lambda j: j[0]["n"], 5),
+        (ab_report.main, [root, twin, "--allow-mismatch", "model"], lambda j: j["paired"]["n"], 5),
+        (candidate_coverage.main, [root, twin], lambda j: j["paired"], 3),
+        (replay_at_budget.main, [root, "--budget", "100"], lambda j: j["roots"][0]["scored"], 5),
+        (trajectory_outcomes.main, [root], lambda j: j[0]["n"], 5),
+        (leg_accuracy.main, [root], lambda j: j[0]["completed"], 3),
     ):
         assert main([*map(str, argv), "--json"]) == 0
         assert headline(json.loads(capsys.readouterr().out)) == expected, main.__module__

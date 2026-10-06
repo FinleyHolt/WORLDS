@@ -10,7 +10,7 @@ read on an arm's episodes.
 from __future__ import annotations
 
 from benchmarks.citynav.analysis import arm_table
-from benchmarks.citynav.tests.synthetic_run import episode, manifest, write_manifest
+from benchmarks.citynav.tests.synthetic_run import episode, finish_run, manifest
 
 
 def _usage(prompt: int, completion: int, requests: int) -> dict:
@@ -18,10 +18,7 @@ def _usage(prompt: int, completion: int, requests: int) -> dict:
 
 
 def test_table_iii_columns_over_the_arms_episodes(tmp_path, capsys):
-    full = tmp_path / "full"
-    write_manifest(full, manifest(selection={"sample_offset": 0, "limit": 0}))
-    k1 = tmp_path / "k1"
-    write_manifest(k1, manifest(search_env_flags={"SEARCH_N_LAUNCH": "1", "SEARCH_STAGE2_KEEP_M": "1"}))
+    full, k1 = tmp_path / "full", tmp_path / "k1"
     # Three shared episodes and one only the full run flew.
     for eid, sr, prompt, req in (("a", 1, 1_000_000, 100), ("b", 1, 2_000_000, 110), ("c", 0, 6_000_000, 130)):
         episode(full, eid, sr=sr, usage=_usage(prompt, prompt // 10, req), wall_s=3600.0)
@@ -32,6 +29,8 @@ def test_table_iii_columns_over_the_arms_episodes(tmp_path, capsys):
     # valid, and the row carries them like any other.
     episode(k1, "c", sr=0, commit_path="none", commit_fid=None, steps=0,
             usage=_usage(300_000, 20_000, 30), wall_s=1800.0)
+    finish_run(full, manifest(selection={"sample_offset": 0, "limit": 0}))
+    finish_run(k1, manifest(search_env_flags={"SEARCH_N_LAUNCH": "1", "SEARCH_STAGE2_KEEP_M": "1"}))
 
     assert arm_table.main([str(full), str(k1), "--episodes-of", str(k1)]) == 0
     out = capsys.readouterr().out
@@ -53,10 +52,9 @@ def test_the_frontier_carries_the_best_sr_at_or_below_each_spend(tmp_path, capsy
     for name, effort, gen, srs in (("e099", "0.99", 130_000, (1, 0)), ("e09", "0.9", 38_000, (1, 0)),
                                    ("e00", "0.0", 24_000, (1, 1)), ("e05", "0.5", 11_000, (0, 0))):
         root = tmp_path / name
-        write_manifest(root, manifest(method={"reasoning_effort": effort}))
         for i, sr in enumerate(srs):
             episode(root, f"ep{i}", sr=sr, usage=_usage(10 * gen, gen, 50))
-        roots.append(root)
+        roots.append(finish_run(root, manifest(method={"reasoning_effort": effort})))
     line = arm_table.frontier(arm_table.table(roots))["worlds"]
     assert [(p["label"], p["generated_k"], p["SR_pct"], p["best_SR_pct"]) for p in line] == [
         ("e05", 11.0, 0.0, 0.0),

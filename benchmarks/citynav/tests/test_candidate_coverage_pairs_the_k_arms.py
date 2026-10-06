@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from benchmarks.citynav.analysis import candidate_coverage as cc
-from benchmarks.citynav.tests.synthetic_run import episode, manifest, write_json, write_manifest
+from benchmarks.citynav.tests.synthetic_run import episode, finish_run, manifest, write_json
 
 MAP = "birmingham_block_0"
 TARGET = (0.0, 100.0)
@@ -62,8 +62,6 @@ def _attempt(root, eid, *, fids, stops, candidates, stamp="20260101_000000",
 
 def test_table_ii_pairs_the_arms_on_planned_and_judged_episodes(tmp_path, tiles, capsys):
     k1, k2 = tmp_path / "k1", tmp_path / "k2"
-    write_manifest(k1, manifest(search_env_flags={"SEARCH_STAGE2_KEEP_M": "1"}))
-    write_manifest(k2, manifest(search_env_flags={"SEARCH_STAGE2_KEEP_M": "2"}))
 
     # e0: K=1 asks for two objects and ranks the far building; K=2 asks for
     # three (one twice) and ranks the building on the target.
@@ -87,6 +85,8 @@ def test_table_ii_pairs_the_arms_on_planned_and_judged_episodes(tmp_path, tiles,
     # e4: two Judge passes; the second ranks the building on the target.
     _attempt(k1, "e4", fids=[["a_1"]], stops=1, candidates=["buildings_1"], passes=2)
     _attempt(k2, "e4", fids=[["a_1"]], stops=1, candidates=["buildings_0"], passes=2)
+    finish_run(k1, manifest(search_env_flags={"SEARCH_STAGE2_KEEP_M": "1"}))
+    finish_run(k2, manifest(search_env_flags={"SEARCH_STAGE2_KEEP_M": "2"}))
 
     t = cc.table([k1, k2], tiles)
     assert (t["shared"], t["paired"]) == (5, 4)
@@ -110,8 +110,8 @@ def test_table_ii_pairs_the_arms_on_planned_and_judged_episodes(tmp_path, tiles,
 
 def test_no_paired_episode_refuses(tmp_path, tiles):
     k1 = tmp_path / "k1"
-    write_manifest(k1, manifest())
     _attempt(k1, "e0", fids=[["a_1"]], stops=1, candidates=[], judged=False)
+    finish_run(k1)
     with pytest.raises(SystemExit, match="plan and a Judge record"):
         cc.table([k1], tiles)
 

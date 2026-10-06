@@ -14,7 +14,9 @@ commit-tier histogram; SR by selected-node provenance; and the cost block
 
 ``--episodes-of <root>`` reports one run over another run's scored episodes,
 so the full run reads on the 1,000 episodes an arm drew, and every figure is
-over that one set. ``--json`` prints the same numbers as JSON.
+over that one set. A run that scores fewer episodes than it selected is
+refused unless ``--allow-partial`` (``rows.load_scored``). ``--json`` prints
+the same numbers as JSON.
 
 Usage:
     python -m benchmarks.citynav.analysis.run_report <root> [<root> ...]
@@ -360,11 +362,11 @@ def provenance_lines(prov: dict[str, dict[str, int]]) -> list[str]:
 _BUCKETS = ("car", "building", "other", "?")
 
 
-def report(root: Path, only: set[str] | None = None) -> dict:
+def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
     """This run's headline numbers. ``only`` restricts every figure to those
     episodes; the restriction lands on the pick (``rows.load_scored``), before
     a single number is derived, so every figure covers one set."""
-    read = _rows.load_scored(root, only)
+    read = _rows.load_scored(root, only, allow_partial=allow_partial)
     episodes, stats = read.episodes, read.stats
     scored = read.metrics
     n = len(scored)
@@ -386,6 +388,7 @@ def report(root: Path, only: set[str] | None = None) -> dict:
         "bake": bake_line(root),
         "scored": n,
         "selected": read.selected,
+        "shortfall": read.shortfall,
         "restricted": read.only is not None,
         # ATTEMPTS (ledger rows), superseded ones included.
         "attempts": stats.rows,
@@ -430,6 +433,8 @@ def render(r: dict) -> None:
     )
     if r["restricted"]:
         print(f"restricted: {n} scored of the {selected} episodes restricted to")
+    if r["shortfall"]:
+        print(f"*** PARTIAL (--allow-partial): {r['shortfall']} ***")
     print(f"criterion: {criterion_label(r['criterion'], r['ring_m'])}")
     print(f"SR = {pct(r['SR'], n)}")
     print(f"OSR = {pct(r['OSR'], n)}")
@@ -468,10 +473,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("roots", nargs="+", type=Path, help="run roots, each reported in turn")
     _rows.add_episodes_of(ap)
+    _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of)
-    reports = [report(root, only) for root in args.roots]
+    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
+    reports = [report(root, only, allow_partial=args.allow_partial) for root in args.roots]
     if args.json:
         _rows.print_json(reports)
         return 0

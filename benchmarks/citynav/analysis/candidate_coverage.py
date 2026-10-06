@@ -27,7 +27,9 @@ the ring and at least one candidate it cannot place is unresolved and counts
 as uncovered; the share is printed beside the coverage.
 
 Each arm's label is its retained Reasoner count, ``SEARCH_STAGE2_KEEP_M`` in
-the run manifest's arm flags. ``--json`` prints the table as JSON.
+the run manifest's arm flags. An arm that scores fewer episodes than it
+selected is refused unless ``--allow-partial``. ``--json`` prints the table as
+JSON.
 
 Usage:
   python -m benchmarks.citynav.analysis.candidate_coverage <k1> <k2> <k4> <k8> [--tiles DIR]
@@ -149,9 +151,9 @@ def read_arm(scored: _rows.Scored) -> dict[str, tuple[dict, dict, dict]]:
     return ready
 
 
-def table(roots: list[Path], tiles: Path) -> dict:
+def table(roots: list[Path], tiles: Path, *, allow_partial: bool = False) -> dict:
     """Table II over the episodes every arm planned and judged."""
-    reads = [_rows.load_scored(root) for root in roots]
+    reads = [_rows.load_scored(root, allow_partial=allow_partial) for root in roots]
     rings = {r.require_ring_m() for r in reads}
     if len(rings) > 1:
         raise SystemExit(f"the arms scored against different rings {sorted(rings)} m; refusing")
@@ -168,6 +170,7 @@ def table(roots: list[Path], tiles: Path) -> dict:
         rows.append({
             "root": root.name,
             "K": flags.get("SEARCH_STAGE2_KEEP_M"),
+            "selection": _rows.selection_line(read),
             "planned_and_judged": len(arm),
             "objects": sum(arm[e][1]["objects"] for e in paired) / len(paired),
             "stops": sum(arm[e][1]["stops"] for e in paired) / len(paired),
@@ -181,6 +184,8 @@ def render(t: dict) -> None:
     n = t["paired"]
     print(f"Table II over the {n} episodes every arm planned and judged "
           f"(of {t['shared']} every arm scored); coverage inside the {t['ring_m']:g} m ring")
+    for r in t["arms"]:
+        print(f"  {r['root']}: {r['selection']}")
     print(f"{'K':>3}  {'arm':<28} {'objects':>8} {'stops':>6} {'coverage':>9} {'unresolved':>11}")
     for r in t["arms"]:
         print(f"{r['K'] or '?':>3}  {r['root'][:28]:<28} {r['objects']:>8.2f} {r['stops']:>6.2f} "
@@ -196,9 +201,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("roots", nargs="+", type=Path, help="one run root per arm")
     ap.add_argument("--tiles", type=Path, default=paths.TILES_DIR,
                     help="the bake prior fids are placed from (default: the runner's)")
+    _rows.add_allow_partial(ap)
     _rows.add_json(ap)
     args = ap.parse_args(argv)
-    t = table(args.roots, args.tiles)
+    t = table(args.roots, args.tiles, allow_partial=args.allow_partial)
     if args.json:
         _rows.print_json(t)
     else:

@@ -53,6 +53,15 @@ result is a success or a failure the method earned. ``load_scored`` is the
 one read every reader starts from: the pick, restricted (``--episodes-of``)
 before a number is derived, holding the scored episodes only.
 
+A read never shrinks its denominator in silence. The scored set must be the
+whole selection: as many episodes as the manifest selected, or every episode
+``--episodes-of`` names. An episode whose only attempts are infrastructure
+casualties, one that never landed a row (a killed attempt), one that landed
+without an ``SR``, and an undecodable ledger line are each the run left
+unfinished, and ``load_scored`` refuses the read, naming them, unless the
+caller passes ``allow_partial`` (``--allow-partial``); the shortfall then
+rides on the read and every reader prints it.
+
 Stdlib only, and imports nothing from this repo, so the batch driver
 (``worlds.bench.cli``, for its done-set) and the analysis CLIs can both
 depend on it without a cycle. It is not folded into ``run_report``, a
@@ -67,7 +76,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Iterator, Sequence
+from typing import Iterable, Sequence
 
 #: The run's one ledger. Byte-identical to ``benchmarks.citynav.episodes.
 #: EPISODES_JSONL`` (the producer).
@@ -232,30 +241,36 @@ class ReadStats:
     # COUNTED here because an episode that silently leaves the
     # denominator is the same silent miss in the other direction.
     infra: int
+    # The episodes an ``infra`` row names: the ones a resume re-queues.
+    infra_episodes: frozenset[str]
+    # Non-blank ledger lines that are not a JSON object: a live run's partial
+    # last write, or a truncated copy. Each may be an attempt the read lost.
+    undecodable: int
 
 
-def iter_json_rows(path: Path) -> Iterator[dict]:
-    """Every well-formed JSON object in a .jsonl.
+def read_ledger(path: Path) -> tuple[list[dict], int]:
+    """``(every JSON object in a .jsonl, non-blank lines that are not one)``.
 
-    Blanks, non-objects and undecodable lines are skipped: a LIVE run's
-    last line is routinely a partial write, and a run root mid-rsync can
-    raise OSError mid-read. The bare ``read_text()`` this replaces died on
-    both.
+    A LIVE run's last line is routinely a partial write; it is skipped and
+    COUNTED, never silently dropped, since the attempt it held is missing
+    from the read.
     """
-    try:
-        text = path.read_text()
-    except OSError:
-        return
-    for line in text.splitlines():
+    rows: list[dict] = []
+    undecodable = 0
+    for line in path.read_text().splitlines():
         line = line.strip()
         if not line:
             continue
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
+            undecodable += 1
             continue
         if isinstance(row, dict):
-            yield row
+            rows.append(row)
+        else:
+            undecodable += 1
+    return rows, undecodable
 
 
 def read_attempts(
@@ -269,10 +284,13 @@ def read_attempts(
     dropped too, but still count in ``rows`` and ``no_metrics``.
     """
     attempts: list[Attempt] = []
-    rows = no_metrics = crashed = infra = 0
+    rows = no_metrics = crashed = infra = undecodable = 0
+    infra_episodes: set[str] = set()
     seq = 0
     for source in files:
-        for row in iter_json_rows(source):
+        ledger, bad = read_ledger(source)
+        undecodable += bad
+        for row in ledger:
             rows += 1
             m = metrics(row)
             if not m:
@@ -281,6 +299,8 @@ def read_attempts(
                 crashed += 1
             if is_infra_abort(row):
                 infra += 1
+                if episode_id(row, m):
+                    infra_episodes.add(episode_id(row, m))
                 continue
             eid = episode_id(row, m)
             if not eid:
@@ -305,6 +325,8 @@ def read_attempts(
         no_metrics=no_metrics,
         crashed=crashed,
         infra=infra,
+        infra_episodes=frozenset(infra_episodes),
+        undecodable=undecodable,
     )
 
 
@@ -372,6 +394,8 @@ class Scored:
     replicates: int
     manifest: dict
     only: frozenset[str] | None
+    #: Why the scored set is not the whole selection; ``None`` when it is.
+    shortfall: str | None
 
     @property
     def metrics(self) -> dict[str, dict]:
@@ -404,21 +428,57 @@ class Scored:
         return self.ring_m
 
 
-def load_scored(root: Path, only: set[str] | frozenset[str] | None = None) -> Scored:
+def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt],
+               stats: ReadStats, selected: int | None, only: set[str] | frozenset[str] | None,
+               ) -> str | None:
+    """Why ``scored`` is not the whole selection, or ``None`` when it is."""
+    basis = "--episodes-of names" if only is not None else "its manifest selects"
+    if selected is None:
+        return (f"{root}: scores {len(scored)} episodes, and no {MANIFEST_NAME} records "
+                "how many the run selected, so nothing says the read is whole")
+    if len(scored) == selected and not stats.undecodable:
+        return None
+    infra_only = stats.infra_episodes - set(picked)
+    if only is not None:
+        infra_only &= only
+    unscored = len(picked) - len(scored)
+    never = (len(only - set(picked) - infra_only) if only is not None
+             else selected - len(picked) - len(infra_only))
+    return (
+        f"{root}: scores {len(scored)} of the {selected} episodes {basis}: "
+        f"{len(infra_only)} only ever infrastructure casualties, {unscored} landed without "
+        f"an SR, {max(never, 0)} never landed a readable row, {stats.undecodable} undecodable "
+        "ledger lines. A number over another set than the run selected is not the run's"
+    )
+
+
+def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
+                allow_partial: bool = False) -> Scored:
     """The one read every reader starts from: the pick over ``root``, the
     restriction to ``only`` applied before any number is derived, and the
-    scored episodes kept."""
+    scored episodes kept. Refuses a read whose scored set is not the whole
+    selection unless ``allow_partial`` (see the module docstring)."""
     picked, stats = load_attempts(root)
     replicates = stats.keyed - len(picked)
     if only is not None:
         picked = {eid: a for eid, a in picked.items() if eid in only}
+    manifest = read_manifest(root)
+    scored = {eid: a for eid, a in picked.items() if is_scored(a)}
+    selected = len(only) if only is not None else (manifest.get("selection") or {}).get("episodes_n")
+    shortfall = _shortfall(root, picked, scored, stats, selected, only)
+    if shortfall and not allow_partial:
+        raise SystemExit(
+            f"{shortfall}. Resume the run into the same root to finish it, or pass "
+            "--allow-partial to read it as it stands."
+        )
     return Scored(
         root=root,
-        episodes={eid: a for eid, a in picked.items() if is_scored(a)},
+        episodes=scored,
         stats=stats,
         replicates=replicates,
-        manifest=read_manifest(root),
+        manifest=manifest,
         only=frozenset(only) if only is not None else None,
+        shortfall=shortfall,
     )
 
 
@@ -433,20 +493,29 @@ def add_episodes_of(ap: argparse.ArgumentParser) -> None:
                     help="restrict every root to the episodes this run root scores")
 
 
+def add_allow_partial(ap: argparse.ArgumentParser) -> None:
+    """``--allow-partial``: read a root whose scored set is not its whole
+    selection, and print the shortfall beside every number."""
+    ap.add_argument("--allow-partial", action="store_true",
+                    help="read a run that scores fewer episodes than it selected "
+                         "(the shortfall is printed beside the numbers)")
+
+
 def add_json(ap: argparse.ArgumentParser) -> None:
     """``--json``: print the reader's numbers as JSON instead of its table."""
     ap.add_argument("--json", action="store_true",
                     help="print the numbers as JSON instead of the table")
 
 
-def episodes_of(root: Path | None) -> set[str] | None:
+def episodes_of(root: Path | None, *, allow_partial: bool = False) -> set[str] | None:
     """The restriction ``--episodes-of`` names: every episode ``root``
     scores, so a control read over an ablation's episodes uses the ablation's
     OWN denominator rather than a subset listed by hand. ``None`` without a
-    restriction; refuses a root that scores no episode."""
+    restriction; refuses a root that scores no episode, and one that scores
+    fewer than it selected unless ``allow_partial``."""
     if root is None:
         return None
-    only = set(load_scored(root).episodes)
+    only = set(load_scored(root, allow_partial=allow_partial).episodes)
     if not only:
         raise SystemExit(f"--episodes-of {root}: scores no episode; refusing")
     return only
@@ -455,6 +524,14 @@ def episodes_of(root: Path | None) -> set[str] | None:
 def restriction_line(only: set[str] | None, root: Path | None) -> str | None:
     """The line a reader prints above a restricted read."""
     return None if only is None else f"over the {len(only)} episodes {root} scores"
+
+
+def selection_line(read: Scored) -> str:
+    """Selected against scored, the line every reader prints for a root, and
+    the shortfall a ``--allow-partial`` read carries."""
+    selected = read.selected if read.selected is not None else "?"
+    line = f"scored {len(read.episodes)} of {selected} selected"
+    return line + (f"  *** PARTIAL (--allow-partial): {read.shortfall} ***" if read.shortfall else "")
 
 
 def print_json(payload: object) -> None:
