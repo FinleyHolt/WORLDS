@@ -17,6 +17,7 @@ from tests.citynav.synthetic_run import episode, finish_run, manifest, write_man
 
 def _joint_run(root) -> None:
     episode(root, "ff", sr=1, osr=1, spl=0.12345)
+    episode(root, "ff2", sr=1, osr=1, spl=0.0)
     episode(root, "fl1", sr=0, osr=1)
     episode(root, "fl2", sr=0, osr=1)
     for i in range(3):
@@ -28,10 +29,10 @@ def _joint_run(root) -> None:
 def test_the_osr_by_sr_cells_buckets_and_spl_are_exact(tmp_path):
     _joint_run(tmp_path)
     r = run_report.report(tmp_path)
-    assert (r["entered_finished"], r["entered_left"], r["never_entered"], r["sr_without_osr"]) == (1, 2, 3, 1)
-    assert (r["SR"], r["OSR"], r["scored"]) == (2, 3, 7)
-    assert r["by_bucket"] == {"car": {"n": 3, "SR": 0}, "building": {"n": 3, "SR": 1}, "?": {"n": 1, "SR": 1}}
-    assert r["SPL"] == round((0.12345 + 0.5) / 7, 3) == 0.089
+    assert (r["entered_finished"], r["entered_left"], r["never_entered"], r["sr_without_osr"]) == (2, 2, 3, 1)
+    assert (r["SR"], r["OSR"], r["scored"]) == (3, 4, 8)
+    assert r["by_bucket"] == {"car": {"n": 3, "SR": 0}, "building": {"n": 4, "SR": 2}, "?": {"n": 1, "SR": 1}}
+    assert r["SPL"] == round((0.12345 + 0.5) / 8, 3) == 0.078
 
 
 def test_a_report_refuses_a_partial_root_unless_told(tmp_path):

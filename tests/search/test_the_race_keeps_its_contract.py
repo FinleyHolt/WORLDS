@@ -177,3 +177,26 @@ def test_a_straggler_cancelled_after_the_race_returns_is_on_its_own_thread():
         if t.name == "straggler_0":
             t.join(2.0)
             assert not t.is_alive()
+
+
+@pytest.mark.parametrize("wait", ["all", "first_m"])
+def test_a_valid_duration_is_milliseconds_from_the_start_to_one_decimal(monkeypatch, wait):
+    """On a clock the test owns: the race starts at 100.0 s and its one worker
+    finishes at 100.0123456 s, so the duration is 12.3456 ms, kept as 12.3."""
+    main = threading.main_thread()
+    reads: list[float] = []
+
+    def clock() -> float:
+        if threading.current_thread() is not main:
+            return 100.0123456  # the worker's finish
+        reads.append(0.0)
+        return 100.0 if len(reads) <= 2 else 100.0123456  # start, first wait, then the finish
+
+    monkeypatch.setattr(race.time, "monotonic", clock)
+    kw = dict(label="t", items=[0], run_one=lambda i, ev: {"idx": i, "valid": True},
+              deadline_s=30.0, **_callbacks({}))
+    if wait == "all":
+        _, summary = race.wait_all_under_deadline(**kw)
+    else:
+        _, summary = race.wait_first_m_under_deadline(**kw, keep_m=1)
+    assert summary["valid_durations_ms"] == [12.3]

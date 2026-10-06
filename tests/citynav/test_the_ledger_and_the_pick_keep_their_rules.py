@@ -139,3 +139,26 @@ def test_a_count_only_manifest_names_infra_and_never_landed_episodes_apart(tmp_p
                                          "infrastructure casualties, 0 landed without an SR, 2 never "
                                          "landed a readable row"):
         rows.load_scored(tmp_path)
+
+
+def test_the_read_types_are_frozen():
+    """The pick hands every reader the same objects: none can amend one."""
+    import dataclasses
+
+    attempt = rows.Attempt("e", {}, {}, "", 0, True)
+    stats = rows.ReadStats(rows=0, keyed=0, no_metrics=0, crashed=0, infra=0,
+                           infra_episodes=frozenset(), undecodable=0)
+    read = rows.Scored(root=None, episodes={}, stats=stats, replicates=0, manifest={}, only=None,
+                       selected=0, shortfall=None)
+    for obj, field in ((attempt, "complete"), (stats, "infra"), (read, "selected")):
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(obj, field, 1)
+
+
+def test_an_episodes_of_root_must_be_whole_unless_told(tmp_path):
+    _write(tmp_path / "episodes.jsonl", [{"episode_id": "e0", "status": "ok", "metrics": {"SR": 1}}])
+    (tmp_path / "run_manifest.json").write_text(json.dumps({"selection": {"episode_ids": ["e0", "e1"]}}))
+    with pytest.raises(SystemExit, match="scores 1 of the 2"):
+        rows.episodes_of(tmp_path)
+    assert rows.episodes_of(tmp_path, allow_partial=True) == {"e0"}
+    assert rows.episodes_of(None) is None
