@@ -3,6 +3,9 @@
 ``worlds-bench`` over the tiny bake with only the two endpoints faked
 (``wire``, ``tests/citynav/test_one_episode_flies_end_to_end.py``), and
 ``worlds-bench``'s CLI with every model-facing step stubbed (``bench``).
+Both fly a one-worker run's pool in the test process
+(:func:`one_worker_here`), so the stubs reach the episode; a wider run
+spawns its workers as the runner does.
 
 ``sweep`` runs the pass sweep (``pass_sweep.run_pass_sweep``) over a stand-in for the engine
 surface it touches and a segmenter that sees nothing.
@@ -38,13 +41,35 @@ from benchmarks.citynav.run import cli
 from benchmarks.citynav.run import episode as rc
 from benchmarks.citynav.run import pass_sweep, perceive, record
 from benchmarks.citynav.run_manifest import build_manifest
-from worlds.llm.endpoint_spec import EndpointSpec
+from worlds.llm.endpoint_spec import EndpointSpec, install_spec
 from worlds.llm.http import _account_usage, chat_completions_raw
 from tests.conftest import blank_observation, write_sha256sums
 from tests.wire import ScriptedServe, SegmentServe
 from worlds.search import SearchLoop
 from worlds.sws.graph import load_graph
 from worlds.sws.graph.model import MapObject
+
+#: The runner's process pool, for a test that needs a real one-worker pool.
+SPAWNED_POOL = cli._run_pool
+
+
+def one_worker_here(queue, *, workers, task, on_result, on_lost, initializer=None, initargs=()):
+    """``cli._run_pool`` with its one worker in this process: the worker's
+    start, then each item in turn. A wider pool is the runner's own."""
+    if workers > 1:
+        return SPAWNED_POOL(queue, workers=workers, task=task, on_result=on_result,
+                            on_lost=on_lost, initializer=initializer, initargs=initargs)
+    if initializer is not None:
+        initializer(*initargs)
+    while queue:
+        item = queue.popleft()
+        try:
+            result = task(item)
+        except Exception as exc:  # noqa: BLE001 - the pool hands a task's raise to on_lost
+            on_lost(item, exc)
+        else:
+            on_result(item, result)
+
 
 TARGET = (0.0, 60.0)
 #: The building the Judge commits: grid (80, 50) on a 2 m grid from (-100, -100)
@@ -299,6 +324,7 @@ def wire(tmp_path, monkeypatch, on_tiny_bake, served):
     # tokenizer, which ``served`` points the run at).
     served(None)
     monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setattr(cli, "_run_pool", one_worker_here)
 
     out = tmp_path / "run"
 
@@ -320,7 +346,7 @@ def _bench_row(i: int, block: str = "13") -> dict:
 
 
 @pytest.fixture
-def bench(tmp_path, monkeypatch, on_tiny_bake):
+def bench(tmp_path, monkeypatch, on_tiny_bake, served):
     """``worlds-bench`` (``cli.main``) with only what reaches a model stubbed:
     a CITYNAV_ROOT of six rows on the tiny bake, and ``main(*argv, outcome=)``:
     ``outcome(episode_id)`` names what the stubbed flight lands, ``ok``,
@@ -334,10 +360,13 @@ def bench(tmp_path, monkeypatch, on_tiny_bake):
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(cli, "load_env", lambda: None)
     discovered: list[str] = []
-    monkeypatch.setattr(cli, "discover_and_install", lambda: discovered.append("probe") or EndpointSpec(
-        model_id="inkling-small", base_url="http://serve.invalid/v1", max_model_len=262144,
-        tokenizer_name="t"))
+    served(None)
+    monkeypatch.setattr(cli, "discover_and_install", lambda: discovered.append("probe") or install_spec(
+        EndpointSpec(model_id="inkling-small", base_url="http://serve.invalid/v1", max_model_len=262144,
+                     tokenizer_name="t")))
     monkeypatch.setattr(cli, "build_compiler", lambda cfg: None)
+    monkeypatch.setattr(cli, "load_tokenizer", lambda model_id: None)
+    monkeypatch.setattr(cli, "_run_pool", one_worker_here)
     flown: list[str] = []
     workdirs: list[str] = []
     out = tmp_path / "run"

@@ -27,6 +27,7 @@ import pytest
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.run import cli
+from tests.citynav.conftest import SPAWNED_POOL
 
 
 def _statuses(out) -> list[str]:
@@ -170,7 +171,7 @@ def test_a_parallel_runs_workers_start_with_their_native_thread_pools_capped(ben
     counts: list[int] = []
 
     def fly_pending(args, out_dir, indexed, spec):
-        cli._run_pool(deque([0]), workers=1, task=pool_tasks.native_threads,
+        SPAWNED_POOL(deque([0]), workers=1, task=pool_tasks.native_threads,
                       on_result=lambda item, result: counts.append(result[0]),
                       on_lost=lambda item, exc: False)
         return [{"status": "ok", "metrics": {"SR": 1}}], []
