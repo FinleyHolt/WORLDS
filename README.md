@@ -222,8 +222,8 @@ SensatUrban access is granted by request form, so submit that first.
 **2. Bake.** The OpenStreetMap prior the paper flew ships in
 [`tiles/citynav_2m_osmv3/`](tiles/README.md): 8,450 OSM objects over 34
 blocks. The bake rasterizes the point clouds into the 0.1 m/px orthophoto
-(step 1, in the `rasterize` env) and builds the Structured World State graph
-per block from the prior (step 2):
+(step 1, in the `rasterize` env) and groups the prior's rows per block
+(step 2), from which each episode builds its Structured World State graph:
 
 ```bash
 micromamba create -y -f scripts/rasterize.lock.yml

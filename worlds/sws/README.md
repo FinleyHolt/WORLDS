@@ -13,8 +13,8 @@ Open first:
 - `graph/builder.py`: the prior graph from a block's feature rows, edges included.
 
 `osm_prior.py` files each OSM prior row under its node class by tag family;
-`benchmarks/citynav/bake_osm_tiles.py` prebakes the graph per block from those
-rows; `spatial.py` holds the pure spatial-geometry helpers the graph and
+`benchmarks/citynav/bake_osm_tiles.py` groups those rows per block, and an
+episode builds the graph from them; `spatial.py` holds the pure spatial-geometry helpers the graph and
 the Find / Inspect tools call (orientation, compass direction).
 
 Paper anchor: the Structured World State (SWS) graph.

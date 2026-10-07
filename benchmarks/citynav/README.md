@@ -40,9 +40,9 @@ on the runner's public seam, and the runner never imports them.
   replay flies one action at a time.
 - `scoring.py`: NE / SR / OSR / `spl_pos`, as upstream
   `gsamllavanav/evaluate.py` scores them.
-- `bake_osm_tiles.py`: `tiles/citynav_2m_osmv3` → the runtime tiles (graph,
-  mask cache, meta per block); `scripts/bake_data.sh` step 2. The
-  graph itself is built by `worlds/sws` (`osm_prior.py` files each row under
+- `bake_osm_tiles.py`: `tiles/citynav_2m_osmv3` → the runtime tiles (grouped
+  features, meta per block); `scripts/bake_data.sh` step 2. The
+  graph itself is built at episode load by `worlds/sws` (`osm_prior.py` files each row under
   its class, `graph/builder.py` builds the edges).
 
 Also here: `dataset.py` (a CityNav split row as an episode, its target the
