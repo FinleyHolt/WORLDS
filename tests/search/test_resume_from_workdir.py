@@ -245,7 +245,7 @@ def test_a_resumed_union_keeps_the_concepts_of_a_reasoner_not_armed(unarmed):
             else C._unfinished_record(rows[1], rid=1, error="ground_and_ask: boom"))
     records = [C._finalize_reasoner(0, plans[0], seed=0), lost]
 
-    assert resume._concept_union(records, Path("."), 0) == fresh
+    assert resume._concept_union(records) == fresh
     assert not C._is_alive_finalized(lost)
 
 

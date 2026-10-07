@@ -54,11 +54,8 @@ def restore_from_workdir(
         raise FileNotFoundError(f"resume workdir not found: {src}")
     compile_root = src / "compile"
 
-    turn = _latest_restorable_turn(compile_root)
+    turn, records, sam_concepts = _latest_restorable_turn(compile_root)
     _refuse_other_words(compile_root, turn, instruction)
-
-    records = _turn_records(compile_root, turn)
-    sam_concepts = _concept_union(records, compile_root, turn)
 
     # The Reasoners a fresh compile keeps; the Judge's floor reads their bindings.
     restored: dict[int, dict] = {
@@ -78,7 +75,7 @@ def restore_from_workdir(
             examiner_enabled=examiner_enabled,
         )
 
-    if sam_concept_setter is not None and sam_concepts:
+    if sam_concept_setter is not None:
         sam_concept_setter(sam_concepts)
 
     summary = {
@@ -97,48 +94,45 @@ def restore_from_workdir(
     return summary
 
 
-def _record_concepts(rec: dict) -> list[str]:
-    """The SAM concepts a finalized record's parse tree carries, read as a
-    fresh compile reads them."""
-    tree = rec.get("parse_tree")
-    return concept_union([tree]) if isinstance(tree, dict) else []
-
-
 def _turn_records(compile_root: Path, idx: int) -> list[dict]:
     """Turn ``idx``'s finalized records, one per Reasoner; an unreadable
     one is skipped."""
-    fdir = compile_root / f"turn_{idx:04d}" / "finalized"
     recs = []
-    if fdir.is_dir():
-        for hp in sorted(fdir.glob("r*.json")):
-            try:
-                recs.append(json.loads(hp.read_text()))
-            except (OSError, ValueError):
-                continue
+    for hp in sorted((compile_root / f"turn_{idx:04d}" / "finalized").glob("r*.json")):
+        try:
+            recs.append(json.loads(hp.read_text()))
+        except (OSError, ValueError):
+            continue
     return [r for r in recs if isinstance(r, dict)]
 
 
-def _restorable(records: list[dict]) -> bool:
-    """A turn a fresh compile kept: a Reasoner kept, and a concept named."""
-    return any(_is_alive_finalized(r) for r in records) and any(_record_concepts(r) for r in records)
+def _concept_union(records: list[dict]) -> list[str]:
+    """The turn's concept union, as a fresh compile builds it: every
+    Reasoner's parsed Interpret, armed or not."""
+    return concept_union([
+        rec["parse_tree"] for rec in records
+        if rec.get("reasoner_id") is not None and isinstance(rec.get("parse_tree"), dict)
+    ])
 
 
-def _latest_restorable_turn(compile_root: Path) -> int:
-    """The highest turn that kept a Reasoner and names at least one SAM
-    concept; any other turn is skipped rather than selected and then
-    failing."""
+def _latest_restorable_turn(compile_root: Path) -> tuple[int, list[dict], list[str]]:
+    """The highest turn that kept a Reasoner and whose concept union, rebuilt
+    as a fresh compile builds it, names at least one SAM concept: the turn,
+    its records and that union. Any other turn is skipped."""
     turns = sorted(
         int(m.group(1))
         for p in (compile_root.iterdir() if compile_root.is_dir() else [])
         if (m := re.match(r"turn_(\d+)$", p.name))
     )
-    usable = [t for t in turns if _restorable(_turn_records(compile_root, t))]
-    if not usable:
-        raise FileNotFoundError(
-            f"no turn under {compile_root} kept a reasoner and names "
-            "restorable sam_concepts"
-        )
-    return usable[-1]
+    for turn in reversed(turns):
+        records = _turn_records(compile_root, turn)
+        union = _concept_union(records)
+        if union and any(_is_alive_finalized(r) for r in records):
+            return turn, records, union
+    raise FileNotFoundError(
+        f"no turn under {compile_root} kept a reasoner and names "
+        "restorable sam_concepts"
+    )
 
 
 def _refuse_other_words(compile_root: Path, turn: int, instruction: str) -> None:
@@ -159,21 +153,6 @@ def _refuse_other_words(compile_root: Path, turn: int, instruction: str) -> None
                 f"  asked  : {instruction.strip()[:160]!r}\n"
                 "Recompile, or resume a workdir whose words match."
             )
-
-
-def _concept_union(records: list[dict], compile_root: Path, turn: int) -> list[str]:
-    """The turn's concept union, rebuilt as a fresh compile builds it: the
-    segmenter's concepts."""
-    union = concept_union([
-        rec["parse_tree"]
-        for rec in records
-        if rec.get("reasoner_id") is not None and isinstance(rec.get("parse_tree"), dict)
-    ])
-    if not union:
-        raise FileNotFoundError(
-            f"turn {turn} under {compile_root} names no restorable sam_concepts"
-        )
-    return union
 
 
 def _arm_restored(
