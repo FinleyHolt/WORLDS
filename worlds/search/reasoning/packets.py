@@ -496,10 +496,10 @@ binds the best map feature and the runtime per-stop round re-binds to
 the object's detection once the drone observes it.
 
 When the TARGET binding is ``unresolved`` (no map feature fits the
-target), just mark it unresolved with a short narrative reason. Your
-job in this receipt is the anchors; the stop rounds and the Judge pick
-the target against live perception evidence once the drone reaches
-each candidate stop.
+target), just mark it unresolved, its reason naming what you searched
+and what each search returned. Your job in this receipt is the anchors;
+the stop rounds and the Judge pick the target against live perception
+evidence once the drone reaches each candidate stop.
 
 Listing an anchor as "unresolved" is the supported exit when the tile
 does not contain a feature matching that anchor name. It does not fail
@@ -596,7 +596,8 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
 
 Names to cover: target_noun, your Stage-1 anchors, and your role=anchor
 sam_concepts. A segmentation class with no map feature at preflight goes
-in unresolved_bindings ('segmentation class; observed at the stops').
+in unresolved_bindings ('searched <class> by name and by category; no
+map feature; observed at the stops').
 {expected_anchors_block}
 
 Feature ids you grounded in Stage 2 (use only these as ``feature_id``,

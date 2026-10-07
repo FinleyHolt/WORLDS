@@ -246,8 +246,7 @@ def test_ask_names_where_each_name_to_cover_comes_from():
         expected_anchors=names, grounded_feature_ids=["buildings_1"], sam_concept_union=["red car"], examiner_enabled=True))
     assert ("Names to cover: target_noun, your Stage-1 anchors, and your role=anchor "
             "sam_concepts.") in ask
-    assert ("A segmentation class with no map feature at preflight goes in "
-            "unresolved_bindings ('segmentation class; observed at the stops').") in ask
+    assert "A segmentation class with no map feature at preflight goes in unresolved_bindings" in ask
 
 
 def test_the_summarizer_keeps_what_the_packets_it_summarizes_carry():
@@ -395,3 +394,16 @@ def test_find_says_its_text_search_covers_names_and_tag_values_of_both_sources()
     query = search["function"]["parameters"]["properties"]["query"]["description"]
     assert query.startswith(
         "Text search across names and tag values (map features and detected objects). ")
+
+
+def test_every_unresolved_reason_the_packets_describe_names_what_was_tried():
+    """Ground and Ask ask the same of an unresolved reason as the schema: no
+    sentence hands over a short or fixed reason that names no attempt."""
+    tools = _flat(packets.build_tools_packet(examiner_enabled=True))
+    ask = _flat(packets.build_tour_plan_packet(
+        expected_anchors=["red car"], grounded_feature_ids=["buildings_1"],
+        sam_concept_union=["red car"], examiner_enabled=True))
+    assert "short narrative reason" not in tools
+    assert "its reason naming what you searched and what each search returned" in tools
+    assert "'segmentation class; observed at the stops'" not in ask
+    assert "searched <class> by name and by category; no map feature; observed at the stops" in ask
