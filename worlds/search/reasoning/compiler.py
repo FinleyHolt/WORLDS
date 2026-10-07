@@ -991,11 +991,10 @@ class WorldsCompiler:
         )
         for record in records:
             _persist(workdir, record)
-        if workdir is not None:
-            workdir.write_races({
-                "interpret": self._last_interpret_race,
-                "ground_and_ask": self._last_ground_and_ask_race,
-            })
+        workdir.write_races({
+            "interpret": self._last_interpret_race,
+            "ground_and_ask": self._last_ground_and_ask_race,
+        })
         return records
 
     def _race_ground_and_ask(
