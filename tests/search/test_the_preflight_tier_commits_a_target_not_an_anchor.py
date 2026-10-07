@@ -2,10 +2,9 @@
 
 A Reasoner's receipt binds its anchors (a road, a landmark) beside its
 target. The Judge reads that Reasoner's pre-flight ranking off its target
-binding (``_target_binding``), but the ``preflight_binding`` fallback walked
-every binding in receipt order, so a receipt that bound the road first
-committed the road. The tier now walks the target binding first. Vacuity
-floor: when the target binding's candidates do not ground, the tier still
+binding (``_target_binding``), and the ``preflight_binding`` fallback walks
+the target binding first, so a receipt that bound the road first still
+commits the target. Vacuity floor: when the target binding's candidates do not ground, the tier still
 answers from another binding before the leaf tier.
 """
 

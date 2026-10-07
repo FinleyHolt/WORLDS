@@ -1,11 +1,8 @@
-"""The sparse edge path must emit the same edges as a dense one.
+"""The sparse edge path emits the dense mask product's edges.
 
 ``sparse_edges_for_rows`` scores footprints with a bucketed cell-list
-intersection instead of a dense ``(N, H*W)`` mask matmul. Storage drops
-from O(area squared) to O(occupied cells) and per-insert cost stops
-growing with the size of the mapped area, but the emitted edge set has to
-be the dense product's: same relations, same cardinals, same overlap
-fractions.
+intersection; its emitted edge set is the dense ``(N, H*W)`` mask
+product's: same relations, same cardinals, same overlap fractions.
 """
 
 from __future__ import annotations

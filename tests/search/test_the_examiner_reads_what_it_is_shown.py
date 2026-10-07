@@ -1,16 +1,13 @@
 """The Examiner reads each predicate once, a caption, and the marks it is shown.
 
-Three Reasoners asking the same question put it in REQUIRED PREDICATES
-three times (and in the verdict commit, and in the Judge's verdict block).
-The crop caption was a debug string (``candidate=… wedge=0 q='…'``). The
-text-only call, which has no view, was told of "the marked views" and "a
-marked detection's fid from the legend". The verdict commit packet left
-``satisfying_fid`` out of the fields it listed and said "finished
-querying". The view prompt called mark 1 "the candidate's own mask", while
-mark 1 is the candidate's own footprint. And a detection candidate the stop
-did not segment again got no mark of its own (its footprint was said to be
-"already in the frame"); it now leads its view with its mask footprint from
-an earlier stop.
+A question three Reasoners asked is one REQUIRED PREDICATE, and appears
+once in the verdict commit. The crop caption names the candidate and the
+badges. The text-only call, which has no view, is told of the marked views
+and the legend only "when shown". The verdict commit packet lists every
+field the schema requires, ``satisfying_fid`` among them. The view prompt
+names mark 1 as the candidate's own footprint. A detection candidate the
+stop did not segment again leads its view with its mask footprint from an
+earlier stop.
 
 Everything here is read off the Examiner's requests to the loopback serve,
 the stops' frames folded through the loop's own perception step.

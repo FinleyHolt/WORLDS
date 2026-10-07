@@ -406,7 +406,7 @@ class WorldsCompiler:
                 "WorldsCompiler.workdir is unset: point it at the attempt directory "
                 "before a compile, where the turn's records and tour are written"
             )
-        instruction = str((inp.mission or {}).get("instruction") or "").strip()
+        instruction = str(inp.mission.get("instruction") or "").strip()
         if not instruction:
             return _empty_result("no instruction in mission", error_kind="no_instruction")
 

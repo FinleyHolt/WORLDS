@@ -2,8 +2,7 @@
 
 Object footprints are stored as sorted flat cell ids (``r * W + c``), one
 array per row, with a coarse bucket index over the grid so a query returns
-only the rows that can touch a given footprint. Storage is O(occupied cells):
-on the birmingham bake, 1.15 MB against 3.92 GB for a dense ``(N, H*W)`` mask.
+only the rows that can touch a given footprint. Storage is O(occupied cells).
 
 ``DILATION_STRUCT`` is what "adjacent" means for the bake and the runtime
 alike (:func:`dilate_cells`); the mask-cache sidecar's guard hashes it.
