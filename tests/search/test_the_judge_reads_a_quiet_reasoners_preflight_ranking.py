@@ -4,7 +4,7 @@ A Reasoner that only ever carried on committed no ``record_evidence``, but
 it did rank the target before takeoff: its tour-plan receipt's target
 binding lists candidates best first, each with the reason the agent resolved
 it. The target binding is the first resolved binding named for the target
-noun, else the first resolved one (``ask.combine_split_bindings`` leaves
+noun, else the first resolved one (``ask._receipt`` leaves
 candidates on resolved bindings alone); an entry that is not a binding is
 passed over, and a Reasoner with no resolved binding has no ranking to
 read. The Judge reads that list as the Reasoner's ranking, tagged

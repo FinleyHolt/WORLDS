@@ -149,7 +149,7 @@ def _evidence_fid(fid: object) -> str | None:
 
 
 def receipt_bindings(finalized: Any) -> list[dict]:
-    """A Reasoner's tour-plan receipt bindings (``ask.combine_split_bindings``):
+    """A Reasoner's tour-plan receipt bindings (``ask._receipt``):
     each resolved one with its candidates, best first; ``[]`` for a
     Reasoner with no plan."""
     if not isinstance(finalized, dict):
