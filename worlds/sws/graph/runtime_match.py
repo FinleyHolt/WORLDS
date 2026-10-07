@@ -136,8 +136,6 @@ def _find_track_3d(
     for fid, node in graph.nodes.items():
         if node.provenance == "detected" and node.track_id == track_id:
             return fid
-    if voxel_set.shape[0] == 0:
-        return None
     n_sam = float(voxel_set.shape[0])
     sam_keys = np.unique(voxels_to_keys(voxel_set))
     best_inter = -1

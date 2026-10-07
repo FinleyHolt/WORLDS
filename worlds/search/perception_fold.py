@@ -283,10 +283,8 @@ def _tracked_batch(
         track_id = tracked_by_idx[i]
         det = detections[i]
         base = _detection_to_mapobject(det, bounds_min, cell_size_m)
-        voxel_set_now = det.metadata.get("voxel_set")
-        voxel_z_range_now = det.metadata.get("voxel_z_range")
         voxel_set_acc, voxel_z_range_acc = _accumulate_track_voxels(
-            state, track_id, voxel_set_now, voxel_z_range_now, frame_idx=step
+            state, track_id, det.metadata["voxel_set"], det.metadata["voxel_z_range"], frame_idx=step
         )
         batch_replaces.append(
             {
@@ -305,11 +303,11 @@ def _tracked_batch(
 def _accumulate_track_voxels(
     state: Any,
     track_id: str,
-    voxel_set_now: np.ndarray | None,
-    voxel_z_range_now: tuple[float, float] | None,
+    voxel_set_now: np.ndarray,
+    voxel_z_range_now: tuple[float, float],
     *,
     frame_idx: int,
-) -> tuple[np.ndarray | None, tuple[float, float] | None]:
+) -> tuple[np.ndarray, tuple[float, float]]:
     """Union the current frame's voxel set with this track's running
     accumulator. Returns ``(accumulated_voxels, accumulated_z_range)``.
 
@@ -320,12 +318,6 @@ def _accumulate_track_voxels(
     asymmetric coverage against a candidate prebake improves with
     each frame.
     """
-    if (
-        voxel_set_now is None
-        or voxel_set_now.shape[0] == 0
-        or voxel_z_range_now is None
-    ):
-        return None, None
     prior = state._track_voxel_sets.get(track_id)
     if prior is None:
         voxels = np.asarray(voxel_set_now, dtype=np.int32).reshape(-1, 3)
@@ -362,7 +354,7 @@ def _evict_stale_track_voxels(state: Any, *, current_frame: int) -> None:
     stale = [
         tid
         for tid, entry in state._track_voxel_sets.items()
-        if int(entry.get("last_frame", -10_000)) < cutoff
+        if entry["last_frame"] < cutoff
     ]
     for tid in stale:
         state._track_voxel_sets.pop(tid, None)
