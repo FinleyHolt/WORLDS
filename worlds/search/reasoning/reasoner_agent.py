@@ -286,12 +286,10 @@ def format_to_schema_with_repair(
     model: str,
     messages: list[dict],
     schema: dict,
-    schema_name: str,
     timeout: float,
-    site: str,
-    transport_kind: str,
 ) -> dict:
-    """``format_to_schema`` with an informed repair retry on non-JSON output.
+    """The Judge's ``format_to_schema`` call (``judge_decision``), with an
+    informed repair retry on non-JSON output.
 
     xgrammar enforces the schema during generation, but two failure
     modes can leak through:
@@ -325,10 +323,10 @@ def format_to_schema_with_repair(
                 model=model,
                 messages=attempt_messages,
                 schema=schema,
-                schema_name=schema_name,
+                schema_name="judge_decision",
                 timeout=timeout,
-                site=f"{site}#attempt={attempt}",
-                transport_kind=transport_kind,
+                site=f"judge#attempt={attempt}",
+                transport_kind="judge",
             )
         except ValueError as exc:
             if attempt == _REPAIR_ATTEMPTS:

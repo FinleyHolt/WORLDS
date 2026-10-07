@@ -594,10 +594,7 @@ def run_judge(
             model=model,
             messages=messages,
             schema=for_arm(schema, blocks.examiner_enabled),
-            schema_name="judge_decision",
             timeout=reasoner_timeout_s(),
-            site="judge",
-            transport_kind="judge",
         )
     except httpx.RequestError:
         raise
