@@ -226,3 +226,23 @@ def test_a_resumed_flight_harness_flies_the_restored_turns_tour(tmp_path: Path, 
     monkeypatch.setattr(h, "_open_mission", open_mission)
     tour = h.resume(src, instruction=INSTRUCTION)
     assert [s.stop_id for s in tour.stops] == []
+
+
+@pytest.mark.parametrize("unarmed", ["cancelled", "unfinished"])
+def test_a_resumed_union_keeps_the_concepts_of_a_reasoner_not_armed(unarmed):
+    """A fresh compile unions every parsed Interpret before the race; a
+    Reasoner the race culled, or whose Ground and Ask raised, still adds its
+    concepts on resume, and is still not armed."""
+    from worlds.search import resume
+    from worlds.search.reasoning import compiler as C
+    from worlds.search.reasoning.concept_union import concept_union
+
+    plans = {0: _plan([("car", "target")]), 1: _plan([("truck", "target")])}
+    rows = [C._interpret_row(i, i, plans[i], error=None) for i in plans]
+    fresh = concept_union([h["parse_tree"] for h in rows])
+    lost = (C._cancelled_record(rows[1], reason="first_m") if unarmed == "cancelled"
+            else C._unfinished_record(rows[1], rid=1, error="ground_and_ask: boom"))
+    records = [C._finalize_reasoner(0, plans[0], seed=0), lost]
+
+    assert resume._concept_union(records, Path("."), 0) == fresh
+    assert not C._is_alive_finalized(lost)

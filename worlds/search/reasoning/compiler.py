@@ -114,21 +114,24 @@ def _finalize_reasoner(
 
 def _unfinished_record(h: dict, *, rid: Any, error: str) -> dict:
     """The record of a Reasoner whose Ground and Ask produced no plan (it
-    raised, or had no Interpret); the broken filter drops it."""
+    raised, or had no Interpret); the broken filter drops it. Its parse
+    tree stays, so resume's concept union is the fresh compile's."""
     return {
         "reasoner_id": rid,
         "seed": h.get("seed"),
+        "parse_tree": h.get("parse_tree"),
         "error": error,
     }
 
 
 def _cancelled_record(h: dict, *, reason: str) -> dict:
     """The record of a Reasoner the race cancelled, shaped like a dropped
-    one (``dropped=True``, no observations)."""
+    one (``dropped=True``, no observations), with its parse tree."""
     rid = int(h["reasoner_id"])
     return {
         "reasoner_id": rid,
         "seed": h.get("seed"),
+        "parse_tree": h.get("parse_tree"),
         "dropped": True,
         "dropped_reason": reason,
         "error": f"dropped: {reason}",
