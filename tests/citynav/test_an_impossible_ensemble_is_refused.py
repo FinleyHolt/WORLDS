@@ -1,7 +1,7 @@
 """A config whose effective arm knobs no run can fly as stamped is refused at
 load, a shell override included, the variable named: M in [1, L], at least
-one Examiner call in flight, an integer seed, positive deadlines and
-timeouts, a non-negative extension cap, at least one tool turn, an Examiner
+one Examiner call in flight, an integer seed, deadlines and timeouts
+that are positive and within what a wait can take, a non-negative extension cap, at least one tool turn, an Examiner
 switch of 0/1/true/false; and ``worlds-bench`` refuses a negative
 ``--sample-offset`` or ``--limit``. Vacuity floor: the shipped config loads,
 and so do valid overrides.
@@ -64,11 +64,23 @@ def test_a_shell_override_no_run_can_fly_is_refused(name, value):
     ("SEARCH_EXAMINER", "maybe"), ("SEARCH_EXAMINER_MAX_CONCURRENT", "x"),
     ("SEARCH_COMPACT_REASONER_BUDGET", "abc"), ("SEARCH_COMPACT_REASONER_BUDGET", "0"),
     ("SEARCH_COMPACT_EXAMINER_BUDGET", "-5"), ("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "abc"),
+    ("SEARCH_INTERPRET_DEADLINE_S", "inf"), ("SEARCH_GROUND_AND_ASK_DEADLINE_S", "1e12"),
+    ("SEARCH_EXAMINER_TIMEOUT_S", "inf"), ("SEARCH_REASONER_TIMEOUT_S", "inf"),
 ])
 def test_an_arm_flag_no_run_can_fly_is_refused_by_name(name, value):
     os.environ[name] = value
     with pytest.raises(RuntimeError, match=f"{name}={value!r}"):
         run_config.load_config(str(CONTROL))
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, float("inf"), 1e12])
+def test_a_stop_round_deadline_no_wait_can_take_is_refused(tmp_path, value):
+    data = yaml.safe_load(CONTROL.read_text())
+    data["stop_round_deadline_s"] = value
+    path = tmp_path / "arm.yaml"
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(RuntimeError, match="stop_round_deadline_s"):
+        run_config.load_config(str(path))
 
 
 @pytest.mark.parametrize("name, value", [("SEARCH_SEED_BASE", "7"), ("SEARCH_EXAMINER", "true"),

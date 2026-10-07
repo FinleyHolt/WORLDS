@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -130,9 +131,11 @@ def _fmt_env(value) -> str:
 
 
 def _positive(raw: str) -> float:
+    """Seconds a wait can take: above zero and at most
+    ``threading.TIMEOUT_MAX`` (refuses NaN and infinity)."""
     value = float(raw)
-    if not value > 0:  # zero, negative, or NaN
-        raise ValueError("must be a positive number")
+    if not 0 < value <= threading.TIMEOUT_MAX:
+        raise ValueError("must be a positive number of seconds, at most threading.TIMEOUT_MAX")
     return value
 
 
@@ -335,6 +338,10 @@ def load_config(path: str | Path | None) -> RunConfig:
     cfg = RunConfig(**data)
     if cfg.policy not in POLICIES:
         raise RuntimeError(f"{p}: policy={cfg.policy!r} is not one of {list(POLICIES)}.")
+    try:
+        _positive(cfg.stop_round_deadline_s)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{p}: stop_round_deadline_s={cfg.stop_round_deadline_s!r}: {exc}") from None
     _export_yaml_env(data)
     # The effective values, shell overrides included, as the compiler and
     # the loop read them: refused here rather than flown under a stamp

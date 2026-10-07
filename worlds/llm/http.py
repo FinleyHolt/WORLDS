@@ -376,9 +376,10 @@ def reasoner_timeout_s() -> float:
     still works on the first. A call that times out on all three of its
     attempts takes 3 x the timeout plus backoff, which at the default
     1800 s ends inside the stage deadlines (the races' 14,400 s, the stop
-    round's 10,800 s). Anything set must be a positive number; a
-    malformed or zero value raises, because httpx reads 0 as "time out
-    immediately", never "no limit".
+    round's 10,800 s). Anything set must be a positive number of seconds
+    no larger than ``threading.TIMEOUT_MAX``; anything else raises, because
+    httpx reads 0 as "time out immediately", never "no limit", and a socket
+    refuses a wait beyond that bound.
     """
     raw = os.environ.get("SEARCH_REASONER_TIMEOUT_S", "").strip()
     if not raw:
@@ -387,8 +388,9 @@ def reasoner_timeout_s() -> float:
         value = float(raw)
     except ValueError:
         value = 0.0
-    if not value > 0:  # zero, negative, or NaN
-        raise ValueError(f"SEARCH_REASONER_TIMEOUT_S={raw!r} is not a positive number of seconds")
+    if not 0 < value <= threading.TIMEOUT_MAX:  # zero, negative, NaN or unbounded
+        raise ValueError(f"SEARCH_REASONER_TIMEOUT_S={raw!r} is not a positive number of seconds "
+                         "at most threading.TIMEOUT_MAX")
     return value
 
 #: HTTP statuses below 500 that are the serve's weather rather than a request
