@@ -234,7 +234,7 @@ class ChatAgent:
         """One tool-using turn. Returns a dict describing the model's reply.
 
         Returned shape:
-            {"kind": "tool_call", "tool_calls": [...], "raw_message": {...}}
+            {"kind": "tool_call", "tool_calls": [...]}
             {"kind": "text", "content": "<assistant text>"}
 
         On ``"tool_call"`` the orchestrator dispatches each tool, appends
@@ -279,11 +279,7 @@ class ChatAgent:
                 assistant_msg["content"] = msg.content or ""
                 assistant_msg["tool_calls"] = server_calls
                 self.messages.append(assistant_msg)
-                return {
-                    "kind": "tool_call",
-                    "tool_calls": server_calls,
-                    "raw_message": assistant_msg,
-                }
+                return {"kind": "tool_call", "tool_calls": server_calls}
             # The serve's tool parser sometimes returns malformed function
             # names that are fragments of the XML envelope itself
             # (e.g. ``query_runtime_graph</parameter<detection_id``).
@@ -320,12 +316,7 @@ class ChatAgent:
                 len(recovered),
                 [tc["function"]["name"] for tc in recovered],
             )
-            return {
-                "kind": "tool_call",
-                "tool_calls": recovered,
-                "raw_message": assistant_msg,
-                "recovered_from_reasoning": True,
-            }
+            return {"kind": "tool_call", "tool_calls": recovered}
         assistant_msg["content"] = text
         self.messages.append(assistant_msg)
         return {"kind": "text", "content": text}

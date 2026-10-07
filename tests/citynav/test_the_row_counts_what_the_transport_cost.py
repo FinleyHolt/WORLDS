@@ -101,7 +101,7 @@ class _Flaky(_Unreachable):
             raise self.fault
         if self.lookups:
             self.lookups -= 1
-            return {"kind": "tool_call", "tool_calls": [], "raw_message": {}}
+            return {"kind": "tool_call", "tool_calls": []}
         return {"kind": "text", "content": "ranked"}
 
 
