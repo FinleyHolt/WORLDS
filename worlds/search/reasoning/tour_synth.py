@@ -71,9 +71,8 @@ class Observation:
     """
 
     # The thing to observe: a feature_id from the runtime graph
-    # (roads_<N>, buildings_<N>, detected_<N>, ...). ``None`` places each
-    # leaf's view over its ``referent_fid``.
-    target_fid: str | None = None
+    # (roads_<N>, buildings_<N>, detected_<N>, ...).
+    target_fid: str
     # Ids of leaf Question nodes the examiner should grade at this
     # observation. Resolved against the contributing reasoner's
     # Question forest at runtime.
@@ -168,8 +167,8 @@ class _ResolverContext:
     plus the ground datum the viewpoint picker needs."""
 
     runtime_graph: Any
-    bounds: tuple[float, float, float, float] | None
-    cell_size_m: float | None
+    bounds: tuple[float, float, float, float]
+    cell_size_m: float
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) the
     # picker uses to size the altitude-driven view square
     # (``side = 2 * (alt - ground)``). Supplied by the caller so the
@@ -271,19 +270,8 @@ def _build_viewpoint_request_for_leaf(
     altitude_m: float,
 ) -> Any | None:
     """A ``ViewpointRequest`` over one leaf entry's object: its owning
-    observation's target, else its referent."""
+    observation's target."""
     target_fid = _entry_examiner_target_fid(entry)
-    if not target_fid:
-        return None
-    if ctx.bounds is None or ctx.cell_size_m is None:
-        log.warning(
-            "_build_viewpoint_request_for_leaf: leaf=%s missing ctx "
-            "(bounds=%r cell_size=%r); returning None",
-            entry.get("leaf_id"),
-            ctx.bounds,
-            ctx.cell_size_m,
-        )
-        return None
     from worlds.perception.viewpoint import ViewpointRequest
 
     target_xy = _target_xy(ctx.runtime_graph, target_fid, ctx.bounds, ctx.cell_size_m)
@@ -303,10 +291,7 @@ def _build_viewpoint_request_for_leaf(
 
 
 def _entry_examiner_target_fid(entry: dict) -> str:
-    target = str(entry.get("obs_target_fid") or "").strip()
-    if target:
-        return target
-    return str(entry.get("referent_fid") or "").strip()
+    return str(entry["obs_target_fid"])
 
 
 def _leaves_to_synthetic_observations(
@@ -315,10 +300,8 @@ def _leaves_to_synthetic_observations(
     """Roll leaves grouped at one stop up to examiner observations.
 
     The synthetic observations preserve the reasoner's candidate intent
-    for examiner scoring and judge rendering. Prefer the owning
-    observation's target_fid when present; fall back to the leaf
-    referent for leaves that carry no target_fid and for anchor-only
-    observations.
+    for examiner scoring and judge rendering, each leaf under its owning
+    observation's target_fid.
     Each target at the stop becomes one Observation whose
     ``question_ids`` is the union of the leaves' ids on that target and
     whose ``priority`` is the max across the contributing leaves.
@@ -326,8 +309,6 @@ def _leaves_to_synthetic_observations(
     by_target: dict[str, dict] = {}
     for leaf in leaves_at_stop:
         target = _entry_examiner_target_fid(leaf)
-        if not target:
-            continue
         bucket = by_target.get(target)
         if bucket is None:
             bucket = {
@@ -362,7 +343,7 @@ def _leaves_to_synthetic_observations(
                 intel_target=str(b["intel_target"]),
             )
         )
-    out.sort(key=lambda o: (-float(o.priority), str(o.target_fid or "")))
+    out.sort(key=lambda o: (-float(o.priority), o.target_fid))
     return out
 
 
@@ -438,7 +419,7 @@ def dedup_and_aggregate_collective(
     stops.sort(
         key=lambda s: (
             -float(s.observations[0].priority) if s.observations else 0.0,
-            str(s.observations[0].target_fid or "") if s.observations else "",
+            s.observations[0].target_fid if s.observations else "",
         )
     )
     return stops
