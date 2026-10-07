@@ -163,12 +163,11 @@ HARNESS_PROMPT_SOURCES = (
 
 #: The harness modules that turn the method's commit into a score, none of
 #: which builds anything a model reads: the replay that flies the stops and
-#: the commit leg, the flight model and action snap it flies with, the rows
+#: the commit leg, the action snap it flies with, the rows
 #: it lands, and the scorer. Their hash is ``scoring_sha256``: an arrival
 #: tolerance that only a default holds moves every score and no config.
 SCORING_SOURCES = (
     "benchmarks/citynav/run/replay.py",
-    "benchmarks/citynav/run/flight_model.py",
     "benchmarks/citynav/run/action_snap.py",
     "benchmarks/citynav/run/finish.py",
     "benchmarks/citynav/scoring.py",

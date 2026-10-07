@@ -32,7 +32,7 @@ import pytest
 from worlds.perception.observation import (
     crop_ortho_observation,
     resample_to_model_input,
-    view_square_corners_xy,
+    frame_corners_xy,
 )
 from worlds.perception.ortho.ground_level import GROUND_LEVEL
 
@@ -69,7 +69,7 @@ def test_view_square_corners_match_upstream() -> None:
     """Every pinned triple reproduces upstream's corners exactly."""
     for (map_name, pose_xy, alt, yaw), want in UPSTREAM_CORNERS.items():
         half = float(alt) - float(GROUND_LEVEL[map_name])
-        got = np.asarray(view_square_corners_xy(pose_xy, half, yaw), dtype=float)
+        got = np.asarray(frame_corners_xy(pose_xy, half_across_m=half, half_along_m=half, yaw_deg=yaw), dtype=float)
         assert got.shape == (4, 2)
         np.testing.assert_allclose(got, np.asarray(want, dtype=float), atol=1e-9)
 

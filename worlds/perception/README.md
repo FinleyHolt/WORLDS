@@ -6,7 +6,7 @@ State (SWS) graph.
 
 ## Open these first
 
-- `observation.py`: pose → `Observation`: the hole-free ortho cropped over upstream's view square (`view_square_corners_xy`) at native 0.1 m/px, resampled to the model input (`rgb_upscale_px`).
+- `observation.py`: pose → `Observation`: the hole-free ortho cropped over upstream's view square (`frame_corners_xy`) at native 0.1 m/px, resampled to the model input (`rgb_upscale_px`).
 - `frame_observation.py`: a camera frame as the same `Observation` (`live_observation`): the sensor's ground footprint at the fix's height, the frame turned north-up.
 - `ortho/`: the ortho itself: `camera_model.py` bakes it from a block's rasters and maps it into every process, `ortho_fill.py` fills interior holes and leaves boundary no-data black, `ground_level.py` is the per-block datum the view square is sized from, `detection_stamping.py` is the one paint pass after `detect`.
 - `sam/detect_client.py`: the segmentation client: SAHI-tiles every frame into SAM 3.1's native 1008 px input (a frame that fits is one tile), POSTs each, merges masks across the seams (`sahi_nms_iou`), splits merged instances, and projects every mask into the map frame as a `DetectedObject`. A tile that never answers leaves the frame partial-blind: it is logged and counted on the client (`sahi_tiles_failed`); a frame no tile answers raises `SamServerOutage`.

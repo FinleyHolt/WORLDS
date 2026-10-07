@@ -98,7 +98,12 @@ def search_features(
         orientation_min, orientation_max, min_orientation_confidence, min_cell_count, max_cell_count
     )
 
-    candidates = _candidates(ctx, anchors, relation, radius_m, direction, category, provenance_filter)
+    # With anchors, the rows in the requested relation to, within the radius
+    # of and in the direction from every anchor; with none, every object.
+    candidates = (
+        _anchored_candidates(ctx, anchors, relation, radius_m, direction)
+        if anchors else _all_candidates(ctx)
+    )
     # Category filter, open-vocab: the user's requested label may differ
     # from the tile's actual class name (plural/singular/case/partial), so a
     # row matches the resolved tuple, not the raw label. Colour words are
@@ -127,24 +132,6 @@ def search_features(
     if not results and text_query:
         return [_no_feature_carries(ctx, query, text_query)]
     return results
-
-
-def _candidates(
-    ctx: ToolContext,
-    anchors: tuple[str, ...],
-    relation: str | None,
-    radius_m: float | None,
-    direction: str | None,
-    category: str | None,
-    provenance_filter: str | None,
-) -> list[dict[str, Any]]:
-    """The rows Find filters: with anchors, those in the requested relation
-    to, within the radius of and in the direction from every anchor
-    (``_anchored_candidates``); with none, every object (of the class and
-    provenance state asked for)."""
-    if anchors:
-        return _anchored_candidates(ctx, anchors, relation, radius_m, direction)
-    return _all_candidates(ctx, category, provenance_filter)
 
 
 def _carries_every_word(ctx: ToolContext, fid: str, text_query: str) -> bool:
@@ -237,8 +224,7 @@ def _tag_provenance(
     ctx: ToolContext, rows: list[dict[str, Any]], provenance_filter: str | None
 ) -> list[dict[str, Any]]:
     """Stamp every row's ``provenance_state`` and keep the rows in the state
-    ``provenance_filter`` asks for. Covers the anchored and fuzzy paths,
-    which build candidates outside ``_all_candidates``."""
+    ``provenance_filter`` asks for."""
     graph = ctx.graph
     confirmed = ctx._prebake_confirmed
     want_state = (provenance_filter or "").strip().lower() or None
@@ -294,36 +280,16 @@ def _no_feature_carries(ctx: ToolContext, query: str, text_query: str) -> dict[s
     }
 
 
-def _all_candidates(
-    ctx: ToolContext,
-    category: str | None = None,
-    provenance_filter: str | None = None,
-) -> list[dict[str, Any]]:
-    """Generate candidates over the one world-state surface.
+def _all_candidates(ctx: ToolContext) -> list[dict[str, Any]]:
+    """Every object of the one world-state surface as a Find row.
 
     Iterates :func:`iter_unified_nodes`: every node is tagged
     ``provenance_state`` (``prior`` / ``prior_confirmed`` / ``runtime``).
     A detection is its own ``runtime`` row beside the map feature it
-    sits on. ``provenance_filter`` (one of the three states) restricts
-    the set.
+    sits on.
     """
     candidates: list[dict[str, Any]] = []
-    categories: tuple[str, ...] | None
-    if category:
-        categories = _resolve_category_label(ctx, category)
-        if not categories:
-            # A category the tile does not hold keeps nothing.
-            return []
-    else:
-        categories = None  # no filter; accept every class present in the graph
-
-    want_state = (provenance_filter or "").strip().lower() or None
-
     for fid, node, state, evidence in iter_unified_nodes(ctx.graph):
-        if categories is not None and node.class_name not in categories:
-            continue
-        if want_state is not None and state != want_state:
-            continue
         entry: dict[str, Any] = {
             "id": fid,
             "category": node.class_name,
@@ -345,7 +311,6 @@ def _all_candidates(
                 if k in raw and k not in entry:
                     entry[k] = raw[k]
         candidates.append(entry)
-
     return candidates
 
 

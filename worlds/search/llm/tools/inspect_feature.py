@@ -35,7 +35,9 @@ from worlds.sws.spatial import (
     cell_centre_xy,
     DIRECTION_GROUPS,
     compass_bearing_deg,
+    grid_bearing_deg,
     compass_direction,
+    grid_distance_m,
     oriented_frame,
     project_in_frame,
 )
@@ -445,7 +447,6 @@ def _related_entry(
     """One ``related`` row: the edge's relation, distance and direction when
     the graph holds one, else ``relation: null`` with the centroid distance
     and direction computed here."""
-    my_r, my_c = self_rc
     entry: dict[str, Any] = {"neighbor": target_fid}
     if tnode is not None and tnode.name:
         entry["name"] = tnode.name
@@ -462,14 +463,10 @@ def _related_entry(
     elif tnode is not None:
         # No edge: the centroids' distance and direction, on the compass
         # the edges use.
-        cr, cc = float(tnode.centroid[0]), float(tnode.centroid[1])
-        dr = cr - my_r
-        dc = cc - my_c
+        target_rc = (float(tnode.centroid[0]), float(tnode.centroid[1]))
         entry["relation"] = None
-        entry["distance_m"] = round(
-            ((dr * dr + dc * dc) ** 0.5) * cell_size_m, 1
-        )
-        entry["direction"] = compass_direction(compass_bearing_deg(dr, dc))
+        entry["distance_m"] = round(grid_distance_m(self_rc, target_rc, cell_size_m), 1)
+        entry["direction"] = compass_direction(grid_bearing_deg(self_rc, target_rc))
     return entry
 
 
@@ -491,14 +488,12 @@ def _gfc_resolve_related_query(
     cands = name_index.get(qkey.lower(), [])
     if not cands:
         return None
-    my_r, my_c = self_centroid
     in_radius: list[tuple[float, int, str]] = []
     for cfid in cands:
         cn = nodes.get(cfid)
         if cn is None:
             continue
-        cr, cc = float(cn.centroid[0]), float(cn.centroid[1])
-        d_m = (((cr - my_r) ** 2 + (cc - my_c) ** 2) ** 0.5) * cell_size_m
+        d_m = grid_distance_m(self_centroid, cn.centroid, cell_size_m)
         if d_m <= radius_m:
             in_radius.append((d_m, int(cn.cell_count), cfid))
     if not in_radius:
@@ -623,16 +618,11 @@ def _frame_fold(
 
     if fwd_b is None or not pool:
         return frame_meta, None
-    my_r, my_c = self_rc
     fn_list: list[dict[str, Any]] = []
     for cid, crc in pool.items():
-        proj = project_in_frame(fwd_b, (my_r, my_c), crc, cell_size_m)
+        proj = project_in_frame(fwd_b, self_rc, crc, cell_size_m)
         cn = nodes.get(cid)
-        d_m = round(
-            (((crc[0] - my_r) ** 2 + (crc[1] - my_c) ** 2) ** 0.5)
-            * cell_size_m,
-            1,
-        )
+        d_m = round(grid_distance_m(self_rc, crc, cell_size_m), 1)
         fn_list.append(
             {
                 "neighbor": cid,

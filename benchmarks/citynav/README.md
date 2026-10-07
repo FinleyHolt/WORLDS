@@ -36,8 +36,8 @@ on the runner's public seam, and the runner never imports them.
 - `run/config.py`: the run config, its `base:` chain, the keys it exports to
   the method's env knobs, and `POLICIES`, the table of methods a config may
   name (a baseline's entry resolved by name at dispatch).
-- `run/action_snap.py` + `run/flight_model.py`: the six-action
-  decomposition of a leg and the discrete executor the replay flies.
+- `run/action_snap.py`: the six-action decomposition of a leg, which the
+  replay flies one action at a time.
 - `scoring.py`: NE / SR / OSR / `spl_pos`, as upstream
   `gsamllavanav/evaluate.py` scores them.
 - `bake_osm_tiles.py`: `tiles/citynav_2m_osmv3` → the runtime tiles (graph,

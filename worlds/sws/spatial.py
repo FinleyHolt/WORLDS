@@ -65,6 +65,15 @@ def cell_centre_xy(row, col, origin_xy: tuple[float, float], cell_size_m: float)
     )
 
 
+def grid_distance_m(
+    a_rc: tuple[float, float], b_rc: tuple[float, float], cell_size_m: float
+) -> float:
+    """Metres between two ``(row, col)`` grid points, ``cell_size_m`` per cell."""
+    dr = float(b_rc[0]) - float(a_rc[0])
+    dc = float(b_rc[1]) - float(a_rc[1])
+    return ((dr * dr + dc * dc) ** 0.5) * cell_size_m
+
+
 def compass_bearing_deg(d_north: float, d_east: float) -> float:
     """Degrees clockwise from north of an offset ``(d_north, d_east)``: a
     grid offset ``(d_row, d_col)`` or a world offset ``(dy, dx)``. 0.0 for

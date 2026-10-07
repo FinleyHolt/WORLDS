@@ -15,11 +15,13 @@ here rather than on a node.
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pytest
 
 from worlds.perception.geolocate import TileFrame
-from worlds.perception.observation import Observation, view_square_corners_xy
+from worlds.perception.observation import Observation, frame_corners_xy
 from worlds.perception.sam import detect_client as dc
 from worlds.perception.ortho.detection_stamping import (
     project_and_stamp_ortho_detections,
@@ -48,7 +50,7 @@ def _observation() -> Observation:
         depth=np.full((FRAME_PX, FRAME_PX), 115.0, dtype=np.float32),
         ortho_view_corners_xy=tuple(
             (float(x), float(y))
-            for x, y in view_square_corners_xy(POSE_XY, HALF_M, 0.0)
+            for x, y in frame_corners_xy(POSE_XY, half_across_m=HALF_M, half_along_m=HALF_M, yaw_deg=0.0)
         ),
         tile=TileFrame(x_min=0.0, y_min=0.0, cell_size_m=2.0, grid_shape=(400, 400)),
     )
@@ -148,16 +150,18 @@ def test_paint_pass_projects_and_stamps(client) -> None:
 def test_a_tile_that_never_answers_is_counted_and_logged(monkeypatch, caplog) -> None:
     """A partial-blind frame keeps the tiles that answered and says how many
     did not, on the client the runner stamps ``sam_tiles_failed`` from."""
-    calls = {"n": 0}
+    failed = threading.Lock()
 
-    def first_tile_fails(*, picker, json_body):
-        calls["n"] += 1
-        return None if calls["n"] == 1 else _stub_segment(picker=picker, json_body=json_body)
+    def one_empty_tile_fails(*, picker, json_body):
+        """The first tile to ask that holds no car gets no answer; the tiles
+        run concurrently, so which one is the thread schedule's."""
+        payload = _stub_segment(picker=picker, json_body=json_body)
+        return None if not payload["detections"] and failed.acquire(blocking=False) else payload
 
-    monkeypatch.setattr(dc, "_post_segment_avoid_stale_pool", first_tile_fails)
+    monkeypatch.setattr(dc, "_post_segment_avoid_stale_pool", one_empty_tile_fails)
     client = dc.SamDetectClient(
         concept_provider=_Concepts(), sahi_overlap=0.2, sahi_nms_iou=0.5,
-        min_area_px=32, max_per_step=1024, sahi_tile_workers=1,
+        min_area_px=32, max_per_step=1024,
     )
     with caplog.at_level("WARNING", logger=dc.__name__):
         dets = client.detect(_observation())

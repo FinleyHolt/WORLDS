@@ -122,19 +122,22 @@ def judge_tour_end(
         and not any(seen.candidates.values())
     )
     if no_runtime_evidence:
-        return _commit_forced_preflight_choice(
+        return _commit_ladder(
             blocks=blocks_with(runtime_examiner_verdicts=[], neighbours_block=""),
             extension_idx=seen.extensions_so_far,
+            reasoner_candidates_snapshot=seen.candidates,
             preflight_alive_rids=seen.alive_rids,
             preflight_finalized=seen.finalized,
             state=state,
             lock=lock,
+            endpoint=endpoint,
             world_xy=world_xy,
             workdir=workdir,
+            reason=_NO_RUNTIME_EVIDENCE,
         )
 
     neighbours_block = build_runtime_neighbours_block(
-        _neighbour_candidates(seen, world_xy),
+        _grounded_candidates(seen.candidates, seen.examiner_verdicts, world_xy),
         seen.runtime_graph,
         world_xy_resolver=world_xy,
     )
@@ -160,7 +163,7 @@ def judge_tour_end(
     else:
         reason = None
     if reason is not None:
-        return _commit_reasoned_constrained_choice(
+        return _commit_ladder(
             blocks=judge_blocks,
             extension_idx=seen.extensions_so_far,
             reasoner_candidates_snapshot=seen.candidates,
@@ -261,31 +264,29 @@ def _reading(receipt: Any) -> str:
     )
 
 
-def _neighbour_candidates(
-    seen: _PassInputs, world_xy: WorldXY
+def _grounded_candidates(
+    reasoner_candidates_snapshot: dict[int, list[dict]],
+    examiner_verdicts: list[dict],
+    world_xy: WorldXY,
 ) -> list[tuple[str, tuple[float, float]]]:
-    """The objects whose graph neighbourhood the Judge reads, with where
-    each grounds.
-
-    Every candidate a Reasoner ranks (every rank 0, then every rank 1, ...;
-    the prompt bound trims from the end), then every object the Examiner
-    named. Built the same way in both arms: without the Examiner its part
-    is empty.
-    """
+    """Every object the Judge and its ladder weigh that grounds, with where
+    it grounds, each once, in walk order: every candidate a Reasoner ranks
+    (every rank 0, then every rank 1, ...; a tie by ascending rid, then fid),
+    then every object the Examiner named. The Judge reads the graph around
+    each (the prompt bound trims from the end); without the Examiner its
+    part is empty."""
     ranked = sorted(
         (int(c.get("rank") or 0), int(rid), str(c.get("target_fid") or "").strip())
-        for rid, cands in seen.candidates.items()
+        for rid, cands in reasoner_candidates_snapshot.items()
         for c in cands or []
     )
-    neighbour_fids = [fid for _rank, _rid, fid in ranked] + (
-        runtime_examiner_candidate_fids(seen.examiner_verdicts)
-    )
-    candidates_for_neighbours: list[tuple[str, tuple[float, float]]] = []
-    for fid in dict.fromkeys(f for f in neighbour_fids if f):
+    fids = [fid for _rank, _rid, fid in ranked] + runtime_examiner_candidate_fids(examiner_verdicts)
+    grounded: list[tuple[str, tuple[float, float]]] = []
+    for fid in dict.fromkeys(f for f in fids if f):
         xy = world_xy(fid)
         if xy is not None:
-            candidates_for_neighbours.append((fid, (float(xy[0]), float(xy[1]))))
-    return candidates_for_neighbours
+            grounded.append((fid, (float(xy[0]), float(xy[1]))))
+    return grounded
 
 
 def _ground_the_answer(
@@ -394,7 +395,12 @@ def _accept_extension(
 # ---------------------------------------------------------------------------
 
 
-def _commit_reasoned_constrained_choice(
+#: The ladder's reason when the pass has no verdict, sweep record or
+#: ranking: only the pre-flight floor can answer.
+_NO_RUNTIME_EVIDENCE = "empty_archive_and_no_candidates"
+
+
+def _commit_ladder(
     *,
     state: Any,
     lock: Any,
@@ -412,16 +418,19 @@ def _commit_reasoned_constrained_choice(
 
     Reached when the Judge gives no valid answer (``judge_unanswered``),
     names an empty fid (``empty_target_fid``) or names one that does not
-    ground (``judge_target_fid_ungroundable``). The tiers, in order:
+    ground (``judge_target_fid_ungroundable``), and, with no Judge call, when
+    the pass has no runtime evidence (``empty_archive_and_no_candidates``),
+    where only tier 4 can answer. The tiers, in order:
 
       1. ``reasoned_constrained``: one :func:`run_judge` call over the
-         SAME blocks with ``target_fid`` locked to the groundable
-         candidates (:func:`_groundable_valid_fids`), so the model
-         reasons over the agents' rankings and cannot re-emit an
-         ungroundable fid. Skipped when nothing grounds.
+         SAME blocks with ``target_fid`` locked to the candidates that
+         ground (:func:`_grounded_candidates`), so the model reasons over
+         the agents' rankings and cannot re-emit an ungroundable fid.
+         Skipped when nothing grounds.
       2. ``rank0_consensus``: :func:`judge.rank0_consensus`, if it
          grounds.
-      3. ``rank0_then_groundwalk``: :func:`_ground_walk_snapshot`.
+      3. ``rank0_then_groundwalk``: the first of
+         :func:`_grounded_candidates`.
       4. ``preflight_binding`` / ``preflight_leaf``:
          :func:`_forced_preflight_choice`.
 
@@ -429,38 +438,76 @@ def _commit_reasoned_constrained_choice(
     ``confirmed_target_xy`` set, recorded as this Judge pass
     (:func:`write_judge_decision`), or ``None`` only in the
     catastrophic case where no alive reasoner carries any groundable
-    target (the same case the no-runtime-evidence branch handles).
+    target.
     """
-    examiner_verdicts = blocks.runtime_examiner_verdicts
-    chosen = _reasoned_constrained_tier(
-        blocks, endpoint, reasoner_candidates_snapshot, examiner_verdicts, world_xy, reason
+    from worlds.search.reasoning.judge import rank0_consensus, run_judge
+
+    grounded = _grounded_candidates(
+        reasoner_candidates_snapshot, blocks.runtime_examiner_verdicts, world_xy
     )
+    chosen: tuple[str, str, str] | None = None
+    groundable = sorted(fid for fid, _xy in grounded)
+    if groundable:
+        rdec = run_judge(
+            blocks=blocks,
+            vllm_url=endpoint.vllm_url,
+            api_key=endpoint.api_key,
+            model=endpoint.model,
+            allow_extension=False,
+            extensions_so_far=0,
+            max_extensions=0,
+            forced_target_enum=groundable,
+        ) or {}
+        cand = str(rdec.get("target_fid") or "").strip()
+        if cand in groundable:
+            chosen = (cand, str(rdec.get("rationale") or "").strip(), f"{reason}:reasoned_constrained")
     if chosen is None:
-        chosen = _rank0_consensus_tier(blocks, world_xy, reason)
-    if chosen is None:
-        chosen = _ground_walk_tier(reasoner_candidates_snapshot, examiner_verdicts, world_xy, reason)
+        cons_fid = rank0_consensus(blocks)
+        if cons_fid and world_xy(cons_fid) is not None:
+            chosen = (
+                cons_fid,
+                (
+                    "Cross-reasoner rank-0 consensus: the candidate the most "
+                    "Reasoners rank first."
+                ),
+                f"{reason}:rank0_consensus",
+            )
+    if chosen is None and grounded:
+        chosen = (
+            grounded[0][0],
+            (
+                "Deterministic groundable rank-walk over the "
+                "cross-reasoner ranked candidates (rank-0-first) "
+                "after the reasoned commit and rank-0 consensus "
+                "could not ground."
+            ),
+            f"{reason}:rank0_then_groundwalk",
+        )
     if chosen is None:
         choice = _forced_preflight_choice(
             state, preflight_alive_rids, preflight_finalized, world_xy
         )
         if choice is None:
             log.warning(
-                "judge: reasoned constrained commit (%s) found no "
-                "groundable pre-flight target on any alive reasoner "
-                "(no binding candidate and no grounded leaf referent); "
-                "runner has no target",
+                "judge: the ladder (%s) found no groundable pre-flight target "
+                "on any alive reasoner (no binding candidate and no grounded "
+                "leaf referent); runner has no target",
                 reason,
             )
             return None
         chosen_fid, tier = choice
+        fallback_tag = f"{reason}:{tier}"
         chosen = (
             chosen_fid,
             (
+                f"Degenerate fallback ({fallback_tag}). Committed the lowest "
+                "alive-reasoner-id pre-flight potential target that grounds."
+            ) if reason == _NO_RUNTIME_EVIDENCE else (
                 "Last-resort grounder: no runtime candidate or archive "
                 "anchor grounded; committed a pre-flight potential target "
                 "(binding candidate or grounded leaf referent)."
             ),
-            f"{reason}:{tier}",
+            fallback_tag,
         )
     chosen_fid, rationale, fallback_tag = chosen
     return _commit_fallback(
@@ -518,139 +565,6 @@ def _commit_fallback(
     )
     log.info("judge: %s committed fid=%s xy=%s", fallback_tag, fid, xy)
     return decision
-
-
-def _reasoned_constrained_tier(
-    blocks: Any,
-    endpoint: Any,
-    reasoner_candidates_snapshot: dict[int, list[dict]],
-    examiner_verdicts: list[dict],
-    world_xy: WorldXY,
-    reason: str,
-) -> tuple[str, str, str] | None:
-    """Tier 1: the Judge re-run over the same blocks with ``target_fid``
-    closed to the candidates that ground. ``(fid, rationale, tag)``, or
-    ``None`` when nothing grounds or the re-run names nothing in the enum."""
-    from worlds.search.reasoning.judge import run_judge
-
-    groundable = _groundable_valid_fids(
-        reasoner_candidates_snapshot, examiner_verdicts, world_xy
-    )
-    if not groundable:
-        return None
-    rdec = run_judge(
-        blocks=blocks,
-        vllm_url=endpoint.vllm_url,
-        api_key=endpoint.api_key,
-        model=endpoint.model,
-        allow_extension=False,
-        extensions_so_far=0,
-        max_extensions=0,
-        forced_target_enum=groundable,
-    ) or {}
-    cand = str(rdec.get("target_fid") or "").strip()
-    if cand not in set(groundable):
-        return None
-    return (
-        cand,
-        str(rdec.get("rationale") or "").strip(),
-        f"{reason}:reasoned_constrained",
-    )
-
-
-def _rank0_consensus_tier(
-    blocks: Any, world_xy: WorldXY, reason: str
-) -> tuple[str, str, str] | None:
-    """Tier 2: the object most Reasoners rank first, if it grounds."""
-    from worlds.search.reasoning.judge import rank0_consensus
-
-    cons_fid = rank0_consensus(blocks)
-    if not cons_fid or world_xy(cons_fid) is None:
-        return None
-    return (
-        cons_fid,
-        (
-            "Cross-reasoner rank-0 consensus: the candidate the most "
-            "Reasoners rank first."
-        ),
-        f"{reason}:rank0_consensus",
-    )
-
-
-def _ground_walk_tier(
-    reasoner_candidates_snapshot: dict[int, list[dict]],
-    examiner_verdicts: list[dict],
-    world_xy: WorldXY,
-    reason: str,
-) -> tuple[str, str, str] | None:
-    """Tier 3: the first ranked candidate, rank 0 first, that grounds, then
-    the first object the Examiner named that does."""
-    gw = _ground_walk_snapshot(reasoner_candidates_snapshot, examiner_verdicts, world_xy)
-    if gw is None:
-        return None
-    return (
-        gw[0],
-        (
-            "Deterministic groundable rank-walk over the "
-            "cross-reasoner ranked candidates (rank-0-first) "
-            "after the reasoned commit and rank-0 consensus "
-            "could not ground."
-        ),
-        f"{reason}:rank0_then_groundwalk",
-    )
-
-
-def _commit_forced_preflight_choice(
-    *,
-    state: Any,
-    lock: Any,
-    blocks: Any,
-    extension_idx: int,
-    preflight_alive_rids: set[int],
-    preflight_finalized: dict[int, dict],
-    world_xy: WorldXY,
-    workdir: Path | str,
-) -> dict[str, Any] | None:
-    """Degenerate fallback when the runtime archive yielded nothing
-    (``empty_archive_and_no_candidates``).
-
-    Picks a pre-flight potential target via
-    :func:`_forced_preflight_choice` (a binding candidate, or the
-    lowest-rid reasoner's first grounded leaf referent) and commits.
-    Returns a dict in the same shape as ``submit_final_target`` so the
-    runner can drive descent without special-casing, and records it as
-    this Judge pass (:func:`write_judge_decision`). Returns ``None``
-    only in the catastrophic case where no alive reasoner carries
-    any groundable target.
-    """
-    choice = _forced_preflight_choice(
-        state, preflight_alive_rids, preflight_finalized, world_xy
-    )
-    if choice is None:
-        log.warning(
-            "judge: degenerate fallback (empty_archive_and_no_candidates) "
-            "found no groundable pre-flight target on any alive reasoner "
-            "(no binding candidate and no grounded leaf referent); runner "
-            "has no target",
-        )
-        return None
-    fid, tier = choice
-    fallback_tag = f"empty_archive_and_no_candidates:{tier}"
-    return _commit_fallback(
-        state,
-        lock,
-        fid=fid,
-        rationale=(
-            f"Degenerate fallback ({fallback_tag}). Committed the lowest "
-            "alive-reasoner-id pre-flight potential target that grounds."
-        ),
-        fallback_tag=fallback_tag,
-        world_xy=world_xy,
-        workdir=workdir,
-        extension_idx=extension_idx,
-        blocks=blocks,
-        candidate_world_xy={},
-    )
 
 
 def _forced_preflight_choice(
@@ -711,41 +625,12 @@ def _first_groundable_leaf_referent(
     questions = state.reasoner_questions
     for rid in ordered_rids:
         for node in questions.get(int(rid)) or []:
-            if not isinstance(node, dict) or node.get("kind") != "leaf":
+            if node.get("kind") != "leaf":
                 continue
             fid = str(node.get("referent_fid") or "").strip()
             if fid and world_xy(fid) is not None:
                 return fid
     return None
-
-
-def _groundable_valid_fids(
-    reasoner_candidates_snapshot: dict[int, list[dict]],
-    runtime_examiner_verdicts: list[dict] | None,
-    world_xy: WorldXY,
-) -> list[str]:
-    """Sorted, deduped fids the runtime graph can ground.
-
-    The closed universe the reasoned constrained commit may pick
-    from: every alive reasoner's ranked candidate ``target_fid`` (its
-    latest ``record_evidence``, else its pre-flight ranking) plus every
-    candidate named by the runtime examiner, filtered to those
-    ``world_xy`` resolves.
-    """
-    out: set[str] = set()
-    for cands in reasoner_candidates_snapshot.values():
-        for c in cands or []:
-            if not isinstance(c, dict):
-                continue
-            fid = str(c.get("target_fid") or "").strip()
-            if fid and fid not in out and world_xy(fid) is not None:
-                out.add(fid)
-    for fid in runtime_examiner_candidate_fids(
-        runtime_examiner_verdicts or []
-    ):
-        if fid and fid not in out and world_xy(fid) is not None:
-            out.add(fid)
-    return sorted(out)
 
 
 def runtime_examiner_candidate_fids(records: list[dict]) -> list[str]:
@@ -762,45 +647,6 @@ def runtime_examiner_candidate_fids(records: list[dict]) -> list[str]:
             seen.add(fid)
             out.append(fid)
     return out
-
-
-def _ground_walk_snapshot(
-    reasoner_candidates_snapshot: dict[int, list[dict]],
-    runtime_examiner_verdicts: list[dict] | None,
-    world_xy: WorldXY,
-) -> tuple[str, tuple[float, float]] | None:
-    """Deterministic groundable pick: rank-0-across-reasoners first.
-
-    Walks the cross-reasoner ranked snapshot by ascending rank
-    (every reasoner's rank 0, then every rank 1, ...), tie-broken
-    by ascending rid then lexicographic fid, returning the first
-    fid the runtime graph grounds. Falls to a scan of runtime
-    examiner fids when no snapshot candidate grounds. Mirrors the
-    :func:`judge.rank0_consensus` tie discipline; introduces no
-    numeric weights.
-    """
-    by_rank: dict[int, list[tuple[int, str]]] = {}
-    for rid in sorted(reasoner_candidates_snapshot):
-        for c in reasoner_candidates_snapshot[rid] or []:
-            if not isinstance(c, dict):
-                continue
-            fid = str(c.get("target_fid") or "").strip()
-            if not fid:
-                continue
-            rank = int(c.get("rank") or 0)
-            by_rank.setdefault(rank, []).append((int(rid), fid))
-    for rank in sorted(by_rank):
-        for _rid, fid in sorted(by_rank[rank], key=lambda t: (t[0], t[1])):
-            xy = world_xy(fid)
-            if xy is not None:
-                return fid, (float(xy[0]), float(xy[1]))
-    for fid in runtime_examiner_candidate_fids(
-        runtime_examiner_verdicts or []
-    ):
-        xy = world_xy(fid)
-        if xy is not None:
-            return fid, (float(xy[0]), float(xy[1]))
-    return None
 
 
 # ---------------------------------------------------------------------------

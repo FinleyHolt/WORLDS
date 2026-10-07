@@ -16,9 +16,9 @@ import math
 import numpy as np
 import pytest
 
-from worlds.perception.frame_observation import frame_corners_xy, live_observation
+from worlds.perception.frame_observation import live_observation
 from worlds.perception.geolocate import TileFrame, project_mask_to_world_ortho
-from worlds.perception.observation import view_square_corners_xy
+from worlds.perception.observation import frame_corners_xy
 from worlds.perception.sensor_spec import resolve_sensor
 from worlds.util.mask_region import MaskRegion
 
@@ -43,7 +43,7 @@ def test_square_sensor_is_the_view_square(yaw):
     pose = (1204.0, 395.0)
     half = H * math.tan(math.radians(SQUARE.intrinsics.hfov_deg) / 2)
     got = frame_corners_xy(pose, half_across_m=half, half_along_m=half, yaw_deg=yaw)
-    for g, exp in zip(got, view_square_corners_xy(pose, H, yaw)):
+    for g, exp in zip(got, frame_corners_xy(pose, half_across_m=H, half_along_m=H, yaw_deg=yaw)):
         assert np.allclose(g, exp, atol=1e-9)
 
 
@@ -54,7 +54,7 @@ def test_a_square_frame_facing_north_is_the_view_square():
         frame, pose_xy=pose, altitude_m=ALT, yaw_deg=0.0, sensor=SQUARE,
         ground_z_m=GROUND, tile=TileFrame(0.0, 0.0, 2.0, (584, 781)),
     )
-    want = view_square_corners_xy(pose, H, 0.0)
+    want = frame_corners_xy(pose, half_across_m=H, half_along_m=H, yaw_deg=0.0)
     assert len(obs.ortho_view_corners_xy) == 4
     for got, exp in zip(obs.ortho_view_corners_xy, want):
         assert np.allclose(got, exp, atol=1e-9)

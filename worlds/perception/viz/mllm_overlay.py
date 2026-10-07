@@ -208,15 +208,7 @@ def render_look_overlay(
     """
     if rgb is None or rgb.ndim != 3 or rgb.shape[2] != 3:
         raise ValueError("rgb must be a (H, W, 3) ndarray")
-    if rgb.dtype != np.uint8:
-        rgb_u8 = (
-            np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
-            if np.issubdtype(rgb.dtype, np.floating)
-            else rgb.astype(np.uint8)
-        )
-    else:
-        rgb_u8 = rgb
-    canvas = cv2.cvtColor(np.ascontiguousarray(rgb_u8), cv2.COLOR_RGB2BGR)
+    canvas = cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2BGR)
     w = canvas.shape[1]
 
     # Mask outlines + digit badges (see docstring). Draw neighbors first,

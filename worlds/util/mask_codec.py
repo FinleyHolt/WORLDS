@@ -32,39 +32,18 @@ from worlds.util.mask_region import mask_extent
 _DEFLATE_LEVEL = 6
 
 
-def encode_mask_record(
-    mask,
-    *,
-    bbox_rcrc: tuple[int, int, int, int] | None = None,
-) -> dict | None:
-    """Encode a boolean mask as a bbox-cropped, packed, deflated record.
-
-    ``mask`` is either a full-frame ``(H, W)`` bool array or an already-cropped
-    one; pass ``bbox_rcrc`` when it is already cropped, otherwise the bbox is
-    derived from the mask's own extent. Returns ``None`` for an empty mask —
-    a detection with no pixels carries no mask, and callers drop it rather than
-    recording a zero-area record.
+def encode_mask_record(mask) -> dict | None:
+    """Encode a full-frame boolean mask as a bbox-cropped, packed, deflated
+    record. Returns ``None`` for an empty mask — a detection with no pixels
+    carries no mask, and callers drop it rather than recording a zero-area
+    record.
     """
-    arr = np.asarray(mask)
-    if arr.ndim == 3:
-        arr = arr[..., 0]
-    arr = arr.astype(bool, copy=False)
-
-    if bbox_rcrc is None:
-        extent = mask_extent(arr)
-        if extent is None:
-            return None
-        r0, c0, r1, c1 = extent
-        crop = arr[r0 : r1 + 1, c0 : c1 + 1]
-    else:
-        r0, c0, r1, c1 = (int(v) for v in bbox_rcrc)
-        crop = arr
-        if crop.shape != (r1 - r0 + 1, c1 - c0 + 1):
-            # A full-frame mask arrived with its bbox alongside; reduce it.
-            crop = arr[r0 : r1 + 1, c0 : c1 + 1]
-        if not crop.any():
-            return None
-
+    arr = np.asarray(mask, dtype=bool)
+    extent = mask_extent(arr)
+    if extent is None:
+        return None
+    r0, c0, r1, c1 = extent
+    crop = arr[r0 : r1 + 1, c0 : c1 + 1]
     packed = np.packbits(crop.ravel()).tobytes()
     return {
         "pixel_bbox_rcrc": [r0, c0, r1, c1],

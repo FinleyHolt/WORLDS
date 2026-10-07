@@ -6,7 +6,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from worlds.perception.observation import crop_ortho_observation, view_square_corners_xy
+from worlds.perception.observation import crop_ortho_observation, frame_corners_xy
 from worlds.perception.ortho import camera_model
 
 
@@ -40,7 +40,7 @@ def test_window_warp_matches_whole_raster_warp(monkeypatch):
     )
 
     # The warp saw the corners' box plus its 2 px margin, not the 240 x 300 map.
-    corners = view_square_corners_xy(pose, alt, yaw)
+    corners = frame_corners_xy(pose, half_across_m=alt, half_along_m=alt, yaw_deg=yaw)
     corners_px = np.array(
         [[(x - 100.0) * ppm - 0.5, (h - 0.5) - (y - 200.0) * ppm] for (x, y) in corners], np.float32
     )
