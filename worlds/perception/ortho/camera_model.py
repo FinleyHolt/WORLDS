@@ -93,7 +93,7 @@ def _read_ortho_mmap(d: Path, m_per_px: float, stamp: dict) -> dict | None:
 
     ``mmap_mode="r"`` is the point twice over. The arrays never enter this
     process's heap, so N bench workers on one node share ONE page-cache copy
-    of a ~3.6 GB map instead of holding N of them; and the load is a few
+    of a ~130 MB map instead of holding N of them; and the load is a few
     ``mmap`` calls instead of a decode.
     """
     meta_path = d / "meta.json"
