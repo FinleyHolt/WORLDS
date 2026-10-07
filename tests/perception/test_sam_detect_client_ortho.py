@@ -92,6 +92,7 @@ def client(monkeypatch):
     monkeypatch.setattr(dc, "_post_segment_avoid_stale_pool", _stub_segment)
     return dc.SamDetectClient(
         concept_provider=_Concepts(),
+        score_threshold=0.3,
         sahi_overlap=0.2,
         sahi_nms_iou=0.5,
         min_area_px=32,
@@ -159,7 +160,7 @@ def test_a_tile_that_never_answers_is_counted_and_logged(monkeypatch, caplog) ->
 
     monkeypatch.setattr(dc, "_post_segment_avoid_stale_pool", one_empty_tile_fails)
     client = dc.SamDetectClient(
-        concept_provider=_Concepts(), sahi_overlap=0.2, sahi_nms_iou=0.5,
+        concept_provider=_Concepts(), score_threshold=0.3, sahi_overlap=0.2, sahi_nms_iou=0.5,
         min_area_px=32, max_per_step=1024,
     )
     with caplog.at_level("WARNING", logger=dc.__name__):

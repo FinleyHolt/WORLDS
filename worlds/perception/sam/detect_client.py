@@ -284,7 +284,7 @@ def split_into_instances(
     region: MaskRegion,
     *,
     ref_area_px: float | None = None,
-    min_area_px: int = 16,
+    min_area_px: int,
     coverage_count: "np.ndarray | None" = None,
 ) -> "list[MaskRegion]":
     """Split a SAM concept mask into per-instance connected-component masks.
@@ -387,13 +387,13 @@ class SamDetectClient:
     serves every concept)."""
 
     concept_provider: ReasonerUnionConceptProvider
-    score_threshold: float = 0.3
-    min_area_px: int = 16
-    max_per_step: int = 64
+    score_threshold: float
+    min_area_px: int
+    max_per_step: int
     # SAHI: 1008 px tiles fed to SAM 1:1, merged by cross-tile IoU-NMS; with
     # rgb_upscale_px 2016 a frame is 3x3 tiles at the ortho's native detail.
-    sahi_overlap: float = 0.2
-    sahi_nms_iou: float = 0.5
+    sahi_overlap: float
+    sahi_nms_iou: float
     # Tiles with no usable response over this client's life (one episode;
     # the row's ``sam_tiles_failed``).
     sahi_tiles_failed: int = field(default=0, init=False)
