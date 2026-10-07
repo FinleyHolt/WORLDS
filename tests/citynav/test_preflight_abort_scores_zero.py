@@ -52,7 +52,7 @@ def _abort(kind: str, monkeypatch, workdir) -> dict:
     else:
         monkeypatch.setattr(compiler_mod, "run_interpret", lambda **kw: InterpretOutput(
             plan={"target_noun": "car", "sam_concepts": ["car"], "anchors": []},
-            reasoner=None, instruction=kw["instruction"]))
+            reasoner=None))
         monkeypatch.setattr(compiler_mod, "run_ground_and_ask", own_output_fails)
     compiler = compiler_mod.WorldsCompiler(model="m", vllm_url="http://127.0.0.1:9/v1",
                                            api_key="x", launch_l=3)

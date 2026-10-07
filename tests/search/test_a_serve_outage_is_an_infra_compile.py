@@ -75,7 +75,7 @@ def test_every_interpreting_reasoner_losing_the_serve_raises_infra(monkeypatch, 
 def test_every_grounding_reasoner_losing_the_serve_raises_infra(monkeypatch, closed_port_url, tmp_path):
     monkeypatch.setattr(
         compiler_mod, "run_interpret",
-        lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None, instruction=kw["instruction"]),
+        lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None),
     )
     monkeypatch.setattr(compiler_mod, "run_ground_and_ask", lambda interpreted, **kw: _post(closed_port_url))
     with pytest.raises(CompileInfraError) as caught:
@@ -99,7 +99,7 @@ def test_a_reasoner_dropped_on_the_transport_carries_its_fault(monkeypatch, clos
 
     monkeypatch.setattr(errors_mod.time, "sleep", lambda s: None)  # Ground's back-off
     record, fault = compiler_mod.run_ground_and_ask(
-        InterpretOutput(plan=dict(_PLAN), reasoner=_Unreachable(), instruction="the red car"),
+        InterpretOutput(plan=dict(_PLAN), reasoner=_Unreachable()),
         ctx=None, reasoner_id=0, examiner_enabled=True,
     )
     assert record["dropped"] and is_infra_fault(fault)
@@ -121,7 +121,7 @@ def test_no_reasoner_surviving_interpret_is_infra_once_any_lost_the_serve(monkey
 def test_no_reasoner_surviving_ground_and_ask_is_infra_once_any_lost_the_serve(monkeypatch, closed_port_url, tmp_path):
     monkeypatch.setattr(
         compiler_mod, "run_interpret",
-        lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None, instruction=kw["instruction"]),
+        lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None),
     )
     calls: list[int] = []
 
@@ -154,7 +154,7 @@ def test_a_compile_whose_every_plan_is_broken_says_so_and_how_many_launched(monk
     line reports."""
     monkeypatch.setattr(
         compiler_mod, "run_interpret",
-        lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None, instruction=kw["instruction"]),
+        lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None),
     )
 
     def ground_and_ask(interpreted, *, reasoner_id, **kw):

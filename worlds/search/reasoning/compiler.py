@@ -624,11 +624,7 @@ class WorldsCompiler:
         plans: dict[int, dict] = {}
         for rid, reasoner in reuse_reasoners.items():
             plan = dict((reuse_plans or {}).get(rid) or {})
-            outputs[rid] = InterpretOutput(
-                plan=plan,
-                reasoner=reasoner,
-                instruction=turn.instruction,
-            )
+            outputs[rid] = InterpretOutput(plan=plan, reasoner=reasoner)
             plans[rid] = plan
             reasoners.append(_interpret_row(rid, None, plan, error=None))
         log.info(
