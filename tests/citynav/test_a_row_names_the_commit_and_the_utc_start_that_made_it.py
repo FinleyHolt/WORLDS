@@ -17,8 +17,9 @@ from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.paths import REPO_ROOT
 from benchmarks.citynav.run import record
 
+#: The checkout's commit, ``None`` outside a git checkout.
 HEAD = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
-                      capture_output=True, text=True, check=True).stdout.strip()
+                      capture_output=True, text=True).stdout.strip() or None
 
 
 def test_a_scored_row_and_an_infra_row_carry_the_commit(tmp_path):

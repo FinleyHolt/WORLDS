@@ -51,6 +51,8 @@ def test_every_source_under_the_policy_is_hashed(policy, named):
     assert set(rm.HARNESS_PROMPT_SOURCES) <= set(sources)
     assert all((paths.REPO_ROOT / rel).is_file() for rel in sources)
     roots = ["worlds/"] if policy == "worlds" else [f"baselines/{policy}/", *(f"{t}/" for t in rm.SUBSTRATE_TREES)]
+    if rm.prompt_sources_listed_by() != "git ls-files":
+        return  # outside a git checkout every file is listed (the last test below)
     tracked = subprocess.run(["git", "-C", str(paths.REPO_ROOT), "ls-files", "--", *roots],
                              capture_output=True, text=True, check=True).stdout.split()
     assert tracked and set(tracked) <= set(sources)
