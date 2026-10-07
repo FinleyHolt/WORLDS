@@ -154,6 +154,17 @@ def _switch(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true")
 
 
+def _effort(raw: str) -> str:
+    """An effort in one spelling, still a string (the serve parses it): a
+    number as Python writes the float (``"0.990"`` is ``"0.99"``), a named
+    rung lowercased (``"None"`` is ``"none"``)."""
+    text = raw.strip()
+    try:
+        return repr(float(text))
+    except ValueError:
+        return text.lower()
+
+
 #: How each arm flag must parse, checked at load so no value flies under a
 #: stamp that differs from what runs, and written back as it parsed so one
 #: value has one spelling. The ranges of L, M and the Examiner concurrency
@@ -173,6 +184,7 @@ _ARM_FLAG_PARSERS = {
     "SEARCH_COMPACT_REASONER_BUDGET": _at_least(1),
     "SEARCH_COMPACT_EXAMINER_BUDGET": _at_least(1),
     "PERCEPTION_MIN_VALID_DEPTH_PIXELS": _at_least(1),
+    "SEARCH_SAMPLING_REASONING_EFFORT": _effort,
 }
 
 

@@ -97,6 +97,9 @@ def test_a_valid_arm_flag_loads(name, value):
     ("SEARCH_EXAMINER", "TRUE", "1"), ("SEARCH_EXAMINER", " false", "0"),
     ("SEARCH_EXAMINER_TIMEOUT_S", "1800", "1800.0"), ("SEARCH_JUDGE_MAX_EXTENSIONS", "02", "2"),
     ("SEARCH_LAUNCH_L", "05", "5"), ("SEARCH_SEED_BASE", "+7", "7"),
+    ("SEARCH_SAMPLING_REASONING_EFFORT", "0.990", "0.99"),
+    ("SEARCH_SAMPLING_REASONING_EFFORT", " .99 ", "0.99"),
+    ("SEARCH_SAMPLING_REASONING_EFFORT", "None", "none"),
 ])
 def test_one_value_spelled_two_ways_stamps_one_arm(name, one, other):
     """Load writes each flag back in one spelling, so the stamp, a resume's
