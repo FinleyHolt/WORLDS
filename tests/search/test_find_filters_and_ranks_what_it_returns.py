@@ -199,3 +199,23 @@ def test_the_provenance_filter_keeps_its_rows_before_the_cut():
     rows = search_features(ctx, anchor_feature_id="leisure_0", radius_m=100.0, provenance_filter="runtime")
     assert [(r["id"], r["provenance_state"]) for r in rows] == [("detected_1", "runtime")]
     assert len(search_features(ctx, anchor_feature_id="leisure_0", radius_m=100.0)) == 20
+
+
+def test_an_empty_search_names_why_it_kept_nothing(ctx):
+    """The filters note only when one feature carries every word; words that
+    sit on different features get their own note; the filters hint names
+    every filter kind."""
+    big = {"anchor_feature_id": "parking_0", "radius_m": 100000.0}
+    (split,) = search_features(ctx, query="Elm Ash", **big)
+    assert split == {
+        "note": "no one feature carries every word of the query",
+        "query": "Elm Ash",
+        "hint": "search the words separately, or drop one",
+    }
+    (filtered,) = search_features(ctx, query="Ash House", min_cell_count=10**7)
+    assert filtered["note"] == "features carry every word of the query, but none passes the other filters"
+    for kind in ("category", "anchor", "radius_m", "direction", "relation", "orientation",
+                 "size", "provenance_filter"):
+        assert kind in filtered["hint"], kind
+    served = TOOL_SCHEMAS[0]["description"]
+    assert "different features" in served

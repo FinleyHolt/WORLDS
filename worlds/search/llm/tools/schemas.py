@@ -27,9 +27,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "search, category, orientation, size, spatial relationship, and "
             "provenance filters in any combination. An empty text search is "
             "one note row: its tokens_matching_nothing names the query words "
-            "no feature carries (drop them and search again), or, when "
-            "features carry every word, it says the other filters emptied "
-            "the result."
+            "no feature carries (drop them and search again); when the words "
+            "sit on different features, it says no one feature carries them "
+            "all; when one feature carries every word, it says the other "
+            "filters emptied the result."
         ),
         "input_schema": {
             "type": "object",

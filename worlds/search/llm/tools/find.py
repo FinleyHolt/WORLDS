@@ -248,21 +248,31 @@ def _tag_provenance(
 
 
 def _no_feature_carries(ctx: ToolContext, query: str, text_query: str) -> dict[str, Any]:
-    """The one row an empty text search answers with: the query words no
-    object's searchable text carries, which the caller drops and retries;
-    when features carry every word, the row says the other filters emptied
-    the result."""
-    texts = (
+    """The one row an empty text search answers with: when one feature
+    carries every word of the query, the other filters emptied the result;
+    otherwise the query words no object's searchable text carries, which
+    the caller drops and retries, or, when every word sits on some feature
+    but on different ones, that no one feature carries them all."""
+    texts = [
         _extract_searchable_text(info["feature"])
         for info in ctx._feature_index.values()
         if isinstance(info, dict) and isinstance(info.get("feature"), dict)
-    )
-    unmatched = unmatched_query_tokens(text_query, texts)
-    if not unmatched:
+    ]
+    if any(_matches(text_query, text) for text in texts):
         return {
             "note": "features carry every word of the query, but none passes the other filters",
             "query": query,
-            "hint": "relax category, radius_m, direction, relation or provenance_filter and search again",
+            "hint": (
+                "relax the other filters (category, anchor/radius_m/direction/relation, "
+                "orientation, size, provenance_filter) and search again"
+            ),
+        }
+    unmatched = unmatched_query_tokens(text_query, texts)
+    if not unmatched:
+        return {
+            "note": "no one feature carries every word of the query",
+            "query": query,
+            "hint": "search the words separately, or drop one",
         }
     return {
         "note": "no feature carries every word of the query",
