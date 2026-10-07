@@ -593,7 +593,7 @@ def runtime_examiner_candidate_fids(records: list[dict]) -> list[str]:
     for rec in records or []:
         if not isinstance(rec, dict):
             continue
-        for key in ("satisfying_fid", "candidate_fid", "target_fid", "memory_key"):
+        for key in ("satisfying_fid", "candidate_fid", "target_fid"):
             fid = str(rec.get(key) or "").strip()
             if not fid or fid in seen:
                 continue

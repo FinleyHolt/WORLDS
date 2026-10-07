@@ -181,7 +181,7 @@ def _observation_evidence_fids(observations_with_verdicts: list[dict]) -> set[st
             add(obs.get("target_fid"))
         verdict = entry.get("verdict") or {}
         if isinstance(verdict, dict):
-            for key in ("satisfying_fid", "candidate_fid", "target_fid", "memory_key"):
+            for key in ("satisfying_fid", "candidate_fid", "target_fid"):
                 add(verdict.get(key))
     return out
 

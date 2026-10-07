@@ -282,7 +282,6 @@ def _run_examiner_job(
         "questions": list(questions),
         "question_ids": list(job["question_ids"]),
         "resolved_leaves": list(job["resolved_leaves"]),
-        "memory_key": job["key"],
         "predicates_passed": list(verdict.predicates_passed),
         "predicates_failed": list(verdict.predicates_failed),
         "predicates_unknown": list(verdict.predicates_unknown),
@@ -292,12 +291,7 @@ def _run_examiner_job(
         "n_tool_turns": verdict.n_tool_turns,
         "n_crops": int(len(bundle.crops)),
     }
-    return {
-        "obs_idx": int(job["obs_idx"]),
-        "questions": questions,
-        "verdict": verdict,
-        "record": verdict_record,
-    }
+    return {"verdict": verdict, "record": verdict_record}
 
 
 def sweep_stop(
