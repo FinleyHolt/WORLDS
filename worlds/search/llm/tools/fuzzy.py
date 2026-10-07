@@ -137,50 +137,42 @@ def _fuzzy_search_features(
                 candidate_idxs.update(idxs)
         idx_iter: list[int] = list(candidate_idxs)
     else:
-        idx_iter = list(range(len(cache.fids)))
-
-    cat_filter = categories
+        idx_iter = list(range(len(cache.rows)))
 
     candidates: list[dict[str, Any]] = []
     for idx in idx_iter:
-        if cat_filter is not None and cache.cats[idx] not in cat_filter:
+        fid, cat, name_prep, text_prep, cell_count, feat = cache.rows[idx]
+        if categories is not None and cat not in categories:
             continue
-        n_norm = cache.name_norm[idx]
-        name_score = (
-            _fuzzy_score(
-                q_data, n_norm, cache.name_tokens[idx], cache.name_lower[idx]
-            )
-            if n_norm
-            else 0.0
-        )
-        text_score = _fuzzy_score(
-            q_data,
-            cache.text_norm[idx],
-            cache.text_tokens[idx],
-            cache.text_lower[idx],
-        )
-        syn_score = (
-            0.6
-            if syn_values and any(sv in cache.text_lower[idx] for sv in syn_values)
-            else 0.0
-        )
-        best = max(name_score, text_score, syn_score)
+        best = _fuzzy_best(q_data, syn_values, name_prep, text_prep)
         if best < _FUZZY_THRESHOLD:
             continue
-        feat = cache.feats[idx]
-        entry: dict[str, Any] = {
-            "id": cache.fids[idx],
-            "category": cache.cats[idx],
-            "score": best,
-        }
+        entry: dict[str, Any] = {"id": fid, "category": cat, "score": best}
         for k in _SEARCH_FEATURES_PASTE_WHITELIST:
             if k in feat and k not in entry:
                 entry[k] = feat[k]
-        if cache.cell_counts[idx]:
-            entry["cell_count"] = cache.cell_counts[idx]
+        if cell_count:
+            entry["cell_count"] = cell_count
         candidates.append(entry)
 
-    _score_detected_into(ctx, q_data, syn_values, cat_filter, candidates)
+    # Runtime detections carry no prior feature row, so the trigram cache
+    # cannot reach them; they are few, and change every turn, so they are
+    # scanned. A detection's text is its class; its colour read ranks,
+    # never matches.
+    for fid, node in ctx.graph.nodes.copy().items():
+        cls = node.class_name
+        if node.provenance != "detected" or (categories is not None and cls not in categories):
+            continue
+        name = node.name or ""
+        best = _fuzzy_best(q_data, syn_values, _fuzzy_prepare(name), _fuzzy_prepare(cls.lower()))
+        if best < _FUZZY_THRESHOLD:
+            continue
+        entry = {"id": fid, "category": cls, "score": best}
+        if name:
+            entry["name"] = name
+        if int(node.cell_count):
+            entry["cell_count"] = int(node.cell_count)
+        candidates.append(entry)
 
     return heapq.nlargest(
         _FUZZY_MAX,
@@ -189,58 +181,27 @@ def _fuzzy_search_features(
     )
 
 
-def _score_detected_into(
-    ctx: "ToolContext",
+def _fuzzy_best(
     q_data: tuple,
-    syn_values: tuple | None,
-    cat_filter: tuple[str, ...] | None,
-    candidates: list[dict[str, Any]],
-) -> None:
-    """Linear-scan SAM-detected runtime nodes and append fuzzy matches.
-
-    Detected nodes carry no static prebake feature dict, so the
-    trigram-cached path can't reach them. Counts are small (low hundreds
-    in typical episodes), so a full scan with ``_fuzzy_score_text``
-    per node is cheap enough to run on every fuzzy fallback. No caching:
-    the detected set mutates each turn as ingest folds in new SAM
-    observations.
-    """
-    for fid, node in ctx.graph.nodes.copy().items():
-        if node.provenance != "detected":
-            continue
-        cls = node.class_name
-        if cat_filter is not None and cls not in cat_filter:
-            continue
-        name = node.name or ""
-        # A detection's text is its class; its colour read ranks, never matches.
-        searchable = cls.lower()
-        name_score = _fuzzy_score_text(q_data, name) if name else 0.0
-        text_score = _fuzzy_score_text(q_data, searchable) if searchable else 0.0
-        syn_score = (
-            0.6 if syn_values and any(sv in searchable for sv in syn_values) else 0.0
-        )
-        best = max(name_score, text_score, syn_score)
-        if best < _FUZZY_THRESHOLD:
-            continue
-        entry: dict[str, Any] = {
-            "id": fid,
-            "category": cls,
-            "score": best,
-        }
-        if name:
-            entry["name"] = name
-        cc = int(node.cell_count)
-        if cc:
-            entry["cell_count"] = cc
-        candidates.append(entry)
+    syn_values: list[str] | None,
+    name_prep: tuple[str, set[str], str],
+    text_prep: tuple[str, set[str], str],
+) -> float:
+    """A candidate's score: the better of its name's and its searchable
+    text's (:func:`_fuzzy_score`), or 0.6 when the text carries one of the
+    query's OSM synonyms, whichever is highest."""
+    syn_score = 0.6 if syn_values and any(sv in text_prep[2] for sv in syn_values) else 0.0
+    return max(_fuzzy_score(q_data, *name_prep), _fuzzy_score(q_data, *text_prep), syn_score)
 
 
 @dataclass
 class _FuzzyTileCache:
-    """Per-tile cache of normalised feature data + trigram inverted index.
+    """Per-tile cache of the prior's prepared rows + a trigram inverted index.
 
     Built lazily on the first fuzzy fallback for a given ``tile_name`` and
-    reused across turns and episodes. Memory cost is ~9k features ×
+    reused across turns and episodes. Each row is ``(fid, category, name,
+    searchable text, cell_count, feature)``, the name and the text as
+    :func:`_fuzzy_prepare` prepares them. Memory cost is ~9k rows ×
     (4 short strings + 2 token sets + ~40 trigrams) per tile; negligible.
 
     The trigram index lets us prune the candidate set from O(N_features)
@@ -248,16 +209,7 @@ class _FuzzyTileCache:
     synonym-expanded) query, before the per-candidate scoring loop runs.
     """
 
-    fids: list[str]
-    cats: list[str]
-    name_norm: list[str]
-    name_tokens: list[set[str]]
-    name_lower: list[str]
-    text_norm: list[str]
-    text_tokens: list[set[str]]
-    text_lower: list[str]
-    cell_counts: list[int]
-    feats: list[dict]
+    rows: list[tuple[str, str, tuple[str, set[str], str], tuple[str, set[str], str], int, dict]]
     tri_to_idx: dict[str, list[int]]
 
 
@@ -275,64 +227,27 @@ def _fuzzy_tile_cache(tile_name: str, features: dict) -> _FuzzyTileCache:
 
 
 def _build_fuzzy_tile_cache(features: dict) -> _FuzzyTileCache:
-    fids: list[str] = []
-    cats: list[str] = []
-    name_norm: list[str] = []
-    name_tokens: list[set[str]] = []
-    name_lower: list[str] = []
-    text_norm: list[str] = []
-    text_tokens: list[set[str]] = []
-    text_lower: list[str] = []
-    cell_counts: list[int] = []
-    feats: list[dict] = []
+    rows: list = []
     tri_to_idx: dict[str, list[int]] = {}
-
     for cat, items in features.items():
         if cat in NON_FEATURE_KEYS or not isinstance(items, list):
             continue
         for i, feat in enumerate(items):
             if not isinstance(feat, dict):
                 continue
-            name = feat.get("name") or ""
-            searchable = _extract_searchable_text(feat)
-            n_norm = _fuzzy_normalize(name) if name else ""
-            t_norm = _fuzzy_normalize(searchable) if searchable else ""
-            n_toks = _fuzzy_expand_tokens(name) if name else set()
-            t_toks = _fuzzy_expand_tokens(searchable) if searchable else set()
-
-            idx = len(fids)
-            fids.append(f"{cat}_{i}")
-            cats.append(cat)
-            name_norm.append(n_norm)
-            name_tokens.append(n_toks)
-            name_lower.append(name.lower())
-            text_norm.append(t_norm)
-            text_tokens.append(t_toks)
-            text_lower.append(
-                searchable
-            )  # already lowercase from _extract_searchable_text
-            cell_counts.append(len(feat["cells"]) if "cells" in feat else 0)
-            feats.append(feat)
-
-            for tri in _trigrams(n_norm):
+            name_prep = _fuzzy_prepare(feat.get("name") or "")
+            # Already lowercase from _extract_searchable_text.
+            text_prep = _fuzzy_prepare(_extract_searchable_text(feat))
+            idx = len(rows)
+            rows.append((f"{cat}_{i}", cat, name_prep, text_prep,
+                         len(feat["cells"]) if "cells" in feat else 0, feat))
+            for tri in _trigrams(name_prep[0]):
                 tri_to_idx.setdefault(tri, []).append(idx)
-            for tri in _trigrams(t_norm):
+            for tri in _trigrams(text_prep[0]):
                 bucket = tri_to_idx.setdefault(tri, [])
                 if not bucket or bucket[-1] != idx:
                     bucket.append(idx)
-    return _FuzzyTileCache(
-        fids=fids,
-        cats=cats,
-        name_norm=name_norm,
-        name_tokens=name_tokens,
-        name_lower=name_lower,
-        text_norm=text_norm,
-        text_tokens=text_tokens,
-        text_lower=text_lower,
-        cell_counts=cell_counts,
-        feats=feats,
-        tri_to_idx=tri_to_idx,
-    )
+    return _FuzzyTileCache(rows=rows, tri_to_idx=tri_to_idx)
 
 
 def _trigrams(text: str) -> set[str]:
@@ -372,10 +287,10 @@ def _fuzzy_score(
 ) -> float:
     """How well a prepared query matches one prepared candidate, in [0, 1].
 
-    The candidate comes normalised (``cand_norm``), as its token set with
-    the singular forms added (``cand_tokens``), and lower-cased as written
-    (``cand_lower``, which the synonym test reads): a prior feature's from
-    the per-tile cache, any other string's from ``_fuzzy_score_text``. The
+    The candidate comes as :func:`_fuzzy_prepare` prepares it: normalised
+    (``cand_norm``), as its token set with the singular forms added
+    (``cand_tokens``), and lower-cased as written (``cand_lower``, which the
+    synonym test reads); a prior feature's from the per-tile cache. The
     same normalised string scores 1.0; one containing the other 0.4 to 1.0,
     0.7 and up for a whole-word match; otherwise the share of query words
     matched exactly, within an edit distance or through an OSM synonym,
@@ -429,13 +344,10 @@ def _fuzzy_score(
     return ratio * (0.4 + 0.6 * quality)
 
 
-def _fuzzy_score_text(q_data: tuple, candidate: str) -> float:
-    """``_fuzzy_score`` for a candidate string not in the tile cache: a
-    runtime detection's."""
-    c = _fuzzy_normalize(candidate)
-    ct = set(c.split())
-    ct |= {singularize(t) for t in ct}
-    return _fuzzy_score(q_data, c, ct, candidate.lower())
+def _fuzzy_prepare(text: str) -> tuple[str, set[str], str]:
+    """A candidate string as :func:`_fuzzy_score` reads it: normalised, its
+    token set with the singular forms added, and lower-cased as written."""
+    return _fuzzy_normalize(text), _fuzzy_expand_tokens(text), text.lower()
 
 
 def _fuzzy_normalize(text: str) -> str:
@@ -449,7 +361,7 @@ def _fuzzy_normalize(text: str) -> str:
 def _fuzzy_expand_tokens(text: str) -> set[str]:
     """Token set after normalization + singularization."""
     tokens = set(_fuzzy_normalize(text).split())
-    return tokens | {singularize(t) for t in tokens} - tokens | tokens
+    return tokens | {singularize(t) for t in tokens}
 
 
 def _edit_distance(a: str, b: str) -> int:

@@ -247,14 +247,13 @@ def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
     return idf
 
 
-# Relative weights. Exact-name match dominates; then phrase/prefix; then
+# Relative weights. Exact-name match dominates; then phrase; then
 # IDF-weighted token coverage in the name; then token coverage across the
 # rest of the searchable text (tag values). cell_count
 # contributes only a small log-scaled tiebreaker so large unnamed features
 # never drown a small named one.
 _W_EXACT = 10.0
 _W_PHRASE = 5.0
-_W_PREFIX = 3.0
 _W_NAME_TOK = 4.0
 _W_TEXT_TOK = 1.5
 _W_CELL = 0.05
@@ -287,8 +286,6 @@ def _score_candidate(
         score += _W_EXACT
     elif q_norm and q_norm in name:
         score += _W_PHRASE
-    elif q_norm and name.startswith(q_norm):
-        score += _W_PREFIX
 
     matched_name_idf = sum(idf.get(tok, 1.0) for tok in q_tokens if tok in name_tokens)
     score += _W_NAME_TOK * (matched_name_idf / q_idf_sum)
