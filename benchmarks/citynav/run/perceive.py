@@ -2,7 +2,7 @@
 
 §III-B, "Updates from perception", and §IV-A: the observation is the
 north-up orthographic crop of the 0.1 m/px raster over a square whose side
-is twice the height above the local surface, rendered at the requested
+is twice the height above the block's ground level, rendered at the requested
 waypoint, not at the pose the executor reaches. Four steps, each over the
 pass's stops in tour order: place (A1), render (A2), segment (A3), fold
 (A4). Each stop keeps the pose its frame was rendered from, which the
