@@ -250,8 +250,7 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
     # The serve the run discovered, so a worker reads the same window and
     # model card as the manifest records rather than probing on its own.
     install_spec(spec)
-    # Loaded here, before the first compile's Reasoner threads each reach for
-    # it: threads importing transformers together fail the import.
+    # Loaded once as the worker starts, so the first compile pays no load.
     load_tokenizer(spec.model_id)
     cfg = load_config(config_path)
     _W["cfg"] = cfg
@@ -442,8 +441,7 @@ def main(argv: list[str] | None = None) -> int:
 def _run(args, out_dir: Path) -> int:
     """The run, once its root is held: load the config, select, check the
     blocks, discover, stamp the manifest, fly, sum up."""
-    # First: loading the config exports the knobs every call reads, the
-    # reasoning effort discovery's probe sends among them.
+    # First: loading the config exports the knobs every call reads.
     cfg = load_config(args.config)
     selected = _selected(
         args.split, args.sample_seed, args.sample_offset, args.limit

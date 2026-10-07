@@ -656,7 +656,7 @@ def emit_or_verify(out_root: Path, manifest: dict, log=print) -> None:
         raise ManifestIdentityError(
             "run_manifest identity drift -- a resumed run under a different "
             "bake, model, config or selection is two runs wearing one run id. "
-            "Reconcile by hand (a new out_root for a new identity):\n  "
+            "Reconcile by hand (a new --out-dir for a new identity):\n  "
             + "\n  ".join(drift)
             + f"\n  manifest: {path}"
         )
