@@ -100,13 +100,16 @@ _DUP_GROUND = {
 _DUP_STOP = {"where": "at this stop", "act": "fire ``record_evidence`` or carry on"}
 
 
+#: How much of a duplicate call's arguments and cached result its repair quotes.
+_DUP_ARGS_CHARS = 200
+_DUP_RESULT_CHARS = 400
+
+
 def format_dup_event(
     *,
     name: str,
     args: dict,
     cached_result: str | None,
-    max_arg_len: int = 200,
-    max_result_len: int = 400,
 ) -> str:
     """Render one duplicate-dispatch event for the [Repair] message.
 
@@ -119,13 +122,13 @@ def format_dup_event(
         args_blob = json.dumps(args, sort_keys=True, default=str)
     except (TypeError, ValueError):
         args_blob = str(args)
-    if len(args_blob) > max_arg_len:
-        args_blob = args_blob[:max_arg_len] + "..."
+    if len(args_blob) > _DUP_ARGS_CHARS:
+        args_blob = args_blob[:_DUP_ARGS_CHARS] + "..."
     body = [f"  - {name}({args_blob})"]
     if cached_result is not None:
         preview = cached_result.strip()
-        if len(preview) > max_result_len:
-            preview = preview[:max_result_len] + "..."
+        if len(preview) > _DUP_RESULT_CHARS:
+            preview = preview[:_DUP_RESULT_CHARS] + "..."
         body.append(f"    cached result: {preview}")
     return "\n".join(body)
 

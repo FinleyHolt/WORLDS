@@ -282,10 +282,10 @@ def format_to_schema_with_repair(
     messages: list[dict],
     schema: dict,
     schema_name: str,
-    timeout: float = 600.0,
-    site: str = "format_to_schema_with_repair",
+    timeout: float,
+    site: str,
+    transport_kind: str,
     max_attempts: int = 8,
-    transport_kind: str = "reasoner",
 ) -> dict:
     """``format_to_schema`` with an informed repair retry on non-JSON output.
 

@@ -128,6 +128,10 @@ def grid_boxes_meet(
     )
 
 
+#: The most priors one stop's frame is read for.
+MAX_PRIORS_READ = 300
+
+
 def read_prior_percepts(
     graph: Any,
     *,
@@ -135,7 +139,6 @@ def read_prior_percepts(
     corners: Any,
     bounds_min: tuple[float, float],
     cell_size_m: float,
-    max_priors: int = 300,
 ) -> int:
     """Read each prior in the stop's ``frame`` (its view square
     ``corners``) for its colour, off the pixels under its
@@ -175,7 +178,7 @@ def read_prior_percepts(
         if getattr(node, "provenance", "prebaked") == "prebaked"
         and getattr(node, "bbox", None) is not None
         and grid_boxes_meet(tuple(node.bbox), (r0, c0, r1, c1), 0)
-    ][:max_priors]
+    ][:MAX_PRIORS_READ]
     for fid in in_view:
         try:
             cells = cache.read_cells(fid)

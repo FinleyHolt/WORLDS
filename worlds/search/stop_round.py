@@ -80,13 +80,16 @@ def _answers(verdict: dict, obs: dict) -> bool:
     )
 
 
+#: The most segmented objects one stop packet lists.
+MAX_DETECTION_ROWS = 40
+
+
 def detections_in_view(
     state: Any,
     *,
     frame_idx: int,
     pose_xy: tuple[float, float],
     world_xy: Callable[[str], tuple[float, float] | None],
-    limit: int = 40,
 ) -> list[dict[str, Any]]:
     """The runtime objects segmented at this stop, as rows for the packet.
 
@@ -134,7 +137,7 @@ def detections_in_view(
             }
         )
     rows.sort(key=lambda r: (-r["confidence"], r["fid"]))
-    return rows[:limit]
+    return rows[:MAX_DETECTION_ROWS]
 
 
 def _evidence_fid(fid: object) -> str | None:

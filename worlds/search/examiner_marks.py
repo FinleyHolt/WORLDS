@@ -34,16 +34,20 @@ from worlds.search.perception_fold import grid_boxes_meet
 from worlds.search.reasoning.neighbours_block import node_label
 
 
+#: How far, in grid cells, a mask's box may sit from the candidate's and
+#: still mark its view.
+MARK_MARGIN_CELLS = 8
+
+
 def marks_for_target(
     target_fid: str,
     masks: dict[str, dict[str, Any]],
     *,
     runtime_nodes: dict,
-    margin_cells: int = 8,
 ) -> list[tuple[str, dict[str, Any]]]:
     """Current-frame masks on or beside ``target_fid``, its own first.
 
-    A mask counts when its node's grid box, grown by ``margin_cells``,
+    A mask counts when its node's grid box, grown by :data:`MARK_MARGIN_CELLS`,
     meets the candidate's: a lot's view carries the cars parked in it and a car's
     view carries the lot and the road beside it. Runtime masks are
     keyed by detected node id, so a candidate that is itself a
@@ -61,7 +65,7 @@ def marks_for_target(
             continue
         node = runtime_nodes.get(mask_fid)
         nbox = getattr(node, "bbox", None)
-        if tbox is None or nbox is None or not grid_boxes_meet(nbox, tbox, margin_cells):
+        if tbox is None or nbox is None or not grid_boxes_meet(nbox, tbox, MARK_MARGIN_CELLS):
             continue
         region = entry.get("mask")
         area = int(region.area) if region is not None else 0

@@ -132,13 +132,17 @@ def build_tile_summary(
     return "\n".join(lines)
 
 
-def render_evidence_brief(evidence_log: list | None, max_items: int = 8) -> str:
-    """The last ``max_items`` detections on the log, one line each, for a
-    fresh compile's Interpret packet."""
+#: How many of the latest detections a fresh compile's brief lists.
+EVIDENCE_BRIEF_ITEMS = 8
+
+
+def render_evidence_brief(evidence_log: list | None) -> str:
+    """The last :data:`EVIDENCE_BRIEF_ITEMS` detections on the log, one line
+    each, for a fresh compile's Interpret packet."""
     if not evidence_log:
         return ""
     now = time.time()
-    items = list(evidence_log)[-max_items:]
+    items = list(evidence_log)[-EVIDENCE_BRIEF_ITEMS:]
     out: list[str] = []
     for ev in items:
         age = max(0.0, now - float(ev.reference_time))

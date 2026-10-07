@@ -102,14 +102,18 @@ def render_repair_message(
     return renderer(findings)
 
 
-def _fid_list(fids: Sequence[str], cap: int = 40) -> str:
+#: The most fids one repair message lists.
+_FID_LIST_CAP = 40
+
+
+def _fid_list(fids: Sequence[str]) -> str:
     """A fid list for a repair message, capped so a whole block's ids
     never ride one prompt."""
     fids = list(fids)
     if not fids:
         return "(empty)"
-    shown = ", ".join(fids[:cap])
-    return shown if len(fids) <= cap else f"{shown} (and {len(fids) - cap} more)"
+    shown = ", ".join(fids[:_FID_LIST_CAP])
+    return shown if len(fids) <= _FID_LIST_CAP else f"{shown} (and {len(fids) - _FID_LIST_CAP} more)"
 
 
 def _grounded_and_offending(findings: Sequence[RepairFinding]) -> tuple[str, str]:
