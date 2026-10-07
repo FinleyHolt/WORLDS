@@ -1653,50 +1653,31 @@ def _render_question_tree_block(
     if not questions:
         return "  (no questions authored this round.)"
 
-    nodes_by_id: dict[str, dict] = {}
-    children: dict[str, list[str]] = {}
-    for node in questions:
-        if not isinstance(node, dict):
-            continue
-        nid = (node.get("id") or "").strip()
-        if not nid:
-            continue
-        nodes_by_id[nid] = node
-        children.setdefault(nid, [])
+    # A validated forest (``question_tree.QUESTION_TREE_RULES``): unique
+    # non-empty ids, every parent resolves, no cycles, so it has a root.
+    nodes_by_id = {node["id"]: node for node in questions}
+    children: dict[str, list[str]] = {nid: [] for nid in nodes_by_id}
     for nid, node in nodes_by_id.items():
         parent = node.get("parent_id")
-        if isinstance(parent, str) and parent in nodes_by_id:
-            children.setdefault(parent, []).append(nid)
-    roots = [
-        nid for nid, node in nodes_by_id.items() if node.get("parent_id") in (None, "")
-    ]
-    if not roots:
-        roots = list(nodes_by_id.keys())
+        if parent:
+            children[parent].append(nid)
+    roots = [nid for nid, node in nodes_by_id.items() if not node.get("parent_id")]
 
     lines: list[str] = []
 
     def _descendant_leaves(nid: str) -> list[str]:
         leaves: list[str] = []
         stack = [nid]
-        seen: set[str] = set()
         while stack:
             cur = stack.pop()
-            if cur in seen:
-                continue
-            seen.add(cur)
-            node = nodes_by_id.get(cur)
-            if node is None:
-                continue
-            if node.get("kind") == "leaf":
+            if nodes_by_id[cur].get("kind") == "leaf":
                 leaves.append(cur)
             else:
-                stack.extend(children.get(cur, []))
+                stack.extend(children[cur])
         return leaves
 
     def _emit_node(nid: str, depth: int) -> None:
-        node = nodes_by_id.get(nid)
-        if node is None:
-            return
+        node = nodes_by_id[nid]
         indent = "  " + ("  " * depth)
         kind = node.get("kind") or "?"
         text = node.get("text") or ""
@@ -1716,15 +1697,11 @@ def _render_question_tree_block(
             else:
                 meta = f" composition rule={rule}"
         lines.append(f"{indent}- {nid}{meta} {text!r}")
-        leaves_under = [nid] if kind == "leaf" else _descendant_leaves(nid)
+        leaf_set = {nid} if kind == "leaf" else set(_descendant_leaves(nid))
         for fid in candidate_fids:
             lines.append(f"{indent}    candidate {fid}:")
             any_visit = False
-            sweep_for_fid = (sweep_by_fid or {}).get(fid, [])
-            leaf_set = set(leaves_under)
-            for r in sweep_for_fid:
-                if not isinstance(r, dict):
-                    continue
+            for r in (sweep_by_fid or {}).get(fid, []):
                 qid = r.get("question_id") or ""
                 if qid not in leaf_set:
                     continue
@@ -1742,22 +1719,12 @@ def _render_question_tree_block(
                 )
             if not any_visit:
                 lines.append(f"{indent}      (no sweep record for this candidate yet)")
-        for child_id in children.get(nid, []):
+        for child_id in children[nid]:
             _emit_node(child_id, depth + 1)
 
     for root in roots:
         _emit_node(root, 0)
     return "\n".join(lines)
-
-
-def _format_xy(xy: tuple[float, float] | list[float] | None) -> str:
-    if xy is None:
-        return "null"
-    try:
-        x, y = float(xy[0]), float(xy[1])
-    except (TypeError, ValueError, IndexError):
-        return "null"
-    return f"({x:.1f}, {y:.1f})"
 
 
 def _render_observation_verdict_block(
@@ -1797,9 +1764,6 @@ def _render_observation_verdict_block(
     question_ids = obs.get("question_ids") or []
     resolved_leaves = obs.get("resolved_leaves") or []
 
-    passed = verdict.get("predicates_passed") or []
-    failed = verdict.get("predicates_failed") or []
-    unknown = verdict.get("predicates_unknown") or []
     confidence = verdict.get("confidence")
     reasoning = (verdict.get("reasoning") or "").strip()
 
@@ -1839,24 +1803,10 @@ def _render_observation_verdict_block(
             f"  satisfying_fid={verdict.get('satisfying_fid')} "
             "(the examiner names this object as the operator's target)"
         )
-    if passed:
-        lines.append("  predicates_passed:")
-        for p in passed:
-            lines.append(f"    - {p}")
-    else:
-        lines.append("  predicates_passed: []")
-    if failed:
-        lines.append("  predicates_failed:")
-        for p in failed:
-            lines.append(f"    - {p}")
-    else:
-        lines.append("  predicates_failed: []")
-    if unknown:
-        lines.append("  predicates_unknown:")
-        for p in unknown:
-            lines.append(f"    - {p}")
-    else:
-        lines.append("  predicates_unknown: []")
+    for key in ("predicates_passed", "predicates_failed", "predicates_unknown"):
+        preds = verdict.get(key) or []
+        lines.append(f"  {key}:" if preds else f"  {key}: []")
+        lines.extend(f"    - {p}" for p in preds)
     if reasoning:
         lines.append(f"  examiner_reasoning: {reasoning}")
     return "\n".join(lines)
@@ -1961,14 +1911,13 @@ def build_stop_decision_packet(
     Section 1's wording stays abstract to avoid teaching to the test;
     no episode-specific vocabulary.
     """
-    pose_repr = _format_xy(pose_xy)
     parts: list[str] = [
         _STOP_DECISION_HEADER if examiner_enabled else _STOP_DECISION_HEADER_NO_EXAMINER
     ]
     parts.append(
         "--- Stop ---\n"
         f"  stop_id={stop_id}\n"
-        f"  pose_xy={pose_repr}\n"
+        f"  pose_xy=({float(pose_xy[0]):.1f}, {float(pose_xy[1]):.1f})\n"
         f"  alt_m={float(alt_m):.0f}\n"
         f"  step_idx={int(step_idx)}"
     )
