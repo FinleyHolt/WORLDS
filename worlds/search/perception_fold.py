@@ -30,6 +30,7 @@ import numpy as np
 
 from worlds.search.loop_state import StopPerception
 from worlds.search.protocol import EvidenceItem
+from worlds.util.mask_region import MaskRegion
 
 log = logging.getLogger(__name__)
 
@@ -98,17 +99,21 @@ def fold_stop(
 def _masks_by_runtime_node(
     detections: list, track_to_detected: dict[str, str]
 ) -> dict[str, dict[str, Any]]:
-    """Each detection's pixel mask keyed by the runtime node it landed on,
-    with the SAM label it was segmented under."""
-    masks: dict[str, dict[str, Any]] = {}
+    """The pixel mask of each runtime node the frame's detections landed on:
+    the union of the masks of every detection that landed on it, under the
+    SAM label of the largest, as the node takes its footprint and reads."""
+    by_node: dict[str, list] = {}
     for det in detections:
         detected_id = track_to_detected.get(detection_id(det))
-        if detected_id is None:
-            continue
-        masks[detected_id] = {
-            "mask": det.mask,
-            "label": det.label,
-        }
+        if detected_id is not None:
+            by_node.setdefault(detected_id, []).append(det)
+    masks: dict[str, dict[str, Any]] = {}
+    for detected_id, dets in by_node.items():
+        lead = max(dets, key=lambda d: d.mask.area)
+        mask = lead.mask
+        if len(dets) > 1:
+            mask = MaskRegion.from_full(np.logical_or.reduce([d.mask.to_full() for d in dets]))
+        masks[detected_id] = {"mask": mask, "label": lead.label}
     return masks
 
 
