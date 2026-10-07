@@ -21,7 +21,7 @@ the frame nearest each stop, at the frame's own pose. Rows land under
 which ``environment.lock.yml`` does not carry (it is the ``flight`` extra in
 ``pyproject.toml``). Install it into the env first, one line::
 
-    pip install pyproj
+    pip install 'pyproj>=3.6'
 """
 
 from __future__ import annotations
@@ -204,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tasking", default=None, help="a revised instruction, spoken at --tasking-at")
     ap.add_argument("--tasking-at", type=float, default=30.0, help="seconds into the flight")
     ap.add_argument("--frames", default=None,
-                    help="posed frames dir (geo.txt) to observe with; needs pyproj (pip install pyproj)")
+                    help="posed frames dir (geo.txt) to observe with; needs pyproj (pip install 'pyproj>=3.6')")
     ap.add_argument("--resume-from", default=None,
                     help="a prior run's workdir: restore its compile instead of making one")
     ap.add_argument("--speed", type=float, default=5.0, help="cruise, m/s")

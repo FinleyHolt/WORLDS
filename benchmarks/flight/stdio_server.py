@@ -21,6 +21,8 @@ newline-delimited JSON:
     out  {"event": "ended", "row": {...}}             the mission closed (after "end", or with no commit)
     out  {"event": "transcript", "kind", "said", ...}  as the harness says it
     out  {"event": "fatal", "cmd", "detail"}          the command failed; the mission may be gone
+    out  {"event": "error", "detail"}                 a line that is not JSON, or an unknown cmd; the mission is untouched
+    out  {"event": "bye"}                             after shutdown
 
 Poses and stops are tile-local metres, ``z`` in the DSM's datum; the
 station converts lon/lat and height above launch at its side. A frame is a
