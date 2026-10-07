@@ -274,15 +274,8 @@ def _read_config(p: Path, chain: tuple[Path, ...]) -> tuple[dict, tuple[Path, ..
     return _override(base_data, data, str(p)), full
 
 
-def resolve_config(path: str | Path | None) -> ResolvedConfig:
+def resolve_config(path: str | Path) -> ResolvedConfig:
     """Read a run config and every config its ``base:`` chain names."""
-    if not path:
-        raise RuntimeError(
-            "a --config YAML is required; sim setup is YAML-authoritative. "
-            "Pass --config configs/citynav.yaml (the shipped benchmark "
-            "profile: the 200-action budget over the upstream view square, "
-            "the paper's headline arm)."
-        )
     candidates = [Path(path)]
     if not candidates[0].is_absolute():
         # cwd first, then the repo root.
@@ -294,7 +287,7 @@ def resolve_config(path: str | Path | None) -> ResolvedConfig:
     raise FileNotFoundError(f"Config not found: tried {[str(p) for p in candidates]}")
 
 
-def load_config(path: str | Path | None) -> RunConfig:
+def load_config(path: str | Path) -> RunConfig:
     """The run config at ``path``, merged, checked and loaded, with its
     env-read knobs exported. Refuses an unknown or missing key
     (:func:`_key_problem`) and an effective value its reader would refuse."""

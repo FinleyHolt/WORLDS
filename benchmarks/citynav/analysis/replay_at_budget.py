@@ -12,7 +12,7 @@ chosen budget; no model runs. Two readings per root, both printed:
 
 Success is the final re-flown pose inside the run's ``success_radius_m``.
 Self-check: re-flying at the run's own budget must reproduce the row's
-``steps_taken`` and land within ``--pose-tol`` metres of its
+``steps_taken`` and land within :data:`POSE_TOL_M` metres of its
 ``final_pos_xy``; an episode that does not, or that left no trajectory, is
 excluded from both readings and counted against ``--max-mismatch``.
 
@@ -32,9 +32,13 @@ from benchmarks.citynav.analysis.rows import commits_nothing, is_crashed, pct
 from benchmarks.citynav.paths import load_env
 from benchmarks.citynav.run.action_snap import ARRIVAL_BOUND_M
 
+#: How far a re-fly at the run's own budget may land from the row's
+#: ``final_pos_xy`` and still count as reproducing it.
+POSE_TOL_M = 0.5
+
 
 def read(
-    root: Path, budget: int, pose_tol: float, max_mismatch: float = 0.0,
+    root: Path, budget: int, max_mismatch: float = 0.0,
     only: set[str] | None = None, *, allow_partial: bool = False,
 ) -> dict:
     """SR at ``budget`` over ``root``, restricted to ``only`` when given."""
@@ -85,7 +89,7 @@ def read(
 
         steps, own_state = refly(own, traj)
         if (steps != int(a.metrics["steps_taken"])
-                or math.dist(own_state.pose_xy, a.row["final_pos_xy"]) > pose_tol):
+                or math.dist(own_state.pose_xy, a.row["final_pos_xy"]) > POSE_TOL_M):
             out["mismatch"] += 1
             continue
         out["replayable"] += 1
@@ -146,7 +150,6 @@ def main(argv: list[str] | None = None) -> int:
 
     def add_args(ap):
         ap.add_argument("--budget", type=int, default=100)
-        ap.add_argument("--pose-tol", type=float, default=0.5)
         ap.add_argument(
             "--max-mismatch",
             type=float,
@@ -161,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         logging.disable(logging.WARNING)
         try:
             return {"budget": args.budget,
-                    "roots": [read(root, args.budget, args.pose_tol, args.max_mismatch, only,
+                    "roots": [read(root, args.budget, args.max_mismatch, only,
                                    allow_partial=args.allow_partial)
                               for root in args.roots]}
         finally:
