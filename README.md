@@ -97,9 +97,9 @@ flight; processing the recorded images after landing, WORLDS selected the
 intended target in all three tasks: a parking lot grounded through its
 relation to a named building, a pool selected despite a contradicting
 directional cue, and a red SUV absent from the map that perception added to
-the graph. The aircraft's ground station drives the same engine through
-[`benchmarks/flight/stdio_server.py`](benchmarks/flight/stdio_server.py); the
-campus prior and imagery are not distributed.
+the graph. The code that runs the method with the aircraft in the loop, and
+replays the recorded sortie through it, is described in
+[Flying the method](#flying-the-method).
 
 ## Repository layout
 
@@ -108,7 +108,7 @@ campus prior and imagery are not distributed.
 | [`worlds/`](worlds/README.md) | The method: Structured World State, perception client, Reasoners, Examiner, Judge, tour synthesis, and the LLM client. It imports nothing from the harnesses. Its README maps the paper's concepts to code. |
 | [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
 | [`benchmarks/citynav/`](benchmarks/citynav/README.md) | The CityNav harness: the `worlds-bench` runner (`run/`), scoring, the bake, the row contract, run manifest, and offline readers. |
-| `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin over a recorded sortie. |
+| `benchmarks/flight/` | The same engine flown by a vehicle: the mission harness, the stdio protocol a ground station drives, a kinematic twin, and the replay of a recorded sortie. |
 | `configs/` | The control, `citynav.yaml`, which declares every key, each one required, and its ablations, the baselines and the Stanford flight, each an override whose `base:` names `citynav.yaml` and holds only the keys it changes; tests pin that. |
 | [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |
 | `scripts/` | Data scaffolding and the bake. |
@@ -364,6 +364,59 @@ succeed only with it, 90 only without), `ab_report output/full
 output/no_examiner` prints `Δ (B - A)=-0.059  95%CI[-0.089,-0.029]` (−5.9
 points, CI −8.9 to −2.9), where differencing two unpaired runs of 1,000
 would give ±4.4.
+
+## Flying the method
+
+[`benchmarks/flight/`](benchmarks/flight/) runs the method with a vehicle in
+the loop, as in the quadrotor case study (§IV): the mission stays open while
+the vehicle flies to each stop and reports where it is and what its camera
+sees.
+
+| Part | What it does | Where |
+| --- | --- | --- |
+| Mission | compiles the instruction at the launch pose; at each stop the vehicle reports, segments its frame, folds it into the graph, runs the Examiner and the Reasoners' stop round, and answers with the next stop, the stops the Judge adds, or the commit | `harness.py::FlightHarness` |
+| Station protocol | a ground station runs the harness as a child process and drives it in line-JSON on stdin/stdout (`catalog`, `start`, `tasking`, `at_stop` with the pose and the frame, `end`) | `stdio_server.py` |
+| Tasking | an operator's revision mid-mission recompiles from the vehicle's pose over the same world state (a delta compile), and the new tour replaces the old | `FlightHarness.tasking` |
+| Resume | a mission restores a recorded compile's Reasoners and concept union instead of compiling again | `FlightHarness.resume`, `worlds/search/resume.py` |
+| Twin | a kinematic vehicle flies each leg at cruise on a simulated clock and observes the ortho where it arrives; a revision can land mid-leg | `twin.py` |
+| As-flown replay | the twin over a sortie's recording: each mission compiled by this tree's code, and at each stop it plans, the frame the aircraft took nearest that stop, at its recorded pose, through the same `at_stop` the station calls; a stop no frame lies within `--max-offset` (20 m) of ends the mission (`ended_by: unimaged`) | `twin.py --recording`, `recording.py` |
+
+The flight is the CityNav harness's engine driven one stop at a time: the
+same config loader, block graph, segmenter client, compiler, Examiner,
+Reasoners and Judge, and rows scored and landed as a bench episode's, so
+`run_report` reads a flight root. `configs/stanford.yaml` is an override of
+the control. Three things differ on purpose: the vehicle perceives and grades
+one stop at a time, the concept union grows with each compile, and a
+revision replaces the tour ([`worlds/README.md`
+§8](worlds/README.md#8-the-same-method-flown-by-a-vehicle)).
+
+With the CityNav setup above (the bake, the rasters, the split and both
+endpoints), the twin flies a CityNav row over a shipped block, or an ad-hoc
+`--instruction` with `--map` and `--start`:
+
+```bash
+python -m benchmarks.flight.twin --config configs/citynav.yaml --set test_unseen --mission test_unseen:0 \
+  --out-root output/flight/twin
+```
+
+The paper's three missions (`benchmarks/stanford/paper_flights.json`, the
+`stanford_paper` set) fly over the Roble Field district, whose OSM prior
+(`tiles/roble`, baked by `scripts/bake_stanford.sh`) and ortho are not
+distributed. Replaying the sortie needs that prior, the sortie's recording
+(`sensors.mcap`) and missions file, which are not distributed either, and the
+`flight` extra's two packages, which the lock does not carry
+(`pip install 'mcap>=1.1' 'pyproj>=3.6'`):
+
+```bash
+SEARCH_CITYNAV_TILES=tiles/roble_v1 python -m benchmarks.flight.twin \
+  --set SORTIE/paper_flights.json --followups SORTIE/paper_flights.followups.json \
+  --recording SORTIE/recording/sensors.mcap --out-root output/flight/asflown
+```
+
+Each mission's attempt directory holds `frames.jsonl` (the recording's
+sequence number, time and pose of each frame served), `conversation.jsonl`
+(the compiles, the revision, the Examiner's verdicts, the commit) and
+`flight/commit_decision.json`.
 
 ## Citation
 

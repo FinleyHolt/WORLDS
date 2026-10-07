@@ -58,14 +58,16 @@ Paper = "https://arxiv.org/abs/2609.23841"
 Repository = "https://github.com/FinleyHolt/WORLDS"
 
 [project.optional-dependencies]
-# The twin over a recorded sortie: its frames are posed in WGS84 through the bake's georef.
-flight = ["pyproj>=3.6"]
+# The twin over a recorded sortie (benchmarks/flight/recording.py): mcap reads
+# its sensors.mcap, pyproj poses its fixes through the bake's georef.
+flight = ["mcap>=1.1", "pyproj>=3.6"]
 
 [dependency-groups]
-# The gate's tools at the versions the release was checked with:
-# `pip install --group test`. A group, not an extra, so installing it pulls no
-# runtime dependency over the conda env's own builds.
-test = ["pytest==9.1.1", "ruff==0.16.10"]
+# The gate's tools at the versions the release was checked with, and the
+# `flight` extra the recorded-sortie test reads: `pip install --group test`.
+# A group, not an extra, so installing it pulls no runtime dependency over the
+# conda env's own builds.
+test = ["pytest==9.1.1", "ruff==0.16.10", "mcap>=1.1", "pyproj>=3.6"]
 
 [project.scripts]
 worlds-bench = "benchmarks.citynav.run.cli:main"

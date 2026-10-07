@@ -30,7 +30,7 @@ import math
 import os
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -39,7 +39,7 @@ import numpy as np
 
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import load_split, parse_episode
-from benchmarks.citynav.paths import rgbd_dir, split_path, tiles_dir
+from benchmarks.citynav.paths import LOCAL_SPLITS, rgbd_dir, split_path, tiles_dir
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import compacting_roles, load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
@@ -84,14 +84,6 @@ class Stop:
     z: float
     heading_deg: float
 
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "stop_id": self.stop_id,
-            "xy": [self.xy[0], self.xy[1]],
-            "z": self.z,
-            "heading_deg": self.heading_deg,
-        }
-
 
 @dataclass(frozen=True)
 class Tour:
@@ -101,7 +93,7 @@ class Tour:
     stops: list[Stop]
 
     def as_json(self) -> dict[str, Any]:
-        return {"turn": self.turn, "stops": [s.as_json() for s in self.stops]}
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -119,14 +111,9 @@ class Decision:
     row: dict | None = None
 
     def as_json(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"event": self.kind}
-        if self.tour is not None:
-            out.update(self.tour.as_json())
+        out: dict[str, Any] = {"event": self.kind, **(self.tour.as_json() if self.tour else {})}
         if self.kind == "commit":
-            out.update(
-                {"fid": self.fid, "name": self.name, "xy": list(self.xy or ()),
-                 "commit_path": self.commit_path}
-            )
+            out.update(fid=self.fid, name=self.name, xy=list(self.xy or ()), commit_path=self.commit_path)
         if self.row is not None:
             out["row"] = self.row
         return out
@@ -145,7 +132,6 @@ class _Mission:
     perception: Any
     search_loop: SearchLoop
     tile_frame: TileFrame
-    sensor: Any
     ground_z: float
     #: The height the tour is flown at, from the config: a stop that names no
     #: height of its own flies here, wherever the vehicle happens to be.
@@ -183,6 +169,8 @@ class FlightHarness:
         refuse_budgets_past(self.spec, compacting_roles(self.cfg))
         self.compiler = build_compiler(self.cfg)
         self.split = split
+        if split.endswith(".json"):  # a missions file named by its path reads as a local split
+            LOCAL_SPLITS.setdefault(split, Path(split).resolve())
         self.catalog = load_catalog(split)
         build_manifest(
             out_root=self.out_root, config_path=self.config_path, split=split,
@@ -203,7 +191,6 @@ class FlightHarness:
         instruction: str,
         map_name: str,
         start_xy: tuple[float, float],
-        altitude_m: float | None = None,
         heading_deg: float = 0.0,
         episode_id: str | None = None,
         target_xy: tuple[float, float] | None = None,
@@ -213,7 +200,6 @@ class FlightHarness:
         if self.mission is not None:
             raise RuntimeError(f"mission {self.mission.mission_id} is open; end it first")
         assets, graph = load_block_graph(map_name)
-        cfg = self.cfg
         mission_id = episode_id or f"{map_name}::adhoc"
         workdir = record.mint_workdir(self.out_root, mission_id)
         (workdir / "flight").mkdir(parents=True, exist_ok=True)
@@ -224,12 +210,10 @@ class FlightHarness:
         logging.getLogger().addHandler(handler)
         try:
             ground = float(GROUND_LEVEL.get(map_name, 0.0))
-            # The tour is compiled and flown at the config's cruise; the vehicle's
-            # own height at start only says where it is now.
-            cruise_z = clamp_altitude(cfg.altitude_m, ground, cfg)
-            alt = cruise_z if altitude_m is None else clamp_altitude(altitude_m, ground, cfg)
+            # The tour is compiled and flown at the config's cruise.
+            cruise_z = clamp_altitude(self.cfg.altitude_m, ground, self.cfg)
             engine = start_engine(
-                cfg=cfg, start_xy=start_xy, assets=assets, graph=graph, compiler=self.compiler,
+                cfg=self.cfg, start_xy=start_xy, assets=assets, graph=graph, compiler=self.compiler,
                 start_alt_m=cruise_z, ground_z_m=ground, grow_concepts=True,
             )
             state = engine.state
@@ -240,15 +224,13 @@ class FlightHarness:
                 target_xy=(float(target_xy[0]), float(target_xy[1])) if target_xy else None,
                 assets=assets, graph=graph, state=state, perception=engine.perception,
                 search_loop=engine.search_loop, tile_frame=engine.tile_frame,
-                sensor=resolve_sensor(cfg.sensor), ground_z=ground,
-                cruise_z=cruise_z, log_handler=handler,
+                ground_z=ground, cruise_z=cruise_z, log_handler=handler,
             )
         except BaseException:
             logging.getLogger().removeHandler(handler)
             handler.close()
             raise
-        log.info("mission %s: %r from %s (vehicle z=%.1f, cruise z=%.1f)", mission_id, instruction,
-                 state.pose_xy, alt, cruise_z)
+        log.info("mission %s: %r from %s (cruise z=%.1f)", mission_id, instruction, state.pose_xy, cruise_z)
         self._say("instruction", instruction)
 
     def start(self, **kw) -> Tour:
@@ -453,7 +435,7 @@ class FlightHarness:
         else:
             obs = live_observation(
                 frame_rgb, pose_xy=m.state.pose_xy, altitude_m=m.state.altitude_m,
-                yaw_deg=float(m.state.heading_deg), sensor=m.sensor,
+                yaw_deg=float(m.state.heading_deg), sensor=resolve_sensor(cfg.sensor),
                 ground_z_m=m.ground_z, tile=m.tile_frame,
                 corners_xy=frame_corners_xy,
                 upscale_px=cfg.rgb_upscale_px,
@@ -470,7 +452,6 @@ class FlightHarness:
                     raise
                 log.warning("segmenter out (%s); holding %.0f s before asking again", exc, SAM_RETRY_S)
                 time.sleep(SAM_RETRY_S)
-        return []
 
     def _judge(self) -> Decision:
         m = self._open()
