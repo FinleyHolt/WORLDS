@@ -46,7 +46,6 @@ from worlds.search.reasoning.errors import BlockAssetError
 
 if TYPE_CHECKING:
     from benchmarks.citynav.dataset import CityNavEpisode
-    from benchmarks.citynav.run.block import BlockAssets
     from benchmarks.citynav.run.config import RunConfig
     from benchmarks.citynav.run.episode_setup import EpisodeState
     from benchmarks.citynav.run.pass_sweep import StopClock
@@ -81,7 +80,6 @@ def perceive_stops(
     *,
     cfg: RunConfig,
     state: EpisodeState,
-    assets: BlockAssets,
     episode: CityNavEpisode,
     tile_frame,
     perception,
@@ -107,7 +105,7 @@ def perceive_stops(
         frames, observations, perception=perception, clock=clock, pass_idx=pass_idx
     )
     fold_stops(
-        frames, observations, detections, state=state, assets=assets,
+        frames, observations, detections, state=state,
         tile_frame=tile_frame, search_loop=search_loop, clock=clock,
     )
     log.info(
@@ -248,7 +246,6 @@ def fold_stops(
     detections_per_frame: list[list],
     *,
     state: EpisodeState,
-    assets: BlockAssets,
     tile_frame,
     search_loop,
     clock: StopClock,

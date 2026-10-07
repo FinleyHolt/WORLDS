@@ -117,7 +117,6 @@ def run_pass_sweep(
         perceived = perceive_stops(
             cfg=cfg,
             state=state,
-            assets=assets,
             episode=episode,
             tile_frame=tile_frame,
             perception=perception,
