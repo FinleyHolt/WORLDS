@@ -184,26 +184,9 @@ class SearchLoop:
 
     @property
     def _cell_size_m(self) -> float:
-        """Tile-grid cell size in metres, sourced from the WorldState's ``grid_domain``.
-
-        This is the single source of truth for the
-        ``centroid_grid → world_xy`` conversion used by the commit, the
-        sweep and the Examiner's anchor context. The WorldState
-        the engine is constructed with always carries a populated
-        ``grid_domain`` (see ``benchmarks.citynav.run.episode``), so a
-        missing ``grid_domain`` indicates a programming error rather
-        than a runtime state to silently absorb, and this property raises
-        instead of substituting a default. A silent ``5.0`` fallback would
-        put ``confirmed_target_xy`` 2.5× off on the 2 m CityNav tiles.
-        """
-        gd = getattr(self._world_state, "grid_domain", None)
-        if gd is None:
-            raise AttributeError(
-                "SearchLoop._world_state.grid_domain is None; cannot "
-                "resolve cell_size_m. Construct WorldState with a "
-                "populated GridDomain."
-            )
-        return float(gd.cell_size_m)
+        """Tile-grid cell size in metres, the one the commit, the sweep and
+        the Examiner's anchor context place a grid centroid by."""
+        return float(self._world_state.grid_domain.cell_size_m)
 
     def _grid_centroid_to_world_xy(
         self, centroid: object
