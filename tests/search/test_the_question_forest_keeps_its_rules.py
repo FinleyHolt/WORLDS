@@ -152,3 +152,15 @@ def test_an_observation_names_its_object_and_the_leaves_it_answers():
     assert [(d["index"], d["reason"]) for d in drops] == [
         (2, "no_target_fid"), (3, "empty_question_ids"), (4, "non_dict_entry")]
     assert [d["entry"] for d in drops] == observations[2:5]
+
+
+def test_expected_sam_classes_that_is_not_a_list_reads_as_none():
+    """A leaf whose ``expected_sam_classes`` is a number or a bare string
+    keeps no expected class; the forest is validated, not the episode
+    crashed or the string split into letters."""
+    forest = [{"id": "q1", "kind": "leaf", "text": "red?", "referent_fid": "buildings_1",
+               "expected_sam_classes": 5},
+              {"id": "q2", "kind": "leaf", "text": "red?", "referent_fid": "buildings_2",
+               "expected_sam_classes": "car"}]
+    clean, drops, _ = validate_question_tree(forest, grounded_fids=G, rid_tag="r0")
+    assert drops == [] and [n["expected_sam_classes"] for n in clean] == [[], []]

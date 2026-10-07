@@ -183,9 +183,10 @@ def _check_leaf(forest: _Forest, nid: str, node: dict) -> None:
     )
     if axis == "none" or axis not in _QUESTION_ATTRIBUTE_AXES:
         axis = "other"
+    expected_raw = node.get("expected_sam_classes")
     expected = [
-        str(c).strip()
-        for c in (node.get("expected_sam_classes") or [])
+        c.strip()
+        for c in (expected_raw if isinstance(expected_raw, list) else [])
         if isinstance(c, str) and c.strip()
     ]
     node["referent_fid"] = ref
