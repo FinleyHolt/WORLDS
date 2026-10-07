@@ -1,8 +1,7 @@
 """The viewpoint picker: an orthographic nadir pose over the target.
 
 Upstream CityNav's view square is altitude-driven (side = 2*(z -
-ground_level)) and yaw-rotated; pitch is always nadir and there is no
-gimbal. The picker's job collapses to "fly directly over the target's
+ground_level)) and yaw-rotated; pitch is always nadir. The picker's job collapses to "fly directly over the target's
 centroid at the in-band altitude the runtime already sampled".
 
 Upstream CityNav itself has no view-pose optimisation; the agent moves

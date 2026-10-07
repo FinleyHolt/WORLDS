@@ -222,11 +222,8 @@ def crop_observation(
     GROUND_LEVEL[map])``), ``depth = altitude_m − height``. ``obs.rgb`` is
     resampled to ``rgb_upscale_px`` square as model-input preprocessing. The
     warp is ORTHOGRAPHIC and pixel→world goes through the orthographic
-    geolocate path keyed off ``ortho_view_corners_xy`` (the crop carries no
-    frustum, and the run's ``cfg.sensor`` is a prompt-facing identity, not
-    this crop's geometry). The ortho is built + interior-filled from the
-    0.1 m/px rasters under ``rgbd_dir``. No 3D / non-nadir render backend
-    exists here.
+    geolocate path keyed off ``ortho_view_corners_xy``. The ortho is built
+    + interior-filled from the 0.1 m/px rasters under ``rgbd_dir``.
     """
     from worlds.perception.ortho.ground_level import GROUND_LEVEL
 

@@ -252,8 +252,7 @@ def test_a_call_whose_prompt_asks_for_an_array_reads_the_array_under_its_key(scr
 
 def test_the_baselines_encode_frames_at_the_examiners_jpeg_quality():
     """One JPEG quality for every frame a model reads: the Examiner's
-    ``examiner_view.JPEG_QUALITY``; the seam read a config key the
-    Examiner never did."""
+    ``examiner_view.JPEG_QUALITY``."""
     import inspect
     import io
 
