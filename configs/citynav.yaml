@@ -66,6 +66,5 @@ agent_max_tool_turns_per_stop: 6
 # Examiner calls in flight per tour stop.
 runtime_examiner_max_concurrent: 3
 compact:
-  enable: true
   reasoner_budget: 38000
   examiner_budget: 38000

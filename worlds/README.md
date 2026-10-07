@@ -359,7 +359,6 @@ config's sha records:
 | `ensemble.interpret_deadline_s` | `SEARCH_INTERPRET_DEADLINE_S` | the Interpret race's wall-clock deadline |
 | `ensemble.ground_and_ask_deadline_s` | `SEARCH_GROUND_AND_ASK_DEADLINE_S` | the Ground-and-Ask race's wall-clock deadline |
 | `agent_max_tool_turns_per_stop` | `SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP` | per-stop Reasoner tool-turn cap |
-| `compact.enable` | `SEARCH_COMPACT_ENABLE` | context compaction on or off |
 | `compact.reasoner_budget` | `SEARCH_COMPACT_REASONER_BUDGET` | the input-token budget the Reasoner's transcript compacts at |
 | `compact.examiner_budget` | `SEARCH_COMPACT_EXAMINER_BUDGET` | the input-token budget the Examiner's calls compact at |
 | `examiner_enabled` | `SEARCH_EXAMINER` | the Examiner ablation (`configs/abl/no_examiner.yaml`) |

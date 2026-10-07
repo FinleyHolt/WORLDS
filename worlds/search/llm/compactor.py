@@ -63,7 +63,6 @@ than POST a request that will 400.
 
 Environment overrides (read at call time):
 
-  ``SEARCH_COMPACT_ENABLE``              "1" / "0"; global on/off (default on)
   ``SEARCH_COMPACT_TOKENIZER_NAME``      HF tokenizer name (default: the served
                                          alias's model card,
                                          ``worlds.llm.tokenizer``)
@@ -796,11 +795,6 @@ def _call_summarizer(
 # ---------------------------------------------------------------------------
 
 
-def _enabled() -> bool:
-    raw = os.environ.get("SEARCH_COMPACT_ENABLE", "1").strip().lower()
-    return raw not in ("0", "false", "no", "off")
-
-
 # Per-role default budgets and matching env-var overrides. A call site
 # passes its role to ``budget_for`` and gets an int: the Reasoner's
 # transcript compacts at "reasoner", the Examiner's at "examiner".
@@ -889,9 +883,6 @@ def compact_transcript(
     further). Raises ``CompactionInvariantError`` if the post-call
     sweep finds a tool-protocol violation.
     """
-    if not _enabled():
-        return messages
-
     # 1. Cheap gate.
     if len(messages) <= _CHEAP_GATE_MSG_COUNT:
         return messages

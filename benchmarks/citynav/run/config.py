@@ -82,10 +82,9 @@ class RunConfig:
     # truncated; the per-call LLM timeout is the inner-call gate.
     stop_round_deadline_s: float
     # Autocompact (LLM-summary context compaction). Per-stage budgets are
-    # input-token caps; calls under budget pass through identity. ``enable``
-    # toggles the whole subsystem. Values get exported as ``SEARCH_COMPACT_*``
-    # env vars at startup so every LLM call site sees them; a shell setting
-    # wins.
+    # input-token caps; calls under budget pass through identity. Values get
+    # exported as ``SEARCH_COMPACT_*`` env vars at startup so every LLM call
+    # site sees them; a shell setting wins.
     compact: dict
     # Reasoner-wait knobs. The compiler reads ``SEARCH_LAUNCH_L``,
     # ``SEARCH_KEEP_M`` and ``SEARCH_{INTERPRET,GROUND_AND_ASK}_DEADLINE_S``
@@ -98,7 +97,6 @@ class RunConfig:
 # Reasoner's transcript (``reasoner_budget``) and the Examiner's
 # (``examiner_budget``).
 _COMPACT_YAML_TO_ENV: dict[str, str] = {
-    "enable": "SEARCH_COMPACT_ENABLE",
     "reasoner_budget": "SEARCH_COMPACT_REASONER_BUDGET",
     "examiner_budget": "SEARCH_COMPACT_EXAMINER_BUDGET",
 }
