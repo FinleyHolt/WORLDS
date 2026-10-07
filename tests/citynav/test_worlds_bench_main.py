@@ -213,6 +213,15 @@ def test_a_selection_short_of_its_limit_is_refused_naming_the_split_size(bench, 
     assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
 
 
+@pytest.mark.parametrize("offset, ok", [("10", False), ("4", False), ("0", True)])
+def test_check_applies_the_runs_selection_test(bench, monkeypatch, capsys, offset, ok):
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    bench.main("--check", "--sample-offset", offset)
+    (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " selection " in ln]
+    assert row.startswith("OK" if ok else "FAIL"), row
+    assert ok or "6 episodes" in row
+
+
 @pytest.mark.parametrize("flag", ["--workers", "--max-infra-attempts"])
 @pytest.mark.parametrize("value", ["0", "-2", "x"])
 def test_a_worker_or_attempt_count_below_one_is_a_usage_error(flag, value):

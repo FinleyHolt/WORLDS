@@ -235,8 +235,8 @@ micromamba create -y -f scripts/rasterize.lock.yml
 RASTERIZE_ENV="$(micromamba run -n rasterize which python)" scripts/bake_data.sh
 ```
 
-**3. Check.** Probe the config, the bake, the split file, every SAM replica,
-and the reasoning endpoint once:
+**3. Check.** Probe the config, the bake, the split file, the episode
+selection, every SAM replica, and the reasoning endpoint once:
 
 ```bash
 worlds-bench --check

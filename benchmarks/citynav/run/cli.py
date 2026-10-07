@@ -153,6 +153,16 @@ def _selected(split: str, seed: int, offset: int, limit: int) -> list[tuple[int,
     )
 
 
+def _short_selection(args, selected: list) -> str | None:
+    """Why ``selected`` is not the slice ``args`` asks for (empty, or short
+    of ``--limit`` past the split's end), else None."""
+    if selected and len(selected) >= args.limit:
+        return None
+    size = len(load_split(split_path(args.split)))
+    return (f"--sample-offset {args.sample_offset} --limit {args.limit} "
+            f"selects {len(selected)} of the {args.split} split's {size} episodes")
+
+
 def _ledger_rows(out_dir: Path) -> list[dict]:
     """The root's ledger rows, read as the readers read them (a cut line is
     skipped, and its episode flies again)."""
@@ -276,6 +286,7 @@ def _check(args) -> int:
     broken one: the config, the data (the split, the bake, the rasters, that
     their ortho cache directory is writable, their SHA256SUMS entries, and the run's own
     block checks over every block the split flies over), the split's hash,
+    the selection (the run's own test that it is the slice asked for),
     every SAM replica and the reasoning endpoint (the discovery a run does).
     When ``args.out_dir`` holds a run's manifest, a resume row compares this
     argv's identity to it, as the run does, naming each drifted key.
@@ -357,6 +368,14 @@ def _check(args) -> int:
         pinned = "the paper's" if inputs["split_matches_upstream"] else "no pinned upstream hash"
         rows.append(("split", True, f"{inputs['split_file']} ({pinned})"))
 
+    # Selection: the slice the run would fly, refused as the run refuses it.
+    try:
+        selected = _selected(split, args.sample_seed, args.sample_offset, args.limit)
+        short = _short_selection(args, selected)
+        rows.append(("selection", not short, short or f"{len(selected)} episodes"))
+    except Exception as exc:  # noqa: BLE001
+        rows.append(("selection", False, f"{type(exc).__name__}: {exc}"))
+
     # SAM: every replica must answer, since the runtime load-balances across them.
     for url in sam_endpoints():
         try:
@@ -384,9 +403,8 @@ def _check(args) -> int:
     manifest = Path(args.out_dir).expanduser().resolve() / MANIFEST_NAME
     if manifest.is_file():
         try:
-            if cfg is None or any(name == "llm" and not ok for name, ok, _ in rows):
-                raise RuntimeError("compared once the config and the llm probes pass")
-            selected = _selected(split, args.sample_seed, args.sample_offset, args.limit)
+            if cfg is None or any(name in ("selection", "llm") and not ok for name, ok, _ in rows):
+                raise RuntimeError("compared once the config, selection and llm probes pass")
             now = compose_manifest(log=lambda *_: None, **_manifest_run(args, cfg, selected))
             drift = identity_drift(load_manifest(manifest), now)
             rows.append(("resume", not drift, "\n".join(drift) or f"{manifest}: the same run identity"))
@@ -491,10 +509,9 @@ def _run(args, out_dir: Path) -> int:
     selected = _selected(
         args.split, args.sample_seed, args.sample_offset, args.limit
     )
-    if not selected or len(selected) < args.limit:
-        size = len(load_split(split_path(args.split)))
-        print(f"refusing to fly: --sample-offset {args.sample_offset} --limit {args.limit} "
-              f"selects {len(selected)} of the {args.split} split's {size} episodes")
+    short = _short_selection(args, selected)
+    if short:
+        print(f"refusing to fly: {short}")
         return 1
     done = _done_ids(out_dir)
     cap = args.max_infra_attempts
