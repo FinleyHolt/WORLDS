@@ -73,3 +73,12 @@ def test_a_long_features_context_names_its_two_ends_in_world_metres(block_13):
     # (row 27, column 20): a north-south axis leaning west, 177 degrees.
     assert (road["long_axis_bearing"], road["long_axis_direction"]) == (177.1, "south")
     assert road["ends_xy"] == [[1241.0, 1255.0], [1253.0, 1203.0]]
+
+
+@pytest.mark.parametrize("filters", [{"category": "water"}, {"anchor_feature_id": "roads_1", "radius_m": 1.0}],
+                         ids=["category", "radius"])
+def test_a_search_whose_words_match_but_a_filter_empties_it_names_the_filters(block_13, filters):
+    (note,) = json.loads(dispatch_tool(block_13, "search_features", {"query": "Timet", **filters}))
+    assert note["note"] == "features carry every word of the query, but none passes the other filters"
+    assert "tokens_matching_nothing" not in note and "drop those words" not in note["hint"]
+    assert note["query"] == "Timet"

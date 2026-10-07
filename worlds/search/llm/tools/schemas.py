@@ -25,9 +25,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "and compose with AND logic — only features matching ALL provided "
             "criteria are returned. Provide at least one filter. Supports text "
             "search, category, orientation, size, spatial relationship, and "
-            "provenance filters in any combination. An empty result is one "
-            "note row whose tokens_matching_nothing names the query words no "
-            "feature carries; drop them and search again."
+            "provenance filters in any combination. An empty text search is "
+            "one note row: its tokens_matching_nothing names the query words "
+            "no feature carries (drop them and search again), or, when "
+            "features carry every word, it says the other filters emptied "
+            "the result."
         ),
         "input_schema": {
             "type": "object",

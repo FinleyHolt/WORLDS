@@ -249,13 +249,21 @@ def _tag_provenance(
 
 def _no_feature_carries(ctx: ToolContext, query: str, text_query: str) -> dict[str, Any]:
     """The one row an empty text search answers with: the query words no
-    object's searchable text carries, which the caller drops and retries."""
+    object's searchable text carries, which the caller drops and retries;
+    when features carry every word, the row says the other filters emptied
+    the result."""
     texts = (
         _extract_searchable_text(info["feature"])
         for info in ctx._feature_index.values()
         if isinstance(info, dict) and isinstance(info.get("feature"), dict)
     )
     unmatched = unmatched_query_tokens(text_query, texts)
+    if not unmatched:
+        return {
+            "note": "features carry every word of the query, but none passes the other filters",
+            "query": query,
+            "hint": "relax category, radius_m, direction, relation or provenance_filter and search again",
+        }
     return {
         "note": "no feature carries every word of the query",
         "query": query,

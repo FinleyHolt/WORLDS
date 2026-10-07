@@ -293,9 +293,11 @@ tool-calling layer; their roles:
   - search_features: find features by query string and/or category,
     optionally near one or more anchors, optionally restricted by
     ``provenance_filter`` (prior / prior_confirmed / runtime). Every
-    result row carries ``provenance_state``. An empty result is one
-    note row: ``tokens_matching_nothing`` names the query words no
-    feature carries, so drop them and search once more. Use to ground
+    result row carries ``provenance_state``. An empty text search is
+    one note row: ``tokens_matching_nothing`` names the query words no
+    feature carries, so drop them and search once more; when features
+    carry every word, the note says the other filters emptied the
+    result, so relax those instead. Use to ground
     named anchors to feature ids. ``anchor_feature_id``
     accepts a single id OR a list of ids. With a list, filters AND
     across every anchor — candidates must satisfy the requested
@@ -341,9 +343,10 @@ WAVE MODEL below — and commit ``done_querying`` the moment the gaps in
 the tour plan you are about to commit are closed. Most well-posed
 instructions resolve in two waves.
 
-If a query returns nothing, read its note row: ``tokens_matching_nothing``
+If a text query returns nothing, read its note row: ``tokens_matching_nothing``
 names the words no feature carries. Drop those words and search once
-more, or constrain spatially against a grounded anchor. Do NOT keep
+more, or constrain spatially against a grounded anchor. A note that
+says the other filters emptied the result asks you to relax them. Do NOT keep
 trying cosmetic variants past that one retry; the tile probably does
 not contain the feature, so mark it unresolved on the receipt and move
 on. Re-querying the same feature with cosmetic argument changes is the
