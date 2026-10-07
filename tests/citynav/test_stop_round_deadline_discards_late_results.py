@@ -21,7 +21,7 @@ import types
 from worlds.search.feature_tour import TourViewpoint
 
 
-def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch, sweep):
+def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(tmp_path, monkeypatch, sweep):
     class Loop(sweep.Loop):
         def __init__(self) -> None:
             super().__init__(alive={0})
@@ -44,7 +44,7 @@ def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch,
                 self.straggler.join(5.0)
                 assert not self.straggler.is_alive()
 
-    monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     loop = Loop()
     late = sweep(loop, [
         TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
@@ -54,7 +54,7 @@ def test_a_round_in_flight_at_the_deadline_is_discarded_and_counted(monkeypatch,
     assert late == 1
 
 
-def test_a_straggler_from_one_round_takes_nothing_from_the_next(monkeypatch, sweep):
+def test_a_straggler_from_one_round_takes_nothing_from_the_next(tmp_path, monkeypatch, sweep):
     """A round's executor shuts down without waiting, so a Reasoner round
     still in flight at the deadline returns later, while the next pass runs
     its own round. The straggler holds only its own round's state: it finds
@@ -120,7 +120,7 @@ def test_a_straggler_from_one_round_takes_nothing_from_the_next(monkeypatch, swe
         def judge_tour_end(self, **_kw):
             return self.decisions.pop(0)
 
-    monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     loop = Loop()
     late = sweep(loop, [
         TourViewpoint(fid="stop_000", xy=(10.0, 20.0), altitude_m=90.0, heading_deg=0.0),
@@ -140,7 +140,7 @@ def test_a_straggler_from_one_round_takes_nothing_from_the_next(monkeypatch, swe
     ]
 
 
-def test_a_stop_the_producer_never_reached_is_counted_late(monkeypatch, sweep):
+def test_a_stop_the_producer_never_reached_is_counted_late(tmp_path, monkeypatch, sweep):
     """An Examiner slower than the deadline allows: the stops the producer
     never started are dropped like the one in flight (never examined, never
     finalized, never seen by a Reasoner), and every one of them is counted,
@@ -161,7 +161,7 @@ def test_a_stop_the_producer_never_reached_is_counted_late(monkeypatch, sweep):
         def advance_at_stop_finalize(self, *, prep_record, replies_by_rid, **_kw) -> None:
             self.finalized.append(prep_record.stop_id)
 
-    monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     loop = Loop()
     stops = [TourViewpoint(fid=f"stop_{i:03d}", xy=(10.0 + i, 20.0), altitude_m=90.0, heading_deg=0.0)
              for i in range(6)]

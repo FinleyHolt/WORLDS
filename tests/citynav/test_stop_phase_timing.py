@@ -16,8 +16,8 @@ _LINE = re.compile(
 )
 
 
-def test_each_stop_logs_its_phases(monkeypatch, caplog, sweep):
-    monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
+def test_each_stop_logs_its_phases(tmp_path, monkeypatch, caplog, sweep):
+    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     caplog.set_level(logging.INFO, logger="benchmarks.citynav.run")
 
     sweep(sweep.Loop(), [

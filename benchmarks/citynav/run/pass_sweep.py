@@ -106,7 +106,7 @@ def run_pass_sweep(
     when a stop round's deadline fired; the log sums each phase's seconds.
     The commit, if any, is on ``state.belief_snapshot``.
     """
-    workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
+    workdir_env = os.environ["SEARCH_COMPILE_WORKDIR"]
     sweep_t0 = time.perf_counter()
     clock = StopClock()
     first_cursor = 0
