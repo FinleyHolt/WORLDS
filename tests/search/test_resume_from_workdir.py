@@ -77,6 +77,7 @@ def test_a_restored_compile_rearms_the_reasoners_and_the_segmenter(tmp_path, loo
     assert loop.should_compile(INSTRUCTION) is False
     s = loop.state
     assert s.reasoner_alive_rids == {0, 1} and s.compile_seq == 1
+    assert s.sam_concepts == summary["sam_concepts"]
     assert s.reasoner_questions[1] == [{"id": "r1::q1", "kind": "leaf", "referent_fid": "parking_0"}]
     # Each re-armed Reasoner is seeded with the instruction; none is cue-blind.
     for rid in (0, 1):

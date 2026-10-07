@@ -396,10 +396,12 @@ class WorldsCompiler:
         reuse_reasoners: dict[int, Any] | None = None,
         reuse_plans: dict[int, dict] | None = None,
         delta_intel: str | None = None,
+        sam_concept_union: list[str] | None = None,
     ) -> dict:
         """Run one compile turn. ``reuse_reasoners`` and ``delta_intel`` make it
         a follow-on turn: the live Reasoners skip Interpret and continue into
-        Ground and Ask with the new intel (:meth:`_reuse_reasoners`).
+        Ground and Ask with the new intel (:meth:`_reuse_reasoners`), under
+        the episode's ``sam_concept_union``.
         """
         if self.workdir is None:
             raise RuntimeError(
@@ -429,7 +431,10 @@ class WorldsCompiler:
             )
 
         # Line 4: the concept union, frozen for the episode.
-        sam_concepts_union = self._phase_concept_union(parseable=parseable)
+        if sam_concept_union is not None:
+            sam_concepts_union = list(sam_concept_union)
+        else:
+            sam_concepts_union = self._phase_concept_union(parseable=parseable)
 
         # Lines 2–4: Ground and Ask, the first M valid plans kept.
         finalized = self._phase_ground_and_ask(

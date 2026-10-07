@@ -248,11 +248,14 @@ class SearchLoop:
         reuse = compile_turn.delta_reuse(self.state) if delta else None
         if reuse is not None:
             reasoners_by_rid, plans_by_rid = reuse
+            with self._lock:
+                union = list(self.state.sam_concepts)
             result = self._compiler.compile(
                 ci,
                 reuse_reasoners=reasoners_by_rid,
                 reuse_plans=plans_by_rid,
                 delta_intel=instruction,
+                sam_concept_union=union,
             )
         else:
             if delta:
@@ -262,8 +265,9 @@ class SearchLoop:
                 )
             result = self._compiler.compile(ci)
         with self._lock:
+            self.state.sam_concepts = list(result.get("sam_concepts_union") or [])
             if self._sam_concept_setter is not None:
-                self._sam_concept_setter(result.get("sam_concepts_union") or [])
+                self._sam_concept_setter(self.state.sam_concepts)
             compile_turn.arm_reasoners(self.state, result, instruction=instruction)
         return result
 

@@ -193,6 +193,7 @@ def _arm_restored(
 
     s = state
     s.last_intel_text = instruction
+    s.sam_concepts = list(sam_concepts)
     s.compile_seq = max(int(s.compile_seq), int(turn) + 1)
 
     # The round-0 transcript is not on disk and stop packets never repeat
