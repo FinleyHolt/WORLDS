@@ -64,7 +64,7 @@ from worlds.search.reasoning.errors import (
     summarise_exc,
 )
 from worlds.search.reasoning.interpret import build_tile_summary, render_evidence_brief
-from worlds.search.reasoning.race import wait_all_under_deadline, wait_first_m_under_deadline
+from worlds.search.reasoning.race import wait_first_m_under_deadline
 from worlds.search.reasoning.reasoner_loop import (
     InterpretOutput,
     run_ground_and_ask,
@@ -778,13 +778,14 @@ class WorldsCompiler:
         def _on_cancel(idx: int, reason: str) -> tuple[int, None, dict]:
             return idx, None, _interpret_row(idx, _seed(idx), None, error=reason)
 
-        race_results, race_summary = wait_all_under_deadline(
+        race_results, race_summary = wait_first_m_under_deadline(
             label="interpret",
             items=list(range(n)),
             run_one=_run_one,
             on_cancel=_on_cancel,
             is_valid=lambda r: r[1] is not None,
             deadline_s=self.interpret_deadline_s,
+            keep_m=None,
         )
         for idx in range(n):
             i, interpreted, h = race_results[idx]
