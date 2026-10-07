@@ -956,40 +956,39 @@ class SamDetectClient:
             pass2 = list(ex.map(split_and_pack, decoded))
         return self._emit_under_cap(pass2, n_decoded=len(decoded))
 
-    def _decode_one(self, idx_det: tuple[int, dict], *, frame_hw: tuple[int, int]):
+    def _decode_one(self, det: dict, *, frame_hw: tuple[int, int]):
         """Per-det decode: pure (no shared writes), so dets run
         concurrently; the accumulator writes happen in :meth:`_decode_pass`
-        on the main thread in det-index order (ex.map preserves it)."""
-        det_idx, det = idx_det
+        on the main thread in wire order (ex.map preserves it)."""
         region = _wire_mask_region(det, frame_hw)
         if region is None or region.area < self.min_area_px:
             return None
         comps = _connected_components(region)
         primary = comps[0] if len(comps) == 1 else max(comps, key=lambda c: c.area)
-        return det_idx, det, region, comps, primary
+        return det, region, comps, primary
 
     def _decode_pass(
         self, dets_wire: list[dict], *, frame_hw: tuple[int, int], n_workers: int
-    ) -> tuple[list[tuple[int, dict, MaskRegion]], dict[str, float], dict[str, np.ndarray]]:
+    ) -> tuple[list[tuple[dict, MaskRegion]], dict[str, float], dict[str, np.ndarray]]:
         """PASS 1: decode every mask once and collect, per class, (a) the
         typical clean single-component instance area (sets the split noise
         floor) and (b) a per-pixel coverage count (sets the redundancy check).
         Returns ``(decoded, class_ref, coverage_by_label)``."""
-        decoded: list[tuple[int, dict, MaskRegion]] = []
+        decoded: list[tuple[dict, MaskRegion]] = []
         class_ref_areas: dict[str, list[int]] = {}
         coverage_by_label: dict[str, np.ndarray] = {}
         with ThreadPoolExecutor(
             max_workers=n_workers, thread_name_prefix="sam-decode"
         ) as ex:
             pass1 = list(
-                ex.map(functools.partial(self._decode_one, frame_hw=frame_hw), enumerate(dets_wire))
+                ex.map(functools.partial(self._decode_one, frame_hw=frame_hw), dets_wire)
             )
         for res in pass1:
             if res is None:
                 continue
-            det_idx, det, region, comps, primary = res
+            det, region, comps, primary = res
             label = str(det["label"])
-            decoded.append((det_idx, det, region))
+            decoded.append((det, region))
             # Per-class PRIMARY coverage = sum of each mask's LARGEST component
             # (the instance pass 2 keeps). split_into_instances' redundancy check
             # keys off this, so a small car covered only by *merged* masks (never
@@ -1067,7 +1066,7 @@ class SamDetectClient:
 
     def _split_and_pack(
         self,
-        item: tuple[int, dict, MaskRegion],
+        item: tuple[dict, MaskRegion],
         *,
         obs: Observation,
         class_ref: dict[str, float],
@@ -1081,7 +1080,7 @@ class SamDetectClient:
         fallback pack, computed only when every component failed
         projection, so the split never loses a detection the pre-split
         path would have kept."""
-        _, det, region = item
+        det, region = item
         label = str(det["label"])
         score = float(det["score"])
         components = split_into_instances(
