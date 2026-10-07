@@ -484,9 +484,7 @@ class WorldsCompiler:
         instruction: str,
     ) -> _Turn:
         """Read the turn's inputs and reset what the last turn left: the race
-        summaries, the seed base, the tool-result memo."""
-        # The Find/Inspect memo lives for this one pass (one graph state);
-        # every ``ToolContext`` of the turn shares it and its counters.
+        summaries and the seed base."""
         self._last_ground_and_ask_race = None
         self._last_interpret_race = None
         env_seed_base = os.environ.get("SEARCH_SEED_BASE")
