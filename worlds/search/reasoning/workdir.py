@@ -43,13 +43,14 @@ def write_json_atomic(path: Path, payload: Any) -> None:
     """Write ``payload`` at ``path`` whole or not at all: sorted, indented
     JSON (stable across runs) in a temporary file beside it, flushed to
     disk, then renamed into place. Every search artefact is written so; a
-    failure raises."""
+    failure raises, as does a non-finite number (``ValueError``), which
+    JSON cannot carry."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp.", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, default=_json_default, indent=2, sort_keys=True)
+            json.dump(payload, fh, default=_json_default, indent=2, sort_keys=True, allow_nan=False)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)

@@ -645,8 +645,8 @@ def load_manifest(path: str | Path) -> dict:
 def emit_or_verify(out_root: Path, manifest: dict, log=print) -> None:
     """First entry writes the manifest; re-entry verifies identity and appends
     a ``resumes`` entry. Raises on drift -- the caller refuses the run, as
-    it does a manifest holding a non-finite number (``ValueError``)."""
-    json.dumps(manifest, allow_nan=False)
+    it does a manifest holding a non-finite number, which the writer refuses
+    (``ValueError``)."""
     path = Path(out_root) / MANIFEST_NAME
     if not path.exists():
         write_json_atomic(path, manifest)

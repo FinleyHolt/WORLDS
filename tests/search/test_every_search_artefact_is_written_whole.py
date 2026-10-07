@@ -37,3 +37,10 @@ def test_a_failed_write_raises_and_keeps_the_old_file(tmp_path, monkeypatch):
         write_json_atomic(path, {"stop": 2})
     assert json.loads(path.read_text()) == {"stop": 1}
     assert [p.name for p in tmp_path.iterdir()] == ["stop_round.json"]
+
+
+def test_a_non_finite_number_is_refused_and_nothing_lands(tmp_path):
+    path = tmp_path / "compliant_trajectory.json"
+    with pytest.raises(ValueError):
+        write_json_atomic(path, {"pose": [1.0, float("nan")]})
+    assert list(tmp_path.iterdir()) == []
