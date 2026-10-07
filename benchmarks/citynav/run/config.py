@@ -291,7 +291,12 @@ def _read_config(p: Path, chain: tuple[Path, ...]) -> tuple[dict, tuple[Path, ..
 
     if p in chain:
         raise RuntimeError(f"{p}: base chain loops: {[str(c) for c in (*chain, p)]}")
-    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        raise RuntimeError(f"{p}: {type(exc).__name__}: {' '.join(str(exc).split())}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError(f"{p}: holds a YAML {type(data).__name__}, not a mapping of config keys")
     base = data.pop("base", None)
     if base is None:
         return data, (*chain, p)

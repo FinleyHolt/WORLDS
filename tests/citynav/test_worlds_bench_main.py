@@ -457,3 +457,18 @@ def test_a_config_the_loader_refuses_ends_the_run_in_one_line(bench, monkeypatch
     assert out.startswith("refusing to fly: ") and "Traceback" not in out, out
     assert (flag[0] if flag else "nope.yaml") in out
     assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
+
+
+@pytest.mark.parametrize("text", ["ensemble: [unclosed\n", "- a\n- b\n", None])
+def test_a_config_that_is_no_yaml_mapping_ends_the_run_in_one_line(bench, capsys, tmp_path, text):
+    """Malformed YAML, a top-level list, and a directory named as the config."""
+    config = tmp_path / ("bad.yaml" if text is not None else "a_dir")
+    if text is None:
+        config.mkdir()
+    else:
+        config.write_text(text)
+    assert bench.main("--config", str(config)) == 1
+    out = capsys.readouterr().out
+    assert out.startswith(f"refusing to fly: {config}") and "Traceback" not in out, out
+    assert len(out.strip().splitlines()) == 1, out
+    assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
