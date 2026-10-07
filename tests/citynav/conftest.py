@@ -66,7 +66,7 @@ def _compile(self, *, pose_xy, altitude_m, instruction, **_kw):
     (turn / "tour.json").write_text(json.dumps({
         "start_xy": list(pose_xy), "altitude_m": float(altitude_m),
         "stops": [{"stop_id": "stop_000", "pose": {"x": 0.0, "y": 30.0, "alt_m": float(altitude_m),
-                                                  "heading_deg": 0.0}}],
+                                                  "heading_deg": 0.0}, "observations": []}],
         "per_reasoner_plans": [{"rid": 0, "observations": [
             {"observation": {"target_fid": COMMITTED}}]}],
     }))

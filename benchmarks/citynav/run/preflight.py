@@ -110,7 +110,7 @@ def preflight_compile(
     # observation, or every Reasoner was broken.
     raw = result if result is not None else {}
     lost = len((raw.get("ensemble") or {}).get("lost_to_transport_rids") or [])
-    feature_tour = FeatureTour.from_tour_json(os.environ.get("SEARCH_COMPILE_WORKDIR"))
+    feature_tour = FeatureTour.from_tour_json(os.environ["SEARCH_COMPILE_WORKDIR"])
     if feature_tour.viewpoints:
         return Preflight(feature_tour, None, lost)
     return Preflight(feature_tour, _no_tour(raw, episode), lost)

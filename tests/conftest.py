@@ -106,11 +106,9 @@ def write_tour():
         rows = []
         for i, stop in enumerate(stops):
             x, y, *rest = stop
-            row = {"stop_id": f"stop_{i:03d}",
-                   "pose": {"x": float(x), "y": float(y), "alt_m": alt_m, "heading_deg": 0.0}}
-            if rest:
-                row["observations"] = list(rest[0])
-            rows.append(row)
+            rows.append({"stop_id": f"stop_{i:03d}",
+                         "pose": {"x": float(x), "y": float(y), "alt_m": alt_m, "heading_deg": 0.0},
+                         "observations": list(rest[0]) if rest else []})
         (turn / "tour.json").write_text(json.dumps({**header, "stops": rows}))
         return Path(workdir)
 
