@@ -5,9 +5,9 @@ A dead worker breaks the pool, and every episode in flight lands infra
 those rows charged toward ``--max-infra-attempts``, the killer and the
 healthy siblings that kept flying beside it would reach the cap together,
 and a resume would leave the siblings out of SR's denominator as persistent
-infra. A pool break is charged to no episode: past ``cli._MAX_POOL_BREAKS``
-breaks the run stops and names the episodes in flight at every break, and a
-resume flies every one of them again.
+infra. A break that takes several episodes is charged to none of them: each flies
+again alone, and a break then is the one episode's own, landed
+``WorkerDied`` and charged.
 """
 
 from __future__ import annotations
@@ -29,22 +29,21 @@ def test_a_pool_breaks_rows_never_make_an_episode_persistent_infra(bench, capsys
     assert bench.flown == bench.selected
 
 
-def test_a_killer_stops_the_run_naming_it_and_a_resume_flies_its_siblings(bench, monkeypatch, capsys):
+def test_a_killer_is_charged_its_siblings_land_and_resumes_leave_it_out(bench, monkeypatch, capsys):
+    killer = bench.selected[-1]
     killer_row = next(i for i, r in enumerate(bench.rows)
-                      if parse_episode(r, row_index=i).episode_id == bench.selected[-1])
+                      if parse_episode(r, row_index=i).episode_id == killer)
     monkeypatch.setenv("KILLER_ROW", str(killer_row))
     monkeypatch.setattr(cli, "_winit", pool_tasks.no_init)
     monkeypatch.setattr(cli, "_wtask", pool_tasks.killer_attempt)
-    assert bench.main("--workers", "3") == 1
-    out = capsys.readouterr().out
-    assert f"the worker pool broke {cli._MAX_POOL_BREAKS + 1} times" in out
-    named = out.split("in flight at every break: ", 1)[1].split(";", 1)[0]
-    assert bench.selected[-1] in named.split(", ")
+    assert bench.main("--workers", "3") == 0
+    assert "WORLDS CityNav [test_unseen]  n=2 " in capsys.readouterr().out
     rows, _ = _rows.read_ledger(bench.out / "episodes.jsonl")
-    assert {r["error"] for r in rows} == {"BrokenProcessPool"}
+    assert [r["error"] for r in rows if r["episode_id"] == killer][-1] == "WorkerDied"
 
-    # The killer's memory raised, a resume flies all three: none is left out.
-    bench.flown.clear()
-    assert bench.main() == 0
-    assert "persistent_infra=0" in capsys.readouterr().out
-    assert sorted(bench.flown) == sorted(bench.selected)
+    # Each resume flies the killer alone and charges it, until the cap leaves it out.
+    for _ in range(cli._DEFAULT_MAX_INFRA_ATTEMPTS - 1):
+        bench.main("--workers", "3")
+    capsys.readouterr()
+    assert bench.main("--workers", "3") == 0
+    assert "persistent_infra=1" in capsys.readouterr().out

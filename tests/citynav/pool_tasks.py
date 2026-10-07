@@ -105,3 +105,8 @@ def marks_its_pid_then_lands(task: tuple[int, str]) -> tuple[int, None]:
     item, marks = task
     (Path(marks) / f"pid_{item}").write_text(str(os.getpid()))
     return _finish(item, marks, 3.0)
+
+
+def dies_starting() -> None:
+    """A worker initializer killed as it starts, as an out-of-memory import is."""
+    os.kill(os.getpid(), signal.SIGKILL)

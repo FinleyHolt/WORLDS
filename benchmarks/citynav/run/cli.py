@@ -25,9 +25,10 @@ forever.
 compiler; an episode is orchestration plus HTTP calls with no in-process model,
 so the workers do not contend for a GPU), at most K in flight
 (:func:`_run_pool`). A worker that dies (a cgroup OOM's SIGKILL) breaks the
-pool: the episodes in flight then land infra, go back on the queue at random
-places, and a fresh pool flies on; nothing hangs, and past three breaks the
-run stops, naming the episodes in flight at every break. ``--sample-seed``
+pool: the episodes in flight then land infra and each flies again alone, so
+an episode whose worker dies while it flies alone lands infra ``WorkerDied``,
+charged to it; nothing hangs, and past three breaks charged to no episode the
+run stops. ``--sample-seed``
 shuffles the split BEFORE ``--sample-offset``/``--limit``, so a given (seed,
 offset, limit) names the same episodes on every site and two sites carve
 disjoint slices of one subset. ``--workers 1`` flies the episodes in this process, one at a time.
@@ -41,7 +42,6 @@ import fcntl
 import logging
 import multiprocessing as mp
 import os
-import random
 import signal
 import sys
 import time
@@ -169,8 +169,9 @@ def _persistent_infra(out_dir: Path, episode_ids, cap: int) -> dict[str, Counter
 
     An attempt a broken pool took counts toward no episode's cap: the parent
     cannot tell which of the episodes in flight killed the worker, and
-    charging all of them would leave the killer's healthy siblings out of SR
-    (:data:`_MAX_POOL_BREAKS` stops a run that keeps breaking).
+    charging all of them would leave the killer's healthy siblings out of SR.
+    Each then flies alone, and a death there lands ``WorkerDied``, which
+    counts.
     """
     rows = _ledger_rows(out_dir)
     done = {eid for eid in map(_rows.done_qualify, rows) if eid is not None}
@@ -561,8 +562,8 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
 
     def on_lost(item: tuple, exc: BaseException) -> None:
         # The worker never landed this attempt: a dead worker took it (the
-        # pool broke under it, and it flies again), or its row landing failed
-        # past its retries.
+        # pool broke under it and it flies again, or it flew alone and the
+        # death is charged to it), or its row landing failed past its retries.
         orig_idx, row, _idx, _total = item
         error = type(exc).__qualname__
         _land_lost(out_dir, orig_idx, row, error)
@@ -574,7 +575,6 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
         workers=args.workers, task=_wtask, initializer=_winit,
         initargs=(args.config, str(out_dir), spec),
         on_result=on_result, on_lost=on_lost,
-        name=lambda item: parse_episode(item[1], row_index=item[0]).episode_id,
     )
     return landed, infra_errors
 
@@ -587,16 +587,16 @@ def _land_lost(out_dir: Path, orig_idx: int, row: dict, error: str) -> None:
     record.infra_row(episode_id, workdir=None, out_root=out_dir, error=error)
 
 
-#: Pool breaks one run rides out; at the next it stops. An episode that kills
-#: its worker every time, or a worker that dies starting up, would otherwise
-#: break pool after pool; the episodes in flight at every break name such an
-#: episode.
+#: Uncharged pool breaks one run rides out; at the next it stops. Workers
+#: that die starting up would otherwise break pool after pool.
 _MAX_POOL_BREAKS = 3
 #: ``prctl``'s option asking for a signal when the parent dies.
 _PR_SET_PDEATHSIG = 1
+#: Tasks the workers of the current pool began (:func:`_run_task`).
+_STARTED = None
 
 
-def _worker_start(parent_pid: int, initializer: Callable | None, initargs: tuple) -> None:
+def _worker_start(parent_pid: int, started, initializer: Callable | None, initargs: tuple) -> None:
     """A pool worker's first act: die with the run that spawned it.
 
     A worker holds the call queue's write end, so it never sees its parent
@@ -605,12 +605,25 @@ def _worker_start(parent_pid: int, initializer: Callable | None, initargs: tuple
     ctypes.CDLL(None, use_errno=True).prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
     if os.getppid() != parent_pid:  # the parent died before the request took
         os._exit(1)
+    global _STARTED
+    _STARTED = started
     if initializer is not None:
         initializer(*initargs)
 
 
+def _run_task(task: Callable, item: object) -> object:
+    with _STARTED.get_lock():
+        _STARTED.value += 1
+    return task(item)
+
+
+class WorkerDied(RuntimeError):
+    """An item's worker died under it while it flew alone: the death is its own."""
+
+
 class PoolGaveUp(RuntimeError):
-    """The worker pool broke more than :data:`_MAX_POOL_BREAKS` times."""
+    """The worker pool broke, charging no item, more than
+    :data:`_MAX_POOL_BREAKS` times."""
 
 
 def _run_pool(
@@ -622,8 +635,6 @@ def _run_pool(
     on_lost: Callable[[object, BaseException], None],
     initializer: Callable | None = None,
     initargs: tuple = (),
-    name: Callable[[object], str] = str,
-    rng: random.Random | None = None,
 ) -> None:
     """Run ``task`` over ``queue`` on ``workers`` spawned processes, at most
     ``workers`` in flight, until the queue is empty.
@@ -631,12 +642,12 @@ def _run_pool(
     ``on_result(item, result)`` takes each answer. ``on_lost(item, exc)``
     takes each item whose task raised instead. An exception escaping one
     task loses that item only. A worker that dies (SIGKILLed by a cgroup
-    OOM) breaks the pool: every item in flight is lost with
-    ``BrokenProcessPool`` and goes back on the queue at a random place
-    (``rng``), so an item that kills its worker every time meets other
-    siblings at its next flight, and a fresh pool takes the rest. Past
-    :data:`_MAX_POOL_BREAKS` breaks it raises :class:`PoolGaveUp`, naming
-    (``name(item)``) the items in flight at every break.
+    OOM) breaks the pool. With one item in flight, and its task begun, the
+    death is that item's own: it is lost with :class:`WorkerDied` and not
+    flown again. With several, each is lost with ``BrokenProcessPool`` and
+    flies again alone, on a one-worker pool, before the rest of the queue
+    goes on. Past :data:`_MAX_POOL_BREAKS` breaks that charge no item it
+    raises :class:`PoolGaveUp`.
     ``multiprocessing.Pool`` hung forever on a dead worker's task, and
     terminated every sibling on one escaped exception.
 
@@ -647,39 +658,45 @@ def _run_pool(
     per worker at startup.
     """
     ctx = mp.get_context("spawn")
-    rng = rng or random.Random()
+    started = ctx.Value("i", 0)
     breaks = finished = 0
-    in_every_break: set[str] | None = None
-    while queue:
+    # ponytail: a break's siblings fly one at a time; K workers' worth of
+    # episodes run serially once per break.
+    alone: deque = deque()
+    while queue or alone:
+        lane, width = (alone, 1) if alone else (queue, workers)
+        started.value = 0
+        settled = 0
         pool = ProcessPoolExecutor(
-            max_workers=workers, mp_context=ctx, initializer=_worker_start,
-            initargs=(os.getpid(), initializer, initargs),
+            max_workers=width, mp_context=ctx, initializer=_worker_start,
+            initargs=(os.getpid(), started, initializer, initargs),
         )
         in_flight: dict[Future, object] = {}
-        broken = False
-        lost_to_break: list = []
+        lost_to_break: list[tuple[object, BaseException]] = []
 
         def collect(fut: Future) -> None:
-            nonlocal finished, broken
+            nonlocal finished, settled
             item = in_flight.pop(fut)
             exc = fut.exception()
+            if isinstance(exc, BrokenProcessPool):
+                lost_to_break.append((item, exc))
+                return
+            settled += 1
             if exc is None:
                 finished += 1
                 on_result(item, fut.result())
-                return
-            on_lost(item, exc)
-            if isinstance(exc, BrokenProcessPool):
-                broken = True
-                lost_to_break.append(item)
+            else:
+                on_lost(item, exc)
 
+        broken = False
         try:
-            while (queue or in_flight) and not broken:
-                while queue and len(in_flight) < workers:
-                    item = queue.popleft()
+            while (lane or in_flight) and not broken:
+                while lane and len(in_flight) < width:
+                    item = lane.popleft()
                     try:
-                        in_flight[pool.submit(task, item)] = item
+                        in_flight[pool.submit(_run_task, task, item)] = item
                     except BrokenProcessPool:
-                        queue.appendleft(item)  # never started
+                        lane.appendleft(item)  # never started
                         broken = True
                         break
                 if not in_flight:
@@ -687,6 +704,7 @@ def _run_pool(
                 done, _ = wait(list(in_flight), return_when=FIRST_COMPLETED)
                 for fut in done:
                     collect(fut)
+                broken = broken or bool(lost_to_break)
             if broken:
                 # Every future still in flight fails with the pool; collect them.
                 done, _ = wait(list(in_flight))
@@ -696,25 +714,29 @@ def _run_pool(
             pool.shutdown(wait=False, cancel_futures=True)
         if not broken:
             continue
-        for item in lost_to_break:
-            queue.insert(rng.randrange(len(queue) + 1), item)
+        if len(lost_to_break) == 1 and started.value > settled:
+            item, _exc = lost_to_break[0]
+            on_lost(item, WorkerDied("its worker died while it flew alone"))
+            print(f"  !! a worker died under an episode flying alone: landed infra WorkerDied, "
+                  f"charged; {len(queue) + len(alone)} left to fly", flush=True)
+            continue
+        for item, exc in lost_to_break:
+            on_lost(item, exc)
+            alone.append(item)
         breaks += 1
-        lost_names = {name(item) for item in lost_to_break}
-        in_every_break = lost_names if in_every_break is None else in_every_break & lost_names
-        log.error("a worker process died and broke the pool; %d episode(s) left to fly on a "
-                  "fresh pool", len(queue))
-        print(f"  !! a worker died (BrokenProcessPool): its pool's in-flight episodes landed "
-              f"infra and went back on the queue; {len(queue)} left to fly on a fresh pool",
-              flush=True)
+        log.error("a worker process died and broke the pool; %d episode(s) left to fly",
+                  len(queue) + len(alone))
+        print(f"  !! a worker died (BrokenProcessPool): its pool's {len(lost_to_break)} in-flight "
+              f"episode(s) landed infra and fly again, each alone; "
+              f"{len(queue) + len(alone)} left to fly", flush=True)
         if breaks > _MAX_POOL_BREAKS:
             raise PoolGaveUp(
-                f"the worker pool broke {breaks} times; in flight at every break: "
-                f"{', '.join(sorted(in_every_break)) or 'none'}; {len(queue)} episode(s) left "
-                "to fly. "
+                f"the worker pool broke {breaks} times charging no episode; "
+                f"{len(queue) + len(alone)} episode(s) left to fly. "
                 + ("" if finished else "No episode finished on any pool: the workers may die "
                    "starting up (see the worker log above). ")
-                + "Give the workers more memory, or fly the named episodes alone, then resume "
-                "into the same --out-dir: a resume flies every episode a break took"
+                + "Give the workers more memory, then resume into the same --out-dir: a resume "
+                "flies every episode a break took"
             )
 
 
