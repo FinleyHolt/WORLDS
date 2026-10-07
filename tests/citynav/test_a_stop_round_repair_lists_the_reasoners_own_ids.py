@@ -1,6 +1,6 @@
 """A stop round's leader repair lists the ids the Reasoner can use first:
-its own tour-plan bindings, then this stop's evidence ids, then "or any id
-a lookup returns". It never lists the graph's ids alphabetically (the tile
+its own tour-plan bindings, then this stop's evidence ids and the objects it
+segmented, then "or any id a lookup returns". It never lists the graph's ids alphabetically (the tile
 holds buildings_0 too, which no Reasoner bound). Driven through
 ``worlds-bench`` with only the two endpoints faked (the ``wire`` fixture).
 """
@@ -36,6 +36,7 @@ def test_a_rejected_leaders_repair_lists_the_bindings_first(wire):
     assert repaired, "no stop round was repaired"
     (repair,) = _repairs(_since_packet(repaired[0]["messages"]))
     assert "Offending fids: buildings_999" in repair
-    assert "Grounded fids: buildings_1, " in repair, repair
-    assert "or any id a lookup returns" in repair
+    # The bindings, then the detection this stop segmented, which the packet
+    # lists as a legal candidate.
+    assert "Grounded fids: buildings_1, detected_0, or any id a lookup returns" in repair, repair
     assert "buildings_0" not in repair

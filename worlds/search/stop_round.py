@@ -298,8 +298,6 @@ def reasoner_round(
         grounded = bound | legal_targets()
     evidence_grounded_fids = _observation_evidence_fids(prep.observations_with_verdicts)
     grounded |= evidence_grounded_fids
-    # What a repair lists: the Reasoner's bindings, then this stop's evidence.
-    listed = sorted(bound) + sorted(evidence_grounded_fids - bound)
     if reasoner is None:
         return (None, None)
 
@@ -329,6 +327,12 @@ def reasoner_round(
         in_view = detections_in_view(
             state, frame_idx=prep.frame_idx, pose_xy=pose_xy, world_xy=world_xy
         )
+    # What a repair lists: the Reasoner's bindings, then this stop's
+    # evidence and the objects it segmented.
+    listed = sorted(bound)
+    for fid in sorted(evidence_grounded_fids) + [row["fid"] for row in in_view]:
+        if fid not in listed:
+            listed.append(fid)
     packet = build_stop_decision_packet(
         stop_id=stop_id,
         pose_xy=pose_xy,
