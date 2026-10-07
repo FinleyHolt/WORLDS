@@ -58,7 +58,7 @@ class ProjectedMask:
     world_xyz_cloud: np.ndarray
     # Tile-grid (row, col) cells the mask rasterises into, ``(N, 2)
     # int32``. ``None`` when none of the mask's points falls on the tile.
-    tile_cells: np.ndarray | None = None
+    tile_cells: np.ndarray | None
 
 
 @dataclass
@@ -100,8 +100,6 @@ def voxelize_world_cloud(
     The returned z-range is in world meters (not voxel indices) so the
     matcher's z gap gate operates in a uniform unit.
     """
-    if world_xyz_cloud.shape[0] == 0:
-        return np.empty((0, 3), dtype=np.int32), (float("inf"), float("-inf"))
     xs = world_xyz_cloud[:, 0]
     ys = world_xyz_cloud[:, 1]
     zs = world_xyz_cloud[:, 2]
@@ -264,7 +262,8 @@ def project_mask_to_world_ortho(
 
     Returns a ``ProjectedMask`` (``world_xy``, ``world_xyz_cloud`` and
     ``tile_cells``), or ``None`` when fewer than
-    ``min_valid_depth_pixels`` mask pixels have finite, positive depth.
+    ``min_valid_depth_pixels`` mask pixels (and none at all) have finite,
+    positive depth.
     """
     depth2d = np.asarray(depth, dtype=np.float32)
     threshold = (
@@ -291,7 +290,7 @@ def project_mask_to_world_ortho(
     d = depth2d[dr, dc]
     finite = np.isfinite(d) & (d > 0.0)
     n_valid = int(finite.sum())
-    if n_valid < threshold:
+    if n_valid < max(threshold, 1):
         return None
     xs = xs[finite]
     ys = ys[finite]

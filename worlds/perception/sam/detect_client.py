@@ -1027,17 +1027,14 @@ class SamDetectClient:
         _set_color_attr(attrs, obs.rgb, region)
         # The world tracker stamps ``track_id`` by world position.
         metadata: dict[str, object] = {}
-        if projected.tile_cells is not None and projected.tile_cells.size:
-            metadata["tile_cells"] = projected.tile_cells.astype(
-                np.int32, copy=False
-            )
+        if projected.tile_cells is not None:
+            metadata["tile_cells"] = projected.tile_cells
         # The 3D track matcher (``sws.graph.runtime_match``) intersects a
         # detection's voxels with runtime nodes' on a shared lattice, so the
         # detection carries its own voxel set and z range.
         voxels, z_range = voxelize_world_cloud(projected.world_xyz_cloud, obs.tile)
-        if voxels.shape[0] > 0:
-            metadata["voxel_set"] = voxels
-            metadata["voxel_z_range"] = z_range
+        metadata["voxel_set"] = voxels
+        metadata["voxel_z_range"] = z_range
         return DetectedObject(
             world_xy=projected.world_xy,
             label=label,

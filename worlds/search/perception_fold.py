@@ -378,17 +378,10 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m):
     meta = det.metadata
     # Prefer the perception adapter's rasterised tile cells when present;
     # they are the ground truth for mask-IoU re-identification. Falls
-    # back to a 1x1 cell at the projected centroid when the adapter did
-    # not stamp cells (no-tile harnesses).
+    # back to a 1x1 cell at the projected centroid for a detection on none
+    # of the tile's cells.
     raw_cells = meta.get("tile_cells")
-    cells: np.ndarray | None = None
-    if raw_cells is not None:
-        try:
-            cells_arr = np.asarray(raw_cells, dtype=np.int32).reshape(-1, 2)
-            if cells_arr.size > 0:
-                cells = cells_arr
-        except (TypeError, ValueError):
-            cells = None
+    cells = None if raw_cells is None else np.asarray(raw_cells, dtype=np.int32).reshape(-1, 2)
 
     col = int((det.world_xy[0] - bounds_min[0]) / cell_size_m)
     row = int((det.world_xy[1] - bounds_min[1]) / cell_size_m)
