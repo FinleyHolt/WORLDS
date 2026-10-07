@@ -6,7 +6,8 @@ which the calls of one turn compute together, and
 :func:`render_tool_answer`, which the turn applies in the model's call
 order. Its numbers are rounded (``_SERVED_DECIMALS``); its keys come in a
 fixed order per tool (``_TOOL_KEY_ORDER``); an object an earlier call of the
-same reader returned is tagged ``_seen_at_turn``
+same reader returned is tagged ``_seen_in_call``, the number of that
+reader's call that first returned it
 (``ToolContext.dispatch_state``); the JSON is compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by a
 summary naming the tool, the size, the result's shape and how to narrow the
 call. The Reasoners of one compile pass share a cache of raw answers:
@@ -84,7 +85,7 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "proximity",
         "related",
         "across_neighbors",
-        "_seen_at_turn",
+        "_seen_in_call",
         "_truncated",
         "provenance_state",
         "world_xy",
@@ -104,7 +105,7 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "bearing_deg_by_anchor",
         "cardinal_direction_by_anchor",
         "source_tier",
-        "_seen_at_turn",
+        "_seen_in_call",
         "relation",
         "overlap_fraction",
         "overlap_quality",
@@ -195,13 +196,13 @@ def render_tool_answer(ctx: ToolContext, name: str, args: dict, result: Any) -> 
 
     Counts the call on this reader's dispatch state, rounds its numbers
     (``_SERVED_DECIMALS``), tags objects an earlier call of the reader
-    returned with ``_seen_at_turn``, reorders the keys (``_TOOL_KEY_ORDER``) and serialises compactly; past the 16 KB
+    returned with ``_seen_in_call``, reorders the keys (``_TOOL_KEY_ORDER``) and serialises compactly; past the 16 KB
     cap the answer is a truncation summary that names the tool, the actual
     serialised size, a schema hint, and a tool-specific recall hint. It
     changes the reader's state, so a turn's calls render one at a time,
     in the model's order.
     """
-    ctx.dispatch_state["turn"] = int(ctx.dispatch_state.get("turn", 0)) + 1
+    ctx.dispatch_state["call"] = int(ctx.dispatch_state.get("call", 0)) + 1
     result = _format_tool_result(name, result, ctx)
 
     separators = (",", ":")
@@ -270,9 +271,9 @@ def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
 
     state = ctx.dispatch_state
     seen: dict[str, int] = state["seen"]
-    current_turn: int = int(state.get("turn", 0))
+    current_call: int = int(state.get("call", 0))
 
-    # Tag entities seen in prior turns *before* recording this turn's IDs,
+    # Tag entities seen in earlier calls *before* recording this call's IDs,
     # so the first appearance of an entity is not self-tagged.
     _tag_seen(result, dict(seen))
 
@@ -280,7 +281,7 @@ def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
     _collect_ids(result, new_ids)
     for fid in new_ids:
         if fid not in seen:
-            seen[fid] = current_turn
+            seen[fid] = current_call
 
     if isinstance(result, dict):
         return _reorder_dict(result, _TOOL_KEY_ORDER.get(name, ()))
@@ -304,7 +305,8 @@ def _rounded(value: Any, key: str | None = None) -> Any:
 
 
 def _tag_seen(result: Any, seen: dict[str, int]) -> None:
-    """Annotate dicts whose ``id`` is in ``seen`` with ``_seen_at_turn``.
+    """Annotate dicts whose ``id`` is in ``seen`` with ``_seen_in_call``,
+    the number of the reader's call that first returned it.
 
     Tags only entity-bearing dicts (those carrying an ``id`` key); the result
     envelope itself is not tagged.
@@ -312,7 +314,7 @@ def _tag_seen(result: Any, seen: dict[str, int]) -> None:
     if isinstance(result, dict):
         fid = result.get("id")
         if isinstance(fid, str) and fid in seen:
-            result["_seen_at_turn"] = seen[fid]
+            result["_seen_in_call"] = seen[fid]
         for v in result.values():
             _tag_seen(v, seen)
     elif isinstance(result, list):
@@ -322,7 +324,7 @@ def _tag_seen(result: Any, seen: dict[str, int]) -> None:
 
 def _collect_ids(result: Any, out: list[str]) -> None:
     """Walk a tool result and collect IDs likely to be re-queried: every
-    ``id`` and ``neighbor``. Feeds the seen-at-turn registry.
+    ``id`` and ``neighbor``. Feeds the seen-in-call registry.
     """
     if isinstance(result, dict):
         for k, v in result.items():

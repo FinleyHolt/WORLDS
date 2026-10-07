@@ -143,7 +143,7 @@ def test_a_tool_turns_answers_read_alike_whichever_call_finishes_first(engine, m
     assert reads[0] == reads[1]
     # In the model's order: Find returned the hall the Inspect then read.
     found, inspected = (json.loads(r) for r in reads[0])
-    assert "_seen_at_turn" not in found[0] and inspected["_seen_at_turn"] == 1
+    assert "_seen_in_call" not in found[0] and inspected["_seen_in_call"] == 1
 
 
 def test_each_reasoners_round_at_a_stop_reads_alike_whichever_runs_first(engine):

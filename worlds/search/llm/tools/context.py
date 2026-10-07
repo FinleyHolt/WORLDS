@@ -65,10 +65,10 @@ class ToolContext:
     # per-turn aggregate covers every reasoner. ``None`` when caching
     # is off.
     dispatch_state: dict = field(
-        default_factory=lambda: {"turn": 0, "seen": {}}, init=False, repr=False
+        default_factory=lambda: {"call": 0, "seen": {}}, init=False, repr=False
     )
     # One reader's call count and the objects its answers have named, which
-    # ``dispatch_tool`` tags ``_seen_at_turn`` on a later answer. A reader's
+    # ``dispatch_tool`` tags ``_seen_in_call`` on a later answer. A reader's
     # own: :meth:`for_another_reader` starts it empty.
 
     def __post_init__(self) -> None:
@@ -91,7 +91,7 @@ class ToolContext:
         what it derived from the graph is shared, the dispatch state starts
         empty, so no reader is told it saw what another one read."""
         clone = copy.copy(self)
-        clone.dispatch_state = {"turn": 0, "seen": {}}
+        clone.dispatch_state = {"call": 0, "seen": {}}
         return clone
 
 
