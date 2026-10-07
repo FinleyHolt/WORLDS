@@ -46,9 +46,6 @@ class CellIndex:
         self._cells: list[np.ndarray] = []
         self._buckets: dict[int, list[int]] = {}
 
-    def __len__(self) -> int:
-        return len(self._cells)
-
     def cells(self, idx: int) -> np.ndarray:
         """Sorted flat cell ids of one row."""
         return self._cells[idx]
