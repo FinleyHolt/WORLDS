@@ -76,6 +76,21 @@ def test_an_arm_flag_no_run_can_fly_is_refused_by_name(name, value):
         run_config.load_config(str(CONTROL))
 
 
+@pytest.mark.parametrize("name, value, words", [
+    ("SEARCH_COMPACT_REASONER_BUDGET", "38000.0", "must be an integer >= 1"),
+    ("SEARCH_JUDGE_MAX_EXTENSIONS", "2.0", "must be an integer >= 0"),
+    ("SEARCH_LAUNCH_L", "5.0", "must be an integer"),
+    ("SEARCH_KEEP_M", "x", "must be an integer"),
+    ("SEARCH_EXAMINER_MAX_CONCURRENT", "4.5", "must be an integer"),
+    ("SEARCH_SEED_BASE", "1e3", "must be an integer"),
+])
+def test_an_integer_flag_is_refused_in_plain_words(name, value, words):
+    os.environ[name] = value
+    with pytest.raises(RuntimeError, match=f"{name}={value!r}: {words}") as refused:
+        run_config.load_config(str(CONTROL))
+    assert "invalid literal" not in str(refused.value)
+
+
 @pytest.mark.parametrize("value", [0.0, -1.0, float("inf"), 1e12])
 def test_a_stop_round_deadline_no_wait_can_take_is_refused(tmp_path, value):
     data = yaml.safe_load(CONTROL.read_text())

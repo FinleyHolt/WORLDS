@@ -139,11 +139,17 @@ def _positive(raw: str) -> float:
     return value
 
 
-def _at_least(floor: int):
+def _integer(floor: int | None = None):
+    """An integer, at least ``floor`` when one is named."""
+    words = "must be an integer" if floor is None else f"must be an integer >= {floor}"
+
     def parse(raw: str) -> int:
-        value = int(raw)
-        if value < floor:
-            raise ValueError(f"must be an integer >= {floor}")
+        try:
+            value = int(raw)
+        except ValueError:
+            raise ValueError(words) from None
+        if floor is not None and value < floor:
+            raise ValueError(words)
         return value
     return parse
 
@@ -179,20 +185,20 @@ def _effort(raw: str) -> str:
 #: value has one spelling. The ranges of L, M and the Examiner concurrency
 #: are checked by their own readers (``ensemble_sizes``, ``SearchLoopConfig``).
 _ARM_FLAG_PARSERS = {
-    "SEARCH_LAUNCH_L": int,
-    "SEARCH_KEEP_M": int,
-    "SEARCH_EXAMINER_MAX_CONCURRENT": int,
-    "SEARCH_SEED_BASE": int,
+    "SEARCH_LAUNCH_L": _integer(),
+    "SEARCH_KEEP_M": _integer(),
+    "SEARCH_EXAMINER_MAX_CONCURRENT": _integer(),
+    "SEARCH_SEED_BASE": _integer(),
     "SEARCH_REASONER_TIMEOUT_S": _positive,
     "SEARCH_EXAMINER_TIMEOUT_S": _positive,
     "SEARCH_INTERPRET_DEADLINE_S": _positive,
     "SEARCH_GROUND_AND_ASK_DEADLINE_S": _positive,
-    "SEARCH_JUDGE_MAX_EXTENSIONS": _at_least(0),
-    "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP": _at_least(1),
+    "SEARCH_JUDGE_MAX_EXTENSIONS": _integer(0),
+    "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP": _integer(1),
     "SEARCH_EXAMINER": _switch,
-    "SEARCH_COMPACT_REASONER_BUDGET": _at_least(1),
-    "SEARCH_COMPACT_EXAMINER_BUDGET": _at_least(1),
-    "PERCEPTION_MIN_VALID_DEPTH_PIXELS": _at_least(1),
+    "SEARCH_COMPACT_REASONER_BUDGET": _integer(1),
+    "SEARCH_COMPACT_EXAMINER_BUDGET": _integer(1),
+    "PERCEPTION_MIN_VALID_DEPTH_PIXELS": _integer(1),
     "SEARCH_SAMPLING_REASONING_EFFORT": _effort,
 }
 
