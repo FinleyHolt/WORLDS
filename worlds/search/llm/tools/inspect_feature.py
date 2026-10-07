@@ -87,9 +87,6 @@ def get_feature_context(
         return {"error": f"Feature '{feature_id}' not found"}
     relations, truncations, edge_to_target = _relations(graph, feature_id, include_relations)
 
-    # No natural-language description is surfaced: per the CityNav protocol
-    # (Lee et al. 2024/2025) the agent receives one description per episode
-    # (the operator instruction), and a node carries none.
     result = _identity(ctx, node)
     result["relations"] = relations
     extent = _mask_extent(graph, node)

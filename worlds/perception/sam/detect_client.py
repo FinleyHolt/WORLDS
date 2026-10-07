@@ -1015,8 +1015,7 @@ class SamDetectClient:
         # Real depth or no detection: the projector drops the mask when
         # fewer than ``PERCEPTION_MIN_VALID_DEPTH_PIXELS`` pixels have
         # finite, positive depth. The ortho path inverts the yaw-rotated
-        # view-square affine over ``obs.ortho_view_corners_xy``; there is
-        # no frustum on this crop.
+        # view-square affine over ``obs.ortho_view_corners_xy``.
         projected = project_mask_to_world_ortho(
             region,
             depth=obs.depth,

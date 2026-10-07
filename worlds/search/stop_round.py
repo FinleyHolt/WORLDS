@@ -412,8 +412,8 @@ def finalize_stop(
     # Persist per-stop artefacts under
     # ``compile/turn_<turn>/stop_<stop_seq>/`` and per-reasoner
     # evidence under ``flight/turns/turn_<turn>/r<rid>/evidence.json``.
-    # The ``flight/turns/.../evidence.json`` mirror records how each
-    # reasoner's ranking evolved, stop by stop.
+    # Each stop overwrites ``evidence.json``, which keeps each Reasoner's
+    # ranking as it stands after the latest stop.
     turn_dir = f"turn_{max(0, compile_turn - 1):04d}"
     _write_stop_round(
         Path(workdir) / "compile" / turn_dir / f"stop_{stop_seq_idx:03d}",
