@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from worlds.sws.graph.cell_index import CellIndex
-from worlds.sws.graph.model import MapObject, ObjectGraph
+from worlds.sws.graph.model import ObjectGraph
 
 _INITIAL_CAPACITY = 64
 
@@ -219,19 +219,14 @@ def _cells_from_features(features: dict) -> dict[str, list[list[int]]]:
 
 
 def cells_from_source(
-    cells_src: object | None,
+    cells_src: list[list[int]] | None,
     bbox: tuple[int, int, int, int],
     grid_shape: tuple[int, int],
 ) -> np.ndarray:
     """Sorted flat cell ids from a cell list, or a filled bbox if it is empty:
     what ``np.flatnonzero`` of the rasterised mask returns, without the grid."""
     H, W = grid_shape
-    if cells_src is not None and not isinstance(cells_src, (list, tuple, np.ndarray)):
-        cells_src = None
-    if cells_src is not None and (
-        (isinstance(cells_src, np.ndarray) and cells_src.size)
-        or (not isinstance(cells_src, np.ndarray) and len(cells_src))
-    ):
+    if cells_src:
         cells_arr = np.asarray(cells_src, dtype=np.int64).reshape(-1, 2)
         rs = cells_arr[:, 0]
         cs = cells_arr[:, 1]
@@ -249,16 +244,6 @@ def cells_from_source(
         # Row-major order over a rectangle is already sorted and unique.
         return (rr * W + cc).ravel().astype(np.int32)
     return np.empty((0,), dtype=np.int32)
-
-
-def cells_for_node(
-    node: MapObject,
-    grid_shape: tuple[int, int],
-    *,
-    cells_hint: list[list[int]] | None = None,
-) -> np.ndarray:
-    """Sorted flat cell ids for a node: ``cells_hint``, else its filled bbox."""
-    return cells_from_source(cells_hint, node.bbox, grid_shape)
 
 
 def attach_mask_cache(
@@ -279,7 +264,7 @@ def attach_mask_cache(
     for fid, node in graph.nodes.items():
         cache.add(
             fid,
-            cells_for_node(node, grid_shape, cells_hint=cells_by_fid.get(fid)),
+            cells_from_source(cells_by_fid.get(fid), node.bbox, grid_shape),
             centroid=(float(node.centroid[0]), float(node.centroid[1])),
             cell_count=int(node.cell_count),
         )

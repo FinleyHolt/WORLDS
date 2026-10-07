@@ -24,7 +24,7 @@ from worlds.sws.graph.mask_cache import (
     MaskCache,
     _cells_from_features,
     attach_mask_cache,
-    cells_for_node,
+    cells_from_source,
 )
 from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.model import MapObject, ObjectGraph
@@ -105,7 +105,7 @@ def _load(tiles, stem: str):
 
 
 @pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
-def test_cells_for_node_matches_the_rasterised_mask(baked):
+def test_cells_from_source_matches_the_rasterised_mask(baked):
     stem = baked[1]
     nodes, grid = _load(*baked)
     for fid, raw in nodes.items():
@@ -113,7 +113,7 @@ def test_cells_for_node_matches_the_rasterised_mask(baked):
         hint = raw.get("cells")
 
         want = _rasterised(node, grid, cells_hint=hint)
-        got = cells_for_node(node, grid, cells_hint=hint)
+        got = cells_from_source(hint, node.bbox, grid)
         np.testing.assert_array_equal(got, want, err_msg=f"{stem}/{fid}")
 
         # The prebake matcher divides by this; a drift here moves SR.
