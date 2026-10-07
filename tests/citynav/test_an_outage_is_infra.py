@@ -7,7 +7,7 @@ falls to its consensus, or a pre-flight abort. A compile that reports the
 infrastructure (``CompileInfraError``) is infra the same way. The serve here
 is a local port nothing listens on, reached through the batch loop's own
 ``_attempt``. Vacuity floor: the refused call is the one that made the row,
-and a resume flies the episode again.
+and the ledger names no episode done, so a resume flies it again.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def _run(tmp_path, monkeypatch, stub_block, cfg, row, served, *, compile_fn, exa
     (_compiled, False, False, "ConnectError"),
     (_raise_infra, True, True, "CompileInfraError"),
 ], ids=["examiner", "judge", "compile"])
-def test_a_refused_serve_lands_an_infra_row_a_resume_flies_again(
+def test_a_refused_serve_lands_an_infra_row_left_undone(
     run, compile_fn, examiner, judge_stub, error,
 ):
     rec, rows, root = run(compile_fn=compile_fn, examiner=examiner, judge_stub=judge_stub)

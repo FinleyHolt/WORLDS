@@ -11,20 +11,19 @@ one after the replay.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from benchmarks.citynav.run import adjudicate, cli, episode_runner
-from worlds.search import SearchLoop
+from benchmarks.citynav.run import adjudicate, cli
 
 
 @pytest.fixture
-def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
+def judge_raising(fly):
+    """``judge_raising(exc)``: one episode whose sweep Judge commits nothing
+    and whose Judge after the replay raises ``exc``."""
+
     def run(after_replay):
-        workdir = write_tour(tmp_path / "citynav_20260101_000000_ep", [(0.0, 60.0)])
-        stub_block()
         calls: list[str] = []
 
         def judge(self, **_kw):
@@ -33,19 +32,14 @@ def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
                 return None  # the sweep's Judge commits nothing
             raise after_replay
 
-        monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
-        monkeypatch.setattr(SearchLoop, "judge_tour_end", judge)
-        row, infra = episode_runner.run_episode(
-            citynav_row(), replay_cfg, SimpleNamespace(workdir=None),
-            tmp_path, workdir=workdir,
-        )
+        row, infra = fly(update_compile=lambda self, **kw: None, judge_tour_end=judge)
         return row, infra, calls
 
     return run
 
 
-def test_a_post_replay_judge_the_serve_dropped_is_scored(tmp_path, fly):
-    row, infra, calls = fly(httpx.ConnectError("Connection refused"))
+def test_a_post_replay_judge_the_serve_dropped_is_scored(tmp_path, judge_raising):
+    row, infra, calls = judge_raising(httpx.ConnectError("Connection refused"))
     assert calls == ["judge", "judge"]
     assert infra is None and row["status"] == "ok"
     assert row["commit_path"] == adjudicate.COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT
@@ -54,7 +48,7 @@ def test_a_post_replay_judge_the_serve_dropped_is_scored(tmp_path, fly):
     assert cli._done_ids(tmp_path) == {row["episode_id"]}
 
 
-def test_a_post_replay_judge_defect_still_crashes(fly):
-    row, infra, calls = fly(KeyError("buildings_9"))
+def test_a_post_replay_judge_defect_still_crashes(judge_raising):
+    row, infra, calls = judge_raising(KeyError("buildings_9"))
     assert calls == ["judge", "judge"]
     assert infra is None and row["status"] == "crashed" and row["commit_path"] == "crash"

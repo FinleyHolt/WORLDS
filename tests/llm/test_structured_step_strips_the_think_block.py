@@ -44,9 +44,9 @@ def test_no_object_still_raises(text: str):
 
 
 @pytest.fixture
-def served(monkeypatch):
+def reply(monkeypatch):
     """Both agents' transport (the chat turn they share) answers
-    ``served.text``; prompts fit the window."""
+    ``reply.text``; prompts fit the window."""
     import worlds.search.reasoning.chat_agent as chat_agent
     from worlds.llm.http import _RawResponse
     from worlds.search.llm import compactor
@@ -74,8 +74,8 @@ def _agents():
 
 
 @pytest.mark.parametrize("agent", ["reasoner", "examiner"])
-def test_both_structured_steps_read_the_object_past_a_leaked_think_block(served, agent):
-    served.text = "<think>\nAnchor: Mill Road.\n</thinking>" + _JSON + "\n\nThat is my plan."
+def test_both_structured_steps_read_the_object_past_a_leaked_think_block(reply, agent):
+    reply.text = "<think>\nAnchor: Mill Road.\n</thinking>" + _JSON + "\n\nThat is my plan."
     a = _agents()[agent]
     assert a.step_structured({"type": "object"}) == _OBJ
     assert a.messages[-1]["role"] == "assistant"
@@ -83,7 +83,7 @@ def test_both_structured_steps_read_the_object_past_a_leaked_think_block(served,
 
 @pytest.mark.parametrize("agent", ["reasoner", "examiner"])
 @pytest.mark.parametrize("text", ["", "<think>\nonly thinking\n</think>\n", "no object here"])
-def test_both_structured_steps_raise_on_an_answer_with_no_object(served, agent, text):
-    served.text = text
+def test_both_structured_steps_raise_on_an_answer_with_no_object(reply, agent, text):
+    reply.text = text
     with pytest.raises(ValueError):
         _agents()[agent].step_structured({"type": "object"})

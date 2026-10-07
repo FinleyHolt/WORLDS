@@ -24,8 +24,8 @@ import pytest
 import worlds.search.reasoning.compiler as compiler_mod
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
-from benchmarks.citynav.run import cli, episode_runner
-from worlds.search import SearchLoop, examination
+from benchmarks.citynav.run import cli
+from worlds.search import examination
 from worlds.search.reasoning.workdir import CompileWorkdir
 
 def _defect(*_a, **_k):
@@ -33,29 +33,23 @@ def _defect(*_a, **_k):
 
 
 @pytest.fixture
-def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
-    """One episode through the batch runner with the given stages replaced:
-    a ``SearchLoop`` method by name, the stage module's entry point
+def inject(fly, monkeypatch):
+    """``inject({name: fn})``: one episode with the given stages replaced: a
+    ``SearchLoop`` method by name, the stage module's entry point
     ``examination.<name>``, or the compiler's ``compile``."""
 
     def run(injected: dict):
-        workdir = write_tour(tmp_path / "citynav_20260101_000000_ep", [
-            (0.0, 60.0, [{"target_fid": "buildings_1", "question_ids": ["r0::q1"]}]),
-        ])
-        stub_block()
-        monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
         compiler = SimpleNamespace(workdir=None)
+        methods = {}
         for name, fn in injected.items():
             if name == "compiler.compile":
                 compiler.compile = fn
             elif name.startswith("examination."):
                 monkeypatch.setattr(examination, name.split(".", 1)[1], fn)
             else:
-                monkeypatch.setattr(SearchLoop, name, fn)
-        return episode_runner.run_episode(
-            citynav_row(), replay_cfg, compiler,
-            tmp_path, workdir=workdir,
-        )
+                methods[name] = fn
+        stop = (0.0, 60.0, [{"target_fid": "buildings_1", "question_ids": ["r0::q1"]}])
+        return fly(stop, compiler, **methods)
 
     return run
 
@@ -74,8 +68,8 @@ def _alive(self, **_kw):
     {"update_compile": _alive, "advance_at_stop_reasoner_for_rid": _defect},
     {"update_compile": lambda self, **kw: None, "advance_at_stop_finalize": _defect},
 ], ids=["compile", "judge", "prep", "sweep", "reasoner_round", "finalize"])
-def test_an_injected_defect_lands_crashed(tmp_path, fly, injected):
-    row, infra = fly(injected)
+def test_an_injected_defect_lands_crashed(tmp_path, inject, injected):
+    row, infra = inject(injected)
     assert infra is None and row is not None
     (landed,) = [json.loads(line) for line in
                  (tmp_path / _episodes.EPISODES_JSONL).read_text().splitlines() if line.strip()]

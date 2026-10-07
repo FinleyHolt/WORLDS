@@ -5,8 +5,8 @@ north-up nadir view centred on the object, so the Judge's request carries
 a ``target_fid`` (and a sentence on what the look would resolve) and no
 view intent, face, altitude or heading. The runner reads only the fields
 the schema allows, so a stray altitude or an unknown alias key shapes no
-stop. Vacuity floor: the request below carries every retired field and the
-runner appends exactly one stop.
+stop. Vacuity floor: the request below carries an altitude, a heading, a
+view intent and a face, and the runner appends exactly one stop.
 """
 
 from __future__ import annotations

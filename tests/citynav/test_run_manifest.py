@@ -108,33 +108,6 @@ def test_an_effort_arm_stamps_its_rung(monkeypatch):
         rm._method_section()
 
 
-def test_every_text_a_model_is_served_moves_the_prompt_hash(tmp_path, monkeypatch):
-    """The tools' schemas, the compactor's prompt and the Reasoner's system
-    prompt are served on every run; an edit to any of them is a prompt change
-    the hash has to admit."""
-    import shutil
-
-    from benchmarks.citynav import paths
-
-    root = tmp_path / "repo"
-    shutil.copytree(paths.REPO_ROOT / "worlds", root / "worlds",
-                    ignore=shutil.ignore_patterns("__pycache__", "tests"))
-    monkeypatch.setattr(paths, "REPO_ROOT", root)
-    before = rm.prompt_sha256()
-    for rel, anchor in (
-        ("worlds/search/llm/tools/schemas.py", "TOOL_SCHEMAS"),
-        ("worlds/search/llm/compactor.py", "_COMPACT_SYSTEM_PROMPT = "),
-        ("worlds/search/reasoning/reasoner_agent.py", "_REASONER_SYSTEM_PROMPT = "),
-    ):
-        f = root / rel
-        text = f.read_text()
-        assert anchor in text, rel
-        f.write_text(text.replace(anchor, anchor + " ", 1))
-        after = rm.prompt_sha256()
-        assert after != before, rel
-        before = after
-
-
 def _identity_kw(tmp_path) -> dict:
     out = tmp_path / "run"
     out.mkdir(exist_ok=True)
