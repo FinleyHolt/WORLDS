@@ -284,13 +284,8 @@ def _world_xy(ctx: ToolContext, node: Any) -> list[float] | None:
 
 
 def _mask_extent(graph: ObjectGraph, node: Any) -> list[float] | None:
-    """Long × short extent in metres, derived from the cached mask.
-
-    An AABB (``bbox``) is deliberately not exposed: it is a Goodhart for
-    thin diagonals, where a building's tight bbox swallows unrelated
-    detections via edge-distance measures. ``cells_extent_m`` reports the
-    principal-axis extents of the actual mask, which the reasoner uses for
-    size-aware reasoning without AABB semantics.
+    """Long × short extent in metres, derived from the cached mask: the
+    principal-axis extents of the mask, which stay tight on thin diagonals.
     """
     cache = get_mask_cache(graph) if graph is not None else None
     if cache is None or node.id not in cache:

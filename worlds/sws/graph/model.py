@@ -58,10 +58,6 @@ class MapObject:
     cell_count: int
     orientation: float | None  # Degrees [0, 180), 0=N-S, 90=E-W
     orientation_confidence: float = 0.0  # 0=round/ambiguous, 1=clearly linear
-    # A node has no slot for a natural-language description: CityRefer's
-    # per-object descriptions are the superset the episode's instruction
-    # was drawn from, so a catalogue carrying them would let an agent
-    # string-match its instruction back to the target.
     provenance: str = "prebaked"  # "prebaked" (OSM) | "detected"
     # In-view mask pixels behind the colour read stored on the node; a read
     # from a frame where the object subtended more pixels replaces it.

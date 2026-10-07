@@ -1524,9 +1524,7 @@ def build_tour_plan_packet(
     Composes the receipt portion (resolved + unresolved bindings) with
     the observations + questions rubric. The
     reasoner reasons inside ``<think>...</think>`` and emits the schema-
-    conformant JSON after ``</think>``. Hand-written examples are
-    intentionally omitted; the rubric stays abstract to avoid teaching
-    to the test.
+    conformant JSON after ``</think>``.
 
     ``sam_concept_union`` is the canonical concept union of SAM
     class strings the segmenter is prompted with at every stop. The
