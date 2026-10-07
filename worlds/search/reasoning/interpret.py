@@ -90,8 +90,8 @@ def build_tile_summary(
     """Render a compact tile-structure summary for the Interpret packet.
 
     Two lines: grid shape + per-category named/total counts. The reasoner
-    uses the category line to decide whether ``features:category=`` is a
-    viable source. The placeholder ``Building [<fid>]`` the bake gives an
+    uses the category line to decide whether a ``category`` filter on
+    ``search_features`` is worth a call. The placeholder ``Building [<fid>]`` the bake gives an
     unnamed building is not a name.
     """
     lines = [f"Tile: {grid_shape[0]}x{grid_shape[1]} cells, {cell_size_m}m each"]

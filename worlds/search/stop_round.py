@@ -420,9 +420,6 @@ def finalize_stop(
         prep=prep,
         replies_by_rid=replies_by_rid,
     )
-    # Evidence mirror. Overwrites per stop; this file's
-    # contents at tour end are each reasoner's current best
-    # candidate list, the list the judge reads from state.
     with lock:
         candidates_by_rid = {
             int(rid): list(
