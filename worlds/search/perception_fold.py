@@ -256,8 +256,7 @@ def upsert_detections(
             upserted_id = upsert_detected(s.runtime_graph, node)
         # Per-frame track id -> detected_<N> map: ``fold_stop`` reads it to
         # find each detection's runtime node.
-        if isinstance(upserted_id, str):
-            s._track_to_detected[detection_id(det)] = upserted_id
+        s._track_to_detected[detection_id(det)] = upserted_id
         s.evidence_log.append(ev)
 
 

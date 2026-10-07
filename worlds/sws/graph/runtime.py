@@ -117,23 +117,12 @@ def _next_detected_id(graph: ObjectGraph) -> str:
     """
     counter = graph.__dict__.get("_next_detected_idx")
     if counter is None:
-        # Lazy init: scan once to find the highest existing ``detected_<n>``
-        # id, then count from there. Subsequent calls skip the scan.
-        max_idx = -1
-        for nid in graph.nodes:
-            if nid.startswith("detected_"):
-                try:
-                    max_idx = max(max_idx, int(nid[len("detected_") :]))
-                except ValueError:
-                    continue
-        counter = max_idx + 1
-    fid = f"detected_{counter}"
-    # Defensive against externally-injected ids that might collide.
-    while fid in graph.nodes:
-        counter += 1
-        fid = f"detected_{counter}"
+        counter = 1 + max(
+            (int(nid[len("detected_") :]) for nid in graph.nodes if nid.startswith("detected_")),
+            default=-1,
+        )
     graph.__dict__["_next_detected_idx"] = counter + 1
-    return fid
+    return f"detected_{counter}"
 
 
 def _add_to_graph(graph: ObjectGraph, fid: str, node: MapObject) -> None:
@@ -201,13 +190,14 @@ def _merge_observation(existing: MapObject, new: MapObject) -> None:
     weigh ``confidence x observation_count`` as the true support strength.
     """
     existing.observation_count += 1
-    n = existing.observation_count
-    existing.confidence = (
-        (existing.confidence * (n - 1) + new.confidence) / n
-        if n > 0
-        else new.confidence
-    )
+    existing.confidence = _running_mean(existing.confidence, existing.observation_count, new.confidence)
     _add_attribute_votes(existing, new)
+
+
+def _running_mean(mean: float, n: int, value: float) -> float:
+    """The mean of ``n`` observations: ``mean`` over the first ``n - 1``,
+    then ``value``."""
+    return (mean * (n - 1) + float(value)) / n
 
 
 def _add_attribute_votes(existing: MapObject, new: MapObject) -> None:
@@ -216,12 +206,8 @@ def _add_attribute_votes(existing: MapObject, new: MapObject) -> None:
     the views."""
     for key, observed in new.semantic_attributes.items():
         bucket = existing.semantic_attributes.setdefault(key, {})
-        if isinstance(observed, dict):
-            for value, count in observed.items():
-                bucket[value] = bucket.get(value, 0) + int(count)
-        else:
-            value = str(observed)
-            bucket[value] = bucket.get(value, 0) + 1
+        for value, count in observed.items():
+            bucket[value] = bucket.get(value, 0) + int(count)
 
 
 # ---------------------------------------------------------------------------
@@ -347,8 +333,7 @@ def _next_view(node: MapObject, view: _View) -> None:
     view's voxels join the node's."""
     _set_geometry(node, view, _voxel_union(node.voxels, view.voxel_sets))
     node.observation_count += 1
-    n_obs = node.observation_count
-    node.confidence = (node.confidence * (n_obs - 1) + view.confidence) / n_obs
+    node.confidence = _running_mean(node.confidence, node.observation_count, view.confidence)
     _add_attribute_votes(node, view.lead["base_node"])
 
 
