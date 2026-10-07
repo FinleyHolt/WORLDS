@@ -53,7 +53,7 @@ def _ring_px(region: MaskRegion, x0: int, y0: int, scale: float) -> list[list[li
 
 
 def render_marked_view(
-    frame_rgb: np.ndarray | None,
+    frame_rgb: np.ndarray,
     marks: list[Mark],
     *,
     target_size: int = 768,
@@ -70,8 +70,6 @@ def render_marked_view(
 
     from worlds.perception.viz.mllm_overlay import render_look_overlay
 
-    if frame_rgb is None:
-        return None
     frame = np.asarray(frame_rgb)
     if frame.ndim != 3 or frame.shape[2] not in (3, 4):
         return None

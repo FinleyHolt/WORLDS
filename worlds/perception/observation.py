@@ -24,6 +24,11 @@ class Observation:
 
     pose_xy: tuple[float, float]
     altitude_m: float
+    # The view square's ground corners in world (x, y), order
+    # [FL, FR, BR, BL] == image [TL, TR, BR, BL]: upstream CityNav's
+    # orthographic model, so ``perception.geolocate``'s projection inverts
+    # this affine instead of unprojecting depth through a sensor.
+    ortho_view_corners_xy: tuple
     # The model-input crop the reasoner, SAM, and the examiner all consume:
     # the native-resolution ortho crop resampled to the model-input size
     # (rgb_upscale_px). Marks/labels are drawn on this single frame.
@@ -37,13 +42,6 @@ class Observation:
     # stamping ``metadata["tile_cells"]`` and the voxel set on each
     # ``DetectedObject`` for the graph upsert.
     tile: "object | None" = None  # perception.geolocate.TileFrame
-    # Upstream CityNav (ortho backend) view-square ground corners
-    # in world (x, y), order [FL, FR, BR, BL] == image [TL, TR, BR, BL].
-    # Set on the orthographic backend; ``perception.geolocate``'s
-    # orthographic projection path uses these instead of depth + sensor
-    # (the upstream model is orthographic, so a perspective unprojection
-    # does not apply).
-    ortho_view_corners_xy: tuple | None = None
 
 
 def view_square_corners_xy(

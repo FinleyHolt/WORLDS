@@ -624,7 +624,6 @@ def perceive_stop(loop, step_idx: int, masks, *, center_xy, half_m, tile, frame_
     loop.update_perception(
         step_idx=step_idx, pose_xy=tuple(center_xy),
         detections=detections, projected_masks=projected if project else {},
-        bounds_xy_min=(tile.x_min, tile.y_min), cell_size_m=tile.cell_size_m,
         frame_rgb=np.asarray(rgb), view_corners=corners,
     )
 

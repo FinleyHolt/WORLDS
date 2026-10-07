@@ -343,8 +343,6 @@ class FlightHarness:
         sl.update_perception(
             step_idx=k, pose_xy=m.state.pose_xy,
             detections=detections, projected_masks=tracked,
-            bounds_xy_min=(float(m.assets.bounds.x_min), float(m.assets.bounds.y_min)),
-            cell_size_m=float(m.assets.cell_size_m),
             frame_rgb=np.asarray(obs.rgb),
             view_corners=obs.ortho_view_corners_xy,
         )

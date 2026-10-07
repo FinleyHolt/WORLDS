@@ -679,11 +679,6 @@ class SamDetectClient:
         """
         if obs.rgb is None:
             return []
-        if obs.ortho_view_corners_xy is None:
-            raise ValueError(
-                "SamDetectClient.detect requires obs.ortho_view_corners_xy "
-                "(the ortho crop's view-square ground corners)"
-            )
         concepts_list = self.concept_provider.concepts_for()
         if not concepts_list:
             return []

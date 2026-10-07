@@ -274,11 +274,6 @@ def fold_stops(
             pose_xy=state.pose_xy,
             detections=detections,
             projected_masks=tracked_projections,
-            bounds_xy_min=(
-                float(assets.bounds.x_min),
-                float(assets.bounds.y_min),
-            ),
-            cell_size_m=float(assets.cell_size_m),
             frame_rgb=np.asarray(obs.rgb),
             view_corners=obs.ortho_view_corners_xy,
         )

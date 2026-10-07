@@ -65,7 +65,6 @@ def test_marked_view_refuses_flecks_and_foreign_frames():
     assert render_marked_view(frame, [fleck]) is None
     other = Mark("detected_2", _region((300, 300), 10, 10, 60, 60), "?")
     assert render_marked_view(frame, [other]) is None
-    assert render_marked_view(None, [other]) is None
     assert MAX_MARKS >= 20
 
 

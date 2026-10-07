@@ -471,11 +471,9 @@ class SearchLoop:
         step_idx: int,
         pose_xy: tuple[float, float],
         detections: list,
-        projected_masks: dict[int, object] | None = None,
-        bounds_xy_min: tuple[float, float] | None = None,
-        cell_size_m: float | None = None,
-        frame_rgb: np.ndarray | None = None,
-        view_corners: tuple | None = None,
+        projected_masks: dict[int, object],
+        frame_rgb: np.ndarray,
+        view_corners: tuple,
     ) -> None:
         """Fold one stop's detections into the graph and record the stop's
         perception for its grading (:func:`perception_fold.fold_stop`).
@@ -491,9 +489,9 @@ class SearchLoop:
                 step_idx=step_idx,
                 pose_xy=pose_xy,
                 detections=detections,
-                projected_masks=projected_masks or {},
-                bounds_min=bounds_xy_min or self._tile_origin_xy,
-                cell_size_m=float(cell_size_m or self._world_state.grid_domain.cell_size_m),
+                projected_masks=projected_masks,
+                bounds_min=self._tile_origin_xy,
+                cell_size_m=self._cell_size_m,
                 frame_rgb=frame_rgb,
                 view_corners=view_corners,
             )
@@ -629,7 +627,7 @@ class SearchLoop:
         ``[]`` when that stop has no perception record. Caller must already
         hold ``self._lock``."""
         record = self.state.perception_by_step.get(int(frame_idx))
-        if record is None or record.frame is None:
+        if record is None:
             return []
         return examiner_marks.marked_views(
             record,

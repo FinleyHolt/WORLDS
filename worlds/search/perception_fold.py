@@ -49,8 +49,8 @@ def fold_stop(
     projected_masks: dict[int, object],
     bounds_min: tuple[float, float],
     cell_size_m: float,
-    frame_rgb: np.ndarray | None,
-    view_corners: tuple | None,
+    frame_rgb: np.ndarray,
+    view_corners: tuple,
 ) -> None:
     """Fold one stop's detections into the graph and record the stop's
     perception for its grading."""
@@ -72,17 +72,18 @@ def fold_stop(
     # id so the Examiner can look up an observation's mask by target_fid.
     # ``_track_to_detected`` is populated by ``upsert_detections`` above;
     # read it AFTER the upsert call.
-    record = StopPerception(frame=frame_rgb, corners=view_corners, masks={})
-    if frame_rgb is not None and view_corners is not None:
-        read_prior_percepts(
-            state.runtime_graph,
-            frame=frame_rgb,
-            corners=view_corners,
-            bounds_min=bounds_min,
-            cell_size_m=cell_size_m,
-        )
-    if frame_rgb is not None:
-        record.masks.update(_masks_by_runtime_node(detections, state._track_to_detected))
+    record = StopPerception(
+        frame=frame_rgb,
+        corners=view_corners,
+        masks=_masks_by_runtime_node(detections, state._track_to_detected),
+    )
+    read_prior_percepts(
+        state.runtime_graph,
+        frame=frame_rgb,
+        corners=view_corners,
+        bounds_min=bounds_min,
+        cell_size_m=cell_size_m,
+    )
     state.perception_by_step[int(step_idx)] = record
     log.info(
         "perception update: step=%d detections=%d masks=%d at pose=(%.1f, %.1f)",

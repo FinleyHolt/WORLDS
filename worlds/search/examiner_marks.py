@@ -100,15 +100,15 @@ def footprint_mark(
     detection's mask footprint from the graph when this stop did not
     segment it again. ``None`` for a detection this stop segmented (its
     mask in ``segmented``, this stop's masks, leads the view instead,
-    :func:`marks_for_target`), when the frame carries no view corners, and
-    when the footprint falls outside it."""
+    :func:`marks_for_target`) and when the footprint falls outside the
+    frame."""
     from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS, Mark
     from worlds.perception.geolocate import footprint_region
     from worlds.sws.graph.mask_cache import get_mask_cache
 
     graph = runtime_graph
     node = graph.nodes.get(target_fid)
-    if node is None or corners is None:
+    if node is None:
         return None
     is_map_feature = node.provenance == "prebaked"
     if not is_map_feature and target_fid in segmented:
