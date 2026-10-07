@@ -85,7 +85,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from worlds.llm.http import chat_completions_raw
+from worlds.llm.http import chat_completions_raw, reasoner_timeout_s
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.tokenizer import load_tokenizer
 
@@ -863,7 +863,6 @@ def compact_transcript(
     head_count: int = 1,
     tail_count: int = 6,
     summary_max_tokens: int = 2048,
-    summarizer_timeout: float = 240.0,
     safety_margin_tokens: int = 1024,
     site: str = "unknown",
     transport_subagent_id: str | None = None,
@@ -964,7 +963,7 @@ def compact_transcript(
         vllm_url=vllm_url,
         api_key=api_key,
         summary_max_tokens=summary_max_tokens,
-        timeout=summarizer_timeout,
+        timeout=reasoner_timeout_s(),
         transport_subagent_id=transport_subagent_id,
         safety_margin=safety_margin_tokens,
         cancel_event=cancel_event,

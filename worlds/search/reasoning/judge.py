@@ -27,7 +27,7 @@ from typing import Any
 
 import httpx
 
-from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
+from worlds.llm.http import TRANSIENT_CLIENT_STATUSES, reasoner_timeout_s
 from worlds.search.reasoning.neighbours_block import NEIGHBOUR_RADIUS_M
 from worlds.search.reasoning.packets import for_arm
 
@@ -594,7 +594,7 @@ def run_judge(
             messages=messages,
             schema=for_arm(schema, blocks.examiner_enabled),
             schema_name="judge_decision",
-            timeout=600.0,
+            timeout=reasoner_timeout_s(),
             site="judge",
             transport_kind="judge",
         )

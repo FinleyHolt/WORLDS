@@ -27,7 +27,7 @@ import pytest
 import worlds.search.reasoning.examiner_agent as ex
 import worlds.search.reasoning.chat_agent as chat_agent
 import worlds.search.reasoning.reasoner_agent as reasoner_agent
-from worlds.llm.http import _RawResponse
+from worlds.llm.http import _RawResponse, reasoner_timeout_s
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.llm import compactor
 from worlds.search.llm.tools import ToolContext
@@ -112,7 +112,7 @@ def test_a_commit_is_the_judges(monkeypatch):
     assert schema["name"] == "judge_decision"
     assert schema["schema"]["properties"]["terminal"]["enum"] == ["submit_final_target", "request_second_pass"]
     assert body["messages"][0]["role"] == "system" and "the red roof" in body["messages"][1]["content"]
-    assert body["timeout"] == 600.0  # the Judge waits ten minutes for its one call
+    assert body["timeout"] == reasoner_timeout_s()  # the Judge waits as long as a Reasoner
 
 
 def test_a_commit_after_a_leaked_think_block_is_the_judges_at_once(monkeypatch):

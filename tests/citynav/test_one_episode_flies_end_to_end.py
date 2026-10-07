@@ -297,3 +297,20 @@ def test_a_baseline_policy_flies_the_same_wire(wire):
     assert row["metrics"]["steps_taken"] > 0 and row["metrics"]["SR"] == 0
     manifest = json.loads((wire.out / "run_manifest.json").read_text())
     assert manifest["method"]["policy"] == "visa"
+
+
+def test_the_judge_and_the_summarizer_wait_as_long_as_a_reasoner(wire, monkeypatch):
+    from tests.wire import classify
+
+    waits: dict[str, set] = {}
+    post = http.post_chat_completion
+
+    def timed(base_url, api_key, body, *, timeout, **kw):
+        waits.setdefault(classify(body), set()).add(timeout)
+        return post(base_url, api_key, body, timeout=timeout, **kw)
+
+    monkeypatch.setattr(http, "post_chat_completion", timed)
+    monkeypatch.setenv("SEARCH_COMPACT_REASONER_BUDGET", "9000")
+    wire.serve.script["compact"] = lambda body: {"role": "assistant", "content": "- Resolved bindings: buildings_1"}
+    assert wire.run() == 0
+    assert waits["judge"] == waits["compact"] == waits["stop_round"] == {http.reasoner_timeout_s()}
