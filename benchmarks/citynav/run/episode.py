@@ -34,12 +34,13 @@ for it:
 
 The public names are the seam the other harnesses build on, and they stay
 importable from here (``__all__``): a baseline (``baselines/seam.py``) flies
-its episode through :class:`EpisodeState`, :func:`make_perception` and
-:func:`finish_episode`; a flight (``benchmarks/flight/harness.py``) loads its
-block and builds its compiler and segmenter through
-:func:`load_block_assets`, :func:`build_compiler` and
+its episode through :class:`EpisodeState`, :func:`make_perception`,
+:func:`tile_frame` and :func:`finish_episode`; a flight
+(``benchmarks/flight/harness.py``) loads its block and builds its compiler
+and segmenter through :func:`load_block_assets`, :func:`build_compiler` and
 :func:`make_perception`; the CLI checks every block before a run through
-:func:`block_asset_problems`.
+:func:`block_asset_problems` and flies each episode through
+:func:`run_episode`.
 
 Prereqs: CityNav data fetched + baked (scripts/fetch_upstream.sh +
 scripts/bake_data.sh), an OpenAI-compatible vision LLM endpoint, and a
@@ -68,6 +69,7 @@ from benchmarks.citynav.run.episode_setup import (
     make_perception,
     start_altitude,
     start_engine,
+    tile_frame,
 )
 from benchmarks.citynav.run.finish import (
     crashed_rec,
@@ -95,6 +97,7 @@ __all__ = [
     "load_block_assets",
     "make_perception",
     "run_episode",
+    "tile_frame",
 ]
 
 

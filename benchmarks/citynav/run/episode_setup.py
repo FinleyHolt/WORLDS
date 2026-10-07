@@ -206,6 +206,16 @@ class Engine:
     tile_frame: TileFrame
 
 
+def tile_frame(assets: BlockAssets) -> TileFrame:
+    """The frame that places the block's grid in the world."""
+    return TileFrame(
+        x_min=float(assets.bounds.x_min),
+        y_min=float(assets.bounds.y_min),
+        cell_size_m=float(assets.cell_size_m),
+        grid_shape=tuple(assets.grid_shape),
+    )
+
+
 def start_engine(
     *,
     cfg: RunConfig,
@@ -263,10 +273,5 @@ def start_engine(
     )
     search_loop.start(graph=graph)
 
-    tile_frame = TileFrame(
-        x_min=float(assets.bounds.x_min),
-        y_min=float(assets.bounds.y_min),
-        cell_size_m=float(assets.cell_size_m),
-        grid_shape=tuple(assets.grid_shape),
-    )
-    return Engine(state=state, search_loop=search_loop, perception=perception, tile_frame=tile_frame)
+    return Engine(state=state, search_loop=search_loop, perception=perception,
+                  tile_frame=tile_frame(assets))
