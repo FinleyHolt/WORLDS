@@ -84,6 +84,7 @@ def test_find_names_every_key_a_row_carries_and_no_other(ctx, monkeypatch):
     ]
     carried = set().union(*(_keys(json.loads(run_tool(ctx, "search_features", c))) for c in calls))
     assert {"score", "overlap_fraction", "observation_count", "distance_m_by_anchor"} <= carried
+    assert "cardinal_direction" in carried and "direction" not in carried  # one key per direction
     assert _hinted(ctx, monkeypatch, "search_features", calls[0]) == carried
 
 

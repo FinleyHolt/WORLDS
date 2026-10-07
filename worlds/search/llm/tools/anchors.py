@@ -183,7 +183,7 @@ def _edge_row(
         entry["name"] = neighbor.name
     if edge_from_anchor:
         if edge.centroid_direction:
-            entry["direction"] = edge.centroid_direction
+            entry["cardinal_direction"] = edge.centroid_direction
     if edge.overlap_fraction is not None:
         entry["overlap_fraction"] = edge.overlap_fraction
         entry["overlap_quality"] = _classify_crossing(edge.overlap_fraction)
@@ -209,7 +209,7 @@ def _proximity_candidates(
     KD-tree on first call and reuses it until the next mutation.
 
     The returned shape is preserved for ``search_features``: each entry
-    carries id / category / distance_m / direction plus opportunistic
+    carries id / category / distance_m / cardinal_direction plus opportunistic
     name / cell_count / relation fields. Canonical relations
     (``contains`` / ``overlaps`` / ``adjacent``) are looked up from the
     edge dict by anchor → neighbour and folded in when present.
@@ -248,7 +248,7 @@ def _proximity_candidates(
         if neighbor.name:
             entry["name"] = neighbor.name
         if hit.get("direction"):
-            entry["direction"] = hit["direction"]
+            entry["cardinal_direction"] = hit["direction"]
         # Surface a canonical relation if one exists from anchor → neighbour.
         cedge = rel_by_target.get(nfid)
         if cedge is not None:
@@ -442,7 +442,7 @@ def _merge_candidate_entries(
     """Merge a candidate dict from a secondary anchor into the primary entry.
 
     Only adds keys missing on the primary so the primary anchor's scalar
-    ``distance_m`` / ``direction`` / ``relation`` stay authoritative.
+    ``distance_m`` / ``cardinal_direction`` / ``relation`` stay authoritative.
     """
     merged = dict(primary)
     for k, v in extra.items():
@@ -461,8 +461,8 @@ def _stamp_anchor_relation(
     ``cardinal_direction`` for an anchored search hit.
 
     The candidate paths inside ``search_features`` already stamp
-    ``distance_m`` and (sometimes) ``direction`` from edge / proximity
-    metadata; this helper fills the bearing and the cardinal-name alias
+    ``distance_m`` and (sometimes) ``cardinal_direction`` from edge /
+    proximity metadata; this helper fills the bearing and the direction
     consistently across all three paths so the reasoner always reads the
     same primitive shape.
     """
@@ -479,8 +479,8 @@ def _stamp_anchor_relation(
         entry["distance_m"] = round(((dr * dr + dc * dc) ** 0.5) * cell_size_m, 1)
     bearing = round(grid_bearing_deg((sr, sc), (tr, tc)), 1)
     entry["bearing_deg"] = bearing
-    cardinal = entry.get("direction") or compass_direction(bearing)
-    entry["cardinal_direction"] = cardinal
+    if not entry.get("cardinal_direction"):
+        entry["cardinal_direction"] = compass_direction(bearing)
 
 
 def _stamp_multi_anchor_relations(

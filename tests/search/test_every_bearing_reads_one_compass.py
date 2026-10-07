@@ -124,7 +124,7 @@ def test_finds_direction_filter_by_centroid_and_by_edge(world):
     assert (north[B]["bearing_deg"], north[B]["cardinal_direction"]) == (0.0, "north")
     assert (south[S]["bearing_deg"], south[S]["cardinal_direction"]) == (180.0, "south")
     by_edge = search_features(ctx, anchor_feature_id=A, relation="adjacent", direction="north")
-    assert [r["id"] for r in by_edge] == [B] and by_edge[0]["direction"] == "north"
+    assert [r["id"] for r in by_edge] == [B] and by_edge[0]["cardinal_direction"] == "north"
     assert search_features(ctx, anchor_feature_id=A, relation="adjacent", direction="south") == []
 
 

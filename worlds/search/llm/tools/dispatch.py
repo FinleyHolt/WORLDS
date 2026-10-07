@@ -101,7 +101,6 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "distance_m",
         "bearing_deg",
         "cardinal_direction",
-        "direction",
         "distance_m_by_anchor",
         "bearing_deg_by_anchor",
         "cardinal_direction_by_anchor",
