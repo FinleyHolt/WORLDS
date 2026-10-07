@@ -296,13 +296,14 @@ def _set_geometry(node: MapObject, view: _View, voxels: np.ndarray) -> None:
 
 def _first_view(node: MapObject, view: _View) -> None:
     """A node's first view sets it: geometry, confidence, one observation
-    and the lead's attribute reads."""
+    and the lead's name, tags and attribute reads."""
+    lead = view.lead["base_node"]
     _set_geometry(node, view, _voxel_union(None, view.voxel_sets))
     node.confidence = view.confidence
     node.observation_count = 1
-    node.semantic_attributes = {
-        key: dict(votes) for key, votes in view.lead["base_node"].semantic_attributes.items()
-    }
+    node.name = lead.name
+    node.tags = dict(lead.tags)
+    node.semantic_attributes = {key: dict(votes) for key, votes in lead.semantic_attributes.items()}
 
 
 def _insert_tracked_node(graph: ObjectGraph, cache: MaskCache, view: _View) -> str:

@@ -4,7 +4,7 @@ A stop's frame can split one object into several masks (SAHI tile
 fragments). Every sighting in a batch that lands on the same node folds in
 once: the node's footprint is the union of the fragments, its voxels gain
 all of theirs, it counts one view, takes the highest confidence and the
-largest fragment's attribute reads, and each of its relations is stored
+largest fragment's attribute reads (a new node its name and tags too), and each of its relations is stored
 once.
 """
 
@@ -23,9 +23,10 @@ def _voxels(mask: np.ndarray) -> np.ndarray:
     return np.stack([np.zeros_like(rows), rows, cols], axis=1).astype(np.int32)
 
 
-def _sighting(track_id: str, rows: slice, cols: slice, *, colour: str = "red 1.00", confidence: float = 0.9) -> dict:
+def _sighting(track_id: str, rows: slice, cols: slice, *, colour: str = "red 1.00", confidence: float = 0.9,
+              label: str = "car") -> dict:
     base = MapObject(
-        id="pending", class_name="pois", name="car", tags={"label": "car"},
+        id="pending", class_name="pois", name=label, tags={"label": label},
         centroid=(0, 0), bbox=(0, 0, 0, 0), cell_count=1, orientation=None,
         provenance="detected", semantic_attributes={"color": {colour: 1}},
     )
@@ -77,7 +78,7 @@ def test_a_nodes_fragments_in_one_frame_are_its_footprint_and_one_view():
 
 def test_a_new_objects_fragments_in_one_frame_start_one_node_with_one_view():
     graph = _graph()
-    whole = _sighting("wt_0", slice(5, 9), slice(5, 9), colour="red 1.00", confidence=0.6)
+    whole = _sighting("wt_0", slice(5, 9), slice(5, 9), colour="red 1.00", confidence=0.6, label="red car")
     inner = _sighting("wt_1", slice(5, 9), slice(7, 9), colour="black 1.00", confidence=0.8)
     fids = upsert_tracked_detected_batch(graph, [inner, whole])
     assert fids[0] == fids[1] and list(graph.nodes) == [fids[0]]
@@ -86,3 +87,4 @@ def test_a_new_objects_fragments_in_one_frame_start_one_node_with_one_view():
     assert node.confidence == 0.8
     assert node.semantic_attributes["color"] == {"red 1.00": 1}
     assert node.track_id == "wt_0"
+    assert (node.name, node.tags) == ("red car", {"label": "red car"})
