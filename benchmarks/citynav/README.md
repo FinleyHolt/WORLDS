@@ -115,7 +115,7 @@ it (`git_commit`).
 
 `SEARCH_REASONER_TIMEOUT_S` (default 1800 s) is how long one Reasoner call
 waits for its answer; the Examiner's is the config's `examiner_timeout_s`
-(600 s). A call that outruns its timeout is abandoned and sent again, and
+(1800 s). A call that outruns its timeout is abandoned and sent again, and
 the re-send samples a new answer, so on a serve slower than the timeout the
 Reasoners spend tokens on answers nobody reads and answer differently. Raise
 it for a slow serve (`.env.example` shows 3600). Both are arm flags the

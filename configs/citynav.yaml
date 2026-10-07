@@ -60,7 +60,7 @@ sam:
 # it is a prompt change; the run manifest stamps the served bodies.
 sensor: nadir_1008_90
 examiner_enabled: true
-examiner_timeout_s: 600.0
+examiner_timeout_s: 1800.0
 judge_max_extensions: 2
 agent_max_tool_turns_per_stop: 6
 # Examiner calls in flight per tour stop.
