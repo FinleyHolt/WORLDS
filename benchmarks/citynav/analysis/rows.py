@@ -391,12 +391,6 @@ class Scored:
     selected: int | None
     #: Why the scored set is not the whole selection; ``None`` when it is.
     shortfall: str | None
-    #: The episodes the read must hold: the restriction, else the manifest's
-    #: ``selection.episode_ids``; ``None`` when the root records none.
-    selected_ids: frozenset[str] | None = None
-    #: Episodes the ledger scores that the manifest does not select: another
-    #: run's rows, left out of every number.
-    unselected: frozenset[str] = frozenset()
 
     @property
     def metrics(self) -> dict[str, dict]:
@@ -496,8 +490,6 @@ def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
         only=frozenset(only) if only is not None else None,
         selected=selected,
         shortfall=shortfall,
-        selected_ids=selected_ids,
-        unselected=unselected,
     )
 
 

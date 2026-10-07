@@ -115,8 +115,9 @@ def test_one_missing_and_one_unselected_episode_refuse_though_the_counts_agree(t
             main([str(tmp_path)])
 
     read = rows.load_scored(tmp_path, allow_partial=True)
-    assert set(read.episodes) == {"e0", "e1"} and read.unselected == {"e9"}
-    assert read.selected_ids == {"e0", "e1", "e2"} and read.selected == 3
+    assert set(read.episodes) == {"e0", "e1"} and read.selected == 3
+    assert read.shortfall.endswith(shortfall + ". A number over another set than the run "
+                                   "selected is not the run's")
     assert run_report.main([str(tmp_path), "--allow-partial"]) == 0
     out = capsys.readouterr().out
     assert "scored=2  selected=3 " in out and "SR = 1/2 (50.0%)" in out
