@@ -64,6 +64,10 @@ class MapObject:
     best_view_px: int = 0
     observation_count: int = 0
     confidence: float = 1.0  # aggregated detection confidence [0,1]
+    # Attributes observed on the node, {attribute_key: {value: count}}: the
+    # colour read (``color``, ``color_rgb``, ``color_conf``), kept from the
+    # best view (``best_view_px``). A prebaked node carries one once a
+    # percept lands on it.
     semantic_attributes: dict[str, dict[str, int]] = field(default_factory=dict)
     # Tracker-assigned stable identity across frames: the world tracker's
     # ``wt_<n>`` (``perception/world_tracker.py``), stamped on
@@ -76,10 +80,6 @@ class MapObject:
     # it. Runtime nodes with a 3D observation only; an update replaces the
     # array, never mutates it.
     voxels: np.ndarray | None = None
-    # Open-vocab attributes observed on detected nodes: {attribute_key: {value: count}}.
-    # Keys are not whitelisted (color, material, text_span, vlm_descriptor, …);
-    # counts accumulate across upserts so repeated colour readings reinforce each other.
-    # Prebaked nodes leave this empty.
     # Optional rasterised tile-grid cells, shape ``(N, 2) int32`` (row, col).
     # Detected nodes carry the projected mask cells the perception adapter
     # stamped on ``DetectedObject.metadata["tile_cells"]``; the runtime

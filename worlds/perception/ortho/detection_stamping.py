@@ -51,16 +51,8 @@ def project_and_stamp_ortho_detections(
         tp = _footprint(det, tile)
         # The colour: the mixture string (``viz/color.py``). It replaces
         # the segmenter's nearest-palette word (the read that carries
-        # ``color_rgb``) and keeps a colour any other source set.
-        if (
-            tp is not None
-            and isinstance(det.attributes, dict)
-            and rgb is not None
-            and (
-                "color" not in det.attributes
-                or "color_rgb" in det.attributes
-            )
-        ):
+        # ``color_rgb``).
+        if tp is not None and rgb is not None:
             mix = color_from_mask(np.asarray(rgb), region)
             if mix:
                 det.attributes["color"] = mix["color"]
