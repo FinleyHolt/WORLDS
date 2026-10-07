@@ -145,7 +145,7 @@ def test_check_fails_on_rasters_without_their_checksums(fetched_root, tmp_path, 
     monkeypatch.setattr(cli, "discover_and_install", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
 
     def data_line() -> str:
-        cli._check("configs/citynav.yaml", "test_unseen")
+        cli._check(cli._parser().parse_args(["--config", "configs/citynav.yaml", "--out-dir", str(tmp_path / "run")]))
         (line,) = [ln for ln in capsys.readouterr().out.splitlines() if " data " in ln]
         return line.strip()
 
@@ -181,7 +181,7 @@ def test_check_runs_the_runs_own_block_checks_over_the_split(bench, tmp_path, mo
 
     def data_lines() -> list[str]:
         """The data row and its continuation lines."""
-        cli._check("configs/citynav.yaml", "test_unseen")
+        cli._check(cli._parser().parse_args(["--config", "configs/citynav.yaml", "--out-dir", str(tmp_path / "run")]))
         lines = capsys.readouterr().out.splitlines()
         start = next(i for i, ln in enumerate(lines) if " data " in ln)
         rows = [lines[start].strip()]
@@ -235,7 +235,7 @@ def test_check_fails_on_a_raster_dir_it_cannot_write(tmp_path, monkeypatch, caps
     monkeypatch.setattr(cli, "discover_and_install", lambda: None)
 
     def data_line() -> str:
-        cli._check("configs/citynav.yaml", "test_unseen")
+        cli._check(cli._parser().parse_args(["--config", "configs/citynav.yaml", "--out-dir", str(tmp_path / "run")]))
         return next(ln for ln in capsys.readouterr().out.splitlines() if " data " in ln)
 
     assert data_line().strip().startswith("OK")

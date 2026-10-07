@@ -271,7 +271,7 @@ def _wtask(item: tuple) -> tuple[dict | None, str | None]:
     return _outcome(rec), infra
 
 
-def _check(config_path: str, split: str, args=None) -> int:
+def _check(args) -> int:
     """Probe every leg a run needs and report each one, with the fix for a
     broken one: the config, the data (the split, the bake, the rasters, that
     their ortho cache directory is writable, their SHA256SUMS entries, and the run's own
@@ -288,6 +288,7 @@ def _check(config_path: str, split: str, args=None) -> int:
     # The probes below are the output; httpx's per-request INFO lines
     # interleave with the report and read like part of it.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    config_path, split = args.config, args.split
 
     rows: list[tuple[str, bool, str]] = []
 
@@ -380,8 +381,8 @@ def _check(config_path: str, split: str, args=None) -> int:
         hint = f" {set_this('SEARCH_REASONER_URL')}" if unreached else ""
         rows.append(("llm", False, f"{type(exc).__name__}: {exc}{hint}"))
 
-    manifest = Path(args.out_dir).expanduser().resolve() / MANIFEST_NAME if args else None
-    if manifest is not None and manifest.is_file():
+    manifest = Path(args.out_dir).expanduser().resolve() / MANIFEST_NAME
+    if manifest.is_file():
         try:
             if cfg is None or any(name == "llm" and not ok for name, ok, _ in rows):
                 raise RuntimeError("compared once the config and the llm probes pass")
@@ -450,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
 
     if args.check:
-        return _check(args.config, args.split, args)
+        return _check(args)
 
     try:
         assert_available(args.split)

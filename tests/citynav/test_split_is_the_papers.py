@@ -61,7 +61,7 @@ def test_check_fails_on_a_split_that_is_not_the_papers(tmp_path, monkeypatch, ca
         raise RuntimeError("offline")
 
     monkeypatch.setattr(cli, "discover_and_install", offline)
-    assert cli._check("configs/citynav.yaml", "test_unseen") == 1
+    assert cli._check(cli._parser().parse_args(["--config", "configs/citynav.yaml", "--out-dir", str(tmp_path / "run")])) == 1
     (line,) = [ln for ln in capsys.readouterr().out.splitlines() if " split " in ln]
     assert line.strip().startswith("FAIL")
 
