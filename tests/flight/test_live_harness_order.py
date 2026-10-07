@@ -107,7 +107,7 @@ def _harness(tmp_path, monkeypatch, decisions):
         search_loop=engine, tile_frame=TileFrame(0.0, 0.0, 2.0, (50, 50)), sensor=None, ground_z=16.74, cruise_z=86.0,
         feature_tour=FeatureTour([TourViewpoint("stop_000", (10.0, 20.0)), TourViewpoint("stop_001", (30.0, 40.0), 86.0, 45.0)]),
     )
-    fake_obs = SimpleNamespace(rgb=np.zeros((4, 4, 3), np.uint8), ortho_view_corners_xy=((0, 1), (1, 1), (1, 0), (0, 0)), tile=None)
+    fake_obs = SimpleNamespace(rgb=np.zeros((4, 4, 3), np.uint8), ortho_view_corners_xy=((0, 1), (1, 1), (1, 0), (0, 0)))
     monkeypatch.setattr(H, "crop_observation", lambda *a, **k: fake_obs)
     monkeypatch.setattr(H, "project_and_stamp_ortho_detections", lambda *a, **k: {})
 

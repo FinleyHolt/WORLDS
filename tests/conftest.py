@@ -132,7 +132,6 @@ def blank_observation(*_args, **_kwargs) -> SimpleNamespace:
     return SimpleNamespace(
         rgb=np.zeros((8, 8, 3), dtype=np.uint8),
         ortho_view_corners_xy=((far, far + 1), (far + 1, far + 1), (far + 1, far), (far, far)),
-        tile=None,
     )
 
 
