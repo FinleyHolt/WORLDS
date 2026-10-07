@@ -137,7 +137,7 @@ def extend_tour(
     design, so the episode is re-queued by the bench's infra-fault handler.
     """
     pre_ext_len = len(feature_tour.viewpoints)
-    ext_xy = apply_judge_extension(
+    apply_judge_extension(
         search_loop=search_loop,
         feature_tour=feature_tour,
         viewpoints=decision.get("viewpoints_to_revisit") or [],
@@ -149,7 +149,7 @@ def extend_tour(
         ),
         cell_size_m=float(assets.cell_size_m),
     )
-    if ext_xy is None or len(feature_tour.viewpoints) <= pre_ext_len:
+    if len(feature_tour.viewpoints) <= pre_ext_len:
         raise RuntimeError(
             f"round {pass_idx}: a request_second_pass added no stop "
             f"({decision.get('viewpoints_to_revisit')!r})"

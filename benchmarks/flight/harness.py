@@ -495,7 +495,7 @@ class FlightHarness:
                 time.sleep(SAM_RETRY_S)
         return []
 
-    def _judge(self, depth: int = 0) -> Decision:
+    def _judge(self) -> Decision:
         m = self._open()
         sl = m.search_loop
         decision = sl.judge_tour_end(operator_intel=m.instruction, workdir=str(m.workdir))
@@ -504,22 +504,16 @@ class FlightHarness:
             self._say("judge", "no reasoner grounds a target; ending without a commit")
             return Decision("ended", row=self.end("no_commit"))
         if decision.get("terminal") == "request_second_pass":
-            asked = decision.get("viewpoints_to_revisit") or []
-            pre = len(m.feature_tour.viewpoints)
+            # The Judge's request names only objects the graph places.
+            asked = decision["viewpoints_to_revisit"]
             b = m.assets.bounds
             apply_judge_extension(
                 search_loop=sl, feature_tour=m.feature_tour, viewpoints=asked,
                 bounds_tuple=(float(b.x_min), float(b.y_min), float(b.x_max), float(b.y_max)),
                 cell_size_m=float(m.assets.cell_size_m),
             )
-            added = len(m.feature_tour.viewpoints) - pre
-            if added > 0:
-                self._say("judge", f"second pass: {added} more stops ({decision.get('reason', '')})")
-                return Decision("tour", tour=self.remaining())
-            # Nothing the Judge named resolves on the graph; ask again, which
-            # counts down to the forced schema. Bounded by the extension cap.
-            if depth < sl.judge_max_extensions + 1:
-                return self._judge(depth + 1)
+            self._say("judge", f"second pass: {len(asked)} more stops ({decision.get('reason', '')})")
+            return Decision("tour", tour=self.remaining())
         snap = sl.snapshot()
         if snap.locked_detection_id is None or snap.confirmed_target_xy is None:
             self._say("judge", "no commit reached; ending")

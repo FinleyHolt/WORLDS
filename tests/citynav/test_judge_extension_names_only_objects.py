@@ -4,9 +4,9 @@ The paper's extension "adds stops over the requested objects": a stop is a
 north-up nadir view centred on the object, so the Judge's request carries
 a ``target_fid`` (and a sentence on what the look would resolve) and no
 view intent, face, altitude or heading. The runner reads only the fields
-the schema allows, so a stray altitude or an unknown alias key shapes no
-stop. Vacuity floor: the request below carries an altitude, a heading, a
-view intent and a face, and the runner appends exactly one stop.
+the schema allows, so a stray altitude shapes no stop. Vacuity floor: the
+request below carries an altitude, a heading, a view intent and a face, and
+the runner appends exactly one stop.
 """
 
 from __future__ import annotations
@@ -28,15 +28,14 @@ def test_the_runner_reads_only_the_schemas_fields():
     loop = types.SimpleNamespace(runtime_graph=types.SimpleNamespace(
         nodes={"buildings_7": types.SimpleNamespace(centroid=(10.0, 20.0))},
     ))
-    xy = apply_judge_extension(
+    apply_judge_extension(
         search_loop=loop, feature_tour=tour,
         viewpoints=[
             {"target_fid": "buildings_7", "altitude_m": 40.0, "heading_deg": 90.0,
              "view_intent": "side", "view_face": "north"},
-            {"fid": "buildings_7"},
         ],
         bounds_tuple=(0.0, 0.0, 200.0, 200.0), cell_size_m=2.0,
     )
-    assert xy == (41.0, 21.0)
     (stop,) = tour.viewpoints
+    assert stop.xy == (41.0, 21.0)
     assert (stop.altitude_m, stop.heading_deg) == (None, None)

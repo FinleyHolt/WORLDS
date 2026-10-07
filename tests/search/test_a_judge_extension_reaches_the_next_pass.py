@@ -59,9 +59,10 @@ def test_the_request_reaches_the_next_stop_and_the_count_reaches_the_judge(engin
     assert decision["terminal"] == "request_second_pass"
     # Only what the graph places is kept, so only that is flown and read.
     assert [vp["target_fid"] for vp in decision["viewpoints_to_revisit"]] == ["buildings_2"]
-    assert apply_judge_extension(search_loop=loop, feature_tour=tour,
-                                 viewpoints=decision["viewpoints_to_revisit"],
-                                 bounds_tuple=(0.0, 0.0, 200.0, 200.0), cell_size_m=2.0)
+    apply_judge_extension(search_loop=loop, feature_tour=tour,
+                          viewpoints=decision["viewpoints_to_revisit"],
+                          bounds_tuple=(0.0, 0.0, 200.0, 200.0), cell_size_m=2.0)
+    assert len(tour.viewpoints) == 2
     grade_stop(loop, tour.viewpoints[1], workdir=engine.workdir, step_idx=1)
 
     first, second = serve.user_texts("stop_round")

@@ -105,11 +105,12 @@ def apply_judge_extension(
     viewpoints: list,
     bounds_tuple: tuple[float, float, float, float],
     cell_size_m: float,
-) -> tuple[float, float] | None:
+) -> None:
     """Append judge ``request_second_pass`` revisit stops to the tour.
 
     The cross-reasoner judge emits ``viewpoints_to_revisit``, a list of
-    dicts each naming a ``target_fid`` to fly back over. Each named
+    dicts each naming a ``target_fid`` the runtime graph places
+    (``adjudication._accept_extension`` keeps only those). Each named
     feature is resolved to its world centroid on the search loop's
     runtime graph (the same ``cell_centre_xy`` projection the preflight
     tour uses) and appended to ``feature_tour.viewpoints`` as a fresh
@@ -124,30 +125,13 @@ def apply_judge_extension(
     ``judge::<fid>`` and, as ``judge_asked``, the Judge's stated reason for
     the look (the viewpoint's ``rationale``), which the Examiner grades
     with the operator's instruction (``examination._examiner_job``).
-
-    Returns the world xy of the last appended viewpoint, or ``None`` when
-    no requested viewpoint resolved to a graph node (the caller then
-    falls through to the post-loop forced commit).
     """
-    if not viewpoints:
-        return None
-
     from worlds.sws.spatial import cell_centre_xy
 
     nodes = search_loop.runtime_graph.nodes
-    added_xy: tuple[float, float] | None = None
     for vp in viewpoints:
-        if not isinstance(vp, dict):
-            continue
-        fid_raw = vp.get("target_fid")
-        if not isinstance(fid_raw, str) or not fid_raw.strip():
-            continue
-        fid = fid_raw.strip()
-        node = nodes.get(fid)
-        if node is None:
-            log.info("judge extension: %s not in runtime graph, skipping", fid)
-            continue
-        gr, gc = node.centroid
+        fid = vp["target_fid"].strip()
+        gr, gc = nodes[fid].centroid
         x, y = (float(v) for v in cell_centre_xy(gr, gc, bounds_tuple[:2], float(cell_size_m)))
         asked: dict[str, dict] = {}
         for stop in feature_tour.viewpoints:
@@ -166,6 +150,3 @@ def apply_judge_extension(
                 observations=tuple(asked.values()) or (judges,),
             )
         )
-        added_xy = (x, y)
-
-    return added_xy

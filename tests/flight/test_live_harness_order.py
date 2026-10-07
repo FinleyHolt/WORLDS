@@ -114,7 +114,6 @@ def _harness(tmp_path, monkeypatch, decisions):
     def extend(*, search_loop, feature_tour, viewpoints, bounds_tuple, cell_size_m):
         for vp in viewpoints:
             feature_tour.viewpoints.append(TourViewpoint(vp["target_fid"], (50.0, 50.0)))
-        return (50.0, 50.0)
 
     monkeypatch.setattr(H, "apply_judge_extension", extend)
     monkeypatch.setattr(H.record, "write_attempt", lambda rec, **kw: {**rec, "commit_fid": "parking_3", "commit_path": "judge"})
