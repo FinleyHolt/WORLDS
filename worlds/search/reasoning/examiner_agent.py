@@ -310,13 +310,6 @@ class ExaminerAgent(ChatAgent):
         if not self.messages:
             self.messages.append({"role": "system", "content": self.system_prompt})
 
-    def step_structured(
-        self, schema: dict, *, schema_name: str = "examiner_verdict"
-    ) -> dict:
-        """One-shot structured-output reply against ``schema``
-        (:meth:`ChatAgent.step_structured`)."""
-        return super().step_structured(schema, schema_name=schema_name)
-
 
 # ---------------------------------------------------------------------------
 # Cross-stop memory

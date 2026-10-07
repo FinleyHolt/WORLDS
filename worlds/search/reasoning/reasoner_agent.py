@@ -136,13 +136,6 @@ class Reasoner(ChatAgent):
                 )
             self.messages.append({"role": "system", "content": content})
 
-    def step_structured(
-        self, schema: dict, *, schema_name: str = "stage_output"
-    ) -> dict:
-        """One-shot structured-output reply against ``schema``
-        (:meth:`ChatAgent.step_structured`)."""
-        return super().step_structured(schema, schema_name=schema_name)
-
     def revoke_last_tool_call(self, tool_call_id: str) -> bool:
         """Drop the tool-result for ``tool_call_id`` and the assistant turn
         that emitted it.

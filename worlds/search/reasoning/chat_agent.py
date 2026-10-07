@@ -181,7 +181,7 @@ class ChatAgent:
     # Step modes
     # ------------------------------------------------------------------
 
-    def step_structured(self, schema: dict, *, schema_name: str) -> dict:
+    def step_structured(self, schema: dict, *, schema_name: str = "structured_output") -> dict:
         """One-shot structured-output reply against ``schema``.
 
         Appends the reply to the message history as the assistant turn
