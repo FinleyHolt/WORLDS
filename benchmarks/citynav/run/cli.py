@@ -865,9 +865,14 @@ def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], t
     if total and not landed:
         # Nothing landed at all: every attempt was the infrastructure's.
         print(f"\nERROR: every attempt of the {total} pending landed infra ({infra_hist}):\n"
-              "       none got a fair run. The endpoints or the host failed under the\n"
-              "       run, not the method; `worlds-bench --check` probes both endpoints.\n"
-              "       Resume into the same --out-dir once they answer.")
+              "       none got a fair run.")
+        if set(infra_errors) == {WorkerDied.__name__}:
+            print("       Every worker died under its episode. Give the workers more memory,\n"
+                  "       then resume into the same --out-dir.")
+        else:
+            print("       The endpoints or the host failed under the run, not the method;\n"
+                  "       `worlds-bench --check` probes both endpoints. Resume into the\n"
+                  "       same --out-dir once they answer.")
         return 1
     if total and len(landed) == crashed:
         # Every landed episode crashed: exit non-zero, since a summary of

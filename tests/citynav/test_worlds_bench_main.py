@@ -297,3 +297,9 @@ def test_an_out_dir_that_is_a_file_fails_check_and_is_refused_in_one_line(bench,
     assert capsys.readouterr().out.strip() == (
         f"refusing to fly: --out-dir {bench.out} exists and is not a directory")
     assert bench.flown == []
+
+
+def test_a_run_whose_every_attempt_lost_its_worker_is_told_to_give_workers_memory(bench, capsys):
+    assert bench.main(outcome=lambda eid: "WorkerDied") == 1
+    out = capsys.readouterr().out
+    assert "more memory" in out and "endpoints" not in out
