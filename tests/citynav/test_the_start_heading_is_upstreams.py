@@ -161,7 +161,7 @@ def _baseline_row(tmp_path, monkeypatch, replay_cfg, citynav_row, yaw: float, na
 
 def test_a_baseline_prices_and_flies_the_same_turns(tmp_path, monkeypatch, replay_cfg, citynav_row):
     east, east_harness = _baseline_row(tmp_path, monkeypatch, replay_cfg, citynav_row, EAST, "east")
-    north, north_harness = _baseline_row(tmp_path, monkeypatch, replay_cfg, citynav_row, NORTH, "north")
+    north, _ = _baseline_row(tmp_path, monkeypatch, replay_cfg, citynav_row, NORTH, "north")
     turns = _upstream_turns_before_moving(EAST, (0.0, 0.0), STOP)
     assert east_harness.budget.pose.heading_deg == pytest.approx(90.0)
     assert east["metrics"]["steps_taken"] - north["metrics"]["steps_taken"] == turns
