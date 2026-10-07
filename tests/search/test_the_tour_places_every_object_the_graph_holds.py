@@ -49,7 +49,7 @@ def _tour(targets: list[str]):
         questions=[{"id": f"r0::q{i}", "kind": "leaf", "text": "is it red?", "referent_fid": fid}
                    for i, fid in enumerate(targets)],
     )
-    return synthesize_tour(plans=[plan], runtime_graph=_graph(), start_xy=(100.0, 200.0), bounds=_BOUNDS,
+    return synthesize_tour(plans=[plan], runtime_graph=_graph(), ortho_ground_z_m=0.0, start_xy=(100.0, 200.0), bounds=_BOUNDS,
                            cell_size_m=_CELL_M, altitude_m=60.0)
 
 

@@ -32,7 +32,7 @@ def test_a_fractional_centroid_is_placed_alike_by_every_reader():
     want = cell_centre_xy(45.75, 20.5, ORIGIN, CELL)
 
     world = WorldState(grid_domain=GridDomain(height=100, width=100, cell_size_m=CELL))
-    loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=ORIGIN, tile_name="t::alike",
+    loop = SearchLoop(SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=ORIGIN, tile_name="t::alike",
                       base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
     loop.start(graph=graph)
     assert loop.world_xy_for_node("detected_3") == pytest.approx(want)

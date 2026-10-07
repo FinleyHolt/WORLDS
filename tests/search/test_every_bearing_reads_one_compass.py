@@ -81,7 +81,7 @@ def world(tmp_path_factory):
     )
     (det,) = upsert_detected_batch(graph, [car])
     ws = WorldState(grid_domain=GridDomain(height=GRID[0], width=GRID[1], cell_size_m=CELL_M))
-    loop = SearchLoop(SearchLoopConfig(), ws, tile_origin_xy=ORIGIN, tile_name="t",
+    loop = SearchLoop(SearchLoopConfig(), ws, ortho_ground_z_m=0.0, tile_origin_xy=ORIGIN, tile_name="t",
                       base_features=FEATURES, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
     loop.start(graph=graph)
     return SimpleNamespace(graph=graph, columns=built.__dict__["_edge_columns"], loop=loop, det=det)

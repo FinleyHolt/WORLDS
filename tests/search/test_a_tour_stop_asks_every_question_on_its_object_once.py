@@ -53,7 +53,7 @@ def test_each_object_is_asked_once_per_stop_and_the_runner_reads_it_back(tmp_pat
         ], questions=[_leaf("r1::q2", "buildings_0"), _leaf("r1::q3", "buildings_1"),
                       _leaf("r1::q4", "buildings_1")]),
     ]
-    stops = synthesize_tour(plans=plans, runtime_graph=graph, start_xy=(0.0, 0.0),
+    stops = synthesize_tour(plans=plans, runtime_graph=graph, ortho_ground_z_m=0.0, start_xy=(0.0, 0.0),
                             bounds=(0.0, 0.0, 400.0, 400.0), cell_size_m=2.0,
                             altitude_m=60.0)
     assert [s.stop_id for s in stops] == ["stop_000", "stop_001"]

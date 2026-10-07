@@ -73,7 +73,7 @@ class SearchLoop:
         base_features: dict,
         compiler: WorldsCompiler,
         sam_concept_setter: Callable[[list[str]], None] | None = None,
-        ortho_ground_z_m: float | None = None,
+        ortho_ground_z_m: float,
     ):
         self._cfg = cfg
         self._world_state = world_state

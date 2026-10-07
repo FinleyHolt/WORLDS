@@ -388,7 +388,7 @@ def engine(tmp_path, chat_serve):
         attach_mask_cache(graph, tuple(grid_shape), features=features)
         world = WorldState(grid_domain=GridDomain(height=grid_shape[0], width=grid_shape[1],
                                                   cell_size_m=cell_size_m))
-        loop = SearchLoop(cfg or SearchLoopConfig(), world, tile_origin_xy=tuple(origin),
+        loop = SearchLoop(cfg or SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=tuple(origin),
                           tile_name=f"t::engine::{uuid.uuid4().hex}", base_features=features or {},
                           compiler=compiler or SimpleNamespace(vllm_url=chat_serve.url, api_key="",
                                                                model=MODEL_ID, sensor_description=""))

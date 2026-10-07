@@ -37,7 +37,7 @@ def compiler_input(
     base_features: dict,
     tile_name: str,
     tile_origin_xy: tuple[float, float],
-    ortho_ground_z_m: float | None,
+    ortho_ground_z_m: float,
     instruction: str,
     pose_xy: tuple[float, float],
     altitude_m: float,

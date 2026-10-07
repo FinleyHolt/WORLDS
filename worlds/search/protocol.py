@@ -83,13 +83,13 @@ class CompilerInput:
     # world coords to grid (row, col).
     cell_size_m: float  # grid cell size in metres; per-tile value from the
     # tile's ``_meta.json`` (also stored on ``ObjectGraph.cell_size_m``).
+    ortho_ground_z_m: float
+    # Per-block upstream ground datum (``GROUND_LEVEL[map]``) for the
+    # viewpoint picker. The picker sizes the altitude-driven view square
+    # as ``2 * (alt - ground)`` from this scalar, so it reads no
+    # per-object height prior.
     evidence_log: list[EvidenceItem] = field(default_factory=list)
     step_idx: int = 0
     # Flight-step index of this compile turn. The compiler's checkpoint
     # store partitions on-disk artefacts under
     # ``<workdir>/compile/turn_<step_idx:04d>/``.
-    ortho_ground_z_m: float | None = None
-    # Per-block upstream ground datum (``GROUND_LEVEL[map]``) for the
-    # viewpoint picker. The picker sizes the altitude-driven view square
-    # as ``2 * (alt - ground)`` from this scalar, so it reads no
-    # per-object height prior.

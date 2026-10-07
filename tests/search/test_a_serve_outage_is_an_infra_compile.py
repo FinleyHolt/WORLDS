@@ -54,7 +54,7 @@ def _input() -> CompilerInput:
         tile_name="citynav::birmingham_block_1",
         graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0),
         robot_pose=RobotPose(x=5.0, y=5.0, z=120.0, yaw_deg=0.0),
-        tile_origin_xy=(0.0, 0.0), cell_size_m=2.0, step_idx=0,
+        tile_origin_xy=(0.0, 0.0), ortho_ground_z_m=0.0, cell_size_m=2.0, step_idx=0,
     )
 
 

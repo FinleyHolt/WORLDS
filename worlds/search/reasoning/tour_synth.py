@@ -174,7 +174,7 @@ class _ResolverContext:
     # picker uses to size the altitude-driven view square
     # (``side = 2 * (alt - ground)``). Supplied by the caller so the
     # picker never reads a per-object height prior.
-    ortho_ground_z_m: float | None = None
+    ortho_ground_z_m: float
 
 
 def _target_xy(
@@ -298,7 +298,7 @@ def _build_viewpoint_request_for_leaf(
     return ViewpointRequest(
         target_xy=target_xy,
         altitude_hint_m=float(altitude_m),
-        ground_z_m=float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0,
+        ground_z_m=float(ctx.ortho_ground_z_m),
     )
 
 
@@ -642,7 +642,7 @@ def synthesize_tour(
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
     altitude_m: float,
-    ortho_ground_z_m: float | None = None,
+    ortho_ground_z_m: float,
 ) -> list[TourStop]:
     """Two-stage tour build: dedup then exhaustive shortest path.
 

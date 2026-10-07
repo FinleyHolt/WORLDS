@@ -32,7 +32,7 @@ def test_the_judge_audit_places_every_ranked_candidate(tmp_path, monkeypatch):
     }, edges={}, cell_size_m=2.0)
     world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0))
     loop = SearchLoop(
-        SearchLoopConfig(), world, tile_origin_xy=(100.0, 200.0), tile_name="t",
+        SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=(100.0, 200.0), tile_name="t",
         base_features={}, compiler=SimpleNamespace(vllm_url="", api_key="", model=""),
     )
     loop.start(graph=graph)

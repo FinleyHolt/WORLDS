@@ -189,7 +189,7 @@ def _loop() -> SearchLoop:
     graph = ObjectGraph(nodes={"buildings_1": _building("buildings_1", 10),
                                "buildings_2": _building("buildings_2", 20)}, edges={}, cell_size_m=2.0)
     world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0))
-    loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
+    loop = SearchLoop(SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=(0.0, 0.0), tile_name="t",
                       base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
     loop.start(graph=graph)
     belief = lambda fid, rank: SimpleNamespace(target_fid=fid, rank=rank, prose_belief="p",  # noqa: E731
