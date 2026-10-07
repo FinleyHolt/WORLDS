@@ -5,7 +5,7 @@ request body as its caller builds it (every field flat at the top level,
 ``worlds.llm.sampling``). The reasoner, Examiner, and Judge all reach the
 model through this one call.
 
-The response is wrapped in light ``_Raw*`` objects so callers can use the
+The response is wrapped in ``SimpleNamespace`` objects so callers can use the
 familiar ``resp.choices[0].message.{content,reasoning,tool_calls}`` accessors
 without depending on the OpenAI SDK.
 
@@ -34,6 +34,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 
@@ -263,49 +264,31 @@ def _flight_response_record(
         })
 
 
-class _RawFn:
-    __slots__ = ("name", "arguments")
+def _RawResponse(d: dict) -> SimpleNamespace:
+    """The response as ``resp.choices[i].message.{content,reasoning,tool_calls}``
+    and ``.finish_reason``, each tool call as ``.id``, ``.type`` and
+    ``.function.{name,arguments}``. Serves name the reasoning channel
+    ``reasoning`` or ``reasoning_content``: the first is read, the second
+    the fallback."""
 
-    def __init__(self, d: dict):
-        self.name = d.get("name", "")
-        self.arguments = d.get("arguments", "")
+    def tool_call(tc: dict) -> SimpleNamespace:
+        fn = tc.get("function", {})
+        return SimpleNamespace(
+            id=tc.get("id"),
+            type=tc.get("type", "function"),
+            function=SimpleNamespace(name=fn.get("name", ""), arguments=fn.get("arguments", "")),
+        )
 
+    def choice(c: dict) -> SimpleNamespace:
+        m = c.get("message", {})
+        message = SimpleNamespace(
+            content=m.get("content"),
+            reasoning=m.get("reasoning") or m.get("reasoning_content"),
+            tool_calls=[tool_call(tc) for tc in (m.get("tool_calls") or [])],
+        )
+        return SimpleNamespace(message=message, finish_reason=c.get("finish_reason", ""))
 
-class _RawToolCall:
-    __slots__ = ("id", "type", "function")
-
-    def __init__(self, d: dict):
-        self.id = d.get("id")
-        self.type = d.get("type", "function")
-        self.function = _RawFn(d.get("function", {}))
-
-
-class _RawChoiceMessage:
-    """Minimal stand-in for an OpenAI ChatCompletionMessage."""
-
-    __slots__ = ("content", "tool_calls", "reasoning")
-
-    def __init__(self, d: dict):
-        self.content = d.get("content")
-        # Serves name the reasoning channel ``reasoning`` or
-        # ``reasoning_content``. Read the first, fall back to the second.
-        self.reasoning = d.get("reasoning") or d.get("reasoning_content")
-        self.tool_calls = [_RawToolCall(tc) for tc in (d.get("tool_calls") or [])]
-
-
-class _RawChoice:
-    __slots__ = ("message", "finish_reason")
-
-    def __init__(self, d: dict):
-        self.message = _RawChoiceMessage(d.get("message", {}))
-        self.finish_reason = d.get("finish_reason", "")
-
-
-class _RawResponse:
-    __slots__ = ("choices",)
-
-    def __init__(self, d: dict):
-        self.choices = [_RawChoice(c) for c in d.get("choices", [])]
+    return SimpleNamespace(choices=[choice(c) for c in d.get("choices", [])])
 
 
 #: The per-call read timeout a reasoning call waits for its answer.
@@ -434,7 +417,7 @@ def chat_completions_raw(
     max_retries: int = _MAX_RETRIES,
     backoff_s: float = _BACKOFF_BASE_S,
     **kwargs,
-) -> _RawResponse:
+) -> SimpleNamespace:
     """POST a chat completion through :func:`post_chat_completion`, recorded
     and booked to the workdir the call starts in.
 
