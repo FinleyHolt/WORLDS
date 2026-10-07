@@ -13,6 +13,13 @@ from worlds.sws.graph.model import ObjectGraph
 from worlds.sws.spatial import compass_bearing_deg
 
 
+def node_label(node) -> str:
+    """An object's label as every served text names it: its name, else
+    its segmenter label (``tags["label"]``), else its class."""
+    tags = getattr(node, "tags", None) or {}
+    return str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
+
+
 def _detection_label(node) -> str:
     """A detection's label and colour votes, from the node fields the
     Reasoner's stop packet reads (``stop_round.detections_in_view``):
@@ -21,8 +28,7 @@ def _detection_label(node) -> str:
     label."""
     if getattr(node, "provenance", "prebaked") == "prebaked":
         return ""
-    tags = getattr(node, "tags", None) or {}
-    label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
+    label = node_label(node)
     colour = colour_reading((getattr(node, "semantic_attributes", None) or {}).get("color"))
     return f" label={label!r}" + (f" colour={colour}" if colour else "")
 

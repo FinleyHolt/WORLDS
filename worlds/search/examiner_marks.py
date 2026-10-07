@@ -31,6 +31,7 @@ import numpy as np
 
 from worlds.perception.viz.color import colour_reading
 from worlds.search.perception_fold import grid_boxes_meet
+from worlds.search.reasoning.neighbours_block import node_label
 
 
 def marks_for_target(
@@ -123,8 +124,7 @@ def footprint_mark(
         label = str(getattr(node, "name", None) or getattr(node, "class_name", "?"))
         caption = f"the candidate's own map footprint ({label})"
     else:
-        tags = getattr(node, "tags", None) or {}
-        label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
+        label = node_label(node)
         caption = f"the candidate's mask footprint from an earlier stop ({label})"
     return Mark(fid=target_fid, region=region, caption=caption)
 
@@ -139,9 +139,7 @@ def mark_caption(
     node = runtime_nodes.get(fid)
     if node is None:
         return "(no node)"
-    tags = getattr(node, "tags", None) or {}
-    label = str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
-    parts = [label]
+    parts = [node_label(node)]
     colour = colour_reading((getattr(node, "semantic_attributes", None) or {}).get("color"))
     if colour:
         parts.append("colour " + colour)

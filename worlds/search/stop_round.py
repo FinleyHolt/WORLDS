@@ -34,6 +34,7 @@ from typing import Any
 
 from worlds.perception.viz.color import colour_reading
 from worlds.search.loop_state import StopPrep
+from worlds.search.reasoning.neighbours_block import node_label
 from worlds.search.reasoning.workdir import write_json_atomic
 from worlds.sws.spatial import COMPASS_8, compass_bearing_deg
 
@@ -106,7 +107,6 @@ def detections_in_view(
         xy = world_xy(fid)
         if xy is None:
             continue
-        tags = getattr(node, "tags", None) or {}
         votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
         dx, dy = xy[0] - pose_xy[0], xy[1] - pose_xy[1]
         ground = ""
@@ -123,9 +123,7 @@ def detections_in_view(
         rows.append(
             {
                 "fid": fid,
-                "label": str(
-                    getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?")
-                ),
+                "label": node_label(node),
                 "colour": colour_reading(votes),
                 "confidence": float(getattr(node, "confidence", 0.0) or 0.0),
                 "world_xy": (round(float(xy[0]), 1), round(float(xy[1]), 1)),
