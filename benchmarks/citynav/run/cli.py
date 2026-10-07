@@ -759,8 +759,7 @@ def _run_pool(
 
 
 def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], total: int,
-             wall_s: float, *, persistent: dict[str, Counter] | None = None,
-             cap: int = _DEFAULT_MAX_INFRA_ATTEMPTS) -> int:
+             wall_s: float, *, persistent: dict[str, Counter], cap: int) -> int:
     """The run's closing lines, and its exit code: 1 when no pending
     episode flew to a scored end (every attempt infra, or every landed row
     crashed)."""

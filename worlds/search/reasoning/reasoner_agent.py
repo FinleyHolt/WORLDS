@@ -229,9 +229,9 @@ def format_to_schema(
     messages: list[dict],
     schema: dict,
     schema_name: str,
-    timeout: float = 600.0,
-    site: str = "format_to_schema",
-    transport_kind: str = "reasoner",
+    timeout: float,
+    site: str,
+    transport_kind: str,
 ) -> dict:
     """Run a thinking-mode structured-output call against ``schema``.
 

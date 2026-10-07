@@ -417,10 +417,8 @@ class Scored:
 
 
 def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt],
-               stats: ReadStats, selected: int | None, only: set[str] | frozenset[str] | None,
-               selected_ids: frozenset[str] | None = None,
-               unselected: frozenset[str] = frozenset(),
-               ) -> str | None:
+               stats: ReadStats, only: set[str] | frozenset[str] | None,
+               selected_ids: frozenset[str] | None, unselected: frozenset[str]) -> str | None:
     """Why ``scored`` is not the whole selection, or ``None`` when it is.
 
     By id (``selected_ids``: the restriction, else the manifest's
@@ -446,7 +444,7 @@ def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt
         named = ", ".join(sorted(unselected)[:3]) + (", ..." if len(unselected) > 3 else "")
         extra = f", and {len(unselected)} scored episodes it does not select ({named})"
     return (
-        f"{root}: scores {len(scored)} of the {selected} episodes {basis}: "
+        f"{root}: scores {len(scored)} of the {len(selected_ids)} episodes {basis}: "
         f"{infra_text}, {unscored} landed without "
         f"an SR, {max(never, 0)} never landed a readable row, {stats.undecodable} undecodable "
         f"ledger lines{extra}. A number over another set than the run selected is not the run's"
@@ -476,7 +474,7 @@ def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
         picked = {eid: a for eid, a in picked.items() if eid in selected_ids}
     scored = {eid: a for eid, a in picked.items() if is_scored(a)}
     selected = len(selected_ids) if selected_ids is not None else None
-    shortfall = _shortfall(root, picked, scored, stats, selected, only, selected_ids, unselected)
+    shortfall = _shortfall(root, picked, scored, stats, only, selected_ids, unselected)
     if shortfall and not allow_partial:
         raise SystemExit(
             f"{shortfall}. Resume the run into the same root to finish it, or pass "
