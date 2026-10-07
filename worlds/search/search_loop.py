@@ -8,7 +8,7 @@ module named for it; the loop hands it the state, the lock, its config and
 endpoint, and the readings of the map frame it needs (where a graph object
 stands in the world):
 
-  lines 1-5    ``update_compile`` / ``update_compile_delta`` run the compile
+  lines 1-5    ``update_compile`` (``delta=True`` on a follow-on turn) runs the compile
                (``reasoning/compiler.py``) and arm the kept Reasoners for
                the stops (``compile_turn.py``); ``restore_from_workdir``
                arms them from a recorded compile instead (``resume.py``).
@@ -54,7 +54,7 @@ from worlds.search.loop_state import (
 )
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.sws.spatial import cell_centre_xy
-from worlds.search.protocol import CompilerInput, RobotPose
+from worlds.search.protocol import RobotPose
 
 
 log = logging.getLogger(__name__)
@@ -105,20 +105,10 @@ class SearchLoop:
         # and reader of the state takes it. ``RLock`` because some locked
         # methods call other locked methods.
         self._lock = threading.RLock()
-        # Per-reasoner gate for the parallel compliant-parallel reasoner
-        # rounds. Each
-        # ``Reasoner`` carries its own conversation history; the lock
-        # serialises rounds against the SAME reasoner (two concurrent
-        # stop rounds cannot interleave through the same
-        # reasoner) while letting DIFFERENT reasoners interleave freely
-        # because their transcripts are independent. The dict is lazily
-        # populated by ``_get_per_reasoner_lock``; the meta-lock guards
-        # the dict mutation only. Non-reentrant per-rid locks so
-        # accidental nested entry on the same thread surfaces as a
-        # deadlock at the call site rather than silently corrupting
-        # state.
-        self._stop_round_per_reasoner_locks: dict[int, threading.Lock] = {}
-        self._stop_round_locks_meta = threading.Lock()
+        # One non-reentrant lock per Reasoner: rounds against the SAME
+        # Reasoner serialise (its transcript is one conversation), different
+        # Reasoners run concurrently.
+        self._reasoner_locks: dict[int, threading.Lock] = {}
 
     # ------------------------------------------------------------------ #
     # Lifecycle and the state the runner reads
@@ -263,152 +253,23 @@ class SearchLoop:
         """Run the compile and arm the Reasoners for the stops.
 
         Returns the compiler's result (``WorldsCompiler.compile``), or
-        ``None`` when the gating predicate skips the call, or when a
-        re-entrant call hits the back-pressure flag. A compile that raises raises out of
-        here: a :class:`CompileInfraError` is the infrastructure's, any
-        other exception the method's.
+        ``None`` when the gating predicate skips the call. A compile that
+        raises raises out of here: a :class:`CompileInfraError` is the
+        infrastructure's, any other exception the method's.
 
-        Records ``last_target_noun`` from the receipt, pushes the concept union to the segmenter, and arms each
-        Reasoner's persistent conversation, observations and question
-        forest.
+        Records ``last_target_noun`` from the receipt, pushes the concept
+        union to the segmenter, and arms each Reasoner's persistent
+        conversation, observations and question forest.
 
         Gating: the compile is operator-NL-driven. It fires iff
         ``should_compile(instruction)`` is True (pre-flight or new intel).
-        The compile itself runs outside the lock; its result is folded
-        into the state under it.
+        ``delta=True`` is a follow-on operator turn (the flight harness's
+        new intel report), which bypasses the gate. The compile itself runs
+        outside the lock; its result is folded into the state under it.
         """
-        # Operator-NL gate: skip the compile entirely when the
-        # instruction is unchanged from the last successful compile. A
-        # follow-on (delta) turn always carries new intel, so it bypasses
-        # the gate.
         if not delta and not self.should_compile(instruction):
             return None
-        result = None
-        if delta:
-            # Reuse the live persistent reasoners and feed them the new
-            # intel. Falls through to a fresh compile when no reasoners
-            # are armed.
-            result = self._compile_delta(
-                instruction=instruction,
-                pose_xy=pose_xy,
-                altitude_m=altitude_m,
-                heading_deg=heading_deg,
-                step_idx=step_idx,
-            )
-            if result is None:
-                log.info(
-                    "follow-on delta: no live reasoners armed; falling "
-                    "back to a fresh compile"
-                )
-        if result is None:
-            result = self._compile(
-                instruction=instruction,
-                pose_xy=pose_xy,
-                altitude_m=altitude_m,
-                heading_deg=heading_deg,
-                step_idx=step_idx,
-            )
-        with self._lock:
-            # Push concept union into a SAM concept setter when supplied.
-            if self._sam_concept_setter is not None:
-                self._sam_concept_setter(result.get("sam_concepts_union") or [])
-            compile_turn.arm_reasoners(self.state, result, instruction=instruction)
-        return result
-
-    def update_compile_delta(
-        self,
-        *,
-        step_idx: int,
-        pose_xy: tuple[float, float],
-        altitude_m: float,
-        heading_deg: float,
-        instruction: str,
-    ) -> None:
-        """Follow-on operator turn: feed ``instruction`` (a new intel
-        report) into the live persistent reasoners so they update
-        their beliefs and re-commit a tour, re-synthesized whole, then
-        re-arm engine state from the result. Falls back to a fresh compile
-        when no reasoners are armed (e.g. the first turn never completed).
-        See :meth:`update_compile`.
-        """
-        self.update_compile(
-            step_idx=step_idx,
-            pose_xy=pose_xy,
-            altitude_m=altitude_m,
-            heading_deg=heading_deg,
-            instruction=instruction,
-            delta=True,
-        )
-
-    def _compile(
-        self,
-        *,
-        instruction: str,
-        pose_xy: tuple[float, float],
-        altitude_m: float,
-        heading_deg: float,
-        step_idx: int,
-    ) -> dict:
-        """Fresh compile: the compiler over this turn's input."""
-        ci = self._build_compiler_input(
-            instruction=instruction,
-            pose_xy=pose_xy,
-            altitude_m=altitude_m,
-            heading_deg=heading_deg,
-            step_idx=step_idx,
-        )
-        return self._compiler.compile(ci)
-
-    def _compile_delta(
-        self,
-        *,
-        instruction: str,
-        pose_xy: tuple[float, float],
-        altitude_m: float,
-        heading_deg: float,
-        step_idx: int,
-    ) -> dict | None:
-        """Follow-on (delta) compile: reuse the live persistent reasoners
-        from the prior turn and feed them ``instruction`` as new intel.
-
-        Returns the compile result (same shape as :meth:`_compile`), or
-        ``None`` when no live reasoners are armed (the caller then falls back
-        to a fresh compile). Each reused reasoner continues its prior-turn
-        conversation, re-queries the now-enriched graph, and re-commits a
-        tour plan; the synthesizer rebuilds the tour from the merged
-        observations exactly as on a fresh turn."""
-        reuse = compile_turn.delta_reuse(self.state)
-        if reuse is None:
-            return None
-        reasoners_by_rid, plans_by_rid = reuse
-        ci = self._build_compiler_input(
-            instruction=instruction,
-            pose_xy=pose_xy,
-            altitude_m=altitude_m,
-            heading_deg=heading_deg,
-            step_idx=step_idx,
-        )
-        return self._compiler.compile(
-            ci,
-            reuse_reasoners=reasoners_by_rid,
-            reuse_plans=plans_by_rid,
-            delta_intel=instruction,
-        )
-
-    def _build_compiler_input(
-        self,
-        *,
-        instruction: str,
-        pose_xy: tuple[float, float],
-        altitude_m: float,
-        heading_deg: float,
-        step_idx: int,
-    ) -> "CompilerInput":
-        """The turn's CompilerInput over this loop's runtime graph, world
-        state and tile (:func:`compile_turn.compiler_input`). Shared by the
-        fresh-compile and follow-on (delta) paths so both see the same live
-        graph, world-state, and pose."""
-        return compile_turn.compiler_input(
+        ci = compile_turn.compiler_input(
             self.state,
             world_state=self._world_state,
             base_features=self._base_features,
@@ -421,6 +282,33 @@ class SearchLoop:
             heading_deg=heading_deg,
             step_idx=step_idx,
         )
+        # A delta turn reuses the live persistent Reasoners and feeds them
+        # the new intel: each continues its prior-turn conversation,
+        # re-queries the now-enriched graph and re-commits a plan, and the
+        # tour is re-synthesized whole from the merged observations. With
+        # no Reasoners armed it falls back to a fresh compile.
+        reuse = compile_turn.delta_reuse(self.state) if delta else None
+        if reuse is not None:
+            reasoners_by_rid, plans_by_rid = reuse
+            result = self._compiler.compile(
+                ci,
+                reuse_reasoners=reasoners_by_rid,
+                reuse_plans=plans_by_rid,
+                delta_intel=instruction,
+            )
+        else:
+            if delta:
+                log.info(
+                    "follow-on delta: no live reasoners armed; falling "
+                    "back to a fresh compile"
+                )
+            result = self._compiler.compile(ci)
+        with self._lock:
+            # Push concept union into a SAM concept setter when supplied.
+            if self._sam_concept_setter is not None:
+                self._sam_concept_setter(result.get("sam_concepts_union") or [])
+            compile_turn.arm_reasoners(self.state, result, instruction=instruction)
+        return result
 
     def restore_from_workdir(
         self,
@@ -520,9 +408,9 @@ class SearchLoop:
 
         Called exactly ONCE per stop, in tour order, by the
         compliant-parallel dispatch. All ``_State`` mutation here,
-        ``verify_arrival``'s ``ExaminerMemory`` updates + anchor-
-        observation drain, and ``_run_cross_pollination_sweep``'s
-        ``_State.cross_pollinate_records`` append, therefore fires
+        the Examiner's ``ExaminerMemory`` updates + anchor-observation
+        drain, and the sweep's ``_State.cross_pollinate_records``
+        append, therefore fires
         once per stop in deterministic tour order, never racing across
         concurrent stop threads. The returned record is immutable; the
         per-reasoner rounds read it without any further shared
@@ -542,9 +430,18 @@ class SearchLoop:
         # call: every observation pairs with an empty verdict, and the
         # stop's evidence is the segmented objects, the sweep and the
         # graph tools.
-        verdicts = self.verify_arrival(
+        # One Examiner call per observation (:func:`examination.examine_stop`),
+        # its tools reading the graph from ``pose``; when the round closes
+        # first the calls are aborted and nothing is folded or returned.
+        verdicts = examination.examine_stop(
+            self.state,
+            self._lock,
+            cfg=self._cfg,
+            endpoint=self._compiler,
+            world_xy=self._world_xy_for_node_locked,
+            marked_views=self._build_examiner_crops_locked,
+            tool_ctx=lambda: self._tool_ctx(pose),
             stop_id=stop_id,
-            pose=pose,
             observations=observations,
             operator_intel=operator_intel,
             frame_idx=frame_idx,
@@ -557,8 +454,15 @@ class SearchLoop:
         # between the candidate's and the referent's centroids, any other by
         # the labels of the segmented objects covering the referent. Records
         # flow into ``_State.cross_pollinate_records``, which the stop
-        # packets render under each leaf.
-        self._run_cross_pollination_sweep(frame_idx=int(frame_idx), cancel_event=cancel_event)
+        # packets render under each leaf (:func:`examination.sweep_stop`);
+        # nothing is appended once the round closes.
+        examination.sweep_stop(
+            self.state,
+            self._lock,
+            frame_idx=int(frame_idx),
+            cancel_event=cancel_event,
+            world_xy=self.world_xy_for_node,
+        )
 
         # Step 3: pair every observation with its verdict, an empty one for
         # an observation that asked nothing, so the packet lists them all.
@@ -578,42 +482,6 @@ class SearchLoop:
             observations_with_verdicts=observations_with_verdicts,
             ctx=ctx,
             sweep_records_seen=sweep_records_seen,
-        )
-
-    def verify_arrival(
-        self,
-        *,
-        stop_id: str,
-        pose: RobotPose,
-        observations: list[dict],
-        operator_intel: str = "",
-        frame_idx: int,
-        step_idx: int = 0,
-        cancel_event: threading.Event,
-    ) -> list[dict]:
-        """Examiner fires on tour-stop arrival, one call per observation
-        (:func:`examination.examine_stop`).
-
-        Returns a list of per-observation verdict dicts, folded into the
-        examiner memory and the verdict archive. The Examiner's tools read
-        the graph from ``pose``, the drone's over the stop. Every call watches
-        ``cancel_event``, the stop's round: when the round closes first,
-        the calls are aborted and nothing is folded or returned.
-        """
-        return examination.examine_stop(
-            self.state,
-            self._lock,
-            cfg=self._cfg,
-            endpoint=self._compiler,
-            world_xy=self._world_xy_for_node_locked,
-            marked_views=self._build_examiner_crops_locked,
-            tool_ctx=lambda: self._tool_ctx(pose),
-            stop_id=stop_id,
-            observations=observations,
-            operator_intel=operator_intel,
-            frame_idx=frame_idx,
-            step_idx=step_idx,
-            cancel_event=cancel_event,
         )
 
     def _build_examiner_crops_locked(
@@ -636,25 +504,6 @@ class SearchLoop:
             tile_origin_xy=self._tile_origin_xy,
             cell_size_m=self._cell_size_m,
             world_xy=self._world_xy_for_node_locked,
-        )
-
-    def _run_cross_pollination_sweep(
-        self,
-        *,
-        frame_idx: int,
-        cancel_event: threading.Event,
-    ) -> int:
-        """The graph's deterministic checks at this stop
-        (:func:`examination.sweep_stop`): every alive Reasoner's spatial and
-        class questions answered from the runtime graph, appended to
-        ``_State.cross_pollinate_records`` unless the stop's round
-        (``cancel_event``) closed first. Returns the number appended."""
-        return examination.sweep_stop(
-            self.state,
-            self._lock,
-            frame_idx=frame_idx,
-            cancel_event=cancel_event,
-            world_xy=self.world_xy_for_node,
         )
 
     def _tool_ctx(self, pose: RobotPose):
@@ -709,26 +558,11 @@ class SearchLoop:
             rid=rid,
             prep=prep_record,
             cancel_event=cancel_event or threading.Event(),
-            reasoner_lock=lambda: self._get_per_reasoner_lock(rid),
+            reasoner_lock=lambda: self._reasoner_locks.setdefault(int(rid), threading.Lock()),
             cfg=self._cfg,
             legal_targets=self._legal_target_fids_locked,
             world_xy=self._world_xy_for_node_locked,
         )
-
-    def _get_per_reasoner_lock(self, rid: int) -> threading.Lock:
-        """Lazily create + return the non-reentrant ``threading.Lock``
-        guarding rid's ``Reasoner`` transcript. Two concurrent
-        stop-round threads for the same rid serialise through this
-        lock; different rids proceed in parallel. The meta-lock guards
-        the dict mutation only and is released before the returned
-        lock is acquired."""
-        key = int(rid)
-        with self._stop_round_locks_meta:
-            lock = self._stop_round_per_reasoner_locks.get(key)
-            if lock is None:
-                lock = threading.Lock()
-                self._stop_round_per_reasoner_locks[key] = lock
-        return lock
 
     def advance_at_stop_finalize(
         self,

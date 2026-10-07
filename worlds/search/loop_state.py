@@ -213,7 +213,7 @@ class _State:
     # Per-episode examiner memory. Carries predicate confirmations,
     # refutations, and consecutive-pass counters across tour stops so
     # the examiner at stop N+k can credit predicates already confirmed
-    # at stop N. Populated by ``SearchLoop.verify_arrival``;
+    # at stop N. Populated by ``examination.examine_stop``;
     # reset on ``SearchLoop.start``.
     _examiner_memory: Any = None
     # Append-only serializable view of runtime examiner verdicts.
