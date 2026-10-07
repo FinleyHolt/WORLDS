@@ -212,6 +212,7 @@ class FlightHarness:
         compile. :meth:`start` compiles; :meth:`resume` restores one."""
         if self.mission is not None:
             raise RuntimeError(f"mission {self.mission.mission_id} is open; end it first")
+        assets, graph = load_block_graph(map_name)
         cfg = self.cfg
         mission_id = episode_id or f"{map_name}::adhoc"
         workdir = record.mint_workdir(self.out_root, mission_id)
@@ -221,28 +222,31 @@ class FlightHarness:
         handler = logging.FileHandler(workdir / "run.log")
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-5s %(name)s: %(message)s"))
         logging.getLogger().addHandler(handler)
+        try:
+            ground = float(GROUND_LEVEL.get(map_name, 0.0))
+            # The tour is compiled and flown at the config's cruise; the vehicle's
+            # own height at start only says where it is now.
+            cruise_z = clamp_altitude(cfg.altitude_m, ground, cfg)
+            alt = cruise_z if altitude_m is None else clamp_altitude(altitude_m, ground, cfg)
+            engine = start_engine(
+                cfg=cfg, start_xy=start_xy, assets=assets, graph=graph, compiler=self.compiler,
+                start_alt_m=cruise_z, ground_z_m=ground, grow_concepts=True,
+            )
+            state = engine.state
+            state.heading_deg = float(heading_deg)
 
-        assets, graph = load_block_graph(map_name)
-        ground = float(GROUND_LEVEL.get(map_name, 0.0))
-        # The tour is compiled and flown at the config's cruise; the vehicle's
-        # own height at start only says where it is now.
-        cruise_z = clamp_altitude(cfg.altitude_m, ground, cfg)
-        alt = cruise_z if altitude_m is None else clamp_altitude(altitude_m, ground, cfg)
-        engine = start_engine(
-            cfg=cfg, start_xy=start_xy, assets=assets, graph=graph, compiler=self.compiler,
-            start_alt_m=cruise_z, ground_z_m=ground, grow_concepts=True,
-        )
-        state = engine.state
-        state.heading_deg = float(heading_deg)
-
-        self.mission = _Mission(
-            mission_id=mission_id, map_name=map_name, instruction=instruction, workdir=workdir,
-            target_xy=(float(target_xy[0]), float(target_xy[1])) if target_xy else None,
-            assets=assets, graph=graph, state=state, perception=engine.perception,
-            search_loop=engine.search_loop, tile_frame=engine.tile_frame,
-            sensor=resolve_sensor(cfg.sensor), ground_z=ground,
-            cruise_z=cruise_z, log_handler=handler,
-        )
+            self.mission = _Mission(
+                mission_id=mission_id, map_name=map_name, instruction=instruction, workdir=workdir,
+                target_xy=(float(target_xy[0]), float(target_xy[1])) if target_xy else None,
+                assets=assets, graph=graph, state=state, perception=engine.perception,
+                search_loop=engine.search_loop, tile_frame=engine.tile_frame,
+                sensor=resolve_sensor(cfg.sensor), ground_z=ground,
+                cruise_z=cruise_z, log_handler=handler,
+            )
+        except BaseException:
+            logging.getLogger().removeHandler(handler)
+            handler.close()
+            raise
         log.info("mission %s: %r from %s (vehicle z=%.1f, cruise z=%.1f)", mission_id, instruction,
                  state.pose_xy, alt, cruise_z)
         self._say("instruction", instruction)
