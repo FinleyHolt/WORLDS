@@ -147,9 +147,7 @@ def mark_caption(
     colour = colour_reading(node.semantic_attributes.get("color"))
     if colour:
         parts.append("colour " + colour)
-    conf = node.confidence
-    if conf is not None:
-        parts.append(f"conf {float(conf):.2f}")
+    parts.append(f"conf {float(node.confidence):.2f}")
     xy = world_xy(fid)
     if xy is not None:
         parts.append(f"world_xy=({xy[0]:.1f}, {xy[1]:.1f})")

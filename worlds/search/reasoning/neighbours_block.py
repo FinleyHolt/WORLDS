@@ -16,8 +16,7 @@ from worlds.sws.spatial import compass_bearing_deg
 def node_label(node) -> str:
     """An object's label as every served text names it: its name, else
     its segmenter label (``tags["label"]``), else its class."""
-    tags = node.tags or {}
-    return str(node.name or tags.get("label") or node.class_name)
+    return str(node.name or node.tags.get("label") or node.class_name)
 
 
 def _detection_label(node) -> str:

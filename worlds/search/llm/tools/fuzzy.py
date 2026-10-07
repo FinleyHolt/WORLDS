@@ -208,7 +208,7 @@ def _score_detected_into(
     for fid, node in ctx.graph.nodes.copy().items():
         if node.provenance != "detected":
             continue
-        cls = node.class_name or ""
+        cls = node.class_name
         if cat_filter is not None and cls not in cat_filter:
             continue
         name = node.name or ""
