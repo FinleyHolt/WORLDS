@@ -672,7 +672,7 @@ class SearchLoop:
         cell_size_m = self._cell_size_m
         return ToolContext(
             grid_shape=(0, 0),
-            features=self._base_features or {},
+            features=self._base_features,
             graph=s.runtime_graph,
             tile_name=self._tile_name,
             tile_origin_xy=self._tile_origin_xy,

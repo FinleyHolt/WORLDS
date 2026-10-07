@@ -222,7 +222,7 @@ def _per_leaf_entries(
             nid = node.get("id")
             if isinstance(nid, str) and nid:
                 leaves_by_id[nid] = node
-        for obs_idx, obs in enumerate(plan.observations or []):
+        for obs_idx, obs in enumerate(plan.observations):
             if not obs.question_ids:
                 continue
             for qid in obs.question_ids:

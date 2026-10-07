@@ -224,7 +224,7 @@ def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
     (``source_tier``) and its provenance state, its grid centroid and world
     position, size and orientation, and for a map feature the drone has
     looked at, its colour read off its footprint."""
-    tags = node.tags or {}
+    tags = node.tags
     source_tier = tags.get("source_tier")
     if source_tier is None:
         source_tier = (
