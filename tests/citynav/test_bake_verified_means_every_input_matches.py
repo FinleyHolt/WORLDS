@@ -12,6 +12,8 @@ root verifies before any input is touched.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import hashlib
 import json
 
@@ -46,7 +48,7 @@ def run_root(tmp_path, monkeypatch):
     rm.build_manifest(
         out_root=root, config_path=config, split="test_unseen", sample_seed=1234,
         sample_offset=0, limit=1, episode_ids=["birmingham_block_1::1#0"],
-        log=lambda *_: None,
+        cfg=SimpleNamespace(policy="worlds"), log=lambda *_: None,
     )
     return root, split, rasters
 

@@ -120,9 +120,7 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("inputs", "ortho_rasters"),
     ("prompts", "prompt_sha256"),
     ("search_env_flags",),
-    ("method", "replay_walk"),
     ("method", "policy"),
-    ("method", "reasoning_effort"),
 )
 
 
@@ -270,12 +268,6 @@ def arm_env_stamp() -> dict:
 
 def _audited_env() -> dict:
     return {k: os.environ[k] for k in AUDITED_ENV if k in os.environ}
-
-
-def _policy_of(cfg) -> str:
-    """The method behind the run: the config's ``policy``, ``worlds`` when
-    there is none to read."""
-    return str(getattr(cfg, "policy", None) or "worlds")
 
 
 def _reasoning_effort() -> str:
@@ -475,19 +467,16 @@ def inputs_section(split: str, *, blocks: set[str] | None = None, strict: bool =
     }
 
 
-def _method_section(cfg=None) -> dict:
-    """What the run measures with: each entry names one choice of the method
-    or the replay, so a number carrying a different value here answers a
-    different question, and a resume under a different value is refused."""
+def _method_section(cfg) -> dict:
+    """What the run measures with: the policy and the reasoning effort, so
+    a number carrying a different value here answers a different question."""
     return {
-        # The replay flies every stop the Reasoners saw, in tour order, then
-        # the commit leg; the budget cuts wherever it cuts, and the pose it
-        # cuts at is the pose scored.
-        "replay_walk": "every_stop",
         # The method behind the row. A baseline's number answers the
-        # baseline's question, so two policies never pair as one arm.
-        "policy": _policy_of(cfg),
-        # The reasoning effort every reasoning call sends.
+        # baseline's question, so two policies never pair as one arm, and a
+        # resume under another policy is refused.
+        "policy": cfg.policy,
+        # The reasoning effort every reasoning call sends; its identity is
+        # its flag in ``search_env_flags``.
         "reasoning_effort": _reasoning_effort(),
     }
 
@@ -506,8 +495,8 @@ def compose_manifest(
     sample_offset: int,
     limit: int,
     episode_ids: list[str] | None = None,
+    cfg,
     sensor_description: str = "",
-    cfg=None,
     log=print,
 ) -> dict:
     """The run's resolved record.
@@ -549,7 +538,7 @@ def compose_manifest(
         "perception": _perception_section(),
         "inputs": {k: split_check[k] for k in ("split_sha256", "ortho_rasters")},
         "prompts": {
-            "prompt_sha256": prompt_sha256(sensor_description, policy=_policy_of(cfg)),
+            "prompt_sha256": prompt_sha256(sensor_description, policy=cfg.policy),
             "sources_listed_by": prompt_sources_listed_by(),
         },
         # The settings that define the arm, as the run resolved them.

@@ -18,6 +18,9 @@ from benchmarks.citynav import run_manifest as rm
 from benchmarks.citynav.run import config as run_config
 from tests.conftest import write_sha256sums
 
+#: The run config the manifest reads the policy from.
+WORLDS = types.SimpleNamespace(policy="worlds")
+
 
 @pytest.fixture(autouse=True)
 def _the_configs_effort(monkeypatch):
@@ -34,7 +37,7 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     rm.build_manifest(
         out_root=out, config_path=cfg_path, split="test_unseen",
         sample_seed=4242, sample_offset=0, limit=500,
-        episode_ids=["a::1#0", "b::2#1"], log=lambda *_: None,
+        episode_ids=["a::1#0", "b::2#1"], cfg=WORLDS, log=lambda *_: None,
     )
     m = json.loads((out / rm.MANIFEST_NAME).read_text())
 
@@ -53,7 +56,6 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     # The method's and the replay's choices, each stamped so a number flown
     # under a different one is known not to be comparable.
     assert m["method"] == {
-        "replay_walk": "every_stop",
         # The method behind the row and the reasoning effort it sends: the
         # headline arm is the paper's engine at the config's 0.99.
         "policy": "worlds", "reasoning_effort": "0.99",
@@ -78,7 +80,7 @@ def test_a_resumed_run_under_a_different_identity_is_refused(tmp_path):
     b.write_text("max_steps: 100\n")
     kw = dict(out_root=out, split="test_unseen", sample_seed=1234,
               sample_offset=0, limit=0, episode_ids=["birmingham_block_1::1#0"],
-              log=lambda *_: None)
+              cfg=WORLDS, log=lambda *_: None)
     rm.build_manifest(config_path=a, **kw)
     # Same out-root, same selection, DIFFERENT config: two runs, one id.
     with pytest.raises(rm.ManifestIdentityError, match="identity drift"):
@@ -97,11 +99,24 @@ def test_an_effort_arm_stamps_its_rung(monkeypatch):
     made, and no manifest is written."""
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.3")
     assert rm.arm_env_stamp().get("SEARCH_SAMPLING_REASONING_EFFORT") == "0.3"
-    assert rm._method_section()["reasoning_effort"] == "0.3"
+    assert rm._method_section(types.SimpleNamespace(policy="worlds"))["reasoning_effort"] == "0.3"
     assert rm._method_section(types.SimpleNamespace(policy="visa"))["reasoning_effort"] == "0.3"
     monkeypatch.delenv("SEARCH_SAMPLING_REASONING_EFFORT")
     with pytest.raises(rm.ManifestIdentityError, match="reasoning_effort"):
-        rm._method_section()
+        rm._method_section(types.SimpleNamespace(policy="worlds"))
+
+
+def test_an_effort_change_is_named_once(tmp_path, monkeypatch):
+    """The effort's identity is its flag; the method stamp only records it."""
+    kw = _identity_kw(tmp_path)
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.6")
+    rm.build_manifest(**kw)
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
+    with pytest.raises(rm.ManifestIdentityError) as refused:
+        rm.build_manifest(**kw)
+    named = [line for line in str(refused.value).splitlines() if "manifest=" in line]
+    assert [line.strip() for line in named] == [
+        "search_env_flags.SEARCH_SAMPLING_REASONING_EFFORT: manifest='0.6' now='0.99'"]
 
 
 def _identity_kw(tmp_path) -> dict:
@@ -111,7 +126,7 @@ def _identity_kw(tmp_path) -> dict:
     cfg.write_text("max_steps: 200\n")
     return dict(out_root=out, config_path=cfg, split="test_unseen", sample_seed=1234,
                 sample_offset=0, limit=0, episode_ids=["birmingham_block_1::1#0"],
-                log=lambda *_: None)
+                cfg=WORLDS, log=lambda *_: None)
 
 
 @pytest.mark.parametrize("name, first, then", [

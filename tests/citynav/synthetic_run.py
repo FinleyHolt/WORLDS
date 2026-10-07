@@ -43,7 +43,7 @@ _BASE_MANIFEST = {
     "perception": {"tile_bake": "citynav_2m_osmv3_v1", "bake_sha256": "b" * 64},
     "inputs": {"split_sha256": "5" * 64},
     "prompts": {"prompt_sha256": "d" * 64},
-    "method": {"policy": "worlds", "reasoning_effort": "0.99", "replay_walk": "every_stop"},
+    "method": {"policy": "worlds", "reasoning_effort": "0.99"},
     "search_env_flags": {"SEARCH_LAUNCH_L": "5", "SEARCH_KEEP_M": "3"},
 }
 

@@ -112,7 +112,7 @@ listed:
   snap, the rows and the scorer);
 - the arm's environment flags, `search_env_flags` (`run_manifest.ARM_ENV_FLAGS`,
   and every set `SEARCH_COMPACT_*` and `PERCEPTION_*`), and the method stamp
-  (`method`: the policy, the reasoning effort and the replay walk);
+  (`method`: the policy and the reasoning effort);
 - the Python and package versions loaded, the host's environment
   (`run_manifest.AUDITED_ENV`: the data, bake and tokenizer paths and the
   endpoint URLs), and every resume with the commit, host, endpoints,
@@ -122,8 +122,8 @@ Its identity keys (`run_manifest.IDENTITY_KEYS`) are the resolved config's
 sha, the scoring hash, the split and selection, the served model, the id
 requests are sent under, the served window, the tokenizer's sha256, the SAM
 model, the ortools and OpenCV versions, the bake's sha, the split's hash, the
-checksums of the selected blocks' ortho rasters, the prompt hash, the arm's flags and the method
-stamp: a resume that differs on any of them is refused, and
+checksums of the selected blocks' ortho rasters, the prompt hash, the arm's flags (the effort among them) and the
+policy: a resume that differs on any of them is refused, and
 one that differs elsewhere is recorded in `resumes`. Where a host keeps the
 bake or the tokenizer (`SEARCH_CITYNAV_TILES`, `SEARCH_COMPACT_TOKENIZER_NAME`)
 is no part of the identity; their content is.
