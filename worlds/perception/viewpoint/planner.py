@@ -1,4 +1,9 @@
-"""Collective-coverage tour planner.
+"""The viewpoint picker and the collective-coverage tour planner.
+
+The picker places an orthographic nadir pose over each target. Upstream
+CityNav's view square is altitude-driven (side = 2*(z - ground_level)) and
+yaw-rotated; pitch is always nadir, so a pick is "fly directly over the
+target's centroid at the in-band altitude the runtime already sampled".
 
 Given a batch of ``ViewpointRequest`` objects, pick a minimum-cost
 ordered subset of poses such that every req's target is covered by at
@@ -28,12 +33,95 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import dataclass
 from typing import Any, Sequence
 
-from worlds.perception.viewpoint.base import CandidatePose, ViewpointRequest
-from worlds.perception.viewpoint.orthographic import pick_viewpoint_set
-
 log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ViewpointRequest:
+    """One grounded leaf's input to ``pick_viewpoint_set`` (built by
+    ``tour_synth._build_viewpoint_request_for_leaf``): where the target is,
+    the altitude to view it from, and the block's ground datum.
+
+    Fields:
+        target_xy: world (x, y) centroid of the target; the pose sits
+            over it.
+        altitude_hint_m: the per-episode in-band altitude the runtime
+            will be flying at, output verbatim.
+        ground_z_m: the block's ground datum, which with the altitude
+            sizes the view square.
+    """
+
+    target_xy: tuple[float, float]
+    altitude_hint_m: float
+    ground_z_m: float
+
+
+@dataclass(frozen=True)
+class CandidatePose:
+    """One candidate pose plus the set of observations it covers.
+
+    ``pick_viewpoint_set`` yields a list of these for a batch of requests. The
+    planner consumes the pool and picks a minimum cover whose total
+    Hamiltonian path length from the start pose is minimum.
+
+    ``coverage`` is the set of ``req_key`` strings (one per
+    ``ViewpointRequest`` the caller numbered in the request batch).
+    The caller owns key minting; the picker only reads / unions /
+    intersects them.
+    """
+
+    pose_xy: tuple[float, float]
+    altitude_m: float
+    yaw_deg: float
+    coverage: frozenset[str]
+
+
+# Safety margin on the view-square half-side, in metres, so a target at the
+# square's very edge does not count as covered.
+_ORTHO_MARGIN_M = 5.0
+
+
+def pick_viewpoint_set(
+    reqs: Sequence[ViewpointRequest],
+    req_keys: Sequence[str],
+) -> list[CandidatePose]:
+    """One candidate per req at its target centroid; coverage is
+    every req whose target xy lands in this candidate's view square.
+
+    The view square is altitude-driven (upstream's
+    ``side = 2 * (alt - GROUND_LEVEL[map])``); ``req.ground_z_m`` is the
+    per-block upstream ground datum. It is the same scalar the crop
+    itself uses, so the picker reads no per-object height prior
+    (nothing CityNav does not grant the agent). A safety margin of
+    ``_ORTHO_MARGIN_M`` shrinks the half-side.
+    """
+    candidates: list[CandidatePose] = []
+    for req_i in reqs:
+        half_side = max(0.0, float(req_i.altitude_hint_m) - req_i.ground_z_m - _ORTHO_MARGIN_M)
+        tx_i, ty_i = float(req_i.target_xy[0]), float(req_i.target_xy[1])
+        coverage: set[str] = set()
+        for j, req_j in enumerate(reqs):
+            tx_j, ty_j = float(req_j.target_xy[0]), float(req_j.target_xy[1])
+            if abs(tx_j - tx_i) <= half_side and abs(ty_j - ty_i) <= half_side:
+                coverage.add(req_keys[j])
+        candidates.append(
+            CandidatePose(
+                pose_xy=(tx_i, ty_i),
+                altitude_m=float(req_i.altitude_hint_m),
+                yaw_deg=0.0,
+                coverage=frozenset(coverage),
+            )
+        )
+    log.info(
+        "pick_viewpoint_set: n_reqs=%d n_candidates=%d max_coverage=%d",
+        len(reqs),
+        len(candidates),
+        max((len(c.coverage) for c in candidates), default=0),
+    )
+    return candidates
 
 
 # CP-SAT works on integer objectives; we scale Euclidean distances to

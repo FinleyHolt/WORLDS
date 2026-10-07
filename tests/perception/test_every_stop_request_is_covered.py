@@ -12,7 +12,7 @@ import random
 import pytest
 
 from worlds.perception.viewpoint import ViewpointRequest
-from worlds.perception.viewpoint.orthographic import pick_viewpoint_set
+from worlds.perception.viewpoint.planner import pick_viewpoint_set
 from worlds.perception.viewpoint.planner import _solve_greedy, plan_collective_tour
 
 

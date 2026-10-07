@@ -4,12 +4,11 @@ Turns the Reasoners' per-question viewpoint requests into concrete observation
 poses, and picks the stops that cover them along the shortest open path.
 
 Open first:
-- `base.py`: the `ViewpointRequest` / `CandidatePose` value objects.
-- `orthographic.py`: the picker: a nadir pose over each request's target
-  centroid at the requested in-band altitude, yaw 0, as a coverage pool over
-  a batch (`pick_viewpoint_set`). A request is its target, altitude and
-  ground datum.
-- `planner.py`: the collective-coverage tour planner (`plan_collective_tour`):
+- `planner.py`: the `ViewpointRequest` / `CandidatePose` value objects; the
+  picker: a nadir pose over each request's target centroid at the requested
+  in-band altitude, yaw 0, as a coverage pool over a batch
+  (`pick_viewpoint_set`), a request being its target, altitude and ground
+  datum; and the collective-coverage tour planner (`plan_collective_tour`):
   the candidate poses that cover every request with the shortest open path
   from the start through them, by CP-SAT (`add_circuit` plus a coverage
   constraint per request), with a greedy weighted set cover as the fallback.

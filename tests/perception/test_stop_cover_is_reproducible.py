@@ -35,7 +35,7 @@ def test_two_solves_pick_the_same_ordered_cover_and_log_the_status(caplog):
         second = plan_collective_tour(reqs, (0.0, 0.0))
     assert [c.pose_xy for c in first] == [c.pose_xy for c in second]
     assert [r.getMessage().split(" reqs=")[0] for r in caplog.records
-            if r.name == "worlds.perception.viewpoint.planner"] == [
+            if r.getMessage().startswith("plan_collective_tour")] == [
         "plan_collective_tour: solver=cp_sat status=OPTIMAL"] * 2
 
 
