@@ -21,7 +21,6 @@ from typing import Any
 from worlds.search.llm.tools.context import ToolContext
 from worlds.search.llm.tools.index import (
     _SEARCH_FEATURES_PASTE_WHITELIST,
-    _SEARCHABLE_TEXT_DENYLIST,
     _extract_searchable_text,
     singularize,
 )
@@ -213,18 +212,8 @@ def _score_detected_into(
         if cat_filter is not None and cls not in cat_filter:
             continue
         name = node.name or ""
-        # The class and the semantic_attributes the text blob reads (a
-        # colour read is not among them: it ranks, never matches).
-        sem = node.semantic_attributes
-        sem_parts: list[str] = []
-        for key, vals in sem.items():
-            if key in _SEARCHABLE_TEXT_DENYLIST:
-                continue
-            if isinstance(vals, dict):
-                sem_parts.extend(str(v).lower() for v in vals.keys())
-            elif isinstance(vals, (list, tuple)):
-                sem_parts.extend(str(v).lower() for v in vals)
-        searchable = " ".join([cls.lower(), *sem_parts]).strip()
+        # A detection's text is its class; its colour read ranks, never matches.
+        searchable = cls.lower()
         name_score = _fuzzy_score_text(q_data, name) if name else 0.0
         text_score = _fuzzy_score_text(q_data, searchable) if searchable else 0.0
         syn_score = (

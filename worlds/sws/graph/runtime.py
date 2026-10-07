@@ -70,11 +70,7 @@ def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> bool:
     vote that far, small views dominate. All colour keys move together; a
     key absent from ``color_attrs`` is cleared. Returns True on replace.
     """
-    try:
-        px = int(px or 0)
-    except (TypeError, ValueError):
-        px = 0
-    if px <= 0 or px <= node.best_view_px:
+    if px <= node.best_view_px:
         return False
     node.best_view_px = px
     for key in _BEST_VIEW_COLOR_KEYS:
@@ -87,44 +83,20 @@ def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> bool:
     return True
 
 
-def upsert_prior_percept(
-    graph: ObjectGraph,
-    fid: str,
-    attrs: dict,
-    *,
-    px: int = 0,
-) -> bool:
-    """Merge a PERCEIVED attribute set onto a prebake node from the pixels.
+def upsert_prior_percept(graph: ObjectGraph, fid: str, color_attrs: dict, *, px: int) -> bool:
+    """Fold a PERCEIVED colour read onto a prebake node from the pixels.
 
-    ``attrs`` is the colour read over the prior's projected footprint,
-    the same extractor a SAM detection gets. Colour keys obey the
-    best-view rule (:func:`apply_best_view_color`); other keys accumulate
-    as ``{value: count}``. Every non-empty sighting bumps
+    ``color_attrs`` is the colour read over the prior's projected footprint,
+    the same extractor a SAM detection gets, under the best-view rule
+    (:func:`apply_best_view_color`). Every sighting bumps
     ``observation_count``, so the prior reads as looked-at
-    (``prior_confirmed``). The node's geometry is never
-    touched. A missing fid, a non-prebake node, or empty ``attrs`` is a
-    no-op that returns False.
+    (``prior_confirmed``). The node's geometry is never touched. A missing
+    fid or a non-prebake node is a no-op that returns False.
     """
-    if not attrs:
-        return False
     node = graph.nodes.get(str(fid))
     if node is None or node.provenance != "prebaked":
         return False
-    color_attrs = {k: attrs[k] for k in _BEST_VIEW_COLOR_KEYS if k in attrs}
-    other_attrs = {k: v for k, v in attrs.items() if k not in _BEST_VIEW_COLOR_KEYS}
-    touched = apply_best_view_color(node, color_attrs, px)
-    if color_attrs and any(str(v).strip() for v in color_attrs.values()):
-        touched = True
-    for key, value in other_attrs.items():
-        key_s = str(key).strip()
-        val_s = str(value).strip()
-        if not key_s or not val_s:
-            continue
-        bucket = node.semantic_attributes.setdefault(key_s, {})
-        bucket[val_s] = bucket.get(val_s, 0) + 1
-        touched = True
-    if not touched:
-        return False
+    apply_best_view_color(node, color_attrs, px)
     node.observation_count += 1
     return True
 
