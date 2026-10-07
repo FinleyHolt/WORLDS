@@ -751,8 +751,7 @@ def _run_pool(
     a wider one, each item in flight is lost with ``BrokenProcessPool`` and
     flies again alone before the rest of the queue goes on. Past
     :data:`_MAX_POOL_BREAKS` breaks in a row with no item finishing it raises
-    :class:`PoolGaveUp`. Spawn, not fork: a CUDA context does not survive
-    fork().
+    :class:`PoolGaveUp`.
     """
     ctx = mp.get_context("spawn")
     breaks = finished = 0

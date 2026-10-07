@@ -233,7 +233,7 @@ The pipeline in source order (this is also the reading order):
    `crashed` row (`run/finish.py::crashed_rec`); only an
    infrastructure fault re-queues the episode
    (`worlds/search/reasoning/errors.py::is_infra_fault`: a serve that outlasts
-   the transport's retries, a CUDA OOM, the host out of memory or disk
+   the transport's retries, the host out of memory or disk
    (`MemoryError`, `ENOSPC`, `ESTALE`, `EIO`, `EDQUOT`), a `CompileInfraError`,
    or a `BlockAssetError`, a block whose bake or raster cannot load).
 4. `run/preflight.py::preflight_compile` → `SearchLoop.update_compile` →

@@ -74,7 +74,7 @@ rows; one killed before it lands leaves none, and flies again:
 | --- | --- | --- | --- |
 | `ok` | the episode flew and was scored, or aborted before takeoff with no tour (a scored zero) | yes | skips it |
 | `crashed` | the method raised; the row carries `error` and `traceback`, and scores zero | yes | skips it |
-| `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, or a block whose bake or raster cannot load (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
+| `infra` | the attempt never got a fair run: a serve or segmenter outage, a host out-of-memory, a full disk, a compile the infrastructure failed, or a block whose bake or raster cannot load (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
 
 A row also counts what the transport cost an episode it did not fail:
 `metrics.reasoners_lost_to_transport` (Reasoners the compile lost to the
@@ -92,7 +92,7 @@ that already has a scored row in `episodes.jsonl` is skipped, whether `ok` or
 `crashed` (an exception the method raised is a scored zero and is not
 retried). An episode with no row, because the run stopped mid-flight, flies
 again, as does one whose only rows are `infra` (the attempt never got a fair
-run: an endpoint fault, a CUDA out-of-memory), up to `--max-infra-attempts`
+run: an endpoint fault, a host out-of-memory), up to `--max-infra-attempts`
 (3) of them; past that the episode is left out and reported as persistent
 infra with its errors, by the run and by `run_report`, until the cap is
 raised. The cap counts every infra row but `BrokenProcessPool`, which a

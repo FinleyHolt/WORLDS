@@ -87,7 +87,7 @@ def test_run_report_scores_the_run_the_writer_produced(tmp_path, capsys):
     _land(tmp_path, "block::2#1", final_xy=(500.0, 0.0), target_xy=(0.0, 0.0),
           fallback="rank0_consensus")
     record.infra_row("block::3#2", workdir=None, out_root=tmp_path,
-                     error="cuda_oom")
+                     error="SamServerOutage")
     finish_run(tmp_path)
 
     # The infra attempt never got a fair run: it is no miss, and a run that

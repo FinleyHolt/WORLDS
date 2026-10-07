@@ -69,7 +69,7 @@ from benchmarks.citynav.run import record
 from benchmarks.citynav.run.preflight import preflight_compile
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 from worlds.search import WorldsCompiler
-from worlds.search.reasoning.errors import is_cuda_oom, is_infra_fault, is_transient_infra
+from worlds.search.reasoning.errors import is_infra_fault, is_transient_infra
 
 log = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ def run_episode(
     that the wire log and the search loop read, and the compiler's own sink.
     An exception reaching here is an infrastructure fault
     (``record.infra_row``): it is logged, no row is landed, and ``infra``
-    names it (``cuda_oom``, or the exception's class).
+    names it by the exception's class.
     """
     (workdir / "flight").mkdir(parents=True, exist_ok=True)
     os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
@@ -115,9 +115,6 @@ def run_episode(
         log.error("  fail row %d: %s", idx, e)
         traceback.print_exc(limit=30)
         _eid = parse_episode(row, row_index=orig_idx).episode_id
-        if is_cuda_oom(e):
-            log.error("CITYNAV_EPISODE_OOM_ABORT episode_id=%s", _eid)
-            return None, "cuda_oom"
         if is_transient_infra(e):
             log.error(
                 "CITYNAV_EPISODE_INFRA_ABORT episode_id=%s type=%s",

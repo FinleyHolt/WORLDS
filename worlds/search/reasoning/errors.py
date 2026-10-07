@@ -1,9 +1,8 @@
 """Which failures are the infrastructure's, and how a Reasoner stage fails (§III-C, Algorithm 1 lines 1–3).
 
 This module holds the one copy of the infra-versus-scored rule. An attempt
-that never got a fair run (the serve unreachable, a segmenter outage, a
-device or host out of memory or disk, a block whose bake or raster cannot
-load) is re-queued and left out of the denominator; every other exception is
+that never got a fair run (the serve unreachable, a segmenter outage, the
+host out of memory or disk, a block whose bake or raster cannot load) is re-queued and left out of the denominator; every other exception is
 the method's own failure and scores zero. :func:`is_infra_fault` is the one
 classifier the compiler and the runner share.
 
@@ -29,15 +28,6 @@ import httpx
 from worlds.llm.http import TRANSIENT_CLIENT_STATUSES, CallCancelled
 
 log = logging.getLogger(__name__)
-
-_CUDA_OOM_MARKERS = (
-    "OutOfMemoryError",
-    "CUDA out of memory",
-    "CUDA error: out of memory",
-    "CUDA_ERROR_OUT_OF_MEMORY",
-    "CUBLAS_STATUS_ALLOC_FAILED",
-    "CUDNN_STATUS_ALLOC_FAILED",
-)
 
 # HTTP-client modules that only talk to the shared inference services. A
 # bare builtin ``TimeoutError`` / ``ConnectionError`` / ``OSError`` is not
@@ -71,16 +61,6 @@ def _cause_chain(exc: BaseException) -> Iterator[BaseException]:
         seen.add(id(cur))
         yield cur
         cur = cur.__cause__
-
-
-def is_cuda_oom(exc: BaseException) -> bool:
-    """True when a link in ``exc``'s cause chain is a CUDA/CuPy OOM,
-    matched by type name and message so torch/cupy need not import."""
-    for cur in _cause_chain(exc):
-        qualname = f"{type(cur).__module__}.{type(cur).__qualname__}"
-        if "OutOfMemoryError" in qualname or any(m in str(cur) for m in _CUDA_OOM_MARKERS):
-            return True
-    return False
 
 
 def is_transient_infra(exc: BaseException) -> bool:
@@ -145,7 +125,6 @@ def is_infra_fault(exc: BaseException) -> bool:
     (re-queued); anything else scores."""
     return (
         any(isinstance(cur, (CompileInfraError, BlockAssetError)) for cur in _cause_chain(exc))
-        or is_cuda_oom(exc)
         or is_host_fault(exc)
         or is_transient_infra(exc)
     )
@@ -196,7 +175,7 @@ def drops_a_reasoner(exc: BaseException) -> bool:
     """
     from worlds.search.llm.compactor import CompactionInfeasible
 
-    if is_host_fault(exc) or is_cuda_oom(exc):
+    if is_host_fault(exc):
         return False
     return isinstance(
         exc, (ValueError, ReasonerDropped, CompactionInfeasible, httpx.HTTPError, CallCancelled)

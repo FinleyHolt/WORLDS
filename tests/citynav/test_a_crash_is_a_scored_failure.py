@@ -3,7 +3,7 @@
 A real algorithm failure is never excluded from SR: it lands on the ledger
 as a scored zero with its error and traceback, under ``status: crashed`` and
 ``commit_path: crash`` so the readers count it. Only an infrastructure
-failure (a transport fault, a segmenter outage, a CUDA OOM) is an attempt
+failure (a transport fault, a segmenter outage) is an attempt
 that never got a fair run: no row is scored and the episode is flown again.
 OSR reads what the replay flew, when it flew. Vacuity floor: the crash row
 carries every scored key and its traceback names the raising frame.
@@ -63,7 +63,6 @@ def test_a_crash_after_the_replay_keeps_the_oracle_of_what_flew(tmp_path, crash)
 @pytest.mark.parametrize("exc, infra", [
     (httpx.ConnectError("Connection refused"), "ConnectError"),
     (type("SamServerOutage", (RuntimeError,), {})("no replica answered"), "SamServerOutage"),
-    (RuntimeError("CUDA error: out of memory"), "cuda_oom"),
 ])
 def test_an_outage_is_an_infra_attempt_named_by_its_class(tmp_path, crash, exc, infra):
     row, why = crash({"run_pass_sweep": exc})

@@ -17,7 +17,6 @@ import pytest
 from worlds.search.reasoning.errors import (
     RETRIABLE_LLM_ERRORS,
     CompileInfraError,
-    is_cuda_oom,
     is_infra_fault,
     is_transient_infra,
 )
@@ -75,18 +74,18 @@ def test_an_outage_type_and_a_compile_infra_error_are_infra():
 def test_an_oom_counts_through_its_cause_not_its_context():
     def oom_in_handler():
         try:
-            raise RuntimeError("CUDA error: out of memory")
-        except RuntimeError:
+            raise MemoryError()
+        except MemoryError:
             raise ValueError("bad mask")
 
     def oom_cause():
         try:
-            raise RuntimeError("CUDA error: out of memory")
-        except RuntimeError as e:
+            raise MemoryError()
+        except MemoryError as e:
             raise ValueError("pose resolution failed") from e
 
-    assert not is_cuda_oom(_raised(oom_in_handler))
-    assert is_cuda_oom(_raised(oom_cause)) and is_infra_fault(_raised(oom_cause))
+    assert not is_infra_fault(_raised(oom_in_handler))
+    assert is_infra_fault(_raised(oom_cause))
 
 
 def test_the_predicates_answer_a_bool_and_read_only_what_they_name():
@@ -95,7 +94,6 @@ def test_the_predicates_answer_a_bool_and_read_only_what_they_name():
     the HTTP clients, and a 4xx from one of them is the request's own."""
     import requests
 
-    assert is_cuda_oom(RuntimeError("bad plan")) is False
     assert is_transient_infra(RuntimeError("bad plan")) is False
     assert is_infra_fault(RuntimeError("bad plan")) is False
     assert is_transient_infra(RuntimeError("upstream said: Connection refused")) is True
@@ -108,7 +106,7 @@ def test_the_predicates_answer_a_bool_and_read_only_what_they_name():
 def test_a_cause_chain_that_loops_is_walked_once():
     a, b = RuntimeError("a"), ValueError("b")
     a.__cause__, b.__cause__ = b, a
-    assert is_infra_fault(a) is False and is_cuda_oom(a) is False
+    assert is_infra_fault(a) is False
     b.__cause__ = httpx.ConnectError("Connection refused")
     assert is_infra_fault(a) is True
 
@@ -170,3 +168,13 @@ def test_every_transport_error_the_client_retries_a_stage_retries(cls):
     exc = cls("the serve did not answer")
     assert isinstance(exc, RETRIABLE_LLM_ERRORS)
     assert is_transient_infra(exc) is True
+
+
+def test_model_text_naming_an_oom_is_the_methods():
+    """A serve's out-of-memory reaches the episode as its HTTP status, so a
+    phrase in model output is never read as one: a ``ValueError`` quoting
+    it drops a Reasoner like any unparseable reply."""
+    from worlds.search.reasoning.errors import drops_a_reasoner
+
+    quoted = ValueError("no JSON object in reply: 'OutOfMemoryError: CUDA out of memory'")
+    assert is_infra_fault(quoted) is False and drops_a_reasoner(quoted) is True
