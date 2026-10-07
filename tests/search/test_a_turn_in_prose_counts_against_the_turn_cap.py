@@ -11,9 +11,11 @@ and gives up well past the cap, so a loop that never ends fails here.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import json
 
-from worlds.llm.http import _RawResponse
+from worlds.llm.http import _response_namespace
 from worlds.search.llm import compactor
 from worlds.search.llm.tools import ToolContext
 from worlds.search.reasoning import chat_agent, ground
@@ -23,8 +25,8 @@ from worlds.sws.graph.model import ObjectGraph
 QUESTION = "is the roof red?"
 
 
-def _reply(content: str) -> _RawResponse:
-    return _RawResponse({"choices": [{"message": {"content": content, "tool_calls": []}, "finish_reason": "stop"}],
+def _reply(content: str) -> SimpleNamespace:
+    return _response_namespace({"choices": [{"message": {"content": content, "tool_calls": []}, "finish_reason": "stop"}],
                          "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
 
 

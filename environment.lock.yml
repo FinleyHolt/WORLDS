@@ -1,15 +1,10 @@
-# Fully pinned linux-64 solve of environment.yml, for reproducing a known-good install.
+# Fully pinned linux-64 solve of environment.yml, for reproducing the install
+# exactly.
 #
 #   micromamba create -y -f environment.lock.yml
 #
-# Why this exists alongside environment.yml: a conda lock is platform-specific,
-# so it cannot replace the portable spec. Use environment.yml to develop, this
-# file to reproduce.
-#
-# Provenance: solved 2026-07-27 inside
-# mambaorg/micromamba:2.0.5-ubuntu22.04, and verified to build and run one
-# CityNav episode end to end. transformers and the 17 packages it pulls were
-# added 2026-10-03 by a dry-run solve that held every other pin.
+# A conda lock is platform-specific, so it cannot replace the portable spec:
+# use environment.yml to develop, this file to reproduce.
 name: worlds
 channels:
   - conda-forge

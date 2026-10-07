@@ -13,7 +13,7 @@ import re
 
 import pytest
 
-from worlds.llm.http import _RawResponse
+from worlds.llm.http import _response_namespace
 from worlds.search.llm import compactor
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS
 from worlds.search.reasoning import examiner_agent as ex
@@ -185,7 +185,7 @@ def test_the_constrained_rejudge_is_told_its_target_is_closed(monkeypatch, _prom
 
     def transport(_url, _key, **body):
         bodies.append(body)
-        return _RawResponse({"choices": [{"message": {"content": json.dumps(
+        return _response_namespace({"choices": [{"message": {"content": json.dumps(
             {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})},
             "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
 

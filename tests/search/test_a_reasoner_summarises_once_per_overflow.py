@@ -10,12 +10,14 @@ budget arithmetic needs no tokenizer.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import json
 
 import pytest
 
 import worlds.search.reasoning.chat_agent as chat_agent
-from worlds.llm.http import _RawResponse
+from worlds.llm.http import _response_namespace
 from worlds.search.llm import compactor
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS
 from worlds.search.reasoning.reasoner_agent import Reasoner
@@ -27,8 +29,8 @@ def _size(messages, *, model, tools=None):
     return sum(len(json.dumps(m, default=str)) for m in messages)
 
 
-def _response(message: dict) -> _RawResponse:
-    return _RawResponse({"choices": [{"message": message, "finish_reason": "stop"}],
+def _response(message: dict) -> SimpleNamespace:
+    return _response_namespace({"choices": [{"message": message, "finish_reason": "stop"}],
                          "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
 
 

@@ -26,7 +26,7 @@ import pytest
 
 import worlds.search.reasoning.examiner_agent as ex
 import worlds.search.reasoning.chat_agent as chat_agent
-from worlds.llm.http import _RawResponse, reasoner_timeout_s
+from worlds.llm.http import _response_namespace, reasoner_timeout_s
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.llm import compactor
 from worlds.search.llm.tools import ToolContext
@@ -38,8 +38,8 @@ from worlds.sws.graph.model import MapObject, ObjectGraph
 QUESTION = "is the roof red?"
 
 
-def _reply(content: str = "", tool_calls: list | None = None) -> _RawResponse:
-    return _RawResponse({
+def _reply(content: str = "", tool_calls: list | None = None) -> SimpleNamespace:
+    return _response_namespace({
         "choices": [{"message": {"content": content, "tool_calls": tool_calls or []},
                      "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 1, "completion_tokens": 1},
@@ -246,12 +246,12 @@ def _ctx() -> ToolContext:
                        graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
 
 
-def _done() -> _RawResponse:
+def _done() -> SimpleNamespace:
     return _reply(tool_calls=[{"id": "1", "type": "function",
                                "function": {"name": "done_grading", "arguments": "{}"}}])
 
 
-def _verdict(**over) -> _RawResponse:
+def _verdict(**over) -> SimpleNamespace:
     v = {"reasoning": "red", "predicates_passed": [QUESTION], "predicates_failed": [],
          "predicates_unknown": [], "confidence": 0.8, "satisfying_fid": None}
     v.update(over)

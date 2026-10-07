@@ -11,7 +11,7 @@ Open first:
   datum; and the collective-coverage tour planner (`plan_collective_tour`):
   the candidate poses that cover every request with the shortest open path
   from the start through them, by CP-SAT (`add_circuit` plus a coverage
-  constraint per request), with a greedy weighted set cover as the fallback.
+  constraint per request), with a greedy set cover as the fallback.
 
 Paper anchor: viewpoint resolution under the contract κ, and set-cover stop
 selection.

@@ -203,7 +203,8 @@ def _voxel_union(prior: np.ndarray | None, voxel_sets: list[np.ndarray]) -> np.n
 class _View:
     """One frame's sightings of one node as one view: the union of their cells
     and voxels, their highest confidence, and the sighting with the most
-    cells (``lead``), whose track id and attribute reads the node takes."""
+    cells (``lead``), whose track id, name, tags and attribute reads the node
+    takes."""
 
     lead: dict
     footprint: _Footprint

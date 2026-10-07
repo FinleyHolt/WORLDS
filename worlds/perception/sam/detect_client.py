@@ -227,10 +227,6 @@ def _color_reliability_prior(name: str) -> float:
 def _dominant_color(rgb: np.ndarray, region: MaskRegion):
     """Nearest-palette ``(name, conf)`` of the median colour over the mask's
     interior, or None on a shape-mismatched or empty input."""
-    if not isinstance(region, MaskRegion):
-        raise TypeError(
-            f"_dominant_color takes a MaskRegion, got {type(region).__name__}"
-        )
     rgb = np.asarray(rgb)
     if rgb.ndim != 3 or rgb.shape[2] < 3 or tuple(rgb.shape[:2]) != tuple(region.frame_shape):
         return None
@@ -238,8 +234,6 @@ def _dominant_color(rgb: np.ndarray, region: MaskRegion):
     if not inner_box.any():
         return None
     px = region.window(rgb)[inner_box][:, :3].astype(np.float32)
-    if px.shape[0] == 0:
-        return None
     med = np.median(px, axis=0)
     dists = sorted(
         (float(np.sum((med - np.asarray(anchor, dtype=np.float32)) ** 2)), cname)

@@ -2,8 +2,8 @@
 
 The runtime graph starts as the baked prior and accumulates SAM-detected
 nodes in flight (never serialized). A detection is never folded into a prior
-node; the only dedup is the tracker's, across frames. A node's state is
-derived at read time:
+node; runtime detections dedup among themselves (``runtime_match``). A
+node's state is derived at read time:
 
   PRIOR            a map feature the drone has not looked at.
   PRIOR_CONFIRMED  a map feature the drone has looked at: a percept read

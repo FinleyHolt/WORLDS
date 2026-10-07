@@ -13,12 +13,14 @@ malformed call carries only arguments that parse to a mapping.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import json
 
 import pytest
 
 import worlds.search.reasoning.chat_agent as chat_agent
-from worlds.llm.http import _RawResponse
+from worlds.llm.http import _response_namespace
 from worlds.search.llm import compactor
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning import examiner_agent as ex
@@ -40,8 +42,8 @@ def _call(i: int, name: str, arguments: str) -> dict:
     return {"id": f"call_{i}", "type": "function", "function": {"name": name, "arguments": arguments}}
 
 
-def _reply(content: str = "", tool_calls: list | None = None) -> _RawResponse:
-    return _RawResponse({
+def _reply(content: str = "", tool_calls: list | None = None) -> SimpleNamespace:
+    return _response_namespace({
         "choices": [{"message": {"content": content, "tool_calls": tool_calls or []},
                      "finish_reason": "tool_calls" if tool_calls else "stop"}],
         "usage": {"prompt_tokens": 1, "completion_tokens": 1},
@@ -49,7 +51,7 @@ def _reply(content: str = "", tool_calls: list | None = None) -> _RawResponse:
 
 
 class _Transport:
-    def __init__(self, answers: list[_RawResponse]) -> None:
+    def __init__(self, answers: list[SimpleNamespace]) -> None:
         self.answers = list(answers)
         self.bodies: list[dict] = []
 
@@ -65,7 +67,7 @@ def _prompts_fit(monkeypatch):
     monkeypatch.setattr(compactor, "served_window", lambda: 262_144)
 
 
-def _malformed_turn() -> _RawResponse:
+def _malformed_turn() -> SimpleNamespace:
     names = ["search_features", "get_feature_context", "search_features", "get_feature_context"]
     return _reply(tool_calls=[_call(i, name, sent)
                               for i, (name, (sent, _kept)) in enumerate(zip(names, SENT_AND_KEPT))])

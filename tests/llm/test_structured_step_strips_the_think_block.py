@@ -48,13 +48,13 @@ def reply(monkeypatch):
     """Both agents' transport (the chat turn they share) answers
     ``reply.text``; prompts fit the window."""
     import worlds.search.reasoning.chat_agent as chat_agent
-    from worlds.llm.http import _RawResponse
+    from worlds.llm.http import _response_namespace
     from worlds.search.llm import compactor
 
     holder = SimpleNamespace(text="")
 
     def transport(_url, _key, **_body):
-        return _RawResponse({"choices": [{"message": {"content": holder.text}, "finish_reason": "stop"}]})
+        return _response_namespace({"choices": [{"message": {"content": holder.text}, "finish_reason": "stop"}]})
 
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(compactor, "estimate_input_tokens", lambda messages, model, **_k: 100)

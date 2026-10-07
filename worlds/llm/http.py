@@ -215,7 +215,7 @@ def _flight_response_record(
         })
 
 
-def _RawResponse(d: dict) -> SimpleNamespace:
+def _response_namespace(d: dict) -> SimpleNamespace:
     """The response as ``resp.choices[i].message.{content,reasoning,tool_calls}``
     and ``.finish_reason``; ``reasoning`` falls back to ``reasoning_content``."""
 
@@ -373,7 +373,7 @@ def chat_completions_raw(
     if flight_dir is not None:
         _flight_response_record(flight_dir, request_id, response_json)
     _account_usage(response_json, workdir)
-    return _RawResponse(response_json)
+    return _response_namespace(response_json)
 
 
 def post_chat_completion(

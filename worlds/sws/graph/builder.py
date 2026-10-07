@@ -208,8 +208,9 @@ def build_object_graph(
     )
     # Walking the rows last to first emits each pair from its lower row
     # (src < dst), which fixes the centroid direction of pairs whose
-    # centroids coincide; the lexsort then puts the pairs in (i, j) order,
-    # each forward edge before its reverse.
+    # centroids coincide; the lexsort then puts every forward edge
+    # (src < dst) first in (i, j) order, then every reverse edge in the same
+    # pair order, the order the dense bake emitted.
     cache = build_mask_cache(graph, grid_shape, features=features)
     columns = sparse_edges_for_rows(
         index=cache._cell_index,
