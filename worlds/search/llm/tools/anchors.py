@@ -25,6 +25,7 @@ from worlds.sws.spatial import (
     cardinal_direction,
     compass_direction,
     grid_bearing_deg,
+    grid_distance_m,
 )
 
 _VALID_RELATIONS = {
@@ -92,14 +93,10 @@ def _normalize_anchor_ids(
 
 
 def _anchor_centroid(ctx: ToolContext, fid: str) -> tuple[float, float] | None:
-    """Read ``(row, col)`` of ``fid`` from the world-state graph."""
+    """``(row, col)`` of ``fid`` in the world-state graph; ``None`` when the
+    graph holds no such object."""
     node = ctx.graph.nodes.get(fid)
-    if node is not None and node.centroid:
-        try:
-            return float(node.centroid[0]), float(node.centroid[1])
-        except (TypeError, ValueError, IndexError):
-            return None
-    return None
+    return (float(node.centroid[0]), float(node.centroid[1])) if node is not None and node.centroid else None
 
 
 def _spatial_candidates(
@@ -109,19 +106,10 @@ def _spatial_candidates(
 ) -> list[dict[str, Any]]:
     """The anchor's neighbours in ``relation`` or a stronger one, read off the
     graph's edges in either direction."""
-    if anchor_id not in ctx.graph.nodes:
-        return []
     if relation not in _VALID_RELATIONS:
         return []
-
     match_relations = _RELATION_INCLUDES[relation]
-
-    anchor_node = ctx.graph.nodes.get(anchor_id)
-    anchor_centroid: tuple[float, float] | None = (
-        (float(anchor_node.centroid[0]), float(anchor_node.centroid[1]))
-        if anchor_node is not None and anchor_node.centroid
-        else None
-    )
+    anchor_centroid = _anchor_centroid(ctx, anchor_id)
 
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -187,14 +175,7 @@ def _edge_row(
     if edge.overlap_fraction is not None:
         entry["overlap_fraction"] = edge.overlap_fraction
         entry["overlap_quality"] = _classify_crossing(edge.overlap_fraction)
-    cand_centroid = (
-        (float(neighbor.centroid[0]), float(neighbor.centroid[1]))
-        if neighbor is not None and neighbor.centroid
-        else None
-    )
-    _stamp_anchor_relation(
-        entry, anchor_centroid, cand_centroid, ctx.cell_size_m
-    )
+    _stamp_anchor_relation(entry, anchor_centroid, _anchor_centroid(ctx, fid), ctx.cell_size_m)
     return entry
 
 
@@ -215,15 +196,7 @@ def _proximity_candidates(
     edge dict by anchor → neighbour and folded in when present.
     """
     graph = ctx.graph
-    if anchor_id not in graph.nodes:
-        return []
-
-    anchor_node = graph.nodes.get(anchor_id)
-    anchor_centroid: tuple[float, float] | None = (
-        (float(anchor_node.centroid[0]), float(anchor_node.centroid[1]))
-        if anchor_node is not None and anchor_node.centroid
-        else None
-    )
+    anchor_centroid = _anchor_centroid(ctx, anchor_id)
 
     # Look up canonical relations from this anchor so a proximity row still
     # names the relation (contains / overlaps / adjacent) the anchor holds
@@ -255,12 +228,7 @@ def _proximity_candidates(
             entry["relation"] = cedge.relation
         else:
             entry["relation"] = None
-        cand_centroid = (
-            (float(neighbor.centroid[0]), float(neighbor.centroid[1]))
-            if neighbor.centroid
-            else None
-        )
-        _stamp_anchor_relation(entry, anchor_centroid, cand_centroid, ctx.cell_size_m)
+        _stamp_anchor_relation(entry, anchor_centroid, _anchor_centroid(ctx, nfid), ctx.cell_size_m)
         results.append(entry)
 
     return results
@@ -284,13 +252,12 @@ def _anchored_candidates(
     relation as without one. A direction off the compass keeps nothing.
     """
     if relation:
-        rows = _spatial_candidates_multi(ctx, anchors, relation)
+        rows = _intersect_per_anchor(ctx, anchors, [_spatial_candidates(ctx, a, relation) for a in anchors])
     elif radius_m is None and direction:
         rows = _every_candidate_multi(ctx, anchors)
     else:
-        rows = _proximity_candidates_multi(
-            ctx, anchors, _DEFAULT_RADIUS_M if radius_m is None else radius_m
-        )
+        radius = _DEFAULT_RADIUS_M if radius_m is None else radius_m
+        rows = _intersect_per_anchor(ctx, anchors, [_proximity_candidates(ctx, a, radius) for a in anchors])
     if radius_m is None and not direction:
         return rows
     allowed = DIRECTION_GROUPS.get(direction.lower()) if direction else None
@@ -306,44 +273,12 @@ def _anchored_candidates(
         if cand is None:
             continue
         if all(
-            (radius_m is None or _centroid_distance_m(arc, cand, cell) <= radius_m)
+            (radius_m is None or grid_distance_m(arc, cand, cell) <= radius_m)
             and (allowed is None or cardinal_direction(arc[0], arc[1], cand[0], cand[1]) in allowed)
             for arc in anchor_centroids
         ):
             kept.append(row)
     return kept
-
-
-def _centroid_distance_m(
-    a_rc: tuple[float, float], b_rc: tuple[float, float], cell_size_m: float
-) -> float:
-    """Metres between two grid centroids, measured as ``ObjectGraph.proximity``
-    measures them."""
-    dr = b_rc[0] - a_rc[0]
-    dc = b_rc[1] - a_rc[1]
-    return ((dr * dr + dc * dc) ** 0.5) * cell_size_m
-
-
-def _spatial_candidates_multi(
-    ctx: ToolContext,
-    anchors: tuple[str, ...],
-    relation: str,
-) -> list[dict[str, Any]]:
-    """Intersection of per-anchor ``_spatial_candidates`` results."""
-    if not anchors:
-        return []
-    per_anchor = [_spatial_candidates(ctx, a, relation) for a in anchors]
-    return _intersect_per_anchor(ctx, anchors, per_anchor)
-
-
-def _proximity_candidates_multi(
-    ctx: ToolContext, anchors: tuple[str, ...], radius_m: float
-) -> list[dict[str, Any]]:
-    """Intersection of per-anchor ``_proximity_candidates`` results."""
-    if not anchors:
-        return []
-    per_anchor = [_proximity_candidates(ctx, a, radius_m) for a in anchors]
-    return _intersect_per_anchor(ctx, anchors, per_anchor)
 
 
 def _intersect_per_anchor(
@@ -400,8 +335,6 @@ def _every_candidate_multi(
     to the anchors on average first: the set a direction alone filters.
     ``search_features``'s provenance post-pass tags every row.
     """
-    if not anchors:
-        return []
     anchor_centroids: dict[str, tuple[float, float]] = {}
     for a in anchors:
         rc = _anchor_centroid(ctx, a)
@@ -411,17 +344,9 @@ def _every_candidate_multi(
     anchor_set = set(anchors)
     results: list[dict[str, Any]] = []
     for fid, node in ctx.graph.nodes.items():
-        if fid in anchor_set:
+        cand_rc = _anchor_centroid(ctx, fid)
+        if fid in anchor_set or cand_rc is None:
             continue
-        centroid = node.centroid
-        if not centroid:
-            continue
-        try:
-            cr = float(centroid[0])
-            cc = float(centroid[1])
-        except (TypeError, ValueError, IndexError):
-            continue
-        cand_rc = (cr, cc)
         entry: dict[str, Any] = {
             "id": fid,
             "category": node.class_name,
@@ -468,16 +393,9 @@ def _stamp_anchor_relation(
     """
     if anchor_centroid is None or cand_centroid is None:
         return
-    try:
-        sr, sc = float(anchor_centroid[0]), float(anchor_centroid[1])
-        tr, tc = float(cand_centroid[0]), float(cand_centroid[1])
-    except (TypeError, ValueError, IndexError):
-        return
     if entry.get("distance_m") is None:
-        dr = tr - sr
-        dc = tc - sc
-        entry["distance_m"] = round(((dr * dr + dc * dc) ** 0.5) * cell_size_m, 1)
-    bearing = round(grid_bearing_deg((sr, sc), (tr, tc)), 1)
+        entry["distance_m"] = round(grid_distance_m(anchor_centroid, cand_centroid, cell_size_m), 1)
+    bearing = round(grid_bearing_deg(anchor_centroid, cand_centroid), 1)
     entry["bearing_deg"] = bearing
     if not entry.get("cardinal_direction"):
         entry["cardinal_direction"] = compass_direction(bearing)
@@ -500,9 +418,7 @@ def _stamp_multi_anchor_relations(
     bearing_by: dict[str, float] = {}
     cardinal_by: dict[str, str] = {}
     for aid, arc in anchor_centroids.items():
-        dr = cand_centroid[0] - arc[0]
-        dc = cand_centroid[1] - arc[1]
-        dist_by[aid] = round(((dr * dr + dc * dc) ** 0.5) * cell_size_m, 1)
+        dist_by[aid] = round(grid_distance_m(arc, cand_centroid, cell_size_m), 1)
         bearing = round(grid_bearing_deg(arc, cand_centroid), 1)
         bearing_by[aid] = bearing
         cardinal_by[aid] = compass_direction(bearing)
@@ -514,18 +430,10 @@ def _stamp_multi_anchor_relations(
 def _mean_anchor_distance_key(entry: dict[str, Any]) -> float:
     """Sort key: mean of ``distance_m_by_anchor`` when present, else scalar."""
     by = entry.get("distance_m_by_anchor")
-    if isinstance(by, dict) and by:
-        try:
-            return sum(float(v) for v in by.values()) / len(by)
-        except (TypeError, ValueError):
-            pass
+    if by:
+        return sum(by.values()) / len(by)
     d = entry.get("distance_m")
-    if d is None:
-        return float("inf")
-    try:
-        return float(d)
-    except (TypeError, ValueError):
-        return float("inf")
+    return float("inf") if d is None else float(d)
 
 
 def _classify_crossing(frac: float) -> str:
