@@ -8,8 +8,8 @@ through the chosen subset, the constraint is "every req must be
 covered."
 
 Primary solver: OR-tools CP-SAT with ``add_circuit`` for the tour
-structure and linear coverage constraints. Optimal for the scale we
-operate at (5-15 reqs, ~60-180 candidates).
+structure and linear coverage constraints. Optimal at the scale it
+runs at (5-15 reqs, one candidate each).
 
 The solve is bounded in CP-SAT's deterministic time on one worker, never
 by the wall clock, so the cover is a function of its input: a solve that
