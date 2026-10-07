@@ -366,8 +366,8 @@ def _shutdown(sock: socket.socket) -> None:
 
 
 def reasoner_timeout_s() -> float:
-    """Per-call transport timeout of one Reasoner, Judge or
-    compaction-summary call, from ``SEARCH_REASONER_TIMEOUT_S`` (the
+    """Per-call transport timeout of one Reasoner, Judge,
+    compaction-summary or startup-probe call, from ``SEARCH_REASONER_TIMEOUT_S`` (the
     Examiner's is the run config's ``examiner_timeout_s``).
 
     Unset or blank takes the default, 1800 s. A timeout shorter than the
