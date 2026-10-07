@@ -24,6 +24,7 @@ Every function here runs with the loop's lock held by the caller
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Any
 
@@ -339,8 +340,8 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m):
     a tracked one's footprint replaces that geometry as it lands."""
     from worlds.sws.graph.model import MapObject
 
-    col = int((det.world_xy[0] - bounds_min[0]) / cell_size_m)
-    row = int((det.world_xy[1] - bounds_min[1]) / cell_size_m)
+    col = math.floor((det.world_xy[0] - bounds_min[0]) / cell_size_m)
+    row = math.floor((det.world_xy[1] - bounds_min[1]) / cell_size_m)
     fid_placeholder = "detected_pending"
     semantic_attributes: dict[str, dict[str, int]] = {
         key: {value: 1} for key, value in det.attributes.items()
