@@ -24,7 +24,7 @@ from worlds.search.llm.tools.index import (
     _extract_searchable_text,
     singularize,
 )
-from worlds.sws.graph.builder import NON_FEATURE_KEYS
+from worlds.sws.graph.builder import prior_rows
 
 
 _STREET_ABBREVS: dict[str, str] = {
@@ -213,23 +213,18 @@ def _fuzzy_tile_cache(tile_name: str, features: dict) -> _FuzzyTileCache:
 def _build_fuzzy_tile_cache(features: dict) -> _FuzzyTileCache:
     rows: list = []
     tri_to_idx: dict[str, list[int]] = {}
-    for cat, items in features.items():
-        if cat in NON_FEATURE_KEYS or not isinstance(items, list):
-            continue
-        for i, feat in enumerate(items):
-            if not isinstance(feat, dict):
-                continue
-            name_prep = _fuzzy_prepare(feat.get("name") or "")
-            text_prep = _fuzzy_prepare(_extract_searchable_text(feat))
-            idx = len(rows)
-            rows.append((f"{cat}_{i}", cat, name_prep, text_prep,
-                         len(feat["cells"]) if "cells" in feat else 0, feat))
-            for tri in _trigrams(name_prep[0]):
-                tri_to_idx.setdefault(tri, []).append(idx)
-            for tri in _trigrams(text_prep[0]):
-                bucket = tri_to_idx.setdefault(tri, [])
-                if not bucket or bucket[-1] != idx:
-                    bucket.append(idx)
+    for fid, cat, feat in prior_rows(features):
+        name_prep = _fuzzy_prepare(feat.get("name") or "")
+        text_prep = _fuzzy_prepare(_extract_searchable_text(feat))
+        idx = len(rows)
+        rows.append((fid, cat, name_prep, text_prep,
+                     len(feat["cells"]) if "cells" in feat else 0, feat))
+        for tri in _trigrams(name_prep[0]):
+            tri_to_idx.setdefault(tri, []).append(idx)
+        for tri in _trigrams(text_prep[0]):
+            bucket = tri_to_idx.setdefault(tri, [])
+            if not bucket or bucket[-1] != idx:
+                bucket.append(idx)
     return _FuzzyTileCache(rows=rows, tri_to_idx=tri_to_idx)
 
 

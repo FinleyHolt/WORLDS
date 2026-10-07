@@ -203,18 +203,13 @@ class MaskCache:
 
 def _cells_from_features(features: dict) -> dict[str, list[list[int]]]:
     """Flatten a features dict (class -> list of feature dicts) to fid -> cells."""
-    from worlds.sws.graph.builder import NON_FEATURE_KEYS, _get_cells
+    from worlds.sws.graph.builder import _get_cells, prior_rows
 
     out: dict[str, list[list[int]]] = {}
-    for class_name, feats in features.items():
-        if class_name in NON_FEATURE_KEYS or not isinstance(feats, list):
-            continue
-        for i, feat in enumerate(feats):
-            if not isinstance(feat, dict):
-                continue
-            cells = _get_cells(feat)
-            if cells:
-                out[f"{class_name}_{i}"] = cells
+    for fid, _, feat in prior_rows(features):
+        cells = _get_cells(feat)
+        if cells:
+            out[fid] = cells
     return out
 
 
