@@ -26,7 +26,7 @@ import pytest
 
 from worlds.search.llm.tools import ToolContext, search_features
 from worlds.search.llm.tools.schemas import TOOL_SCHEMAS
-from worlds.sws.graph import build_object_graph, load_graph, save_graph
+from worlds.sws.graph import build_object_graph
 
 GRID = (60, 60)
 
@@ -53,9 +53,7 @@ FEATURES = {
 @pytest.fixture
 def ctx(tmp_path) -> ToolContext:
     """The block as a run reads it: baked, written, loaded back."""
-    stem = str(tmp_path / "block")
-    save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
-    graph = load_graph(stem)
+    graph = build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID)
     # A tile name of its own: the token weights are this tile's alone.
     return ToolContext(features=FEATURES, graph=graph,
                        cell_size_m=2.0, tile_name=f"t::{uuid.uuid4().hex}")
@@ -256,9 +254,7 @@ def test_text_search_reads_names_and_tag_values_not_row_metadata(tmp_path):
                                "name": "Elm House", "source": "osm", "osm_id": "('way', 4242)",
                                "source_tag": "laser measured ground survey",
                                "source_name": "View from road"}]}
-    stem = str(tmp_path / "block")
-    save_graph(build_object_graph(features, cell_size_m=2.0, grid_shape=GRID), stem)
-    graph = load_graph(stem)
+    graph = build_object_graph(features, cell_size_m=2.0, grid_shape=GRID)
     graph.nodes["detected_0"] = map_object(
         "detected_0", (40, 40), cls="pois", half=1, provenance="detected", name="car",
         tags={"source_tier": "sam3_1_image", "label": "car", "source_ref": "bing"},

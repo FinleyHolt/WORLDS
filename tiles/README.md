@@ -29,10 +29,10 @@ come from the tile builder in a separate repository, at commit `552b2491`
 ## The runtime bake
 
 `scripts/bake_data.sh` (step 2) turns it into the runtime bake
-`citynav_2m_osmv3_v1/`: the Structured World State graph, nodes, mask cache,
-grouped features and meta per block, with `bake_provenance.json` beside
-them. Each baked block stamps `bake.v1_graph.features_set_sha256`
-over these files; the paper's bake reads
+`citynav_2m_osmv3_v1/`: the grouped features and meta per block, with
+`bake_provenance.json` beside them; an episode builds its Structured World
+State graph from them at load. Each baked block stamps
+`bake.v1_graph.features_set_sha256` over the source files; the paper's bake reads
 `0a69a5ffe1cff8a31da8f780d87e493b87e78ed79dabf7187a7108a0fe6b015d`
 (`tests/citynav/test_prior_is_osm_only.py` checks it).
 

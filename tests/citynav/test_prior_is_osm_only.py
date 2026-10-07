@@ -32,7 +32,7 @@ from benchmarks.citynav.bake_osm_tiles import features_set_sha256
 from benchmarks.citynav.paths import PROVENANCE_SIDECAR
 from worlds.sws.osm_prior import CATEGORIES
 from benchmarks.citynav.paths import REPO_ROOT, tiles_dir
-from worlds.sws.graph import load_graph
+from worlds.sws.graph import build_object_graph
 
 _REPO_ROOT = REPO_ROOT
 PRIOR_DIR = _REPO_ROOT / "tiles" / "citynav_2m_osmv3"
@@ -98,7 +98,7 @@ def test_every_shipped_block_matches_its_meta(block):
 
 TILES_DIR = tiles_dir()
 _REAL_STEMS = (
-    sorted(p.name[: -len("_graph.npz")] for p in TILES_DIR.glob("*_graph.npz"))
+    sorted(p.name[: -len("_features.json")] for p in TILES_DIR.glob("*_features.json"))
     if TILES_DIR.is_dir()
     else []
 )
@@ -121,6 +121,13 @@ def baked(request, tiny_bake):
     return (tiny_bake.tiles if which == "tiny" else TILES_DIR), stem
 
 
+def _graph(tiles: Path, stem: str):
+    """The block's graph as an episode builds it from the bake."""
+    meta = json.loads((tiles / f"{stem}_meta.json").read_text())
+    features = json.loads((tiles / f"{stem}_features.json").read_text())
+    return build_object_graph(features, cell_size_m=meta["cell_size_m"], grid_shape=tuple(meta["grid_shape"]))
+
+
 def _ids(entry) -> str:
     return f"{entry[0]}:{entry[1]}"
 
@@ -136,7 +143,7 @@ def test_bake_covers_the_benchmark_blocks():
 @pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
 def test_every_prior_node_is_osm(baked):
     tiles, stem = baked
-    graph = load_graph(str(tiles / stem))
+    graph = _graph(tiles, stem)
     assert graph.nodes, stem
     for fid, node in graph.nodes.items():
         assert not fid.startswith("cityref_"), fid
@@ -146,15 +153,6 @@ def test_every_prior_node_is_osm(baked):
         assert "object_type" not in node.tags, fid
         assert node.class_name in CATEGORIES, (fid, node.class_name)
         assert node.class_name not in _PERCEPTION_ONLY, (fid, node.class_name)
-
-
-@pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
-def test_no_baked_node_record_carries_a_description(baked):
-    tiles, stem = baked
-    records = json.loads((tiles / f"{stem}_nodes.json").read_text())
-    assert records, stem
-    for fid, record in records.items():
-        assert not ({"description", "descriptions"} & set(record)), fid
 
 
 @pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
@@ -169,6 +167,6 @@ def test_node_count_matches_the_osm_census(baked):
         assert n_rows == int(stamp["n_rows"]), (stem, n_rows, stamp["n_rows"])
     else:
         n_rows = int(stamp["n_rows"])
-    graph = load_graph(str(tiles / stem))
+    graph = _graph(tiles, stem)
     assert n_rows > 0
     assert abs(len(graph.nodes) - n_rows) <= 0.1 * n_rows, (stem, len(graph.nodes), n_rows)

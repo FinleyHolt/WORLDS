@@ -18,7 +18,7 @@ import re
 from typing import Any, Iterable, TYPE_CHECKING
 
 from worlds.perception.viz.color import W2C_NAMES
-from worlds.sws.graph.builder import NON_FEATURE_KEYS
+from worlds.sws.graph.builder import prior_rows
 from worlds.sws.graph.model import ObjectGraph
 
 if TYPE_CHECKING:
@@ -39,22 +39,13 @@ def singularize(word: str) -> str:
 
 def _build_feature_index(features: dict) -> dict[str, dict]:
     """The prior's rows by graph id (``{category}_{i}``, the builder's
-    scheme), each tagged ``source_tier="osm_prebake"``; non-list entries
-    are skipped."""
+    scheme), each tagged ``source_tier="osm_prebake"``."""
     index: dict[str, dict] = {}
     if not features:
         return index
-    for category, items in features.items():
-        if category in NON_FEATURE_KEYS:
-            continue
-        if not isinstance(items, list):
-            continue
-        for i, feat in enumerate(items):
-            if not isinstance(feat, dict):
-                continue
-            fid = f"{category}_{i}"
-            feat.setdefault("source_tier", "osm_prebake")
-            index[fid] = {"category": category, "feature": feat}
+    for fid, category, feat in prior_rows(features):
+        feat.setdefault("source_tier", "osm_prebake")
+        index[fid] = {"category": category, "feature": feat}
     return index
 
 
@@ -195,15 +186,10 @@ def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
         return cached
     df: dict[str, int] = {}
     n_docs = 0
-    for category, items in ctx.features.items():
-        if category in NON_FEATURE_KEYS or not isinstance(items, list):
-            continue
-        for feat in items:
-            if not isinstance(feat, dict):
-                continue
-            n_docs += 1
-            for tok in set(_tokenize(_extract_searchable_text(feat))):
-                df[tok] = df.get(tok, 0) + 1
+    for _, _, feat in prior_rows(ctx.features):
+        n_docs += 1
+        for tok in set(_tokenize(_extract_searchable_text(feat))):
+            df[tok] = df.get(tok, 0) + 1
     idf = {tok: math.log((n_docs + 1) / (v + 1)) + 1.0 for tok, v in df.items()}
     _TILE_IDF_CACHE[ctx.tile_name] = idf
     return idf

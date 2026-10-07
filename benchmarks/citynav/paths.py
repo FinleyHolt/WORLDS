@@ -7,7 +7,7 @@ variables:
 
 - ``CITYNAV_ROOT``: the dataset root ``scripts/fetch_upstream.sh`` creates
   (``data/citynav/*.json``, ``raw_ply/*``); default ``~/datasets/citynav``.
-- ``SEARCH_CITYNAV_TILES``: the prebaked feature-graph tiles; default
+- ``SEARCH_CITYNAV_TILES``: the baked feature tiles; default
   ``<repo>/tiles/citynav_2m_osmv3_v1``, baked by
   ``benchmarks.citynav.bake_osm_tiles`` from the tags-verbatim OSM prior.
 - ``SEARCH_CITYNAV_RGBD_DIR``: the upstream-rasterized RGBD tiles; default
@@ -73,12 +73,12 @@ def rgbd_dir() -> Path:
 
 
 # THE tile bake: the OSM-only prior (``tiles/citynav_2m_osmv3``, tags
-# verbatim) with each block's graph, edges and mask-cache sidecar.
+# verbatim), each block's rows grouped by category.
 DEFAULT_TILE_BAKE = "tiles/citynav_2m_osmv3_v1"
 
 
 def tiles_dir() -> Path:
-    """The per-block prebaked feature-graph tiles (``benchmarks.citynav.bake_osm_tiles``)."""
+    """The per-block baked tiles (``benchmarks.citynav.bake_osm_tiles``)."""
     return _env_path("SEARCH_CITYNAV_TILES", REPO_ROOT / DEFAULT_TILE_BAKE)
 
 
@@ -112,7 +112,7 @@ def split_path(split: str) -> Path:
 
 
 def tile_stem(map_name: str) -> str:
-    """Stem path for the prebaked feature-graph sidecar (no suffix)."""
+    """Stem path of a block's baked sidecars (no suffix)."""
     return str(tiles_dir() / map_name)
 
 
@@ -136,7 +136,7 @@ def assert_available(split: str) -> None:
 PROVENANCE_SIDECAR = "bake_provenance.json"
 
 #: The per-block files the bake writes, the content :func:`bake_sha256` hashes.
-BAKE_OUTPUT_SUFFIXES = ("_features.json", "_graph.npz", "_nodes.json", "_mask_cache.npz", "_meta.json")
+BAKE_OUTPUT_SUFFIXES = ("_features.json", "_meta.json")
 
 
 def bake_sha256(bake_dir: Path) -> str | None:

@@ -13,10 +13,8 @@ import json
 import pytest
 
 from benchmarks.citynav.run import episode as rc
-from benchmarks.citynav.paths import tile_stem
 from tests.conftest import run_tool
 from worlds.search.llm.tools import ToolContext, axis_ends_rc, unmatched_query_tokens
-from worlds.sws.graph import load_graph
 
 
 def test_unmatched_tokens_are_the_words_no_text_carries():
@@ -40,10 +38,10 @@ def test_axis_ends_follow_the_orientation():
 def block_13(on_tiny_bake) -> ToolContext:
     """The tools' context over the tiny bake's ``birmingham_block_13``, built
     as the compiler builds it for a Reasoner."""
-    assets = rc.load_block_assets("birmingham_block_13")
+    assets, graph = rc.load_block_graph("birmingham_block_13")
     return ToolContext(
         features=assets.base_features,
-        graph=load_graph(tile_stem("birmingham_block_13")), tile_name="citynav::birmingham_block_13",
+        graph=graph, tile_name="citynav::birmingham_block_13",
         tile_origin_xy=(assets.bounds.x_min, assets.bounds.y_min), cell_size_m=assets.cell_size_m,
     )
 

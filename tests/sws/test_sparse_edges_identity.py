@@ -13,7 +13,7 @@ import numpy as np
 from scipy.ndimage import binary_dilation
 
 from worlds.sws.graph.cell_index import DILATION_STRUCT, CellIndex, dilate_cells
-from worlds.sws.graph.mask_cache import cells_for_node
+from worlds.sws.graph.mask_cache import cells_from_source
 from worlds.sws.graph.model import MapObject
 
 
@@ -173,7 +173,7 @@ def test_sparse_matches_dense_edge_columns():
 
 
 # ---------------------------------------------------------------------
-# cells_for_node must be interchangeable with rasterise-then-scan.
+# cells_from_source must be interchangeable with rasterise-then-scan.
 #
 # The cache stores cells, so the bake and the runtime upsert hand it
 # cells directly rather than a full-grid mask for it to scan back. That
@@ -216,12 +216,12 @@ def _rasterised(node, grid, cells_hint=None) -> np.ndarray:
 
 def _assert_cells_agree(node, grid, cells_hint=None):
     want = _rasterised(node, grid, cells_hint=cells_hint)
-    got = cells_for_node(node, grid, cells_hint=cells_hint)
+    got = cells_from_source(cells_hint, node.bbox, grid)
     np.testing.assert_array_equal(got, want)
     return got
 
 
-def test_cells_for_node_matches_rasterised_mask():
+def test_cells_from_source_matches_rasterised_mask():
     rng = np.random.default_rng(17)
     grid = (40, 37)
     for _ in range(200):
@@ -237,7 +237,7 @@ def test_cells_for_node_matches_rasterised_mask():
         _assert_cells_agree(node, grid, cells_hint=raw or None)
 
 
-def test_cells_for_node_deduplicates_and_clips():
+def test_cells_from_source_deduplicates_and_clips():
     grid = (8, 8)
     node = _map_object(bbox=(0, 0, 7, 7))
     hint = [[1, 1], [1, 1], [-1, 3], [3, 99], [2, 2], [7, 7], [8, 0]]
@@ -245,7 +245,7 @@ def test_cells_for_node_deduplicates_and_clips():
     assert got.tolist() == [1 * 8 + 1, 2 * 8 + 2, 7 * 8 + 7]
 
 
-def test_cells_for_node_falls_back_to_a_clipped_bbox():
+def test_cells_from_source_falls_back_to_a_clipped_bbox():
     grid = (6, 6)
     assert _assert_cells_agree(_map_object(bbox=(-4, -4, 99, 1)), grid).size == 6 * 2
     assert _assert_cells_agree(_map_object(bbox=(5, 5, 1, 1)), grid).size == 0

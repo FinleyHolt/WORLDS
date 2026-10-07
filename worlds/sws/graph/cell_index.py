@@ -4,8 +4,8 @@ Object footprints are stored as sorted flat cell ids (``r * W + c``), one
 array per row, with a coarse bucket index over the grid so a query returns
 only the rows that can touch a given footprint. Storage is O(occupied cells).
 
-``DILATION_STRUCT`` is what "adjacent" means for the bake and the runtime
-alike (:func:`dilate_cells`); the mask-cache sidecar's guard hashes it.
+``DILATION_STRUCT`` is what "adjacent" means for the prior and the runtime
+alike (:func:`dilate_cells`).
 """
 
 from __future__ import annotations
@@ -45,9 +45,6 @@ class CellIndex:
         self._tile_cols = (self.W + self.tile - 1) // self.tile
         self._cells: list[np.ndarray] = []
         self._buckets: dict[int, list[int]] = {}
-
-    def __len__(self) -> int:
-        return len(self._cells)
 
     def cells(self, idx: int) -> np.ndarray:
         """Sorted flat cell ids of one row."""

@@ -148,9 +148,8 @@ def stub_block(monkeypatch):
         )
         graph_nodes = {n.id: n for n in nodes}
         monkeypatch.setattr(episode_setup, "load_block_assets", lambda map_name: assets)
-        monkeypatch.setattr(episode_setup, "load_graph", lambda stem: ObjectGraph(
+        monkeypatch.setattr(episode_setup, "build_object_graph", lambda *a, **k: ObjectGraph(
             nodes=dict(graph_nodes), edges={}, cell_size_m=2.0))
-        monkeypatch.setattr(episode_setup, "attach_mask_cache", lambda *a, **k: None)
         if crop:
             monkeypatch.setattr(perceive, "crop_observation", blank_observation)
         if perception is None:
@@ -341,22 +340,17 @@ def engine(tmp_path, chat_serve):
     from tests.wire import MODEL_ID, write_compile
     from worlds.perception.geolocate import TileFrame
     from worlds.search import SearchLoop, SearchLoopConfig
-    from worlds.sws.graph import attach_mask_cache, build_object_graph, load_graph, save_graph
+    from worlds.sws.graph import attach_mask_cache, build_object_graph
     from worlds.sws.graph.model import ObjectGraph
 
     def make(nodes=(), *, reasoners=(), instruction: str = "the building", cfg=None,
              origin=(0.0, 0.0), grid_shape=(100, 100), cell_size_m: float = 2.0, features=None,
              compiler=None):
         if features is not None:
-            # The bake as a run reads it: built, written, loaded back.
-            stem = str(tmp_path / "bake" / "block")
-            Path(stem).parent.mkdir(parents=True, exist_ok=True)
-            save_graph(build_object_graph(features, cell_size_m=cell_size_m,
-                                          grid_shape=tuple(grid_shape)), stem)
-            graph = load_graph(stem)
+            graph = build_object_graph(features, cell_size_m=cell_size_m, grid_shape=tuple(grid_shape))
         else:
             graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=cell_size_m)
-        attach_mask_cache(graph, tuple(grid_shape), features=features)
+            attach_mask_cache(graph, tuple(grid_shape))
         tile = TileFrame(x_min=float(origin[0]), y_min=float(origin[1]),
                          cell_size_m=cell_size_m, grid_shape=tuple(grid_shape))
         loop = SearchLoop(cfg or SearchLoopConfig(), tile, ortho_ground_z_m=0.0,

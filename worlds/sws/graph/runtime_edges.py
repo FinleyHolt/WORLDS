@@ -75,25 +75,15 @@ def apply_edge_columns(graph: ObjectGraph, cache: MaskCache, columns: dict) -> N
 
 
 def purge_edges(graph: ObjectGraph, fids_to_purge: list[str]) -> None:
-    """Drop every edge incident to any fid in ``fids_to_purge``. Only
-    materialised lists are scrubbed: a cold prior's baked list cannot hold a
-    runtime node's edge, so a purge never loads every list.
-    """
+    """Drop every edge incident to any fid in ``fids_to_purge``."""
     fid_set = set(fids_to_purge)
     if not fid_set:
         return
-
     edges = graph.edges
-    if isinstance(edges, dict):
-        for f in fid_set:
-            if dict.__contains__(edges, f):
-                dict.__setitem__(edges, f, [])
-        for other_fid in list(dict.__iter__(edges)):
-            if other_fid in fid_set:
-                continue
-            lst = dict.__getitem__(edges, other_fid)
-            if not lst:
-                continue
+    for fid, lst in edges.items():
+        if fid in fid_set:
+            edges[fid] = []
+        elif lst:
             filtered = [e for e in lst if e.target_id not in fid_set]
             if len(filtered) != len(lst):
-                dict.__setitem__(edges, other_fid, filtered)
+                edges[fid] = filtered

@@ -3,7 +3,7 @@
 The prior is the OSM-only bake of ``tiles/citynav_2m_osmv3``, rasterized at
 2 m (§III-B, "Representation and initialization"; §IV-A, "Inputs and
 movement contract": no CityRefer object catalog, description or answer-key
-coordinate enters the graph or the tools). The graph itself is loaded with
+coordinate enters the graph or the tools). The graph itself is built with
 the episode (:mod:`benchmarks.citynav.run.episode_setup`).
 """
 
@@ -14,10 +14,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
-
 from benchmarks.citynav.paths import rgbd_dir, tile_stem
-from worlds.sws.graph import load_graph
 
 
 @dataclass(frozen=True)
@@ -70,7 +67,7 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
 
 def load_block_assets(map_name: str) -> BlockAssets:
     """A baked block's meta and features catalogue, the latter walled
-    against CityRefer descriptions. A missing sidecar raises
+    against CityRefer descriptions. A missing or unbaked sidecar raises
     ``FileNotFoundError`` naming the bake to run."""
     stem = tile_stem(map_name)
     meta_path = Path(f"{stem}_meta.json")
@@ -79,6 +76,10 @@ def load_block_assets(map_name: str) -> BlockAssets:
             f"Missing {meta_path}. Run benchmarks.citynav.bake_osm_tiles for this block first."
         )
     meta = json.loads(meta_path.read_text())
+    if "bake" not in meta:
+        raise FileNotFoundError(
+            f"{meta_path} is the unbaked prior. Run benchmarks.citynav.bake_osm_tiles for this block first."
+        )
     bounds = WorldBounds(
         x_min=meta["bounds"]["x_min"],
         y_min=meta["bounds"]["y_min"],
@@ -113,8 +114,7 @@ BLOCK_ASSET_FAULTS = (OSError, EOFError, zipfile.BadZipFile, json.JSONDecodeErro
 
 def block_asset_problems(map_name: str) -> list[str]:
     """What an episode on ``map_name`` would fail to load (meta and
-    features, graph, mask-cache sidecar, the two ortho rasters), one line
-    per piece. Each is opened, so a truncated file is named too."""
+    features, the two ortho rasters), one line per piece. Each is opened, so a truncated file is named too."""
     from PIL import Image
 
     # Lifts PIL's pixel ceiling for the baked orthos, as every reader does.
@@ -122,20 +122,10 @@ def block_asset_problems(map_name: str) -> list[str]:
     import rasterio
 
     problems: list[str] = []
-    stem = tile_stem(map_name)
     try:
         load_block_assets(map_name)
     except Exception as exc:  # a probe: every failure is reported, none swallowed
         problems.append(f"{map_name}: meta/features: {exc}")
-    try:
-        load_graph(stem)
-    except Exception as exc:  # a probe
-        problems.append(f"{map_name}: graph: {exc}")
-    try:
-        with np.load(f"{stem}_mask_cache.npz", allow_pickle=True) as sidecar:
-            sidecar.files
-    except Exception as exc:  # a probe
-        problems.append(f"{map_name}: mask cache: {exc}")
     rgbd = rgbd_dir()
     try:
         with Image.open(rgbd / f"{map_name}.png") as im:

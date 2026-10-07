@@ -23,7 +23,7 @@ from tests.conftest import run_tool
 from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools import dispatch as dispatch_mod
 from worlds.search.protocol import RobotPose
-from worlds.sws.graph import build_object_graph, load_graph, save_graph
+from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.mask_cache import attach_mask_cache
 from worlds.sws.graph.runtime import upsert_prior_percept
 
@@ -47,9 +47,7 @@ FEATURES = {
 
 @pytest.fixture
 def ctx(tmp_path) -> ToolContext:
-    stem = str(tmp_path / "block")
-    save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
-    graph = load_graph(stem)
+    graph = build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID)
     attach_mask_cache(graph, GRID)
     graph.nodes["detected_1"] = map_object(
         "detected_1", (24, 24), cls="car", half=1, provenance="detected", name="car",

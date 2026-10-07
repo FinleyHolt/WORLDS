@@ -8,12 +8,11 @@ groups the rows by tag family into the nine category lists
 and writes, into a sibling tile dir, what the runner reads per block:
 
   ``<block>_features.json``   the same rows, grouped by category
-  ``<block>_graph.npz`` + ``<block>_nodes.json``   the SWS graph (edges baked)
-  ``<block>_mask_cache.npz``  the prebake footprints, for the runtime matcher
   ``<block>_meta.json``       the source meta plus the ``bake.v1_graph`` stamp
 
-Node ids are ``<category>_<i>`` (the row's index within its category list),
-so the graph, the feature index and the mask-cache hints key the same way.
+The runner builds the SWS graph and its mask cache from these at episode
+load. Node ids are ``<category>_<i>`` (the row's index within its category
+list), so the graph, the feature index and the mask cache key the same way.
 Everything above is a function of the source prior, and the bake's
 identity (``benchmarks.citynav.paths.bake_sha256``) hashes exactly these
 files, so two bakes of one prior hash equal; when and where a block was
@@ -33,16 +32,10 @@ import json
 import logging
 import subprocess
 import time
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-import numpy as np
-
 from benchmarks.citynav.paths import PROVENANCE_SIDECAR, REPO_ROOT
-from worlds.sws.graph import build_object_graph, load_graph, save_graph
-from worlds.sws.graph.io import GRAPH_SCHEMA_VERSION
-from worlds.sws.graph.mask_cache import build_mask_cache, save_mask_cache
 from worlds.sws.osm_prior import split_by_category
 
 logging.basicConfig(
@@ -79,67 +72,25 @@ def _git_sha() -> str | None:
         return None
 
 
-def is_baked(block: str, out: Path) -> bool:
-    """Whether ``out`` holds ``block``'s graph at this code's schema
-    (``GRAPH_SCHEMA_VERSION``): a graph of another schema, or one that does
-    not open, is baked again, since a run refuses to load it."""
-    try:
-        with np.load(out / f"{block}_graph.npz") as data:
-            return int(data["schema_version"]) == GRAPH_SCHEMA_VERSION
-    except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile):
-        return False
-
-
 def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> None:
     """Bake one block's sidecars into ``out``."""
     src_feat = src / f"{block}_features.json"
-    src_meta = src / f"{block}_meta.json"
-    meta = json.loads(src_meta.read_text())
-    H, W = (int(v) for v in meta["grid_shape"])
-    cell_size_m = float(meta["cell_size_m"])
-
+    meta = json.loads((src / f"{block}_meta.json").read_text())
     rows = json.loads(src_feat.read_text())["prior"]
     features = split_by_category(rows)
-
-    t0 = time.monotonic()
-    graph = build_object_graph(features, cell_size_m=cell_size_m, grid_shape=(H, W))
-    # ``_extract_tags`` withholds the OSM ``source=`` tag; the bake's own
-    # provenance channel rides the same key and the prior test reads it.
-    for cat, cat_rows in features.items():
-        for i, row in enumerate(cat_rows):
-            node = graph.nodes.get(f"{cat}_{i}")
-            if node is not None:
-                node.tags["source"] = str(row["source"])
-    n_edges = int(graph.__dict__["_edge_columns"]["src"].shape[0])
-
-    out_stem = str(out / block)
-    save_graph(graph, out_stem)
-    cache = build_mask_cache(graph, (H, W), features=features)
-    save_mask_cache(out_stem, cache)
     (out / f"{block}_features.json").write_text(json.dumps(features))
-
-    # The written graph must read back as the graph that was built.
-    reloaded = load_graph(out_stem)
-    if set(reloaded.nodes) != set(graph.nodes):
-        raise RuntimeError(f"{block}: graph round-trip lost nodes")
-
     stamp = {
         "features_set_sha256": set_sha,
         "features_sha256": _sha256_file(src_feat),
         "n_rows": len(rows),
-        "n_nodes": len(graph.nodes),
-        "n_edges": n_edges,
         "categories": {cat: len(v) for cat, v in features.items()},
     }
     meta.setdefault("bake", {})["v1_graph"] = stamp
     (out / f"{block}_meta.json").write_text(json.dumps(meta, indent=1))
     log.info(
-        "  %s: %d rows -> %d nodes, %d edges in %.1fs (%s)",
+        "  %s: %d rows (%s)",
         block,
         len(rows),
-        len(graph.nodes),
-        n_edges,
-        time.monotonic() - t0,
         ", ".join(f"{k}={v}" for k, v in sorted(stamp["categories"].items())),
     )
 
@@ -153,8 +104,6 @@ def main(argv: list[str] | None = None) -> int:
                     help="where the baked blocks go; SEARCH_CITYNAV_TILES points the run at it "
                          "(default: %(default)s)")
     ap.add_argument("--filter", default=None, help="only blocks containing this substring")
-    ap.add_argument("--force", action="store_true",
-                    help="re-bake every block, including those already baked at this schema")
     args = ap.parse_args(argv)
 
     src = Path(args.src)
@@ -169,12 +118,6 @@ def main(argv: list[str] | None = None) -> int:
             log.error("no block under --src %s matches --filter %r", src, args.filter)
             return 1
     out.mkdir(parents=True, exist_ok=True)
-    if not args.force:
-        blocks = [b for b in blocks if not is_baked(b, out)]
-    if not blocks:
-        log.info("nothing to bake under %s", out)
-        return 0
-
     set_sha = features_set_sha256(src)
     log.info("baking %d blocks from %s into %s (features set %s)", len(blocks), src, out, set_sha[:12])
     provenance_path = out / PROVENANCE_SIDECAR

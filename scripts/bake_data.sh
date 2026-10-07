@@ -6,8 +6,8 @@
 #       <block>.{tif,png}   nadir RGBD rasters (the observation)
 #       SHA256SUMS          their checksums, which the run manifest records
 #   $SEARCH_CITYNAV_TILES, default tiles/citynav_2m_osmv3_v1:
-#       <block>_*           the SWS graph, nodes, mask cache, grouped features
-#                           and meta per block, baked from the OSM-only prior
+#       <block>_*           the grouped features and meta per block, baked
+#                           from the OSM-only prior
 #                           $SRC_TILES_DIR, default tiles/citynav_2m_osmv3
 # It runs from the repo root wherever it is called from, so a relative path is
 # relative to the repo.
@@ -58,7 +58,7 @@ ls "$TARGET_DIR"/*.png >/dev/null 2>&1 || {
 # The rasters' identity in every run manifest (run_manifest.ortho_raster_sums).
 (cd "$TARGET_DIR" && sha256sum -- *.png *.tif > SHA256SUMS)
 
-echo "Step 2/2: bake the SWS graphs from the OSM prior ($SRC_TILES_DIR -> $TILES_DIR)"
+echo "Step 2/2: bake the block features from the OSM prior ($SRC_TILES_DIR -> $TILES_DIR)"
 ls "$SRC_TILES_DIR"/*_features.json >/dev/null 2>&1 || {
   echo "ERROR: no OSM prior tiles under $SRC_TILES_DIR (the tags-verbatim bake)." >&2
   exit 1

@@ -8,22 +8,27 @@ cell walk the runtime upsert uses (:mod:`worlds.sws.graph.edge_ops`).
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 
 import numpy as np
 from worlds.sws.spatial import compute_orientation as _compute_orientation
 
 from worlds.sws.graph.edge_ops import sparse_edges_for_rows
-from worlds.sws.graph.mask_cache import build_mask_cache
+from worlds.sws.graph.mask_cache import attach_mask_cache
 from worlds.sws.graph.model import (
     ObjectGraph,
     MapObject,
 )
+from worlds.sws.graph.runtime_edges import apply_edge_columns
 
-# Keys in the ``features`` dict that carry non-feature metadata (not a
-# list of OSM features). Every reader of a features dict skips them.
-NON_FEATURE_KEYS: frozenset[str] = frozenset(
-    {"bbox", "georef", "_tile_name", "nlcd_zones"}
-)
+
+def prior_rows(features: dict) -> Iterator[tuple[str, str, dict]]:
+    """``(fid, category, row)`` for every row of a features.json dict
+    (``{category: [row, ...]}``), the fid ``<category>_<i>``: the one id
+    scheme the graph, the mask cache and the tools' indexes share."""
+    for category, rows in features.items():
+        for i, row in enumerate(rows):
+            yield f"{category}_{i}", category, row
 
 
 def _extract_tags(feat: dict) -> dict[str, str]:
@@ -31,7 +36,6 @@ def _extract_tags(feat: dict) -> dict[str, str]:
     so the model sees every other OSM tag."""
     _SKIP_KEYS = {
         "cells",
-        "cell",
         "centroid_row",
         "centroid_col",
         "centroid_lat",
@@ -123,11 +127,7 @@ def _extract_tags(feat: dict) -> dict[str, str]:
 
 def _get_cells(feat: dict) -> list[list[int]]:
     """Get cell coordinates from a feature."""
-    if "cells" in feat:
-        return feat["cells"]
-    if "cell" in feat:
-        return [feat["cell"]]
-    return []
+    return feat.get("cells") or []
 
 
 def _compute_bbox(cells: list[list[int]]) -> tuple[int, int, int, int]:
@@ -179,27 +179,22 @@ def build_object_graph(
     cell_size_m: float,
     grid_shape: tuple[int, int],
 ) -> ObjectGraph:
-    """Build a spatial relationship graph from features.json data.
-
-    Emits ``contains`` / ``overlaps`` / ``adjacent`` edges as columns stashed
-    on the graph for ``save_graph`` (no ``SpatialEdge`` per edge); proximity
-    is answered at query time by ``ObjectGraph.proximity``.
+    """The spatial relationship graph of a features.json dict, with its
+    ``contains`` / ``overlaps`` / ``adjacent`` edges and the mask cache a
+    runtime upsert extends attached; proximity is answered at query time
+    by ``ObjectGraph.proximity``.
     """
     nodes: dict[str, MapObject] = {}
-    for class_name, feats in features.items():
-        if class_name in NON_FEATURE_KEYS:
-            continue
-        if not isinstance(feats, list):
-            continue
-        for i, feat in enumerate(feats):
-            if not isinstance(feat, dict):
-                continue
-            fid = f"{class_name}_{i}"
-            node = _build_node(fid, class_name, feat)
-            if node is not None:
-                if class_name == "buildings" and not node.name:
-                    node.name = f"Building [{fid}]"
-                nodes[fid] = node
+    for fid, class_name, feat in prior_rows(features):
+        node = _build_node(fid, class_name, feat)
+        if node is not None:
+            if class_name == "buildings" and not node.name:
+                node.name = f"Building [{fid}]"
+            # ``_extract_tags`` withholds the OSM ``source=`` tag; the
+            # prior's own provenance channel rides the same key.
+            if "source" in feat:
+                node.tags["source"] = str(feat["source"])
+            nodes[fid] = node
 
     graph = ObjectGraph(
         nodes=nodes,
@@ -210,8 +205,8 @@ def build_object_graph(
     # (src < dst), which fixes the centroid direction of pairs whose
     # centroids coincide; the lexsort then puts every forward edge
     # (src < dst) first in (i, j) order, then every reverse edge in the same
-    # pair order, the order the dense bake emitted.
-    cache = build_mask_cache(graph, grid_shape, features=features)
+    # pair order.
+    cache = attach_mask_cache(graph, grid_shape, features=features)
     columns = sparse_edges_for_rows(
         index=cache._cell_index,
         rows=np.arange(len(cache.fids))[::-1],
@@ -221,7 +216,6 @@ def build_object_graph(
     )
     s, d = columns["src"].astype(np.int64), columns["dst"].astype(np.int64)
     order = np.lexsort((np.maximum(s, d), np.minimum(s, d), s > d))
-    columns = {k: v[order] for k, v in columns.items()}
-    logging.info("Graph complete: %d nodes, %d edges (columnar)", len(nodes), int(order.size))
-    graph.__dict__["_edge_columns"] = {"fids": list(nodes), **columns}
+    apply_edge_columns(graph, cache, {k: v[order] for k, v in columns.items()})
+    logging.info("Graph complete: %d nodes, %d edges", len(nodes), int(order.size))
     return graph

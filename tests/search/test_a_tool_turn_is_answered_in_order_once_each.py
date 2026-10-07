@@ -24,7 +24,7 @@ import pytest
 from worlds.search.llm.tools import ToolContext
 from worlds.search.reasoning.question_tree import clean_observations, validate_question_tree
 from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
-from worlds.sws.graph import build_object_graph, load_graph, save_graph
+from worlds.sws.graph import build_object_graph
 
 GRID = (40, 40)
 FEATURES = {
@@ -39,9 +39,7 @@ FEATURES = {
 
 @pytest.fixture
 def ctx(tmp_path) -> ToolContext:
-    stem = str(tmp_path / "block")
-    save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
-    return ToolContext(features=FEATURES, graph=load_graph(stem),
+    return ToolContext(features=FEATURES, graph=build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID),
                        cell_size_m=2.0, tile_name=f"t::{uuid.uuid4().hex}")
 
 

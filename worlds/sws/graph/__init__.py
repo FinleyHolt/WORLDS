@@ -1,10 +1,6 @@
-"""Feature graph: spatial relationship model, I/O, and construction."""
+"""Feature graph: spatial relationship model and construction."""
 
 from worlds.sws.graph.builder import build_object_graph
-from worlds.sws.graph.io import (
-    load_graph,
-    save_graph,
-)
 from worlds.sws.graph.mask_cache import attach_mask_cache
 from worlds.sws.graph.model import (
     ObjectGraph,
@@ -21,8 +17,6 @@ __all__ = [
     "ObjectGraph",
     "attach_mask_cache",
     "build_object_graph",
-    "load_graph",
-    "save_graph",
     "upsert_detected",
     "upsert_prior_percept",
     "upsert_tracked_detected_batch",
