@@ -176,9 +176,9 @@ def render_look_overlay(
     rgb: np.ndarray,
     *,
     center_px: tuple[float, float],
-    center_poly_px: Sequence[tuple[float, float]] | None = None,
-    neighbor_px: Sequence[tuple[float, float]] | None = None,
-    neighbor_polys_px: Sequence[Sequence[tuple[float, float]] | None] | None = None,
+    center_poly_px: Sequence[tuple[float, float]] | None,
+    neighbor_px: Sequence[tuple[float, float]],
+    neighbor_polys_px: Sequence[Sequence[tuple[float, float]] | None],
     jpeg_quality: int = 85,
 ) -> bytes:
     """Identify the center mark (and its neighbors) on a crop WITHOUT
@@ -233,18 +233,11 @@ def render_look_overlay(
     cx, cy = float(center_px[0]), float(center_px[1])
     specs: list[dict] = [{"x": cx, "y": cy, "poly": center_poly_px,
                           "thick": 3, "digit": 1}]
-    _nb_polys = list(neighbor_polys_px or [])
     # Neighbors count from 2 (1 = center): the badge numerals and the
-    # caller's text legend must count the same way.
-    _digit = 2
-    for _i, nb in enumerate(neighbor_px or []):
-        if isinstance(nb, (tuple, list)) and len(nb) == 2:
-            specs.append({"x": float(nb[0]), "y": float(nb[1]),
-                          "poly": _nb_polys[_i] if _i < len(_nb_polys)
-                          else None,
-                          "thick": 1,
-                          "digit": _digit})
-            _digit += 1
+    # caller's text legend must count the same way. ``neighbor_polys_px``
+    # pairs with ``neighbor_px`` one to one.
+    for digit, (nb, poly) in enumerate(zip(neighbor_px, neighbor_polys_px, strict=True), start=2):
+        specs.append({"x": float(nb[0]), "y": float(nb[1]), "poly": poly, "thick": 1, "digit": digit})
     # draw lowest-priority first so the center lands on top; badges after
     # all outlines so leader/crowding sees every mark.
     for sp in reversed(specs):
