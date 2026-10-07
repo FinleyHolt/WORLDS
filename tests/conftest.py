@@ -59,16 +59,6 @@ def _the_environment_is_restored():
     os.environ.update(saved)
 
 
-@pytest.fixture(autouse=True)
-def _the_segmenter_palette_is_restored(monkeypatch):
-    """A flown episode selects the segmenter's colour palette for the process
-    (``detect_client.set_color_palette``); each test starts on the palette
-    the one before it started on."""
-    from worlds.perception.sam import detect_client
-
-    monkeypatch.setattr(detect_client, "_ACTIVE_PALETTE_NAME", detect_client._ACTIVE_PALETTE_NAME)
-
-
 @pytest.fixture
 def replay_cfg():
     """The control's run config, ``configs/citynav.yaml`` read through the

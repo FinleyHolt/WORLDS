@@ -45,10 +45,7 @@ ensemble:
 # SAM 3.1 detect client. It tiles the 2016 px frame into native 1008
 # tiles and IoU-NMSes across the seams, which is what recovers dense-lot
 # car recall the full-frame encoder loses to sub-pixel cars.
-# color_palette selects the perceived-RGB calibration for these nadir
-# rasters; colour is ORDERING-only and never a filter.
 sam:
-  color_palette: citynav
   score_threshold: 0.3
   min_area_px: 32
   max_per_step: 1024

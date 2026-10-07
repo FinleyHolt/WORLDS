@@ -230,71 +230,27 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
 # SAM class) -- it is NOT cue-language processing; the agent matches the instruction's
 # color word to this percept by reasoning. We expose BOTH a coarse palette name AND
 # the median RGB so the agent can settle fuzzy cases (silver vs gray) the name can't.
-# Named color palettes (perceived-RGB anchors for nearest-name). "default" is
-# ideal sRGB. A per-camera/environment calibration overrides the well-sampled
-# anchors with the median PERCEIVED car color measured on that imagery — the
-# ideal anchors are far too bright/saturated for dark, low-contrast aerial frames
-# (so "white"/"red" never fire). Select per run with the YAML's
-# ``sam.color_palette``, which the client's builder hands to
-# ``set_color_palette``; add a new entry to calibrate a new camera.
-_COLOR_PALETTE_DEFAULT: dict[str, tuple[int, int, int]] = {
-    "white": (235, 235, 235), "black": (32, 32, 32), "gray": (128, 128, 128),
-    "silver": (190, 192, 198), "red": (170, 40, 40), "blue": (45, 70, 160),
-    "green": (45, 130, 70), "yellow": (215, 205, 70), "orange": (220, 130, 45),
-    "brown": (110, 75, 50), "tan": (200, 180, 145), "gold": (200, 165, 70),
+# Perceived-RGB anchors for nearest-name, calibrated on the CityNav upstream
+# birmingham/cambridge nadir-ortho rasters: the 5 well-sampled car colors
+# (white, black, gray, red, blue) are the median perceived (SAM-mask interior)
+# RGB, n>=15/color over the LLM-labeled GT set. MEASURED +10.8pp color-family /
+# +10.4pp white<->black lightness over ideal sRGB anchors (2-fold CV, held-out
+# maps); the ideal anchors are far too bright/saturated for dark, low-contrast
+# aerial frames (so "white"/"red" never fire). Under-sampled colors keep the
+# ideal sRGB anchor, except "silver", which has no anchor: its ideal
+# (190,192,198) sits ABOVE the recalibrated white on this dark imagery, so
+# ~2/3 of true white cars would snap to "silver" (measured on 30 episodes /
+# 1844 vehicle detections: 325 "silver" labels, ALL 325 relabel to "white"
+# without the anchor), a word CityNav cues essentially never use, while the
+# 8-unit white/silver margin crushes achromatic color_conf. A genuine silver
+# car labeled "white" still matches a "silver" cue at 0.8 via the achromatic
+# family, so leaving the anchor out drops nothing.
+_COLOR_PALETTE: dict[str, tuple[int, int, int]] = {
+    "white": (175, 183, 191), "black": (77, 86, 98), "gray": (121, 132, 145),
+    "red": (135, 78, 88), "blue": (75, 101, 136), "green": (45, 130, 70),
+    "yellow": (215, 205, 70), "orange": (220, 130, 45), "brown": (110, 75, 50),
+    "tan": (200, 180, 145), "gold": (200, 165, 70),
 }
-# CityNav upstream birmingham/cambridge nadir-ortho rasters: the 5 well-sampled
-# car colors recalibrated to the median perceived (SAM-mask interior) RGB,
-# n>=15/color over the LLM-labeled GT set. MEASURED +10.8pp color-family /
-# +10.4pp white<->black lightness (2-fold CV, held-out maps). Under-sampled
-# colors keep the ideal anchor — EXCEPT anchors the calibration shows are
-# INSIDE the calibrated cluster:
-#
-# "silver" has no anchor here. Under-sampled, it would keep the bright ideal
-# (190,192,198), which sits ABOVE the recalibrated white (175,183,191) on this
-# dark imagery, so ~2/3 of true white cars would snap to "silver" (measured on
-# 30 episodes / 1844 vehicle detections: 325 "silver" labels, ALL 325 relabel
-# to "white" without the anchor), a word CityNav cues essentially never use,
-# while the 8-unit white/silver margin crushes achromatic color_conf. A
-# genuine silver car labeled "white" still matches a "silver" cue at 0.8 via
-# the achromatic family, so leaving the anchor out drops nothing.
-_COLOR_PALETTE_CITYNAV: dict[str, tuple[int, int, int]] = {
-    k: v
-    for k, v in {
-        **_COLOR_PALETTE_DEFAULT,
-        "white": (175, 183, 191), "gray": (121, 132, 145), "black": (77, 86, 98),
-        "red": (135, 78, 88), "blue": (75, 101, 136),
-    }.items()
-    if k != "silver"
-}
-_COLOR_PALETTES: dict[str, dict[str, tuple[int, int, int]]] = {
-    "default": _COLOR_PALETTE_DEFAULT,
-    "citynav": _COLOR_PALETTE_CITYNAV,
-}
-_ACTIVE_PALETTE_NAME: str = "default"
-
-
-def set_color_palette(name: "str | None") -> None:
-    """Select the active color palette by name (e.g. ``"citynav"``). ``None`` /
-    empty keeps the current palette so a config that doesn't specify one
-    doesn't clobber an earlier selection; an unknown name raises
-    ``ValueError`` (a config typo must not run with the calibration off).
-    Module-global so the detection path and every other reader of the
-    palette share one calibration; the resolved name is logged for
-    provenance."""
-    global _ACTIVE_PALETTE_NAME
-    if not name:
-        return
-    if name not in _COLOR_PALETTES:
-        raise ValueError(
-            f"unknown color_palette {name!r}; known={sorted(_COLOR_PALETTES)}"
-        )
-    _ACTIVE_PALETTE_NAME = name
-    log.info("active color_palette = %s", name)
-
-
-def _active_palette() -> dict[str, tuple[int, int, int]]:
-    return _COLOR_PALETTES[_ACTIVE_PALETTE_NAME]
 
 
 # Sample the INTERIOR (center) pixels for color, not the whole mask. A small
@@ -373,7 +329,7 @@ def _dominant_color(rgb: np.ndarray, region: MaskRegion):
     med = np.median(px, axis=0)
     dists = sorted(
         (float(np.sum((med - np.asarray(anchor, dtype=np.float32)) ** 2)), cname)
-        for cname, anchor in _active_palette().items()
+        for cname, anchor in _COLOR_PALETTE.items()
     )
     name = dists[0][1]
     # RGB-MARGIN confidence: how cleanly the median snaps to ONE palette anchor vs
