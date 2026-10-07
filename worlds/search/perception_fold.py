@@ -407,7 +407,6 @@ def detection_id(det) -> str:
 
 
 def _detection_to_mapobject(det, bounds_min, cell_size_m):
-    import numpy as np
     from worlds.sws.graph.model import MapObject
 
     meta = det.metadata or {}

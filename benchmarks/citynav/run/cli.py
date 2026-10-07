@@ -274,8 +274,6 @@ def _check(config_path: str, split: str) -> int:
     the split flies over), the split's hash, every SAM replica and the
     reasoning endpoint (the discovery a run does). Exits non-zero when any
     fails."""
-    import logging
-
     import httpx
 
     from benchmarks.citynav.paths import rgbd_dir, tiles_dir
