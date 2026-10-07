@@ -1,10 +1,10 @@
 """The CityNav runner: the ``worlds-bench`` CLI and the episode engine it drives.
 
 ``cli.py`` is the split loop (selection, resume, discovery, the manifest,
-worker fan-out, ``--check``); ``episode_runner.py`` flies one episode into
-its own attempt directory and ``record.py`` lands its row. ``config.py`` is
-the run config. ``episode.py`` flies one episode in the order of the paper's
-Algorithm 1 and holds the seam's public names; each phase is a module:
+worker fan-out, ``--check``); ``record.py`` lands an attempt's row.
+``config.py`` is the run config. ``episode.py`` flies one episode into its
+own attempt directory in the order of the paper's Algorithm 1 and holds the
+seam's public names; each phase is a module:
 
   ``block.py``          a block's baked prior, loaded and checked
   ``episode_setup.py``  Algorithm 1's inputs: G, the start pose, the

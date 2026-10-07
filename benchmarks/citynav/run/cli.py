@@ -64,8 +64,7 @@ from benchmarks.citynav.paths import (
 )
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import compacting_roles, load_config
-from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
-from benchmarks.citynav.run.episode_runner import run_episode
+from benchmarks.citynav.run.episode import block_asset_problems, build_compiler, run_episode
 from benchmarks.citynav.run.episode_setup import sensor_description
 from benchmarks.citynav.run_manifest import (
     MANIFEST_NAME,
@@ -246,7 +245,7 @@ def _attempt(compiler, cfg, out_dir: Path, orig_idx: int,
     ``(landed row, None)``, or ``(None, infra error)`` for an attempt that
     never got a fair run.
 
-    The flight and the landing are ``episode_runner``'s; what is
+    The flight and the landing are ``episode.run_episode``'s; what is
     here is this loop's own accounting for an attempt that produced nothing.
     """
     episode_id = parse_episode(row, row_index=orig_idx).episode_id

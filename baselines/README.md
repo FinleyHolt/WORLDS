@@ -12,7 +12,7 @@ and `visa/policy.py` are one method each.
 
 | part | value | where |
 | --- | --- | --- |
-| episode loop, selection, resume, rows | the bench's | `benchmarks/citynav/run/` (`cli.py`, `episode_runner.py`, `record.py`) |
+| episode loop, selection, resume, rows | the bench's | `benchmarks/citynav/run/` (`cli.py`, `episode.py`, `record.py`) |
 | served model | discovered from `/v1/models` at startup, the same serve as the headline arm | `worlds/llm/endpoint_spec.py` |
 | sampling envelope | `thinking_sampling_kwargs(temperature=T)`, T per method (`seam.TEMPERATURE`) | `worlds/llm/sampling.py` |
 | thinking dial | the run config's `reasoning_effort` (0.99), sent through `thinking_sampling_kwargs` on every call but the two reasoning-off fallbacks (the reshape, and the re-ask after a reasoning span that ate the cap); nothing sent rides the server default | `seam.BaselineHarness.llm_json` |

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from benchmarks.citynav.run import episode_runner
+from benchmarks.citynav.run import episode
 from worlds.perception.ortho.ground_level import GROUND_LEVEL
 from worlds.search import SearchLoop
 
@@ -36,7 +36,7 @@ def flown_start(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, cityn
         monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
         row = citynav_row()
         row["trajectory"][0][2] = z
-        landed, infra = episode_runner.run_episode(
+        landed, infra = episode.run_episode(
             row, replay_cfg, SimpleNamespace(workdir=None), tmp_path, workdir=workdir,
         )
         assert infra is None and landed["status"] == "ok"

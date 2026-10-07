@@ -1,9 +1,9 @@
 """One CityNav episode, in the order of the paper's Algorithm 1.
 
 :mod:`benchmarks.citynav.run.cli` is the split loop; it flies each episode
-through :mod:`~benchmarks.citynav.run.episode_runner`, which calls
-:func:`dispatch_one` here. ``_fly_episode`` reads as Algorithm 1 does, each
-phase a named function in a module named for it:
+through :func:`run_episode` here, which lands its row. ``_fly_episode``
+reads as Algorithm 1 does, each phase a named function in a module named
+for it:
 
   setup       Algorithm 1's inputs: the block's prior graph G (§III-B),
               the start pose ξ, the perception client and the search loop
@@ -50,10 +50,13 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 import time
 import traceback
 from collections.abc import Callable
+from pathlib import Path
 
+from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import CityNavEpisode, parse_episode
 from benchmarks.citynav.run.adjudicate import judge_after_replay
 from benchmarks.citynav.run.block import block_asset_problems, load_block_assets
@@ -73,6 +76,7 @@ from benchmarks.citynav.run.finish import (
     stamp_engine_costs,
 )
 from benchmarks.citynav.run.pass_sweep import run_pass_sweep
+from benchmarks.citynav.run import record
 from benchmarks.citynav.run.preflight import preflight_compile
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 from worlds.search import WorldsCompiler
@@ -87,39 +91,48 @@ __all__ = [
     "EpisodeState",
     "block_asset_problems",
     "build_compiler",
-    "dispatch_one",
     "finish_episode",
     "load_block_assets",
     "make_perception",
+    "run_episode",
 ]
 
 
-def dispatch_one(
-    *,
+def run_episode(
     row: dict,
-    orig_idx: int,
-    idx: int,
-    total: int,
-    compiler: WorldsCompiler | None,
     cfg: RunConfig,
+    compiler: WorldsCompiler | None,
+    out_root: Path,
+    *,
+    workdir: Path,
+    orig_idx: int = 0,
+    idx: int = 0,
+    total: int = 1,
 ) -> tuple[dict | None, str | None]:
-    """Run one episode and return its row.
+    """Fly one episode into its attempt directory ``workdir`` and land its
+    row; return ``(landed row, None)`` or ``(None, infra)``.
 
-    ``_run_episode`` lands the method's own failures as scored rows, so an
-    exception reaching here never got a fair run: an infrastructure fault.
-    It is logged with its traceback, the
-    CUDA/CuPy-OOM or infra token is emitted when it applies, and no row is
-    returned. Returns ``(rec, None)``, or ``(None, infra)`` naming why the
-    attempt never got a fair run: ``cuda_oom``, or the exception's class.
-    The runner records it as ``infra`` and re-queues the episode.
+    Both workdir handles are set: the process-global ``SEARCH_COMPILE_WORKDIR``
+    that the wire log and the search loop resolve their artifacts from, and the
+    compiler's own sink, which captured a directory when it was built. Setting
+    one and not the other writes this episode's artifacts into the previous
+    episode's directory.
+
+    ``_run_episode`` lands the method's own failures as scored rows
+    (``crashed``, the row carrying its traceback), so an exception reaching
+    here never got a fair run: an infrastructure fault (CUDA/CuPy contention,
+    a serve that died under the episode). It is logged with its traceback,
+    the CUDA/CuPy-OOM or infra token is emitted when it applies, and no row
+    is landed; ``infra`` names why: ``cuda_oom``, or the exception's class.
+    The runner records it as ``infra`` and re-queues the episode; never a
+    scored zero.
     """
+    (workdir / "flight").mkdir(parents=True, exist_ok=True)
+    os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
+    if compiler is not None:
+        compiler.workdir = workdir
     try:
-        rec = _run_episode(
-            row,
-            compiler,
-            cfg,
-            row_index=orig_idx,
-        )
+        rec = _run_episode(row, compiler, cfg, row_index=orig_idx)
     except Exception as e:
         log.error("  fail row %d: %s", idx, e)
         traceback.print_exc(limit=30)
@@ -153,7 +166,8 @@ def dispatch_one(
         m["detected_nodes"],
         m["wall_s"],
     )
-    return rec, None
+    status = _episodes.STATUS_CRASHED if "traceback" in rec else _episodes.STATUS_OK
+    return record.write_attempt(rec, workdir=workdir, out_root=out_root, status=status), None
 
 
 def _run_episode(

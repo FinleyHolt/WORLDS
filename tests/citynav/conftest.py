@@ -34,7 +34,7 @@ import worlds.search.reasoning.judge as judge_mod
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav import paths as citynav_paths
 from benchmarks.citynav.dataset import parse_episode
-from benchmarks.citynav.run import cli, episode_runner
+from benchmarks.citynav.run import cli
 from benchmarks.citynav.run import episode as rc
 from benchmarks.citynav.run import pass_sweep, perceive, record
 from benchmarks.citynav.run_manifest import build_manifest
@@ -200,7 +200,7 @@ class NullSensor:
 @pytest.fixture
 def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
     """``fly(stop=(0, 60), compiler=None, **methods)``: one episode through the
-    batch runner (``episode_runner.run_episode``) over a one-stop tour on the
+    batch runner (``episode.run_episode``) over a one-stop tour on the
     stub block, each named ``SearchLoop`` method replaced; the Judge commits
     nothing unless ``judge_tour_end`` is given. Returns ``(row, infra)``."""
 
@@ -209,9 +209,9 @@ def fly(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, citynav_row):
         stub_block()
         for name, fn in {"judge_tour_end": lambda self, **kw: None, **methods}.items():
             monkeypatch.setattr(SearchLoop, name, fn)
-        return episode_runner.run_episode(citynav_row(), replay_cfg,
-                                          compiler or SimpleNamespace(workdir=None),
-                                          tmp_path, workdir=workdir)
+        return rc.run_episode(citynav_row(), replay_cfg,
+                              compiler or SimpleNamespace(workdir=None),
+                              tmp_path, workdir=workdir)
 
     return run
 

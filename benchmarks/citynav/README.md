@@ -48,8 +48,7 @@ on the runner's public seam, and the runner never imports them.
 Also here: `dataset.py` (a CityNav split row as an episode, its target the
 mean of the row's `target_positions`), `paths.py` (the dataset, tile
 and raster roots, the pinned split hash `UPSTREAM_SPLIT_SHA256` and the
-bake's content hash), `run/episode_runner.py` and
-`run/record.py` (one attempt's directory and its ledger row),
+bake's content hash), `run/record.py` (one attempt's ledger row),
 `episodes.py` (the ledger), `run_manifest.py` (the run's identity), and
 `analysis/` (the readers, [`analysis/README.md`](analysis/README.md)).
 
