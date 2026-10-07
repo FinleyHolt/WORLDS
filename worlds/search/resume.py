@@ -218,7 +218,7 @@ def _arm_restored(
     # The per-stop packet is thin and never re-pushes the operator
     # instruction: it lives on the round-0 transcript, which is not on
     # disk. A bare rebuilt reasoner would be cue-blind, so each is
-    # seeded with the instruction and its own committed intel.
+    # seeded with the instruction and the concept union.
     s.reasoners = {}
     s.reasoner_stop_history = {}
     for rid, d in restored.items():
@@ -234,13 +234,12 @@ def _arm_restored(
         )
         reasoner.append_user(
             "RESUMED MISSION CONTEXT -- you already completed the "
-            "pre-takeoff planning round of this search; that transcript "
-            "is summarized below. Continue from here: the drone is now "
-            "flying the tour you planned, and each following packet is "
-            "one stop.\n\n"
+            "pre-takeoff planning round of this search. Continue from "
+            "here: the drone is now flying the tour you planned, and each "
+            "following packet is one stop.\n\n"
             "--- Operator instruction ---\n"
             f"{instruction.strip()}\n\n"
-            "--- Your committed mission intel ---\n"
+            "--- The concept union the segmenter is prompted with ---\n"
             f"sam_concepts: {', '.join(sam_concepts)}"
         )
         s.reasoners[rid] = reasoner

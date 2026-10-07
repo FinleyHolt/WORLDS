@@ -355,3 +355,18 @@ def test_the_examples_use_parts_the_rig_reads_reliably():
     served = (packets.build_intel_packet("find the red car", "grid 10x10", examiner_enabled=True)
               + json.dumps(packets.INTERPRET_PLAN_SCHEMA) + _tour_plan_served())
     assert not re.search(r"\bwalls?\b", served)
+
+
+def test_the_composition_schema_promises_no_scoring():
+    props = packets.SUBMIT_TOUR_PLAN_SCHEMA["properties"]["questions"]["items"]["properties"]
+    rule, weights = props["composition_rule"]["description"], props["children_weights"]["description"]
+    assert "score" not in rule and "blend" not in rule and "every child must hold" in rule
+    assert "normalis" not in weights
+
+
+def test_the_stop_packet_says_a_judge_look_lists_neither_leaves_nor_ids():
+    for examiner in (True, False):
+        packet = _flat(packets.build_stop_decision_packet(
+            stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
+            observations_with_verdicts=[], examiner_enabled=examiner))
+        assert "a look the Judge asked for lists neither" in packet, examiner

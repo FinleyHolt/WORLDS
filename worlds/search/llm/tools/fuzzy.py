@@ -1,4 +1,4 @@
-"""Find's fallback when no object carries every word of the query.
+"""Find's fallback when an unanchored text query keeps no row after every filter.
 
 An instruction rarely spells a name the way the map does ("Holford Dr",
 "univ hosp"). When a text query with no anchor matches nothing, Find tries

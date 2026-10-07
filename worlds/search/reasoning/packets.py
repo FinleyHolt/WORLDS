@@ -1012,10 +1012,9 @@ _QUESTION_NODE_SCHEMA: dict = {
             "description": (
                 "Composition rule for kind=composition "
                 "(``AND`` / ``OR`` / ``WEIGHTED_AND``). Always "
-                '``"none"`` for kind=leaf. ``AND`` insists all '
-                "children must score high. ``OR`` accepts any single "
-                "high-scoring child. ``WEIGHTED_AND`` blends children "
-                "scores by ``children_weights``."
+                '``"none"`` for kind=leaf. ``AND``: every child must '
+                "hold. ``OR``: any one child suffices. ``WEIGHTED_AND``: "
+                "children weigh by ``children_weights``."
             ),
         },
         "children_weights": {
@@ -1024,9 +1023,8 @@ _QUESTION_NODE_SCHEMA: dict = {
             "description": (
                 "Required for kind=composition with rule="
                 "``WEIGHTED_AND`` (keys are child ids, values are "
-                "non-negative weights; the agent normalises before "
-                "composing). Empty object ``{}`` for AND / OR and "
-                "for leaves."
+                "non-negative weights). Empty object ``{}`` for AND / "
+                "OR and for leaves."
             ),
         },
     },
@@ -1583,7 +1581,8 @@ this turn:
 _STOP_DECISION_STREAM_EXAMINER = """\
   1. Examiner verdicts on every object observed at this stop. Each
      observation lists the leaves of yours it ran (its question ids
-     when it ran none of yours) and the Examiner's verdict, from this
+     when it ran none of yours; a look the Judge asked for lists
+     neither) and the Examiner's verdict, from this
      stop's marked view: the predicates that passed, failed, or stayed
      unknown, its confidence, and its reasoning.
 """
@@ -1591,7 +1590,8 @@ _STOP_DECISION_STREAM_EXAMINER = """\
 _STOP_DECISION_STREAM_NO_EXAMINER = """\
   1. The observations of every object observed at this stop (the
      leaves of yours each runs, its question ids when it runs none of
-     yours), listed without verdicts: no examiner runs in this arm.
+     yours; a look the Judge asked for lists neither),
+     listed without verdicts: no examiner runs in this arm.
      Grade each leaf from the segmented objects above, the sweep
      records under it, and the graph tools.
 """
