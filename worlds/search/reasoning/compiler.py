@@ -389,6 +389,33 @@ def _best_record(finalized: list[dict], alive_rids: list[int]) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def ensemble_sizes(launch_l: int | None = None, keep_m: int | None = None) -> tuple[int, int]:
+    """L and M as a compile runs them: the arguments, else
+    ``SEARCH_LAUNCH_L`` (5) and ``SEARCH_KEEP_M`` (L).
+
+    M is the keep-first-M cull at the tour-plan commitment boundary
+    (short-m@k, arXiv 2505.17813: of k samples run in parallel, keep the
+    first m to finish): ``_race_ground_and_ask`` returns as soon as M
+    Reasoners commit a non-broken tour plan, and the remaining slots get
+    their HTTP stream torn down. Raises ``ValueError`` on a value that is
+    not an integer and on an M outside ``[1, L]``."""
+    raw_l = launch_l if launch_l is not None else os.environ.get("SEARCH_LAUNCH_L", 5)
+    raw_m = keep_m if keep_m is not None else os.environ.get("SEARCH_KEEP_M")
+    try:
+        n_launch = int(raw_l)
+        n_keep = n_launch if raw_m is None else int(raw_m)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"SEARCH_LAUNCH_L={raw_l!r} / SEARCH_KEEP_M={raw_m!r}: not an integer"
+        ) from None
+    if not 1 <= n_keep <= n_launch:
+        raise ValueError(
+            f"keep_m (SEARCH_KEEP_M={n_keep}) must lie in [1, launch_l] "
+            f"(SEARCH_LAUNCH_L={n_launch})"
+        )
+    return n_launch, n_keep
+
+
 class WorldsCompiler:
     """The pre-flight compile: L Reasoners, their concept union, the first M
     valid tour plans, the broken filter, and the tour synthesized from the
@@ -419,17 +446,9 @@ class WorldsCompiler:
         # and waits for every one to finish or for the hard ``deadline_s``
         # ceiling to fire. Stragglers past the deadline get their HTTP
         # stream torn down by the cancel-event watchdog.
-        env_launch = os.environ.get("SEARCH_LAUNCH_L")
         env_interpret_deadline = os.environ.get("SEARCH_INTERPRET_DEADLINE_S")
         env_ground_and_ask_deadline = os.environ.get("SEARCH_GROUND_AND_ASK_DEADLINE_S")
-        env_keep_m = os.environ.get("SEARCH_KEEP_M")
-        self.launch_l = int(
-            launch_l
-            if launch_l is not None
-            else (env_launch if env_launch is not None else 5)
-        )
-        if self.launch_l < 1:
-            self.launch_l = 1
+        self.launch_l, self.keep_m = ensemble_sizes(launch_l, keep_m)
         self.interpret_deadline_s = float(
             interpret_deadline_s
             if interpret_deadline_s is not None
@@ -440,19 +459,6 @@ class WorldsCompiler:
             if ground_and_ask_deadline_s is not None
             else (env_ground_and_ask_deadline if env_ground_and_ask_deadline is not None else 900.0)
         )
-        # The keep-first-M cull at the tour-plan commitment boundary, the
-        # paper's M (short-m@k, arXiv 2505.17813: of k samples run in
-        # parallel, keep the first m to finish): ``_race_ground_and_ask``
-        # returns as soon as ``keep_m`` reasoners commit a non-broken tour
-        # plan, and the remaining slots get their HTTP stream torn down.
-        # Unset, M is L; a value that is not an integer raises.
-        keep_m_raw = keep_m if keep_m is not None else env_keep_m
-        self.keep_m: int = self.launch_l
-        if keep_m_raw is not None:
-            try:
-                self.keep_m = int(keep_m_raw)
-            except (TypeError, ValueError):
-                raise ValueError(f"SEARCH_KEEP_M={keep_m_raw!r} is not an integer") from None
         self.sensor_description = sensor_description or ""
         # The arm's Examiner switch (``SEARCH_EXAMINER``): the stage packets
         # promise an Examiner only in an arm that runs one.

@@ -25,19 +25,19 @@ def _write(path, text):
 def test_a_nested_override_merges_key_by_key_through_a_chain(tmp_path):
     control = REPO_ROOT / "configs" / "citynav.yaml"
     _write(tmp_path / "control.yaml", control.read_text())
-    _write(tmp_path / "arms" / "k2.yaml", "base: ../control.yaml\nensemble:\n  launch_l: 2\n")
-    leaf = _write(tmp_path / "arms" / "k2_slow.yaml", "base: k2.yaml\nexaminer_timeout_s: 900.0\n")
+    _write(tmp_path / "arms" / "k4.yaml", "base: ../control.yaml\nensemble:\n  launch_l: 4\n")
+    leaf = _write(tmp_path / "arms" / "k4_slow.yaml", "base: k4.yaml\nexaminer_timeout_s: 900.0\n")
 
     resolved = run_config.resolve_config(leaf)
-    assert [p.name for p in resolved.chain] == ["k2_slow.yaml", "k2.yaml", "control.yaml"]
+    assert [p.name for p in resolved.chain] == ["k4_slow.yaml", "k4.yaml", "control.yaml"]
     base = run_config.resolve_config(control).mapping
-    assert resolved.mapping["ensemble"] == {**base["ensemble"], "launch_l": 2}
+    assert resolved.mapping["ensemble"] == {**base["ensemble"], "launch_l": 4}
     assert resolved.mapping["examiner_timeout_s"] == 900.0
     assert {k: v for k, v in resolved.mapping.items() if k not in ("ensemble", "examiner_timeout_s")} == {
         k: v for k, v in base.items() if k not in ("ensemble", "examiner_timeout_s")
     }
     cfg = run_config.load_config(str(leaf))
-    assert cfg.ensemble["launch_l"] == 2 and cfg.max_steps == base["max_steps"]
+    assert cfg.ensemble["launch_l"] == 4 and cfg.max_steps == base["max_steps"]
 
 
 @pytest.mark.parametrize("override", ["examiner_enable: false\n", "ensemble:\n  n_launc: 2\n"])

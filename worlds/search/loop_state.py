@@ -78,6 +78,13 @@ class SearchLoopConfig:
     # results back into memory in observation order.
     runtime_examiner_max_concurrent: int = 3
 
+    def __post_init__(self) -> None:
+        if self.runtime_examiner_max_concurrent < 1:
+            raise ValueError(
+                "SEARCH_EXAMINER_MAX_CONCURRENT="
+                f"{self.runtime_examiner_max_concurrent}: at least one Examiner call must fly"
+            )
+
     @classmethod
     def from_env(cls) -> "SearchLoopConfig":
         """Build a config from the ``SEARCH_*`` variables; an unset one

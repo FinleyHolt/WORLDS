@@ -273,17 +273,16 @@ def wait_first_m_under_deadline(
     batch is taken in finish order (lowest index on a tie) and a valid
     finisher past the quorum is culled like a pending slot.
 
-    ``keep_m`` is clamped to ``[1, len(items)]``.
+    With fewer than ``keep_m`` items, every valid one is kept.
 
     Returns ``(results_by_index, summary)`` where ``summary["reason"]``
     is in ``{"first_m", "deadline_reached", "all_done", "empty"}``.
     """
     n = len(items)
-    keep_m_clamped = max(1, min(int(keep_m), n)) if n > 0 else 0
     if n == 0:
         return {}, _summary(
             label, 0, deadline_s, durations=[], finish_order=[], cancelled_idx=[],
-            reason="empty", keep_m=int(keep_m),
+            reason="empty", keep_m=keep_m,
         )
 
     race_t0 = time.monotonic()
@@ -299,7 +298,7 @@ def wait_first_m_under_deadline(
         "%s wait_first_m launching N=%d, keep_m=%d, deadline=%.0fs",
         label,
         n,
-        keep_m_clamped,
+        keep_m,
         float(deadline_s),
     )
     fut_to_idx, cancel_events = _launch(label, items, _timed(run_one, finished_at))
@@ -317,7 +316,7 @@ def wait_first_m_under_deadline(
                     "%s wait_first_m deadline reached; valid=%d/%d, cancelling=%d",
                     label,
                     len(durations),
-                    keep_m_clamped,
+                    keep_m,
                     len(fut_to_idx),
                 )
                 break
@@ -331,7 +330,7 @@ def wait_first_m_under_deadline(
                 if not is_valid(result):
                     results_by_idx[idx] = result
                     continue
-                if len(durations) >= keep_m_clamped:
+                if len(durations) >= keep_m:
                     cancelled_idx.append(idx)
                     results_by_idx[idx] = on_cancel(items[idx], "first_m")
                     continue
@@ -345,16 +344,16 @@ def wait_first_m_under_deadline(
                     idx,
                     (finisher_at - race_t0) * 1000.0,
                     len(durations),
-                    keep_m_clamped,
+                    keep_m,
                 )
-            if cutoff_reason is None and len(durations) >= keep_m_clamped:
+            if cutoff_reason is None and len(durations) >= keep_m:
                 cutoff_reason = "first_m"
                 log.info(
                     "%s wait_first_m quorum reached (%d valid >= keep_m=%d); "
                     "cancelling %d pending",
                     label,
                     len(durations),
-                    keep_m_clamped,
+                    keep_m,
                     len(fut_to_idx),
                 )
                 break
@@ -371,7 +370,7 @@ def wait_first_m_under_deadline(
         return results_by_idx, _summary(
             label, n, deadline_s, durations=durations, finish_order=finish_order,
             cancelled_idx=cancelled_idx, reason=cutoff_reason or "all_done",
-            keep_m=keep_m_clamped,
+            keep_m=keep_m,
         )
     except BaseException:
         # Leaving on an exception: no straggler may keep calling the

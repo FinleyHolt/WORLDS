@@ -103,8 +103,8 @@ def test_wait_all_cancels_a_straggler_at_the_deadline():
     assert results[0]["valid"] and len(summary["valid_durations_ms"]) == 1
 
 
-@pytest.mark.parametrize("keep_m, kept", [(0, 1), (1, 1), (2, 2), (9, 3)])
-def test_keep_m_is_clamped_to_one_and_the_launch(keep_m, kept, finish_in_order):
+@pytest.mark.parametrize("keep_m, kept, reason", [(1, 1, "first_m"), (2, 2, "first_m"), (9, 3, "all_done")])
+def test_keep_m_valid_finishers_are_kept_or_every_one_of_fewer(keep_m, kept, reason, finish_in_order):
     events: dict = {}
     results, summary = race.wait_first_m_under_deadline(
         label="t", items=[0, 1, 2],
@@ -112,11 +112,11 @@ def test_keep_m_is_clamped_to_one_and_the_launch(keep_m, kept, finish_in_order):
                         finish_in_order([0, 1, 2])),
         deadline_s=30.0, keep_m=keep_m, **_callbacks({}),
     )
-    assert summary["keep_m"] == kept
+    assert summary["keep_m"] == keep_m
     assert sorted(i for i, r in results.items() if r["valid"]) == list(range(kept))
     assert summary["harvested_indices"] == list(range(kept))
     assert summary["cancelled_indices"] == list(range(kept, 3))
-    assert summary["reason"] == "first_m"
+    assert summary["reason"] == reason
 
 
 def test_a_single_launch_is_raced_not_skipped():

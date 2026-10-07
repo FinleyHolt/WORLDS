@@ -263,7 +263,8 @@ def load_config(path: str | Path | None) -> RunConfig:
 
     Refuses a key the config does not know, at the top level and in the
     ``compact`` and ``ensemble`` blocks, and a key the chain does not
-    supply, naming each and the file."""
+    supply, naming each and the file; and an effective M outside
+    ``[1, L]`` or Examiner concurrency below one."""
     resolved = resolve_config(path)
     p = resolved.chain[0]
     data = dict(resolved.mapping)
@@ -295,4 +296,15 @@ def load_config(path: str | Path | None) -> RunConfig:
     if cfg.policy not in POLICIES:
         raise RuntimeError(f"{p}: policy={cfg.policy!r} is not one of {list(POLICIES)}.")
     _export_yaml_env(data)
+    # The effective values, shell overrides included, as the compiler and
+    # the loop read them: refused here rather than flown under a stamp
+    # that differs from what runs.
+    from worlds.search.loop_state import SearchLoopConfig
+    from worlds.search.reasoning.compiler import ensemble_sizes
+
+    try:
+        ensemble_sizes()
+        SearchLoopConfig.from_env()
+    except ValueError as exc:
+        raise RuntimeError(f"{p}: {exc}") from None
     return cfg
