@@ -542,15 +542,14 @@ def load_mask_cache(
     path_stem: str,
     graph: ObjectGraph,
     *,
-    expected_grid_shape: tuple[int, int] | None = None,
+    expected_grid_shape: tuple[int, int],
 ) -> MaskCache | None:
     """Load a co-located ``_mask_cache.npz`` sidecar if hashes match.
 
-    ``graph`` is the freshly loaded graph; we validate that the sidecar's
-    cached fid order matches the graph's current node set *before*
-    attaching. Any schema_version / grid_shape / dilation_struct /
-    graph_fid mismatch logs a warning and returns ``None`` so the caller
-    falls back to rebuilding in-process.
+    ``graph`` is the freshly loaded graph; the sidecar's fids must be its
+    nodes, in order, before attaching. Any schema_version / grid_shape /
+    dilation_struct / graph_fid / node-set mismatch logs a warning and
+    returns ``None`` so the caller falls back to rebuilding in-process.
     """
     path = _sidecar_path(path_stem)
     if not os.path.exists(path):
@@ -573,7 +572,7 @@ def load_mask_cache(
         return None
 
     grid = tuple(int(v) for v in data["grid_shape"])
-    if expected_grid_shape is not None and grid != expected_grid_shape:
+    if grid != expected_grid_shape:
         log.warning(
             "mask cache %s grid_shape=%s != %s; skipping sidecar",
             path,
@@ -592,19 +591,8 @@ def load_mask_cache(
         log.warning("mask cache %s fid hash corrupt; skipping sidecar", path)
         return None
 
-    # Validate the sidecar's fids against the loaded graph's prebake nodes.
-    graph_prebake_fids = [
-        fid
-        for fid, node in graph.nodes.items()
-        if node.provenance == "prebaked"
-    ]
-    # Sidecar carries prebake fids followed by detected fids (insertion
-    # order). Prefix must match the graph's prebake set exactly.
-    if saved_fids[: len(graph_prebake_fids)] != graph_prebake_fids:
-        log.warning(
-            "mask cache %s prebake fid prefix differs from graph; rebuilding",
-            path,
-        )
+    if saved_fids != list(graph.nodes):
+        log.warning("mask cache %s fids differ from the graph's nodes; rebuilding", path)
         return None
 
     cells_data = np.asarray(data["cells"], dtype=np.int32)
@@ -620,42 +608,20 @@ def load_mask_cache(
         log.warning("mask cache %s row counts disagree; skipping sidecar", path)
         return None
 
-    # Only restore rows whose fids exist in the freshly loaded graph.
-    # Runtime-detected rows from a prior episode's sidecar are dropped;
-    # the graph those were linked to isn't the one we just loaded, and
-    # keeping them would cause fresh-track upserts to collide on
-    # ``detected_N`` fids that aren't in ``graph.nodes``.
-    node_set = set(graph.nodes.keys())
-    kept_idx: list[int] = [i for i, fid in enumerate(saved_fids) if fid in node_set]
-    n_kept = len(kept_idx)
-    n_dropped = len(saved_fids) - n_kept
-    if n_kept == 0:
-        log.warning(
-            "mask cache %s has no rows that match current graph nodes; "
-            "rebuilding from scratch",
-            path,
-        )
-        return None
-
+    n = len(saved_fids)
     H, W = grid
     cache = MaskCache(
         grid_shape=(H, W),
         cell_size_m=float(graph.cell_size_m),
-        initial_capacity=max(64, n_kept * 2),
+        initial_capacity=max(64, n * 2),
     )
-    for dst, src in enumerate(kept_idx):
-        fid = saved_fids[src]
-        cache._fid_to_idx[fid] = dst
-        cache._cell_index.add(cells_data[cells_indptr[src] : cells_indptr[src + 1]])
-        cache._centroids_buf[dst] = centroids[src]
-        cache._cell_counts_buf[dst] = cell_counts[src]
-    cache.fids = [saved_fids[i] for i in kept_idx]
-    cache._n = n_kept
+    for i, fid in enumerate(saved_fids):
+        cache._fid_to_idx[fid] = i
+        cache._cell_index.add(cells_data[cells_indptr[i] : cells_indptr[i + 1]])
+        cache._centroids_buf[i] = centroids[i]
+        cache._cell_counts_buf[i] = cell_counts[i]
+    cache.fids = saved_fids
+    cache._n = n
     graph.__dict__["_mask_cache"] = cache
-    log.info(
-        "mask cache loaded from %s (%d rows kept, %d dropped as non-graph)",
-        path,
-        n_kept,
-        n_dropped,
-    )
+    log.info("mask cache loaded from %s (%d rows)", path, n)
     return cache
