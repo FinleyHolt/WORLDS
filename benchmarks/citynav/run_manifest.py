@@ -622,9 +622,10 @@ def unknown_identity(out_root: Path) -> str | None:
 
 def emit_or_verify(out_root: Path, manifest: dict, log=print) -> None:
     """First entry writes the manifest; re-entry verifies identity and appends
-    a ``resumes`` entry. Raises on drift and on a root holding episodes but
-    no manifest -- the caller refuses the run, as it does a manifest holding
-    a non-finite number, which the writer refuses (``ValueError``)."""
+    a ``resumes`` entry. Raises on drift, on a manifest that does not read,
+    and on a root holding episodes but no manifest -- the caller refuses the
+    run, as it does a manifest holding a non-finite number, which the writer
+    refuses (``ValueError``)."""
     path = Path(out_root) / MANIFEST_NAME
     unknown = unknown_identity(out_root)
     if unknown:
@@ -633,7 +634,10 @@ def emit_or_verify(out_root: Path, manifest: dict, log=print) -> None:
         write_json_atomic(path, manifest)
         log(f"run_manifest: wrote {path}")
         return
-    prior = load_manifest(path)
+    try:
+        prior = load_manifest(path)
+    except (OSError, ValueError) as exc:
+        raise ManifestIdentityError(f"{path}: {type(exc).__name__}: {exc}") from exc
     drift = identity_drift(prior, manifest)
     if drift:
         raise ManifestIdentityError(

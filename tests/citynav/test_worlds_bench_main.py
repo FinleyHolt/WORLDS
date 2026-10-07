@@ -256,6 +256,18 @@ def test_a_root_holding_episodes_but_no_manifest_is_refused_by_the_run_and_check
     assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
 
 
+def test_a_corrupt_manifest_is_refused_by_the_run_in_one_line(bench, capsys):
+    assert bench.main() == 0
+    manifest = bench.out / "run_manifest.json"
+    manifest.write_text(manifest.read_text()[:100])
+    bench.flown.clear()
+    capsys.readouterr()
+    assert bench.main() == 1
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    assert last.startswith(f"refusing to fly: {manifest}: JSONDecodeError: "), last
+    assert bench.flown == []
+
+
 @pytest.mark.parametrize("offset", ["10", "4"])
 def test_a_selection_short_of_its_limit_is_refused_naming_the_split_size(bench, capsys, offset):
     """Past the split's end the selection holds fewer episodes than
