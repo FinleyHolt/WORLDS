@@ -158,7 +158,7 @@ def stamp_engine_costs(
     """
     rec["metrics"]["late_stop_results"] = late_stop_results
     rec["metrics"]["reasoners_lost_to_transport"] = int(reasoners_lost_to_transport)
-    rec["metrics"]["sam_tiles_failed"] = int(getattr(perception, "sahi_tiles_failed", 0))
+    rec["metrics"]["sam_tiles_failed"] = int(perception.sahi_tiles_failed)
     rec["metrics"]["stop_rounds_lost_to_transport"] = int(
         search_loop.state.stop_rounds_lost_to_transport
     )

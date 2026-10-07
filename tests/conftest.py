@@ -169,7 +169,7 @@ def stub_block(monkeypatch):
             perception = SimpleNamespace(
                 concept_provider=ReasonerUnionConceptProvider(),
                 detect=lambda obs: [],
-                **perception_attrs,
+                **{"sahi_tiles_failed": 0, **perception_attrs},
             )
         monkeypatch.setattr(episode_setup, "make_perception", lambda cfg: perception)
         return assets

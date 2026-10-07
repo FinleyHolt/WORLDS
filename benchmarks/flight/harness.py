@@ -573,7 +573,7 @@ class FlightHarness:
     def _say_stop(self, fid: str, detections: list, observations: list[dict]) -> None:
         labels: dict[str, int] = {}
         for d in detections:
-            label = str(getattr(d, "label", None) or getattr(d, "class_name", None) or "?")
+            label = d.label or "?"
             labels[label] = labels.get(label, 0) + 1
         seen = ", ".join(f"{k} x{v}" for k, v in sorted(labels.items(), key=lambda kv: -kv[1])[:8]) or "nothing"
         lines = [f"stop {fid}: segmented {seen}"]
