@@ -321,9 +321,8 @@ def _active_palette() -> dict[str, tuple[int, int, int]]:
 # std-dev). Keeping the inner pixels by distance-from-edge moves the median onto
 # the body (roof). MEASURED on GT cars (perceived-vs-cue color family, n≈39–50
 # over 3 match radii): +14–17pp accuracy vs the full mask, driven by the
-# achromatic majority — and it is the *only* selection step that helped (a
-# two-sided value gate was inert, white-balance was negative). Pixel selection,
-# not the averaging statistic, is the measured lever (Hsieh 2015; Stavrothanasopoulos 2022).
+# achromatic majority. Pixel selection is the measured lever (Hsieh 2015;
+# Stavrothanasopoulos 2022).
 _COLOR_INTERIOR_PCTL = 50
 _COLOR_INTERIOR_MIN_PX = 12
 

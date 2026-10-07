@@ -322,9 +322,6 @@ def match_detection(
 #   covers rule: this SAM mask covers most of the candidate;
 #                handles a wide SAM mask spanning several small prebakes
 #                  (row-of-townhomes case).
-# The 3D rules carry no minimum-fraction floor on inside_rule: class
-# compat plus the z gap gate already reject the "tiny SAM blob inside a
-# giant building" false-attribution case a floor would guard against.
 FRAC_IN_PREBAKE_MIN = 0.5  # inside rule (inter / |sam_voxels|)
 FRAC_OF_PREBAKE_MIN_COVERS = 0.5  # covers rule (inter / |prebake_voxels|)
 Z_GAP_MAX_M = (

@@ -12,11 +12,9 @@ ground/world plane with a Kalman filter and a Mapped Mahalanobis
 Distance cost on the world plane. Our regime fits it well:
 
 * World coordinates are given (depth projection from a known sim pose,
-  or onboard depth + MAVROS/EKF pose on hardware), so UCMCTrack's
-  homography + camera-motion
-  compensation machinery is unnecessary and is dropped entirely; its
-  own ablation showed per-frame CMC hurts when the plane is already
-  correct; the value was the world-plane Mahalanobis association.
+  or onboard depth + MAVROS/EKF pose on hardware), so the tracker
+  associates on the world plane directly with UCMCTrack's Mahalanobis
+  cost.
 * Targets are a STATIONARY worldstate (buildings, parked cars, roads,
   trees) observed by a moving drone. So the constant-velocity Kalman is
   replaced by constant-position (``F = I``): the prior is "this
@@ -32,12 +30,10 @@ Distance cost on the world plane. Our regime fits it well:
 The one ByteTrack idea kept: confirm a track only after ``n_init``
 consecutive hits, to reject SAM single-frame false positives.
 
-Robot-agnostic: imports only numpy / scipy / ``perception.detection``. No
-ROS, world-graph, worlds.search, or benchmark imports. Consumes
+Imports only numpy / scipy / ``perception.detection``. Consumes
 ``DetectedObject.world_xy`` (the depth-projected world centroid, the
 world-plane position UCMCTrack associates on) and ``.label`` (a hard
-class gate, a large win at hundreds of objects/frame). Masks/boxes are
-not needed: centroid-only Mahalanobis is UCMCTrack's design and is fast.
+class gate, a large win at hundreds of objects/frame).
 """
 
 from __future__ import annotations
