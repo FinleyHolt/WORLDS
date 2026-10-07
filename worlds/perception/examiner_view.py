@@ -79,8 +79,7 @@ def render_marked_view(
     marks = [
         m
         for m in marks
-        if m.region is not None
-        and m.region.area >= MIN_VALID_MASK_PIXELS
+        if m.region.area >= MIN_VALID_MASK_PIXELS
         and tuple(m.region.frame_shape) == hw
     ][:MAX_MARKS]
     if not marks:

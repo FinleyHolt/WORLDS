@@ -172,7 +172,7 @@ def marked_views(
     beside it. When nothing marks the candidate the examiner takes the
     text path inside ``score_one_candidate``.
     """
-    from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
+    from worlds.perception.examiner_view import Mark, render_marked_view
 
     runtime_nodes = runtime_graph.nodes
     own = footprint_mark(
@@ -198,7 +198,7 @@ def marked_views(
         )
     if not marks:
         return []
-    rendered = render_marked_view(record.frame, marks[:MAX_MARKS])
+    rendered = render_marked_view(record.frame, marks)
     if rendered is None:
         return []
     jpeg, legend = rendered

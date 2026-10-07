@@ -228,3 +228,21 @@ def test_stop_packet_shows_the_named_mark():
         }, with_verdict=True
     )
     assert "satisfying_fid=detected_3" in block
+
+
+def test_a_valid_mark_past_the_first_max_marks_still_shows_when_flecks_lead(monkeypatch):
+    """The view keeps the first ``MAX_MARKS`` marks that can be drawn, so
+    flecks ahead of a real mask never crowd it out."""
+    from worlds.search import examiner_marks
+
+    shape = (200, 200)
+    flecks = [(f"detected_{i}", {"mask": _region(shape, 10, 10, 12, 12)}) for i in range(MAX_MARKS)]
+    real = ("detected_99", {"mask": _region(shape, 50, 50, 90, 90)})
+    monkeypatch.setattr(examiner_marks, "footprint_mark", lambda *a, **k: None)
+    monkeypatch.setattr(examiner_marks, "marks_for_target", lambda *a, **k: [*flecks, real])
+    monkeypatch.setattr(examiner_marks, "mark_caption", lambda fid, **k: fid)
+    record = SimpleNamespace(frame=np.zeros((*shape, 3), dtype=np.uint8), corners=None, masks={})
+    views = examiner_marks.marked_views(
+        record, target_fid="parking_1", runtime_graph=SimpleNamespace(nodes={}),
+        tile_origin_xy=(0.0, 0.0), cell_size_m=1.0, world_xy=lambda fid: None)
+    assert len(views) == 1 and "mark 1 = detected_99" in views[0][0]
