@@ -9,8 +9,7 @@
 #
 # The rasters stay in the dataset root ($CITYNAV_ROOT):
 # data/rgbd_upstream/roble_block_0.{png,tif}. Fly configs/stanford.yaml with
-# SEARCH_CITYNAV_TILES=tiles/roble_v1. The graph edges take the GPU when cupy
-# finds one and an exact numpy matmul otherwise, as scripts/bake_data.sh step 2.
+# SEARCH_CITYNAV_TILES=tiles/roble_v1.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 . scripts/load_env.sh

@@ -25,7 +25,7 @@ select = [
 ignore = [
     "E501",  # Line too long - line length is not enforced
     # The three below are the tree's accepted style (none has a safe autofix):
-    "E402",  # Import not at top - after setup code (matplotlib's backend before pyplot, the CUDA loader path before cupy) or below a module's first definitions
+    "E402",  # Import not at top - after setup code (matplotlib's backend before pyplot) or below a module's first definitions
     "E702",  # Multiple statements on one line (semicolon) - terse guards
     "E741",  # Ambiguous variable name (l/I/O) - a math local
 ]

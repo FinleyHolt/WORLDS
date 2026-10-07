@@ -58,7 +58,7 @@ ls "$TARGET_DIR"/*.png >/dev/null 2>&1 || {
 # The rasters' identity in every run manifest (run_manifest.ortho_raster_sums).
 (cd "$TARGET_DIR" && sha256sum -- *.png *.tif > SHA256SUMS)
 
-echo "Step 2/2: bake the SWS graphs from the OSM prior ($SRC_TILES_DIR -> $TILES_DIR; edges on the GPU when cupy finds one, else numpy)"
+echo "Step 2/2: bake the SWS graphs from the OSM prior ($SRC_TILES_DIR -> $TILES_DIR)"
 ls "$SRC_TILES_DIR"/*_features.json >/dev/null 2>&1 || {
   echo "ERROR: no OSM prior tiles under $SRC_TILES_DIR (the tags-verbatim bake)." >&2
   exit 1
