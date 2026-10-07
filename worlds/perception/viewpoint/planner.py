@@ -51,12 +51,11 @@ def plan_collective_tour(
 ) -> list[CandidatePose]:
     """Pick the ordered set of poses with minimum tour length whose
     union covers every req's target, in tour order; the solver used, its
-    status, the pool size and the selected count are logged. Every req is coverable: the pool holds a pose over each req's own
-    target (:func:`pick_viewpoint_set`).
+    status, the pool size and the selected count are logged. Every req is
+    coverable: the pool holds a pose over each req's own target
+    (:func:`pick_viewpoint_set`).
 
-    ``req_keys`` defaults to stringified indices ``["0", "1", ...]``
-    so the caller can use them as stable identifiers for the planner's
-    output diag.
+    ``req_keys`` defaults to stringified indices ``["0", "1", ...]``.
 
     ``solver_deterministic_time`` bounds CP-SAT in its deterministic-time units (a work count, about a
     second each on a typical core), so the result never depends on the
@@ -222,7 +221,6 @@ def _solve_cp_sat(
     return {
         "selected": selected,
         "status": solver.StatusName(status),
-        "objective": int(solver.ObjectiveValue()),
     }
 
 

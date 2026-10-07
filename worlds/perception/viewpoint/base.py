@@ -20,7 +20,6 @@ class ViewpointRequest:
     is and the altitude to view it from.
 
     Fields:
-        target_fid: graph id of the target feature.
         target_xy: world (x, y) centroid of the target; the pose sits
             over it.
         altitude_hint_m: the per-episode in-band altitude the runtime
@@ -29,7 +28,6 @@ class ViewpointRequest:
             ``ortho_ground_z_m``, which size the view square.
     """
 
-    target_fid: str
     target_xy: tuple[float, float]
     altitude_hint_m: float
     picker_knobs: Mapping[str, Any] = field(default_factory=dict)
@@ -46,15 +44,10 @@ class CandidatePose:
     ``coverage`` is the set of ``req_key`` strings (one per
     ``ViewpointRequest`` the caller numbered in the request batch).
     The caller owns key minting; the picker only reads / unions /
-    intersects them. ``score`` is the picker's internal score against
-    the *originating* req (the req that generated this candidate's
-    pose); used only as a tie-break inside the planner. ``diag`` names
-    the picker (``source``).
+    intersects them.
     """
 
     pose_xy: tuple[float, float]
     altitude_m: float
     yaw_deg: float
     coverage: frozenset[str]
-    score: float
-    diag: dict[str, Any] = field(default_factory=dict)

@@ -336,7 +336,6 @@ def _build_viewpoint_request_for_leaf(
     }
 
     return ViewpointRequest(
-        target_fid=target_fid,
         target_xy=target_xy,
         altitude_hint_m=float(cfg.altitude_m),
         picker_knobs=picker_knobs,

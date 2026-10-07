@@ -24,7 +24,7 @@ from worlds.util.mask_region import MaskRegion
 def _requests() -> list[ViewpointRequest]:
     knobs = {"ortho_ground_z_m": 0.0, "collective_ortho_margin_m": 5.0}
     return [
-        ViewpointRequest(target_fid=f"f{i}", target_xy=xy, altitude_hint_m=60.0, picker_knobs=knobs)
+        ViewpointRequest(target_xy=xy, altitude_hint_m=60.0, picker_knobs=knobs)
         for i, xy in enumerate([(0.0, 0.0), (200.0, 0.0), (0.0, 200.0)])
     ]
 

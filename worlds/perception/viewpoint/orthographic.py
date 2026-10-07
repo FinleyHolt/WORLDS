@@ -72,8 +72,6 @@ def pick_viewpoint_set(
                 altitude_m=float(req_i.altitude_hint_m),
                 yaw_deg=0.0,
                 coverage=frozenset(coverage),
-                score=float(len(coverage)),
-                diag={"source": "orthographic_centroid"},
             )
         )
     log.info(

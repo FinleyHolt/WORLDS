@@ -45,7 +45,8 @@ except ImportError:  # pragma: no cover - PIL is a hard dep in practice
     pass
 
 
-#: The upstream rasters' resolution, which the ortho keeps.
+#: The upstream rasters' resolution, which the ortho keeps; it names the
+#: cache directory (:func:`_mmap_dir`).
 M_PER_PX: float = 0.10
 
 
@@ -112,7 +113,6 @@ def _read_ortho_mmap(d: Path, stamp: dict) -> dict | None:
         x_min=float(meta["x_min"]),
         y_min=float(meta["y_min"]),
         px_per_m=float(meta["px_per_m"]),
-        m_per_px=M_PER_PX,
     )
     return bake
 
@@ -221,7 +221,6 @@ def bake_ortho_from_rasters(rgbd_dir, map_name: str) -> dict:
         "x_min": x_min,
         "y_min": y_min,
         "px_per_m": float(px_per_m),
-        "m_per_px": M_PER_PX,
     }
 
 

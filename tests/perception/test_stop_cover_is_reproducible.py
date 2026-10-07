@@ -20,12 +20,11 @@ def _requests(seed: int, n: int) -> list[ViewpointRequest]:
     rng = random.Random(seed)
     return [
         ViewpointRequest(
-            target_fid=f"f{i}",
             target_xy=(rng.uniform(-300, 300), rng.uniform(-300, 300)),
             altitude_hint_m=60.0,
             picker_knobs={"ortho_ground_z_m": 0.0, "collective_ortho_margin_m": 5.0},
         )
-        for i in range(n)
+        for _ in range(n)
     ]
 
 
