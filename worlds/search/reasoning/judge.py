@@ -67,8 +67,7 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
                 "description": (
                     "1 sentence on what this viewpoint would resolve. "
                     "Over an object no Reasoner asked about, the "
-                    "Examiner grades this sentence and the instruction "
-                    "at the appended stop."
+                    "Examiner grades this sentence at the appended stop."
                 ),
             },
         },

@@ -187,7 +187,7 @@ def _second_pass_then_commit(serve):
 
 def test_a_judge_extension_over_an_object_nobody_asked_about_is_graded(wire):
     """The Examiner grades, at the appended stop, the Judge's reason for the
-    look and the operator's instruction, and the Judge's next pass reads the
+    look as the one required predicate, and the Judge's next pass reads the
     verdict like any other."""
     wire.serve.script["judge"] = _second_pass_then_commit(wire.serve)
     assert wire.run() == 0
@@ -198,7 +198,7 @@ def test_a_judge_extension_over_an_object_nobody_asked_about_is_graded(wire):
     assert asked, "the Examiner was not called over the Judge's object"
     message = json.dumps(asked[0]["messages"][1]["content"])
     predicates = message.split("REQUIRED PREDICATES:", 1)[1]
-    assert RATIONALE in predicates and INSTRUCTION in predicates
+    assert RATIONALE in predicates and INSTRUCTION not in predicates
     verdicts = _judge_message(wire.serve).split("RUNTIME EXAMINER VERDICTS", 1)[1]
     verdicts = verdicts.split("RUNTIME NEIGHBOURS:", 1)[0]
     assert "candidate detected_0 @ stop_" in verdicts and RATIONALE in verdicts

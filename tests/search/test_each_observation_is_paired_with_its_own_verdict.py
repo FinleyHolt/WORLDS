@@ -1,8 +1,8 @@
 """Each observation at a stop is listed with its own Examiner verdict, or none.
 
 The Examiner answers an observation only when it asks a question the loop's
-question forests hold (or is a Judge's look, whose reason and the operator's
-words are the predicates). Every observation is still listed in the stop
+question forests hold (or is a Judge's look, whose reason is the one
+predicate). Every observation is still listed in the stop
 packet, so the Reasoners see what the stop was for; one that asked nothing
 the Examiner could answer is listed with an empty verdict, and every other
 with the verdict on its own object. An observation can ask a question no
@@ -64,3 +64,11 @@ def test_a_judges_look_is_paired_like_any_other(engine):
          "judge_asked": "is that the red one?"},
     ])
     assert paired == [("buildings_1", None), ("buildings_3", "buildings_3")]
+
+
+def test_a_judges_look_grades_only_the_judges_ask(engine):
+    _graded(engine, [{"target_fid": "buildings_3", "question_ids": ["judge::buildings_3"],
+                      "judge_asked": "is that the red one?"}])
+    (examine,) = engine.serve.user_texts("examine")
+    predicates = examine.split("REQUIRED PREDICATES:", 1)[1].split("\n\n", 1)[0]
+    assert "is that the red one?" in predicates and "the red building" not in predicates

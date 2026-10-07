@@ -241,11 +241,12 @@ def _examiner_job(
     ))
     if not questions and "judge_asked" in obs:
         # A stop the Judge appended over an object no Reasoner asked
-        # about (``feature_tour.apply_judge_extension``): its predicates
-        # are the Judge's reason for the look and the operator's words.
-        questions = list(dict.fromkeys(
-            q for q in (str(obs.get("judge_asked") or "").strip(), operator_intel.strip()) if q
-        ))
+        # about (``feature_tour.apply_judge_extension``): its predicate
+        # is the Judge's reason for the look, or the operator's words
+        # when the Judge gave none. The OPERATOR INTEL block carries
+        # the instruction either way.
+        asked = str(obs.get("judge_asked") or "").strip() or operator_intel.strip()
+        questions = [asked] if asked else []
         question_ids = [q for q in obs.get("question_ids") or [] if isinstance(q, str)]
     if not questions:
         return None
