@@ -213,6 +213,14 @@ def test_a_selection_short_of_its_limit_is_refused_naming_the_split_size(bench, 
     assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
 
 
+@pytest.mark.parametrize("flag", ["--workers", "--max-infra-attempts"])
+@pytest.mark.parametrize("value", ["0", "-2", "x"])
+def test_a_worker_or_attempt_count_below_one_is_a_usage_error(flag, value):
+    with pytest.raises(SystemExit):
+        cli._parser().parse_args([flag, value])
+    assert getattr(cli._parser().parse_args([flag, "1"]), flag[2:].replace("-", "_")) == 1
+
+
 def test_an_unknown_split_is_a_usage_error(bench, capsys):
     with pytest.raises(SystemExit) as exited:
         cli.main(["--check", "--split", "val_seen"])

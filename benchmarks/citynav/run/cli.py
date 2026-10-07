@@ -415,6 +415,13 @@ def _count(raw: str) -> int:
     return value
 
 
+def _positive_count(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{raw} is below 1")
+    return value
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="worlds-bench", description="Run the WORLDS CityNav benchmark."
@@ -432,12 +439,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--sample-offset", type=_count, default=0,
                    help="Drop the first N of the shuffled selection before --limit. "
                         "With a shared seed, (offset, limit) carves a disjoint slice.")
-    p.add_argument("--workers", type=int, default=1,
+    p.add_argument("--workers", type=_positive_count, default=1,
                    help="Parallel worker processes (default 1 = serial).")
     p.add_argument("--out-dir", default="output/citynav",
                    help="Run root: episodes.jsonl plus one directory per attempt "
                         "(default: output/citynav).")
-    p.add_argument("--max-infra-attempts", type=int, default=_DEFAULT_MAX_INFRA_ATTEMPTS,
+    p.add_argument("--max-infra-attempts", type=_positive_count, default=_DEFAULT_MAX_INFRA_ATTEMPTS,
                    help="Infra attempts an episode gets before a resume leaves it out and "
                         f"reports it as persistent infra (default {_DEFAULT_MAX_INFRA_ATTEMPTS}).")
     p.add_argument("--check", action="store_true",
@@ -490,7 +497,7 @@ def _run(args, out_dir: Path) -> int:
               f"selects {len(selected)} of the {args.split} split's {size} episodes")
         return 1
     done = _done_ids(out_dir)
-    cap = max(1, int(args.max_infra_attempts))
+    cap = args.max_infra_attempts
     selected_ids = [parse_episode(row, row_index=i).episode_id for i, row in selected]
     persistent = _persistent_infra(out_dir, selected_ids, cap)
     indexed = [
