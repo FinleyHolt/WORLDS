@@ -243,7 +243,9 @@ worlds-bench --check
 ```
 
 It prints the served model, its context window, and its tokenizer, and fails
-if the episode split is not the paper's.
+if the episode split is not the paper's. Given the run's own arguments and an
+`--out-dir` that already holds a run, it also compares them to that run's
+manifest and names each key a resume would be refused for.
 
 **4. Run.** Each row of the paper's tables is one config over one episode
 selection. The shared 1,000 episodes are the 1,000 after the first 2,656 of a

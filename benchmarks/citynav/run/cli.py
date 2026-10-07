@@ -69,9 +69,13 @@ from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
 from benchmarks.citynav.run.episode_runner import run_episode
 from benchmarks.citynav.run.episode_setup import sensor_description
 from benchmarks.citynav.run_manifest import (
+    MANIFEST_NAME,
     ManifestIdentityError,
     build_manifest,
+    compose_manifest,
+    identity_drift,
     inputs_section,
+    load_manifest,
     ortho_raster_sums,
 )
 from worlds.llm.endpoint_spec import EndpointDiscoveryError, discover_and_install, install_spec
@@ -267,12 +271,14 @@ def _wtask(item: tuple) -> tuple[dict | None, str | None]:
     return _outcome(rec), infra
 
 
-def _check(config_path: str, split: str) -> int:
+def _check(config_path: str, split: str, args=None) -> int:
     """Probe every leg a run needs and report each one, with the fix for a
     broken one: the config, the data (the split, the bake, the rasters, that
     their ortho cache directory is writable, their SHA256SUMS entries, and the run's own
     block checks over every block the split flies over), the split's hash,
     every SAM replica and the reasoning endpoint (the discovery a run does).
+    When ``args.out_dir`` holds a run's manifest, a resume row compares this
+    argv's identity to it, as the run does, naming each drifted key.
     Exits non-zero when any fails."""
     import httpx
 
@@ -292,8 +298,9 @@ def _check(config_path: str, split: str) -> int:
         return f"(set {var}; there is no .env: copy .env.example to .env)"
 
     # Config first: loading it exports the YAML knobs the rest read from env.
+    cfg = None
     try:
-        load_config(config_path)
+        cfg = load_config(config_path)
         rows.append(("config", True, config_path))
     except Exception as exc:  # noqa: BLE001
         rows.append(("config", False, f"{type(exc).__name__}: {exc}"))
@@ -373,6 +380,18 @@ def _check(config_path: str, split: str) -> int:
         hint = f" {set_this('SEARCH_REASONER_URL')}" if unreached else ""
         rows.append(("llm", False, f"{type(exc).__name__}: {exc}{hint}"))
 
+    manifest = Path(args.out_dir).expanduser().resolve() / MANIFEST_NAME if args else None
+    if manifest is not None and manifest.is_file():
+        try:
+            if cfg is None or any(name == "llm" and not ok for name, ok, _ in rows):
+                raise RuntimeError("compared once the config and the llm probes pass")
+            selected = _selected(split, args.sample_seed, args.sample_offset, args.limit)
+            now = compose_manifest(log=lambda *_: None, **_manifest_run(args, cfg, selected))
+            drift = identity_drift(load_manifest(manifest), now)
+            rows.append(("resume", not drift, "\n".join(drift) or f"{manifest}: the same run identity"))
+        except Exception as exc:  # noqa: BLE001
+            rows.append(("resume", False, f"{manifest}: {type(exc).__name__}: {exc}"))
+
     width = max(len(name) for name, _, _ in rows)
     for name, ok, detail in rows:
         head, *rest = detail.splitlines() or [""]
@@ -424,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
 
     if args.check:
-        return _check(args.config, args.split)
+        return _check(args.config, args.split, args)
 
     try:
         assert_available(args.split)
@@ -500,19 +519,24 @@ def _run(args, out_dir: Path) -> int:
     # The manifest is the run's evidence, and a drifted resume is two runs
     # wearing one id -- so a failure to write it stops the run rather than
     # letting episodes fly unrecorded.
-    build_manifest(
-        out_root=out_dir, config_path=Path(args.config), split=args.split,
+    build_manifest(out_root=out_dir, **_manifest_run(args, cfg, selected))
+
+    t0 = time.monotonic()
+    landed, infra_errors = _fly_pending(args, out_dir, indexed, spec)
+    return _summary(args, out_dir, landed, infra_errors, total, time.monotonic() - t0,
+                    persistent=_persistent_infra(out_dir, selected_ids, cap), cap=cap)
+
+
+def _manifest_run(args, cfg, selected: list[tuple[int, dict]]) -> dict:
+    """What the manifest stamps for this argv, config and selection."""
+    return dict(
+        config_path=Path(args.config), split=args.split,
         sample_seed=args.sample_seed, sample_offset=args.sample_offset,
         limit=args.limit,
         episode_ids=[parse_episode(r, row_index=i).episode_id for i, r in selected],
         sensor_description=sensor_description(cfg),
         cfg=cfg,
     )
-
-    t0 = time.monotonic()
-    landed, infra_errors = _fly_pending(args, out_dir, indexed, spec)
-    return _summary(args, out_dir, landed, infra_errors, total, time.monotonic() - t0,
-                    persistent=_persistent_infra(out_dir, selected_ids, cap), cap=cap)
 
 
 def _block_problems(indexed: list[tuple[int, dict]]) -> list[str]:

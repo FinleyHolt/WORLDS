@@ -514,9 +514,14 @@ def _method_section(cfg=None) -> dict:
     }
 
 
-def build_manifest(
+def build_manifest(*, out_root: Path, log=print, **run) -> None:
+    """Compose the run's record (:func:`compose_manifest`) and land it
+    (write-once, verify on resume)."""
+    emit_or_verify(Path(out_root), compose_manifest(log=log, **run), log=log)
+
+
+def compose_manifest(
     *,
-    out_root: Path,
     config_path: Path,
     split: str,
     sample_seed: int,
@@ -526,8 +531,8 @@ def build_manifest(
     sensor_description: str = "",
     cfg=None,
     log=print,
-) -> None:
-    """Compose the resolved record and land it (write-once, verify on resume).
+) -> dict:
+    """The run's resolved record.
 
     Every field is committed config, argv selection, runtime measurement, or
     derived -- never a bare ambient copy; ambient values appear only in the
@@ -583,7 +588,7 @@ def build_manifest(
             f"({split_check['split_upstream_sha256'][:12]}): this (seed, offset, limit) "
             "selects other episodes than the paper's."
         )
-    emit_or_verify(Path(out_root), manifest, log=log)
+    return manifest
 
 
 def manifest_value(d: dict, keypath: tuple) -> object:

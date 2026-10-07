@@ -217,3 +217,26 @@ def test_an_unknown_split_is_a_usage_error(bench, capsys):
     with pytest.raises(SystemExit) as exited:
         cli.main(["--check", "--split", "val_seen"])
     assert exited.value.code == 2 and "test_unseen" in capsys.readouterr().err
+
+
+def test_check_compares_a_resume_to_the_runs_manifest(bench, monkeypatch, capsys):
+    """``--check`` with an ``--out-dir`` that holds a run reports what the
+    resume would be refused for, each drifted key named."""
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    assert bench.main() == 0
+    capsys.readouterr()
+
+    def resume_lines(*argv: str) -> list[str]:
+        bench.main("--check", *argv)
+        lines = capsys.readouterr().out.splitlines()
+        start = next(i for i, ln in enumerate(lines) if " resume " in ln)
+        return [lines[start].strip()] + [
+            ln.strip() for ln in lines[start + 1:] if ln.startswith(" " * 16)][:5]
+
+    assert resume_lines()[0].startswith("OK")
+    monkeypatch.setenv("SEARCH_EXAMINER_MAX_CONCURRENT", "1")
+    lines = resume_lines("--limit", "4")
+    assert lines[0].startswith("FAIL")
+    shown = "\n".join(lines)
+    assert "selection.limit: manifest=3 now=4" in shown
+    assert "search_env_flags.SEARCH_EXAMINER_MAX_CONCURRENT: manifest='3' now='1'" in shown
