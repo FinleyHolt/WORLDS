@@ -33,9 +33,9 @@ from worlds.search.protocol import EvidenceItem
 
 
 def _parse_bool(raw: str) -> bool:
-    """Truthy parsing that accepts the common forms so ``SEARCH_FOO=true``
-    works the way humans expect, not just ``=="1"``."""
-    return raw.strip().lower() in ("1", "true", "yes", "on")
+    """``1``/``true`` is on; ``0``/``false`` off (config load refuses
+    anything else)."""
+    return raw.strip().lower() in ("1", "true")
 
 
 def _env_override(envvar: str, default, parser):
@@ -43,8 +43,7 @@ def _env_override(envvar: str, default, parser):
     else ``default``.
 
     The one override primitive for ``SearchLoopConfig``. Use the right
-    ``parser`` for the field type (``int`` / ``float`` / ``_parse_bool`` /
-    ``str``).
+    ``parser`` for the field type (``int`` / ``float`` / ``_parse_bool``).
     """
     raw = os.environ.get(envvar)
     if raw is None:

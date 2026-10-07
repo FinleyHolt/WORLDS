@@ -98,3 +98,10 @@ def test_a_negative_selection_argument_is_refused(flag):
     with pytest.raises(SystemExit):
         _parser().parse_args([flag, "-1"])
     assert getattr(_parser().parse_args([flag, "0"]), flag[2:].replace("-", "_")) == 0
+
+
+def test_the_examiner_switch_is_on_only_where_load_reads_it_on():
+    from worlds.search.loop_state import _parse_bool
+
+    assert [_parse_bool(v) for v in ("1", "true", " TRUE ")] == [True] * 3
+    assert [_parse_bool(v) for v in ("0", "false", "yes", "on")] == [False] * 4
