@@ -11,10 +11,8 @@ Every stop is visited.
 
 Every pose is a nadir, north-up view over a leaf's object
 (``perception.viewpoint``): the drone over the target centroid, with the
-altitude-driven view square sized from the ground datum, reading no voxel
-grid and no per-object height prior. A nadir view has no facade or side to
-choose, so a leaf carries no view request; its grounded ``referent_fid``
-alone places it.
+altitude-driven view square sized from the ground datum. A leaf's grounded
+``referent_fid`` alone places it.
 
 The runtime executor (the compliant-parallel sweep) visits each stop's
 pose and captures one nadir orthographic frame there; the stop's

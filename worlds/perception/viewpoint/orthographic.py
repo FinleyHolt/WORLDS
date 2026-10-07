@@ -1,13 +1,10 @@
 """The viewpoint picker: an orthographic nadir pose over the target.
 
 Upstream CityNav's view square is altitude-driven (side = 2*(z -
-ground_level)) and yaw-rotated; pitch is always nadir. The picker's job collapses to "fly directly over the target's
-centroid at the in-band altitude the runtime already sampled".
-
-Upstream CityNav itself has no view-pose optimisation; the agent moves
-toward predicted goal xy and looks nadir. The orthographic crop has no
-facade and no oblique angle to optimise, so a request carries only the
-target and the altitude.
+ground_level)) and yaw-rotated; pitch is always nadir. The picker's job
+collapses to "fly directly over the target's centroid at the in-band
+altitude the runtime already sampled". A request carries only the target
+and the altitude.
 
 Pure stdlib + Python primitives: the pick is plain arithmetic over the
 target centroid.

@@ -14,9 +14,8 @@ class ViewpointRequest:
     """One observation's worth of input to ``pick_viewpoint_set``.
 
     Built by the caller (``tour_synth._build_viewpoint_request_for_leaf``) from one
-    observation plus the resolver context. A nadir view has no facade or
-    oblique angle to choose, so the request carries only where the target
-    is and the altitude to view it from.
+    observation plus the resolver context. The request carries only where
+    the target is and the altitude to view it from.
 
     Fields:
         target_xy: world (x, y) centroid of the target; the pose sits
