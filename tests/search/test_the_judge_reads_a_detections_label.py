@@ -23,7 +23,7 @@ def test_a_detection_reaches_the_judge_with_its_label_and_colour():
     graph = ObjectGraph(nodes={"detected_0": car, "parking_0": lot}, edges={}, cell_size_m=2.0)
     place = {"detected_0": (25.0, 25.0), "parking_0": (29.0, 29.0)}
     block = build_runtime_neighbours_block(
-        [("buildings_1", (20.0, 20.0))], graph, radius_m=80.0, world_xy_resolver=place.get)
+        [("buildings_1", (20.0, 20.0))], graph, world_xy_resolver=place.get)
     (car_row,) = [line for line in block.splitlines() if "detected_0" in line]
     assert "detected_0 class=pois label='car' colour=red 75%, white 25% over 4 views world_xy=" in car_row
     (lot_row,) = [line for line in block.splitlines() if "parking_0" in line]

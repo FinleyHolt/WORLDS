@@ -88,7 +88,7 @@ def test_the_stop_packet_takes_only_the_blocks_the_loop_fills():
                     "referent_fid": "buildings_1"}],
         candidate_fids=["buildings_1"],
         sweep_by_fid={"buildings_1": [{"question_id": "r0::q1", "match_score": 1.0,
-                                       "visibility": 0.7, "evidence_summary": "outcome=match"}]}, examiner_enabled=True,
+                                       "visibility": 0.7, "evidence_summary": "outcome=match"}]}, examiner_enabled=True, prior_extension_request=None, detections_in_view=[],
     )
     assert "sweep qid=r0::q1" in packet and "outcome=match" in packet
     assert not _not_run_in(packet)
@@ -213,7 +213,7 @@ def test_inspects_description_names_what_it_returns():
 def _stop(rows=None, request=None) -> str:
     return packets.build_stop_decision_packet(
         stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
-        observations_with_verdicts=[], detections_in_view=rows, prior_extension_request=request, examiner_enabled=True)
+        observations_with_verdicts=[], detections_in_view=rows, prior_extension_request=request, examiner_enabled=True, questions=[], candidate_fids=[], sweep_by_fid={})
 
 
 def test_a_detection_rows_ground_reads_as_its_own_clause():
@@ -332,7 +332,7 @@ def test_the_stop_packet_says_it_lists_every_observation_at_the_stop():
         packet = _flat(packets.build_stop_decision_packet(
             stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
             observations_with_verdicts=[{"observation": asked, "verdict": {}}],
-            examiner_enabled=examiner))
+            examiner_enabled=examiner, questions=[], candidate_fids=[], sweep_by_fid={}, prior_extension_request=None, detections_in_view=[]))
         assert "heading" not in packet
         assert "every object observed at this stop" in packet
 
@@ -361,7 +361,7 @@ def test_the_stop_packet_says_a_judge_look_lists_neither_leaves_nor_ids():
     for examiner in (True, False):
         packet = _flat(packets.build_stop_decision_packet(
             stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
-            observations_with_verdicts=[], examiner_enabled=examiner))
+            observations_with_verdicts=[], examiner_enabled=examiner, questions=[], candidate_fids=[], sweep_by_fid={}, prior_extension_request=None, detections_in_view=[]))
         assert "a look the Judge asked for lists neither" in packet, examiner
 
 
@@ -379,7 +379,7 @@ def test_the_sweep_and_the_stop_packet_name_the_classes_segmented_at_the_stop():
         ask = _flat(json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA))
         stop = _flat(packets.build_stop_decision_packet(
             stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
-            observations_with_verdicts=[], examiner_enabled=examiner))
+            observations_with_verdicts=[], examiner_enabled=examiner, questions=[], candidate_fids=[], sweep_by_fid={}, prior_extension_request=None, detections_in_view=[]))
         assert "marked view" not in ask and "segmented on the referent (``referent_fid``) at that stop" in ask
         assert "segmented classes marked" not in stop and "the segmented classes on the referent" in stop
 

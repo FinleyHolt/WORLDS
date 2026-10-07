@@ -81,7 +81,8 @@ def test_the_packet_lists_observations_without_verdicts():
          "attribute_axis": "other", "expected_sam_classes": []}]},
              "verdict": {}}
     kw = dict(stop_id="s", pose_xy=(0.0, 0.0), alt_m=120.0, step_idx=1,
-              observations_with_verdicts=[entry])
+              observations_with_verdicts=[entry], questions=[], candidate_fids=[],
+              sweep_by_fid={}, prior_extension_request=None, detections_in_view=[])
     off = build_stop_decision_packet(examiner_enabled=False, **kw)
     assert "listed without verdicts: no examiner runs in this" in off
     assert "The observations at this stop (no examiner in this arm)" in off

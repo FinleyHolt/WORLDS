@@ -26,7 +26,7 @@ class _Reasoner:
 def test_the_round_offers_the_graph_tools_and_record_evidence():
     reasoner = _Reasoner()
     reply = stop_round.advance_reasoner_one_round(
-        reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
+        reasoner=reasoner, user_message="packet", ctx=None, grounded_fids=set(), listed_fids=(), valid_leaf_ids=set(), rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
     assert isinstance(reply, stop_round.CarryOnReply)
     assert reasoner.offered == [["get_feature_context", "record_evidence", "search_features"]]
@@ -35,6 +35,6 @@ def test_the_round_offers_the_graph_tools_and_record_evidence():
 def test_the_packet_names_record_evidence():
     packet = build_stop_decision_packet(
         stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=120.0, step_idx=0,
-        observations_with_verdicts=[], examiner_enabled=True,
+        observations_with_verdicts=[], examiner_enabled=True, questions=[], candidate_fids=[], sweep_by_fid={}, prior_extension_request=None, detections_in_view=[],
     )
     assert "record_evidence" in packet

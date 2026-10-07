@@ -38,14 +38,13 @@ def build_runtime_neighbours_block(
     candidates: list[tuple[str, tuple[float, float]]],
     runtime_graph: ObjectGraph,
     *,
-    radius_m: float = NEIGHBOUR_RADIUS_M,
-    world_xy_resolver: Callable[[str], tuple[float, float] | None],
+    world_xy_resolver: Callable[[str], tuple[float, float]],
 ) -> str:
-    """Render every runtime-graph node within ``radius_m`` of each
-    ``(fid, world_xy)`` candidate.
+    """Render every runtime-graph node within :data:`NEIGHBOUR_RADIUS_M` of
+    each ``(fid, world_xy)`` candidate.
 
     ``world_xy_resolver`` places a node in the world frame (a node carries
-    only its grid ``centroid``), ``None`` when it does not ground.
+    only its grid ``centroid``).
     """
     if not candidates:
         return (
@@ -53,7 +52,8 @@ def build_runtime_neighbours_block(
             "places on the graph)"
         )
 
-    radius_sq = float(radius_m) ** 2
+    radius_m = NEIGHBOUR_RADIUS_M
+    radius_sq = radius_m**2
     nodes = list(runtime_graph.nodes.items())
     lines: list[str] = []
     for fid, (cx, cy) in candidates:
@@ -62,8 +62,6 @@ def build_runtime_neighbours_block(
             if nid == fid:
                 continue
             xy = world_xy_resolver(nid)
-            if xy is None:
-                continue
             dx = xy[0] - cx
             dy = xy[1] - cy
             d_sq = dx * dx + dy * dy

@@ -197,9 +197,8 @@ def run_ground_and_ask(
     finalized["tour_plan_receipt"] = receipt
     finalized["tour_plan_observations"] = observations
     finalized["questions"] = list(questions)
-    if reasoner is not None:
-        finalized["_persistent_reasoner"] = reasoner
-        finalized["_interpret_plan"] = dict(interpreted.plan)
+    finalized["_persistent_reasoner"] = reasoner
+    finalized["_interpret_plan"] = dict(interpreted.plan)
     if dropped is None:
         return finalized, None
     finalized["dropped"] = True
@@ -353,8 +352,6 @@ class WorldsCompiler:
         vllm_url: str | None = None,
         api_key: str | None = None,
         launch_l: int | None = None,
-        interpret_deadline_s: float | None = None,
-        ground_and_ask_deadline_s: float | None = None,
         keep_m: int | None = None,
         sensor_description: str = "",
     ) -> None:
@@ -362,18 +359,10 @@ class WorldsCompiler:
         self.vllm_url = vllm_url or resolved_url
         # None (not "EMPTY") so an unset key falls back to LLM_API_KEY.
         self.api_key = api_key or resolved_key
-        env_interpret_deadline = os.environ.get("SEARCH_INTERPRET_DEADLINE_S")
-        env_ground_and_ask_deadline = os.environ.get("SEARCH_GROUND_AND_ASK_DEADLINE_S")
         self.launch_l, self.keep_m = ensemble_sizes(launch_l, keep_m)
-        self.interpret_deadline_s = float(
-            interpret_deadline_s
-            if interpret_deadline_s is not None
-            else (env_interpret_deadline if env_interpret_deadline is not None else 120.0)
-        )
+        self.interpret_deadline_s = float(os.environ.get("SEARCH_INTERPRET_DEADLINE_S", 120.0))
         self.ground_and_ask_deadline_s = float(
-            ground_and_ask_deadline_s
-            if ground_and_ask_deadline_s is not None
-            else (env_ground_and_ask_deadline if env_ground_and_ask_deadline is not None else 900.0)
+            os.environ.get("SEARCH_GROUND_AND_ASK_DEADLINE_S", 900.0)
         )
         self.sensor_description = sensor_description or ""
         # ``SEARCH_EXAMINER``: the packets promise an Examiner only when on.
