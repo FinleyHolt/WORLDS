@@ -95,21 +95,9 @@ class MaskCache:
     def centroids(self) -> np.ndarray:
         return self._centroids_buf[: self._n]
 
-    @centroids.setter
-    def centroids(self, _: np.ndarray) -> None:
-        raise AttributeError(
-            "MaskCache.centroids is a read-only view; assign through cache.centroids[idx] = ..."
-        )
-
     @property
     def cell_counts(self) -> np.ndarray:
         return self._cell_counts_buf[: self._n]
-
-    @cell_counts.setter
-    def cell_counts(self, _: np.ndarray) -> None:
-        raise AttributeError(
-            "MaskCache.cell_counts is a read-only view; assign through cache.cell_counts[idx] = ..."
-        )
 
     # ---- capacity management ---------------------------------------------
 
@@ -132,8 +120,8 @@ class MaskCache:
         fid: str,
         cells_flat: np.ndarray,
         *,
-        centroid: tuple[float, float] | None = None,
-        cell_count: int | None = None,
+        centroid: tuple[float, float],
+        cell_count: int,
     ) -> None:
         """Append one node's footprint. Idempotent on duplicate fid.
 
@@ -141,15 +129,25 @@ class MaskCache:
         """
         if fid in self._fid_to_idx:
             return
-        self._insert_row(fid, cells_flat, centroid=centroid, cell_count=cell_count)
+        cells = self._check_cells(cells_flat)
+        if self._n >= self._capacity:
+            self._grow(self._n + 1)
+        idx = self._n
+        self._fid_to_idx[fid] = idx
+        self.fids.append(fid)
+        self._cell_index.add(cells)
+        self._centroids_buf[idx, 0] = float(centroid[0])
+        self._centroids_buf[idx, 1] = float(centroid[1])
+        self._cell_counts_buf[idx] = np.int64(cell_count)
+        self._n += 1
 
     def replace(
         self,
         fid: str,
         cells_flat: np.ndarray,
         *,
-        centroid: tuple[float, float] | None = None,
-        cell_count: int | None = None,
+        centroid: tuple[float, float],
+        cell_count: int,
     ) -> None:
         """Swap an existing node's footprint in place.
 
@@ -157,11 +155,8 @@ class MaskCache:
         footprint shifts frame-to-frame. The row index stays stable; only
         the row's edges are re-emitted.
         """
-        idx = self._fid_to_idx.get(fid)
-        if idx is None:
-            self._insert_row(fid, cells_flat, centroid=centroid, cell_count=cell_count)
-            return
-        cells, cell_count, centroid = self._row_fields(cells_flat, cell_count, centroid)
+        idx = self._fid_to_idx[fid]
+        cells = self._check_cells(cells_flat)
         self._extent_cache.pop(fid, None)
         self._cell_index.replace(idx, cells)
         self._centroids_buf[idx, 0] = float(centroid[0])
@@ -187,48 +182,6 @@ class MaskCache:
                 f"[{int(cells.min())}, {int(cells.max())}] vs [0, {self._hw - 1}]"
             )
         return cells.astype(np.int32, copy=False)
-
-    def _row_fields(
-        self,
-        cells_flat: np.ndarray,
-        cell_count: int | None,
-        centroid: tuple[float, float] | None,
-    ) -> tuple[np.ndarray, int, tuple[float, float]]:
-        """Check cells and derive ``(cells, cell_count, centroid)``.
-
-        Every term is O(footprint). Nothing here touches the grid, which
-        is what keeps a cumulative ingest linear in mapped area.
-        """
-        cells = self._check_cells(cells_flat)
-        if cell_count is None:
-            cell_count = int(np.unique(cells).size)
-        if centroid is None:
-            if cells.size == 0:
-                centroid = (0.0, 0.0)
-            else:
-                r, c = np.divmod(np.unique(cells), self.W)
-                centroid = (float(r.mean()), float(c.mean()))
-        return cells, int(cell_count), centroid
-
-    def _insert_row(
-        self,
-        fid: str,
-        cells_flat: np.ndarray,
-        *,
-        centroid: tuple[float, float] | None,
-        cell_count: int | None,
-    ) -> None:
-        cells, cell_count, centroid = self._row_fields(cells_flat, cell_count, centroid)
-        if self._n >= self._capacity:
-            self._grow(self._n + 1)
-        idx = self._n
-        self._fid_to_idx[fid] = idx
-        self.fids.append(fid)
-        self._cell_index.add(cells)
-        self._centroids_buf[idx, 0] = float(centroid[0])
-        self._centroids_buf[idx, 1] = float(centroid[1])
-        self._cell_counts_buf[idx] = np.int64(cell_count)
-        self._n += 1
 
     # ---- public mask-geometry API (used by runtime re-ID) --
 
