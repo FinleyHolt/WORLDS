@@ -579,9 +579,7 @@ class SearchLoop:
         # the labels of the segmented objects covering the referent. Records
         # flow into ``_State.cross_pollinate_records``, which the stop
         # packets render under each leaf.
-        self._run_cross_pollination_sweep(
-            stop_id=stop_id, frame_idx=int(frame_idx), cancel_event=cancel_event
-        )
+        self._run_cross_pollination_sweep(frame_idx=int(frame_idx), cancel_event=cancel_event)
 
         # Step 3: pair every observation with its verdict, an empty one for
         # an observation that asked nothing, so the packet lists them all.
@@ -664,7 +662,6 @@ class SearchLoop:
     def _run_cross_pollination_sweep(
         self,
         *,
-        stop_id: str,
         frame_idx: int,
         cancel_event: threading.Event,
     ) -> int:
@@ -676,7 +673,6 @@ class SearchLoop:
         return examination.sweep_stop(
             self.state,
             self._lock,
-            stop_id=stop_id,
             frame_idx=frame_idx,
             cancel_event=cancel_event,
             world_xy=self.world_xy_for_node,

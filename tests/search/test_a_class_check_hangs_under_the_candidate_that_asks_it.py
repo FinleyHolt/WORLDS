@@ -53,7 +53,7 @@ def test_a_class_record_hangs_under_its_referent_and_the_candidate_that_asks_it(
         r, c = graph.nodes[fid].centroid
         return (c * 2.0, r * 2.0)
 
-    examination.sweep_stop(state, threading.Lock(), stop_id="stop_000", frame_idx=0,
+    examination.sweep_stop(state, threading.Lock(), frame_idx=0,
                            cancel_event=threading.Event(), world_xy=world_xy)
     swept = {(r["candidate_fid"], r["question_id"]): r["match_score"] for r in state.cross_pollinate_records}
     assert {k: v for k, v in swept.items() if k[1] != "r0::q4"} == {

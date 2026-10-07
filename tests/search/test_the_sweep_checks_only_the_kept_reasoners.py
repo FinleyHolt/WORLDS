@@ -46,7 +46,7 @@ def test_a_rejected_reasoners_objects_and_leaves_are_not_swept():
         r, c = graph.nodes[fid].centroid
         return (c * 2.0, r * 2.0)
 
-    n = examination.sweep_stop(state, threading.Lock(), stop_id="stop_000", frame_idx=0,
+    n = examination.sweep_stop(state, threading.Lock(), frame_idx=0,
                                cancel_event=threading.Event(), world_xy=world_xy)
     swept = {(r["candidate_fid"], r["question_id"]) for r in state.cross_pollinate_records}
     assert n == 1 and swept == {("buildings_0", "r0::q1")}

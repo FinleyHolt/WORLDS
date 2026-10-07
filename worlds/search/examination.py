@@ -125,7 +125,7 @@ def examine_stop(
             # The round closed while the Examiner was out: its verdicts
             # go with it.
             return []
-        return _fold_verdicts(state, memory, results_by_obs_idx, step_idx=step_idx)
+        return _fold_verdicts(state, memory, results_by_obs_idx)
 
 
 def _dispatch(
@@ -163,9 +163,7 @@ def _dispatch(
     return results_by_obs_idx
 
 
-def _fold_verdicts(
-    state: Any, memory: Any, results_by_obs_idx: dict[int, dict], *, step_idx: int
-) -> list[dict]:
+def _fold_verdicts(state: Any, memory: Any, results_by_obs_idx: dict[int, dict]) -> list[dict]:
     """Fold each verdict into the Examiner's memory and the Judge's archive,
     in observation order; the verdict records. Caller holds the lock."""
     verdicts: list[dict] = []
@@ -379,7 +377,6 @@ def sweep_stop(
     state: Any,
     lock: Any,
     *,
-    stop_id: str,
     frame_idx: int,
     cancel_event: threading.Event,
     world_xy: Callable[[str], tuple[float, float] | None],
