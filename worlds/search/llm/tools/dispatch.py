@@ -5,10 +5,10 @@ tool turn's dispatcher can split: :func:`tool_answer`, the raw answer,
 which the calls of one turn compute together, and
 :func:`render_tool_answer`, which the turn applies in the model's call
 order. Its numbers are rounded (``_SERVED_DECIMALS``); its keys come in a
-fixed order per tool (``_TOOL_KEY_ORDER``); an object an earlier call of the
+fixed order per tool (``_TOOL_KEY_ORDER``); a row an earlier call of the
 same reader returned is tagged ``_seen_in_call``, the number of that
-reader's call that first returned it
-(``ToolContext.dispatch_state``); the JSON is compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by a
+reader's call that first returned it (``ToolContext.dispatch_state``); the
+JSON is compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by a
 summary naming the tool, the size, the result's shape and how to narrow the
 call. The Reasoners of one compile pass share a cache of raw answers:
 the pass reads one graph state from one pose, so a repeat call is answered
@@ -151,9 +151,12 @@ _TOOL_SCHEMA_HINTS: dict[str, str] = {
 
 
 def dispatch_tool(ctx: ToolContext, name: str, args: dict) -> str:
-    """Execute a graph tool by name. Returns a compact JSON string:
-    :func:`render_tool_answer` of :func:`tool_answer`."""
-    return render_tool_answer(ctx, name, args, tool_answer(ctx, name, args))
+    """Execute a graph tool by name as the reader's next call. Returns a
+    compact JSON string: :func:`render_tool_answer` of :func:`tool_answer`."""
+    ctx.dispatch_state["call"] += 1
+    return render_tool_answer(
+        ctx, name, args, tool_answer(ctx, name, args), call_no=ctx.dispatch_state["call"]
+    )
 
 
 def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
@@ -191,19 +194,21 @@ def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
     return result
 
 
-def render_tool_answer(ctx: ToolContext, name: str, args: dict, result: Any) -> str:
-    """The JSON string the model reads for one call's raw answer.
+def render_tool_answer(
+    ctx: ToolContext, name: str, args: dict, result: Any, *, call_no: int
+) -> str:
+    """The JSON string the model reads for one call's raw answer, the
+    reader's ``call_no``-th tool call.
 
-    Counts the call on this reader's dispatch state, rounds its numbers
-    (``_SERVED_DECIMALS``), tags objects an earlier call of the reader
-    returned with ``_seen_in_call``, reorders the keys (``_TOOL_KEY_ORDER``) and serialises compactly; past the 16 KB
-    cap the answer is a truncation summary that names the tool, the actual
+    Rounds its numbers (``_SERVED_DECIMALS``), tags rows an earlier call of
+    the reader returned with ``_seen_in_call``, records the rows it returns
+    as returned by ``call_no``, reorders the keys (``_TOOL_KEY_ORDER``) and
+    serialises compactly; past the 16 KB cap the answer is a truncation summary that names the tool, the actual
     serialised size, a schema hint, and a tool-specific recall hint. It
     changes the reader's state, so a turn's calls render one at a time,
     in the model's order.
     """
-    ctx.dispatch_state["call"] = int(ctx.dispatch_state.get("call", 0)) + 1
-    result = _format_tool_result(name, result, ctx)
+    result = _format_tool_result(name, result, ctx, call_no)
 
     separators = (",", ":")
     try:
@@ -263,25 +268,21 @@ def _dispatch_tool_inner(ctx: ToolContext, name: str, args: dict) -> Any:
         return {"error": f"Unknown tool: {name}"}
 
 
-def _format_tool_result(name: str, result: Any, ctx: ToolContext) -> Any:
-    """Round the numbers, reorder dict keys and tag already-seen entities."""
+def _format_tool_result(name: str, result: Any, ctx: ToolContext, call_no: int) -> Any:
+    """Round the numbers, reorder dict keys and tag already-returned rows."""
     if not isinstance(result, (dict, list)):
         return result
     result = _rounded(result)
 
-    state = ctx.dispatch_state
-    seen: dict[str, int] = state["seen"]
-    current_call: int = int(state.get("call", 0))
-
-    # Tag entities seen in earlier calls *before* recording this call's IDs,
-    # so the first appearance of an entity is not self-tagged.
+    seen: dict[str, int] = ctx.dispatch_state["seen"]
+    # Tag rows earlier calls returned *before* recording this call's rows,
+    # so a row's first return is not self-tagged.
     _tag_seen(result, dict(seen))
 
     new_ids: list[str] = []
     _collect_ids(result, new_ids)
     for fid in new_ids:
-        if fid not in seen:
-            seen[fid] = current_call
+        seen.setdefault(fid, call_no)
 
     if isinstance(result, dict):
         return _reorder_dict(result, _TOOL_KEY_ORDER.get(name, ()))
@@ -308,8 +309,8 @@ def _tag_seen(result: Any, seen: dict[str, int]) -> None:
     """Annotate dicts whose ``id`` is in ``seen`` with ``_seen_in_call``,
     the number of the reader's call that first returned it.
 
-    Tags only entity-bearing dicts (those carrying an ``id`` key); the result
-    envelope itself is not tagged.
+    Tags only rows (dicts carrying an ``id`` key): Find's rows and Inspect's
+    answer, which is the row of the object it read.
     """
     if isinstance(result, dict):
         fid = result.get("id")
@@ -323,12 +324,13 @@ def _tag_seen(result: Any, seen: dict[str, int]) -> None:
 
 
 def _collect_ids(result: Any, out: list[str]) -> None:
-    """Walk a tool result and collect IDs likely to be re-queried: every
-    ``id`` and ``neighbor``. Feeds the seen-in-call registry.
+    """Walk a tool result and collect the ids of the rows it returns (every
+    ``id``; a ``neighbor`` names an object, it returns no row of it). Feeds
+    the seen-in-call registry.
     """
     if isinstance(result, dict):
         for k, v in result.items():
-            if k in ("id", "neighbor") and isinstance(v, str):
+            if k == "id" and isinstance(v, str):
                 out.append(v)
             else:
                 _collect_ids(v, out)

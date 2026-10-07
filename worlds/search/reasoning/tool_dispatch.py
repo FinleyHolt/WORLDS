@@ -13,7 +13,8 @@ run through :func:`dispatch_tool_calls`:
      ``[Repair]`` turn; identical calls in one batch run once;
   2. run it: the read-only calls concurrently, each answer then rendered
      (tagged, capped, serialised) one at a time in the model's call order,
-     so which call finished first changes no byte; the terminals serially
+     numbered by its place among every call the agent made, so which call
+     finished first changes no byte; the terminals serially
      on the caller's thread (their callbacks mutate the caller's state);
   3. deliver each result in the order the model made the calls, adding
      every id Find returned, the id Inspect read and every id its answer
@@ -285,10 +286,12 @@ def _run_batch(
     unique_tasks: dict[str, tuple[str, dict, bool]],
     ctx: ToolContext,
     extra_dispatch: dict,
+    call_nos: dict[str, int],
 ) -> dict[str, object]:
     """Run every planned call: the read-only ones on up to eight threads
     (a batch of N lookups pays about one round trip), each graph answer
-    rendered after all have run, in the model's call order; then the
+    rendered after all have run, in the model's call order, as the agent's
+    ``call_nos[key]``-th call; then the
     terminals serially on this thread. A tool's ``ValueError`` /
     ``KeyError`` / ``TypeError`` / ``RuntimeError`` is its result, as
     ``{"error": ...}``."""
@@ -322,7 +325,11 @@ def _run_batch(
             name, args, _ = unique_tasks[k]
             answer, render = futures[k].result()
             try:
-                results_by_key[k] = render_tool_answer(ctx, name, args, answer) if render else answer
+                results_by_key[k] = (
+                    render_tool_answer(ctx, name, args, answer, call_no=call_nos[k])
+                    if render
+                    else answer
+                )
             except (ValueError, KeyError, TypeError, RuntimeError) as e:
                 results_by_key[k] = _error(e)
 
@@ -364,7 +371,15 @@ def dispatch_tool_calls(
         dispatch_history=dispatch_history,
         terminal_tool_names=terminal_tool_names,
     )
-    results_by_key = _run_batch(batch.unique_tasks, ctx, extra_dispatch or {})
+    # Every call the agent made counts, a repeat and a terminal too, so a
+    # ``_seen_in_call: n`` names the agent's own n-th call.
+    first_call = ctx.dispatch_state["call"] + 1
+    call_nos: dict[str, int] = {}
+    for i, call in enumerate(batch.calls):
+        if call.mode == "unique":
+            call_nos[call.batch_key] = first_call + i
+    ctx.dispatch_state["call"] += len(batch.calls)
+    results_by_key = _run_batch(batch.unique_tasks, ctx, extra_dispatch or {}, call_nos)
 
     remembered_keys: set[str] = set()
     for call in batch.calls:

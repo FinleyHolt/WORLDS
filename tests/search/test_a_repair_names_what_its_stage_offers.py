@@ -77,7 +77,8 @@ def _duplicate_repair(terminal: str) -> str:
     history = DispatchHistory()
     args = {"query": "Timet"}
     history.remember("search_features", args, [{"id": "buildings_1"}])
-    dispatch_tool_calls(agent, [_call("search_features", args)], ctx=None,
+    ctx = SimpleNamespace(dispatch_state={"call": 0, "seen": {}})
+    dispatch_tool_calls(agent, [_call("search_features", args)], ctx=ctx,
                         dispatch_history=history, terminal_tool_names=frozenset({terminal}))
     (repair,) = agent.repairs
     return repair
@@ -97,7 +98,8 @@ def test_grounds_duplicate_call_repair_still_names_done_querying():
 def test_an_empty_find_reads_as_empty_and_names_no_receipt_tool():
     agent = _Agent()
     ctx = SimpleNamespace(_feature_index={
-        "buildings_1": {"feature": {"name": "White Hall"}, "category": "buildings"}})
+        "buildings_1": {"feature": {"name": "White Hall"}, "category": "buildings"}},
+        dispatch_state={"call": 0, "seen": {}})
     dispatch_tool_calls(agent, [_call("search_features", {"query": "white"})], ctx=ctx,
                         extra_dispatch={"search_features": lambda args: []})
     assert agent.results == [[]]

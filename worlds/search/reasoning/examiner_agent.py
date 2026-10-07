@@ -92,6 +92,8 @@ Tools available (the same surface the Reasoners use):
     to commit. Most stops finish in 1-3 tool turns.
 
 Bearings in tool answers are degrees clockwise from north.
+A result row tagged ``_seen_in_call: n`` was already returned by your
+n-th tool call at this stop; it is served again in full.
 
 Cross-stop memory rules (read the "MEMORY" block carefully):
 
@@ -167,6 +169,8 @@ graph-named adjacency, or things the crop cannot show:
     commit.
 
 Bearings in tool answers are degrees clockwise from north.
+A result row tagged ``_seen_in_call: n`` was already returned by your
+n-th tool call at this stop; it is served again in full.
 
 Cross-stop memory rules (read the "MEMORY" block carefully):
 

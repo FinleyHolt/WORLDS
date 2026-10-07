@@ -262,3 +262,44 @@ def test_a_tool_that_raises_answers_with_its_error(ctx):
     dispatch_tool_calls(agent, [_call("c1", "get_feature_context", feature_id="buildings_99")], ctx,
                         extra_dispatch={"get_feature_context": broken})
     assert agent.results() == [("c1", "get_feature_context", {"error": "ValueError: no such feature: buildings_99"})]
+
+
+def test_a_row_is_tagged_seen_only_when_an_earlier_call_returned_it(ctx):
+    """``_seen_in_call: n``: the n-th call returned that row. An Inspect
+    that only named an object as a neighbour returned no row of it."""
+    oak, elm = _named(ctx, "Oak House"), _named(ctx, "Elm House")
+    agent = _Agent()
+
+    def ask(*calls) -> list:
+        before = len(agent.results())
+        dispatch_tool_calls(agent, list(calls), ctx, dispatch_history=DispatchHistory())
+        return [json.loads(r) for _, _, r in agent.results()[before:]]
+
+    (inspected,) = ask(_call("c1", "get_feature_context", feature_id=oak, within_m=40))
+    assert {n["neighbor"] for n in inspected["proximity"]} == {elm, "roads_0"}
+    (rows,) = ask(_call("c2", "search_features", category="buildings"))
+    tags = {r["id"]: r.get("_seen_in_call") for r in rows}
+    assert tags[oak] == 1 and tags[elm] is None
+    (road,) = ask(_call("c3", "get_feature_context", feature_id="roads_0"))
+    assert "_seen_in_call" not in road
+    (again,) = ask(_call("c4", "get_feature_context", feature_id=elm))
+    assert again["_seen_in_call"] == 2
+
+
+def test_seen_in_call_counts_every_call_the_model_made(ctx):
+    """A cached repeat, a repeat inside the turn and a terminal are each one
+    of the model's calls, so the n in ``_seen_in_call: n`` is its own count."""
+    ash = _named(ctx, "Ash Shed")
+    agent, dispatch = _Agent(), DispatchHistory()
+    terminals = frozenset({"record_evidence"})
+    extra = {"record_evidence": lambda args: {"ok": True}}
+    for turn in (
+        [_call("c1", "search_features", category="roads")],
+        [_call("c2", "record_evidence"), _call("c3", "search_features", category="roads"),
+         _call("c4", "search_features", query="birch"), _call("c5", "search_features", query="birch"),
+         _call("c6", "search_features", category="buildings")],
+        [_call("c7", "get_feature_context", feature_id=ash)],
+    ):
+        dispatch_tool_calls(agent, turn, ctx, extra_dispatch=extra, dispatch_history=dispatch,
+                            terminal_tool_names=terminals)
+    assert json.loads(agent.results()[-1][2])["_seen_in_call"] == 6

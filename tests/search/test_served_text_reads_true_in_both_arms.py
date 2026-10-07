@@ -1,7 +1,8 @@
 """Served text says what the code does, in both arms.
 
 A referent with nothing segmented on it is left to the Examiner, or
-unanswered without one; ``_seen_in_call`` is explained where the tools are;
+unanswered without one; ``_seen_in_call`` is explained wherever the tools
+are, to the Reasoners and both Examiners;
 a candidate with no sweep record says exactly that; the Judge and the
 Examiner read the bearing convention the Reasoners do; the no-Examiner arm
 cites what it has; the ladder note says how to re-read what it dropped.
@@ -57,6 +58,11 @@ def test_the_judge_reads_the_bearing_convention(examiner_enabled):
 def test_both_examiners_read_the_bearing_convention():
     assert "clockwise from north" in examiner_agent._EXAMINER_SYSTEM_PROMPT
     assert "clockwise from north" in examiner_agent._VL_EXAMINER_SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize("prompt", ["_EXAMINER_SYSTEM_PROMPT", "_VL_EXAMINER_SYSTEM_PROMPT"])
+def test_both_examiners_read_what_seen_in_call_means(prompt):
+    assert "``_seen_in_call: n`` was already returned" in getattr(examiner_agent, prompt)
 
 
 def test_the_no_examiner_arm_cites_what_it_has():
