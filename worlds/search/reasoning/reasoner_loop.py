@@ -19,8 +19,7 @@ takes one round per stop (``stop_round.advance_reasoner_one_round``, line
 10). This module is the Reasoner's surface for the compiler and the search
 loop: it re-exports the stage entry points and the stop round's replies.
 
-There is no LLM critic: deterministic validators police every structured
-commit, and a miss of the wire protocol gets a ``[Repair]`` turn
+Deterministic validators police every structured commit, and a miss of the wire protocol gets a ``[Repair]`` turn
 (``repair_turns``).
 """
 

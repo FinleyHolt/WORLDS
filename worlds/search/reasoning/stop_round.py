@@ -385,8 +385,7 @@ def advance_reasoner_one_round(
     reply that does not parse, a request the serve refused) is the model's
     turn, and spends it.
 
-    There is no per-stop lock and no tour-tail revise. The reasoner is
-    immortal across stops: every alive reasoner's last
+    The reasoner lives across stops: every alive reasoner's last
     ``record_evidence`` payload feeds the end-of-tour cross-reasoner
     judge. Carry-on leaves the prior candidate list untouched.
     """

@@ -25,8 +25,7 @@ method each, in the order Algorithm 1 states them:
      and ordered as one (``tour_synth.synthesize_tour``), written to
      ``tour.json``.
 
-There is no LLM critic; deterministic validators police every structured
-commit. When the runner sets the compiler's ``workdir`` (each attempt's
+Deterministic validators police every structured commit. When the runner sets the compiler's ``workdir`` (each attempt's
 directory), each Reasoner's finalized record is
 written as soon as it finishes and the tour when it is built
 (:class:`CompileWorkdir`). A compile the infrastructure failed raises
