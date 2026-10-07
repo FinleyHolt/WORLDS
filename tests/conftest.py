@@ -31,9 +31,6 @@ PRIOR_DIR = REPO_ROOT / "tiles" / "citynav_2m_osmv3"
 #: The blocks the tiny bake holds: two of the shipped prior's smallest, each
 #: about a second of CPU through the real baker.
 TINY_BLOCKS = ("birmingham_block_11", "birmingham_block_13")
-#: The blocks the synthetic ortho set adds beside them: the ones the
-#: view-square pins in tests/perception/test_ortho_observation_geometry.py crop.
-GEOMETRY_BLOCKS = ("birmingham_block_1", "cambridge_block_4")
 
 
 @pytest.fixture(autouse=True)
@@ -63,16 +60,7 @@ def _the_segmenter_palette_is_restored(monkeypatch):
 
 
 @pytest.fixture
-def isolated_env():
-    """The process environment, for a test that loads a config or sets a
-    variable: every change is undone after the test (as for every test, by
-    ``_the_environment_is_restored``); asking for it by name says the test
-    writes the environment."""
-    return os.environ
-
-
-@pytest.fixture
-def replay_cfg(isolated_env):
+def replay_cfg():
     """The control's run config, ``configs/citynav.yaml`` read through the
     runner's own loader (its env exports undone after the test), so a test
     flies the shipped flight model, budget and ring rather than a hand-built
@@ -246,7 +234,9 @@ def tiny_bake(tmp_path_factory):
     """A bake of ``TINY_BLOCKS`` from the shipped prior through the repo's own
     bake entry point (``python -m benchmarks.citynav.bake_osm_tiles``, its CPU
     path), and a synthetic ortho raster set beside it: a ``<map>.png`` +
-    GeoTIFF over each baked block's extent and over ``GEOMETRY_BLOCKS``, and
+    GeoTIFF over each baked block's extent and over the two blocks the
+    view-square pins in ``tests/perception/test_ortho_observation_geometry.py``
+    crop, and
     their ``SHA256SUMS``.
 
     Returns ``tiles`` (the bake), ``rgbd`` (the rasters) and ``blocks``. The

@@ -104,7 +104,7 @@ class _QuietServer(ThreadingHTTPServer):
 class _Server:
     """A ThreadingHTTPServer on an ephemeral loopback port, in a thread."""
 
-    def __init__(self, handler_factory) -> None:
+    def __init__(self) -> None:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -169,14 +169,6 @@ def _schema_name(body: dict) -> str:
     return str((rf.get("json_schema") or {}).get("name") or "")
 
 
-def _system(body: dict) -> str:
-    for m in body.get("messages") or []:
-        if m.get("role") == "system":
-            c = m.get("content")
-            return c if isinstance(c, str) else json.dumps(c)
-    return ""
-
-
 def _since_last_user(messages: list[dict]) -> list[dict]:
     """The turns after the last user message: this round's tool traffic."""
     for i in range(len(messages) - 1, -1, -1):
@@ -227,8 +219,6 @@ def classify(body: dict) -> str:
         return "examine"
     if (body.get("chat_template_kwargs") or {}).get("enable_thinking") is False:
         return "compact"
-    if "You are one of several reasoners" in _system(body):
-        return "reasoner_text"
     return "baseline" if body.get("max_tokens") else "unknown"
 
 
@@ -283,11 +273,10 @@ class ScriptedServe(_Server):
             "stop_round": self.stop_round,
             "judge": self.judge,
             "compact": lambda body: {"role": "assistant", "content": "a summary"},
-            "reasoner_text": lambda body: {"role": "assistant", "content": "carry on"},
         }
         #: The fid the Judge commits; the first one Ground found unless set.
         self.commit_fid: str | None = None
-        super().__init__(None)
+        super().__init__()
 
     # -- the routes -------------------------------------------------------
 
@@ -447,7 +436,7 @@ class SegmentServe(_Server):
         self.lock = threading.Lock()
         #: The model ``/health`` names.
         self.model_id = "facebook/sam3.1"
-        super().__init__(None)
+        super().__init__()
 
     def get(self, path: str):
         if path.rstrip("/").endswith("/health"):

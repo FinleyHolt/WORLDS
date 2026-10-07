@@ -16,6 +16,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from tests.wire import MODEL_ID
 from worlds.llm import http as llm_http
 from worlds.llm.vlm import build_image_part
 
@@ -48,7 +49,7 @@ def _reconstruct(records: list[dict]) -> dict[str, list]:
 
 def _body(messages: list, **params) -> dict:
     return {
-        "model": "qwen",
+        "model": MODEL_ID,
         "temperature": 0.6,
         "tools": [{"type": "function", "function": {"name": "search_features"}}],
         **params,

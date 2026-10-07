@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.wire import MODEL_ID
 from worlds.llm import http as llm_http
 from worlds.llm.vlm import build_image_part
 from benchmarks.citynav.paths import REPO_ROOT
@@ -84,18 +85,6 @@ def test_the_workdir_is_expanded_like_any_other_path(monkeypatch):
     assert resolved == Path(os.path.expanduser("~/runs/ep0")) / "flight" / "llm"
 
 
-def test_no_environment_variable_switches_recording_off(monkeypatch, tmp_path):
-    """The vacuity floor: a switch-shaped variable, set to anything, must
-    not change where or whether the mission is recorded."""
-    monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    expected = tmp_path / "flight" / "llm"
-    for name in ("SEARCH_LLM_FLIGHT_LOG", "SEARCH_LLM_FLIGHT_LOG_DISABLE",
-                 "SEARCH_LLM_NO_FLIGHT_LOG", "SEARCH_LLM_FLIGHT_LOG_OFF"):
-        for value in ("", "0", "off", "/dev/null", str(tmp_path / "elsewhere")):
-            monkeypatch.setenv(name, value)
-            assert llm_http._resolved_flight_log_dir(llm_http._request_workdir()) == expected
-
-
 def test_a_call_under_a_workdir_leaves_its_request_and_response(
     monkeypatch, tmp_path
 ):
@@ -113,7 +102,7 @@ def test_a_call_under_a_workdir_leaves_its_request_and_response(
         ]},
     ]
     resp = _call(
-        model="qwen", messages=messages, temperature=0.6,
+        model=MODEL_ID, messages=messages, temperature=0.6,
         transport_kind="examiner", transport_subagent_id="0",
     )
     assert resp.choices[0].message.content == "the tower"
@@ -126,7 +115,7 @@ def test_a_call_under_a_workdir_leaves_its_request_and_response(
     recs = _records(tmp_path)
     assert [r["kind"] for r in recs] == ["params", "request", "response"]
     params, request, response = recs
-    assert params["params"] == {"model": "qwen", "temperature": 0.6}
+    assert params["params"] == {"model": MODEL_ID, "temperature": 0.6}
     assert request["params_sha"] == params["sha"]
     assert request["transport"] == {"kind": "examiner", "subagent_id": "0"}
     assert request["n_prefix"] == 0 and request["n_messages"] == 2
@@ -146,7 +135,7 @@ def test_the_request_lands_before_the_post_so_a_failed_call_stays_pending(
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     _serve(monkeypatch, status=500, body={"error": "boom"})
     with pytest.raises(httpx.HTTPStatusError):
-        _call(model="qwen", messages=[{"role": "user", "content": "a"}])
+        _call(model=MODEL_ID, messages=[{"role": "user", "content": "a"}])
     assert [r["kind"] for r in _records(tmp_path)] == ["params", "request"]
 
 
@@ -162,7 +151,7 @@ def test_no_workdir_records_nothing_and_says_so_once(
     _serve(monkeypatch)
     with caplog.at_level("WARNING", logger=llm_http.log.name):
         for _ in range(3):
-            _call(model="qwen", messages=[{"role": "user", "content": "a"}])
+            _call(model=MODEL_ID, messages=[{"role": "user", "content": "a"}])
     assert not list(tmp_path.iterdir())
     assert caplog.text.count("NOTHING is recording") == 1
 

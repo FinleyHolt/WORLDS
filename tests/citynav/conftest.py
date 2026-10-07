@@ -158,9 +158,7 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
 
     fly()
     return SimpleNamespace(
-        root=root, cfg=cfg, resume=resume, rows=rows, COMMITS=COMMITS, SLOW=SLOW,
-        CRASHES=CRASHES, ABORTS=ABORTS, OUTAGE=OUTAGE, COMMITTED=COMMITTED,
-    )
+root=root, resume=resume, COMMITTED=COMMITTED)
 
 
 class SweepLoop:
@@ -289,7 +287,7 @@ def wire(tmp_path, monkeypatch, on_tiny_bake, served):
     (root / "data" / "citynav" / "citynav_test_unseen.json").write_text(json.dumps([row]))
 
     for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE",
-                 "SEARCH_ENDPOINT_OFFLINE", "SEARCH_COMPILE_WORKDIR"):
+                 "SEARCH_COMPILE_WORKDIR"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("CITYNAV_ROOT", str(root))
     monkeypatch.setenv("SEARCH_REASONER_URL", f"http://127.0.0.1:{serve.port}/v1")

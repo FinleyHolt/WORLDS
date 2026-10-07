@@ -50,7 +50,7 @@ def test_the_manifest_stamps_a_split_that_is_not_the_papers(tmp_path, monkeypatc
     assert any("NOT the split the paper drew from" in line for line in said)
 
 
-def test_check_fails_on_a_split_that_is_not_the_papers(tmp_path, monkeypatch, capsys, isolated_env):
+def test_check_fails_on_a_split_that_is_not_the_papers(tmp_path, monkeypatch, capsys):
     _another_split(tmp_path, monkeypatch)
     monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
 

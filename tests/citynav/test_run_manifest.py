@@ -26,7 +26,6 @@ def _the_configs_effort(monkeypatch):
 
 def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypatch):
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tmp_path / "tiles"))
-    monkeypatch.delenv("CITYNAV_BENCH_RUN_ID", raising=False)
     out = tmp_path / "citynav_test_unseen_2026-09-05_20-00-00"
     out.mkdir()
     cfg_path = tmp_path / "citynav.yaml"

@@ -18,7 +18,7 @@ from benchmarks.citynav.run import config as run_config
 from worlds.search.llm.compactor import budget_for
 
 
-def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites(isolated_env):
+def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites():
     for name in ("SEARCH_COMPACT_REASONER_BUDGET", "SEARCH_COMPACT_EXAMINER_BUDGET"):
         os.environ.pop(name, None)
     run_config.load_config(str(REPO_ROOT / "configs" / "citynav.yaml"))
@@ -27,7 +27,7 @@ def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites(isolated_
 
 @pytest.mark.parametrize("block, key", [("compact", "judge_budget"), ("ensemble", "keep_count"),
                                         ("", "flight_model")])
-def test_a_key_no_consumer_reads_is_named(tmp_path, isolated_env, block, key):
+def test_a_key_no_consumer_reads_is_named(tmp_path, block, key):
     data = yaml.safe_load((REPO_ROOT / "configs" / "citynav.yaml").read_text())
     (data[block] if block else data)[key] = 8000
     path = tmp_path / "stray.yaml"
@@ -38,7 +38,7 @@ def test_a_key_no_consumer_reads_is_named(tmp_path, isolated_env, block, key):
 
 @pytest.mark.parametrize("key", ["max_steps", "altitude_m", "rgb_upscale_px", "examiner_timeout_s",
                                  "sensor", "ensemble.keep_m", "compact.examiner_budget"])
-def test_a_key_the_control_declares_is_never_defaulted(tmp_path, isolated_env, key):
+def test_a_key_the_control_declares_is_never_defaulted(tmp_path, key):
     """Every key is the config's: a config without one is refused naming it,
     never flown on a value the code holds."""
     data = yaml.safe_load((REPO_ROOT / "configs" / "citynav.yaml").read_text())

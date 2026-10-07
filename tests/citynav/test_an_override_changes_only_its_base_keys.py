@@ -22,7 +22,7 @@ def _write(path, text):
     return path
 
 
-def test_a_nested_override_merges_key_by_key_through_a_chain(tmp_path, isolated_env):
+def test_a_nested_override_merges_key_by_key_through_a_chain(tmp_path):
     control = REPO_ROOT / "configs" / "citynav.yaml"
     _write(tmp_path / "control.yaml", control.read_text())
     _write(tmp_path / "arms" / "k2.yaml", "base: ../control.yaml\nensemble:\n  launch_l: 2\n")
