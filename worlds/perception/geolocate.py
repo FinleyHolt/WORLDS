@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from worlds.sws.graph.voxels import VOXEL_LENGTH_M
 from worlds.sws.spatial import cell_centre_xy
 from worlds.util.mask_region import MaskRegion
 
@@ -87,17 +88,15 @@ def _default_min_valid_depth_pixels() -> int:
 def voxelize_world_cloud(
     world_xyz_cloud: np.ndarray,
     tile: TileFrame,
-    *,
-    voxel_length_m: float = 0.5,
 ) -> tuple[np.ndarray, tuple[float, float]]:
     """Voxelize a per-pixel world ``(x, y, z)`` cloud onto the tile's
     fine grid.
 
     Returns ``(voxels, (z_min_m, z_max_m))`` where ``voxels`` is
     ``(N, 3) int32`` rows of ``(z_idx, row, col)`` on a tile-aligned
-    lattice with cell edge ``voxel_length_m`` (default 0.5 m, matching
-    the graph's voxel lattice, ``sws/graph/voxels.py``). The world z is mapped via
-    ``floor(z / voxel_length_m)`` so z_idx 0 == world z ∈ [0, 0.5);
+    lattice with cell edge ``VOXEL_LENGTH_M`` (0.5 m, the graph's voxel
+    lattice, ``sws/graph/voxels.py``). The world z is mapped via
+    ``floor(z / VOXEL_LENGTH_M)`` so z_idx 0 == world z ∈ [0, 0.5);
     tile-grid row/col are tile-aligned, so voxel sets from different
     frames can be intersected directly.
 
@@ -109,9 +108,9 @@ def voxelize_world_cloud(
     xs = world_xyz_cloud[:, 0]
     ys = world_xyz_cloud[:, 1]
     zs = world_xyz_cloud[:, 2]
-    z_idx = np.floor(zs / voxel_length_m).astype(np.int32)
-    col_idx = np.floor((xs - tile.x_min) / voxel_length_m).astype(np.int32)
-    row_idx = np.floor((ys - tile.y_min) / voxel_length_m).astype(np.int32)
+    z_idx = np.floor(zs / VOXEL_LENGTH_M).astype(np.int32)
+    col_idx = np.floor((xs - tile.x_min) / VOXEL_LENGTH_M).astype(np.int32)
+    row_idx = np.floor((ys - tile.y_min) / VOXEL_LENGTH_M).astype(np.int32)
     voxels = np.stack([z_idx, row_idx, col_idx], axis=1)
     voxels = np.unique(voxels, axis=0)
     return voxels, (float(zs.min()), float(zs.max()))

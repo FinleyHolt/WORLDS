@@ -21,6 +21,11 @@ MIN_VALID_MASK_PIXELS = 16
 MAX_MARKS = 25
 #: The JPEG quality of every frame a model reads, the baselines' included.
 JPEG_QUALITY = 85
+#: The crop spans the marks' joint box times this, plus 24 px a side.
+PADDING_RATIO = 1.3
+#: The marks' joint extent, in frame pixels, past which the marks farthest
+#: from the lead mark are dropped (down to three).
+MAX_EXTENT_PX = 1200
 
 
 @dataclass(frozen=True)
@@ -52,9 +57,6 @@ def render_marked_view(
     marks: list[Mark],
     *,
     target_size: int = 768,
-    padding_ratio: float = 1.3,
-    jpeg_quality: int = JPEG_QUALITY,
-    max_extent_px: int = 1200,
 ) -> tuple[bytes, list[str]] | None:
     """Crop ``frame_rgb`` to the marks' joint extent, badge each mask, and
     return ``(jpeg, legend)``; ``None`` when nothing is drawable.
@@ -93,7 +95,7 @@ def render_marked_view(
 
     lead = marks[0]
     lr, lc = (lead.region.bbox[0] + lead.region.bbox[2]) / 2.0, (lead.region.bbox[1] + lead.region.bbox[3]) / 2.0
-    while len(marks) > 3 and _extent(marks) > max_extent_px:
+    while len(marks) > 3 and _extent(marks) > MAX_EXTENT_PX:
         far = max(
             range(1, len(marks)),
             key=lambda i: ((marks[i].region.bbox[0] + marks[i].region.bbox[2]) / 2.0 - lr) ** 2
@@ -103,8 +105,8 @@ def render_marked_view(
     boxes = np.asarray([m.region.bbox for m in marks], dtype=np.int64)
     r0, c0 = int(boxes[:, 0].min()), int(boxes[:, 1].min())
     r1, c1 = int(boxes[:, 2].max()), int(boxes[:, 3].max())
-    pad_r = int((r1 - r0 + 1) * (padding_ratio - 1.0) / 2.0) + 24
-    pad_c = int((c1 - c0 + 1) * (padding_ratio - 1.0) / 2.0) + 24
+    pad_r = int((r1 - r0 + 1) * (PADDING_RATIO - 1.0) / 2.0) + 24
+    pad_c = int((c1 - c0 + 1) * (PADDING_RATIO - 1.0) / 2.0) + 24
     y0, y1 = max(0, r0 - pad_r), min(hw[0], r1 + 1 + pad_r)
     x0, x1 = max(0, c0 - pad_c), min(hw[1], c1 + 1 + pad_c)
     if y1 <= y0 or x1 <= x0:
@@ -129,7 +131,7 @@ def render_marked_view(
         center_poly_px=rings[0],
         neighbor_px=centres[1:],
         neighbor_polys_px=rings[1:],
-        jpeg_quality=jpeg_quality,
+        jpeg_quality=JPEG_QUALITY,
     )
     legend = [f"mark {i} = {m.fid}: {m.caption}" for i, m in enumerate(marks, start=1)]
     return jpeg, legend

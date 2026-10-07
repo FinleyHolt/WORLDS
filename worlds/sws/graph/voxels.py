@@ -16,7 +16,7 @@ VOXEL_LENGTH_M = 0.5
 ``voxels`` share this lattice."""
 
 
-def voxel_z_range(voxels: np.ndarray, *, voxel_length_m: float = VOXEL_LENGTH_M) -> tuple[float, float]:
+def voxel_z_range(voxels: np.ndarray) -> tuple[float, float]:
     """Return (z_min_m, z_max_m) in meters spanned by a voxel set's column.
 
     Empty input returns ``(float('inf'), float('-inf'))`` so callers can
@@ -24,8 +24,8 @@ def voxel_z_range(voxels: np.ndarray, *, voxel_length_m: float = VOXEL_LENGTH_M)
     """
     if voxels.shape[0] == 0:
         return float("inf"), float("-inf")
-    z_lo = float(voxels[:, 0].min()) * voxel_length_m
-    z_hi = (float(voxels[:, 0].max()) + 1.0) * voxel_length_m
+    z_lo = float(voxels[:, 0].min()) * VOXEL_LENGTH_M
+    z_hi = (float(voxels[:, 0].max()) + 1.0) * VOXEL_LENGTH_M
     return z_lo, z_hi
 
 

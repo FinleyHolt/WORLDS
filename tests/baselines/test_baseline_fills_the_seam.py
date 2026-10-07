@@ -269,7 +269,7 @@ def test_the_baselines_encode_frames_at_the_examiners_jpeg_quality():
     want = io.BytesIO()
     Image.fromarray(rgb).save(want, format="JPEG", quality=examiner_view.JPEG_QUALITY)
     assert h.jpeg(rgb) == want.getvalue()
-    assert inspect.signature(examiner_view.render_marked_view).parameters["jpeg_quality"].default == examiner_view.JPEG_QUALITY
+    assert "jpeg_quality=JPEG_QUALITY" in inspect.getsource(examiner_view.render_marked_view)
 
 
 def test_a_reply_whose_reasoning_ate_the_cap_is_asked_again_with_the_dial_off(scripted_llm):

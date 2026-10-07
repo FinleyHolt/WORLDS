@@ -101,7 +101,7 @@ def test_bounded_read_agrees_with_the_full_read_on_a_large_footprint():
     region = MaskRegion.from_full(full_mask)
     assert region.area == 160000
     a = color_from_mask(frame, region)
-    b = color_from_mask_bounded(frame, region, max_pixels=2000)
+    b = color_from_mask_bounded(frame, region)
     assert a and b and "red" in a["color"] and "red" in b["color"]
     small = MaskRegion.from_full(full_mask[:, :] & np.pad(np.ones((20, 20), bool), ((100, 480), (100, 480))))
-    assert color_from_mask_bounded(frame, small, max_pixels=2000) == color_from_mask(frame, small)
+    assert color_from_mask_bounded(frame, small) == color_from_mask(frame, small)

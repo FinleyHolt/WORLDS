@@ -11,8 +11,8 @@ Two things are pinned, and they are different claims:
   ``geolocate`` pixel->world affines, the tile cells it rasterises, and every
   scored quantity derived from them.
 * **Resolution.** The pixels are NOT upstream's. The crop is resampled from the
-  0.1 m/px ortho at its own native span (``10 * side_m``, capped at the ortho
-  loader's ``max_px``) instead of upstream's 224 warp, then normalised to the
+  0.1 m/px ortho at its own native span (``10 * side_m``, capped at the
+  crop's ``MAX_CROP_PX``) instead of upstream's 224 warp, then normalised to the
   model input. Over the 100-150 m start band on birmingham_block_1 that is
   1799 / 2048 / 2048 px native -> 2016 px model input, which is what makes a
   4-6 px car a 35-50 px car.
@@ -59,7 +59,7 @@ UPSTREAM_CORNERS: dict[tuple, list[tuple[float, float]]] = {
 }
 
 # Delivered pixels over birmingham_block_1, per start-band altitude:
-# native span at 0.1 m/px (capped by the crop's max_px), then model input.
+# native span at 0.1 m/px (capped by the crop's MAX_CROP_PX), then model input.
 DELIVERED_PX = {100.0: 1799, 125.0: 2048, 150.0: 2048}
 MODEL_INPUT_PX = 2016
 

@@ -113,9 +113,13 @@ def _median_lab(surv):
     return L, (a * a + b * b) ** 0.5
 
 
-def color_from_mask_bounded(rgb, region, *, max_pixels: int = 2000) -> "dict | None":
+#: The most set pixels :func:`color_from_mask_bounded` reads a footprint at.
+MAX_COLOR_PIXELS = 2000
+
+
+def color_from_mask_bounded(rgb, region) -> "dict | None":
     """:func:`color_from_mask` over a footprint downscaled so it carries
-    at most ``max_pixels`` set pixels: the frame window and the mask shrink
+    at most :data:`MAX_COLOR_PIXELS` set pixels: the frame window and the mask shrink
     together (area / nearest), so a map feature's colour costs the same
     whether it subtends a car's worth of pixels or a block's."""
     import cv2
@@ -123,9 +127,9 @@ def color_from_mask_bounded(rgb, region, *, max_pixels: int = 2000) -> "dict | N
     if rgb is None or region is None:
         return None
     area = int(region.area)
-    if area <= max_pixels:
+    if area <= MAX_COLOR_PIXELS:
         return color_from_mask(rgb, region)
-    k = int(math.ceil(math.sqrt(area / float(max_pixels))))
+    k = int(math.ceil(math.sqrt(area / float(MAX_COLOR_PIXELS))))
     r0, c0, r1, c1 = region.bbox
     window = np.asarray(rgb)[r0 : r1 + 1, c0 : c1 + 1, :3]
     h, w = window.shape[:2]

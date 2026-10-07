@@ -182,27 +182,20 @@ def _add_to_graph(graph: ObjectGraph, fid: str, node: MapObject) -> None:
 # ---------------------------------------------------------------------------
 
 
-def upsert_detected(
-    graph: ObjectGraph,
-    node: MapObject,
-    *,
-    dedup_radius_m: float = 3.0,
-    iou_threshold: float = 0.3,
-) -> str:
+#: An untracked detection merges into a same-class detected node whose
+#: centroid lies within this radius, or whose footprint it overlaps at
+#: this IoU or more.
+DEDUP_RADIUS_M = 3.0
+IOU_THRESHOLD = 0.3
+
+
+def upsert_detected(graph: ObjectGraph, node: MapObject) -> str:
     """Insert or merge one detected node; returns the id it resolved to
     (:func:`upsert_detected_batch`)."""
-    return upsert_detected_batch(
-        graph, [node], dedup_radius_m=dedup_radius_m, iou_threshold=iou_threshold
-    )[0]
+    return upsert_detected_batch(graph, [node])[0]
 
 
-def upsert_detected_batch(
-    graph: ObjectGraph,
-    nodes: Iterable[MapObject],
-    *,
-    dedup_radius_m: float = 3.0,
-    iou_threshold: float = 0.3,
-) -> list[str]:
+def upsert_detected_batch(graph: ObjectGraph, nodes: Iterable[MapObject]) -> list[str]:
     """Upsert one frame's worth of geolocated detections that carry no
     tracked footprint: those whose mask covers none of the tile's cells (a
     live frame reaching past the tile's edge). Each still enters the
@@ -234,8 +227,8 @@ def upsert_detected_batch(
     # batch, so the per-node loop below is a pair of dict lookups (the
     # cambridge 'building' fold's dedup went from ~1.5 s to ~10 ms).
     dedup = DedupClassBucket(graph)
-    dedup.prepare_static(nodes_list, dedup_radius_m=dedup_radius_m)
-    within_batch = dedup.prepare_within_batch(nodes_list, dedup_radius_m=dedup_radius_m)
+    dedup.prepare_static(nodes_list, dedup_radius_m=DEDUP_RADIUS_M)
+    within_batch = dedup.prepare_within_batch(nodes_list, dedup_radius_m=DEDUP_RADIUS_M)
 
     resolved_ids: list[str] = []
     fresh: list[MapObject] = []
@@ -246,7 +239,7 @@ def upsert_detected_batch(
             batch_idx=batch_idx,
             within_batch=within_batch,
             resolved_ids=resolved_ids,
-            iou_threshold=iou_threshold,
+            iou_threshold=IOU_THRESHOLD,
             cache=cache,
         )
         if matched is not None:

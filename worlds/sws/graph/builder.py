@@ -191,7 +191,7 @@ def build_object_graph(
     features: dict,
     *,
     cell_size_m: float,
-    grid_shape: tuple[int, int] = (400, 400),
+    grid_shape: tuple[int, int],
 ) -> ObjectGraph:
     """Build a spatial relationship graph from features.json data.
 

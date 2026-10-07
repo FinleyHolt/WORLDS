@@ -370,7 +370,6 @@ def _find_track_3d(
     class_name: str,
     voxel_set: np.ndarray,
     voxel_z_range: tuple[float, float],
-    z_gap_max_m: float = Z_GAP_MAX_M,
 ) -> str | None:
     """Locate the detected node for ``track_id`` via 3D voxel coverage.
 
@@ -397,7 +396,7 @@ def _find_track_3d(
         if cand is None:
             continue
         n_cand, cand_z, cand_keys = cand
-        if not z_ranges_compatible(voxel_z_range, cand_z, gap_max_m=z_gap_max_m):
+        if not z_ranges_compatible(voxel_z_range, cand_z, gap_max_m=Z_GAP_MAX_M):
             continue
         inter = int(np.intersect1d(sam_keys, cand_keys, assume_unique=True).size)
         if _rules_match(inter / n_sam, inter / n_cand) and inter > best_inter:

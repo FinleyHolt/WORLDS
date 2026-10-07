@@ -70,6 +70,10 @@ def view_square_corners_xy(
     ]
 
 
+#: The crop's pixel side cap: 204.8 m of view at the ortho's 0.1 m/px.
+MAX_CROP_PX = 2048
+
+
 def crop_ortho_observation(
     *,
     map_name: str,
@@ -78,8 +82,6 @@ def crop_ortho_observation(
     yaw_deg: float,
     ground_z: float,
     rgbd_dir: Path | str | None = None,
-    m_per_px: float = 0.10,
-    max_px: int = 2048,
 ) -> dict:
     """The single nadir observation renderer: crop the hole-free 2D ortho over
     the view square.
@@ -90,7 +92,8 @@ def crop_ortho_observation(
 
     The view rectangle is upstream CityNav's view square: ``side =
     2*(altitude_m - ground_z)``, yaw-rotated, corners ``[FL,FR,BR,BL]``,
-    output square-pixel at the ortho's own resolution (capped at ``max_px``).
+    output square-pixel at the ortho's own resolution (capped at
+    :data:`MAX_CROP_PX`).
     The geometry is byte-identical to upstream's cropclient; only the pixels
     differ (hole-free, native 0.1 m/px instead of a 224 warp).
 
@@ -102,7 +105,7 @@ def crop_ortho_observation(
 
     from worlds.perception.ortho.camera_model import load_ortho_or_rasters
 
-    ortho = load_ortho_or_rasters(map_name, rgbd_dir=rgbd_dir, m_per_px=m_per_px)
+    ortho = load_ortho_or_rasters(map_name, rgbd_dir=rgbd_dir)
     if ortho is None:
         raise FileNotFoundError(
             f"No ortho for {map_name!r}: pass rgbd_dir (the 0.1 m/px rasters)."
@@ -137,7 +140,7 @@ def crop_ortho_observation(
                 )
             )
         )
-        out_w = out_h = max(1, min(span, int(max_px)))
+        out_w = out_h = max(1, min(span, MAX_CROP_PX))
     dst = np.array(
         [[0, 0], [out_w - 1, 0], [out_w - 1, out_h - 1], [0, out_h - 1]],
         dtype=np.float32,

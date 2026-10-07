@@ -491,9 +491,7 @@ def split_into_instances(
     *,
     ref_area_px: float | None = None,
     min_area_px: int = 16,
-    frac: float = _INSTANCE_SPLIT_AREA_FRAC,
     coverage_count: "np.ndarray | None" = None,
-    redundant_frac: float = _INSTANCE_SPLIT_REDUNDANT_FRAC,
 ) -> "list[MaskRegion]":
     """Split a SAM concept mask into per-instance connected-component masks.
 
@@ -502,13 +500,13 @@ def split_into_instances(
     LARGEST component is always kept as the primary instance; each other
     component is then either kept or dropped:
 
-    - **drop speckle** — area below the noise floor ``max(min_area_px, frac *
-      ref_area_px)`` px, where ``ref_area_px`` is the median area of clean
+    - **drop speckle** — area below the noise floor ``max(min_area_px,
+      _INSTANCE_SPLIT_AREA_FRAC * ref_area_px)`` px, where ``ref_area_px`` is the median area of clean
       single-component same-class masks in the frame (None when too few clean
       samples → absolute ``min_area_px`` floor only);
     - **drop redundant** — when ``coverage_count`` (per-pixel count of OTHER
       same-class detections' KEPT PRIMARIES, i.e. the sum of every detection's
-      largest component) is given and more than ``redundant_frac`` of the
+      largest component) is given and more than ``_INSTANCE_SPLIT_REDUNDANT_FRAC`` of the
       component's pixels have ``coverage_count >= 1``: another detection's
       primary already owns this region, so the component is a worse partial of a
       neighbor that has its own, better-cropped id. Keying off PRIMARIES (not
@@ -526,7 +524,7 @@ def split_into_instances(
         return comps
     floor = int(min_area_px)
     if ref_area_px is not None and ref_area_px > 0:
-        floor = max(floor, int(round(frac * float(ref_area_px))))
+        floor = max(floor, int(round(_INSTANCE_SPLIT_AREA_FRAC * float(ref_area_px))))
     order = sorted(comps, key=lambda c: c.area, reverse=True)
     cov = None if coverage_count is None else np.asarray(coverage_count)
     kept = [order[0]]  # largest = the detection's primary instance, always kept
@@ -538,7 +536,7 @@ def split_into_instances(
         # owns it (redundant). A genuinely-unique car has cov 0 here and is kept.
         # Read through the component's own window: the same pixels in the same
         # order a frame-sized ``cov[c]`` walked.
-        if cov is not None and float((c.window(cov)[c.crop] >= 1).mean()) > redundant_frac:
+        if cov is not None and float((c.window(cov)[c.crop] >= 1).mean()) > _INSTANCE_SPLIT_REDUNDANT_FRAC:
             continue  # redundant sliver of an already-detected neighbor
         kept.append(c)
     return kept
@@ -1094,7 +1092,6 @@ class SamDetectClient:
             region,
             ref_area_px=class_ref.get(label),
             min_area_px=self.min_area_px,
-            frac=_INSTANCE_SPLIT_AREA_FRAC,
             coverage_count=coverage_by_label.get(label),
         )
         n_comp = len(components)
