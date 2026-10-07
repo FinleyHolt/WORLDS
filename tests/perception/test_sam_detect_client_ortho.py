@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 
 from worlds.perception.geolocate import TileFrame
-from worlds.perception.observation import Observation, view_square_corners_xy
+from worlds.perception.observation import Observation, frame_corners_xy
 from worlds.perception.sam import detect_client as dc
 from worlds.perception.ortho.detection_stamping import (
     project_and_stamp_ortho_detections,
@@ -50,7 +50,7 @@ def _observation() -> Observation:
         depth=np.full((FRAME_PX, FRAME_PX), 115.0, dtype=np.float32),
         ortho_view_corners_xy=tuple(
             (float(x), float(y))
-            for x, y in view_square_corners_xy(POSE_XY, HALF_M, 0.0)
+            for x, y in frame_corners_xy(POSE_XY, half_across_m=HALF_M, half_along_m=HALF_M, yaw_deg=0.0)
         ),
         tile=TileFrame(x_min=0.0, y_min=0.0, cell_size_m=2.0, grid_shape=(400, 400)),
     )

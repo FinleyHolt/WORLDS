@@ -12,6 +12,7 @@ block or a Matterport scan or a warehouse layout is.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,28 +42,35 @@ class Observation:
     tile: object  # perception.geolocate.TileFrame
 
 
-def view_square_corners_xy(
-    pose_xy: tuple[float, float], half_m: float, yaw_deg: float
-) -> list[np.ndarray]:
-    """The CityNav view-square corners ``[FL, FR, BR, BL]`` in world (x, y).
+def frame_corners_xy(
+    pose_xy: tuple[float, float],
+    *,
+    half_across_m: float,
+    half_along_m: float,
+    yaw_deg: float,
+) -> list[tuple[float, float]]:
+    """A ground rectangle's corners ``[FL, FR, BR, BL]`` in world (x, y):
+    a camera frame's footprint, or CityNav's view square, whose half-side
+    is ``altitude - GROUND_LEVEL[map]`` along and across.
 
-    ``half_m = altitude - GROUND_LEVEL[map]`` (the square's half-side). Heading
-    convention: 0 = North, CW-positive, so ``front = (sin, cos)`` (east, north)
-    and ``left = (-cos, sin)``. At due north (yaw=0) FL is the North-West corner
-    ``(x - half, y + half)`` — this is what ``project_mask_to_world_ortho``
-    inverts, and the geometry-parity test pins.
+    Heading 0 is north, clockwise positive, so ``front = (sin, cos)`` and
+    ``left = (-cos, sin)`` in (east, north). At due north FL is the
+    north-west corner ``(x - half, y + half)``: what
+    ``project_mask_to_world_ortho`` inverts, and the geometry-parity test
+    pins against upstream.
     """
-    yaw_r = np.deg2rad(float(yaw_deg))
-    sin_y, cos_y = float(np.sin(yaw_r)), float(np.cos(yaw_r))
-    front = np.array([sin_y, cos_y])
-    left = np.array([-cos_y, sin_y])
+    yaw = math.radians(float(yaw_deg))
+    front = np.array([math.sin(yaw), math.cos(yaw)])
+    left = np.array([-math.cos(yaw), math.sin(yaw)])
     c = np.array([float(pose_xy[0]), float(pose_xy[1])])
-    return [
-        c + half_m * front + half_m * left,  # front-left
-        c + half_m * front - half_m * left,  # front-right
-        c - half_m * front - half_m * left,  # back-right
-        c - half_m * front + half_m * left,  # back-left
+    fb, lr = float(half_along_m), float(half_across_m)
+    corners = [
+        c + fb * front + lr * left,
+        c + fb * front - lr * left,
+        c - fb * front - lr * left,
+        c - fb * front + lr * left,
     ]
+    return [(float(p[0]), float(p[1])) for p in corners]
 
 
 #: The crop's pixel side cap: 204.8 m of view at the ortho's 0.1 m/px.
@@ -111,9 +119,8 @@ def crop_ortho_observation(
 
     # View square: side = 2*(altitude - ground); corners [FL,FR,BR,BL].
     half = max(1.0, float(altitude_m) - float(ground_z))
-    corners_world = view_square_corners_xy(pose_xy, half, yaw_deg)
+    corners_world = frame_corners_xy(pose_xy, half_across_m=half, half_along_m=half, yaw_deg=yaw_deg)
     view_extent_m = float(2.0 * half)
-    out_w = out_h = None  # derived from the ortho span below
 
     # World -> ortho pixel coordinates, row 0 = y_max. Pixel (i, j)'s centre
     # is half a pixel in from its edges: x_min + (j + 0.5)/ppm east,
@@ -122,16 +129,15 @@ def crop_ortho_observation(
         [[(x - ox_min) * ppm - 0.5, (H_o - 0.5) - (y - oy_min) * ppm] for (x, y) in corners_world],
         dtype=np.float32,
     )
-    if out_w is None:
-        span = int(
-            round(
-                max(
-                    float(np.hypot(*(corners_px[1] - corners_px[0]))),
-                    float(np.hypot(*(corners_px[3] - corners_px[0]))),
-                )
+    span = int(
+        round(
+            max(
+                float(np.hypot(*(corners_px[1] - corners_px[0]))),
+                float(np.hypot(*(corners_px[3] - corners_px[0]))),
             )
         )
-        out_w = out_h = max(1, min(span, MAX_CROP_PX))
+    )
+    out_w = out_h = max(1, min(span, MAX_CROP_PX))
     dst = np.array(
         [[0, 0], [out_w - 1, 0], [out_w - 1, out_h - 1], [0, out_h - 1]],
         dtype=np.float32,

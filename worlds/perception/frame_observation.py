@@ -10,7 +10,7 @@ read an ortho crop.
 The ground footprint is the sensor's field of view at the fix's height
 above the tile floor: ``2·h·tan(hfov/2)`` across track by ``2·h·tan(vfov/2)``
 along track, yaw-rotated, corners ``[FL, FR, BR, BL]`` in the convention
-:func:`worlds.perception.observation.view_square_corners_xy` fixes (image
+:func:`worlds.perception.observation.frame_corners_xy` fixes (image
 top row is the vehicle's front, image left column its left). A 90 degree
 square sensor reproduces the bench's view square exactly, which
 ``tests/perception/test_live_observation_corners.py`` pins.
@@ -38,36 +38,8 @@ from collections.abc import Sequence
 import numpy as np
 
 from worlds.perception.geolocate import TileFrame
-from worlds.perception.observation import Observation
+from worlds.perception.observation import Observation, frame_corners_xy
 from worlds.perception.sensor_spec import SensorSpec
-
-
-def frame_corners_xy(
-    pose_xy: tuple[float, float],
-    *,
-    half_across_m: float,
-    half_along_m: float,
-    yaw_deg: float,
-) -> list[tuple[float, float]]:
-    """The frame's ground rectangle ``[FL, FR, BR, BL]`` in world (x, y).
-
-    Heading 0 is north, clockwise positive, so ``front = (sin, cos)`` and
-    ``left = (-cos, sin)`` in (east, north): the same basis the view square
-    uses, so the two agree corner for corner when the rectangle is a
-    square of the same half-side.
-    """
-    yaw = math.radians(float(yaw_deg))
-    front = np.array([math.sin(yaw), math.cos(yaw)])
-    left = np.array([-math.cos(yaw), math.sin(yaw)])
-    c = np.array([float(pose_xy[0]), float(pose_xy[1])])
-    fb, lr = float(half_along_m), float(half_across_m)
-    corners = [
-        c + fb * front + lr * left,
-        c + fb * front - lr * left,
-        c - fb * front - lr * left,
-        c - fb * front + lr * left,
-    ]
-    return [(float(p[0]), float(p[1])) for p in corners]
 
 
 def live_observation(
