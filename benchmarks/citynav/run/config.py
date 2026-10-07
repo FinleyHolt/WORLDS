@@ -154,15 +154,24 @@ def _switch(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true")
 
 
+#: The named rungs of Inkling's ``reasoning_effort`` (``model_card``).
+_EFFORT_RUNGS = ("none", "minimal", "low", "medium", "high", "max")
+
+
 def _effort(raw: str) -> str:
     """An effort in one spelling, still a string (the serve parses it): a
-    number as Python writes the float (``"0.990"`` is ``"0.99"``), a named
-    rung lowercased (``"None"`` is ``"none"``)."""
+    number in [0, 0.99] as Python writes the float (``"0.990"`` is
+    ``"0.99"``), a named rung lowercased (``"None"`` is ``"none"``)."""
     text = raw.strip()
     try:
-        return repr(float(text))
+        effort = float(text)
     except ValueError:
+        effort = None
+    if effort is None and text.lower() in _EFFORT_RUNGS:
         return text.lower()
+    if effort is None or not 0.0 <= effort <= 0.99:  # NaN fails the range too
+        raise ValueError(f"must be {'|'.join(_EFFORT_RUNGS)} or a number in [0, 0.99]")
+    return repr(effort)
 
 
 #: How each arm flag must parse, checked at load so no value flies under a
