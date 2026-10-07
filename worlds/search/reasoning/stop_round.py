@@ -1,26 +1,16 @@
 """A Reasoner's round at a stop (§III-C "Execution and verification", Algorithm 1 line 10).
 
-The ``Reasoner`` that ran Interpret, Ground and Ask stays alive across the
-whole episode. At each stop, after the Examiner has graded what the stop
-observed, the sweep hands each kept Reasoner a stop packet
-(``packets.build_stop_decision_packet``: the verdicts, the detections in
-view, its question forest) and :func:`advance_reasoner_one_round` runs one
-round of its conversation. The Reasoner treats the verdicts as weighted
-evidence rather than decisions, and can:
+Each kept Reasoner's conversation lives across the episode. At each stop,
+after the Examiner has graded it, the Reasoner gets a stop packet
+(``packets.build_stop_decision_packet``) and :func:`advance_reasoner_one_round`
+runs one round: it may call Find/Inspect, commit ``record_evidence`` (a
+ranked leader and up to four alternatives with per-question verdicts, which
+the Judge reads, line 11), or carry on with a text turn.
 
-  - fire ``search_features`` / ``get_feature_context`` to refresh its
-    understanding of the world-state graph,
-  - commit ``record_evidence``, overwriting its ranked candidate list (a
-    leader and up to four alternatives, each with a verdict and evidence
-    per question), the record the Judge reads (line 11),
-  - or carry on (a text turn; its prior candidate list stays in place).
-
-``tool_choice="auto"`` engages no grammar on tool arguments, so a
-``record_evidence`` is parsed here: every candidate's fid must be grounded
-and every verdict must cite one of its question leaves (a leaf id that
-drifted by a trailing token is recovered). A call with no leader, no
-rationale or an ungrounded leader is demoted: revoked from the history and
-answered with a ``[Repair]`` turn (``repair_turns``), and the round goes on.
+``tool_choice="auto"`` engages no grammar, so ``record_evidence`` is parsed
+here: every candidate's fid must be grounded and every verdict must cite one
+of its leaves. A call with no leader, no rationale or an invalid leader is
+demoted: revoked from the history and answered with a ``[Repair]`` turn.
 """
 
 from __future__ import annotations
@@ -48,9 +38,8 @@ from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool
 
 log = logging.getLogger(__name__)
 
-#: Consecutive transport failures (each one call that outlasted the client's
-#: retries) that end the round as lost to the transport. They spend no tool
-#: turn: this is their own bound.
+#: Consecutive transport failures that end the round as lost to the
+#: transport; they spend no tool turn.
 MAX_ROUND_TRANSIENT: int = 6
 #: Consecutive empty turns that end the round (the first is repaired).
 MAX_ROUND_EMPTY: int = 2
@@ -67,13 +56,8 @@ VERDICT_LEVELS = (
 
 @dataclass(frozen=True)
 class QuestionVerdict:
-    """One per-(candidate, leaf-question) judgment with its evidence.
-
-    ``verdict`` is the 5-level ``VERDICT_LEVELS`` ordinal the
-    ``record_evidence`` schema declares; ``evidence`` is a 1-2 sentence
-    prose snippet citing the records that drove the verdict. The
-    load-bearing field is the prose, not the ordinal alone.
-    """
+    """One (candidate, leaf question) verdict from :data:`VERDICT_LEVELS`
+    with the evidence sentence behind it."""
 
     question_id: str
     verdict: str
@@ -82,18 +66,8 @@ class QuestionVerdict:
 
 @dataclass(frozen=True)
 class CandidateBelief:
-    """One ranked candidate from a record_evidence commit.
-
-    ``rank=0`` is the reasoner's current best guess for this reasoner;
-    higher ranks are progressively weaker alternatives. The reasoner MUST
-    list every candidate it has been told about (tour-plan bindings and
-    examiner-cited ``detected_*`` masks) so the judge sees the
-    reasoner's full reasoning trace, not just the rank-0 winner.
-
-    ``question_verdicts`` carries the reasoner's per-leaf judgment for
-    THIS candidate with the evidence sentence backing each verdict;
-    the end-of-tour judge reads them under the candidate.
-    """
+    """One ranked candidate from a ``record_evidence`` (``rank=0`` the
+    leader) with its per-leaf verdicts."""
 
     target_fid: str
     rank: int
@@ -103,18 +77,9 @@ class CandidateBelief:
 
 @dataclass(frozen=True)
 class RecordEvidenceReply:
-    """Reasoner fired ``record_evidence``. Carries the reasoner's CURRENT
-    leader plus zero-to-four ranked alternatives for this reasoner. It
-    overwrites the prior list on ``_State.reasoner_candidates[rid]``;
-    carry-on replies leave the prior list in place. The end-of-tour
-    judge reads every alive reasoner's last list to pick a
-    target.
-
-    The schema split (leader required, alternatives optional) makes
-    "no leader yet" structurally unrepresentable: a reasoner with no
-    preferred candidate must carry_on instead of firing this terminal.
-    ``candidates`` is a flat view (leader at index 0, alternatives
-    after) for downstream consumers that expect an ordered list.
+    """An accepted ``record_evidence``: the leader and up to four
+    alternatives, overwriting ``_State.reasoner_candidates[rid]``. The
+    leader is required, so a Reasoner with no preference must carry on.
     """
 
     leader: CandidateBelief
@@ -129,13 +94,8 @@ class RecordEvidenceReply:
 
 @dataclass(frozen=True)
 class CarryOnReply:
-    """No terminal fired this round. The reasoner's current candidate
-    list stays in place; the tour proceeds unchanged.
-
-    ``lost_to_transport`` is set when the round ended because the serve's
-    transient failures outlasted its retries, not because the Reasoner
-    chose to carry on; the search loop counts those rounds on the row.
-    ``note`` is free text for the record."""
+    """No terminal fired; the prior candidate list stays. ``lost_to_transport``
+    marks a round ended by transport failures (counted on the row)."""
 
     note: str = ""
     lost_to_transport: bool = False
@@ -145,12 +105,8 @@ AgentReply = RecordEvidenceReply | CarryOnReply
 
 
 def _capture_terminal_factory() -> tuple[dict, dict]:
-    """Build a (captured, extra_dispatch) pair for the per-stop terminal.
-
-    ``captured`` is mutated by the dispatch callback; the caller reads
-    it after the dispatch round to decide whether ``record_evidence``
-    fired.
-    """
+    """A ``(captured, extra_dispatch)`` pair: the callback records a fired
+    ``record_evidence`` in ``captured``."""
     captured: dict = {"terminal": None, "args": None}
 
     def _capture_record_evidence(args: dict) -> dict:
@@ -162,14 +118,9 @@ def _capture_terminal_factory() -> tuple[dict, dict]:
 
 
 def _recover_drifted_qid(qid: str, valid_leaf_ids: set[str]) -> str | None:
-    """Recover a verdict whose ``question_id`` drifted from the leaf the reasoner
-    actually authored (e.g. authored ``h3::q_class``, cited ``h3::q_class_long``).
-
-    The reasoner occasionally echoes a leaf id with an extra or missing trailing
-    token. Returns the single valid leaf in the same ``r{i}::`` namespace whose
-    base id is a token-boundary prefix of the cited base (or vice versa); None
-    when zero or more than one match, so an ambiguous drift is still dropped.
-    This is a general tolerance for reasoner id drift, not tied to any phrasing.
+    """The one leaf in ``qid``'s namespace whose id differs from it by
+    trailing ``_`` tokens (authored ``h3::q_class``, cited
+    ``h3::q_class_long``); ``None`` when zero or several match.
     """
 
     def _split(i: str) -> tuple[str, str]:
@@ -191,9 +142,8 @@ def _recover_drifted_qid(qid: str, valid_leaf_ids: set[str]) -> str | None:
 
 @dataclass
 class _CandidateParser:
-    """Sanitises ``record_evidence`` candidates against the grounded set and
-    the leaf-id set; every rejection lands in ``drops`` so the demotion
-    surfaces in runner.log. An empty set checks nothing."""
+    """Checks ``record_evidence`` candidates against the grounded and leaf-id
+    sets (an empty set checks nothing); every rejection lands in ``drops``."""
 
     grounded_fids: set[str]
     valid_leaf_ids: set[str]
@@ -272,12 +222,7 @@ def _read_record_evidence(
     rid_tag: str,
 ) -> RecordEvidenceReply | None:
     """The reply a fired ``record_evidence`` carries, or ``None`` when it is
-    demoted: no rationale or no leader object, or a leader the parser
-    rejects. A demoted call (``call_id``) and its result are revoked before
-    the ``[Repair]`` turn, so the next request does not re-tokenise a call
-    the round already discarded (its dispatch ack read ``acknowledged``);
-    a call made beside it in the same turn stays. The repair lists
-    ``listed_fids``, then any id a lookup returns."""
+    demoted (call revoked, ``[Repair]`` appended listing ``listed_fids``)."""
     rationale = str(args.get("rationale") or "").strip()
     leader_raw = args.get("leader")
     alts_raw = args.get("alternatives") or []
@@ -338,9 +283,8 @@ def _read_record_evidence(
 
 
 def _last_record_evidence_id(tool_calls: list[dict]) -> str:
-    """The id of the turn's last ``record_evidence`` call: the one whose
-    arguments the terminal's capture holds, since terminals run in the
-    model's order."""
+    """The id of the turn's last ``record_evidence`` call, whose arguments
+    the capture holds (terminals run in call order)."""
     for tc in reversed(tool_calls):
         if (tc.get("function") or {}).get("name") == "record_evidence":
             return str(tc.get("id") or "")
@@ -359,33 +303,14 @@ def advance_reasoner_one_round(
     rid_tag: str,
     examiner_enabled: bool,
 ) -> AgentReply:
-    """One round of a persistent reasoner conversation.
+    """One stop round: append ``user_message`` and step until an accepted
+    ``record_evidence`` (:class:`RecordEvidenceReply`) or a
+    :class:`CarryOnReply`: a text turn, :data:`MAX_ROUND_EMPTY` empty turns,
+    ``max_tool_turns`` turns, :data:`MAX_ROUND_TRANSIENT` transport
+    failures (``lost_to_transport``), or an infeasible compaction.
 
-    Appends ``user_message`` to the reasoner's conversation, then iterates
-    ``reasoner.step_tools`` until one of:
-
-      - ``record_evidence`` fires and is accepted -> returns the typed
-        :class:`RecordEvidenceReply` (a demoted one is repaired and the
-        round goes on),
-      - the reasoner emits a non-empty text turn with no tool calls ->
-        returns :class:`CarryOnReply` (the reasoner's prior candidate
-        list stays in place),
-      - :data:`MAX_ROUND_EMPTY` empty turns in a row, or
-        ``max_tool_turns`` turns -> returns :class:`CarryOnReply`,
-      - :data:`MAX_ROUND_TRANSIENT` transport failures in a row ->
-        returns :class:`CarryOnReply` marked ``lost_to_transport``,
-      - a transcript no compaction fits under the Reasoner's budget ->
-        returns :class:`CarryOnReply` (``compaction_infeasible``).
-
-    A transport failure (``errors.is_transient_infra``: a call the serve's
-    weather outlasted) spends no tool turn, so a hiccup the round rides out
-    never caps a Reasoner short of its evidence; any other failed call (a
-    reply that does not parse, a request the serve refused) is the model's
-    turn, and spends it.
-
-    The reasoner lives across stops: every alive reasoner's last
-    ``record_evidence`` payload feeds the end-of-tour cross-reasoner
-    judge. Carry-on leaves the prior candidate list untouched.
+    A transport failure (``errors.is_transient_infra``) spends no tool
+    turn; any other failed call is the model's turn and spends one.
     """
     dispatch_history = DispatchHistory()
     grounded_fids = set(grounded_fids or [])
@@ -408,7 +333,6 @@ def advance_reasoner_one_round(
             return CarryOnReply(note="compaction_infeasible")
         except RETRIABLE_LLM_ERRORS as exc:
             if not is_transient_infra(exc):
-                # The model's own failed turn, not the serve's weather.
                 turns += 1
                 transient_failures = 0
                 log.warning(
@@ -447,7 +371,6 @@ def advance_reasoner_one_round(
                 terminal_tool_names=frozenset({"record_evidence"}),
             )
             if captured.get("terminal") != "record_evidence":
-                # Graph-tool calls only this turn; continue the loop.
                 empty_turns = 0
                 continue
             reply = _read_record_evidence(

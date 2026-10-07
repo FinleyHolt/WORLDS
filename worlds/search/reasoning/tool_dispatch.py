@@ -1,24 +1,20 @@
 """Find and Inspect, dispatched for an agent's tool turn (§III-B "Agentic retrieval").
 
-The Reasoners reach the Structured World State only through two read-only
-tools, ``search_features`` (Find) and ``get_feature_context`` (Inspect),
-and record their conclusions through a terminal tool (``done_querying`` in
-Ground, ``record_evidence`` at a stop); the Examiner uses the same two tools
-and ``done_grading`` (Algorithm 1 lines 2, 9 and 10). One tool turn's calls
-run through :func:`dispatch_tool_calls`:
+The agents reach the Structured World State only through two read-only
+tools, ``search_features`` (Find) and ``get_feature_context`` (Inspect), and
+conclude through a terminal tool (``done_querying`` in Ground,
+``record_evidence`` at a stop, ``done_grading`` for the Examiner; Algorithm 1
+lines 2, 9 and 10). :func:`dispatch_tool_calls` runs one turn's calls:
 
-  1. plan the batch: each call's arguments are bent to the schema's types
-     (:func:`coerce_tool_args`); a call the Reasoner already made this stage
-     is answered from its cache (:class:`DispatchHistory`) and named in one
-     ``[Repair]`` turn; identical calls in one batch run once;
-  2. run it: the read-only calls concurrently, each answer then rendered
-     (tagged, capped, serialised) one at a time in the model's call order,
-     numbered by its place among every call the agent made, so which call
-     finished first changes no byte; the terminals serially
-     on the caller's thread (their callbacks mutate the caller's state);
-  3. deliver each result in the order the model made the calls, adding
-     every id Find returned, the id Inspect read and every id its answer
-     surfaced to the stage's grounded set (:func:`grounded_by`).
+  1. plan: arguments are bent to the schema's types (:func:`coerce_tool_args`);
+     a repeat of an earlier call this stage is answered from
+     :class:`DispatchHistory` and named in one ``[Repair]`` turn; identical
+     calls in one batch run once;
+  2. run: read-only calls concurrently, then rendered in the model's call
+     order, so which call finished first changes no byte; terminals
+     serially on the caller's thread (their callbacks mutate its state);
+  3. deliver each result in call order, adding the ids it grounds
+     (:func:`grounded_by`) to the stage's grounded set.
 """
 
 from __future__ import annotations
@@ -35,13 +31,9 @@ from worlds.search.reasoning.repair_turns import duplicate_dispatch_repair, form
 
 
 def grounded_by(name: str, args: dict, result: object) -> list[str]:
-    """The feature ids one call grounds: every id a Find returned; the id an
-    Inspect read and every id its answer surfaced, each ``neighbor`` (its
-    relations, proximity, related, across and frame rows) and the object its
-    frame faces (none when it answered with an error); any other tool
-    grounds nothing. ``result`` is the call's answer, the JSON string a
-    graph tool returns or the raw value an ``extra_dispatch`` callable
-    returns."""
+    """The feature ids one call grounds: every id a Find returned; for an
+    Inspect without error, the id it read, every ``neighbor`` in its answer
+    and the object its frame faces. Any other tool grounds nothing."""
     if isinstance(result, str):
         try:
             result = json.loads(result)
@@ -78,9 +70,8 @@ def _collect_neighbours(answer: object, out: list[str]) -> None:
 
 
 def call_key(name: str, args: dict) -> str:
-    """SHA-1 over ``(name, sorted_args_json)``: argument key-order never
-    makes two identical calls look different. The key both the in-batch
-    coalescing and the cross-turn :class:`DispatchHistory` use."""
+    """SHA-1 over ``(name, sorted_args_json)``, so key order never makes two
+    identical calls differ."""
     try:
         args_blob = json.dumps(args, sort_keys=True, default=str)
     except (TypeError, ValueError):
@@ -90,31 +81,21 @@ def call_key(name: str, args: dict) -> str:
 
 @dataclass
 class DispatchHistory:
-    """Per-stage, per-reasoner cache of dispatched tool calls.
+    """Per-stage, per-Reasoner record of dispatched calls by :func:`call_key`.
 
-    Keys each call by :func:`call_key`. On a repeat call the cached
-    JSON-serialised result is replayed and a repair message is appended
-    to the reasoner's transcript; the underlying tool is not re-run.
-
-    Why local rather than reusing ``ToolContext.tool_result_cache``: that
-    cache exists so live calls and replays produce byte-identical
-    payloads; it does not signal "this is a duplicate" back to the
-    caller. We need that signal here so the repair-round counter and
-    the reasoner-side repair message fire only on duplicates, not on
-    every cached hit (cached hits across retry rounds are normal
-    when arg order shifts).
+    A repeat replays the stored result and draws a ``[Repair]`` turn.
+    ``ToolContext.tool_result_cache`` cannot serve here: it does not tell
+    the caller a hit was a duplicate.
     """
 
     seen: dict[str, str] = field(default_factory=dict)
 
     def lookup(self, name: str, args: dict) -> str | None:
-        """Return the cached result payload for this call, or ``None`` on
-        a first sighting."""
+        """The stored result for this call, or ``None`` on a first sighting."""
         return self.seen.get(call_key(name, args))
 
     def remember(self, name: str, args: dict, result: object) -> None:
-        """Cache ``result`` (JSON-serialised) under this call's key so a
-        later identical call is flagged as a duplicate dispatch."""
+        """Store ``result`` (JSON-serialised) under this call's key."""
         if isinstance(result, str):
             payload = result
         else:
@@ -136,14 +117,10 @@ def coerce_tool_args(name: str, args: object) -> dict:
     """Bend a tool call's arguments to the schema's declared types.
 
     ``tool_choice="auto"`` engages no grammar, so a model may send
-    ``include_relations: true`` where the contract says a list of relation
-    names, or ``"50"`` where it says a number. Inkling did the first on 4 of
-    24 episodes and every such call raised inside the recorder, which cost
-    the whole Reasoner its Ground and its Ask. The schema says what was meant: a
-    bare ``true`` on an enum-typed array means every member, ``false`` or
-    ``null`` means none, a scalar means a one-item list, and a numeric
-    string means its number. Anything the schema does not describe passes
-    through untouched, and so does an argument that already fits.
+    ``include_relations: true`` for a list, or ``"50"`` for a number. A bare
+    ``true`` on an enum-typed array means every member, ``false`` or
+    ``null`` none, a scalar a one-item list, a numeric string its number.
+    Anything else passes through untouched.
     """
     if not isinstance(args, dict):
         return {}
@@ -178,19 +155,10 @@ def coerce_tool_args(name: str, args: object) -> dict:
     return out
 
 
-# ---------------------------------------------------------------------------
-# The dispatcher
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class _Call:
-    """One tool call of the batch, as planned.
-
-    ``mode`` is ``"cached"`` (a repeat of an earlier turn's call, answered
-    from :class:`DispatchHistory` with ``cached``), ``"unique"`` (the
-    first of its ``batch_key`` in this batch, run) or ``"intra_dup"`` (a
-    repeat within this batch, answered with its first's result).
+    """One planned call. ``mode``: ``"cached"`` (an earlier turn's repeat),
+    ``"unique"`` (run) or ``"intra_dup"`` (answered with its first's result).
     """
 
     tc: dict
@@ -268,13 +236,11 @@ def _run_batch(
     extra_dispatch: dict,
     call_nos: dict[str, int],
 ) -> dict[str, object]:
-    """Run every planned call: the read-only ones on up to eight threads
-    (a batch of N lookups pays about one round trip), each graph answer
-    rendered after all have run, in the model's call order, as the agent's
-    ``call_nos[key]``-th call; then the
-    terminals serially on this thread. A tool's ``ValueError`` /
-    ``KeyError`` / ``TypeError`` / ``RuntimeError`` is its result, as
-    ``{"error": ...}``."""
+    """Run every planned call: read-only ones on up to eight threads, each
+    graph answer rendered afterwards in call order as the agent's
+    ``call_nos[key]``-th call; then the terminals serially. A tool's
+    ``ValueError`` / ``KeyError`` / ``TypeError`` / ``RuntimeError`` becomes
+    its ``{"error": ...}`` result."""
 
     def _error(e: Exception) -> dict:
         return {"error": f"{type(e).__name__}: {e}"}
@@ -329,22 +295,9 @@ def dispatch_tool_calls(
     dispatch_history: DispatchHistory | None = None,
     terminal_tool_names: frozenset[str] = frozenset(),
 ) -> None:
-    """Dispatch one turn's tool calls and append their results in order.
-
-    Read-only tools (Find and Inspect) fan out across threads; terminal
-    tools (anything in ``terminal_tool_names``) run serially on the
-    caller's thread because their ``extra_dispatch`` callbacks mutate
-    closure-captured state and are not thread-safe. ``extra_dispatch`` is a
-    name -> callable map for the tools outside the graph registry (each
-    callable takes ``(args)`` and returns a JSON-serialisable result).
-
-    Intra-batch deduplication: when the same ``(name, args)`` appears
-    twice in one batch (excluding terminals), the underlying tool runs
-    once and both ``tool_call_id``s receive the same result. Cross-turn
-    deduplication via ``dispatch_history``: a key already in the history
-    short-circuits to the cached payload and contributes one entry to the
-    one ``[Repair]`` turn appended after the results, however many times
-    it appears in this batch.
+    """Dispatch one turn's tool calls and append their results in order
+    (see the module docstring). ``extra_dispatch`` maps the tools outside
+    the graph registry to callables taking ``args``.
     """
     batch = _plan_batch(
         tool_calls,
