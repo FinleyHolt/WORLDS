@@ -94,7 +94,7 @@ def _normalize_anchor_ids(
 def _anchor_centroid(ctx: ToolContext, fid: str) -> tuple[float, float] | None:
     """Read ``(row, col)`` of ``fid`` from the world-state graph."""
     node = ctx.graph.nodes.get(fid)
-    if node is not None and getattr(node, "centroid", None):
+    if node is not None and node.centroid:
         try:
             return float(node.centroid[0]), float(node.centroid[1])
         except (TypeError, ValueError, IndexError):
@@ -119,7 +119,7 @@ def _spatial_candidates(
     anchor_node = ctx.graph.nodes.get(anchor_id)
     anchor_centroid: tuple[float, float] | None = (
         (float(anchor_node.centroid[0]), float(anchor_node.centroid[1]))
-        if anchor_node is not None and getattr(anchor_node, "centroid", None)
+        if anchor_node is not None and anchor_node.centroid
         else None
     )
 
@@ -189,7 +189,7 @@ def _edge_row(
         entry["overlap_quality"] = _classify_crossing(edge.overlap_fraction)
     cand_centroid = (
         (float(neighbor.centroid[0]), float(neighbor.centroid[1]))
-        if neighbor is not None and getattr(neighbor, "centroid", None)
+        if neighbor is not None and neighbor.centroid
         else None
     )
     _stamp_anchor_relation(
@@ -221,7 +221,7 @@ def _proximity_candidates(
     anchor_node = graph.nodes.get(anchor_id)
     anchor_centroid: tuple[float, float] | None = (
         (float(anchor_node.centroid[0]), float(anchor_node.centroid[1]))
-        if anchor_node is not None and getattr(anchor_node, "centroid", None)
+        if anchor_node is not None and anchor_node.centroid
         else None
     )
 
@@ -257,7 +257,7 @@ def _proximity_candidates(
             entry["relation"] = None
         cand_centroid = (
             (float(neighbor.centroid[0]), float(neighbor.centroid[1]))
-            if getattr(neighbor, "centroid", None)
+            if neighbor.centroid
             else None
         )
         _stamp_anchor_relation(entry, anchor_centroid, cand_centroid, ctx.cell_size_m)
@@ -413,7 +413,7 @@ def _every_candidate_multi(
     for fid, node in ctx.graph.nodes.items():
         if fid in anchor_set:
             continue
-        centroid = getattr(node, "centroid", None)
+        centroid = node.centroid
         if not centroid:
             continue
         try:

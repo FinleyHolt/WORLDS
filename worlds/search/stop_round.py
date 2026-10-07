@@ -99,8 +99,8 @@ def detections_in_view(
     confidence first. Runs with the loop's lock held.
     """
     s = state
-    rg = getattr(s, "runtime_graph", None)
-    nodes = getattr(rg, "nodes", None) or {}
+    rg = s.runtime_graph
+    nodes = rg.nodes
     rows: list[dict[str, Any]] = []
     record = s.perception_by_step.get(int(frame_idx))
     for fid in list(record.masks if record is not None else {}):
@@ -110,12 +110,12 @@ def detections_in_view(
         xy = world_xy(fid)
         if xy is None:
             continue
-        votes = (getattr(node, "semantic_attributes", None) or {}).get("color") or {}
+        votes = node.semantic_attributes.get("color") or {}
         dx, dy = xy[0] - pose_xy[0], xy[1] - pose_xy[1]
         ground = ""
         for nb in rg.proximity(fid, 25.0, top_k=8):
             other = nodes.get(nb.get("neighbor_id"))
-            if other is not None and getattr(other, "provenance", "prebaked") == "prebaked":
+            if other is not None and other.provenance == "prebaked":
                 # ``proximity`` gives the prior's direction from the object;
                 # the row says the object's from the prior.
                 back = COMPASS_8[(COMPASS_8.index(nb["direction"]) + 4) % 8]
@@ -128,7 +128,7 @@ def detections_in_view(
                 "fid": fid,
                 "label": node_label(node),
                 "colour": colour_reading(votes),
-                "confidence": float(getattr(node, "confidence", 0.0) or 0.0),
+                "confidence": float(node.confidence),
                 "world_xy": (round(float(xy[0]), 1), round(float(xy[1]), 1)),
                 "distance_m": round(math.hypot(dx, dy), 1),
                 # The graph's compass, as ``proximity`` reads ``ground``.

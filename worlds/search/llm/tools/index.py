@@ -80,7 +80,7 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
     """
     # A snapshot, one C-level copy: the walk never sees the dict change size.
     for fid, node in graph.nodes.copy().items():
-        if getattr(node, "provenance", "prebaked") != "detected":
+        if node.provenance != "detected":
             continue
         if fid in index:
             continue

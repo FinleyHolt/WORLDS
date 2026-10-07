@@ -57,19 +57,19 @@ def marks_for_target(
     if not target_fid:
         return []
     target = runtime_nodes.get(target_fid)
-    tbox = getattr(target, "bbox", None) if target is not None else None
-    tcen = getattr(target, "centroid", None) if target is not None else None
+    tbox = target.bbox if target is not None else None
+    tcen = target.centroid if target is not None else None
     out: list[tuple[float, int, str, dict[str, Any]]] = []
     for mask_fid, entry in masks.items():
         if mask_fid == target_fid or not isinstance(entry, dict):
             continue
         node = runtime_nodes.get(mask_fid)
-        nbox = getattr(node, "bbox", None)
+        nbox = node.bbox
         if tbox is None or nbox is None or not grid_boxes_meet(nbox, tbox, MARK_MARGIN_CELLS):
             continue
         region = entry.get("mask")
         area = int(region.area) if region is not None else 0
-        ncen = getattr(node, "centroid", None)
+        ncen = node.centroid
         dist = (
             float(math.hypot(ncen[0] - tcen[0], ncen[1] - tcen[1]))
             if ncen is not None and tcen is not None
@@ -106,10 +106,10 @@ def footprint_mark(
     from worlds.sws.graph.mask_cache import get_mask_cache
 
     graph = runtime_graph
-    node = (getattr(graph, "nodes", None) or {}).get(target_fid)
+    node = graph.nodes.get(target_fid)
     if node is None or corners is None:
         return None
-    is_map_feature = getattr(node, "provenance", "prebaked") == "prebaked"
+    is_map_feature = node.provenance == "prebaked"
     if not is_map_feature and target_fid in segmented:
         return None
     cache = get_mask_cache(graph)
@@ -125,7 +125,7 @@ def footprint_mark(
     if region is None or region.area < MIN_VALID_MASK_PIXELS:
         return None
     if is_map_feature:
-        label = str(getattr(node, "name", None) or getattr(node, "class_name", "?"))
+        label = str(node.name or node.class_name)
         caption = f"the candidate's own map footprint ({label})"
     else:
         label = node_label(node)
@@ -144,10 +144,10 @@ def mark_caption(
     if node is None:
         return "(no node)"
     parts = [node_label(node)]
-    colour = colour_reading((getattr(node, "semantic_attributes", None) or {}).get("color"))
+    colour = colour_reading(node.semantic_attributes.get("color"))
     if colour:
         parts.append("colour " + colour)
-    conf = getattr(node, "confidence", None)
+    conf = node.confidence
     if conf is not None:
         parts.append(f"conf {float(conf):.2f}")
     xy = world_xy(fid)
@@ -176,7 +176,7 @@ def marked_views(
     """
     from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 
-    runtime_nodes = getattr(runtime_graph, "nodes", None) or {}
+    runtime_nodes = runtime_graph.nodes
     own = footprint_mark(
         target_fid,
         record.frame,

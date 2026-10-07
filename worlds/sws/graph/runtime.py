@@ -74,7 +74,7 @@ def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> bool:
         px = int(px or 0)
     except (TypeError, ValueError):
         px = 0
-    if px <= 0 or px <= int(getattr(node, "best_view_px", 0) or 0):
+    if px <= 0 or px <= node.best_view_px:
         return False
     node.best_view_px = px
     for key in _BEST_VIEW_COLOR_KEYS:
@@ -105,11 +105,10 @@ def upsert_prior_percept(
     touched. A missing fid, a non-prebake node, or empty ``attrs`` is a
     no-op that returns False.
     """
-    nodes = getattr(graph, "nodes", None)
-    if not isinstance(nodes, dict) or not attrs:
+    if not attrs:
         return False
-    node = nodes.get(str(fid))
-    if node is None or getattr(node, "provenance", None) != "prebaked":
+    node = graph.nodes.get(str(fid))
+    if node is None or node.provenance != "prebaked":
         return False
     color_attrs = {k: attrs[k] for k in _BEST_VIEW_COLOR_KEYS if k in attrs}
     other_attrs = {k: v for k, v in attrs.items() if k not in _BEST_VIEW_COLOR_KEYS}
@@ -428,7 +427,7 @@ def _adopt_track(node: MapObject, track_id: str, base_node: MapObject) -> None:
     under a new track id (the tracker re-bore the object) takes that id, so
     the next frame's exact-id match lands on it."""
     node.track_id = track_id
-    if getattr(base_node, "cells", None) is not None:
+    if base_node.cells is not None:
         node.cells = base_node.cells
 
 

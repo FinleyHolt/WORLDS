@@ -318,11 +318,11 @@ def _all_candidates(
             continue
         entry: dict[str, Any] = {
             "id": fid,
-            "category": getattr(node, "class_name", ""),
-            "cell_count": getattr(node, "cell_count", 0),
+            "category": node.class_name,
+            "cell_count": node.cell_count,
             "provenance_state": state,
         }
-        name = getattr(node, "name", None)
+        name = node.name
         if name:
             entry["name"] = name
         if state in (PRIOR_CONFIRMED, RUNTIME):

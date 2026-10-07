@@ -596,7 +596,7 @@ def load_mask_cache(
     graph_prebake_fids = [
         fid
         for fid, node in graph.nodes.items()
-        if getattr(node, "provenance", "prebaked") == "prebaked"
+        if node.provenance == "prebaked"
     ]
     # Sidecar carries prebake fids followed by detected fids (insertion
     # order). Prefix must match the graph's prebake set exactly.

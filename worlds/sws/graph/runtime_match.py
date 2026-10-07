@@ -58,7 +58,7 @@ def _cells_for_detected_node(node: MapObject, H: int, W: int) -> np.ndarray:
     a bbox give the filled rectangle (conservative). A cell list whose
     entries all fall outside the grid falls through to the bbox.
     """
-    cells = getattr(node, "cells", None)
+    cells = node.cells
     if cells is not None:
         cells_arr = np.asarray(cells, dtype=np.int64).reshape(-1, 2)
         if cells_arr.size:

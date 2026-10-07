@@ -16,8 +16,8 @@ from worlds.sws.spatial import compass_bearing_deg
 def node_label(node) -> str:
     """An object's label as every served text names it: its name, else
     its segmenter label (``tags["label"]``), else its class."""
-    tags = getattr(node, "tags", None) or {}
-    return str(getattr(node, "name", None) or tags.get("label") or getattr(node, "class_name", "?"))
+    tags = node.tags or {}
+    return str(node.name or tags.get("label") or node.class_name)
 
 
 def _detection_label(node) -> str:
@@ -26,10 +26,10 @@ def _detection_label(node) -> str:
     `` label='car' colour=red 75%, white 25% over 4 views``
     (``colour_reading``); empty for a map feature, whose class is its own
     label."""
-    if getattr(node, "provenance", "prebaked") == "prebaked":
+    if node.provenance == "prebaked":
         return ""
     label = node_label(node)
-    colour = colour_reading((getattr(node, "semantic_attributes", None) or {}).get("color"))
+    colour = colour_reading(node.semantic_attributes.get("color"))
     return f" label={label!r}" + (f" colour={colour}" if colour else "")
 
 

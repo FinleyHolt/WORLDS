@@ -75,7 +75,7 @@ def fold_stop(
     record = StopPerception(frame=frame_rgb, corners=view_corners, masks={})
     if frame_rgb is not None and view_corners is not None:
         read_prior_percepts(
-            getattr(state, "runtime_graph", None),
+            state.runtime_graph,
             frame=frame_rgb,
             corners=view_corners,
             bounds_min=bounds_min,
@@ -159,8 +159,8 @@ def read_prior_percepts(
     from worlds.sws.graph.mask_cache import get_mask_cache
     from worlds.sws.graph.runtime import upsert_prior_percept
 
-    nodes = getattr(graph, "nodes", None) or {}
-    cache = get_mask_cache(graph) if graph is not None else None
+    nodes = graph.nodes
+    cache = get_mask_cache(graph)
     if cache is None or not nodes:
         return 0
     touched = 0
@@ -175,8 +175,8 @@ def read_prior_percepts(
     in_view = [
         fid
         for fid, node in nodes.items()
-        if getattr(node, "provenance", "prebaked") == "prebaked"
-        and getattr(node, "bbox", None) is not None
+        if node.provenance == "prebaked"
+        and node.bbox is not None
         and grid_boxes_meet(tuple(node.bbox), (r0, c0, r1, c1), 0)
     ][:MAX_PRIORS_READ]
     for fid in in_view:

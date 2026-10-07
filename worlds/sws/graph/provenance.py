@@ -28,14 +28,14 @@ def build_confirmed_set(graph: ObjectGraph) -> set[str]:
     return {
         fid
         for fid, node in graph.nodes.items()
-        if getattr(node, "provenance", "prebaked") == "prebaked"
-        and int(getattr(node, "observation_count", 0) or 0) > 0
+        if node.provenance == "prebaked"
+        and node.observation_count > 0
     }
 
 
 def classify_node(node: MapObject, confirmed_set: set[str]) -> str:
     """Return ``PRIOR`` / ``PRIOR_CONFIRMED`` / ``RUNTIME`` for one node."""
-    if getattr(node, "provenance", "prebaked") == "detected":
+    if node.provenance == "detected":
         return RUNTIME
     return PRIOR_CONFIRMED if node.id in confirmed_set else PRIOR
 
@@ -44,8 +44,8 @@ def node_evidence(node: MapObject) -> dict:
     """The perception evidence a node carries, as Find serves it: how many
     times it was seen and its detection confidence."""
     return {
-        "observation_count": int(getattr(node, "observation_count", 0)),
-        "confidence": float(getattr(node, "confidence", 0.0)),
+        "observation_count": int(node.observation_count),
+        "confidence": float(node.confidence),
     }
 
 

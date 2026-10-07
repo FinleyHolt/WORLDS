@@ -114,11 +114,11 @@ def build_tile_summary(
         cat_counts: dict[str, int] = {}
         named_counts: dict[str, int] = {}
         for node in ctx.graph.nodes.values():
-            cls = str(getattr(node, "class_name", "") or "")
+            cls = str(node.class_name or "")
             if not cls:
                 continue
             cat_counts[cls] = cat_counts.get(cls, 0) + 1
-            name = getattr(node, "name", None)
+            name = node.name
             if name and name != f"Building [{node.id}]":
                 named_counts[cls] = named_counts.get(cls, 0) + 1
         if cat_counts:

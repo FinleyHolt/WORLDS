@@ -195,10 +195,10 @@ def _target_xy(
     """A graph object's world (x, y): its centroid cell's centre, for a
     prior and a runtime detection alike; ``None`` when the graph does not
     hold ``target_fid``."""
-    node = (getattr(graph, "nodes", None) or {}).get(target_fid)
-    centroid = getattr(node, "centroid", None)
-    if centroid is None:
+    node = graph.nodes.get(target_fid)
+    if node is None:
         return None
+    centroid = node.centroid
     return cell_centre_xy(
         float(centroid[0]), float(centroid[1]), (float(bounds[0]), float(bounds[1])), float(cell_size_m)
     )

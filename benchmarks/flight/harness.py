@@ -527,7 +527,7 @@ class FlightHarness:
         xy = (float(snap.confirmed_target_xy[0]), float(snap.confirmed_target_xy[1]))
         _fid, commit_path = record.read_commit(m.workdir)
         node = m.graph.nodes.get(fid)
-        name = (getattr(node, "name", None) or getattr(node, "class_name", None) or fid) if node else fid
+        name = (node.name or node.class_name or fid) if node else fid
         m.commit = (fid, str(name), xy, commit_path)
         self._say("commit", f"{fid} ({name}) at ({xy[0]:.1f}, {xy[1]:.1f}) via {commit_path}")
         return m.commit

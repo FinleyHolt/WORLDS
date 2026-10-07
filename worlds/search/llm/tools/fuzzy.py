@@ -206,15 +206,15 @@ def _score_detected_into(
     observations.
     """
     for fid, node in ctx.graph.nodes.copy().items():
-        if getattr(node, "provenance", "prebaked") != "detected":
+        if node.provenance != "detected":
             continue
-        cls = getattr(node, "class_name", None) or ""
+        cls = node.class_name or ""
         if cat_filter is not None and cls not in cat_filter:
             continue
-        name = getattr(node, "name", None) or ""
+        name = node.name or ""
         # Build a searchable string from semantic_attributes so the fuzzy
         # ranker can match colour/shape/material descriptors the LLM emits.
-        sem = getattr(node, "semantic_attributes", None) or {}
+        sem = node.semantic_attributes
         sem_parts: list[str] = []
         for vals in sem.values():
             if isinstance(vals, dict):
@@ -237,7 +237,7 @@ def _score_detected_into(
         }
         if name:
             entry["name"] = name
-        cc = int(getattr(node, "cell_count", 0) or 0)
+        cc = int(node.cell_count)
         if cc:
             entry["cell_count"] = cc
         candidates.append(entry)

@@ -228,7 +228,7 @@ class SearchLoop:
         node = self.state.runtime_graph.nodes.get(target_fid)
         if node is None:
             return None
-        return self._grid_centroid_to_world_xy(getattr(node, "centroid", None))
+        return self._grid_centroid_to_world_xy(node.centroid)
 
     def _legal_target_fids_locked(self) -> set[str]:
         """Every fid the runtime graph grounds. Caller MUST hold ``self._lock``.
@@ -237,8 +237,7 @@ class SearchLoop:
         by a detected car, and the OSM prior never carries one. The
         harness checks only that a target CAN ground.
         """
-        rg = getattr(self.state, "runtime_graph", None)
-        nodes = getattr(rg, "nodes", None) or {}
+        nodes = self.state.runtime_graph.nodes
         return {
             fid
             for fid in list(nodes)

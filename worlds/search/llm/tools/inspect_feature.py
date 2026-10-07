@@ -197,7 +197,7 @@ def _gfc_canonical_entry(edge: SpatialEdge, neighbor: Any) -> dict[str, Any]:
         "distance_m": edge.centroid_distance_m,
     }
     if neighbor is not None:
-        nm = getattr(neighbor, "name", None)
+        nm = neighbor.name
         if nm:
             entry["name"] = nm
     if edge.centroid_direction:
@@ -226,7 +226,7 @@ def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
     if source_tier is None:
         source_tier = (
             "osm_prebake"
-            if getattr(node, "provenance", "prebaked") == "prebaked"
+            if node.provenance == "prebaked"
             else "runtime_detection"
         )
     return {
@@ -460,9 +460,9 @@ def _related_entry(
     and direction computed here."""
     my_r, my_c = self_rc
     entry: dict[str, Any] = {"neighbor": target_fid}
-    if tnode is not None and getattr(tnode, "name", None):
+    if tnode is not None and tnode.name:
         entry["name"] = tnode.name
-    if tnode is not None and getattr(tnode, "class_name", None):
+    if tnode is not None and tnode.class_name:
         entry["category"] = tnode.class_name
     if edge is not None:
         entry["relation"] = edge.relation
@@ -521,7 +521,7 @@ def _gfc_resolve_related_query(
             continue
         d_m = (((cr - my_r) ** 2 + (cc - my_c) ** 2) ** 0.5) * cell_size_m
         if d_m <= radius_m:
-            in_radius.append((d_m, int(getattr(cn, "cell_count", 0) or 0), cfid))
+            in_radius.append((d_m, int(cn.cell_count), cfid))
     if not in_radius:
         return None
     in_radius.sort(key=lambda t: (-t[1], t[0]))
@@ -533,7 +533,7 @@ def _name_index(nodes: dict[str, Any]) -> dict[str, list[str]]:
     lookups of ``related_to`` and ``frame_facing``."""
     name_index: dict[str, list[str]] = {}
     for nid, n in nodes.items():
-        nm = getattr(n, "name", None)
+        nm = n.name
         if nm:
             name_index.setdefault(str(nm).strip().lower(), []).append(nid)
     return name_index
@@ -657,8 +657,8 @@ def _frame_fold(
         fn_list.append(
             {
                 "neighbor": cid,
-                "name": getattr(cn, "name", None),
-                "category": getattr(cn, "class_name", None),
+                "name": cn.name,
+                "category": cn.class_name,
                 "distance_m": d_m,
                 "forward_m": proj["forward_m"],
                 "left_m": proj["left_m"],
