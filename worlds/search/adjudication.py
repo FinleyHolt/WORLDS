@@ -236,7 +236,8 @@ def _read_pass_inputs(state: Any) -> _PassInputs:
             # ranking rather than nothing for this reasoner.
             reasoner_candidates_snapshot[int(rid)] = (
                 _preflight_candidates_to_dicts(
-                    preflight_finalized.get(int(rid)), last_noun
+                    preflight_finalized.get(int(rid)),
+                    _own_target_noun(preflight_finalized.get(int(rid)), last_noun),
                 )
             )
     return _PassInputs(
@@ -687,8 +688,9 @@ def _forced_preflight_choice(
     ordered = sorted(int(rid) for rid in preflight_alive_rids)
     target_noun = getattr(state, "last_target_noun", "") or ""
     for rid in ordered:
-        bindings = receipt_bindings(preflight_finalized.get(int(rid)))
-        target = _target_binding(bindings, target_noun)
+        fin = preflight_finalized.get(int(rid))
+        bindings = receipt_bindings(fin)
+        target = _target_binding(bindings, _own_target_noun(fin, target_noun))
         if target is not None:
             bindings = [target] + [b for b in bindings if b is not target]
         for binding in bindings:
@@ -848,6 +850,13 @@ def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dic
             }
         )
     return out
+
+
+def _own_target_noun(finalized: Any, fallback: str) -> str:
+    """The target noun of this Reasoner's own Interpret plan, else
+    ``fallback``."""
+    plan = (finalized or {}).get("_interpret_plan") or {}
+    return str(plan.get("target_noun") or "") or fallback
 
 
 def _target_binding(bindings: list[dict], target_noun: str) -> dict | None:
