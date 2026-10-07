@@ -1,39 +1,25 @@
 """The pre-flight compile: L Reasoners to one sensing tour (§III-C, Algorithm 1 lines 1–5).
 
 :meth:`WorldsCompiler.compile` runs one compile turn as five stages, one
-method each, in the order Algorithm 1 states them:
+method each, in Algorithm 1's order:
 
   1. Interpret race (:meth:`~WorldsCompiler._phase_interpret`, lines 1–2):
-     launch L Reasoners in parallel, differing only in sampling seed, each
-     committing an Interpret plan (``interpret.py``) under
-     ``interpret_deadline_s``. A follow-on turn re-arms the live Reasoners of
-     the last compile instead.
-  2. Concept union (:meth:`~WorldsCompiler._phase_concept_union`, line 4):
-     the plans' segmentation concepts, unioned and frozen for the episode
-     (``concept_union.py``). No segmentation runs before takeoff.
-  3. Ground/Ask race with keep-first-M
-     (:meth:`~WorldsCompiler._phase_ground_and_ask`, lines 2–4): each
-     Reasoner grounds its reading with Find/Inspect and commits a tour plan
-     (:func:`run_ground_and_ask`); the first M valid plans are
-     kept and the rest cancelled on the wire (``race.py``).
-  4. Broken-plan filter (:meth:`~WorldsCompiler._phase_broken_filter`,
-     line 4): a plan whose observations reach no grounded question is
-     broken (``tour_synth.is_reasoner_plan_broken``); with none alive the
-     runtime aborts before flight.
-  5. Tour synthesis (:meth:`~WorldsCompiler._phase_tour_synthesis`, line 5):
-     the alive plans' observations, covered along the shortest open path
-     and ordered as one (``tour_synth.synthesize_tour``), written to
-     ``tour.json``.
+     L Reasoners, differing only in sampling seed, each commit an Interpret
+     plan (``interpret.py``). A follow-on turn re-arms the live Reasoners.
+  2. Concept union (:meth:`~WorldsCompiler._phase_concept_union`, line 4),
+     frozen for the episode (``concept_union.py``).
+  3. Ground/Ask race (:meth:`~WorldsCompiler._phase_ground_and_ask`, lines
+     2–4): each Reasoner grounds its reading with Find/Inspect and commits a
+     tour plan (:func:`run_ground_and_ask`); the first M valid plans are
+     kept and the rest cancelled (``race.py``).
+  4. Broken-plan filter (:meth:`~WorldsCompiler._phase_broken_filter`, line
+     4); with none alive the runtime aborts before flight.
+  5. Tour synthesis (:meth:`~WorldsCompiler._phase_tour_synthesis`, line 5),
+     written to ``tour.json``.
 
-Deterministic validators police every structured commit. When the runner sets the compiler's ``workdir`` (each attempt's
-directory), each Reasoner's finalized record is
-written as soon as it finishes and the tour when it is built
-(:class:`CompileWorkdir`). A compile the infrastructure failed raises
-:class:`CompileInfraError`: one no Reasoner survives after the transport
-lost any of them is an outage, never a scored "no plans". One with no
-instruction, or whose every Reasoner failed on its own output, returns an
-empty result whose ``error_kind`` says why; one that keeps a Reasoner names
-the Reasoners the serve cost it (``ensemble.lost_to_transport_rids``).
+A compile that loses no Reasoner to the transport but keeps none returns an
+empty result whose ``error_kind`` says why (a scored outcome); one where the
+transport lost any and none survived raises :class:`CompileInfraError`.
 """
 
 from __future__ import annotations
@@ -85,10 +71,8 @@ log = logging.getLogger(__name__)
 
 
 def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
-    """Adapt an Interpret plan into the parse_tree-shaped dict a compile's
-    records carry: the concept union (``concept_union``), the
-    finalized record ``worlds.search.resume`` restores a compile from, and
-    the run log read ``target_noun`` and ``sam_concepts`` off it.
+    """The parse-tree fields of an Interpret plan that a compile's records
+    carry (read by the concept union, ``worlds.search.resume`` and the log).
     """
     return {
         "target_noun": interpret_plan.get("target_noun") or "",
@@ -114,8 +98,7 @@ def _finalize_reasoner(
     *,
     seed: int | None,
 ) -> dict:
-    """Assemble the per-reasoner finalized dict consumed by the
-    broken filter, tour synth, and runtime."""
+    """The base of a Reasoner's finalized record."""
     parse_tree_view = _interpret_to_parse_tree_stub(interpret_plan)
     return {
         "reasoner_id": reasoner_id,
@@ -130,9 +113,8 @@ def _finalize_reasoner(
 
 
 def _unfinished_record(h: dict, *, rid: Any, error: str) -> dict:
-    """The record of a Reasoner whose Ground and Ask produced no plan: it
-    raised, or had no Interpret to continue. It carries no observations,
-    so the broken filter drops it."""
+    """The record of a Reasoner whose Ground and Ask produced no plan (it
+    raised, or had no Interpret); the broken filter drops it."""
     return {
         "reasoner_id": rid,
         "seed": h.get("seed"),
@@ -141,12 +123,8 @@ def _unfinished_record(h: dict, *, rid: Any, error: str) -> dict:
 
 
 def _cancelled_record(h: dict, *, reason: str) -> dict:
-    """Finalized record for a reasoner the race cancelled.
-
-    Mirrors the record of a reasoner a stage dropped (``ReasonerDropped``):
-    ``dropped=True``, no ``tour_plan_observations``. The broken filter drops
-    these records because they reach no question-tree leaves.
-    """
+    """The record of a Reasoner the race cancelled, shaped like a dropped
+    one (``dropped=True``, no observations)."""
     rid = int(h["reasoner_id"])
     return {
         "reasoner_id": rid,
@@ -174,36 +152,18 @@ def run_ground_and_ask(
     its finalized record with the transport fault that dropped it (``None``
     when none did).
 
-    ``ctx`` is the per-reasoner tool context over the one world-state
-    graph (prebake seed plus any in-flight detections the SAM pass
-    upserted), so ``search_features`` / ``get_feature_context`` return
-    the provenance-tagged surface the reasoner queries.
+    ``ctx`` is this Reasoner's tool context over the one world-state graph.
+    ``delta_intel`` (a follow-on operator report) continues the live
+    Reasoner's conversation from a prior compile.
 
-    When ``delta_intel`` is set this is a follow-on operator turn: the
-    reasoner is the live persistent agent from a prior compile and already
-    carries that turn's full transcript, so the new intel is appended as
-    a continuation before the Ground tools packet. The reasoner is free to
-    re-query the (now evidence-enriched) graph, resolve what it can,
-    answer earlier questions, raise new ones, and re-commit a tour plan
-    that reflects both turns. Single-turn calls leave ``delta_intel`` None.
-
-    The record carries the accepted plan's receipt, its observations and
-    question forest (the Examiner grades the leaves at the stops, and the
-    Reasoner reads the forest back in every stop packet), and the live
-    Reasoner with its Interpret plan under underscore keys the workdir
-    writer drops (the search loop arms the stops from them, and a follow-on
-    turn rebuilds an ``InterpretOutput`` from them without re-running
-    Interpret). A stage that drops the Reasoner leaves ``dropped`` /
-    ``dropped_reason`` and no observations, which the broken filter drops;
-    the fault returned beside it is the drop itself when the transport
-    caused it, so the compiler can tell an outage from a Reasoner that
-    failed on its own output.
+    The record carries the plan's receipt, observations and question forest,
+    plus the live Reasoner and its Interpret plan under underscore keys the
+    workdir writer drops (the search loop arms the stops from them). A
+    dropped Reasoner's record has ``dropped`` / ``dropped_reason`` and no
+    observations.
     """
     reasoner = interpreted.reasoner
-    # Refresh the reasoner's per-slot cancel hook for this Ground and Ask race.
-    # The Interpret race owned an earlier event that is now done with;
-    # the persistent reasoner instance carries forward across stages, so
-    # we rebind it to the fresh slot event the Ground and Ask race issued.
+    # Rebind the persistent Reasoner to this race's cancel event.
     reasoner.cancel_event = cancel_event
     rid_tag = f"r{reasoner_id}"
     expected_anchors = expected_anchor_names(interpreted.plan)
@@ -248,9 +208,8 @@ def run_ground_and_ask(
 
 
 def _is_alive_finalized(result: dict) -> bool:
-    """The keep-first-M race's validity test: a record whose tour plan
-    reaches a grounded question (the broken filter's rule), so the M kept
-    are M usable plans, not just M structurally valid records."""
+    """The keep-first-M race's validity test: the broken filter's rule, so
+    the M kept are M usable plans."""
     if not result or result.get("dropped") or result.get("error"):
         return False
     # A record that reached here passed Ask's validators; a raise reading its
@@ -277,10 +236,7 @@ def _raise_if_the_serve_cost_the_compile(
 ) -> None:
     """Called when no Reasoner survived ``stage``: raise
     ``CompileInfraError(serve_unreachable)`` when the transport lost any of
-    them (after its own retries). The survivors the serve took are the
-    outage's, so the compile never got a fair run, whatever the others
-    failed on. With none lost, every Reasoner failed on its own output (or
-    was culled), and the empty compile stays a scored outcome."""
+    them; otherwise the empty compile stays a scored outcome."""
     if not lost:
         return
     first = lost[min(lost)]
@@ -298,13 +254,8 @@ def _empty_result(
     launch_l: int = 0,
     reason: str | None = None,
 ) -> dict:
-    """Return a minimal result dict when no reasoner produced a tour.
-
-    ``error_kind`` is the stable tag (e.g. ``"no_instruction"``,
-    ``"interpret_all_failed"``) the pre-flight gate reads as the abort's
-    reason; ``launch_l`` is how many Reasoners the compile launched.
-    ``reason`` is a short tail (e.g. ``"5/5 reasoners broken"``) for the
-    warn log.
+    """The result of a compile with no tour; ``error_kind`` (e.g.
+    ``"interpret_all_failed"``) is the abort reason the pre-flight gate reads.
     """
     if reason:
         log.warning("compile aborted [%s]: %s (%s)", error_kind, error, reason)
@@ -343,9 +294,7 @@ class _Turn:
 
 @dataclass
 class _Interpreted:
-    """What the Interpret stage hands on: the live Reasoners by id, one row
-    per Reasoner (its parse tree, or the error), the plans by id, and the
-    Reasoners whose call failed on the transport."""
+    """What the Interpret stage hands on."""
 
     outputs: dict[int, InterpretOutput]
     reasoners: list[dict]
@@ -359,11 +308,8 @@ class _Interpreted:
 
 
 def _best_record(finalized: list[dict], alive_rids: list[int]) -> dict:
-    """The best Reasoner's record: the lowest alive reasoner_id (a
-    deterministic tie-break), else the first record (no plan is alive, and
-    the runtime's pre-flight gate aborts before takeoff). Ground and Ask
-    returns one record per parseable Reasoner, so ``finalized`` is never
-    empty here."""
+    """The record of the lowest alive reasoner_id, else the first record
+    (none alive: the pre-flight gate aborts)."""
     if alive_rids:
         best_rid_int = min(alive_rids)
         return next(h for h in finalized if int(h["reasoner_id"]) == best_rid_int)
@@ -379,12 +325,7 @@ def ensemble_sizes(launch_l: int | None = None, keep_m: int | None = None) -> tu
     """L and M as a compile runs them: the arguments, else
     ``SEARCH_LAUNCH_L`` (5) and ``SEARCH_KEEP_M`` (L).
 
-    M is the keep-first-M cull at the tour-plan commitment boundary
-    (short-m@k, arXiv 2505.17813: of k samples run in parallel, keep the
-    first m to finish): ``_race_ground_and_ask`` returns as soon as M
-    Reasoners commit a non-broken tour plan, and the remaining slots get
-    their HTTP stream torn down. Raises ``ValueError`` on a value that is
-    not an integer and on an M outside ``[1, L]``."""
+    Raises ``ValueError`` on a non-integer, or an M outside ``[1, L]``."""
     raw_l = launch_l if launch_l is not None else os.environ.get("SEARCH_LAUNCH_L", 5)
     raw_m = keep_m if keep_m is not None else os.environ.get("SEARCH_KEEP_M")
     try:
@@ -403,13 +344,8 @@ def ensemble_sizes(launch_l: int | None = None, keep_m: int | None = None) -> tu
 
 
 class WorldsCompiler:
-    """The pre-flight compile: L Reasoners, their concept union, the first M
-    valid tour plans, the broken filter, and the tour synthesized from the
-    alive plans.
-
-    ``launch_l`` (the paper's L, default 5) is the test-time-compute knob;
-    ``keep_m`` (M) is how many plans the Ground-and-Ask race keeps.
-    """
+    """The pre-flight compile (module docstring); ``launch_l`` is L,
+    ``keep_m`` is M."""
 
     def __init__(
         self,
@@ -424,14 +360,8 @@ class WorldsCompiler:
     ) -> None:
         self.model, resolved_url, resolved_key = _resolve_vllm(model)
         self.vllm_url = vllm_url or resolved_url
-        # api_key defaults to None (not the "EMPTY" sentinel) so an unset arg
-        # falls back to the LLM_API_KEY resolved from the environment instead of
-        # masking it with a truthy placeholder.
+        # None (not "EMPTY") so an unset key falls back to LLM_API_KEY.
         self.api_key = api_key or resolved_key
-        # Each stage launches ``launch_l`` reasoner workers (the paper's L)
-        # and waits for every one to finish or for the hard ``deadline_s``
-        # ceiling to fire. Stragglers past the deadline get their HTTP
-        # stream torn down by the cancel-event watchdog.
         env_interpret_deadline = os.environ.get("SEARCH_INTERPRET_DEADLINE_S")
         env_ground_and_ask_deadline = os.environ.get("SEARCH_GROUND_AND_ASK_DEADLINE_S")
         self.launch_l, self.keep_m = ensemble_sizes(launch_l, keep_m)
@@ -446,11 +376,9 @@ class WorldsCompiler:
             else (env_ground_and_ask_deadline if env_ground_and_ask_deadline is not None else 900.0)
         )
         self.sensor_description = sensor_description or ""
-        # The arm's Examiner switch (``SEARCH_EXAMINER``): the stage packets
-        # promise an Examiner only in an arm that runs one.
+        # ``SEARCH_EXAMINER``: the packets promise an Examiner only when on.
         self.examiner_enabled = SearchLoopConfig.from_env().examiner_enabled
-        # The attempt directory the runner points each episode at, before
-        # its first compile.
+        # The attempt directory, set by the runner before the first compile.
         self.workdir: Path | None = None
         self._last_ground_and_ask_race: dict | None = None
         self._last_interpret_race: dict | None = None
@@ -467,15 +395,9 @@ class WorldsCompiler:
         reuse_plans: dict[int, dict] | None = None,
         delta_intel: str | None = None,
     ) -> dict:
-        """Run one compile turn.
-
-        ``reuse_reasoners`` + ``delta_intel`` drive a follow-on (delta) turn:
-        instead of spawning fresh Interpret reasoners, the live persistent
-        reasoners are wrapped as ``InterpretOutput`` (Interpret LLM skipped) and
-        ``delta_intel`` is fed into each reasoner's Ground-and-Ask continuation so it
-        updates its belief and re-commits a tour plan. The cheap concept
-        union, ctx build, broken filter, and tour synthesis all run
-        unchanged. Single-turn calls leave all three None.
+        """Run one compile turn. ``reuse_reasoners`` and ``delta_intel`` make it
+        a follow-on turn: the live Reasoners skip Interpret and continue into
+        Ground and Ask with the new intel (:meth:`_reuse_reasoners`).
         """
         if self.workdir is None:
             raise RuntimeError(
@@ -563,11 +485,8 @@ class WorldsCompiler:
     ) -> _Turn:
         """Read the turn's inputs and reset what the last turn left: the race
         summaries, the seed base, the tool-result memo."""
-        # The Find/Inspect memo lives for this one pass: a pass reads one
-        # graph state from one pose, and nothing the memo holds reaches a
-        # later compile or a later episode this worker flies.
-        # The counters dict is shared with every ``ToolContext`` built below
-        # so ``tool_answer``'s increments land here.
+        # The Find/Inspect memo lives for this one pass (one graph state);
+        # every ``ToolContext`` of the turn shares it and its counters.
         self._last_ground_and_ask_race = None
         self._last_interpret_race = None
         env_seed_base = os.environ.get("SEARCH_SEED_BASE")
@@ -578,9 +497,6 @@ class WorldsCompiler:
         turn = _Turn(
             inp=inp,
             instruction=instruction,
-            # ``n`` is the launch count L (fresh-context reasoners spawned
-            # for Interpret). Interpret, then Ground and Ask, each run their
-            # own race over those workers, with their own deadline.
             n=self.launch_l,
             seed_base=seed_base,
             workdir=CompileWorkdir(self.workdir, int(inp.step_idx)),
@@ -722,12 +638,9 @@ class WorldsCompiler:
         reuse_reasoners: dict[int, Any],
         reuse_plans: dict[int, dict] | None,
     ) -> tuple[dict[int, InterpretOutput], list[dict], dict[int, dict]]:
-        """A follow-on (delta) turn: skip the Interpret LLM and wrap the live
-        persistent reasoners (each carrying its prior-turn transcript) as
-        InterpretOutput so Ground and Ask continues the same conversation
-        under the new intel. ``reuse_plans`` carries each reasoner's prior
-        Interpret plan (target_noun, anchors, sam_concepts) so the concept
-        union is stable."""
+        """Wrap the live Reasoners as ``InterpretOutput`` with their prior
+        Interpret plans, so Ground and Ask continue the same conversations
+        and the concept union is unchanged."""
         reasoners: list[dict] = []
         outputs: dict[int, InterpretOutput] = {}
         plans: dict[int, dict] = {}
@@ -757,13 +670,8 @@ class WorldsCompiler:
         *,
         parseable: list[dict],
     ) -> list[str]:
-        """Run the cross-reasoner concept unionizer.
-
-        No SAM image-mode call runs before takeoff: CityNav protocol
-        fairness requires the drone to discover features in flight, not
-        from a privileged top-down peek. The concept-union string-dedup
-        step feeds the SAM concept union forwarded to the runtime.
-        """
+        """The concept union forwarded to the runtime. No segmentation runs
+        before takeoff: the drone discovers features in flight."""
         trees = [h["parse_tree"] for h in parseable]
         union = concept_union(trees)
         log.info(
@@ -785,27 +693,14 @@ class WorldsCompiler:
         sam_concept_union: list[str],
         delta_intel: str | None,
     ) -> list[dict]:
-        """Race every parseable Reasoner through Ground and Ask under the
-        hard deadline, keeping the first ``keep_m`` valid plans
-        (:func:`_is_alive_finalized`), and return one finalized record per
-        Reasoner (by id).
+        """Race every parseable Reasoner through Ground and Ask, keeping the
+        first ``keep_m`` valid plans (:func:`_is_alive_finalized`), and return
+        one finalized record per Reasoner, sorted by id.
 
-        Each Reasoner runs on its own tool context over the one shared
-        world-state graph. ``delta_intel`` (a follow-on operator report) is
-        forwarded to every worker's :func:`run_ground_and_ask`; when set,
-        each persistent reasoner continues its prior-turn conversation with
-        the new intel before re-committing a tour plan. Workers still
-        running when the race ends get their HTTP stream torn down via
-        ``cancel_event``.
-
-        Each Reasoner the transport lost (raising, or dropped after its own
-        retries) lands in ``turn.lost``. A Reasoner Interpret could not
-        parse gets a stub record; one the race culled carries the race's
-        ``dropped_reason`` (``first_m`` or ``deadline_reached``), so the
-        accounting tells a deliberate cull from a broken plan. Every record
-        but the stub of a Reasoner with no Interpret is written once the
-        race ends, as the race left it: a straggler that finishes after its
-        cull never overwrites its culled record.
+        A Reasoner the transport lost lands in ``turn.lost``; one the race
+        culled carries ``dropped_reason`` ``first_m`` or ``deadline_reached``;
+        one with no Interpret plan gets a stub. Records are written once the
+        race ends, so a straggler never overwrites its culled record.
         """
         t0 = time.monotonic()
         parseable = interpreted.parseable
@@ -825,11 +720,7 @@ class WorldsCompiler:
                     examiner_enabled=self.examiner_enabled,
                 )
             except CallCancelled:
-                # Short-m@k cull: the race reached ``keep_m`` valid tour
-                # plans (or hit the stage deadline), recorded this slot as
-                # culled (``on_cancel``) and tore down its in-flight stream.
-                # The designed outcome, not a crash; what the worker returns
-                # now is discarded.
+                # Culled by the race, which already recorded the slot.
                 log.info(
                     "reasoner %d Ground and Ask cancelled by short-m@k cull "
                     "(keep_m reached or stage deadline); expected, not an error",
@@ -871,9 +762,6 @@ class WorldsCompiler:
         ):
             race_summary[key] = [int(parseable[i]["reasoner_id"]) for i in race_summary[idx_key]]
         self._last_ground_and_ask_race = race_summary
-        # A failed write raises: a full or stale disk is the host's
-        # (``errors.is_host_fault``, the episode re-queued) and anything else
-        # a defect, never a record silently missing from the attempt.
         for record in finalized:
             turn.workdir.write_one_finalized(record)
         turn.workdir.write_races({
@@ -886,8 +774,6 @@ class WorldsCompiler:
             (time.monotonic() - t0) * 1000,
         )
 
-        # A Reasoner with no parse tree never entered the race; it gets a
-        # stub.
         for h in interpreted.reasoners:
             if not h.get("parse_tree"):
                 finalized.append(_unfinished_record(h, rid=h["reasoner_id"], error=h.get("error")))
@@ -899,19 +785,9 @@ class WorldsCompiler:
     # ------------------------------------------------------------------
 
     def _phase_broken_filter(self, *, finalized: list[dict]) -> tuple[list[int], list[int]]:
-        """Deterministic alive/broken partition over the finalized reasoners:
-        ``(alive_rids, sorted broken_rids)``.
-
-        A reasoner is broken iff it was dropped, has zero
-        ``tour_plan_observations``, or every observation's ``question_ids``
-        references zero leaves with a non-empty ``referent_fid`` on the
-        question tree. Alive reasoners contribute observations to the tour
-        synth. The runtime pilot (examiner + per-stop reasoner round) owns
-        target-yes decisions against live perception evidence; the broken
-        filter is the only pre-flight signal the tour synth needs. The
-        Reasoners the race culled count as broken (their records carry no
-        observations) and are logged apart from the genuinely broken.
-        """
+        """``(alive_rids, sorted broken_rids)``: a Reasoner is broken when it
+        was dropped or has no observations (``is_reasoner_plan_broken``).
+        Culled Reasoners count as broken and are logged apart."""
         plans = plans_from_tour_plans(finalized=finalized)
         alive_rids: list[int] = []
         broken_rids: list[int] = []
@@ -950,17 +826,9 @@ class WorldsCompiler:
         alive_rids: list[int],
         interpret_plans: dict[int, dict],
     ) -> None:
-        """Synthesize the tour from the alive Reasoners' plans and write
-        ``tour.json``; an empty tour marks ``result`` with
-        ``error_kind="no_resolvable_observation"``.
-
-        ``plans_from_tour_plans`` adapts each alive reasoner's tour plan
-        into a ``ReasonerPlan``; the synthesizer covers their observations
-        along the shortest open path and orders the stops as one. A failure
-        here raises: a host fault (a full disk under ``tour.json``) as it is,
-        which the runner re-queues, and any other exception as the method's
-        defect.
-        """
+        """Synthesize the tour from the alive plans and write ``tour.json``;
+        an empty tour marks ``result`` with
+        ``error_kind="no_resolvable_observation"``."""
         inp = turn.inp
         grid_h, grid_w = int(inp.grid_shape[0]), int(inp.grid_shape[1])
         tile_x0, tile_y0 = float(inp.tile_origin_xy[0]), float(inp.tile_origin_xy[1])
@@ -970,10 +838,7 @@ class WorldsCompiler:
         )
         start_xy_for_tour = (float(inp.robot_pose.x), float(inp.robot_pose.y))
 
-        # ``alive_rids`` (from the broken filter) is the canonical set
-        # of reasoners that contribute to the tour, in reasoner-id order, each
-        # carrying its Interpret plan inline (the finalized record does
-        # not).
+        # The alive records, each with its Interpret plan inline.
         alive_rid_set = set(alive_rids)
         valid_finalized = [
             dict(h)
@@ -986,8 +851,6 @@ class WorldsCompiler:
                 vh["plan"] = plan_from_interpret
 
         plans = plans_from_tour_plans(finalized=valid_finalized)
-        # Parallel per-reasoner target_noun list (for tour.json's
-        # per_reasoner_plans section).
         target_nouns_by_plan: list[str | None] = []
         for vh in valid_finalized:
             plan_dict = vh.get("plan") if isinstance(vh.get("plan"), dict) else None
@@ -1018,11 +881,8 @@ class WorldsCompiler:
 
 
 def _mark_no_resolvable_observation(result: dict, plans: list) -> None:
-    """Mirror an empty tour onto the result as ``error_kind``.
-
-    Sets ``error_kind``; ``error`` gates ``compile_turn.arm_reasoners``'s
-    ``last_intel_text`` update, and an empty tour is a completed compile.
-    """
+    """Mark an empty tour as ``error_kind``, not ``error``: it is a
+    completed compile (``error`` gates ``compile_turn.arm_reasoners``)."""
     if not plans:
         detail = "0 finalized; plans_from_tour_plans yielded none"
     else:

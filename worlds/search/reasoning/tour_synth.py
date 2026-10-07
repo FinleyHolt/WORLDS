@@ -478,9 +478,7 @@ def reasoner_plan_to_dict(plan: ReasonerPlan, target_noun: str | None = None) ->
 
 
 def write_tour_json(stops: list[TourStop], path: Path, header: dict) -> None:
-    """Atomically write the per-turn tour artefact: ``header`` (the
-    instruction, ``operator_text``, and the per-Reasoner plans) and the
-    stops."""
+    """Atomically write the turn's tour artefact: ``header`` and the stops."""
     from worlds.search.reasoning.workdir import write_json_atomic
 
     write_json_atomic(path, {**header, "stops": [_stop_to_dict(s) for s in stops]})
