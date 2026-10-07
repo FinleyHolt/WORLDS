@@ -223,3 +223,13 @@ def test_prose_after_the_object_is_accepted(serve):
     serve.script["probe"] = reply
     endpoint_spec.discover_and_install()
     assert endpoint_spec.spec_installed()
+
+
+@pytest.mark.parametrize("raw", ["0", "-5", "30m", "nan"])
+def test_a_bad_reasoner_timeout_reads_as_itself(serve, monkeypatch, raw):
+    monkeypatch.setenv("SEARCH_REASONER_TIMEOUT_S", raw)
+    with pytest.raises(EndpointDiscoveryError) as refused:
+        endpoint_spec.discover_and_install()
+    message = str(refused.value)
+    assert f"SEARCH_REASONER_TIMEOUT_S={raw!r} is not a positive number of seconds" in message
+    assert "non-JSON" not in message and serve.roles() == []

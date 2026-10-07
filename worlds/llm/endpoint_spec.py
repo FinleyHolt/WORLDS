@@ -278,8 +278,12 @@ def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
     body = {"model": model_id, **_REASONING_PROBE,
             **thinking_sampling_kwargs(temperature=1.0, reasoning_effort=effort)}
     try:
+        timeout = reasoner_timeout_s()
+    except ValueError as exc:
+        raise EndpointDiscoveryError(str(exc)) from exc
+    try:
         reply = post_chat_completion(base_url, os.environ.get("LLM_API_KEY") or None, body,
-                                     timeout=reasoner_timeout_s())
+                                     timeout=timeout)
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status >= 500 or status in TRANSIENT_CLIENT_STATUSES:

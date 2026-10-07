@@ -382,8 +382,11 @@ def reasoner_timeout_s() -> float:
     raw = os.environ.get("SEARCH_REASONER_TIMEOUT_S", "").strip()
     if not raw:
         return REASONER_TIMEOUT_DEFAULT_S
-    value = float(raw)
-    if value <= 0:
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.0
+    if not value > 0:  # zero, negative, or NaN
         raise ValueError(f"SEARCH_REASONER_TIMEOUT_S={raw!r} is not a positive number of seconds")
     return value
 
