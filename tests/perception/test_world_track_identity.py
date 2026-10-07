@@ -1,26 +1,18 @@
-"""Every admitted detection gets a track identity, and no frame-local
-index ever keys a re-id.
-
-The measured hazard (140#138, four runs): the tracker's birth floor sat
-ABOVE the detector's admission threshold, so a conf-0.41 detection got no
-``wt_`` id, fell back to the per-frame post-NMS index downstream, and
-``_find_track_3d``'s exact-id match re-homed its graph node onto every later
-stop's unrelated detection carrying the same index: a pass destroyed
-its own rows as it flew.
+"""Every admitted detection gets a world-track identity, kept across a
+revisit and apart across classes: ``_find_track_3d``'s exact-id match keys on
+it, so two objects sharing a frame-local index never share an id.
 """
 from __future__ import annotations
 
 from worlds.perception.detection import DetectedObject
 from worlds.perception.world_tracker import WorldTracker, WorldTrackerConfig
-from worlds.search.perception_fold import detection_id
 
 
 def _det(xy, conf, idx):
     return DetectedObject(
         world_xy=(float(xy[0]), float(xy[1])), label="parking",
         confidence=conf, source_tier="sam",
-        metadata={"sam3_1_object_id": idx,
-                  "track_id": f"sam3_1_img_{idx}"})
+        metadata={"sam3_1_object_id": idx})
 
 
 def test_a_low_conf_detection_still_earns_a_track_identity():
@@ -61,14 +53,3 @@ def test_the_class_gate_keeps_labels_apart():
     lot.label = "car"
     tr.update([lot])
     assert lot.metadata["track_id"] != car.metadata["track_id"]
-
-
-def test_the_frame_local_index_never_keys_a_detection_id():
-    """With no wt_ id, the ingest key is label@xy, a per-frame identity
-    that collides only on genuine co-location, never the churning
-    ``sam3_1_<index>`` and never the churning per-frame track_id."""
-    d = _det((1805.2, 908.2), 0.41, 3)
-    key = detection_id(d)
-    assert key == "parking@1805,908", key
-    d.metadata["track_id"] = "wt_7"
-    assert detection_id(d) == "wt_7"

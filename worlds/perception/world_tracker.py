@@ -69,13 +69,6 @@ class WorldTrackerConfig:
     p_max_pos_var: float = 20.0**2  # cap on dormant-track covariance
     gate_chi2: float = _CHI2_2DOF_P99
     n_init: int = 3  # consecutive hits before a track is "confirmed"
-    # EVERY ADMITTED DETECTION EARNS AN IDENTITY. Admission is the
-    # detector's job (score_threshold); a birth floor ABOVE it opens a
-    # dead band whose detections get no ``wt_`` id, key on a per-frame
-    # index downstream, and re-home each other's graph nodes across a
-    # pass. Provisional births plus ``n_init`` pruning are the tracker's
-    # own noise valve, not a second admission gate.
-    birth_score: float = 0.0  # spawn a track for every admitted detection
 
 
 @dataclass
@@ -100,8 +93,7 @@ class WorldTracker:
     def update(self, detections: list[DetectedObject]) -> None:
         """Predict → Mahalanobis-assign → KF-update → lifecycle, then
         stamp a stable ``metadata['track_id']`` ('wt_<int>') in place on
-        every detection that bound to (or spawned) a track. Detections
-        below ``birth_score`` that match nothing are left untouched."""
+        every detection: each binds to a track or spawns one."""
         cfg = self.cfg
 
         # --- predict (constant position; covariance inflates, capped) --
@@ -110,16 +102,11 @@ class WorldTracker:
             t.p = t.p + q
             np.fill_diagonal(t.p, np.minimum(np.diag(t.p), cfg.p_max_pos_var))
 
-        # --- gather valid detections (finite world_xy) ----------------
-        dets: list[tuple[int, np.ndarray, str]] = []
-        for i, d in enumerate(detections):
-            wxy = getattr(d, "world_xy", None)
-            if wxy is None:
-                continue
-            z = np.asarray(wxy, dtype=np.float64).reshape(-1)
-            if z.shape[0] != 2 or not np.all(np.isfinite(z)):
-                continue
-            dets.append((i, z, str(getattr(d, "label", "") or "")))
+        # --- gather detections ---------------------------------------
+        dets: list[tuple[int, np.ndarray, str]] = [
+            (i, np.asarray(d.world_xy, dtype=np.float64).reshape(2), str(d.label or ""))
+            for i, d in enumerate(detections)
+        ]
 
         # --- associate (Mahalanobis-gated Hungarian) ------------------
         # ``matched_track_idx`` indexes the pre-birth ``self._tracks``;
@@ -149,9 +136,6 @@ class WorldTracker:
         born_idx: set[int] = set()
         for det_i, z, label in dets:
             if det_i < 0:
-                continue
-            score = float(getattr(detections[det_i], "confidence", 0.0))
-            if score < cfg.birth_score:
                 continue
             trk = _Track(
                 track_id=self._next_id,

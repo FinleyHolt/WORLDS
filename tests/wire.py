@@ -583,8 +583,7 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
     ``corners`` (:func:`view_square`) places. Every mask is projected through
     the segmenter's own ortho geometry onto ``tile`` (a ``TileFrame``) at
     ``height_m`` above the ground, voxelised, and packed the way
-    ``SamDetectClient`` packs it (``tile_cells``, ``voxel_set``, a per-frame
-    ``sam3_1_img_<i>`` track id); then projected and stamped as
+    ``SamDetectClient`` packs it (``tile_cells``, ``voxel_set``); then projected and stamped as
     ``perceive.fold_stops`` does. Returns ``(detections, projected, rgb)``
     for ``SearchLoop.update_perception``."""
     from worlds.perception.class_hint import resolve_class_hint
@@ -603,7 +602,7 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
         region = MaskRegion.from_full(np.asarray(mask, bool))
         pm = project_mask_to_world_ortho(region, depth=depth, altitude_m=altitude_m,
                                          view_corners_xy=corners, return_xyz_cloud=True, tile=tile)
-        metadata = {"concept": label, "track_id": f"sam3_1_img_{i}", "tile_cells": pm.tile_cells}
+        metadata = {"concept": label, "tile_cells": pm.tile_cells}
         metadata["voxel_set"], metadata["voxel_z_range"] = voxelize_world_cloud(pm.world_xyz_cloud, tile)
         detections.append(DetectedObject(
             world_xy=pm.world_xy, label=label, confidence=float(conf),

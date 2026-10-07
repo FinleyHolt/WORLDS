@@ -1014,7 +1014,7 @@ class SamDetectClient:
         }
         return decoded, class_ref, coverage_by_label
 
-    def _pack(self, region, det_idx, score, label, comp_idx, n_comp, *, obs: Observation):
+    def _pack(self, region, score, label, *, obs: Observation):
         """Project + color + pack one region into a DetectedObject, or None
         if it fails depth-projection.
 
@@ -1038,12 +1038,8 @@ class SamDetectClient:
             return None
         attrs: dict[str, str] = {}
         _set_color_attr(attrs, obs.rgb, region)
-        # Distinct pre-tracker track_id per split component (the world tracker
-        # re-stamps ``wt_<id>`` by world position, but keep the source id
-        # unique so no pre-tracker consumer folds two split instances).
-        suffix = f"_c{comp_idx}" if n_comp > 1 else ""
-        track_id = f"sam3_1_img_{det_idx}{suffix}"
-        metadata: dict[str, object] = {"track_id": track_id}
+        # The world tracker stamps ``track_id`` by world position.
+        metadata: dict[str, object] = {}
         if projected.tile_cells is not None and projected.tile_cells.size:
             metadata["tile_cells"] = projected.tile_cells.astype(
                 np.int32, copy=False
@@ -1085,7 +1081,7 @@ class SamDetectClient:
         fallback pack, computed only when every component failed
         projection, so the split never loses a detection the pre-split
         path would have kept."""
-        det_idx, det, region = item
+        _, det, region = item
         label = str(det["label"])
         score = float(det["score"])
         components = split_into_instances(
@@ -1094,14 +1090,13 @@ class SamDetectClient:
             min_area_px=self.min_area_px,
             coverage_count=coverage_by_label.get(label),
         )
-        n_comp = len(components)
         packs = []
-        for comp_idx, comp in enumerate(components):
-            d = self._pack(comp, det_idx, score, label, comp_idx, n_comp, obs=obs)
+        for comp in components:
+            d = self._pack(comp, score, label, obs=obs)
             if d is not None:
                 packs.append(d)
         fallback = (
-            self._pack(region, det_idx, score, label, 0, 1, obs=obs)
+            self._pack(region, score, label, obs=obs)
             if not packs
             else None
         )

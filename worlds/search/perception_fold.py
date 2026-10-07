@@ -221,19 +221,13 @@ def upsert_detections(
     # object directly, before its voxel-coverage fallback. Runs on
     # whatever detections arrive; it is situation-agnostic.
     tracker.update(detections)
-    # Reset per-frame raw-id -> detected_<N> map. With the world
-    # tracker on, the raw id is the stable 'wt_<n>'; this map is the
-    # by-product ``fold_stop`` keys the stop's masks by.
+    # Reset per-frame track-id -> detected_<N> map, the by-product
+    # ``fold_stop`` keys the stop's masks by.
     s._raw_to_detected = {}
-    # Pass the raw SAM track id straight through to the world-state
-    # upsert. ``_find_track_3d`` falls back to voxel coverage when the
-    # raw id has churned, so cross-frame re-ID is preserved without a
-    # parallel canonical-UUID layer.
-    tracked_by_idx: dict[int, str] = {
-        i: detection_id(det)
-        for i, det in enumerate(detections)
-        if (det.metadata or {}).get("track_id")
-    }
+    # The track id goes straight to the world-state upsert;
+    # ``_find_track_3d`` falls back to voxel coverage when no node
+    # carries it yet.
+    tracked_by_idx = {i: detection_id(det) for i, det in enumerate(detections)}
     evidence_by_idx: dict[int, EvidenceItem] = {
         i: _detection_to_evidence(det, now) for i, det in enumerate(detections)
     }
@@ -290,9 +284,7 @@ def _tracked_batch(
     batch_replaces: list[dict] = []
     batch_index_map: list[int] = []
     for i, tp in projected_masks.items():
-        track_id = tracked_by_idx.get(i)
-        if track_id is None:
-            continue
+        track_id = tracked_by_idx[i]
         det = detections[i]
         base = _detection_to_mapobject(det, bounds_min, cell_size_m)
         voxel_set_now = (det.metadata or {}).get("voxel_set")
@@ -381,29 +373,9 @@ def _evict_stale_track_voxels(state: Any, *, current_frame: int) -> None:
 
 
 def detection_id(det) -> str:
-    """Stable per-detection id.
-
-    Precedence: the world tracker's stable id ('wt_<n>') wins when
-    present; it is the canonical cross-frame identity authority for
-    ``_find_track_3d``'s exact-id match. A FRAME-LOCAL INDEX IS NEVER A
-    RE-ID KEY: a ``sam3_1_<object_id>`` fallback is the per-frame
-    post-NMS index, so stop N's detection 3 exact-matches stop N+1's
-    unrelated detection 3 and ``_find_track_3d`` re-homes the node 300 m
-    away. With ``birth_score=0`` every SAM
-    detection carries ``wt_``; a non-churning adapter track id still
-    rides, and everything else keys on label@xy, a per-frame identity
-    that collides only when two sightings are genuinely co-located.
-    """
-    meta = getattr(det, "metadata", None) or {}
-    if isinstance(meta, dict):
-        track = meta.get("track_id")
-        if isinstance(track, str) and track.startswith("wt_"):
-            return track
-        if track and not str(track).startswith("sam3_1_img_"):
-            return str(track)
-    label = str(getattr(det, "label", "?") or "?")
-    xy = getattr(det, "world_xy", None) or (0.0, 0.0)
-    return f"{label}@{float(xy[0]):.0f},{float(xy[1]):.0f}"
+    """A detection's id: the world tracker's stable cross-frame track id
+    (``wt_<n>``), which ``_find_track_3d``'s exact-id match keys on."""
+    return det.metadata["track_id"]
 
 
 def _detection_to_mapobject(det, bounds_min, cell_size_m):
