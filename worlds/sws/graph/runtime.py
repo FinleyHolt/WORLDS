@@ -16,8 +16,7 @@ never merged into prior features. Every upsert below runs those steps:
                    colour among them) (:func:`_merge_observation`,
                    :func:`_next_view`).
   insert           an unmatched detection becomes a new ``detected_<N>``
-                   node (:func:`upsert_detected`,
-                   :func:`_insert_tracked_node`).
+                   node (:func:`_insert`).
   relation update  the node's footprint relations against its grid
                    neighbourhood, by the bake's rule table
                    (:mod:`worlds.sws.graph.runtime_edges`).
@@ -114,9 +113,22 @@ def _next_detected_id(graph: ObjectGraph) -> str:
     return f"detected_{counter}"
 
 
-def _add_to_graph(graph: ObjectGraph, fid: str, node: MapObject) -> None:
-    """Enter ``node`` into G under ``fid``."""
+def _insert(graph: ObjectGraph, cache: MaskCache, node: MapObject, cells: np.ndarray) -> str:
+    """Insert: ``node`` enters G as a new ``detected_<N>`` node, its
+    footprint ``cells`` join the mask cache and its relations are built
+    against the rest of the graph. Returns the new id."""
+    fid = _next_detected_id(graph)
+    node.id = fid
     graph.nodes[fid] = node
+    cache.add(
+        fid,
+        cells,
+        centroid=(float(node.centroid[0]), float(node.centroid[1])),
+        cell_count=int(node.cell_count),
+    )
+    emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[fid]]))
+    graph.edges.setdefault(fid, [])
+    return fid
 
 
 # ---------------------------------------------------------------------------
@@ -150,18 +162,8 @@ def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) 
             _merge_observation(graph.nodes[matched], node)
             frame_nodes.add(matched)
         return matched
-    fid = _next_detected_id(graph)
+    fid = _insert(graph, cache, node, cells_from_source(None, node.bbox, cache.grid_shape))
     frame_nodes.add(fid)
-    node.id = fid
-    _add_to_graph(graph, fid, node)
-    cache.add(
-        fid,
-        cells_from_source(None, node.bbox, cache.grid_shape),
-        centroid=(float(node.centroid[0]), float(node.centroid[1])),
-        cell_count=int(node.cell_count),
-    )
-    emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[fid]]))
-    graph.edges.setdefault(fid, [])
     return fid
 
 
@@ -288,28 +290,6 @@ def _first_view(node: MapObject, view: _View) -> None:
     node.semantic_attributes = {key: dict(votes) for key, votes in lead.semantic_attributes.items()}
 
 
-def _insert_tracked_node(graph: ObjectGraph, cache: MaskCache, view: _View) -> str:
-    """Insert: a track no runtime node holds becomes a new ``detected_<N>``
-    node, its lead's ``base_node`` set from the view, its row added to the
-    mask cache and its relations built against the rest of the graph.
-    Returns the new id."""
-    fid = _next_detected_id(graph)
-    node = view.lead["base_node"]
-    node.id = fid
-    _first_view(node, view)
-    _add_to_graph(graph, fid, node)
-    footprint = view.footprint
-    cache.add(
-        fid,
-        footprint.cells,
-        centroid=(float(footprint.centroid[0]), float(footprint.centroid[1])),
-        cell_count=footprint.cell_count,
-    )
-    emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[fid]]))
-    graph.edges.setdefault(fid, [])
-    return fid
-
-
 def _next_view(node: MapObject, view: _View) -> None:
     """Merge: a re-observed track refines its node. The footprint is the
     latest view's, the confidence a running mean over the views, the lead's
@@ -391,7 +371,9 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
             continue
         fid = find_existing_track(graph, r)
         if fid is None:
-            fid = _insert_tracked_node(graph, cache, _view([r], cache))
+            view = _view([r], cache)
+            _first_view(view.lead["base_node"], view)
+            fid = _insert(graph, cache, view.lead["base_node"], view.footprint.cells)
             seen[fid] = [r]
         else:
             seen[fid].append(r)
