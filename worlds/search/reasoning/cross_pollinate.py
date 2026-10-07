@@ -62,7 +62,7 @@ SPATIAL_DIST_CEIL_M = 120.0
 CLASS_VISIBILITY_DEFAULT = 0.7
 
 _SPATIAL_RE = re.compile(
-    r"\b(south of|north of|east of|west of|between|near|on the corner of|"
+    r"(?<![\w-])(south of|north of|east of|west of|between|near|on the corner of|"
     r"north-of|south-of|east-of|west-of|adjacent to|next to|across from)\b",
     flags=re.IGNORECASE,
 )

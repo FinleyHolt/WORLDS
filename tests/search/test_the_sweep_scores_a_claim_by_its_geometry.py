@@ -107,3 +107,12 @@ def test_a_leaf_missing_its_question_or_referent_is_skipped():
     assert _record("", _at(90.0, 30.0)) is None
     assert _record("Is it west of the depot?", _at(90.0, 30.0), referent_fid="") is None
     assert _record("Is it west of the depot?", None) is None  # the referent does not ground
+
+
+@pytest.mark.parametrize("text", ["Is it north-east of the road?", "Is it South-West of the road?",
+                                  "Is it northeast of the road?"])
+def test_an_intercardinal_relation_is_unchecked_however_it_is_spelled(text):
+    # The road stands 40 m south-west of the candidate.
+    rec = _record(text, _at(225.0, 40.0))
+    assert rec["match_score"] == pytest.approx(0.5)
+    assert "east of" not in rec["evidence_summary"] and "west of" not in rec["evidence_summary"]
