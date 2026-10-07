@@ -201,8 +201,8 @@ def test_a_resumed_flight_flies_the_restored_turns_tour(tmp_path: Path):
 
 
 def test_a_resumed_flight_harness_flies_the_restored_turns_tour(tmp_path: Path, loop, monkeypatch):
-    """At the seam: ``FlightHarness.resume`` restores the latest turn naming
-    a concept, here turn 1 with no stop, and flies that turn's tour, never
+    """At the seam: ``FlightHarness.resume`` restores the latest turn that kept
+    a Reasoner, here turn 1 with no stop, and flies that turn's tour, never
     turn 0's stop."""
     from benchmarks.flight.harness import FlightHarness
 
@@ -246,3 +246,19 @@ def test_a_resumed_union_keeps_the_concepts_of_a_reasoner_not_armed(unarmed):
 
     assert resume._concept_union(records, Path("."), 0) == fresh
     assert not C._is_alive_finalized(lost)
+
+
+def test_a_turn_that_kept_no_reasoner_is_never_the_one_restored(tmp_path: Path, loop):
+    """A turn whose every Reasoner was lost at Ground and Ask still names
+    concepts, but a fresh compile kept nothing from it and did not mark the
+    words compiled; resume restores the last turn that kept a Reasoner."""
+    from worlds.search.reasoning import compiler as C
+
+    _write_turn(tmp_path, 0, {0: _plan([("red SUV", "target")])})
+    out = CompileWorkdir(tmp_path, 1)
+    for rid in (0, 1):
+        row = C._interpret_row(rid, rid, _plan([("truck", "target")]), error=None)
+        out.write_one_finalized(C._unfinished_record(row, rid=rid, error="ground_and_ask: ReadTimeout"))
+    summary = loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
+    assert summary["turn"] == 0 and summary["reasoners_armed"] == [0]
+    assert summary["sam_concepts"] == ["red suv"]

@@ -118,20 +118,25 @@ def _turn_records(compile_root: Path, idx: int) -> list[dict]:
     return [r for r in recs if isinstance(r, dict)]
 
 
+def _restorable(records: list[dict]) -> bool:
+    """A turn a fresh compile kept: a Reasoner kept, and a concept named."""
+    return any(_is_alive_finalized(r) for r in records) and any(_record_concepts(r) for r in records)
+
+
 def _latest_restorable_turn(compile_root: Path) -> int:
-    """The highest turn with a record that names at least one SAM concept; a
-    turn whose records name none is skipped rather than selected and then
+    """The highest turn that kept a Reasoner and names at least one SAM
+    concept; any other turn is skipped rather than selected and then
     failing."""
     turns = sorted(
         int(m.group(1))
         for p in (compile_root.iterdir() if compile_root.is_dir() else [])
         if (m := re.match(r"turn_(\d+)$", p.name))
     )
-    usable = [t for t in turns if any(_record_concepts(r) for r in _turn_records(compile_root, t))]
+    usable = [t for t in turns if _restorable(_turn_records(compile_root, t))]
     if not usable:
         raise FileNotFoundError(
-            f"no turn under {compile_root} carries a finalized reasoner "
-            "with restorable sam_concepts"
+            f"no turn under {compile_root} kept a reasoner and names "
+            "restorable sam_concepts"
         )
     return usable[-1]
 
