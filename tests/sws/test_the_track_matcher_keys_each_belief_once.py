@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, runtime, runtime_match
+from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, runtime_match
 from worlds.sws.graph import upsert_tracked_detected_batch
 from worlds.sws.graph import voxels as vox
 
@@ -90,7 +90,6 @@ def _fly(monkeypatch, matcher_check) -> ObjectGraph:
         return got
 
     monkeypatch.setattr(runtime_match, "_find_track_3d", checked)
-    monkeypatch.setattr(runtime, "_find_track_3d", checked)
     rng = np.random.default_rng(11)
     graph = ObjectGraph(nodes={}, edges={}, cell_size_m=2.0)
     attach_mask_cache(graph, (H, W))

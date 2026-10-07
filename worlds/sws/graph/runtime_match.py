@@ -400,8 +400,9 @@ def _find_track_3d(
 
 def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
     """The runtime node a tracked detection re-observes, or ``None``:
-    :func:`_find_track_3d` over ``replace``, which holds
-    :func:`~worlds.sws.graph.runtime.upsert_tracked_detected`'s arguments."""
+    :func:`_find_track_3d` over ``replace``, one of
+    :func:`~worlds.sws.graph.runtime.upsert_tracked_detected_batch`'s
+    records."""
     return _find_track_3d(
         graph,
         replace["track_id"],

@@ -21,7 +21,6 @@ from worlds.sws.graph.runtime import (
     upsert_detected,
     upsert_prior_percept,
     upsert_detected_batch,
-    upsert_tracked_detected,
     upsert_tracked_detected_batch,
 )
 
@@ -41,7 +40,6 @@ __all__ = [
     "upsert_detected",
     "upsert_prior_percept",
     "upsert_detected_batch",
-    "upsert_tracked_detected",
     "upsert_tracked_detected_batch",
 ]
 

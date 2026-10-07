@@ -14,7 +14,7 @@ never merged into prior features. Every upsert below runs those steps:
   merge            a re-observation refines its node: footprint, running
                    confidence, observation count, attribute votes (its
                    colour among them) (:func:`_merge_observation`,
-                   :func:`_refresh_tracked_node`).
+                   :func:`_next_view`).
   insert           an unmatched detection becomes a new ``detected_<N>``
                    node (:func:`_insert_detected_nodes`,
                    :func:`_insert_tracked_node`).
@@ -47,7 +47,6 @@ from worlds.sws.graph.model import MapObject, ObjectGraph
 from worlds.sws.graph.runtime_edges import emit_edges_for_rows, purge_edges
 from worlds.sws.graph.runtime_match import (
     DedupClassBucket,
-    _find_track_3d,
     find_existing_track,
     match_detection,
 )
@@ -347,40 +346,76 @@ def _footprint(grid_mask: np.ndarray, cache: MaskCache) -> _Footprint | None:
     )
 
 
-def _voxel_union(prior: np.ndarray | None, voxel_set: np.ndarray) -> np.ndarray:
-    """The node's voxels with this frame's added: the union of the two, as
-    unique ``(z, row, col)`` rows."""
-    frame = np.asarray(voxel_set, dtype=np.int32).reshape(-1, 3)
-    both = frame if prior is None else np.concatenate([prior, frame], axis=0)
-    return np.unique(both, axis=0)
+def _voxel_union(prior: np.ndarray | None, voxel_sets: list[np.ndarray]) -> np.ndarray:
+    """The node's voxels with this frame's added: the union of ``prior`` and
+    every one of ``voxel_sets``, as unique ``(z, row, col)`` rows."""
+    parts = [np.asarray(v, dtype=np.int32).reshape(-1, 3) for v in voxel_sets]
+    if prior is not None:
+        parts.insert(0, prior)
+    return np.unique(np.concatenate(parts, axis=0), axis=0)
 
 
-def _insert_tracked_node(
-    graph: ObjectGraph,
-    cache: MaskCache,
-    base_node: MapObject,
-    *,
-    track_id: str,
-    footprint: _Footprint,
-    confidence: float,
-    voxels: np.ndarray,
-) -> str:
+@dataclass(frozen=True)
+class _View:
+    """One frame's sightings of one node, taken as one view of it: the
+    union of their masks (``mask``, its ``footprint``) and their voxel sets,
+    their highest confidence, and the sighting with the largest mask
+    (``lead``), whose track id and attribute reads the node takes."""
+
+    lead: dict
+    mask: np.ndarray
+    footprint: _Footprint | None
+    voxel_sets: list[np.ndarray]
+    confidence: float
+
+
+def _view(sightings: list[dict], cache: MaskCache) -> _View:
+    """The one view ``sightings`` (one frame's, of one node) make."""
+    mask = np.logical_or.reduce([r["grid_mask"] for r in sightings])
+    return _View(
+        lead=max(sightings, key=lambda r: int(np.count_nonzero(r["grid_mask"]))),
+        mask=mask,
+        footprint=_footprint(mask, cache),
+        voxel_sets=[r["voxel_set"] for r in sightings],
+        confidence=max(float(r["confidence"]) for r in sightings),
+    )
+
+
+def _set_geometry(node: MapObject, view: _View, voxels: np.ndarray) -> None:
+    """The node takes the view's footprint, its cells and its lead's track
+    id (a node the voxel matcher found under a new track id takes that id,
+    so the next frame's exact-id match lands on it), and ``voxels``."""
+    footprint = view.footprint
+    node.track_id = view.lead["track_id"]
+    node.cells = np.argwhere(view.mask).astype(np.int32)
+    node.centroid = footprint.centroid
+    node.bbox = footprint.bbox
+    node.cell_count = footprint.cell_count
+    node.voxels = voxels
+
+
+def _first_view(node: MapObject, view: _View) -> None:
+    """A node's first view sets it: geometry, confidence, one observation
+    and the lead's attribute reads."""
+    _set_geometry(node, view, _voxel_union(None, view.voxel_sets))
+    node.confidence = view.confidence
+    node.observation_count = 1
+    node.semantic_attributes = {
+        key: dict(votes) for key, votes in view.lead["base_node"].semantic_attributes.items()
+    }
+
+
+def _insert_tracked_node(graph: ObjectGraph, cache: MaskCache, view: _View) -> str:
     """Insert: a track no runtime node holds becomes a new ``detected_<N>``
-    node, its geometry and first reads set from this frame, its row
-    added to the mask cache and its relations built against the rest of
-    the graph. Returns the new id."""
+    node, its lead's ``base_node`` set from the view, its row added to the
+    mask cache and its relations built against the rest of the graph.
+    Returns the new id."""
     fid = _next_detected_id(graph)
-    base_node.id = fid
-    base_node.track_id = track_id
-    base_node.provenance = "detected"
-    base_node.centroid = footprint.centroid
-    base_node.bbox = footprint.bbox
-    base_node.cell_count = footprint.cell_count
-    base_node.confidence = float(confidence)
-    base_node.observation_count = 1
-    base_node.voxels = voxels
-    _add_to_graph(graph, fid, base_node)
-
+    node = view.lead["base_node"]
+    node.id = fid
+    _first_view(node, view)
+    _add_to_graph(graph, fid, node)
+    footprint = view.footprint
     cache.add(
         fid,
         footprint.cells,
@@ -392,41 +427,16 @@ def _insert_tracked_node(
     return fid
 
 
-def _adopt_track(node: MapObject, track_id: str, base_node: MapObject) -> None:
-    """Pin the current frame's ``track_id`` and projected cells on the node
-    a track re-identified to. A node the voxel or footprint matcher found
-    under a new track id (the tracker re-bore the object) takes that id, so
-    the next frame's exact-id match lands on it."""
-    node.track_id = track_id
-    if base_node.cells is not None:
-        node.cells = base_node.cells
-
-
-def _refresh_tracked_node(
-    node: MapObject,
-    observed: MapObject,
-    *,
-    footprint: _Footprint,
-    confidence: float,
-    voxels: np.ndarray,
-) -> None:
+def _next_view(node: MapObject, view: _View) -> None:
     """Merge: a re-observed track refines its node. The footprint is the
-    latest frame's, the confidence a running mean over the observations,
-    ``observed``'s attribute reads (its colour among them) join the node's
-    votes, and ``voxels`` (the node's with this frame's added) replace its
-    own."""
-    node.centroid = footprint.centroid
-    node.bbox = footprint.bbox
-    node.cell_count = footprint.cell_count
+    latest view's, the confidence a running mean over the views, the lead's
+    attribute reads (its colour among them) join the node's votes, and the
+    view's voxels join the node's."""
+    _set_geometry(node, view, _voxel_union(node.voxels, view.voxel_sets))
     node.observation_count += 1
     n_obs = node.observation_count
-    node.confidence = (
-        (node.confidence * (n_obs - 1) + float(confidence)) / n_obs
-        if n_obs > 0
-        else float(confidence)
-    )
-    _add_attribute_votes(node, observed)
-    node.voxels = voxels
+    node.confidence = (node.confidence * (n_obs - 1) + view.confidence) / n_obs
+    _add_attribute_votes(node, view.lead["base_node"])
 
 
 def _replace_cache_row(cache: MaskCache, fid: str, footprint: _Footprint) -> None:
@@ -440,217 +450,98 @@ def _replace_cache_row(cache: MaskCache, fid: str, footprint: _Footprint) -> Non
     )
 
 
-def upsert_tracked_detected(
-    graph: ObjectGraph,
-    *,
-    track_id: str,
-    base_node: MapObject,
-    grid_mask: np.ndarray,
-    confidence: float,
-    voxel_set: np.ndarray,
-    voxel_z_range: tuple[float, float],
-) -> str:
-    """Upsert a tracked detection with a full ground mask and its voxels.
-
-    Match: the track's runtime node by track id, then 3D voxel coverage
-    (:func:`_find_track_3d`); the detection's voxels join the node's.
-    Insert: a
-    first sighting allocates a new ``detected_*`` node, pushes its mask
-    into the ``MaskCache`` and builds its relations against the rest of
-    the graph. Merge: a repeat sighting refines the existing node, replaces
-    its ``MaskCache`` row in place, purges its stale edges and re-emits
-    them against the current graph (the relation update).
-
-    ``base_node`` carries the class/tags/label for fresh
-    inserts; its centroid and mask are overwritten from ``grid_mask`` so
-    the caller doesn't have to pre-populate them.
-    """
-    if base_node.provenance != "detected":
-        raise ValueError(
-            "upsert_tracked_detected only accepts provenance='detected' nodes"
-        )
-
-    cache = _mask_cache(graph)
-    H, W = cache.grid_shape
-
-    if grid_mask.shape != (H, W):
-        raise ValueError(f"grid_mask shape {grid_mask.shape} != cache grid {(H, W)}")
-
-    # Either branch below moves a centroid (fresh insert or repeat-sighting
-    # mask update), so the cached centroid kd-tree is stale.
-    graph.invalidate_proximity_index()
-
-    existing_fid = _find_track_3d(
-        graph,
-        track_id,
-        class_name=base_node.class_name,
-        voxel_set=voxel_set,
-        voxel_z_range=voxel_z_range,
-    )
-    prior = graph.nodes[existing_fid].voxels if existing_fid is not None else None
-    voxels = _voxel_union(prior, voxel_set)
-
-    # The MaskCache consumes the 2 m hard mask, independent of the 3D
-    # voxels: ``grid_mask`` is the frame's projection at the cache grid.
-    footprint = _footprint(grid_mask, cache)
-    if footprint is None:
-        # An empty projection; nothing to upsert.
-        return existing_fid or ""
-
-    if existing_fid is None:
-        return _insert_tracked_node(
-            graph,
-            cache,
-            base_node,
-            track_id=track_id,
-            footprint=footprint,
-            confidence=confidence,
-            voxels=voxels,
-        )
-
-    node = graph.nodes[existing_fid]
-    _adopt_track(node, track_id, base_node)
-    _refresh_tracked_node(
-        node,
-        base_node,
-        footprint=footprint,
-        confidence=confidence,
-        voxels=voxels,
-    )
-    _replace_cache_row(cache, existing_fid, footprint)
-    purge_edges(graph, [existing_fid])
-    emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[existing_fid]]))
-    return existing_fid
+def _check_replace(r: dict, cache: MaskCache) -> None:
+    """Refuse a replace record the upsert cannot fold."""
+    if r["base_node"].provenance != "detected":
+        raise ValueError("upsert_tracked_detected_batch only accepts provenance='detected' nodes")
+    if r["grid_mask"].shape != cache.grid_shape:
+        raise ValueError(f"grid_mask shape {r['grid_mask'].shape} != cache grid {cache.grid_shape}")
 
 
-def upsert_tracked_detected_batch(
-    graph: ObjectGraph,
-    replaces: list[dict],
-) -> list[str]:
-    """Apply multiple tracked-detection replaces as one edge-recompute pass.
+def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> list[str]:
+    """Upsert one frame's tracked detections, each with its ground mask on
+    the tile grid and its voxels.
 
-    ``replaces`` is a list of dicts, each with the kwargs that
-    :func:`upsert_tracked_detected` consumes (``track_id``, ``base_node``,
-    ``grid_mask``, ``confidence``, ``voxel_set``, ``voxel_z_range``). The steps:
+    ``replaces`` holds one record per detection: ``track_id``, ``base_node``
+    (class, tags, label and attribute reads), ``grid_mask``, ``confidence``,
+    ``voxel_set`` and ``voxel_z_range``. The steps:
 
-    1. match every replace against the graph as it stood (``_match_tracks``);
-    2. insert the first sightings one at a time through
-       :func:`upsert_tracked_detected` (K=1 is already optimal for a new
-       insertion; batching would emit new-vs-new edges that the sequential
-       loop doesn't, breaking parity with the bake);
-    3. merge every repeat sighting into its node and its cache row
-       (``_merge_repeat_tracks``);
-    4. one relation update over every replaced row: one batched purge, one
-       ``sparse_edges_for_rows`` call, which emits each pair once even when
-       both of its ends were replaced.
+    1. match every record against the graph as it stood
+       (:func:`~worlds.sws.graph.runtime_match.find_existing_track`: the
+       track id, then 3D voxel coverage within the class);
+    2. insert the first sightings in order. A first sighting that matches
+       a node an earlier one of this frame started is a fragment of it,
+       and that node is set again from all its fragments;
+    3. merge each re-observed node once, from all the frame's records that
+       matched it, and replace its mask-cache row in place;
+    4. one relation update over the re-observed rows: one purge, one
+       ``sparse_edges_for_rows`` call, which emits each pair once.
 
-    Returns the node ids in input order (one per replace). Produces the
-    same final edge set as looping :func:`upsert_tracked_detected`
-    sequentially: each single call purges prior-track edges and recomputes
-    with the latest masks, and the batch computes every edge against the
-    fully updated cache.
+    Every record that lands on one node (a frame can split one object into
+    several masks) makes one view of it (:class:`_View`): one observation,
+    the union of their masks as its footprint and of their voxels, the
+    highest confidence, the largest mask's attribute reads. Each node's
+    relations end computed from the frame's final footprints, each pair
+    once: a footprint that changes after a relation was built purges and
+    re-emits that node's relations.
+
+    Returns, in input order, the node each record landed on.
     """
     if not replaces:
         return []
-    # The batched path mutates centroids on every repeat replace and inserts
-    # new nodes via the fresh-call fall-through; either invalidates the
-    # cached centroid kd-tree.
+    cache = _mask_cache(graph)
+    for r in replaces:
+        _check_replace(r, cache)
+    # Every path below moves or adds a centroid, so the cached centroid
+    # kd-tree is stale.
     graph.invalidate_proximity_index()
 
-    cache = _mask_cache(graph)
+    # Matched before anything of this frame lands: the inserts below change
+    # the graph, so a later lookup is not guaranteed to reproduce this split.
+    landed: list[str | None] = [find_existing_track(graph, r) for r in replaces]
+    seen: dict[str, list[dict]] = {}
+    for r, fid in zip(replaces, landed):
+        if fid is not None:
+            seen.setdefault(fid, []).append(r)
+    re_observed = list(seen)
 
-    fresh, repeat = _match_tracks(graph, replaces)
-    results: dict[int, str] = {}
-    for idx in fresh:
-        results[idx] = _upsert_one_track(graph, replaces[idx])
-    if not repeat:
-        return [results[i] for i in range(len(replaces))]
-
-    replaced_indices, replaced_fids = _merge_repeat_tracks(graph, cache, replaces, repeat)
-    # One batched purge and one emit over every replaced row.
-    purge_edges(graph, replaced_fids)
-    if replaced_indices:
-        emit_edges_for_rows(graph, cache, np.array(replaced_indices, dtype=np.int32))
-    # A repeat lands on the node it matched, its mask empty or not.
-    for idx in repeat:
-        results[idx] = replaces[idx]["_existing_fid"]
-    return [results[i] for i in range(len(replaces))]
-
-
-def _match_tracks(graph: ObjectGraph, replaces: list[dict]) -> tuple[list[int], list[int]]:
-    """Match: split ``replaces`` into first sightings and repeat sightings,
-    by index, against the graph as it stands before any of them lands.
-
-    Each replace's match is stamped on it as ``_existing_fid`` so the merge
-    step reuses it. The inserts that run in between mutate the graph (add
-    nodes, move ``track_id`` and footprints), so a second lookup is not
-    guaranteed to reproduce this split and is never made.
-    """
-    fresh: list[int] = []
-    repeat: list[int] = []
-    for idx, r in enumerate(replaces):
-        existing = find_existing_track(graph, r)
-        r["_existing_fid"] = existing
-        (fresh if existing is None else repeat).append(idx)
-    return fresh, repeat
-
-
-def _upsert_one_track(graph: ObjectGraph, r: dict) -> str:
-    """One replace through the single-detection path."""
-    return upsert_tracked_detected(
-        graph,
-        track_id=r["track_id"],
-        base_node=r["base_node"],
-        grid_mask=r["grid_mask"],
-        confidence=r["confidence"],
-        voxel_set=r["voxel_set"],
-        voxel_z_range=r["voxel_z_range"],
-    )
-
-
-def _merge_repeat_tracks(
-    graph: ObjectGraph,
-    cache: MaskCache,
-    replaces: list[dict],
-    repeat: list[int],
-) -> tuple[list[int], list[str]]:
-    """Merge: every repeat sighting refines its node and replaces its
-    mask-cache row in place. Returns the replaced cache rows and their fids,
-    for the batch's one relation update. A repeat whose mask is empty adopts
-    its track id and changes nothing else.
-
-    A repeat's node is the one ``_match_tracks`` found, and is still in G:
-    the inserts that ran since only add nodes.
-    """
-    H, W = cache.grid_shape
-    replaced_indices: list[int] = []
-    replaced_fids: list[str] = []
-    for idx in repeat:
-        r = replaces[idx]
-        existing_fid = r["_existing_fid"]
-        node = graph.nodes[existing_fid]
-        _adopt_track(node, r["track_id"], r["base_node"])
-
-        grid_mask = r["grid_mask"]
-        if grid_mask.shape != (H, W):
-            raise ValueError(
-                f"grid_mask shape {grid_mask.shape} != cache grid {(H, W)}"
-            )
-        confidence = float(r["confidence"])
-
-        voxels = _voxel_union(node.voxels, r["voxel_set"])
-        footprint = _footprint(grid_mask, cache)
-        if footprint is None:
+    # A first sighting can only match a node an earlier first sighting of
+    # this frame started: the nodes present before the frame are unchanged
+    # until step 3.
+    for i, r in enumerate(replaces):
+        if landed[i] is not None:
             continue
+        fid = find_existing_track(graph, r)
+        if fid is None:
+            view = _view([r], cache)
+            if view.footprint is None:
+                # An empty projection; nothing to upsert.
+                landed[i] = ""
+                continue
+            fid = _insert_tracked_node(graph, cache, view)
+            seen[fid] = [r]
+        else:
+            seen[fid].append(r)
+            view = _view(seen[fid], cache)
+            _first_view(graph.nodes[fid], view)
+            _replace_cache_row(cache, fid, view.footprint)
+            purge_edges(graph, [fid])
+            emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[fid]]))
+        landed[i] = fid
 
-        _refresh_tracked_node(
-            node,
-            r["base_node"],
-            footprint=footprint,
-            confidence=confidence,
-            voxels=voxels,
-        )
-        _replace_cache_row(cache, existing_fid, footprint)
-        replaced_indices.append(cache._fid_to_idx[existing_fid])
-        replaced_fids.append(existing_fid)
-    return replaced_indices, replaced_fids
+    replaced: list[str] = []
+    for fid in re_observed:
+        view = _view(seen[fid], cache)
+        node = graph.nodes[fid]
+        if view.footprint is None:
+            # An empty projection re-observes its node and changes nothing
+            # but the track id.
+            node.track_id = view.lead["track_id"]
+            continue
+        _next_view(node, view)
+        _replace_cache_row(cache, fid, view.footprint)
+        replaced.append(fid)
+    purge_edges(graph, replaced)
+    if replaced:
+        emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[f] for f in replaced], dtype=np.int32))
+    return landed
