@@ -130,7 +130,7 @@ def render_evidence_brief(evidence_log: list) -> str:
         age_label = f"{int(age)}s ago" if age < 120 else f"{int(age // 60)}m ago"
         body = (
             f"detection {ev.raw['label']!r} "
-            f"confidence={ev.raw['confidence']}"
+            f"confidence={float(ev.raw['confidence']):.2f}"
         )
         if len(body) > 240:
             body = body[:237] + "..."

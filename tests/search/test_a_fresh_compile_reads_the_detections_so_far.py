@@ -17,10 +17,10 @@ def test_the_brief_lists_each_detection_and_nothing_before_takeoff():
     assert render_evidence_brief([]) == ""
     now = time.time()
     log = [EvidenceItem(kind="sensor_update", reference_time=now - 30,
-                        raw={"label": "red car", "confidence": 0.9}, metadata={"source": "sam"}),
+                        raw={"label": "red car", "confidence": 0.8700000047683716}, metadata={"source": "sam"}),
            EvidenceItem(kind="sensor_update", reference_time=now - 300,
                         raw={"label": "van", "confidence": 0.5}, metadata={"source": "sam"})]
     assert render_evidence_brief(log).splitlines() == [
-        "- [sensor_update:sam 30s ago] detection 'red car' confidence=0.9",
-        "- [sensor_update:sam 5m ago] detection 'van' confidence=0.5",
+        "- [sensor_update:sam 30s ago] detection 'red car' confidence=0.87",
+        "- [sensor_update:sam 5m ago] detection 'van' confidence=0.50",
     ]
