@@ -1,16 +1,9 @@
-"""The runner's row: one episode's verdict in the ledger's shape.
+"""The runner's row: one attempt's record in the ledger's shape.
 
-The engine (:mod:`benchmarks.citynav.run.episode`) returns what it knows about the
-episode -- the reached pose, the flown path, the metrics. This module turns that
-into the row every reader takes: the ledger's own keys (``status``,
-``workdir``, ``git_commit``) and the commit the episode made (``commit_fid``,
-``commit_path``).
-
-``commit_path`` names the tier that made the commit: the search loop stamps
-it on the decision it writes to ``flight/commit_decision.json``
-(``worlds.search.commit_decision``), and it is carried here verbatim. An episode with no decision on disk committed
-nothing and reads ``none``, or the engine's own reason for it when its row
-names one (``judge_lost_to_transport:none``, ``run/adjudicate.py``).
+``commit_path`` names the tier that made the commit, as the search loop
+stamped it in ``flight/commit_decision.json``. An episode with no decision
+on disk reads ``none``, or the engine's own reason when its row names one
+(``judge_lost_to_transport:none``, ``run/adjudicate.py``).
 """
 
 from __future__ import annotations
@@ -36,10 +29,8 @@ from worlds.search.commit_decision import (
 
 log = logging.getLogger(__name__)
 
-#: Tries a row write gets before the attempt is given up: the flight it
-#: records is already paid for, and a stale NFS handle or a full disk freed a
-#: moment later clears on its own. The waits between them grow by
-#: ``LANDING_BACKOFF_S``.
+#: Tries a row write gets (a stale NFS handle clears on its own); the waits
+#: between them grow by ``LANDING_BACKOFF_S``.
 LANDING_ATTEMPTS = 3
 LANDING_BACKOFF_S = 2.0
 
@@ -65,15 +56,11 @@ def _slug(s: str) -> str:
 
 def mint_workdir(root: Path, episode_id: str) -> Path:
     """``<root>/citynav_<YYYYmmdd_HHMMSS>_<slug>_<pid>-<nonce>``, this
-    attempt's directory, created here.
+    attempt's directory, created exclusively here.
 
-    The stamp is the attempt's START, in UTC, and the readers order attempts of one
-    episode by it (``analysis.rows.attempt_stamp`` parses the stamp off this
-    name). The process id and a random nonce make it this attempt's alone:
-    named to the second only, two attempts of one episode started in one
-    second (two processes, a fast retry) would share a directory. It is
-    created exclusively, so a retry is a new directory and never an
-    overwrite.
+    The stamp is the attempt's START in UTC, by which the readers order an
+    episode's attempts (``analysis.rows.attempt_stamp``); the pid and nonce
+    keep two attempts started in one second apart.
     """
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     while True:
@@ -88,13 +75,9 @@ def mint_workdir(root: Path, episode_id: str) -> Path:
 
 
 def read_commit(workdir: Path) -> tuple[str | None, str]:
-    """``(commit_fid, commit_path)`` off this attempt's commit decision.
-
-    Reads ``flight/commit_decision.json``, which the search loop writes at
-    every commit, and takes ``decision.commit_path`` as the writer stamped
-    it. No file, or a decision that is not a commit (``is_commit``), is no
-    commit.
-    """
+    """``(commit_fid, commit_path)`` off this attempt's
+    ``flight/commit_decision.json``; no file, or a decision that is not a
+    commit, is no commit."""
     try:
         payload = json.loads(commit_decision_path(workdir).read_text())
     except (OSError, ValueError):
@@ -144,16 +127,16 @@ def infra_row(
     episode_id: str, *, workdir: Path | None, out_root: Path, error: str,
     llm_usage: dict | None = None,
 ) -> dict:
-    """The attempt that never got a fair run: excluded from SR, re-queued.
+    """Land the row of an attempt that never got a fair run.
 
-    What ``errors.is_infra_fault`` names (a CUDA/CuPy OOM, a host fault, a
-    block that cannot load, a shared server's transient fault, a pre-flight
-    compile the infrastructure failed), or a worker lost under the attempt;
-    ``error`` names which. It
-    carries no metrics, so no reader can score it, and ``status: infra`` is
-    the one predicate both the driver and the readers ask. An episode the
-    method raised on is never here: it lands scored, as ``crashed``.
-    ``llm_usage`` is what the attempt's calls spent, when its runner knows.
+    The infra-versus-scored rule, stated once here: an attempt is ``infra``
+    when what it raised is ``errors.is_infra_fault`` (a CUDA/CuPy OOM, a host
+    fault, a block that cannot load, a shared server's transient fault, a
+    pre-flight compile the infrastructure failed) or its worker was lost;
+    ``error`` names which. The row carries no metrics: the readers drop it
+    from SR and a resume re-queues its episode. Anything else the method
+    raises lands scored, as ``crashed``. ``llm_usage`` is what the attempt's
+    calls spent, when its runner knows.
     """
     row = {
         "episode_id": episode_id,

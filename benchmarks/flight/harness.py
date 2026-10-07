@@ -1,10 +1,9 @@
 """One mission of the paper's method, held open for a vehicle to fly.
 
-The bench's ``_run_episode`` teleports the drone to every stop, renders all
-the frames, and replays a legal trajectory afterwards. A flight cannot: the
-vehicle is somewhere, it flies to the next stop, and the harness observes
-where it actually is. :class:`FlightHarness` therefore holds one mission
-open and answers three questions from the executor that owns the vehicle:
+Unlike the bench, which teleports to every stop and replays afterwards, the
+vehicle flies to each stop and the harness observes where it actually is.
+:class:`FlightHarness` holds one mission open and answers the executor that
+owns the vehicle:
 
 * :meth:`start`: compile the operator's instruction over the world state at
   the launch pose and return the tour to fly.
@@ -15,19 +14,12 @@ open and answers three questions from the executor that owns the vehicle:
 * :meth:`tasking`: the operator revised the instruction, from this pose.
   Recompile over the same world state and return the new tour.
 
-Every call reuses the engine the bench runs (:mod:`worlds.search`) and the
-same phase order as the bench's sweep, one stop at a time, so a flight and
-a bench episode differ in the vehicle and in nothing the method does. The
-differences that are deliberate: the segmenter's concept union grows with
-each compile instead of freezing after the first, and a revised instruction
-replaces the tour from the vehicle's pose instead of being flown
-pre-takeoff.
-
-Rows land through :mod:`benchmarks.citynav.run.record` and one
-``run_manifest.json`` per out root, so ``run_report`` reads a flight root
-the way it reads a bench run. The manifest selects every mission of the set,
-so a sortie that flew only some of them is partial: ``run_report`` reads it
-only with ``--allow-partial``.
+Every call reuses the bench's engine and phase order, one stop at a time.
+Two differences: the segmenter's concept union grows with each compile
+instead of freezing, and a revised instruction replaces the tour from the
+vehicle's pose. Rows and the manifest land as the bench's do, so
+``run_report`` reads a flight root (a sortie that flew only some missions
+needs ``--allow-partial``).
 """
 
 from __future__ import annotations
@@ -172,12 +164,8 @@ def bearing_deg(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 class FlightHarness:
-    """The engine, warm, flying one mission at a time.
-
-    Construction pays the cold start once (config, endpoint discovery, the
-    compiler, the manifest); every mission after reuses it, which is what
-    lets a sortie fly the paper's missions back to back.
-    """
+    """The engine, warm, flying one mission at a time: construction pays
+    the cold start (config, discovery, compiler, manifest) once."""
 
     def __init__(self, config_path: str | Path, out_root: str | Path, *, split: str = "stanford_paper") -> None:
         self.config_path = Path(config_path)
@@ -263,17 +251,9 @@ class FlightHarness:
         return self.remaining()
 
     def resume(self, src_workdir: str | Path, **kw) -> Tour:
-        """Open a mission and restore a prior compile instead of paying for one.
-
-        The compile is the slow half of a mission and the field has the least
-        time and the worst link to spend on it. A preflight compiled anywhere
-        writes ``compile/turn_<NNNN>/`` under its workdir; this opens a fresh
-        mission over the same world and restores that turn's concept union and
-        tour, so the flight starts at the first stop.
-
-        The restored tour is read from ``src_workdir``; everything this
-        mission writes still lands in its own workdir, so a resumed flight is
-        its own row and never overwrites the preflight it came from.
+        """Open a mission and restore a prior compile's concept union and
+        tour (``compile/turn_<NNNN>/`` under ``src_workdir``) instead of
+        paying for one. The mission writes only into its own workdir.
         """
         src = Path(src_workdir)
         self._open_mission(**kw)
@@ -374,15 +354,9 @@ class FlightHarness:
         return self._judge()
 
     def end(self, reason: str = "commit", pose: dict[str, float] | None = None) -> dict:
-        """Close the mission and land its row.
-
-        ``pose`` is where the vehicle ended (the commit point, once it got
-        there): it is the row's ``final_pos_xy`` and no visit, since a visit
-        is an observation at a stop and the aircraft at the end of one
-        mission is on another's leg under the interleaved runner. A mission
-        the operator ends with no commit runs the Judge's forced schema
-        first, as the bench does after its sweep. The decision on disk then
-        says how the mission ended and how many stops it observed.
+        """Close the mission and land its row. ``pose`` is where the vehicle
+        ended, the row's ``final_pos_xy`` (not a visit). A mission ended with
+        no commit runs the Judge's forced schema first, as the bench does.
         """
         m = self._open()
         sl = m.search_loop

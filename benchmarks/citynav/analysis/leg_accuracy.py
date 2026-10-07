@@ -1,26 +1,13 @@
 #!/usr/bin/env python3
 """How close the replay's completed sensing legs end to the centres they were sent to.
 
-The paper states it as: completed sensing legs end a median 1.44 m and at most
-2.59 m from the requested centres, with altitude error below 1 m. A sensing leg
-is the replay's flight from wherever the previous leg ended to one tour stop's
-requested centre (``tour_xy``) and altitude (``tour_alts``). It COMPLETED when
-the action budget did not cut it: it arrived within the arrival bound
-(``action_snap.ARRIVAL_BOUND_M``), or the snap made no further progress before
-the budget ran out. A
-leg the budget cut, and a leg the budget never let start, are counted and left
-out of the distances.
-
-Where each leg ended is the replay's own record, ``leg_end_poses`` in
-``run/compliant_trajectory.json``; whether the budget cut the last leg the
-walk started is read off ``walk_steps``, the actions the walk spent. An
-episode that never flew has no legs, and one the method raised on keeps
-whatever legs its replay recorded; any other episode that flew and left no
-trajectory is refused, never left out of the distances.
-
-A run that scores fewer episodes than it selected is refused unless
-``--allow-partial``. ``--json`` prints the counts and the two distance
-summaries as JSON.
+The paper reports the median and maximum horizontal error, and the altitude
+error, of the completed sensing legs. A sensing leg is the replay's flight to
+one tour stop's requested centre (``tour_xy``) and altitude (``tour_alts``),
+read off ``leg_end_poses`` in ``run/compliant_trajectory.json``. It completed
+when the action budget did not cut it; a leg the budget cut or never let
+start is counted and left out of the distances. An episode that flew and
+left no trajectory is refused, unless it crashed.
 
 Usage:
   python -m benchmarks.citynav.analysis.leg_accuracy <root> [--episodes-of <root>]
@@ -41,11 +28,8 @@ from benchmarks.citynav.run.action_snap import ARRIVAL_BOUND_M
 def legs(traj: dict) -> list[dict]:
     """One record per tour stop: ``status`` (``completed``, ``cut``,
     ``not_started``), and for a flown leg the horizontal and altitude error at
-    its end.
-
-    ``leg_end_poses`` holds one pose per stop leg the walk started, then the
-    commit leg's when the walk left budget to start it. Only the last stop leg
-    started can be cut, and only when the walk spent the budget."""
+    its end. Only the last stop leg started can be cut, and only when the
+    walk spent the budget."""
     budget = int(traj["max_steps"])
     walk = int(traj["walk_steps"])
     ends = traj["leg_end_poses"]

@@ -1,16 +1,10 @@
 """The CityNav dataset as the harness reads it: a split row as an episode.
 
-``parse_episode`` turns one split row into a :class:`CityNavEpisode`: the
-instruction, the block, upstream's start pose (position, altitude and
-heading), and the target the scorer reads, the mean of the row's
-``target_positions``.
-
-The split schema mirrors upstream ``gsamllavanav/dataset/...``: a split
-JSON (e.g. ``data/citynav/citynav_test_unseen.json``) is a list of MTurk
-trajectory rows with fields ``area``, ``block``, ``descriptions``,
-``target_positions``, ``marker_positions``, ``object_ids``, ``ann_ids``,
-``trajectory``. Nothing here reads a CityRefer object record; the prior is
-the OSM bake (``benchmarks.citynav.bake_osm_tiles``).
+A split JSON (upstream ``gsamllavanav/dataset/...``, e.g.
+``data/citynav/citynav_test_unseen.json``) is a list of MTurk trajectory
+rows (``area``, ``block``, ``descriptions``, ``target_positions``,
+``marker_positions``, ``object_ids``, ``ann_ids``, ``trajectory``). Nothing
+here reads a CityRefer object record.
 """
 
 from __future__ import annotations
@@ -72,15 +66,8 @@ def start_heading_deg(start_pose: list) -> float | None:
 
 
 def parse_episode(row: dict, row_index: int) -> CityNavEpisode:
-    """Coerce one split-JSON row (row ``row_index`` of its split) into a
-    CityNavEpisode.
-
-    The episode id is ``map::ann#<row_index>``. CityNav reuses the same
-    ``ann_ids[0]`` across many rows of the same block (each row carries one
-    description on a shared trajectory), so the bare ``map::ann`` form
-    collides for ~99% of the corpus; the row-index suffix makes every
-    scenario uniquely addressable.
-    """
+    """Coerce row ``row_index`` of a split into a CityNavEpisode, its id
+    ``map::ann#<row_index>`` (rows of one block share ``ann_ids[0]``)."""
     area = str(row["area"])
     block = str(row["block"])
     # CityNav map_name convention.

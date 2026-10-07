@@ -31,19 +31,10 @@ inside the region):
   selected inside      the final transit completed to a selected point inside
                        the region and the discrete approach finished outside
 
-An episode the method raised on after its replay (``status: crashed``) is
-counted apart. Every other entered-and-left episode flew, so the runner left
-its trajectory and its ``sr_pred``; a read missing either is refused, never
-counted as an ending of its own.
-
-The transit "completed" when the budget did not cut it: it arrived, or the
-snap made no further progress. The two budget cases are told apart by the
-actions the walk spent before the commit leg (``walk_steps``). Incorrect
-positional selection is the first way's share; movement-budget exhaustion is
-the two budget ways together.
-
-A run that scores fewer episodes than it selected is refused unless
-``--allow-partial``. ``--json`` prints the counts as JSON.
+A crashed episode is counted apart; any other missing its trajectory or
+``sr_pred`` is refused. The transit "completed" when the budget did not cut
+it. Incorrect positional selection is the first way's share;
+movement-budget exhaustion is the two budget ways together.
 
 Usage:
   python -m benchmarks.citynav.analysis.trajectory_outcomes <root> [--episodes-of <root>]

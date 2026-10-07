@@ -121,11 +121,7 @@ def fly_one(
     resume_from: str | None = None,
 ) -> dict:
     """Fly one mission to its row: start, legs, stops, revisions, commit.
-
-    ``resume_from`` restores a prior run's compile instead of paying for a
-    new one, which is what the field does: compile on the ground, fly the
-    loop. The flight is otherwise identical.
-    """
+    ``resume_from`` restores a prior run's compile (:meth:`FlightHarness.resume`)."""
     open_mission = harness.start if resume_from is None else functools.partial(
         harness.resume, resume_from)
     tour: Tour = open_mission(

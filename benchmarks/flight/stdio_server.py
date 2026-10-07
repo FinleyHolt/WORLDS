@@ -56,12 +56,8 @@ def _frame(path: str) -> np.ndarray:
 
 
 def _frame_bytes(b64: str) -> np.ndarray:
-    """A frame the caller sent inline rather than left on a shared disk.
-
-    The station runs this harness over ssh when the reasoner is far from the
-    field and the field link is the weak one: the frame's bytes then cross
-    that link once, and every reasoner call happens on the far side of it.
-    """
+    """A frame the caller sent inline (``frame_b64``), for a station that
+    runs this harness over ssh with no shared disk."""
     import base64
     import io
 

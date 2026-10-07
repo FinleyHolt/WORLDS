@@ -1,29 +1,19 @@
 """Episode setup: Algorithm 1's inputs, and the engine that runs on them.
 
-Algorithm 1 requires the instruction q, the graph G, the pose ξ, the
-contract κ, the budget B and the launch/retain counts (L, M). This module
-assembles them for one CityNav episode, before the pre-flight compile:
+For one CityNav episode, before the pre-flight compile:
 
 - G, the Structured World State (§III-B): the block's baked prior graph
-  with the mask cache a runtime upsert extends (:func:`load_block_graph`),
-  placed in the world by the block's ``TileFrame`` (:func:`tile_frame`);
+  (:func:`load_block_graph`), placed by its ``TileFrame`` (:func:`tile_frame`);
 - ξ: upstream's start pose, the split row's ``trajectory[0]``, its z held
-  to the flight envelope (:func:`start_altitude`), held on the harness's
-  :class:`EpisodeState` (the replay flies it from upstream's start
-  heading, ``CityNavEpisode.start_heading_deg``);
-- the perception client (§III-B, "Updates from perception": an
-  open-vocabulary segmenter prompted with the Reasoners' concepts),
+  to the flight envelope (:func:`start_altitude`);
+- the perception client (§III-B, "Updates from perception"),
   :func:`make_perception`;
-- the search loop (:func:`start_engine`) that holds the Reasoners, the
-  Examiner and the Judge over G, and the compiler the Reasoners run in
-  (:func:`build_compiler`, its prompts patched with the sensor's
-  description).
+- the search loop over G (:func:`start_engine`) and the compiler the
+  Reasoners run in (:func:`build_compiler`).
 
-q is the split row's description; κ's observation geometry is the tile
-frame and the north-up ortho crop (:mod:`benchmarks.citynav.run.perceive`),
-and its movement contract and B are the replay's
-(:mod:`benchmarks.citynav.run.replay`); L and M reach the compiler through
-the config's env knobs.
+q is the split row's description; κ's movement contract and B are the
+replay's (:mod:`benchmarks.citynav.run.replay`); L and M reach the compiler
+through the config's env knobs.
 """
 
 from __future__ import annotations
@@ -51,25 +41,17 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class EpisodeState:
-    """Episode-level harness state: pose, visit history, bookkeeping, and a
-    reference to the prior graph.
-
-    The Reasoners, the Examiner's archive, the Judge's commit and the rest of
-    the method's state live on the ``SearchLoop``; the runner mirrors a frozen
-    ``SearchSnapshot`` onto ``belief_snapshot`` so the post-episode scoring
-    can read the commit through one indirection.
-    """
+    """Episode-level harness state: pose, visit history and the graph. The
+    method's own state lives on the ``SearchLoop``; ``belief_snapshot``
+    mirrors its frozen ``SearchSnapshot`` for scoring."""
 
     pose_xy: tuple[float, float]
     altitude_m: float
     graph: ObjectGraph  # frozen prior graph (prebaked OSM)
     visited_xy: list[tuple[float, float]] = field(default_factory=list)
-    # Degrees clockwise from north (+y). The method works north-up (0)
-    # through the compile and the sweep; the replay starts it at the
-    # episode's start heading and flies from there.
+    # Degrees clockwise from north (+y): north-up (0) through the compile and
+    # the sweep; the replay starts it at the episode's start heading.
     heading_deg: float = 0.0
-    # Mirror of ``SearchLoop.snapshot()`` written each step. Scoring
-    # reads autonomy state through this field.
     belief_snapshot: SearchSnapshot | None = None
 
     def record_visit(self) -> None:
@@ -79,27 +61,16 @@ class EpisodeState:
 
 def load_block_graph(map_name: str) -> tuple[BlockAssets, ObjectGraph]:
     """The block's baked assets and its SWS graph G, with the mask cache
-    a runtime upsert extends attached.
-
-    A block file that is missing or cut short raises ``BlockAssetError``:
-    the episode never got a fair run, and is re-queued as infra.
-    """
+    a runtime upsert extends attached. A block file that is missing or cut
+    short raises ``BlockAssetError`` (infra)."""
     graph_stem = tile_stem(map_name)
     log.info("tile_stem=%s map_name=%s", graph_stem, map_name)
     try:
         assets = load_block_assets(map_name)
-        # The bake ships every block's graph; a missing one fails loud
-        # rather than rebuilding edges on a bench worker with no GPU.
         graph = load_graph(graph_stem)
-
-        # Attach a mask cache so runtime upserts produce the same
-        # contains/overlaps/adjacent/None edge semantics as the tile bake.
-        # Seeded from the per-tile features.json so prebake masks use their
-        # precise cell lists; detected nodes extend the stack row by row.
-        #
-        # The bake's ``_mask_cache.npz`` sidecar first: it skips the ~400 ms
-        # rebuild when the prebake graph has not moved under it. A sidecar
-        # that no longer matches warns and is rebuilt in-process.
+        # The mask cache gives runtime upserts the bake's edge semantics. The
+        # bake's ``_mask_cache.npz`` sidecar first; one that no longer
+        # matches the graph is rebuilt from the features.
         loaded_cache = load_mask_cache(
             graph_stem,
             graph,
@@ -119,13 +90,10 @@ def clamp_altitude(z: float, ground: float, cfg: RunConfig) -> float:
 
 
 def start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, float]:
-    """The episode's start altitude and the block's ground datum.
-
-    The altitude is upstream's start z, the split row's ``trajectory[0]``
-    z, held to the flight envelope (:func:`clamp_altitude`). One function for every method
-    the seam runs, so a baseline starts where the headline arm does. The
-    ground datum sizes the view square from the scalar the crop uses
-    (``side = 2 * (alt - ground)``).
+    """The episode's start altitude (upstream's ``trajectory[0]`` z, held by
+    :func:`clamp_altitude`) and the block's ground datum, in metres. Every
+    method the seam runs starts here; the view square's side is
+    ``2 * (alt - ground)``.
     """
     from worlds.perception.ortho.ground_level import GROUND_LEVEL
 
@@ -139,8 +107,6 @@ def start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, floa
         float(cfg.altitude_cap_m),
         episode.episode_id,
     )
-    # The sensor the episode flew, in one line: a log with no sensor line
-    # is a run whose frames nobody can reconstruct.
     log.info(
         "  ortho sensor: model_input=%s px sensor=%s",
         cfg.rgb_upscale_px,
@@ -150,17 +116,9 @@ def start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, floa
 
 
 def make_perception(cfg: RunConfig) -> SamDetectClient:
-    """Build the SAM 3.1 detect client for this run.
-
-    ``cfg.sam`` is the YAML block verbatim.
-
-    The reasoners drive SAM 3.1's class set: the runner pushes the
-    canonicalized concept union of every reasoner into the client's
-    ``ReasonerUnionConceptProvider`` after the pre-flight compile. The
-    provider returns an empty list before then, and ``detect``
-    short-circuits on empty concepts, so a frame in that cold-start window
-    produces no detections.
-    """
+    """The SAM 3.1 detect client (``cfg.sam`` verbatim), its classes the
+    Reasoners' concept union, which the compile pushes into its
+    ``ReasonerUnionConceptProvider``; before then a frame detects nothing."""
     return SamDetectClient(
         concept_provider=ReasonerUnionConceptProvider(),
         **cfg.sam,
@@ -168,17 +126,14 @@ def make_perception(cfg: RunConfig) -> SamDetectClient:
 
 
 def sensor_description(cfg: RunConfig) -> str:
-    """The config's sensor's description, which the Reasoner prompts are
-    patched with: a prompt input, so the manifest's prompt hash covers it."""
+    """The config's sensor's description, a Reasoner prompt input."""
     return resolve_sensor(cfg.sensor).description
 
 
 def build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
-    """The WorldsCompiler, ``None`` for a baseline (which fills the seam
-    itself). The sensor's description is patched into the Reasoner system
-    prompts so ``sam_concepts`` stays constrained to surfaces the rig can
-    observe; requests go out under ``LLM_MODEL``, the wire id discovery
-    installs (a shell or ``.env`` value wins)."""
+    """The WorldsCompiler, ``None`` for a baseline. Its Reasoner prompts
+    carry the sensor's description; requests go out under ``LLM_MODEL``,
+    the wire id discovery installs."""
     if cfg.policy != "worlds":
         return None
     return WorldsCompiler(
@@ -189,10 +144,7 @@ def build_compiler(cfg: RunConfig) -> WorldsCompiler | None:
 
 @dataclass
 class Engine:
-    """The method's parts for one episode: the harness state at the start
-    pose, the search loop over G (the Reasoners, the Examiner, the Judge),
-    the perception client, and the frame that places the block's grid in
-    the world."""
+    """The method's parts for one episode."""
 
     state: EpisodeState
     search_loop: SearchLoop
@@ -223,17 +175,10 @@ def start_engine(
 ) -> Engine:
     """The engine at the start pose, its search loop started on G.
 
-    Runtime observations accumulate in the SAME graph as the prior's nodes;
-    ``provenance`` is the only tag separating them. The search loop mutates
-    ``graph`` in place through ``worlds.sws.graph.upsert_*``, and a consumer
-    that filters by provenance gets the detected subset.
-
-    Each compile pushes its concept union into the segmenter's concept
-    provider. A bench episode's pre-flight then freezes it, so the
-    catalogue cannot drift on a later compile turn (the freeze rationale is
-    on ``ReasonerUnionConceptProvider``); a flight's union grows with each
-    compile instead (``grow_concepts``), since a revised instruction can
-    name an object the first did not.
+    Detections accumulate in ``graph`` itself, told from the prior's nodes
+    by ``provenance``. Each compile pushes its concept union into the
+    segmenter; a bench episode's pre-flight then freezes it, while a
+    flight's union grows with each compile (``grow_concepts``).
     """
     state = EpisodeState(
         pose_xy=(float(start_xy[0]), float(start_xy[1])),

@@ -1,17 +1,10 @@
 """Which attempt is an episode's result, and which episodes a reader scores — one definition, every reader.
 
-A run's ledger is ``<run>/episodes.jsonl``: one line per ATTEMPT, appended
-by the run-root owner when the attempt lands, in the shape
-``benchmarks.citynav.run.record.ledger_row`` writes. Every row is
-flat: the scored ``metrics`` dict, ``target_xy`` / ``final_pos_xy`` /
-``visited_xy``, ``llm_usage``, and the commit keys ``commit_fid`` /
-``commit_path`` sit at the top level, and ``workdir`` is the attempt's
-directory RELATIVE to the directory holding the ledger. The run's identity (config, bake, model, selection) is the root's
-``run_manifest.json``.
-
-An episode can be attempted more than once: an infra casualty is
-re-queued, and a worker can land a second attempt of an episode another
-worker already flew.
+A run's ledger is ``<run>/episodes.jsonl``, one flat row per ATTEMPT as
+``benchmarks.citynav.run.record.ledger_row`` writes it, ``workdir``
+relative to the ledger's directory. The run's identity is the root's
+``run_manifest.json``. An episode can be attempted more than once (an infra
+casualty is re-queued; two workers can fly one episode).
 
 THE RULE, defined here and nowhere else: an episode's result is its
 FIRST FULLY COMPLETE attempt, ordered by attempt START time.
@@ -20,19 +13,12 @@ FIRST FULLY COMPLETE attempt, ordered by attempt START time.
     start time      the ``citynav_<YYYYmmdd>_<HHMMSS>_...`` stamp on the
                     workdir the attempt was launched into
 
-START, not completion. The ledger appends when an attempt FINISHES, so
-its order ranks a fast duplicate ahead of the slow attempt that was
-claimed first. A duplicate is always the later-STARTED attempt, so
-first-by-start recovers the attempt the scheduler claimed, where
-completion order picks whichever replicate ran fastest.
+START, not completion: the ledger appends when an attempt finishes, so
+completion order would pick whichever replicate ran fastest.
 
-``status`` is the one verdict on a row, stamped by the producer:
-``ok`` (scored, complete), ``crashed`` (the episode raised outside the infrastructure: a
-scored failure, in the denominator, counted apart), ``infra`` (never a
-fair run: what ``errors.is_infra_fault`` names, i.e. a CUDA OOM, a host
-fault, a block that cannot load, a shared server's transient fault, a
-pre-flight compile the infrastructure failed; or a worker lost under the
-attempt; no metrics, dropped at read time).
+``status`` is ``ok``, ``crashed`` (a scored failure, in the denominator,
+counted apart) or ``infra`` (dropped at read time; the rule is on
+``benchmarks.citynav.run.record.infra_row``).
 
 Fallbacks for an episode with no complete attempt, in order: the LAST
 attempt carrying metrics (a crashed episode still reports, and a re-claimed
@@ -40,29 +26,17 @@ retry still supersedes its earlier failure), then the LAST attempt at all,
 so an episode with only unscored rows keeps its slot in the read rather
 than vanishing from it.
 
-An episode is SCORED when its picked attempt carries ``metrics.SR``. The
-runner lands every ``ok`` and every ``crashed`` attempt with one, and an
-``infra`` attempt with no metrics, so the scored episodes are the ones whose
-result is a success or a failure the method earned. ``load_scored`` is the
-one read every reader starts from: the pick, restricted (``--episodes-of``)
-before a number is derived, holding the scored episodes only.
+An episode is SCORED when its picked attempt carries ``metrics.SR``.
+``load_scored`` is the one read every reader starts from: the pick,
+restricted (``--episodes-of``) before a number is derived, scored episodes
+only. A read never shrinks its denominator in silence: unless
+``allow_partial`` (``--allow-partial``), it refuses when the scored set is
+not the whole selection (the manifest's ``selection.episode_ids``, or what
+``--episodes-of`` names), id by id.
 
-A read never shrinks its denominator in silence. The scored set must be the
-whole selection, episode by episode: every id the manifest's
-``selection.episode_ids`` names, or every episode ``--episodes-of`` names. An
-episode whose only attempts are infrastructure casualties, one that never
-landed a row (a killed attempt), and one that landed without an ``SR`` are
-each the run left unfinished; an episode the ledger scores that the manifest
-does not select is another run's, and no number counts it. ``load_scored``
-refuses such a read, naming each and counting undecodable ledger lines, unless
-the caller passes ``allow_partial`` (``--allow-partial``); the shortfall then
-rides on the read and every reader prints it.
-
-Stdlib only, apart from the two file names its producers own
-(``episodes.EPISODES_JSONL``, ``run_manifest.MANIFEST_NAME``), whose modules
-import nothing back, so the batch driver (``benchmarks.citynav.run.cli``, for
-its done-set) and the analysis CLIs can both depend on it without a cycle. It is not folded into ``run_report``, a
-report CLI the driver must not import.
+Stdlib only, apart from two file-name constants, so the batch driver
+(``benchmarks.citynav.run.cli``, for its done-set) and the analysis CLIs can
+both import it without a cycle.
 """
 
 from __future__ import annotations
@@ -96,40 +70,22 @@ def episode_id(row: dict) -> str | None:
 
 
 def is_crashed(row: dict) -> bool:
-    """True when the episode raised outside the infrastructure and the producer
-    landed it as a scored failure (``status: crashed``). Not complete: a clean
+    """True for a scored failure (``status: crashed``). Not complete: a clean
     attempt of the same episode wins over it."""
     return row.get("status") == "crashed"
 
 
 def is_infra_abort(row: dict) -> bool:
-    """True when the attempt never got a fair run.
-
-    The PRODUCER stamps ``status: infra`` (``record.infra_row``) -- for a
-    serve dying under the episode, a CUDA/CuPy contention OOM, a segmenter
-    outage, a pre-flight compile that failed on the infrastructure. All are
-    infra casualties rather than algorithm misses, so they are excluded
-    from coverage and SR -- and dropped at READ time, not merely marked
-    incomplete, so one can never represent its episode through the
-    last-resort fallback. A serve dying under an episode is not the
-    reasoner getting it wrong, and charging SR for it prices the
-    cluster's weather as the model's skill.
-
-    The batch driver's done-set asks this same predicate (``done_qualify``),
-    so the episodes the driver re-queues are exactly the ones the readers
-    drop.
-    """
+    """True when the attempt never got a fair run (``status: infra``,
+    ``record.infra_row``). Dropped at read time, so it never represents its
+    episode, even through the fallback; the driver's done-set asks the same
+    predicate (:func:`done_qualify`)."""
     return row.get("status") == "infra"
 
 
 def is_complete(row: dict, m: dict | None = None) -> bool:
-    """Did this attempt produce a real scored record?
-
-    It carries metrics and its ``status`` is ``ok``. A ``crashed`` row carries metrics but is NOT complete: it
-    loses to any clean attempt of the same episode regardless of start
-    order, and represents its episode only through the metrics-bearing
-    fallback.
-    """
+    """It carries metrics and its ``status`` is ``ok``. A ``crashed`` row
+    represents its episode only through the metrics-bearing fallback."""
     if m is None:
         m = metrics(row)
     return bool(m) and row.get("status") == "ok"
@@ -139,24 +95,15 @@ def is_complete(row: dict, m: dict | None = None) -> bool:
 # When the attempt started
 # ---------------------------------------------------------------------------
 
-# The workdir every attempt is launched into: ``citynav_<YYYYmmdd>_
-# <HHMMSS>_<episode-slug>_<pid>-<nonce>``, stamped at mkdir time by
-# ``run.record.mint_workdir``.
-#
-# Deliberately narrow: it never matches a RUN-root name such as
-# ``citynav_<split>_<Y-m-d>_<H-M-S>``. A run root is not an attempt:
-# matching it would hand every row in a run the same stamp and collapse
-# the ordering entirely.
+# The stamp ``run.record.mint_workdir`` puts on an attempt's directory.
+# Narrow on purpose: it never matches a run-root name such as
+# ``citynav_<split>_<Y-m-d>_<H-M-S>``.
 _ATTEMPT_STAMP_RE = re.compile(r"citynav_(\d{8}_\d{6})")
 
 
 def attempt_stamp(row: dict) -> str:
-    """The attempt's START time as a sortable ``YYYYmmdd_HHMMSS``, or "".
-
-    Read off ``row["workdir"]``, the ledger row's own record of where it
-    ran. Returns "" when no stamp is derivable; "" sorts before every real
-    stamp.
-    """
+    """The attempt's START time off ``row["workdir"]``, as a sortable
+    ``YYYYmmdd_HHMMSS``; "" (sorting first) when there is none."""
     recorded = row.get("workdir")
     if recorded:
         m = _ATTEMPT_STAMP_RE.search(PurePosixPath(str(recorded)).name)
@@ -194,18 +141,13 @@ class ReadStats:
     rows: int
     keyed: int
     no_metrics: int
-    # Attempts the producer landed as scored failures (``crashed``): the
-    # method raised. Inside the SR denominator, counted apart so a run whose
-    # code fails is visible beside SR.
+    # ``crashed`` attempts: in the SR denominator, counted apart.
     crashed: int
-    # Attempts the producer stamped ``infra``. Dropped from SR, and
-    # COUNTED here because an episode that silently leaves the
-    # denominator is the same silent miss in the other direction.
+    # ``infra`` attempts: dropped from SR, counted.
     infra: int
     # The episodes an ``infra`` row names: the ones a resume re-queues.
     infra_episodes: frozenset[str]
-    # Non-blank ledger lines that are not a JSON object: a live run's partial
-    # last write, or a truncated copy. Each may be an attempt the read lost.
+    # Non-blank ledger lines that are not a JSON object (a partial write).
     undecodable: int
     # ``(episode, error)`` for every ``infra`` row, in ledger order: what
     # kept each attempt from a fair run.
@@ -220,12 +162,7 @@ class ReadStats:
 
 
 def read_ledger(path: Path) -> tuple[list[dict], int]:
-    """``(every JSON object in a .jsonl, non-blank lines that are not one)``.
-
-    A LIVE run's last line is routinely a partial write; it is skipped and
-    COUNTED, never silently dropped, since the attempt it held is missing
-    from the read.
-    """
+    """``(every JSON object in a .jsonl, non-blank lines that are not one)``."""
     rows: list[dict] = []
     undecodable = 0
     for line in path.read_text().splitlines():
@@ -270,15 +207,9 @@ def read_attempts(
     ledger: Path, only: set[str] | frozenset[str] | None = None
 ) -> tuple[list[Attempt], ReadStats]:
     """Parse a run's ledger into Attempts, plus the audit counters; over
-    the episodes in ``only`` when given (a row with no episode id then
-    counts nowhere; an undecodable line, whose episode is unknown, always
-    counts).
-
-    Infra rows are counted and DROPPED -- they never got a fair run, so
-    they must not represent their episode even through the last-resort
-    fallback, and do not count in ``no_metrics``. Rows with no derivable
-    episode_id cannot be keyed and are dropped too, but still count in
-    ``rows`` and ``no_metrics``.
+    the episodes in ``only`` when given (an undecodable line always counts).
+    Infra rows are counted and dropped; rows with no episode id are dropped
+    but count in ``rows`` and ``no_metrics``.
     """
     attempts: list[Attempt] = []
     rows = no_metrics = crashed = infra = 0
@@ -328,10 +259,7 @@ def read_attempts(
 def pick_attempts(attempts: Iterable[Attempt]) -> dict[str, Attempt]:
     """episode_id -> the ONE attempt that IS that episode's result.
 
-    THE RULE (see the module docstring): the FIRST fully complete attempt,
-    ordered by attempt START time. When no attempt is complete: the LAST
-    attempt carrying metrics, then the LAST attempt at all -- "last" by
-    that same start ordering, read order breaking ties.
+    THE RULE (module docstring), read order breaking ties.
     """
     by_episode: dict[str, list[Attempt]] = {}
     for attempt in attempts:
@@ -352,11 +280,7 @@ def load_attempts(
     root: Path, only: set[str] | frozenset[str] | None = None
 ) -> tuple[dict[str, Attempt], ReadStats]:
     """The one canonical read of a run root: episode -> its result, over
-    the episodes in ``only`` when given.
-
-    Refuses a path that is not a run root (no ledger), so a mistyped root or
-    an unmatched shell glob is an error, never a row of empty numbers.
-    """
+    the episodes in ``only`` when given. Refuses a path with no ledger."""
     ledger = root / EPISODES_JSONL
     if not ledger.is_file():
         raise SystemExit(f"{root}: not a run root (no {EPISODES_JSONL}); refusing")
@@ -371,7 +295,7 @@ def load_attempts(
 
 def is_scored(attempt: Attempt) -> bool:
     """THE definition of a scored episode: its picked attempt carries
-    ``metrics.SR`` (see the module docstring)."""
+    ``metrics.SR``."""
     return attempt.metrics.get("SR") is not None
 
 
@@ -429,11 +353,8 @@ class Scored:
 def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt],
                stats: ReadStats, only: set[str] | frozenset[str] | None,
                selected_ids: frozenset[str] | None, unselected: frozenset[str]) -> str | None:
-    """Why ``scored`` is not the whole selection, or ``None`` when it is.
-
-    By id (``selected_ids``: the restriction, else the manifest's
-    ``selection.episode_ids``), so one episode missing and one the run never
-    selected cannot cancel out."""
+    """Why ``scored`` is not the whole selection, or ``None`` when it is;
+    by id, so a missing episode and an unselected one cannot cancel out."""
     basis = "--episodes-of names" if only is not None else "its manifest selects"
     if selected_ids is None:
         return (f"{root}: scores {len(scored)} episodes, and no {MANIFEST_NAME} records "
@@ -463,11 +384,7 @@ def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt
 
 def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
                 allow_partial: bool = False) -> Scored:
-    """The one read every reader starts from: the pick over ``root``, the
-    restriction to ``only`` applied before any number is derived (the
-    attempt, crash, infra and replicate counts included), and the scored
-    episodes kept. Refuses a read whose scored set is not the whole
-    selection unless ``allow_partial`` (see the module docstring)."""
+    """The one read every reader starts from (module docstring)."""
     picked, stats = load_attempts(root, only)
     replicates = stats.keyed - len(picked)
     manifest = read_manifest(root)
@@ -533,10 +450,7 @@ def add_json(ap: argparse.ArgumentParser) -> None:
 
 def episodes_of(root: Path | None, *, allow_partial: bool = False) -> set[str] | None:
     """The restriction ``--episodes-of`` names: every episode ``root``
-    scores, so a control read over an ablation's episodes uses the ablation's
-    OWN denominator rather than a subset listed by hand. ``None`` without a
-    restriction; refuses a root that scores no episode, and one that scores
-    fewer than it selected unless ``allow_partial``."""
+    scores (``None`` without one); refuses a root that scores none."""
     if root is None:
         return None
     only = set(load_scored(root, allow_partial=allow_partial).episodes)
@@ -598,15 +512,8 @@ def commits_nothing(row: dict) -> bool:
 
 
 def done_qualify(row: dict) -> str | None:
-    """The episode this row ANSWERS, or ``None`` when it answers none.
-
-    The one done-set predicate, shared by every writer that resumes into a run
-    root (``benchmarks.citynav.run.cli``'s batch loop), so an interrupted run resumes
-    where it stopped. A row qualifies when
-    it has a string ``episode_id`` and is no infra casualty (the attempt
-    never got a fair run; the next pass re-attempts it). Excluded rows stay
-    on disk as an audit trail.
-    """
+    """The episode this row answers for a resume: its string ``episode_id``,
+    unless it is infra; else ``None``."""
     eid = row.get("episode_id")
     if isinstance(eid, str) and not is_infra_abort(row):
         return eid

@@ -1,17 +1,10 @@
 """The block an episode flies over: its baked prior, loaded and checked.
 
-Paper §III-B, "Representation and initialization": the Structured World
-State is initialized from OpenStreetMap geometry and tags, so the Reasoners
-can ground anchors and enumerate candidates before any observation. On
-CityNav that prior is the bake of ``tiles/citynav_2m_osmv3`` (§IV-A,
-"Inputs and movement contract": OSM-only, rasterized at 2 m; no CityRefer
-object catalog, per-object description or answer-key coordinate enters the
-graph or the tools). This module loads a baked block's meta and
-feature catalogue (:func:`load_block_assets`), holds the catalogue to that
-wall at load (:func:`_assert_descriptions_wall`), and names every piece of a
-block an episode would fail to load (:func:`block_asset_problems`), which
-the CLI checks before the first episode flies. The graph itself is loaded
-with the episode (:mod:`benchmarks.citynav.run.episode_setup`).
+The prior is the OSM-only bake of ``tiles/citynav_2m_osmv3``, rasterized at
+2 m (§III-B, "Representation and initialization"; §IV-A, "Inputs and
+movement contract": no CityRefer object catalog, description or answer-key
+coordinate enters the graph or the tools). The graph itself is loaded with
+the episode (:mod:`benchmarks.citynav.run.episode_setup`).
 """
 
 from __future__ import annotations
@@ -49,21 +42,10 @@ class BlockAssets:
 
 
 def _assert_descriptions_wall(features: object, source_path: str) -> None:
-    """CityRefer descriptions-wall regression guard. Walks the loaded
-    features dict (the LLM-bound catalogue) and aborts loudly if any
-    nested entry carries a ``description`` or ``descriptions`` field.
-
-    The per-episode operator instruction is one item of the CityRefer
-    object's NL description list. If the bake (or any upstream change)
-    ever surfaces ``descriptions`` into the LLM-bound catalogue, the
-    ranker can string-match the instruction back to the catalogue node
-    that contains it and recover ground-truth position at rank 0 --
-    silently flipping SR toward ~100% via label leak. The load-bearing
-    wall is the bake (``benchmarks/citynav/bake_osm_tiles.py`` writes OSM rows,
-    which carry no description); this is a defence-in-depth assertion that
-    catches a regression at load time, before any LLM call. Ground-truth
-    labels stay out of the agent loop.
-    """
+    """Raise if any nested entry of the LLM-bound features catalogue carries
+    a ``description`` or ``descriptions`` field. The episode's instruction is
+    one of the CityRefer object's descriptions, so one in the catalogue would
+    leak the answer. The bake writes none; this catches a regression."""
 
     def _walk(obj: object, path: str) -> None:
         if isinstance(obj, dict):
@@ -87,13 +69,9 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
 
 
 def load_block_assets(map_name: str) -> BlockAssets:
-    """A baked block's meta and features (the agent-facing catalogue,
-    walled against CityRefer descriptions), loaded once per episode.
-
-    The cell size, bounds and grid are the bake's meta. A missing sidecar
-    raises ``FileNotFoundError`` naming the bake to run; the runner and a
-    flight's harness both load a block through here.
-    """
+    """A baked block's meta and features catalogue, the latter walled
+    against CityRefer descriptions. A missing sidecar raises
+    ``FileNotFoundError`` naming the bake to run."""
     stem = tile_stem(map_name)
     meta_path = Path(f"{stem}_meta.json")
     if not meta_path.exists():
@@ -134,16 +112,9 @@ BLOCK_ASSET_FAULTS = (OSError, EOFError, zipfile.BadZipFile, json.JSONDecodeErro
 
 
 def block_asset_problems(map_name: str) -> list[str]:
-    """What an episode on ``map_name`` would fail to load, one line per
-    piece; empty when the block is complete.
-
-    The pieces are the ones an episode reads: the meta and features
-    (``load_block_assets``), the graph, the mask-cache sidecar the bake
-    ships beside it, and the two ortho rasters the observation is cropped
-    from. Each is opened, not
-    only found, so a truncated file is named too. A sidecar that opens but
-    no longer matches the graph is no problem: the episode rebuilds it.
-    """
+    """What an episode on ``map_name`` would fail to load (meta and
+    features, graph, mask-cache sidecar, the two ortho rasters), one line
+    per piece. Each is opened, so a truncated file is named too."""
     from PIL import Image
 
     # Lifts PIL's pixel ceiling for the baked orthos, as every reader does.

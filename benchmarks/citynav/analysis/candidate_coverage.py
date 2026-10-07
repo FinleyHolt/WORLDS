@@ -17,21 +17,13 @@ directory:
                          n) lies inside the target's ring, the
                          ``success_radius_m`` every arm's manifest records
 
-Objects and stops are means over the paired episodes. Coverage is positional,
-not object identity, and a lower bound: a candidate is placed from the Judge
-record's own ``candidate_world_xy`` when the runner logged one, else, for a
-prior fid ``<category>_<i>``, at its cell centroid in the bake's
-``<map>_features.json`` (``worlds.sws.spatial.cell_centre_xy``, the
-coordinates the Judge was shown). An episode with no placed candidate inside
-the ring and at least one candidate it cannot place is unresolved and counts
-as uncovered; the share is printed beside the coverage. A bake missing the
-block's features or meta is refused, never read as every prior candidate
-unplaceable.
-
-Each arm's label is its retained Reasoner count M, ``SEARCH_KEEP_M`` in
-the run manifest's arm flags. An arm that scores fewer episodes than it
-selected is refused unless ``--allow-partial``. ``--json`` prints the table as
-JSON.
+Objects and stops are means over the paired episodes. Coverage is positional
+and a lower bound: a candidate is placed from the Judge record's
+``candidate_world_xy``, else, for a prior fid, at its cell centroid in the
+bake's ``<map>_features.json`` (the coordinates the Judge was shown). An
+episode with a candidate it cannot place and none inside the ring is
+unresolved, counted as uncovered, and its share printed. Each arm's label is
+its retained Reasoner count M (``SEARCH_KEEP_M``).
 
 Usage:
   python -m benchmarks.citynav.analysis.candidate_coverage <k1> <k2> <k4> <k8> [--tiles DIR]

@@ -4,29 +4,17 @@
 The recorded tours and commits are re-flown through ``analysis.replay`` at the
 chosen budget; no model runs. Two readings per root, both printed:
 
-* the full selection: every scored episode. An episode that never flew (a
-  pre-takeoff abort) did not move at any budget, and one the method raised on
-  (``status: crashed``) is a scored failure wherever its replay got to, so
-  both keep their recorded outcome, a failure, and are counted. At the run's
-  own budget this row's SR is ``run_report``'s SR.
+* the full selection: every scored episode; a pre-takeoff abort or a crash
+  keeps its recorded failure. At the run's own budget this is
+  ``run_report``'s SR.
 * the replayable episodes: the ones whose recorded tour re-flies, the set
-  Fig. 3c draws both budgets on (5,300 of the full split's 5,311, the 11
-  aborts excluded). Its SR at the run's own budget is the recorded SR restated
-  on that set.
+  Fig. 3c draws both budgets on.
 
-Success at ``budget`` is the final re-flown pose inside the ring the run
-scored against (``success_radius_m`` in the manifest's resolved config).
-
-Self-check. Re-flying at the run's own budget must reproduce the row's
-``steps_taken`` and land within ``--pose-tol`` metres of its ``final_pos_xy``.
-An episode that does not reproduce, or that flew but left no trajectory, is
-excluded from both readings and counted. ``--max-mismatch`` is the share of such
-episodes the read tolerates, default 0.0: a run measured at this commit
-reproduces exactly.
-
-``--episodes-of <root>`` restricts every root to that root's scored episodes;
-a run that scores fewer episodes than it selected is refused unless
-``--allow-partial``; ``--json`` prints the counts as JSON.
+Success is the final re-flown pose inside the run's ``success_radius_m``.
+Self-check: re-flying at the run's own budget must reproduce the row's
+``steps_taken`` and land within ``--pose-tol`` metres of its
+``final_pos_xy``; an episode that does not, or that left no trajectory, is
+excluded from both readings and counted against ``--max-mismatch``.
 
 Usage:
   python -m benchmarks.citynav.analysis.replay_at_budget <root>... --budget 100
@@ -49,8 +37,7 @@ def read(
     root: Path, budget: int, pose_tol: float, max_mismatch: float = 0.0,
     only: set[str] | None = None, *, allow_partial: bool = False,
 ) -> dict:
-    """SR at ``budget`` over ``root``. ``only`` restricts it to those episodes,
-    on the pick, so both readings cover one set."""
+    """SR at ``budget`` over ``root``, restricted to ``only`` when given."""
     scored = _rows.load_scored(root, only, allow_partial=allow_partial)
     radius = scored.require_ring_m()
     out = {

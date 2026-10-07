@@ -1,22 +1,11 @@
 """The replay's own record of an episode, and a re-fly of it under another budget.
 
 ``run/compliant_trajectory.json`` is what the shipped replay
-(``benchmarks.citynav.run.replay.synthesize_compliant_trajectory``) wrote when it
-scored the episode: the tour it flew (``tour_xy``, ``tour_alts``,
-``tour_fids``), the commit (``descent_xy``), the budget and the actions spent
-(``max_steps``, ``n_steps``), the actions the walk over the stops spent
-before the commit leg (``walk_steps``), where each leg it started ended
-(``leg_end_poses``, ``[x, y, altitude_m]``: the stops in tour order, then the
-commit leg), whether the commit leg arrived (``commit_reached``), and the pose
-it started from (``start_xy``, ``start_alt_m``, ``start_heading_deg``). Every
-reader of how the flight went reads that record through :func:`trajectory`.
-
-``max_steps`` reaches exactly one place in the flight path: that replay. It
-never reaches the model, the tour compiler, the Examiner or the Judge. So a
-reader can re-fly what a run recorded under another budget without re-running
-anything expensive (:func:`refly`). This module CALLS the shipped function
-rather than reimplementing it, so a re-fly cannot drift from the replay that
-scored the run. A re-fly reads the record above and nothing else.
+(``benchmarks.citynav.run.replay.synthesize_compliant_trajectory``) wrote
+when it scored the episode; every reader of the flight reads it through
+:func:`trajectory`. The budget reaches only the replay, never the model, so
+:func:`refly` re-flies a recorded tour under another budget by calling that
+same function.
 """
 
 from __future__ import annotations
@@ -65,10 +54,8 @@ def trajectory(root: Path, workdir: str) -> dict | None:
 
 
 def refly(budget: int, traj: dict) -> tuple[int, ReplayState]:
-    """Re-fly a recorded tour and commit at ``budget`` actions, from the pose
-    the replay records it started at (xy, altitude, heading); the budget is
-    all the replay reads of a config. Returns the step count and the
-    replay's final state (pose, altitude, flown track)."""
+    """Re-fly a recorded tour and commit at ``budget`` actions from the
+    recorded start pose; returns the step count and the final state."""
     cfg = SimpleNamespace(max_steps=int(budget))
     state = ReplayState()
     descent = traj.get("descent_xy")
@@ -79,9 +66,7 @@ def refly(budget: int, traj: dict) -> tuple[int, ReplayState]:
         traj.get("tour_fids") or [],
     ))
     viewpoints = [SimpleNamespace(xy=tuple(xy), altitude_m=alt, fid=fid) for xy, alt, fid in legs]
-    # The shipped replay writes its trajectory under SEARCH_COMPILE_WORKDIR
-    # when that is set; a reader never writes into a run, so the re-fly runs
-    # with it unset.
+    # Unset, so the re-fly writes nothing into the run.
     workdir = os.environ.pop("SEARCH_COMPILE_WORKDIR", None)
     try:
         steps = synthesize_compliant_trajectory(

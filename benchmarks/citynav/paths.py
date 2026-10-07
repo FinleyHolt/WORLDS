@@ -1,11 +1,9 @@
 """Where the CityNav harness reads its data, and which data the paper read.
 
-Every root that an environment variable can move is a function, resolved
-when it is called, so the repo's ``.env`` counts once an entry point's
-``main()`` has called :func:`load_env`; importing this module reads no
-file. A relative value resolves against the repo root, wherever the command
-starts, as ``scripts/bake_data.sh`` (which runs from the root) resolves it.
-The variables:
+Every root an environment variable can move is a function resolved when
+called, so the repo's ``.env`` counts once ``main()`` has called
+:func:`load_env`. A relative value resolves against the repo root. The
+variables:
 
 - ``CITYNAV_ROOT``: the dataset root ``scripts/fetch_upstream.sh`` creates
   (``data/citynav/*.json``, ``raw_ply/*``); default ``~/datasets/citynav``.
@@ -15,8 +13,7 @@ The variables:
 - ``SEARCH_CITYNAV_RGBD_DIR``: the upstream-rasterized RGBD tiles; default
   ``$CITYNAV_ROOT/data/rgbd_upstream``, baked by ``scripts/bake_data.sh``.
 
-Beside the paths, this module owns the bake's content identity, a fact about
-the benchmark rather than the filesystem.
+It also owns the bake's content identity (:func:`bake_sha256`).
 """
 
 from __future__ import annotations
@@ -46,13 +43,9 @@ def _env_path(name: str, default: Path) -> Path:
 
 
 def require_checkout() -> None:
-    """Refuse a tree that is no clone of the repository.
-
-    The code finds ``configs/``, ``tiles/`` and ``.env`` beside its packages
-    (:data:`REPO_ROOT`); a non-editable install puts the packages in
-    site-packages, where none of them is, and every default path then names
-    nothing. Each entry point asks this first.
-    """
+    """Refuse a tree that is no clone of the repository: the code finds
+    ``configs/``, ``tiles/`` and ``.env`` beside its packages, which a
+    non-editable install leaves behind."""
     if not (REPO_ROOT / "configs").is_dir():
         raise SystemExit(
             f"{REPO_ROOT} holds no configs/: this is not a clone of the repository (a "
@@ -79,11 +72,8 @@ def rgbd_dir() -> Path:
     return _env_path("SEARCH_CITYNAV_RGBD_DIR", citynav_root() / "data" / "rgbd_upstream")
 
 
-# THE tile bake, by name: the OSM-only prior (``tiles/citynav_2m_osmv3``,
-# tags verbatim, ``source: osm`` on every row) baked through v1's graph
-# builder so the edges and mask cache sidecars exist per block.
-# Each block's ``_meta.json`` stamps ``bake.v1_graph.features_set_sha256``
-# over the source rows, so a run can say which prior it flew.
+# THE tile bake: the OSM-only prior (``tiles/citynav_2m_osmv3``, tags
+# verbatim) with each block's graph, edges and mask-cache sidecar.
 DEFAULT_TILE_BAKE = "tiles/citynav_2m_osmv3_v1"
 
 
@@ -99,18 +89,14 @@ SPLIT_FILES: dict[str, str] = {
 }
 
 #: sha256 of the split files the paper's selections were drawn from, as
-#: upstream CityNav's ``scripts/download_data.sh`` fetches them. A selection
-#: is ``(seed, offset, limit)`` over a file's rows, so the shared 1,000 and
-#: the full split are the paper's episodes only over this file; the run
-#: manifest stamps whether a run read it, and ``--check`` fails when not.
+#: upstream CityNav's ``scripts/download_data.sh`` fetches them: a
+#: ``(seed, offset, limit)`` names the paper's episodes only over this file.
 UPSTREAM_SPLIT_SHA256: dict[str, str] = {
     "test_unseen": "deabcd13164492b5c6aecdbb72490fd864c25d4169b3975c3cf8f90e3e73d66d",
 }
 
 
 # The mission set the tree ships: the paper's three Stanford field flights.
-# Resolved before the dataset's splits so a set the repo owns needs no
-# dataset root.
 LOCAL_SPLITS: dict[str, Path] = {
     "stanford_paper": REPO_ROOT / "benchmarks" / "stanford" / "paper_flights.json",
 }
@@ -131,13 +117,8 @@ def tile_stem(map_name: str) -> str:
 
 
 def assert_available(split: str) -> None:
-    """Fail loudly if the ``split``'s file is not fetched. ``scripts/fetch_upstream.sh`` creates the
-    directories before it fetches anything, so the file itself is what is
-    asked for. The ``FileNotFoundError`` carries the recipe.
-
-    The observation rasters under :func:`rgbd_dir` are required when the
-    first frame is cropped (``worlds-bench --check`` probes them up front).
-    """
+    """Raise ``FileNotFoundError``, with the fetch recipe, when the
+    ``split``'s file is not fetched."""
     split_file = split_path(split)
     if not split_file.exists():
         raise FileNotFoundError(
@@ -156,26 +137,11 @@ PROVENANCE_SIDECAR = "bake_provenance.json"
 
 
 def bake_sha256(bake_dir: Path) -> str | None:
-    """Content identity of a tile bake: one hash over every file in it.
-
-    Two bakes of the same block set live at the same path under the same name
-    and pass every suffix check a manifest makes, and a run flown against the
-    wrong one scores a different SR with nothing failing (two bakes have
-    scored the same episodes 0.351 and 0.169). A run stamps this so a later
-    reader can say which bake produced the number instead of trusting a
-    directory name.
-
-    Whole-directory, which is sound only because the tile dir is IMMUTABLE
-    during a run: the runner reads the bake's mask-cache sidecars and never
-    writes one back. A write would move the directory's content under the
-    run reading it, so the manifest's hash and the reader's would disagree
-    over an unchanged prior and every report would say MISMATCH.
-
-    Hashes names and bytes, so a renamed, added, or dropped file changes the
-    result, and skips the bake's provenance sidecar (when, from where and at
-    which commit it ran), so two bakes of one prior hash equal. Returns
-    ``None`` when the directory does not exist -- an unhashable bake is an
-    unknown one, never a passing one.
+    """Content identity of a tile bake: one hash over every file's name and
+    bytes but :data:`PROVENANCE_SIDECAR`; ``None`` when the directory does
+    not exist. Two bakes of one name score differently, so a run stamps this
+    rather than trust the name. Sound because the runner never writes into
+    the bake.
     """
     root = Path(bake_dir)
     if not root.is_dir():

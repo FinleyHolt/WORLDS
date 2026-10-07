@@ -1,12 +1,9 @@
 """The run config: one YAML, its ``base:`` chain merged, read once per process.
 
-``configs/citynav.yaml`` is the control and declares every key; none has a
-default. Every other config names ``base: <path relative to the file>`` and holds only the keys its
-arm changes (:func:`resolve_config`). :func:`load_config` refuses a key nothing
-reads and a key the chain does not supply, and exports the keys the
-method reads from the environment (the compiler, the compactor and
-``SearchLoopConfig.from_env``) under their env names; a shell or ``.env``
-setting wins. :data:`POLICIES` names every method a config may select.
+``configs/citynav.yaml`` is the control and declares every key; every other
+config names ``base: <path relative to the file>`` and holds only the keys
+its arm changes. :func:`load_config` exports the keys the method reads from
+the environment under their env names; a shell or ``.env`` setting wins.
 """
 
 from __future__ import annotations
@@ -23,14 +20,9 @@ from benchmarks.citynav.paths import REPO_ROOT
 
 @dataclass
 class RunConfig:
-    """Every key a run config sets. None has a default: the control
-    (``configs/citynav.yaml``) declares each one, an override inherits it
-    through ``base:``, and :func:`load_config` refuses a config that leaves
-    one out."""
+    """Every key a run config sets; none has a default."""
 
-    # The method that fills the seam between "episode loaded" and "stops
-    # flown, target committed" (worlds/README.md §7). "worlds" is the paper's
-    # engine; a baseline name routes the episode to ``baselines/<name>``.
+    # A :data:`POLICIES` name: "worlds", or a baseline (worlds/README.md §7).
     policy: str
     # The replay's budget per episode, in CityNav's discrete actions
     # (5 m forward / 30 deg turn / 2 m altitude).
@@ -38,64 +30,41 @@ class RunConfig:
     # The flight harness's cruise altitude; a CityNav stop flies at the
     # episode's start altitude.
     altitude_m: float
-    # SAM 3.1 detect-client knobs, forwarded verbatim to
-    # ``SamDetectClient`` (see ``episode.make_perception``).
+    # SAM 3.1 detect-client knobs, forwarded verbatim to ``SamDetectClient``.
     sam: dict
     # A registered sensor's name (``perception.sensor_spec.list_sensors``).
-    # Its ``description`` is patched into the Reasoner system prompts by
-    # ``episode.build_compiler``, so it shapes the prompts even though the
-    # ortho observation ignores the intrinsics.
+    # Its ``description`` goes into the Reasoner system prompts; the ortho
+    # observation ignores its intrinsics.
     sensor: str
     # The reasoning effort every reasoning call sends, a named rung or a
-    # number (``0.99``); exported as ``SEARCH_SAMPLING_REASONING_EFFORT``,
-    # which a shell setting overrides.
+    # number (``0.99``).
     reasoning_effort: str | float
     success_radius_m: float
     # Hard physical flight ceiling (paper caps at 200 m). The start altitude
     # (upstream's start z) and every stop's altitude are held to
     # [GROUND_LEVEL[map] + 1, altitude_cap_m].
     altitude_cap_m: float
-    # Model-input size for the ortho crop. The native crop spans
-    # ``10 * side_m`` pixels at 0.1 m/px (1799 px at 100 m over
-    # birmingham_block_1, capped at 2048), then resamples to this square
-    # size before SAM / overlays / VLM. 2016 is 2 x SAM 3.1's 1008 encoder
+    # Model-input side, in px, the ortho crop (0.1 m/px native) is resampled
+    # to before SAM, overlays and the VLM. 2016 is 2 x SAM 3.1's 1008 encoder
     # input, so the SAHI tiler feeds a 3x3 grid of native 1008 tiles 1:1.
-    # Geometry is untouched (pixel->world keys off normalised coords).
-    # ``null`` = the native crop at whatever size the altitude gives.
+    # ``null`` keeps the native crop.
     rgb_upscale_px: int | None
-    # Examiner knobs, exported to the ``SEARCH_EXAMINER*`` env vars
-    # ``SearchLoopConfig.from_env`` reads (see ``_export_yaml_env``).
     examiner_enabled: bool
     examiner_timeout_s: float
-    # Tool-turn ceiling per reasoner-agent stop round. Forwarded as
-    # ``SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP``.
+    # Tool-turn ceiling per Reasoner stop round.
     agent_max_tool_turns_per_stop: int
-    # Runtime examiner LLM calls in flight per tour stop. Forwarded as
-    # ``SEARCH_EXAMINER_MAX_CONCURRENT``; a shell setting wins.
+    # Examiner calls in flight per tour stop.
     runtime_examiner_max_concurrent: int
-    # End-of-tour judge: max ``request_second_pass`` returns
-    # tolerated before the next call uses the forced-commit tool
-    # surface (``submit_final_target`` only). Forwarded as
-    # ``SEARCH_JUDGE_MAX_EXTENSIONS``.
+    # The Judge's ``request_second_pass`` returns before it may only commit.
     judge_max_extensions: int
-    # A whole-stop-round ceiling, so a legitimately long run isn't
-    # truncated; the per-call LLM timeout is the inner-call gate.
+    # A whole-stop-round ceiling; the per-call LLM timeout is the inner gate.
     stop_round_deadline_s: float
-    # Autocompact (LLM-summary context compaction). Per-stage budgets are
-    # input-token caps; calls under budget pass through identity. Values get
-    # exported as ``SEARCH_COMPACT_*`` env vars at startup so every LLM call
-    # site sees them; a shell setting wins.
+    # Compaction: per-role input-token budgets (``_COMPACT_YAML_TO_ENV``).
     compact: dict
-    # Reasoner-wait knobs. The compiler reads ``SEARCH_LAUNCH_L``,
-    # ``SEARCH_KEEP_M`` and ``SEARCH_{INTERPRET,GROUND_AND_ASK}_DEADLINE_S``
-    # directly from env, so the YAML keys translate to those env names via
-    # ``_export_yaml_env`` when the config is loaded. Shell overrides win.
+    # L, M and the pre-flight deadlines (``_ENSEMBLE_YAML_TO_ENV``).
     ensemble: dict
 
 
-# The two budgets a call site reads, each named for the role it budgets: the
-# Reasoner's transcript (``reasoner_budget``) and the Examiner's
-# (``examiner_budget``).
 _COMPACT_YAML_TO_ENV: dict[str, str] = {
     "reasoner_budget": "SEARCH_COMPACT_REASONER_BUDGET",
     "examiner_budget": "SEARCH_COMPACT_EXAMINER_BUDGET",
@@ -179,10 +148,9 @@ def _effort(raw: str) -> str:
     return repr(effort + 0.0)  # -0.0 + 0.0 is 0.0
 
 
-#: How each arm flag must parse, checked at load so no value flies under a
-#: stamp that differs from what runs, and written back as it parsed so one
-#: value has one spelling. The ranges of L, M and the Examiner concurrency
-#: are checked by their own readers (``ensemble_sizes``, ``SearchLoopConfig``).
+#: How each arm flag must parse, checked at load and written back as parsed
+#: so one value has one spelling. L, M and the Examiner concurrency ranges
+#: are checked by their readers (``ensemble_sizes``, ``SearchLoopConfig``).
 _ARM_FLAG_PARSERS = {
     "SEARCH_LAUNCH_L": _integer(),
     "SEARCH_KEEP_M": _integer(),
@@ -203,15 +171,9 @@ _ARM_FLAG_PARSERS = {
 
 
 def _export_yaml_env(data: dict) -> None:
-    """Export YAML-set knobs to the env vars their consumers read.
-
-    The compiler (``SEARCH_LAUNCH_L``, ``SEARCH_KEEP_M`` and the deadlines),
-    the compactor (``SEARCH_COMPACT_*``) and ``SearchLoopConfig.from_env`` read env
-    vars directly, so the YAML values must land in the environment
-    before the compiler / loop are built. ``setdefault`` preserves the
-    shell-overrides-win contract. A key set to ``null`` is not exported.
-    Runs after ``_key_problem``, so both blocks are dicts.
-    """
+    """Export YAML-set knobs to the env vars their consumers read, before
+    the compiler and loop are built (``setdefault``: a shell setting wins;
+    a ``null`` is not exported)."""
     blocks: tuple[tuple[dict, dict[str, str]], ...] = (
         (data["ensemble"], _ENSEMBLE_YAML_TO_ENV),
         (data["compact"], _COMPACT_YAML_TO_ENV),
@@ -224,14 +186,9 @@ def _export_yaml_env(data: dict) -> None:
                 os.environ.setdefault(env_name, _fmt_env(val))
 
 
-#: Every method the seam accepts, and the callable that flies an episode
-#: under it, as ``"module:function"``. ``worlds`` is this tree's method, which
-#: the runner flies itself (``None``). A baseline is named here, not imported:
-#: the baselines build on the runner's public seam (``baselines/seam.py``
-#: imports from :mod:`benchmarks.citynav.run.episode`), so the runner resolves
-#: a baseline's entry by this name when an episode dispatches and never
-#: imports the package that depends on it. A name outside this table is a typo
-#: caught at config load, never a policy discovered missing mid-run.
+#: Every method a config may select, and the ``"module:function"`` that
+#: flies an episode under it (``None``: the runner flies ``worlds`` itself).
+#: A baseline is named, not imported, since the baselines import the runner.
 POLICIES: dict[str, str | None] = {
     "worlds": None,
     "geonav": "baselines.seam:run_baseline_episode",
@@ -240,11 +197,9 @@ POLICIES: dict[str, str | None] = {
 
 
 def _key_problem(data: dict, p: Path) -> str | None:
-    """Why the config at ``p`` is refused, naming each key and the file: a
-    key nothing reads, at the top level (the dataclass splat would raise a
-    bare TypeError) or in the ``compact`` and ``ensemble`` blocks (it would
-    ride the config's sha into the manifest while changing nothing); or a
-    key the chain does not supply. ``None`` when every key is in place."""
+    """Why the config at ``p`` is refused (a key nothing reads, at the top
+    level or in the ``compact`` and ``ensemble`` blocks, or a key the chain
+    does not supply), or ``None``."""
     fields = [f.name for f in dataclasses.fields(RunConfig)]
     blocks = (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV))
     unknown = set(data) - set(fields)
@@ -284,9 +239,8 @@ class ResolvedConfig:
 
 
 def _override(base: dict, over: dict, where: str) -> dict:
-    """``over`` merged onto ``base`` key by key, nested blocks included. A
-    key the base does not declare is refused: an override changes settings,
-    it never adds one, so a misspelt key cannot ride along unread."""
+    """``over`` merged onto ``base`` key by key, nested blocks included; a
+    key the base does not declare is refused."""
     out = dict(base)
     for key, value in over.items():
         if key not in base:
@@ -323,12 +277,7 @@ def _read_config(p: Path, chain: tuple[Path, ...]) -> tuple[dict, tuple[Path, ..
 
 
 def resolve_config(path: str | Path | None) -> ResolvedConfig:
-    """Read a run config and every config its ``base:`` names.
-
-    A config either declares its keys itself (``configs/citynav.yaml``, the
-    control) or names ``base: <path relative to this file>`` and holds only
-    the keys it changes. Bases chain; each override merges onto the base it
-    names, nested blocks key by key."""
+    """Read a run config and every config its ``base:`` chain names."""
     if not path:
         raise RuntimeError(
             "a --config YAML is required; sim setup is YAML-authoritative. "
@@ -338,9 +287,7 @@ def resolve_config(path: str | Path | None) -> ResolvedConfig:
         )
     candidates = [Path(path)]
     if not candidates[0].is_absolute():
-        # Resolve against cwd first, then against the repo root so
-        # ``--config configs/citynav.yaml`` works from the root and from
-        # elsewhere.
+        # cwd first, then the repo root.
         candidates.append(REPO_ROOT / path)
     for p in candidates:
         if p.exists():
@@ -350,14 +297,9 @@ def resolve_config(path: str | Path | None) -> ResolvedConfig:
 
 
 def load_config(path: str | Path | None) -> RunConfig:
-    """The run config at ``path``, its ``base:`` chain merged in
-    (:func:`resolve_config`), checked and loaded, with its env-read knobs
-    exported (``setdefault``: a shell setting wins).
-
-    Refuses a key the config does not know, at the top level and in the
-    ``compact`` and ``ensemble`` blocks, and a key the chain does not
-    supply, naming each and the file; and an effective M outside
-    ``[1, L]`` or Examiner concurrency below one."""
+    """The run config at ``path``, merged, checked and loaded, with its
+    env-read knobs exported. Refuses an unknown or missing key
+    (:func:`_key_problem`) and an effective value its reader would refuse."""
     resolved = resolve_config(path)
     p = resolved.chain[0]
     data = dict(resolved.mapping)
@@ -372,9 +314,7 @@ def load_config(path: str | Path | None) -> RunConfig:
     except (TypeError, ValueError) as exc:
         raise RuntimeError(f"{p}: stop_round_deadline_s={cfg.stop_round_deadline_s!r}: {exc}") from None
     _export_yaml_env(data)
-    # The effective values, shell overrides included, as the compiler and
-    # the loop read them: refused here rather than flown under a stamp
-    # that differs from what runs.
+    # The effective values, shell overrides included, as their readers parse them.
     from worlds.search.loop_state import SearchLoopConfig
     from worlds.search.reasoning.compiler import ensemble_sizes
 

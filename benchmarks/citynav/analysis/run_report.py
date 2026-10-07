@@ -1,23 +1,12 @@
 """The headline report for one run root: Table I's SR, OSR and SPL, and what sits behind them.
 
-The per-episode record is the ledger row (``episodes.jsonl``, read through
-``rows.load_scored``); its ``metrics`` dict carries the runner's own ``SR``
-and ``OSR``, which are never recomputed from poses. Which attempt represents
-an episode is ``rows``'s rule (the first fully complete attempt by start
-time), and every figure is over the episodes ``rows`` scores.
-
-Beside the headline it prints, each on its own line: the episodes that
-aborted before takeoff (no commit, never flew) and the episodes that crashed,
-both scored as failures; SR given entry (``conversion(SR|OSR)``); SR by
-selected-node provenance; the cost block (``Cost``); and what the transport,
-the segmenter and the round deadline cost without failing an episode
-(:func:`transport_costs`), with SR over the episodes they left alone.
-
-``--episodes-of <root>`` reports one run over another run's scored episodes,
-so the full run reads on the 1,000 episodes an arm drew, and every figure is
-over that one set. A run that scores fewer episodes than it selected is
-refused unless ``--allow-partial`` (``rows.load_scored``). ``--json`` prints
-the same numbers as JSON.
+Every figure is over the episodes ``rows.load_scored`` scores, from the
+runner's own ``SR`` and ``OSR`` (never recomputed from poses). Beside the
+headline: pre-takeoff aborts and crashes (both scored failures), SR given
+entry, SR by selected-node provenance, the cost block, and what the
+transport, the segmenter and the round deadline cost without failing an
+episode. ``--episodes-of <root>`` reports one run over another run's scored
+episodes.
 
 Usage:
     python -m benchmarks.citynav.analysis.run_report <root> [<root> ...]
@@ -38,14 +27,9 @@ from benchmarks.citynav.paths import REPO_ROOT, load_env
 
 
 def _local_bake_dir(resolved: str | None) -> Path | None:
-    """This repo's copy of the tiles dir a run recorded flying.
-
-    ``tiles_dir_resolved`` is absolute on the machine that flew the run, so
-    the longest tail of it that is a directory here is the local copy --
-    ``/scratch/<user>/WORLDS/tiles/citynav_2m_osmv3_v1`` resolves to
-    ``tiles/citynav_2m_osmv3_v1``. Longest tail first, so a run under
-    ``.../tiles`` cannot match a shorter unrelated path.
-    """
+    """This repo's copy of the tiles dir a run recorded flying: the longest
+    tail of the recorded absolute path that is a directory here
+    (``/scratch/<user>/WORLDS/tiles/x`` resolves to ``tiles/x``)."""
     if not resolved:
         return None
     parts = PurePosixPath(resolved).parts
@@ -67,19 +51,10 @@ _INPUT_PLACES = ("split_file", "ortho_rasters_dir")
 
 
 def bake_line(root: Path) -> str:
-    """One line saying whether this run's inputs are the ones on disk now.
-
-    Names cannot tell two bakes of one block set apart; content can. The
-    manifest's ``perception.bake_sha256`` is compared against this checkout's
-    copy of the tiles dir the run recorded resolving (``tiles_dir_resolved``),
-    else the default bake; its ``inputs`` (the split's sha256, each ortho
-    raster's checksum from its ``SHA256SUMS``) against the same files here,
-    the rasters by their ``SHA256SUMS`` entries, not by their bytes.
-    ``verified`` means every one matches; a verified run whose split is not
-    the one the paper drew from (``paths.UPSTREAM_SPLIT_SHA256``) says so.
-    Never raises: a missing stamp or a missing local file is reported as
-    unverified or unknown, never as a pass.
-    """
+    """One line saying whether this run's inputs (bake, split, ortho rasters'
+    ``SHA256SUMS`` entries) match the ones on disk now, by content, and
+    whether the split is the paper's. A missing stamp or local file reads
+    unverified or unknown, never a pass."""
     from benchmarks.citynav import paths
     from benchmarks.citynav.run_manifest import blocks_of, inputs_section
 
@@ -125,21 +100,11 @@ def bake_line(root: Path) -> str:
 
 @dataclass(frozen=True)
 class Cost:
-    """What an arm's scored episodes spent, in the statistics the paper reports.
-
-    Table III and the full-split cost sentence read these fields and nothing
-    else, each over EVERY scored episode: per-episode MEAN input and generated
-    tokens, the MEDIAN requests (and tokens), and worker hours as the SUM of
-    the episodes' wall clocks. Worker hours are worker time, not elapsed: a run
-    flies many episodes at once, so no single clock reads that figure.
-
-    ``llm_usage`` is the transport's per-episode sum of every response's
-    ``usage``, and ``metrics.wall_s`` the episode's wall clock. The runner
-    lands both on every row it scores, aborts and crashes included; an episode
-    that sent no request carries the zero record and spends zero. A scored row
-    without either was not written by this runner, and the read refuses it
-    rather than average over fewer episodes than it scores.
-    """
+    """What an arm's scored episodes spent, as Table III reports it, over
+    EVERY scored episode: per-episode MEAN input and generated tokens, the
+    MEDIAN requests (and tokens), and worker hours as the SUM of the
+    episodes' wall clocks (worker time, not elapsed). A scored row without
+    ``llm_usage`` or ``metrics.wall_s`` is refused."""
 
     scored: int
     prompt_total: int
@@ -264,16 +229,13 @@ def spl(scored: dict[str, dict]) -> tuple[float, int]:
 
 #: What the transport, the segmenter and the stop round's deadline cost an
 #: episode without failing it, as its row counts it: ``(label, where, key)``.
-#: Each but the last lost the method something it never read.
 _TRANSPORT_COUNTERS = (
     ("reasoners lost to transport", "metrics", "reasoners_lost_to_transport"),
     ("stop rounds lost to transport", "metrics", "stop_rounds_lost_to_transport"),
     ("late stop results", "metrics", "late_stop_results"),
     ("SAHI tiles failed", "metrics", "sam_tiles_failed"),
     ("calls the serve outlasted", "llm_usage", "transport_failures"),
-    # Ridden out unless the call was outlasted: an attempt that outran its
-    # timeout (``SEARCH_REASONER_TIMEOUT_S``), and an attempt the transport
-    # retried, each sent again.
+    # Ridden out (:data:`_RIDDEN_OUT`): attempts sent again.
     ("attempts timed out", "llm_usage", "timed_out"),
     ("attempts retried", "llm_usage", "transport_retries"),
 )
@@ -365,9 +327,7 @@ def provenance_lines(prov: dict[str, dict[str, int]]) -> list[str]:
 
 
 def report(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
-    """This run's headline numbers. ``only`` restricts every figure to those
-    episodes; the restriction lands on the pick (``rows.load_scored``), before
-    a single number is derived, so every figure covers one set."""
+    """This run's headline numbers, every figure over ``only`` when given."""
     read = _rows.load_scored(root, only, allow_partial=allow_partial)
     episodes, stats = read.episodes, read.stats
     scored = read.metrics

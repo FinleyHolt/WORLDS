@@ -1,13 +1,6 @@
-"""The pass sweep: the tour's stops perceived, graded and judged, pass by pass.
-
-Algorithm 1, lines 6-14: loop over passes; in each, for each stop of the
-tour T in order, acquire the observation and update G from perception
-(line 8), the Examiner grades each observed object (line 9) and the
-Reasoners update their evidence and rankings (line 10); then the Judge
-selects a target or requests another pass (lines 11-13), whose appended
-stops the next pass flies (line 14). Paper §III-C, "Tour synthesis": the
-tour is fixed during a pass, one traversal of its stops, and the Judge can
-add stops between passes.
+"""The pass sweep, Algorithm 1 lines 6-14: the tour's stops perceived,
+graded and judged, pass by pass. The tour is fixed during a pass and the
+Judge can add stops between passes (§III-C, "Tour synthesis").
 
 Each pass runs in phases, each its own module:
 
@@ -53,9 +46,8 @@ STOP_PHASES: tuple[str, ...] = ("render", "segment", "project", "fold", "examine
 
 
 class StopClock:
-    """Per-stop phase seconds, keyed by tour cursor. The phases are batched
-    across stops (Phase A renders every stop, then segments every stop), so
-    each is a named accumulator rather than a mark on one clock."""
+    """Per-stop phase seconds, keyed by tour cursor (one accumulator per
+    phase, since Phase A batches each phase across stops)."""
 
     def __init__(self) -> None:
         self._by_stop: dict[int, dict[str, float]] = {}
@@ -89,22 +81,14 @@ def run_pass_sweep(
     search_loop,
     feature_tour: FeatureTour,
 ) -> int:
-    """Algorithm 1, lines 6-14, over the pre-flight tour: pass after pass
-    until the Judge commits or asks for nothing more.
+    """Pass after pass until the Judge commits or asks for nothing more.
 
-    The first pass flies the whole tour (the pre-flight gate guarantees it
-    has a stop); every later pass flies only the stops the Judge appended.
-    The Reasoners' transcripts persist on the search loop across passes, so
-    their evidence carries forward without re-feeding old stops (the
-    per-stop idempotency guard on ``advance_at_stop_reasoner_for_rid``
-    makes a re-feed a silent no-op anyway). The Judge's own counter
-    (``judge_extension_count``) caps the passes: once it reaches
-    ``cfg.judge_max_extensions`` the Judge's schema offers only
-    ``submit_final_target``, so the loop ends on a commit.
-
-    Returns the count of stop results discarded because they were in flight
-    when a stop round's deadline fired; the log sums each phase's seconds.
-    The commit, if any, is on ``state.belief_snapshot``.
+    The first pass flies the whole tour; every later pass flies only the
+    stops the Judge appended. The Reasoners' transcripts persist on the
+    search loop across passes. The Judge's extension cap
+    (``cfg.judge_max_extensions``) bounds the passes. Returns the count of
+    stop results discarded because they were in flight when a stop round's
+    deadline fired; the commit, if any, is on ``state.belief_snapshot``.
     """
     workdir_env = os.environ["SEARCH_COMPILE_WORKDIR"]
     sweep_t0 = time.perf_counter()
