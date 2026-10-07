@@ -1,9 +1,6 @@
-"""HuggingFace tokenizer factory keyed by model alias.
-
-Consumed by the autocompact prompt sizer (``worlds.search.llm.compactor``) to
-decide when a transcript exceeds its token budget. The served model's
-tokenizer is a discovered fact: endpoint discovery loads it at startup and
-aborts naming the repo when it cannot (``endpoint_spec._require_tokenizer``).
+"""HuggingFace tokenizer factory keyed by model alias, for the compaction
+sizer (``worlds.search.llm.compactor``). Discovery loads it at startup
+(``endpoint_spec._require_tokenizer``).
 """
 
 from __future__ import annotations
@@ -42,8 +39,7 @@ def _hf_tokenizer_name(model: str) -> str:
 def load_tokenizer(model: str):
     """Return the cached HuggingFace tokenizer for ``model``; raises
     ``RuntimeError`` naming the repo when it cannot be loaded. ``transformers``
-    is imported here, on first use, so a process that never sizes a prompt
-    (``worlds-bench --help``, the readers) never imports it.
+    is imported lazily so processes that never size a prompt skip it.
     """
     with _LOAD_LOCK:
         from transformers import AutoTokenizer

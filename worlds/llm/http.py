@@ -1,22 +1,13 @@
-"""OpenAI-compatible chat-completions client.
+"""OpenAI-compatible chat-completions client, without the OpenAI SDK.
 
-A thin HTTP client over the ``/chat/completions`` endpoint, posting the
-request body as its caller builds it (every field flat at the top level,
-``worlds.llm.sampling``). The reasoner, Examiner, and Judge all reach the
-model through this one call.
-
-The response is wrapped in ``SimpleNamespace`` objects so callers can use the
-familiar ``resp.choices[0].message.{content,reasoning,tool_calls}`` accessors
-without depending on the OpenAI SDK.
-
-Every call also leaves its exact I/O under the episode's workdir:
-``<workdir>/flight/llm/transcript.jsonl`` takes one ``request`` record before
-the POST and one ``response`` record after it, with the conversation stored
-once (per-thread message deltas, params deduplicated by sha, image parts as
-sha refs), and every request reconstructs exactly from that stream;
-``SEARCH_COMPILE_WORKDIR`` names the workdir and nothing switches the
-recording off. The workdir is read once, when the call starts, and the
-transcript and the cost both land there, however late the answer comes.
+The Reasoners, Examiner, Judge and compactor all reach the model through
+:func:`chat_completions_raw`. Every call is recorded under the episode's
+workdir (``SEARCH_COMPILE_WORKDIR``, read once as the call starts):
+``<workdir>/flight/llm/transcript.jsonl`` takes a ``request`` record before
+the POST and a ``response`` record after, storing the conversation once
+(per-thread message deltas, params deduplicated by sha, images as sha refs)
+so every request reconstructs exactly. Token usage is booked to the same
+workdir (:func:`episode_usage`).
 """
 
 from __future__ import annotations
@@ -45,10 +36,8 @@ class CallCancelled(Exception):
     """Raised when an in-flight call is cancelled by the caller."""
 
 
-# Caller-supplied attribution tags. They never go on the wire: the transport
-# pops them off the request kwargs and mirrors them into the flight log,
-# where they key each transcript thread (a reasoner by its index, the
-# examiner, the judge, the compactor).
+# Caller attribution tags: popped off the request before it is sent, they key
+# each transcript thread in the flight log.
 _TRANSPORT_META_KEYS = (
     "transport_kind",
     "transport_subagent_id",
@@ -61,35 +50,16 @@ _TRANSPORT_META_KEYS = (
 
 
 def _request_workdir() -> str:
-    """The workdir a call belongs to, read once as the call starts.
-
-    The variable is process-global and a worker flies its episodes one after
-    another, so a call still out when the next episode starts would read the
-    next episode's workdir at its end. The call binds this value at its start
-    and carries it to its transcript and its cost.
-    """
+    """The workdir a call belongs to, read once as the call starts so a late
+    answer still lands in its own episode's transcript and cost."""
     return os.environ.get("SEARCH_COMPILE_WORKDIR", "").strip()
 
 
 def _resolved_flight_log_dir(workdir: str) -> Path | None:
     """Where this mission's flight log goes: ``<workdir>/flight/llm``.
 
-    Every chat-completions round-trip is mirrored into ``transcript.jsonl``
-    there, an append-only record stream that stores the conversation ONCE
-    (per-call message deltas + params dedup + image parts as sha refs)
-    instead of a full re-serialization per call.
-
-    Recording is not optional and no environment variable turns it off. A
-    run that records nothing looks exactly like a run with nothing to say,
-    so the only thing configurable is WHERE a mission writes, and that has
-    one name already: ``SEARCH_COMPILE_WORKDIR``, which every runner that
-    flies an episode sets.
-
-    No workdir means no mission, a bare transport in a unit test rather
-    than a flight, so there is nothing to record and nowhere to put it. That
-    case says so at warning rather than passing silently, because "no
-    mission is running" and "a mission is running unrecorded" are the two
-    readings of an empty transcript and only one of them is fine.
+    No workdir (a bare transport in a unit test) records nothing, and warns
+    once per process so an unrecorded mission cannot pass silently.
     """
     if not workdir:
         global _WARNED_NO_WORKDIR
@@ -104,31 +74,22 @@ def _resolved_flight_log_dir(workdir: str) -> Path | None:
     return Path(workdir).expanduser() / "flight" / "llm"
 
 
-# Said once per process. A per-call warning would bury the run's own log
-# under one line per turn, which is how a real warning stops being read.
 _WARNED_NO_WORKDIR = False
 
-# The transcript is a SINGLE-PROCESS append stream: the Reasoners run as
-# threads of the runner process, so one module lock serializes lines. A
-# second process appending to the same file would interleave records
-# undetected; one episode's workdir belongs to one process.
+# The transcript is a single-process append stream (the Reasoners are threads);
+# one episode's workdir belongs to one process.
 _FLIGHT_LOCK = threading.Lock()
-# (flight_dir, transport quadruple) -> the previous request's scrubbed-message
-# digests, for write-time delta encoding. Keyed by dir so sequential episodes
-# in one process cannot cross-contaminate.
+# (flight_dir, kind, subagent_id) -> the previous request's scrubbed-message
+# digests, for write-time delta encoding.
 _FLIGHT_THREAD_DIGESTS: dict[tuple, list[str]] = {}
 # flight_dir -> params shas already written to that transcript.
 _FLIGHT_PARAMS_SEEN: dict[str, set[str]] = {}
 
 
 def _scrub_image_parts(messages: list) -> list:
-    """Message list with every data-URL image part replaced by a sha ref.
-
-    ``{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,…"}}``
-    becomes ``{"type": "image_ref", "media_type", "sha256", "bytes"}``. The
-    sha is of the DECODED bytes, so a transcript image part names the exact
-    jpeg the Examiner was handed. Non-data URLs pass through. Never mutates
-    the input: the HTTP body sees the original."""
+    """A copy of ``messages`` with every data-URL image part replaced by
+    ``{"type": "image_ref", "media_type", "sha256", "bytes"}``, the sha taken
+    over the decoded bytes. The input is not mutated."""
     out: list = []
     for msg in messages:
         content = msg.get("content") if isinstance(msg, dict) else None
@@ -164,11 +125,8 @@ def _scrub_image_parts(messages: list) -> list:
 
 
 def _append_flight_record(directory: Path, record: dict) -> None:
-    """Append one record line to ``<directory>/transcript.jsonl``.
-
-    Filesystem errors are logged at warning and swallowed: flight-log writes
-    must never fail an LLM call. The flush makes each line visible to a
-    reader immediately."""
+    """Append one record line to ``<directory>/transcript.jsonl``; an
+    ``OSError`` is logged, never raised into the LLM call."""
     try:
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / "transcript.jsonl").open(
@@ -186,16 +144,9 @@ def _flight_request_record(
     body: dict,
     transport_meta: dict | None,
 ) -> None:
-    """Append the params (if new) + request records for one dispatch.
-
-    The flight log's "pending" pre-write: a reader sees the round the
-    moment the call fires, before the response lands. ``new_messages`` is
-    the delta against the same thread's previous call (write-time LCP over
-    scrubbed-message digests); the reader reconstructs the full request as
-    ``history[:n_prefix] + new_messages``, exactly. ``params`` (the body
-    minus messages and stream flags: tools, response_format, sampling) is
-    written once per distinct sha, which removes the other per-call
-    re-serialization."""
+    """Append the params (once per sha) and request records for one dispatch,
+    before the POST. The full request is ``history[:n_prefix] + new_messages``,
+    ``history`` being the same thread's previous request."""
     with _FLIGHT_LOCK:
         try:
             meta = {
@@ -266,10 +217,7 @@ def _flight_response_record(
 
 def _RawResponse(d: dict) -> SimpleNamespace:
     """The response as ``resp.choices[i].message.{content,reasoning,tool_calls}``
-    and ``.finish_reason``, each tool call as ``.id``, ``.type`` and
-    ``.function.{name,arguments}``. Serves name the reasoning channel
-    ``reasoning`` or ``reasoning_content``: the first is read, the second
-    the fallback."""
+    and ``.finish_reason``; ``reasoning`` falls back to ``reasoning_content``."""
 
     def tool_call(tc: dict) -> SimpleNamespace:
         fn = tc.get("function", {})
@@ -301,11 +249,9 @@ _CANCEL_POLL_S = 0.25
 class _CancelWatch:
     """Aborts one in-flight request the moment its cancel event is set.
 
-    The request runs on a blocking socket, and closing a client from another
-    thread does not wake a blocked read. The watch takes the socket off the
-    transport's ``trace`` extension as it connects and shuts it down on
-    cancel: the read returns at once and the serve sees the connection drop
-    and frees the slot.
+    Closing a client from another thread does not wake a blocked read, so the
+    watch takes the socket off httpx's ``trace`` extension and shuts it down;
+    the serve sees the drop and frees the slot.
     """
 
     def __init__(self, cancel_event: threading.Event) -> None:
@@ -349,20 +295,14 @@ def _shutdown(sock: socket.socket) -> None:
 
 
 def reasoner_timeout_s() -> float:
-    """Per-call transport timeout of one Reasoner, Judge,
-    compaction-summary or startup-probe call, from ``SEARCH_REASONER_TIMEOUT_S`` (the
-    Examiner's is the run config's ``examiner_timeout_s``).
+    """Per-call timeout of a Reasoner, Judge, compaction-summary or probe call:
+    ``SEARCH_REASONER_TIMEOUT_S``, default 1800 s (the Examiner's is the
+    config's ``examiner_timeout_s``).
 
-    Unset takes the default, 1800 s. A timeout shorter than the
-    serve's queue under a full run feeds the queue: the retry that follows a
-    timed-out attempt re-sends the call and resamples it while the serve
-    still works on the first. A call that times out on all three of its
-    attempts takes 3 x the timeout plus backoff, which at the default
-    1800 s ends inside the stage deadlines (the races' 14,400 s, the stop
-    round's 10,800 s). Anything set must be a positive number of seconds
-    no larger than ``threading.TIMEOUT_MAX``; anything else raises, because
-    httpx reads 0 as "time out immediately", never "no limit", and a socket
-    refuses a wait beyond that bound.
+    A timeout shorter than the serve's queue feeds it (the retry resamples
+    while the serve still works on the first). Three timed-out attempts at
+    1800 s end inside the config's stage deadlines (14,400 s races, 10,800 s
+    stop round). Raises unless ``0 < value <= threading.TIMEOUT_MAX``.
     """
     raw = os.environ.get("SEARCH_REASONER_TIMEOUT_S")
     if raw is None:
@@ -376,28 +316,22 @@ def reasoner_timeout_s() -> float:
                          "at most threading.TIMEOUT_MAX")
     return value
 
-#: HTTP statuses below 500 that are the serve's weather rather than a request
-#: built wrong: a request timeout and a rate limit. The transport retries
-#: them like a 5xx, and ``worlds.search.reasoning.errors`` classes them as
-#: infrastructure; any other 4xx is the request's own fault.
+#: 4xx statuses that are the serve's weather (timeout, rate limit): retried
+#: like a 5xx and classed as infrastructure; any other 4xx is the request's fault.
 TRANSIENT_CLIENT_STATUSES = (408, 429)
 
-#: Retries of a failed call, and the first backoff: the backoff doubles from
-#: it, so the default schedule waits 1, 2, 4, 8, 16 and 32 s (63 s over seven
-#: attempts), long enough to ride out a serve restart.
+#: Retries and first backoff: waits 1, 2, 4, 8, 16, 32 s (63 s over seven
+#: attempts), enough to ride out a serve restart.
 _MAX_RETRIES = 6
 _BACKOFF_BASE_S = 1.0
-#: A timed-out attempt already waited its whole ``timeout``: it is retried at
-#: most this many times, inside the same schedule.
+#: Timed-out attempts already waited ``timeout``, so at most this many retry.
 _TIMEOUT_RETRIES = 2
 
 
 @functools.cache
 def _tls_context() -> ssl.SSLContext:
-    """httpx's default verification context (its CA bundle, with
-    ``SSL_CERT_FILE``/``SSL_CERT_DIR`` honoured), built at the first call and
-    handed to every client after: loading the bundle costs about 40 ms of CPU,
-    which every attempt of every call would otherwise pay."""
+    """httpx's default verification context, built once (loading the CA
+    bundle costs about 40 ms per client)."""
     return httpx.create_ssl_context()
 
 
@@ -419,16 +353,8 @@ def chat_completions_raw(
     **kwargs,
 ) -> SimpleNamespace:
     """POST a chat completion through :func:`post_chat_completion`, recorded
-    and booked to the workdir the call starts in.
-
-    The body is posted as built. The long timeout only kills a truly hung
-    call; the pipeline's stage deadlines are the real ceiling.
-
-    Under a workdir the call leaves its request record in the flight log
-    before the POST and its response record after; a call that fails stays
-    a pending round there, which is what it was. The answer's ``usage`` is
-    booked to the workdir (:func:`episode_usage`), as are the attempts
-    :func:`post_chat_completion` counts.
+    in the flight log and booked to the workdir the call starts in (a failed
+    call stays a pending request record).
     """
     transport_meta = {k: kwargs.pop(k, None) for k in _TRANSPORT_META_KEYS}
     cancel_event: threading.Event | None = kwargs.pop("cancel_event", None)
@@ -461,34 +387,19 @@ def post_chat_completion(
     cancel_event: threading.Event | None = None,
     workdir: str | None = None,
 ) -> dict:
-    """POST ``body`` to ``<base_url>/chat/completions`` and return the reply's
-    JSON, retrying what a serve restart looks like.
+    """POST ``body`` to ``<base_url>/chat/completions`` and return the reply's JSON.
 
-    Retried: a connect or transport error, a 5xx, a 408 or a 429. The
-    backoff before retry ``k`` is ``backoff_s * 2**k``: by default 1, 2, 4,
-    8, 16 and 32 s, seven attempts over 63 s of backoff. A timed-out attempt
-    is retried at most ``_TIMEOUT_RETRIES`` times, since each one already
-    waited ``timeout``. Any other 4xx surfaces at once with a concise
-    diagnostic logged: a malformed request retrying would not fix. The last
-    failure raises its ``httpx.HTTPError``.
-
-    A ``cancel_event`` set while the call is out, or while it backs off,
-    aborts it and raises :class:`CallCancelled`; its result is never handed
-    back. Under ``workdir`` the episode's usage counts it under
-    ``cancelled``, and every attempt that times out under ``timed_out``:
-    neither reports tokens, and the row says how many requests it could not
-    price. It also counts the serve's weather: every attempt retried on a
-    transport error or a retried status (``transport_retries``) and every
-    call that raised one after its retries (``transport_failures``).
-    ``workdir=None`` (discovery's reasoning probe, which belongs to no
-    episode) counts nothing.
+    Retries a transport error, a 5xx, a 408 or a 429 with backoff
+    ``backoff_s * 2**k`` (timeouts at most ``_TIMEOUT_RETRIES`` times); any
+    other 4xx raises at once. A ``cancel_event`` set while the call is out or
+    backing off raises :class:`CallCancelled`. Under ``workdir`` each outcome
+    is counted (``cancelled``, ``timed_out``, ``transport_retries``,
+    ``transport_failures``); ``workdir=None`` (the startup probe) counts nothing.
     """
     def count(outcome: str) -> None:
         if workdir is not None:
             _count(workdir, outcome)
 
-    # One endpoint: discovery refuses a comma-list, and the serve balances
-    # its own replicas behind it.
     url = base_url.rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -562,18 +473,12 @@ def post_chat_completion(
 
 
 # --- per-episode token accounting -------------------------------------------
-# Every request's ``usage`` is summed under the workdir the request started in
-# (``SEARCH_COMPILE_WORKDIR``, set per episode by the runner, bound at the
-# call's start) so a row can carry what the episode spent. The paper's cost
-# numbers came from a request log the release tree does not keep; this is the
-# one place every reasoner, Examiner, Judge, and compaction call passes
-# through. ``requests`` counts the answers that reported usage;
-# ``cached_tokens`` sums the prompt tokens the serve read from its prefix cache
-# (``usage.prompt_tokens_details.cached_tokens``), and is absent from an
-# episode whose serve sent no ``prompt_tokens_details``, which reads n/a;
-# ``cancelled`` and ``timed_out`` count the requests that reported none;
-# ``transport_retries`` counts the attempts retried on the serve's weather and
-# ``transport_failures`` the calls that raised it after their retries.
+# Every answer's ``usage`` is summed under the workdir its call started in.
+# ``requests`` counts answers that reported usage; ``cached_tokens``
+# (``usage.prompt_tokens_details.cached_tokens``) is absent when the serve
+# sends no ``prompt_tokens_details``; ``cancelled`` and ``timed_out`` count
+# requests that reported none; ``transport_retries`` counts retried attempts
+# and ``transport_failures`` calls that raised after their retries.
 _USAGE_LOCK = threading.Lock()
 _USAGE: dict[str, dict[str, int]] = {}
 _NO_USAGE = {
@@ -599,9 +504,7 @@ def _account_usage(body: object, workdir: str) -> None:
 
 
 def _count(workdir: str, outcome: str) -> None:
-    """Count one outcome under ``workdir``: a request that reported no usage
-    (``cancelled``, ``timed_out``), or the serve's weather
-    (``transport_retries``, ``transport_failures``)."""
+    """Count one outcome key of :data:`_NO_USAGE` under ``workdir``."""
     with _USAGE_LOCK:
         _USAGE.setdefault(workdir, dict(_NO_USAGE))[outcome] += 1
 
@@ -609,8 +512,7 @@ def _count(workdir: str, outcome: str) -> None:
 def episode_usage(workdir: str | None = None, *, clear: bool = False) -> dict[str, int]:
     """The tokens spent under ``workdir`` so far (defaults to the current one).
 
-    ``clear`` ends the episode's accounting: its usage, and its flight log's
-    write-time bookkeeping (each thread's last digests, the params written)."""
+    ``clear`` also drops the episode's flight-log delta bookkeeping."""
     key = workdir if workdir is not None else _request_workdir()
     with _USAGE_LOCK:
         d = dict(_USAGE.get(key) or _NO_USAGE)

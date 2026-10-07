@@ -13,12 +13,9 @@ and its ``--check``, the flight harness) before the first episode:
   schema's object, and with none at reasoning effort ``none``
   (:func:`probe_reasoning`).
 
-Each GET is tried three times; the probe rides the transport's retries.
-
 Anything amiss raises :class:`EndpointDiscoveryError` naming the URL and what
-was seen. The resulting :class:`EndpointSpec` is installed once per process
-(:func:`install_spec`; a worker installs its parent's) and read back with
-:func:`spec`.
+was seen. The :class:`EndpointSpec` is installed once per process
+(:func:`install_spec`) and read back with :func:`spec`.
 
 ``SEARCH_ENDPOINT_SPEC_OVERRIDE=<model_id>:<max_model_len>`` pins the model on
 an endpoint that lists several or reports no window: the id must be served,
@@ -41,12 +38,8 @@ log = logging.getLogger(__name__)
 #: Where discovery looks when ``SEARCH_REASONER_URL`` is unset.
 DEFAULT_REASONER_URL = "http://127.0.0.1:8001/v1"
 
-# Timeout of each GET discovery makes. A slow answer is tolerated, a hung one
-# is not.
 _PROBE_TIMEOUT_S = 15.0
-# Each GET is tried this many times, the wait before retry ``k`` being
-# ``_GET_BACKOFF_S * 2**k`` (1 s, then 2 s): a replica or router that drops
-# one request does not stop the start.
+# Each GET is tried this many times, waiting ``_GET_BACKOFF_S * 2**k`` before retry k.
 _GET_TRIES = 3
 _GET_BACKOFF_S = 1.0
 
@@ -94,9 +87,8 @@ class EndpointSpec:
     base_url: str
     model_id: str
     max_model_len: int
-    #: The tokenizer's Hugging Face repo or local directory, and the sha256 of
-    #: the ``tokenizer.json`` and chat template it loaded: its identity
-    #: wherever a host keeps it.
+    #: The tokenizer's HF repo or local directory, and the sha256 of the
+    #: ``tokenizer.json`` and chat template it loaded.
     tokenizer_name: str
     tokenizer_sha256: str | None = None
     #: The model every SAM replica's ``/health`` names ("" when none names one).
@@ -112,9 +104,7 @@ class EndpointSpec:
 
 def _get_json(url: str, *, bearer: str | None = None) -> object:
     """GET ``url`` and parse the JSON body, trying ``_GET_TRIES`` times; raise
-    EndpointDiscoveryError on the last transport failure or HTTP error, or on
-    a non-JSON body. ``bearer`` rides an Authorization header, as on the chat
-    path."""
+    EndpointDiscoveryError on the last failure or on a non-JSON body."""
     req = urllib.request.Request(url)
     if bearer:
         req.add_header("Authorization", f"Bearer {bearer}")
@@ -169,10 +159,7 @@ def _served_model(base_url: str, override: EndpointOverride | None) -> tuple[str
 
 def _sam_model(sam_url: str) -> str:
     """The model every SAM replica's ``/health`` names ("" when none does).
-
-    A replica whose payload names a ``service`` without ``sam`` in it (a
-    foreign server on the right port), or replicas naming different models,
-    are refused."""
+    Refuses a foreign ``service`` and replicas naming different models."""
     model_ids: dict[str, str] = {}
     for url in (u.strip().rstrip("/") for u in sam_url.split(",") if u.strip()):
         try:
@@ -191,10 +178,8 @@ def _sam_model(sam_url: str) -> str:
     return next(iter(model_ids.values()), "")
 
 
-#: The turns and tool a Reasoner's transcript carries, in the shape the
-#: compactor sizes them (tool-call arguments parsed to a mapping): discovery
-#: renders it once, so a template that cannot render any of them is refused
-#: before a run starts.
+#: A Reasoner transcript in the shape the compactor sizes (tool-call arguments
+#: as a mapping); a chat template that cannot render it is refused at start.
 _TEMPLATE_PROBE = {
     "messages": [
         {"role": "system", "content": "s"},
@@ -210,12 +195,8 @@ _TEMPLATE_PROBE = {
 
 
 def _require_tokenizer(model_id: str) -> tuple[str, str]:
-    """Load the tokenizer for ``model_id`` and render its chat template once
-    over :data:`_TEMPLATE_PROBE`: its name and its identity
-    (:func:`~worlds.llm.tokenizer.tokenizer_sha256`). A tokenizer that cannot
-    load, or whose chat template cannot render that transcript, aborts here,
-    naming the repo, instead of leaving compaction unable to size a
-    prompt."""
+    """Load ``model_id``'s tokenizer and render :data:`_TEMPLATE_PROBE` once;
+    return its name and sha256, or raise naming the repo."""
     from worlds.llm.tokenizer import _hf_tokenizer_name, load_tokenizer, tokenizer_sha256
 
     tokenizer_name = _hf_tokenizer_name(model_id)
@@ -243,10 +224,8 @@ def discover(
 ) -> EndpointSpec:
     """Discover the endpoint facts, or raise :class:`EndpointDiscoveryError`.
 
-    ``base_url`` is the reasoning endpoint, one URL with or without its
-    ``/v1`` root; the serve balances its own replicas behind it, so a
-    comma-list is refused. ``sam_url`` is the SAM replicas' comma-list, each
-    probed when given.
+    ``base_url`` is one reasoning URL, with or without ``/v1`` (a comma-list
+    is refused); ``sam_url`` is the SAM replicas' comma-list.
     """
     url = str(base_url or "").strip().rstrip("/")
     if "," in url:
@@ -272,9 +251,8 @@ def discover(
     return found
 
 
-#: Discovery's structured request: a question a model answers after a short
-#: thought, held to a strict schema as Interpret, Ask, the Examiner's verdict
-#: and the Judge hold theirs.
+#: A question answered after a short thought, under a strict schema like the
+#: run's structured calls.
 _REASONING_PROBE = {
     "messages": [{"role": "user", "content": (
         "Three spiders and a beetle sit on a leaf. How many legs are on the "
@@ -288,17 +266,14 @@ _REASONING_PROBE = {
 }
 
 
-#: The probe's reasoning effort, whatever the arm's: the probe tests the
-#: serve's parser, and Inkling-Small does not think below about 0.9, the
-#: effort sweep's lower rungs.
+#: Fixed whatever the arm's effort: the probe tests the serve's parser, and
+#: Inkling-Small does not think below about 0.9.
 _PROBE_REASONING_EFFORT = "0.99"
 
 
 def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
-    """The assistant message the serve answers :data:`_REASONING_PROBE` with
-    at ``effort``, sent as the run's structured calls are sent (thinking on,
-    no ``max_tokens``) through the transport's retries and the Reasoner's
-    timeout."""
+    """The assistant message answering :data:`_REASONING_PROBE` at ``effort``,
+    sent as the run's structured calls are (transport retries, Reasoner timeout)."""
     import httpx
 
     from worlds.llm.http import TRANSIENT_CLIENT_STATUSES, post_chat_completion, reasoner_timeout_s
@@ -331,9 +306,8 @@ def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
 
 
 def _reasoning(message: dict) -> str:
-    """The thought a reply carries, under either name a serve gives it, or
-    left in the content as a leading think block (as the structured calls
-    read it, ``structured_json``)."""
+    """The thought a reply carries: ``reasoning_content``, ``reasoning``, or a
+    leading think block in the content."""
     from worlds.llm.structured_json import leading_think
 
     field = str(message.get("reasoning_content") or message.get("reasoning") or "").strip()
@@ -345,28 +319,15 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
     reasoning or no object the schema holds, that ignores the
     per-request reasoning effort, or that refuses the arm's.
 
-    Sends :data:`_REASONING_PROBE` at reasoning effort 0.99. A serve that
-    lets the model reason before the schema's grammar applies (SGLang 0.5.18
-    with ``--reasoning-parser inkling``) returns the thought in
-    ``message.reasoning_content`` (or ``message.reasoning``, or as a think
-    block leading the content, which the structured calls skip). A serve whose
-    grammar applies from the first token returns none, and would run
-    Interpret, Ask, the Examiner's verdict and the Judge without thinking.
-    ``usage.reasoning_tokens`` cannot tell the two apart: SGLang counts every
-    token up to the first end-of-message, whatever the block held. The
-    content, past any leading think block, must open with the schema's
-    object, with an integer ``answer``.
-
-    Then sends the same request at effort ``none``, where the model does not
-    think: a reply that still carries reasoning comes from a serve that does
-    not pass the request's ``reasoning_effort`` to the model (one exporting
-    its own default, say), and the effort sweep and compaction set it per
-    request.
-
-    Last, when the arm's own effort (``SEARCH_SAMPLING_REASONING_EFFORT``)
-    is neither, sends the request once more at it and refuses a serve that
-    answers 4xx: a rung the serve refuses would fail every call of the arm.
-    Only acceptance is checked there; the sweep's low rungs do not think.
+    1. At effort 0.99 the reply must carry reasoning (:func:`_reasoning`)
+       and content opening with the schema's object (an integer ``answer``).
+       A serve whose grammar applies from the first token (no reasoning
+       parser such as SGLang 0.5.18's ``--reasoning-parser inkling``) returns
+       none. ``usage.reasoning_tokens`` cannot tell the two apart.
+    2. At effort ``none`` the reply must carry no reasoning, else the serve
+       ignores the per-request effort.
+    3. The arm's own effort, when neither, must not be answered 4xx (only
+       acceptance is checked).
     """
     from worlds.llm.structured_json import after_think, parse_structured_json
 
@@ -416,15 +377,8 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
 
 
 def discover_and_install() -> EndpointSpec:
-    """Discover, probe, install, and publish: what every process entry point calls.
-
-    Reads ``SEARCH_REASONER_URL``, the SAM replicas the segmenter posts to
-    (``detect_client.sam_endpoints``) and the override, sends the reasoning
-    probe under the id every request is sent under, installs the spec, and
-    exports the serve's root (``LLM_BASE_URL``) and the served id
-    (``LLM_MODEL``) the transport reads. An ``LLM_MODEL`` already set wins:
-    an operator naming the id by hand.
-    """
+    """Discover, probe, install, and export ``LLM_BASE_URL`` / ``LLM_MODEL``
+    (an ``LLM_MODEL`` already set wins): what every process entry point calls."""
     from worlds.perception.sam.detect_client import sam_endpoints
 
     override = os.environ.get("SEARCH_ENDPOINT_SPEC_OVERRIDE", "").strip()

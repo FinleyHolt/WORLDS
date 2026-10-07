@@ -1,10 +1,4 @@
-"""OpenAI-vision content helpers for the multimodal Examiner.
-
-The endpoint accepts the OpenAI multi-part content schema, so this module just
-packages JPEG bytes into the content-part dict shape. Tool-using callers build
-a multi-part user message with :func:`build_vision_user_content` and append it
-to an agent's ``messages``.
-"""
+"""OpenAI-vision content helpers for the multimodal Examiner."""
 
 from __future__ import annotations
 
@@ -12,12 +6,7 @@ import base64
 
 
 def build_image_part(jpeg_bytes: bytes) -> dict:
-    """Wrap a JPEG byte-string in the OpenAI ``image_url`` content-part shape,
-    at ``detail: high``.
-
-    The server reads the ``data:image/jpeg;base64,...`` URL directly; no
-    server-side HTTP fetch happens.
-    """
+    """Wrap JPEG bytes as an OpenAI ``image_url`` data-URL part at ``detail: high``."""
     if not jpeg_bytes:
         raise ValueError("jpeg_bytes must be non-empty")
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")

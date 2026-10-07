@@ -14,17 +14,9 @@
 # we only need to re-parse a single ``model_output`` string against a
 # list of OpenAI-format ``tools`` dicts and get back a list of
 # ``{"name": ..., "arguments": "<json>"}`` dicts.
-#
-# This module exists so the benchmark process needs no ``vllm`` package
-# (and the torch / transformers pins it brings) to re-parse a reply.
 
-"""Non-streaming Qwen3-Coder tool-call parser (vendored from vLLM).
-
-Re-parses a single model-output string against a list of OpenAI-format
-``tools`` dicts and returns ``{"name", "arguments"}`` call dicts. Used by
-the Reasoner and Examiner LLM loops to recover tool calls the server did not
-return in structured form. See the header comment for provenance and the
-trimming applied to the upstream file.
+"""Non-streaming Qwen3-Coder tool-call parser (vendored from vLLM), used by
+``ChatAgent`` to recover tool calls the server did not return in structured form.
 """
 
 from __future__ import annotations
