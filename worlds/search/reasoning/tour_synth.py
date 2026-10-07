@@ -7,7 +7,7 @@ non-empty ``referent_fid``; :func:`synthesize_tour` covers every
 surviving leaf's object along the shortest open path via
 :func:`dedup_and_aggregate_collective` and orders the resulting stops with
 :func:`shortest_hamiltonian_path` under straight-line distance.
-Every stop is visited; there is no prize, no skipping, no budget.
+Every stop is visited.
 
 Every pose is a nadir, north-up view over a leaf's object
 (``perception.viewpoint``): the drone over the target centroid, with the
@@ -54,6 +54,10 @@ class TourSynthesizerConfig:
     the shortest-path walk over the resulting tour stops.
     """
 
+    # The altitude every pose is placed at: the episode's start altitude
+    # (``compiler._phase_tour_synthesis``).
+    altitude_m: float
+
     # CityNav-compliant agent action space (defaults from
     # vlnce/actions.py in the official CityNav repo). ``_snap_to_lattice``
     # quantises every resolved pose onto this grid: MOVE_FORWARD 5 m,
@@ -62,21 +66,16 @@ class TourSynthesizerConfig:
     agent_yaw_step_deg: float = 30.0
     agent_altitude_step_m: float = 2.0
 
-    # Altitude hint for the viewpoint picker when the caller supplies no
-    # start altitude.
-    altitude_m: float = 80.0
-
     # ── Collective-coverage planner (perception.viewpoint.planner) ───────
     # The synthesizer picks the shortest tour whose chosen poses jointly
     # cover every dedup'd observation's target. One pose may serve
     # multiple observations when its FOV / view square happens to
     # include them; fewer stops directly reduce step count.
-    # CP-SAT primary, greedy weighted set-cover fallback. CP-SAT is
-    # exact at this scale (5-15 reqs x 1 candidate / req = small ILP).
-    # Greedy covers when CP-SAT finds no solution within its budget. The
-    # budget is CP-SAT deterministic time, so the cover never depends on
-    # the clock.
-    viewpoint_collective_solver: str = "cp_sat"
+    # CP-SAT primary, greedy weighted set-cover fallback
+    # (``WORLDS_TOUR_SOLVER`` picks greedy alone). CP-SAT is exact at this
+    # scale (5-15 reqs x 1 candidate / req = small ILP). Greedy covers when
+    # CP-SAT finds no solution within its budget. The budget is CP-SAT
+    # deterministic time, so the cover never depends on the clock.
     viewpoint_collective_solver_deterministic_time: float = 5.0
     # The picker's view-square safety margin: a target this close to the
     # square's edge does not count as covered.
@@ -201,13 +200,11 @@ def _snap_to_lattice(
 class _ResolverContext:
     """What a leaf's viewpoint request reads: ``runtime_graph``,
     ``bounds`` and ``cell_size_m`` (which place a target fid in the world)
-    plus the altitude hint and ground datum the viewpoint picker needs."""
+    plus the ground datum the viewpoint picker needs."""
 
     runtime_graph: Any
     bounds: tuple[float, float, float, float] | None
     cell_size_m: float | None
-    # Altitude hint the picker places every pose at.
-    start_altitude_m: float | None = None
     # Per-block upstream ground datum (``GROUND_LEVEL[map]``) the
     # picker uses to size the altitude-driven view square
     # (``side = 2 * (alt - ground)``). Supplied by the caller so the
@@ -340,16 +337,10 @@ def _build_viewpoint_request_for_leaf(
         ),
     }
 
-    altitude_hint_m = (
-        float(ctx.start_altitude_m)
-        if ctx.start_altitude_m is not None
-        else float(cfg.altitude_m)
-    )
-
     return ViewpointRequest(
         target_fid=target_fid,
         target_xy=target_xy,
-        altitude_hint_m=altitude_hint_m,
+        altitude_hint_m=float(cfg.altitude_m),
         picker_knobs=picker_knobs,
     )
 
@@ -457,13 +448,13 @@ def dedup_and_aggregate_collective(
     reqs = [e["vp_req"] for e in eligible]
     entry_by_key = {e["entry"]["req_key"]: e["entry"] for e in eligible}
 
-    ordered_cands, _summary = plan_collective_tour(
+    ordered_cands = plan_collective_tour(
         reqs,
         start_xy,
         req_keys,
-        solver=os.environ.get("WORLDS_TOUR_SOLVER") or str(cfg.viewpoint_collective_solver),
+        solver=os.environ.get("WORLDS_TOUR_SOLVER") or "cp_sat",
         solver_deterministic_time=float(cfg.viewpoint_collective_solver_deterministic_time),
-    )
+    )[0]
 
     stops: list[TourStop] = []
     for cand in ordered_cands:
@@ -703,7 +694,6 @@ def synthesize_tour(
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
     cfg: TourSynthesizerConfig,
-    start_altitude_m: float | None = None,
     ortho_ground_z_m: float | None = None,
 ) -> list[TourStop]:
     """Two-stage tour build: dedup then exhaustive shortest path.
@@ -724,7 +714,6 @@ def synthesize_tour(
         runtime_graph=runtime_graph,
         bounds=bounds,
         cell_size_m=cell_size_m,
-        start_altitude_m=start_altitude_m,
         ortho_ground_z_m=ortho_ground_z_m,
     )
     aggregate = dedup_and_aggregate_collective(plans, ctx, cfg, start_xy=start_xy)
@@ -785,8 +774,8 @@ def reasoner_plan_to_dict(plan: ReasonerPlan, target_noun: str | None = None) ->
 
 def write_tour_json(stops: list[TourStop], path: Path, header: dict) -> None:
     """Atomically write the per-turn tour artefact: ``header`` (the
-    turn, its instruction, altitude, start and per-Reasoner plans) and
-    the stops."""
+    instruction, ``operator_text``, and the per-Reasoner plans) and the
+    stops."""
     from worlds.search.reasoning.workdir import write_json_atomic
 
     write_json_atomic(path, {**header, "stops": [_stop_to_dict(s) for s in stops]})

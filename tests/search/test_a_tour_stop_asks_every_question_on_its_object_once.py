@@ -56,7 +56,7 @@ def test_each_object_is_asked_once_per_stop_and_the_runner_reads_it_back(tmp_pat
     ]
     stops = synthesize_tour(plans=plans, runtime_graph=graph, start_xy=(0.0, 0.0),
                             bounds=(0.0, 0.0, 400.0, 400.0), cell_size_m=2.0,
-                            cfg=TourSynthesizerConfig(altitude_m=60.0), start_altitude_m=60.0)
+                            cfg=TourSynthesizerConfig(altitude_m=60.0))
     assert [s.stop_id for s in stops] == ["stop_000", "stop_001"]
     near, far = stops
     ((obs_near,), (obs_far,)) = (near.observations, far.observations)

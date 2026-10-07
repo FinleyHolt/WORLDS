@@ -1144,7 +1144,6 @@ class WorldsCompiler:
                 bounds=tile_bounds,
                 cell_size_m=float(turn.cell_size_m),
                 cfg=tour_cfg,
-                start_altitude_m=float(turn.inp.start_altitude_m),
                 ortho_ground_z_m=getattr(turn.inp, "ortho_ground_z_m", None),
             )
             per_reasoner_plans = [
