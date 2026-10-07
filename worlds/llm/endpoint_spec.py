@@ -308,8 +308,8 @@ def _reasoning(message: dict) -> str:
 
 def probe_reasoning(base_url: str, model_id: str) -> None:
     """Refuse a serve whose strict ``json_schema`` answer carries no
-    reasoning or no object the schema holds, or that ignores the
-    per-request reasoning effort.
+    reasoning or no object the schema holds, that ignores the
+    per-request reasoning effort, or that refuses the arm's.
 
     Sends :data:`_REASONING_PROBE` at reasoning effort 0.99. A serve that
     lets the model reason before the schema's grammar applies (SGLang 0.5.18
@@ -328,6 +328,11 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
     not pass the request's ``reasoning_effort`` to the model (one exporting
     its own default, say), and the effort sweep and compaction set it per
     request.
+
+    Last, when the arm's own effort (``SEARCH_SAMPLING_REASONING_EFFORT``)
+    is neither, sends the request once more at it and refuses a serve that
+    answers 4xx: a rung the serve refuses would fail every call of the arm.
+    Only acceptance is checked there; the sweep's low rungs do not think.
     """
     from worlds.llm.structured_json import parse_structured_json
 
@@ -363,6 +368,9 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
             f"effort sweep and compaction depend on it. Serve without a default effort that "
             f"overrides the request's"
         )
+    arm_effort = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
+    if arm_effort and arm_effort not in (_PROBE_REASONING_EFFORT, "none"):
+        _probe_message(base_url, model_id, arm_effort)
 
 
 def discover_and_install() -> EndpointSpec:

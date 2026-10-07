@@ -9,8 +9,8 @@ Open first:
   SAM replica the segmenter posts to (`SAM_SERVER_URL`, else its default)
   must answer `GET /health` naming one model, the tokenizer must
   load, and one strict `json_schema` request must come back with its
-  reasoning and the schema's object, and with none at reasoning effort
-  `none`; anything amiss aborts the run naming the URL. Each GET is tried three times, and the probe rides the
+  reasoning and the schema's object, with none at reasoning effort
+  `none`, and be accepted at the arm's own effort; anything amiss aborts the run naming the URL. Each GET is tried three times, and the probe rides the
   transport's retries.
   `SEARCH_REASONER_URL` is one URL, with or without its `/v1` root (the spec
   stores it with, and every chat call posts under it): the serve balances its
@@ -63,7 +63,9 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
   every token up to the first end-of-message. Discovery then sends the same
   request at `reasoning_effort: "none"` and refuses a serve whose answer still
   reasons: it does not pass the request's effort to the model, and the effort
-  sweep and compaction set it per request.
+  sweep and compaction set it per request. Last, at the arm's own effort when
+  it is neither, it refuses a serve that answers 4xx, which would refuse every
+  call of the arm.
 - **Discovery.** `GET /v1/models` must list exactly one model with its
   context window (`max_model_len`). An endpoint that lists several, or
   reports no window, is pinned with

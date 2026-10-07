@@ -14,7 +14,8 @@ serve), through the transport and its retries, and refuses the serve when
 the reasoning is empty or the content is not the schema's object. It then
 sends the same request at ``none`` and refuses a serve whose answer still
 reasons: that serve does not pass the per-request effort to the model, and
-the effort sweep and compaction set it per request.
+the effort sweep and compaction set it per request. Last, at the arm's own
+effort when it is neither, it refuses a serve that answers 4xx.
 """
 
 from __future__ import annotations
@@ -81,12 +82,26 @@ def _reasons_only_near_the_top(body: dict) -> dict:
     return answer({"answer": 30})
 
 
-@pytest.mark.parametrize("arm_effort", ["0.0", "0.5", "0.8", "0.99"])
-def test_the_probe_runs_at_0_99_whatever_the_arms_effort(serve, monkeypatch, arm_effort):
+@pytest.mark.parametrize("arm_effort", ["0.0", "0.5", "0.8", "0.99", "none"])
+def test_the_probe_runs_at_0_99_and_then_at_the_arms_effort(serve, monkeypatch, arm_effort):
+    """The arm's own effort is sent once more when it is neither probe's,
+    and only its acceptance is checked: the low rungs do not think."""
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", arm_effort)
     serve.script["probe"] = _reasons_only_near_the_top
     endpoint_spec.discover_and_install()
-    assert [p["reasoning_effort"] for p in serve.bodies("probe")] == ["0.99", "none"]
+    extra = [] if arm_effort in ("0.99", "none") else [arm_effort]
+    assert [p["reasoning_effort"] for p in serve.bodies("probe")] == ["0.99", "none", *extra]
+
+
+@pytest.mark.parametrize("arm_effort", ["0.0", "0,6"])
+def test_a_serve_that_refuses_the_arms_effort_is_refused_naming_it(serve, monkeypatch, arm_effort):
+    monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", arm_effort)
+    serve.script["probe"] = lambda body: (
+        400 if body["reasoning_effort"] == arm_effort else _reasons_only_near_the_top(body))
+    with pytest.raises(EndpointDiscoveryError,
+                       match=f"refused the probe at reasoning_effort={arm_effort} "):
+        endpoint_spec.discover_and_install()
+    assert not endpoint_spec.spec_installed()
 
 
 @pytest.mark.parametrize("field", ["reasoning_content", "reasoning"])

@@ -54,20 +54,13 @@ def thinking_sampling_kwargs(
     top-level field: a call that only reshapes an answer into a schema
     sends ``"none"``. ``None`` leaves the arm's rung.
 
-    A serve whose template has no such field, or that refuses the rung it
-    was handed, answers 400 on EVERY request of the arm. What that costs
-    is worth stating plainly, because it is deterministic in the request
-    and the loop above cannot tell: ``llm.http`` logs the response body
-    and a request summary naming the field and its value, then raises. A
-    4xx is the method's own request refused, never infra
-    (``worlds.search.reasoning.errors.is_transient_infra``): Interpret
-    drops each Reasoner on its first refused call, and a Reasoner stage
-    that retries ``errors.RETRIABLE_LLM_ERRORS`` (Ground, Ask, the stop
-    round) re-sends the same bytes to its cap before it gives up. With
-    every Reasoner dropped, the compile keeps no plan and the episode
-    aborts before flight, a scored zero. So a misspelled effort costs the
-    arm every episode, and the ONE place that says why is the request
-    summary in the log.
+    A serve that refuses the rung it was handed answers 400 on EVERY
+    request of the arm, and a 4xx is the method's own request refused,
+    never infra (``worlds.search.reasoning.errors.is_transient_infra``):
+    every Reasoner would drop and every episode abort before flight, a
+    scored zero. Discovery therefore sends the arm's rung once before any
+    episode and refuses a serve that answers it 4xx
+    (``endpoint_spec.probe_reasoning``).
     """
     kwargs: dict[str, Any] = {
         "temperature": temperature,
