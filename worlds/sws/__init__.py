@@ -8,13 +8,9 @@ Open first: ``graph/model.py`` (``ObjectGraph``/``MapObject``/``SpatialEdge``,
 ``benchmarks/citynav/bake_osm_tiles.py`` bakes the graph from the OSM tile rows.
 """
 
-from worlds.sws.graph import ObjectGraph, MapObject, SpatialEdge
 from worlds.sws.graph.model import GridDomain, WorldState
 
 __all__ = [
     "GridDomain",
-    "MapObject",
-    "ObjectGraph",
-    "SpatialEdge",
     "WorldState",
 ]

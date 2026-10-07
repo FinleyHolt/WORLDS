@@ -7,11 +7,8 @@ collective tour over that pool.
 
 from __future__ import annotations
 
-from worlds.perception.viewpoint.base import CandidatePose, ViewpointRequest
-from worlds.perception.viewpoint.orthographic import pick_viewpoint_set
+from worlds.perception.viewpoint.base import ViewpointRequest
 
 __all__ = [
-    "CandidatePose",
     "ViewpointRequest",
-    "pick_viewpoint_set",
 ]

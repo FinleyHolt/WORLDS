@@ -4,14 +4,7 @@ from worlds.sws.graph.io import (
     load_graph,
     save_graph,
 )
-from worlds.sws.graph.mask_cache import (
-    MaskCache,
-    attach_mask_cache,
-    build_mask_cache,
-    get_mask_cache,
-    load_mask_cache,
-    save_mask_cache,
-)
+from worlds.sws.graph.mask_cache import attach_mask_cache
 from worlds.sws.graph.model import (
     ObjectGraph,
     MapObject,
@@ -24,17 +17,12 @@ from worlds.sws.graph.runtime import (
 )
 
 __all__ = [
-    "MaskCache",
     "MapObject",
     "ObjectGraph",
     "SpatialEdge",
     "attach_mask_cache",
-    "build_mask_cache",
     "build_object_graph",
-    "get_mask_cache",
     "load_graph",
-    "load_mask_cache",
-    "save_mask_cache",
     "save_graph",
     "upsert_detected",
     "upsert_prior_percept",
