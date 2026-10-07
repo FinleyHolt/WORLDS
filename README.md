@@ -328,9 +328,10 @@ under another value is refused), and read the attempts timed out and
 retried on `run_report --allow-partial`'s transport line over the first
 hundred or so episodes before raising `--workers`. Budget about 1 to 1.5 GB
 of host memory per worker, plus headroom: a worker the kernel kills for
-memory takes its pool's in-flight episodes with it (they land infra and fly
-again; at the fourth such break the run stops and names the episodes in
-flight at every one). Each worker runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster
+memory takes its pool's in-flight episodes with it (they land infra and each
+flies again alone; a worker that dies under an episode flying alone lands
+that episode infra `WorkerDied`, and at the fourth break charged to no
+episode the run stops). Each worker runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster
 directory (`SEARCH_CITYNAV_RGBD_DIR`) must be writable: the first worker to
 need a block builds its filled ortho there once, and every worker maps it.
 The run root needs flock: local disk, NFS with locking, or Lustre mounted
@@ -347,7 +348,9 @@ python -m benchmarks.citynav.analysis.run_report output/smoke
 A run resumes when the same command is re-run into the same `--out-dir`;
 [`benchmarks/citynav/README.md`](benchmarks/citynav/README.md#resuming-a-run)
 says what a resume flies again, what it refuses, and how the call timeouts,
-which the manifest records, behave on a slow serve.
+which the manifest records, behave on a slow serve. The manifest's prompt
+hash covers every tracked file under `worlds/`, its READMEs included, and a
+resume after an edit there is refused, so freeze the docs before a campaign.
 
 ### Expected variation
 
