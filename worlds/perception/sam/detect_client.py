@@ -647,7 +647,7 @@ class SamDetectClient:
     # Native-resolution SAHI tiling: detect() tiles obs.rgb into fixed
     # _SAM_INPUT_SIZE (1008) tiles fed to SAM 1:1 (no resample), remaps to
     # full-frame, and cross-tile IoU-NMS dedups -- recovering dense-lot car
-    # recall that full-frame SAM loses to sub-pixel cars (~67%->82% measured).
+    # recall that full-frame SAM loses to sub-pixel cars.
     # Pair with a native-resolution render (rgb_upscale_px=2016) so the tiles
     # carry real 0.1 m/px detail rather than an upscaled 1008 frame. A frame
     # that fits the encoder input is one tile.
@@ -765,8 +765,7 @@ class SamDetectClient:
         full-frame coordinates (never materialized at frame size), cross-tile
         IoU-NMS dedup, then re-pack into a full-frame wire payload for the
         decode / split / projection / color pass.
-        Recovers dense-lot car recall full-frame SAM loses to sub-pixel cars
-        (~67%->82% measured on Birmingham dense lots)."""
+        Recovers dense-lot car recall full-frame SAM loses to sub-pixel cars."""
         rgb = obs.rgb
         assert rgb is not None
         H, W = int(rgb.shape[0]), int(rgb.shape[1])

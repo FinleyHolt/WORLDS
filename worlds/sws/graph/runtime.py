@@ -223,8 +223,7 @@ def upsert_detected_batch(graph: ObjectGraph, nodes: Iterable[MapObject]) -> lis
     # Every centroid-radius match of this upsert is decided up front: one
     # ``cKDTree.query`` per class against the nodes already present, and one
     # ``query_pairs`` per class for each new node's earliest sibling in the
-    # batch, so the per-node loop below is a pair of dict lookups (the
-    # cambridge 'building' fold's dedup went from ~1.5 s to ~10 ms).
+    # batch, so the per-node loop below is a pair of dict lookups.
     dedup = DedupClassBucket(graph)
     dedup.prepare_static(nodes_list, dedup_radius_m=DEDUP_RADIUS_M)
     within_batch = dedup.prepare_within_batch(nodes_list, dedup_radius_m=DEDUP_RADIUS_M)

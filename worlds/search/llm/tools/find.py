@@ -75,10 +75,7 @@ def search_features(
     (``_COLOR_WORDS``) is lifted out of the text filter, so no row is
     dropped for its colour; rows whose perceived colour carries the word
     sort first, by ``color_conf`` (``worlds/perception/viz/color.py``),
-    and the rest follow in relevance order. A hard colour cut was measured
-    dropping the ground truth: the pixel colour of the target car
-    disagrees with the cue word on a large share of episodes, so a filter
-    on it removes the answer from the candidate set.
+    and the rest follow in relevance order.
     """
     if all(
         v is None

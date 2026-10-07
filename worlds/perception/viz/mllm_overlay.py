@@ -194,7 +194,6 @@ def render_look_overlay(
       and drawn as open arcs so a shape larger than its window shows the
       part you can see and nothing along the cut. Center = 3 px,
       neighbors = 1 px.
-      No circles, no corner brackets, no filled masks.
     - A mark whose object carries NO mask polygon gets its numbered badge,
       a leader line, and a small fixed-radius RING at the point — no
       outline. The absence of a footprint stays visibly absent (the ring
@@ -203,7 +202,7 @@ def render_look_overlay(
       rather than at bare ground.
     - Every marked object gets a NUMBERED badge (white numeral on a black
       pill, glyph ~14 px, screen-upright; the pill sizes from getTextSize,
-      so two-digit numerals widen it — drawn to 25 badges in the SoM probe)
+      so two-digit numerals widen it)
       placed at the least-crowded of 4 diagonal offsets OUTSIDE its mark —
       numerals are 1 = center, 2.. = neighbors in the caller's order. The
       numeral -> full fid binding lives in the TOOL TEXT legend (the caller

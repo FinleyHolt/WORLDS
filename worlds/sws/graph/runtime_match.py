@@ -130,10 +130,6 @@ class DedupClassBucket:
 
         Called once per upsert before the per-node loop so that its
         static-side match (:meth:`static_match`) is a dict lookup.
-        Each ``cKDTree.query(targets, k=1, distance_upper_bound=r)``
-        runs in C and replaces ``len(nodes)`` Python tree calls with one
-        per class. Empirically ~15x faster on the building/gray-building
-        workload (1.5 s -> ~100 ms).
         """
         radius_cells = float(dedup_radius_m) / self._cell_size_m
         # Group node indices by class.
