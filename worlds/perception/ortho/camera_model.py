@@ -45,18 +45,18 @@ except ImportError:  # pragma: no cover - PIL is a hard dep in practice
     pass
 
 
-def _res_tag(m_per_px: float) -> str:
-    return f"{m_per_px:.3f}".rstrip("0").rstrip(".")
+#: The upstream rasters' resolution, which the ortho keeps.
+M_PER_PX: float = 0.10
 
 
-def _mmap_dir(rgbd_dir, map_name: str, m_per_px: float) -> Path:
+def _mmap_dir(rgbd_dir, map_name: str) -> Path:
     """Where the MAPPABLE copy of a raster bake lives.
 
     Beside the rasters it was built from, so whatever process needs it finds
     it with no second path to configure, and pointing at different rasters
     invalidates it by construction.
     """
-    return Path(rgbd_dir) / "ortho" / f"{map_name}_m{_res_tag(m_per_px)}.mmap"
+    return Path(rgbd_dir) / "ortho" / f"{map_name}_m{M_PER_PX:g}.mmap"
 
 
 @functools.lru_cache(maxsize=1)
@@ -87,7 +87,7 @@ def _source_stamp(rgbd_dir, map_name: str) -> dict:
 _MMAP_ARRAYS = ("rgb", "height", "alpha")
 
 
-def _read_ortho_mmap(d: Path, m_per_px: float, stamp: dict) -> dict | None:
+def _read_ortho_mmap(d: Path, stamp: dict) -> dict | None:
     """The bake, memory-mapped. ``None`` when the cache is absent, partial,
     or built from other rasters or code than ``stamp`` names.
 
@@ -112,7 +112,7 @@ def _read_ortho_mmap(d: Path, m_per_px: float, stamp: dict) -> dict | None:
         x_min=float(meta["x_min"]),
         y_min=float(meta["y_min"]),
         px_per_m=float(meta["px_per_m"]),
-        m_per_px=float(m_per_px),
+        m_per_px=M_PER_PX,
     )
     return bake
 
@@ -181,12 +181,7 @@ def _build_lock(d: Path):
 _ORTHO_CACHE_MAX_ENTRIES = 2
 
 
-def bake_ortho_from_rasters(
-    rgbd_dir,
-    map_name: str,
-    *,
-    m_per_px: float = 0.10,
-) -> dict:
+def bake_ortho_from_rasters(rgbd_dir, map_name: str) -> dict:
     """Build the canonical ortho dict from a co-registered 0.1 m/px RGB PNG +
     height GeoTIFF (``<map>.png`` + ``<map>.tif`` under ``rgbd_dir``).
 
@@ -226,7 +221,7 @@ def bake_ortho_from_rasters(
         "x_min": x_min,
         "y_min": y_min,
         "px_per_m": float(px_per_m),
-        "m_per_px": float(m_per_px),
+        "m_per_px": M_PER_PX,
     }
 
 
@@ -238,7 +233,6 @@ def load_ortho_or_rasters(
     map_name: str,
     *,
     rgbd_dir=None,
-    m_per_px: float = 0.10,
 ) -> dict | None:
     """Return the canonical filled ortho dict for ``map_name``: the mapped
     cache beside the rasters if one was published from these rasters by this
@@ -249,7 +243,7 @@ def load_ortho_or_rasters(
     """
     if rgbd_dir is None:
         return None
-    key = (str(map_name), str(rgbd_dir), float(m_per_px))
+    key = (str(map_name), str(rgbd_dir))
     cached = _ORTHO_RASTER_CACHE.get(key)
     if cached is not None:
         return cached
@@ -262,16 +256,14 @@ def load_ortho_or_rasters(
         cached = _ORTHO_RASTER_CACHE.get(key)
         if cached is not None:
             return cached
-        mm = _mmap_dir(rgbd_dir, map_name, m_per_px)
+        mm = _mmap_dir(rgbd_dir, map_name)
         stamp = _source_stamp(rgbd_dir, map_name)
-        bake = _read_ortho_mmap(mm, m_per_px, stamp)
+        bake = _read_ortho_mmap(mm, stamp)
         if bake is None:
             with _build_lock(mm):
-                bake = _read_ortho_mmap(mm, m_per_px, stamp)
+                bake = _read_ortho_mmap(mm, stamp)
                 if bake is None:
-                    bake = bake_ortho_from_rasters(
-                        rgbd_dir, map_name, m_per_px=m_per_px
-                    )
+                    bake = bake_ortho_from_rasters(rgbd_dir, map_name)
                     _write_ortho_mmap(mm, bake, stamp)
         if len(_ORTHO_RASTER_CACHE) >= _ORTHO_CACHE_MAX_ENTRIES:
             _ORTHO_RASTER_CACHE.pop(next(iter(_ORTHO_RASTER_CACHE)))

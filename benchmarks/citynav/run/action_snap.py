@@ -15,7 +15,7 @@ target height. Altitude is the last phase so the drone never descends until
 it is over the target XY (the standard aerial waypoint pattern).
 The achieved pose may differ from the requested end pose when the
 discrete action set cannot reach it exactly or the sequence hits
-``max_actions``; in that case the next hop re-plans from the achieved
+``MAX_ACTIONS``; in that case the next hop re-plans from the achieved
 pose.
 """
 
@@ -53,6 +53,11 @@ TURN_STEP_DEG: float = 30.0
 ALTITUDE_STEP_M: float = 2.0
 #: The distance to a leg's target inside which the snap stops the leg.
 ARRIVAL_TOL_M: float = 2.5
+#: The altitude error inside which the snap stops stepping altitude.
+ALT_TOL_M: float = 1.0
+#: A non-binding runaway guard on one leg's actions; the per-episode budget
+#: is enforced one level up, by the replay's ``_Replay.drive_to``.
+MAX_ACTIONS: int = 1024
 
 
 def _wrap_signed(angle_deg: float) -> float:
@@ -124,17 +129,11 @@ ARRIVAL_BOUND_M: float = ARRIVAL_TOL_M / math.cos(math.radians(ALIGN_TOL_DEG))
 def snap_to_actions(
     start: Pose,
     end: Pose,
-    *,
-    xy_tol_m: float = ARRIVAL_TOL_M,
-    alt_tol_m: float = 1.0,
-    max_actions: int = 1024,
 ) -> tuple[list[CityNavAction], Pose]:
     """Greedy decomposition of one compiler hop into CityNav actions.
 
     Returns ``(actions, achieved_pose)``. ``achieved_pose`` may differ
     from ``end`` when the discrete action set cannot exactly reach it.
-    ``max_actions`` is a non-binding runaway guard; the per-episode
-    budget is enforced one level up, by the replay's ``_Replay.drive_to``.
     """
     actions: list[CityNavAction] = []
     pose = start
@@ -142,7 +141,7 @@ def snap_to_actions(
 
     def _emit(action: CityNavAction) -> bool:
         nonlocal pose
-        if len(actions) >= max_actions:
+        if len(actions) >= MAX_ACTIONS:
             return False
         actions.append(action)
         pose = apply_action(pose, action)
@@ -154,12 +153,12 @@ def snap_to_actions(
     # would otherwise be paced over until the runaway guard (measured: 1.2%
     # of random legs, every exact diagonal, 1,024 actions each).
     xy_stuck = False
-    while len(actions) < max_actions:
+    while len(actions) < MAX_ACTIONS:
         dx = target_xy[0] - pose.x
         dy = target_xy[1] - pose.y
         xy_err = math.hypot(dx, dy)
         alt_err = end.altitude_m - pose.altitude_m
-        xy_open = xy_err > xy_tol_m and not xy_stuck
+        xy_open = xy_err > ARRIVAL_TOL_M and not xy_stuck
         bearing = (
             _bearing_deg((pose.x, pose.y), target_xy)
             if xy_open
@@ -167,7 +166,7 @@ def snap_to_actions(
         )
         heading_err = _wrap_signed(bearing - pose.heading_deg)
 
-        if not xy_open and abs(alt_err) <= alt_tol_m:
+        if not xy_open and abs(alt_err) <= ALT_TOL_M:
             break
         heading_tol_deg = CRUISE_TOL_DEG if moved and xy_err > NEAR_M else ALIGN_TOL_DEG
         if xy_open and abs(heading_err) > heading_tol_deg:
@@ -189,7 +188,7 @@ def snap_to_actions(
                 break
             moved = True
             continue
-        if abs(alt_err) > alt_tol_m:
+        if abs(alt_err) > ALT_TOL_M:
             if not _emit(
                 CityNavAction.ASCEND if alt_err > 0 else CityNavAction.DESCEND
             ):

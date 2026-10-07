@@ -274,6 +274,11 @@ def format_to_schema(
 _JSON_MALFORMED_POLICY = RepairPolicy(template="json-malformed")
 
 
+#: The attempts ``format_to_schema_with_repair`` makes, the first and its
+#: repairs, before the last parse error raises.
+_REPAIR_ATTEMPTS = 8
+
+
 def format_to_schema_with_repair(
     *,
     vllm_url: str,
@@ -285,7 +290,6 @@ def format_to_schema_with_repair(
     timeout: float,
     site: str,
     transport_kind: str,
-    max_attempts: int = 8,
 ) -> dict:
     """``format_to_schema`` with an informed repair retry on non-JSON output.
 
@@ -309,11 +313,11 @@ def format_to_schema_with_repair(
     from the underlying ``format_to_schema`` triggers a repair pass.
 
     Returns the parsed object on success. Raises the last
-    ``ValueError`` after ``max_attempts``; raises any non-``ValueError``
+    ``ValueError`` after ``_REPAIR_ATTEMPTS``; raises any non-``ValueError``
     exception immediately.
     """
     attempt_messages = list(messages)
-    for attempt in range(1, max_attempts + 1):
+    for attempt in range(1, _REPAIR_ATTEMPTS + 1):
         try:
             return format_to_schema(
                 vllm_url=vllm_url,
@@ -327,7 +331,7 @@ def format_to_schema_with_repair(
                 transport_kind=transport_kind,
             )
         except ValueError as exc:
-            if attempt == max_attempts:
+            if attempt == _REPAIR_ATTEMPTS:
                 raise
             finding = RepairFinding(kind="json_malformed", explanation=str(exc))
             repair = render_repair_message(policy=_JSON_MALFORMED_POLICY, findings=[finding])
