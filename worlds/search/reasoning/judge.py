@@ -414,7 +414,6 @@ def _bound_blocks_for_budget(
             blocks,
             runtime_examiner_verdicts=examiner,
             neighbours_block=neighbours,
-            examiner_enabled=blocks.examiner_enabled,
         )
         est = _tokens(trial)
         if est <= cap:
@@ -452,7 +451,6 @@ def _bound_blocks_for_budget(
         blocks,
         runtime_examiner_verdicts=examiner,
         neighbours_block=neighbours,
-        examiner_enabled=blocks.examiner_enabled,
     )
 
 

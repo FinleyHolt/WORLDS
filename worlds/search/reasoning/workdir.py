@@ -49,8 +49,6 @@ def _json_default(obj: Any) -> Any:
         return obj.tolist()
     if isinstance(obj, (np.integer, np.floating)):
         return obj.item()
-    if isinstance(obj, Path):
-        return str(obj)
     return str(obj)
 
 
@@ -66,15 +64,12 @@ class CompileWorkdir:
 
     # ---- finalized (per-reasoner dict after Ground and Ask) ----
 
-    def _finalized_path(self, reasoner_id: int) -> Path:
-        return self.turn_root() / "finalized" / f"r{reasoner_id}.json"
-
     def write_one_finalized(self, h: dict) -> None:
         """Write one Reasoner's finalized dict; underscore-prefixed keys
         (the live Reasoner, its plan) stay in memory."""
         rid = int(h["reasoner_id"])
         payload = {k: v for k, v in h.items() if not k.startswith("_")}
-        json_path = self._finalized_path(rid)
+        json_path = self.turn_root() / "finalized" / f"r{rid}.json"
         write_json_atomic(json_path, payload)
         log.info(
             "[checkpoint] turn=%04d phase=finalize wrote=%s",
@@ -88,14 +83,11 @@ class CompileWorkdir:
 
     # ---- tour ----
 
-    def _tour_path(self) -> Path:
-        return self.turn_root() / "tour.json"
-
     def write_tour(self, stops: list[Any], header: dict) -> None:
         """Write the turn's tour; empty ``stops`` writes the header alone."""
         from worlds.search.reasoning.tour_synth import write_tour_json
 
-        path = self._tour_path()
+        path = self.turn_root() / "tour.json"
         write_tour_json(stops, path, header)
         log.info(
             "[checkpoint] turn=%04d phase=tour wrote=%s stops=%d",
