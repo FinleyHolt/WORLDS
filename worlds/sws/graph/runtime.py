@@ -146,8 +146,6 @@ def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) 
     relations are built in ``graph.edges`` (relation update). Prior nodes
     are never mutated.
     """
-    if node.provenance != "detected":
-        raise ValueError("upsert_detected only accepts provenance='detected' nodes")
     # A merge or an insert moves a centroid, so the cached centroid kd-tree
     # is stale.
     graph.invalidate_proximity_index()
@@ -341,9 +339,7 @@ def _replace_cache_row(cache: MaskCache, fid: str, footprint: _Footprint) -> Non
 
 
 def _check_replace(r: dict, cache: MaskCache) -> None:
-    """Refuse a replace record the upsert cannot fold."""
-    if r["base_node"].provenance != "detected":
-        raise ValueError("upsert_tracked_detected_batch only accepts provenance='detected' nodes")
+    """Refuse a replace record whose grid mask is not on the cache's grid."""
     if r["grid_mask"].shape != cache.grid_shape:
         raise ValueError(f"grid_mask shape {r['grid_mask'].shape} != cache grid {cache.grid_shape}")
 
@@ -377,8 +373,6 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
 
     Returns, in input order, the node each record landed on.
     """
-    if not replaces:
-        return []
     cache = _mask_cache(graph)
     for r in replaces:
         _check_replace(r, cache)

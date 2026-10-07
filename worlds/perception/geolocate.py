@@ -271,8 +271,6 @@ def project_mask_to_world_ortho(
         else _default_min_valid_depth_pixels()
     )
     rr, cc = region.rows_cols()
-    if rr.size == 0:
-        return None
     xs, ys = frame_px_to_world(rr, cc, region.frame_shape, view_corners_xy)
     h, w = region.frame_shape
     u = cc.astype(np.float64) / max(w - 1, 1)

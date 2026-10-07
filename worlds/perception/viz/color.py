@@ -147,10 +147,6 @@ def color_from_mask(rgb_crop, region) -> "dict | None":
 
     ``region`` is a ``MaskRegion``: the crop and where it sits, so the read
     never touches the frame."""
-    if not isinstance(region, MaskRegion):
-        raise TypeError(
-            f"color_from_mask takes a MaskRegion, got {type(region).__name__}"
-        )
     surv = _survivors(rgb_crop, region)
     if surv is None or surv.shape[0] == 0:
         return None
