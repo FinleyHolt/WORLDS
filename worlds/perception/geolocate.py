@@ -178,8 +178,8 @@ def _tile_cells(xs: np.ndarray, ys: np.ndarray, tile: TileFrame) -> np.ndarray |
     ``(row, col)`` rows in row-major order; ``None`` when none is inside the
     tile."""
     H, W = tile.grid_shape
-    col_idx = np.rint((xs - tile.x_min) / tile.cell_size_m - 0.5).astype(np.int64)
-    row_idx = np.rint((ys - tile.y_min) / tile.cell_size_m - 0.5).astype(np.int64)
+    col_idx = np.floor((xs - tile.x_min) / tile.cell_size_m).astype(np.int64)
+    row_idx = np.floor((ys - tile.y_min) / tile.cell_size_m).astype(np.int64)
     in_bounds = (row_idx >= 0) & (row_idx < H) & (col_idx >= 0) & (col_idx < W)
     if not np.any(in_bounds):
         return None
