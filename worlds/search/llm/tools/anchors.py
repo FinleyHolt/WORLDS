@@ -83,11 +83,10 @@ def _normalize_anchor_ids(
     return tuple(keep), tuple(unknown)
 
 
-def _anchor_centroid(ctx: ToolContext, fid: str) -> tuple[float, float] | None:
-    """``(row, col)`` of ``fid`` in the world-state graph; ``None`` when the
-    graph holds no such object."""
-    node = ctx.graph.nodes.get(fid)
-    return (float(node.centroid[0]), float(node.centroid[1])) if node is not None and node.centroid else None
+def _anchor_centroid(ctx: ToolContext, fid: str) -> tuple[float, float]:
+    """``(row, col)`` of graph object ``fid``."""
+    node = ctx.graph.nodes[fid]
+    return (float(node.centroid[0]), float(node.centroid[1]))
 
 
 def _spatial_candidates(
@@ -135,7 +134,7 @@ def _edge_row(
     ctx: ToolContext,
     fid: str,
     edge: Any,
-    anchor_centroid: tuple[float, float] | None,
+    anchor_centroid: tuple[float, float],
     *,
     edge_from_anchor: bool,
 ) -> dict[str, Any]:
@@ -146,16 +145,15 @@ def _edge_row(
     directions; one stored on the neighbour points back at the anchor, so
     its directions are not the row's.
     """
-    neighbor = ctx.graph.nodes.get(fid)
+    neighbor = ctx.graph.nodes[fid]
     entry: dict[str, Any] = {
         "id": fid,
-        "category": neighbor.class_name if neighbor else "unknown",
+        "category": neighbor.class_name,
         "relation": edge.relation,
         "distance_m": edge.centroid_distance_m,
+        "cell_count": neighbor.cell_count,
     }
-    if neighbor:
-        entry["cell_count"] = neighbor.cell_count
-    if neighbor and neighbor.name:
+    if neighbor.name:
         entry["name"] = neighbor.name
     if edge_from_anchor:
         if edge.centroid_direction:
@@ -184,24 +182,19 @@ def _proximity_candidates(
     results: list[dict[str, Any]] = []
     for hit in graph.proximity(anchor_id, max_m=radius_m):
         nfid = hit["neighbor_id"]
-        neighbor = graph.nodes.get(nfid)
-        if neighbor is None:
-            continue
+        neighbor = graph.nodes[nfid]
         entry: dict[str, Any] = {
             "id": nfid,
             "category": hit.get("category", neighbor.class_name),
             "distance_m": hit["distance_m"],
+            "cell_count": neighbor.cell_count,
         }
-        entry["cell_count"] = neighbor.cell_count
         if neighbor.name:
             entry["name"] = neighbor.name
         if hit.get("direction"):
             entry["cardinal_direction"] = hit["direction"]
         cedge = rel_by_target.get(nfid)
-        if cedge is not None:
-            entry["relation"] = cedge.relation
-        else:
-            entry["relation"] = None
+        entry["relation"] = cedge.relation if cedge is not None else None
         _stamp_anchor_relation(entry, anchor_centroid, _anchor_centroid(ctx, nfid), ctx.cell_size_m)
         results.append(entry)
 
@@ -238,14 +231,10 @@ def _anchored_candidates(
     if direction and allowed is None:
         return []
     anchor_centroids = [_anchor_centroid(ctx, a) for a in anchors]
-    if None in anchor_centroids:
-        return []
     cell = float(ctx.cell_size_m)
     kept: list[dict[str, Any]] = []
     for row in rows:
         cand = _anchor_centroid(ctx, row["id"])
-        if cand is None:
-            continue
         if all(
             (radius_m is None or grid_distance_m(arc, cand, cell) <= radius_m)
             and (allowed is None or cardinal_direction(arc[0], arc[1], cand[0], cand[1]) in allowed)
@@ -280,11 +269,7 @@ def _intersect_per_anchor(
     if not common:
         return []
     primary = by_id_each[0]
-    anchor_centroids: dict[str, tuple[float, float]] = {}
-    for a in anchors:
-        rc = _anchor_centroid(ctx, a)
-        if rc is not None:
-            anchor_centroids[a] = rc
+    anchor_centroids = {a: _anchor_centroid(ctx, a) for a in anchors}
     results: list[dict[str, Any]] = []
     # By id, so a distance tie sorts the same in every process: ``common`` is
     # a set of strings, whose order the interpreter's hash seed decides.
@@ -292,11 +277,9 @@ def _intersect_per_anchor(
         entry = dict(primary[cid])
         for other in by_id_each[1:]:
             entry = _merge_candidate_entries(entry, other.get(cid, {}))
-        cand_centroid = _anchor_centroid(ctx, cid)
-        if cand_centroid is not None:
-            _stamp_multi_anchor_relations(
-                entry, anchor_centroids, cand_centroid, float(ctx.cell_size_m)
-            )
+        _stamp_multi_anchor_relations(
+            entry, anchor_centroids, _anchor_centroid(ctx, cid), float(ctx.cell_size_m)
+        )
         results.append(entry)
     results.sort(key=_mean_anchor_distance_key)
     return results
@@ -309,18 +292,12 @@ def _every_candidate_multi(
     to the anchors on average first: the set a direction alone filters.
     ``search_features``'s provenance post-pass tags every row.
     """
-    anchor_centroids: dict[str, tuple[float, float]] = {}
-    for a in anchors:
-        rc = _anchor_centroid(ctx, a)
-        if rc is None:
-            return []  # any unresolvable anchor => no intersection
-        anchor_centroids[a] = rc
-    anchor_set = set(anchors)
+    anchor_centroids = {a: _anchor_centroid(ctx, a) for a in anchors}
     results: list[dict[str, Any]] = []
     for fid, node in ctx.graph.nodes.items():
-        cand_rc = _anchor_centroid(ctx, fid)
-        if fid in anchor_set or cand_rc is None:
+        if fid in anchor_centroids:
             continue
+        cand_rc = _anchor_centroid(ctx, fid)
         entry: dict[str, Any] = {
             "id": fid,
             "category": node.class_name,
@@ -349,14 +326,12 @@ def _merge_candidate_entries(
 
 def _stamp_anchor_relation(
     entry: dict[str, Any],
-    anchor_centroid: tuple[float, float] | None,
-    cand_centroid: tuple[float, float] | None,
+    anchor_centroid: tuple[float, float],
+    cand_centroid: tuple[float, float],
     cell_size_m: float,
 ) -> None:
     """Give ``entry`` the anchor's ``bearing_deg``, and its ``distance_m`` and
     ``cardinal_direction`` where the row lacks them."""
-    if anchor_centroid is None or cand_centroid is None:
-        return
     if entry.get("distance_m") is None:
         entry["distance_m"] = round(grid_distance_m(anchor_centroid, cand_centroid, cell_size_m), 1)
     bearing = round(grid_bearing_deg(anchor_centroid, cand_centroid), 1)

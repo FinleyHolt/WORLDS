@@ -24,7 +24,6 @@ class InterpretOutput:
 
     plan: dict
     reasoner: Reasoner
-    instruction: str
 
 
 def run_interpret(
@@ -67,7 +66,7 @@ def run_interpret(
 
     plan = reasoner.step_structured(INTERPRET_PLAN_SCHEMA, schema_name="stage1_plan")
 
-    return InterpretOutput(plan=plan, reasoner=reasoner, instruction=instruction)
+    return InterpretOutput(plan=plan, reasoner=reasoner)
 
 
 def build_tile_summary(

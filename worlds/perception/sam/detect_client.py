@@ -21,7 +21,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
-from PIL import Image
 
 from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
 from worlds.perception.detection import DetectedObject
@@ -39,9 +38,8 @@ log = logging.getLogger(__name__)
 
 DEFAULT_SAM_SERVER_URL = "http://127.0.0.1:8772"
 
-# SAM 3.1's encoder input size; the client letterboxes to it so the server
-# sees identical pixels for a fraction of the wire bytes.
-_SAM_INPUT_SIZE = 1008
+# SAM 3.1's encoder input size; every SAHI tile is exactly this side, fed 1:1.
+SAM_INPUT_SIZE = 1008
 
 
 class SamServerOutage(RuntimeError):
@@ -323,7 +321,7 @@ _PNG_WIRE_LEVEL = 1
 
 
 def _png_wire_bytes(canvas: np.ndarray) -> bytes:
-    """Encode a letterboxed RGB frame as a PNG for the ``/segment`` wire (cv2,
+    """Encode an RGB tile as a PNG for the ``/segment`` wire (cv2,
     SUB filter). cv2 writes BGR and the server decodes RGB, hence the channel
     reversal (``test_wire_png_is_lossless`` decodes through PIL).
     """
@@ -342,30 +340,6 @@ def _png_wire_bytes(canvas: np.ndarray) -> bytes:
     if not ok:
         raise RuntimeError("cv2 refused to PNG-encode the SAM wire frame")
     return buf.tobytes()
-
-
-def _letterbox_to_sam(rgb: np.ndarray) -> tuple[np.ndarray, float, int, int]:
-    """Aspect-preserving resize + center-pad to ``_SAM_INPUT_SIZE``; returns
-    ``(canvas, scale, pad_top, pad_left)`` with ``new = scale*orig + pad``.
-    A frame already at the input size passes through 1:1.
-    """
-    h, w = rgb.shape[:2]
-    if h == w == _SAM_INPUT_SIZE:
-        return np.ascontiguousarray(rgb, dtype=np.uint8), 1.0, 0, 0
-    scale = float(_SAM_INPUT_SIZE) / float(max(h, w))
-    new_h = max(1, int(round(h * scale)))
-    new_w = max(1, int(round(w * scale)))
-    resized = np.asarray(
-        Image.fromarray(rgb.astype(np.uint8)).resize(
-            # LANCZOS both ways: Pillow scales its support, so a shrink is anti-aliased.
-            (new_w, new_h), resample=Image.Resampling.LANCZOS
-        )
-    )
-    canvas = np.zeros((_SAM_INPUT_SIZE, _SAM_INPUT_SIZE, 3), dtype=np.uint8)
-    pad_top = (_SAM_INPUT_SIZE - new_h) // 2
-    pad_left = (_SAM_INPUT_SIZE - new_w) // 2
-    canvas[pad_top : pad_top + new_h, pad_left : pad_left + new_w] = resized
-    return canvas, scale, pad_top, pad_left
 
 
 #: Threads that label, project and colour one frame's masks; the output
@@ -398,10 +372,10 @@ class SamDetectClient:
     def _tile_bounds(
         H: int, W: int, overlap: float
     ) -> "list[tuple[int, int, int, int]]":
-        """``(r0, r1, c0, c1)`` tiles of exactly ``_SAM_INPUT_SIZE``, their count
+        """``(r0, r1, c0, c1)`` tiles of exactly ``SAM_INPUT_SIZE``, their count
         derived from the frame size and overlap (2016 px gives starts {0, 504,
         1008})."""
-        t = _SAM_INPUT_SIZE
+        t = SAM_INPUT_SIZE
 
         def starts(size: int) -> "list[int]":
             if size <= t:
@@ -412,7 +386,7 @@ class SamDetectClient:
 
         rs = starts(H)
         cs = starts(W)
-        return [(r, min(r + t, H), c, min(c + t, W)) for r in rs for c in cs]
+        return [(r, r + t, c, c + t) for r in rs for c in cs]
 
     @staticmethod
     def _nms_masks(
@@ -462,6 +436,10 @@ class SamDetectClient:
             return []
         rgb = obs.rgb
         H, W = int(rgb.shape[0]), int(rgb.shape[1])
+        if min(H, W) < SAM_INPUT_SIZE:
+            raise ValueError(
+                f"a {H}x{W} frame is smaller than one {SAM_INPUT_SIZE} px SAM tile"
+            )
         # (crop, bbox_rcrc, area, label, score); crop None = empty mask
         tiledets: list[tuple] = []
         n_failed = 0
@@ -516,16 +494,14 @@ class SamDetectClient:
         usable response. Reads only shared-immutable state, so tiles run
         concurrently."""
         r0, r1, c0, c1 = bound
-        sub = rgb[r0:r1, c0:c1]
-        ch, cw = int(sub.shape[0]), int(sub.shape[1])
-        canvas, scale, pad_top, pad_left = _letterbox_to_sam(sub)
+        canvas = np.ascontiguousarray(rgb[r0:r1, c0:c1], dtype=np.uint8)
         json_body = {
             "image_b64": base64.b64encode(_png_wire_bytes(canvas)).decode("ascii"),
             "concepts": concepts,
             "score_threshold": float(self.score_threshold),
             "min_area_px": int(self.min_area_px),
             "max_per_image": int(self.max_per_step),
-            "resolution": _SAM_INPUT_SIZE,
+            "resolution": SAM_INPUT_SIZE,
         }
         payload = _post_segment_avoid_stale_pool(
             picker=_pick_url, json_body=json_body
@@ -534,32 +510,11 @@ class SamDetectClient:
             # A failure, not "no detections": the caller counts it.
             return None
         wire_H, wire_W = payload.get(
-            "image_shape_hw", [_SAM_INPUT_SIZE, _SAM_INPUT_SIZE]
-        )
-        new_h = max(1, int(round(ch * scale)))
-        new_w = max(1, int(round(cw * scale)))
-        # A native tile needs no inverse resize.
-        native = (
-            scale == 1.0
-            and pad_top == 0
-            and pad_left == 0
-            and (new_h, new_w) == (ch, cw)
+            "image_shape_hw", [SAM_INPUT_SIZE, SAM_INPUT_SIZE]
         )
         tile_out: list[tuple] = []
         for det in payload.get("detections", []):
-            wire = decode_mask_full(det, (wire_H, wire_W))
-            inner = wire[pad_top : pad_top + new_h, pad_left : pad_left + new_w]
-            if native:
-                tile_full = inner
-            else:
-                tile_full = (
-                    np.asarray(
-                        Image.fromarray(inner.astype(np.uint8) * 255).resize(
-                            (cw, ch), resample=Image.Resampling.NEAREST
-                        )
-                    )
-                    > 0
-                )
+            tile_full = decode_mask_full(det, (wire_H, wire_W))
             area = int(tile_full.sum())
             if area < self.min_area_px:
                 continue
@@ -647,9 +602,7 @@ class SamDetectClient:
         if projected.tile_cells is not None:
             metadata["tile_cells"] = projected.tile_cells
         # For the 3D track matcher (``sws.graph.runtime_match``).
-        voxels, z_range = voxelize_world_cloud(projected.world_xyz_cloud, obs.tile)
-        metadata["voxel_set"] = voxels
-        metadata["voxel_z_range"] = z_range
+        metadata["voxel_set"] = voxelize_world_cloud(projected.world_xyz_cloud, obs.tile)
         return DetectedObject(
             world_xy=projected.world_xy,
             label=label,

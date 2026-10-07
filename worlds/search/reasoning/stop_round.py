@@ -296,9 +296,9 @@ def advance_reasoner_one_round(
     reasoner: Reasoner,
     user_message: str,
     ctx: ToolContext,
-    grounded_fids: set[str] | None = None,
-    listed_fids: Sequence[str] = (),
-    valid_leaf_ids: set[str] | None = None,
+    grounded_fids: set[str],
+    listed_fids: Sequence[str],
+    valid_leaf_ids: set[str],
     max_tool_turns: int,
     rid_tag: str,
     examiner_enabled: bool,
@@ -313,8 +313,6 @@ def advance_reasoner_one_round(
     turn; any other failed call is the model's turn and spends one.
     """
     dispatch_history = DispatchHistory()
-    grounded_fids = set(grounded_fids or [])
-    valid_leaf_ids = set(valid_leaf_ids or [])
 
     reasoner.append_user(user_message)
 

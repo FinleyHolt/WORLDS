@@ -159,13 +159,11 @@ def crop_ortho_observation(
     }
 
 
-def resample_to_model_input(rgb: np.ndarray, rgb_upscale_px: int | None) -> np.ndarray:
+def resample_to_model_input(rgb: np.ndarray, rgb_upscale_px: int) -> np.ndarray:
     """Resample an RGB crop to ``rgb_upscale_px`` square (Lanczos up,
-    INTER_AREA down); a no-op for ``None``, non-positive or the same size."""
-    if rgb_upscale_px is None:
-        return rgb
+    INTER_AREA down); a no-op at the same size."""
     target = int(rgb_upscale_px)
-    if target <= 0 or (rgb.shape[0] == target and rgb.shape[1] == target):
+    if rgb.shape[0] == target and rgb.shape[1] == target:
         return rgb
     import cv2  # lazy: only a resize needs cv2 (opencv-python-headless)
 
@@ -179,7 +177,7 @@ def crop_observation(
     *,
     rgbd_dir: Path | str,
     map_name: str,
-    rgb_upscale_px: int | None,
+    rgb_upscale_px: int,
     tile: object,
 ) -> Observation:
     """The north-up nadir observation at a pose: :func:`crop_ortho_observation`

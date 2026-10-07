@@ -312,7 +312,6 @@ def dispatch_tool_calls(
     ctx.dispatch_state["call"] += len(batch.calls)
     results_by_key = _run_batch(batch.unique_tasks, ctx, extra_dispatch or {}, call_nos)
 
-    remembered_keys: set[str] = set()
     for call in batch.calls:
         name, args = call.name, call.args
         is_duplicate = call.mode == "cached"
@@ -327,10 +326,8 @@ def dispatch_tool_calls(
             and call.mode == "unique"
             and name
             and not is_terminal
-            and call.batch_key not in remembered_keys
         ):
             dispatch_history.remember(name, args, result)
-            remembered_keys.add(call.batch_key)
 
         if grounded is not None:
             grounded.update(grounded_by(name, args, result))

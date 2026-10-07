@@ -91,12 +91,9 @@ class Budget:
     def _end(self, xy: tuple[float, float], altitude_m: float) -> Pose:
         return Pose(float(xy[0]), float(xy[1]), float(altitude_m), self.pose.heading_deg)
 
-    def price(self, xy: tuple[float, float], altitude_m: float) -> int:
-        actions, _ = snap_to_actions(self.pose, self._end(xy, altitude_m))
-        return len(actions)
-
     def affords(self, xy: tuple[float, float], altitude_m: float) -> bool:
-        return self.price(xy, altitude_m) <= self.remaining
+        actions, _ = snap_to_actions(self.pose, self._end(xy, altitude_m))
+        return len(actions) <= self.remaining
 
     def move(self, xy: tuple[float, float], altitude_m: float) -> None:
         actions, reached = snap_to_actions(self.pose, self._end(xy, altitude_m))
@@ -168,18 +165,19 @@ class BaselineHarness:
 
     # -- the prior ----------------------------------------------------------
 
-    def prior_rows(self) -> list[dict]:
-        """Every OSM row of the block, flat, each carrying its bake category
-        (``roads``, ``buildings``, ``pois``, ...) under ``category``."""
-        return [{**r, "category": category} for category, rows in self.assets.base_features.items() for r in rows]
-
     def landmarks(self) -> list[Landmark]:
-        """The landmark prior: one landmark per OSM ``name``. Each row is
-        widened to an area (a road to its carriageway, a point by ten
-        metres); rows sharing a name are unioned and the largest piece
-        stands for it, as GeoNav's loader keeps the largest object per name.
+        """The landmark prior: one landmark per OSM ``name`` over every OSM
+        row of the block, each carrying its bake category (``roads``,
+        ``buildings``, ``pois``, ...) under ``category``. Each row is widened
+        to an area (a road to its carriageway, a point by ten metres); rows
+        sharing a name are unioned and the largest piece stands for it, as
+        GeoNav's loader keeps the largest object per name.
         """
-        return _landmarks_from_rows(self.prior_rows())
+        return _landmarks_from_rows([
+            {**r, "category": category}
+            for category, rows in self.assets.base_features.items()
+            for r in rows
+        ])
 
     # -- the model ----------------------------------------------------------
 

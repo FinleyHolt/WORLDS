@@ -37,8 +37,9 @@ class MapObject:
     best_view_px: int = 0
     observation_count: int = 0
     confidence: float = 1.0  # aggregated detection confidence [0,1]
-    # {attribute_key: {value: count}}: the colour read (``color``,
-    # ``color_conf``) from the best view; a prior node gets one once a percept lands.
+    # {attribute_key: {value: count}}: colour reads; a detection's votes
+    # accumulate over its views, a prior node keeps its best view's read
+    # (``runtime.apply_best_view_color``).
     semantic_attributes: dict[str, dict[str, int]] = field(default_factory=dict)
     # The world tracker's ``wt_<n>`` id; None for prior nodes and for
     # detections on none of the tile's cells (``runtime.upsert_detected``).

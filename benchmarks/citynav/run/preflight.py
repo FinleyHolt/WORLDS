@@ -12,7 +12,6 @@ stop; with none the episode aborts before flight
 from __future__ import annotations
 
 import logging
-import math
 import os
 import time
 from collections.abc import Callable
@@ -58,11 +57,6 @@ def preflight_compile(
             episode.description,
         )
         raise
-    if result is not None:
-        log.info(
-            "%s",
-            _summarize_turn(result=result, state=state, target_xy=episode.target_xy),
-        )
     log.info(
         "Pre-flight: initial compile done in %.1fs",
         time.perf_counter() - t0,
@@ -97,28 +91,4 @@ def _log_no_tour(raw: dict, episode: CityNavEpisode) -> None:
         alive,
         broken,
         episode.description,
-    )
-
-
-def _summarize_turn(
-    *,
-    result: dict,
-    state: EpisodeState,
-    target_xy: tuple[float, float],
-) -> str:
-    """The pre-flight compile's one log line: the start's distance to the
-    target (the log is no model's input), the target noun, and the
-    Reasoners alive and broken."""
-    receipt = result.get("receipt") or {}
-    ensemble = result.get("ensemble") or {}
-    alive_rids = list(ensemble.get("alive_rids") or [])
-    broken_rids = list(ensemble.get("broken_rids") or [])
-    dist_to_target = math.hypot(
-        float(state.pose_xy[0]) - float(target_xy[0]),
-        float(state.pose_xy[1]) - float(target_xy[1]),
-    )
-    return (
-        f"dist_target={dist_to_target:.0f}m target={receipt.get('target_noun') or '?'!r} "
-        f"reasoners={len(alive_rids)}/{int(ensemble.get('launch_l') or 0)} "
-        f"alive={alive_rids} broken={broken_rids}"
     )

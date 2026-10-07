@@ -262,8 +262,8 @@ def _tracked_batch(
         track_id = tracked_by_idx[i]
         det = detections[i]
         base = _detection_to_mapobject(det, bounds_min, cell_size_m)
-        voxel_set_acc, voxel_z_range_acc = _accumulate_track_voxels(
-            state, track_id, det.metadata["voxel_set"], det.metadata["voxel_z_range"], frame_idx=step
+        voxel_set_acc = _accumulate_track_voxels(
+            state, track_id, det.metadata["voxel_set"], frame_idx=step
         )
         batch_replaces.append(
             {
@@ -272,7 +272,6 @@ def _tracked_batch(
                 "cells": tp,
                 "confidence": float(det.confidence),
                 "voxel_set": voxel_set_acc,
-                "voxel_z_range": voxel_z_range_acc,
             }
         )
         batch_index_map.append(i)
@@ -283,35 +282,22 @@ def _accumulate_track_voxels(
     state: Any,
     track_id: str,
     voxel_set_now: np.ndarray,
-    voxel_z_range_now: tuple[float, float],
     *,
     frame_idx: int,
-) -> tuple[np.ndarray, tuple[float, float]]:
-    """This track's voxel set and z range, unioned over every frame it has
-    been seen in, now including this one."""
+) -> np.ndarray:
+    """This track's voxel set, unioned over every frame it has been seen
+    in, now including this one."""
+    voxels = np.asarray(voxel_set_now, dtype=np.int32).reshape(-1, 3)
     prior = state._track_voxel_sets.get(track_id)
-    if prior is None:
-        voxels = np.asarray(voxel_set_now, dtype=np.int32).reshape(-1, 3)
-        z_lo = float(voxel_z_range_now[0])
-        z_hi = float(voxel_z_range_now[1])
-    else:
-        voxels = np.concatenate(
-            [
-                np.asarray(prior["voxels"], dtype=np.int32).reshape(-1, 3),
-                np.asarray(voxel_set_now, dtype=np.int32).reshape(-1, 3),
-            ],
+    if prior is not None:
+        voxels = np.unique(
+            np.concatenate(
+                [np.asarray(prior["voxels"], dtype=np.int32).reshape(-1, 3), voxels], axis=0
+            ),
             axis=0,
         )
-        voxels = np.unique(voxels, axis=0)
-        z_lo = min(float(prior["z_min_m"]), float(voxel_z_range_now[0]))
-        z_hi = max(float(prior["z_max_m"]), float(voxel_z_range_now[1]))
-    state._track_voxel_sets[track_id] = {
-        "voxels": voxels,
-        "z_min_m": z_lo,
-        "z_max_m": z_hi,
-        "last_frame": int(frame_idx),
-    }
-    return voxels, (z_lo, z_hi)
+    state._track_voxel_sets[track_id] = {"voxels": voxels, "last_frame": int(frame_idx)}
+    return voxels
 
 
 def _evict_stale_track_voxels(state: Any, *, current_frame: int) -> None:

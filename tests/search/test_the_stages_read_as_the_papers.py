@@ -24,7 +24,7 @@ def _served() -> dict[str, str]:
             sam_concept_union=["car"], examiner_enabled=True),
         "stop": packets.build_stop_decision_packet(
             stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0,
-            step_idx=0, observations_with_verdicts=[], examiner_enabled=True),
+            step_idx=0, observations_with_verdicts=[], examiner_enabled=True, questions=[], candidate_fids=[], sweep_by_fid={}, prior_extension_request=None, detections_in_view=[]),
         "schemas": json.dumps([packets.INTERPRET_PLAN_SCHEMA, packets.SUBMIT_TOUR_PLAN_SCHEMA,
                                packets.RECORD_EVIDENCE_TOOL, packets.DONE_QUERYING_TOOL]),
     }

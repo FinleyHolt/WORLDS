@@ -51,8 +51,9 @@ def cross_pollinate_evidence(
 ) -> list[dict]:
     """Walk every (candidate, leaf-question) pair and emit sweep records.
 
-    A leaf carries ``id``, ``text``, ``referent_fid``, ``attribute_axis``
-    and ``expected_sam_classes``. ``asked_by`` maps a leaf id to the
+    A leaf is a validated one (``question_tree._check_leaf``): ``id``,
+    ``text``, a grounded ``referent_fid``, an ``attribute_axis`` and its
+    ``expected_sam_classes``. ``asked_by`` maps a leaf id to the
     candidates whose observations ask it. ``world_xy_of`` places an object
     in the world frame (``None`` when it does not ground).
     """
@@ -60,25 +61,17 @@ def cross_pollinate_evidence(
     for cand_fid in candidate_fids:
         cand_xy = world_xy_of(cand_fid)
         for leaf in active_leaf_questions:
-            if not isinstance(leaf, dict):
-                continue
-            qid = (leaf.get("id") or "").strip()
-            q_text = (leaf.get("text") or leaf.get("question_text") or "").strip()
-            ref_fid = (leaf.get("referent_fid") or "").strip()
-            axis = (leaf.get("attribute_axis") or "other").strip()
-            if not qid or not q_text or not ref_fid:
-                continue
+            qid = leaf["id"]
+            q_text = leaf["text"].strip()
+            ref_fid = leaf["referent_fid"]
+            axis = leaf["attribute_axis"]
             if (
                 axis != "spatial_relation"
                 and cand_fid != ref_fid
                 and cand_fid not in asked_by.get(qid, ())
             ):
                 continue
-            expected_classes = {
-                str(c).strip()
-                for c in (leaf.get("expected_sam_classes") or [])
-                if isinstance(c, str) and c.strip()
-            }
+            expected_classes = set(leaf["expected_sam_classes"])
             covering = classes_covering.get(ref_fid, set())
             intersect = expected_classes & covering
             if axis == "spatial_relation":

@@ -30,7 +30,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from benchmarks.citynav.run.pass_sweep import StopClock
     from benchmarks.citynav.run.perceive import PassPerception
     from worlds.search.feature_tour import FeatureTour
 
@@ -65,14 +64,12 @@ class StopRound:
         frame_of_cursor: dict[int, int],
         alive_rids: list[int],
         operator_intel: str,
-        clock: StopClock,
     ) -> None:
         self._search_loop = search_loop
         self._feature_tour = feature_tour
         self._frame_of_cursor = frame_of_cursor
         self._alive_rids = alive_rids
         self._operator_intel = operator_intel
-        self._clock = clock
         # Handed to every prep and Reasoner round with its work, so one that
         # starts after the round closed finds it closed.
         self.cancel = threading.Event()
@@ -108,22 +105,17 @@ class StopRound:
                 return
             self._in_flight.add(key)
             self._started_cursors.add(int(c))
-        t0 = time.perf_counter()
-        try:
-            prep = self._search_loop.advance_at_stop_prep(
-                stop_id=str(vp_l.fid),
-                pose_xy=(float(vp_l.xy[0]), float(vp_l.xy[1])),
-                alt_m=float(vp_l.altitude_m),
-                heading_deg=float(vp_l.heading_deg),
-                observations=list(vp_l.observations),
-                step_idx=int(c),
-                frame_idx=self._frame_of_cursor[int(c)],
-                operator_intel=self._operator_intel,
-                cancel_event=self.cancel,
-            )
-        finally:
-            self._clock.spent(c, "examine", t0)
-            log.info("stop=%s %s", vp_l.fid, self._clock.line(c))
+        prep = self._search_loop.advance_at_stop_prep(
+            stop_id=str(vp_l.fid),
+            pose_xy=(float(vp_l.xy[0]), float(vp_l.xy[1])),
+            alt_m=float(vp_l.altitude_m),
+            heading_deg=float(vp_l.heading_deg),
+            observations=list(vp_l.observations),
+            step_idx=int(c),
+            frame_idx=self._frame_of_cursor[int(c)],
+            operator_intel=self._operator_intel,
+            cancel_event=self.cancel,
+        )
         with self._cv:
             self._in_flight.discard(key)
             if self._closed:
@@ -182,7 +174,6 @@ def run_stop_round(
     feature_tour: FeatureTour,
     perceived: PassPerception,
     operator_intel: str,
-    clock: StopClock,
     deadline_s: float,
     pass_idx: int,
 ) -> LandedRound:
@@ -200,7 +191,6 @@ def run_stop_round(
         frame_of_cursor={f.cursor: f.step_idx for f in perceived.frames},
         alive_rids=alive_rids,
         operator_intel=operator_intel,
-        clock=clock,
     )
     ex_bc = _cf.ThreadPoolExecutor(
         max_workers=1 + max(1, len(alive_rids)),

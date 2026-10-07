@@ -45,9 +45,28 @@ import uuid
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import zlib
+
 import numpy as np
 
-from worlds.util.mask_codec import encode_mask_record
+from worlds.util.mask_region import mask_extent
+
+def encode_mask_record(mask) -> dict | None:
+    """A full-frame boolean mask as the SAM server's wire record
+    (:mod:`worlds.util.mask_codec`); ``None`` for an empty mask."""
+    arr = np.asarray(mask, dtype=bool)
+    extent = mask_extent(arr)
+    if extent is None:
+        return None
+    r0, c0, r1, c1 = extent
+    crop = arr[r0 : r1 + 1, c0 : c1 + 1]
+    packed = np.packbits(crop.ravel()).tobytes()
+    return {
+        "pixel_bbox_rcrc": [r0, c0, r1, c1],
+        "mask_shape": [int(crop.shape[0]), int(crop.shape[1])],
+        "mask_zpacked_b64": base64.b64encode(zlib.compress(packed, 6)).decode("ascii"),
+    }
+
 
 #: The served model and window discovery reads.
 MODEL_ID = "inkling-small"
@@ -528,7 +547,8 @@ def reasoner_record(
     concepts, the receipt's target noun, the tour plan's receipt bindings
     (``{"name", "status", "reason", "candidates": [{"feature_id", "reason"}]}``),
     observations (``{"target_fid", "question_ids"}``) and question forest
-    (``{"id", "kind", "text", "referent_fid", ...}``)."""
+    (``{"id", "kind", "text", "referent_fid", ...}``), each leaf with the
+    axis and class list ``question_tree._check_leaf`` always gives it."""
     return {
         "reasoner_id": int(rid),
         "seed": None,
@@ -542,7 +562,11 @@ def reasoner_record(
         "error": None,
         "tour_plan_receipt": {"bindings": list(bindings)},
         "tour_plan_observations": list(observations),
-        "questions": list(questions),
+        "questions": [
+            {"attribute_axis": "other", "expected_sam_classes": [], **q}
+            if q.get("kind") == "leaf" else q
+            for q in questions
+        ],
     }
 
 
@@ -604,10 +628,10 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
         pm = project_mask_to_world_ortho(region, depth=depth, altitude_m=altitude_m,
                                          view_corners_xy=corners, tile=tile)
         metadata = {"tile_cells": pm.tile_cells}
-        metadata["voxel_set"], metadata["voxel_z_range"] = voxelize_world_cloud(pm.world_xyz_cloud, tile)
+        metadata["voxel_set"] = voxelize_world_cloud(pm.world_xyz_cloud, tile)
         detections.append(DetectedObject(
             world_xy=pm.world_xy, label=label, confidence=float(conf),
-            class_hint=resolve_class_hint(label), metadata=metadata, mask=region))
+            class_hint=resolve_class_hint(label), metadata=metadata, mask=region, source_tier="sam3_1_image"))
     projected = project_and_stamp_ortho_detections(detections, rgb=rgb)
     return detections, projected, rgb
 

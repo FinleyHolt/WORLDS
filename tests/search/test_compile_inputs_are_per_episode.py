@@ -52,7 +52,7 @@ def _compile_inputs(monkeypatch, compiler: WorldsCompiler, pose_xy) -> list[dict
             "target_noun": "car", "sam_concepts": ["car"],
             "anchors": [{"name_or_concept": "tall building"}],
         }
-        return InterpretOutput(plan=plan, reasoner=None, instruction=kw["instruction"])
+        return InterpretOutput(plan=plan, reasoner=None)
 
     def ground_and_ask(interpreted, *, ctx, **_kw):
         seen.append({

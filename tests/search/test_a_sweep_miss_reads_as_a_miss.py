@@ -21,7 +21,7 @@ def _packet(score) -> str:
         questions=[{"id": "r0::q1", "kind": "leaf", "text": "is the roof red?",
                     "referent_fid": "buildings_1"}],
         candidate_fids=["buildings_1"],
-        sweep_by_fid={"buildings_1": [record]}, examiner_enabled=True,
+        sweep_by_fid={"buildings_1": [record]}, examiner_enabled=True, prior_extension_request=None, detections_in_view=[],
     )
 
 

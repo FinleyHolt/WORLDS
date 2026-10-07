@@ -15,23 +15,10 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
+from benchmarks.citynav.run.episode_setup import EpisodeState
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 
 TRAJECTORY = Path("run") / "compliant_trajectory.json"
-
-
-class ReplayState:
-    """The replay's view of the drone: a pose it moves and a track it appends."""
-
-    def __init__(self) -> None:
-        self.pose_xy = (0.0, 0.0)
-        self.heading_deg = 0.0
-        self.altitude_m = 0.0
-        self.visited_xy: list[tuple[float, float]] = []
-        self.belief_snapshot: SimpleNamespace | None = None
-
-    def record_visit(self) -> None:
-        self.visited_xy.append((float(self.pose_xy[0]), float(self.pose_xy[1])))
 
 
 #: What the replay records beyond the tour, the commit and the start pose,
@@ -53,11 +40,13 @@ def trajectory(root: Path, workdir: str) -> dict | None:
     return traj
 
 
-def refly(budget: int, traj: dict) -> tuple[int, ReplayState]:
+def refly(budget: int, traj: dict) -> tuple[int, EpisodeState]:
     """Re-fly a recorded tour and commit at ``budget`` actions from the
-    recorded start pose; returns the step count and the final state."""
+    recorded start pose; returns the step count and the final state (the
+    runner's own, with no graph: the replay moves the pose and appends the
+    track)."""
     cfg = SimpleNamespace(max_steps=int(budget))
-    state = ReplayState()
+    state = EpisodeState(pose_xy=(0.0, 0.0), altitude_m=0.0, graph=None)
     descent = traj.get("descent_xy")
     state.belief_snapshot = SimpleNamespace(confirmed_target_xy=tuple(descent) if descent else None)
     legs = list(zip(

@@ -33,7 +33,7 @@ def _sighting(track_id: str, rows: slice, cols: slice, *, colour: str = "red 1.0
     mask = np.zeros((H, W), dtype=bool)
     mask[rows, cols] = True
     return {"track_id": track_id, "base_node": base, "cells": np.argwhere(mask), "confidence": confidence,
-            "voxel_set": _voxels(mask), "voxel_z_range": (0.0, 0.5)}
+            "voxel_set": _voxels(mask)}
 
 
 def _graph() -> ObjectGraph:

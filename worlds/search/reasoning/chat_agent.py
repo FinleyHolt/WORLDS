@@ -244,26 +244,25 @@ class ChatAgent:
         """Send the compacted history with ``mode`` (response format, or
         tools) under the shared sampling envelope; refused when the cancel
         event is already set."""
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            raise CallCancelled(f"{site}: cancel_event set before dispatch")
+        sub_id = (
+            str(self.reasoner_index) if self.reasoner_index is not None else None
+        )
         kwargs: dict[str, Any] = {
             "timeout": self.timeout,
             "model": self.model,
-            "messages": self.messages,
+            "messages": self._compacted(site=site, tools=tools, sub_id=sub_id),
             **thinking_sampling_kwargs(temperature=1.0),
             **mode,
             "transport_kind": self.role,
         }
         if self.seed is not None:
             kwargs["seed"] = self.seed
-        sub_id = (
-            str(self.reasoner_index) if self.reasoner_index is not None else None
-        )
         if sub_id is not None:
             kwargs["transport_subagent_id"] = sub_id
         if self.cancel_event is not None:
-            if self.cancel_event.is_set():
-                raise CallCancelled(f"{site}: cancel_event set before dispatch")
             kwargs["cancel_event"] = self.cancel_event
-        kwargs["messages"] = self._compacted(site=site, tools=tools, sub_id=sub_id)
         return chat_completions_raw(self.vllm_url, self.api_key, **kwargs)
 
     def _compacted(

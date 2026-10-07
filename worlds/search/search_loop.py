@@ -86,12 +86,9 @@ class SearchLoop:
         self._ortho_ground_z_m = ortho_ground_z_m
         # World-space tracker (UCMCTrack core): a stable cross-frame
         # ``track_id`` per detection, so repeat sightings collapse.
-        from worlds.perception.world_tracker import (
-            WorldTracker,
-            WorldTrackerConfig,
-        )
+        from worlds.perception.world_tracker import WorldTracker
 
-        self._world_tracker = WorldTracker(WorldTrackerConfig())
+        self._world_tracker = WorldTracker()
         self._state: _State | None = None
         # A stop round runs the Examiner and each Reasoner on its own thread
         # (``benchmarks/citynav/run/stop_round.py``), so every public reader
@@ -162,36 +159,21 @@ class SearchLoop:
         """Tile-grid cell size in metres."""
         return float(self._tile.cell_size_m)
 
-    def _grid_centroid_to_world_xy(
-        self, centroid: object
-    ) -> tuple[float, float] | None:
-        """World XY (m) of a ``(row, col)`` grid centroid, fractional or not;
-        ``None`` when ``centroid`` is not a pair of numbers."""
-        if not isinstance(centroid, (list, tuple)) or len(centroid) != 2:
-            return None
-        try:
-            row, col = float(centroid[0]), float(centroid[1])
-        except (TypeError, ValueError):
-            return None
-        return cell_centre_xy(row, col, self._tile_origin_xy, self._cell_size_m)
-
     def _world_xy_for_node_locked(self, target_fid: str) -> tuple[float, float] | None:
-        """World XY of a graph node's centroid, or ``None`` when the graph
-        does not hold ``target_fid``. Caller holds the lock."""
+        """World XY of a graph node's centroid cell, or ``None`` when the
+        graph does not hold ``target_fid``. Caller holds the lock."""
         node = self.state.runtime_graph.nodes.get(target_fid)
         if node is None:
             return None
-        return self._grid_centroid_to_world_xy(node.centroid)
+        row, col = node.centroid
+        return cell_centre_xy(
+            float(row), float(col), self._tile_origin_xy, self._cell_size_m
+        )
 
     def _legal_target_fids_locked(self) -> set[str]:
         """Every fid the runtime graph grounds, detections included (the OSM
         prior never carries a car). Caller holds the lock."""
-        nodes = self.state.runtime_graph.nodes
-        return {
-            fid
-            for fid in list(nodes)
-            if self._world_xy_for_node_locked(fid) is not None
-        }
+        return set(self.state.runtime_graph.nodes)
 
     def world_xy_for_node(self, target_fid: str) -> tuple[float, float] | None:
         """:meth:`_world_xy_for_node_locked` under the lock."""
@@ -507,7 +489,6 @@ class SearchLoop:
             cfg=self._cfg,
             endpoint=self._compiler,
             world_xy=self.world_xy_for_node,
-            place=self._grid_centroid_to_world_xy,
             operator_intel=operator_intel,
             workdir=workdir,
         )

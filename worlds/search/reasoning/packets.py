@@ -1496,7 +1496,7 @@ def _render_question_tree_block(
     *,
     questions: list[dict],
     candidate_fids: list[str],
-    sweep_by_fid: dict[str, list[dict]] | None = None,
+    sweep_by_fid: dict[str, list[dict]],
 ) -> str:
     """The stop packet's question forest, depth-first, with each
     candidate's sweep records (``sweep_by_fid``) under the subtree they
@@ -1552,7 +1552,7 @@ def _render_question_tree_block(
         for fid in candidate_fids:
             lines.append(f"{indent}    candidate {fid}:")
             any_visit = False
-            for r in (sweep_by_fid or {}).get(fid, []):
+            for r in sweep_by_fid.get(fid, []):
                 qid = r.get("question_id") or ""
                 if qid not in leaf_set:
                     continue
@@ -1611,21 +1611,11 @@ def _render_observation_verdict_block(
     if resolved_leaves:
         lines.append("  leaves:")
         for leaf in resolved_leaves:
-            if not isinstance(leaf, dict):
-                continue
-            lid = leaf.get("id") or "?"
-            q_text = leaf.get("text") or leaf.get("question_text") or ""
-            ref = leaf.get("referent_fid") or "?"
-            axis = leaf.get("attribute_axis") or "other"
             parent = leaf.get("parent_id") or "-"
-            expected = [
-                str(c)
-                for c in (leaf.get("expected_sam_classes") or [])
-                if isinstance(c, str) and c.strip()
-            ]
             lines.append(
-                f"    - {lid}: {q_text}  [referent={ref}, axis={axis}, "
-                f"parent={parent}, expected_sam_classes={expected}]"
+                f"    - {leaf['id']}: {leaf['text']}  "
+                f"[referent={leaf['referent_fid']}, axis={leaf['attribute_axis']}, "
+                f"parent={parent}, expected_sam_classes={list(leaf['expected_sam_classes'])}]"
             )
     elif question_ids and not judges:
         lines.append(f"  question_ids: {list(question_ids)!r}")
@@ -1681,7 +1671,7 @@ def _render_prior_extension_request_block(
     return "\n".join(lines)
 
 
-def _render_detections_in_view_block(rows: list[dict] | None) -> str:
+def _render_detections_in_view_block(rows: list[dict]) -> str:
     """The objects segmented at this stop, one runtime row per line."""
     lines = ["\n--- Objects segmented at this stop (runtime rows; each is a legal candidate) ---"]
     if not rows:
@@ -1709,11 +1699,11 @@ def build_stop_decision_packet(
     alt_m: float,
     step_idx: int,
     observations_with_verdicts: list[dict],
-    questions: list[dict] | None = None,
-    candidate_fids: list[str] | None = None,
-    sweep_by_fid: dict[str, list[dict]] | None = None,
-    prior_extension_request: dict | None = None,
-    detections_in_view: list[dict] | None = None,
+    questions: list[dict],
+    candidate_fids: list[str],
+    sweep_by_fid: dict[str, list[dict]],
+    prior_extension_request: dict | None,
+    detections_in_view: list[dict],
     examiner_enabled: bool,
 ) -> str:
     """The stop packet, invariant header first for the prefix cache: the
@@ -1756,8 +1746,8 @@ def build_stop_decision_packet(
     parts.append("\n--- Your question forest ---")
     parts.append(
         _render_question_tree_block(
-            questions=list(questions or []),
-            candidate_fids=list(candidate_fids or []),
+            questions=list(questions),
+            candidate_fids=list(candidate_fids),
             sweep_by_fid=sweep_by_fid,
         )
     )

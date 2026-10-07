@@ -31,7 +31,7 @@ server that answers two requests; any server that speaks this contract works:
   contains `sam`.
 - `POST /segment` takes JSON `{image_b64, concepts, score_threshold,
   min_area_px, max_per_image, resolution}`: a base64 lossless RGB PNG, always
-  1008 × 1008 (one SAHI tile; a smaller frame is resized and letterboxed), the
+  1008 × 1008 (one SAHI tile of the frame, at its own pixels), the
   episode's concept prompts, and the client's settings: the config's `sam:`
   `score_threshold` (0.3), `min_area_px` (32) and `max_per_step` (1024), and
   SAM 3.1's native input size (1008). One call segments every concept on the

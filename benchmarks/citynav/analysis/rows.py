@@ -428,12 +428,6 @@ def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
 # ---------------------------------------------------------------------------
 
 
-def add_episodes_of(ap: argparse.ArgumentParser) -> None:
-    """``--episodes-of ROOT``: restrict every root to the episodes ROOT scores."""
-    ap.add_argument("--episodes-of", type=Path, default=None, metavar="ROOT",
-                    help="restrict every root to the episodes this run root scores")
-
-
 def add_allow_partial(ap: argparse.ArgumentParser) -> None:
     """``--allow-partial``: read a root whose scored set is not its whole
     selection, and print the shortfall beside every number."""
@@ -459,11 +453,6 @@ def episodes_of(root: Path | None, *, allow_partial: bool = False) -> set[str] |
     return only
 
 
-def restriction_line(only: set[str] | None, root: Path | None) -> str | None:
-    """The line a reader prints above a restricted read."""
-    return None if only is None else f"over the {len(only)} episodes {root} scores"
-
-
 def selection_line(read: Scored) -> str:
     """Selected against scored, the line every reader prints for a root, and
     the shortfall a ``--allow-partial`` read carries."""
@@ -481,7 +470,8 @@ def reader_main(argv, doc, read, show, *, roots_help=None, add_args=None) -> int
     ap.add_argument("roots", nargs="+", type=Path, help=roots_help)
     if add_args is not None:
         add_args(ap)
-    add_episodes_of(ap)
+    ap.add_argument("--episodes-of", type=Path, default=None, metavar="ROOT",
+                    help="restrict every root to the episodes this run root scores")
     add_allow_partial(ap)
     add_json(ap)
     args = ap.parse_args(argv)
@@ -490,7 +480,8 @@ def reader_main(argv, doc, read, show, *, roots_help=None, add_args=None) -> int
     if args.json:
         print_json(out)
     else:
-        show(out, args, restriction_line(only, args.episodes_of))
+        line = None if only is None else f"over the {len(only)} episodes {args.episodes_of} scores"
+        show(out, args, line)
     return 0
 
 

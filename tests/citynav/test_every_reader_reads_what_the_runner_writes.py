@@ -85,7 +85,7 @@ def test_every_reader_reads_the_root_the_runner_writes(tmp_path, monkeypatch, ca
     assert "Table II over the 3 episodes every arm planned and judged (of 5 every arm scored)" in out
     assert out.count("    100.0%        0.0%") == 2
 
-    r = replay_at_budget.read(root, 100, 0.5)
+    r = replay_at_budget.read(root, 100)
     assert (r["scored"], r["selected"], r["replayable"], r["never_flew"], r["aborted"], r["crashed"]) == (
         5, 5, 3, 1, 1, 1)
     assert (r["mismatch"], r["missing"], r["sr_replayable"]) == (0, 0, 3)

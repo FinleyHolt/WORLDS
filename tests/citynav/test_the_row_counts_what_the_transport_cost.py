@@ -75,10 +75,10 @@ class _Unmoved(_Unreachable):
 def test_only_a_round_the_transport_ended_says_it_was_lost(monkeypatch):
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
     lost = stop_round.advance_reasoner_one_round(
-        reasoner=_Unreachable(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
+        reasoner=_Unreachable(), user_message="packet", ctx=None, grounded_fids=set(), listed_fids=(), valid_leaf_ids=set(), rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
     kept = stop_round.advance_reasoner_one_round(
-        reasoner=_Unmoved(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
+        reasoner=_Unmoved(), user_message="packet", ctx=None, grounded_fids=set(), listed_fids=(), valid_leaf_ids=set(), rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
     assert (type(lost), lost.lost_to_transport) == (stop_round.CarryOnReply, True)
     assert (type(kept), kept.lost_to_transport) == (stop_round.CarryOnReply, False)
@@ -109,7 +109,7 @@ def test_a_ridden_out_transport_failure_spends_no_tool_turn(monkeypatch):
     monkeypatch.setattr(stop_round, "dispatch_tool_calls", lambda *a, **k: None)
     reasoner = _Flaky(drops=5, lookups=5)
     reply = stop_round.advance_reasoner_one_round(
-        reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
+        reasoner=reasoner, user_message="packet", ctx=None, grounded_fids=set(), listed_fids=(), valid_leaf_ids=set(), rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
     assert reply == stop_round.CarryOnReply(note="ranked")
     assert reasoner.calls == 11
@@ -122,7 +122,7 @@ def test_a_reply_the_model_got_wrong_still_spends_its_turn(monkeypatch):
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
     reasoner = _Flaky(drops=100, lookups=0, fault=ValueError("tool arguments are not JSON"))
     reply = stop_round.advance_reasoner_one_round(
-        reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
+        reasoner=reasoner, user_message="packet", ctx=None, grounded_fids=set(), listed_fids=(), valid_leaf_ids=set(), rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
     assert (reply.note, reply.lost_to_transport) == ("max_tool_turns_capped", False)
     assert reasoner.calls == 6

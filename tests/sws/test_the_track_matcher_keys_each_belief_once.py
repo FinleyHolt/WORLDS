@@ -2,7 +2,7 @@
 
 ``_find_track_3d`` runs for every fresh detection at a stop against every
 runtime node of its class. A node's ``voxels`` are replaced, never mutated,
-on each update, so their count, z range and sorted keys are computed once
+on each update, so their count and sorted keys are computed once
 per voxel set and reused by every later match; the detection's own keys are
 built once per call. The matches are the ones the plain loop makes: a
 seeded multi-stop sequence, with churned track ids, overlapping objects of
@@ -21,8 +21,7 @@ H = W = 80
 _Z_TOP_M = {"pois": 2.0, "buildings": 15.0, "parking": 0.5, "natural": 8.0}
 
 
-def _reference_find_track_3d(graph, track_id, *, class_name, voxel_set, voxel_z_range,
-                             z_gap_max_m=runtime_match.Z_GAP_MAX_M):
+def _reference_find_track_3d(graph, track_id, *, class_name, voxel_set):
     """The matcher as a plain loop: every candidate's voxels re-read and
     re-keyed on every call."""
     for fid, node in graph.nodes.items():
@@ -38,9 +37,6 @@ def _reference_find_track_3d(graph, track_id, *, class_name, voxel_set, voxel_z_
         if node.voxels is None or not node.voxels.shape[0]:
             continue
         cand = node.voxels
-        if not vox.z_ranges_compatible(voxel_z_range, vox.voxel_z_range(cand),
-                                            gap_max_m=z_gap_max_m):
-            continue
         inter = int(np.intersect1d(sam_keys, vox.voxels_to_keys(cand)).size)
         frac_in, frac_of = inter / voxel_set.shape[0], inter / cand.shape[0]
         if runtime_match._rules_match(frac_in, frac_of) and inter > best_inter:
@@ -77,7 +73,7 @@ def _sighting(rng: np.random.Generator, obj: dict) -> dict:
     )
     return {
         "track_id": obj["track"], "base_node": base, "cells": np.argwhere(mask), "confidence": 0.8,
-        "voxel_set": voxels, "voxel_z_range": vox.voxel_z_range(voxels),
+        "voxel_set": voxels,
     }
 
 

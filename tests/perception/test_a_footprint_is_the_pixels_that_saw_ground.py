@@ -30,7 +30,7 @@ def test_the_stamped_footprint_is_the_cells_the_valid_pixels_cover():
     region = MaskRegion.from_full(mask)
     pm = project_mask_to_world_ortho(region, depth=depth, altitude_m=12.0, view_corners_xy=CORNERS, tile=TILE)
     det = DetectedObject(world_xy=pm.world_xy, label="car", confidence=0.9,
-                         metadata={"tile_cells": pm.tile_cells}, mask=region)
+                         metadata={"tile_cells": pm.tile_cells}, mask=region, class_hint="pois", source_tier="sam3_1_image")
 
     tracked = project_and_stamp_ortho_detections(
         [det], rgb=np.zeros((FRAME, FRAME, 3), np.uint8))
