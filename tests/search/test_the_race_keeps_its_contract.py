@@ -55,7 +55,7 @@ def _worker(plan: dict, events: dict, finish_in=None):
     return run_one
 
 
-def test_wait_all_harvests_every_finisher_and_counts_only_the_valid():
+def test_keep_m_none_harvests_every_finisher_and_counts_only_the_valid():
     events: dict = {}
     cancelled: dict = {}
     t0 = time.monotonic()
@@ -73,7 +73,7 @@ def test_wait_all_harvests_every_finisher_and_counts_only_the_valid():
     assert not any(e.is_set() for e in events.values())
 
 
-def test_wait_all_cancels_a_straggler_at_the_deadline():
+def test_keep_m_none_cancels_a_straggler_at_the_deadline():
     events: dict = {}
     cancelled: dict = {}
     t0 = time.monotonic()

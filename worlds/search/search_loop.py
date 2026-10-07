@@ -225,9 +225,9 @@ class SearchLoop:
 
         Returns the compiler's result, or ``None`` when :meth:`should_compile`
         declines. ``delta=True`` is the flight harness's follow-on intel turn
-        and bypasses that gate. A :class:`CompileInfraError` is the
-        infrastructure's; any other exception is the method's. The compile
-        runs outside the lock.
+        and bypasses that gate. An exception raises out, and
+        ``errors.is_infra_fault`` decides whether it is the infrastructure's
+        or the method's. The compile runs outside the lock.
         """
         if not delta and not self.should_compile(instruction):
             return None

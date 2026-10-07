@@ -7,7 +7,9 @@ observations that would answer them. The grammar enforces the plan's shape,
 not its references, so :func:`run_ask` validates it against Ground's
 grounded set; a plan left with no question, no observation, or a binding
 with no candidate is re-asked with the ungrounded ids named, at most
-:data:`MAX_ASK_GROUNDING_REPAIR` times, and then the Reasoner is dropped.
+:data:`MAX_ASK_GROUNDING_REPAIR` times; then a plan with no question or no
+observation drops the Reasoner, and a binding with no candidate stays as
+unresolved.
 """
 
 from __future__ import annotations
