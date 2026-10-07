@@ -83,3 +83,12 @@ def test_every_command_answers_in_order(tmp_path):
     assert ("at_stop", "stop_001", {"x": 30.0, "y": 40.0, "z": 86, "heading_deg": 0}, (6, 8, 3),
             [[0, 1], [1, 1], [1, 0], [0, 0]]) in stub.calls
     assert stub.calls[-1][0] == "end"
+
+
+def test_the_field_config_allows_the_judge_the_controls_extensions():
+    """The paper's method allows the Judge two extensions; the field config
+    flies the method, so it allows the control's count."""
+    from benchmarks.citynav.run.config import load_config
+
+    assert load_config("configs/stanford.yaml").judge_max_extensions == \
+        load_config("configs/citynav.yaml").judge_max_extensions == 2
