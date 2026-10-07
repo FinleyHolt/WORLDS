@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 # HTTP-client modules that only talk to the shared inference services. A
 # bare builtin ``TimeoutError`` / ``ConnectionError`` / ``OSError`` is not
 # matched: the method's own code raises those too.
-_HTTP_CLIENT_MODULES = ("httpx", "httpcore", "requests", "urllib3", "aiohttp")
+_HTTP_CLIENT_MODULES = ("httpx", "httpcore", "requests", "urllib3")
 _TRANSIENT_INFRA_MARKERS = (
     "Server disconnected",
     "Connection reset by peer",
