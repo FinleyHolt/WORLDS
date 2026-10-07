@@ -211,7 +211,7 @@ def _export_yaml_env(data: dict) -> None:
     vars directly, so the YAML values must land in the environment
     before the compiler / loop are built. ``setdefault`` preserves the
     shell-overrides-win contract. A key set to ``null`` is not exported.
-    Runs after ``_missing_keys``, so both blocks are dicts.
+    Runs after ``_key_problem``, so both blocks are dicts.
     """
     blocks: tuple[tuple[dict, dict[str, str]], ...] = (
         (data["ensemble"], _ENSEMBLE_YAML_TO_ENV),
@@ -240,14 +240,30 @@ POLICIES: dict[str, str | None] = {
 }
 
 
-def _missing_keys(data: dict) -> list[str]:
-    """The keys a config leaves out: every :class:`RunConfig` field, and
-    every key of the ``compact`` and ``ensemble`` blocks."""
-    missing = [f.name for f in dataclasses.fields(RunConfig) if f.name not in data]
-    for block, known in (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV)):
+def _key_problem(data: dict, p: Path) -> str | None:
+    """Why the config at ``p`` is refused, naming each key and the file: a
+    key nothing reads, at the top level (the dataclass splat would raise a
+    bare TypeError) or in the ``compact`` and ``ensemble`` blocks (it would
+    ride the config's sha into the manifest while changing nothing); or a
+    key the chain does not supply. ``None`` when every key is in place."""
+    fields = [f.name for f in dataclasses.fields(RunConfig)]
+    blocks = (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV))
+    unknown = set(data) - set(fields)
+    if unknown:
+        return (f"{p}: unknown config key(s) {sorted(unknown)}; RunConfig "
+                "(benchmarks/citynav/run/config.py) reads none of them, so remove them.")
+    for block, known in blocks:
+        stray = set(data.get(block) or {}) - set(known)
+        if stray:
+            return f"{p}: unknown {block} key(s) {sorted(stray)}; this release reads {sorted(known)}."
+    missing = [name for name in fields if name not in data]
+    for block, known in blocks:
         have = data.get(block) if isinstance(data.get(block), dict) else {}
         missing += [f"{block}.{k}" for k in known if k not in have]
-    return missing
+    if missing:
+        return (f"{p}: missing key(s) {missing}; every key is the config's: add them "
+                "to it, or name configs/citynav.yaml as its base.")
+    return None
 
 
 @dataclass(frozen=True)
@@ -346,30 +362,9 @@ def load_config(path: str | Path | None) -> RunConfig:
     resolved = resolve_config(path)
     p = resolved.chain[0]
     data = dict(resolved.mapping)
-    # Name unknown keys explicitly (with the config path) so the
-    # dataclass splat does not raise a bare TypeError.
-    _unknown = set(data) - {f.name for f in dataclasses.fields(RunConfig)}
-    if _unknown:
-        raise RuntimeError(
-            f"{p}: unknown config key(s) {sorted(_unknown)}; RunConfig "
-            "(benchmarks/citynav/run/config.py) reads none of them, so "
-            "remove them."
-        )
-    # A block key no consumer reads would ride the config's sha into
-    # the manifest while changing nothing; name it instead.
-    for _block, _known in (("compact", _COMPACT_YAML_TO_ENV), ("ensemble", _ENSEMBLE_YAML_TO_ENV)):
-        _stray = set(data.get(_block) or {}) - set(_known)
-        if _stray:
-            raise RuntimeError(
-                f"{p}: unknown {_block} key(s) {sorted(_stray)}; this "
-                f"release reads {sorted(_known)}."
-            )
-    missing = _missing_keys(data)
-    if missing:
-        raise RuntimeError(
-            f"{p}: missing key(s) {missing}; every key is the config's: add them "
-            "to it, or name configs/citynav.yaml as its base."
-        )
+    problem = _key_problem(data, p)
+    if problem:
+        raise RuntimeError(problem)
     cfg = RunConfig(**data)
     if cfg.policy not in POLICIES:
         raise RuntimeError(f"{p}: policy={cfg.policy!r} is not one of {list(POLICIES)}.")
