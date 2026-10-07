@@ -171,7 +171,7 @@ def _effort(raw: str) -> str:
         return text.lower()
     if effort is None or not 0.0 <= effort <= 0.99:  # NaN fails the range too
         raise ValueError(f"must be {'|'.join(_EFFORT_RUNGS)} or a number in [0, 0.99]")
-    return repr(effort)
+    return repr(effort + 0.0)  # -0.0 + 0.0 is 0.0
 
 
 #: How each arm flag must parse, checked at load so no value flies under a
