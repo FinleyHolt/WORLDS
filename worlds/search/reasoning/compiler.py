@@ -894,11 +894,7 @@ class WorldsCompiler:
     def _culled_rids(self) -> set[int]:
         """The Reasoners the keep-first-M race cancelled, read off its
         summary."""
-        race = self._last_ground_and_ask_race or {}
-        return {
-            int(r)
-            for r in (race.get("cancelled_reasoners") or [])
-        }
+        return {int(r) for r in self._last_ground_and_ask_race["cancelled_reasoners"]}
 
     def _run_ground_and_ask_parallel(
         self,
@@ -907,7 +903,7 @@ class WorldsCompiler:
         ctxs_by_rid: dict[int, ToolContext],
         parseable: list[dict],
         workdir: CompileWorkdir,
-        sam_concept_union: list[str] | None = None,
+        sam_concept_union: list[str],
         delta_intel: str | None = None,
         infra_faults: dict[int, BaseException],
     ) -> list[dict]:
@@ -923,8 +919,6 @@ class WorldsCompiler:
         race left it: a straggler that finishes after its cull never
         overwrites its culled record.
         """
-        if not parseable:
-            return []
 
         def _run_one(h: dict, cancel_event: threading.Event) -> dict:
             rid = h["reasoner_id"]
@@ -938,7 +932,7 @@ class WorldsCompiler:
                     ctx=ctx,
                     reasoner_id=rid,
                     cancel_event=cancel_event,
-                    sam_concept_union=list(sam_concept_union or []),
+                    sam_concept_union=sam_concept_union,
                     delta_intel=delta_intel,
                     examiner_enabled=self.examiner_enabled,
                 )
@@ -1005,7 +999,7 @@ class WorldsCompiler:
             label="ground_and_ask",
             items=list(parseable),
             run_one=run_one,
-            on_cancel=lambda h, reason: on_cancel(h, reason),
+            on_cancel=on_cancel,
             is_valid=_is_alive_finalized,
             deadline_s=self.ground_and_ask_deadline_s,
             keep_m=int(self.keep_m),
@@ -1017,11 +1011,11 @@ class WorldsCompiler:
         # so downstream consumers don't need to know about the indirection.
         race_summary["harvested_reasoners"] = [
             int(parseable[i]["reasoner_id"])
-            for i in race_summary.get("harvested_indices", [])
+            for i in race_summary["harvested_indices"]
         ]
         race_summary["cancelled_reasoners"] = [
             int(parseable[i]["reasoner_id"])
-            for i in race_summary.get("cancelled_indices", [])
+            for i in race_summary["cancelled_indices"]
         ]
         race_summary["finished_reasoners"] = [
             int(parseable[i]["reasoner_id"]) for i in race_summary["finish_order"]
