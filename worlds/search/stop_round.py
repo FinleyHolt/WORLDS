@@ -203,14 +203,9 @@ def _sweep_by_fid(
     ``evidence_fids``."""
     sweep_by_fid: dict[str, list[dict]] = {}
     for rec in seen_records:
-        if not isinstance(rec, dict):
+        if rec["question_id"] not in valid_leaf_ids:
             continue
-        qid = rec.get("question_id") or ""
-        if qid and qid not in valid_leaf_ids:
-            continue
-        fid = rec.get("candidate_fid") or rec.get("anchor_fid")
-        if not isinstance(fid, str) or not fid:
-            continue
+        fid = rec["candidate_fid"]
         clean = _evidence_fid(fid)
         if clean is not None:
             evidence_fids.add(clean)

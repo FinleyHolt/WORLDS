@@ -180,7 +180,6 @@ def judge_tour_end(
     else:
         _accept_extension(state, lock, decision, seen.extensions_so_far, max_extensions)
 
-    stamp_commit_path(decision)
     write_judge_decision(
         workdir=workdir,
         decision=decision,
@@ -520,13 +519,13 @@ def _commit_fallback(
         )
         return None
     _record_commit(state, lock, fid, xy)
-    decision = stamp_commit_path({
+    decision = {
         "terminal": "submit_final_target",
         "target_fid": fid,
         "rationale": rationale,
         "fallback": fallback_tag,
         "world_xy_resolved": [float(xy[0]), float(xy[1])],
-    })
+    }
     write_judge_decision(
         workdir=workdir,
         decision=decision,
