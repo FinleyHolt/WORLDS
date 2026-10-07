@@ -14,8 +14,7 @@ operate at (5-15 reqs, ~60-180 candidates).
 The solve is bounded in CP-SAT's deterministic time on one worker, never
 by the wall clock, so the cover is a function of its input: a solve that
 stops short of an optimality proof returns the same FEASIBLE cover on any
-machine. ``summary["solver_status"]`` (OPTIMAL or FEASIBLE) rides in every
-stop's ``pose_picker_diag`` into ``tour.json``.
+machine. ``summary["solver_status"]`` (OPTIMAL or FEASIBLE) is logged.
 
 Fallback: greedy weighted set-cover with insertion-cost tie-break, when
 CP-SAT returns INFEASIBLE or no solution within its deterministic-time
@@ -64,8 +63,8 @@ def plan_collective_tour(
     output diag.
 
     ``solver`` is ``"cp_sat"`` (CP-SAT primary, greedy fallback) or
-    ``"greedy"`` (skip CP-SAT, use greedy only). The runner sets this
-    via ``cfg.viewpoint_collective_solver``. ``solver_deterministic_time``
+    ``"greedy"`` (skip CP-SAT, use greedy only); ``WORLDS_TOUR_SOLVER``
+    picks it in ``tour_synth``. ``solver_deterministic_time``
     bounds CP-SAT in its deterministic-time units (a work count, about a
     second each on a typical core), so the result never depends on the
     clock.
