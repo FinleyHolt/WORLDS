@@ -26,7 +26,7 @@ class _Reasoner:
 def test_the_round_offers_the_graph_tools_and_record_evidence():
     reasoner = _Reasoner()
     reply = reasoner_loop.advance_reasoner_one_round(
-        reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0",
+        reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6,
     )
     assert isinstance(reply, reasoner_loop.CarryOnReply)
     assert reasoner.offered == [["get_feature_context", "record_evidence", "search_features"]]

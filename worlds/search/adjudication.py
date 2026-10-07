@@ -102,7 +102,7 @@ def judge_tour_end(
             return {"terminal": "already_committed"}
         seen = _read_pass_inputs(state)
 
-    max_extensions = int(getattr(cfg, "judge_max_extensions", 2))
+    max_extensions = int(cfg.judge_max_extensions)
     allow_extension = seen.extensions_so_far < max_extensions
     # What the Judge reads, less the verdicts and the neighbours, which the
     # no-evidence path leaves empty.

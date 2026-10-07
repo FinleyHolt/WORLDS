@@ -358,8 +358,8 @@ def advance_reasoner_one_round(
     ctx: ToolContext,
     grounded_fids: set[str] | None = None,
     valid_leaf_ids: set[str] | None = None,
-    max_tool_turns: int = 8,
-    rid_tag: str = "r?",
+    max_tool_turns: int,
+    rid_tag: str,
     examiner_enabled: bool = True,
 ) -> AgentReply:
     """One round of a persistent reasoner conversation.

@@ -355,9 +355,7 @@ def reasoner_round(
                 ctx=prep.ctx.for_another_reader(),
                 grounded_fids=grounded,
                 valid_leaf_ids=valid_leaf_ids_for_rid,
-                max_tool_turns=int(
-                    getattr(cfg, "agent_max_tool_turns_per_stop", 6)
-                ),
+                max_tool_turns=int(cfg.agent_max_tool_turns_per_stop),
                 rid_tag=f"r{rid}",
                 examiner_enabled=bool(cfg.examiner_enabled),
             )

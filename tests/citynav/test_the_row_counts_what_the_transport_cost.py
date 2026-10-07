@@ -76,10 +76,10 @@ class _Unmoved(_Unreachable):
 def test_only_a_round_the_transport_ended_says_it_was_lost(monkeypatch):
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
     lost = reasoner_loop.advance_reasoner_one_round(
-        reasoner=_Unreachable(), user_message="packet", ctx=None, rid_tag="r0",
+        reasoner=_Unreachable(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6,
     )
     kept = reasoner_loop.advance_reasoner_one_round(
-        reasoner=_Unmoved(), user_message="packet", ctx=None, rid_tag="r0",
+        reasoner=_Unmoved(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6,
     )
     assert (type(lost), lost.lost_to_transport) == (stop_round.CarryOnReply, True)
     assert (type(kept), kept.lost_to_transport) == (stop_round.CarryOnReply, False)

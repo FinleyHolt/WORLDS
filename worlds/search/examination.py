@@ -116,7 +116,7 @@ def examine_stop(
             step_idx=step_idx,
         )
 
-    max_workers = max(1, int(getattr(cfg, "runtime_examiner_max_concurrent", 1)))
+    max_workers = max(1, int(cfg.runtime_examiner_max_concurrent))
     results_by_obs_idx = _dispatch(jobs, _run, max_workers=max_workers, stop_id=stop_id)
 
     with lock:
