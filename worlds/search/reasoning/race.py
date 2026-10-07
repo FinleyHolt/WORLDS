@@ -4,18 +4,15 @@ The compiler launches L Reasoners in parallel, differing only in sampling
 seed, and retains the first M whose plans are valid; independent sampling
 diversifies the hypotheses, and the race bounds the compile's wall clock.
 
-``wait_all_under_deadline`` fans out N workers and waits for every
-one to finish or for the hard deadline to fire (Interpret). Stragglers
-past the deadline get their per-slot
-``cancel_event`` set so the call's cancel watch (``worlds.llm.http``)
-aborts their in-flight request.
-
-``wait_first_m_under_deadline`` is the keep-first-M variant (short-m@k,
-arXiv 2505.17813: of k samples run in parallel, keep the first m to finish):
-same fan out and same cancellation semantics, but returns as soon as ``m``
-workers have produced a valid result (per the caller's ``is_valid``
-predicate). The remaining ``N - m`` slots get their ``cancel_event`` set
+``wait_first_m_under_deadline`` fans out N workers and keeps the first M
+(short-m@k, arXiv 2505.17813: of k samples run in parallel, keep the first
+m to finish): it returns as soon as ``m`` workers have produced a valid
+result (per the caller's ``is_valid`` predicate) or the hard deadline
+fires. The remaining slots get their per-slot ``cancel_event`` set, so the
+call's cancel watch (``worlds.llm.http``) aborts their in-flight request,
 and are recorded via the caller's ``on_cancel`` callback.
+``wait_all_under_deadline`` is the same race with no quorum: every worker,
+or the deadline (Interpret).
 
 Each worker runs on its own daemon thread (``_start_on_daemon_thread``),
 so a cancelled straggler never keeps the orchestrator alive past its main
@@ -145,100 +142,10 @@ def _timed(
     return run
 
 
-def wait_all_under_deadline(
-    *,
-    label: str,
-    items: list,
-    run_one: Callable[[Any, threading.Event], Any],
-    on_cancel: Callable[[Any, str], Any],
-    is_valid: Callable[[Any], bool],
-    deadline_s: float,
-) -> tuple[dict[int, Any], dict[str, Any]]:
-    """Run ``items`` to completion or hard deadline.
-
-    Submits ``run_one(item, cancel_event)`` for every entry, waits for
-    every future to finish, and on deadline expiry sets each pending
-    slot's ``cancel_event`` (the call's cancel watch in
-    ``worlds.llm.http`` shuts its socket down on set, aborting the
-    request server-side and freeing the KV slot)
-    and then records the slot via ``on_cancel(item, "deadline_reached")``.
-    A worker's exception sets every slot's cancel event and leaves the
-    race.
-
-    Returns ``(results_by_index, summary)`` where ``summary["reason"]``
-    is in ``{"all_done", "deadline_reached"}``. ``items`` is never empty.
-    """
-    n = len(items)
-
-    race_t0 = time.monotonic()
-    hard_deadline_at = race_t0 + float(deadline_s)
-    results_by_idx: dict[int, Any] = {}
-    durations: list[float] = []
-    finish_order: list[int] = []
-    finished_at: dict[int, float] = {}
-    cutoff_reason: str | None = None
-
-    log.info(
-        "%s wait_all launching N=%d, deadline=%.0fs",
-        label,
-        n,
-        float(deadline_s),
-    )
-    fut_to_idx, cancel_events = _launch(label, items, _timed(run_one, finished_at))
-    try:
-        while fut_to_idx:
-            timeout = max(0.0, hard_deadline_at - time.monotonic())
-            done, _pending = wait(
-                list(fut_to_idx.keys()),
-                timeout=timeout,
-                return_when=FIRST_COMPLETED,
-            )
-            if not done:
-                cutoff_reason = "deadline_reached"
-                log.info(
-                    "%s wait_all deadline reached; harvested=%d, cancelling=%d",
-                    label,
-                    len(durations),
-                    len(fut_to_idx),
-                )
-                break
-            batch = sorted((fut_to_idx.pop(fut), fut) for fut in done)
-            batch.sort(key=lambda pair: finished_at[pair[0]])
-            for idx, fut in batch:
-                result = fut.result()
-                results_by_idx[idx] = result
-                finish_order.append(idx)
-                finisher_at = finished_at[idx]
-                if is_valid(result):
-                    durations.append(finisher_at - race_t0)
-                    log.info(
-                        "%s wait_all took valid result idx=%d in %.0fms "
-                        "(%d valid so far)",
-                        label,
-                        idx,
-                        (finisher_at - race_t0) * 1000.0,
-                        len(durations),
-                    )
-        cancelled_idx = _cancel_pending(
-            fut_to_idx, cancel_events, items, on_cancel,
-            cutoff_reason or "deadline_reached", results_by_idx,
-        )
-        if cancelled_idx:
-            log.info(
-                "%s wait_all cancelling %s; reason=%s",
-                label,
-                cancelled_idx,
-                cutoff_reason or "deadline_reached",
-            )
-        return results_by_idx, _summary(
-            label, n, deadline_s, durations=durations, finish_order=finish_order,
-            cancelled_idx=cancelled_idx, reason=cutoff_reason or "all_done",
-        )
-    except BaseException:
-        # Leaving on an exception: no straggler may keep calling the
-        # serve for an episode that has already ended.
-        _abandon(cancel_events)
-        raise
+def wait_all_under_deadline(**kw: Any) -> tuple[dict[int, Any], dict[str, Any]]:
+    """:func:`wait_first_m_under_deadline` with no quorum: every worker
+    runs to completion or to the hard deadline (Interpret's race)."""
+    return wait_first_m_under_deadline(**kw, keep_m=None)
 
 
 def wait_first_m_under_deadline(
@@ -249,19 +156,21 @@ def wait_first_m_under_deadline(
     on_cancel: Callable[[Any, str], Any],
     is_valid: Callable[[Any], bool],
     deadline_s: float,
-    keep_m: int,
+    keep_m: int | None,
 ) -> tuple[dict[int, Any], dict[str, Any]]:
     """Short-m@k race: return as soon as ``keep_m`` valid workers finish.
 
     Submits ``run_one(item, cancel_event)`` for every entry. As soon as
     ``keep_m`` results pass the caller's ``is_valid`` predicate, every
     still-pending slot has its ``cancel_event`` set (the call's cancel
-    watch aborts the in-flight request) and is recorded via
+    watch in ``worlds.llm.http`` shuts its socket down, aborting the request
+    server-side and freeing the KV slot) and is recorded via
     ``on_cancel(item, "first_m")``. If the hard deadline fires before
     the quorum is reached, pending slots get ``on_cancel(item,
     "deadline_reached")`` instead. If every worker returns but fewer
-    than ``keep_m`` were valid, ``reason="all_done"`` and no slots are
-    cancelled.
+    than ``keep_m`` were valid (always, with ``keep_m=None``),
+    ``reason="all_done"`` and no slots are cancelled. A worker's exception
+    sets every slot's cancel event and leaves the race.
 
     Exactly the first ``keep_m`` valid finishers are kept. Workers that
     finish together reach the orchestrator in one ``wait`` batch, so the
@@ -271,10 +180,11 @@ def wait_first_m_under_deadline(
     With fewer than ``keep_m`` items, every valid one is kept.
 
     Returns ``(results_by_index, summary)`` where ``summary["reason"]``
-    is in ``{"first_m", "deadline_reached", "all_done"}``. ``items`` is
-    never empty.
+    is in ``{"first_m", "deadline_reached", "all_done"}``; the summary
+    carries ``keep_m`` when there is a quorum. ``items`` is never empty.
     """
     n = len(items)
+    quorum = n + 1 if keep_m is None else keep_m
 
     race_t0 = time.monotonic()
     hard_deadline_at = race_t0 + float(deadline_s)
@@ -285,13 +195,7 @@ def wait_first_m_under_deadline(
     finished_at: dict[int, float] = {}
     cutoff_reason: str | None = None
 
-    log.info(
-        "%s wait_first_m launching N=%d, keep_m=%d, deadline=%.0fs",
-        label,
-        n,
-        keep_m,
-        float(deadline_s),
-    )
+    log.info("%s race launching N=%d, keep_m=%s, deadline=%.0fs", label, n, keep_m, float(deadline_s))
     fut_to_idx, cancel_events = _launch(label, items, _timed(run_one, finished_at))
     try:
         while fut_to_idx:
@@ -304,11 +208,8 @@ def wait_first_m_under_deadline(
             if not done:
                 cutoff_reason = "deadline_reached"
                 log.info(
-                    "%s wait_first_m deadline reached; valid=%d/%d, cancelling=%d",
-                    label,
-                    len(durations),
-                    keep_m,
-                    len(fut_to_idx),
+                    "%s race deadline reached; valid=%d, keep_m=%s, cancelling=%d",
+                    label, len(durations), keep_m, len(fut_to_idx),
                 )
                 break
             batch = sorted(
@@ -321,7 +222,7 @@ def wait_first_m_under_deadline(
                 if not is_valid(result):
                     results_by_idx[idx] = result
                     continue
-                if len(durations) >= keep_m:
+                if len(durations) >= quorum:
                     cancelled_idx.append(idx)
                     results_by_idx[idx] = on_cancel(items[idx], "first_m")
                     continue
@@ -329,35 +230,21 @@ def wait_first_m_under_deadline(
                 finisher_at = finished_at[idx]
                 durations.append(finisher_at - race_t0)
                 log.info(
-                    "%s wait_first_m took valid result idx=%d in %.0fms "
-                    "(%d/%d valid so far)",
-                    label,
-                    idx,
-                    (finisher_at - race_t0) * 1000.0,
-                    len(durations),
-                    keep_m,
+                    "%s race took valid result idx=%d in %.0fms (%d valid so far, keep_m=%s)",
+                    label, idx, (finisher_at - race_t0) * 1000.0, len(durations), keep_m,
                 )
-            if cutoff_reason is None and len(durations) >= keep_m:
+            if cutoff_reason is None and len(durations) >= quorum:
                 cutoff_reason = "first_m"
                 log.info(
-                    "%s wait_first_m quorum reached (%d valid >= keep_m=%d); "
-                    "cancelling %d pending",
-                    label,
-                    len(durations),
-                    keep_m,
-                    len(fut_to_idx),
+                    "%s race quorum reached (%d valid >= keep_m=%d); cancelling %d pending",
+                    label, len(durations), quorum, len(fut_to_idx),
                 )
                 break
         cancelled_idx += _cancel_pending(
             fut_to_idx, cancel_events, items, on_cancel, cutoff_reason or "first_m", results_by_idx
         )
         if cancelled_idx:
-            log.info(
-                "%s wait_first_m cancelling %s; reason=%s",
-                label,
-                cancelled_idx,
-                cutoff_reason or "first_m",
-            )
+            log.info("%s race cancelling %s; reason=%s", label, cancelled_idx, cutoff_reason or "first_m")
         return results_by_idx, _summary(
             label, n, deadline_s, durations=durations, finish_order=finish_order,
             cancelled_idx=cancelled_idx, reason=cutoff_reason or "all_done",
