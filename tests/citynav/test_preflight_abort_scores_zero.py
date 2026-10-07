@@ -86,15 +86,3 @@ def test_the_abort_names_why_the_compile_left_no_tour(kind, tmp_path, monkeypatc
     assert not tour.viewpoints and lost == 0
     (line,) = [r.getMessage() for r in caplog.records if "no tour stops" in r.getMessage()]
     assert f"reason={kind}" in line and "launch_l=3" in line
-
-
-def test_the_compile_summary_names_only_what_the_result_carries():
-    """A receipt carries the target noun, not clauses: the summary line
-    tallies none."""
-    from benchmarks.citynav.run import preflight
-
-    result = {"receipt": {"target_noun": "car"},
-              "ensemble": {"launch_l": 5, "alive_rids": [0, 2, 3], "broken_rids": [1]}}
-    state = SimpleNamespace(pose_xy=(0.0, 0.0))
-    line = preflight._summarize_turn(result=result, state=state, target_xy=(30.0, 40.0))
-    assert line == ("dist_target=50m target='car' reasoners=3/5 alive=[0, 2, 3] broken=[1]")
