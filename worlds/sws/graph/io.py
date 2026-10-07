@@ -1,14 +1,6 @@
-"""Feature graph serialization.
-
-The on-disk format is ``{stem}_graph.npz`` + ``{stem}_nodes.json``
-(binary edges). Edges are stored as a handful of 1-D numpy columns
-(src/dst indices, relation code, direction codes, distances, overlap
-fraction). A per-node JSON carries the ``MapObject`` metadata. Writes
-are fast and files are 10–30x smaller than nested dicts for dense
-blocks.
-
-The archive deserializes into the ``ObjectGraph`` shape the resolver
-queries, so downstream tool calls see byte-identical results.
+"""Feature graph serialization: ``{stem}_graph.npz`` holds the edges as 1-D
+columns (src/dst, relation code, direction code, distance, overlap fraction,
+CSR offsets); ``{stem}_nodes.json`` holds the ``MapObject`` metadata.
 """
 
 from __future__ import annotations
@@ -28,15 +20,10 @@ from worlds.sws.spatial import COMPASS_8
 # Relation / cardinal encoding for the binary format
 # ---------------------------------------------------------------------------
 
-# Version 4 stores an edge as its two ends, relation, centroid direction and
-# distance, and overlap fraction; a larger row is further north in every edge
-# direction and node orientation, and a direction is coded by its index in
-# ``COMPASS_8``. A bake at any other version is refused rather than read:
-# re-bake it.
+# A larger row is further north; a direction is coded by its ``COMPASS_8``
+# index. Any other version is refused (re-bake).
 GRAPH_SCHEMA_VERSION = 4
 
-# The relation codes are ``edge_ops``'s, the module that writes the
-# columns; a direction code indexes the compass.
 _CODE_TO_CARDINAL: dict[int, str] = dict(enumerate(COMPASS_8))
 
 
@@ -81,14 +68,8 @@ def _dict_to_node(nd: dict) -> MapObject:
 
 
 def save_graph(graph: ObjectGraph, path_stem: str) -> None:
-    """Write the graph to ``{stem}_graph.npz`` + ``{stem}_nodes.json``.
-
-    ``build_object_graph`` leaves its vectorised edge columns on
-    ``graph._edge_columns``; they are written directly, without
-    materialising ``SpatialEdge`` objects first, sorted by ``src`` with
-    each node's CSR offsets (``edge_start``, ``edge_count``) beside them,
-    which the loader reads as written.
-    """
+    """Write ``build_object_graph``'s edge columns, sorted by ``src`` with
+    CSR offsets (``edge_start``, ``edge_count``), and the nodes."""
     columns = graph.__dict__["_edge_columns"]
     fids = columns["fids"]
     src = columns["src"].astype(np.int32, copy=False)
@@ -121,19 +102,9 @@ def save_graph(graph: ObjectGraph, path_stem: str) -> None:
 
 
 class LazyEdgeDict(dict):
-    """Dict of ``fid -> list[SpatialEdge]`` that materialises each list on
-    first access.
-
-    The underlying dict (what ``dict.__getitem__`` / ``dict.__setitem__``
-    see) acts as the materialisation cache. On a miss, the override pulls
-    the node's row range from the packed numpy columns, reconstructs the
-    ``SpatialEdge`` list, caches it in the dict, and returns it. Callers
-    (including ``upsert_detected``) that write via ``edges[fid] = [...]``
-    just land in the dict directly and shadow the columns forever.
-
-    Tool-call access patterns (``graph.edges[fid]``) pay only the cost of
-    materialising the nodes they actually touch: nothing is built until
-    queried, so a load costs the same whatever the edge count.
+    """Dict of ``fid -> list[SpatialEdge]`` that builds each list from the
+    packed columns on first access and caches it in the underlying dict;
+    a list written with ``edges[fid] = [...]`` shadows the columns.
     """
 
     def __init__(
@@ -168,10 +139,7 @@ class LazyEdgeDict(dict):
         if count == 0:
             return []
         end = start + count
-        # ``.tolist()`` on a numpy slice converts every element to a native
-        # Python int/float in one vectorised pass, much cheaper than
-        # ``int(np_arr[k])`` per edge. Construct SpatialEdges with native
-        # primitives so the dataclass __init__ runs at C speed.
+        # One ``.tolist()`` per column beats per-element numpy scalars.
         fids = self._fids
         dst_list = self._dst[start:end].tolist()
         rel_list = self._relation[start:end].tolist()
@@ -210,13 +178,7 @@ class LazyEdgeDict(dict):
         return dict.__contains__(self, fid) or fid in self._fid_to_idx
 
     def _all_fids(self):
-        """Iterate the union of baked fids and runtime-added fids.
-
-        Runtime fids land via ``dict.__setitem__`` when ``upsert_detected``
-        writes a new edge list; we fold them into iteration here so
-        downstream consumers see one uniform graph without having to ask
-        whether a node was prebaked or detected.
-        """
+        """Iterate the baked fids, then runtime-added ones."""
         seen: set[str] = set()
         for fid in self._fid_to_idx:
             seen.add(fid)
@@ -254,20 +216,13 @@ class LazyEdgeDict(dict):
 
 
 def load_graph(path_stem: str) -> ObjectGraph:
-    """Read ``{stem}_graph.npz`` + ``{stem}_nodes.json`` into an ObjectGraph.
-
-    The archive's edge columns come sorted by source with their CSR offsets
-    (:func:`save_graph`); :class:`LazyEdgeDict` builds a node's
-    ``SpatialEdge`` list from them when a tool asks for it, so a tool call
-    pays for the nodes it touches.
-    """
+    """Read ``{stem}_graph.npz`` + ``{stem}_nodes.json`` into an ObjectGraph
+    whose edges are a :class:`LazyEdgeDict`."""
     npz_path = f"{path_stem}_graph.npz"
     nodes_path = f"{path_stem}_nodes.json"
     if not (os.path.exists(npz_path) and os.path.exists(nodes_path)):
         raise FileNotFoundError(f"No graph sidecar at {npz_path} + {nodes_path}")
     data = np.load(npz_path, allow_pickle=True)
-    # The bake is the one producer, and a graph at any other schema version
-    # is refused rather than read across versions.
     file_schema = int(data["schema_version"]) if "schema_version" in data.files else 0
     if file_schema != GRAPH_SCHEMA_VERSION:
         raise ValueError(

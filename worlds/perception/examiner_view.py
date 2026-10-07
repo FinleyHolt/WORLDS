@@ -1,10 +1,8 @@
 """One marked view of a candidate's ground for the examiner.
 
-Every runtime mask on or beside the candidate is outlined and badged with
-a numeral; the legend maps each numeral to a fid, its label and its
-colour. The examiner reads the pixels under the marks and names the mark
-that IS the operator's object, so a detected car can be the answer to a
-car instruction rather than the lot it sits on.
+Every runtime mask on or beside the candidate is outlined and badged with a
+numeral; the legend maps each numeral to a fid, label and colour, so the
+Examiner can name the mark that is the operator's object.
 """
 
 from __future__ import annotations
@@ -59,12 +57,8 @@ def render_marked_view(
     target_size: int = 768,
 ) -> tuple[bytes, list[str]] | None:
     """Crop ``frame_rgb`` to the marks' joint extent, badge each mask, and
-    return ``(jpeg, legend)``; ``None`` when nothing is drawable.
-
-    ``marks[0]`` is the candidate's own mask when it has one and carries
-    numeral 1; the rest follow in the caller's order. The legend mirrors
-    that order, one line per numeral, so the numeral-to-fid binding lives
-    in text the model can quote.
+    return ``(jpeg, legend)``; ``None`` when nothing is drawable. Numerals
+    follow ``marks`` order (``marks[0]`` is numeral 1, the lead mark).
     """
     import cv2
 
@@ -82,10 +76,8 @@ def render_marked_view(
     ][:MAX_MARKS]
     if not marks:
         return None
-    # A long candidate (a road) can spread its marks across the whole
-    # frame, and a view scaled to fit them shrinks a car below the
-    # glyph floor. Keep the marks nearest the lead mark until the joint
-    # extent fits.
+    # Marks spread across the frame (a road) would shrink a car below
+    # legibility: drop the marks farthest from the lead until the extent fits.
     def _extent(ms):
         b = np.asarray([m.region.bbox for m in ms], dtype=np.int64)
         return max(int(b[:, 2].max() - b[:, 0].min()), int(b[:, 3].max() - b[:, 1].min()))

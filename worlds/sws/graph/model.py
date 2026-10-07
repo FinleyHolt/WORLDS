@@ -18,15 +18,8 @@ from worlds.sws.spatial import compass_bearing_deg, compass_direction
 
 @dataclass
 class MapObject:
-    """A feature in the spatial graph.
-
-    Formal object tuple o = (M_o, μ_o) in the object-tuple formalism:
-      μ_o   : ``centroid`` (row, col)
-      M_o   : materialized on demand from ``cells``
-
-    Runtime fields (``provenance="detected"``) carry per-observation metadata:
-    how often the node was seen, its running confidence and its attribute
-    votes.
+    """A feature in the spatial graph: the paper's object tuple o = (M_o, μ_o),
+    with μ_o the ``centroid`` (row, col) and M_o the footprint cells.
     """
 
     id: str  # "roads_5", "water_0", "pois_12", "detected_0"
@@ -44,27 +37,19 @@ class MapObject:
     best_view_px: int = 0
     observation_count: int = 0
     confidence: float = 1.0  # aggregated detection confidence [0,1]
-    # Attributes observed on the node, {attribute_key: {value: count}}: the
-    # colour read (``color``, ``color_conf``), kept from the
-    # best view (``best_view_px``). A prebaked node carries one once a
-    # percept lands on it.
+    # {attribute_key: {value: count}}: the colour read (``color``,
+    # ``color_conf``) from the best view; a prior node gets one once a percept lands.
     semantic_attributes: dict[str, dict[str, int]] = field(default_factory=dict)
-    # Tracker-assigned stable identity across frames: the world tracker's
-    # ``wt_<n>`` (``perception/world_tracker.py``), stamped on
-    # ``DetectedObject.metadata["track_id"]``. None for prebake nodes and for
+    # The world tracker's ``wt_<n>`` id; None for prior nodes and for
     # detections on none of the tile's cells (``runtime.upsert_detected``).
     track_id: str | None = None
-    # The node's 3D extent: ``(N, 3) int32`` unique ``(z, row, col)`` voxels
-    # on the 0.5 m lattice (``graph/voxels.py::VOXEL_LENGTH_M``), the union of the
-    # voxels every frame that observed it saw. The 3D track matcher reads
-    # it. Runtime nodes with a 3D observation only; an update replaces the
-    # array, never mutates it.
+    # ``(N, 3) int32`` unique ``(z, row, col)`` voxels on the 0.5 m lattice,
+    # the union over every frame that observed it (runtime nodes only). An
+    # update replaces the array, never mutates it.
     voxels: np.ndarray | None = None
-    # Optional rasterised tile-grid cells, shape ``(N, 2) int32`` (row, col).
-    # A prebake node carries its cells as the builder made it; one loaded
-    # from a bake leaves this ``None`` (its cells come from ``features.json``
-    # via ``cells_hint`` when the cache is built). A runtime node's footprint
-    # lives in the mask cache.
+    # ``(N, 2) int32`` (row, col) grid cells as the builder made them; None
+    # when loaded from a bake (cells then come from ``features.json``) and on
+    # runtime nodes, whose footprint lives in the mask cache.
     cells: np.ndarray | None = None
 
 
@@ -72,13 +57,10 @@ class MapObject:
 class SpatialEdge:
     """A directed footprint relation between two MapObjects.
 
-    ``relation`` is ``contains`` (A's footprint holds all of B's),
-    ``overlaps`` (they share cells, ``overlap_fraction`` of the smaller
-    one's) or ``adjacent`` (they touch within one cell). Every edge carries
-    ``centroid_distance_m``; ``centroid_direction``, the compass direction
-    from the source's centroid to the target's, is set on every edge except
-    ``contains``, which has no side. Pairs that do not touch have no edge:
-    distance and direction to any node come from ``ObjectGraph.proximity``.
+    ``contains`` (A's footprint holds all of B's), ``overlaps`` (shared cells,
+    ``overlap_fraction`` of the smaller), or ``adjacent`` (touching within one
+    cell). Pairs that do not touch have no edge; ``ObjectGraph.proximity``
+    answers distance queries.
     """
 
     target_id: str  # The neighbor feature ID
@@ -95,20 +77,15 @@ class ObjectGraph:
     nodes: dict[str, MapObject]  # id -> node
     edges: dict[str, list[SpatialEdge]]  # id -> [edges]
     cell_size_m: float  # metres per grid cell; sourced from the tile's _meta.json
-    # Lazy proximity index: ``(fids, cKDTree)`` over node centroids in grid
-    # cells, or ``None`` until the first ``proximity()`` call. Mutators
-    # (upsert_*) reset this to None to force a rebuild on next query. Not
-    # serialised: ``init=False`` keeps it out of __init__ signatures, and
-    # graph IO only reads ``nodes`` / ``edges`` so the cache is dropped on
-    # save/load.
+    # ``(fids, cKDTree)`` over node centroids in grid cells, built on the first
+    # ``proximity()`` call and reset by the upserts; never serialised.
     _proximity_index: object | None = field(
         default=None, init=False, repr=False, compare=False
     )
 
     def invalidate_proximity_index(self) -> None:
-        """Drop the cached centroid kd-tree. Mutators must call this after
-        adding, removing, or moving nodes so the next ``proximity()`` query
-        rebuilds against current state."""
+        """Drop the cached centroid kd-tree; call after adding, removing or
+        moving nodes."""
         self._proximity_index = None
 
     def proximity(
@@ -119,16 +96,8 @@ class ObjectGraph:
         top_k: int | None = None,
         categories: list[str] | None = None,
     ) -> list[dict]:
-        """Return nodes whose centroid is within ``max_m`` metres of ``fid``.
-
-        The bake stores no proximity edges; this method is the single
-        supported way to ask "what is near this feature?". Self is excluded
-        from the result.
-
-        Builds a centroid kd-tree on first call and caches it on the graph.
-        Subsequent calls reuse it until a mutation invalidates the cache.
-
-        Each result entry is::
+        """Nodes (not ``fid`` itself) whose centroid is within ``max_m``
+        metres of ``fid``'s, each as::
 
             {
                 "neighbor_id": <fid>,
@@ -138,8 +107,8 @@ class ObjectGraph:
                 "category": <neighbour.class_name>,
             }
 
-        sorted by ``distance_m`` ascending. ``top_k`` truncates the result.
-        ``categories`` is a case-insensitive class_name filter.
+        sorted by ``distance_m``. ``top_k`` truncates; ``categories`` is a
+        case-insensitive class_name filter.
         """
         if fid not in self.nodes:
             return []

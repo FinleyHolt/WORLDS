@@ -1,17 +1,8 @@
-"""Sensor parameterisation.
+"""Registered sensors: camera field of view plus a ``description``.
 
-One dataclass (`SensorSpec`) carries the camera geometry plus an
-operator-readable ``description``; one registry (`_REGISTRY`) and one
-constructor (`resolve_sensor`) turn a registered string name into a
-fully-populated spec.
-
-On the CityNav path the observation itself is the nadir orthographic
-crop (which ignores the intrinsics); the spec's ``description`` is the
-LIVE part; it is patched into the Reasoner system prompts (the Reasoners
-pick the visual concepts SAM segments), so
-``nadir_1008_90``'s description shapes the prompts every scored run is
-served. Editing a registered description is a prompt change: record it
-in the run manifest.
+The description is patched into the Reasoner system prompts, so editing one
+is a prompt change. On the CityNav path the observation is the orthographic
+crop and the intrinsics are unused.
 """
 
 from __future__ import annotations
@@ -96,8 +87,7 @@ _REGISTRY: dict[str, SensorSpec] = {
         intrinsics=_ARCHER_IMX290_NADIR_INTRINSICS,
         description=_ARCHER_IMX290_NADIR_DESCRIPTION,
     ),
-    # Straight down, matching the name. Its intrinsics are inert on the
-    # ortho crop path (the crop is orthographic and carries no sensor).
+    # Its intrinsics are unused on the ortho crop path.
     "nadir_1008_90": SensorSpec(
         name="nadir_1008_90",
         intrinsics=_NADIR_1008_INTRINSICS,
@@ -107,18 +97,12 @@ _REGISTRY: dict[str, SensorSpec] = {
 
 
 def list_sensors() -> list[str]:
-    """Return every registered sensor name (for CLI help and error
-    messages)."""
+    """Every registered sensor name."""
     return sorted(_REGISTRY.keys())
 
 
 def resolve_sensor(spec: str | None) -> SensorSpec | None:
-    """Turn ``cfg.sensor`` into a ``SensorSpec``.
-
-    Accepts:
-    * ``None`` or empty -> returns ``None``.
-    * Registered string name -> looks up the registry.
-    """
+    """The registered ``SensorSpec`` named ``spec``; ``None`` for no name."""
     if spec is None or spec == "":
         return None
     if spec in _REGISTRY:

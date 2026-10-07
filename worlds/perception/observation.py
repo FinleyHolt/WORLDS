@@ -1,13 +1,8 @@
 """Pose → the nadir observation over the view square.
 
-``obs.rgb`` comes from a yaw-rotated nadir warp of the hole-free ortho over
-the view square, ``obs.depth`` from the same warp of its height. Pixel ->
-world for the RGB lives in ``perception.geolocate.project_mask_to_world_ortho``
-and inverts the view-square affine over ``obs.ortho_view_corners_xy``.
-
-This module is raster-format agnostic: the caller resolves file paths for a
-given map / scene and passes them in. Perception never knows what a CityNav
-block or a Matterport scan or a warehouse layout is.
+``obs.rgb`` and ``obs.depth`` are a nadir warp of the hole-free ortho and its
+height over the view square; ``geolocate.project_mask_to_world_ortho``
+inverts that affine over ``obs.ortho_view_corners_xy``.
 """
 
 from __future__ import annotations
@@ -25,20 +20,13 @@ class Observation:
 
     pose_xy: tuple[float, float]
     altitude_m: float
-    # The view square's ground corners in world (x, y), order
-    # [FL, FR, BR, BL] == image [TL, TR, BR, BL]: upstream CityNav's
-    # orthographic model, so ``perception.geolocate``'s projection inverts
-    # this affine instead of unprojecting depth through a sensor.
+    # The view's ground corners in world (x, y), [FL, FR, BR, BL] == image
+    # [TL, TR, BR, BL] (upstream CityNav's orthographic model).
     ortho_view_corners_xy: tuple
-    # The model-input crop the reasoner, SAM, and the examiner all consume:
-    # the native-resolution ortho crop resampled to the model-input size
-    # (rgb_upscale_px). Marks/labels are drawn on this single frame.
+    # The model-input crop SAM and the Examiner read (resampled to rgb_upscale_px).
     rgb: np.ndarray  # (h, w, 3) uint8
     depth: np.ndarray  # (h, w) float32 meters (altitude − height on the ortho crop)
-    # The block's tile georef: the segmenter client projects each mask onto the tile's (row, col)
-    # cells (``geolocate.project_mask_to_world_ortho``) and voxelises it,
-    # stamping ``metadata["tile_cells"]`` and the voxel set on each
-    # ``DetectedObject`` for the graph upsert.
+    # The block's tile georef, which masks are projected onto.
     tile: object  # perception.geolocate.TileFrame
 
 
@@ -49,15 +37,11 @@ def frame_corners_xy(
     half_along_m: float,
     yaw_deg: float,
 ) -> list[tuple[float, float]]:
-    """A ground rectangle's corners ``[FL, FR, BR, BL]`` in world (x, y):
-    a camera frame's footprint, or CityNav's view square, whose half-side
-    is ``altitude - GROUND_LEVEL[map]`` along and across.
-
-    Heading 0 is north, clockwise positive, so ``front = (sin, cos)`` and
-    ``left = (-cos, sin)`` in (east, north). At due north FL is the
-    north-west corner ``(x - half, y + half)``: what
-    ``project_mask_to_world_ortho`` inverts, and the geometry-parity test
-    pins against upstream.
+    """A ground rectangle's corners ``[FL, FR, BR, BL]`` in world (x, y): a
+    camera footprint or CityNav's view square (half-side ``altitude -
+    GROUND_LEVEL[map]``). Heading 0 is north, clockwise positive, so
+    ``front = (sin, cos)`` and ``left = (-cos, sin)`` in (east, north); at
+    due north FL is the north-west corner.
     """
     yaw = math.radians(float(yaw_deg))
     front = np.array([math.sin(yaw), math.cos(yaw)])
@@ -86,23 +70,14 @@ def crop_ortho_observation(
     ground_z: float,
     rgbd_dir: Path | str,
 ) -> dict:
-    """The single nadir observation renderer: crop the hole-free 2D ortho over
-    the view square.
+    """Crop the hole-free ortho (:func:`camera_model.load_ortho_or_rasters`)
+    over upstream CityNav's view square (``side = 2*(altitude_m - ground_z)``),
+    at the ortho's own resolution capped at :data:`MAX_CROP_PX`; ``depth =
+    altitude_m - height``. The geometry is upstream's cropclient's; the
+    pixels are hole-free at 0.1 m/px instead of a 224 warp.
 
-    Warps ``rgb`` + ``height`` + ``validity`` from the canonical filled ortho
-    (:func:`camera_model.load_ortho_or_rasters`, built from the rasters with
-    interior holes filled), then derives ``depth = altitude_m - height``.
-
-    The view rectangle is upstream CityNav's view square: ``side =
-    2*(altitude_m - ground_z)``, yaw-rotated, corners ``[FL,FR,BR,BL]``,
-    output square-pixel at the ortho's own resolution (capped at
-    :data:`MAX_CROP_PX`).
-    The geometry is byte-identical to upstream's cropclient; only the pixels
-    differ (hole-free, native 0.1 m/px instead of a 224 warp).
-
-    Returns ``{rgb, depth, validity, view_corners_xy, fov_m}``.
-    Out-of-raster border is ``validity=0`` with ``depth=0`` so the projection's
-    validity gate drops it (instead of trusting an ``altitude - 0`` depth).
+    Returns ``{rgb, depth, validity, view_corners_xy, fov_m}``; off-raster
+    pixels have ``validity=0`` and ``depth=0``, which the projection drops.
     """
     import cv2
 
@@ -143,13 +118,9 @@ def crop_ortho_observation(
         dtype=np.float32,
     )
     M = cv2.getPerspectiveTransform(corners_px, dst)
-    # Warp from the window's own neighbourhood of the map, never the whole
-    # map: a raster past 2^31 elements is more than one OpenCV Mat
-    # addresses. The neighbourhood is the corners' box plus INTER_LINEAR's
-    # neighbours, and
-    # the transform is M composed with the box's offset, so an in-raster
-    # window samples exactly the pixels the whole-map warp did; the
-    # off-raster remainder is the constant border either way.
+    # Warp from the corners' box (plus INTER_LINEAR's neighbours), not the
+    # whole map, which can exceed an OpenCV Mat's 2^31 elements; M composed
+    # with the box offset samples exactly the pixels a whole-map warp would.
     pad = 2
     x0 = max(0, int(np.floor(corners_px[:, 0].min())) - pad)
     y0 = max(0, int(np.floor(corners_px[:, 1].min())) - pad)
@@ -189,17 +160,8 @@ def crop_ortho_observation(
 
 
 def resample_to_model_input(rgb: np.ndarray, rgb_upscale_px: int | None) -> np.ndarray:
-    """Deterministically resample an RGB crop to ``rgb_upscale_px`` square.
-
-    Model-input preprocessing: normalizes the native-resolution crop to the
-    fixed model-input size, UP or DOWN as needed (the native pixel span varies
-    with altitude). Adds no ground information past native -- it only lifts the
-    crop into the input regime the downstream detector / VLM expect, so
-    on-image marks and labels stay legible at a consistent resolution.
-    Lanczos for upscaling, INTER_AREA for downscaling (the area-average kernel
-    anti-aliases shrinks far better than Lanczos). No-op when the target is
-    ``None``, non-positive, or already the crop's size.
-    """
+    """Resample an RGB crop to ``rgb_upscale_px`` square (Lanczos up,
+    INTER_AREA down); a no-op for ``None``, non-positive or the same size."""
     if rgb_upscale_px is None:
         return rgb
     target = int(rgb_upscale_px)
@@ -220,16 +182,8 @@ def crop_observation(
     rgb_upscale_px: int | None,
     tile: object,
 ) -> Observation:
-    """The nadir observation at a pose, north-up.
-
-    ``obs.rgb`` / ``obs.depth`` and the view geometry come from
-    :func:`crop_ortho_observation` — the hole-free 2D ortho cropped over the
-    altitude-driven view square (side = ``2·(altitude_m −
-    GROUND_LEVEL[map])``), ``depth = altitude_m − height``. ``obs.rgb`` is
-    resampled to ``rgb_upscale_px`` square as model-input preprocessing. The
-    warp is ORTHOGRAPHIC and pixel→world goes through the orthographic
-    geolocate path keyed off ``ortho_view_corners_xy``. The ortho is built
-    + interior-filled from the 0.1 m/px rasters under ``rgbd_dir``.
+    """The north-up nadir observation at a pose: :func:`crop_ortho_observation`
+    at the block's ``GROUND_LEVEL``, its rgb resampled to ``rgb_upscale_px``.
     """
     from worlds.perception.ortho.ground_level import GROUND_LEVEL
 

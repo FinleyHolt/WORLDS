@@ -1,39 +1,16 @@
 """World-space multi-object tracker (UCMCTrack core, static-scene variant).
 
-Assigns a stable cross-frame ``track_id`` to per-frame
-``DetectedObject``s, so the graph upsert's re-identification
-(``worlds.sws.graph.runtime_match``'s exact-id match) is a lookup on a
-stable world-space track id.
+Stamps a stable cross-frame ``metadata["track_id"]`` on each
+``DetectedObject``, which the graph upsert's exact-id match reads
+(``worlds.sws.graph.runtime_match``). UCMCTrack (arXiv:2312.08952)
+associates on the world plane with a Mapped Mahalanobis Distance cost; here:
 
-Why this algorithm: UCMCTrack (AAAI 2024, arXiv:2312.08952) is a motion-only,
-appearance-free tracker that beats ByteTrack
-(+2.7 HOTA MOT17, +16.3 HOTA DanceTrack) by associating on the
-ground/world plane with a Kalman filter and a Mapped Mahalanobis
-Distance cost on the world plane. Our regime fits it well:
-
-* World coordinates are given (depth projection from a known sim pose,
-  or onboard depth + MAVROS/EKF pose on hardware), so the tracker
-  associates on the world plane directly with UCMCTrack's Mahalanobis
-  cost.
-* Targets are a STATIONARY worldstate (buildings, parked cars, roads,
-  trees) observed by a moving drone. So the constant-velocity Kalman is
-  replaced by constant-position (``F = I``): the prior is "this
-  object is where it was, ± projection/depth noise". A CV model would
-  let static-object tracks drift on noisy detections, which is worse
-  here.
-* IDs must persist for the whole flight (re-acquire on revisit). Tracks
-  are **never deleted**: unseen tracks go dormant, their covariance
-  inflates (capped) so the gate widens, and the same Mahalanobis cost
-  re-binds the old ID when the drone flies back over the object. Only
-  never-confirmed provisional tracks are pruned.
-
-The one ByteTrack idea kept: confirm a track only after ``n_init``
-consecutive hits, to reject SAM single-frame false positives.
-
-Imports only numpy / scipy / ``perception.detection``. Consumes
-``DetectedObject.world_xy`` (the depth-projected world centroid, the
-world-plane position UCMCTrack associates on) and ``.label`` (a hard
-class gate, a large win at hundreds of objects/frame).
+* constant-position Kalman (``F = I``), since the scene is static;
+* tracks are never deleted: unseen ones go dormant with capped covariance
+  inflation, so the gate widens and a revisit re-binds the old id; only
+  never-confirmed tracks are pruned;
+* a track is confirmed after ``n_init`` consecutive hits (from ByteTrack);
+* association is gated on exact ``label`` equality.
 """
 
 from __future__ import annotations
@@ -105,11 +82,8 @@ class WorldTracker:
         ]
 
         # --- associate (Mahalanobis-gated Hungarian) ------------------
-        # ``matched_track_idx`` indexes the pre-birth ``self._tracks``;
-        # births only append, so those indices stay valid and the new
-        # tail indices go in ``born_idx``. The lifecycle pass below then
-        # treats a track as a true miss only when it is NEITHER matched
-        # NOR born this frame (a just-born track is new, not a miss).
+        # Births only append, so these indices stay valid; a miss is a track
+        # neither matched nor born this frame.
         matched_track_idx: set[int] = set()
         if self._tracks and dets:
             cost, gated = self._cost_matrix(dets)
@@ -152,11 +126,7 @@ class WorldTracker:
                 survivors.append(trk)
                 continue
             trk.misses += 1
-            # Confirmed tracks live forever (whole-flight re-ID; their
-            # covariance keeps inflating, capped, so the gate widens for
-            # graceful re-acquisition on revisit). Never-confirmed
-            # provisional tracks are pruned after n_init consecutive
-            # misses (kills SAM single-frame false-positive flicker).
+            # Never-confirmed tracks are pruned after n_init consecutive misses.
             if trk.confirmed or trk.misses < cfg.n_init:
                 survivors.append(trk)
         self._tracks = survivors
@@ -193,10 +163,7 @@ class WorldTracker:
         cost = maha + logdet
 
         gated = maha > cfg.gate_chi2
-        # Class gate: forbid cross-label association so a detection only ever
-        # re-identifies a track of the SAME class (a "gray car" never folds
-        # onto a "car" track). Unconditional — the two-layer perception
-        # contract depends on it.
+        # Class gate: a detection binds only to a track of the same label.
         tl = np.array([t.label for t in self._tracks], dtype=object)
         dl = np.array([lab for _, _, lab in dets], dtype=object)
         label_mismatch = tl[:, None] != dl[None, :]

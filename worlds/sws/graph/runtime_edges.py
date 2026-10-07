@@ -1,20 +1,11 @@
 """Relation update: a runtime node's footprint relations, written into the SWS graph.
 
-Paper §III-B, "Spatial relations": the graph precomputes three footprint
-relations, *contains*, *overlaps* and *adjacent*, and answers metric and
-directional queries by centroid distance and compass bearing. A node that
-perception adds at runtime gets the same relations from the same rule table
-the bake runs (:mod:`worlds.sws.graph.edge_ops`), so Find and Inspect read a
-runtime node's relations exactly as they read a prior node's. This is the
-step of every upsert in :mod:`worlds.sws.graph.runtime` that follows a
-node's insert or a change of its footprint: its stale edges are purged and
-its row is scored against its own grid neighbourhood
-(:func:`~worlds.sws.graph.edge_ops.sparse_edges_for_rows`), so the cost of
-an upsert does not grow with the mapped area.
-
-Edges land in ``graph.edges``, the dict-of-lists every consumer iterates (a
-``LazyEdgeDict`` materialises a prior node's list on demand, before a runtime
-edge is appended to it).
+Paper §III-B, "Spatial relations": a runtime node gets the same *contains* /
+*overlaps* / *adjacent* relations as the bake, from the same rule table
+(:mod:`worlds.sws.graph.edge_ops`). After every insert or footprint change in
+:mod:`worlds.sws.graph.runtime`, the node's stale edges are purged and its row
+is scored against its own grid neighbourhood, so an upsert's cost does not
+grow with the mapped area.
 """
 
 from __future__ import annotations
@@ -30,13 +21,9 @@ from worlds.sws.spatial import COMPASS_8
 
 
 def emit_edges_for_rows(graph: ObjectGraph, cache: MaskCache, rows: np.ndarray) -> None:
-    """Build and store the relations of the cache rows ``rows``.
-
-    Each row is scored against its grid neighbourhood, and a pair whose two
-    ends are both in ``rows`` is emitted once, so a batch of inserted or
-    replaced rows needs no exclusion set. Called after the rows' footprints
-    are in the cache: a fresh insert, or a replace after
-    :func:`purge_edges` dropped the row's old edges.
+    """Build and store the relations of the cache rows ``rows`` (a pair with
+    both ends in ``rows`` is emitted once). Call after the rows' footprints are
+    in the cache and, for a replace, after :func:`purge_edges`.
     """
     columns = sparse_edges_for_rows(
         index=cache._cell_index,
@@ -49,15 +36,9 @@ def emit_edges_for_rows(graph: ObjectGraph, cache: MaskCache, rows: np.ndarray) 
 
 
 def apply_edge_columns(graph: ObjectGraph, cache: MaskCache, columns: dict) -> None:
-    """Materialise packed column rows into the dict-of-lists edge store.
-
-    The column ``src`` / ``dst`` indices point into ``cache.fids``. For
-    each emitted row we rebuild a :class:`SpatialEdge` and append it to
-    ``graph.edges[src_fid]``.
-
-    Hot path at K=5000+ ingest: convert numpy columns to Python lists
-    once so the per-row inner loop reads native ints/floats (~3x
-    faster than per-iter ``int(col[i])`` numpy-scalar coercion).
+    """Append a :class:`SpatialEdge` per column row to ``graph.edges[src_fid]``
+    (``src`` / ``dst`` index ``cache.fids``). Columns go to Python lists
+    first: about 3x faster than per-element numpy scalars.
     """
     n = int(columns["src"].size)
     if n == 0:
@@ -94,13 +75,9 @@ def apply_edge_columns(graph: ObjectGraph, cache: MaskCache, columns: dict) -> N
 
 
 def purge_edges(graph: ObjectGraph, fids_to_purge: list[str]) -> None:
-    """Drop every edge incident to any fid in ``fids_to_purge``.
-
-    Run before a replaced row's edges are re-emitted. Only the lists
-    already materialised are scrubbed: a runtime node's edges are always
-    in a materialised list (:func:`apply_edge_columns` reads a prior's list
-    before appending to it), and a cold prior's baked list holds none, so
-    a purge never forces every list into memory.
+    """Drop every edge incident to any fid in ``fids_to_purge``. Only
+    materialised lists are scrubbed: a cold prior's baked list cannot hold a
+    runtime node's edge, so a purge never loads every list.
     """
     fid_set = set(fids_to_purge)
     if not fid_set:

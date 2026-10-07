@@ -1,10 +1,7 @@
 """How an OpenStreetMap prior row becomes a node class of the world state.
 
-The prior is tags-verbatim OSM rows. Each row files under one of nine
-categories by its tag family (:func:`category_of`); the categories are the
-graph's class names (``build_object_graph`` takes one row list per
-category), which ``search_features`` resolves ``category=`` against and the
-prompts name.
+Each tags-verbatim OSM row files under one of nine categories by its tag
+family (:func:`category_of`); the categories are the graph's class names.
 """
 
 from __future__ import annotations
@@ -25,11 +22,8 @@ CATEGORIES: tuple[str, ...] = (
 
 
 def category_of(row: dict) -> str:
-    """The category a tags-verbatim OSM row files under, by tag family.
-
-    First match wins, in the order listed: a ``building=*`` row that also
-    carries ``parking=*`` is a building.
-    """
+    """The category a tags-verbatim OSM row files under; first match wins
+    (a ``building=*`` row with ``parking=*`` is a building)."""
     if "building" in row:
         return "buildings"
     if "highway" in row:

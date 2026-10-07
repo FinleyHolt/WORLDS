@@ -1,13 +1,9 @@
 """The JSON object a structured step asked for, read off the model's content.
 
-The served reasoner puts its think block into the content field on a share
-of structured calls (about one call in seven at Interpret on the Inkling
-serves, measured on the headline logs): ``<think>...</think>`` and then the
-JSON the schema asked for, sometimes closed as ``</thinking>``, sometimes
-with prose after the object. ``json.loads`` on that text fails, the
-reasoner counts as broken for the stage, and an ensemble of one aborts the
-episode before takeoff. The object is there; this reads it: skip a leading
-think block, decode the first object, ignore what follows.
+The served reasoner sometimes puts its think block into the content field
+(``<think>...</think>`` or ``</thinking>``, then the JSON, sometimes with
+prose after it), where ``json.loads`` would fail. This skips a leading think
+block, decodes the first object and ignores what follows.
 """
 
 from __future__ import annotations

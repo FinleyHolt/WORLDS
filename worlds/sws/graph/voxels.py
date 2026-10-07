@@ -17,11 +17,8 @@ VOXEL_LENGTH_M = 0.5
 
 
 def voxel_z_range(voxels: np.ndarray) -> tuple[float, float]:
-    """Return (z_min_m, z_max_m) in meters spanned by a voxel set's column.
-
-    Empty input returns ``(float('inf'), float('-inf'))`` so callers can
-    cheaply detect "no z evidence yet" without a separate flag.
-    """
+    """Return (z_min_m, z_max_m) spanned by a voxel set's z column (column 0);
+    ``(inf, -inf)`` when empty."""
     if voxels.shape[0] == 0:
         return float("inf"), float("-inf")
     z_lo = float(voxels[:, 0].min()) * VOXEL_LENGTH_M
@@ -30,19 +27,12 @@ def voxel_z_range(voxels: np.ndarray) -> tuple[float, float]:
 
 
 def voxels_to_keys(voxels: np.ndarray) -> np.ndarray:
-    """Pack ``(N, 3) int32`` voxels into ``(N,) int64`` hash keys for set
-    intersection via ``np.intersect1d``. Each axis gets 21 bits, enough
-    for a 2 M-cell tile and a ~1 km z range at 0.5 m. The bias of
-    ``2**20`` per axis tolerates negative voxel indices (drone projecting
-    outside the tile bounds, depth-noise samples below the ground plane),
-    which would otherwise collide with positive indices in adjacent
-    fields under the bit-shift packing.
-    """
+    """Pack ``(N, 3) int32`` voxels into ``(N,) int64`` keys for
+    ``np.intersect1d``: 21 bits per axis, biased by ``2**20`` so negative
+    indices (outside the tile, below ground) do not collide."""
     bias = 1 << 20
     v = voxels.astype(np.int64, copy=False) + bias
-    # Mask to 21 bits per field to keep extreme outliers from spilling
-    # into a neighbouring field; they still hash to nonsense (no match),
-    # so they cannot false-collide with a real voxel.
+    # Outliers beyond 21 bits are masked so they cannot spill into a neighbour field.
     mask = (1 << 21) - 1
     return ((v[:, 0] & mask) << 42) | ((v[:, 1] & mask) << 21) | (v[:, 2] & mask)
 
@@ -53,12 +43,9 @@ def z_ranges_compatible(
     *,
     gap_max_m: float,
 ) -> bool:
-    """True when the two z ranges overlap or are within ``gap_max_m``.
-
-    Used as a sanity gate: a SAM detection at z=22 m cannot match a
-    candidate car prebake at z=15-17 m. Tolerates partial-z observations
-    (SAM only sees half an object's height from one angle).
-    """
+    """True when the two z ranges overlap or are within ``gap_max_m``, or
+    either is empty. The gap tolerates a detection that saw part of an
+    object's height."""
     sam_lo, sam_hi = sam_range
     cand_lo, cand_hi = candidate_range
     if not (np.isfinite(sam_lo) and np.isfinite(sam_hi)):

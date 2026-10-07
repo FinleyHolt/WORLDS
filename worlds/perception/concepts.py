@@ -1,12 +1,8 @@
 """The concept provider: what the segmenter looks for on each frame.
 
-:class:`ReasonerUnionConceptProvider` returns a ``list[str]`` of short noun
-phrases for SAM 3.1's concept-prompt segmenter: the case- and
-whitespace-normalised union of every active Reasoner's ``sam_concepts``
-(``concept_union``), which the runner pushes in through
-:meth:`ReasonerUnionConceptProvider.set_concepts` after a compile. Every
-per-frame ``detect`` call is served that list verbatim; a CityNav episode
-freezes it after its pre-flight compile.
+Holds the concept union (``concept_union`` over the active Reasoners'
+``sam_concepts``) a compile pushes in; every per-frame ``detect`` call is
+served that list verbatim.
 """
 
 from __future__ import annotations
@@ -20,13 +16,9 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class ReasonerUnionConceptProvider:
-    """Holds the concept union a compile pushed. Empty before the first
-    compile, a valid state: ``SamDetectClient.detect`` returns ``[]`` when
-    there are no concepts.
-
-    A CityNav episode's pre-flight calls :meth:`freeze` after its compile
-    (``benchmarks/citynav/run/preflight.py``), so the tour is flown with
-    the concepts it was planned against.
+    """Holds the concept union a compile pushed (empty before the first;
+    ``detect`` then returns ``[]``). A CityNav episode's pre-flight calls
+    :meth:`freeze`, so the tour flies with the concepts it was planned against.
     """
 
     _concepts: list[str] = field(default_factory=list)

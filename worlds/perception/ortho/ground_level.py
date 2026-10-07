@@ -1,10 +1,7 @@
-# Per-block ground level (meters): the single source for both
-# the nadir ortho view-square sizing (``side = 2*(altitude - GROUND_LEVEL[map])``,
-# ``observation.crop_ortho_observation``) and the flight harness's
-# above-ground-level. The CityNav block values are the
-# lowest-point-percentile ground extraction from each SensatUrban PLY, from
-# water-cookie/citynav ``gsamllavanav/mapdata.py`` (MIT, Copyright (c) 2024);
-# the local (fieldsite) blocks below are additive.
+# Per-block ground level (meters), for the nadir view-square sizing
+# (``side = 2*(altitude - GROUND_LEVEL[map])``) and the flight harness's
+# above-ground-level. The CityNav values are from water-cookie/citynav
+# ``gsamllavanav/mapdata.py`` (MIT, Copyright (c) 2024), byte-identical.
 GROUND_LEVEL = {
     'birmingham_block_8': 9.767633576781428,
     'birmingham_block_5': 9.035724612581797,
@@ -48,14 +45,8 @@ GROUND_LEVEL = {
     'cambridge_block_23': 34.436207572934606
 }
 
-# --------------------------------------------------------------------------
-# Local (non-upstream) tiles. Additive only: the upstream GROUND_LEVEL
-# literals above stay byte-identical to water-cookie/citynav.
-# These map names are not SensatUrban blocks — they are built from OSM + SCC
-# 2025 survey data. Values are in the tile's local UTM-minus-
-# origin frame (meters) with a NAVD88 vertical datum, copied from each tile
-# build's cache/ground_level.json.
-# --------------------------------------------------------------------------
+# Local (non-SensatUrban) tiles built from OSM + survey data: local
+# UTM-minus-origin frame, NAVD88 vertical datum.
 _LOCAL_GROUND_LEVEL: dict[str, float] = {
     "roble_block_0": 34.849851,
 }

@@ -1,16 +1,11 @@
-"""color.py — the deterministic Lab-chroma-blended van de Weijer (w2c) color extractor.
+"""Deterministic Lab-chroma-blended van de Weijer (w2c) colour extractor.
 
-Owns color for the runtime detection path, read from pixels only (color is
-ORDERING-only, never a filter or gate). The w2c color lattice lives in
+``color_from_mask(rgb_crop, region)`` returns
+``{"color": "<word> <frac> / ...", "color_conf": float}`` (``color_conf``
+ranks a queried colour in Find), or ``None`` on an empty or degenerate
+mask. Body pixels are selected by an erode plus a luminance drop, so the
+colour comes from the interior, not the edges or shadow. The w2c lattice is
 ``data/w2c.txt``.
-
-``color_from_mask(rgb_crop, region)`` returns the runtime dict
-  {"color": "<word> <frac> / ...", "color_conf": float}
-where ``color_conf`` ranks a queried colour in Find.
-Returns ``None`` on an empty/degenerate mask; any other failure raises.
-
-Body pixels are selected by an erode plus a luminance drop, so the reported
-color comes from the object's interior rather than its edges or its shadow.
 """
 from __future__ import annotations
 import math
@@ -64,12 +59,8 @@ def _posterior(px: np.ndarray) -> np.ndarray:
 
 
 def _survivors(rgb, region):
-    """Erode + luminance-drop to the object's body pixels.
-
-    Reads the region's crop, so every reduction here is sized by the object
-    rather than by the frame. The region's box is guaranteed to bound its own
-    crop, which is what makes that substitution safe without a check.
-    """
+    """Erode + luminance-drop to the object's body pixels, read off the
+    region's crop."""
     import cv2
 
     rgb = np.asarray(rgb)
@@ -90,9 +81,6 @@ def _survivors(rgb, region):
             break
     if eroded_sub is None:
         return None
-    # Index the box, not the frame: boolean indexing walks row-major either
-    # way and every eroded pixel lies inside the box, so the survivor sequence
-    # is the same one a full-frame `rgb[eroded]` would produce.
     eroded_box = eroded_sub[1:-1, 1:-1].astype(bool)
     px = region.window(rgb)[eroded_box][:, :3].astype(np.float32)
     lum = px @ np.asarray([0.299, 0.587, 0.114], dtype=np.float32)
@@ -118,10 +106,8 @@ MAX_COLOR_PIXELS = 2000
 
 
 def color_from_mask_bounded(rgb, region) -> "dict | None":
-    """:func:`color_from_mask` over a footprint downscaled so it carries
-    at most :data:`MAX_COLOR_PIXELS` set pixels: the frame window and the mask shrink
-    together (area / nearest), so a map feature's colour costs the same
-    whether it subtends a car's worth of pixels or a block's."""
+    """:func:`color_from_mask` over a footprint downscaled (window by area,
+    mask by nearest) to at most :data:`MAX_COLOR_PIXELS` set pixels."""
     import cv2
 
     area = int(region.area)
@@ -141,12 +127,8 @@ def color_from_mask_bounded(rgb, region) -> "dict | None":
 
 
 def color_from_mask(rgb_crop, region) -> "dict | None":
-    """The colour mixture read over a mask's body pixels. See the module
-    docstring for the returned dict.
-    ``None`` on empty or degenerate input; any other failure raises.
-
-    ``region`` is a ``MaskRegion``: the crop and where it sits, so the read
-    never touches the frame."""
+    """The colour mixture over a ``MaskRegion``'s body pixels (module
+    docstring); ``None`` on empty or degenerate input."""
     surv = _survivors(rgb_crop, region)
     if surv is None or surv.shape[0] == 0:
         return None
@@ -185,9 +167,7 @@ def colour_reading(votes: object) -> str:
     :func:`color_from_mask` writes it (``"red 0.73 / orange 0.17"``, or a
     bare colour word, its whole share), each value how many views read
     that mix. Each colour's share is its fraction averaged over the views;
-    the two largest are printed. ``""`` when nothing voted. The Reasoner's
-    stop packet, the Examiner's legend and the Judge's neighbours block all
-    read this one rendering.
+    the two largest are printed. ``""`` when nothing voted.
     """
     if not isinstance(votes, dict) or not votes:
         return ""

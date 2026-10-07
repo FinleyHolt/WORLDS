@@ -1,12 +1,10 @@
-"""Set-of-Marks renderer for the examiner's view.
+"""Set-of-Marks renderer for the Examiner's view.
 
-Outlines each object's own mask polygon on a nadir crop and badges it with
-a numeral; the numeral-to-fid binding lives in the tool-text legend the
-caller writes (``worlds.perception.examiner_view.render_marked_view``).
-Marks are achromatic strokes with no fill, so the pixels the examiner
-reads for colour stay untouched, and every badge sits outside its mark.
-The design notes on :func:`render_look_overlay` record the measured
-grounding for digit badges and true-mask outlines.
+Outlines each object's own mask polygon on a nadir crop and badges it with a
+numeral; the numeral-to-fid legend is text the caller writes
+(``examiner_view.render_marked_view``). Marks are achromatic strokes with no
+fill, so the pixels read for colour stay untouched, and every badge sits
+outside its mark.
 """
 
 from __future__ import annotations
@@ -26,9 +24,8 @@ _LABEL_FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 # The orientation strip above the crop.
 _LOOK_BAND_BGR: tuple[int, int, int] = (28, 28, 28)
-# The ring a MASKLESS mark gets, so its badge points at something instead of
-# at bare ground. Frozen in delivered pixels like the badge glyph: a mark
-# with no footprint is a position, and the ring must never read as extent.
+# The ring a maskless mark gets at its point, fixed in delivered pixels so
+# it never reads as an extent.
 _POINT_RING_PX: int = 6
 
 
@@ -41,13 +38,9 @@ def _badge(
     ay_: float,
     digit: int,
 ) -> None:
-    """A numeral pill at the least-crowded of 4 diagonal offsets OUTSIDE
-    the mark, screen-upright, and its box appended to ``placed``.
-
-    Glyph ~24 px DELIVERED (~one 28-32 px VLM patch-grid cell, the measured
-    character floor; frozen absolute, independent of crop upscale). A badge
-    whose gap to its mark exceeds ~12 px gets a LEADER LINE so the binding
-    is geometric, not proximal (VP-Bench arrows 82.6%).
+    """A numeral pill (glyph about 24 px, about one VLM patch cell) at the
+    least-crowded of 4 diagonal offsets outside the mark, its box appended
+    to ``placed``. A badge more than 12 px from its mark gets a leader line.
     """
     h, w = canvas.shape[:2]
     txt = str(digit)
@@ -90,23 +83,12 @@ def _badge(
     placed.append(bb)
 
 
-# MARK GEOMETRY: the mark IS the object's recorded mask polygon, ALWAYS,
-# however coarse. A stair-stepped 2 m grid loop is the honest realisation of
-# what the system knows about that footprint; a proxy shape
-# (circle/ellipse/right-sized square) asserts geometry the mask does not
-# carry and is never drawn. A mark with NO polygon draws no outline: its
-# numbered badge + leader line binds the digit to the point, and the missing
-# footprint stays visibly missing. Salience: center 3 px > nbr 1.
-# A mark's footprint arrives as a list of OPEN arcs, the parts of its ring
-# that lie in frame. A shape wholly inside is one arc whose ends coincide, so
-# drawing every arc open reproduces a closed ring with no special case. Open
-# is the whole point: joining two arcs across a gap would draw an edge along
-# the frame edge, which reads as "the shape ends here" and is a fact about
-# the crop, not about the world.
+# A mark is the object's own mask polygon, never a proxy shape, given as
+# OPEN arcs (the parts of its ring in frame): a shape wholly inside is one
+# arc whose ends coincide, and a clipped one draws no edge along the cut.
 def _has_poly(arcs) -> bool:
-    """True when ``arcs`` holds a footprint to outline. A FLAT vertex list
-    fails open (each (x, y) has len 2, so it would read as a two-point arc
-    and draw as scatter), so it is refused."""
+    """True when ``arcs`` holds a footprint to outline; a flat vertex list
+    (which would draw as scatter) raises."""
     if not arcs:
         return False
     if any(not isinstance(a, (list, tuple)) or len(a) < 2
@@ -129,14 +111,8 @@ def _poly_outline(
     runs = [np.asarray([[int(round(float(a_))), int(round(float(b_)))]
                         for a_, b_ in arc], dtype=np.int32)
             for arc in arcs if len(arc) >= 2]
-    # A LINEAR mark is not lassoed, it is TRACED. A road arrives as a
-    # centreline -- a polyline with no enclosed area -- so there is no
-    # boundary to draw around it and the stroke itself is the mark.
-    # At a neighbour's weight that stroke is a 1 px white core in a
-    # 3 px halo, which disappears into photography; a mark nobody can
-    # see identifies nothing. Detected from the geometry (area small
-    # against extent) so any linear feature gets it without a caller
-    # having to declare its kind.
+    # A linear mark (area small against extent, e.g. a road centreline) is
+    # traced at least 4 px thick, else it vanishes into the photograph.
     _lin = False
     for r_ in runs:
         xs_, ys_ = r_[:, 0], r_[:, 1]
@@ -157,9 +133,7 @@ def _poly_outline(
     ys = np.concatenate([r[:, 1] for r in runs])
     placed.append((float(xs.min()), float(ys.min()),
                    float(xs.max()), float(ys.max())))
-    # badge anchor: the DRAWN extent's bbox half-extents around its
-    # center — a clipped shape anchors its badge to the visible part,
-    # which is the only part the reader can bind the digit to.
+    # A clipped shape anchors its badge to the visible part.
     return (float((xs.min() + xs.max()) / 2.0),
             float((ys.min() + ys.max()) / 2.0),
             float(xs.max() - xs.min()) / 2.0,
@@ -175,68 +149,34 @@ def render_look_overlay(
     neighbor_polys_px: Sequence[Sequence[tuple[float, float]] | None],
     jpeg_quality: int = 85,
 ) -> bytes:
-    """Identify the center mark (and its neighbors) on a crop WITHOUT
-    occluding any object's pixels, and return JPEG bytes.
+    """Mark the center object (numeral 1, 3 px outline) and its neighbours
+    (2.., 1 px, in the caller's order) on an (H, W, 3) uint8 RGB crop
+    without occluding any object's pixels, under an "N up" band; return
+    JPEG bytes.
 
-    The model is shown the outline of each object's own segmentation mask,
-    never a proxy shape. The badge + legend mechanics stand on OmniParser
-    2408.00203 (digit badge + text legend, +23.3pp), STVG-R1 2602.11730
-    (digits over mixed ids) and 2604.12371's measured VLM glyph floor
-    (~10-12 px):
-    - TRUE MASK OUTLINE, achromatic (white stroke + dark halo), NO fill —
-      the mark IS the object's mask boundary loop, clipped to the frame
-      and drawn as open arcs so a shape larger than its window shows the
-      part you can see and nothing along the cut. Center = 3 px,
-      neighbors = 1 px.
-    - A mark whose object carries NO mask polygon gets its numbered badge,
-      a leader line, and a small fixed-radius RING at the point — no
-      outline. The absence of a footprint stays visibly absent (the ring
-      is frozen in delivered px and scales with nothing, so it states a
-      position and never an extent), but the badge points at something
-      rather than at bare ground.
-    - Every marked object gets a NUMBERED badge (white numeral on a black
-      pill, glyph ~14 px, screen-upright; the pill sizes from getTextSize,
-      so two-digit numerals widen it)
-      placed at the least-crowded of 4 diagonal offsets OUTSIDE its mark —
-      numerals are 1 = center, 2.. = neighbors in the caller's order. The
-      numeral -> full fid binding lives in the TOOL TEXT legend (the caller
-      mirrors the same ordering), not on the image. Occluding the object
-      the crop exists to show is never worth a tighter binding.
-    - The margin band carries ONLY the tiny "N up" strip — all naming lives
-      in the tool-text legend.
-    ``rgb`` is (H, W, 3) uint8 RGB; the returned JPEG is BGR-encoded.
+    Each mark is its mask's achromatic outline (white stroke, dark halo, no
+    fill); a maskless mark gets a small fixed ring at its point. The digit
+    badge plus text legend follows OmniParser (arXiv:2408.00203).
     """
     if rgb is None or rgb.ndim != 3 or rgb.shape[2] != 3:
         raise ValueError("rgb must be a (H, W, 3) ndarray")
     canvas = cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2BGR)
     w = canvas.shape[1]
 
-    # Mask outlines + digit badges (see docstring). Draw neighbors first,
-    # then center on top (most salient); badges placed with collision
-    # avoidance against everything already drawn.
+    # Outlines first, neighbours under the center, then badges, placed
+    # against everything already drawn.
     placed: list[tuple[float, float, float, float]] = []  # occupied px boxes
 
     cx, cy = float(center_px[0]), float(center_px[1])
     specs: list[dict] = [{"x": cx, "y": cy, "poly": center_poly_px,
                           "thick": 3, "digit": 1}]
-    # Neighbors count from 2 (1 = center): the badge numerals and the
-    # caller's text legend must count the same way. ``neighbor_polys_px``
-    # pairs with ``neighbor_px`` one to one.
     for digit, (nb, poly) in enumerate(zip(neighbor_px, neighbor_polys_px, strict=True), start=2):
         specs.append({"x": float(nb[0]), "y": float(nb[1]), "poly": poly, "thick": 1, "digit": digit})
-    # draw lowest-priority first so the center lands on top; badges after
-    # all outlines so leader/crowding sees every mark.
     for sp in reversed(specs):
         if _has_poly(sp["poly"]):
             sp["anchor"] = _poly_outline(canvas, placed, sp["poly"], sp["thick"])
         else:
-            # No mask -> no outline, but the badge still has to point at
-            # SOMETHING: a leader line ending on bare ground reads as a
-            # badge tagging nothing. The flight view's pose mark is exactly
-            # that case — a position, with no footprint anywhere — so a
-            # point mark gets a small ring AT the point. Not a proxy for a
-            # footprint: the radius is frozen in DELIVERED pixels and scales
-            # with nothing, so it asserts a location and never an extent.
+            # No mask: a small ring at the point for the badge to point at.
             _rx, _ry = int(round(sp["x"])), int(round(sp["y"]))
             cv2.circle(canvas, (_rx, _ry), _POINT_RING_PX + 1, (0, 0, 0),
                        2, cv2.LINE_AA)
@@ -250,9 +190,7 @@ def render_look_overlay(
         ax_, ay_ = sp["anchor"][2], sp["anchor"][3]
         _badge(canvas, placed, sp["anchor"][0], sp["anchor"][1], ax_, ay_, sp["digit"])
 
-    # Minimal band: ONLY the tiny orientation strip — all naming lives in
-    # the tool-text legend (OmniParser 2408.00203: the digit->description
-    # text binding is the +23.3pp lever; on-image long labels are not).
+    # The band holds only the orientation; all naming is in the text legend.
     band_h = 20
     band = np.full((band_h, w, 3), _LOOK_BAND_BGR, np.uint8)
     _bt = "N up"

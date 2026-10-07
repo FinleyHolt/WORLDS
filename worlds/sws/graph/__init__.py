@@ -34,10 +34,8 @@ def build_object_graph(
     cell_size_m: float,
     grid_shape: tuple[int, int],
 ) -> ObjectGraph:
-    """Build a spatial relationship graph from features.json data.
-
-    Lazy import to avoid pulling scipy at package load time.
-    """
+    """Build a spatial relationship graph from features.json data (lazy
+    import keeps scipy out of package load)."""
     from worlds.sws.graph.builder import build_object_graph as _build
 
     return _build(features, cell_size_m=cell_size_m, grid_shape=grid_shape)
