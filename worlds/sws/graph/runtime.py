@@ -1,12 +1,9 @@
 """Runtime updates to the Structured World State: what perception writes into G.
 
-Paper §III-B, "Updates from perception": at each sensing stop the
-segmenter's masks are projected into the map frame, so detections enter the
-graph in the prior's coordinate frame; repeated detections of the same
-object across stops, matched by class and position, are merged into a single
-runtime node whose footprint and evidence summary are refined with each
-observation; unmatched detections instantiate new nodes; detections are
-never merged into prior features. Every upsert below runs those steps:
+Paper §III-B, "Updates from perception": detections, projected into the
+prior's map frame, are matched by class and position; a re-observation
+refines its runtime node, an unmatched detection becomes a new node, and no
+detection merges into a prior feature. Every upsert below runs these steps:
 
   match            which runtime node, if any, a detection re-observes
                    (:mod:`worlds.sws.graph.runtime_match`); prior nodes are
@@ -21,17 +18,10 @@ never merged into prior features. Every upsert below runs those steps:
                    neighbourhood, by the bake's rule table
                    (:mod:`worlds.sws.graph.runtime_edges`).
 
-The only tag that separates a runtime node from a prior one is
-``MapObject.provenance="detected"`` plus its per-observation counters
-(``observation_count``, ``confidence``, ``semantic_attributes`` running
-aggregates). The one write perception makes
-to a prior node is its percept (:func:`upsert_prior_percept`): the colour
-read over its projected footprint, never its geometry.
-
-To avoid recomputing the N^2 bake each upsert, footprints from the bake are
-cached on ``ObjectGraph._mask_cache``; each upsert extends or replaces rows
-of that cache and scores only those rows against their grid neighbourhood,
-so per-upsert cost does not grow with the size of the mapped area.
+A runtime node carries ``provenance="detected"``. The one write perception
+makes to a prior node is its percept (:func:`upsert_prior_percept`): a colour
+read, never its geometry. Footprints live in the graph's mask cache, whose
+touched rows alone are rescored per upsert.
 """
 
 from __future__ import annotations
@@ -56,10 +46,8 @@ _BEST_VIEW_COLOR_KEYS = ("color", "color_conf")
 
 def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> None:
     """Replace the node's colour buckets with ``color_attrs`` iff this frame's
-    in-view mask pixel count ``px`` strictly exceeds the stored
-    ``best_view_px``: the colour is read from the one frame in which the
-    object subtended the most pixels, not frozen at first sight and not a
-    vote that far, small views dominate. All colour keys move together.
+    in-view mask pixel count ``px`` exceeds the stored ``best_view_px``, so
+    the colour comes from the view where the object subtended the most pixels.
     """
     if px <= node.best_view_px:
         return
@@ -69,13 +57,9 @@ def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> None:
 
 
 def upsert_prior_percept(graph: ObjectGraph, fid: str, color_attrs: dict, *, px: int) -> None:
-    """Fold a PERCEIVED colour read onto a prebake node from the pixels.
-
-    ``color_attrs`` is the colour read over the prior's projected footprint,
-    the same extractor a SAM detection gets, under the best-view rule
-    (:func:`apply_best_view_color`). Every sighting bumps
-    ``observation_count``, so the prior reads as looked-at
-    (``prior_confirmed``). The node's geometry is never touched.
+    """Fold a colour read over a prior node's projected footprint onto it
+    (best-view rule) and bump ``observation_count``, so it reads as
+    ``prior_confirmed``. The geometry is never touched.
     """
     node = graph.nodes[fid]
     apply_best_view_color(node, color_attrs, px)
@@ -97,12 +81,7 @@ def _mask_cache(graph: ObjectGraph) -> MaskCache:
 
 
 def _next_detected_id(graph: ObjectGraph) -> str:
-    """Return the next ``detected_<idx>`` id for ``graph``.
-
-    A counter cached on the graph, initialised once from the highest
-    ``detected_<N>`` id the graph holds and bumped on every issue, so an id
-    costs no scan of the node dict.
-    """
+    """The next ``detected_<idx>`` id, from a counter cached on the graph."""
     counter = graph.__dict__.get("_next_detected_idx")
     if counter is None:
         counter = 1 + max(
@@ -137,23 +116,14 @@ def _insert(graph: ObjectGraph, cache: MaskCache, node: MapObject, cells: np.nda
 
 
 def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) -> str:
-    """Upsert one geolocated detection that carries no tracked footprint:
-    one whose mask covers none of the tile's cells (a live frame reaching
-    past the tile's edge). It still enters the Structured World State, at
-    the cell its world position names. Returns the id it resolved to, and
-    adds it to ``frame_nodes``, the nodes this frame has landed on so far:
-    a match already among them is not merged again, so one frame is one
-    view of a node however many masks it splits the object into.
+    """Upsert one detection whose mask covers none of the tile's cells (a
+    live frame past the tile's edge), at the cell its world position names.
 
-    Matches it against the runtime nodes of its class
-    (:func:`~worlds.sws.graph.runtime_match.match_detection`), folds a
-    match into its node (merge) or enters it as a new node (insert), whose
-    one-cell footprint joins the mask cache and whose
-    relations are built in ``graph.edges`` (relation update). Prior nodes
-    are never mutated.
+    Merges into a :func:`~worlds.sws.graph.runtime_match.match_detection`
+    match or inserts a new node with its bbox footprint. Returns the id and
+    adds it to ``frame_nodes``; a match already there is not merged again,
+    so one frame is one view of a node.
     """
-    # A merge or an insert moves a centroid, so the cached centroid kd-tree
-    # is stale.
     graph.invalidate_proximity_index()
     cache = _mask_cache(graph)
     matched = match_detection(graph, node)
@@ -168,13 +138,8 @@ def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) 
 
 
 def _merge_observation(existing: MapObject, new: MapObject) -> None:
-    """Merge: fold a repeat observation of the same object into its node.
-
-    Confidence is a running average so a single weak frame cannot collapse
-    a well-supported detection, and a lucky strong frame cannot elevate a
-    flake. ``observation_count`` counts merged frames so consumers can
-    weigh ``confidence x observation_count`` as the true support strength.
-    """
+    """Merge: fold a repeat observation into its node (count, running-mean
+    confidence, attribute votes)."""
     existing.observation_count += 1
     existing.confidence = _running_mean(existing.confidence, existing.observation_count, new.confidence)
     _add_attribute_votes(existing, new)
@@ -187,9 +152,7 @@ def _running_mean(mean: float, n: int, value: float) -> float:
 
 
 def _add_attribute_votes(existing: MapObject, new: MapObject) -> None:
-    """Add the new view's attribute reads to the node's ``{value: count}``
-    votes, its colour mix among them, which ``colour_reading`` averages over
-    the views."""
+    """Add the new view's attribute reads to the node's ``{value: count}`` votes."""
     for key, observed in new.semantic_attributes.items():
         bucket = existing.semantic_attributes.setdefault(key, {})
         for value, count in observed.items():
@@ -213,9 +176,7 @@ class _Footprint:
 
 
 def _footprint(cells: np.ndarray, cache: MaskCache) -> _Footprint:
-    """The detection's footprint off its tile ``cells``, at least one unique
-    ``(row, col)`` row in row-major order, which is the cache's flat-id
-    order."""
+    """The footprint of unique ``(row, col)`` tile ``cells`` in row-major order."""
     hm_rows, hm_cols = cells[:, 0], cells[:, 1]
     return _Footprint(
         cells=(hm_rows * cache.W + hm_cols).astype(np.int32),
@@ -231,8 +192,7 @@ def _footprint(cells: np.ndarray, cache: MaskCache) -> _Footprint:
 
 
 def _voxel_union(prior: np.ndarray | None, voxel_sets: list[np.ndarray]) -> np.ndarray:
-    """The node's voxels with this frame's added: the union of ``prior`` and
-    every one of ``voxel_sets``, as unique ``(z, row, col)`` rows."""
+    """Unique ``(z, row, col)`` union of ``prior`` and ``voxel_sets``."""
     parts = [np.asarray(v, dtype=np.int32).reshape(-1, 3) for v in voxel_sets]
     if prior is not None:
         parts.insert(0, prior)
@@ -241,10 +201,9 @@ def _voxel_union(prior: np.ndarray | None, voxel_sets: list[np.ndarray]) -> np.n
 
 @dataclass(frozen=True)
 class _View:
-    """One frame's sightings of one node, taken as one view of it: the
-    union of their cells (its ``footprint``) and their voxel sets, their
-    highest confidence, and the sighting with the most cells (``lead``),
-    whose track id and attribute reads the node takes."""
+    """One frame's sightings of one node as one view: the union of their cells
+    and voxels, their highest confidence, and the sighting with the most
+    cells (``lead``), whose track id and attribute reads the node takes."""
 
     lead: dict
     footprint: _Footprint
@@ -263,9 +222,8 @@ def _view(sightings: list[dict], cache: MaskCache) -> _View:
 
 
 def _set_geometry(node: MapObject, view: _View, voxels: np.ndarray) -> None:
-    """The node takes the view's footprint and its lead's track id (a node
-    the voxel matcher found under a new track id takes that id, so the next
-    frame's exact-id match lands on it), and ``voxels``."""
+    """The node takes the view's footprint, ``voxels`` and its lead's track id
+    (so the next frame's exact-id match lands on it)."""
     footprint = view.footprint
     node.track_id = view.lead["track_id"]
     node.centroid = footprint.centroid
@@ -287,10 +245,8 @@ def _first_view(node: MapObject, view: _View) -> None:
 
 
 def _next_view(node: MapObject, view: _View) -> None:
-    """Merge: a re-observed track refines its node. The footprint is the
-    latest view's, the confidence a running mean over the views, the lead's
-    attribute reads (its colour among them) join the node's votes, and the
-    view's voxels join the node's."""
+    """Merge: the latest view's footprint, a running-mean confidence, and the
+    lead's attribute votes and voxels added to the node's."""
     _set_geometry(node, view, _voxel_union(node.voxels, view.voxel_sets))
     node.observation_count += 1
     node.confidence = _running_mean(node.confidence, node.observation_count, view.confidence)
@@ -298,8 +254,7 @@ def _next_view(node: MapObject, view: _View) -> None:
 
 
 def _replace_cache_row(cache: MaskCache, fid: str, footprint: _Footprint) -> None:
-    """The node's mask-cache row takes the latest footprint, in place (the
-    row index, which the packed edge columns point at, is kept)."""
+    """The node's mask-cache row takes the latest footprint, in place."""
     cache.replace(
         fid,
         footprint.cells,
@@ -335,25 +290,17 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
     4. one relation update over the re-observed rows: one purge, one
        ``sparse_edges_for_rows`` call, which emits each pair once.
 
-    Every record that lands on one node (a frame can split one object into
-    several masks) makes one view of it (:class:`_View`): one observation,
-    the union of their cells as its footprint and of their voxels, the
-    highest confidence, the largest mask's attribute reads. Each node's
-    relations end computed from the frame's final footprints, each pair
-    once: a footprint that changes after a relation was built purges and
-    re-emits that node's relations.
+    All records landing on one node make one :class:`_View` (one
+    observation), and relations end computed from the frame's final footprints.
 
     Returns, in input order, the node each record landed on.
     """
     cache = _mask_cache(graph)
     for r in replaces:
         _check_replace(r, cache)
-    # Every path below moves or adds a centroid, so the cached centroid
-    # kd-tree is stale.
     graph.invalidate_proximity_index()
 
-    # Matched before anything of this frame lands: the inserts below change
-    # the graph, so a later lookup is not guaranteed to reproduce this split.
+    # Matched before anything of this frame lands, since the inserts change the graph.
     landed: list[str | None] = [find_existing_track(graph, r) for r in replaces]
     seen: dict[str, list[dict]] = {}
     for r, fid in zip(replaces, landed):
@@ -361,9 +308,7 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
             seen.setdefault(fid, []).append(r)
     re_observed = list(seen)
 
-    # A first sighting can only match a node an earlier first sighting of
-    # this frame started: the nodes present before the frame are unchanged
-    # until step 3.
+    # A first sighting can only match a node an earlier one of this frame started.
     for i, r in enumerate(replaces):
         if landed[i] is not None:
             continue

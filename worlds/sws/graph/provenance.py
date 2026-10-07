@@ -1,11 +1,9 @@
 """Provenance classification over the one enriched world-state graph.
 
-The runtime carries a single ``ObjectGraph`` that starts as the baked
-prebake graph and accumulates SAM-detected nodes in flight (enrichment is
-ephemeral; never serialized, so every run starts at the prebake seed). No
-detection is ever folded into a prior: a detected object is its own row
-beside the map feature it sits on, and the only dedup is the tracker's,
-across frames. A node's state is derived at read time:
+The runtime graph starts as the baked prior and accumulates SAM-detected
+nodes in flight (never serialized). A detection is never folded into a prior
+node; the only dedup is the tracker's, across frames. A node's state is
+derived at read time:
 
   PRIOR            a map feature the drone has not looked at.
   PRIOR_CONFIRMED  a map feature the drone has looked at: a percept read

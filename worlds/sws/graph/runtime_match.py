@@ -1,25 +1,14 @@
 """Match: which runtime node, if any, a detection re-observes.
 
-Paper §III-B, "Updates from perception": repeated detections of the same
-object across stops, matched by class and position, are merged into a single
-runtime node; unmatched detections instantiate new nodes; detections are
-never merged into prior features. This module is the matching step of every
-upsert in :mod:`worlds.sws.graph.runtime`. Every matcher here considers only
-``provenance="detected"`` nodes, so a detection never folds into a prior
-node (``tests/sws/test_no_detection_folds_into_a_prior.py``).
+Paper §III-B, "Updates from perception": repeated detections of one object,
+matched by class and position, merge into a single runtime node; unmatched
+detections become new nodes; detections never merge into prior features
+(every matcher here considers only ``provenance="detected"`` nodes).
 
-"Class" is a node's ``class_name``: for a detection, the graph category
-:func:`~worlds.perception.class_hint.resolve_class_hint` files its label under.
-Prior nodes are never candidates, so only that vocabulary is compared, and
-:func:`same_class` is the one rule every matcher applies.
-
-A *tracked* detection (one with a footprint on the tile's cells, which the
-world-space tracker stamped with a stable ``track_id`` and which carries
-its voxel set) is matched by :func:`_find_track_3d`: the exact track id,
-then 3D voxel coverage of a runtime node of its class. A geolocated
-detection that covers none of the tile's cells (a live frame reaching past
-the tile's edge) is matched by :func:`match_detection`: the nearest
-same-class centroid within 3 m.
+A *tracked* detection (on the tile's cells, with a ``track_id`` and voxels)
+is matched by :func:`_find_track_3d`: exact track id, then 3D voxel coverage.
+A detection on none of the tile's cells (a live frame past the tile's edge)
+is matched by :func:`match_detection`: nearest same-class centroid within 3 m.
 """
 
 from __future__ import annotations
@@ -35,9 +24,8 @@ from worlds.sws.graph.model import MapObject, ObjectGraph
 
 
 def same_class(node: MapObject, class_name: str) -> bool:
-    """Whether a detection of ``class_name`` may merge into runtime node
-    ``node``: both carry the same graph category, so a car never merges into
-    the lot it is parked on."""
+    """Whether a detection of ``class_name`` may merge into ``node``: same
+    graph category (from ``class_hint.resolve_class_hint``)."""
     return node.class_name == class_name
 
 
@@ -72,20 +60,14 @@ def match_detection(graph: ObjectGraph, node: MapObject) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-# Production match thresholds for the 3D voxel coverage matcher. Two
-# rules OR'd together; a candidate is a match if either fires.
-#   inside rule: most of what SAM saw is inside this candidate;
-#                handles partial-side observations of one object.
-#   covers rule: this SAM mask covers most of the candidate;
-#                handles a wide SAM mask spanning several small prebakes
-#                  (row-of-townhomes case).
+# 3D coverage thresholds, two rules OR'd: "inside" (most of what SAM saw lies
+# in the candidate: a partial view) and "covers" (the detection covers most of
+# the candidate: a wide mask spanning several small nodes).
 FRAC_IN_PREBAKE_MIN = 0.5  # inside rule (inter / |sam_voxels|)
-FRAC_OF_PREBAKE_MIN_COVERS = 0.5  # covers rule (inter / |prebake_voxels|)
+FRAC_OF_PREBAKE_MIN_COVERS = 0.5  # covers rule (inter / |candidate_voxels|)
 Z_GAP_MAX_M = (
-    2.0  # SAM and candidate z ranges must overlap or be within this many meters
+    2.0  # absorbs depth noise at bases and SAM mask-edge wobble
 )
-# 2.0 m absorbs depth-noise jitter at building bases and SAM mask boundary
-# wobble, which push voxels a metre or two outside an object's z range.
 
 
 def _rules_match(frac_in_pb: float, frac_of_pb: float) -> bool:
@@ -96,13 +78,9 @@ def _rules_match(frac_in_pb: float, frac_of_pb: float) -> bool:
 
 
 def _voxel_keys(graph: ObjectGraph, fid: str, node: MapObject) -> tuple[int, tuple[float, float], np.ndarray] | None:
-    """A node's voxel count, voxel z range and sorted unique voxel keys, or
-    ``None`` when it has no voxels.
-
-    Computed once per voxel set and kept on the graph: an update replaces a
-    node's ``voxels``, never mutates them, so the entry holds until the
-    array it was read from is replaced. Every match at a stop reads every
-    candidate, so this keeps a stop's matching linear in the nodes.
+    """A node's voxel count, z range and sorted unique voxel keys, or ``None``
+    without voxels. Cached on the graph per voxel array (updates replace the
+    array, never mutate it).
     """
     voxels = node.voxels
     if voxels is None or voxels.shape[0] == 0:
@@ -124,14 +102,9 @@ def _find_track_3d(
     voxel_set: np.ndarray,
     voxel_z_range: tuple[float, float],
 ) -> str | None:
-    """Locate the detected node for ``track_id`` via 3D voxel coverage.
-
-    Primary: exact ``track_id`` match. Fallback: dual-rule asymmetric 3D
-    coverage (:func:`_rules_match`) against every detected node of
-    ``class_name`` (:func:`same_class`) that passes the z gap gate; of the
-    nodes a rule fires on, the one sharing the most voxels. ``None`` when
-    neither finds a node. The coverage fractions divide the shared voxels by
-    the detection's voxel count (inside rule) and the node's (covers rule).
+    """The detected node for ``track_id``: exact track id, else, among
+    same-class nodes passing the z gap gate, the one :func:`_rules_match`
+    fires on that shares the most voxels; ``None`` when neither finds one.
     """
     for fid, node in graph.nodes.items():
         if node.provenance == "detected" and node.track_id == track_id:
@@ -157,9 +130,7 @@ def _find_track_3d(
 
 
 def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
-    """The runtime node a tracked detection re-observes, or ``None``:
-    :func:`_find_track_3d` over ``replace``, one of
-    :func:`~worlds.sws.graph.runtime.upsert_tracked_detected_batch`'s
+    """:func:`_find_track_3d` over one of ``upsert_tracked_detected_batch``'s
     records."""
     return _find_track_3d(
         graph,

@@ -1,13 +1,9 @@
 """Per-graph footprint cache the runtime relation update scores against.
 
-Every node's occupied cells, in a :class:`~worlds.sws.graph.cell_index.CellIndex`,
-so a runtime upsert scores a new or moved footprint against its grid
-neighbourhood by the bake's rule table (:mod:`worlds.sws.graph.edge_ops`)
-and gets the bake's edges. The bake writes the prior's cache as a sidecar
-beside the graph (:func:`save_mask_cache`); an episode loads it
-(:func:`load_mask_cache`) or builds it from the features' cells, falling
-back to a node's bounding box (:func:`attach_mask_cache`). Every upsert then
-adds or replaces the rows of the nodes it touches.
+Every node's occupied cells, in a :class:`~worlds.sws.graph.cell_index.CellIndex`.
+The bake writes the prior's cache as a sidecar (:func:`save_mask_cache`); an
+episode loads it (:func:`load_mask_cache`) or builds it from the features'
+cells, falling back to a node's bounding box (:func:`attach_mask_cache`).
 """
 
 from __future__ import annotations
@@ -29,28 +25,10 @@ _INITIAL_CAPACITY = 64
 
 
 class MaskCache:
-    """Holds the occupied cells of every node in an ``ObjectGraph``.
-
-    State is indexed by node insertion order:
-
-    * ``_cell_index`` : a :class:`CellIndex` holding each node's occupied
-      cells plus a bucket index over the grid.
-    * ``centroids`` : (N, 2) float32, row/col in grid units.
-    * ``cell_counts`` : (N,) int64, size of each footprint.
-
-    Runtime upserts call :meth:`add` with one new mask per node; overlap
-    and adjacency against existing nodes come from the cell index, which
-    scores a footprint against the rows sharing its grid neighbourhood.
-
-    Storage is O(occupied cells), so it grows with mapped area rather
-    than with area squared. The birmingham bake's 8,914 footprints hold
-    286,587 cells between them, 1.15 MB against the 3.92 GB the same
-    rows cost as an (N, H*W) uint8 matrix.
-
-    ``centroids`` and ``cell_counts`` use amortised-growth capacity
-    buffers: ``_n`` tracks the logical count and the public properties
-    return views into ``[:_n]`` so callers never see trailing allocated
-    rows.
+    """The occupied cells of every node in an ``ObjectGraph``, by insertion
+    order: ``_cell_index`` (the cells), ``centroids`` ((N, 2) float32
+    row/col) and ``cell_counts`` ((N,) int64), the last two views into
+    growable buffers.
     """
 
     def __init__(
@@ -73,14 +51,8 @@ class MaskCache:
             (self._capacity, 2), dtype=np.float32
         )
         self._cell_counts_buf: np.ndarray = np.empty((self._capacity,), dtype=np.int64)
-        # The occupancy store: one sorted flat-cell-id array per row plus
-        # a bucket index, so edge construction and overlap queries score
-        # a footprint against its neighbourhood instead of against every
-        # existing row.
         self._cell_index = CellIndex(self.grid_shape)
-        # Per-fid long/short extent cache. Prebake masks are immutable so
-        # the value is reusable forever; detected nodes whose masks change
-        # land in :meth:`replace`, which evicts the affected fid.
+        # Per-fid long/short extent; :meth:`replace` evicts.
         self._extent_cache: dict[str, tuple[float, float]] = {}
 
     def __len__(self) -> int:
@@ -123,10 +95,7 @@ class MaskCache:
         centroid: tuple[float, float],
         cell_count: int,
     ) -> None:
-        """Append one node's footprint. Idempotent on duplicate fid.
-
-        ``cells_flat`` is a 1-D array of flat cell ids (``r * W + c``).
-        """
+        """Append one node's flat cell ids (``r * W + c``); a no-op for a known fid."""
         if fid in self._fid_to_idx:
             return
         cells = self._check_cells(cells_flat)
@@ -149,12 +118,7 @@ class MaskCache:
         centroid: tuple[float, float],
         cell_count: int,
     ) -> None:
-        """Swap an existing node's footprint in place.
-
-        Used by the tracked-upsert path when a detection's projected
-        footprint shifts frame-to-frame. The row index stays stable; only
-        the row's edges are re-emitted.
-        """
+        """Swap an existing node's footprint in place; the row index is kept."""
         idx = self._fid_to_idx[fid]
         cells = self._check_cells(cells_flat)
         self._extent_cache.pop(fid, None)
@@ -164,12 +128,8 @@ class MaskCache:
         self._cell_counts_buf[idx] = np.int64(cell_count)
 
     def _check_cells(self, cells_flat: np.ndarray) -> np.ndarray:
-        """Coerce and bounds-check a flat cell-id array.
-
-        The guard is load-bearing: a caller passing a rasterised (H, W)
-        mask would otherwise have it reinterpreted as cell ids and silently
-        corrupt the row.
-        """
+        """Coerce and bounds-check a flat cell-id array (a rasterised (H, W)
+        mask passed by mistake would otherwise read as cell ids)."""
         cells = np.asarray(cells_flat)
         if cells.ndim != 1 or not np.issubdtype(cells.dtype, np.integer):
             raise ValueError(
@@ -183,17 +143,14 @@ class MaskCache:
             )
         return cells.astype(np.int32, copy=False)
 
-    # ---- public mask-geometry API (used by runtime re-ID) --
+    # ---- mask geometry --------------------------------------------------
 
     def cells_flat(self, idx: int) -> np.ndarray:
         """Sorted ``int32`` flat cell ids (``r * W + c``) for one row."""
         return self._cell_index.cells(idx)
 
     def read_cells(self, fid: str) -> np.ndarray:
-        """Return ``(N, 2) int32`` row/col cells for ``fid``.
-
-        Raises ``KeyError`` if the fid is not in the cache.
-        """
+        """``(N, 2) int32`` row/col cells for ``fid``; ``KeyError`` if absent."""
         idx = self._fid_to_idx.get(fid)
         if idx is None:
             raise KeyError(fid)
@@ -204,12 +161,8 @@ class MaskCache:
         )
 
     def iou_against_cells(self, cells_flat: np.ndarray) -> np.ndarray:
-        """Per-cached-row IoU against an arbitrary footprint.
-
-        Returns ``(n,) float32`` indexed by insertion order (``self.fids``).
-        Empty cache returns shape ``(0,)``. The caller filters by class via
-        ``self._fid_to_idx``.
-        """
+        """``(n,) float32`` IoU of every cached row (``self.fids`` order)
+        against a footprint."""
         if self._n == 0:
             return np.empty((0,), dtype=np.float32)
         probe = np.unique(np.asarray(cells_flat, dtype=np.int32))
@@ -225,11 +178,8 @@ class MaskCache:
         return out
 
     def long_short_extent_m(self, fid: str) -> tuple[float, float]:
-        """Long-side × short-side extent of the cached mask, in metres.
-
-        Computed from the principal-axis bounding rectangle of the cells.
-        Cached per fid; :meth:`replace` evicts entries whose mask changed.
-        """
+        """Long and short side, in metres, of the cells' principal-axis
+        bounding rectangle."""
         cached = self._extent_cache.get(fid)
         if cached is not None:
             return cached
@@ -261,9 +211,7 @@ class MaskCache:
 
 
 def _cells_from_features(features: dict) -> dict[str, list[list[int]]]:
-    """Flatten a features dict (class -> list of feature dicts) to a
-    fid -> cells mapping.
-    """
+    """Flatten a features dict (class -> list of feature dicts) to fid -> cells."""
     from worlds.sws.graph.builder import NON_FEATURE_KEYS, _get_cells
 
     out: dict[str, list[list[int]]] = {}
@@ -284,13 +232,8 @@ def cells_from_source(
     bbox: tuple[int, int, int, int],
     grid_shape: tuple[int, int],
 ) -> np.ndarray:
-    """Sorted flat cell ids from a cell list, or a filled bbox if it is empty.
-
-    The clipping, dedupe and ordering match what ``np.flatnonzero`` of the
-    equivalent rasterised mask returns, so this is a drop-in for
-    rasterise-then-scan that never allocates or walks the grid. Callers
-    choose their own cell source; this only decides cells-or-bbox.
-    """
+    """Sorted flat cell ids from a cell list, or a filled bbox if it is empty:
+    what ``np.flatnonzero`` of the rasterised mask returns, without the grid."""
     H, W = grid_shape
     if cells_src is not None and not isinstance(cells_src, (list, tuple, np.ndarray)):
         cells_src = None
@@ -323,12 +266,8 @@ def cells_for_node(
     *,
     cells_hint: list[list[int]] | None = None,
 ) -> np.ndarray:
-    """Sorted flat cell ids for a node, the cell-list form of a node mask.
-
-    Priority order: explicit ``cells_hint``, then ``node.cells``, then a
-    filled-bbox fallback. Returns exactly what ``np.flatnonzero`` of the
-    rasterised mask would return.
-    """
+    """Sorted flat cell ids for a node: ``cells_hint``, else ``node.cells``,
+    else its filled bbox."""
     cells_src = cells_hint if cells_hint is not None else node.cells
     return cells_from_source(cells_src, node.bbox, grid_shape)
 
@@ -339,12 +278,8 @@ def build_mask_cache(
     *,
     features: dict | None = None,
 ) -> MaskCache:
-    """Populate a ``MaskCache`` from an ``ObjectGraph``'s current nodes.
-
-    ``features`` is the per-tile features dict (as passed to
-    ``build_object_graph``). When present we use the exact cell list per
-    feature; otherwise we fall back to filled-bbox masks.
-    """
+    """Populate a ``MaskCache`` from an ``ObjectGraph``'s current nodes, with
+    cell lists from ``features`` (the tile's features dict) where present."""
     cells_by_fid = _cells_from_features(features) if features else {}
     cache = MaskCache(
         grid_shape,
@@ -367,12 +302,7 @@ def attach_mask_cache(
     *,
     features: dict | None = None,
 ) -> MaskCache:
-    """Build and stash a ``MaskCache`` on ``graph._mask_cache``.
-
-    ``ObjectGraph`` is a dataclass without this field; we stash on
-    ``graph.__dict__`` to stay out of the type schema (consumers that don't
-    touch the cache continue to see the graph unchanged).
-    """
+    """Build a ``MaskCache`` and stash it in ``graph.__dict__["_mask_cache"]``."""
     cache = build_mask_cache(graph, grid_shape, features=features)
     graph.__dict__["_mask_cache"] = cache
     return cache
@@ -386,13 +316,9 @@ def get_mask_cache(graph: ObjectGraph) -> MaskCache | None:
 # ---------------------------------------------------------------------------
 # Sidecar persistence
 # ---------------------------------------------------------------------------
-# The bake writes the prior's cache beside the graph, so an episode loads it
-# instead of rebuilding it from the features (~400 ms on birmingham_block_0).
-#
-# Schema guard: every sidecar carries ``schema_version``, ``grid_shape``, a
-# SHA of ``cell_index.DILATION_STRUCT`` (the dilation its rows were
-# scored with), and a SHA of the loaded graph's ``fid`` list. On
-# load, any mismatch warns and the caller falls back to the in-process rebuild.
+# Loading saves ~400 ms of rebuild on birmingham_block_0. Every sidecar
+# carries ``schema_version``, ``grid_shape``, a SHA of ``DILATION_STRUCT`` and
+# a SHA of the graph's fid list; any mismatch on load warns and returns None.
 
 SCHEMA_VERSION = 2
 
@@ -410,11 +336,7 @@ def _sidecar_path(path_stem: str) -> str:
 
 
 def save_mask_cache(path_stem: str, cache: MaskCache) -> str:
-    """Write ``cache`` to ``{path_stem}_mask_cache.npz`` with schema guards.
-
-    Trims to the logical row count (``cache._n``); the capacity buffer's
-    trailing rows never land on disk.
-    """
+    """Write ``cache`` to ``{path_stem}_mask_cache.npz`` with schema guards."""
     path = _sidecar_path(path_stem)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     fids_arr = np.array(cache.fids, dtype=object)
@@ -445,13 +367,9 @@ def load_mask_cache(
     *,
     expected_grid_shape: tuple[int, int],
 ) -> MaskCache | None:
-    """Load a co-located ``_mask_cache.npz`` sidecar if hashes match.
-
-    ``graph`` is the freshly loaded graph; the sidecar's fids must be its
-    nodes, in order, before attaching. Any schema_version / grid_shape /
-    dilation_struct / graph_fid / node-set mismatch logs a warning and
-    returns ``None`` so the caller falls back to rebuilding in-process.
-    """
+    """Load and attach the ``_mask_cache.npz`` sidecar when every guard
+    matches and its fids are ``graph``'s nodes in order; else warn and
+    return ``None``."""
     path = _sidecar_path(path_stem)
     if not os.path.exists(path):
         return None

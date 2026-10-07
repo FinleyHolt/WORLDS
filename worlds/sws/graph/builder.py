@@ -27,13 +27,8 @@ NON_FEATURE_KEYS: frozenset[str] = frozenset(
 
 
 def _extract_tags(feat: dict) -> dict[str, str]:
-    """Extract metadata tags from a feature dict using a blocklist.
-
-    Keeps all OSM tags except known-noise prefixes (tiger_, addr_,
-    turn_lanes, cycleway_, etc.) so the LLM can reason about bridge
-    names, layers, tunnels, and other spatial properties without us
-    needing to anticipate every useful tag.
-    """
+    """The feature's string tags minus a blocklist of noise keys and prefixes,
+    so the model sees every other OSM tag."""
     _SKIP_KEYS = {
         "cells",
         "cell",
@@ -187,18 +182,9 @@ def build_object_graph(
 ) -> ObjectGraph:
     """Build a spatial relationship graph from features.json data.
 
-    Emits **canonical** edges only: ``contains``, ``overlaps``, ``adjacent``.
-    Each carries ``centroid_distance_m``; ``overlaps`` adds
-    ``overlap_fraction``.
-
-    Centroid-distance proximity queries go through
-    :meth:`worlds.sws.graph.model.ObjectGraph.proximity`, which
-    builds a lazy KD-tree over node centroids on first call. The model's
-    ``get_feature_context(within_m=...)`` tool routes through that API per
-    call, so the radius is chosen at query time.
-
-    The edges come out as columns, stashed on the graph for ``save_graph``
-    to write without materialising a ``SpatialEdge`` per edge.
+    Emits ``contains`` / ``overlaps`` / ``adjacent`` edges as columns stashed
+    on the graph for ``save_graph`` (no ``SpatialEdge`` per edge); proximity
+    is answered at query time by ``ObjectGraph.proximity``.
     """
     nodes: dict[str, MapObject] = {}
     for class_name, feats in features.items():

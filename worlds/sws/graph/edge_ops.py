@@ -1,17 +1,9 @@
-"""Shared edge construction primitives; one rule table for bake and runtime.
+"""Edge construction: one rule table for the bake (``builder``) and the
+runtime upserts (``runtime``).
 
-The tile bake in :mod:`worlds.sws.graph.builder` and runtime upsert in
-:mod:`worlds.sws.graph.runtime` both produce edges via the same rule
-table: overlap + dilation counts classified into contains / overlaps /
-adjacent, the compass direction of (dr, dc), overlap_fraction on partial
-overlaps. This module
-holds the single source of truth for:
-
-* :func:`emit_edge_columns` : vectorised relation classification plus
-  columnar edge emission, wire-compatible with the bake's binary format.
-* :func:`sparse_edges_for_rows` : incremental entry used by the runtime
-  upserts. Scores rows against a :class:`CellIndex` of occupied cells and
-  emits every touching pair once, with its reverse.
+:func:`sparse_edges_for_rows` scores rows against a :class:`CellIndex`;
+:func:`emit_edge_columns` classifies overlap and dilation counts into
+contains / overlaps / adjacent with a compass direction, as columns.
 """
 
 from __future__ import annotations
@@ -22,11 +14,8 @@ from worlds.sws.graph.cell_index import CellIndex
 from worlds.sws.spatial import offset_compass_indices
 
 
-# The edge columns' encodings: the bake and the runtime upsert write them
-# here, and ``io`` and the runtime read them back. A relation is a code (0
-# is never emitted: the half of a pair with no canonical name in its
-# direction is dropped); a direction is its index in
-# ``worlds.sws.spatial.COMPASS_8`` (clockwise from north), -1 for none.
+# Edge-column encodings: a relation is a code (0 is never emitted); a
+# direction is its index in ``spatial.COMPASS_8``, -1 for none.
 RELATION_CODES: dict[str, int] = {"contains": 1, "overlaps": 2, "adjacent": 3}
 CODE_TO_RELATION: dict[int, str | None] = {0: None} | {
     code: name for name, code in RELATION_CODES.items()
@@ -62,21 +51,14 @@ def emit_edge_columns(
     dc: np.ndarray,
     cent_dist_m: np.ndarray,
 ) -> dict:
-    """Classify each (src, dst) pair and emit edge columns.
+    """Classify each (src, dst) pair and emit edge columns, both directions.
 
-    Inputs are (P,) arrays where P is the pair count. ``src_idx`` / ``dst_idx``
-    are indices into the caller's global fid table; ``overlap`` and
-    ``dilated_hit`` are cell-count intersections; ``ca`` / ``cb`` are the
-    source/target cell counts; ``dr`` / ``dc`` are (target_row - src_row)
-    and (target_col - src_col) in grid cells, a row step a step north
-    (:mod:`worlds.sws.spatial`'s compass).
-
-    Emits canonical relations only (contains / overlaps / adjacent).
-    Disjoint pairs are dropped; centroid-distance proximity flows through
-    ``ObjectGraph.proximity()`` per call instead.
-
-    Every kept pair also emits its reverse (dst -> src) edge, its direction the opposite one (four wedges
-    round) and its relation per the contains-asymmetric table.
+    Inputs are (P,) arrays: ``src_idx`` / ``dst_idx`` index the caller's fid
+    table; ``overlap`` and ``dilated_hit`` are cell-count intersections;
+    ``ca`` / ``cb`` are the cell counts; ``dr`` / ``dc`` are target minus
+    source in grid cells (a row step is a step north). Disjoint pairs are
+    dropped. The reverse edge takes the opposite direction and the
+    contains-asymmetric relation.
     """
     is_overlap = overlap > 0
     is_adjacent = (~is_overlap) & (dilated_hit > 0)
@@ -105,10 +87,8 @@ def emit_edge_columns(
     b_contains_a = is_overlap & (~mutual) & (overlap == ca)  # target contains source
     partial = is_overlap & (~mutual) & (~a_contains_b) & (~b_contains_a)
 
-    # Drop the half of an asymmetric contains pair that would otherwise
-    # carry rel=0 (no canonical name in that direction); the reverse half
-    # records the real ``contains`` relation. After this filter every
-    # emitted edge has rel ∈ {1, 2, 3}.
+    # The contained-in half of an asymmetric contains pair has no relation
+    # name (rel=0) and is dropped; the other half records ``contains``.
     contains = RELATION_CODES["contains"]
     rel_ij = np.zeros(n_kept, dtype=np.int8)
     rel_ij[a_contains_b] = contains
@@ -171,17 +151,9 @@ def sparse_edges_for_rows(
 ) -> dict:
     """Build edges for ``rows`` against the whole index, in row-id space.
 
-    ``rows`` are indices into ``index`` whose edges need computing: the
-    freshly appended rows on an upsert, or the rows whose footprint just
-    changed on a replace. Every unordered pair touching ``rows`` is
-    emitted exactly once, with its reverse, including pairs where both
-    ends are in ``rows``. ``centroids`` and ``cell_counts`` are the full
-    index-space arrays, so ``src`` / ``dst`` in the returned columns are
-    already real row ids and need no remapping.
-
-    Output is the edge set a dense pairwise mask intersection produces for
-    the same footprints, with pairs grouped by the ``rows`` member that
-    emitted them.
+    Every unordered pair touching ``rows`` is emitted once, with its reverse,
+    grouped by the ``rows`` member that emitted it. ``centroids`` and
+    ``cell_counts`` are full index-space arrays.
     """
     rows = np.asarray(rows, dtype=np.int64).reshape(-1)
     if rows.size == 0:
@@ -197,9 +169,8 @@ def sparse_edges_for_rows(
         cand, overlap, adjacency = index.score(index.cells(a))
         if cand.size == 0:
             continue
-        # Keep touching pairs only, and drop both self and the members of
-        # ``rows`` not yet processed: those pick the pair up on their own
-        # turn, which is what holds each unordered pair to one emission.
+        # Drop self and the members of ``rows`` not yet processed: they emit
+        # the pair on their own turn.
         keep = (adjacency > 0) & ~np.isin(cand, rows[pos:])
         if not np.any(keep):
             continue

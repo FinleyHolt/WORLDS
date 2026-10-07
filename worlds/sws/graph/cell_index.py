@@ -1,22 +1,12 @@
 """Sparse occupancy store for world-state footprints.
 
 Object footprints are stored as sorted flat cell ids (``r * W + c``), one
-array per row, with a coarse bucket index over the grid so a query
-returns only the rows that can possibly touch a given footprint.
+array per row, with a coarse bucket index over the grid so a query returns
+only the rows that can touch a given footprint. Storage is O(occupied cells):
+on the birmingham bake, 1.15 MB against 3.92 GB for a dense ``(N, H*W)`` mask.
 
-This is the representation the data already has: bakes ship cell lists
-in their ``*_features.json``. Storage here is O(occupied cells), which is O(area). The dense
-``(N, H*W)`` uint8 form is O(area²): on the birmingham bake its 8,914
-footprints occupy 286,587 cells total, 1.15 MB as int32 cell lists
-against 3.92 GB dense.
-
-Pure numpy on purpose, like every module the runtime upsert runs: the
-store needs no GPU.
-
-``DILATION_STRUCT`` is what "adjacent" means everywhere: the bake dilates
-each footprint mask by it (``builder``), the runtime's cell-list walk
-reproduces that dilation (:func:`dilate_cells`), and the mask-cache
-sidecar's guard hashes it (``mask_cache``).
+``DILATION_STRUCT`` is what "adjacent" means for the bake and the runtime
+alike (:func:`dilate_cells`); the mask-cache sidecar's guard hashes it.
 """
 
 from __future__ import annotations
@@ -28,22 +18,15 @@ DILATION_STRUCT = np.ones((3, 3), dtype=bool)
 # Its (row, col) offsets about the centre cell.
 _DILATION_OFFSETS = np.argwhere(DILATION_STRUCT) - np.array(DILATION_STRUCT.shape) // 2
 
-# Cells per side of a bucket. 64 cells is 128 m on the 2 m CityNav grid,
-# which holds ~80 objects at the measured 4,253 nodes/km². Bucket size
-# trades registration cost (large footprints span more buckets) against
-# candidate-set size. It does not affect output, only how many pairs the
-# exact scorer has to reject.
+# Cells per bucket side (128 m on the 2 m CityNav grid). Affects speed only,
+# never output.
 TILE = 64
 
 
 def dilate_cells(cells: np.ndarray, H: int, W: int) -> np.ndarray:
-    """Flat cell ids of the dilation of ``cells`` by ``DILATION_STRUCT``.
-
-    Matches ``binary_dilation(mask, DILATION_STRUCT)`` exactly. Clipping
-    at the grid border turns an offset that leaves the grid into the one
-    that stops at the border, which the full 3x3 block also holds, so the
-    clip introduces no spurious cell.
-    """
+    """Flat cell ids of the dilation of ``cells`` by ``DILATION_STRUCT``,
+    equal to ``binary_dilation`` (clipping at the border adds no cell the
+    3x3 block does not already hold)."""
     if cells.size == 0:
         return cells
     r, c = np.divmod(cells, W)
@@ -53,12 +36,8 @@ def dilate_cells(cells: np.ndarray, H: int, W: int) -> np.ndarray:
 
 
 class CellIndex:
-    """Footprint cell lists plus a bucket index, keyed by row index.
-
-    Rows are addressed by the same insertion-order index the rest of the
-    world state uses, so ids returned by :meth:`candidates` index
-    straight into ``MaskCache.fids`` / ``centroids`` / ``cell_counts``.
-    """
+    """Footprint cell lists plus a bucket index, keyed by the insertion-order
+    row index ``MaskCache.fids`` / ``centroids`` / ``cell_counts`` share."""
 
     def __init__(self, grid_shape: tuple[int, int], *, tile: int = TILE) -> None:
         self.H = int(grid_shape[0])
@@ -87,10 +66,8 @@ class CellIndex:
         """Rebind row ``idx`` to a new footprint."""
         cells = np.unique(np.asarray(cells_flat, dtype=np.int32))
         self._cells[idx] = cells
-        # Bucket entries for the row's previous footprint stay
-        # registered. A stale entry only widens a candidate set and the
-        # exact scorer rejects it, so output is unaffected; the bucket
-        # lists grow with repeated replaces of one row.
+        # The previous footprint's bucket entries stay: a stale entry only
+        # widens a candidate set, which the exact scorer rejects.
         self._register(idx, cells)
 
     def _register(self, idx: int, cells: np.ndarray) -> None:
@@ -102,13 +79,8 @@ class CellIndex:
             self._buckets.setdefault(int(b), []).append(idx)
 
     def candidates(self, cells: np.ndarray) -> np.ndarray:
-        """Row ids that could touch the dilation of ``cells``.
-
-        A superset: every row whose footprint touches the dilation of
-        ``cells`` shares a bucket with it, so nothing adjacent is missed.
-        Rows that merely share a bucket are rejected later by the exact
-        cell-level scorer.
-        """
+        """Row ids sharing a bucket with the dilation of ``cells``: a superset
+        of the rows that touch it."""
         if cells.size == 0 or not self._buckets:
             return np.empty((0,), dtype=np.int64)
         r, c = np.divmod(cells, self.W)
@@ -124,12 +96,8 @@ class CellIndex:
         """Exact ``(rows, overlap, adjacency)`` for a footprint.
 
         ``overlap[i]`` is ``|cells ∩ cells(rows[i])|`` and ``adjacency[i]``
-        is ``|dilate(cells) ∩ cells(rows[i])|``. Rows not returned score
-        zero on both, so the caller can scatter into a full-length array.
-
-        Scoring happens inside a window sized to the dilated footprint
-        rather than over the whole grid, so cost is set by the number of
-        candidate cells and does not grow with the mapped area.
+        is ``|dilate(cells) ∩ cells(rows[i])|``; rows not returned score zero.
+        Scored in a window around the dilated footprint, not the whole grid.
         """
         empty = np.empty((0,), dtype=np.int64)
         zeros = np.empty((0,), dtype=np.int32)

@@ -1,23 +1,9 @@
-"""Shared spatial primitives for drone autonomy.
+"""Shared spatial primitives: the grid frame and the compass.
 
-Pure geometric functions used by the graph's bake and runtime edges, the
-Find / Inspect tools (search/llm/tools/), the projection
-(``perception/geolocate.py``) and every reader that names a direction. No
-domain-specific imports; only numpy and scipy (lazy-loaded).
-
-The compass. Every bake's rows grow with northing (``row = (y - y_min) /
-cell``, as ``worlds/perception/geolocate.py`` places a mask) and its columns
-with easting, and every reader places a grid centroid in the world the same
-way (:func:`cell_centre_xy`: ``x = x0 + (col + 0.5) * cell``,
-``y = y0 + (row + 0.5) * cell``). So a
-larger row is further north and a larger column further east, and a
-bearing is degrees clockwise from north, ``atan2(d_east, d_north)``, whether
-the offset is in grid cells or world metres. Everything that names a
-direction (the baked and runtime edges, ``proximity``, Find and Inspect,
-the stop packet, the Judge's neighbours block, the sweep) reads it here.
-
-Key references:
-    - Elongation / Orientation: PCA eigenvalue decomposition for shape
+Grid rows grow with northing and columns with easting (``row = (y - y_min) /
+cell``; :func:`cell_centre_xy` maps back). A bearing is degrees clockwise
+from north, ``atan2(d_east, d_north)``, for grid or world offsets alike.
+Everything that names a direction reads it here.
 """
 
 from __future__ import annotations
@@ -27,10 +13,8 @@ import math
 
 import numpy as np
 
-#: The eight compass directions, clockwise from north. A bearing names the
-#: 45-degree wedge it falls in: north is [337.5, 22.5), northeast
-#: [22.5, 67.5), and so on round. A baked edge stores its direction as an
-#: index into this tuple.
+#: Clockwise from north; a bearing names its 45-degree wedge (north is
+#: [337.5, 22.5)). Baked edges store an index into this tuple.
 COMPASS_8: tuple[str, ...] = (
     "north",
     "northeast",
@@ -55,10 +39,8 @@ DIRECTION_GROUPS: dict[str, frozenset[str]] = {
 
 
 def cell_centre_xy(row, col, origin_xy: tuple[float, float], cell_size_m: float):
-    """World ``(x, y)`` of the centre of grid cell ``(row, col)``, given the
-    grid's ``(x_min, y_min)`` origin: ``x0 + (col + 0.5) * cell`` east,
-    ``y0 + (row + 0.5) * cell`` north. Elementwise on arrays; a fractional
-    ``(row, col)``, such as a centroid, maps the same way."""
+    """World ``(x, y)`` of the centre of grid cell ``(row, col)`` from the
+    grid's ``(x_min, y_min)`` origin; elementwise, fractional cells allowed."""
     return (
         origin_xy[0] + (col + 0.5) * cell_size_m,
         origin_xy[1] + (row + 0.5) * cell_size_m,
@@ -112,20 +94,9 @@ def _bearing_if_apart(
 
 
 def compute_orientation(rows: np.ndarray, cols: np.ndarray) -> tuple[float, float]:
-    """PCA-based orientation angle and confidence for a feature.
-
-    Parameters
-    ----------
-    rows, cols : ndarray
-        Cell coordinates (integer grid positions).
-
-    Returns
-    -------
-    (angle_deg, confidence)
-        angle_deg : float in [0, 180), the long axis's compass bearing.
-            0 = north-south, 45 = northeast-southwest, 90 = east-west.
-        confidence : float in [0, 1]. 0 = round/ambiguous, 1 = perfectly linear.
-    """
+    """PCA ``(angle_deg, confidence)`` of a footprint's cells: the long
+    axis's bearing in [0, 180) (0 = north-south, 90 = east-west), and
+    1 - minor/major in [0, 1] (0 round, 1 linear)."""
     if len(rows) <= 1:
         return 0.0, 0.0
 
@@ -171,14 +142,8 @@ def oriented_frame(
     *,
     min_axis_conf: float,
 ) -> dict:
-    """Resolve a from→to oriented frame over ANY anchor feature.
-
-    The forward direction is resolved, never assumed, and the
-    frame-of-reference is always tagged so the caller knows which frame
-    it received. Anchor-agnostic: the anchor may be a building, a
-    junction, a road, a park; no feature class is special.
-
-    Resolution order:
+    """Resolve an oriented frame over any anchor feature, tagged with how it
+    was resolved:
 
     1. ``facing_rc`` given → forward = compass bearing(anchor → facing);
        ``frame_of_reference="relative"``, ``frame_basis="facing_point"``,
@@ -187,10 +152,8 @@ def oriented_frame(
        ``anchor_orientation_conf >= min_axis_conf``) → forward = the
        feature's own principal axis; ``frame_of_reference="intrinsic"``,
        ``frame_basis="anchor_principal_axis"``. The PCA axis is
-       undirected [0, 180); the +forward sense is the half pointing
-       toward ``candidate_centroid_rc`` when given (a deterministic axis
-       tie-break that orients the axis, never selects a candidate). With
-       no candidate hint the raw [0, 180) bearing is kept.
+       undirected [0, 180); the +forward sense is the half pointing toward
+       ``candidate_centroid_rc`` when given, else the raw bearing.
     3. else ``frame_of_reference="underdetermined"``,
        ``forward_bearing_deg=None``.
 
@@ -240,13 +203,8 @@ def project_in_frame(
     point_rc: tuple[float, float],
     cell_size_m: float,
 ) -> dict:
-    """Signed (forward, left) metres of a point in the anchor frame.
-
-    The forward unit vector follows the compass bearing (0 = north, a
-    larger row); left is forward rotated 90° counter-clockwise, so +left
-    is the traveller's left hand when facing forward. Raw signed metres
-    only, with no side label, nothing rounded to an answer.
-    """
+    """Signed (forward, left) metres of a point in the anchor frame; left
+    is forward rotated 90° counter-clockwise."""
     b = math.radians(float(forward_bearing_deg) % 360.0)
     # A unit step at bearing b is (d_north, d_east) = (cos b, sin b), and a
     # row step is a step north.
