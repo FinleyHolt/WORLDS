@@ -228,12 +228,11 @@ def format_to_schema(
     model: str,
     messages: list[dict],
     schema: dict,
-    schema_name: str,
     timeout: float,
     site: str,
-    transport_kind: str,
 ) -> dict:
-    """Run a thinking-mode structured-output call against ``schema``.
+    """Run the Judge's thinking-mode structured-output call against
+    ``schema`` (``judge_decision``).
 
     ``messages`` is the entire conversation the call sees. Sampling
     uses ``thinking_sampling_kwargs(temperature=1.0)``: the model
@@ -241,7 +240,7 @@ def format_to_schema(
     after ``</think>``. The system prompt at the head of ``messages``
     must include a Chain-of-Draft instruction telling the model to
     keep thinking steps to short drafts and emit the JSON after
-    ``</think>``; every site's system prompt already does.
+    ``</think>``; the Judge's system prompt does.
 
     Raises ``ValueError`` on empty / non-JSON output (caller retries).
     """
@@ -254,9 +253,9 @@ def format_to_schema(
         **thinking_sampling_kwargs(temperature=1.0),
         response_format={
             "type": "json_schema",
-            "json_schema": {"name": schema_name, "schema": schema, "strict": True},
+            "json_schema": {"name": "judge_decision", "schema": schema, "strict": True},
         },
-        transport_kind=transport_kind,
+        transport_kind="judge",
     )
     choice = resp.choices[0]
     text = choice.message.content or ""
@@ -323,10 +322,8 @@ def format_to_schema_with_repair(
                 model=model,
                 messages=attempt_messages,
                 schema=schema,
-                schema_name="judge_decision",
                 timeout=timeout,
                 site=f"judge#attempt={attempt}",
-                transport_kind="judge",
             )
         except ValueError as exc:
             if attempt == _REPAIR_ATTEMPTS:
