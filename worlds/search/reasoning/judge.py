@@ -48,8 +48,8 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
     "minItems": 0,
     "maxItems": 8,
     "description": (
-        "The graph objects to look at again: one stop is appended over "
-        "each, centred on the object."
+        "The graph objects to look at again: one stop is appended over each, centred on the "
+        "object."
     ),
     "items": {
         "type": "object",
@@ -60,19 +60,16 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
                 "type": "string",
                 "minLength": 1,
                 "description": (
-                    "Feature_id to revisit. Should be "
-                    "a candidate the existing tour "
-                    "did not adequately observe, or a "
-                    "graph feature the operator's "
-                    "intel implicates."
+                    "Feature_id to revisit. Should be a candidate the existing tour did not "
+                    "adequately observe, or a graph feature the operator's intel implicates."
                 ),
             },
             "rationale": {
                 "type": "string",
                 "description": (
-                    "1 sentence on what this viewpoint would resolve.⟦ "
-                    "Over an object no Reasoner asked about, the "
-                    "Examiner grades this sentence at the appended stop.|⟧"
+                    "1 sentence on what this viewpoint would resolve.⟦ Over an object no "
+                    "Reasoner asked about, the Examiner grades this sentence at the appended "
+                    "stop.|⟧"
                 ),
             },
         },
@@ -98,31 +95,28 @@ _DECISION_SCHEMA_BOTH: dict[str, Any] = {
             "type": "string",
             "minLength": 1,
             "description": (
-                "When terminal=submit_final_target: the chosen target. "
-                "When terminal=request_second_pass: the candidate this "
-                "extension is meant to disambiguate (the most-likely "
-                "current candidate the extension would confirm or "
-                "refute)."
+                "When terminal=submit_final_target: the chosen target. When "
+                "terminal=request_second_pass: the candidate this extension is meant to "
+                "disambiguate (the most-likely current candidate the extension would confirm "
+                "or refute)."
             ),
         },
         "rationale": {
             "type": "string",
             "minLength": 1,
             "description": (
-                "2-4 sentences quoting the specific evidence that "
-                "decided the call. For submit_final_target name the "
-                "predicates passed and the sibling candidates ruled "
-                "out. For request_second_pass name the predicate(s) "
-                "the current evidence cannot resolve and which "
-                "viewpoint would close them."
+                "2-4 sentences quoting the specific evidence that decided the call. For "
+                "submit_final_target name the predicates passed and the sibling candidates "
+                "ruled out. For request_second_pass name the predicate(s) the current "
+                "evidence cannot resolve and which viewpoint would close them."
             ),
         },
         "viewpoints_to_revisit": _VIEWPOINTS_TO_REVISIT,
         "reason": {
             "type": "string",
             "description": (
-                "Free-form short reason for request_second_pass; "
-                "ignored when terminal=submit_final_target."
+                "Free-form short reason for request_second_pass; ignored when "
+                "terminal=submit_final_target."
             ),
         },
     },
