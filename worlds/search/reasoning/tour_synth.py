@@ -99,35 +99,13 @@ class ReasonerPlan:
 
 
 def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
-    """Deterministic broken-reasoner predicate.
-
-    A reasoner is broken iff it has no observations, or no
-    observation's ``question_ids`` reaches a question-tree leaf
-    carrying a non-empty ``referent_fid``. Broken reasoners
-    contribute no stops to the tour.
+    """Deterministic broken-reasoner predicate: the plan has no
+    observations. Ask's validators (``question_tree.validate_question_tree``
+    then ``clean_observations``) keep only observations whose
+    ``question_ids`` name a leaf with a grounded ``referent_fid``, so every
+    kept observation reaches one. Broken reasoners contribute no stops.
     """
-    if not plan.observations:
-        return True
-    leaves_by_id: dict[str, dict] = {}
-    for node in plan.questions:
-        if not isinstance(node, dict):
-            continue
-        if node.get("kind") != "leaf":
-            continue
-        nid = node.get("id")
-        if isinstance(nid, str) and nid:
-            leaves_by_id[nid] = node
-    for obs in plan.observations:
-        for qid in obs.question_ids:
-            if not isinstance(qid, str):
-                continue
-            leaf = leaves_by_id.get(qid)
-            if leaf is None:
-                continue
-            ref = leaf.get("referent_fid")
-            if isinstance(ref, str) and ref.strip():
-                return False
-    return True
+    return not plan.observations
 
 
 @dataclass
@@ -195,70 +173,33 @@ def _target_xy(
 def _per_leaf_entries(
     plans: list["ReasonerPlan"],
 ) -> list[dict]:
-    """Walk every alive plan and emit one entry per grounded leaf.
-
-    Every leaf an observation lists whose ``referent_fid`` is non-empty
-    gets an entry, so the cover places a view over its object. Each
-    entry carries everything the picker, the examiner, and the runtime
-    need: the leaf's id, owning reasoner + observation indices,
-    ``referent_fid``, question text + axis, plus
-    the owning observation's priority, intel_target and target_fid.
-    Returns entries in a stable iteration order (by reasoner index, then
-    observation index, then leaf id) so cross-process planner runs land
-    identical req-key sequences.
+    """Walk every plan and emit one entry per leaf an observation lists
+    (each a grounded leaf, as Ask's validators keep them), so the cover
+    places a view over its object. Each entry carries what the picker and
+    the examiner read: the leaf's id, owning reasoner + observation
+    indices, ``referent_fid``, plus the owning observation's priority,
+    intel_target and target_fid. Returns entries in a stable iteration
+    order (by reasoner index, then observation index, then leaf id) so
+    cross-process planner runs land identical req-key sequences.
     """
     entries: list[dict] = []
     for plan in plans:
-        if is_reasoner_plan_broken(plan):
-            continue
-        leaves_by_id: dict[str, dict] = {}
-        for node in plan.questions:
-            if not isinstance(node, dict):
-                continue
-            if node.get("kind") != "leaf":
-                continue
-            nid = node.get("id")
-            if isinstance(nid, str) and nid:
-                leaves_by_id[nid] = node
+        leaves_by_id = {node["id"]: node for node in plan.questions if node.get("kind") == "leaf"}
         for obs_idx, obs in enumerate(plan.observations):
-            if not obs.question_ids:
-                continue
             for qid in obs.question_ids:
-                if not isinstance(qid, str):
-                    continue
-                qid = qid.strip()
-                if not qid:
-                    continue
-                leaf = leaves_by_id.get(qid)
-                if leaf is None:
-                    continue
-                referent = (leaf.get("referent_fid") or "").strip()
-                if not referent:
-                    continue
-                req_key = (
-                    f"r{int(plan.rid)}__obs{obs_idx:03d}__leaf__{qid}"
-                )
                 entries.append(
                     {
-                        "req_key": req_key,
-                        "rid": int(plan.rid),
+                        "req_key": f"r{plan.rid}__obs{obs_idx:03d}__leaf__{qid}",
+                        "rid": plan.rid,
                         "obs_idx": obs_idx,
                         "leaf_id": qid,
-                        "referent_fid": referent,
-                        "question_text": str(leaf.get("text") or ""),
-                        "attribute_axis": str(leaf.get("attribute_axis") or "other"),
-                        "priority": float(obs.priority),
+                        "referent_fid": leaves_by_id[qid]["referent_fid"],
+                        "priority": obs.priority,
                         "intel_target": obs.intel_target,
                         "obs_target_fid": obs.target_fid,
                     }
                 )
-    entries.sort(
-        key=lambda e: (
-            int(e["rid"]),
-            int(e["obs_idx"]),
-            str(e["leaf_id"]),
-        )
-    )
+    entries.sort(key=lambda e: (e["rid"], e["obs_idx"], e["leaf_id"]))
     return entries
 
 
