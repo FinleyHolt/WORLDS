@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from typing import Sequence
 
 from worlds.search.llm.compactor import CompactionInfeasible
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
@@ -269,6 +270,7 @@ def _read_record_evidence(
     *,
     call_id: str,
     grounded_fids: set[str],
+    listed_fids: Sequence[str],
     valid_leaf_ids: set[str],
     rid_tag: str,
 ) -> RecordEvidenceReply | None:
@@ -277,14 +279,15 @@ def _read_record_evidence(
     rejects. A demoted call (``call_id``) and its result are revoked before
     the ``[Repair]`` turn, so the next request does not re-tokenise a call
     the round already discarded (its dispatch ack read ``acknowledged``);
-    a call made beside it in the same turn stays."""
+    a call made beside it in the same turn stays. The repair lists
+    ``listed_fids``, then any id a lookup returns."""
     rationale = str(args.get("rationale") or "").strip()
     leader_raw = args.get("leader")
     alts_raw = args.get("alternatives") or []
     if not isinstance(alts_raw, list):
         alts_raw = []
 
-    grounded_summary = sorted(grounded_fids) if grounded_fids else []
+    grounded_summary = list(listed_fids)
     parser = _CandidateParser(grounded_fids=grounded_fids, valid_leaf_ids=valid_leaf_ids)
     if not rationale or not isinstance(leader_raw, dict):
         log.warning(
@@ -312,7 +315,7 @@ def _read_record_evidence(
             "| drops=%s grounded_set=%d fids",
             rid_tag,
             parser.drops,
-            len(grounded_summary),
+            len(grounded_fids),
         )
         commit_record_evidence_repair(
             reasoner=reasoner,
@@ -333,7 +336,7 @@ def _read_record_evidence(
             "%s record_evidence alternative drops: %s | grounded_set=%d fids",
             rid_tag,
             parser.drops,
-            len(grounded_summary),
+            len(grounded_fids),
         )
     return RecordEvidenceReply(
         leader=leader,
@@ -357,6 +360,7 @@ def advance_reasoner_one_round(
     user_message: str,
     ctx: ToolContext,
     grounded_fids: set[str] | None = None,
+    listed_fids: Sequence[str] = (),
     valid_leaf_ids: set[str] | None = None,
     max_tool_turns: int,
     rid_tag: str,
@@ -458,6 +462,7 @@ def advance_reasoner_one_round(
                 captured.get("args") or {},
                 call_id=_last_call_id(result["tool_calls"], "record_evidence"),
                 grounded_fids=grounded_fids,
+                listed_fids=listed_fids,
                 valid_leaf_ids=valid_leaf_ids,
                 rid_tag=rid_tag,
             )

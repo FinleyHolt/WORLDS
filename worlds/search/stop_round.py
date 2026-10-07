@@ -294,11 +294,12 @@ def reasoner_round(
             # Idempotency guard: same stop, same reasoner; skip.
             return (None, None)
         history_list.append(stop_id)
-        grounded = _binding_fids(state.reasoner_finalized.get(rid) or {})
-        grounded |= legal_targets()
+        bound = _binding_fids(state.reasoner_finalized.get(rid) or {})
+        grounded = bound | legal_targets()
     evidence_grounded_fids = _observation_evidence_fids(prep.observations_with_verdicts)
-    if evidence_grounded_fids:
-        grounded.update(evidence_grounded_fids)
+    grounded |= evidence_grounded_fids
+    # What a repair lists: the Reasoner's bindings, then this stop's evidence.
+    listed = sorted(bound) + sorted(evidence_grounded_fids - bound)
     if reasoner is None:
         return (None, None)
 
@@ -323,8 +324,6 @@ def reasoner_round(
             evidence_grounded_fids,
         )
         prior_extension_request = state.judge_last_extension
-    if evidence_grounded_fids:
-        grounded.update(evidence_grounded_fids)
 
     with lock:
         in_view = detections_in_view(
@@ -355,6 +354,7 @@ def reasoner_round(
                 user_message=packet,
                 ctx=prep.ctx.for_another_reader(),
                 grounded_fids=grounded,
+                listed_fids=listed,
                 valid_leaf_ids=valid_leaf_ids_for_rid,
                 max_tool_turns=int(cfg.agent_max_tool_turns_per_stop),
                 rid_tag=f"r{rid}",

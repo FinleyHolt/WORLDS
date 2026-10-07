@@ -431,6 +431,7 @@ def missing_leader_or_rationale_findings(
             explanation="record_evidence has no " + " and no ".join(missing),
             context={
                 "grounded": list(grounded),
+                "lookup": True,
                 "suggested_action_if_any": (
                     "carry on with a short visible-channel "
                     "acknowledgement"
@@ -456,7 +457,7 @@ def leader_invalid_findings(
                 kind="leader_missing_field",
                 offender_id="record_evidence_leader",
                 explanation=f"record_evidence leader has an empty ``{field_name}``",
-                context={"grounded": list(grounded)},
+                context={"grounded": list(grounded), "lookup": True},
             )
         ]
     rejected_leader_fid = leader.get("target_fid")
@@ -470,7 +471,7 @@ def leader_invalid_findings(
                 "leader's target_fid must be in the "
                 "grounded set"
             ),
-            context={"grounded": list(grounded)},
+            context={"grounded": list(grounded), "lookup": True},
         )
     ]
 

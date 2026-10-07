@@ -96,7 +96,8 @@ def test_a_demoted_ranking_is_repaired_and_the_next_one_counts(engine):
     assert reply["kind"] == "record_evidence" and len(bodies) == 5
     assert "record_evidence has no ``rationale``" in _repair(bodies[1])
     assert "record_evidence has no ``leader`` object" in _repair(bodies[2])
-    assert "Grounded fids: buildings_1, buildings_2\nOffending fids: buildings_99" in _repair(bodies[3])
+    assert ("Grounded fids: buildings_1, or any id a lookup returns\nOffending fids: buildings_99"
+            in _repair(bodies[3]))
     assert "returned no committed output" in _repair(bodies[4])
     assert "fire ``record_evidence`` with your current best ranked candidates" in _repair(bodies[4])
     # Each demoted call was taken back: no request after it carries it.

@@ -120,18 +120,27 @@ def _fid_list(fids: Sequence[str]) -> str:
     return shown if len(fids) <= _FID_LIST_CAP else f"{shown} (and {len(fids) - _FID_LIST_CAP} more)"
 
 
-def _grounded_and_offending(findings: Sequence[RepairFinding]) -> tuple[str, str]:
-    """The grounded fids the findings carry, and the offending ones, as
-    the two lines a grounded-set repair quotes."""
+def _grounded_text(findings: Sequence[RepairFinding]) -> str:
+    """The grounded fids the findings carry, in their order, then "or any
+    id a lookup returns" when a finding's site offers lookups."""
     grounded: list[str] = []
-    offending: list[str] = []
     for f in findings:
         for fid in _as_str_list(f.context.get("grounded")):
             if fid and fid not in grounded:
                 grounded.append(fid)
+    if any(f.context.get("lookup") for f in findings):
+        return f"{_fid_list(grounded)}, or any id a lookup returns" if grounded else "any id a lookup returns"
+    return _fid_list(grounded)
+
+
+def _grounded_and_offending(findings: Sequence[RepairFinding]) -> tuple[str, str]:
+    """The grounded fids line and the offending fids, as the two lines a
+    grounded-set repair quotes."""
+    offending: list[str] = []
+    for f in findings:
         if f.offender_value and f.offender_value not in offending:
             offending.append(f.offender_value)
-    return _fid_list(grounded), (", ".join(offending) if offending else "(none captured)")
+    return _grounded_text(findings), (", ".join(offending) if offending else "(none captured)")
 
 
 def _render_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
@@ -172,23 +181,19 @@ def _render_ask_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
 
 def _render_missing_required_field(findings: Sequence[RepairFinding]) -> str:
     lines: list[str] = []
-    grounded: list[str] = []
     suggested_action = ""
     for f in findings:
         if f.explanation:
             lines.append(f"  - {f.explanation}")
         elif f.offender_id:
             lines.append(f"  - missing on {f.offender_id}")
-        for fid in _as_str_list(f.context.get("grounded")):
-            if fid and fid not in grounded:
-                grounded.append(fid)
         sa = str(f.context.get("suggested_action_if_any") or "").strip()
         if sa and not suggested_action:
             suggested_action = sa
     body = "\n".join(lines) if lines else "  - (no specific field captured)"
     suffix = ""
-    if grounded:
-        suffix = "\n\nGrounded fids you can reference: " + _fid_list(grounded)
+    if any(f.context.get("grounded") or f.context.get("lookup") for f in findings):
+        suffix = "\n\nGrounded fids you can reference: " + _grounded_text(findings)
     if suggested_action:
         suffix += (
             "\n\nIf you cannot fill the missing field cleanly, "

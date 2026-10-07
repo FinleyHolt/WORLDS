@@ -28,7 +28,7 @@ def _repair(leader: dict) -> str:
     reasoner = _Reasoner()
     reply = _read_record_evidence(
         reasoner, {"leader": {"question_verdicts": [], **leader}, "rationale": "it passed"},
-        call_id="c1", grounded_fids=GROUNDED, valid_leaf_ids={"r0::q1"}, rid_tag="r0")
+        call_id="c1", grounded_fids=GROUNDED, listed_fids=sorted(GROUNDED), valid_leaf_ids={"r0::q1"}, rid_tag="r0")
     assert reply is None
     (message,) = reasoner.repairs
     return message

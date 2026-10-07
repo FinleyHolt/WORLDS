@@ -70,7 +70,7 @@ def test_a_rejected_leaders_repair_carries_only_what_it_names():
              {"role": "alternative", "reason": "target_fid_not_grounded", "target_fid": "roads_7"}]
     (finding,) = leader_invalid_findings(drops=drops, grounded=["buildings_1"])
     assert finding.offender_value == "buildings_9"
-    assert finding.context == {"grounded": ["buildings_1"]}
+    assert finding.context == {"grounded": ["buildings_1"], "lookup": True}
 
 
 def _duplicate_repair(terminal: str) -> str:
