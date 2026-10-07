@@ -1,7 +1,7 @@
 """Every candidate is graded on a view with its own map footprint drawn.
 
-The paper's Examiner reads "up to two views in which the object's map
-footprint and the detected masks are drawn". A stop whose frame holds no
+The Examiner reads one view in which the object's map footprint and the
+detected masks are drawn. A stop whose frame holds no
 segmented object on or beside a map candidate still draws that candidate's
 footprint, so the Examiner grades the pixels under it rather than falling
 back to text. Vacuity floor: the stop has no mask at all, and the one view

@@ -5,8 +5,8 @@ the *Reasoners update evidence and rankings*. Paper §III-C, "Execution and
 verification": grading is assigned to a single Examiner rather than to the
 Reasoners, so every hypothesis is judged against the same observation by the
 same standard; for each observed object the Examiner answers all questions
-about it in one round, on up to two views in which the object's footprint
-and the detected masks are drawn; each Reasoner then updates its leading
+about it in one round, on one view in which the object's footprint and the
+detected masks are drawn; each Reasoner then updates its leading
 candidate, alternatives and evidence, treating the verdicts as weighted
 evidence rather than as decisions.
 
