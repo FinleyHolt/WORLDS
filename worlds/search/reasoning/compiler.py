@@ -207,13 +207,11 @@ def _finalized_from_ground_and_ask(h: dict, interpreted: InterpretOutput, out: d
     return finalized
 
 
-def _persist(workdir: CompileWorkdir | None, finalized: dict) -> None:
+def _persist(workdir: CompileWorkdir, finalized: dict) -> None:
     """Write a Reasoner's finalized record. A failed write raises: a full or
     stale disk is the host's (``errors.is_host_fault``, the episode
     re-queued) and anything else a defect, never a record silently missing
     from the attempt."""
-    if workdir is None or not workdir.is_active:
-        return
     workdir.write_one_finalized(finalized)
 
 
@@ -524,7 +522,7 @@ class WorldsCompiler:
         )
 
         # Line 4: the broken-plan filter.
-        alive_rids, broken_rids = self._phase_broken_filter(finalized=finalized, n=turn.n)
+        alive_rids, broken_rids = self._phase_broken_filter(finalized=finalized)
         if not alive_rids:
             _raise_if_the_serve_cost_the_compile(turn.lost, turn.n, "Ground and Ask")
         if turn.lost:
@@ -911,7 +909,7 @@ class WorldsCompiler:
         race = self._last_ground_and_ask_race or {}
         return {
             int(r)
-            for r in (race.get("cancelled_reasoners") or race.get("cancelled_indices") or [])
+            for r in (race.get("cancelled_reasoners") or [])
         }
 
     def _run_ground_and_ask_parallel(
@@ -920,7 +918,7 @@ class WorldsCompiler:
         interpret_outputs: dict[int, InterpretOutput],
         ctxs_by_rid: dict[int, ToolContext],
         parseable: list[dict],
-        workdir: CompileWorkdir | None = None,
+        workdir: CompileWorkdir,
         sam_concept_union: list[str] | None = None,
         delta_intel: str | None = None,
         infra_faults: dict[int, BaseException],
@@ -1048,7 +1046,7 @@ class WorldsCompiler:
     # The broken-plan filter (Algorithm 1 line 4)
     # ------------------------------------------------------------------
 
-    def _phase_broken_filter(self, *, finalized: list[dict], n: int) -> tuple[list[int], list[int]]:
+    def _phase_broken_filter(self, *, finalized: list[dict]) -> tuple[list[int], list[int]]:
         """Deterministic alive/broken partition over the finalized reasoners:
         ``(alive_rids, sorted broken_rids)``.
 
@@ -1084,14 +1082,6 @@ class WorldsCompiler:
             sorted(broken_set - culled),
             culled_rids,
         )
-        log.info(
-            "Reasoners finalized: %d alive / %d broken / %d culled (short-m@k): %s / %d total",
-            len(alive_rids),
-            len(broken_set) - len(culled_rids),
-            len(culled_rids),
-            culled_rids,
-            n,
-        )
         return alive_rids, sorted(broken_set)
 
     # ------------------------------------------------------------------
@@ -1116,8 +1106,7 @@ class WorldsCompiler:
         along the shortest open path and orders the stops as one. A failure here raises: a CUDA
         out-of-memory as the infrastructure's (``CompileInfraError``), a host
         fault (a full disk under ``tour.json``) as it is, which the runner
-        re-queues, and any other exception as the method's defect. Caught
-        here, each read as an empty tour and a scored pre-flight abort.
+        re-queues, and any other exception as the method's defect.
         """
         try:
             tile_bounds = _tile_bounds(turn)
@@ -1134,13 +1123,9 @@ class WorldsCompiler:
                 dict(h)
                 for h in finalized
                 if int(h.get("reasoner_id", -1)) in alive_rid_set
-                and not h.get("dropped")
             ]
             for vh in valid_finalized:
-                rid = vh.get("reasoner_id")
-                if rid is None:
-                    continue
-                plan_from_interpret = (interpret_plans or {}).get(int(rid))
+                plan_from_interpret = (interpret_plans or {}).get(int(vh["reasoner_id"]))
                 if isinstance(plan_from_interpret, dict):
                     vh["plan"] = plan_from_interpret
 
@@ -1163,13 +1148,8 @@ class WorldsCompiler:
                 ortho_ground_z_m=getattr(turn.inp, "ortho_ground_z_m", None),
             )
             per_reasoner_plans = [
-                reasoner_plan_to_dict(
-                    plan,
-                    target_noun=target_nouns_by_plan[i]
-                    if i < len(target_nouns_by_plan)
-                    else None,
-                )
-                for i, plan in enumerate(plans)
+                reasoner_plan_to_dict(plan, target_noun=target_noun)
+                for plan, target_noun in zip(plans, target_nouns_by_plan, strict=True)
             ]
             turn.workdir.write_tour(
                 tour_stops,
@@ -1192,7 +1172,7 @@ class WorldsCompiler:
 def _mark_no_resolvable_observation(result: dict, plans: list, *, n_finalized: int) -> None:
     """Mirror an empty tour onto the result as ``error_kind``.
 
-    Deliberately not ``error``: that key gates ``search_loop.py``'s
+    Deliberately not ``error``: that key gates ``compile_turn.arm_reasoners``'s
     ``last_intel_text`` update, so setting it on the empty-tour path would
     force the next frame to re-compile the same instruction against the
     same world state and produce the same empty result. The compile did run

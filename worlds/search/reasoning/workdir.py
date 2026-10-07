@@ -95,10 +95,6 @@ class CompileWorkdir:
         in that mode."""
         return self._workdir is not None
 
-    @property
-    def turn_id(self) -> int:
-        return self._turn_id
-
     def turn_root(self) -> Path:
         if self._workdir is None:
             raise RuntimeError(
@@ -145,9 +141,7 @@ class CompileWorkdir:
         """Write the per-turn synthesized tour.
 
         Delegates to ``tour_synth.write_tour_json`` so the schema lives in
-        one place. Safe to call with an empty ``stops`` list while the
-        synthesizer is a stub; the artefact still records the turn
-        metadata.
+        one place. An empty ``stops`` list writes the header alone.
         """
         if not self.is_active:
             return
