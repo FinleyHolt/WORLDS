@@ -6,7 +6,7 @@ the packet names no other call.
 
 from __future__ import annotations
 
-from worlds.search.reasoning import stop_round as reasoner_round
+from worlds.search.reasoning import stop_round
 from worlds.search.reasoning.packets import build_stop_decision_packet
 
 
@@ -25,10 +25,10 @@ class _Reasoner:
 
 def test_the_round_offers_the_graph_tools_and_record_evidence():
     reasoner = _Reasoner()
-    reply = reasoner_round.advance_reasoner_one_round(
+    reply = stop_round.advance_reasoner_one_round(
         reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
-    assert isinstance(reply, reasoner_round.CarryOnReply)
+    assert isinstance(reply, stop_round.CarryOnReply)
     assert reasoner.offered == [["get_feature_context", "record_evidence", "search_features"]]
 
 
