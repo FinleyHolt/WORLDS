@@ -94,8 +94,8 @@ def test_a_demoted_ranking_is_repaired_and_the_next_one_counts(engine):
     ])
 
     assert reply["kind"] == "record_evidence" and len(bodies) == 5
-    assert "has_rationale=False, has_leader=True" in _repair(bodies[1])
-    assert "has_rationale=True, has_leader=False" in _repair(bodies[2])
+    assert "record_evidence has no ``rationale``" in _repair(bodies[1])
+    assert "record_evidence has no ``leader`` object" in _repair(bodies[2])
     assert "Grounded fids: buildings_1, buildings_2\nOffending fids: buildings_99" in _repair(bodies[3])
     assert "returned no committed output" in _repair(bodies[4])
     assert "fire ``record_evidence`` with your current best ranked candidates" in _repair(bodies[4])
@@ -146,5 +146,5 @@ def test_a_demoted_ranking_beside_a_lookup_takes_back_the_ranking_alone(engine):
     answered = {m["tool_call_id"] for m in later if m.get("role") == "tool"}
     assert lookup["id"] in called and lookup["id"] in answered
     assert demoted["id"] not in called and demoted["id"] not in answered
-    assert "has_rationale=False, has_leader=True" in _repair(bodies[1])
+    assert "record_evidence has no ``rationale``" in _repair(bodies[1])
     assert reply["kind"] == "record_evidence" and evidence["leader"]["target_fid"] == "buildings_1"

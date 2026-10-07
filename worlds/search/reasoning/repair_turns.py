@@ -406,14 +406,13 @@ def missing_leader_or_rationale_findings(
     *, has_rationale: bool, has_leader: bool, grounded: list[str]
 ) -> list[RepairFinding]:
     """A ``record_evidence`` with no rationale or no leader object."""
+    missing = [name for name, has in (("``rationale``", has_rationale),
+                                      ("``leader`` object", has_leader)) if not has]
     return [
         RepairFinding(
             kind="missing_leader_or_rationale",
             offender_id="record_evidence",
-            explanation=(
-                f"has_rationale={has_rationale}, "
-                f"has_leader={has_leader}"
-            ),
+            explanation="record_evidence has no " + " and no ".join(missing),
             context={
                 "grounded": list(grounded),
                 "suggested_action_if_any": (

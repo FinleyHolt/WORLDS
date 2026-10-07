@@ -50,3 +50,21 @@ def test_an_ungrounded_fid_is_one_the_world_does_not_carry():
     message = _repair({"target_fid": "buildings_9", "prose_belief": "the red roof"})
     assert "feature ids the world does not carry" in message
     assert "Offending fids: buildings_9" in message
+
+
+def test_a_missing_leader_or_rationale_is_named_as_the_field():
+    from worlds.search.reasoning.repair import render_repair_message
+    from worlds.search.reasoning.repair_turns import (
+        STOP_RECORD_EVIDENCE_POLICY,
+        missing_leader_or_rationale_findings,
+    )
+
+    def render(has_rationale: bool, has_leader: bool) -> str:
+        findings = missing_leader_or_rationale_findings(
+            has_rationale=has_rationale, has_leader=has_leader, grounded=sorted(GROUNDED))
+        return render_repair_message(policy=STOP_RECORD_EVIDENCE_POLICY, findings=findings)
+
+    assert "record_evidence has no ``leader`` object" in render(True, False)
+    assert "record_evidence has no ``rationale``" in render(False, True)
+    both = render(False, False)
+    assert "``leader``" in both and "``rationale``" in both and "has_leader" not in both
