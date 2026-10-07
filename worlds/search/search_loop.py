@@ -160,7 +160,7 @@ class SearchLoop:
     def alive_reasoner_ids(self) -> list[int]:
         """The ids of the Reasoners still alive, ascending, read under the lock."""
         with self._lock:
-            return sorted(self.state.reasoner_alive_rids or set())
+            return sorted(self.state.reasoner_alive_rids)
 
     @property
     def judge_max_extensions(self) -> int:

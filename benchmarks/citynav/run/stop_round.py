@@ -211,7 +211,7 @@ def run_stop_round(
     landed; a worker's exception is raised once the round is closed and its
     stragglers cancelled."""
     phase_bc_t0 = time.perf_counter()
-    alive_rids = sorted(search_loop.state.reasoner_alive_rids or set())
+    alive_rids = sorted(search_loop.state.reasoner_alive_rids)
     round_ = StopRound(
         search_loop=search_loop,
         feature_tour=feature_tour,

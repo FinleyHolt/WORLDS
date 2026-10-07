@@ -212,16 +212,16 @@ def _read_pass_inputs(state: Any) -> _PassInputs:
     s = state
     runtime_examiner_verdicts = [
         dict(v)
-        for v in (s._examiner_verdict_archive or [])
+        for v in s._examiner_verdict_archive
         if isinstance(v, dict)
     ]
-    sweep_records = list(s.cross_pollinate_records or [])
+    sweep_records = list(s.cross_pollinate_records)
     runtime_graph = s.runtime_graph
     last_intel_text = s.last_intel_text or ""
     last_noun = s.last_target_noun or ""
-    preflight_alive_rids = set(s.reasoner_alive_rids or set())
-    preflight_finalized = dict(s.reasoner_finalized or {})
-    alive_rids = sorted(s.reasoner_alive_rids or set())
+    preflight_alive_rids = set(s.reasoner_alive_rids)
+    preflight_finalized = dict(s.reasoner_finalized)
+    alive_rids = sorted(s.reasoner_alive_rids)
     reasoner_candidates_snapshot: dict[int, list[dict]] = {}
     for rid in alive_rids:
         cands = s.reasoner_candidates.get(int(rid)) or []
