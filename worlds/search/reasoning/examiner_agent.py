@@ -333,9 +333,7 @@ class ExaminerMemory:
 
     The memory grows as stops complete; the examiner reads a summary
     view at the start of each call and writes its verdict back at the
-    end. The end-of-tour judge reads :attr:`by_fid` directly to
-    enumerate every candidate the examiner has scored and the
-    predicates each has cleared / failed / left unknown.
+    end.
     """
 
     by_fid: dict[str, _CandidateEvidence] = field(default_factory=dict)

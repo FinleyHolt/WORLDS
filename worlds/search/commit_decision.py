@@ -19,10 +19,6 @@ carries:
 * ``commit_path``: ``fallback`` verbatim, else ``judge``. The row's
   ``commit_path`` is this value.
 * ``rationale``: the Judge's own words, when given.
-
-A flown mission's decision also carries ``ended_by`` and ``flights_flown``,
-stamped by ``benchmarks.flight.harness.FlightHarness.end``; the bench leaves
-them absent.
 """
 
 from __future__ import annotations

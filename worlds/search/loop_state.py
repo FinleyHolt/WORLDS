@@ -58,7 +58,6 @@ class SearchLoopConfig:
     """Tuning knobs, each overridable via a ``SEARCH_*`` env var."""
 
     # Examiner toggles for the Phase-C verify path (examiner_agent).
-    # A per-leaf image examiner is not shipped.
     examiner_enabled: bool = True
     examiner_timeout_s: float = 120.0
     # End-of-tour judge: cap on the number of
