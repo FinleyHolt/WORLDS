@@ -47,3 +47,21 @@ def test_a_killer_is_charged_its_siblings_land_and_resumes_leave_it_out(bench, m
     capsys.readouterr()
     assert bench.main("--workers", "3") == 0
     assert "persistent_infra=1" in capsys.readouterr().out
+
+
+def test_a_break_whose_episodes_fly_again_and_score_excludes_none(bench, monkeypatch, capsys, tmp_path):
+    """The summary counts episodes left without a scored row, not attempts: a
+    break's episodes that flew again and scored are not excluded, and the
+    progress line closes on every episode answered."""
+    killer_row = next(i for i, r in enumerate(bench.rows)
+                      if parse_episode(r, row_index=i).episode_id == bench.selected[-1])
+    monkeypatch.setenv("KILLER_ROW", str(killer_row))
+    monkeypatch.setenv("KILL_MARK", str(tmp_path / "killed"))
+    monkeypatch.setattr(cli, "_winit", pool_tasks.no_init)
+    monkeypatch.setattr(cli, "_wtask", pool_tasks.killed_once_attempt)
+    assert bench.main("--workers", "3") == 0
+    out = capsys.readouterr().out
+    assert "BrokenProcessPool" in out and (tmp_path / "killed").exists()
+    summary = next(line for line in out.splitlines() if line.startswith("WORLDS CityNav"))
+    assert "n=3 " in summary and "excluded" not in summary, summary
+    assert "completed=3/3 (crashed=0) excluded=0" in out

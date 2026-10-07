@@ -515,7 +515,8 @@ def _n_crashed(landed: list[dict]) -> int:
 def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> tuple[list[dict], list[str]]:
     """Fly every pending episode, serially or over ``--workers`` processes.
     Returns each landed row's status and SR (:func:`_outcome`) and the error
-    of each attempt that landed none (infra, re-queued)."""
+    of each episode left with no scored row (infra; a resume flies it
+    again)."""
     total = len(indexed)
     landed: list[dict] = []
     infra_errors: list[str] = []
@@ -544,7 +545,7 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
     def progress() -> None:
         nonlocal n_done
         n_done += 1
-        if n_done % 10 == 0 or n_done == total:
+        if n_done % 10 == 0 or len(landed) + len(infra_errors) == total:
             el = time.monotonic() - t0
             sr = 100.0 * sum(r["SR"] for r in landed) / max(1, len(landed))
             print(f"  ..{n_done} attempts  completed={len(landed)}/{total} "
@@ -567,7 +568,8 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
         orig_idx, row, _idx, _total = item
         error = type(exc).__qualname__
         _land_lost(out_dir, orig_idx, row, error)
-        infra_errors.append(error)
+        if not isinstance(exc, BrokenProcessPool):  # a break's episodes fly again
+            infra_errors.append(error)
         progress()
 
     _run_pool(

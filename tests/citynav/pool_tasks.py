@@ -110,3 +110,16 @@ def marks_its_pid_then_lands(task: tuple[int, str]) -> tuple[int, None]:
 def dies_starting() -> None:
     """A worker initializer killed as it starts, as an out-of-memory import is."""
     os.kill(os.getpid(), signal.SIGKILL)
+
+
+def killed_once_attempt(item: tuple) -> tuple[dict, None]:
+    """``cli._wtask``'s stand-in: the episode at row ``KILLER_ROW`` kills its
+    worker the first time it flies (``KILL_MARK`` remembers); every flight
+    after lands."""
+    mark = Path(os.environ["KILL_MARK"])
+    if item[0] == int(os.environ["KILLER_ROW"]) and not mark.exists():
+        mark.write_text("")
+        time.sleep(0.3)
+        os.kill(os.getpid(), signal.SIGKILL)
+    time.sleep(1.0)
+    return {"status": "ok", "SR": 1}, None
