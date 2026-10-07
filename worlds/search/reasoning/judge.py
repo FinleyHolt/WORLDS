@@ -200,6 +200,7 @@ Precedence (read in this order):
     same-class candidates, especially when a reasoner demoted a
     candidate whose examiner predicates passed.
 |⟧  RUNTIME NEIGHBOURS: graph nodes within {NEIGHBOUR_RADIUS_M:g} m of each candidate.
+    Bearings are degrees clockwise from north.
     Use this to evaluate operator-intel clauses the reasoners did not
     author as questions ("south of the red cars on Willmore Road" —
     the reasoner's leaf list rarely includes the cars, but the SAM

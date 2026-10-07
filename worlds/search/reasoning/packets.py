@@ -377,6 +377,10 @@ not contain the feature, so mark it unresolved on the receipt and move
 on. Re-querying the same feature with cosmetic argument changes is the
 most common way to waste a reasoner's latency budget.
 
+A result row tagged ``_seen_in_call: n`` was already returned by your
+n-th tool call of this stage (in a stop round, of this stop); it is
+served again in full.
+
 WAVE MODEL.
 You emit a ``tool_calls`` array per turn; the tool layer dispatches
 the whole array in parallel and returns every result before your next
@@ -994,7 +998,7 @@ _QUESTION_NODE_SCHEMA: dict = {
                 "classes segmented on the referent (``referent_fid``) "
                 "in that stop's marked view: a shared class is a "
                 "match, none a miss, and a referent with nothing "
-                "segmented on it is left to ⟦the Examiner|no answer⟧. Use an "
+                "segmented on it is ⟦left to the Examiner|left unanswered⟧. Use an "
                 "empty list when no segmented class answers the "
                 "question⟦; the Examiner still grades the leaf|⟧."
             ),
@@ -1147,7 +1151,8 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
         "description": (
             "1-2 sentences naming why this candidate sits where "
             "it does, citing the specific ⟦Examiner verdicts and "
-            "sweep records|sweep records⟧ that drove the judgment."
+            "sweep records|sweep records, segmented objects and graph "
+            "results⟧ that drove the judgment."
         ),
     },
     "question_verdicts": {
@@ -1195,7 +1200,8 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
                     "minLength": 1,
                     "description": (
                         "1-2 sentences citing the specific "
-                        "⟦Examiner verdicts / sweep records|sweep records⟧ that drove "
+                        "⟦Examiner verdicts / sweep records|sweep records, segmented "
+                        "objects and graph results⟧ that drove "
                         "the verdict. Load-bearing field — the "
                         "judge reads the prose, not the "
                         "ordinal alone."
@@ -1733,7 +1739,7 @@ def _render_question_tree_block(
                     f"axis={axis} match={match:.2f} vis={vis:.2f} :: {ev}"
                 )
             if not any_visit:
-                lines.append(f"{indent}      (no evidence for this candidate yet)")
+                lines.append(f"{indent}      (no sweep record for this candidate yet)")
         for child_id in children.get(nid, []):
             _emit_node(child_id, depth + 1)
 

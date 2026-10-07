@@ -551,8 +551,8 @@ def _compaction_note(dropped: int, folded: int, truncated: int) -> dict:
         "content": (
             "[Compaction summary]\n[deterministic] "
             + "; ".join(parts)
-            + ". Call a lookup tool again to re-read what a line above "
-            "dropped; it answers from the world state as it stands now."
+            + ". Call a lookup tool again to re-read anything dropped; it "
+            "answers from the world state as it stands now."
         ),
     }
 

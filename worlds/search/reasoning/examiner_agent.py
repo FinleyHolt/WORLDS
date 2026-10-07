@@ -91,6 +91,8 @@ Tools available (the same surface the Reasoners use):
   - ``done_grading``: TERMINAL. Emit when you have enough evidence
     to commit. Most stops finish in 1-3 tool turns.
 
+Bearings in tool answers are degrees clockwise from north.
+
 Cross-stop memory rules (read the "MEMORY" block carefully):
 
   - When the memory confirms a predicate against this same fid, you
@@ -163,6 +165,8 @@ graph-named adjacency, or things the crop cannot show:
     buildings") that may not be in the crop frame.
   - ``done_grading``: TERMINAL. Emit when you have enough evidence to
     commit.
+
+Bearings in tool answers are degrees clockwise from north.
 
 Cross-stop memory rules (read the "MEMORY" block carefully):
 
