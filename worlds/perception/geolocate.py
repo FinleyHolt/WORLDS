@@ -32,22 +32,14 @@ from worlds.util.mask_region import MaskRegion
 
 
 @dataclass
-class TileProjectedMask:
-    """A detection's footprint on the tile grid: the cells its mask pixels
-    with valid depth cover."""
-
-    grid_mask: np.ndarray  # (tile_H, tile_W) bool
-
-
-@dataclass
 class ProjectedMask:
     """Per-mask projection result.
 
     ``world_xy`` is the mean (east, north) of the projected mask pixels.
     ``tile_cells`` is the projected mask rasterised onto the tile grid as
     an ``(N, 2) int32`` array of (row, col) positions, ``None`` when none
-    of the mask's points falls on the tile; the fold projects it to the
-    detection's grid mask, its footprint in the graph.
+    of the mask's points falls on the tile; it is the detection's footprint
+    in the graph.
     """
 
     world_xy: tuple[float, float]
@@ -226,10 +218,8 @@ def _tile_cells(xs: np.ndarray, ys: np.ndarray, tile: TileFrame) -> np.ndarray |
     in_bounds = (row_idx >= 0) & (row_idx < H) & (col_idx >= 0) & (col_idx < W)
     if not np.any(in_bounds):
         return None
-    grid = np.zeros((H, W), dtype=bool)
-    grid[row_idx[in_bounds], col_idx[in_bounds]] = True
-    gr, gc = np.where(grid)
-    return np.stack([gr.astype(np.int32, copy=False), gc.astype(np.int32, copy=False)], axis=1)
+    cells = np.stack([row_idx[in_bounds], col_idx[in_bounds]], axis=1)
+    return np.unique(cells, axis=0).astype(np.int32)
 
 
 def project_mask_to_world_ortho(

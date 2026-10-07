@@ -32,7 +32,7 @@ def _sighting(track_id: str, rows: slice, cols: slice, *, colour: str = "red 1.0
     )
     mask = np.zeros((H, W), dtype=bool)
     mask[rows, cols] = True
-    return {"track_id": track_id, "base_node": base, "grid_mask": mask, "confidence": confidence,
+    return {"track_id": track_id, "base_node": base, "cells": np.argwhere(mask), "confidence": confidence,
             "voxel_set": _voxels(mask), "voxel_z_range": (0.0, 0.5)}
 
 
@@ -73,7 +73,7 @@ def test_a_nodes_fragments_in_one_frame_are_its_footprint_and_one_view():
     assert node.confidence == (0.9 + 0.7) / 2
     assert node.semantic_attributes["color"] == {"red 1.00": 1, "black 1.00": 1}
     assert node.track_id == "wt_3"
-    assert {tuple(v) for v in node.voxels} == {tuple(v) for v in _voxels(halves[0]["grid_mask"] | halves[1]["grid_mask"])}
+    assert {tuple(v) for v in node.voxels} == {tuple(v) for h in halves[:2] for v in h["voxel_set"]}
 
 
 def test_a_new_objects_fragments_in_one_frame_start_one_node_with_one_view():

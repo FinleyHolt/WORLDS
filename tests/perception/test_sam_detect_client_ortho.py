@@ -90,7 +90,6 @@ def _stub_segment(*, picker, json_body):
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(dc, "_post_segment_avoid_stale_pool", _stub_segment)
-    dc.set_color_palette("citynav")
     return dc.SamDetectClient(
         concept_provider=_Concepts(),
         sahi_overlap=0.2,
@@ -140,10 +139,10 @@ def test_paint_pass_projects_and_stamps(client) -> None:
     obs = _observation()
     dets = client.detect(obs)
     tracked = project_and_stamp_ortho_detections(
-        dets, rgb=obs.rgb, tile=obs.tile
+        dets, rgb=obs.rgb
     )
     assert set(tracked) == {0}
-    footprint = {tuple(int(v) for v in rc) for rc in np.argwhere(tracked[0].grid_mask)}
+    footprint = {tuple(int(v) for v in rc) for rc in tracked[0]}
     assert footprint == {tuple(int(v) for v in rc) for rc in dets[0].metadata["tile_cells"]}
 
 
@@ -168,11 +167,6 @@ def test_a_tile_that_never_answers_is_counted_and_logged(monkeypatch, caplog) ->
     assert len(dets) == 1
     assert client.sahi_tiles_failed == 1
     assert any("1/9 SAHI tiles failed" in r.getMessage() for r in caplog.records)
-
-
-def test_an_unknown_color_palette_is_refused() -> None:
-    with pytest.raises(ValueError, match="unknown color_palette"):
-        dc.set_color_palette("citynavv")
 
 
 def test_a_colour_read_that_breaks_raises_rather_than_reading_as_no_colour(monkeypatch) -> None:

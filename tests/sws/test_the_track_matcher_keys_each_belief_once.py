@@ -76,7 +76,7 @@ def _sighting(rng: np.random.Generator, obj: dict) -> dict:
         bbox=(0, 0, 0, 0), cell_count=1, orientation=None, provenance="detected",
     )
     return {
-        "track_id": obj["track"], "base_node": base, "grid_mask": mask, "confidence": 0.8,
+        "track_id": obj["track"], "base_node": base, "cells": np.argwhere(mask), "confidence": 0.8,
         "voxel_set": voxels, "voxel_z_range": vox.voxel_z_range(voxels),
     }
 

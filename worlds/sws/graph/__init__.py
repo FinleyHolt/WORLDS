@@ -36,7 +36,7 @@ def build_object_graph(
 ) -> ObjectGraph:
     """Build a spatial relationship graph from features.json data.
 
-    Lazy import to avoid pulling scipy/cupy at package load time.
+    Lazy import to avoid pulling scipy at package load time.
     """
     from worlds.sws.graph.builder import build_object_graph as _build
 

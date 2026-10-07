@@ -30,7 +30,7 @@ def _sighting(track_id: str, colour: str) -> dict:
     )
     mask = np.zeros((H, W), dtype=bool)
     mask[10:12, 10:12] = True
-    return {"track_id": track_id, "base_node": base, "grid_mask": mask, "confidence": 0.9,
+    return {"track_id": track_id, "base_node": base, "cells": np.argwhere(mask), "confidence": 0.9,
             "voxel_set": _voxels(mask), "voxel_z_range": (0.0, 0.5)}
 
 

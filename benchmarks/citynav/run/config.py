@@ -39,8 +39,7 @@ class RunConfig:
     # episode's start altitude.
     altitude_m: float
     # SAM 3.1 detect-client knobs, forwarded verbatim to
-    # ``SamDetectClient`` (see ``episode.make_perception``). ``color_palette`` is
-    # the exception: it selects a module-global colour calibration.
+    # ``SamDetectClient`` (see ``episode.make_perception``).
     sam: dict
     # A registered sensor's name (``perception.sensor_spec.list_sensors``).
     # Its ``description`` is patched into the Reasoner system prompts by

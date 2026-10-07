@@ -38,7 +38,7 @@ from benchmarks.citynav.run.block import BLOCK_ASSET_FAULTS, BlockAssets, load_b
 from benchmarks.citynav.run.config import RunConfig
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.perception.geolocate import TileFrame
-from worlds.perception.sam.detect_client import SamDetectClient, set_color_palette
+from worlds.perception.sam.detect_client import SamDetectClient
 from worlds.perception.sensor_spec import resolve_sensor
 from worlds.search import SearchLoop, SearchLoopConfig, SearchSnapshot, WorldsCompiler
 from worlds.search.reasoning.errors import BlockAssetError
@@ -153,10 +153,7 @@ def start_altitude(cfg: RunConfig, episode: CityNavEpisode) -> tuple[float, floa
 def make_perception(cfg: RunConfig) -> SamDetectClient:
     """Build the SAM 3.1 detect client for this run.
 
-    ``cfg.sam`` is the YAML block verbatim, minus ``color_palette``, which
-    names a module-global calibration rather than a per-client field: the
-    segmenter's colour naming reads the active palette, so it is activated
-    here for the process.
+    ``cfg.sam`` is the YAML block verbatim.
 
     The reasoners drive SAM 3.1's class set: the runner pushes the
     canonicalized concept union of every reasoner into the client's
@@ -165,11 +162,9 @@ def make_perception(cfg: RunConfig) -> SamDetectClient:
     short-circuits on empty concepts, so a frame in that cold-start window
     produces no detections.
     """
-    sam_kwargs = dict(cfg.sam)
-    set_color_palette(sam_kwargs.pop("color_palette", None))
     return SamDetectClient(
         concept_provider=ReasonerUnionConceptProvider(),
-        **sam_kwargs,
+        **cfg.sam,
     )
 
 
