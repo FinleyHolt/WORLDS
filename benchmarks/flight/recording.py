@@ -12,7 +12,7 @@ twin's ``--recording`` serves the frame nearest each stop.
 
 A file the recorder never closed (the aircraft powered off first) reads up
 to its last whole record. Reading needs the ``flight`` extra
-(``pip install -e '.[flight]'``: ``mcap`` and ``pyproj``).
+(``pip install 'mcap>=1.1' 'pyproj>=3.6'``).
 """
 
 from __future__ import annotations

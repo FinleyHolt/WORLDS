@@ -29,7 +29,8 @@ saw. Replaying the paper's sortie with the code in this tree::
         --followups ASFLOWN/paper_flights.followups.json \\
         --recording ASFLOWN/recording/sensors.mcap --out-root output/flight/asflown
 
-``--recording`` needs the ``flight`` extra: ``pip install -e '.[flight]'``.
+``--recording`` needs the ``flight`` extra's two packages, which the lock does
+not carry: ``pip install 'mcap>=1.1' 'pyproj>=3.6'``.
 """
 
 from __future__ import annotations
