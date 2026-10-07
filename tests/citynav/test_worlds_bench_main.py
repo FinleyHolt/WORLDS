@@ -271,3 +271,29 @@ def test_check_compares_a_resume_to_the_runs_manifest(bench, monkeypatch, capsys
     shown = "\n".join(lines)
     assert "selection.limit: manifest=3 now=4" in shown
     assert "search_env_flags.SEARCH_EXAMINER_MAX_CONCURRENT: manifest='3' now='1'" in shown
+
+
+def test_check_fails_a_run_root_another_run_holds(bench, monkeypatch, capsys):
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    bench.out.mkdir(parents=True)
+    held = cli._hold_run_root(bench.out)
+    try:
+        bench.main("--check")
+        (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " resume " in ln]
+        assert row.startswith("FAIL") and "another worlds-bench run holds" in row, row
+    finally:
+        held.close()
+    bench.main("--check")
+    assert not [ln for ln in capsys.readouterr().out.splitlines() if " resume " in ln]
+
+
+def test_an_out_dir_that_is_a_file_fails_check_and_is_refused_in_one_line(bench, monkeypatch, capsys):
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    bench.out.write_text("")
+    bench.main("--check")
+    (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " out-dir " in ln]
+    assert row.startswith("FAIL") and "not a directory" in row, row
+    assert bench.main() == 1
+    assert capsys.readouterr().out.strip() == (
+        f"refusing to fly: --out-dir {bench.out} exists and is not a directory")
+    assert bench.flown == []

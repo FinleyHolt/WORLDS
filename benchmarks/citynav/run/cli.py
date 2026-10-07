@@ -290,7 +290,9 @@ def _check(args) -> int:
     the selection (the run's own test that it is the slice asked for),
     every SAM replica and the reasoning endpoint (the discovery a run does).
     When ``args.out_dir`` holds a run's manifest, a resume row compares this
-    argv's identity to it, as the run does, naming each drifted key.
+    argv's identity to it, as the run does, naming each drifted key; it
+    fails when another run holds the root, and an out-dir row fails when
+    ``args.out_dir`` is not a directory.
     Exits non-zero when any fails."""
     import httpx
 
@@ -402,8 +404,22 @@ def _check(args) -> int:
         hint = f" {set_this('SEARCH_REASONER_URL')}" if unreached else ""
         rows.append(("llm", False, f"{type(exc).__name__}: {exc}{hint}"))
 
-    manifest = Path(args.out_dir).expanduser().resolve() / MANIFEST_NAME
-    if manifest.is_file():
+    out_dir = Path(args.out_dir).expanduser().resolve()
+    if out_dir.exists() and not out_dir.is_dir():
+        rows.append(("out-dir", False, f"{out_dir} exists and is not a directory"))
+    held = None
+    if (out_dir / RUN_LOCK_NAME).is_file():
+        with (out_dir / RUN_LOCK_NAME).open() as lock:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # closing lifts it
+            except BlockingIOError:
+                held = f"another worlds-bench run holds {out_dir} ({lock.read().strip() or 'unknown'})"
+            except OSError as exc:
+                held = f"{out_dir} cannot be locked ({exc})"
+    manifest = out_dir / MANIFEST_NAME
+    if held:
+        rows.append(("resume", False, held))
+    elif manifest.is_file():
         try:
             if cfg is None or any(name in ("selection", "llm") and not ok for name, ok, _ in rows):
                 raise RuntimeError("compared once the config, selection and llm probes pass")
@@ -487,6 +503,9 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return 1
     out_dir = Path(args.out_dir).expanduser().resolve()
+    if out_dir.exists() and not out_dir.is_dir():
+        print(f"refusing to fly: --out-dir {out_dir} exists and is not a directory")
+        return 1
     out_dir.mkdir(parents=True, exist_ok=True)
     lock = _hold_run_root(out_dir)
     if lock is None:
