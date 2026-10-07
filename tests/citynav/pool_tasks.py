@@ -98,3 +98,10 @@ def native_threads(task: object) -> tuple[int, None]:
     a @ a
     cv2.resize(np.zeros((2000, 2000, 3), np.uint8), (1000, 1000))
     return len(os.listdir("/proc/self/task")), None
+
+
+def marks_its_pid_then_lands(task: tuple[int, str]) -> tuple[int, None]:
+    """Leaves ``pid_<item>`` naming its worker, then lands a few seconds later."""
+    item, marks = task
+    (Path(marks) / f"pid_{item}").write_text(str(os.getpid()))
+    return _finish(item, marks, 3.0)

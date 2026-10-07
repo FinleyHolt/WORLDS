@@ -36,11 +36,13 @@ disjoint slices of one subset. ``--workers 1`` flies the episodes in this proces
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fcntl
 import logging
 import multiprocessing as mp
 import os
 import random
+import signal
 import sys
 import time
 from collections import Counter, deque
@@ -590,6 +592,21 @@ def _land_lost(out_dir: Path, orig_idx: int, row: dict, error: str) -> None:
 #: break pool after pool; the episodes in flight at every break name such an
 #: episode.
 _MAX_POOL_BREAKS = 3
+#: ``prctl``'s option asking for a signal when the parent dies.
+_PR_SET_PDEATHSIG = 1
+
+
+def _worker_start(parent_pid: int, initializer: Callable | None, initargs: tuple) -> None:
+    """A pool worker's first act: die with the run that spawned it.
+
+    A worker holds the call queue's write end, so it never sees its parent
+    go; one that outlived a killed run would land its episode after the run
+    root's lock lifted, beside a resume flying the same episode."""
+    ctypes.CDLL(None, use_errno=True).prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
+    if os.getppid() != parent_pid:  # the parent died before the request took
+        os._exit(1)
+    if initializer is not None:
+        initializer(*initargs)
 
 
 class PoolGaveUp(RuntimeError):
@@ -635,7 +652,8 @@ def _run_pool(
     in_every_break: set[str] | None = None
     while queue:
         pool = ProcessPoolExecutor(
-            max_workers=workers, mp_context=ctx, initializer=initializer, initargs=initargs,
+            max_workers=workers, mp_context=ctx, initializer=_worker_start,
+            initargs=(os.getpid(), initializer, initargs),
         )
         in_flight: dict[Future, object] = {}
         broken = False
