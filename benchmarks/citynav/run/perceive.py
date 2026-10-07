@@ -106,7 +106,7 @@ def perceive_stops(
     )
     fold_stops(
         frames, observations, detections, state=state,
-        tile_frame=tile_frame, search_loop=search_loop, clock=clock,
+        search_loop=search_loop, clock=clock,
     )
     log.info(
         "perception pass=%d: %d stops in %.1fs",
@@ -245,7 +245,6 @@ def fold_stops(
     detections_per_frame: list[list],
     *,
     state: EpisodeState,
-    tile_frame,
     search_loop,
     clock: StopClock,
 ) -> None:
@@ -261,7 +260,6 @@ def fold_stops(
         tracked_projections = project_and_stamp_ortho_detections(
             detections,
             rgb=obs.rgb,
-            tile=tile_frame,
         )
         clock.spent(frame.cursor, "project", t0)
         t0 = time.perf_counter()

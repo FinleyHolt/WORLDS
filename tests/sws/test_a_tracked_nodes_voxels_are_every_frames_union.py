@@ -21,7 +21,7 @@ def _sighting(voxels: list[list[int]]) -> dict:
     mask = np.zeros((H, W), dtype=bool)
     mask[5:7, 5:7] = True
     vox = np.asarray(voxels, dtype=np.int32)
-    return {"track_id": "wt_0", "base_node": base, "grid_mask": mask, "confidence": 0.3,
+    return {"track_id": "wt_0", "base_node": base, "cells": np.argwhere(mask), "confidence": 0.3,
             "voxel_set": vox, "voxel_z_range": (0.0, 1.0)}
 
 

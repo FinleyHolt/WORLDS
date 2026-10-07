@@ -139,10 +139,10 @@ def test_paint_pass_projects_and_stamps(client) -> None:
     obs = _observation()
     dets = client.detect(obs)
     tracked = project_and_stamp_ortho_detections(
-        dets, rgb=obs.rgb, tile=obs.tile
+        dets, rgb=obs.rgb
     )
     assert set(tracked) == {0}
-    footprint = {tuple(int(v) for v in rc) for rc in np.argwhere(tracked[0].grid_mask)}
+    footprint = {tuple(int(v) for v in rc) for rc in tracked[0]}
     assert footprint == {tuple(int(v) for v in rc) for rc in dets[0].metadata["tile_cells"]}
 
 

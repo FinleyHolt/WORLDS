@@ -338,7 +338,7 @@ class FlightHarness:
         obs = self._observe(frame_rgb, frame_corners_xy)
         detections = self._detect(obs)
         tracked = project_and_stamp_ortho_detections(
-            detections, rgb=obs.rgb, tile=m.tile_frame,
+            detections, rgb=obs.rgb,
         )
         sl.update_perception(
             step_idx=k, pose_xy=m.state.pose_xy,

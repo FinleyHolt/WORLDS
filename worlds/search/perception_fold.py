@@ -290,7 +290,7 @@ def _tracked_batch(
             {
                 "track_id": track_id,
                 "base_node": base,
-                "grid_mask": tp.grid_mask,
+                "cells": tp,
                 "confidence": float(det.confidence),
                 "voxel_set": voxel_set_acc,
                 "voxel_z_range": voxel_z_range_acc,

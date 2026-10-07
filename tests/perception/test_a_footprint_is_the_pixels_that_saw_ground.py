@@ -3,7 +3,7 @@
 The ortho crop marks pixels with no raster under them by ``depth = 0``. A
 detection's world position, its voxels and its ``tile_cells`` come from the
 mask pixels with valid depth only, and the footprint the paint pass hands
-the graph upsert (``grid_mask``) is those same cells: a mask that runs off
+the graph upsert is those same cells: a mask that runs off
 the raster leaves no footprint over the part that saw nothing.
 """
 
@@ -33,8 +33,8 @@ def test_the_stamped_footprint_is_the_cells_the_valid_pixels_cover():
                          metadata={"tile_cells": pm.tile_cells}, mask=region)
 
     tracked = project_and_stamp_ortho_detections(
-        [det], rgb=np.zeros((FRAME, FRAME, 3), np.uint8), tile=TILE)
+        [det], rgb=np.zeros((FRAME, FRAME, 3), np.uint8))
 
-    footprint = {tuple(int(v) for v in rc) for rc in np.argwhere(tracked[0].grid_mask)}
+    footprint = {tuple(int(v) for v in rc) for rc in tracked[0]}
     assert footprint == {tuple(int(v) for v in rc) for rc in pm.tile_cells}
     assert max(c for _r, c in footprint) * TILE.cell_size_m < 52.0  # nothing east of the raster's edge

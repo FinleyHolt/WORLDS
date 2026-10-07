@@ -212,12 +212,11 @@ class _Footprint:
     bbox: tuple[int, int, int, int]
 
 
-def _footprint(grid_mask: np.ndarray, cache: MaskCache) -> _Footprint:
-    """The detection's footprint off its projected ``grid_mask``, which
-    holds at least one cell (the tile cells its mask covers). ``np.where``
-    already yields the cells in the cache's row-major flat-id order, so they
-    are reused as they come."""
-    hm_rows, hm_cols = np.where(np.asarray(grid_mask, dtype=bool))
+def _footprint(cells: np.ndarray, cache: MaskCache) -> _Footprint:
+    """The detection's footprint off its tile ``cells``, at least one unique
+    ``(row, col)`` row in row-major order, which is the cache's flat-id
+    order."""
+    hm_rows, hm_cols = cells[:, 0], cells[:, 1]
     return _Footprint(
         cells=(hm_rows * cache.W + hm_cols).astype(np.int32),
         cell_count=int(hm_rows.size),
@@ -243,12 +242,11 @@ def _voxel_union(prior: np.ndarray | None, voxel_sets: list[np.ndarray]) -> np.n
 @dataclass(frozen=True)
 class _View:
     """One frame's sightings of one node, taken as one view of it: the
-    union of their masks (``mask``, its ``footprint``) and their voxel sets,
-    their highest confidence, and the sighting with the largest mask
-    (``lead``), whose track id and attribute reads the node takes."""
+    union of their cells (its ``footprint``) and their voxel sets, their
+    highest confidence, and the sighting with the most cells (``lead``),
+    whose track id and attribute reads the node takes."""
 
     lead: dict
-    mask: np.ndarray
     footprint: _Footprint
     voxel_sets: list[np.ndarray]
     confidence: float
@@ -256,11 +254,9 @@ class _View:
 
 def _view(sightings: list[dict], cache: MaskCache) -> _View:
     """The one view ``sightings`` (one frame's, of one node) make."""
-    mask = np.logical_or.reduce([r["grid_mask"] for r in sightings])
     return _View(
-        lead=max(sightings, key=lambda r: int(np.count_nonzero(r["grid_mask"]))),
-        mask=mask,
-        footprint=_footprint(mask, cache),
+        lead=max(sightings, key=lambda r: len(r["cells"])),
+        footprint=_footprint(np.unique(np.concatenate([r["cells"] for r in sightings]), axis=0), cache),
         voxel_sets=[r["voxel_set"] for r in sightings],
         confidence=max(float(r["confidence"]) for r in sightings),
     )
@@ -313,17 +309,19 @@ def _replace_cache_row(cache: MaskCache, fid: str, footprint: _Footprint) -> Non
 
 
 def _check_replace(r: dict, cache: MaskCache) -> None:
-    """Refuse a replace record whose grid mask is not on the cache's grid."""
-    if r["grid_mask"].shape != cache.grid_shape:
-        raise ValueError(f"grid_mask shape {r['grid_mask'].shape} != cache grid {cache.grid_shape}")
+    """Refuse a replace record whose cells are not on the cache's grid."""
+    cells = r["cells"]
+    if cells.min() < 0 or cells[:, 0].max() >= cache.H or cells[:, 1].max() >= cache.W:
+        raise ValueError(f"cells off the cache grid {cache.grid_shape}")
 
 
 def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> list[str]:
-    """Upsert one frame's tracked detections, each with its ground mask on
+    """Upsert one frame's tracked detections, each with its ground cells on
     the tile grid and its voxels.
 
     ``replaces`` holds one record per detection: ``track_id``, ``base_node``
-    (class, tags, label and attribute reads), ``grid_mask``, ``confidence``,
+    (class, tags, label and attribute reads), ``cells`` (its unique tile
+    ``(row, col)`` rows in row-major order), ``confidence``,
     ``voxel_set`` and ``voxel_z_range``. The steps:
 
     1. match every record against the graph as it stood
@@ -339,7 +337,7 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
 
     Every record that lands on one node (a frame can split one object into
     several masks) makes one view of it (:class:`_View`): one observation,
-    the union of their masks as its footprint and of their voxels, the
+    the union of their cells as its footprint and of their voxels, the
     highest confidence, the largest mask's attribute reads. Each node's
     relations end computed from the frame's final footprints, each pair
     once: a footprint that changes after a relation was built purges and
