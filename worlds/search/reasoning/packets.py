@@ -648,12 +648,10 @@ DONE_QUERYING_TOOL: dict = {
     "function": {
         "name": "done_querying",
         "description": (
-            "Signal that you have finished querying the world. No "
-            "arguments. Emit this when every Stage-1 anchor has been "
-            "either grounded (a tool call surfaced its feature_id) or "
-            "established as unresolvable. After this fires the "
-            "orchestrator transitions to the tour-plan commit; you "
-            "cannot issue more queries after."
+            "Signal that you have finished querying the world. No arguments. Emit this when "
+            "every Stage-1 anchor has been either grounded (a tool call surfaced its "
+            "feature_id) or established as unresolvable. After this fires the orchestrator "
+            "transitions to the tour-plan commit; you cannot issue more queries after."
         ),
         "parameters": {
             "type": "object",
@@ -673,13 +671,11 @@ DONE_GRADING_TOOL: dict = {
     "function": {
         "name": "done_grading",
         "description": (
-            "Signal that you have finished checking the operator's "
-            "spatial predicates against the candidate through the "
-            "tools. No arguments. Emit this when every predicate the "
-            "tools can check has been checked, or a remaining one "
-            "cannot be checked through them. After this fires the "
-            "orchestrator transitions to the structured verdict "
-            "commit."
+            "Signal that you have finished checking the operator's spatial predicates against "
+            "the candidate through the tools. No arguments. Emit this when every predicate "
+            "the tools can check has been checked, or a remaining one cannot be checked "
+            "through them. After this fires the orchestrator transitions to the structured "
+            "verdict commit."
         ),
         "parameters": {
             "type": "object",
@@ -731,13 +727,10 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
     "resolved_bindings": {
         "type": "array",
         "description": (
-            "One entry per anchor (and target_noun) the "
-            "reasoner grounded to one or more concrete "
-            "feature_ids via tool calls in Stage 2. Each "
-            "entry carries an ordered ``candidates`` list "
-            "(best first); use only ids from the grounded "
-            "list. Leave this array empty if the reasoner "
-            "grounded nothing."
+            "One entry per anchor (and target_noun) the reasoner grounded to one or more "
+            "concrete feature_ids via tool calls in Stage 2. Each entry carries an ordered "
+            "``candidates`` list (best first); use only ids from the grounded list. Leave "
+            "this array empty if the reasoner grounded nothing."
         ),
         "items": {
             "type": "object",
@@ -751,35 +744,25 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                 "name": {
                     "type": "string",
                     "description": (
-                        "A name from the Names to cover list: "
-                        "target_noun, a Stage-1 anchor, or a "
-                        "role=anchor sam_concepts class."
+                        "A name from the Names to cover list: target_noun, a Stage-1 anchor, "
+                        "or a role=anchor sam_concepts class."
                     ),
                 },
                 "candidates": {
                     "type": "array",
                     "minItems": 1,
                     "description": (
-                        "Ordered list of feature_id candidates "
-                        "this anchor could be, ranked by your "
-                        "reasoned preference: index 0 is your "
-                        "best, later entries are progressively "
-                        "weaker alternatives. Emit ALL "
-                        "candidates the search returned that "
-                        "satisfy the operator's RESOLVED "
-                        "predicates. Rank only on the resolved "
-                        "predicates; do NOT order the list on "
-                        "predicates only perception can settle "
-                        "— those become leaf questions ⟦the "
-                        "Examiner answers|checked⟧ at the stops. When "
-                        "two candidates are "
-                        "indistinguishable on the resolved "
-                        "predicates, still emit a strict order "
-                        "and set ``co_equal_with_prev: true`` on "
-                        "the later one. Single-candidate is the "
-                        "degenerate case: emit "
-                        "``[{feature_id, reason, co_equal_with_prev}]`` "
-                        "— never a single-fid string."
+                        "Ordered list of feature_id candidates this anchor could be, ranked "
+                        "by your reasoned preference: index 0 is your best, later entries are "
+                        "progressively weaker alternatives. Emit ALL candidates the search "
+                        "returned that satisfy the operator's RESOLVED predicates. Rank only "
+                        "on the resolved predicates; do NOT order the list on predicates only "
+                        "perception can settle — those become leaf questions ⟦the Examiner "
+                        "answers|checked⟧ at the stops. When two candidates are "
+                        "indistinguishable on the resolved predicates, still emit a strict "
+                        "order and set ``co_equal_with_prev: true`` on the later one. "
+                        "Single-candidate is the degenerate case: emit ``[{feature_id, "
+                        "reason, co_equal_with_prev}]`` — never a single-fid string."
                     ),
                     "items": {
                         "type": "object",
@@ -793,35 +776,26 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                             "feature_id": {
                                 "type": "string",
                                 "description": (
-                                    "Feature id this candidate "
-                                    "refers to. MUST be a "
-                                    "non-empty string returned "
-                                    "by a tool call in Stage 2."
+                                    "Feature id this candidate refers to. MUST be a non-empty "
+                                    "string returned by a tool call in Stage 2."
                                 ),
                             },
                             "reason": {
                                 "type": "string",
                                 "description": (
-                                    "Why this candidate sits at "
-                                    "this rank: what makes it "
-                                    "better than the entries "
-                                    "after it (e.g. 'SW corner, "
-                                    "71m from Willmore'), or why "
-                                    "it is co-equal with the "
-                                    "entry before it."
+                                    "Why this candidate sits at this rank: what makes it "
+                                    "better than the entries after it (e.g. 'SW corner, 71m "
+                                    "from Willmore'), or why it is co-equal with the entry "
+                                    "before it."
                                 ),
                             },
                             "co_equal_with_prev": {
                                 "type": "boolean",
                                 "description": (
-                                    "True when the resolved "
-                                    "predicates cannot "
-                                    "distinguish this candidate "
-                                    "from the one immediately "
-                                    "before it, so the order "
-                                    "between them is arbitrary; "
-                                    "false otherwise, and on the "
-                                    "first candidate."
+                                    "True when the resolved predicates cannot distinguish "
+                                    "this candidate from the one immediately before it, so "
+                                    "the order between them is arbitrary; false otherwise, "
+                                    "and on the first candidate."
                                 ),
                             },
                         },
@@ -830,13 +804,10 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                 "reason": {
                     "type": "string",
                     "description": (
-                        "Short narrative naming the RESOLVED "
-                        "predicate this binding satisfied. "
-                        "Describe the operator's predicate "
-                        "abstractly. Do NOT include any "
-                        "feature ids here — per-candidate "
-                        "differentiation lives in each "
-                        "candidate's own ``reason`` field."
+                        "Short narrative naming the RESOLVED predicate this binding "
+                        "satisfied. Describe the operator's predicate abstractly. Do NOT "
+                        "include any feature ids here — per-candidate differentiation lives "
+                        "in each candidate's own ``reason`` field."
                     ),
                 },
             },
@@ -845,10 +816,8 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
     "unresolved_bindings": {
         "type": "array",
         "description": (
-            "One entry per anchor (or target_noun) the "
-            "reasoner could not ground. The tour synthesizer "
-            "schedules no stop that depends on an unresolved "
-            "name."
+            "One entry per anchor (or target_noun) the reasoner could not ground. The tour "
+            "synthesizer schedules no stop that depends on an unresolved name."
         ),
         "items": {
             "type": "object",
@@ -862,9 +831,8 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                 "reason": {
                     "type": "string",
                     "description": (
-                        "What you tried and what each attempt returned "
-                        "(e.g. 'searched Timet by name, and by category "
-                        "buildings near roads_1; all empty')."
+                        "What you tried and what each attempt returned (e.g. 'searched Timet "
+                        "by name, and by category buildings near roads_1; all empty')."
                     ),
                 },
             },
@@ -916,11 +884,9 @@ _QUESTION_NODE_SCHEMA: dict = {
             "type": "string",
             "minLength": 1,
             "description": (
-                "Stable identifier this node carries inside its "
-                "reasoner. The orchestrator prefixes every id with "
-                "``r{i}::`` after Stage 3 so the runtime "
-                "addresses every node globally. Each id is unique "
-                "inside one reasoner's forest."
+                "Stable identifier this node carries inside its reasoner. The orchestrator "
+                "prefixes every id with ``r{i}::`` after Stage 3 so the runtime addresses "
+                "every node globally. Each id is unique inside one reasoner's forest."
             ),
         },
         "parent_id": {
@@ -938,21 +904,18 @@ _QUESTION_NODE_SCHEMA: dict = {
             "type": "string",
             "enum": ["leaf", "composition"],
             "description": (
-                "``leaf`` grounds against one referent_fid and one "
-                "fact; ⟦the examiner and the sweep grade|the sweep grades⟧ leaves "
-                "directly. ``composition`` joins its children by the "
-                "node's ``composition_rule``: nothing grades it "
-                "directly, and you read its children's evidence "
-                "through that rule when you rank candidates."
+                "``leaf`` grounds against one referent_fid and one fact; ⟦the examiner and "
+                "the sweep grade|the sweep grades⟧ leaves directly. ``composition`` joins its "
+                "children by the node's ``composition_rule``: nothing grades it directly, and "
+                "you read its children's evidence through that rule when you rank candidates."
             ),
         },
         "text": {
             "type": "string",
             "minLength": 1,
             "description": (
-                "The question this node poses, in natural language. "
-                "Verbatim from operator intel for a root, "
-                "reasoner-authored for a composition, single-fact for a "
+                "The question this node poses, in natural language. Verbatim from operator "
+                "intel for a root, reasoner-authored for a composition, single-fact for a "
                 "leaf."
             ),
         },
@@ -995,15 +958,12 @@ _QUESTION_NODE_SCHEMA: dict = {
             "type": "array",
             "items": {"type": "string"},
             "description": (
-                "Subset of the concept union (every Reasoner's "
-                "Stage-1 ``sam_concepts``, pooled) "
-                "for kind=leaf. Empty array for kind=composition. "
-                "At each stop the sweep intersects this list with the "
-                "classes segmented on the referent (``referent_fid``) "
-                "at that stop: a shared class is a "
-                "match, none a miss, and a referent with nothing "
-                "segmented on it is ⟦left to the Examiner|left unanswered⟧. Use an "
-                "empty list when no segmented class answers the "
+                "Subset of the concept union (every Reasoner's Stage-1 ``sam_concepts``, "
+                "pooled) for kind=leaf. Empty array for kind=composition. At each stop the "
+                "sweep intersects this list with the classes segmented on the referent "
+                "(``referent_fid``) at that stop: a shared class is a match, none a miss, and "
+                "a referent with nothing segmented on it is ⟦left to the Examiner|left "
+                "unanswered⟧. Use an empty list when no segmented class answers the "
                 "question⟦; the Examiner still grades the leaf|⟧."
             ),
         },
@@ -1022,10 +982,9 @@ _QUESTION_NODE_SCHEMA: dict = {
             "type": "object",
             "additionalProperties": {"type": "number", "minimum": 0.0},
             "description": (
-                "Required for kind=composition with rule="
-                "``WEIGHTED_AND`` (keys are child ids, values are "
-                "non-negative weights). Empty object ``{}`` for AND / "
-                "OR and for leaves."
+                "Required for kind=composition with rule=``WEIGHTED_AND`` (keys are child "
+                "ids, values are non-negative weights). Empty object ``{}`` for AND / OR and "
+                "for leaves."
             ),
         },
     },
@@ -1046,8 +1005,8 @@ _OBSERVATION_SCHEMA: dict = {
             "type": "string",
             "minLength": 1,
             "description": (
-                "Feature_id of the thing this observation is looking at "
-                "(roads_*, buildings_*, pois_*, detected_*)."
+                "Feature_id of the thing this observation is looking at (roads_*, "
+                "buildings_*, pois_*, detected_*)."
             ),
         },
         "question_ids": {
@@ -1055,11 +1014,10 @@ _OBSERVATION_SCHEMA: dict = {
             "minItems": 1,
             "items": {"type": "string", "minLength": 1},
             "description": (
-                "Ids of leaf questions (kind=leaf in the reasoner's "
-                "``questions`` forest) ⟦the examiner should grade|to check⟧ at "
-                "this stop. Each id must reference a leaf the same "
-                "reasoner authored. ⟦The examiner grades|A stop checks⟧ leaves only, "
-                "never a composition node."
+                "Ids of leaf questions (kind=leaf in the reasoner's ``questions`` forest) "
+                "⟦the examiner should grade|to check⟧ at this stop. Each id must reference a "
+                "leaf the same reasoner authored. ⟦The examiner grades|A stop checks⟧ leaves "
+                "only, never a composition node."
             ),
         },
         "priority": {
@@ -1067,18 +1025,17 @@ _OBSERVATION_SCHEMA: dict = {
             "minimum": 0.0,
             "maximum": 1.0,
             "description": (
-                "Importance of answering this observation's questions, "
-                "in [0, 1]. Ranks the observation for cross-reasoner "
-                "dedup (the higher-priority instance wins when "
-                "duplicates collapse). Every observation is still "
-                "visited; this does not set visit order."
+                "Importance of answering this observation's questions, in [0, 1]. Ranks the "
+                "observation for cross-reasoner dedup (the higher-priority instance wins when "
+                "duplicates collapse). Every observation is still visited; this does not set "
+                "visit order."
             ),
         },
         "intel_target": {
             "type": "string",
             "description": (
-                "Short label naming this target "
-                "('building', 'Willmore Road', 'light blue car')."
+                "Short label naming this target ('building', 'Willmore Road', 'light blue "
+                "car')."
             ),
         },
     },
@@ -1121,13 +1078,11 @@ SUBMIT_TOUR_PLAN_SCHEMA: dict = {
             "minItems": 1,
             "maxItems": 40,
             "description": (
-                "Flat list of observations ⟦the examiner should "
-                "answer|to make⟧. Each observation names ONE target "
-                "(its ``target_fid``) and the ids of the leaf "
-                "questions to grade about it. The planner places a "
-                "nadir view over each observation's target and covers them "
-                "all along the shortest open path from the start, so one "
-                "stop can serve several observations."
+                "Flat list of observations ⟦the examiner should answer|to make⟧. Each "
+                "observation names ONE target (its ``target_fid``) and the ids of the leaf "
+                "questions to grade about it. The planner places a nadir view over each "
+                "observation's target and covers them all along the shortest open path from "
+                "the start, so one stop can serve several observations."
             ),
             "items": _OBSERVATION_SCHEMA,
         },
@@ -1142,18 +1097,17 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
         "type": "string",
         "minLength": 1,
         "description": (
-            "Feature_id of the candidate: any id the runtime graph "
-            "can place, a grounded binding, an object listed at this "
-            "stop, or a runtime detected_<N> ⟦the examiner|perception⟧ surfaced."
+            "Feature_id of the candidate: any id the runtime graph can place, a grounded "
+            "binding, an object listed at this stop, or a runtime detected_<N> ⟦the "
+            "examiner|perception⟧ surfaced."
         ),
     },
     "prose_belief": {
         "type": "string",
         "minLength": 1,
         "description": (
-            "1-2 sentences naming why this candidate sits where "
-            "it does, citing the specific ⟦Examiner verdicts and "
-            "sweep records|sweep records, segmented objects and graph "
+            "1-2 sentences naming why this candidate sits where it does, citing the specific "
+            "⟦Examiner verdicts and sweep records|sweep records, segmented objects and graph "
             "results⟧ that drove the judgment."
         ),
     },
@@ -1161,14 +1115,11 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
         "type": "array",
         "minItems": 0,
         "description": (
-            "One judgment per leaf question you have evidence "
-            "for on THIS candidate. Score LEAVES only (not "
-            "composition / root nodes). Omit a question you "
-            "have no evidence for on this candidate; do not "
-            "use ``neutral`` as a hedge for missing evidence. "
-            "When two candidates compete on the same leaf, "
-            "emit a verdict for EACH so the judge can "
-            "compare."
+            "One judgment per leaf question you have evidence for on THIS candidate. Score "
+            "LEAVES only (not composition / root nodes). Omit a question you have no evidence "
+            "for on this candidate; do not use ``neutral`` as a hedge for missing evidence. "
+            "When two candidates compete on the same leaf, emit a verdict for EACH so the "
+            "judge can compare."
         ),
         "items": {
             "type": "object",
@@ -1178,9 +1129,7 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
                 "question_id": {
                     "type": "string",
                     "minLength": 1,
-                    "description": (
-                        "Leaf node id in this reasoner's question forest."
-                    ),
+                    "description": "Leaf node id in this reasoner's question forest.",
                 },
                 "verdict": {
                     "type": "string",
@@ -1192,8 +1141,7 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
                         "strongly_contradicts",
                     ],
                     "description": (
-                        "Ordinal judgment of whether the "
-                        "visible evidence on this candidate "
+                        "Ordinal judgment of whether the visible evidence on this candidate "
                         "supports this leaf's predicate."
                     ),
                 },
@@ -1201,12 +1149,10 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
                     "type": "string",
                     "minLength": 1,
                     "description": (
-                        "1-2 sentences citing the specific "
-                        "⟦Examiner verdicts / sweep records|sweep records, segmented "
-                        "objects and graph results⟧ that drove "
-                        "the verdict. Load-bearing field — the "
-                        "judge reads the prose, not the "
-                        "ordinal alone."
+                        "1-2 sentences citing the specific ⟦Examiner verdicts / sweep "
+                        "records|sweep records, segmented objects and graph results⟧ that "
+                        "drove the verdict. Load-bearing field — the judge reads the prose, "
+                        "not the ordinal alone."
                     ),
                 },
             },
@@ -1220,17 +1166,14 @@ RECORD_EVIDENCE_TOOL: dict = {
     "function": {
         "name": "record_evidence",
         "description": (
-            "Commit your current leader (your single best candidate) "
-            "plus any alternatives the operator clue could still "
-            "plausibly match. The leader and alternatives together are "
-            "your CURRENT view (overwrites the prior list — it is not "
-            "a history). At tour end a cross-reasoner judge "
-            "reads every alive reasoner's last record_evidence with "
-            "its per-question verdicts, so listing alternatives "
-            "alongside the leader gives the judge information it needs. "
-            "Every original tour stop is visited regardless of this "
-            "commit, so late evidence can dethrone an early winner. If you "
-            "have no leader yet, do NOT fire this tool — carry on "
+            "Commit your current leader (your single best candidate) plus any alternatives "
+            "the operator clue could still plausibly match. The leader and alternatives "
+            "together are your CURRENT view (overwrites the prior list — it is not a "
+            "history). At tour end a cross-reasoner judge reads every alive reasoner's last "
+            "record_evidence with its per-question verdicts, so listing alternatives "
+            "alongside the leader gives the judge information it needs. Every original tour "
+            "stop is visited regardless of this commit, so late evidence can dethrone an "
+            "early winner. If you have no leader yet, do NOT fire this tool — carry on "
             "instead so your prior list stays in place."
         ),
         "parameters": {
@@ -1248,21 +1191,19 @@ RECORD_EVIDENCE_TOOL: dict = {
                     ],
                     "properties": dict(_RECORD_EVIDENCE_CANDIDATE_FIELDS),
                     "description": (
-                        "Your single best candidate. The end-of-tour "
-                        "cross-reasoner judge weighs the "
-                        "leader fields most heavily. If you have no "
-                        "leader yet, do NOT fire this tool — carry on "
-                        "instead so your prior list stays in place."
+                        "Your single best candidate. The end-of-tour cross-reasoner judge "
+                        "weighs the leader fields most heavily. If you have no leader yet, do "
+                        "NOT fire this tool — carry on instead so your prior list stays in "
+                        "place."
                     ),
                 },
                 "alternatives": {
                     "type": "array",
                     "maxItems": 4,
                     "description": (
-                        "Other plausible candidates the operator clue "
-                        "could match, ordered by your decreasing "
-                        "confidence. Up to 4. Empty when the leader "
-                        "is the only candidate."
+                        "Other plausible candidates the operator clue could match, ordered by "
+                        "your decreasing confidence. Up to 4. Empty when the leader is the "
+                        "only candidate."
                     ),
                     "items": {
                         "type": "object",
@@ -1279,11 +1220,9 @@ RECORD_EVIDENCE_TOOL: dict = {
                     "type": "string",
                     "minLength": 1,
                     "description": (
-                        "2-3 sentences summarising why your current "
-                        "ranking is what it is — what evidence moved "
-                        "the leader, what evidence rules out the "
-                        "alternatives. Feeds the end-of-tour "
-                        "cross-reasoner judge's prompt."
+                        "2-3 sentences summarising why your current ranking is what it is — "
+                        "what evidence moved the leader, what evidence rules out the "
+                        "alternatives. Feeds the end-of-tour cross-reasoner judge's prompt."
                     ),
                 },
             },
@@ -1653,50 +1592,31 @@ def _render_question_tree_block(
     if not questions:
         return "  (no questions authored this round.)"
 
-    nodes_by_id: dict[str, dict] = {}
-    children: dict[str, list[str]] = {}
-    for node in questions:
-        if not isinstance(node, dict):
-            continue
-        nid = (node.get("id") or "").strip()
-        if not nid:
-            continue
-        nodes_by_id[nid] = node
-        children.setdefault(nid, [])
+    # A validated forest (``question_tree.QUESTION_TREE_RULES``): unique
+    # non-empty ids, every parent resolves, no cycles, so it has a root.
+    nodes_by_id = {node["id"]: node for node in questions}
+    children: dict[str, list[str]] = {nid: [] for nid in nodes_by_id}
     for nid, node in nodes_by_id.items():
         parent = node.get("parent_id")
-        if isinstance(parent, str) and parent in nodes_by_id:
-            children.setdefault(parent, []).append(nid)
-    roots = [
-        nid for nid, node in nodes_by_id.items() if node.get("parent_id") in (None, "")
-    ]
-    if not roots:
-        roots = list(nodes_by_id.keys())
+        if parent:
+            children[parent].append(nid)
+    roots = [nid for nid, node in nodes_by_id.items() if not node.get("parent_id")]
 
     lines: list[str] = []
 
     def _descendant_leaves(nid: str) -> list[str]:
         leaves: list[str] = []
         stack = [nid]
-        seen: set[str] = set()
         while stack:
             cur = stack.pop()
-            if cur in seen:
-                continue
-            seen.add(cur)
-            node = nodes_by_id.get(cur)
-            if node is None:
-                continue
-            if node.get("kind") == "leaf":
+            if nodes_by_id[cur].get("kind") == "leaf":
                 leaves.append(cur)
             else:
-                stack.extend(children.get(cur, []))
+                stack.extend(children[cur])
         return leaves
 
     def _emit_node(nid: str, depth: int) -> None:
-        node = nodes_by_id.get(nid)
-        if node is None:
-            return
+        node = nodes_by_id[nid]
         indent = "  " + ("  " * depth)
         kind = node.get("kind") or "?"
         text = node.get("text") or ""
@@ -1716,15 +1636,11 @@ def _render_question_tree_block(
             else:
                 meta = f" composition rule={rule}"
         lines.append(f"{indent}- {nid}{meta} {text!r}")
-        leaves_under = [nid] if kind == "leaf" else _descendant_leaves(nid)
+        leaf_set = {nid} if kind == "leaf" else set(_descendant_leaves(nid))
         for fid in candidate_fids:
             lines.append(f"{indent}    candidate {fid}:")
             any_visit = False
-            sweep_for_fid = (sweep_by_fid or {}).get(fid, [])
-            leaf_set = set(leaves_under)
-            for r in sweep_for_fid:
-                if not isinstance(r, dict):
-                    continue
+            for r in (sweep_by_fid or {}).get(fid, []):
                 qid = r.get("question_id") or ""
                 if qid not in leaf_set:
                     continue
@@ -1742,22 +1658,12 @@ def _render_question_tree_block(
                 )
             if not any_visit:
                 lines.append(f"{indent}      (no sweep record for this candidate yet)")
-        for child_id in children.get(nid, []):
+        for child_id in children[nid]:
             _emit_node(child_id, depth + 1)
 
     for root in roots:
         _emit_node(root, 0)
     return "\n".join(lines)
-
-
-def _format_xy(xy: tuple[float, float] | list[float] | None) -> str:
-    if xy is None:
-        return "null"
-    try:
-        x, y = float(xy[0]), float(xy[1])
-    except (TypeError, ValueError, IndexError):
-        return "null"
-    return f"({x:.1f}, {y:.1f})"
 
 
 def _render_observation_verdict_block(
@@ -1797,9 +1703,6 @@ def _render_observation_verdict_block(
     question_ids = obs.get("question_ids") or []
     resolved_leaves = obs.get("resolved_leaves") or []
 
-    passed = verdict.get("predicates_passed") or []
-    failed = verdict.get("predicates_failed") or []
-    unknown = verdict.get("predicates_unknown") or []
     confidence = verdict.get("confidence")
     reasoning = (verdict.get("reasoning") or "").strip()
 
@@ -1839,24 +1742,10 @@ def _render_observation_verdict_block(
             f"  satisfying_fid={verdict.get('satisfying_fid')} "
             "(the examiner names this object as the operator's target)"
         )
-    if passed:
-        lines.append("  predicates_passed:")
-        for p in passed:
-            lines.append(f"    - {p}")
-    else:
-        lines.append("  predicates_passed: []")
-    if failed:
-        lines.append("  predicates_failed:")
-        for p in failed:
-            lines.append(f"    - {p}")
-    else:
-        lines.append("  predicates_failed: []")
-    if unknown:
-        lines.append("  predicates_unknown:")
-        for p in unknown:
-            lines.append(f"    - {p}")
-    else:
-        lines.append("  predicates_unknown: []")
+    for key in ("predicates_passed", "predicates_failed", "predicates_unknown"):
+        preds = verdict.get(key) or []
+        lines.append(f"  {key}:" if preds else f"  {key}: []")
+        lines.extend(f"    - {p}" for p in preds)
     if reasoning:
         lines.append(f"  examiner_reasoning: {reasoning}")
     return "\n".join(lines)
@@ -1961,14 +1850,13 @@ def build_stop_decision_packet(
     Section 1's wording stays abstract to avoid teaching to the test;
     no episode-specific vocabulary.
     """
-    pose_repr = _format_xy(pose_xy)
     parts: list[str] = [
         _STOP_DECISION_HEADER if examiner_enabled else _STOP_DECISION_HEADER_NO_EXAMINER
     ]
     parts.append(
         "--- Stop ---\n"
         f"  stop_id={stop_id}\n"
-        f"  pose_xy={pose_repr}\n"
+        f"  pose_xy=({float(pose_xy[0]):.1f}, {float(pose_xy[1]):.1f})\n"
         f"  alt_m={float(alt_m):.0f}\n"
         f"  step_idx={int(step_idx)}"
     )
@@ -2029,23 +1917,22 @@ INTERPRET_PLAN_SCHEMA: dict = {
         "target_habitat": {
             "type": "string",
             "description": (
-                "Short tile-relative phrase distinguishing this reasoner's "
-                "target from a generic instance of target_noun. Not a generic "
-                "habitat description."
+                "Short tile-relative phrase distinguishing this reasoner's target from a "
+                "generic instance of target_noun. Not a generic habitat description."
             ),
         },
         "rough_plan": {
             "type": "string",
             "description": (
-                "2-5 sentences interpreting the instruction: where on the tile "
-                "the target sits and which named anchors to look up next stage."
+                "2-5 sentences interpreting the instruction: where on the tile the target "
+                "sits and which named anchors to look up next stage."
             ),
         },
         "anchors": {
             "type": "array",
             "description": (
-                "Named places to ground in Stage 2. Only what you actually plan "
-                "to look up; not every noun in the instruction."
+                "Named places to ground in Stage 2. Only what you actually plan to look up; "
+                "not every noun in the instruction."
             ),
             "items": {
                 "type": "object",
@@ -2059,18 +1946,14 @@ INTERPRET_PLAN_SCHEMA: dict = {
         "sam_concepts": {
             "type": "array",
             "description": (
-                "Visual classes the open-vocabulary segmentation model "
-                "should segment, each tagged with a role (the target "
-                "itself, or an anchor that locates it). Pooled across "
-                "reasoners; the segmenter is prompted with the union at every stop. "
-                "Class strings must name attributes the active "
-                "sensor rig can resolve. Atomize compound "
-                "descriptions: every conjunct of a 'with X and Y' / "
-                "'between L and M' / multi-attribute list becomes "
-                "its own entry. Proper nouns are NOT SAM classes; "
-                "emit the generic-noun form with role=anchor and "
-                "put the proper name in ``discriminators`` with "
-                "kind=``named``."
+                "Visual classes the open-vocabulary segmentation model should segment, each "
+                "tagged with a role (the target itself, or an anchor that locates it). Pooled "
+                "across reasoners; the segmenter is prompted with the union at every stop. "
+                "Class strings must name attributes the active sensor rig can resolve. "
+                "Atomize compound descriptions: every conjunct of a 'with X and Y' / 'between "
+                "L and M' / multi-attribute list becomes its own entry. Proper nouns are NOT "
+                "SAM classes; emit the generic-noun form with role=anchor and put the proper "
+                "name in ``discriminators`` with kind=``named``."
             ),
             "items": {
                 "type": "object",
@@ -2080,22 +1963,19 @@ INTERPRET_PLAN_SCHEMA: dict = {
                     "class": {
                         "type": "string",
                         "description": (
-                            "One noun phrase: a head noun with at most "
-                            "one modifier; SAM-segmentable; never a "
-                            "proper name."
+                            "One noun phrase: a head noun with at most one modifier; "
+                            "SAM-segmentable; never a proper name."
                         ),
                     },
                     "role": {
                         "type": "string",
                         "enum": ["target", "anchor"],
                         "description": (
-                            "'target' for the head-noun class "
-                            "describing the target itself; "
-                            "'anchor' for either a target sub-part "
-                            "(the operator's named feature on the "
-                            "target, e.g. a colour-qualified roof or "
-                            "chimney) or a generic-noun class used as "
-                            "spatial reference for an OSM-name lookup."
+                            "'target' for the head-noun class describing the target itself; "
+                            "'anchor' for either a target sub-part (the operator's named "
+                            "feature on the target, e.g. a colour-qualified roof or chimney) "
+                            "or a generic-noun class used as spatial reference for an "
+                            "OSM-name lookup."
                         ),
                     },
                 },
@@ -2104,15 +1984,12 @@ INTERPRET_PLAN_SCHEMA: dict = {
         "discriminators": {
             "type": "array",
             "description": (
-                "Short phrases the operator used to single this "
-                "target out from same-class siblings. Your Stage-3 "
-                "questions test them, so include EVERY "
-                "distinguishing phrase the operator "
-                "uses — appearance attributes, spatial relations "
-                "rendered as generic phrases, and proper-noun "
-                "anchors. Conjunctive lists decompose to one entry "
-                "per conjunct. Keep each phrase short (≤6 words) "
-                "and copy the operator's wording where possible."
+                "Short phrases the operator used to single this target out from same-class "
+                "siblings. Your Stage-3 questions test them, so include EVERY distinguishing "
+                "phrase the operator uses — appearance attributes, spatial relations rendered "
+                "as generic phrases, and proper-noun anchors. Conjunctive lists decompose to "
+                "one entry per conjunct. Keep each phrase short (≤6 words) and copy the "
+                "operator's wording where possible."
             ),
             "items": {
                 "type": "object",
@@ -2129,12 +2006,10 @@ INTERPRET_PLAN_SCHEMA: dict = {
                         "type": "string",
                         "enum": ["attribute", "spatial", "named"],
                         "description": (
-                            "'attribute' for appearance / material "
-                            "clauses; 'spatial' for generic "
-                            "prepositional relations (next to, "
-                            "across from, between); 'named' for "
-                            "proper-noun anchors (road names, "
-                            "landmark names, water-body names)."
+                            "'attribute' for appearance / material clauses; 'spatial' for "
+                            "generic prepositional relations (next to, across from, between); "
+                            "'named' for proper-noun anchors (road names, landmark names, "
+                            "water-body names)."
                         ),
                     },
                 },

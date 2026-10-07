@@ -17,18 +17,16 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "name": "search_features",
         "description": (
-            "Search and filter the world-state surface (map prior plus "
-            "in-flight detections; every result carries provenance_state: "
-            "prior, prior_confirmed, or runtime). All parameters are optional "
-            "and compose with AND logic — only features matching ALL provided "
-            "criteria are returned. Provide at least one filter. Supports text "
-            "search, category, orientation, size, spatial relationship, and "
-            "provenance filters in any combination. An empty text search is "
-            "one note row: its tokens_matching_nothing names the query words "
-            "no feature carries (drop them and search again); when the words "
-            "sit on different features, it says no one feature carries them "
-            "all; when one feature carries every word, it says the other "
-            "filters emptied the result."
+            "Search and filter the world-state surface (map prior plus in-flight detections; "
+            "every result carries provenance_state: prior, prior_confirmed, or runtime). All "
+            "parameters are optional and compose with AND logic — only features matching ALL "
+            "provided criteria are returned. Provide at least one filter. Supports text "
+            "search, category, orientation, size, spatial relationship, and provenance "
+            "filters in any combination. An empty text search is one note row: its "
+            "tokens_matching_nothing names the query words no feature carries (drop them and "
+            "search again); when the words sit on different features, it says no one feature "
+            "carries them all; when one feature carries every word, it says the other filters "
+            "emptied the result."
         ),
         "input_schema": {
             "type": "object",
@@ -36,16 +34,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "query": {
                     "type": "string",
                     "description": (
-                        "Text search across names and tag values (map features "
-                        "and detected objects). "
-                        "All tokens must appear in the feature's metadata, "
-                        "except colour words (white, gray, red, ...), which "
-                        "rank matching rows first instead of filtering. When "
-                        "no row passes every filter and no anchor is given, "
-                        "the search is retried fuzzily: up to 5 rows "
-                        "matching only some of the words (or a near "
-                        "spelling, an abbreviation or an OSM synonym), each "
-                        "with a `score` from 0 to 1."
+                        "Text search across names and tag values (map features and detected "
+                        "objects). All tokens must appear in the feature's metadata, except "
+                        "colour words (white, gray, red, ...), which rank matching rows first "
+                        "instead of filtering. When no row passes every filter and no anchor "
+                        "is given, the search is retried fuzzily: up to 5 rows matching only "
+                        "some of the words (or a near spelling, an abbreviation or an OSM "
+                        "synonym), each with a `score` from 0 to 1."
                     ),
                 },
                 "category": {
@@ -67,20 +62,18 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": ["prior", "prior_confirmed", "runtime"],
                     "description": (
-                        "Restrict by provenance: prior (from the map), "
-                        "runtime (detected in flight; its own row beside "
-                        "the map feature it sits on), or prior_confirmed "
-                        "(a map feature the drone has looked at, its colour "
+                        "Restrict by provenance: prior (from the map), runtime (detected in "
+                        "flight; its own row beside the map feature it sits on), or "
+                        "prior_confirmed (a map feature the drone has looked at, its colour "
                         "read off its footprint). Omit to span all three."
                     ),
                 },
                 "orientation_min": {
                     "type": "number",
                     "description": (
-                        "Minimum orientation in degrees [0-180]. "
-                        "0=north-south, 90=east-west. "
-                        "If min > max, wraps around 0/180 boundary "
-                        "(e.g. min=160, max=20 matches north-south features)."
+                        "Minimum orientation in degrees [0-180]. 0=north-south, 90=east-west. "
+                        "If min > max, wraps around 0/180 boundary (e.g. min=160, max=20 "
+                        "matches north-south features)."
                     ),
                 },
                 "orientation_max": {
@@ -114,18 +107,14 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         },
                     ],
                     "description": (
-                        "Feature ID (or list of feature IDs) to use as "
-                        "spatial anchor(s). Enables relation, direction, "
-                        "and radius_m filters. With a list, the filter "
-                        "ANDs across every anchor — candidates must "
-                        "satisfy the requested spatial constraint against "
-                        "EVERY anchor in the list. Example: "
-                        "``anchor_feature_id=[road_A_id, road_B_id], "
-                        "relation='adjacent'`` returns buildings adjacent "
-                        "to BOTH roads in a single call. Multi-anchor rows "
-                        "additionally carry "
-                        "``distance_m_by_anchor`` / "
-                        "``bearing_deg_by_anchor`` / "
+                        "Feature ID (or list of feature IDs) to use as spatial anchor(s). "
+                        "Enables relation, direction, and radius_m filters. With a list, the "
+                        "filter ANDs across every anchor — candidates must satisfy the "
+                        "requested spatial constraint against EVERY anchor in the list. "
+                        "Example: ``anchor_feature_id=[road_A_id, road_B_id], "
+                        "relation='adjacent'`` returns buildings adjacent to BOTH roads in a "
+                        "single call. Multi-anchor rows additionally carry "
+                        "``distance_m_by_anchor`` / ``bearing_deg_by_anchor`` / "
                         "``cardinal_direction_by_anchor`` keyed by anchor id."
                     ),
                 },
@@ -133,8 +122,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": ["contains", "overlaps", "adjacent"],
                     "description": (
-                        "Spatial relationship to anchor. Hierarchy-aware: "
-                        "adjacent includes overlaps and contains."
+                        "Spatial relationship to anchor. Hierarchy-aware: adjacent includes "
+                        "overlaps and contains."
                     ),
                 },
                 "direction": {
@@ -150,17 +139,16 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "northwest",
                     ],
                     "description": (
-                        "Direction from anchor. Each direction also "
-                        "matches the one on either side of it (e.g. 'south' "
-                        "matches southeast and southwest; 'northeast' "
-                        "matches north and east)."
+                        "Direction from anchor. Each direction also matches the one on either "
+                        "side of it (e.g. 'south' matches southeast and southwest; "
+                        "'northeast' matches north and east)."
                     ),
                 },
                 "radius_m": {
                     "type": "number",
                     "description": (
-                        "Maximum distance from anchor in meters. "
-                        "Only used with anchor_feature_id."
+                        "Maximum distance from anchor in meters. Only used with "
+                        "anchor_feature_id."
                     ),
                 },
             },
@@ -208,81 +196,74 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "enum": ["contains", "overlaps", "adjacent"],
                     },
                     "description": (
-                        "Subset of canonical relations to include in the "
-                        "`relations` bucket. Default: all three."
+                        "Subset of canonical relations to include in the `relations` bucket. "
+                        "Default: all three."
                     ),
                 },
                 "within_m": {
                     "type": "number",
                     "description": (
-                        "Opt-in proximity radius in metres. Without this, NO "
-                        "proximity (centroid-distance) neighbours are returned. "
-                        "Set this only when you need to enumerate nearby "
-                        "neighbours that are not contained / overlapping / "
-                        "adjacent. Example: within_m=80 with within_top_k=10."
+                        "Opt-in proximity radius in metres. Without this, NO proximity "
+                        "(centroid-distance) neighbours are returned. Set this only when you "
+                        "need to enumerate nearby neighbours that are not contained / "
+                        "overlapping / adjacent. Example: within_m=80 with within_top_k=10."
                     ),
                 },
                 "within_top_k": {
                     "type": "integer",
                     "description": (
-                        "Maximum proximity entries returned, sorted by "
-                        "distance ascending. Default 20."
+                        "Maximum proximity entries returned, sorted by distance ascending. "
+                        "Default 20."
                     ),
                 },
                 "within_categories": {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": (
-                        "Optional category filter for the proximity list "
-                        "(case-insensitive match against neighbour "
-                        "class_name). Only applies when `within_m` is set."
+                        "Optional category filter for the proximity list (case-insensitive "
+                        "match against neighbour class_name). Only applies when `within_m` is "
+                        "set."
                     ),
                 },
                 "related_to": {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": (
-                        "Look up this feature's relation to each named "
-                        "feature. Each entry is tried as a feature_id first, "
-                        "then falls back to a case-insensitive name match. "
-                        "The response includes a `related` dict keyed by the "
+                        "Look up this feature's relation to each named feature. Each entry is "
+                        "tried as a feature_id first, then falls back to a case-insensitive "
+                        "name match. The response includes a `related` dict keyed by the "
                         "original query; misses return {error: 'not found'}."
                     ),
                 },
                 "related_to_radius_m": {
                     "type": "number",
                     "description": (
-                        "Bound the fallback name-search radius in metres "
-                        "when `related_to` entries are not direct ids. "
-                        "Default 200, cap 500."
+                        "Bound the fallback name-search radius in metres when `related_to` "
+                        "entries are not direct ids. Default 200, cap 500."
                     ),
                 },
                 "include_across_neighbors": {
                     "type": "boolean",
                     "description": (
-                        "When true and the feature is oriented, include an "
-                        "`across_neighbors` dict that buckets neighbours by "
-                        "which side of the feature's long axis they fall on "
-                        "(north and south of an east-west road). Useful for "
+                        "When true and the feature is oriented, include an `across_neighbors` "
+                        "dict that buckets neighbours by which side of the feature's long "
+                        "axis they fall on (north and south of an east-west road). Useful for "
                         "'across from X' / 'opposite X' phrasings."
                     ),
                 },
                 "frame_facing": {
                     "type": "string",
                     "description": (
-                        "Fold the scene into this feature's frame. Value is "
-                        "a feature id, a feature name, or a cardinal word "
-                        "(north/east/...) that defines 'forward'. Returns "
-                        "`frame_meta` (resolved frame_of_reference: relative "
-                        "| intrinsic | absolute | underdetermined, plus the "
-                        "forward bearing) and `frame_neighbors` (each nearby "
-                        "feature's signed forward_m / left_m in that frame). "
-                        "It does not label side, order, or betweenness — "
-                        "derive those from the numbers. A value that "
-                        "resolves to no feature and no cardinal uses the "
-                        "feature's own axis (intrinsic) when it is "
-                        "oriented, else the frame is underdetermined and no "
-                        "neighbours are projected."
+                        "Fold the scene into this feature's frame. Value is a feature id, a "
+                        "feature name, or a cardinal word (north/east/...) that defines "
+                        "'forward'. Returns `frame_meta` (resolved frame_of_reference: "
+                        "relative | intrinsic | absolute | underdetermined, plus the forward "
+                        "bearing) and `frame_neighbors` (each nearby feature's signed "
+                        "forward_m / left_m in that frame). It does not label side, order, or "
+                        "betweenness — derive those from the numbers. A value that resolves "
+                        "to no feature and no cardinal uses the feature's own axis "
+                        "(intrinsic) when it is oriented, else the frame is underdetermined "
+                        "and no neighbours are projected."
                     ),
                 },
             },

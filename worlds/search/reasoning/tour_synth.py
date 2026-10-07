@@ -1,7 +1,8 @@
 """Tour synthesis: the kept plans into one fixed visit list (§III-C "Tour synthesis", Algorithm 1 lines 4–5).
 
 Each reasoner's Ask commits a tour plan with per-observation priorities
-(``ask.py``); :func:`is_reasoner_plan_broken` drops any
+(``ask.py``), read as one ``ReasonerPlan`` each by
+:func:`plans_from_tour_plans`; :func:`is_reasoner_plan_broken` drops any
 reasoner whose observations reach no question-tree leaf with a
 non-empty ``referent_fid``; :func:`synthesize_tour` covers every
 surviving leaf's object along the shortest open path via
@@ -98,36 +99,31 @@ class ReasonerPlan:
     questions: list[dict] = field(default_factory=list)
 
 
-def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
-    """Deterministic broken-reasoner predicate.
+def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
+    """One ``ReasonerPlan`` per Reasoner's finalized record: its question
+    forest (``questions``) and its ``tour_plan_observations``, already
+    cleaned by ``question_tree.clean_observations`` (a grounded
+    ``target_fid``, the surviving ``question_ids``, a clamped ``priority``,
+    the ``intel_target``). A Reasoner with no observations gets an empty
+    plan and contributes nothing to the tour."""
+    return [
+        ReasonerPlan(
+            rid=int(rec["reasoner_id"]),
+            observations=[Observation(**o) for o in rec.get("tour_plan_observations") or []],
+            questions=[dict(n) for n in rec.get("questions") or [] if isinstance(n, dict)],
+        )
+        for rec in finalized
+    ]
 
-    A reasoner is broken iff it has no observations, or no
-    observation's ``question_ids`` reaches a question-tree leaf
-    carrying a non-empty ``referent_fid``. Broken reasoners
-    contribute no stops to the tour.
+
+def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
+    """Deterministic broken-reasoner predicate: the plan has no
+    observations. Ask's validators (``question_tree.validate_question_tree``
+    then ``clean_observations``) keep only observations whose
+    ``question_ids`` name a leaf with a grounded ``referent_fid``, so every
+    kept observation reaches one. Broken reasoners contribute no stops.
     """
-    if not plan.observations:
-        return True
-    leaves_by_id: dict[str, dict] = {}
-    for node in plan.questions:
-        if not isinstance(node, dict):
-            continue
-        if node.get("kind") != "leaf":
-            continue
-        nid = node.get("id")
-        if isinstance(nid, str) and nid:
-            leaves_by_id[nid] = node
-    for obs in plan.observations:
-        for qid in obs.question_ids:
-            if not isinstance(qid, str):
-                continue
-            leaf = leaves_by_id.get(qid)
-            if leaf is None:
-                continue
-            ref = leaf.get("referent_fid")
-            if isinstance(ref, str) and ref.strip():
-                return False
-    return True
+    return not plan.observations
 
 
 @dataclass
@@ -158,22 +154,6 @@ def _snap_to_lattice(pose: tuple[float, float, float, float]) -> tuple[float, fl
     return (x_snap, y_snap, alt_snap, heading_snap)
 
 
-@dataclass
-class _ResolverContext:
-    """What a leaf's viewpoint request reads: ``runtime_graph``,
-    ``bounds`` and ``cell_size_m`` (which place a target fid in the world)
-    plus the ground datum the viewpoint picker needs."""
-
-    runtime_graph: Any
-    bounds: tuple[float, float, float, float]
-    cell_size_m: float
-    # Per-block upstream ground datum (``GROUND_LEVEL[map]``) the
-    # picker uses to size the altitude-driven view square
-    # (``side = 2 * (alt - ground)``). Supplied by the caller so the
-    # picker never reads a per-object height prior.
-    ortho_ground_z_m: float
-
-
 def _target_xy(
     graph: Any,
     target_fid: str,
@@ -195,88 +175,56 @@ def _target_xy(
 def _per_leaf_entries(
     plans: list["ReasonerPlan"],
 ) -> list[dict]:
-    """Walk every alive plan and emit one entry per grounded leaf.
-
-    Every leaf an observation lists whose ``referent_fid`` is non-empty
-    gets an entry, so the cover places a view over its object. Each
-    entry carries everything the picker, the examiner, and the runtime
-    need: the leaf's id, owning reasoner + observation indices,
-    ``referent_fid``, question text + axis, plus
-    the owning observation's priority, intel_target and target_fid.
-    Returns entries in a stable iteration order (by reasoner index, then
-    observation index, then leaf id) so cross-process planner runs land
-    identical req-key sequences.
+    """Walk every plan and emit one entry per leaf an observation lists
+    (each a grounded leaf, as Ask's validators keep them), so the cover
+    places a view over its object. Each entry carries what the picker and
+    the examiner read: the leaf's id, owning reasoner + observation
+    indices, ``referent_fid``, plus the owning observation's priority,
+    intel_target and target_fid. Returns entries in a stable iteration
+    order (by reasoner index, then observation index, then leaf id) so
+    cross-process planner runs land identical req-key sequences.
     """
     entries: list[dict] = []
     for plan in plans:
-        if is_reasoner_plan_broken(plan):
-            continue
-        leaves_by_id: dict[str, dict] = {}
-        for node in plan.questions:
-            if not isinstance(node, dict):
-                continue
-            if node.get("kind") != "leaf":
-                continue
-            nid = node.get("id")
-            if isinstance(nid, str) and nid:
-                leaves_by_id[nid] = node
+        leaves_by_id = {node["id"]: node for node in plan.questions if node.get("kind") == "leaf"}
         for obs_idx, obs in enumerate(plan.observations):
-            if not obs.question_ids:
-                continue
             for qid in obs.question_ids:
-                if not isinstance(qid, str):
-                    continue
-                qid = qid.strip()
-                if not qid:
-                    continue
-                leaf = leaves_by_id.get(qid)
-                if leaf is None:
-                    continue
-                referent = (leaf.get("referent_fid") or "").strip()
-                if not referent:
-                    continue
-                req_key = (
-                    f"r{int(plan.rid)}__obs{obs_idx:03d}__leaf__{qid}"
-                )
                 entries.append(
                     {
-                        "req_key": req_key,
-                        "rid": int(plan.rid),
+                        "req_key": f"r{plan.rid}__obs{obs_idx:03d}__leaf__{qid}",
+                        "rid": plan.rid,
                         "obs_idx": obs_idx,
                         "leaf_id": qid,
-                        "referent_fid": referent,
-                        "question_text": str(leaf.get("text") or ""),
-                        "attribute_axis": str(leaf.get("attribute_axis") or "other"),
-                        "priority": float(obs.priority),
+                        "referent_fid": leaves_by_id[qid]["referent_fid"],
+                        "priority": obs.priority,
                         "intel_target": obs.intel_target,
                         "obs_target_fid": obs.target_fid,
                     }
                 )
-    entries.sort(
-        key=lambda e: (
-            int(e["rid"]),
-            int(e["obs_idx"]),
-            str(e["leaf_id"]),
-        )
-    )
+    entries.sort(key=lambda e: (e["rid"], e["obs_idx"], e["leaf_id"]))
     return entries
 
 
 def _build_viewpoint_request_for_leaf(
     entry: dict,
-    ctx: _ResolverContext,
+    runtime_graph: Any,
+    bounds: tuple[float, float, float, float],
+    cell_size_m: float,
     altitude_m: float,
+    ortho_ground_z_m: float,
 ) -> Any | None:
     """A ``ViewpointRequest`` over one leaf entry's object: its owning
-    observation's target."""
-    target_fid = _entry_examiner_target_fid(entry)
+    observation's target. ``ortho_ground_z_m`` is the block's upstream
+    ground datum (``GROUND_LEVEL[map]``), which sizes the altitude-driven
+    view square (``side = 2 * (alt - ground)``)."""
     from worlds.perception.viewpoint import ViewpointRequest
 
-    target_xy = _target_xy(ctx.runtime_graph, target_fid, ctx.bounds, ctx.cell_size_m)
+    target_fid = entry["obs_target_fid"]
+    target_xy = _target_xy(runtime_graph, target_fid, bounds, cell_size_m)
     if target_xy is None:
         log.warning(
             "_build_viewpoint_request_for_leaf: leaf=%s target=%s not in the graph",
-            entry.get("leaf_id"),
+            entry["leaf_id"],
             target_fid,
         )
         return None
@@ -284,12 +232,8 @@ def _build_viewpoint_request_for_leaf(
     return ViewpointRequest(
         target_xy=target_xy,
         altitude_hint_m=float(altitude_m),
-        ground_z_m=float(ctx.ortho_ground_z_m),
+        ground_z_m=float(ortho_ground_z_m),
     )
-
-
-def _entry_examiner_target_fid(entry: dict) -> str:
-    return str(entry["obs_target_fid"])
 
 
 def _leaves_to_synthetic_observations(
@@ -304,52 +248,25 @@ def _leaves_to_synthetic_observations(
     ``question_ids`` is the union of the leaves' ids on that target and
     whose ``priority`` is the max across the contributing leaves.
     """
-    by_target: dict[str, dict] = {}
+    by_target: dict[str, Observation] = {}
     for leaf in leaves_at_stop:
-        target = _entry_examiner_target_fid(leaf)
-        bucket = by_target.get(target)
-        if bucket is None:
-            bucket = {
-                "target_fid": target,
-                "question_ids": [],
-                "seen_ids": set(),
-                "max_priority": 0.0,
-                "intel_target": "",
-            }
-            by_target[target] = bucket
-        leaf_id = str(leaf.get("leaf_id") or "")
-        if leaf_id and leaf_id not in bucket["seen_ids"]:
-            bucket["seen_ids"].add(leaf_id)
-            bucket["question_ids"].append(leaf_id)
-        try:
-            pr = float(leaf.get("priority") or 0.0)
-        except (TypeError, ValueError):
-            pr = 0.0
-        if pr > bucket["max_priority"]:
-            bucket["max_priority"] = pr
-        intel = str(leaf.get("intel_target") or "")
-        if intel and not bucket["intel_target"]:
-            bucket["intel_target"] = intel
-
-    out: list[Observation] = []
-    for _target, b in by_target.items():
-        out.append(
-            Observation(
-                target_fid=str(b["target_fid"]),
-                question_ids=list(b["question_ids"]),
-                priority=float(b["max_priority"]),
-                intel_target=str(b["intel_target"]),
-            )
-        )
-    out.sort(key=lambda o: (-float(o.priority), o.target_fid))
-    return out
+        target = leaf["obs_target_fid"]
+        obs = by_target.setdefault(target, Observation(target_fid=target, priority=0.0))
+        if leaf["leaf_id"] not in obs.question_ids:
+            obs.question_ids.append(leaf["leaf_id"])
+        obs.priority = max(obs.priority, leaf["priority"])
+        obs.intel_target = obs.intel_target or leaf["intel_target"]
+    return sorted(by_target.values(), key=lambda o: (-o.priority, o.target_fid))
 
 
 def dedup_and_aggregate_collective(
     plans: list[ReasonerPlan],
-    ctx: _ResolverContext,
-    altitude_m: float,
     *,
+    runtime_graph: Any,
+    bounds: tuple[float, float, float, float],
+    cell_size_m: float,
+    altitude_m: float,
+    ortho_ground_z_m: float,
     start_xy: tuple[float, float],
 ) -> list[TourStop]:
     """Leaf-grained collective-coverage tour planner.
@@ -368,51 +285,34 @@ def dedup_and_aggregate_collective(
     names, rolled up by object. Every leaf is covered: each request's own
     candidate, over its object, covers it.
     """
-    leaf_entries = _per_leaf_entries(plans)
-
-    eligible: list[dict] = []
-    for entry in leaf_entries:
-        vp_req = _build_viewpoint_request_for_leaf(entry, ctx, altitude_m)
-        if vp_req is None:
-            continue
-        eligible.append({"entry": entry, "vp_req": vp_req})
+    eligible: list[tuple[dict, Any]] = []
+    for entry in _per_leaf_entries(plans):
+        vp_req = _build_viewpoint_request_for_leaf(
+            entry, runtime_graph, bounds, cell_size_m, altitude_m, ortho_ground_z_m
+        )
+        if vp_req is not None:
+            eligible.append((entry, vp_req))
 
     if not eligible:
         return []
 
-    req_keys = [e["entry"]["req_key"] for e in eligible]
-    reqs = [e["vp_req"] for e in eligible]
-    entry_by_key = {e["entry"]["req_key"]: e["entry"] for e in eligible}
-
-    ordered_cands = plan_collective_tour(reqs, start_xy, req_keys)
+    entry_by_key = {entry["req_key"]: entry for entry, _ in eligible}
+    ordered_cands = plan_collective_tour(
+        [vp_req for _, vp_req in eligible], start_xy, [entry["req_key"] for entry, _ in eligible]
+    )
 
     stops: list[TourStop] = []
     for cand in ordered_cands:
-        leaves_at_stop = [dict(entry_by_key[k]) for k in sorted(cand.coverage)]
-        leaves_at_stop.sort(
-            key=lambda lf: (
-                -float(lf.get("priority") or 0.0),
-                str(lf.get("referent_fid") or ""),
-                str(lf.get("leaf_id") or ""),
-            )
+        leaves_at_stop = sorted(
+            (entry_by_key[k] for k in sorted(cand.coverage)),
+            key=lambda lf: (-lf["priority"], lf["referent_fid"], lf["leaf_id"]),
         )
-        observations = _leaves_to_synthetic_observations(leaves_at_stop)
-        snapped_pose = _snap_to_lattice(
-            (
-                float(cand.pose_xy[0]),
-                float(cand.pose_xy[1]),
-                float(cand.altitude_m),
-                float(cand.yaw_deg),
-            )
+        pose = _snap_to_lattice((cand.pose_xy[0], cand.pose_xy[1], cand.altitude_m, cand.yaw_deg))
+        stops.append(
+            TourStop(stop_id="", pose=pose, observations=_leaves_to_synthetic_observations(leaves_at_stop))
         )
-        stops.append(TourStop(stop_id="", pose=snapped_pose, observations=observations))
 
-    stops.sort(
-        key=lambda s: (
-            -float(s.observations[0].priority),
-            s.observations[0].target_fid,
-        )
-    )
+    stops.sort(key=lambda s: (-s.observations[0].priority, s.observations[0].target_fid))
     return stops
 
 
@@ -631,13 +531,15 @@ def synthesize_tour(
     Returns ``[]`` only when no plan emits a pose-resolvable
     observation.
     """
-    ctx = _ResolverContext(
+    aggregate = dedup_and_aggregate_collective(
+        plans,
         runtime_graph=runtime_graph,
         bounds=bounds,
         cell_size_m=cell_size_m,
+        altitude_m=altitude_m,
         ortho_ground_z_m=ortho_ground_z_m,
+        start_xy=start_xy,
     )
-    aggregate = dedup_and_aggregate_collective(plans, ctx, altitude_m, start_xy=start_xy)
     if not aggregate:
         broken = sum(1 for p in plans if is_reasoner_plan_broken(p))
         total = len(plans)
@@ -707,6 +609,7 @@ __all__ = [
     "Observation",
     "TourStop",
     "dedup_and_aggregate_collective",
+    "plans_from_tour_plans",
     "reasoner_plan_to_dict",
     "shortest_hamiltonian_path",
     "synthesize_tour",

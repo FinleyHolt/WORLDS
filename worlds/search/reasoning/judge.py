@@ -21,15 +21,19 @@ model commits the JSON quickly.
 from __future__ import annotations
 
 import copy
+import json
 import logging
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
 
-from worlds.llm.http import TRANSIENT_CLIENT_STATUSES, reasoner_timeout_s
+from worlds.llm.http import TRANSIENT_CLIENT_STATUSES, chat_completions_raw, reasoner_timeout_s
+from worlds.llm.sampling import thinking_sampling_kwargs
+from worlds.llm.structured_json import parse_structured_json
 from worlds.search.reasoning.neighbours_block import NEIGHBOUR_RADIUS_M
 from worlds.search.reasoning.packets import for_arm
+from worlds.search.reasoning.repair import RepairFinding, RepairPolicy, render_repair_message
 
 log = logging.getLogger(__name__)
 
@@ -44,8 +48,8 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
     "minItems": 0,
     "maxItems": 8,
     "description": (
-        "The graph objects to look at again: one stop is appended over "
-        "each, centred on the object."
+        "The graph objects to look at again: one stop is appended over each, centred on the "
+        "object."
     ),
     "items": {
         "type": "object",
@@ -56,19 +60,16 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
                 "type": "string",
                 "minLength": 1,
                 "description": (
-                    "Feature_id to revisit. Should be "
-                    "a candidate the existing tour "
-                    "did not adequately observe, or a "
-                    "graph feature the operator's "
-                    "intel implicates."
+                    "Feature_id to revisit. Should be a candidate the existing tour did not "
+                    "adequately observe, or a graph feature the operator's intel implicates."
                 ),
             },
             "rationale": {
                 "type": "string",
                 "description": (
-                    "1 sentence on what this viewpoint would resolve.⟦ "
-                    "Over an object no Reasoner asked about, the "
-                    "Examiner grades this sentence at the appended stop.|⟧"
+                    "1 sentence on what this viewpoint would resolve.⟦ Over an object no "
+                    "Reasoner asked about, the Examiner grades this sentence at the appended "
+                    "stop.|⟧"
                 ),
             },
         },
@@ -94,31 +95,28 @@ _DECISION_SCHEMA_BOTH: dict[str, Any] = {
             "type": "string",
             "minLength": 1,
             "description": (
-                "When terminal=submit_final_target: the chosen target. "
-                "When terminal=request_second_pass: the candidate this "
-                "extension is meant to disambiguate (the most-likely "
-                "current candidate the extension would confirm or "
-                "refute)."
+                "When terminal=submit_final_target: the chosen target. When "
+                "terminal=request_second_pass: the candidate this extension is meant to "
+                "disambiguate (the most-likely current candidate the extension would confirm "
+                "or refute)."
             ),
         },
         "rationale": {
             "type": "string",
             "minLength": 1,
             "description": (
-                "2-4 sentences quoting the specific evidence that "
-                "decided the call. For submit_final_target name the "
-                "predicates passed and the sibling candidates ruled "
-                "out. For request_second_pass name the predicate(s) "
-                "the current evidence cannot resolve and which "
-                "viewpoint would close them."
+                "2-4 sentences quoting the specific evidence that decided the call. For "
+                "submit_final_target name the predicates passed and the sibling candidates "
+                "ruled out. For request_second_pass name the predicate(s) the current "
+                "evidence cannot resolve and which viewpoint would close them."
             ),
         },
         "viewpoints_to_revisit": _VIEWPOINTS_TO_REVISIT,
         "reason": {
             "type": "string",
             "description": (
-                "Free-form short reason for request_second_pass; "
-                "ignored when terminal=submit_final_target."
+                "Free-form short reason for request_second_pass; ignored when "
+                "terminal=submit_final_target."
             ),
         },
     },
@@ -505,6 +503,93 @@ def _bound_blocks_for_budget(
     )
 
 
+# ---------------------------------------------------------------------------
+# The Judge's structured call
+# ---------------------------------------------------------------------------
+#
+# One call to the serve with ``response_format`` set to a strict JSON schema.
+# The serve's reasoning parser routes the ``<think>...</think>`` span into
+# ``message.reasoning_content`` so the strict-mode grammar engages only on
+# the post-``</think>`` JSON span. The model reasons freely
+# inside ``<think>``, then commits the schema-conformant JSON.
+
+_JSON_MALFORMED_POLICY = RepairPolicy(template="json-malformed")
+
+#: The attempts ``_structured_call_with_repair`` makes, the first and its
+#: repairs, before the last parse error raises.
+_REPAIR_ATTEMPTS = 8
+
+
+def _structured_call_with_repair(
+    *,
+    vllm_url: str,
+    api_key: str,
+    model: str,
+    messages: list[dict],
+    schema: dict,
+    timeout: float,
+) -> dict:
+    """The Judge's thinking-mode structured-output call against ``schema``
+    (``judge_decision``), with an informed repair retry on non-JSON output.
+
+    ``messages`` is the entire conversation the call sees. Sampling uses
+    ``thinking_sampling_kwargs(temperature=1.0)``: the model reasons inside
+    ``<think>`` and commits the schema-conformant JSON after ``</think>``;
+    the Judge's system prompt carries the Chain-of-Draft instruction that
+    keeps the thinking steps short.
+
+    xgrammar enforces the schema during generation, but two failure
+    modes can leak through:
+
+      - Unescaped internal quote inside a string value ends the value
+        early (e.g. reasoning="...the \"corner\" location" emitted
+        without backslashes; the second `"` closes the string).
+      - Token-boundary mismatch where the decoder outpaces the
+        grammar and emits a malformed key (`reason":` with no
+        opening quote).
+
+    An empty or non-JSON answer (a ``ValueError``) gets a repair turn: the
+    parser's complaint, as a ``[Repair]`` user turn after the original
+    messages, asking for a corrected JSON object -- an informed retry, where
+    a blind re-run on the same messages tends to reproduce the same failure.
+    Returns the parsed object on success. Raises the last ``ValueError``
+    after ``_REPAIR_ATTEMPTS``; any other exception (a transport error
+    included) raises immediately.
+    """
+    attempt_messages = list(messages)
+    for attempt in range(1, _REPAIR_ATTEMPTS + 1):
+        site = f"judge#attempt={attempt}"
+        try:
+            resp = chat_completions_raw(
+                vllm_url,
+                api_key,
+                timeout=timeout,
+                model=model,
+                messages=attempt_messages,
+                **thinking_sampling_kwargs(temperature=1.0),
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {"name": "judge_decision", "schema": schema, "strict": True},
+                },
+                transport_kind="judge",
+            )
+            choice = resp.choices[0]
+            text = choice.message.content or ""
+            if not text.strip():
+                raise ValueError(f"{site}: empty content (finish_reason={choice.finish_reason})")
+            try:
+                return parse_structured_json(text)
+            except json.JSONDecodeError as e:
+                raise ValueError(f"{site}: non-JSON content: {e}; text={text[:500]!r}") from e
+        except ValueError as exc:
+            if attempt == _REPAIR_ATTEMPTS:
+                raise
+            finding = RepairFinding(kind="json_malformed", explanation=str(exc))
+            repair = render_repair_message(policy=_JSON_MALFORMED_POLICY, findings=[finding])
+            attempt_messages = list(messages) + [{"role": "user", "content": repair}]
+    raise AssertionError("unreachable: the last attempt returns or raises")
+
+
 def run_judge(
     *,
     blocks: JudgeBlocks,
@@ -535,21 +620,17 @@ def run_judge(
     the reasoned cross-reasoner fallback can only name a fid the
     runtime graph can ground.
     """
-    from worlds.search.reasoning.reasoner_agent import format_to_schema_with_repair
-
-    # The constrained re-judge's closed set, as its schema states it
-    # (empty when nothing grounds: the schema is then the plain forced one).
-    commit_one_of = (
-        build_forced_commit_schema(forced_target_enum)["properties"]["target_fid"].get("enum")
-        if forced_target_enum is not None
-        else None
-    )
     if forced_target_enum is not None:
         schema = build_forced_commit_schema(forced_target_enum)
     elif allow_extension:
         schema = _DECISION_SCHEMA_BOTH
     else:
         schema = _DECISION_SCHEMA_FORCED
+    # The constrained re-judge's closed set, as its schema states it
+    # (empty when nothing grounds: the schema is then the plain forced one).
+    commit_one_of = (
+        schema["properties"]["target_fid"].get("enum") if forced_target_enum is not None else None
+    )
     try:
         # Keep the rendered prompt under the deployed context window so a
         # heavy episode does not 400 and fall to the ladder. The candidate
@@ -573,7 +654,7 @@ def run_judge(
             {"role": "system", "content": for_arm(_JUDGE_SYSTEM_PROMPT, blocks.examiner_enabled)},
             {"role": "user", "content": user_message},
         ]
-        parsed = format_to_schema_with_repair(
+        parsed = _structured_call_with_repair(
             vllm_url=vllm_url,
             api_key=api_key,
             model=model,
@@ -581,8 +662,6 @@ def run_judge(
             schema=for_arm(schema, blocks.examiner_enabled),
             timeout=reasoner_timeout_s(),
         )
-    except httpx.RequestError:
-        raise
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status >= 500 or status in TRANSIENT_CLIENT_STATUSES:
@@ -622,49 +701,32 @@ def rank0_consensus(blocks: JudgeBlocks) -> str:
     strongly_supports count, then to the lowest reasoner id at rank 0,
     then lexicographically.
     """
+    by_rid = blocks.alive_reasoner_candidates
     rank0_counts: dict[str, int] = {}
-    for cands in blocks.alive_reasoner_candidates.values():
-        for c in cands or []:
-            if c.get("rank") == 0:
-                fid = str(c.get("target_fid") or "")
-                if fid:
-                    rank0_counts[fid] = rank0_counts.get(fid, 0) + 1
-                break
+    for cands in by_rid.values():
+        fid = next((str(c.get("target_fid") or "") for c in cands or [] if c.get("rank") == 0), "")
+        if fid:
+            rank0_counts[fid] = rank0_counts.get(fid, 0) + 1
     if not rank0_counts:
         return ""
-    max_count = max(rank0_counts.values())
-    top_fids = {fid for fid, c in rank0_counts.items() if c == max_count}
 
     def _strong_count(fid: str) -> int:
-        n = 0
-        for cands in blocks.alive_reasoner_candidates.values():
-            for c in cands or []:
-                if str(c.get("target_fid") or "") != fid:
-                    continue
-                for v in c.get("question_verdicts") or []:
-                    if v.get("verdict") == "strongly_supports":
-                        n += 1
-        return n
-
-    if len(top_fids) > 1:
-        best_strong = max(_strong_count(f) for f in top_fids)
-        top_fids = {f for f in top_fids if _strong_count(f) == best_strong}
+        return sum(
+            v.get("verdict") == "strongly_supports"
+            for cands in by_rid.values()
+            for c in cands or []
+            if str(c.get("target_fid") or "") == fid
+            for v in c.get("question_verdicts") or []
+        )
 
     def _lowest_rid(fid: str) -> int:
-        for rid in sorted(blocks.alive_reasoner_candidates):
-            for c in blocks.alive_reasoner_candidates[rid] or []:
-                if (
-                    c.get("rank") == 0
-                    and str(c.get("target_fid") or "") == fid
-                ):
-                    return int(rid)
-        return 10_000
+        return min(
+            int(rid)
+            for rid, cands in by_rid.items()
+            if any(c.get("rank") == 0 and str(c.get("target_fid") or "") == fid for c in cands or [])
+        )
 
-    if len(top_fids) > 1:
-        best_rid = min(_lowest_rid(f) for f in top_fids)
-        top_fids = {f for f in top_fids if _lowest_rid(f) == best_rid}
-
-    return sorted(top_fids)[0] if top_fids else ""
+    return min(rank0_counts, key=lambda f: (-rank0_counts[f], -_strong_count(f), _lowest_rid(f), f))
 
 
 __all__ = [

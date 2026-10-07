@@ -15,27 +15,17 @@ two step modes it shares with the Examiner (``chat_agent.ChatAgent``):
     and the stop round's ``record_evidence``.
 
 The Reasoner only knows its own context; stage advancement and validation
-live in the orchestrator, not in this class. :func:`format_to_schema` and
-:func:`format_to_schema_with_repair` are the history-free structured call
-the Judge makes.
+live in the orchestrator, not in this class.
 """
 
 from __future__ import annotations
 
-import json
 import threading
 from dataclasses import dataclass, field
 
-from worlds.llm.http import chat_completions_raw, reasoner_timeout_s
-from worlds.llm.sampling import thinking_sampling_kwargs
-from worlds.llm.structured_json import parse_structured_json
+from worlds.llm.http import reasoner_timeout_s
 from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.packets import for_arm
-from worlds.search.reasoning.repair import (
-    RepairFinding,
-    RepairPolicy,
-    render_repair_message,
-)
 
 
 _REASONER_SYSTEM_PROMPT = """\
@@ -146,13 +136,6 @@ class Reasoner(ChatAgent):
                 )
             self.messages.append({"role": "system", "content": content})
 
-    def step_structured(
-        self, schema: dict, *, schema_name: str = "stage_output"
-    ) -> dict:
-        """One-shot structured-output reply against ``schema``
-        (:meth:`ChatAgent.step_structured`)."""
-        return super().step_structured(schema, schema_name=schema_name)
-
     def revoke_last_tool_call(self, tool_call_id: str) -> bool:
         """Drop the tool-result for ``tool_call_id`` and the assistant turn
         that emitted it.
@@ -208,127 +191,3 @@ class Reasoner(ChatAgent):
                     and str(last.get("content")).startswith("[Repair] ")):
                 self.messages.pop()
         return True
-
-
-# ---------------------------------------------------------------------------
-# The Judge's structured call
-# ---------------------------------------------------------------------------
-#
-# One call to the serve with ``response_format`` set to a strict JSON schema.
-# The serve's reasoning parser routes the ``<think>...</think>`` span into
-# ``message.reasoning_content`` so the strict-mode grammar engages only on
-# the post-``</think>`` JSON span. The model reasons freely
-# inside ``<think>``, then commits the schema-conformant JSON.
-
-
-def format_to_schema(
-    *,
-    vllm_url: str,
-    api_key: str,
-    model: str,
-    messages: list[dict],
-    schema: dict,
-    timeout: float,
-    site: str,
-) -> dict:
-    """Run the Judge's thinking-mode structured-output call against
-    ``schema`` (``judge_decision``).
-
-    ``messages`` is the entire conversation the call sees. Sampling
-    uses ``thinking_sampling_kwargs(temperature=1.0)``: the model
-    reasons inside ``<think>`` and commits the schema-conformant JSON
-    after ``</think>``. The system prompt at the head of ``messages``
-    must include a Chain-of-Draft instruction telling the model to
-    keep thinking steps to short drafts and emit the JSON after
-    ``</think>``; the Judge's system prompt does.
-
-    Raises ``ValueError`` on empty / non-JSON output (caller retries).
-    """
-    resp = chat_completions_raw(
-        vllm_url,
-        api_key,
-        timeout=timeout,
-        model=model,
-        messages=messages,
-        **thinking_sampling_kwargs(temperature=1.0),
-        response_format={
-            "type": "json_schema",
-            "json_schema": {"name": "judge_decision", "schema": schema, "strict": True},
-        },
-        transport_kind="judge",
-    )
-    choice = resp.choices[0]
-    text = choice.message.content or ""
-    if not text.strip():
-        raise ValueError(
-            f"{site}: empty content (finish_reason={choice.finish_reason})"
-        )
-    try:
-        parsed = parse_structured_json(text)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"{site}: non-JSON content: {e}; text={text[:500]!r}") from e
-    return parsed
-
-
-_JSON_MALFORMED_POLICY = RepairPolicy(template="json-malformed")
-
-
-#: The attempts ``format_to_schema_with_repair`` makes, the first and its
-#: repairs, before the last parse error raises.
-_REPAIR_ATTEMPTS = 8
-
-
-def format_to_schema_with_repair(
-    *,
-    vllm_url: str,
-    api_key: str,
-    model: str,
-    messages: list[dict],
-    schema: dict,
-    timeout: float,
-) -> dict:
-    """The Judge's ``format_to_schema`` call (``judge_decision``), with an
-    informed repair retry on non-JSON output.
-
-    xgrammar enforces the schema during generation, but two failure
-    modes can leak through:
-
-      - Unescaped internal quote inside a string value ends the value
-        early (e.g. reasoning="...the \"corner\" location" emitted
-        without backslashes; the second `"` closes the string).
-      - Token-boundary mismatch where the decoder outpaces the
-        grammar and emits a malformed key (`reason":` with no
-        opening quote).
-
-    Each repair turn appends the parser's complaint, as a ``[Repair]``
-    user turn, to the original messages and asks for a corrected JSON
-    object: an informed retry, where a blind re-run on the same messages
-    tends to reproduce the same failure.
-
-    Transport-level errors (httpx) are NOT retried here; let the
-    caller decide whether to retry the network. Only ``ValueError``
-    from the underlying ``format_to_schema`` triggers a repair pass.
-
-    Returns the parsed object on success. Raises the last
-    ``ValueError`` after ``_REPAIR_ATTEMPTS``; raises any non-``ValueError``
-    exception immediately.
-    """
-    attempt_messages = list(messages)
-    for attempt in range(1, _REPAIR_ATTEMPTS + 1):
-        try:
-            return format_to_schema(
-                vllm_url=vllm_url,
-                api_key=api_key,
-                model=model,
-                messages=attempt_messages,
-                schema=schema,
-                timeout=timeout,
-                site=f"judge#attempt={attempt}",
-            )
-        except ValueError as exc:
-            if attempt == _REPAIR_ATTEMPTS:
-                raise
-            finding = RepairFinding(kind="json_malformed", explanation=str(exc))
-            repair = render_repair_message(policy=_JSON_MALFORMED_POLICY, findings=[finding])
-            attempt_messages = list(messages) + [{"role": "user", "content": repair}]
-    raise AssertionError("unreachable: the last attempt returns or raises")

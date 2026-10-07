@@ -70,9 +70,9 @@ from worlds.search.reasoning.reasoner_loop import (
     run_ground_and_ask,
     run_interpret,
 )
-from worlds.search.reasoning.receipt_to_plan import plans_from_tour_plans
 from worlds.search.reasoning.tour_synth import (
     is_reasoner_plan_broken,
+    plans_from_tour_plans,
     reasoner_plan_to_dict,
     synthesize_tour,
 )
@@ -222,10 +222,7 @@ def _is_alive_finalized(result: dict) -> bool:
         return False
     # A record that reached here passed Ask's validators; a raise reading its
     # plan is a defect, and it leaves the race (``race._abandon``).
-    plans = plans_from_tour_plans(finalized=[result])
-    if not plans:
-        return False
-    return not is_reasoner_plan_broken(plans[0])
+    return not is_reasoner_plan_broken(plans_from_tour_plans(finalized=[result])[0])
 
 
 # ---------------------------------------------------------------------------
@@ -1133,7 +1130,7 @@ class WorldsCompiler:
                 },
             )
             if not tour_stops:
-                _mark_no_resolvable_observation(result, plans, n_finalized=len(valid_finalized))
+                _mark_no_resolvable_observation(result, plans)
         except Exception as exc:
             if is_cuda_oom(exc):
                 raise CompileInfraError(
@@ -1143,14 +1140,14 @@ class WorldsCompiler:
             raise
 
 
-def _mark_no_resolvable_observation(result: dict, plans: list, *, n_finalized: int) -> None:
+def _mark_no_resolvable_observation(result: dict, plans: list) -> None:
     """Mirror an empty tour onto the result as ``error_kind``.
 
     Sets ``error_kind``; ``error`` gates ``compile_turn.arm_reasoners``'s
     ``last_intel_text`` update, and an empty tour is a completed compile.
     """
     if not plans:
-        detail = f"{n_finalized} finalized; plans_from_tour_plans yielded none"
+        detail = "0 finalized; plans_from_tour_plans yielded none"
     else:
         broken = sum(1 for p in plans if is_reasoner_plan_broken(p))
         detail = f"{broken}/{len(plans)} reasoners broken"

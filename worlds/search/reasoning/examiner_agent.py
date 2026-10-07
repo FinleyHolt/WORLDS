@@ -219,47 +219,44 @@ _EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
         "reasoning": {
             "type": "string",
             "description": (
-                "Justification for the verdict. Name the evidence you "
-                "weighted (the marked views when shown, graph query "
-                "results, memory entries) and the confidence number you "
-                "chose. "
-                "Use as much length as the reasoning genuinely needs; "
-                "the schema imposes no upper bound."
+                "Justification for the verdict. Name the evidence you weighted (the marked "
+                "views when shown, graph query results, memory entries) and the confidence "
+                "number you chose. Use as much length as the reasoning genuinely needs; the "
+                "schema imposes no upper bound."
             ),
         },
         "predicates_passed": {
             "type": "array",
             "items": {"type": "string"},
-            "description": ("Predicates the runtime evidence positively confirms."),
+            "description": "Predicates the runtime evidence positively confirms.",
         },
         "predicates_failed": {
             "type": "array",
             "items": {"type": "string"},
-            "description": ("Predicates the runtime evidence directly contradicts."),
+            "description": "Predicates the runtime evidence directly contradicts.",
         },
         "predicates_unknown": {
             "type": "array",
             "items": {"type": "string"},
-            "description": ("Predicates with no supporting or contradicting evidence."),
+            "description": "Predicates with no supporting or contradicting evidence.",
         },
         "confidence": {
             "type": "number",
             "minimum": 0.0,
             "maximum": 1.0,
             "description": (
-                "Target-yes confidence in [0, 1]. 0.5 = unsure; 0.9 = "
-                "near certain. Interpolate; do not snap."
+                "Target-yes confidence in [0, 1]. 0.5 = unsure; 0.9 = near certain. "
+                "Interpolate; do not snap."
             ),
         },
         "satisfying_fid": {
             "type": ["string", "null"],
             "description": (
-                "The fid of the one object in evidence that IS what the "
-                "operator asked for, when that is a discrete object (a "
-                "vehicle, a person, a piece of equipment): a "
-                "detection's fid (from the legend when shown, or a runtime "
-                "row from search_features). null when the operator's target is a "
-                "place or structure, or when no object in evidence is it."
+                "The fid of the one object in evidence that IS what the operator asked for, "
+                "when that is a discrete object (a vehicle, a person, a piece of equipment): "
+                "a detection's fid (from the legend when shown, or a runtime row from "
+                "search_features). null when the operator's target is a place or structure, "
+                "or when no object in evidence is it."
             ),
         },
     },
@@ -309,13 +306,6 @@ class ExaminerAgent(ChatAgent):
     def __post_init__(self) -> None:
         if not self.messages:
             self.messages.append({"role": "system", "content": self.system_prompt})
-
-    def step_structured(
-        self, schema: dict, *, schema_name: str = "examiner_verdict"
-    ) -> dict:
-        """One-shot structured-output reply against ``schema``
-        (:meth:`ChatAgent.step_structured`)."""
-        return super().step_structured(schema, schema_name=schema_name)
 
 
 # ---------------------------------------------------------------------------

@@ -119,19 +119,49 @@ def cross_pollinate_evidence(
                 for c in (leaf.get("expected_sam_classes") or [])
                 if isinstance(c, str) and c.strip()
             }
-            record = _evaluate_pair(
-                candidate_fid=cand_fid,
-                candidate_xy=cand_xy,
-                question_id=qid,
-                question_text=q_text,
-                referent_fid=ref_fid,
-                referent_xy=world_xy_of(ref_fid),
-                attribute_axis=axis,
-                expected_sam_classes=expected_classes,
-                classes_covering=classes_covering,
-            )
-            if record is not None:
+            covering = classes_covering.get(ref_fid, set())
+            intersect = expected_classes & covering
+            if axis == "spatial_relation":
+                ref_xy = world_xy_of(ref_fid)
+                if cand_xy is None or ref_xy is None:
+                    continue
+                record = _evaluate_spatial(cand_fid, cand_xy, qid, q_text, ref_fid, ref_xy)
+                if record is None:
+                    continue
+                # A spatial leaf may ALSO name expected_sam_classes ("south of
+                # the red cars on Willmore Road"): the geometric score is
+                # combined with a class-existence check at the referent, and
+                # halved when no expected class covers it.
+                if expected_classes and not intersect:
+                    record["match_score"] = float(record["match_score"]) * 0.5
+                    record["evidence_summary"] = (
+                        record["evidence_summary"]
+                        + f"; expected_classes={sorted(expected_classes)} "
+                        f"not present near referent (covering={sorted(covering)})"
+                    )[:200]
+                elif expected_classes:
+                    record["evidence_summary"] = (
+                        record["evidence_summary"]
+                        + f"; expected_classes hit: {sorted(intersect)}"
+                    )[:200]
                 out.append(record)
+                continue
+            # Every other axis: SAM class set-membership against the classes
+            # covering the referent. With no expected class there is nothing
+            # to check (the Examiner grades it visually); with nothing
+            # segmented over the referent at this stop the sweep abstains
+            # (the cross-stop archive may still carry an earlier frame's).
+            if not expected_classes or not covering:
+                continue
+            hit = "sam_class_hit" if intersect else "sam_class_miss"
+            ev = (
+                f"{hit} axis={axis} expected={sorted(expected_classes)} "
+                f"covering={sorted(covering)}"
+            )
+            out.append(_make_record(
+                cand_fid, qid, q_text, ref_fid, axis, 1.0 if intersect else 0.0,
+                CLASS_VISIBILITY_DEFAULT, ev[:200],
+            ))
     return out
 
 
@@ -168,95 +198,7 @@ def classes_covering_objects(
 # ---------------------------------------------------------------------------
 
 
-def _evaluate_pair(
-    *,
-    candidate_fid: str,
-    candidate_xy: tuple[float, float] | None,
-    question_id: str,
-    question_text: str,
-    referent_fid: str,
-    referent_xy: tuple[float, float] | None,
-    attribute_axis: str,
-    expected_sam_classes: set[str],
-    classes_covering: dict[str, set[str]],
-) -> dict | None:
-    if attribute_axis == "spatial_relation":
-        if candidate_xy is None or referent_xy is None:
-            return None
-        spatial_record = _evaluate_spatial(
-            candidate_fid=candidate_fid,
-            candidate_xy=candidate_xy,
-            question_id=question_id,
-            question_text=question_text,
-            referent_fid=referent_fid,
-            referent_xy=referent_xy,
-        )
-        # For spatial relations the reasoner may ALSO supply
-        # expected_sam_classes (e.g., "south of the red cars on
-        # Willmore Road" expects to find a class in
-        # {"red car", "black car", "white car"} near the referent).
-        # Combine the geometric score with a class-existence check
-        # when the reasoner opted in.
-        if spatial_record is None or not expected_sam_classes:
-            return spatial_record
-        covering = classes_covering.get(referent_fid, set())
-        intersect = expected_sam_classes & covering
-        if not intersect:
-            # Referent not currently covered by any of the expected
-            # classes; halve the geometric match because the named
-            # class type is absent from the frame at the referent's
-            # location.
-            spatial_record["match_score"] = float(spatial_record["match_score"]) * 0.5
-            spatial_record["evidence_summary"] = (
-                spatial_record["evidence_summary"]
-                + f"; expected_classes={sorted(expected_sam_classes)} "
-                f"not present near referent (covering={sorted(covering)})"
-            )[:200]
-        else:
-            spatial_record["evidence_summary"] = (
-                spatial_record["evidence_summary"]
-                + f"; expected_classes hit: {sorted(intersect)}"
-            )[:200]
-        return spatial_record
-
-    # All non-spatial axes: SAM class set-membership against the
-    # referent's currently linked classes.
-    if not expected_sam_classes:
-        # No SAM signal to check against; the Examiner grades it visually.
-        return None
-    covering = classes_covering.get(referent_fid, set())
-    if not covering:
-        # Nothing segmented at this stop covers the referent; the sweep
-        # abstains. The cross-stop archive may still carry evidence
-        # from a previous frame when the referent was visible.
-        return None
-    intersect = expected_sam_classes & covering
-    if intersect:
-        match_score = 1.0
-        ev = (
-            f"sam_class_hit axis={attribute_axis} expected={sorted(expected_sam_classes)} "
-            f"covering={sorted(covering)}"
-        )
-    else:
-        match_score = 0.0
-        ev = (
-            f"sam_class_miss axis={attribute_axis} expected={sorted(expected_sam_classes)} "
-            f"covering={sorted(covering)}"
-        )
-    return _make_record(
-        candidate_fid=candidate_fid,
-        question_id=question_id,
-        question_text=question_text,
-        referent_fid=referent_fid,
-        attribute_axis=attribute_axis,
-        match_score=match_score,
-        visibility=CLASS_VISIBILITY_DEFAULT,
-        evidence_summary=ev[:200],
-    )
-
-
 def _evaluate_spatial(
-    *,
     candidate_fid: str,
     candidate_xy: tuple[float, float],
     question_id: str,
@@ -274,20 +216,12 @@ def _evaluate_spatial(
     match_text = _SPATIAL_RE.search(question_text)
     if match_text is None:
         return _make_record(
-            candidate_fid=candidate_fid,
-            question_id=question_id,
-            question_text=question_text,
-            referent_fid=referent_fid,
-            attribute_axis="spatial_relation",
-            match_score=0.5,
-            visibility=min(1.0, max(0.1, 1.0 - distance / SPATIAL_DIST_CEIL_M)),
-            evidence_summary=(
-                f"unparsed relation; referent bearing={bearing:.0f}deg "
-                f"dist={distance:.0f}m"
-            )[:200],
+            candidate_fid, question_id, question_text, referent_fid, "spatial_relation", 0.5,
+            min(1.0, max(0.1, 1.0 - distance / SPATIAL_DIST_CEIL_M)),
+            f"unparsed relation; referent bearing={bearing:.0f}deg dist={distance:.0f}m"[:200],
         )
     relation = match_text.group(1).lower().replace("-", " ")
-    expected_bearing = _expected_bearing_for_relation(relation)
+    expected_bearing = _REFERENT_BEARING.get(relation)
     if expected_bearing is None:
         match_score = 0.5
         ev = (
@@ -309,14 +243,8 @@ def _evaluate_spatial(
         )
     visibility = min(1.0, max(0.2, 1.0 - distance / SPATIAL_DIST_CEIL_M))
     return _make_record(
-        candidate_fid=candidate_fid,
-        question_id=question_id,
-        question_text=question_text,
-        referent_fid=referent_fid,
-        attribute_axis="spatial_relation",
-        match_score=match_score,
-        visibility=visibility,
-        evidence_summary=ev[:200],
+        candidate_fid, question_id, question_text, referent_fid, "spatial_relation",
+        match_score, visibility, ev[:200],
     )
 
 
@@ -326,7 +254,6 @@ def _evaluate_spatial(
 
 
 def _make_record(
-    *,
     candidate_fid: str,
     question_id: str,
     question_text: str,
@@ -348,33 +275,12 @@ def _make_record(
     }
 
 
-def _expected_bearing_for_relation(relation: str) -> float | None:
-    """Map an operator relation phrase to the expected bearing of the
-    referent relative to the candidate.
-
-    The relation describes where the candidate sits relative to the
-    referent. The function returns the expected bearing of the
-    referent from the candidate (the opposite cardinal).
-    """
-    r = relation.replace("-", " ").strip()
-    if r == "south of":
-        return 0.0  # candidate south of referent => referent due north
-    if r == "north of":
-        return 180.0
-    if r == "east of":
-        return 270.0
-    if r == "west of":
-        return 90.0
-    if r in {
-        "near",
-        "adjacent to",
-        "next to",
-        "between",
-        "across from",
-        "on the corner of",
-    }:
-        return None
-    return None
+#: The bearing of the referent from the candidate for each cardinal relation
+#: (the relation says where the candidate sits, so the referent lies the
+#: opposite way: a candidate "south of" its referent sees it due north). The
+#: other relations (near, adjacent to, next to, between, across from, on the
+#: corner of) name no bearing.
+_REFERENT_BEARING = {"south of": 0.0, "north of": 180.0, "east of": 270.0, "west of": 90.0}
 
 
 def _bearing_delta(a: float, b: float) -> float:

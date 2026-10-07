@@ -13,7 +13,6 @@ import re
 
 import pytest
 
-import worlds.search.reasoning.reasoner_agent as reasoner_agent
 from worlds.llm.http import _RawResponse
 from worlds.search.llm import compactor
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS
@@ -190,7 +189,7 @@ def test_the_constrained_rejudge_is_told_its_target_is_closed(monkeypatch, _prom
             {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})},
             "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
 
-    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
+    monkeypatch.setattr(judge, "chat_completions_raw", transport)
     judge.run_judge(blocks=_blocks(), vllm_url="u", api_key="k", model="m", allow_extension=False,
                     extensions_so_far=0, max_extensions=0, forced_target_enum=["buildings_2", "buildings_1"])
     message = _flat(bodies[0]["messages"][1]["content"])
