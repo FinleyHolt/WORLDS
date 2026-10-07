@@ -675,8 +675,8 @@ def _run_pool(
     ctx = mp.get_context("spawn")
     started = ctx.Value("i", 0)
     breaks = finished = 0
-    # ponytail: a break's siblings fly one at a time; K workers' worth of
-    # episodes run serially once per break.
+    # A break's siblings fly one at a time; K workers' worth of episodes run
+    # serially once per break.
     alone: deque = deque()
     while queue or alone:
         lane, width = (alone, 1) if alone else (queue, workers)

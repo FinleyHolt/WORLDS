@@ -458,9 +458,9 @@ class SearchLoop:
         returns False for it. ``start`` must have been called first, so the
         runtime graph and the ``sam_concept_setter`` are wired.
 
-        It restores the highest turn carrying a restorable record. A record is restorable when it names at least one SAM concept; a
-        turn whose records name none is skipped rather than selected and
-        then failing.
+        It restores the highest turn carrying a restorable record. A record
+        is restorable when it names at least one SAM concept; a turn whose
+        records name none is skipped rather than selected and then failing.
 
         The in-flight lock is deliberately NOT restored. Carrying a prior
         run's ``locked_detection_id`` / ``confirmed_target_xy`` forward
