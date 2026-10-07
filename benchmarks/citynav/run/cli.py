@@ -152,11 +152,21 @@ def _selected(split: str, seed: int, offset: int, limit: int) -> list[tuple[int,
     that disambiguates its episode_id. The SELECTION is
     ``episodes.select_shard``, so a ``(seed, offset, limit)`` shard names the
     identical episodes on every host and an interrupted run resumes in place.
+    Raises ``ValueError`` on a selected row whose start pose carries no
+    heading: the drone starts facing it.
     """
-    return _episodes.select_shard(
+    selected = _episodes.select_shard(
         list(enumerate(load_split(split_path(split)))),
         seed=seed, offset=offset, limit=limit,
     )
+    for i, row in selected:
+        episode = parse_episode(row, row_index=i)
+        if episode.start_heading_deg is None:
+            raise ValueError(
+                f"{episode.episode_id}: trajectory[0] carries no start heading "
+                "([x, y, z, yaw, pitch] or [x, y, z, dx, dy, dz], as upstream CityNav's rows do)"
+            )
+    return selected
 
 
 def _short_selection(args, selected: list) -> str | None:
@@ -351,15 +361,18 @@ def _check(args) -> int:
             )
         # The manifest names the rasters by the checksums step 1 writes
         # beside them, and a run is refused without them.
-        flown = _selected(split, 0, 0, 0)
+        flown = list(enumerate(load_split(split_path(split))))
         ortho_raster_sums(rgbd_dir(), {parse_episode(r, row_index=i).map_name for i, r in flown})
         # The run refuses a block it would fail to load (a graph of another
         # schema, a missing raster): the same check, over the whole split.
         problems = _block_problems(flown)
         if problems:
-            n_raster = sum(": raster " in problem for problem in problems)
-            recipes = ([f"re-bake: {bake}"] if n_raster < len(problems) else []) + (
-                [f"rasters: {rasterize}"] if n_raster else [])
+            # The Roble twin (the stanford_paper split) has its own bake.
+            baked = [problem for problem in problems if ": raster " not in problem]
+            roble = [problem.startswith("roble_") for problem in baked]
+            recipes = ([f"re-bake: {bake}"] if not all(roble) else []) + (
+                ["re-bake: scripts/bake_stanford.sh"] if any(roble) else []) + (
+                [f"rasters: {rasterize}"] if len(baked) < len(problems) else [])
             raise FileNotFoundError("\n".join([*problems, *recipes]))
         rows.append(("data", True, str(tiles_dir())))
     except Exception as exc:  # noqa: BLE001
@@ -549,9 +562,11 @@ def _run(args, out_dir: Path) -> int:
     blocks, discover, stamp the manifest, fly, sum up."""
     # First: loading the config exports the knobs every call reads.
     cfg = load_config(args.config)
-    selected = _selected(
-        args.split, args.sample_seed, args.sample_offset, args.limit
-    )
+    try:
+        selected = _selected(args.split, args.sample_seed, args.sample_offset, args.limit)
+    except ValueError as exc:
+        print(f"refusing to fly: {exc}")
+        return 1
     short = _short_selection(args, selected)
     if short:
         print(f"refusing to fly: {short}")

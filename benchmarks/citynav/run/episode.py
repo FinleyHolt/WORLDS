@@ -106,8 +106,8 @@ def dispatch_one(
     """Run one episode and return its row.
 
     ``_run_episode`` lands the method's own failures as scored rows, so an
-    exception reaching here never got a fair run: an infrastructure fault,
-    or a row whose start pose carries no heading. It is logged with its traceback, the
+    exception reaching here never got a fair run: an infrastructure fault.
+    It is logged with its traceback, the
     CUDA/CuPy-OOM or infra token is emitted when it applies, and no row is
     returned. Returns ``(rec, None)``, or ``(None, infra)`` naming why the
     attempt never got a fair run: ``cuda_oom``, or the exception's class.
@@ -164,20 +164,14 @@ def _run_episode(
 ) -> dict:
     """Fly one episode and return its row.
 
-    An infrastructure failure (``is_infra_fault``) propagates, and so does a
-    row whose start pose carries no heading (every CityNav row has one; the
-    drone starts facing it): neither is the method's doing, and the caller
-    re-queues the episode. The CLI parses every selected row before any
-    episode flies, so a row that does not parse stops the run there. Any other exception is the
-    method failing on this episode, and it lands as a scored failure
-    (:func:`crashed_rec`) rather than leaving the denominator.
+    An infrastructure failure (``is_infra_fault``) propagates: it is not the
+    method's doing, and the caller re-queues the episode. The CLI parses
+    every selected row, and refuses one whose start pose carries no heading,
+    before any episode flies. Any other exception is the method failing on
+    this episode, and it lands as a scored failure (:func:`crashed_rec`)
+    rather than leaving the denominator.
     """
     episode = parse_episode(row, row_index=row_index)
-    if episode.start_heading_deg is None:
-        raise ValueError(
-            f"{episode.episode_id}: trajectory[0] carries no start heading "
-            "([x, y, z, yaw, pitch] or [x, y, z, dx, dy, dz], as upstream CityNav's rows do)"
-        )
     flown: list[tuple[float, float]] = []
     t0 = time.monotonic()
     try:

@@ -133,16 +133,18 @@ def test_an_infra_attempt_leaves_no_token_record_behind_and_lands_what_it_spent(
     assert all(r["status"] == "infra" and r["llm_usage"]["prompt_tokens"] == 7 for r in rows)
 
 
-def test_a_selected_row_that_does_not_parse_stops_the_run_before_any_episode_flies(bench):
+def test_a_selected_row_that_does_not_parse_stops_the_run_before_any_episode_flies(bench, capsys):
     """The pinned split is checksum-verified, so a row that does not parse is
-    a different file: the run stops at selection, before discovery."""
+    a different file: the run refuses it in one line at selection, before
+    discovery."""
     rows = [dict(r) for r in bench.rows]
     for r in rows:
         r["trajectory"] = [[1210.0, 1210.0, 120.0, 0.0]]  # no start pose upstream reads
     split = bench.out.parent / "citynav" / "data" / "citynav" / "citynav_test_unseen.json"
     split.write_text(json.dumps(rows))
-    with pytest.raises(ValueError, match="trajectory"):
-        bench.main()
+    assert bench.main() == 1
+    (line,) = capsys.readouterr().out.strip().splitlines()
+    assert line.startswith("refusing to fly: ") and "trajectory" in line, line
     assert bench.discovered == [] and bench.flown == []
     assert not (bench.out / _episodes.EPISODES_JSONL).exists()
 
@@ -266,6 +268,32 @@ def test_a_corrupt_manifest_is_refused_by_the_run_in_one_line(bench, capsys):
     last = capsys.readouterr().out.strip().splitlines()[-1]
     assert last.startswith(f"refusing to fly: {manifest}: JSONDecodeError: "), last
     assert bench.flown == []
+
+
+def test_a_selected_row_without_a_start_heading_is_refused_before_any_episode_flies(
+        bench, monkeypatch, capsys):
+    """A launch point with no heading (``[x, y, z]``, as a local mission
+    set's rows carry) cannot start an episode: ``--check`` fails the
+    selection and the run refuses it, rather than landing every attempt infra."""
+    from benchmarks.citynav.paths import split_path
+
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    rows = [{**row, "trajectory": [row["trajectory"][0][:3]]} for row in bench.rows]
+    split_path("test_unseen").write_text(json.dumps(rows))
+    bench.main("--check")
+    (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " selection " in ln]
+    assert row.startswith("FAIL") and "carries no start heading" in row, row
+    assert bench.main() == 1
+    (line,) = capsys.readouterr().out.strip().splitlines()
+    assert line.startswith("refusing to fly: ") and "carries no start heading" in line, line
+    assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
+
+
+def test_check_names_the_stanford_bake_for_a_missing_roble_block(bench, monkeypatch, capsys):
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    bench.main("--check", "--split", "stanford_paper")
+    out = capsys.readouterr().out
+    assert "re-bake: scripts/bake_stanford.sh" in out and "bake_osm_tiles --force" not in out, out
 
 
 @pytest.mark.parametrize("offset", ["10", "4"])

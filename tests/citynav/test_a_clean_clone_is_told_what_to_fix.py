@@ -228,7 +228,7 @@ def test_check_fails_on_a_raster_dir_it_cannot_write(tmp_path, monkeypatch, caps
     (rasters / "b.png").write_bytes(b"")
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
     monkeypatch.setenv("SEARCH_CITYNAV_RGBD_DIR", str(rasters))
-    for name, stub in (("assert_available", lambda split: None), ("_selected", lambda *a: []),
+    for name, stub in (("assert_available", lambda split: None), ("load_split", lambda path: []),
                        ("ortho_raster_sums", lambda *a: {}), ("_block_problems", lambda flown: [])):
         monkeypatch.setattr(cli, name, stub)
     monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])

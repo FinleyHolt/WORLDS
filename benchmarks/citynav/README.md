@@ -75,7 +75,7 @@ rows; one killed before it lands leaves none, and flies again:
 | --- | --- | --- | --- |
 | `ok` | the episode flew and was scored, or aborted before takeoff with no tour (a scored zero) | yes | skips it |
 | `crashed` | the method raised; the row carries `error` and `traceback`, and scores zero | yes | skips it |
-| `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, a block whose bake or raster cannot load, or a split row that carries no start heading (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
+| `infra` | the attempt never got a fair run: a serve or segmenter outage, a CUDA or host out-of-memory, a full disk, a compile the infrastructure failed, or a block whose bake or raster cannot load (`worlds/search/reasoning/errors.py::is_infra_fault`). A ledger row with `error` and no metrics, and `llm_usage` when the runner knows what its calls spent | no | flies it again, up to `--max-infra-attempts` |
 
 A row also counts what the transport cost an episode it did not fail:
 `metrics.reasoners_lost_to_transport` (Reasoners the compile lost to the
