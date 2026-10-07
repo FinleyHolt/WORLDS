@@ -265,8 +265,13 @@ def histogram_text(hist: dict[str, int]) -> str:
     return ", ".join(f"{k}={v}" for k, v in hist.items())
 
 
-def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
-    """Parse a run's ledger into Attempts, plus the audit counters.
+def read_attempts(
+    ledger: Path, only: set[str] | frozenset[str] | None = None
+) -> tuple[list[Attempt], ReadStats]:
+    """Parse a run's ledger into Attempts, plus the audit counters; over
+    the episodes in ``only`` when given (a row with no episode id then
+    counts nowhere; an undecodable line, whose episode is unknown, always
+    counts).
 
     Infra rows are counted and DROPPED -- they never got a fair run, so
     they must not represent their episode even through the last-resort
@@ -280,10 +285,12 @@ def read_attempts(ledger: Path) -> tuple[list[Attempt], ReadStats]:
     infra_errors: list[tuple[str, str]] = []
     parsed, undecodable = read_ledger(ledger)
     for row in parsed:
+        eid = episode_id(row)
+        if only is not None and eid not in only:
+            continue
         rows += 1
         if is_crashed(row):
             crashed += 1
-        eid = episode_id(row)
         if is_infra_abort(row):
             infra += 1
             if eid:
@@ -340,8 +347,11 @@ def pick_attempts(attempts: Iterable[Attempt]) -> dict[str, Attempt]:
     return picked
 
 
-def load_attempts(root: Path) -> tuple[dict[str, Attempt], ReadStats]:
-    """The one canonical read of a run root: episode -> its result.
+def load_attempts(
+    root: Path, only: set[str] | frozenset[str] | None = None
+) -> tuple[dict[str, Attempt], ReadStats]:
+    """The one canonical read of a run root: episode -> its result, over
+    the episodes in ``only`` when given.
 
     Refuses a path that is not a run root (no ledger), so a mistyped root or
     an unmatched shell glob is an error, never a row of empty numbers.
@@ -349,7 +359,7 @@ def load_attempts(root: Path) -> tuple[dict[str, Attempt], ReadStats]:
     ledger = root / EPISODES_JSONL
     if not ledger.is_file():
         raise SystemExit(f"{root}: not a run root (no {EPISODES_JSONL}); refusing")
-    attempts, stats = read_attempts(ledger)
+    attempts, stats = read_attempts(ledger, only)
     return pick_attempts(attempts), stats
 
 
@@ -382,8 +392,7 @@ class Scored:
     #: to ``only`` when a restriction was given.
     episodes: dict[str, Attempt]
     stats: ReadStats
-    #: Keyed attempts the pick passed over, counted over the whole root: a
-    #: restriction discards no replicate.
+    #: Keyed attempts the pick passed over, over the restriction when given.
     replicates: int
     manifest: dict
     only: frozenset[str] | None
@@ -454,10 +463,11 @@ def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt
 def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
                 allow_partial: bool = False) -> Scored:
     """The one read every reader starts from: the pick over ``root``, the
-    restriction to ``only`` applied before any number is derived, and the
-    scored episodes kept. Refuses a read whose scored set is not the whole
+    restriction to ``only`` applied before any number is derived (the
+    attempt, crash, infra and replicate counts included), and the scored
+    episodes kept. Refuses a read whose scored set is not the whole
     selection unless ``allow_partial`` (see the module docstring)."""
-    picked, stats = load_attempts(root)
+    picked, stats = load_attempts(root, only)
     replicates = stats.keyed - len(picked)
     manifest = read_manifest(root)
     selection = manifest.get("selection") or {}

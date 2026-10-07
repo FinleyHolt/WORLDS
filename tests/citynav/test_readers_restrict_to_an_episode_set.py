@@ -3,16 +3,17 @@
 A control that flew a whole split reads beside an ablation only over the
 episodes the ablation drew. The restriction lands on the pick, so every figure
 a reader derives covers one set: the headline, the aborts, and the
-shorter-budget column alike.
+shorter-budget column alike, and the attempt, crash, infra and replicate
+counts beside them.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from benchmarks.citynav.analysis import replay_at_budget, run_report
+from benchmarks.citynav.analysis import arm_table, replay_at_budget, run_report
 from benchmarks.citynav.analysis.rows import episodes_of
-from tests.citynav.synthetic_run import finish_run, flown_episode
+from tests.citynav.synthetic_run import episode, finish_run, flown_episode
 
 
 def _episode(root: Path, name: str, *, stop, commit, target, cfg) -> None:
@@ -49,10 +50,8 @@ def test_both_readers_cover_exactly_the_episodes_restricted_to(tmp_path, capsys,
     run_report.render(restricted)
     out = capsys.readouterr().out
     assert "restricted: 2 scored of the 2 episodes" in out
-    # The read counters describe the ROOT. An episode outside the restriction
-    # is not a replicate, and counting it as one reads as a duplicate-attempt
-    # problem the run does not have.
-    assert "replicates_discarded=0" in out and "attempts=3" in out
+    # The read counters cover the restricted episodes too.
+    assert "replicates_discarded=0" in out and "attempts=2" in out
 
     everything = replay_at_budget.read(control, 200, 0.5)
     assert everything["replayable"] == 3 and everything["sr_replayable"] == 2
@@ -78,3 +77,24 @@ def test_the_documented_command_reads_the_full_run_over_an_arms_episodes(tmp_pat
     assert f"over the 2 episodes {arm} scores" in out
     assert "restricted: 2 scored of the 2 episodes restricted to" in out
     assert "SR = 1/2 (50.0%)" in out
+
+
+def test_the_attempt_counts_cover_the_restricted_episodes(tmp_path):
+    episode(tmp_path, "a", sr=1)
+    episode(tmp_path, "b", sr=0)
+    # Outside the restriction: an infra casualty, a crash and its re-fly.
+    episode(tmp_path, "out", sr=0, status="infra", row={"error": "WorkerDied"},
+            stamp="20260101_000000")
+    episode(tmp_path, "out", sr=0, status="crashed", stamp="20260101_010000")
+    episode(tmp_path, "out", sr=1, stamp="20260101_020000")
+    finish_run(tmp_path)
+
+    whole = run_report.report(tmp_path)
+    assert (whole["attempts"], whole["replicates_discarded"], whole["crashed_attempts"],
+            whole["infra_attempts"], whole["infra_episodes"]) == (5, 1, 1, 1, 1)
+
+    restricted = run_report.report(tmp_path, {"a", "b"})
+    assert (restricted["attempts"], restricted["replicates_discarded"],
+            restricted["crashed_attempts"], restricted["infra_attempts"],
+            restricted["infra_episodes"], restricted["infra_errors"]) == (2, 0, 0, 0, 0, {})
+    assert arm_table.arm_row(tmp_path, {"a", "b"})["infra"] == 0
