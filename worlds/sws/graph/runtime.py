@@ -60,19 +60,13 @@ def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> None:
     in-view mask pixel count ``px`` strictly exceeds the stored
     ``best_view_px``: the colour is read from the one frame in which the
     object subtended the most pixels, not frozen at first sight and not a
-    vote that far, small views dominate. All colour keys move together; a
-    key absent from ``color_attrs`` is cleared.
+    vote that far, small views dominate. All colour keys move together.
     """
     if px <= node.best_view_px:
         return
     node.best_view_px = px
     for key in _BEST_VIEW_COLOR_KEYS:
-        val = color_attrs.get(key)
-        val_s = "" if val is None else str(val).strip()
-        if val_s:
-            node.semantic_attributes[key] = {val_s: 1}
-        else:
-            node.semantic_attributes.pop(key, None)
+        node.semantic_attributes[key] = {str(color_attrs[key]).strip(): 1}
 
 
 def upsert_prior_percept(graph: ObjectGraph, fid: str, color_attrs: dict, *, px: int) -> None:

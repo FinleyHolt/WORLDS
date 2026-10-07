@@ -44,13 +44,13 @@ def test_best_view_replaces_only_from_a_larger_view():
     lot = _lot()
     apply_best_view_color(lot, {"color": "red 0.9", "color_conf": "0.9"}, 100)
     assert lot.semantic_attributes["color"] == {"red 0.9": 1}
-    apply_best_view_color(lot, {"color": "blue 0.9"}, 100)  # not strictly larger
+    apply_best_view_color(lot, {"color": "blue 0.9", "color_conf": "0.8"}, 100)  # not strictly larger
     assert lot.semantic_attributes["color"] == {"red 0.9": 1} and lot.best_view_px == 100
-    apply_best_view_color(lot, {"color": "blue 0.9"}, 101)
+    apply_best_view_color(lot, {"color": "blue 0.9", "color_conf": "0.8"}, 101)
     assert lot.semantic_attributes["color"] == {"blue 0.9": 1}
-    assert "color_conf" not in lot.semantic_attributes  # absent keys clear
+    assert lot.semantic_attributes["color_conf"] == {"0.8": 1}  # the keys move together
     graph = ObjectGraph(nodes={"parking_0": lot}, edges={}, cell_size_m=2.0)
-    upsert_prior_percept(graph, "parking_0", {"color": "red 0.8"}, px=50)
+    upsert_prior_percept(graph, "parking_0", {"color": "red 0.8", "color_conf": "0.8"}, px=50)
     assert lot.observation_count == 1
     assert build_confirmed_set(graph) == {"parking_0"}
 
