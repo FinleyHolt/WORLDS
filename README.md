@@ -109,7 +109,7 @@ campus prior and imagery are not distributed.
 | [`baselines/`](baselines/README.md) | The adapted GeoNav and ViSA-inspired policies, and every substitution each makes. |
 | [`benchmarks/citynav/`](benchmarks/citynav/README.md) | The CityNav harness: the `worlds-bench` runner (`run/`), scoring, the bake, the row contract, run manifest, and offline readers. |
 | `benchmarks/flight/` | The same engine flown by a vehicle: the stdio protocol a ground station drives, and a kinematic twin over a recorded sortie. |
-| `configs/` | The control, `citynav.yaml`, which declares every key an override may set (a key it leaves out keeps `run/config.py::RunConfig`'s default), and its ablations, the baselines and the Stanford flight, each an override whose `base:` names `citynav.yaml` and holds only the keys it changes; tests pin that. |
+| `configs/` | The control, `citynav.yaml`, which declares every key, each one required, and its ablations, the baselines and the Stanford flight, each an override whose `base:` names `citynav.yaml` and holds only the keys it changes; tests pin that. |
 | [`tiles/`](tiles/README.md) | The OpenStreetMap prior; local bakes land beside it. |
 | `scripts/` | Data scaffolding and the bake. |
 | `third_party/citynav` | The upstream CityNav benchmark, pinned. |

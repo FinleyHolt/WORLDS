@@ -329,15 +329,15 @@ best-ranked candidate before flight is the two pre-flight tiers.
 
 ## 5. Configuration
 
-`configs/citynav.yaml` is the control and declares every key an override may
-set; a key it leaves out keeps `run/config.py::RunConfig`'s default. Every other config
+`configs/citynav.yaml` is the control and declares every key a run reads; a
+config that leaves one out is refused. Every other config
 names `base: <path relative to the file>` and holds only the keys its arm
 changes, each commented with what the arm is; `run/config.py::resolve_config`
 merges an override onto its base key by key (nested blocks included, bases
 chaining) and refuses a key the base does not declare, so a file's own keys
 are its whole difference from the control. `run/config.py::load_config` is
-YAML-authoritative: it fails loudly on missing required keys
-(`_REQUIRED_SETUP_FIELDS`, `_REQUIRED_ENSEMBLE_KEYS`) and on unknown ones. The
+YAML-authoritative: it fails loudly on a missing key (`_missing_keys`) and
+on an unknown one. The
 observation (the ortho crop, north-up), the perception (SAM 3.1, SAHI-tiled),
 the tour planner and the discrete six-action executor are the tree's only
 ones, so no config key selects them; `WORLDS_TOUR_SOLVER` picks the planner's
