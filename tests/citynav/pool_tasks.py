@@ -33,6 +33,23 @@ def killed_once(task: tuple[int, str]) -> tuple[int, None]:
     return _finish(item, marks, 0.2)
 
 
+def killed_inside_the_start_count(task: tuple[int, str]) -> tuple[int, None]:
+    """Item 2 is SIGKILLed the first time it runs, while it holds whatever
+    guards the pool's count of begun items, as an OOM kill landing during
+    the count's update would."""
+    from benchmarks.citynav.run import cli
+
+    item, marks = task
+    first = Path(marks) / f"killed_{item}"
+    if item == 2 and not first.exists():
+        first.write_text("")
+        get_lock = getattr(cli._STARTED, "get_lock", None)
+        if get_lock is not None:
+            get_lock().acquire()
+        os.kill(os.getpid(), signal.SIGKILL)
+    return _finish(item, marks, 0.2)
+
+
 def always_killed(task: tuple[int, str]) -> tuple[int, None]:
     """Item 2 kills its worker every time it runs."""
     item, marks = task

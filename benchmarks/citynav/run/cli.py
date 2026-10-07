@@ -688,8 +688,7 @@ def _worker_start(parent_pid: int, started, initializer: Callable | None, initar
 
 
 def _run_task(task: Callable, item: object) -> object:
-    with _STARTED.get_lock():
-        _STARTED.value += 1
+    _STARTED.value += 1
     return task(item)
 
 
@@ -733,7 +732,10 @@ def _run_pool(
     per worker at startup.
     """
     ctx = mp.get_context("spawn")
-    started = ctx.Value("i", 0)
+    # Lock-free: a worker killed holding a shared lock would hang the parent
+    # at its next read. Only a one-worker pool's count is read, so it has
+    # one writer.
+    started = ctx.Value("i", 0, lock=False)
     breaks = finished = 0
     # A break's siblings fly one at a time; K workers' worth of episodes run
     # serially once per break.

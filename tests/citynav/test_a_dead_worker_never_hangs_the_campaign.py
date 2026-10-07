@@ -15,6 +15,7 @@ item is answered exactly once, and the siblings landed.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 
@@ -44,6 +45,21 @@ def test_a_worker_killed_mid_task_breaks_the_pool_and_the_run_flies_on(tmp_path)
     # Every item answered: the killed one and its lost siblings flown again.
     assert sorted(results) == list(range(6))
     assert sorted(p.name for p in tmp_path.glob("done_*")) == [f"done_{i}" for i in range(6)]
+
+
+def test_a_worker_killed_mid_count_never_hangs_the_next_pool(tmp_path):
+    """A worker can die at any instant, its pool's bookkeeping included;
+    the parent's next pool still starts and every item lands."""
+    out: list = []
+    runner = threading.Thread(
+        target=lambda: out.append(_run(pool_tasks.killed_inside_the_start_count, range(6), tmp_path,
+                                       workers=1)),
+        daemon=True)
+    runner.start()
+    runner.join(timeout=60.0)
+    assert not runner.is_alive(), "the parent hung on the dead worker's lock"
+    results, lost, _ = out[0]
+    assert sorted(results) == [0, 1, 3, 4, 5] and lost == [(2, "WorkerDied")]
 
 
 def test_a_sibling_a_break_took_flies_again_uncharged(tmp_path):
