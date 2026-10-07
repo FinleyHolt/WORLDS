@@ -263,7 +263,7 @@ def _verdict(**over) -> _RawResponse:
 def _examine(monkeypatch, answers):
     transport = _Transport(answers)
     monkeypatch.setattr(chat_agent, "chat_completions_raw", transport)
-    verdict = ex.score_one_candidate_vlm(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="u")
+    verdict = ex.score_one_candidate_vlm(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="u", api_key="EMPTY", timeout=60.0)
     return verdict, transport
 
 

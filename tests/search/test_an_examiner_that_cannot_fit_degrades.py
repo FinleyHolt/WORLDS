@@ -48,7 +48,7 @@ def test_a_prompt_no_compaction_fits_is_the_fallback_verdict(monkeypatch, crops)
     monkeypatch.setattr("worlds.llm.vlm.build_vision_user_content", lambda text, jpegs: text)
     bundle = _bundle()
     bundle.crops = crops
-    verdict = ex.score_one_candidate_vlm(bundle=bundle, ctx=_ctx(), model="m", vllm_url="",
+    verdict = ex.score_one_candidate_vlm(bundle=bundle, ctx=_ctx(), model="m", vllm_url="", api_key="EMPTY", timeout=60.0,
                                          cancel_event=threading.Event())
     assert raised == ["examiner.step_tools", "examiner.step_structured"]
     assert verdict.predicates_unknown == ["is a red car parked here?"] and verdict.confidence == 0.0
@@ -59,7 +59,7 @@ def test_a_reply_that_does_not_parse_is_the_fallback_verdict(monkeypatch):
                         lambda self, tools: (_ for _ in ()).throw(ValueError("not JSON")))
     monkeypatch.setattr(ex.ExaminerAgent, "step_structured",
                         lambda self, schema, schema_name="": (_ for _ in ()).throw(ValueError("not JSON")))
-    verdict = ex.score_one_candidate(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="")
+    verdict = ex.score_one_candidate(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="", api_key="EMPTY", timeout=60.0)
     assert verdict.predicates_unknown == ["is a red car parked here?"]
 
 
@@ -67,4 +67,4 @@ def test_the_serves_weather_still_raises(monkeypatch):
     monkeypatch.setattr(ex.ExaminerAgent, "step_tools", lambda self, tools: (
         _ for _ in ()).throw(httpx.ConnectError("Connection refused")))
     with pytest.raises(httpx.ConnectError):
-        ex.score_one_candidate(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="")
+        ex.score_one_candidate(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="", api_key="EMPTY", timeout=60.0)

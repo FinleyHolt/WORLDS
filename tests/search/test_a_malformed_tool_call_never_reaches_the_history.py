@@ -119,7 +119,7 @@ def test_the_examiner_sends_no_malformed_call_after_one_is_made(monkeypatch):
     bundle = ex.ExaminerBundle(operator_intel="the red roof", candidate_fid="buildings_1",
                                required_predicates=["red?"])
 
-    out = ex.score_one_candidate(bundle=bundle, ctx=ctx, model="m", vllm_url="http://serve.invalid/v1")
+    out = ex.score_one_candidate(bundle=bundle, ctx=ctx, model="m", vllm_url="http://serve.invalid/v1", api_key="EMPTY", timeout=60.0)
 
     # Vacuity floor: the calls as the model sent them would be refused.
     sent = {"messages": [{"tool_calls": [{"function": {"arguments": s}} for s, _k in SENT_AND_KEPT]}]}

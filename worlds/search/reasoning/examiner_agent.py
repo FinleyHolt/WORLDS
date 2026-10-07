@@ -692,9 +692,8 @@ def score_one_candidate(
     ctx: ToolContext,
     model: str,
     vllm_url: str,
-    api_key: str = "EMPTY",
-    timeout: float = 120.0,
-    seed: int | None = None,
+    api_key: str,
+    timeout: float,
     cancel_event: threading.Event | None = None,
 ) -> ExaminerVerdict:
     """Run a tool-using examiner call against the candidate.
@@ -730,7 +729,6 @@ def score_one_candidate(
         system_prompt=_EXAMINER_SYSTEM_PROMPT,
         api_key=api_key,
         timeout=timeout,
-        seed=seed,
         reasoner_index=None,
         cancel_event=cancel_event,
     )
@@ -772,9 +770,8 @@ def score_one_candidate_vlm(
     ctx: ToolContext,
     model: str,
     vllm_url: str,
-    api_key: str = "EMPTY",
-    timeout: float = 180.0,
-    seed: int | None = None,
+    api_key: str,
+    timeout: float,
     cancel_event: threading.Event | None = None,
 ) -> ExaminerVerdict:
     """VL-augmented examiner call.
@@ -803,7 +800,6 @@ def score_one_candidate_vlm(
             vllm_url=vllm_url,
             api_key=api_key,
             timeout=timeout,
-            seed=seed,
             cancel_event=cancel_event,
         )
 
@@ -820,7 +816,6 @@ def score_one_candidate_vlm(
         system_prompt=_VL_EXAMINER_SYSTEM_PROMPT,
         api_key=api_key,
         timeout=timeout,
-        seed=seed,
         reasoner_index=None,
         cancel_event=cancel_event,
     )
