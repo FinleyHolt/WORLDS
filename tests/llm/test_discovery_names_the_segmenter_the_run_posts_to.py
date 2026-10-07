@@ -62,3 +62,14 @@ def test_a_named_replica_list_is_what_discovery_reads(chat, segmenter, monkeypat
     monkeypatch.setenv("SAM_SERVER_URL", f"http://127.0.0.1:{segmenter.port}/")
     monkeypatch.setattr(detect_client, "DEFAULT_SAM_SERVER_URL", "http://127.0.0.1:9")
     assert endpoint_spec.discover_and_install().sam_model_id == "facebook/sam3.1-at-the-default"
+
+
+@pytest.mark.parametrize("blank", ["", " ", " , "])
+def test_a_blank_sam_url_is_refused_not_read_as_the_default(chat, monkeypatch, blank):
+    monkeypatch.setattr(detect_client, "DEFAULT_SAM_SERVER_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("SAM_SERVER_URL", blank)
+    with pytest.raises(ValueError, match="SAM_SERVER_URL is empty"):
+        detect_client.sam_endpoints()
+    with pytest.raises(EndpointDiscoveryError, match="SAM_SERVER_URL is empty"):
+        endpoint_spec.discover_and_install()
+    assert not endpoint_spec.spec_installed()

@@ -408,9 +408,13 @@ def discover_and_install() -> EndpointSpec:
     from worlds.perception.sam.detect_client import sam_endpoints
 
     override = os.environ.get("SEARCH_ENDPOINT_SPEC_OVERRIDE", "").strip()
+    try:
+        sam_url = ",".join(sam_endpoints())
+    except ValueError as exc:
+        raise EndpointDiscoveryError(str(exc)) from exc
     found = discover(
         os.environ.get("SEARCH_REASONER_URL", DEFAULT_REASONER_URL),
-        ",".join(sam_endpoints()),
+        sam_url,
         override=parse_override(override) if override else None,
     )
     probe_reasoning(found.base_url, os.environ.get("LLM_MODEL") or found.model_id)

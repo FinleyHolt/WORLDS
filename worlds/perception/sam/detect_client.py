@@ -87,14 +87,17 @@ _SAM_TRANSIENT_CLIENT_STATUSES = (408, 429)
 
 
 def sam_endpoints() -> list[str]:
-    """``SAM_SERVER_URL`` as a list of replica base URLs.
+    """``SAM_SERVER_URL`` as a list of replica base URLs, the default replica
+    when it is unset; a set but blank value raises ``ValueError``.
 
     A comma-separated value spreads the stateless ``/segment`` calls across
     replicas.
     """
     raw = os.environ.get("SAM_SERVER_URL", DEFAULT_SAM_SERVER_URL)
     eps = [u.strip().rstrip("/") for u in raw.split(",") if u.strip()]
-    return eps or [DEFAULT_SAM_SERVER_URL]
+    if not eps:
+        raise ValueError("SAM_SERVER_URL is empty")
+    return eps
 
 
 _rr = itertools.count()

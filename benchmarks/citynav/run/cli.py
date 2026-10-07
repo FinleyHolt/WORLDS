@@ -398,7 +398,12 @@ def _check(args) -> int:
         rows.append(("selection", False, f"{type(exc).__name__}: {exc}"))
 
     # SAM: every replica must answer, since the runtime load-balances across them.
-    for url in sam_endpoints():
+    try:
+        sam_urls = sam_endpoints()
+    except ValueError as exc:
+        sam_urls = []
+        rows.append(("sam", False, f"{exc} {set_this('SAM_SERVER_URL')}"))
+    for url in sam_urls:
         try:
             r = httpx.get(f"{url}/health", timeout=10.0)
             r.raise_for_status()

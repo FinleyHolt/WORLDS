@@ -207,6 +207,14 @@ def test_a_compaction_budget_past_the_served_input_budget_is_refused(bench, monk
     assert bench.flown == []
 
 
+def test_check_fails_the_sam_row_on_a_blank_sam_url(bench, monkeypatch, capsys):
+    monkeypatch.setattr("worlds.perception.sam.detect_client.DEFAULT_SAM_SERVER_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("SAM_SERVER_URL", "")
+    bench.main("--check")
+    (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " sam " in ln]
+    assert row.startswith("FAIL") and "SAM_SERVER_URL is empty" in row, row
+
+
 @pytest.mark.parametrize("config, flag, refused", [
     ("configs/citynav.yaml", "SEARCH_COMPACT_EXAMINER_BUDGET", True),
     ("configs/abl/no_examiner.yaml", "SEARCH_COMPACT_EXAMINER_BUDGET", False),
