@@ -44,7 +44,8 @@ def closed_port_url(monkeypatch):
 
 
 def _post(url: str) -> None:
-    llm_http.chat_completions_raw(url, None, model="m", messages=[{"role": "user", "content": "a"}])
+    llm_http.chat_completions_raw(url, None, timeout=60.0, model="m",
+                                  messages=[{"role": "user", "content": "a"}])
 
 
 def _input() -> CompilerInput:

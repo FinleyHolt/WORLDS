@@ -98,7 +98,7 @@ def _compile(self, *, pose_xy, altitude_m, instruction, **_kw):
     }))
     if instruction == SLOW:
         try:
-            chat_completions_raw("http://serve.invalid/v1", None, max_retries=0,
+            chat_completions_raw("http://serve.invalid/v1", None, timeout=60.0, max_retries=0,
                                   model="m", messages=[{"role": "user", "content": "x"}])
         except httpx.TimeoutException:
             pass

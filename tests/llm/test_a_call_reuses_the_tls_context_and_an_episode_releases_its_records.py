@@ -28,7 +28,7 @@ def serve():
 
 def _call(url: str, thread: str = "reasoner") -> None:
     llm_http.chat_completions_raw(
-        url, None, max_retries=0, model="m", transport_kind=thread,
+        url, None, timeout=60.0, max_retries=0, model="m", transport_kind=thread,
         messages=[{"role": "user", "content": "summarize"}],
         chat_template_kwargs={"enable_thinking": False},
     )

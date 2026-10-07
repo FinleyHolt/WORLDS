@@ -70,7 +70,7 @@ def _records(workdir: Path) -> list[dict]:
 
 def _call(**kwargs):
     return llm_http.chat_completions_raw(
-        "http://reasoner.invalid/v1", None, max_retries=0, **kwargs)
+        "http://reasoner.invalid/v1", None, timeout=60.0, max_retries=0, **kwargs)
 
 
 def test_a_workdir_is_all_it_takes_to_be_recorded(monkeypatch, tmp_path):
