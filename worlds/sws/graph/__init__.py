@@ -8,7 +8,6 @@ from worlds.sws.graph.mask_cache import attach_mask_cache
 from worlds.sws.graph.model import (
     ObjectGraph,
     MapObject,
-    SpatialEdge,
 )
 from worlds.sws.graph.runtime import (
     upsert_detected,
@@ -19,7 +18,6 @@ from worlds.sws.graph.runtime import (
 __all__ = [
     "MapObject",
     "ObjectGraph",
-    "SpatialEdge",
     "attach_mask_cache",
     "build_object_graph",
     "load_graph",
