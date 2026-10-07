@@ -143,58 +143,6 @@ class MaskCache:
             return
         self._insert_row(fid, cells_flat, centroid=centroid, cell_count=cell_count)
 
-    def add_batch(
-        self,
-        fids: list[str],
-        cells_list: list[np.ndarray],
-        centroids_arr: np.ndarray,
-        cell_counts_arr: np.ndarray,
-    ) -> None:
-        """Vectorised batch insert.
-
-        One capacity grow + one block assignment for K rows, where a
-        K-row :meth:`add` loop + ``np.vstack`` pays per-row ``astype``
-        and amortised-doubling ``_grow`` calls (~1 s on the cambridge
-        'building' workload, 3363 fresh nodes); this collapses both into
-        single C-level copies.
-
-        Inputs:
-          - ``fids``: K node ids, idempotent on duplicates (skipped).
-          - ``cells_list``: K arrays of flat cell ids.
-          - ``centroids_arr``: (K, 2) float32.
-          - ``cell_counts_arr``: (K,) int64.
-        """
-        if len(fids) == 0:
-            return
-        # Filter out duplicate fids (idempotent semantics matching
-        # :meth:`add`). Common case is no duplicates so we do a single
-        # boolean pass.
-        keep_mask = np.array([fid not in self._fid_to_idx for fid in fids], dtype=bool)
-        if not keep_mask.all():
-            keep_idx = np.flatnonzero(keep_mask)
-            fids = [fids[i] for i in keep_idx.tolist()]
-            cells_list = [cells_list[i] for i in keep_idx.tolist()]
-            centroids_arr = centroids_arr[keep_idx]
-            cell_counts_arr = cell_counts_arr[keep_idx]
-        K = len(fids)
-        if K == 0:
-            return
-        if len(cells_list) != K:
-            raise ValueError(f"cells_list has {len(cells_list)} rows, expected {K}")
-        # Grow capacity once if needed (replaces O(log K) doublings).
-        needed = self._n + K
-        if needed > self._capacity:
-            self._grow(needed)
-        sl = slice(self._n, self._n + K)
-        for cells in cells_list:
-            self._cell_index.add(self._check_cells(cells))
-        self._centroids_buf[sl] = centroids_arr.astype(np.float32, copy=False)
-        self._cell_counts_buf[sl] = cell_counts_arr.astype(np.int64, copy=False)
-        for i, fid in enumerate(fids):
-            self._fid_to_idx[fid] = self._n + i
-        self.fids.extend(fids)
-        self._n += K
-
     def replace(
         self,
         fid: str,

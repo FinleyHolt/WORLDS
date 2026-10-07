@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, upsert_detected_batch
+from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, upsert_detected
 from worlds.sws.graph.provenance import PRIOR, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
 
 
@@ -28,18 +28,18 @@ def test_a_car_on_a_lot_is_its_own_row():
     car = MapObject(
         id="sam_pending_1", class_name="pois", name="white car", tags={"label": "white car"},
         centroid=(20, 20), bbox=(19, 19, 21, 22), cell_count=12, orientation=None,
-        provenance="detected", confidence=0.9, semantic_attributes={"sam_label": {"white car": 1}},
+        provenance="detected", confidence=0.9, observation_count=1, semantic_attributes={"sam_label": {"white car": 1}},
         cells=np.asarray([[r, c] for r in range(19, 22) for c in range(19, 23)], dtype=np.int32),
     )
-    ids = upsert_detected_batch(graph, [car])
-    assert len(ids) == 1 and ids[0].startswith("detected_")
-    node = graph.nodes[ids[0]]
+    fid = upsert_detected(graph, car)
+    assert fid.startswith("detected_")
+    node = graph.nodes[fid]
     assert node.provenance == "detected" and not hasattr(node, "matched_prebake_id")
     lot = graph.nodes["parking_0"]
     assert lot.observation_count == 0 and lot.semantic_attributes == {}
     assert build_confirmed_set(graph) == set()
     states = {fid: state for fid, _n, state, _e in iter_unified_nodes(graph)}
-    assert states == {"parking_0": PRIOR, ids[0]: RUNTIME}
+    assert states == {"parking_0": PRIOR, fid: RUNTIME}
 
 
 def test_a_prior_is_confirmed_only_by_a_percept():

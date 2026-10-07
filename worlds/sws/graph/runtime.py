@@ -16,7 +16,7 @@ never merged into prior features. Every upsert below runs those steps:
                    colour among them) (:func:`_merge_observation`,
                    :func:`_next_view`).
   insert           an unmatched detection becomes a new ``detected_<N>``
-                   node (:func:`_insert_detected_nodes`,
+                   node (:func:`upsert_detected`,
                    :func:`_insert_tracked_node`).
   relation update  the node's footprint relations against its grid
                    neighbourhood, by the bake's rule table
@@ -38,18 +38,12 @@ so per-upsert cost does not grow with the size of the mapped area.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
-
 import numpy as np
 
 from worlds.sws.graph.mask_cache import MaskCache, cells_from_source, get_mask_cache
 from worlds.sws.graph.model import MapObject, ObjectGraph
 from worlds.sws.graph.runtime_edges import emit_edges_for_rows, purge_edges
-from worlds.sws.graph.runtime_match import (
-    DedupClassBucket,
-    find_existing_track,
-    match_detection,
-)
+from worlds.sws.graph.runtime_match import find_existing_track, match_detection
 
 
 # ---------------------------------------------------------------------------
@@ -160,83 +154,42 @@ IOU_THRESHOLD = 0.3
 
 
 def upsert_detected(graph: ObjectGraph, node: MapObject) -> str:
-    """Insert or merge one detected node; returns the id it resolved to
-    (:func:`upsert_detected_batch`)."""
-    return upsert_detected_batch(graph, [node])[0]
+    """Upsert one geolocated detection that carries no tracked footprint:
+    one whose mask covers none of the tile's cells (a live frame reaching
+    past the tile's edge). It still enters the Structured World State, at
+    the cell its world position names. Returns the id it resolved to.
 
-
-def upsert_detected_batch(graph: ObjectGraph, nodes: Iterable[MapObject]) -> list[str]:
-    """Upsert one frame's worth of geolocated detections that carry no
-    tracked footprint: those whose mask covers none of the tile's cells (a
-    live frame reaching past the tile's edge). Each still enters the
-    Structured World State, at the cell its world position names.
-
-    Matches each node against the current graph (match), folds a match
-    into its node (merge) or enters the node as a new one (insert), then
-    adds the new nodes' footprints (``node.cells``, else the bbox) to the
-    mask cache as one batch and builds their relations (relation update)
-    in ``graph.edges``.
-
-    Prebake nodes are never mutated; dedup matches only detected nodes
-    of the same class, so repeat observations merge onto their own
-    running aggregates.
+    Matches it against the runtime nodes of its class
+    (:func:`~worlds.sws.graph.runtime_match.match_detection`), folds a
+    match into its node (merge) or enters it as a new node (insert), whose
+    footprint (``node.cells``, else the bbox) joins the mask cache and whose
+    relations are built in ``graph.edges`` (relation update). Prior nodes
+    are never mutated.
     """
-    nodes_list: list[MapObject] = list(nodes)
-    if not nodes_list:
-        return []
-    # Any path that adds or merges nodes through this function moves
-    # centroids, so the cached centroid kd-tree on the graph is stale. Force
-    # a rebuild on the next ``graph.proximity()`` query.
+    if node.provenance != "detected":
+        raise ValueError("upsert_detected only accepts provenance='detected' nodes")
+    # A merge or an insert moves a centroid, so the cached centroid kd-tree
+    # is stale.
     graph.invalidate_proximity_index()
-    _stamp_sighting(nodes_list)
     cache = _mask_cache(graph)
-
-    # Every centroid-radius match of this upsert is decided up front: one
-    # ``cKDTree.query`` per class against the nodes already present, and one
-    # ``query_pairs`` per class for each new node's earliest sibling in the
-    # batch, so the per-node loop below is a pair of dict lookups.
-    dedup = DedupClassBucket(graph)
-    dedup.prepare_static(nodes_list, dedup_radius_m=DEDUP_RADIUS_M)
-    within_batch = dedup.prepare_within_batch(nodes_list, dedup_radius_m=DEDUP_RADIUS_M)
-
-    resolved_ids: list[str] = []
-    fresh: list[MapObject] = []
-    for batch_idx, node in enumerate(nodes_list):
-        matched = match_detection(
-            dedup,
-            node,
-            batch_idx=batch_idx,
-            within_batch=within_batch,
-            resolved_ids=resolved_ids,
-            iou_threshold=IOU_THRESHOLD,
-            cache=cache,
-        )
-        if matched is not None:
-            _merge_observation(graph.nodes[matched], node)
-            resolved_ids.append(matched)
-            continue
-        fid = _insert_detected_node(graph, node)
-        fresh.append(node)
-        resolved_ids.append(fid)
-        # Later nodes of this batch can re-identify against this one by
-        # mask IoU; within-batch centroid dedup is already decided above.
-        dedup.add(fid, node)
-
-    if fresh:
-        _insert_detected_nodes(graph, cache, fresh)
-    return resolved_ids
-
-
-def _stamp_sighting(nodes: list[MapObject]) -> None:
-    """Count each submitted node as observed at least once. Only runtime
-    nodes are accepted."""
-    for node in nodes:
-        if node.provenance != "detected":
-            raise ValueError(
-                "upsert_detected_batch only accepts provenance='detected' nodes"
-            )
-        if node.observation_count == 0:
-            node.observation_count = 1
+    matched = match_detection(
+        graph, node, dedup_radius_m=DEDUP_RADIUS_M, iou_threshold=IOU_THRESHOLD, cache=cache,
+    )
+    if matched is not None:
+        _merge_observation(graph.nodes[matched], node)
+        return matched
+    fid = _next_detected_id(graph)
+    node.id = fid
+    _add_to_graph(graph, fid, node)
+    cache.add(
+        fid,
+        cells_from_source(node.cells, node.bbox, cache.grid_shape),
+        centroid=(float(node.centroid[0]), float(node.centroid[1])),
+        cell_count=int(node.cell_count),
+    )
+    emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[fid]]))
+    graph.edges.setdefault(fid, [])
+    return fid
 
 
 def _merge_observation(existing: MapObject, new: MapObject) -> None:
@@ -269,43 +222,6 @@ def _add_attribute_votes(existing: MapObject, new: MapObject) -> None:
         else:
             value = str(observed)
             bucket[value] = bucket.get(value, 0) + 1
-
-
-def _insert_detected_node(graph: ObjectGraph, node: MapObject) -> str:
-    """Insert: enter an unmatched detection into G as a new runtime node,
-    ``detected_<N>``. Its footprint and relations follow, for the whole
-    batch at once (:func:`_insert_detected_nodes`)."""
-    fid = _next_detected_id(graph)
-    node.id = fid
-    _add_to_graph(graph, fid, node)
-    return fid
-
-
-def _insert_detected_nodes(graph: ObjectGraph, cache: MaskCache, fresh: list[MapObject]) -> None:
-    """The batch's new nodes into the mask cache, then their relations.
-
-    Footprints are cell lists, ``node.cells`` else the bbox. The rows go
-    into the cache in one vectorised block (capacity grows once), and
-    since they are then in the cache's cell index, the relation update
-    queries each one's grid neighbourhood rather than scoring it against
-    every existing row. A merge into a new node later in its batch moves
-    none of what its row is built from (footprint, centroid, cell count).
-    """
-    shape = cache.grid_shape
-    cells = [cells_from_source(node.cells, node.bbox, shape) for node in fresh]
-    # The first index the batch will occupy.
-    n0 = cache._n
-    cache.add_batch(
-        [node.id for node in fresh],
-        cells,
-        np.asarray([(float(n.centroid[0]), float(n.centroid[1])) for n in fresh], dtype=np.float32),
-        np.asarray([int(n.cell_count) for n in fresh], dtype=np.int64),
-    )
-    emit_edges_for_rows(graph, cache, np.arange(n0, n0 + len(fresh)))
-    # Seed empty edge lists for any newly inserted nodes that did not
-    # pick up any neighbours; keeps ``graph.edges[fid]`` defined.
-    for node in fresh:
-        graph.edges.setdefault(node.id, [])
 
 
 # ---------------------------------------------------------------------------

@@ -39,7 +39,7 @@ from worlds.sws.graph import (
     build_object_graph,
     load_graph,
     save_graph,
-    upsert_detected_batch,
+    upsert_detected,
 )
 from worlds.sws.graph.model import MapObject
 from worlds.sws.spatial import COMPASS_8, oriented_frame, project_in_frame
@@ -77,9 +77,10 @@ def world(tmp_path_factory):
     car = MapObject(
         id="sam_pending_1", class_name="pois", name="car", tags={"label": "car", "source_tier": "sam3_1_image"},
         centroid=(30, 22), bbox=(30, 21, 31, 22), cell_count=4, orientation=None,
-        provenance="detected", confidence=0.9, cells=np.asarray(_block(30, 32, 21, 23), dtype=np.int32),
+        provenance="detected", confidence=0.9, observation_count=1,
+        cells=np.asarray(_block(30, 32, 21, 23), dtype=np.int32),
     )
-    (det,) = upsert_detected_batch(graph, [car])
+    det = upsert_detected(graph, car)
     ws = WorldState(grid_domain=GridDomain(height=GRID[0], width=GRID[1], cell_size_m=CELL_M))
     loop = SearchLoop(SearchLoopConfig(), ws, ortho_ground_z_m=0.0, tile_origin_xy=ORIGIN, tile_name="t",
                       base_features=FEATURES, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))

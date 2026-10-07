@@ -18,14 +18,11 @@ world-space tracker stamped with a stable ``track_id`` and which carries
 its voxel set) is matched by :func:`_find_track_3d`: the exact track id,
 then 3D voxel coverage of a runtime node of its class. A geolocated
 detection that covers none of the tile's cells (a live frame reaching past
-the tile's edge) is matched by :class:`DedupClassBucket`: mask IoU within
-the class, else the nearest same-class centroid inside the dedup radius,
-earlier members of the same batch included.
+the tile's edge) is matched by :func:`match_detection`: mask IoU within
+the class, else the nearest same-class centroid inside the dedup radius.
 """
 
 from __future__ import annotations
-
-from typing import Any, Iterable
 
 import numpy as np
 
@@ -34,7 +31,7 @@ from worlds.sws.graph.voxels import (
     voxels_to_keys,
     z_ranges_compatible,
 )
-from worlds.sws.graph.mask_cache import cells_from_source
+from worlds.sws.graph.mask_cache import MaskCache, cells_from_source
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 
@@ -46,7 +43,7 @@ def same_class(node: MapObject, class_name: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Untracked detections: one frame's batch, by class and position
+# Untracked detections: by class and position
 # ---------------------------------------------------------------------------
 
 
@@ -70,240 +67,46 @@ def _cells_for_detected_node(node: MapObject, H: int, W: int) -> np.ndarray:
     return cells_from_source(None, node.bbox, (H, W))
 
 
-class DedupClassBucket:
-    """Class-bucketed snapshot of detected centroids for batched dedup.
-
-    A bucket holds the nodes of one ``class_name``, so every lookup in it is
-    :func:`same_class`'s rule. Per class, the centroids of detected nodes already present at
-    construction (the *static* bucket) live in a precomputed
-    :class:`scipy.spatial.cKDTree`, so per-new-node lookup is one
-    O(log N) tree query instead of an O(N) ``np.linalg.norm`` scan.
-    Within-batch siblings are matched by :meth:`prepare_within_batch`
-    (earliest sibling wins on a tie), and every insert joins its class's
-    mask-IoU bucket through :meth:`add`.
-    """
-
-    def __init__(self, graph: ObjectGraph) -> None:
-        self._cell_size_m: float = float(graph.cell_size_m)
-        # Static bucket (filled once at __init__).
-        self._static_fids: dict[str, list[str]] = {}
-        self._static_trees: dict[str, Any] = {}
-        # Class-bucketed detected-fid list for mask-IoU re-identification.
-        # ``match_by_iou`` rasterises the new node's cells into a flat
-        # mask and asks the MaskCache for IoU against every cached row;
-        # this bucket scopes the lookup to within-class candidates so an
-        # incompatible-class overlap doesn't get folded.
-        self._class_to_detected_fids: dict[str, list[str]] = {}
-        # Pre-batched static-side match cache, populated by
-        # :meth:`prepare_static`. Keyed by ``id(node)`` so the upsert
-        # loop's static-side match is a dict lookup instead of a tree
-        # query. ``(fid_or_None, d_cells_or_inf)``.
-        self._static_match_cache: dict[int, tuple[str | None, float]] = {}
-        per_class_cents: dict[str, list[tuple[float, float]]] = {}
-        for fid, n in graph.nodes.items():
-            if n.provenance != "detected":
-                continue
-            cls = n.class_name
-            per_class_cents.setdefault(cls, []).append(
-                (float(n.centroid[0]), float(n.centroid[1]))
-            )
-            self._static_fids.setdefault(cls, []).append(fid)
-            self._class_to_detected_fids.setdefault(cls, []).append(fid)
-        # Build per-class kdtrees. ``cKDTree`` is the C-implemented
-        # variant; ~1 ms for a few thousand points and dominates the
-        # downstream query cost.
-        try:
-            from scipy.spatial import cKDTree as _cKDTree
-        except ImportError:  # pragma: no cover - scipy is a hard dep
-            _cKDTree = None  # type: ignore[assignment]
-        for cls, cents in per_class_cents.items():
-            arr = np.asarray(cents, dtype=np.float32)
-            self._static_trees[cls] = (
-                _cKDTree(arr) if _cKDTree is not None and arr.size else None
-            )
-
-    def prepare_static(
-        self, nodes: Iterable[MapObject], *, dedup_radius_m: float
-    ) -> None:
-        """Pre-compute static-bucket nearest-neighbour matches for every
-        node in one batched ``cKDTree.query`` per class.
-
-        Called once per upsert before the per-node loop so that its
-        static-side match (:meth:`static_match`) is a dict lookup.
-        """
-        radius_cells = float(dedup_radius_m) / self._cell_size_m
-        # Group node indices by class.
-        by_cls: dict[str, list[tuple[int, MapObject]]] = {}
-        for node in nodes:
-            by_cls.setdefault(node.class_name, []).append((id(node), node))
-        for cls, items in by_cls.items():
-            tree = self._static_trees.get(cls)
-            if tree is None:
-                for nid, _ in items:
-                    self._static_match_cache[nid] = (None, float("inf"))
-                continue
-            targets = np.asarray(
-                [(float(n.centroid[0]), float(n.centroid[1])) for _, n in items],
-                dtype=np.float32,
-            )
-            ds, ids = tree.query(targets, k=1, distance_upper_bound=radius_cells)
-            fids = self._static_fids[cls]
-            n_static = len(fids)
-            for k, (nid, _) in enumerate(items):
-                d_f = float(ds[k])
-                if np.isfinite(d_f):
-                    idx = int(ids[k])
-                    if 0 <= idx < n_static:
-                        self._static_match_cache[nid] = (fids[idx], d_f)
-                        continue
-                self._static_match_cache[nid] = (None, float("inf"))
-
-    def static_match(self, node: MapObject) -> tuple[str | None, float]:
-        """The nearest detected node of ``node``'s class present before the
-        batch, within the dedup radius, and its distance in cells:
-        ``(None, inf)`` when none is (:meth:`prepare_static` filled it)."""
-        cached = self._static_match_cache.get(id(node))
-        if cached is None:
-            return None, float("inf")
-        return cached
-
-    def prepare_within_batch(
-        self,
-        nodes: list[MapObject],
-        *,
-        dedup_radius_m: float,
-    ) -> dict[int, tuple[int, float]]:
-        """Pre-compute within-batch sibling dedup using one
-        ``cKDTree.query_pairs`` per class.
-
-        Returns a mapping ``batch_index -> (earliest_j, d_cells)``:
-        for each node ``j`` whose centroid is within ``dedup_radius_m``
-        of an earlier node ``i < j`` in this batch, the lowest such
-        ``i`` (earliest-sibling-wins semantics).
-
-        One ``query_pairs`` per class replaces a per-node O(N_fresh)
-        ``np.linalg.norm`` rescan, saving ~1.4 s on the cambridge
-        'building' workload (3478 detections, K^2 fresh scans = ~12M ops
-        -> one ``query_pairs`` per class).
-        """
-        out: dict[int, tuple[int, float]] = {}
-        radius_cells = float(dedup_radius_m) / self._cell_size_m
-        try:
-            from scipy.spatial import cKDTree as _cKDTree
-        except ImportError:  # pragma: no cover
-            return out
-        by_cls: dict[str, list[int]] = {}
-        for i, n in enumerate(nodes):
-            by_cls.setdefault(n.class_name, []).append(i)
-        for cls, idxs in by_cls.items():
-            if len(idxs) < 2:
-                continue
-            cents = np.asarray(
-                [
-                    (float(nodes[i].centroid[0]), float(nodes[i].centroid[1]))
-                    for i in idxs
-                ],
-                dtype=np.float32,
-            )
-            tree = _cKDTree(cents)
-            pairs = tree.query_pairs(r=radius_cells, output_type="ndarray")
-            if pairs.size == 0:
-                continue
-            # ``query_pairs`` returns rows (i, j) with i < j (locally).
-            # Map back to global batch indices and keep the earliest i
-            # per j via an ``argmin`` over the ascending-order fresh
-            # bucket, returning the earliest insert at min distance.
-            for row in pairs:
-                il, jl = int(row[0]), int(row[1])
-                ig = idxs[il]
-                jg = idxs[jl]
-                d = float(np.linalg.norm(cents[il] - cents[jl]))
-                existing = out.get(jg)
-                if existing is None or ig < existing[0]:
-                    out[jg] = (ig, d)
-        return out
-
-    def match_by_iou(
-        self,
-        node: MapObject,
-        *,
-        iou_threshold: float,
-        cache,
-    ) -> str | None:
-        """Linear-scan mask-IoU match within ``node.class_name`` bucket.
-
-        Rasterises ``node.cells`` (or, as a fallback, ``node.bbox``)
-        into a flat mask and asks the MaskCache for IoU against every
-        cached row. Selects the best detected fid in the same class
-        bucket whose IoU is ≥ ``iou_threshold``, or returns ``None``.
-        Class bucketing handles compatibility; incompatible-class
-        candidates live in different buckets, so a class-conflicting
-        mask overlap naturally mints a fresh node.
-        """
-        bucket = self._class_to_detected_fids.get(node.class_name)
-        if not bucket or cache is None:
-            return None
-        det_cells = _cells_for_detected_node(node, cache.H, cache.W)
-        if det_cells.size == 0:
-            return None
-        all_iou = cache.iou_against_cells(det_cells)
-        if all_iou.size == 0:
-            return None
-        best_fid: str | None = None
-        best_iou = float(iou_threshold)
-        for fid in bucket:
-            idx = cache._fid_to_idx.get(fid)
-            if idx is None:
-                continue
-            iou = float(all_iou[idx])
-            if iou >= best_iou:
-                best_iou = iou
-                best_fid = fid
-        return best_fid
-
-    def add(self, fid: str, node: MapObject) -> None:
-        """Bookkeeping for the IoU re-identification path. Within-batch
-        centroid dedup is pre-baked at the start of the upsert via
-        :meth:`prepare_within_batch`, so no per-class fresh-centroid list
-        is kept; one would make each match O(N_fresh) and dominate the
-        'building' fold."""
-        self._class_to_detected_fids.setdefault(node.class_name, []).append(fid)
-
-
 def match_detection(
-    dedup: DedupClassBucket,
+    graph: ObjectGraph,
     node: MapObject,
     *,
-    batch_idx: int,
-    within_batch: dict[int, tuple[int, float]],
-    resolved_ids: list[str],
+    dedup_radius_m: float,
     iou_threshold: float,
-    cache,
+    cache: MaskCache,
 ) -> str | None:
-    """The runtime node an untracked detection re-observes, or ``None``.
+    """The runtime node of ``node``'s class an untracked detection
+    re-observes, or ``None``.
 
     Mask IoU first, for a detection that carries a footprint: it is the
-    cross-frame re-identification signal, since a partial mask
-    can drift its centroid past ``dedup_radius_m`` while its cells still
-    overlap the earlier observation's, and the class buckets keep a car
-    whose mask overlaps a building from matching it. Otherwise the nearest
-    same-class centroid within the radius, among the nodes present before
-    the batch and this batch's earlier members (``resolved_ids`` holds the
-    fid each of them resolved to), whichever is closer.
+    cross-frame re-identification signal, since a partial mask can drift its
+    centroid past ``dedup_radius_m`` while its cells still overlap the
+    earlier observation's, and the class rule keeps a car whose mask
+    overlaps a building from matching it; of the nodes at ``iou_threshold``
+    or more, the last at the highest IoU. Otherwise the nearest same-class
+    centroid strictly within ``dedup_radius_m`` (the earliest node on a
+    tie).
     """
+    candidates = [
+        fid for fid, n in graph.nodes.items()
+        if n.provenance == "detected" and same_class(n, node.class_name)
+    ]
+    if not candidates:
+        return None
     if node.cells is not None or node.cell_count > 1:
-        matched = dedup.match_by_iou(node, iou_threshold=iou_threshold, cache=cache)
-        if matched is not None:
-            return matched
-    static_fid, static_d = dedup.static_match(node)
-    wb = within_batch.get(batch_idx)
-    if wb is not None:
-        j_idx, j_d = wb
-        if j_d < static_d:
-            # Earlier sibling is closer; use its fid (already
-            # allocated since j_idx < batch_idx).
-            return resolved_ids[j_idx]
-    return static_fid
+        iou = cache.iou_against_cells(_cells_for_detected_node(node, cache.H, cache.W))
+        best_fid: str | None = None
+        best_iou = float(iou_threshold)
+        for fid in candidates:
+            idx = cache._fid_to_idx.get(fid)
+            if idx is not None and float(iou[idx]) >= best_iou:
+                best_iou, best_fid = float(iou[idx]), fid
+        if best_fid is not None:
+            return best_fid
+    cents = np.asarray([graph.nodes[fid].centroid for fid in candidates], dtype=np.float64)
+    d = np.hypot(cents[:, 0] - float(node.centroid[0]), cents[:, 1] - float(node.centroid[1]))
+    nearest = int(np.argmin(d))
+    return candidates[nearest] if d[nearest] < float(dedup_radius_m) / float(graph.cell_size_m) else None
 
 
 # ---------------------------------------------------------------------------
