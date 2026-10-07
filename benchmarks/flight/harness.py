@@ -60,6 +60,7 @@ from benchmarks.citynav.run.episode_setup import (
 from benchmarks.citynav.run.finish import score_row
 from benchmarks.citynav.run_manifest import build_manifest
 from worlds.llm.endpoint_spec import discover_and_install
+from worlds.search.llm.compactor import refuse_budgets_past
 from worlds.llm.http import episode_usage
 from worlds.perception.frame_observation import live_observation
 from worlds.perception.geolocate import TileFrame
@@ -184,6 +185,7 @@ class FlightHarness:
         self.out_root.mkdir(parents=True, exist_ok=True)
         self.cfg = load_config(str(self.config_path))
         self.spec = discover_and_install()
+        refuse_budgets_past(self.spec)
         self.compiler = build_compiler(self.cfg)
         self.split = split
         self.catalog = load_catalog(split)

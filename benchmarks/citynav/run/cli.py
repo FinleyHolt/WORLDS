@@ -81,6 +81,7 @@ from benchmarks.citynav.run_manifest import (
 from worlds.llm.endpoint_spec import EndpointDiscoveryError, discover_and_install, install_spec
 from worlds.llm.http import episode_usage
 from worlds.llm.tokenizer import load_tokenizer
+from worlds.search.llm.compactor import refuse_budgets_past
 
 log = logging.getLogger(__name__)
 
@@ -389,6 +390,7 @@ def _check(args) -> int:
     # run will ask -- which model is actually served, at which window.
     try:
         spec = discover_and_install()
+        refuse_budgets_past(spec)
         rows.append(("llm", True,
                      f"{spec.base_url} -> {spec.model_id} "
                      f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})"))
@@ -540,6 +542,7 @@ def _run(args, out_dir: Path) -> int:
     # An unreachable serve or an unloadable tokenizer aborts here with the
     # endpoint named, before any episode flies.
     spec = discover_and_install()
+    refuse_budgets_past(spec)
     print(f"  serving {spec.model_id} at {spec.base_url} "
           f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})")
 

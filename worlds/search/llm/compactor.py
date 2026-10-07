@@ -822,6 +822,21 @@ def budget_for(role: str) -> int:
     return int(raw) if raw is not None else _DEFAULT_BUDGETS[role]
 
 
+def refuse_budgets_past(found) -> None:
+    """Raise :class:`~worlds.llm.endpoint_spec.EndpointDiscoveryError` when a
+    role's compaction budget exceeds the input budget of the discovered
+    serve ``found``: a transcript held to it would never compact before the
+    serve refused it with a 400 no retry clears."""
+    from worlds.llm.endpoint_spec import EndpointDiscoveryError
+
+    over = [f"{_BUDGET_ENV_VARS[role]}={budget_for(role)}"
+            for role in _BUDGET_ENV_VARS if budget_for(role) > found.input_budget]
+    if over:
+        raise EndpointDiscoveryError(
+            f"compaction budget {', '.join(over)} exceeds the serve's input budget "
+            f"{found.input_budget} (window {found.max_model_len})")
+
+
 def served_window() -> int:
     """The window the serve answers in, as endpoint discovery measured it.
 

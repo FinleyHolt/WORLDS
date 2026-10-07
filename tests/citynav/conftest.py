@@ -38,6 +38,7 @@ from benchmarks.citynav.run import cli, episode_runner
 from benchmarks.citynav.run import episode as rc
 from benchmarks.citynav.run import pass_sweep, perceive, record
 from benchmarks.citynav.run_manifest import build_manifest
+from worlds.llm.endpoint_spec import EndpointSpec
 from worlds.llm.http import _account_usage, chat_completions_raw
 from tests.conftest import blank_observation, write_sha256sums
 from tests.wire import ScriptedServe, SegmentServe
@@ -333,7 +334,7 @@ def bench(tmp_path, monkeypatch, on_tiny_bake):
     monkeypatch.setenv("SEARCH_SAMPLING_REASONING_EFFORT", "0.99")
     monkeypatch.setattr(cli, "load_env", lambda: None)
     discovered: list[str] = []
-    monkeypatch.setattr(cli, "discover_and_install", lambda: discovered.append("probe") or SimpleNamespace(
+    monkeypatch.setattr(cli, "discover_and_install", lambda: discovered.append("probe") or EndpointSpec(
         model_id="inkling-small", base_url="http://serve.invalid/v1", max_model_len=262144,
         tokenizer_name="t"))
     monkeypatch.setattr(cli, "build_compiler", lambda cfg: None)

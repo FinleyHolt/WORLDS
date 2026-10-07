@@ -191,6 +191,20 @@ def test_a_serve_discovery_refuses_ends_the_run_with_its_message_and_exit_1(benc
     assert bench.flown == []
 
 
+def test_a_compaction_budget_past_the_served_input_budget_is_refused(bench, monkeypatch, capsys):
+    """A transcript held to a budget the serve cannot take would never compact
+    before the serve refuses it; the run and ``--check`` name the flag."""
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    monkeypatch.setenv("SEARCH_COMPACT_REASONER_BUDGET", "99999999")
+    bench.main("--check")
+    (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " llm " in ln]
+    assert row.startswith("FAIL") and "SEARCH_COMPACT_REASONER_BUDGET=99999999" in row, row
+    assert bench.main() == 1
+    out = capsys.readouterr().out
+    assert "refusing to fly" in out and "SEARCH_COMPACT_REASONER_BUDGET=99999999" in out
+    assert bench.flown == []
+
+
 def test_a_resume_under_another_identity_ends_with_its_message_and_exit_1(bench, capsys):
     assert bench.main() == 0
     bench.flown.clear()
