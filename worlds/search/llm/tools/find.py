@@ -10,7 +10,8 @@ query with no anchor that keeps nothing is tried again fuzzily (``fuzzy``).
 An anchor id the graph does not hold is answered with an error naming it.
 Every row carries its ``provenance_state``: ``prior``, ``prior_confirmed``
 (a prior the drone has looked at) or ``runtime``. A text search that finds
-nothing answers with one row naming the query words no object carries.
+nothing answers with one note row: the words no object carries, that no one
+object carries them all, or that the other filters emptied the result.
 """
 
 from __future__ import annotations

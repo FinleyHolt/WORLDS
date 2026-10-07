@@ -18,9 +18,10 @@ cheapest-first and re-estimates after each step:
          to their first rows, each keeping a one-line census of what it
          dropped. The rows are ranked, so the front of the list is the part
          the reasoner acted on.
-      3. Drop the oldest tool-call/result pairs whole, oldest first, leaving a
-         synthetic ``[Compaction summary]`` user message that counts what the
-         first three steps did. The operator instruction (or an earlier
+      3. Drop the oldest unpinned messages (a stage packet, a reply, or a
+         tool call with its results), oldest first, leaving a synthetic
+         ``[Compaction summary]`` user message that counts what the first
+         three steps did. The operator instruction (or an earlier
          summary carrying it) is pinned beside the head, and a drop that would
          take a live-tail message with it is refused rather than made.
       4. Raise ``CompactionInfeasible``: the head, the instruction and the
@@ -647,12 +648,13 @@ def _compact_deterministic(
         if est is not None:
             return out, est, 0
 
-    # 3. Drop the oldest tool-call/result pairs whole. Dropping the oldest
-    #    unpinned message orphans its results; the boundary trimmer sweeps
-    #    them, which is what makes the drop a pair drop. A drop that would
-    #    take a live-tail message with it -- an assistant whose parallel tool
-    #    calls are answered across the boundary -- is refused instead: past
-    #    that point there is nothing left to shed but the live view.
+    # 3. Drop the oldest unpinned messages (a stage packet, a reply, or a
+    #    tool call with its results), oldest first. Dropping a tool call
+    #    orphans its results; the boundary trimmer sweeps them with it. A
+    #    drop that would take a live-tail message with it -- an assistant
+    #    whose parallel tool calls are answered across the boundary -- is
+    #    refused instead: past that point there is nothing left to shed but
+    #    the live view.
     dropped = 0
     while len(body) - pinned > tail_count:
         candidate = body[:pinned] + _trim_tail_to_closed_boundary(body[pinned + 1 :])
