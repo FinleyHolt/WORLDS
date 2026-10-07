@@ -253,13 +253,13 @@ def _fly_episode(
 
     # Pre-flight, lines 1-5: no tour with a stop means no takeoff, a scored
     # failure rather than a missing row.
-    feature_tour, no_tour_reason, reasoners_lost = preflight_compile(
+    feature_tour, reasoners_lost = preflight_compile(
         search_loop=search_loop,
         state=state,
         episode=episode,
         freeze_concepts=engine.perception.concept_provider.freeze,
     )
-    if no_tour_reason is not None:
+    if not feature_tour.viewpoints:
         return preflight_abort_rec(
             cfg=cfg,
             episode=episode,

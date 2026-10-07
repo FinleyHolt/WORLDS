@@ -81,9 +81,9 @@ def test_the_abort_names_why_the_compile_left_no_tour(kind, tmp_path, monkeypatc
     loop = SimpleNamespace(update_compile=lambda **kw: result)
     state = SimpleNamespace(pose_xy=(5.0, 5.0), altitude_m=120.0, heading_deg=0.0)
     episode = SimpleNamespace(description="the red car", target_xy=(5.0, 15.0))
-    tour, reason, lost = preflight.preflight_compile(
+    tour, lost = preflight.preflight_compile(
         search_loop=loop, state=state, episode=episode, freeze_concepts=lambda: None)
-    assert not tour.viewpoints and reason == kind and lost == 0
+    assert not tour.viewpoints and lost == 0
     (line,) = [r.getMessage() for r in caplog.records if "no tour stops" in r.getMessage()]
     assert f"reason={kind}" in line and "launch_l=3" in line
 

@@ -27,7 +27,7 @@ import math
 import os
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 from worlds.search.feature_tour import FeatureTour
 from worlds.search.reasoning.errors import CompileInfraError
@@ -39,30 +39,22 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-class Preflight(NamedTuple):
-    """What the pre-flight hands the episode: the tour, why it has no stop
-    (``None`` when it has one), and how many Reasoners the transport lost
-    in the compile (``ensemble.lost_to_transport_rids``)."""
-
-    tour: FeatureTour
-    no_tour_reason: str | None
-    reasoners_lost_to_transport: int
-
-
 def preflight_compile(
     *,
     search_loop,
     state: EpisodeState,
     episode: CityNavEpisode,
     freeze_concepts: Callable[[], None],
-) -> Preflight:
+) -> tuple[FeatureTour, int]:
     """Algorithm 1, lines 1-5, from the start pose: the blocking compile,
     the concept freeze, and the tour it wrote.
 
-    Returns the tour and, when it has no stop, why: the compile's own
-    ``error_kind`` (``interpret_all_failed``,
-    ``no_resolvable_observation``), or ``no_plans`` for a compile that
-    returned none; the caller then aborts before takeoff. A ``CompileInfraError`` propagates:
+    Returns the tour and how many Reasoners the transport lost in the
+    compile (``ensemble.lost_to_transport_rids``). A tour with no stop is
+    logged with why: the compile's own ``error_kind``
+    (``interpret_all_failed``, ``no_resolvable_observation``), or
+    ``no_plans`` for a compile that returned none; the caller then aborts
+    before takeoff. A ``CompileInfraError`` propagates:
     the episode never got a fair run, ``is_infra_fault`` reads it as
     infrastructure, and the attempt is re-queued, never scored.
     """
@@ -111,14 +103,14 @@ def preflight_compile(
     raw = result if result is not None else {}
     lost = len((raw.get("ensemble") or {}).get("lost_to_transport_rids") or [])
     feature_tour = FeatureTour.from_tour_json(os.environ["SEARCH_COMPILE_WORKDIR"])
-    if feature_tour.viewpoints:
-        return Preflight(feature_tour, None, lost)
-    return Preflight(feature_tour, _no_tour(raw, episode), lost)
+    if not feature_tour.viewpoints:
+        _log_no_tour(raw, episode)
+    return feature_tour, lost
 
 
-def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
-    """Why the compile left no stop, as the log records it: the compile's
-    ``error_kind``, ``no_plans`` when it returned none."""
+def _log_no_tour(raw: dict, episode: CityNavEpisode) -> None:
+    """Log why the compile left no stop: the compile's ``error_kind``,
+    ``no_plans`` when it returned none."""
     ensemble = raw.get("ensemble") or {}
     launched = int(ensemble.get("launch_l") or 0)
     alive = list(ensemble.get("alive_rids") or [])
@@ -134,7 +126,6 @@ def _no_tour(raw: dict, episode: CityNavEpisode) -> str:
         broken,
         episode.description,
     )
-    return reason
 
 
 def _summarize_turn(
