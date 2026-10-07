@@ -415,8 +415,8 @@ def _set_color_attr(attrs: dict, rgb, region) -> None:
     if col is not None:
         attrs["color"] = col[0]
         # Stringified float (det.attributes is dict[str,str]). The graph folds
-        # it into semantic_attributes as {value:count} like every attr; the
-        # model reads it back off the surface row.
+        # it into semantic_attributes as {value:count} like every attr; Find
+        # ranks a queried colour by it (index._color_rank).
         attrs["color_conf"] = f"{col[1]:.3f}"
 
 

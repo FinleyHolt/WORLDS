@@ -75,8 +75,7 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
     ``worlds/search/reasoning/`` (a binding's evidence kind, the name
     lookup). Each detected node gets a feature-shaped row: its name, tags
     and source tier, and its ``semantic_attributes`` flattened onto the
-    row, each attribute's values most observed first, so token search
-    ("gray house") matches.
+    row, each attribute's values most observed first.
     """
     # A snapshot, one C-level copy: the walk never sees the dict change size.
     for fid, node in graph.nodes.copy().items():
@@ -98,7 +97,10 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
 
 # Text search reads names and tag values only. A row's provenance
 # (``source``, ``source_tier``, ``osm_id``) is kept out, at the top level and
-# in a detection's ``tags``, so "osm", "way" or an id digit hits nothing.
+# in a detection's ``tags``, so no query word matches a row's provenance. A
+# detection's colour read (``color``, ``color_conf``) is kept out too: a
+# queried colour ranks by it (``_color_rank``), and a digit in a query never
+# matches a confidence.
 # ``descriptions`` is hard-walled out too: CityRefer ships ~4-6 NL
 # descriptions per object; the per-episode operator instruction is one item
 # of that list, so a ranker that matched on them would return the target at
@@ -107,7 +109,7 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
 # out of search ranking. A row's geometry (``cells``,
 # ``centroid_row``/``centroid_col``) is numeric, which the blob never reads.
 _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
-    {"descriptions", "source", "source_tier", "osm_id"}
+    {"descriptions", "source", "source_tier", "osm_id", "color", "color_conf"}
 )
 
 
