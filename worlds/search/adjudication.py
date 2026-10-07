@@ -131,7 +131,6 @@ def judge_tour_end(
             lock=lock,
             world_xy=world_xy,
             workdir=workdir,
-            reason="empty_archive_and_no_candidates",
         )
 
     neighbours_block = build_runtime_neighbours_block(
@@ -615,9 +614,9 @@ def _commit_forced_preflight_choice(
     preflight_finalized: dict[int, dict],
     world_xy: WorldXY,
     workdir: Path | str,
-    reason: str,
 ) -> dict[str, Any] | None:
-    """Degenerate fallback when the runtime archive yielded nothing.
+    """Degenerate fallback when the runtime archive yielded nothing
+    (``empty_archive_and_no_candidates``).
 
     Picks a pre-flight potential target via
     :func:`_forced_preflight_choice` (a binding candidate, or the
@@ -633,15 +632,14 @@ def _commit_forced_preflight_choice(
     )
     if choice is None:
         log.warning(
-            "judge: degenerate fallback (%s) found no groundable "
-            "pre-flight target on any alive reasoner (no binding "
-            "candidate and no grounded leaf referent); runner has no "
-            "target",
-            reason,
+            "judge: degenerate fallback (empty_archive_and_no_candidates) "
+            "found no groundable pre-flight target on any alive reasoner "
+            "(no binding candidate and no grounded leaf referent); runner "
+            "has no target",
         )
         return None
     fid, tier = choice
-    fallback_tag = f"{reason}:{tier}"
+    fallback_tag = f"empty_archive_and_no_candidates:{tier}"
     return _commit_fallback(
         state,
         lock,
