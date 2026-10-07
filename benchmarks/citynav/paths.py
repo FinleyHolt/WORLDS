@@ -130,16 +130,15 @@ def tile_stem(map_name: str) -> str:
     return str(tiles_dir() / map_name)
 
 
-def assert_available(split: str | None = None) -> None:
-    """Fail loudly if the ``split``'s file (the splits directory when none
-    is named) is not fetched. ``scripts/fetch_upstream.sh`` creates the
+def assert_available(split: str) -> None:
+    """Fail loudly if the ``split``'s file is not fetched. ``scripts/fetch_upstream.sh`` creates the
     directories before it fetches anything, so the file itself is what is
     asked for. The ``FileNotFoundError`` carries the recipe.
 
     The observation rasters under :func:`rgbd_dir` are required when the
     first frame is cropped (``worlds-bench --check`` probes them up front).
     """
-    split_file = split_path(split) if split is not None else splits_dir()
+    split_file = split_path(split)
     if not split_file.exists():
         raise FileNotFoundError(
             f"CityNav data not found under {citynav_root()}.\n"
@@ -156,7 +155,7 @@ def assert_available(split: str | None = None) -> None:
 PROVENANCE_SIDECAR = "bake_provenance.json"
 
 
-def bake_sha256(bake_dir: Path | None = None) -> str | None:
+def bake_sha256(bake_dir: Path) -> str | None:
     """Content identity of a tile bake: one hash over every file in it.
 
     Two bakes of the same block set live at the same path under the same name
@@ -178,7 +177,7 @@ def bake_sha256(bake_dir: Path | None = None) -> str | None:
     ``None`` when the directory does not exist -- an unhashable bake is an
     unknown one, never a passing one.
     """
-    root = Path(bake_dir) if bake_dir is not None else tiles_dir()
+    root = Path(bake_dir)
     if not root.is_dir():
         return None
     h = hashlib.sha256()

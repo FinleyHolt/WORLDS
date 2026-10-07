@@ -160,7 +160,7 @@ def _run_episode(
     row: dict,
     compiler: WorldsCompiler | None,
     cfg: RunConfig,
-    row_index: int | None = None,
+    row_index: int,
 ) -> dict:
     """Fly one episode and return its row.
 

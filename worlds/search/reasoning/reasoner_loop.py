@@ -56,7 +56,7 @@ def run_ground_and_ask(
     interpreted: InterpretOutput,
     *,
     ctx: ToolContext,
-    reasoner_id: int | None = None,
+    reasoner_id: int,
     cancel_event: threading.Event | None = None,
     sam_concept_union: list[str] | None = None,
     delta_intel: str | None = None,
@@ -91,7 +91,7 @@ def run_ground_and_ask(
     # the persistent reasoner instance carries forward across stages, so
     # we rebind it to the fresh slot event the Ground and Ask race issued.
     reasoner.cancel_event = cancel_event
-    rid_tag = f"r{reasoner_id}" if reasoner_id is not None else "r?"
+    rid_tag = f"r{reasoner_id}"
     expected_anchors = expected_anchor_names(interpreted.plan)
     try:
         grounded = run_ground(

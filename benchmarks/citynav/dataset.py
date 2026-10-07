@@ -71,16 +71,15 @@ def start_heading_deg(start_pose: list) -> float | None:
     return (90.0 - math.degrees(yaw)) % 360.0
 
 
-def parse_episode(row: dict, row_index: int | None = None) -> CityNavEpisode:
-    """Coerce one split-JSON row into a CityNavEpisode.
+def parse_episode(row: dict, row_index: int) -> CityNavEpisode:
+    """Coerce one split-JSON row (row ``row_index`` of its split) into a
+    CityNavEpisode.
 
-    When ``row_index`` is supplied, append ``#<row_index>`` to the
-    episode_id. CityNav reuses the same ``ann_ids[0]`` across many rows
-    of the same block (each row carries one description on a shared
-    trajectory), so the bare ``map::ann`` form collides for ~99% of
-    the corpus. The row-index suffix disambiguates those rows so every
-    scenario is uniquely addressable. Callers that don't care about
-    per-row identity omit it and get the bare ``map::ann`` id.
+    The episode id is ``map::ann#<row_index>``. CityNav reuses the same
+    ``ann_ids[0]`` across many rows of the same block (each row carries one
+    description on a shared trajectory), so the bare ``map::ann`` form
+    collides for ~99% of the corpus; the row-index suffix makes every
+    scenario uniquely addressable.
     """
     area = str(row["area"])
     block = str(row["block"])
@@ -88,8 +87,7 @@ def parse_episode(row: dict, row_index: int | None = None) -> CityNavEpisode:
     map_name = f"{area}_block_{block}" if "block" not in area else area
     descriptions = row.get("descriptions") or []
     ann_ids = row.get("ann_ids") or [0]
-    base_id = f"{map_name}::{ann_ids[0]}"
-    episode_id = base_id if row_index is None else f"{base_id}#{row_index}"
+    episode_id = f"{map_name}::{ann_ids[0]}#{row_index}"
 
     target_positions = row.get("target_positions") or []
     if not target_positions:
