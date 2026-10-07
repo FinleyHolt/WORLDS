@@ -40,8 +40,9 @@ def _lot_and_car(engine):
     )
 
 
-def _evidence(engine) -> dict:
-    return json.loads((engine.workdir / "flight" / "turns" / "turn_0000" / "r0" / "evidence.json").read_text())
+def _leader(loop) -> str:
+    """Reasoner 0's leading candidate after the stop."""
+    return loop.state.reasoner_candidates[0][0].target_fid
 
 
 def test_a_reasoner_may_lead_with_a_detection_its_receipt_never_bound(engine):
@@ -49,7 +50,7 @@ def test_a_reasoner_may_lead_with_a_detection_its_receipt_never_bound(engine):
     engine.serve.commit_fid = "detected_7"
     grade_stop(loop, STOP, step_idx=0, workdir=engine.workdir)
 
-    assert _evidence(engine)["leader"]["target_fid"] == "detected_7"
+    assert _leader(loop) == "detected_7"
     assert len(engine.serve.bodies("stop_round")) == 1  # accepted as first answered
     assert loop.world_xy_for_node("detected_7") == (100.0 + 9.5 * 2.0, 200.0 + 4.5 * 2.0)
 
@@ -67,7 +68,7 @@ def test_a_fid_no_graph_places_is_demoted_and_the_next_answer_stands(engine):
     grade_stop(loop, STOP, step_idx=0, workdir=engine.workdir)
 
     assert loop.world_xy_for_node("buildings_99") is None
-    assert _evidence(engine)["leader"]["target_fid"] == "parking_0"
+    assert _leader(loop) == "parking_0"
     first, repaired = serve.bodies("stop_round")
     told = json.dumps(repaired["messages"][len(first["messages"]):])
     assert "[Repair]" in told and "buildings_99" in told

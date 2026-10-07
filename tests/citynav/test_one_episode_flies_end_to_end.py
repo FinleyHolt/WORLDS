@@ -67,10 +67,10 @@ def test_one_episode_flies_through_the_real_pipeline(wire, capsys):
     assert graded["candidate_fid"] == "buildings_1"
     assert graded["predicates_passed"] == [QUESTION] and graded["confidence"] == 0.85
     # Every kept Reasoner's stop round recorded the building as its leader.
-    evidence = sorted(attempt.glob("flight/turns/turn_0000/r*/evidence.json"))
-    assert len(evidence) == 3  # the control keeps M = 3 of its L = 5
-    for path in evidence:
-        leader = json.loads(path.read_text())["leader"]
+    replies = stop["replies"]
+    assert len(replies) == 3  # the control keeps M = 3 of its L = 5
+    for reply in replies.values():
+        leader = reply["candidates"][0]
         assert leader["target_fid"] == "buildings_1"
         assert [v["verdict"] for v in leader["question_verdicts"]] == ["strongly_supports"]
     # The Judge committed the object the Reasoners named, on its own answer.

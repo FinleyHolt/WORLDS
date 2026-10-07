@@ -353,8 +353,7 @@ class FlightHarness:
             if reply is not None:
                 replies[rid] = reply
         sl.advance_at_stop_finalize(
-            prep_record=prep, alive_rids=alive, replies_by_rid=replies,
-            workdir=str(m.workdir),
+            prep_record=prep, replies_by_rid=replies, workdir=str(m.workdir),
         )
         self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
 

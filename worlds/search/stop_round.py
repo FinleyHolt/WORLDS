@@ -17,10 +17,9 @@ last request for another pass), then the Reasoner's persistent conversation
 answers it with ``record_evidence`` (a new ranking) or ``carry_on``. A round
 the stop's deadline closes first is taken back whole. Last,
 :func:`finalize_stop` folds the rankings into the state the Judge reads,
-releases the stop's frame and writes the stop's records:
+releases the stop's frame and writes the stop's records under
 ``compile/turn_<NNNN>/stop_<NNN>/`` (the round and each reply with its
-packet) and ``flight/turns/turn_<NNNN>/r<i>/evidence.json`` (each
-Reasoner's ranking as it stands).
+packet).
 """
 
 from __future__ import annotations
@@ -365,7 +364,6 @@ def finalize_stop(
     lock: Any,
     *,
     prep: StopPrep,
-    alive_rids: list[int],
     replies_by_rid: dict[int, Any],
     workdir: Path | str,
 ) -> None:
@@ -390,29 +388,12 @@ def finalize_stop(
         stop_seq_idx = int(s.stop_round_seq - 1)
         compile_turn = int(s.compile_seq)
 
-    # Each stop overwrites ``evidence.json`` (module docstring).
     turn_dir = f"turn_{max(0, compile_turn - 1):04d}"
     _write_stop_round(
         Path(workdir) / "compile" / turn_dir / f"stop_{stop_seq_idx:03d}",
         prep=prep,
         replies_by_rid=replies_by_rid,
     )
-    with lock:
-        candidates_by_rid = {
-            int(rid): list(
-                state.reasoner_candidates.get(int(rid)) or []
-            )
-            for rid in alive_rids
-        }
-    _write_evidence_mirror(
-        Path(workdir) / "flight" / "turns" / turn_dir,
-        prep=prep,
-        stop_seq_idx=stop_seq_idx,
-        candidates_by_rid=candidates_by_rid,
-        replies_by_rid=replies_by_rid,
-    )
-
-    return None
 
 
 def _write_stop_round(
@@ -436,44 +417,6 @@ def _write_stop_round(
         },
     }
     write_json_atomic(stop_dir / "stop_round.json", payload)
-
-
-def _write_evidence_mirror(
-    flight_turn_dir: Path,
-    *,
-    prep: StopPrep,
-    stop_seq_idx: int,
-    candidates_by_rid: dict[int, list],
-    replies_by_rid: dict[int, Any],
-) -> None:
-    """``r<i>/evidence.json``: each alive Reasoner's ranking as it stands
-    after this stop, its leader and alternatives."""
-    from worlds.search.reasoning.stop_round import (
-        RecordEvidenceReply,
-    )
-
-    for rid, cands in candidates_by_rid.items():
-        reply = replies_by_rid.get(rid)
-        rationale = (
-            reply.rationale
-            if isinstance(reply, RecordEvidenceReply)
-            else ""
-        )
-        cand_dicts = [candidate_belief_to_dict(c) for c in cands]
-        leader_dict = cand_dicts[0] if cand_dicts else None
-        alt_dicts = cand_dicts[1:] if len(cand_dicts) > 1 else []
-        write_json_atomic(
-            flight_turn_dir / f"r{rid}" / "evidence.json",
-            {
-                "rid": int(rid),
-                "stop_id": prep.stop_id,
-                "step_idx": int(prep.step_idx),
-                "stop_seq_idx": stop_seq_idx,
-                "rationale": rationale,
-                "leader": leader_dict,
-                "alternatives": alt_dicts,
-            },
-        )
 
 
 def _stop_reply_to_dict(reply: Any) -> dict:

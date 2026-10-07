@@ -465,7 +465,6 @@ class SearchLoop:
         self,
         *,
         prep_record: "StopPrep",
-        alive_rids: list[int],
         replies_by_rid: dict[int, Any],
         workdir: Path | str,
     ) -> None:
@@ -476,7 +475,6 @@ class SearchLoop:
             self.state,
             self._lock,
             prep=prep_record,
-            alive_rids=alive_rids,
             replies_by_rid=replies_by_rid,
             workdir=workdir,
         )

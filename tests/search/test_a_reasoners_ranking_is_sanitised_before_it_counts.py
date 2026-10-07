@@ -15,7 +15,7 @@ things up ends at its tool-turn cap; a lookup repeated with the same
 arguments is answered with the result it already had.
 
 Each case is the Reasoner's round at a stop against the loopback serve;
-what it records is read off ``evidence.json`` and ``stop_round.json``.
+what it records is read off the ranking the Judge reads and ``stop_round.json``.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import json
 
 from tests.wire import _tool_call, grade_stop, map_object, reasoner_record
 from worlds.search.feature_tour import TourViewpoint
+from worlds.search.stop_round import candidate_belief_to_dict
 
 LEAVES = [
     {"id": f"r0::{q}", "kind": "leaf", "text": text, "referent_fid": "buildings_1"}
@@ -55,8 +56,8 @@ def _round(engine, answers: list):
     engine.serve.script["stop_round"] = answer
     grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 21.0), observations=(ASKED,)), step_idx=0,
                workdir=engine.workdir)
-    turn_dir = engine.workdir / "flight" / "turns" / "turn_0000"
-    evidence = json.loads((turn_dir / "r0" / "evidence.json").read_text())
+    ranking = [candidate_belief_to_dict(c) for c in loop.state.reasoner_candidates.get(0) or []]
+    evidence = {"leader": ranking[0] if ranking else None, "alternatives": ranking[1:]}
     stop = json.loads((engine.workdir / "compile" / "turn_0000" / "stop_000" / "stop_round.json").read_text())
     return evidence, stop["replies"]["0"], engine.serve.bodies("stop_round")
 
