@@ -20,7 +20,8 @@ from worlds.sws.graph.model import ObjectGraph
 
 def _leaf(rid: int) -> dict:
     return {"id": f"r{rid}::q1", "kind": "leaf", "text": "Is it west of the depot?",
-            "referent_fid": "buildings_1", "attribute_axis": "spatial_relation"}
+            "referent_fid": "buildings_1", "attribute_axis": "spatial_relation",
+            "expected_sam_classes": []}
 
 
 def _reasoner(rid: int, target: str) -> dict:

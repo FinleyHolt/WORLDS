@@ -173,7 +173,7 @@ def test_the_judges_neighbours_block(world):
 def test_the_sweeps_spatial_check(world):
     leaves = [
         {"id": f"r0::{rel}", "text": f"Is it {rel} of the building?", "referent_fid": A,
-         "attribute_axis": "spatial_relation"}
+         "attribute_axis": "spatial_relation", "expected_sam_classes": []}
         for rel in ("north", "south")
     ]
     records = cross_pollinate_evidence(

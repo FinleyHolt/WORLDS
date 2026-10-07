@@ -528,7 +528,8 @@ def reasoner_record(
     concepts, the receipt's target noun, the tour plan's receipt bindings
     (``{"name", "status", "reason", "candidates": [{"feature_id", "reason"}]}``),
     observations (``{"target_fid", "question_ids"}``) and question forest
-    (``{"id", "kind", "text", "referent_fid", ...}``)."""
+    (``{"id", "kind", "text", "referent_fid", ...}``), each leaf with the
+    axis and class list ``question_tree._check_leaf`` always gives it."""
     return {
         "reasoner_id": int(rid),
         "seed": None,
@@ -542,7 +543,11 @@ def reasoner_record(
         "error": None,
         "tour_plan_receipt": {"bindings": list(bindings)},
         "tour_plan_observations": list(observations),
-        "questions": list(questions),
+        "questions": [
+            {"attribute_axis": "other", "expected_sam_classes": [], **q}
+            if q.get("kind") == "leaf" else q
+            for q in questions
+        ],
     }
 
 

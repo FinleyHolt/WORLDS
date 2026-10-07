@@ -187,14 +187,7 @@ def _examiner_job(
     resolved_leaves = [leaves[qid] for qid in question_ids]
     # One predicate per distinct question: Reasoners asking the same
     # thing of the same object ask it once.
-    questions = list(dict.fromkeys(
-        q
-        for q in (
-            str(leaf.get("text") or leaf.get("question_text") or "").strip()
-            for leaf in resolved_leaves
-        )
-        if q
-    ))
+    questions = list(dict.fromkeys(leaf["text"].strip() for leaf in resolved_leaves))
     if not questions and "judge_asked" in obs:
         # A stop the Judge appended over an object no Reasoner asked
         # about (``feature_tour.apply_judge_extension``): its predicate

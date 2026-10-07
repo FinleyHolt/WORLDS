@@ -21,7 +21,8 @@ from worlds.search.reasoning.packets import build_stop_decision_packet
 from worlds.search.search_loop import SearchLoopConfig
 
 LEAF = {"id": "r0::q1", "kind": "leaf", "text": "Is it north of the lot?",
-        "referent_fid": "parking_0", "attribute_axis": "spatial_relation"}
+        "referent_fid": "parking_0", "attribute_axis": "spatial_relation",
+        "expected_sam_classes": []}
 ASKED = {"target_fid": "buildings_1", "question_ids": ["r0::q1"]}
 
 
@@ -75,7 +76,9 @@ def test_on_is_the_headline_call(graded):
 
 
 def test_the_packet_lists_observations_without_verdicts():
-    entry = {"observation": {"target_fid": "building_1", "resolved_leaves": [{"id": "h0.q1", "text": "is the roof red?"}]},
+    entry = {"observation": {"target_fid": "building_1", "resolved_leaves": [
+        {"id": "h0.q1", "text": "is the roof red?", "referent_fid": "building_1",
+         "attribute_axis": "other", "expected_sam_classes": []}]},
              "verdict": {}}
     kw = dict(stop_id="s", pose_xy=(0.0, 0.0), alt_m=120.0, step_idx=1,
               observations_with_verdicts=[entry])

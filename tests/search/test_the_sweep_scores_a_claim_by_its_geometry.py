@@ -103,10 +103,8 @@ def test_a_class_claim_reads_what_is_segmented_over_the_referent():
     assert _record("Is it red?", _at(0.0, 30.0), axis="colour", covering={"ref": {"car"}}) is None
 
 
-def test_a_leaf_missing_its_question_or_referent_is_skipped():
-    assert _record("", _at(90.0, 30.0)) is None
-    assert _record("Is it west of the depot?", _at(90.0, 30.0), referent_fid="") is None
-    assert _record("Is it west of the depot?", None) is None  # the referent does not ground
+def test_a_referent_that_does_not_ground_is_skipped():
+    assert _record("Is it west of the depot?", None) is None
 
 
 @pytest.mark.parametrize("text", ["Is it north-east of the road?", "Is it South-West of the road?",

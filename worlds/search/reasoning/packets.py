@@ -1611,21 +1611,11 @@ def _render_observation_verdict_block(
     if resolved_leaves:
         lines.append("  leaves:")
         for leaf in resolved_leaves:
-            if not isinstance(leaf, dict):
-                continue
-            lid = leaf.get("id") or "?"
-            q_text = leaf.get("text") or leaf.get("question_text") or ""
-            ref = leaf.get("referent_fid") or "?"
-            axis = leaf.get("attribute_axis") or "other"
             parent = leaf.get("parent_id") or "-"
-            expected = [
-                str(c)
-                for c in (leaf.get("expected_sam_classes") or [])
-                if isinstance(c, str) and c.strip()
-            ]
             lines.append(
-                f"    - {lid}: {q_text}  [referent={ref}, axis={axis}, "
-                f"parent={parent}, expected_sam_classes={expected}]"
+                f"    - {leaf['id']}: {leaf['text']}  "
+                f"[referent={leaf['referent_fid']}, axis={leaf['attribute_axis']}, "
+                f"parent={parent}, expected_sam_classes={list(leaf['expected_sam_classes'])}]"
             )
     elif question_ids and not judges:
         lines.append(f"  question_ids: {list(question_ids)!r}")
