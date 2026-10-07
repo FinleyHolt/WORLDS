@@ -6,7 +6,7 @@ newline-delimited JSON:
 
     in   {"cmd": "catalog"}
     in   {"cmd": "start", "instruction": ..., "map": ..., "start_xy": [x, y],
-          "altitude_m": z | null, "heading_deg": ..., "episode_id": ..., "target_xy": [x, y] | null}
+          "heading_deg": ..., "episode_id": ..., "target_xy": [x, y] | null}
     in   {"cmd": "tasking", "text": ..., "pose": {x, y, z, heading_deg}}
     in   {"cmd": "at_stop", "stop_id": ..., "pose": {...}, "frame": "<path.jpg>" | "frame_b64": "<base64>" | null,
           "frame_corners_xy": [[x, y], [x, y], [x, y], [x, y]] | null}   the frame's ground footprint [FL, FR, BR, BL], when the caller posed it
@@ -34,6 +34,8 @@ so a library that prints cannot corrupt the stream.
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import json
 import logging
 import os
@@ -52,21 +54,16 @@ def _pose(d: dict) -> dict[str, float]:
     return {"x": float(d["x"]), "y": float(d["y"]), "z": d.get("z"), "heading_deg": d.get("heading_deg")}
 
 
-def _frame(path: str) -> np.ndarray:
+def _frame(req: dict) -> np.ndarray | None:
+    """The stop's frame: a path the harness reads (``frame``), or the image
+    inline (``frame_b64``) for a station with no shared disk."""
     from PIL import Image
 
-    return np.asarray(Image.open(path).convert("RGB"))
-
-
-def _frame_bytes(b64: str) -> np.ndarray:
-    """A frame the caller sent inline (``frame_b64``), for a station that
-    runs this harness over ssh with no shared disk."""
-    import base64
-    import io
-
-    from PIL import Image
-
-    return np.asarray(Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB"))
+    if req.get("frame_b64"):
+        return np.asarray(Image.open(io.BytesIO(base64.b64decode(req["frame_b64"]))).convert("RGB"))
+    if req.get("frame"):
+        return np.asarray(Image.open(req["frame"]).convert("RGB"))
+    return None
 
 
 def serve(harness: FlightHarness, inp, out) -> int:
@@ -98,7 +95,7 @@ def serve(harness: FlightHarness, inp, out) -> int:
                 tour = harness.start(
                     instruction=req["instruction"], map_name=req["map"],
                     start_xy=(float(req["start_xy"][0]), float(req["start_xy"][1])),
-                    altitude_m=req.get("altitude_m"), heading_deg=float(req.get("heading_deg") or 0.0),
+                    heading_deg=float(req.get("heading_deg") or 0.0),
                     episode_id=req.get("episode_id"),
                     target_xy=tuple(req["target_xy"]) if req.get("target_xy") else None,
                 )
@@ -108,13 +105,7 @@ def serve(harness: FlightHarness, inp, out) -> int:
                 tour = harness.tasking(req["text"], _pose(req["pose"]) if req.get("pose") else None)
                 emit({"event": "tour", **tour.as_json()} if tour is not None else {"event": "unchanged"})
             elif cmd == "at_stop":
-                if req.get("frame_b64"):
-                    frame = _frame_bytes(req["frame_b64"])
-                elif req.get("frame"):
-                    frame = _frame(req["frame"])
-                else:
-                    frame = None
-                emit(harness.at_stop(req["stop_id"], _pose(req["pose"]), frame,
+                emit(harness.at_stop(req["stop_id"], _pose(req["pose"]), _frame(req),
                                      frame_corners_xy=req.get("frame_corners_xy")).as_json())
             elif cmd == "end":
                 row = harness.end(req.get("reason") or "commit", _pose(req["pose"]) if req.get("pose") else None)
