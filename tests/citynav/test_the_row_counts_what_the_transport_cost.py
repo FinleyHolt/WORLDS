@@ -24,7 +24,7 @@ import pytest
 
 import worlds.search.reasoning.reasoner_loop as reasoner_loop
 import worlds.search.reasoning.stop_round as stop_round
-from benchmarks.citynav.run import episode_runner
+from benchmarks.citynav.run import episode
 from worlds.search import SearchLoop
 import worlds.llm.http as http
 from benchmarks.citynav.analysis import rows as _rows
@@ -44,7 +44,7 @@ def test_the_row_counts_lost_rounds_and_failed_tiles(
     monkeypatch.setattr(SearchLoop, "update_compile", _compiled)
     monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
-    row, infra = episode_runner.run_episode(
+    row, infra = episode.run_episode(
         citynav_row(), replay_cfg, SimpleNamespace(workdir=None),
         tmp_path, workdir=workdir,
     )

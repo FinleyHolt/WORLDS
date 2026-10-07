@@ -34,7 +34,6 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 import logging
 import math
 from pathlib import Path
@@ -157,44 +156,38 @@ def render(r: dict, budget: int) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     load_env()
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument("roots", nargs="+", type=Path)
-    ap.add_argument("--budget", type=int, default=100)
-    ap.add_argument("--pose-tol", type=float, default=0.5)
-    ap.add_argument(
-        "--max-mismatch",
-        type=float,
-        default=0.0,
-        help="share of flown episodes that may fail to re-fly, excluded and counted (default 0.0)",
-    )
-    _rows.add_episodes_of(ap)
-    _rows.add_allow_partial(ap)
-    _rows.add_json(ap)
-    args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
 
-    # The replay warns of every truncation and every unreachable commit. A
-    # shorter budget produces both by design, and the unreachable ones are
-    # counted rather than read from the log; an error still shows.
-    logging.disable(logging.WARNING)
-    try:
-        reads = [read(root, args.budget, args.pose_tol, args.max_mismatch, only,
-                      allow_partial=args.allow_partial)
-                 for root in args.roots]
-    finally:
-        logging.disable(logging.NOTSET)
-    if args.json:
-        _rows.print_json({"budget": args.budget, "roots": reads})
-        return 0
-    print(f"SR at {args.budget} actions, re-flying the shipped replay")
-    if only is not None:
-        print(_rows.restriction_line(only, args.episodes_of))
-    for r in reads:
-        render(r, args.budget)
-    return 0
+    def add_args(ap):
+        ap.add_argument("--budget", type=int, default=100)
+        ap.add_argument("--pose-tol", type=float, default=0.5)
+        ap.add_argument(
+            "--max-mismatch",
+            type=float,
+            default=0.0,
+            help="share of flown episodes that may fail to re-fly, excluded and counted (default 0.0)",
+        )
 
+    def reads(args, only):
+        # The replay warns of every truncation and every unreachable commit. A
+        # shorter budget produces both by design, and the unreachable ones are
+        # counted rather than read from the log; an error still shows.
+        logging.disable(logging.WARNING)
+        try:
+            return {"budget": args.budget,
+                    "roots": [read(root, args.budget, args.pose_tol, args.max_mismatch, only,
+                                   allow_partial=args.allow_partial)
+                              for root in args.roots]}
+        finally:
+            logging.disable(logging.NOTSET)
+
+    def show(out, args, line):
+        print(f"SR at {args.budget} actions, re-flying the shipped replay")
+        if line is not None:
+            print(line)
+        for r in out["roots"]:
+            render(r, args.budget)
+
+    return _rows.reader_main(argv, __doc__, reads, show, add_args=add_args)
 
 if __name__ == "__main__":
     raise SystemExit(main())

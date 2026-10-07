@@ -22,7 +22,6 @@ from PIL import Image
 from rasterio.transform import Affine
 
 from benchmarks.citynav import episodes as _episodes
-from benchmarks.citynav.run import episode_runner
 from benchmarks.citynav import bake_osm_tiles
 from benchmarks.citynav.run import cli
 from benchmarks.citynav.run import block, episode_setup, perceive
@@ -113,7 +112,7 @@ def test_a_block_that_cannot_load_is_an_infra_attempt(tmp_path, monkeypatch, sit
         detect=lambda obs: [],
     ))
     monkeypatch.setattr(SearchLoop, "update_compile", lambda self, **kw: None)
-    row, infra = episode_runner.run_episode(
+    row, infra = rc.run_episode(
         citynav_row(), replay_cfg, SimpleNamespace(workdir=None), tmp_path,
         workdir=workdir,
     )
@@ -146,7 +145,7 @@ def test_a_truncated_graph_archive_is_an_infra_attempt(tmp_path, monkeypatch, re
         concept_provider=SimpleNamespace(set_concepts=lambda c: None, freeze=lambda: None),
         detect=lambda obs: [],
     ))
-    row, infra = episode_runner.run_episode(
+    row, infra = rc.run_episode(
         citynav_row(), replay_cfg, SimpleNamespace(workdir=None), tmp_path,
         workdir=tmp_path / "citynav_20260101_000000_ep",
     )

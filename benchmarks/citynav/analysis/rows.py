@@ -558,6 +558,28 @@ def selection_line(read: Scored) -> str:
     return line + (f"  *** PARTIAL (--allow-partial): {read.shortfall} ***" if read.shortfall else "")
 
 
+def reader_main(argv, doc, read, show, *, roots_help=None, add_args=None) -> int:
+    """A reader's command line: ``roots``, any ``add_args(ap)`` adds,
+    ``--episodes-of``, ``--allow-partial`` and ``--json``. ``read(args, only)``
+    is what ``--json`` prints; otherwise ``show(it, args, line)`` prints the
+    table, ``line`` the restriction line (``None`` unrestricted)."""
+    ap = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("roots", nargs="+", type=Path, help=roots_help)
+    if add_args is not None:
+        add_args(ap)
+    add_episodes_of(ap)
+    add_allow_partial(ap)
+    add_json(ap)
+    args = ap.parse_args(argv)
+    only = episodes_of(args.episodes_of, allow_partial=args.allow_partial)
+    out = read(args, only)
+    if args.json:
+        print_json(out)
+    else:
+        show(out, args, restriction_line(only, args.episodes_of))
+    return 0
+
+
 def print_json(payload: object) -> None:
     json.dump(payload, sys.stdout, indent=2, sort_keys=True)
     print()

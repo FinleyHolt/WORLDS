@@ -222,7 +222,7 @@ The pipeline in source order (this is also the reading order):
    any block they fly over is incomplete (`run/block.py::block_asset_problems`
    names each missing or unreadable piece), discovers the endpoints, writes
    `run_manifest.json`, and fans episodes over `--workers`.
-2. `benchmarks/citynav/run/episode_runner.py::run_episode`: mints
+2. `benchmarks/citynav/run/episode.py::run_episode`: mints
    the attempt directory, points `SEARCH_COMPILE_WORKDIR` at it, and lands the
    row (`record.write_attempt`).
 3. `benchmarks/citynav/run/episode.py::_run_episode` → `_fly_episode`, which

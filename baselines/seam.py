@@ -36,12 +36,11 @@ from PIL import Image
 
 from benchmarks.citynav.paths import rgbd_dir
 from benchmarks.citynav.run.action_snap import Pose, snap_to_actions
-from benchmarks.citynav.run.episode import EpisodeState, finish_episode, make_perception
+from benchmarks.citynav.run.episode import EpisodeState, finish_episode, make_perception, tile_frame
 from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 from worlds.llm.endpoint_spec import OUTPUT_RESERVE_CAP
 from worlds.llm.vlm import build_vision_user_content
 from worlds.perception.examiner_view import JPEG_QUALITY
-from worlds.perception.geolocate import TileFrame
 from worlds.perception.observation import Observation, crop_observation
 from worlds.search.feature_tour import TourViewpoint
 from worlds.search.commit_decision import (
@@ -138,12 +137,7 @@ class BaselineHarness:
         self.policy = policy
         self.log_dir = Path(workdir) / policy
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        self.tile_frame = TileFrame(
-            x_min=float(assets.bounds.x_min),
-            y_min=float(assets.bounds.y_min),
-            cell_size_m=float(assets.cell_size_m),
-            grid_shape=tuple(assets.grid_shape),
-        )
+        self.tile_frame = tile_frame(assets)
         # The headline arm's start pose: upstream's start heading, so a
         # policy prices the turn to its first stop as the replay flies it.
         self.budget = Budget(

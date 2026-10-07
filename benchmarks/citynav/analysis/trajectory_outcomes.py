@@ -51,7 +51,6 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
@@ -149,25 +148,18 @@ def render(r: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     load_env()
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument("roots", nargs="+", type=Path)
-    _rows.add_episodes_of(ap)
-    _rows.add_allow_partial(ap)
-    _rows.add_json(ap)
-    args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
-    reads = [read(root, only, allow_partial=args.allow_partial) for root in args.roots]
-    if args.json:
-        _rows.print_json(reads)
-        return 0
-    if only is not None:
-        print(_rows.restriction_line(only, args.episodes_of))
-    for r in reads:
-        render(r)
-    return 0
 
+    def show(reads, args, line):
+        if line is not None:
+            print(line)
+        for r in reads:
+            render(r)
+
+    return _rows.reader_main(
+        argv, __doc__,
+        lambda args, only: [read(root, only, allow_partial=args.allow_partial) for root in args.roots],
+        show,
+    )
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -27,7 +27,7 @@ import baselines.seam as seam
 from baselines.seam import BaselineResult, run_baseline_episode
 from benchmarks.citynav.analysis.replay import refly, trajectory
 from benchmarks.citynav.dataset import parse_episode
-from benchmarks.citynav.run import episode_runner
+from benchmarks.citynav.run import episode
 from worlds.perception.concepts import ReasonerUnionConceptProvider
 from worlds.search import SearchLoop
 
@@ -101,7 +101,7 @@ def fly_worlds(tmp_path, monkeypatch, stub_block, replay_cfg, write_tour, cityna
 
         monkeypatch.setattr(SearchLoop, "update_compile", compile_north_up)
         monkeypatch.setattr(SearchLoop, "judge_tour_end", lambda self, **kw: None)
-        row, infra = episode_runner.run_episode(
+        row, infra = episode.run_episode(
             _row(citynav_row, yaw, **row_kw), replay_cfg,
             SimpleNamespace(workdir=None), tmp_path, workdir=workdir,
         )

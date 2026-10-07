@@ -141,12 +141,8 @@ def extend_tour(
         search_loop=search_loop,
         feature_tour=feature_tour,
         viewpoints=decision.get("viewpoints_to_revisit") or [],
-        bounds_tuple=(
-            float(assets.bounds.x_min),
-            float(assets.bounds.y_min),
-            float(assets.bounds.x_max),
-            float(assets.bounds.y_max),
-        ),
+        bounds_tuple=(float(assets.bounds.x_min), float(assets.bounds.y_min),
+                      float(assets.bounds.x_max), float(assets.bounds.y_max)),
         cell_size_m=float(assets.cell_size_m),
     )
     log.info(
