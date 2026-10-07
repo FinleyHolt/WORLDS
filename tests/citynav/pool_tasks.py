@@ -114,12 +114,20 @@ def dies_starting() -> None:
 
 def killed_once_attempt(item: tuple) -> tuple[dict, None]:
     """``cli._wtask``'s stand-in: the episode at row ``KILLER_ROW`` kills its
-    worker the first time it flies (``KILL_MARK`` remembers); every flight
-    after lands."""
+    worker the first time it flies (``KILL_MARK`` remembers), once a
+    sibling is flying beside it; every flight after lands."""
     mark = Path(os.environ["KILL_MARK"])
     if item[0] == int(os.environ["KILLER_ROW"]) and not mark.exists():
+        deadline = time.monotonic() + 30.0
+        while not list(mark.parent.glob("running_*")) and time.monotonic() < deadline:
+            time.sleep(0.05)
         mark.write_text("")
-        time.sleep(0.3)
         os.kill(os.getpid(), signal.SIGKILL)
-    time.sleep(1.0)
+    if not mark.exists():
+        (mark.parent / f"running_{item[0]}").write_text("")
+        deadline = time.monotonic() + 30.0
+        while not mark.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(5.0)  # the break ends it
+    time.sleep(0.5)
     return {"status": "ok", "SR": 1}, None

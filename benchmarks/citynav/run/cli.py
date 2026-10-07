@@ -649,9 +649,9 @@ def _run_pool(
     ``on_result(item, result)`` takes each answer. ``on_lost(item, exc)``
     takes each item whose task raised instead. An exception escaping one
     task loses that item only. A worker that dies (SIGKILLed by a cgroup
-    OOM) breaks the pool. With one item in flight, and its task begun, the
-    death is that item's own: it is lost with :class:`WorkerDied` and not
-    flown again. With several, each is lost with ``BrokenProcessPool`` and
+    OOM) breaks the pool. On a one-worker pool, the death is the begun
+    item's own: it is lost with :class:`WorkerDied` and not flown again. On
+    a wider one, each item in flight is lost with ``BrokenProcessPool`` and
     flies again alone, on a one-worker pool, before the rest of the queue
     goes on. Past :data:`_MAX_POOL_BREAKS` breaks that charge no item it
     raises :class:`PoolGaveUp`.
@@ -721,7 +721,10 @@ def _run_pool(
             pool.shutdown(wait=False, cancel_futures=True)
         if not broken:
             continue
-        if len(lost_to_break) == 1 and started.value > settled:
+        # On a one-worker pool the one item in flight, once begun, is the
+        # one the worker died under. On a wider one the pool can notice the
+        # death late, after a sibling's answer, so no item is singled out.
+        if width == 1 and lost_to_break and started.value > settled:
             item, _exc = lost_to_break[0]
             on_lost(item, WorkerDied("its worker died while it flew alone"))
             print(f"  !! a worker died under an episode flying alone: landed infra WorkerDied, "
