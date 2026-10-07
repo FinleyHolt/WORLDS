@@ -331,9 +331,10 @@ of host memory per worker, plus headroom: a worker the kernel kills for
 memory takes its pool's in-flight episodes with it (they land infra and each
 flies again alone; a worker that dies under an episode flying alone lands
 that episode infra `WorkerDied`, and after four breaks in a row with no
-episode finishing the run stops). Each worker runs its BLAS, OpenCV and tokenizer thread pools on one thread. The raster
-directory (`SEARCH_CITYNAV_RGBD_DIR`) must be writable: the first worker to
-need a block builds its filled ortho there once, and every worker maps it.
+episode finishing the run stops). Each worker runs its BLAS, OpenCV and tokenizer thread pools on one thread. The ortho
+cache directory (`ortho/` under `SEARCH_CITYNAV_RGBD_DIR`, or the raster
+directory before it exists) must be writable: the first worker to need a
+block builds its filled ortho there once, and every worker maps it.
 The run root needs flock: local disk, NFS with locking, or Lustre mounted
 `-o flock/localflock`.
 

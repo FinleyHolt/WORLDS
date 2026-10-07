@@ -245,3 +245,20 @@ def test_check_fails_on_a_raster_dir_it_cannot_write(tmp_path, monkeypatch, caps
     finally:
         rasters.chmod(0o755)
     assert line.strip().startswith("FAIL") and "not writable" in line
+
+    # The ortho cache is written under ``ortho/``: once it exists, its
+    # writability is what counts, not the raster directory's.
+    ortho = rasters / "ortho"
+    ortho.mkdir()
+    ortho.chmod(0o555)
+    try:
+        line = data_line()
+    finally:
+        ortho.chmod(0o755)
+    assert line.strip().startswith("FAIL") and f"{ortho} is not writable" in line
+    rasters.chmod(0o555)
+    try:
+        line = data_line()
+    finally:
+        rasters.chmod(0o755)
+    assert line.strip().startswith("OK"), line
