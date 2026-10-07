@@ -33,7 +33,6 @@ from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.structured_json import parse_structured_json
 from worlds.search.reasoning.neighbours_block import NEIGHBOUR_RADIUS_M
 from worlds.search.reasoning.packets import for_arm
-from worlds.search.reasoning.repair import RepairFinding, RepairPolicy, render_repair_message
 
 log = logging.getLogger(__name__)
 
@@ -513,7 +512,26 @@ def _bound_blocks_for_budget(
 # the post-``</think>`` JSON span. The model reasons freely
 # inside ``<think>``, then commits the schema-conformant JSON.
 
-_JSON_MALFORMED_POLICY = RepairPolicy(template="json-malformed")
+
+def _json_repair(parser_error: str) -> str:
+    """The Judge's repair turn for a reply that does not parse: the
+    parser's complaint and the faults to check."""
+    return (
+        "[Repair pass] Your previous reply was not valid JSON for the "
+        "schema. The parser reported:\n\n"
+        f"{parser_error or '(no parser detail)'}\n\n"
+        "Reply now with ONLY a corrected JSON object matching the "
+        "schema. Common faults to check:\n"
+        "  - Internal quote characters inside a string value must be "
+        'escaped as \\"; an unescaped quote ends the string early.\n'
+        "  - Every key needs surrounding double quotes "
+        '("reason": "…" not reason": "…").\n'
+        "  - Trailing commas after the last item are not valid JSON; "
+        "remove them.\n"
+        "  - The whole reply must be one JSON object; no prose, no "
+        "markdown fences, no preamble."
+    )
+
 
 #: The attempts ``_structured_call_with_repair`` makes, the first and its
 #: repairs, before the last parse error raises.
@@ -584,9 +602,7 @@ def _structured_call_with_repair(
         except ValueError as exc:
             if attempt == _REPAIR_ATTEMPTS:
                 raise
-            finding = RepairFinding(kind="json_malformed", explanation=str(exc))
-            repair = render_repair_message(policy=_JSON_MALFORMED_POLICY, findings=[finding])
-            attempt_messages = list(messages) + [{"role": "user", "content": repair}]
+            attempt_messages = list(messages) + [{"role": "user", "content": _json_repair(str(exc))}]
     raise AssertionError("unreachable: the last attempt returns or raises")
 
 

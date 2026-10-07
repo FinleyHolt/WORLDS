@@ -27,16 +27,11 @@ import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Protocol
 
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.llm.tools.dispatch import render_tool_answer, tool_answer
-from worlds.search.reasoning.repair_turns import (
-    GROUND_DUP_DISPATCH_POLICY,
-    commit_repair,
-    duplicate_dispatch_findings,
-    format_dup_event,
-)
+from worlds.search.reasoning.chat_agent import ChatAgent
+from worlds.search.reasoning.repair_turns import duplicate_dispatch_repair, format_dup_event
 
 
 def grounded_by(name: str, args: dict, result: object) -> list[str]:
@@ -128,21 +123,6 @@ class DispatchHistory:
             except (TypeError, ValueError):
                 payload = str(result)
         self.seen[call_key(name, args)] = payload
-
-
-class DispatchTarget(Protocol):
-    """What the dispatcher reads off an agent: a Reasoner or the Examiner
-    (both ``chat_agent.ChatAgent``), or a test's stand-in."""
-
-    def append_tool_result(
-        self, tool_call_id: str, name: str, result: Any
-    ) -> None:
-        """Append a tool result turn keyed to ``tool_call_id``."""
-        ...
-
-    def append_repair(self, message: str) -> None:
-        """Append a ``[Repair]`` correction turn to the transcript."""
-        ...
 
 
 _TOOL_PARAMS: dict[str, dict] = {
@@ -340,7 +320,7 @@ def _run_batch(
 
 
 def dispatch_tool_calls(
-    agent: DispatchTarget,
+    agent: ChatAgent,
     tool_calls: list[dict],
     ctx: ToolContext,
     *,
@@ -406,10 +386,6 @@ def dispatch_tool_calls(
         agent.append_tool_result(call.tc.get("id") or "", name, result)
 
     if batch.duplicates:
-        commit_repair(
-            reasoner=agent,
-            policy=GROUND_DUP_DISPATCH_POLICY,
-            findings=duplicate_dispatch_findings(
-                batch.dup_details, terminal_tool_names=terminal_tool_names
-            ),
+        agent.append_repair(
+            duplicate_dispatch_repair(batch.dup_details, terminal_tool_names=terminal_tool_names)
         )

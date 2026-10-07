@@ -40,12 +40,9 @@ from worlds.search.reasoning.errors import (
 from worlds.search.reasoning.packets import RECORD_EVIDENCE_TOOL, for_arm
 from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.search.reasoning.repair_turns import (
-    STOP_EMPTY_FINDINGS,
-    STOP_EMPTY_POLICY,
-    commit_record_evidence_repair,
-    commit_repair,
-    leader_invalid_findings,
-    missing_leader_or_rationale_findings,
+    STOP_EMPTY_REPAIR,
+    leader_invalid_repair,
+    missing_leader_or_rationale_repair,
 )
 from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
 
@@ -287,7 +284,6 @@ def _read_record_evidence(
     if not isinstance(alts_raw, list):
         alts_raw = []
 
-    grounded_summary = list(listed_fids)
     parser = _CandidateParser(grounded_fids=grounded_fids, valid_leaf_ids=valid_leaf_ids)
     if not rationale or not isinstance(leader_raw, dict):
         log.warning(
@@ -297,15 +293,13 @@ def _read_record_evidence(
             isinstance(leader_raw, dict),
             bool(rationale),
         )
-        commit_record_evidence_repair(
-            reasoner=reasoner,
-            revoked_id=call_id,
-            findings=missing_leader_or_rationale_findings(
-                has_rationale=bool(rationale),
-                has_leader=isinstance(leader_raw, dict),
-                grounded=grounded_summary,
-            ),
-        )
+        if call_id:
+            reasoner.revoke_last_tool_call(call_id)
+        reasoner.append_repair(missing_leader_or_rationale_repair(
+            has_rationale=bool(rationale),
+            has_leader=isinstance(leader_raw, dict),
+            grounded=listed_fids,
+        ))
         return None
 
     leader = parser.candidate(leader_raw, rank=0, role="leader")
@@ -317,11 +311,9 @@ def _read_record_evidence(
             parser.drops,
             len(grounded_fids),
         )
-        commit_record_evidence_repair(
-            reasoner=reasoner,
-            revoked_id=call_id,
-            findings=leader_invalid_findings(drops=parser.drops, grounded=grounded_summary),
-        )
+        if call_id:
+            reasoner.revoke_last_tool_call(call_id)
+        reasoner.append_repair(leader_invalid_repair(drops=parser.drops, grounded=listed_fids))
         return None
 
     alternatives: list[CandidateBelief] = []
@@ -480,8 +472,6 @@ def advance_reasoner_one_round(
         empty_turns += 1
         if empty_turns >= MAX_ROUND_EMPTY:
             return CarryOnReply(note="empty_turns_capped")
-        commit_repair(
-            reasoner=reasoner, policy=STOP_EMPTY_POLICY, findings=STOP_EMPTY_FINDINGS
-        )
+        reasoner.append_repair(STOP_EMPTY_REPAIR)
 
     return CarryOnReply(note="max_tool_turns_capped")

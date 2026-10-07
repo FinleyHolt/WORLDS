@@ -33,11 +33,7 @@ from worlds.search.reasoning.question_tree import (
     validate_question_tree,
 )
 from worlds.search.reasoning.reasoner_agent import Reasoner
-from worlds.search.reasoning.repair_turns import (
-    ASK_GROUNDING_POLICY,
-    ask_grounding_findings,
-    commit_repair,
-)
+from worlds.search.reasoning.repair_turns import ask_grounding_repair
 
 log = logging.getLogger(__name__)
 
@@ -289,16 +285,16 @@ def run_ask(
         checked = _validate(
             payload, grounded_fids=grounded_fids, rid_tag=rid_tag
         )
-        findings = ask_grounding_findings(
+        repair = ask_grounding_repair(
             question_drops=checked.question_drops,
             observation_drops=checked.observation_drops,
             candidate_drops=candidate_drops,
             grounded_fids=grounded_fids,
         )
         tour_empty = not checked.valid_leaf_ids or not checked.observations
-        if findings and (tour_empty or binding_emptied) and grounding_repairs < MAX_ASK_GROUNDING_REPAIR:
+        if repair and (tour_empty or binding_emptied) and grounding_repairs < MAX_ASK_GROUNDING_REPAIR:
             grounding_repairs += 1
-            commit_repair(reasoner=reasoner, policy=ASK_GROUNDING_POLICY, findings=findings)
+            reasoner.append_repair(repair)
             continue
 
         if not checked.valid_leaf_ids:

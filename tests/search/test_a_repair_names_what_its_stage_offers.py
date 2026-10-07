@@ -13,11 +13,12 @@ import json
 from types import SimpleNamespace
 
 from worlds.search.reasoning import packets
-from worlds.search.reasoning.repair import RepairFinding, RepairPolicy, render_repair_message
+from worlds.search.reasoning.judge import _json_repair
 from worlds.search.reasoning.repair_turns import (
-    ASK_GROUNDING_POLICY,
-    ask_grounding_findings,
-    leader_invalid_findings,
+    ask_grounding_repair,
+    ground_empty_repair,
+    ground_nudge_repair,
+    leader_invalid_repair,
 )
 from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
 
@@ -39,14 +40,13 @@ def _call(name: str, args: dict) -> dict:
 
 
 def test_asks_grounded_set_repair_names_no_tool_and_the_reasoners_own_ids():
-    findings = ask_grounding_findings(
+    message = ask_grounding_repair(
         question_drops=[{"id": "q1", "reason": "leaf_referent_fid_not_grounded",
                          "referent_fid": "buildings_9"}],
         observation_drops=[{"reason": "target_fid_not_grounded", "target_fid": "buildings_9"}],
         candidate_drops=[],
         grounded_fids={"buildings_1", "roads_0"},
     )
-    message = render_repair_message(policy=ASK_GROUNDING_POLICY, findings=findings)
     assert "search_features" not in message and "runtime graph" not in message
     assert "Stage 2" in message and "buildings_1, roads_0" in message and "buildings_9" in message
 
@@ -55,9 +55,8 @@ def test_asks_repair_lists_only_real_fids_and_names_every_missing_field():
     ungrounded = {"id": "q_red", "reason": "leaf_referent_fid_not_grounded", "referent_fid": "buildings_9"}
     missing = {"id": "q_roof", "reason": "leaf_missing_referent_fid"}
     for drops in ([ungrounded, missing], [missing, ungrounded]):
-        findings = ask_grounding_findings(question_drops=drops, observation_drops=[],
-                                          candidate_drops=[], grounded_fids={"buildings_1"})
-        message = render_repair_message(policy=ASK_GROUNDING_POLICY, findings=findings)
+        message = ask_grounding_repair(question_drops=drops, observation_drops=[],
+                                       candidate_drops=[], grounded_fids={"buildings_1"})
         assert "q_roof" in message and "``referent_fid``" in message and "buildings_9" in message
         assert "Offending fids: buildings_9, q_roof" not in message
         # Either order gets the grounded-set framing, with the missing field listed.
@@ -68,9 +67,9 @@ def test_asks_repair_lists_only_real_fids_and_names_every_missing_field():
 def test_a_rejected_leaders_repair_carries_only_what_it_names():
     drops = [{"role": "leader", "reason": "target_fid_not_grounded", "target_fid": "buildings_9"},
              {"role": "alternative", "reason": "target_fid_not_grounded", "target_fid": "roads_7"}]
-    (finding,) = leader_invalid_findings(drops=drops, grounded=["buildings_1"])
-    assert finding.offender_value == "buildings_9"
-    assert finding.context == {"grounded": ["buildings_1"], "lookup": True}
+    message = leader_invalid_repair(drops=drops, grounded=["buildings_1"])
+    assert "Offending fids: buildings_9\n" in message and "roads_7" not in message
+    assert "Grounded fids: buildings_1, or any id a lookup returns\n" in message
 
 
 def _duplicate_repair(terminal: str) -> str:
@@ -108,10 +107,7 @@ def test_an_empty_find_reads_as_empty_and_names_no_receipt_tool():
 
 
 def test_the_json_repair_names_no_key_a_schema_lacks():
-    message = render_repair_message(
-        policy=RepairPolicy(template="json-malformed"),
-        findings=[RepairFinding(kind="json_malformed", explanation="Expecting ','")],
-    )
+    message = _json_repair("Expecting ','")
     assert '("reason": "…" not reason": "…")' in message
 
 
@@ -120,11 +116,6 @@ def test_grounds_repairs_count_turns_and_leave_the_lookups_ground_asks_for():
     empty-turn repair does not forbid the Inspect lookups wave 2 makes on
     grounded ids; and no empty-turn repair calls a draft in the thinking
     inert, since a draft fires when no call follows ``</think>``."""
-    from worlds.search.reasoning.repair_turns import (
-        GROUND_EMPTY_POLICY, ground_empty_findings, ground_nudge_findings)
-
-    (nudge,) = ground_nudge_findings(3, ["buildings_1"])
-    assert nudge.explanation.startswith("You have taken 3 tool turns this stage.")
-    empty = render_repair_message(policy=GROUND_EMPTY_POLICY,
-                                  findings=ground_empty_findings(["buildings_1"]))
+    assert ground_nudge_repair(3, ["buildings_1"]).startswith("You have taken 3 tool turns this stage.")
+    empty = ground_empty_repair(["buildings_1"])
     assert "buildings_1" in empty
