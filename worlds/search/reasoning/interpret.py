@@ -18,9 +18,9 @@ import threading
 import time
 from dataclasses import dataclass
 
-from worlds.search.llm.tools import ToolContext, get_graph_summary
 from worlds.search.reasoning.packets import INTERPRET_PLAN_SCHEMA, build_intel_packet
 from worlds.search.reasoning.reasoner_agent import Reasoner
+from worlds.sws.graph.model import ObjectGraph
 
 
 @dataclass
@@ -84,9 +84,7 @@ def run_interpret(
 def build_tile_summary(
     *,
     grid_shape: tuple[int, int],
-    inp_features: dict,
-    tile_name: str | None,
-    graph: object | None,
+    graph: ObjectGraph,
     cell_size_m: float,
 ) -> str:
     """Render a compact tile-structure summary for the Interpret packet.
@@ -96,39 +94,22 @@ def build_tile_summary(
     viable source. The placeholder ``Building [<fid>]`` the bake gives an
     unnamed building is not a name.
     """
-    ctx = ToolContext(
-        grid_shape=grid_shape,
-        features=inp_features,
-        tile_name=tile_name,
-        graph=graph,
-        cell_size_m=cell_size_m,
-    )
-    summary = get_graph_summary(ctx)
-    lines: list[str] = []
-    lines.append(
-        f"Tile: {summary['grid_size'][0]}x{summary['grid_size'][1]} cells, "
-        f"{summary.get('cell_size_m', '?')}m each"
-    )
-
-    if ctx.graph is not None:
-        cat_counts: dict[str, int] = {}
-        named_counts: dict[str, int] = {}
-        for node in ctx.graph.nodes.values():
-            cls = node.class_name
-            if not cls:
-                continue
-            cat_counts[cls] = cat_counts.get(cls, 0) + 1
-            name = node.name
-            if name and name != f"Building [{node.id}]":
-                named_counts[cls] = named_counts.get(cls, 0) + 1
-        if cat_counts:
-            ordered = sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0]))
-            parts = [
-                f"{cat}({named_counts.get(cat, 0)} named / {total} total)"
-                for cat, total in ordered
-            ]
-            lines.append("Categories: " + ", ".join(parts))
-
+    lines = [f"Tile: {grid_shape[0]}x{grid_shape[1]} cells, {cell_size_m}m each"]
+    cat_counts: dict[str, int] = {}
+    named_counts: dict[str, int] = {}
+    for node in graph.nodes.values():
+        cls = node.class_name
+        cat_counts[cls] = cat_counts.get(cls, 0) + 1
+        name = node.name
+        if name and name != f"Building [{node.id}]":
+            named_counts[cls] = named_counts.get(cls, 0) + 1
+    if cat_counts:
+        ordered = sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        parts = [
+            f"{cat}({named_counts.get(cat, 0)} named / {total} total)"
+            for cat, total in ordered
+        ]
+        lines.append("Categories: " + ", ".join(parts))
     return "\n".join(lines)
 
 

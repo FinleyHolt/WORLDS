@@ -14,8 +14,6 @@ from worlds.search.llm.tools.inspect_feature import _MIN_AXIS_CONF
 
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
-    # The tile line (``get_graph_summary``) is not a tool: the Interpret
-    # packet opens with it.
     {
         "name": "search_features",
         "description": (

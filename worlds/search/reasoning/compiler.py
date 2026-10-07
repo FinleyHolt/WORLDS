@@ -664,8 +664,6 @@ class WorldsCompiler:
         else:
             tile_summary = build_tile_summary(
                 grid_shape=turn.grid_shape,
-                inp_features=turn.inp.features,
-                tile_name=turn.inp.tile_name,
                 graph=turn.inp.graph,
                 cell_size_m=turn.cell_size_m,
             )

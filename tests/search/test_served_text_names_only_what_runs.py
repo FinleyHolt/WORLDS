@@ -290,9 +290,9 @@ def test_the_tile_summary_counts_only_a_building_the_map_names():
     }
     graph = build_object_graph(features, cell_size_m=2.0, grid_shape=(40, 40))
     assert graph.nodes["buildings_1"].name == "Building [buildings_1]"
-    summary = build_tile_summary(grid_shape=(40, 40), inp_features=features, tile_name="t::named",
-                                 graph=graph, cell_size_m=2.0)
+    summary = build_tile_summary(grid_shape=(40, 40), graph=graph, cell_size_m=2.0)
     assert "buildings(1 named / 3 total)" in summary and "roads(1 named / 1 total)" in summary
+    assert summary.startswith("Tile: 40x40 cells, 2.0m each\n")
 
 
 def test_the_examiner_is_told_its_views_are_north_up_and_its_memory_names_no_stop():

@@ -5,15 +5,13 @@ The tools read the Structured World State and never write it (paper
 prior and runtime objects, and the drone's pose, and derives once what every
 call reads: the text index (``index``) and the priors the drone has looked
 at. Callers build a fresh context per compile pass, so nothing derived here
-outlives the graph state it was read from. ``get_graph_summary`` is the tile line the Interpret
-packet opens with.
+outlives the graph state it was read from.
 """
 
 from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
-from typing import Any
 
 from worlds.search.llm.tools.index import (
     _augment_index_with_detected,
@@ -93,10 +91,3 @@ class ToolContext:
         clone = copy.copy(self)
         clone.dispatch_state = {"call": 0, "seen": {}}
         return clone
-
-
-def get_graph_summary(ctx: ToolContext) -> dict[str, Any]:
-    """The tile's grid shape and cell size: the tile line the Interpret
-    packet opens with (``interpret.build_tile_summary``)."""
-    H, W = ctx.grid_shape
-    return {"grid_size": [H, W], "cell_size_m": ctx.cell_size_m}

@@ -38,7 +38,7 @@ sources.
 
 from __future__ import annotations
 
-from worlds.search.llm.tools.context import ToolContext, get_graph_summary
+from worlds.search.llm.tools.context import ToolContext
 from worlds.search.llm.tools.find import search_features
 from worlds.search.llm.tools.index import unmatched_query_tokens
 from worlds.search.llm.tools.inspect_feature import axis_ends_rc, get_feature_context
@@ -49,7 +49,6 @@ __all__ = [
     "ToolContext",
     "axis_ends_rc",
     "get_feature_context",
-    "get_graph_summary",
     "search_features",
     "unmatched_query_tokens",
 ]
