@@ -245,7 +245,7 @@ def test_a_colour_query_ranks_a_detection_by_its_most_observed_colour():
 
 
 def test_text_search_reads_names_and_tag_values_not_row_metadata(tmp_path):
-    """A row's provenance (``source``, ``source_tier``, ``osm_id``) and a
+    """A row's provenance (``source``, every ``source_*`` tag, ``osm_id``) and a
     detection's colour read (``color``, ``color_conf``) are not text a query
     can hit: "osm", "way", a bare id digit or a confidence digit finds
     nothing, on a map row or a detection, while a name or tag word still
@@ -253,18 +253,21 @@ def test_text_search_reads_names_and_tag_values_not_row_metadata(tmp_path):
     from tests.wire import map_object
 
     features = {"buildings": [{"cells": _block(range(2, 6), range(2, 6)), "building": "yes",
-                               "name": "Elm House", "source": "osm", "osm_id": "('way', 4242)"}]}
+                               "name": "Elm House", "source": "osm", "osm_id": "('way', 4242)",
+                               "source_tag": "laser measured ground survey",
+                               "source_name": "View from road"}]}
     stem = str(tmp_path / "block")
     save_graph(build_object_graph(features, cell_size_m=2.0, grid_shape=GRID), stem)
     graph = load_graph(stem)
     graph.nodes["detected_0"] = map_object(
         "detected_0", (40, 40), cls="pois", half=1, provenance="detected", name="car",
-        tags={"source_tier": "sam3_1_image", "label": "car"},
+        tags={"source_tier": "sam3_1_image", "label": "car", "source_ref": "bing"},
         semantic_attributes={"color": {"red": 1}, "color_conf": {"0.734": 1}})
     ctx = ToolContext(features=features, graph=graph, cell_size_m=2.0,
                       tile_name=f"t::{uuid.uuid4().hex}")
     assert _ids(search_features(ctx, query="elm house")) == ["buildings_0"]
     assert _ids(search_features(ctx, query="car")) == ["detected_0"]
     assert _ids(search_features(ctx, query="red car")) == ["detected_0"]
-    for meta in ("osm", "way", "4242", "prebake", "sam3_1_image", "7", "0.734"):
+    for meta in ("osm", "way", "4242", "prebake", "sam3_1_image", "7", "0.734",
+                 "ground", "survey", "view", "bing"):
         assert _ids(search_features(ctx, query=meta)) == [], meta

@@ -96,15 +96,19 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
 
 
 # Text search reads names and tag values only. A row's provenance
-# (``source``, ``source_tier``, ``osm_id``) is kept out, at the top level and
-# in a detection's ``tags``, so no query word matches a row's provenance. A
+# (``source``, every ``source_*`` tag, ``osm_id``) is kept out, at the top
+# level and in a nested ``tags``, so no query word matches a row's provenance. A
 # detection's colour read (``color``, ``color_conf``) is kept out too: a
 # queried colour ranks by it (``_color_rank``), and a digit in a query never
 # matches a confidence. A row's geometry (``cells``,
 # ``centroid_row``/``centroid_col``) is numeric, which the blob never reads.
 _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
-    {"source", "source_tier", "osm_id", "color", "color_conf"}
+    {"source", "osm_id", "color", "color_conf"}
 )
+
+
+def _searchable_key(key: str) -> bool:
+    return key not in _SEARCHABLE_TEXT_DENYLIST and not key.startswith("source_")
 
 
 def _extract_searchable_text(feat: dict) -> str:
@@ -112,12 +116,12 @@ def _extract_searchable_text(feat: dict) -> str:
 
     Walks top-level strings, lists of strings, and dict-of-strings (so
     nested ``tags={"object_type": "Building"}`` becomes searchable). Keys
-    in ``_SEARCHABLE_TEXT_DENYLIST`` are skipped at the top level and in a
-    nested dict; see the denylist comment for why each is there.
+    in ``_SEARCHABLE_TEXT_DENYLIST`` and every ``source_*`` key are skipped
+    at the top level and in a nested dict; see the denylist comment for why.
     """
     parts: list[str] = []
     for key, val in feat.items():
-        if key in _SEARCHABLE_TEXT_DENYLIST:
+        if not _searchable_key(key):
             continue
         if isinstance(val, str):
             parts.append(val.lower())
@@ -125,7 +129,7 @@ def _extract_searchable_text(feat: dict) -> str:
             parts.extend(item.lower() for item in val if isinstance(item, str))
         elif isinstance(val, dict):
             for k, v in val.items():
-                if isinstance(v, str) and k not in _SEARCHABLE_TEXT_DENYLIST:
+                if isinstance(v, str) and _searchable_key(k):
                     parts.append(v.lower())
     return " ".join(parts)
 
