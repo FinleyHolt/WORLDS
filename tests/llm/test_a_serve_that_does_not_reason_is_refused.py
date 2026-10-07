@@ -99,9 +99,12 @@ def test_a_serve_that_refuses_the_arms_effort_is_refused_naming_it(serve, monkey
     serve.script["probe"] = lambda body: (
         400 if body["reasoning_effort"] == arm_effort else _reasons_only_near_the_top(body))
     with pytest.raises(EndpointDiscoveryError,
-                       match=f"refused the probe at reasoning_effort={arm_effort} "):
+                       match=f"refused the probe at reasoning_effort={arm_effort} ") as refused:
         endpoint_spec.discover_and_install()
     assert not endpoint_spec.spec_installed()
+    # Where the effort came from, so the refusal names what to change.
+    assert "the config's reasoning_effort" in str(refused.value)
+    assert "SEARCH_SAMPLING_REASONING_EFFORT" in str(refused.value)
 
 
 @pytest.mark.parametrize("field", ["reasoning_content", "reasoning"])

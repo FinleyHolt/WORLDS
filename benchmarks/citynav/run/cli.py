@@ -360,7 +360,12 @@ def _check(config_path: str, split: str) -> int:
                      f"{spec.base_url} -> {spec.model_id} "
                      f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})"))
     except Exception as exc:  # noqa: BLE001
-        rows.append(("llm", False, f"{type(exc).__name__}: {exc} {set_this('SEARCH_REASONER_URL')}"))
+        # Only a serve not reached is a URL problem; one that answered and
+        # refused names its own fix.
+        unreached = str(exc).startswith(
+            ("endpoint unreachable", "endpoint returned non-JSON", "no reasoning endpoint"))
+        hint = f" {set_this('SEARCH_REASONER_URL')}" if unreached else ""
+        rows.append(("llm", False, f"{type(exc).__name__}: {exc}{hint}"))
 
     width = max(len(name) for name, _, _ in rows)
     for name, ok, detail in rows:

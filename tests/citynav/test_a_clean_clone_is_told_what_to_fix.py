@@ -67,6 +67,22 @@ def test_check_names_the_variable_an_endpoint_failure_needs(fetched_root, tmp_pa
         assert (f"copy {ENV_FILE}.example to {ENV_FILE}" in line) is (not has_env)
 
 
+def test_check_names_the_reasoner_url_only_for_a_failure_to_reach_it(fetched_root, monkeypatch, capsys):
+    """A serve that answered and refused (an effort, a reply without
+    reasoning) is no URL problem."""
+    from worlds.llm.endpoint_spec import EndpointDiscoveryError
+
+    def refused():
+        raise EndpointDiscoveryError("POST http://x/v1/chat/completions refused the probe at "
+                                     "reasoning_effort=0,6 (HTTP 400: bad effort)")
+
+    monkeypatch.setenv("SAM_SERVER_URL", _closed_url())
+    monkeypatch.setattr(cli, "discover_and_install", refused)
+    assert cli.main(["--check"]) == 1
+    llm = next(line for line in capsys.readouterr().out.splitlines() if "FAIL" in line and " llm " in line)
+    assert "refused the probe" in llm and "SEARCH_REASONER_URL" not in llm
+
+
 def test_a_relative_tiles_path_resolves_against_the_repo_root(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", "tiles/citynav_2m_osmv3_v1")

@@ -375,7 +375,14 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
         )
     arm_effort = os.environ.get("SEARCH_SAMPLING_REASONING_EFFORT", "").strip()
     if arm_effort and arm_effort not in (_PROBE_REASONING_EFFORT, "none"):
-        _probe_message(base_url, model_id, arm_effort)
+        try:
+            _probe_message(base_url, model_id, arm_effort)
+        except EndpointDiscoveryError as exc:
+            if str(exc).startswith("endpoint unreachable"):
+                raise
+            raise EndpointDiscoveryError(
+                f"{exc}: the arm's effort, from the config's reasoning_effort "
+                f"(or SEARCH_SAMPLING_REASONING_EFFORT)") from exc
 
 
 def discover_and_install() -> EndpointSpec:
