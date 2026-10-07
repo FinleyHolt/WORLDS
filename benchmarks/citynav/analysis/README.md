@@ -54,7 +54,7 @@ The shared-1,000 control is the full run read over an arm's episodes
 | Table I, WORLDS (control) on the shared 1,000 | `run_report output/full --episodes-of output/no_examiner` |
 | Table I, No Examiner, One Reasoner (K = 1), ViSA-inspired, GeoNav (adapted) | `run_report output/no_examiner output/reasoners_1 output/visa output/geonav` |
 | SR given entry: 76.2% for the control, 49.4% and 45.6% for the adapted baselines | `conversion(SR\|OSR)` on the two lines above |
-| Examiner contrast: 5.9 points; 149 succeed only with it, 90 only without, 351 with both; McNemar exact p; bootstrap CI | `ab_report output/full output/no_examiner` |
+| Examiner contrast: 5.9 points; 149 succeed only with it, 90 only without, 351 with both | `ab_report output/full output/no_examiner` |
 | Selected-node provenance: detected nodes selected in 1,787 of 5,311 episodes, 975 succeed (54.6% SR, 35.4% of all successes); prior 1,778 of 3,513 (50.6%) | `run_report output/full` (`provenance` lines) |
 | Table II on the 922 episodes all four K arms planned and judged: requested map objects and sensing stops over the initial tour, candidate coverage (a lower bound; the unresolved share beside it) | `candidate_coverage output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8` |
 | Fig. 3a: SR at K = 1, 2, 4, 8 against the control; no-commitment episodes 45 / 16 / 14 / 4 against the control's 1 | `arm_table output/full output/reasoners_1 output/reasoners_2 output/reasoners_4 output/reasoners_8 --episodes-of output/reasoners_1` (`SR%`, `no-commit`) |
