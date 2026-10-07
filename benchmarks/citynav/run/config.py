@@ -47,8 +47,8 @@ class RunConfig:
     # Model-input side, in px, the ortho crop (0.1 m/px native) is resampled
     # to before SAM, overlays and the VLM. 2016 is 2 x SAM 3.1's 1008 encoder
     # input, so the SAHI tiler feeds a 3x3 grid of native 1008 tiles 1:1.
-    # ``null`` keeps the native crop.
-    rgb_upscale_px: int | None
+    # At least one tile, so every tile is fed 1:1.
+    rgb_upscale_px: int
     examiner_enabled: bool
     examiner_timeout_s: float
     # Tool-turn ceiling per Reasoner stop round.
@@ -298,8 +298,15 @@ def load_config(path: str | Path) -> RunConfig:
     if problem:
         raise RuntimeError(problem)
     cfg = RunConfig(**data)
+    from worlds.perception.sam.detect_client import SAM_INPUT_SIZE
+
     if cfg.policy not in POLICIES:
         raise RuntimeError(f"{p}: policy={cfg.policy!r} is not one of {list(POLICIES)}.")
+    if type(cfg.rgb_upscale_px) is not int or cfg.rgb_upscale_px < SAM_INPUT_SIZE:
+        raise RuntimeError(
+            f"{p}: rgb_upscale_px={cfg.rgb_upscale_px!r}: the model-input side is a whole "
+            f"number of px, at least one SAM tile ({SAM_INPUT_SIZE})."
+        )
     try:
         _positive(cfg.stop_round_deadline_s)
     except (TypeError, ValueError) as exc:
