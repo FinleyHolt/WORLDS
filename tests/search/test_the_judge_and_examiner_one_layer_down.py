@@ -26,7 +26,6 @@ import pytest
 
 import worlds.search.reasoning.examiner_agent as ex
 import worlds.search.reasoning.chat_agent as chat_agent
-import worlds.search.reasoning.reasoner_agent as reasoner_agent
 from worlds.llm.http import _RawResponse, reasoner_timeout_s
 from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.llm import compactor
@@ -92,7 +91,7 @@ def _blocks() -> JudgeBlocks:
 
 def _run_judge(monkeypatch, answers, **kw):
     transport = _Transport(answers)
-    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
+    monkeypatch.setattr(judge, "chat_completions_raw", transport)
     args = dict(allow_extension=True, extensions_so_far=0, max_extensions=2)
     args.update(kw)
     decision = judge.run_judge(blocks=_blocks(), vllm_url="u", api_key="k", model="m", **args)
@@ -224,7 +223,7 @@ def test_no_judge_answer_routes_to_the_constrained_rejudge_then_the_consensus(
                                       "rationale": "the re-judge's pick"}))
         return _reply("the one with the red roof")
 
-    monkeypatch.setattr(reasoner_agent, "chat_completions_raw", transport)
+    monkeypatch.setattr(judge, "chat_completions_raw", transport)
     loop = _loop()
     decision = loop.judge_tour_end(operator_intel="the red roof", workdir=tmp_path)
     assert (decision["target_fid"], decision["commit_path"]) == (fid, path)
