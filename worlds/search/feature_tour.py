@@ -64,15 +64,21 @@ class FeatureTour:
         return cls(viewpoints=[])
 
     @classmethod
-    def from_tour_json(cls, workdir: Path | str) -> "FeatureTour":
+    def from_tour_json(cls, workdir: Path | str, turn: int | None = None) -> "FeatureTour":
         """Build the cursor from the synthesizer's ``tour.json``.
 
-        Reads ``<workdir>/compile/turn_NNNN/tour.json`` (latest turn with
-        stops) and seeds the cursor with the synthesized stops, each keyed
-        by its ``stop_id``. Returns an empty tour if no tour artefact is on
-        disk yet.
+        Reads ``<workdir>/compile/turn_NNNN/tour.json`` (that ``turn``'s,
+        else the latest turn's with stops) and seeds the cursor with the
+        synthesized stops, each keyed by its ``stop_id``. Returns an empty
+        tour if no such artefact holds a stop.
         """
-        for turn_dir in sorted((Path(workdir) / "compile").glob("turn_*"), reverse=True):
+        compile_dir = Path(workdir) / "compile"
+        turn_dirs = (
+            sorted(compile_dir.glob("turn_*"), reverse=True)
+            if turn is None
+            else [compile_dir / f"turn_{turn:04d}"]
+        )
+        for turn_dir in turn_dirs:
             tour_path = turn_dir / "tour.json"
             if not tour_path.is_file():
                 continue

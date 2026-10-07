@@ -15,12 +15,14 @@ writer changes and the reader does not follow fails here.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from worlds.search import SearchLoop, SearchLoopConfig
+from worlds.search.feature_tour import FeatureTour
 from worlds.search.reasoning.compiler import _finalize_reasoner
 from worlds.search.reasoning.workdir import CompileWorkdir
 from worlds.sws import GridDomain, WorldState
@@ -184,3 +186,17 @@ def test_a_resumed_union_drops_the_placeholders_a_fresh_one_drops(tmp_path: Path
     out.write_tour([], header={"turn": 0, "operator_text": INSTRUCTION})
     summary = loop.restore_from_workdir(tmp_path, instruction=INSTRUCTION)
     assert summary["sam_concepts"] == ["red suv"]
+
+
+def test_a_resumed_flight_flies_the_restored_turns_tour(tmp_path: Path):
+    """The tour is the restored turn's own: a turn whose records name
+    concepts but whose tour has no stop is never paired with an older
+    turn's stops."""
+    for turn, stops in ((0, [{"stop_id": "stop_000", "observations": [],
+                              "pose": {"x": 1.0, "y": 2.0, "alt_m": 90.0, "heading_deg": 0.0}}]),
+                        (1, [])):
+        tdir = tmp_path / "compile" / f"turn_{turn:04d}"
+        tdir.mkdir(parents=True)
+        (tdir / "tour.json").write_text(json.dumps({"stops": stops}))
+    assert [vp.fid for vp in FeatureTour.from_tour_json(tmp_path, turn=0).viewpoints] == ["stop_000"]
+    assert FeatureTour.from_tour_json(tmp_path, turn=1).viewpoints == []

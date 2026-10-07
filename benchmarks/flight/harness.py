@@ -277,9 +277,8 @@ class FlightHarness:
         self._open_mission(**kw)
         m = self._open()
         summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
-        # The tour is the latest non-empty turn's tour.json, the turn
-        # restore_from_workdir restores.
-        m.feature_tour = FeatureTour.from_tour_json(src)
+        # The tour is the restored turn's own.
+        m.feature_tour = FeatureTour.from_tour_json(src, turn=summary["turn"])
         self._say("resume", f"turn {summary['turn']} from {src.name}: "
                             f"{len(summary['sam_concepts'])} concept(s), "
                             f"{len(m.feature_tour.viewpoints)} stop(s)")
