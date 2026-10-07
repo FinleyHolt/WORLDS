@@ -87,7 +87,7 @@ def test_a_stops_objects_are_graded_at_once_and_folded_in_order(engine, timed):
     loop = _loop(engine, concurrent=3)
     serve = engine.serve
     prep, _ = grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 41.0),
-                                             observations=tuple(_asked(fid) for fid in FIDS)), step_idx=0)
+                                             observations=tuple(_asked(fid) for fid in FIDS)), workdir=engine.workdir, step_idx=0)
 
     assert timed["most"] == 3
     assert [entry["verdict"]["candidate_fid"] for entry in prep.observations_with_verdicts] == list(FIDS)
@@ -96,13 +96,13 @@ def test_a_stops_objects_are_graded_at_once_and_folded_in_order(engine, timed):
     # The next stop's Examiner reads every verdict, the one it grades first.
     timed["expect"] = 1
     grade_stop(loop, TourViewpoint(fid="stop_001", xy=(41.0, 61.0), observations=(_asked("buildings_3"),)),
-               step_idx=1)
+               workdir=engine.workdir, step_idx=1)
     memory = examined(serve.bodies("examine")[-1])[0].split("MEMORY", 1)[1].split("===", 1)[0]
     rows = [line.strip() for line in memory.splitlines() if line.strip().startswith("- buildings_")]
     assert rows[0].startswith("- buildings_3 (current): passed=")
     assert {row.split(":", 1)[0].split()[1] for row in rows} == set(FIDS)
 
-    loop.judge_tour_end(operator_intel="the red building")
+    loop.judge_tour_end(workdir=engine.workdir, operator_intel="the red building")
     judged = serve.user_texts("judge")[-1]
     order = re.findall(r"candidate (buildings_\d) @ (stop_\d+)", judged)
     assert order == [(fid, "stop_000") for fid in FIDS] + [("buildings_3", "stop_001")]
@@ -113,5 +113,5 @@ def test_at_one_the_calls_run_one_at_a_time(engine, timed):
     # Never two out: each grading waits out a short hold, alone.
     timed["expect"], timed["first_last"], timed["hold_s"] = 2, False, 0.3
     grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 41.0),
-                                   observations=tuple(_asked(fid) for fid in FIDS[:2])), step_idx=0)
+                                   observations=tuple(_asked(fid) for fid in FIDS[:2])), workdir=engine.workdir, step_idx=0)
     assert timed["most"] == 1

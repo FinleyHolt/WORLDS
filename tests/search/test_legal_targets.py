@@ -80,7 +80,7 @@ def test_the_judge_may_commit_a_detection_no_reasoner_ranked(engine):
     loop = _lot_and_car(engine)
     serve = engine.serve
     serve.commit_fid = "parking_0"
-    grade_stop(loop, STOP, step_idx=0)
+    grade_stop(loop, STOP, workdir=engine.workdir, step_idx=0)
     serve.script["judge"] = lambda body: {"role": "assistant", "content": json.dumps({
         "terminal": "submit_final_target", "target_fid": "detected_7",
         "rationale": "the red car itself"})}

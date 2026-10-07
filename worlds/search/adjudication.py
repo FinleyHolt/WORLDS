@@ -84,7 +84,7 @@ def judge_tour_end(
     world_xy: WorldXY,
     place: Callable[[object], "tuple[float, float] | None"],
     operator_intel: str,
-    workdir: Path | str | None,
+    workdir: Path | str,
 ) -> dict[str, Any] | None:
     """One pass through the Judge; see ``SearchLoop.judge_tour_end`` for
     what it returns."""
@@ -181,14 +181,13 @@ def judge_tour_end(
         _accept_extension(state, lock, decision, place, seen.extensions_so_far, max_extensions)
 
     stamp_commit_path(decision)
-    if workdir is not None:
-        write_judge_decision(
-            workdir=workdir,
-            decision=decision,
-            extension_idx=seen.extensions_so_far,
-            blocks=judge_blocks,
-            candidate_world_xy=_candidate_world_xy(seen.candidates, world_xy),
-        )
+    write_judge_decision(
+        workdir=workdir,
+        decision=decision,
+        extension_idx=seen.extensions_so_far,
+        blocks=judge_blocks,
+        candidate_world_xy=_candidate_world_xy(seen.candidates, world_xy),
+    )
     if terminal == "request_second_pass" and not decision["viewpoints_to_revisit"]:
         log.warning(
             "judge: request_second_pass names no object the graph places; "
@@ -410,7 +409,7 @@ def _commit_reasoned_constrained_choice(
     preflight_alive_rids: set[int],
     preflight_finalized: dict[int, dict],
     world_xy: WorldXY,
-    workdir: Path | str | None,
+    workdir: Path | str,
     reason: str,
 ) -> dict[str, Any] | None:
     """The ladder below the Judge, tier by tier, stamped ``<reason>:<tier>``.
@@ -490,7 +489,7 @@ def _commit_fallback(
     rationale: str,
     fallback_tag: str,
     world_xy: WorldXY,
-    workdir: Path | str | None,
+    workdir: Path | str,
     extension_idx: int,
     blocks: Any,
     candidate_world_xy: dict[str, list[float] | None],
@@ -514,14 +513,13 @@ def _commit_fallback(
         "fallback": fallback_tag,
         "world_xy_resolved": [float(xy[0]), float(xy[1])],
     })
-    if workdir is not None:
-        write_judge_decision(
-            workdir=workdir,
-            decision=decision,
-            extension_idx=extension_idx,
-            blocks=blocks,
-            candidate_world_xy=candidate_world_xy,
-        )
+    write_judge_decision(
+        workdir=workdir,
+        decision=decision,
+        extension_idx=extension_idx,
+        blocks=blocks,
+        candidate_world_xy=candidate_world_xy,
+    )
     log.info("judge: %s committed fid=%s xy=%s", fallback_tag, fid, xy)
     return decision
 
@@ -615,7 +613,7 @@ def _commit_forced_preflight_choice(
     preflight_alive_rids: set[int],
     preflight_finalized: dict[int, dict],
     world_xy: WorldXY,
-    workdir: Path | str | None,
+    workdir: Path | str,
     reason: str,
 ) -> dict[str, Any] | None:
     """Degenerate fallback when the runtime archive yielded nothing.

@@ -35,7 +35,7 @@ def test_a_verdict_reaches_the_stop_packet_and_the_judge_whole(engine):
         "confidence": 0.35, "satisfying_fid": "buildings_0"})
 
     perceive_stop(loop, 0, [], center_xy=(100.0, 100.0), half_m=50.0, tile=engine.tile)
-    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(101.0, 101.0), observations=(ASKED,)), step_idx=0)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(101.0, 101.0), observations=(ASKED,)), workdir=engine.workdir, step_idx=0)
 
     (packet,) = serve.user_texts("stop_round")
     served = packet.split("target=buildings_0", 1)[1]
@@ -43,7 +43,7 @@ def test_a_verdict_reaches_the_stop_packet_and_the_judge_whole(engine):
     assert f"  predicates_passed: []\n  predicates_failed:\n    - {RED}\n  predicates_unknown:\n    - {TALL}\n" in served
     assert "  examiner_reasoning: the roof reads grey; its height cannot be told from above" in served
 
-    loop.judge_tour_end(operator_intel="the tall building with the red roof")
+    loop.judge_tour_end(workdir=engine.workdir, operator_intel="the tall building with the red roof")
     judged = serve.user_texts("judge")[0]
     block = judged.split("RUNTIME EXAMINER VERDICTS (tour-stop candidate checks):\n", 1)[1].split("\n\n", 1)[0]
     assert len(serve.bodies("examine")) == 1  # one tool turn: it finished grading at once

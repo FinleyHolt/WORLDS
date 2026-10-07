@@ -39,12 +39,3 @@ def test_a_terse_commit_beside_a_same_class_neighbour_is_the_judges(tmp_path, en
     assert decision["target_fid"] == "buildings_1" and decision["commit_path"] == "judge"
     assert engine.serve.roles() == ["judge"]
     assert loop.snapshot().confirmed_target_xy == (41.0, 21.0)
-
-
-def test_the_judges_own_commit_names_its_tier_with_no_workdir(engine):
-    loop = engine([map_object("buildings_1", (10, 20), half=1)])
-    _ranked(loop)
-    engine.serve.script["judge"] = lambda body: answer(
-        {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "the roof"})
-    decision = loop.judge_tour_end(operator_intel="the building", workdir=None)
-    assert decision["commit_path"] == "judge"

@@ -31,7 +31,7 @@ def _graded(engine, observations):
                   instruction="the red building")
     engine.serve.commit_fid = "buildings_1"
     prep, _ = grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 41.0), observations=tuple(observations)),
-                         step_idx=0, operator_intel="the red building")
+                         workdir=engine.workdir, step_idx=0, operator_intel="the red building")
     return [(e["observation"]["target_fid"], e["verdict"].get("candidate_fid"))
             for e in prep.observations_with_verdicts]
 

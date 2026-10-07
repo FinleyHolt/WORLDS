@@ -48,7 +48,7 @@ def test_inspect_at_a_stop_measures_from_the_stops_pose(engine):
 
     grade_stop(loop, TourViewpoint(fid="stop_000", xy=STOP_XY,
                                    observations=({"target_fid": "buildings_1",
-                                                  "question_ids": ["r0::q1"]},)), step_idx=0)
+                                                  "question_ids": ["r0::q1"]},)), workdir=engine.workdir, step_idx=0)
 
     for role in ("stop_round", "examine"):
         (result,) = _inspections(serve.bodies(role)[-1])

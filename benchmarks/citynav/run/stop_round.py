@@ -280,7 +280,7 @@ def run_stop_round(
     return landed
 
 
-def finalize_stops(*, search_loop, landed: LandedRound, workdir: str | None) -> None:
+def finalize_stops(*, search_loop, landed: LandedRound, workdir: str) -> None:
     """The end of a pass's stop round: each landed stop finalized, in
     completion order, with the replies that landed for it (the search loop
     folds them in and bumps ``stop_round_seq``)."""

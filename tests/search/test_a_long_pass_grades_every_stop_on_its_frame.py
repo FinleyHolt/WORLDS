@@ -31,7 +31,7 @@ def test_the_first_of_ten_stops_keeps_its_view_until_finalized(engine):
 
     def grade(step: int):
         grade_stop(loop, TourViewpoint(fid=f"stop_{step:03d}", xy=(41.0, 41.0), observations=(ASKED,)),
-                   step_idx=step)
+                   workdir=engine.workdir, step_idx=step)
         return examined(engine.serve.bodies("examine")[-1])[1]
 
     (first,) = grade(0)

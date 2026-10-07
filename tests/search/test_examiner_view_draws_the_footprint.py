@@ -25,7 +25,7 @@ def test_a_stop_with_no_mask_still_draws_the_candidates_footprint(engine):
                   reasoners=[reasoner_record(0, target_noun="lot", questions=[leaf], observations=[asked])])
     engine.serve.question, engine.serve.commit_fid = "is the lot full?", "parking_0"
     perceive_stop(loop, 3, [], center_xy=(50.0, 50.0), half_m=50.0, tile=engine.tile, frame_px=300)
-    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 41.0), observations=(asked,)), step_idx=3)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 41.0), observations=(asked,)), workdir=engine.workdir, step_idx=3)
 
     text, views = examined(engine.serve.bodies("examine")[0])
     assert len(views) == 1 and views[0].ndim == 3

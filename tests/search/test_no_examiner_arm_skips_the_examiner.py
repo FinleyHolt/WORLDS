@@ -37,7 +37,7 @@ def graded(engine):
                       cfg=SearchLoopConfig(examiner_enabled=examiner_enabled))
         engine.serve.question, engine.serve.commit_fid = LEAF["text"], "buildings_1"
         prep, _ = grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 81.0), observations=(ASKED,)),
-                             step_idx=0)
+                             workdir=engine.workdir, step_idx=0)
         return prep, engine.serve
 
     return grade

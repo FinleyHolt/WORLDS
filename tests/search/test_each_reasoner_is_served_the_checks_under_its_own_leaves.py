@@ -37,7 +37,7 @@ def test_each_reasoners_packet_shows_the_checks_under_its_own_leaves(engine):
                   instruction="the building west of the depot")
     engine.serve.commit_fid = "buildings_0"
     asked = {"target_fid": "buildings_0", "question_ids": ["r0::q1", "r1::q1"]}
-    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(40.0, 100.0), observations=(asked,)), step_idx=0)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(40.0, 100.0), observations=(asked,)), workdir=engine.workdir, step_idx=0)
 
     packets = engine.serve.user_texts("stop_round")
     (mine,) = [p for p in packets if "- r0::q1 " in p]

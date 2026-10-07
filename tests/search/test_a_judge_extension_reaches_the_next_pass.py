@@ -54,15 +54,15 @@ def test_the_request_reaches_the_next_stop_and_the_count_reaches_the_judge(engin
     serve.script["judge"] = _second_pass_then_commit(serve)
     tour = FeatureTour(viewpoints=[TourViewpoint(fid="stop_000", xy=(41.0, 21.0), observations=(asked,))])
 
-    grade_stop(loop, tour.viewpoints[0], step_idx=0)
-    decision = loop.judge_tour_end(operator_intel="the building with the red roof")
+    grade_stop(loop, tour.viewpoints[0], workdir=engine.workdir, step_idx=0)
+    decision = loop.judge_tour_end(workdir=engine.workdir, operator_intel="the building with the red roof")
     assert decision["terminal"] == "request_second_pass"
     # Only what the graph places is kept, so only that is flown and read.
     assert [vp["target_fid"] for vp in decision["viewpoints_to_revisit"]] == ["buildings_2"]
     assert apply_judge_extension(search_loop=loop, feature_tour=tour,
                                  viewpoints=decision["viewpoints_to_revisit"],
                                  bounds_tuple=(0.0, 0.0, 200.0, 200.0), cell_size_m=2.0)
-    grade_stop(loop, tour.viewpoints[1], step_idx=1)
+    grade_stop(loop, tour.viewpoints[1], workdir=engine.workdir, step_idx=1)
 
     first, second = serve.user_texts("stop_round")
     assert "Judge extension request" not in first
@@ -70,11 +70,11 @@ def test_the_request_reaches_the_next_stop_and_the_count_reaches_the_judge(engin
     assert f"reason: {REASON}" in second and "target_fid=buildings_2" in second
     assert "rationale: is its roof red?" in second and "buildings_9" not in second
 
-    committed = loop.judge_tour_end(operator_intel="the building with the red roof")
+    committed = loop.judge_tour_end(workdir=engine.workdir, operator_intel="the building with the red roof")
     assert committed["terminal"] == "submit_final_target"
     _, judged_again = serve.user_texts("judge")
     assert "Extensions used: 1/2. 1 request_second_pass remains. Use it only when" in judged_again
 
     # The commit closed the request: a stop flown after it reads none.
-    grade_stop(loop, TourViewpoint(fid="stop_002", xy=(41.0, 21.0), observations=(asked,)), step_idx=2)
+    grade_stop(loop, TourViewpoint(fid="stop_002", xy=(41.0, 21.0), observations=(asked,)), workdir=engine.workdir, step_idx=2)
     assert "Judge extension request" not in serve.user_texts("stop_round")[-1]

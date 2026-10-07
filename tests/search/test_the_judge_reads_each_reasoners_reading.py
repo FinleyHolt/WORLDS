@@ -25,7 +25,7 @@ def test_the_judge_lists_every_alive_reasoners_reading(engine):
     loop = engine([map_object("buildings_1", (10, 20))],
                   reasoners=[reasoner(0, "garage", "beside Oak Street"), reasoner(1, "shed")],
                   instruction="the garage with the red roof")
-    loop.judge_tour_end(operator_intel="the garage with the red roof")
+    loop.judge_tour_end(workdir=engine.workdir, operator_intel="the garage with the red roof")
 
     (judged,) = engine.serve.user_texts("judge")
     reading = judged.split("REASONERS' READING", 1)[1].split("\n\n", 1)[0]

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import worlds.search.reasoning.compiler as compiler_mod
 from worlds.search.llm.tools import dispatch_tool
 from worlds.search.protocol import CompilerInput, RobotPose
@@ -65,18 +67,26 @@ def _compile_inputs(monkeypatch, compiler: WorldsCompiler, pose_xy) -> list[dict
     return seen
 
 
-def _compiler() -> WorldsCompiler:
-    return WorldsCompiler(model="inkling-small", vllm_url="http://unreachable.invalid",
-                          api_key="x", launch_l=1)
+def _compiler(workdir) -> WorldsCompiler:
+    compiler = WorldsCompiler(model="inkling-small", vllm_url="http://unreachable.invalid",
+                              api_key="x", launch_l=1)
+    compiler.workdir = workdir
+    return compiler
 
 
-def test_an_episode_after_another_on_its_block_compiles_as_it_would_alone(monkeypatch):
+def test_an_episode_after_another_on_its_block_compiles_as_it_would_alone(monkeypatch, tmp_path):
     monkeypatch.delenv("SEARCH_KEEP_M", raising=False)
     monkeypatch.delenv("SEARCH_COMPILE_WORKDIR", raising=False)
-    alone = _compile_inputs(monkeypatch, _compiler(), (90.0, 10.0))
-    shared = _compiler()
+    alone = _compile_inputs(monkeypatch, _compiler(tmp_path / "alone"), (90.0, 10.0))
+    shared = _compiler(tmp_path / "shared")
     first = _compile_inputs(monkeypatch, shared, (10.0, 90.0))
     after = _compile_inputs(monkeypatch, shared, (90.0, 10.0))
     assert "from_drone" in alone[1]["inspect"]
     assert first[1]["inspect"]["from_drone"] != alone[1]["inspect"]["from_drone"]
     assert after == alone
+
+
+def test_a_compile_with_nowhere_to_write_its_records_is_refused():
+    with pytest.raises(RuntimeError, match="workdir is unset"):
+        WorldsCompiler(model="m", vllm_url="http://unreachable.invalid", api_key="x").compile(
+            _input((10.0, 10.0)))

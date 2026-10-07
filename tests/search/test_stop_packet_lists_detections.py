@@ -69,7 +69,7 @@ def test_rows_come_from_this_stops_frame_surest_first_with_their_ground(engine):
                   half_m=50.0, tile=engine.tile)
     fid = {node.name: f for f, node in loop.runtime_graph.nodes.items() if node.name}
     for step, xy in ((0, (100.0, 100.0)), (1, (140.0, 100.0)), (7, (60.0, 60.0))):
-        grade_stop(loop, TourViewpoint(fid=f"stop_{step:03d}", xy=xy, observations=(asked,)), step_idx=step)
+        grade_stop(loop, TourViewpoint(fid=f"stop_{step:03d}", xy=xy, observations=(asked,)), workdir=engine.workdir, step_idx=step)
 
     stop0, stop1, unseen = (_rows(p) for p in engine.serve.user_texts("stop_round"))
     assert [row.split(" ", 1)[0] for row in stop0] == [fid["car"], fid["roof"]]

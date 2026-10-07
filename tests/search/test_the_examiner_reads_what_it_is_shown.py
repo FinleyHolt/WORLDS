@@ -41,10 +41,10 @@ def _lot(engine, n_reasoners: int = 1):
     return loop
 
 
-def _grade(loop, step: int, target: str, n_reasoners: int = 1) -> None:
+def _grade(engine, loop, step: int, target: str, n_reasoners: int = 1) -> None:
     asked = {"target_fid": target, "question_ids": [f"r{rid}::q1" for rid in range(n_reasoners)]}
     grade_stop(loop, TourViewpoint(fid=f"stop_{step:03d}", xy=(101.0, 101.0), observations=(asked,)),
-               step_idx=step)
+               workdir=engine.workdir, step_idx=step)
 
 
 def _perceive(engine, loop, step: int, masks) -> None:
@@ -53,7 +53,7 @@ def _perceive(engine, loop, step: int, masks) -> None:
 
 def test_a_question_three_reasoners_asked_is_one_predicate(engine):
     loop = _lot(engine, n_reasoners=3)
-    _grade(loop, 0, "parking_0", n_reasoners=3)
+    _grade(engine, loop, 0, "parking_0", n_reasoners=3)
     (body,) = engine.serve.bodies("examine")
     text, _views = examined(body)
     predicates = text.split("REQUIRED PREDICATES:", 1)[1].split("\n\n", 1)[0]
@@ -65,7 +65,7 @@ def test_a_question_three_reasoners_asked_is_one_predicate(engine):
 def test_the_caption_names_the_candidate_and_the_badges(engine):
     loop = _lot(engine)
     _perceive(engine, loop, 3, [])
-    _grade(loop, 3, "parking_0")
+    _grade(engine, loop, 3, "parking_0")
     text, (_view,) = examined(engine.serve.bodies("examine")[0])
     (caption,) = [line for line in text.splitlines() if line.strip().startswith("- crop 1:")]
     assert caption.strip().startswith("- crop 1: marked view of candidate parking_0; each numbered badge")
@@ -78,7 +78,7 @@ def test_a_detection_the_stop_did_not_segment_leads_with_its_own_footprint(engin
     _perceive(engine, loop, 0, [("car", car, 0.9)])
     (car_fid,) = [f for f, n in loop.runtime_graph.nodes.items() if n.provenance == "detected"]
     _perceive(engine, loop, 3, [])
-    _grade(loop, 3, car_fid)
+    _grade(engine, loop, 3, car_fid)
     text, (view,) = examined(engine.serve.bodies("examine")[0])
     assert view.ndim == 3
     assert f"mark 1 = {car_fid}: the candidate's mask footprint from an earlier stop (car)" in text
@@ -86,7 +86,7 @@ def test_a_detection_the_stop_did_not_segment_leads_with_its_own_footprint(engin
 
 def test_the_text_path_is_not_told_of_views_it_does_not_have(engine):
     loop = _lot(engine)
-    _grade(loop, 0, "parking_0")  # no frame was kept for this stop: no view
+    _grade(engine, loop, 0, "parking_0")  # no frame was kept for this stop: no view
     text, views = examined(engine.serve.bodies("examine")[0])
     assert views == [] and "CROPS" not in text
     schema = json.dumps(response_schema(engine.serve.bodies("verdict")[0]))
@@ -96,7 +96,7 @@ def test_the_text_path_is_not_told_of_views_it_does_not_have(engine):
 
 def test_the_verdict_commit_lists_every_field_the_schema_requires(engine):
     loop = _lot(engine)
-    _grade(loop, 0, "parking_0")
+    _grade(engine, loop, 0, "parking_0")
     (verdict,) = engine.serve.bodies("verdict")
     packet = " ".join(verdict["messages"][-1]["content"].split())
     assert packet.startswith("You have finished grading.")
@@ -108,7 +108,7 @@ def test_the_verdict_commit_lists_every_field_the_schema_requires(engine):
 def test_the_view_prompt_names_mark_one_as_the_candidates_footprint(engine):
     loop = _lot(engine)
     _perceive(engine, loop, 0, [])
-    _grade(loop, 0, "parking_0")
+    _grade(engine, loop, 0, "parking_0")
     (body,) = engine.serve.bodies("examine")
     prompt = " ".join(next(m["content"] for m in body["messages"] if m["role"] == "system").split())
     assert "own mask when it has one" not in prompt

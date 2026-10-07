@@ -457,7 +457,8 @@ class WorldsCompiler:
         # The arm's Examiner switch (``SEARCH_EXAMINER``): the stage packets
         # promise an Examiner only in an arm that runs one.
         self.examiner_enabled = SearchLoopConfig.from_env().examiner_enabled
-        # The attempt directory the runner points each episode at.
+        # The attempt directory the runner points each episode at, before
+        # its first compile.
         self.workdir: Path | None = None
         self._last_ground_and_ask_race: dict | None = None
         self._last_interpret_race: dict | None = None
@@ -484,6 +485,11 @@ class WorldsCompiler:
         union, ctx build, broken filter, and tour synthesis all run
         unchanged. Single-turn calls leave all three None.
         """
+        if self.workdir is None:
+            raise RuntimeError(
+                "WorldsCompiler.workdir is unset: point it at the attempt directory "
+                "before a compile, where the turn's records and tour are written"
+            )
         grid_shape: tuple[int, int] = (int(inp.grid_shape[0]), int(inp.grid_shape[1]))
         instruction = _build_instruction(inp.mission)
         if not instruction:

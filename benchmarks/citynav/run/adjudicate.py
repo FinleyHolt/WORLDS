@@ -53,7 +53,7 @@ def judge_pass(
     search_loop,
     state: EpisodeState,
     episode: CityNavEpisode,
-    workdir: str | None,
+    workdir: str,
     pass_idx: int,
 ) -> dict | None:
     """Algorithm 1, lines 11-13: the Judge at the end of a pass.
@@ -180,7 +180,7 @@ def judge_after_replay(*, search_loop, state: EpisodeState) -> str | None:
     try:
         decision = search_loop.judge_tour_end(
             operator_intel="",
-            workdir=os.environ.get("SEARCH_COMPILE_WORKDIR"),
+            workdir=os.environ["SEARCH_COMPILE_WORKDIR"],
         )
     except Exception as exc:  # classified: only the transport's is absorbed
         if not is_transient_infra(exc):

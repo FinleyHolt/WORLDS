@@ -32,11 +32,11 @@ def test_spending_raises_the_count_to_the_cap_and_never_lowers_it(engine):
     serve.script["judge"] = lambda body: answer({
         "terminal": "request_second_pass", "target_fid": "buildings_1", "rationale": "unsure",
         "reason": "look at the other one", "viewpoints_to_revisit": [{"target_fid": "buildings_2"}]})
-    loop.judge_tour_end(operator_intel="the red roof")  # one extension spent
+    loop.judge_tour_end(workdir=engine.workdir, operator_intel="the red roof")  # one extension spent
 
     loop.spend_judge_extensions()
     loop.spend_judge_extensions()  # spending what is spent changes nothing
     serve.script["judge"] = serve.judge
-    decision = loop.judge_tour_end(operator_intel="the red roof")
+    decision = loop.judge_tour_end(workdir=engine.workdir, operator_intel="the red roof")
     assert "Extension cap reached (2/2)" in serve.user_texts("judge")[-1]
     assert decision["terminal"] == "submit_final_target"

@@ -89,7 +89,7 @@ def test_the_deadline_cancels_the_rounds_calls_and_drops_their_writes(armed, eng
     # The Reasoner's next round finds stop_000 unseen and no turn of the
     # cancelled round in its transcript.
     (cancelled,) = serve.user_texts("stop_round")
-    grade_stop(armed, TourViewpoint(fid="stop_000", xy=(10.0, 20.0)), step_idx=9)
+    grade_stop(armed, TourViewpoint(fid="stop_000", xy=(10.0, 20.0)), workdir=engine.workdir, step_idx=9)
     assert serve.roles().count("stop_round") == 2, "the cancelled round's stop stayed in the history"
     retried = serve.bodies("stop_round")[-1]["messages"]
     assert "stop_000" in serve.user_texts("stop_round")[-1]
@@ -111,8 +111,8 @@ def test_work_started_after_its_round_closed_writes_nothing(armed, engine):
     assert serve.roles() == []
     # Nothing was recorded: the same stop graded in an open round is the
     # Reasoner's first sight of it, and the Judge reads that round's verdict alone.
-    grade_stop(armed, TourViewpoint(fid="stop_001", xy=(41.0, 21.0), observations=(ASKED,)), step_idx=1)
+    grade_stop(armed, TourViewpoint(fid="stop_001", xy=(41.0, 21.0), observations=(ASKED,)), workdir=engine.workdir, step_idx=1)
     assert serve.roles().count("stop_round") == 1
-    armed.judge_tour_end(operator_intel="the red roof")
+    armed.judge_tour_end(workdir=engine.workdir, operator_intel="the red roof")
     (judged,) = serve.user_texts("judge")
     assert judged.count("candidate buildings_1 @ stop_001") == 1

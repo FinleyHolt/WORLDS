@@ -58,30 +58,32 @@ def _input() -> CompilerInput:
     )
 
 
-def _compiler(url: str, n: int = 3) -> WorldsCompiler:
-    return WorldsCompiler(model="m", vllm_url=url, api_key="x", launch_l=n)
+def _compiler(url: str, workdir, n: int = 3) -> WorldsCompiler:
+    compiler = WorldsCompiler(model="m", vllm_url=url, api_key="x", launch_l=n)
+    compiler.workdir = workdir
+    return compiler
 
 
-def test_every_interpreting_reasoner_losing_the_serve_raises_infra(monkeypatch, closed_port_url):
+def test_every_interpreting_reasoner_losing_the_serve_raises_infra(monkeypatch, closed_port_url, tmp_path):
     def interpret(**kw):
         _post(kw["vllm_url"])
 
     monkeypatch.setattr(compiler_mod, "run_interpret", interpret)
     with pytest.raises(CompileInfraError) as caught:
-        _compiler(closed_port_url).compile(_input())
+        _compiler(closed_port_url, tmp_path).compile(_input())
     assert caught.value.cause_tag == "serve_unreachable"
     assert isinstance(caught.value.__cause__, httpx.ConnectError)
     assert is_infra_fault(caught.value)
 
 
-def test_every_grounding_reasoner_losing_the_serve_raises_infra(monkeypatch, closed_port_url):
+def test_every_grounding_reasoner_losing_the_serve_raises_infra(monkeypatch, closed_port_url, tmp_path):
     monkeypatch.setattr(
         compiler_mod, "run_interpret",
         lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None, instruction=kw["instruction"]),
     )
     monkeypatch.setattr(compiler_mod, "run_ground_and_ask", lambda interpreted, **kw: _post(closed_port_url))
     with pytest.raises(CompileInfraError) as caught:
-        _compiler(closed_port_url).compile(_input())
+        _compiler(closed_port_url, tmp_path).compile(_input())
     assert caught.value.cause_tag == "serve_unreachable"
 
 
@@ -109,7 +111,7 @@ def test_a_reasoner_dropped_on_the_transport_carries_its_fault(monkeypatch, clos
     assert isinstance(fault.__cause__, httpx.ConnectError)
 
 
-def test_no_reasoner_surviving_interpret_is_infra_once_any_lost_the_serve(monkeypatch, closed_port_url):
+def test_no_reasoner_surviving_interpret_is_infra_once_any_lost_the_serve(monkeypatch, closed_port_url, tmp_path):
     def interpret(**kw):
         if kw["reasoner_index"] == 0:
             raise ValueError("reasoner structured step produced non-JSON")
@@ -117,12 +119,12 @@ def test_no_reasoner_surviving_interpret_is_infra_once_any_lost_the_serve(monkey
 
     monkeypatch.setattr(compiler_mod, "run_interpret", interpret)
     with pytest.raises(CompileInfraError) as caught:
-        _compiler(closed_port_url).compile(_input())
+        _compiler(closed_port_url, tmp_path).compile(_input())
     assert caught.value.cause_tag == "serve_unreachable"
     assert "2 of 3" in str(caught.value)
 
 
-def test_no_reasoner_surviving_ground_and_ask_is_infra_once_any_lost_the_serve(monkeypatch, closed_port_url):
+def test_no_reasoner_surviving_ground_and_ask_is_infra_once_any_lost_the_serve(monkeypatch, closed_port_url, tmp_path):
     monkeypatch.setattr(
         compiler_mod, "run_interpret",
         lambda **kw: InterpretOutput(plan=dict(_PLAN), reasoner=None, instruction=kw["instruction"]),
@@ -137,22 +139,22 @@ def test_no_reasoner_surviving_ground_and_ask_is_infra_once_any_lost_the_serve(m
 
     monkeypatch.setattr(compiler_mod, "run_ground_and_ask", ground_and_ask)
     with pytest.raises(CompileInfraError) as caught:
-        _compiler(closed_port_url).compile(_input())
+        _compiler(closed_port_url, tmp_path).compile(_input())
     assert sorted(calls) == [0, 1, 2]
     assert caught.value.cause_tag == "serve_unreachable" and "1 of 3" in str(caught.value)
 
 
-def test_a_compile_every_reasoner_failed_on_its_own_output_stays_scored(monkeypatch, closed_port_url):
+def test_a_compile_every_reasoner_failed_on_its_own_output_stays_scored(monkeypatch, closed_port_url, tmp_path):
     def interpret(**kw):
         raise ValueError("reasoner structured step produced non-JSON")
 
     monkeypatch.setattr(compiler_mod, "run_interpret", interpret)
-    result = _compiler(closed_port_url).compile(_input())
+    result = _compiler(closed_port_url, tmp_path).compile(_input())
     assert result["error_kind"] == "interpret_all_failed"
     assert result["ensemble"]["launch_l"] == 3
 
 
-def test_a_compile_whose_every_plan_is_broken_says_so_and_how_many_launched(monkeypatch, closed_port_url):
+def test_a_compile_whose_every_plan_is_broken_says_so_and_how_many_launched(monkeypatch, closed_port_url, tmp_path):
     """The abort a pre-flight gate reads names its kind (the empty tour every
     broken plan leaves) and the Reasoners the compile launched, which its log
     line reports."""
@@ -165,7 +167,7 @@ def test_a_compile_whose_every_plan_is_broken_says_so_and_how_many_launched(monk
         raise ValueError("the tour plan never parsed")
 
     monkeypatch.setattr(compiler_mod, "run_ground_and_ask", ground_and_ask)
-    result = _compiler(closed_port_url).compile(_input())
+    result = _compiler(closed_port_url, tmp_path).compile(_input())
     assert (result["error_kind"], result["ensemble"]["launch_l"]) == ("no_resolvable_observation", 3)
     assert result["ensemble"]["alive_rids"] == []
     assert "reason" not in result

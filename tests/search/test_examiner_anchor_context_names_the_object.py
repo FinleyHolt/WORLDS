@@ -20,6 +20,6 @@ def test_the_anchor_context_reads_class_name_and_world_xy(engine):
                   reasoners=[reasoner_record(0, target_noun="lot", observations=[asked], questions=[
                       {"id": "r0::q1", "kind": "leaf", "text": "is it full?", "referent_fid": "parking_3"}])])
     engine.serve.commit_fid = "parking_3"
-    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(141.0, 221.0), observations=(asked,)), step_idx=0)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(141.0, 221.0), observations=(asked,)), workdir=engine.workdir, step_idx=0)
     text, _views = examined(engine.serve.bodies("examine")[0])
     assert "ANCHOR CONTEXT:\nclass=parking, name='Roble Lot', world_xy=(141.0, 221.0)" in text

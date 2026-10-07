@@ -630,7 +630,7 @@ def perceive_stop(loop, step_idx: int, masks, *, center_xy, half_m, tile, frame_
     )
 
 
-def grade_stop(loop, viewpoint, *, step_idx: int, operator_intel: str = "", workdir=None):
+def grade_stop(loop, viewpoint, *, step_idx: int, workdir, operator_intel: str = ""):
     """One stop's round as the sweep's ``StopRound`` runs it, in sequence:
     the prep (the Examiner and the graph's checks) at ``viewpoint`` (a
     ``TourViewpoint``) on the frame perceived at ``step_idx``, every alive

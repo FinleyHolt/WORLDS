@@ -59,10 +59,10 @@ def test_the_neighbours_block_covers_every_ranked_candidate(engine, examiner_ena
         "reasoning": "the one beyond is the operator's", "predicates_passed": [], "predicates_failed": [],
         "predicates_unknown": ["is the roof red?"], "confidence": 0.6, "satisfying_fid": "buildings_4"})
     asked = ({"target_fid": "buildings_1", "question_ids": ["r0::q1"]},)
-    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(21.0, 21.0), observations=asked), step_idx=0)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(21.0, 21.0), observations=asked), workdir=engine.workdir, step_idx=0)
     serve.script["judge"] = lambda body: answer(
         {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})
-    loop.judge_tour_end(operator_intel="the building")
+    loop.judge_tour_end(workdir=engine.workdir, operator_intel="the building")
 
     block = _neighbours(serve)
     assert "Neighbours of buildings_1" in block and "Neighbours of buildings_2" in block
@@ -80,10 +80,10 @@ def test_the_neighbours_block_leads_with_every_reasoners_rank_zero(engine):
     serve = engine.serve
     serve.script["stop_round"] = _ranking({"r0::q1": ["buildings_1", "buildings_2"], "r1::q1": ["buildings_3"]})
     asked = ({"target_fid": "buildings_1", "question_ids": ["r0::q1", "r1::q1"]},)
-    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(21.0, 21.0), observations=asked), step_idx=0)
+    grade_stop(loop, TourViewpoint(fid="stop_000", xy=(21.0, 21.0), observations=asked), workdir=engine.workdir, step_idx=0)
     serve.script["judge"] = lambda body: answer(
         {"terminal": "submit_final_target", "target_fid": "buildings_1", "rationale": "r"})
-    loop.judge_tour_end(operator_intel="the building")
+    loop.judge_tour_end(workdir=engine.workdir, operator_intel="the building")
     heads = [line.split(" within")[0].split()[-1] for line in _neighbours(serve).splitlines()
              if line.startswith("  Neighbours of")]
     assert heads == ["buildings_1", "buildings_3", "buildings_2"]

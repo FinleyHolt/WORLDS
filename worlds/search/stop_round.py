@@ -380,7 +380,7 @@ def finalize_stop(
     prep: StopPrep,
     alive_rids: list[int],
     replies_by_rid: dict[int, Any],
-    workdir: Path | str | None,
+    workdir: Path | str,
 ) -> None:
     """Fold the per-rid replies into the state, release the stop's
     perception, and persist the per-stop artefacts. Called exactly once per
@@ -410,30 +410,29 @@ def finalize_stop(
     # evidence under ``flight/turns/turn_<turn>/r<rid>/evidence.json``.
     # The ``flight/turns/.../evidence.json`` mirror records how each
     # reasoner's ranking evolved, stop by stop.
-    if workdir is not None:
-        turn_dir = f"turn_{max(0, compile_turn - 1):04d}"
-        _write_stop_round(
-            Path(workdir) / "compile" / turn_dir / f"stop_{stop_seq_idx:03d}",
-            prep=prep,
-            replies_by_rid=replies_by_rid,
-        )
-        # Evidence mirror. Overwrites per stop; this file's
-        # contents at tour end are each reasoner's current best
-        # candidate list, the list the judge reads from state.
-        with lock:
-            candidates_by_rid = {
-                int(rid): list(
-                    state.reasoner_candidates.get(int(rid)) or []
-                )
-                for rid in alive_rids
-            }
-        _write_evidence_mirror(
-            Path(workdir) / "flight" / "turns" / turn_dir,
-            prep=prep,
-            stop_seq_idx=stop_seq_idx,
-            candidates_by_rid=candidates_by_rid,
-            replies_by_rid=replies_by_rid,
-        )
+    turn_dir = f"turn_{max(0, compile_turn - 1):04d}"
+    _write_stop_round(
+        Path(workdir) / "compile" / turn_dir / f"stop_{stop_seq_idx:03d}",
+        prep=prep,
+        replies_by_rid=replies_by_rid,
+    )
+    # Evidence mirror. Overwrites per stop; this file's
+    # contents at tour end are each reasoner's current best
+    # candidate list, the list the judge reads from state.
+    with lock:
+        candidates_by_rid = {
+            int(rid): list(
+                state.reasoner_candidates.get(int(rid)) or []
+            )
+            for rid in alive_rids
+        }
+    _write_evidence_mirror(
+        Path(workdir) / "flight" / "turns" / turn_dir,
+        prep=prep,
+        stop_seq_idx=stop_seq_idx,
+        candidates_by_rid=candidates_by_rid,
+        replies_by_rid=replies_by_rid,
+    )
 
     return None
 

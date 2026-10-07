@@ -73,10 +73,10 @@ def test_a_reasoner_that_only_carried_on_is_read_by_its_target_binding(engine):
     serve.script["stop_round"] = rank_or_carry_on
     asked = ({"target_fid": "buildings_1", "question_ids": [f"r{rid}::q1" for rid in range(4)]},)
     _prep, replies = grade_stop(loop, TourViewpoint(fid="stop_000", xy=(41.0, 21.0),
-                                                    observations=asked), step_idx=0)
+                                                    observations=asked), workdir=engine.workdir, step_idx=0)
     assert [type(replies[r]).__name__ for r in range(4)] == ["RecordEvidenceReply"] + ["CarryOnReply"] * 3
 
-    loop.judge_tour_end(operator_intel="the garage with the red roof")
+    loop.judge_tour_end(workdir=engine.workdir, operator_intel="the garage with the red roof")
 
     (judged,) = serve.user_texts("judge")
     ranked = judged.split("ALIVE HYPOTHESES' RANKED CANDIDATE LISTS", 1)[1]

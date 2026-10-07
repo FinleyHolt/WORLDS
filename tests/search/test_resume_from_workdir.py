@@ -149,7 +149,7 @@ def test_a_resumed_flight_reads_the_receipt_as_a_fresh_compile_does(tmp_path, lo
 
     monkeypatch.setattr(judge, "run_judge", _judge)
     loop.state.cross_pollinate_records = [{"candidate_fid": "parking_0", "question_id": "r0::q1"}]
-    loop.judge_tour_end(operator_intel=INSTRUCTION, workdir=None)
+    loop.judge_tour_end(operator_intel=INSTRUCTION, workdir=tmp_path)
     assert f"  r0: red SUV; {habitat}\n  r1: red SUV\n" in seen["message"]
 
 

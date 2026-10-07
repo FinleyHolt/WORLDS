@@ -35,7 +35,7 @@ def test_an_aborted_episode_scores_zero_inside_the_ring(
     assert set(rec["llm_usage"]) >= {"requests", "prompt_tokens", "completion_tokens", "cancelled", "timed_out"}
 
 
-def _abort(kind: str, monkeypatch) -> dict:
+def _abort(kind: str, monkeypatch, workdir) -> dict:
     """A real compile that ends in the abort ``kind``: every Reasoner fails
     on its own output at Interpret, or every one fails at Ground and Ask and
     the tour synthesis resolves no stop."""
@@ -56,6 +56,7 @@ def _abort(kind: str, monkeypatch) -> dict:
         monkeypatch.setattr(compiler_mod, "run_ground_and_ask", own_output_fails)
     compiler = compiler_mod.WorldsCompiler(model="m", vllm_url="http://127.0.0.1:9/v1",
                                            api_key="x", launch_l=3)
+    compiler.workdir = workdir
     return compiler.compile(CompilerInput(
         mission={"instruction": "the red car"}, grid_shape=(10, 10), start_altitude_m=120.0, features={},
         tile_name="citynav::birmingham_block_1",
@@ -74,7 +75,7 @@ def test_the_abort_names_why_the_compile_left_no_tour(kind, tmp_path, monkeypatc
     from benchmarks.citynav.run import preflight
 
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
-    result = _abort(kind, monkeypatch)
+    result = _abort(kind, monkeypatch, tmp_path)
     assert result["error_kind"] == kind
     caplog.set_level(logging.ERROR, logger="benchmarks.citynav.run.preflight")
     loop = SimpleNamespace(update_compile=lambda **kw: result)

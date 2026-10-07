@@ -119,10 +119,10 @@ def _perceive(engine, loop, step, masks, level=110):
                   frame_px=FRAME_PX, rgb=_frame(level, masks))
 
 
-def _grade(loop, step, target="parking_0"):
+def _grade(engine, loop, step, target="parking_0"):
     asked = dict(ASKED, target_fid=target)
     grade_stop(loop, TourViewpoint(fid=f"stop_{step:03d}", xy=(100.0, 100.0), observations=(asked,)),
-               step_idx=step)
+               workdir=engine.workdir, step_idx=step)
 
 
 def test_marks_on_the_candidates_ground_are_chosen_spatially_nearest_first(engine):
@@ -134,7 +134,7 @@ def test_marks_on_the_candidates_ground_are_chosen_spatially_nearest_first(engin
     loop = _a_lot(engine)
     _perceive(engine, loop, 0, MASKS)
     fid = {node.name: f for f, node in loop.runtime_graph.nodes.items() if node.name}
-    _grade(loop, 0)
+    _grade(engine, loop, 0)
 
     text, (view,) = examined(engine.serve.bodies("examine")[0])
     legend = [line.strip() for line in text.split("legend:", 1)[1].splitlines() if "mark " in line]
@@ -153,7 +153,7 @@ def test_a_detection_candidate_leads_its_view_with_its_own_mask(engine):
     beside = [CAR, ("scooter", _box(40, 43, 56, 59), 0.6)]
     _perceive(engine, loop, 0, beside)
     fid = {node.name: f for f, node in loop.runtime_graph.nodes.items() if node.name}
-    _grade(loop, 0, target=fid["car"])
+    _grade(engine, loop, 0, target=fid["car"])
 
     text, (_view,) = examined(engine.serve.bodies("examine")[0])
     legend = [line.strip() for line in text.split("legend:", 1)[1].splitlines() if "mark " in line]
@@ -180,9 +180,9 @@ def test_each_stop_is_graded_on_its_own_frame(engine):
     car = [CAR]
     _perceive(engine, loop, 0, car, level=40)
     _perceive(engine, loop, 1, [], level=210)
-    _grade(loop, 0)
-    _grade(loop, 1)
-    _grade(loop, 0)
+    _grade(engine, loop, 0)
+    _grade(engine, loop, 1)
+    _grade(engine, loop, 0)
 
     own, later, released = (examined(body) for body in engine.serve.bodies("examine"))
     assert len(own[1]) == 1 and np.median(own[1][0]) < 120, "stop 0 was drawn on another frame"
@@ -198,7 +198,7 @@ def test_a_candidate_the_frame_does_not_show_is_examined_from_text(engine):
     far_car = [("car", _box(45, 54, 45, 54), 0.9)]  # the frame's centre: grid rows and cols 84-86
     perceive_stop(loop, 0, far_car, center_xy=(170.0, 170.0), half_m=20.0, tile=engine.tile,
                   frame_px=FRAME_PX, rgb=_frame(110, far_car))
-    _grade(loop, 0)
+    _grade(engine, loop, 0)
 
     (body,) = engine.serve.bodies("examine")
     text, views = examined(body)

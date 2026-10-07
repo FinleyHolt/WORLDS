@@ -86,21 +86,11 @@ class CompileWorkdir:
     back later by ``worlds.search.feature_tour``.
     """
 
-    def __init__(self, workdir: Path | None, turn_id: int) -> None:
-        self._workdir = workdir
+    def __init__(self, workdir: Path, turn_id: int) -> None:
+        self._workdir = Path(workdir)
         self._turn_id = int(turn_id)
 
-    @property
-    def is_active(self) -> bool:
-        """False when no workdir is configured. Writes silently no-op
-        in that mode."""
-        return self._workdir is not None
-
     def turn_root(self) -> Path:
-        if self._workdir is None:
-            raise RuntimeError(
-                "CompileWorkdir has no workdir; cannot resolve turn_root"
-            )
         return self._workdir / "compile" / f"turn_{self._turn_id:04d}"
 
     # ---- finalized (per-reasoner dict after Ground and Ask) ----
@@ -111,8 +101,6 @@ class CompileWorkdir:
     def write_one_finalized(self, h: dict) -> None:
         """Write a single reasoner's finalized dict, once the Ground-and-Ask
         race has ended."""
-        if not self.is_active:
-            return
         rid = int(h["reasoner_id"])
         # Underscore-prefixed keys (the live Reasoner, its Interpret plan)
         # are in-memory only.
@@ -129,8 +117,6 @@ class CompileWorkdir:
         """Write the turn's races (``race.py`` summaries by stage): the
         Reasoners each kept and cancelled, the order they finished in, and
         why it ended."""
-        if not self.is_active:
-            return
         write_json_atomic(self.turn_root() / "race.json", races)
 
     # ---- tour ----
@@ -144,8 +130,6 @@ class CompileWorkdir:
         Delegates to ``tour_synth.write_tour_json`` so the schema lives in
         one place. An empty ``stops`` list writes the header alone.
         """
-        if not self.is_active:
-            return
         from worlds.search.reasoning.tour_synth import write_tour_json
 
         path = self._tour_path()

@@ -45,8 +45,8 @@ def _heavy_pass(engine, words: int = 9_000) -> tuple[str, list[dict]]:
     serve.script["verdict"] = long_verdict
     for k in range(3):
         grade_stop(loop, TourViewpoint(fid=f"stop_{k:03d}", xy=(41.0, 21.0), observations=(ASKED,)),
-                   step_idx=k)
-    loop.judge_tour_end(operator_intel="the red roof")
+                   workdir=engine.workdir, step_idx=k)
+    loop.judge_tour_end(workdir=engine.workdir, operator_intel="the red roof")
     body = serve.bodies("judge")[0]
     return serve.user_texts("judge")[0], body["messages"]
 

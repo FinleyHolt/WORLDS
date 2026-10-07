@@ -764,7 +764,7 @@ class SearchLoop:
         prep_record: "StopPrep",
         alive_rids: list[int],
         replies_by_rid: dict[int, Any],
-        workdir: Path | str | None = None,
+        workdir: Path | str,
     ) -> None:
         """Fold the per-rid replies into ``_State``, release the stop's
         perception, and persist the per-stop artefacts
@@ -791,7 +791,7 @@ class SearchLoop:
         self,
         *,
         operator_intel: str = "",
-        workdir: Path | str | None = None,
+        workdir: Path | str,
     ) -> dict[str, Any] | None:
         """Cross-reasoner end-of-tour judge.
 
