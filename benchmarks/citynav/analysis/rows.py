@@ -30,8 +30,8 @@ completion order picks whichever replicate ran fastest.
 ``ok`` (scored, complete), ``crashed`` (the episode raised outside the infrastructure: a
 scored failure, in the denominator, counted apart), ``infra`` (never a
 fair run: a CUDA OOM, a transport fault to a shared server, a segmenter
-outage, a pre-flight compile that failed on the infrastructure, a split
-row with no start heading; no metrics, dropped at read time).
+outage, a pre-flight compile that failed on the infrastructure; no
+metrics, dropped at read time).
 
 Fallbacks for an episode with no complete attempt, in order: the LAST
 attempt carrying metrics (a crashed episode still reports, and a re-claimed
