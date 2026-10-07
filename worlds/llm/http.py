@@ -370,7 +370,7 @@ def reasoner_timeout_s() -> float:
     compaction-summary or startup-probe call, from ``SEARCH_REASONER_TIMEOUT_S`` (the
     Examiner's is the run config's ``examiner_timeout_s``).
 
-    Unset or blank takes the default, 1800 s. A timeout shorter than the
+    Unset takes the default, 1800 s. A timeout shorter than the
     serve's queue under a full run feeds the queue: the retry that follows a
     timed-out attempt re-sends the call and resamples it while the serve
     still works on the first. A call that times out on all three of its
@@ -381,11 +381,11 @@ def reasoner_timeout_s() -> float:
     httpx reads 0 as "time out immediately", never "no limit", and a socket
     refuses a wait beyond that bound.
     """
-    raw = os.environ.get("SEARCH_REASONER_TIMEOUT_S", "").strip()
-    if not raw:
+    raw = os.environ.get("SEARCH_REASONER_TIMEOUT_S")
+    if raw is None:
         return REASONER_TIMEOUT_DEFAULT_S
     try:
-        value = float(raw)
+        value = float(raw.strip())
     except ValueError:
         value = 0.0
     if not 0 < value <= threading.TIMEOUT_MAX:  # zero, negative, NaN or unbounded

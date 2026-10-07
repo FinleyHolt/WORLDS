@@ -25,8 +25,8 @@ def test_the_agents_take_the_env_timeout(monkeypatch):
         Reasoner(vllm_url="u", model="m", examiner_enabled=True)
 
 
-@pytest.mark.parametrize("raw", ["inf", "1e12", "nan"])
-def test_a_timeout_no_wait_can_take_is_refused(monkeypatch, raw):
+@pytest.mark.parametrize("raw", ["inf", "1e12", "nan", "", "  "])
+def test_a_blank_or_unbounded_timeout_is_refused(monkeypatch, raw):
     monkeypatch.setenv("SEARCH_REASONER_TIMEOUT_S", raw)
     with pytest.raises(ValueError, match="SEARCH_REASONER_TIMEOUT_S"):
         reasoner_timeout_s()
