@@ -123,8 +123,6 @@ def _grounded_and_offending(findings: Sequence[RepairFinding]) -> tuple[str, str
                 grounded.append(fid)
         if f.offender_value:
             offending.append(f.offender_value)
-        elif f.offender_id:
-            offending.append(f.offender_id)
     return _fid_list(grounded), (", ".join(offending) if offending else "(none captured)")
 
 
@@ -146,6 +144,11 @@ def _render_ask_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
     """Ask's: the plan is held to the ids this Reasoner's own Stage 2
     calls returned, and Ask offers no tool to find another."""
     grounded_text, offending_text = _grounded_and_offending(findings)
+    missing = "".join(
+        f"\n  - {f.explanation}"
+        for f in findings
+        if _FINDING_KIND_TO_TEMPLATE.get(f.kind) == "missing-required-field" and f.explanation
+    )
     return (
         "Your tour plan cites feature ids your Stage 2 calls did not "
         "return. Every ``feature_id``, ``referent_fid`` and "
@@ -153,7 +156,9 @@ def _render_ask_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
         f"Grounded fids: {grounded_text}\n"
         f"Offending fids: {offending_text}\n\n"
         "Drop the items that cite an id outside that list, or cite a "
-        "listed id instead. Re-emit the full JSON object now."
+        "listed id instead."
+        + (f" Also fill each missing field:{missing}\n" if missing else " ")
+        + "Re-emit the full JSON object now."
     )
 
 
