@@ -21,11 +21,10 @@ from baselines.visa.som import legend, mark_frame, mark_world_xy
 from baselines.visa.waypoints import plan_coverage
 
 DELTA_Z_M = 10.0
-# A frame cap on candidates. SAM 3.1 over a 270 m view proposes several
-# hundred masks (564 measured at 155 m over a Birmingham block), and a
-# Set-of-Mark frame with that many numbered discs is unreadable by any model.
-# The paper's VLM-proposed candidates are bounded by what a VLM will list, so
-# the top-K by detector confidence stands in for that bound.
+# A frame cap on candidates: SAM 3.1 over a wide view proposes hundreds of
+# masks, too many numbered discs to read. The paper's VLM-proposed candidates
+# are bounded by what a VLM will list; the top-K by detector confidence
+# stands in for that bound.
 MAX_MARKS = 80
 
 
@@ -54,13 +53,10 @@ def landmark_text(landmarks: list[Landmark], centre: tuple[float, float], half: 
 
 
 def detection_concepts(analysis: dict) -> list[str]:
-    """The phrases the detector is prompted with: the paper's VPG proposed the
-    instruction's own phrases ("red car"), so the attributed target phrase,
-    the surrounding phrases, the landmark names as the instruction writes
-    them and the analysis call's concept phrases are prompted, and the bare
-    class never is. A bare class returned every car in view, eighty marks on
-    a car instruction, and the probe measured the verifier hitting twice as
-    often on fifteen."""
+    """The phrases the detector is prompted with: as the paper's VPG proposed
+    the instruction's own phrases ("red car"), the attributed target phrase,
+    the surrounding phrases, the landmark names and the analysis call's
+    concept phrases, never the bare class."""
     target = analysis_target(analysis)
     phrase = str(target.get("phrase") or "").strip()
     cls = str(target.get("class") or "").strip().lower()

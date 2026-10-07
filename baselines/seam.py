@@ -1,21 +1,15 @@
 """The seam a baseline fills, and everything both baselines share.
 
-``run_baseline_episode`` is what the runner
-(:mod:`benchmarks.citynav.run.episode`) hands the loaded episode to when the
-config names a policy other than ``worlds``: the runner's policy table
-(``benchmarks.citynav.run.config.POLICIES``) names this function, and the
-runner resolves it by that name, so the baselines import the runner's public
-seam and the runner never imports them. It builds the harness a policy
-computes against, calls the policy, replays the visited stops and the commit
-through the same six-action synthesis the headline arm flies, stamps the
-commit for the row readers, and scores through the same epilogue.
+The runner hands the loaded episode to :func:`run_baseline_episode` when the
+config names a baseline (``benchmarks.citynav.run.config.POLICIES``). It
+builds the harness a policy computes against, calls the policy, then
+replays the stops and the commit and scores them exactly as the headline
+arm's are.
 
 A policy is a module ``baselines.<name>.policy`` exposing
 ``run_episode(harness) -> BaselineResult``. It teleports freely while it
-computes (``harness.observe`` at any pose is one ortho crop) and prices each
-teleport against the action budget with ``harness.budget``; the replay is
-the scored truth, so a policy that stops issuing moves at the budget is
-never scored on a pose the replay could not reach.
+computes and prices each move against the action budget with
+``harness.budget``; the replay is the scored truth.
 """
 
 from __future__ import annotations
@@ -81,14 +75,9 @@ class Landmark:
 
 
 class Budget:
-    """Prices teleports in the six-action space.
-
-    ``move`` commits a leg from the current pose: the actions
-    :func:`snap_to_actions` needs to reach the target, the pose it actually
-    reaches. ``price`` asks without committing. The replay flies the same legs
-    from the same start with the same snap, so the two agree, and then flies
-    the commit leg with whatever budget the walk left.
-    """
+    """Prices teleports in the six-action space with the replay's own snap,
+    so the two agree. ``move`` commits a leg from the current pose; ``price``
+    asks without committing."""
 
     def __init__(self, max_steps: int, start: Pose) -> None:
         self.max_steps = int(max_steps)
@@ -145,8 +134,7 @@ class BaselineHarness:
             Pose(float(episode.start_xy[0]), float(episode.start_xy[1]), self.start_alt_m,
                  float(episode.start_heading_deg)),
         )
-        # One record per answered call: its site, how it was answered and
-        # the first call's finish reason; landed as ``<policy>/calls.json``.
+        # One record per answered call, landed as ``<policy>/calls.json``.
         self.calls: list[dict] = []
         self._sam = make_perception(cfg)
         self._concepts = self._sam.concept_provider
@@ -186,13 +174,10 @@ class BaselineHarness:
         return [{**r, "category": category} for category, rows in self.assets.base_features.items() for r in rows]
 
     def landmarks(self) -> list[Landmark]:
-        """The landmark prior: one landmark per OSM ``name``.
-
-        A street is a polyline and a bus stop is a point, so each row's
-        geometry is widened to an area first (a road to its carriageway from
-        its OSM width, lanes or class; a point by ten metres); rows sharing a name (the segments of one
-        street) are unioned and the largest piece stands for the name, the
-        way GeoNav's own loader keeps the largest object per name.
+        """The landmark prior: one landmark per OSM ``name``. Each row is
+        widened to an area (a road to its carriageway, a point by ten
+        metres); rows sharing a name are unioned and the largest piece
+        stands for it, as GeoNav's loader keeps the largest object per name.
         """
         return _landmarks_from_rows(self.prior_rows())
 
@@ -221,25 +206,14 @@ class BaselineHarness:
     ) -> dict:
         """One JSON answer at the policy's temperature and the arm's reasoning effort.
 
-        ``attempts`` tries, each of at most two calls; a try that yields no
-        schema JSON is followed by the next, and the last raises
-        ``RuntimeError``. The first call carries no output grammar, as upstream
-        GeoNav's planner, action and chain calls carry none and its parser
-        reads the JSON out of the reply text: the model reasons, then
-        answers, and the answer is read out of the reply against the
-        schema's required keys (:func:`_extract_json`). An answer that is not
-        that JSON goes through a second, grammar-constrained call with
-        reasoning off that only reshapes it. A first call whose cap the
-        reasoning exhausted (no answer) is asked again, its own messages
-        under the grammar with reasoning off. ``calls`` records which of the
-        three answered. The arm's effort is the run config's
-        ``reasoning_effort`` (``thinking_sampling_kwargs``), the headline
-        arm's: the controlled comparison holds the model AND its reasoning
-        rung fixed.
-
-        ``array_key`` is for a prompt that asks for a bare JSON array: that
-        call carries no answer-shape sentence, and an array answer is read
-        as ``{array_key: array}``.
+        ``attempts`` tries, each of at most two calls; the last raises
+        ``RuntimeError``. The first call carries no output grammar, as
+        upstream GeoNav's calls carry none: the answer is read out of the
+        reply text (:func:`_extract_json`). An answer that is not the
+        schema's JSON, or a reply the reasoning cut short, goes through a
+        grammar-constrained call with reasoning off. The effort is the run
+        config's, the headline arm's. ``array_key`` reads a bare JSON array
+        answer as ``{array_key: array}``.
         """
         from worlds.llm.http import chat_completions_raw
         from worlds.llm.sampling import thinking_sampling_kwargs
@@ -491,12 +465,9 @@ MATCH_FLOOR = 0.6
 
 def match_landmarks(names: list[str], landmarks: list[Landmark]) -> list[Landmark]:
     """The instruction's named places, each to the OSM landmark it names.
-
-    Both papers took their landmark strings from a curated file and matched
-    on the full name; here the strings come from an extraction call, so the
-    match is on the distinctive tokens (``difflib`` ratio, a shared
-    distinctive token counting as 0.8) with a floor below which a place is
-    honestly unmatched.
+    Both papers matched curated strings on the full name; these come from an
+    extraction call, so the match is on the distinctive tokens (``difflib``
+    ratio, a shared distinctive token counting as 0.8) above a floor.
     """
     out: list[Landmark] = []
     seen: set[str] = set()
@@ -537,15 +508,8 @@ def landmark_distance(lm: Landmark, xy: tuple[float, float]) -> float:
 
 
 def endpoint_base_url() -> str:
-    """The reasoner endpoint, as discovery normalised it: the installed
-    spec's ``base_url`` (the ``/v1`` root every engine call posts under).
-
-    One source of truth. The runner discovers the serve once in its entry
-    process and installs that spec in every worker it spawns (``cli._winit``),
-    so the seam reads the URL discovery validated, never the raw
-    ``SEARCH_REASONER_URL``. With no spec installed this raises, as every
-    reader of the spec does, instead of posting to a guess.
-    """
+    """The installed endpoint spec's ``base_url``, the ``/v1`` root
+    discovery validated; raises with no spec installed."""
     from worlds.llm.endpoint_spec import spec
 
     return spec().base_url
