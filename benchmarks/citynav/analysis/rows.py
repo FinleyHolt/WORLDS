@@ -50,10 +50,10 @@ A read never shrinks its denominator in silence. The scored set must be the
 whole selection, episode by episode: every id the manifest's
 ``selection.episode_ids`` names, or every episode ``--episodes-of`` names. An
 episode whose only attempts are infrastructure casualties, one that never
-landed a row (a killed attempt), one that landed without an ``SR``, and an
-undecodable ledger line are each the run left unfinished; an episode the
-ledger scores that the manifest does not select is another run's, and no
-number counts it. ``load_scored`` refuses such a read, naming each, unless
+landed a row (a killed attempt), and one that landed without an ``SR`` are
+each the run left unfinished; an episode the ledger scores that the manifest
+does not select is another run's, and no number counts it. ``load_scored``
+refuses such a read, naming each and counting undecodable ledger lines, unless
 the caller passes ``allow_partial`` (``--allow-partial``); the shortfall then
 rides on the read and every reader prints it.
 
@@ -438,7 +438,7 @@ def _shortfall(root: Path, picked: dict[str, Attempt], scored: dict[str, Attempt
         return (f"{root}: scores {len(scored)} episodes, and no {MANIFEST_NAME} records "
                 "which episodes the run selected, so nothing says the read is whole")
     missing = selected_ids - set(scored)
-    if not missing and not unselected and not stats.undecodable:
+    if not missing and not unselected:
         return None
     infra_only = (missing - set(picked)) & stats.infra_episodes
     unscored = len(missing & set(picked))

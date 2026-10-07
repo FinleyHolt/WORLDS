@@ -51,21 +51,28 @@ def test_an_episode_that_never_landed_refuses_every_reader(tmp_path, capsys):
     assert (arm["n"], arm["selected"]) == (2, 3) and shortfall in arm["shortfall"]
 
 
-def test_a_cut_ledger_line_is_counted_and_refuses(tmp_path):
+def test_a_cut_ledger_line_is_counted_and_a_whole_selection_still_reads(tmp_path):
     episode(tmp_path, "e0", sr=1)
     episode(tmp_path, "e1", sr=1)
-    # A live run's partial last write: the attempt it held is not in the read.
+    # A writer killed mid-append leaves a cut line; the resume flies its
+    # episode again, so the selection is whole and the root reads.
     with (tmp_path / "episodes.jsonl").open("a") as fh:
         fh.write('{"episode_id": "e0", "status": "ok", "metrics": {"SR"')
     write_manifest(tmp_path, manifest(selection={"episodes_n": 2, "episode_ids": ["e0", "e1"]}))
 
     _, stats = rows.load_attempts(tmp_path)
     assert (stats.rows, stats.undecodable) == (2, 1)
-    # The counts agree, but the lost line may be the attempt the pick would
-    # have named, so the read is not whole.
-    with pytest.raises(SystemExit, match="scores 2 of the 2 episodes .* 1 undecodable ledger lines"):
+    read = rows.load_scored(tmp_path)
+    assert len(read.episodes) == 2 and read.shortfall is None
+
+
+def test_a_shortfall_names_its_cut_ledger_lines(tmp_path):
+    episode(tmp_path, "e0", sr=1)
+    with (tmp_path / "episodes.jsonl").open("a") as fh:
+        fh.write('{"episode_id": "e1", "status": "ok", "metrics": {"SR"')
+    write_manifest(tmp_path, manifest(selection={"episodes_n": 2, "episode_ids": ["e0", "e1"]}))
+    with pytest.raises(SystemExit, match="scores 1 of the 2 episodes .* 1 undecodable ledger lines"):
         rows.load_scored(tmp_path)
-    assert len(rows.load_scored(tmp_path, allow_partial=True).episodes) == 2
 
 
 def test_a_restriction_the_root_does_not_cover_refuses(tmp_path, capsys):
