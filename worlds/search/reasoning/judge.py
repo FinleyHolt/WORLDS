@@ -348,20 +348,20 @@ def build_judge_user_message(
         qids = [str(q) for q in v["question_ids"] if str(q)]
         if qids:
             parts.append(f"    question_ids: {qids}")
-        questions = [str(q) for q in (v.get("questions") or []) if str(q)]
+        questions = [str(q) for q in v["questions"] if str(q)]
         if questions:
             parts.append("    required predicates:")
             for q in questions:
                 parts.append(f"      - {q}")
-        parts.append(f"    passed: {list(v.get('predicates_passed') or [])}")
-        parts.append(f"    failed: {list(v.get('predicates_failed') or [])}")
-        parts.append(f"    unknown: {list(v.get('predicates_unknown') or [])}")
+        parts.append(f"    passed: {list(v['predicates_passed'])}")
+        parts.append(f"    failed: {list(v['predicates_failed'])}")
+        parts.append(f"    unknown: {list(v['predicates_unknown'])}")
         if v.get("satisfying_fid"):
             parts.append(
-                f"    satisfying_fid: {v.get('satisfying_fid')} "
+                f"    satisfying_fid: {v['satisfying_fid']} "
                 "(the examiner names this object as the operator's target)"
             )
-        reasoning = str(v.get("reasoning") or "").strip()
+        reasoning = v["reasoning"].strip()
         if reasoning:
             parts.append(f"    reasoning: {reasoning}")
     parts.append("")
