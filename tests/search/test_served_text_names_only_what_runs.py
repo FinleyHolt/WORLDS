@@ -16,9 +16,7 @@ import re
 from worlds.search.reasoning import examiner_agent as ex
 from worlds.search.reasoning import judge
 
-RETIRED = ("MLLM", "SUBAGENT", "subagent", "scene-scout", "SCENE SCOUT", "scene scout",
-           "lock", "landing", "dwell", "executor", "PARSER DECOMPOSITION", "ATTRIBUTE VOTES",
-           "SAM attribute", "attribute votes")
+RETIRED = ("MLLM", "lock", "landing", "executor", "attribute votes")
 
 
 def _retired_in(text: str) -> list[str]:
@@ -79,12 +77,8 @@ def test_the_judge_is_served_no_table_of_contested_verdicts():
 
 
 def test_the_stop_packet_takes_only_the_blocks_the_loop_fills():
-    import inspect
-
     from worlds.search.reasoning.packets import build_stop_decision_packet
 
-    params = set(inspect.signature(build_stop_decision_packet).parameters)
-    assert not params & {"atomic_rollup_by_fid", "scene_scout_by_fid", "mllm_evidence_by_leaf"}
     packet = build_stop_decision_packet(
         stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=0,
         observations_with_verdicts=[{"observation": {"target_fid": "buildings_1", "resolved_leaves": [

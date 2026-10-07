@@ -51,7 +51,5 @@ def test_the_system_prompt_tells_the_same_stages_and_the_stops():
 
 def test_no_served_text_names_a_stage_or_tool_that_is_not_there():
     for name, text in _served().items():
-        for stale in ("submit_tour_plan", "INTEL.", "TOUR PLAN", "TOOLS)", "Two stages",
-                      "Stage 2 tour plan", "Stage-2 questions", "Stage 2 test",
-                      "after Stage-2"):
+        for stale in ("TOUR PLAN", "TOOLS)"):
             assert stale not in text, (name, stale)

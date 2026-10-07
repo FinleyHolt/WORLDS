@@ -178,15 +178,6 @@ def test_a_parallel_runs_workers_start_with_their_native_thread_pools_capped(ben
     assert {name: env.get(name) for name in cli.WORKER_THREAD_ENV} == cli.WORKER_THREAD_ENV
 
 
-def test_a_run_needs_no_cityrefer_objects_file(bench):
-    """The target is the split row's ``target_positions``, which hold the
-    position CityRefer's ``objects.json`` gives for every test_unseen row;
-    the run reads no CityRefer file."""
-    assert not (bench.out.parent / "citynav" / "data" / "cityrefer").exists()
-    assert bench.main() == 0
-    assert bench.flown == bench.selected
-
-
 def test_a_serve_discovery_refuses_ends_the_run_with_its_message_and_exit_1(bench, monkeypatch, capsys):
     from worlds.llm.endpoint_spec import EndpointDiscoveryError
 

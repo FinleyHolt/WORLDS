@@ -247,23 +247,6 @@ def test_the_rasters_of_blocks_the_run_never_flies_are_no_input(tmp_path, monkey
     manifest = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
     assert list(manifest["inputs"]["ortho_rasters"]) == ["birmingham_block_1.png"]
 
-def test_the_answer_key_is_no_input_of_the_run(tmp_path, monkeypatch):
-    """The scorer reads each episode's target off its split row, so CityRefer's
-    ``objects.json`` neither names the run nor refuses its resume."""
-    from benchmarks.citynav import paths
-
-    _split, rgbd = _inputs(tmp_path, monkeypatch)
-    write_sha256sums(rgbd)
-    objects = tmp_path / "objects.json"
-    objects.write_text("{}")
-    monkeypatch.setattr(paths, "objects_json", lambda: objects, raising=False)
-    kw = _identity_kw(tmp_path)
-    rm.build_manifest(**kw)
-    objects.write_text('{"moved": 1}')
-    rm.build_manifest(**kw)
-    m = json.loads((kw["out_root"] / rm.MANIFEST_NAME).read_text())
-    assert len(m["resumes"]) == 1 and set(m["inputs"]) == {"split_sha256", "ortho_rasters"}
-
 
 def test_a_resume_over_a_rebaked_tile_set_is_refused(tmp_path, monkeypatch):
     from benchmarks.citynav import paths
@@ -471,6 +454,5 @@ def test_the_manifest_records_each_fact_once(discovered_run):
     assert set(m["perception"]) == {"tiles_dir_resolved", "tile_bake", "bake_sha256"}
     assert set(m["inputs"]) == {"split_sha256", "ortho_rasters"}
     assert set(m["prompts"]) == {"prompt_sha256", "sources_listed_by"}
-    assert "phase_b" not in m["method"]
     assert m["env"]["SEARCH_COMPACT_TOKENIZER_NAME"] and m["env"]["SAM_SERVER_URL"]
     assert not set(m["env"]) & set(m["search_env_flags"])

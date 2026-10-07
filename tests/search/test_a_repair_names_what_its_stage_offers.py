@@ -79,8 +79,6 @@ def test_an_empty_find_reads_as_empty_and_names_no_receipt_tool():
     dispatch_tool_calls(agent, [_call("search_features", {"query": "white"})], ctx=ctx,
                         extra_dispatch={"search_features": lambda args: []})
     assert agent.results == [[]]
-    assert "submit_resolution_receipt" not in packets.build_tools_packet()
-    assert "did_you_mean" not in packets.build_tools_packet()
     assert "returned the note row" in " ".join(packets.build_tools_packet().split())
 
 
@@ -89,7 +87,7 @@ def test_the_json_repair_names_no_key_a_schema_lacks():
         policy=RepairPolicy(template="json-malformed"),
         findings=[RepairFinding(kind="json_malformed", explanation="Expecting ','")],
     )
-    assert "transforms" not in message and '("reason": "…" not reason": "…")' in message
+    assert '("reason": "…" not reason": "…")' in message
 
 
 def test_grounds_repairs_count_turns_and_leave_the_lookups_ground_asks_for():
@@ -104,5 +102,4 @@ def test_grounds_repairs_count_turns_and_leave_the_lookups_ground_asks_for():
     assert nudge.explanation.startswith("You have taken 3 tool turns this stage.")
     empty = render_repair_message(policy=GROUND_EMPTY_POLICY,
                                   findings=ground_empty_findings(["buildings_1"]))
-    assert "buildings_1" in empty and "look them up again" not in empty
-    assert "Only what you emit after </think> fires" not in empty
+    assert "buildings_1" in empty

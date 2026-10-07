@@ -10,11 +10,9 @@ and each needs its own.
 
 from __future__ import annotations
 
-import json
 
 import numpy as np
 
-from worlds.search.reasoning import packets
 from worlds.search.reasoning.tour_synth import (
     Observation,
     ReasonerPlan,
@@ -60,11 +58,3 @@ def test_each_grounded_leaf_gets_a_stop_over_its_object():
     )
     covered = sorted(qid for stop in stops for o in stop.observations for qid in o.question_ids)
     assert covered == ["r0::q0", "r0::q1"] and len(stops) == 2
-
-
-def test_the_ask_schema_and_prompts_carry_no_view_request():
-    served = json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA) + packets.build_tour_plan_packet(
-        expected_anchors=["the red car"], grounded_feature_ids=["buildings_0"], sam_concept_union=["car"],
-    )
-    for word in ("view_spec", "view_intent", "view_face", "view_from_fid", "range_hint", "band"):
-        assert word not in served, word

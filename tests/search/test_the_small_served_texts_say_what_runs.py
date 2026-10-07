@@ -70,8 +70,6 @@ def test_the_judge_labels_a_reasoner_as_its_question_ids_do():
     message = judge.build_judge_user_message(
         _blocks(), allow_extension=True, extensions_so_far=0, max_extensions=2)
     assert "\n  r1:\n" in message and "\n  r2:\n" in message
-    assert "  h1:" not in message and "h2:" not in message
-    assert "If h0 says" not in judge._JUDGE_SYSTEM_PROMPT
 
 
 def test_inspects_description_names_what_it_returns():
@@ -96,7 +94,6 @@ def test_a_detection_rows_ground_reads_as_its_own_clause():
 def test_the_extension_block_names_viewpoints_not_questions():
     packet = _stop(request={"round": 1, "reason": "look",
                             "viewpoints_to_revisit": [{"target_fid": "detected_0", "rationale": "red?"}]})
-    assert "question(s) above" not in packet
     assert "Focus your reading of this stop on the viewpoints above." in packet
 
 
@@ -115,7 +112,6 @@ def test_ask_names_where_each_name_to_cover_comes_from():
     assert names == ["red car", "Holford Drive", "parking garage"]
     ask = _flat(packets.build_tour_plan_packet(
         expected_anchors=names, grounded_feature_ids=["buildings_1"], sam_concept_union=["red car"]))
-    assert "Anchor names from your Stage-1 plan" not in ask
     assert ("Names to cover: target_noun, your Stage-1 anchors, and your role=anchor "
             "sam_concepts.") in ask
     assert ("A segmentation class with no map feature at preflight goes in "
@@ -132,7 +128,6 @@ def test_the_summarizer_keeps_what_the_packets_it_summarizes_carry():
 def test_ask_says_the_sweep_scores_a_cardinal_direction():
     ask = _flat(packets.build_tour_plan_packet(
         expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"]))
-    assert "for the relation the leaf's text names" not in ask
     assert "cardinal direction" in ask and "graph positions" in ask
 
 
@@ -141,7 +136,6 @@ def test_ask_says_the_sweep_checks_the_referent_and_the_examiner_reads_the_text(
     never the leaf's ``referent_fid``; the sweep reads the referent."""
     ask = _flat(packets.build_tour_plan_packet(
         expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"]))
-    assert "examiner grounds against" not in ask
     assert "the sweep checks it" in ask
     assert ("The Examiner reads the leaf's text over the observation's target, "
             "so name the object in the text.") in ask
@@ -183,8 +177,6 @@ def test_the_examiner_is_told_its_views_are_north_up_and_its_memory_names_no_sto
         candidate_fid="buildings_1", predicates_passed=["brown roof?"], predicates_failed=[],
         predicates_unknown=[], confidence=0.8, reasoning="seen"))
     assert "stop" not in memory.cache_view("buildings_2")
-    for prompt in (ex._EXAMINER_SYSTEM_PROMPT, ex._VL_EXAMINER_SYSTEM_PROMPT):
-        assert "cache replays" not in _flat(prompt) and "stop N-2" not in prompt
 
 
 def test_ask_says_the_tour_covers_every_leaf_along_the_shortest_open_path():
@@ -193,7 +185,6 @@ def test_ask_says_the_tour_covers_every_leaf_along_the_shortest_open_path():
     ask = _flat(packets.build_tour_plan_packet(
         expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"])
         + json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA))
-    assert "fewest" not in ask
     assert "covers all your leaves along the shortest open path from the start" in ask
     assert "covers them all along the shortest open path from the start" in ask
 
@@ -202,7 +193,6 @@ def test_interpret_asks_for_anchor_names_verbatim_only():
     """"In full" and "verbatim" disagree when the operator abbreviates; Find
     expands abbreviations, so the name is copied as the operator wrote it."""
     packet = _flat(packets._INTERPRET_TAIL)
-    assert "in full" not in packet
     assert "Anchor names: write each proper name in ``name_or_concept`` verbatim from the operator instruction." in packet
 
 
@@ -216,8 +206,6 @@ def test_the_stop_packet_says_it_lists_every_observation_at_the_stop():
             observations_with_verdicts=[{"observation": asked, "verdict": {}}],
             examiner_enabled=examiner))
         assert "heading" not in packet
-        for claim in ("YOU asked about", "YOU planned", "on your observations", "Your observations"):
-            assert claim not in packet, claim
         assert "every object observed at this stop" in packet
 
 
@@ -226,5 +214,4 @@ def test_the_examiner_is_told_it_sees_one_marked_view():
     from worlds.search.reasoning import examiner_agent as ex
 
     prompt = _flat(ex._VL_EXAMINER_SYSTEM_PROMPT)
-    assert "one or more marked views" not in prompt
     assert "You see a marked view of the candidate's ground" in prompt

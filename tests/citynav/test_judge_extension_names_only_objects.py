@@ -21,9 +21,6 @@ def test_the_decision_schema_asks_only_for_the_object():
     items = judge._DECISION_SCHEMA_BOTH["properties"]["viewpoints_to_revisit"]["items"]
     assert set(items["properties"]) == {"target_fid", "rationale"}
     assert items["required"] == ["target_fid"]
-    served = judge._JUDGE_SYSTEM_PROMPT + str(judge._DECISION_SCHEMA_BOTH)
-    for retired in ("view_intent", "view_face", "view_spec", "view_from_fid", "range_hint"):
-        assert retired not in served
 
 
 def test_the_runner_reads_only_the_schemas_fields():

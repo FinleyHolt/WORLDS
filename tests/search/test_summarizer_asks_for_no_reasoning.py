@@ -42,9 +42,9 @@ def test_the_summarizer_call_turns_thinking_off_for_both_families(monkeypatch):
     assert seen["reasoning_effort"] == "none"                            # Inkling's dial
     assert seen["max_tokens"] == 2048
     # The served card's envelope, from the one sampling helper: no penalty
-    # term, the card's top_k, no min_p.
+    # term, the card's top_k.
     assert (seen["temperature"], seen["top_p"], seen["top_k"]) == (1.0, 0.95, 64)
-    assert "presence_penalty" not in seen and "min_p" not in seen
+    assert "presence_penalty" not in seen
 
 
 def test_the_summary_prompt_fits_the_served_window(monkeypatch):

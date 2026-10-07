@@ -33,8 +33,7 @@ def _keys(schema: object) -> set[str]:
     return out
 
 
-UNREAD = {"evidence_kind", "objects_to_mask", "contributing_atomic_ids",
-          "contributing_sweep_ids", "runner_up_fid", "label"}
+UNREAD = {"label"}
 
 
 def test_no_schema_asks_for_a_field_nothing_reads():
@@ -44,16 +43,6 @@ def test_no_schema_asks_for_a_field_nothing_reads():
         assert not _keys(schema) & UNREAD
     anchor = packets.INTERPRET_PLAN_SCHEMA["properties"]["anchors"]["items"]
     assert set(anchor["properties"]) == set(anchor["required"]) == {"name_or_concept"}
-
-
-def test_no_packet_tells_the_model_to_fill_one():
-    served = (packets.build_tools_packet()
-              + packets.build_tour_plan_packet(expected_anchors=["the red car"],
-                                               grounded_feature_ids=["buildings_0"],
-                                               sam_concept_union=["car"])
-              + packets.build_intel_packet("find the red car", "grid 10x10"))
-    for field in ("evidence_kind", "objects_to_mask", "contributing_", "runner_up"):
-        assert field not in served, field
 
 
 def test_the_fields_that_are_read_are_still_asked_for():

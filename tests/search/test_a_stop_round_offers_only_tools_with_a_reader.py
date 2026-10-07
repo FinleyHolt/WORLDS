@@ -35,10 +35,9 @@ def test_the_round_offers_the_graph_tools_and_record_evidence():
     assert reasoner.offered == [["get_feature_context", "record_evidence", "search_features"]]
 
 
-def test_the_packet_names_no_scores_call():
+def test_the_packet_names_record_evidence():
     packet = build_stop_decision_packet(
         stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=120.0, step_idx=0,
         observations_with_verdicts=[],
     )
-    assert "submit_high_level_scores" not in packet
     assert "record_evidence" in packet

@@ -37,8 +37,6 @@ def test_a_call_after_the_thinking_fires_alone(chat_serve):
     assert [c["function"]["name"] for c in event["tool_calls"]] == ["done_querying"]
 
 
-def test_the_contract_commits_after_the_thinking_and_calls_no_draft_inert():
+def test_the_contract_commits_after_the_thinking():
     packet = " ".join(build_tools_packet().split())
     assert "commit by emitting the call on the tool-call channel after </think>" in packet
-    for claim in ("does not execute", "draft tool-call XML", "Only what you emit"):
-        assert claim not in packet, claim

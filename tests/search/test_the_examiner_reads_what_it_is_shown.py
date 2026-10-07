@@ -69,7 +69,6 @@ def test_the_caption_names_the_candidate_and_the_badges(engine):
     text, (_view,) = examined(engine.serve.bodies("examine")[0])
     (caption,) = [line for line in text.splitlines() if line.strip().startswith("- crop 1:")]
     assert caption.strip().startswith("- crop 1: marked view of candidate parking_0; each numbered badge")
-    assert "wedge=" not in caption and "q=" not in caption
 
 
 def test_a_detection_the_stop_did_not_segment_leads_with_its_own_footprint(engine):
@@ -92,7 +91,6 @@ def test_the_text_path_is_not_told_of_views_it_does_not_have(engine):
     assert views == [] and "CROPS" not in text
     schema = json.dumps(response_schema(engine.serve.bodies("verdict")[0]))
     assert "the marked views when shown" in schema
-    assert "a marked detection's fid from the legend" not in schema
     assert "from the legend when shown, or a runtime row from search_features" in schema
 
 

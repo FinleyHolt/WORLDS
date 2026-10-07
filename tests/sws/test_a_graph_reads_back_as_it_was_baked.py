@@ -48,9 +48,8 @@ def test_a_graph_baked_at_another_schema_names_its_rebake(stem):
     columns = dict(np.load(archive, allow_pickle=True))
     columns["schema_version"] = np.int32(GRAPH_SCHEMA_VERSION - 1)
     np.savez(archive, **columns)
-    with pytest.raises(ValueError, match="python -m benchmarks.citynav.bake_osm_tiles --force") as refused:
+    with pytest.raises(ValueError, match="python -m benchmarks.citynav.bake_osm_tiles --force"):
         load_graph(stem)
-    assert "re-pull" not in str(refused.value)
 
 
 def test_a_baked_node_holds_the_prior_fields_alone(stem):

@@ -25,10 +25,11 @@ def test_the_shipped_config_loads_and_its_budgets_reach_the_call_sites(isolated_
     assert (budget_for("reasoner"), budget_for("examiner")) == (38000, 38000)
 
 
-@pytest.mark.parametrize("block, key", [("compact", "judge_budget"), ("ensemble", "critic_count")])
+@pytest.mark.parametrize("block, key", [("compact", "judge_budget"), ("ensemble", "critic_count"),
+                                        ("", "flight_model")])
 def test_a_key_no_consumer_reads_is_named(tmp_path, isolated_env, block, key):
     data = yaml.safe_load((REPO_ROOT / "configs" / "citynav.yaml").read_text())
-    data[block][key] = 8000
+    (data[block] if block else data)[key] = 8000
     path = tmp_path / "stray.yaml"
     path.write_text(yaml.safe_dump(data))
     with pytest.raises(RuntimeError, match=key):
