@@ -375,14 +375,13 @@ class ChatAgent:
                 history = compacted + history[len(covered):]
             else:
                 self._compaction = None
-        compact_kw: dict[str, Any] = {"tools": tools} if tools is not None else {}
         out = compact_transcript(
             history,
             target_input_tokens=budget_for(self.role),
             model=self.model,
             vllm_url=self.vllm_url,
             api_key=self.api_key,
-            **compact_kw,
+            tools=tools,
             site=site,
             transport_subagent_id=sub_id,
             cancel_event=self.cancel_event,

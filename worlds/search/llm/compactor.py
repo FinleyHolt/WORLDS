@@ -47,7 +47,10 @@ spend the entire ``max_tokens`` budget inside its reasoning channel and return
 ``content=""``. Two template families say this two ways and a serve reads
 only its own, so the call carries both -- ``reasoning_effort="none"``, the
 rung Inkling's template reads, and ``chat_template_kwargs.enable_thinking=
-False`` for a template that reads that instead. Both ride flat at the top
+False`` for a template that reads that instead. Against Inkling-Small on a
+900-turn transcript, ``enable_thinking`` alone left one call in three
+finishing on ``length`` with an empty content; with the rung, three of three
+returned a summary in 0.5 s. Both ride flat at the top
 level of the request body, the one shape every serve reads. No determinism is
 imposed; runs vary turn-to-turn the same way the rest of the pipeline does.
 
@@ -82,7 +85,6 @@ import os
 import re
 import threading
 import time
-from dataclasses import dataclass
 from typing import Any
 
 from worlds.llm.http import chat_completions_raw, reasoner_timeout_s
@@ -135,43 +137,30 @@ stage", "Latest commit", "Tool history", "Partial drafts", "Constraints".
 
 
 # ---------------------------------------------------------------------------
-# Errors and event record
+# Errors and the compaction log line
 # ---------------------------------------------------------------------------
 
 
-class CompactionError(RuntimeError):
-    """Base class for autocompact failures."""
-
-
-class CompactionInfeasible(CompactionError):
+class CompactionInfeasible(RuntimeError):
     """No strategy can bring the prompt under target_input_tokens."""
 
 
-class CompactionInvariantError(CompactionError):
+class CompactionInvariantError(RuntimeError):
     """Post-compaction sweep found an orphan tool_call_id or a duplicate
     synthetic summary message."""
 
 
-@dataclass(frozen=True)
-class CompactionEvent:
-    """One compaction, for the log."""
-
-    site: str
-    input_tokens: int
-    output_tokens: int
-    summary_tokens: int
-    middle_msg_count: int
-    tail_msg_count: int
-    latency_s: float
-
-    def to_log_line(self) -> str:
-        return (
-            f"[compactor] fired site={self.site} "
-            f"input_tokens={self.input_tokens} output_tokens={self.output_tokens} "
-            f"summary_tokens={self.summary_tokens} "
-            f"middle_msgs={self.middle_msg_count} tail_msgs={self.tail_msg_count} "
-            f"latency_s={self.latency_s:.2f}"
-        )
+def _log_fired(site: str, input_tokens: int, output_tokens: int, summary_tokens: int,
+               middle_msgs: int, tail_msgs: int, latency_s: float) -> None:
+    """Log one compaction."""
+    log.info(
+        "%s",
+        f"[compactor] fired site={site} "
+        f"input_tokens={input_tokens} output_tokens={output_tokens} "
+        f"summary_tokens={summary_tokens} "
+        f"middle_msgs={middle_msgs} tail_msgs={tail_msgs} "
+        f"latency_s={latency_s:.2f}",
+    )
 
 
 def _messages_for_tokenization(messages: list[dict]) -> list[dict]:
@@ -732,21 +721,6 @@ def _call_summarizer(
         {"role": "system", "content": _COMPACT_SYSTEM_PROMPT},
         {"role": "user", "content": user_text},
     ]
-    # Summarization is a compression task; disable
-    # thinking so the full ``max_tokens`` budget produces output content.
-    # With thinking on, the model can spend all of ``max_tokens`` inside
-    # <think>...</think> and return ``content=""``, which forces a
-    # CompactionInfeasible.
-    #
-    # TWO TEMPLATE FAMILIES SAY THIS TWO WAYS, and the call carries both
-    # because a serve reads one and ignores the other. Inkling's template
-    # never reads ``enable_thinking``; its dial is the OpenAI
-    # ``reasoning_effort`` field, whose ``none`` rung is 0.0. Measured
-    # against Inkling-Small on a 900-turn transcript: as sent with
-    # ``enable_thinking`` alone, one call in three finished on ``length``
-    # with 7,327 characters of reasoning and an empty content; with the
-    # rung, three of three returned a summary, 0 characters of reasoning,
-    # in 0.5 s against 4 to 10 s.
     kwargs: dict[str, Any] = {
         "timeout": timeout,
         "model": model,
@@ -906,16 +880,7 @@ def compact_transcript(
             site=site,
         )
         _validate_invariants(out)
-        event = CompactionEvent(
-            site=site,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            summary_tokens=0,
-            middle_msg_count=dropped,
-            tail_msg_count=len(raw_tail),
-            latency_s=time.time() - t0,
-        )
-        log.info("%s", event.to_log_line())
+        _log_fired(site, input_tokens, output_tokens, 0, dropped, len(raw_tail), time.time() - t0)
         return out
 
     # 5b. Tail trim to closed boundary.
@@ -971,23 +936,13 @@ def compact_transcript(
         model=model,
     )
 
-    log.info("%s", CompactionEvent(
-        site=site,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        summary_tokens=summary_only_tokens,
-        middle_msg_count=len(middle),
-        tail_msg_count=len(tail),
-        latency_s=latency,
-    ).to_log_line())
+    _log_fired(site, input_tokens, output_tokens, summary_only_tokens, len(middle), len(tail), latency)
     return out
 
 
 __all__ = [
-    "CompactionError",
     "CompactionInfeasible",
     "CompactionInvariantError",
-    "CompactionEvent",
     "compact_transcript",
     "budget_for",
     "estimate_input_tokens",
