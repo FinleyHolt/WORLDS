@@ -100,3 +100,19 @@ def test_a_missing_input_is_unknown_and_an_unstamped_one_unverified(run_root):
     del manifest["inputs"]
     (root / rm.MANIFEST_NAME).write_text(json.dumps(manifest))
     assert bake_line(root) == "bake: UNVERIFIED (the run stamps no split, ortho rasters)"
+
+
+def test_a_differing_split_is_a_mismatch_even_with_the_rasters_missing(run_root):
+    root, split, rasters = run_root
+    split.write_text("[{}]")
+    (rasters / "SHA256SUMS").unlink()
+    line = bake_line(root)
+    assert line.startswith("bake: *** MISMATCH ***") and "the split here differs" in line, line
+
+
+def test_a_missing_input_names_only_where_it_was_looked_for(run_root):
+    root, split, rasters = run_root
+    (rasters / "SHA256SUMS").unlink()
+    line = bake_line(root)
+    assert line.startswith("bake: UNKNOWN") and f"no local ortho rasters to check under {rasters})" in line, line
+    assert str(split) not in line

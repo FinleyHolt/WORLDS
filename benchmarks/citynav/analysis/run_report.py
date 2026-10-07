@@ -63,6 +63,8 @@ _INPUT_KEYS = (
     ("split_sha256", "split"),
     ("ortho_rasters", "ortho rasters"),
 )
+#: Where ``inputs_section`` looked for each input.
+_INPUT_PLACES = ("split_file", "ortho_rasters_dir")
 
 
 def bake_line(root: Path) -> str:
@@ -102,12 +104,7 @@ def bake_line(root: Path) -> str:
         )
     ids = (manifest.get("selection") or {}).get("episode_ids") or []
     ours = inputs_section(str(manifest.get("split") or ""), blocks=blocks_of(ids))
-    absent = [label for key, label in _INPUT_KEYS if not ours.get(key)]
-    if absent:
-        return (f"bake: UNKNOWN (bake {stamped[:12]} matches; no local "
-                f"{', '.join(absent)} to check under {ours['split_file']}, "
-                f"{ours['ortho_rasters_dir']})")
-    differ = [label for key, label in _INPUT_KEYS if ours[key] != run_inputs[key]]
+    differ = [label for key, label in _INPUT_KEYS if ours.get(key) and ours[key] != run_inputs[key]]
     if differ:
         return (
             f"bake: *** MISMATCH *** bake {stamped[:12]} matches, but the "
@@ -115,6 +112,12 @@ def bake_line(root: Path) -> str:
             "from the run's. The SR below was scored "
             f"against other inputs; it is not comparable to a number scored against these."
         )
+    absent = [(label, ours[where]) for (key, label), where in zip(_INPUT_KEYS, _INPUT_PLACES)
+              if not ours.get(key)]
+    if absent:
+        return (f"bake: UNKNOWN (bake {stamped[:12]} matches; "
+                + "; ".join(f"no local {label} to check under {where}" for label, where in absent)
+                + ")")
     papers = paths.UPSTREAM_SPLIT_SHA256.get(str(manifest.get("split") or ""))
     not_papers = "; the split is NOT the paper's" if papers and run_inputs["split_sha256"] != papers else ""
     return (f"bake: verified {stamped[:12]} ({local}); split and "
