@@ -45,12 +45,16 @@ def _race(tmp_path, monkeypatch, *, slow: int):
     monkeypatch.setattr(C, "run_ground_and_ask", ground_and_ask)
     monkeypatch.setattr(C, "_is_alive_finalized", lambda r: not r.get("dropped") and not r.get("error"))
     compiler = C.WorldsCompiler(model="m", vllm_url="http://serve.invalid", api_key="k", launch_l=2, keep_m=1)
+    monkeypatch.setattr(compiler, "_tool_context", lambda turn: None)
     workdir = CompileWorkdir(tmp_path, 0)
     plan = {"target_noun": "car", "sam_concepts": [{"class": "car", "role": "target"}]}
-    records = compiler._run_ground_and_ask_parallel(
-        interpret_outputs={i: SimpleNamespace(plan=plan) for i in (0, 1)}, ctxs_by_rid={0: None, 1: None},
-        parseable=[{"reasoner_id": i, "seed": i} for i in (0, 1)], workdir=workdir, sam_concept_union=["car"],
-        infra_faults={})
+    turn = C._Turn(inp=None, instruction="car", n=2, seed_base=0, workdir=workdir, tool_result_cache={},
+                   tool_cache_counters={})
+    interpreted = C._Interpreted(
+        outputs={i: SimpleNamespace(plan=plan) for i in (0, 1)},
+        reasoners=[{"reasoner_id": i, "seed": i, "parse_tree": {"target_noun": "car"}} for i in (0, 1)],
+        plans={}, faults={})
+    records = compiler._phase_ground_and_ask(turn, interpreted, sam_concept_union=["car"], delta_intel=None)
     return records, workdir, finished
 
 

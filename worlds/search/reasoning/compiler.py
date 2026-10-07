@@ -59,7 +59,6 @@ from worlds.search.reasoning.concept_union import (
 from worlds.search.reasoning.errors import (
     CompileInfraError,
     drops_a_reasoner,
-    is_cuda_oom,
     is_transient_infra,
     summarise_exc,
 )
@@ -206,14 +205,6 @@ def _finalized_from_ground_and_ask(h: dict, interpreted: InterpretOutput, out: d
     return finalized
 
 
-def _persist(workdir: CompileWorkdir, finalized: dict) -> None:
-    """Write a Reasoner's finalized record. A failed write raises: a full or
-    stale disk is the host's (``errors.is_host_fault``, the episode
-    re-queued) and anything else a defect, never a record silently missing
-    from the attempt."""
-    workdir.write_one_finalized(finalized)
-
-
 def _is_alive_finalized(result: dict) -> bool:
     """The keep-first-M race's validity test: a record whose tour plan
     reaches a grounded question (the broken filter's rule), so the M kept
@@ -228,12 +219,6 @@ def _is_alive_finalized(result: dict) -> bool:
 # ---------------------------------------------------------------------------
 # A compile's inputs and its empty results
 # ---------------------------------------------------------------------------
-
-
-def _build_instruction(mission: dict | None) -> str:
-    if mission is None:
-        return ""
-    return str(mission.get("instruction") or "").strip()
 
 
 def _resolve_vllm(model: str | None) -> tuple[str, str, str]:
@@ -298,13 +283,11 @@ def _empty_result(
 
 @dataclass
 class _Turn:
-    """One compile turn's inputs, read once off the ``CompilerInput``."""
+    """One compile turn: its input, the instruction, and what the turn
+    resets."""
 
     inp: CompilerInput
     instruction: str
-    grid_shape: tuple[int, int]
-    tile_origin_xy: tuple[float, float]
-    cell_size_m: float
     #: L, the Reasoners a fresh turn launches.
     n: int
     seed_base: int
@@ -331,18 +314,6 @@ class _Interpreted:
     def parseable(self) -> list[dict]:
         """The rows of the Reasoners whose Interpret produced a plan."""
         return [h for h in self.reasoners if h.get("parse_tree")]
-
-
-def _tile_bounds(turn: _Turn) -> tuple[float, float, float, float]:
-    """The tile's ``(x0, y0, x1, y1)`` in world metres."""
-    grid_h, grid_w = int(turn.grid_shape[0]), int(turn.grid_shape[1])
-    tile_x0, tile_y0 = float(turn.tile_origin_xy[0]), float(turn.tile_origin_xy[1])
-    return (
-        tile_x0,
-        tile_y0,
-        tile_x0 + grid_w * float(turn.cell_size_m),
-        tile_y0 + grid_h * float(turn.cell_size_m),
-    )
 
 
 def _best_record(finalized: list[dict], alive_rids: list[int]) -> dict:
@@ -469,12 +440,11 @@ class WorldsCompiler:
                 "WorldsCompiler.workdir is unset: point it at the attempt directory "
                 "before a compile, where the turn's records and tour are written"
             )
-        grid_shape: tuple[int, int] = (int(inp.grid_shape[0]), int(inp.grid_shape[1]))
-        instruction = _build_instruction(inp.mission)
+        instruction = str((inp.mission or {}).get("instruction") or "").strip()
         if not instruction:
             return _empty_result("no instruction in mission", error_kind="no_instruction")
 
-        turn = self._open_turn(inp, instruction=instruction, grid_shape=grid_shape)
+        turn = self._open_turn(inp, instruction=instruction)
 
         # Algorithm 1 lines 1–2: Interpret, L Reasoners in parallel.
         interpreted = self._phase_interpret(
@@ -492,16 +462,13 @@ class WorldsCompiler:
                 reason=f"{turn.n}/{turn.n} Interpret workers errored",
             )
 
-        # Line 4: the concept union, frozen for the episode; one tool
-        # context per Reasoner over the one shared world-state graph.
+        # Line 4: the concept union, frozen for the episode.
         union_result = self._phase_concept_union(parseable=parseable)
-        ctxs_by_rid = {h["reasoner_id"]: self._tool_context(turn) for h in parseable}
 
         # Lines 2–4: Ground and Ask, the first M valid plans kept.
         finalized = self._phase_ground_and_ask(
             turn,
             interpreted,
-            ctxs_by_rid=ctxs_by_rid,
             sam_concept_union=list(union_result.union),
             delta_intel=delta_intel,
         )
@@ -523,39 +490,7 @@ class WorldsCompiler:
             int(turn.tool_cache_counters.get("hits", 0)),
             int(turn.tool_cache_counters.get("misses", 0)),
         )
-        result = self._result(
-            turn,
-            finalized=finalized,
-            alive_rids=alive_rids,
-            broken_rids=broken_rids,
-            best=best,
-            union_result=union_result,
-        )
-
-        # Line 5: the shared tour.
-        self._phase_tour_synthesis(
-            turn,
-            result,
-            finalized=finalized,
-            alive_rids=alive_rids,
-            interpret_plans=interpreted.plans,
-        )
-        return result
-
-    def _result(
-        self,
-        turn: _Turn,
-        *,
-        finalized: list[dict],
-        alive_rids: list[int],
-        broken_rids: list[int],
-        best: dict,
-        union_result: ConceptUnionResult,
-    ) -> dict:
-        """The compile's result: every Reasoner's finalized record, the
-        ensemble's alive and broken ids, the best Reasoner's receipt, and
-        the concept union."""
-        return {
+        result = {
             "reasoners": finalized,
             "ensemble": {
                 "launch_l": turn.n,
@@ -568,12 +503,21 @@ class WorldsCompiler:
             "sam_concepts_union": list(union_result.union),
         }
 
+        # Line 5: the shared tour.
+        self._phase_tour_synthesis(
+            turn,
+            result,
+            finalized=finalized,
+            alive_rids=alive_rids,
+            interpret_plans=interpreted.plans,
+        )
+        return result
+
     def _open_turn(
         self,
         inp: CompilerInput,
         *,
         instruction: str,
-        grid_shape: tuple[int, int],
     ) -> _Turn:
         """Read the turn's inputs and reset what the last turn left: the race
         summaries, the seed base, the tool-result memo."""
@@ -592,9 +536,6 @@ class WorldsCompiler:
         turn = _Turn(
             inp=inp,
             instruction=instruction,
-            grid_shape=grid_shape,
-            tile_origin_xy=inp.tile_origin_xy,
-            cell_size_m=float(inp.cell_size_m),
             # ``n`` is the launch count L (fresh-context reasoners spawned
             # for Interpret). Interpret, then Ground and Ask, each run their
             # own race over those workers, with their own deadline.
@@ -624,8 +565,8 @@ class WorldsCompiler:
             tile_name=inp.tile_name,
             graph=inp.graph,
             robot_pose=inp.robot_pose,
-            tile_origin_xy=turn.tile_origin_xy,
-            cell_size_m=turn.cell_size_m,
+            tile_origin_xy=inp.tile_origin_xy,
+            cell_size_m=float(inp.cell_size_m),
             tool_result_cache=turn.tool_result_cache,
             tool_cache_counters=turn.tool_cache_counters,
         )
@@ -641,8 +582,10 @@ class WorldsCompiler:
         reuse_reasoners: dict[int, Any] | None,
         reuse_plans: dict[int, dict] | None,
     ) -> _Interpreted:
-        """Launch L Reasoners through Interpret, or, on a follow-on turn,
-        re-arm the live ones without an Interpret call."""
+        """Launch L Reasoners through Interpret in parallel under the
+        Interpret deadline, or, on a follow-on turn, re-arm the live ones
+        without an Interpret call. Each Reasoner whose call failed on the
+        transport lands in the result's ``faults`` under its id."""
         evidence_log = list(turn.inp.evidence_log)
         evidence_brief = render_evidence_brief(evidence_log)
         if evidence_log:
@@ -659,17 +602,67 @@ class WorldsCompiler:
             )
         else:
             tile_summary = build_tile_summary(
-                grid_shape=turn.grid_shape,
+                grid_shape=(int(turn.inp.grid_shape[0]), int(turn.inp.grid_shape[1])),
                 graph=turn.inp.graph,
-                cell_size_m=turn.cell_size_m,
+                cell_size_m=float(turn.inp.cell_size_m),
             )
-            outputs, reasoners, faults = self._run_interpret_parallel(
-                instruction=turn.instruction,
-                tile_summary=tile_summary,
-                evidence_brief=evidence_brief,
-                n=turn.n,
-                seed_base=turn.seed_base,
+
+            def _seed(i: int) -> int:
+                return (turn.seed_base + i) & 0x7FFFFFFF
+
+            def _run_one(
+                i: int, cancel_event: threading.Event
+            ) -> tuple[int, InterpretOutput | None, dict]:
+                t0 = time.monotonic()
+                seed = _seed(i)
+                try:
+                    interpreted = run_interpret(
+                        instruction=turn.instruction,
+                        tile_summary=tile_summary,
+                        vllm_url=self.vllm_url,
+                        reasoner_model=self.model,
+                        api_key=self.api_key,
+                        seed=seed,
+                        reasoner_index=i,
+                        evidence_brief=evidence_brief,
+                        sensor_description=self.sensor_description,
+                        cancel_event=cancel_event,
+                        examiner_enabled=self.examiner_enabled,
+                    )
+                except Exception as e:
+                    if not drops_a_reasoner(e):
+                        raise  # a defect or a host fault: the episode's, not this Reasoner's
+                    log.warning(
+                        "reasoner %d Interpret failed: %s", i, summarise_exc(e), exc_info=True
+                    )
+                    if is_transient_infra(e):
+                        faults[i] = e
+                    return i, None, _interpret_row(i, seed, None, error=f"interpret: {e}")
+                stub = _interpret_to_parse_tree_stub(interpreted.plan)
+                log.info(
+                    "reasoner %d interpret: target_noun=%r habitat=%r sam_concepts=%d (%.0fms)",
+                    i,
+                    stub.get("target_noun", "?"),
+                    (stub.get("target_habitat") or "")[:80],
+                    len(stub.get("sam_concepts", [])),
+                    (time.monotonic() - t0) * 1000,
+                )
+                return i, interpreted, _interpret_row(i, seed, interpreted.plan, error=None)
+
+            race_results, self._last_interpret_race = wait_first_m_under_deadline(
+                label="interpret",
+                items=list(range(turn.n)),
+                run_one=_run_one,
+                on_cancel=lambda idx, reason: (
+                    idx, None, _interpret_row(idx, _seed(idx), None, error=reason)
+                ),
+                is_valid=lambda r: r[1] is not None,
+                deadline_s=self.interpret_deadline_s,
+                keep_m=None,
             )
+            rows = [race_results[i] for i in range(turn.n)]
+            reasoners = [h for _, _, h in rows]
+            outputs = {i: out for i, out, _ in rows if out is not None}
             plans = {rid: s.plan for rid, s in outputs.items()}
         interpreted = _Interpreted(outputs=outputs, reasoners=reasoners, plans=plans, faults=faults)
         log.info(
@@ -712,88 +705,6 @@ class WorldsCompiler:
             sorted(outputs.keys()),
         )
         return outputs, reasoners, plans
-
-    def _run_interpret_parallel(
-        self,
-        *,
-        instruction: str,
-        tile_summary: str,
-        evidence_brief: str,
-        n: int,
-        seed_base: int,
-    ) -> tuple[dict[int, InterpretOutput], list[dict], dict[int, BaseException]]:
-        """Run N Interpret reasoners in parallel under the Interpret deadline.
-
-        Returns ``(interpret_outputs_by_rid, reasoners_meta, infra_faults)``
-        where ``reasoners_meta`` is one :func:`_interpret_row` per reasoner,
-        and ``infra_faults`` maps each reasoner whose call failed on the
-        transport to that exception.
-        """
-        outputs: dict[int, InterpretOutput] = {}
-        meta: list[dict] = [None] * n  # type: ignore[list-item]
-        infra_faults: dict[int, BaseException] = {}
-
-        def _seed(i: int) -> int:
-            return (seed_base + i) & 0x7FFFFFFF
-
-        def _run_one(
-            i: int, cancel_event: threading.Event
-        ) -> tuple[int, InterpretOutput | None, dict]:
-            t0 = time.monotonic()
-            seed = _seed(i)
-            try:
-                interpreted = run_interpret(
-                    instruction=instruction,
-                    tile_summary=tile_summary,
-                    vllm_url=self.vllm_url,
-                    reasoner_model=self.model,
-                    api_key=self.api_key,
-                    seed=seed,
-                    reasoner_index=i,
-                    evidence_brief=evidence_brief,
-                    sensor_description=self.sensor_description,
-                    cancel_event=cancel_event,
-                    examiner_enabled=self.examiner_enabled,
-                )
-            except Exception as e:
-                if not drops_a_reasoner(e):
-                    raise  # a defect or a host fault: the episode's, not this Reasoner's
-                log.warning(
-                    "reasoner %d Interpret failed: %s", i, summarise_exc(e), exc_info=True
-                )
-                if is_transient_infra(e):
-                    infra_faults[i] = e
-                return i, None, _interpret_row(i, seed, None, error=f"interpret: {e}")
-            stub = _interpret_to_parse_tree_stub(interpreted.plan)
-            log.info(
-                "reasoner %d interpret: target_noun=%r habitat=%r sam_concepts=%d (%.0fms)",
-                i,
-                stub.get("target_noun", "?"),
-                (stub.get("target_habitat") or "")[:80],
-                len(stub.get("sam_concepts", [])),
-                (time.monotonic() - t0) * 1000,
-            )
-            return i, interpreted, _interpret_row(i, seed, interpreted.plan, error=None)
-
-        def _on_cancel(idx: int, reason: str) -> tuple[int, None, dict]:
-            return idx, None, _interpret_row(idx, _seed(idx), None, error=reason)
-
-        race_results, race_summary = wait_first_m_under_deadline(
-            label="interpret",
-            items=list(range(n)),
-            run_one=_run_one,
-            on_cancel=_on_cancel,
-            is_valid=lambda r: r[1] is not None,
-            deadline_s=self.interpret_deadline_s,
-            keep_m=None,
-        )
-        for idx in range(n):
-            i, interpreted, h = race_results[idx]
-            meta[i] = h
-            if interpreted is not None:
-                outputs[i] = interpreted
-        self._last_interpret_race = race_summary
-        return outputs, meta, infra_faults
 
     # ------------------------------------------------------------------
     # The concept union (Algorithm 1 line 4)
@@ -840,91 +751,41 @@ class WorldsCompiler:
         turn: _Turn,
         interpreted: _Interpreted,
         *,
-        ctxs_by_rid: dict[int, ToolContext],
         sam_concept_union: list[str],
         delta_intel: str | None,
     ) -> list[dict]:
-        """Race every parseable Reasoner through Ground and Ask, keeping the
-        first M valid plans, and return one finalized record per Reasoner
-        (by id).
+        """Race every parseable Reasoner through Ground and Ask under the
+        hard deadline, keeping the first ``keep_m`` valid plans
+        (:func:`_is_alive_finalized`), and return one finalized record per
+        Reasoner (by id).
 
-        Each Reasoner the transport lost lands in ``turn.lost``. A
-        Reasoner Interpret could not parse gets a stub record; one the race
-        culled carries the race's ``dropped_reason`` (``first_m`` or
-        ``deadline_reached``), so the accounting tells a deliberate cull
-        from a broken plan.
+        Each Reasoner runs on its own tool context over the one shared
+        world-state graph. ``delta_intel`` (a follow-on operator report) is
+        forwarded to every worker's :func:`run_ground_and_ask`; when set,
+        each persistent reasoner continues its prior-turn conversation with
+        the new intel before re-committing a tour plan. Workers still
+        running when the race ends get their HTTP stream torn down via
+        ``cancel_event``.
+
+        Each Reasoner the transport lost (raising, or dropped after its own
+        retries) lands in ``turn.lost``. A Reasoner Interpret could not
+        parse gets a stub record; one the race culled carries the race's
+        ``dropped_reason`` (``first_m`` or ``deadline_reached``), so the
+        accounting tells a deliberate cull from a broken plan. Every record
+        but the stub of a Reasoner with no Interpret is written once the
+        race ends, as the race left it: a straggler that finishes after its
+        cull never overwrites its culled record.
         """
         t0 = time.monotonic()
         parseable = interpreted.parseable
-        finalized = self._run_ground_and_ask_parallel(
-            interpret_outputs=interpreted.outputs,
-            ctxs_by_rid=ctxs_by_rid,
-            parseable=parseable,
-            sam_concept_union=list(sam_concept_union),
-            workdir=turn.workdir,
-            delta_intel=delta_intel,
-            infra_faults=turn.lost,
-        )
-        log.info(
-            "Ground and Ask: %d reasoners in %.0fms",
-            len(parseable),
-            (time.monotonic() - t0) * 1000,
-        )
-
-        # A Reasoner with no parse tree never entered the race; it gets a
-        # stub.
-        for h in interpreted.reasoners:
-            if h.get("parse_tree"):
-                continue
-            if any(int(f["reasoner_id"]) == int(h["reasoner_id"]) for f in finalized):
-                continue
-            finalized.append({
-                "reasoner_id": h["reasoner_id"],
-                "seed": h.get("seed"),
-                "error": h.get("error"),
-            })
-        finalized.sort(key=lambda x: x["reasoner_id"])
-        return finalized
-
-    def _culled_rids(self) -> set[int]:
-        """The Reasoners the keep-first-M race cancelled, read off its
-        summary."""
-        return {int(r) for r in self._last_ground_and_ask_race["cancelled_reasoners"]}
-
-    def _run_ground_and_ask_parallel(
-        self,
-        *,
-        interpret_outputs: dict[int, InterpretOutput],
-        ctxs_by_rid: dict[int, ToolContext],
-        parseable: list[dict],
-        workdir: CompileWorkdir,
-        sam_concept_union: list[str],
-        delta_intel: str | None = None,
-        infra_faults: dict[int, BaseException],
-    ) -> list[dict]:
-        """Run Ground and Ask in parallel for each reasoner.
-
-        ``delta_intel`` (a follow-on operator report) is forwarded to
-        every worker's :func:`run_ground_and_ask`; when set, each persistent
-        reasoner continues its prior-turn conversation with the new intel
-        before re-committing a tour plan. Each reasoner that fails on the
-        transport (raising, or dropped after its own retries) lands in
-        ``infra_faults`` under its id. Every record but the stub of a
-        Reasoner with no Interpret is written once the race ends, as the
-        race left it: a straggler that finishes after its cull never
-        overwrites its culled record.
-        """
+        ctxs_by_rid = {h["reasoner_id"]: self._tool_context(turn) for h in parseable}
 
         def _run_one(h: dict, cancel_event: threading.Event) -> dict:
             rid = h["reasoner_id"]
-            interpreted = interpret_outputs.get(rid)
-            if interpreted is None:
-                return _unfinished_record(h, rid=rid, error="interpret missing")
-            ctx = ctxs_by_rid[rid]
             try:
                 out = run_ground_and_ask(
-                    interpreted,
-                    ctx=ctx,
+                    interpreted.outputs[rid],
+                    ctx=ctxs_by_rid[rid],
                     reasoner_id=rid,
                     cancel_event=cancel_event,
                     sam_concept_union=sam_concept_union,
@@ -953,69 +814,53 @@ class WorldsCompiler:
                     exc_info=True,
                 )
                 if is_transient_infra(e):
-                    infra_faults[rid] = e
-                record = _unfinished_record(h, rid=rid, error=f"ground_and_ask: {e}")
-            else:
-                if out.get("infra_fault") is not None:
-                    infra_faults[rid] = out["infra_fault"]
-                record = _finalized_from_ground_and_ask(h, interpreted, out)
-            return record
-
-        records = self._race_ground_and_ask(
-            parseable=parseable,
-            run_one=_run_one,
-            on_cancel=lambda h, reason: _cancelled_record(h, reason=reason),
-        )
-        for record in records:
-            _persist(workdir, record)
-        workdir.write_races({
-            "interpret": self._last_interpret_race,
-            "ground_and_ask": self._last_ground_and_ask_race,
-        })
-        return records
-
-    def _race_ground_and_ask(
-        self,
-        *,
-        parseable: list[dict],
-        run_one,
-        on_cancel,
-    ) -> list[dict]:
-        """Run the Ground and Ask workers under the hard deadline, keeping
-        the first ``keep_m`` valid plans (:func:`_is_alive_finalized`).
-
-        Worker shape: ``run_one(h) -> finalized_dict`` with ``reasoner_id``
-        and ``dropped`` / ``error`` fields. Workers still running when the
-        race ends get their HTTP stream torn down via ``cancel_event``.
-        Returns the records in ``parseable`` order.
-        """
+                    turn.lost[rid] = e
+                return _unfinished_record(h, rid=rid, error=f"ground_and_ask: {e}")
+            if out.get("infra_fault") is not None:
+                turn.lost[rid] = out["infra_fault"]
+            return _finalized_from_ground_and_ask(h, interpreted.outputs[rid], out)
 
         results_by_idx, race_summary = wait_first_m_under_deadline(
             label="ground_and_ask",
             items=list(parseable),
-            run_one=run_one,
-            on_cancel=on_cancel,
+            run_one=_run_one,
+            on_cancel=lambda h, reason: _cancelled_record(h, reason=reason),
             is_valid=_is_alive_finalized,
             deadline_s=self.ground_and_ask_deadline_s,
             keep_m=int(self.keep_m),
         )
         # Keep parseable order, so the broken filter reads results by index.
-        ordered = [results_by_idx[i] for i in range(len(parseable))]
-        # Race summary keyed by parseable index; rewrite under reasoner_id
-        # so downstream consumers don't need to know about the indirection.
-        race_summary["harvested_reasoners"] = [
-            int(parseable[i]["reasoner_id"])
-            for i in race_summary["harvested_indices"]
-        ]
-        race_summary["cancelled_reasoners"] = [
-            int(parseable[i]["reasoner_id"])
-            for i in race_summary["cancelled_indices"]
-        ]
-        race_summary["finished_reasoners"] = [
-            int(parseable[i]["reasoner_id"]) for i in race_summary["finish_order"]
-        ]
+        finalized = [results_by_idx[i] for i in range(len(parseable))]
+        # The race summary is keyed by parseable index; name the Reasoners.
+        for key, idx_key in (
+            ("harvested_reasoners", "harvested_indices"),
+            ("cancelled_reasoners", "cancelled_indices"),
+            ("finished_reasoners", "finish_order"),
+        ):
+            race_summary[key] = [int(parseable[i]["reasoner_id"]) for i in race_summary[idx_key]]
         self._last_ground_and_ask_race = race_summary
-        return ordered
+        # A failed write raises: a full or stale disk is the host's
+        # (``errors.is_host_fault``, the episode re-queued) and anything else
+        # a defect, never a record silently missing from the attempt.
+        for record in finalized:
+            turn.workdir.write_one_finalized(record)
+        turn.workdir.write_races({
+            "interpret": self._last_interpret_race,
+            "ground_and_ask": self._last_ground_and_ask_race,
+        })
+        log.info(
+            "Ground and Ask: %d reasoners in %.0fms",
+            len(parseable),
+            (time.monotonic() - t0) * 1000,
+        )
+
+        # A Reasoner with no parse tree never entered the race; it gets a
+        # stub.
+        for h in interpreted.reasoners:
+            if not h.get("parse_tree"):
+                finalized.append(_unfinished_record(h, rid=h["reasoner_id"], error=h.get("error")))
+        finalized.sort(key=lambda x: x["reasoner_id"])
+        return finalized
 
     # ------------------------------------------------------------------
     # The broken-plan filter (Algorithm 1 line 4)
@@ -1045,7 +890,8 @@ class WorldsCompiler:
             else:
                 alive_rids.append(rid)
         broken_set = set(broken_rids)
-        culled = self._culled_rids()
+        # The Reasoners the keep-first-M race cancelled.
+        culled = {int(r) for r in self._last_ground_and_ask_race["cancelled_reasoners"]}
         culled_rids = sorted(culled & broken_set)
         log.info(
             "Broken filter: %d alive, %d broken / %d culled (short-m@k) "
@@ -1078,67 +924,65 @@ class WorldsCompiler:
 
         ``plans_from_tour_plans`` adapts each alive reasoner's tour plan
         into a ``ReasonerPlan``; the synthesizer covers their observations
-        along the shortest open path and orders the stops as one. A failure here raises: a CUDA
-        out-of-memory as the infrastructure's (``CompileInfraError``), a host
-        fault (a full disk under ``tour.json``) as it is, which the runner
-        re-queues, and any other exception as the method's defect.
+        along the shortest open path and orders the stops as one. A failure
+        here raises: a host fault (a full disk under ``tour.json``) as it is,
+        which the runner re-queues, and any other exception as the method's
+        defect.
         """
-        try:
-            tile_bounds = _tile_bounds(turn)
-            start_xy_for_tour = (float(turn.inp.robot_pose.x), float(turn.inp.robot_pose.y))
+        inp = turn.inp
+        grid_h, grid_w = int(inp.grid_shape[0]), int(inp.grid_shape[1])
+        tile_x0, tile_y0 = float(inp.tile_origin_xy[0]), float(inp.tile_origin_xy[1])
+        cell_size_m = float(inp.cell_size_m)
+        tile_bounds = (
+            tile_x0, tile_y0, tile_x0 + grid_w * cell_size_m, tile_y0 + grid_h * cell_size_m
+        )
+        start_xy_for_tour = (float(inp.robot_pose.x), float(inp.robot_pose.y))
 
-            # ``alive_rids`` (from the broken filter) is the canonical set
-            # of reasoners that contribute to the tour, in reasoner-id order, each
-            # carrying its Interpret plan inline (the finalized record does
-            # not).
-            alive_rid_set = set(alive_rids)
-            valid_finalized = [
-                dict(h)
-                for h in finalized
-                if int(h.get("reasoner_id", -1)) in alive_rid_set
-            ]
-            for vh in valid_finalized:
-                plan_from_interpret = (interpret_plans or {}).get(int(vh["reasoner_id"]))
-                if isinstance(plan_from_interpret, dict):
-                    vh["plan"] = plan_from_interpret
+        # ``alive_rids`` (from the broken filter) is the canonical set
+        # of reasoners that contribute to the tour, in reasoner-id order, each
+        # carrying its Interpret plan inline (the finalized record does
+        # not).
+        alive_rid_set = set(alive_rids)
+        valid_finalized = [
+            dict(h)
+            for h in finalized
+            if int(h.get("reasoner_id", -1)) in alive_rid_set
+        ]
+        for vh in valid_finalized:
+            plan_from_interpret = (interpret_plans or {}).get(int(vh["reasoner_id"]))
+            if isinstance(plan_from_interpret, dict):
+                vh["plan"] = plan_from_interpret
 
-            plans = plans_from_tour_plans(finalized=valid_finalized)
-            # Parallel per-reasoner target_noun list (for tour.json's
-            # per_reasoner_plans section).
-            target_nouns_by_plan: list[str | None] = []
-            for vh in valid_finalized:
-                plan_dict = vh.get("plan") if isinstance(vh.get("plan"), dict) else None
-                tn = plan_dict.get("target_noun") if plan_dict else None
-                target_nouns_by_plan.append(tn if isinstance(tn, str) else None)
-            tour_stops = synthesize_tour(
-                plans=plans,
-                runtime_graph=turn.inp.graph,
-                start_xy=start_xy_for_tour,
-                bounds=tile_bounds,
-                cell_size_m=float(turn.cell_size_m),
-                altitude_m=float(turn.inp.start_altitude_m),
-                ortho_ground_z_m=turn.inp.ortho_ground_z_m,
-            )
-            per_reasoner_plans = [
-                reasoner_plan_to_dict(plan, target_noun=target_noun)
-                for plan, target_noun in zip(plans, target_nouns_by_plan, strict=True)
-            ]
-            turn.workdir.write_tour(
-                tour_stops,
-                header={
-                    "operator_text": turn.instruction,
-                    "per_reasoner_plans": per_reasoner_plans,
-                },
-            )
-            if not tour_stops:
-                _mark_no_resolvable_observation(result, plans)
-        except Exception as exc:
-            if is_cuda_oom(exc):
-                raise CompileInfraError(
-                    f"pose-resolution CUDA fault: {exc}",
-                    cause_tag="pose_resolution_oom",
-                ) from exc
-            raise
+        plans = plans_from_tour_plans(finalized=valid_finalized)
+        # Parallel per-reasoner target_noun list (for tour.json's
+        # per_reasoner_plans section).
+        target_nouns_by_plan: list[str | None] = []
+        for vh in valid_finalized:
+            plan_dict = vh.get("plan") if isinstance(vh.get("plan"), dict) else None
+            tn = plan_dict.get("target_noun") if plan_dict else None
+            target_nouns_by_plan.append(tn if isinstance(tn, str) else None)
+        tour_stops = synthesize_tour(
+            plans=plans,
+            runtime_graph=inp.graph,
+            start_xy=start_xy_for_tour,
+            bounds=tile_bounds,
+            cell_size_m=cell_size_m,
+            altitude_m=float(inp.start_altitude_m),
+            ortho_ground_z_m=inp.ortho_ground_z_m,
+        )
+        per_reasoner_plans = [
+            reasoner_plan_to_dict(plan, target_noun=target_noun)
+            for plan, target_noun in zip(plans, target_nouns_by_plan, strict=True)
+        ]
+        turn.workdir.write_tour(
+            tour_stops,
+            header={
+                "operator_text": turn.instruction,
+                "per_reasoner_plans": per_reasoner_plans,
+            },
+        )
+        if not tour_stops:
+            _mark_no_resolvable_observation(result, plans)
 
 
 def _mark_no_resolvable_observation(result: dict, plans: list) -> None:
