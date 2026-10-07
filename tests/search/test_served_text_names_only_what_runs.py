@@ -390,7 +390,8 @@ def test_interpret_says_one_of_several_reasoners():
     assert "one of N reasoners" not in served and "one of several reasoners" in served
 
 
-def test_find_says_its_text_search_covers_osm_names_and_tag_values():
+def test_find_says_its_text_search_covers_names_and_tag_values_of_both_sources():
     (search,) = [t for t in OPENAI_GRAPH_TOOLS if t["function"]["name"] == "search_features"]
     query = search["function"]["parameters"]["properties"]["query"]["description"]
-    assert query.startswith("Text search across OSM names and tag values. ")
+    assert query.startswith(
+        "Text search across names and tag values (map features and detected objects). ")

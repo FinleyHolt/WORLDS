@@ -96,27 +96,29 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
         index[fid] = {"category": node.class_name, "feature": feat}
 
 
-# ``descriptions`` is hard-walled out of the search-ranking blob. CityRefer
-# ships ~4-6 NL descriptions per object; the per-episode operator
-# instruction is one item of that list, so a ranker that matched on them
-# would return the target at rank 0. The bake
-# (benchmarks/citynav/bake_osm_tiles.py) writes OSM rows, which carry no
-# ``descriptions`` at all; this entry keeps a regression there out of search
-# ranking. A row's geometry (``cells``, ``centroid_row``/``centroid_col``) is
-# numeric, which the blob never reads.
-_SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset({"descriptions"})
+# Text search reads names and tag values only. A row's provenance
+# (``source``, ``source_tier``, ``osm_id``) is kept out, at the top level and
+# in a detection's ``tags``, so "osm", "way" or an id digit hits nothing.
+# ``descriptions`` is hard-walled out too: CityRefer ships ~4-6 NL
+# descriptions per object; the per-episode operator instruction is one item
+# of that list, so a ranker that matched on them would return the target at
+# rank 0. The bake (benchmarks/citynav/bake_osm_tiles.py) writes OSM rows,
+# which carry no ``descriptions`` at all; this entry keeps a regression there
+# out of search ranking. A row's geometry (``cells``,
+# ``centroid_row``/``centroid_col``) is numeric, which the blob never reads.
+_SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
+    {"descriptions", "source", "source_tier", "osm_id"}
+)
 
 
 def _extract_searchable_text(feat: dict) -> str:
     """Concatenate string-valued fields into a searchable blob.
 
     Walks top-level strings, lists of strings, and dict-of-strings (so
-    nested ``tags={"object_type": "Building"}`` and any future
-    string-keyed metadata become searchable). Also recurses one level
-    into list-of-dicts. Keys in ``_SEARCHABLE_TEXT_DENYLIST`` are
-    skipped; ``descriptions`` is on the denylist because matching the
-    operator instruction against the catalogue's full description list
-    is a ground-truth leak. See the denylist comment for details.
+    nested ``tags={"object_type": "Building"}`` becomes searchable). Also
+    recurses one level into list-of-dicts. Keys in
+    ``_SEARCHABLE_TEXT_DENYLIST`` are skipped at the top level and in a
+    nested dict; see the denylist comment for why each is there.
     """
     parts: list[str] = []
     for key, val in feat.items():
@@ -133,8 +135,8 @@ def _extract_searchable_text(feat: dict) -> str:
                         if isinstance(v, str):
                             parts.append(v.lower())
         elif isinstance(val, dict):
-            for v in val.values():
-                if isinstance(v, str):
+            for k, v in val.items():
+                if isinstance(v, str) and k not in _SEARCHABLE_TEXT_DENYLIST:
                     parts.append(v.lower())
     return " ".join(parts)
 

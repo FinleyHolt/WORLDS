@@ -38,7 +38,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "query": {
                     "type": "string",
                     "description": (
-                        "Text search across OSM names and tag values. "
+                        "Text search across names and tag values (map features "
+                        "and detected objects). "
                         "All tokens must appear in the feature's metadata, "
                         "except colour words (white, gray, red, ...), which "
                         "rank matching rows first instead of filtering. When "
