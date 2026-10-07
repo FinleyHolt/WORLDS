@@ -148,3 +148,16 @@ def test_a_demoted_ranking_beside_a_lookup_takes_back_the_ranking_alone(engine):
     assert demoted["id"] not in called and demoted["id"] not in answered
     assert "record_evidence has no ``rationale``" in _repair(bodies[1])
     assert reply["kind"] == "record_evidence" and evidence["leader"]["target_fid"] == "buildings_1"
+
+
+def test_a_second_demotion_replaces_the_first_repair(engine):
+    """A demoted call is taken back out of the history, so the next repair
+    follows the last one directly; it replaces it rather than piling up."""
+    _, _, bodies = _round(engine, [
+        {"leader": _leader("buildings_1"), "alternatives": []},                       # no rationale
+        {"rationale": "it is the one", "leader": _leader("buildings_99"), "alternatives": []},
+        {"rationale": "it is the one", "leader": _leader("buildings_1"), "alternatives": []},
+    ])
+    repairs = [m["content"] for m in bodies[2]["messages"]
+               if m.get("role") == "user" and str(m.get("content")).startswith("[Repair]")]
+    assert len(repairs) == 1 and "Offending fids: buildings_99" in repairs[0]

@@ -166,8 +166,10 @@ class Reasoner(ChatAgent):
 
         If the assistant turn carried sibling tool_calls whose results
         are still in history, rewrite it to keep those siblings instead
-        of dropping the whole turn. Returns True when a pair was
-        revoked, False when nothing matched.
+        of dropping the whole turn. A ``[Repair]`` turn the revoked call
+        answered, left ending the history, goes with it: the caller's next
+        repair replaces it rather than piling up behind it. Returns True
+        when a pair was revoked, False when nothing matched.
         """
         if not tool_call_id:
             return False
@@ -201,6 +203,10 @@ class Reasoner(ChatAgent):
             asst["tool_calls"] = remaining
         else:
             self.messages.pop(asst_idx)
+            last = self.messages[-1]
+            if (asst_idx == len(self.messages) and last.get("role") == "user"
+                    and str(last.get("content")).startswith("[Repair] ")):
+                self.messages.pop()
         return True
 
 
