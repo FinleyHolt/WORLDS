@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image
 
+from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
 from worlds.perception.detection import DetectedObject
 from worlds.perception.class_hint import resolve_class_hint
 from worlds.perception.concepts import ReasonerUnionConceptProvider
@@ -36,11 +37,7 @@ from worlds.perception.geolocate import (
     voxelize_world_cloud,
 )
 from worlds.perception.observation import Observation
-from worlds.util.mask_codec import (
-    decode_mask_crop,
-    decode_mask_full,
-    encode_mask_record,
-)
+from worlds.util.mask_codec import decode_mask_full
 from worlds.util.mask_region import MaskRegion, mask_extent
 
 log = logging.getLogger(__name__)
@@ -78,12 +75,6 @@ class SamRequestRefused(RuntimeError):
     the episode lands ``crashed`` (scored); counted as tiles that failed it
     read as a whole-frame :class:`SamServerOutage`, infra re-queued forever.
     """
-
-
-#: 4xx statuses that are the serve's weather, not a request built wrong: a
-#: request timeout and a rate limit. They move the call to another replica
-#: like a 5xx (``worlds.llm.http.TRANSIENT_CLIENT_STATUSES``, the same two).
-_SAM_TRANSIENT_CLIENT_STATUSES = (408, 429)
 
 
 def sam_endpoints() -> list[str]:
@@ -157,19 +148,6 @@ def _release_url(url: str, seconds: float) -> None:
         _lat[url] = seconds if url not in _lat else 0.7 * _lat[url] + 0.3 * seconds
 
 
-def tile_pool_width(n_tiles: int, configured: int | None) -> int:
-    """How many SAHI tiles are in flight at once: one thread per tile unless
-    ``configured`` pins fewer.
-
-    Width costs threads, not GPU: each is a blocking HTTP call, and how much
-    SAM work runs at once is the servers' own admission control. It cannot
-    change what comes back: ``ex.map`` preserves bounds order, so tile order
-    and per-tile wire order are the same at any width. A pinned ``1`` is
-    serial semantics.
-    """
-    return max(1, min(int(configured or n_tiles), n_tiles or 1))
-
-
 def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
     """Stateless POST per call that bypasses the urllib3 connection pool.
 
@@ -189,9 +167,10 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
     On top of that, ``Retry`` is configured to retry POST (``urllib3``'s
     default ``allowed_methods`` excludes POST, which is what causes the
     3-retry loop above to fail identically across attempts). A 4xx other
-    than 408 or 429 raises :class:`SamRequestRefused` at once (the request
-    the client built, refused); transport errors, 5xx, 408 and 429 fail over
-    to a fresh replica via ``picker()``.
+    than 408 or 429 (``TRANSIENT_CLIENT_STATUSES``, the serve's weather)
+    raises :class:`SamRequestRefused` at once (the request the client built,
+    refused); transport errors, 5xx, 408 and 429 fail over to a fresh
+    replica via ``picker()``.
 
     Returns the parsed JSON payload, or ``None`` on terminal failure.
     """
@@ -224,7 +203,7 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
                 resp = s.post(url, json=json_body, headers=headers, timeout=120)
                 if (
                     400 <= resp.status_code < 500
-                    and resp.status_code not in _SAM_TRANSIENT_CLIENT_STATUSES
+                    and resp.status_code not in TRANSIENT_CLIENT_STATUSES
                 ):
                     raise SamRequestRefused(
                         f"/segment refused the request: HTTP {resp.status_code} at {url}: "
@@ -464,27 +443,6 @@ def _connected_components(region: MaskRegion) -> "list[MaskRegion]":
     return [region.with_crop(labels == i).tightened() for i in range(1, n + 1)]
 
 
-def _wire_mask_region(record: dict, frame_hw: tuple[int, int]) -> "MaskRegion | None":
-    """Bring a merged SAHI mask record into FRAME coordinates.
-
-    The SAHI path re-packs its NMS'd masks into a payload whose wire frame IS
-    the full frame, so the wire box is already a frame box and the crop needs
-    no resampling. ``None`` when the mask lands empty after clipping.
-    """
-    frame_h, frame_w = int(frame_hw[0]), int(frame_hw[1])
-    r0, c0, r1, c1 = (int(v) for v in record["pixel_bbox_rcrc"])
-    # Clip to the frame exactly as decode_mask_full does, so a record from
-    # a differently-sized frame places what it can rather than raising.
-    r1 = min(r1, frame_h - 1)
-    c1 = min(c1, frame_w - 1)
-    if r1 < r0 or c1 < c0:
-        return None
-    crop = decode_mask_crop(record)[: r1 - r0 + 1, : c1 - c0 + 1]
-    if not crop.any():
-        return None
-    return MaskRegion(crop, (r0, c0, r1, c1), (frame_h, frame_w))
-
-
 def split_into_instances(
     region: MaskRegion,
     *,
@@ -626,6 +584,11 @@ def _letterbox_to_sam(rgb: np.ndarray) -> tuple[np.ndarray, float, int, int]:
     return canvas, scale, pad_top, pad_left
 
 
+#: Threads that label, project and colour one frame's masks; the output
+#: order is the serial loop's at any width.
+_DECODE_WORKERS = 4
+
+
 @dataclass
 class SamDetectClient:
     """Adapter onto the SAM 3.1 image server (stateless ``/segment``).
@@ -653,14 +616,6 @@ class SamDetectClient:
     # that fits the encoder input is one tile.
     sahi_overlap: float = 0.2
     sahi_nms_iou: float = 0.5
-    # Client-side concurrency. Tile workers hide PNG encode + RTT behind the
-    # server's serial GPU; decode workers parallelize the per-detection mask
-    # decode / projection / color CPU. Both preserve serial output order
-    # exactly; 1 = serial semantics (settable via YAML sam:).
-    #
-    # None = one thread per tile (:func:`tile_pool_width`).
-    sahi_tile_workers: int | None = None
-    decode_workers: int = 4
     # SAHI tiles whose ``/segment`` gave no usable response after retries,
     # over this client's life (one episode: the runner builds a client per
     # episode and stamps the count on the row as ``sam_tiles_failed``). A
@@ -669,19 +624,6 @@ class SamDetectClient:
     _failed_lock: threading.Lock = field(
         default_factory=threading.Lock, init=False, repr=False, compare=False
     )
-
-    def detect(self, obs: Observation) -> list[DetectedObject]:
-        """Stateless image-mode detection via ``POST /segment`` of the
-        provider's concepts over ``obs``; ``obs.ortho_view_corners_xy``
-        places the masks in the world.
-
-        No session_id, no masklet tracking: cross-frame identity is the
-        world-space tracker's.
-        """
-        concepts_list = self.concept_provider.concepts_for()
-        if not concepts_list:
-            return []
-        return self._sahi_segment(obs, list(concepts_list))
 
     @staticmethod
     def _tile_bounds(
@@ -749,16 +691,21 @@ class SamDetectClient:
                 kept.append((crop, bb, a, lab, sc))
         return [(crop, bb, lab, sc) for (crop, bb, _a, lab, sc) in kept]
 
-    def _sahi_segment(
-        self, obs: Observation, concepts: list[str]
-    ) -> list[DetectedObject]:
-        """Native-resolution slicing-aided detection: tile ``obs.rgb`` into fixed
+    def detect(self, obs: Observation) -> list[DetectedObject]:
+        """Stateless image-mode detection via ``POST /segment`` of the
+        provider's concepts over ``obs``; ``obs.ortho_view_corners_xy``
+        places the masks in the world. No session_id, no masklet tracking:
+        cross-frame identity is the world-space tracker's.
+
+        Native-resolution slicing-aided detection: tile ``obs.rgb`` into fixed
         ``_SAM_INPUT_SIZE`` tiles, ``/segment`` each at 1:1 (``_letterbox_to_sam``
         is identity at 1008 -- no resample), carry each mask as its bbox crop in
         full-frame coordinates (never materialized at frame size), cross-tile
-        IoU-NMS dedup, then re-pack into a full-frame wire payload for the
-        decode / split / projection / color pass.
+        IoU-NMS dedup, then decode / split / project / colour the kept masks.
         Recovers dense-lot car recall full-frame SAM loses to sub-pixel cars."""
+        concepts = list(self.concept_provider.concepts_for())
+        if not concepts:
+            return []
         rgb = obs.rgb
         H, W = int(rgb.shape[0]), int(rgb.shape[1])
         # (crop, bbox_rcrc, area, label, score); crop None = empty mask
@@ -766,13 +713,13 @@ class SamDetectClient:
         n_failed = 0
         bounds = self._tile_bounds(H, W, self.sahi_overlap)
 
-        # ex.map preserves bounds order, so tiledets insertion order (bounds
-        # order, then per-tile wire order) is byte-identical to the serial
-        # loop -- NMS stable-sort tie-breaking and repack object_ids depend
-        # on it. A 1-worker pool is serial semantics (the triage knob).
-        n_workers = tile_pool_width(len(bounds), self.sahi_tile_workers)
+        # One thread per tile: each is a blocking HTTP call, and how much SAM
+        # work runs at once is the servers' own admission control. ex.map
+        # preserves bounds order, so tiledets insertion order (bounds order,
+        # then per-tile wire order) is the serial loop's -- NMS stable-sort
+        # tie-breaking depends on it.
         with ThreadPoolExecutor(
-            max_workers=n_workers, thread_name_prefix="sahi-tile"
+            max_workers=len(bounds), thread_name_prefix="sahi-tile"
         ) as ex:
             per_tile = list(ex.map(functools.partial(self._segment_tile, rgb, concepts), bounds))
         for tile_out in per_tile:
@@ -797,7 +744,10 @@ class SamDetectClient:
                 "(/segment returned no usable response after retries) — "
                 "whole-frame outage, not a partial or empty frame"
             )
-        dets = self._merge_and_repack(tiledets)
+        kept = [
+            (MaskRegion(crop, bb, (H, W)), label, score)
+            for crop, bb, label, score in self._nms_masks(tiledets, self.sahi_nms_iou)
+        ]
         if n_failed:
             log.warning(
                 "%d/%d SAHI tiles failed (/segment returned no usable response "
@@ -811,9 +761,9 @@ class SamDetectClient:
             len(bounds),
             n_failed,
             len(tiledets),
-            len(dets),
+            len(kept),
         )
-        return self._decode_payload_to_detections(dets, obs=obs, frame_hw=(H, W))
+        return self._decode_to_detections(kept, obs=obs)
 
     def _segment_tile(
         self, rgb: np.ndarray, concepts: list[str], bound: tuple[int, int, int, int]
@@ -890,48 +840,20 @@ class SamDetectClient:
             )
         return tile_out
 
-    def _merge_and_repack(self, tiledets: list[tuple]) -> list[dict]:
-        """Cross-tile IoU-NMS over the tiles' masks, re-packed as a wire
-        payload whose "wire frame" IS the full frame (identity letterbox), so
-        the decode (split + projection + color) consumes them unchanged.
-        Encoding from the bbox crop yields the byte-identical record a
-        full-frame encode would."""
-        kept = self._nms_masks(tiledets, self.sahi_nms_iou)
-        dets: list[dict] = []
-        for i, (crop, bb, lab, sc) in enumerate(kept):
-            record = encode_mask_record(crop, bbox_rcrc=bb)
-            if record is None:
-                continue
-            dets.append(
-                {
-                    **record,
-                    "object_id": i,
-                    "label": lab,
-                    "score": sc,
-                }
-            )
-        return dets
-
-    def _decode_payload_to_detections(
-        self,
-        dets_wire: list[dict],
-        *,
-        obs: Observation,
-        frame_hw: tuple[int, int],
+    def _decode_to_detections(
+        self, kept: list[tuple[MaskRegion, str, float]], *, obs: Observation
     ) -> list[DetectedObject]:
-        """Decode the merged SAHI detections: project each mask through
-        obs.depth and pack the result into a ``DetectedObject``.
+        """Turn the merged SAHI masks, each ``(region, label, score)``, into
+        ``DetectedObject``s projected through obs.depth.
 
-        Pass 1 (:meth:`_decode_pass`) decodes every mask once and reads the
-        per-class statistics the split needs; pass 2
+        Pass 1 (:meth:`_decode_pass`) labels every mask's components once and
+        reads the per-class statistics the split needs; pass 2
         (:meth:`_split_and_pack`) splits each mask into its instances and
         packs them; :meth:`_emit_under_cap` replays the packs in order under
         ``max_per_step``.
         """
-        n_workers = max(1, min(int(self.decode_workers), len(dets_wire) or 1))
-        decoded, class_ref, coverage_by_label = self._decode_pass(
-            dets_wire, frame_hw=frame_hw, n_workers=n_workers
-        )
+        n_workers = max(1, min(_DECODE_WORKERS, len(kept) or 1))
+        class_ref, coverage_by_label = self._decode_pass(kept, n_workers=n_workers)
         # Every detection is packed, past the cap too; the ordered replay
         # applies the cap.
         split_and_pack = functools.partial(
@@ -943,42 +865,26 @@ class SamDetectClient:
         with ThreadPoolExecutor(
             max_workers=n_workers, thread_name_prefix="sam-pack"
         ) as ex:
-            pass2 = list(ex.map(split_and_pack, decoded))
-        return self._emit_under_cap(pass2, n_decoded=len(decoded))
-
-    def _decode_one(self, det: dict, *, frame_hw: tuple[int, int]):
-        """Per-det decode: pure (no shared writes), so dets run
-        concurrently; the accumulator writes happen in :meth:`_decode_pass`
-        on the main thread in wire order (ex.map preserves it)."""
-        region = _wire_mask_region(det, frame_hw)
-        if region is None or region.area < self.min_area_px:
-            return None
-        comps = _connected_components(region)
-        primary = comps[0] if len(comps) == 1 else max(comps, key=lambda c: c.area)
-        return det, region, comps, primary
+            pass2 = list(ex.map(split_and_pack, kept))
+        return self._emit_under_cap(pass2, n_decoded=len(kept))
 
     def _decode_pass(
-        self, dets_wire: list[dict], *, frame_hw: tuple[int, int], n_workers: int
-    ) -> tuple[list[tuple[dict, MaskRegion]], dict[str, float], dict[str, np.ndarray]]:
-        """PASS 1: decode every mask once and collect, per class, (a) the
-        typical clean single-component instance area (sets the split noise
-        floor) and (b) a per-pixel coverage count (sets the redundancy check).
-        Returns ``(decoded, class_ref, coverage_by_label)``."""
-        decoded: list[tuple[dict, MaskRegion]] = []
+        self, kept: list[tuple[MaskRegion, str, float]], *, n_workers: int
+    ) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+        """PASS 1: label every mask's components once and collect, per class,
+        (a) the typical clean single-component instance area (sets the split
+        noise floor) and (b) a per-pixel coverage count (sets the redundancy
+        check). Returns ``(class_ref, coverage_by_label)``. The labelling runs
+        concurrently; the accumulator writes happen here, on the main thread,
+        in mask order (ex.map preserves it)."""
         class_ref_areas: dict[str, list[int]] = {}
         coverage_by_label: dict[str, np.ndarray] = {}
         with ThreadPoolExecutor(
             max_workers=n_workers, thread_name_prefix="sam-decode"
         ) as ex:
-            pass1 = list(
-                ex.map(functools.partial(self._decode_one, frame_hw=frame_hw), dets_wire)
-            )
-        for res in pass1:
-            if res is None:
-                continue
-            det, region, comps, primary = res
-            label = str(det["label"])
-            decoded.append((det, region))
+            pass1 = list(ex.map(lambda item: _connected_components(item[0]), kept))
+        for (region, label, _score), comps in zip(kept, pass1):
+            primary = comps[0] if len(comps) == 1 else max(comps, key=lambda c: c.area)
             # Per-class PRIMARY coverage = sum of each mask's LARGEST component
             # (the instance pass 2 keeps). split_into_instances' redundancy check
             # keys off this, so a small car covered only by *merged* masks (never
@@ -1001,7 +907,7 @@ class SamDetectClient:
             for lab, areas in class_ref_areas.items()
             if len(areas) >= _INSTANCE_SPLIT_MIN_REF_SAMPLES
         }
-        return decoded, class_ref, coverage_by_label
+        return class_ref, coverage_by_label
 
     def _pack(self, region, score, label, *, obs: Observation):
         """Project + color + pack one region into a DetectedObject, or None
@@ -1048,7 +954,7 @@ class SamDetectClient:
 
     def _split_and_pack(
         self,
-        item: tuple[dict, MaskRegion],
+        item: tuple[MaskRegion, str, float],
         *,
         obs: Observation,
         class_ref: dict[str, float],
@@ -1062,9 +968,7 @@ class SamDetectClient:
         fallback pack, computed only when every component failed
         projection, so the split never loses a detection the pre-split
         path would have kept."""
-        det, region = item
-        label = str(det["label"])
-        score = float(det["score"])
+        region, label, score = item
         components = split_into_instances(
             region,
             ref_area_px=class_ref.get(label),
