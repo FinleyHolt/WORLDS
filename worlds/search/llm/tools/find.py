@@ -221,10 +221,11 @@ def _rank_by_relevance(
     def colour(cand: dict, feat: dict | None) -> dict | None:
         # A map feature's colour is read off its footprint in flight and
         # lives on its graph node, never on its baked row.
+        # A detection's index row already lists its colours most observed first.
         node = ctx.graph.nodes.get(cand.get("id"))
-        attrs = node.semantic_attributes if node is not None else {}
-        if "color" not in attrs:
+        if node is None or node.provenance != "prebaked" or "color" not in node.semantic_attributes:
             return feat
+        attrs = node.semantic_attributes
         return {k: list(attrs.get(k) or {}) for k in ("color", "color_conf")}
 
     def sort_key(cand: dict) -> tuple[float, float, int, float]:

@@ -219,3 +219,26 @@ def test_an_empty_search_names_why_it_kept_nothing(ctx):
         assert kind in filtered["hint"], kind
     served = TOOL_SCHEMAS[0]["description"]
     assert "different features" in served
+
+
+def test_a_colour_query_ranks_a_detection_by_its_most_observed_colour():
+    """A detection votes a colour per view; Find ranks it by the colour most
+    views saw, so a car three views read as a confident red leads a car one
+    view read as a middling red, whatever its first view read."""
+    from tests.wire import map_object
+    from worlds.sws.graph.model import ObjectGraph
+
+    tags = {"source_tier": "sam3_1_image", "label": "car"}
+    nodes = [
+        map_object("detected_0", (20, 20), cls="pois", half=1, provenance="detected", name="car",
+                   tags=tags, semantic_attributes={
+                       "color": {"red 0.60 / gray 0.40": 1, "red 0.90 / gray 0.10": 3},
+                       "color_conf": {"0.200": 1, "0.900": 3}}),
+        map_object("detected_1", (40, 40), cls="pois", half=1, provenance="detected", name="car",
+                   tags=tags, semantic_attributes={
+                       "color": {"red 0.70 / gray 0.30": 1}, "color_conf": {"0.500": 1}}),
+    ]
+    graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=2.0)
+    ctx = ToolContext(grid_shape=GRID, features={}, graph=graph, tile_name="t::detection-colour",
+                      cell_size_m=2.0)
+    assert _ids(search_features(ctx, query="red car")) == ["detected_0", "detected_1"]
