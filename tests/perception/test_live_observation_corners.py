@@ -34,7 +34,7 @@ def _project(region, obs, tile):
     world centroid and the tile cells it covers."""
     return project_mask_to_world_ortho(
         region, depth=obs.depth, altitude_m=obs.altitude_m,
-        view_corners_xy=obs.ortho_view_corners_xy, tile=tile, min_valid_depth_pixels=1,
+        view_corners_xy=obs.ortho_view_corners_xy, tile=tile,
     )
 
 

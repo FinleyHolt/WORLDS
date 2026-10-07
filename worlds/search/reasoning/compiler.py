@@ -487,11 +487,7 @@ class WorldsCompiler:
         summaries and the seed base."""
         self._last_ground_and_ask_race = None
         self._last_interpret_race = None
-        env_seed_base = os.environ.get("SEARCH_SEED_BASE")
-        if env_seed_base is not None:
-            seed_base = int(env_seed_base) & 0xFFFFFFFF
-        else:
-            seed_base = time.time_ns() & 0xFFFFFFFF
+        seed_base = time.time_ns() & 0xFFFFFFFF
         turn = _Turn(
             inp=inp,
             instruction=instruction,

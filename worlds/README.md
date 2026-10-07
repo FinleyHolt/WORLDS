@@ -365,8 +365,6 @@ a run does. The manifest stamps each one set as an arm flag
 | `judge_max_extensions` | `SEARCH_JUDGE_MAX_EXTENSIONS` | the Judge's second passes before it must commit |
 | `reasoning_effort` | `SEARCH_SAMPLING_REASONING_EFFORT` | the effort every Reasoner, Examiner and Judge call sends (below) |
 | | `SEARCH_REASONER_TIMEOUT_S` | how long one Reasoner, Judge, compaction-summary or startup-probe call waits for its answer (1800 s) |
-| | `SEARCH_SEED_BASE` | the base each Reasoner's sampling seed is counted from; unset, the clock picks it per compile |
-| | `PERCEPTION_MIN_VALID_DEPTH_PIXELS` | the valid depth samples a detection's mask needs before it is projected into the world (16) |
 
 `reasoning_effort` (0.99 in every paper config) is exported as
 `SEARCH_SAMPLING_REASONING_EFFORT`, which a shell setting overrides (the

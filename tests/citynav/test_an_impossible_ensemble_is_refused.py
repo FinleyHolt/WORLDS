@@ -57,13 +57,13 @@ def test_a_shell_override_no_run_can_fly_is_refused(name, value):
 
 
 @pytest.mark.parametrize("name, value", [
-    ("SEARCH_SEED_BASE", "abc"), ("SEARCH_INTERPRET_DEADLINE_S", "0"),
+    ("SEARCH_INTERPRET_DEADLINE_S", "0"),
     ("SEARCH_INTERPRET_DEADLINE_S", "abc"), ("SEARCH_GROUND_AND_ASK_DEADLINE_S", "-5"),
     ("SEARCH_EXAMINER_TIMEOUT_S", "0"), ("SEARCH_REASONER_TIMEOUT_S", "nan"),
     ("SEARCH_JUDGE_MAX_EXTENSIONS", "-1"), ("SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP", "0"),
     ("SEARCH_EXAMINER", "maybe"), ("SEARCH_EXAMINER_MAX_CONCURRENT", "x"),
     ("SEARCH_COMPACT_REASONER_BUDGET", "abc"), ("SEARCH_COMPACT_REASONER_BUDGET", "0"),
-    ("SEARCH_COMPACT_EXAMINER_BUDGET", "-5"), ("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "abc"),
+    ("SEARCH_COMPACT_EXAMINER_BUDGET", "-5"),
     ("SEARCH_INTERPRET_DEADLINE_S", "inf"), ("SEARCH_GROUND_AND_ASK_DEADLINE_S", "1e12"),
     ("SEARCH_EXAMINER_TIMEOUT_S", "inf"), ("SEARCH_REASONER_TIMEOUT_S", "inf"),
     ("SEARCH_SAMPLING_REASONING_EFFORT", "nan"), ("SEARCH_SAMPLING_REASONING_EFFORT", "inf"),
@@ -82,7 +82,6 @@ def test_an_arm_flag_no_run_can_fly_is_refused_by_name(name, value):
     ("SEARCH_LAUNCH_L", "5.0", "must be an integer"),
     ("SEARCH_KEEP_M", "x", "must be an integer"),
     ("SEARCH_EXAMINER_MAX_CONCURRENT", "4.5", "must be an integer"),
-    ("SEARCH_SEED_BASE", "1e3", "must be an integer"),
 ])
 def test_an_integer_flag_is_refused_in_plain_words(name, value, words):
     os.environ[name] = value
@@ -101,11 +100,10 @@ def test_a_stop_round_deadline_no_wait_can_take_is_refused(tmp_path, value):
         run_config.load_config(str(path))
 
 
-@pytest.mark.parametrize("name, value", [("SEARCH_SEED_BASE", "7"), ("SEARCH_EXAMINER", "true"),
+@pytest.mark.parametrize("name, value", [("SEARCH_EXAMINER", "true"),
                                          ("SEARCH_JUDGE_MAX_EXTENSIONS", "0"),
                                          ("SEARCH_INTERPRET_DEADLINE_S", "60.5"),
                                          ("SEARCH_COMPACT_EXAMINER_BUDGET", "9000"),
-                                         ("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "1"),
                                          ("SEARCH_SAMPLING_REASONING_EFFORT", "0"),
                                          ("SEARCH_SAMPLING_REASONING_EFFORT", "0.99"),
                                          ("SEARCH_SAMPLING_REASONING_EFFORT", "MAX"),
@@ -118,7 +116,7 @@ def test_a_valid_arm_flag_loads(name, value):
 @pytest.mark.parametrize("name, one, other", [
     ("SEARCH_EXAMINER", "TRUE", "1"), ("SEARCH_EXAMINER", " false", "0"),
     ("SEARCH_EXAMINER_TIMEOUT_S", "1800", "1800.0"), ("SEARCH_JUDGE_MAX_EXTENSIONS", "02", "2"),
-    ("SEARCH_LAUNCH_L", "05", "5"), ("SEARCH_SEED_BASE", "+7", "7"),
+    ("SEARCH_LAUNCH_L", "05", "5"),
     ("SEARCH_SAMPLING_REASONING_EFFORT", "0.990", "0.99"),
     ("SEARCH_SAMPLING_REASONING_EFFORT", " .99 ", "0.99"),
     ("SEARCH_SAMPLING_REASONING_EFFORT", "-0", "0"),
