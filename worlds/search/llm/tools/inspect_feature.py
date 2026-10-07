@@ -96,10 +96,7 @@ def get_feature_context(
     result.update(axis)
 
     cell_size_m = float(ctx.cell_size_m)
-    try:
-        self_rc = (float(node.centroid[0]), float(node.centroid[1]))
-    except (TypeError, ValueError, IndexError, AttributeError):
-        self_rc = (0.0, 0.0)
+    self_rc = (float(node.centroid[0]), float(node.centroid[1]))
     if within_m is not None:
         result["proximity"] = _within(graph, feature_id, within_m, within_top_k, within_categories)
     if related_to:
@@ -245,12 +242,12 @@ def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
     return out
 
 
-def _from_drone(ctx: ToolContext, world_xy: list[float] | None) -> dict[str, Any] | None:
+def _from_drone(ctx: ToolContext, world_xy: list[float]) -> dict[str, Any] | None:
     """Where the object stands from the drone: its distance, compass
     bearing and direction, north-up whichever way the drone faces; ``None``
     with no drone pose."""
     pose = ctx.robot_pose
-    if pose is None or world_xy is None:
+    if pose is None:
         return None
     d_east = float(world_xy[0]) - float(pose.x)
     d_north = float(world_xy[1]) - float(pose.y)
@@ -262,7 +259,7 @@ def _from_drone(ctx: ToolContext, world_xy: list[float] | None) -> dict[str, Any
     }
 
 
-def _world_xy(ctx: ToolContext, node: Any) -> list[float] | None:
+def _world_xy(ctx: ToolContext, node: Any) -> list[float]:
     """The object's grid centroid as world ``(x_m, y_m)``.
 
     The reasoner's tour-plan poses target the feature in the frame they will
@@ -271,14 +268,8 @@ def _world_xy(ctx: ToolContext, node: Any) -> list[float] | None:
     ends up as pose=(x=124, y=89) when the world coordinate is
     (388.7, 262.6)).
     """
-    cell = float(ctx.cell_size_m) if ctx.cell_size_m else 0.0
-    if cell <= 0:
-        return None
-    try:
-        row, col = float(node.centroid[0]), float(node.centroid[1])
-    except (TypeError, ValueError, IndexError):
-        return None
-    x, y = cell_centre_xy(row, col, ctx.tile_origin_xy, cell)
+    row, col = float(node.centroid[0]), float(node.centroid[1])
+    x, y = cell_centre_xy(row, col, ctx.tile_origin_xy, float(ctx.cell_size_m))
     return [round(float(x), 2), round(float(y), 2)]
 
 
@@ -286,7 +277,7 @@ def _mask_extent(graph: ObjectGraph, node: Any) -> list[float] | None:
     """Long × short extent in metres, derived from the cached mask: the
     principal-axis extents of the mask, which stay tight on thin diagonals.
     """
-    cache = get_mask_cache(graph) if graph is not None else None
+    cache = get_mask_cache(graph)
     if cache is None or node.id not in cache:
         return None
     extent = cache.long_short_extent_m(node.id)
@@ -310,7 +301,7 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     """
     if node.orientation is None or node.orientation_confidence < _MIN_AXIS_CONF:
         return {}
-    cell = float(ctx.cell_size_m) if ctx.cell_size_m else 0.0
+    cell = float(ctx.cell_size_m)
     long_bearing = float(node.orientation) % 180.0
     across_a = (long_bearing + 90.0) % 360.0
     across_b = (across_a + 180.0) % 360.0
@@ -322,11 +313,8 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     }
     # The two ends of a long feature, in world metres (a road's terminus
     # and its far end, a long building's two ends), read off its box.
-    pts_rc: list[tuple[float, float]] = []
-    if node.bbox is not None:
-        r0, c0, r1, c1 = node.bbox
-        pts_rc = [(r0, c0), (r0, c1), (r1, c0), (r1, c1)]
-    ends = axis_ends_rc(pts_rc, long_bearing) if cell > 0 else None
+    r0, c0, r1, c1 = node.bbox
+    ends = axis_ends_rc([(r0, c0), (r0, c1), (r1, c0), (r1, c1)], long_bearing)
     if ends is not None:
         out["ends_xy"] = [
             [round(float(v), 1) for v in cell_centre_xy(r, c, ctx.tile_origin_xy, cell)]
@@ -474,11 +462,7 @@ def _related_entry(
     elif tnode is not None:
         # No edge: the centroids' distance and direction, on the compass
         # the edges use.
-        try:
-            cr = float(tnode.centroid[0])
-            cc = float(tnode.centroid[1])
-        except (TypeError, ValueError, IndexError, AttributeError):
-            cr, cc = my_r, my_c
+        cr, cc = float(tnode.centroid[0]), float(tnode.centroid[1])
         dr = cr - my_r
         dc = cc - my_c
         entry["relation"] = None
@@ -513,11 +497,7 @@ def _gfc_resolve_related_query(
         cn = nodes.get(cfid)
         if cn is None:
             continue
-        try:
-            cr = float(cn.centroid[0])
-            cc = float(cn.centroid[1])
-        except (TypeError, ValueError, IndexError, AttributeError):
-            continue
+        cr, cc = float(cn.centroid[0]), float(cn.centroid[1])
         d_m = (((cr - my_r) ** 2 + (cc - my_c) ** 2) ** 0.5) * cell_size_m
         if d_m <= radius_m:
             in_radius.append((d_m, int(cn.cell_count), cfid))
@@ -691,11 +671,8 @@ def _resolve_facing(
         )
     if fid is None:
         return None, None, None
-    fn = nodes.get(fid)
-    try:
-        return (float(fn.centroid[0]), float(fn.centroid[1])), fid, None
-    except (TypeError, ValueError, IndexError, AttributeError):
-        return None, None, None
+    fn = nodes[fid]
+    return (float(fn.centroid[0]), float(fn.centroid[1])), fid, None
 
 
 def _frame_pool(
@@ -732,8 +709,5 @@ def _frame_pool(
         cn = nodes.get(cid)
         if cn is None:
             continue
-        try:
-            pool[cid] = (float(cn.centroid[0]), float(cn.centroid[1]))
-        except (TypeError, ValueError, IndexError, AttributeError):
-            continue
+        pool[cid] = (float(cn.centroid[0]), float(cn.centroid[1]))
     return pool

@@ -157,7 +157,7 @@ class ObjectGraph:
                 "distance_m": <float, rounded to 1 decimal>,
                 "direction": <8-cardinal name>,
                 "name": <neighbour.name if set>,
-                "category": <neighbour.class_name if set>,
+                "category": <neighbour.class_name>,
             }
 
         sorted by ``distance_m`` ascending. ``top_k`` truncates the result.
@@ -166,11 +166,7 @@ class ObjectGraph:
         if fid not in self.nodes:
             return []
         me = self.nodes[fid]
-        try:
-            my_r = float(me.centroid[0])
-            my_c = float(me.centroid[1])
-        except (TypeError, ValueError, IndexError, AttributeError):
-            return []
+        my_r, my_c = float(me.centroid[0]), float(me.centroid[1])
 
         cat_filter: set[str] | None = None
         if categories:
@@ -179,7 +175,7 @@ class ObjectGraph:
             } or None
 
         cell = float(self.cell_size_m)
-        radius_cells = (max_m / cell) if cell > 0 else max_m
+        radius_cells = max_m / cell
 
         idx = self._proximity_index
         if idx is None:
@@ -188,11 +184,8 @@ class ObjectGraph:
             fids: list[str] = []
             coords: list[tuple[float, float]] = []
             for f, n in self.nodes.items():
-                try:
-                    coords.append((float(n.centroid[0]), float(n.centroid[1])))
-                    fids.append(f)
-                except (TypeError, ValueError, IndexError, AttributeError):
-                    continue
+                coords.append((float(n.centroid[0]), float(n.centroid[1])))
+                fids.append(f)
             if not fids:
                 self._proximity_index = (fids, None)
             else:
@@ -210,18 +203,12 @@ class ObjectGraph:
             nfid = fids[i]
             if nfid == fid:
                 continue
-            n = self.nodes.get(nfid)
-            if n is None:
-                continue
+            n = self.nodes[nfid]
             if cat_filter is not None:
                 cls = n.class_name.strip().lower()
                 if cls not in cat_filter:
                     continue
-            try:
-                cr = float(n.centroid[0])
-                cc = float(n.centroid[1])
-            except (TypeError, ValueError, IndexError, AttributeError):
-                continue
+            cr, cc = float(n.centroid[0]), float(n.centroid[1])
             dr = cr - my_r
             dc = cc - my_c
             d_m = ((dr * dr + dc * dc) ** 0.5) * cell

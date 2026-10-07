@@ -21,7 +21,7 @@ from worlds.sws.graph.model import ObjectGraph
 from worlds.sws.graph.provenance import build_confirmed_set
 
 
-@dataclass
+@dataclass(kw_only=True)
 class ToolContext:
     """Shared state holding tile data that all tools query against.
 
@@ -35,9 +35,9 @@ class ToolContext:
     # category, as the bake wrote them (cells, centroid, name, OSM tags).
     # Open-vocab: any category key is allowed. The text index, the IDF
     # weights and the fuzzy fallback read it.
-    tile_name: str = ""  # the tile's stable name; keys the per-tile caches
+    tile_name: str  # the tile's stable name; keys the per-tile caches
     _feature_index: dict = field(default_factory=dict, repr=False)
-    graph: ObjectGraph | None = field(default=None, repr=False)
+    graph: ObjectGraph = field(repr=False)
     # The one world-state graph: prebake seed plus every in-flight detection.
     # Nodes carry ``provenance`` ("prebaked" / "detected"); the derived
     # PRIOR / PRIOR_CONFIRMED / RUNTIME state is computed via
@@ -49,7 +49,7 @@ class ToolContext:
     robot_pose: object | None = None  # RobotPose; None when no pose available
     # Inspect's ``from_drone`` is measured from it.
     tile_origin_xy: tuple[float, float] = (0.0, 0.0)
-    cell_size_m: float = 0.0  # required; caller passes the tile's true value
+    cell_size_m: float  # the tile's metres per cell
     tool_result_cache: dict | None = field(default=None, repr=False)
     # One compile pass's memo of (tile_name, tool_name,
     # canonicalized_args_json) -> the tool's raw answer, before this ctx's
@@ -69,10 +69,6 @@ class ToolContext:
     # own: :meth:`for_another_reader` starts it empty.
 
     def __post_init__(self) -> None:
-        if self.graph is None:
-            raise ValueError("ToolContext needs the world-state graph")
-        if not self.tile_name:
-            raise ValueError("ToolContext needs the tile's name, which keys its per-tile caches")
         self._feature_index = _build_feature_index(self.features)
         # Detected nodes already live in the one graph; fold them into the
         # feature index so Find's text filter and ranking reach them

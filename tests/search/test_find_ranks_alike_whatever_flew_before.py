@@ -78,6 +78,6 @@ def test_the_weights_decide_the_order_of_the_two_rows():
 def test_a_tool_context_names_its_tile():
     """The per-tile caches are keyed by the tile's name, so a context
     without one is refused rather than keyed by its object id."""
-    with pytest.raises(ValueError, match="tile's name"):
+    with pytest.raises(TypeError, match="tile_name"):
         ToolContext(features={}, cell_size_m=2.0,
                     graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
