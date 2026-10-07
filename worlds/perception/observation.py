@@ -79,7 +79,7 @@ def crop_ortho_observation(
     altitude_m: float,
     yaw_deg: float,
     ground_z: float,
-    rgbd_dir: Path | str | None = None,
+    rgbd_dir: Path | str,
 ) -> dict:
     """The single nadir observation renderer: crop the hole-free 2D ortho over
     the view square.
@@ -104,10 +104,6 @@ def crop_ortho_observation(
     from worlds.perception.ortho.camera_model import load_ortho_or_rasters
 
     ortho = load_ortho_or_rasters(map_name, rgbd_dir=rgbd_dir)
-    if ortho is None:
-        raise FileNotFoundError(
-            f"No ortho for {map_name!r}: pass rgbd_dir (the 0.1 m/px rasters)."
-        )
     rgb_map, height_map, alpha_map = ortho["rgb"], ortho["height"], ortho["alpha"]
     ox_min, oy_min, ppm = (
         float(ortho["x_min"]),
@@ -218,9 +214,9 @@ def crop_observation(
     pose_xy: tuple[float, float],
     altitude_m: float,
     *,
-    rgbd_dir: Path | str | None = None,
-    map_name: str | None = None,
-    rgb_upscale_px: int | None = None,
+    rgbd_dir: Path | str,
+    map_name: str,
+    rgb_upscale_px: int | None,
 ) -> Observation:
     """The nadir observation at a pose, north-up.
 
@@ -236,11 +232,6 @@ def crop_observation(
     0.1 m/px rasters under ``rgbd_dir``. No 3D / non-nadir render backend
     exists here.
     """
-    if rgbd_dir is None or map_name is None:
-        raise ValueError(
-            "crop_observation requires rgbd_dir and map_name "
-            "(the 0.1 m/px rasters dir + block name)"
-        )
     from worlds.perception.ortho.ground_level import GROUND_LEVEL
 
     if map_name not in GROUND_LEVEL:

@@ -231,17 +231,16 @@ _ORTHO_RASTER_BUILD_LOCK = threading.Lock()
 def load_ortho_or_rasters(
     map_name: str,
     *,
-    rgbd_dir=None,
-) -> dict | None:
+    rgbd_dir,
+) -> dict:
     """Return the canonical filled ortho dict for ``map_name``: the mapped
     cache beside the rasters if one was published from these rasters by this
     code (:func:`_source_stamp`), else built + filled from the 0.1 m/px
     rasters and published. This is the ONE 2D source-of-truth loader the
-    observation crops from. Cached (LRU) so repeated crops of a block are
-    cheap.
+    observation crops from. Cached (the last
+    ``_ORTHO_CACHE_MAX_ENTRIES`` blocks loaded) so repeated crops of a block
+    are cheap.
     """
-    if rgbd_dir is None:
-        return None
     key = (str(map_name), str(rgbd_dir))
     cached = _ORTHO_RASTER_CACHE.get(key)
     if cached is not None:
