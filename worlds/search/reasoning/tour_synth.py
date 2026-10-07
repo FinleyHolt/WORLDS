@@ -388,14 +388,7 @@ def dedup_and_aggregate_collective(
 
     stops: list[TourStop] = []
     for cand in ordered_cands:
-        leaves_at_stop: list[dict] = []
-        for k in sorted(cand.coverage):
-            entry = entry_by_key.get(k)
-            if entry is None:
-                continue
-            leaves_at_stop.append(dict(entry))
-        if not leaves_at_stop:
-            continue
+        leaves_at_stop = [dict(entry_by_key[k]) for k in sorted(cand.coverage)]
         leaves_at_stop.sort(
             key=lambda lf: (
                 -float(lf.get("priority") or 0.0),
@@ -416,8 +409,8 @@ def dedup_and_aggregate_collective(
 
     stops.sort(
         key=lambda s: (
-            -float(s.observations[0].priority) if s.observations else 0.0,
-            s.observations[0].target_fid if s.observations else "",
+            -float(s.observations[0].priority),
+            s.observations[0].target_fid,
         )
     )
     return stops

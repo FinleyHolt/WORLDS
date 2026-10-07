@@ -39,10 +39,6 @@ def pick_viewpoint_set(
     (nothing CityNav does not grant the agent). A safety margin of
     ``_ORTHO_MARGIN_M`` shrinks the half-side.
     """
-    if len(reqs) != len(req_keys):
-        raise ValueError(
-            f"pick_viewpoint_set: len(reqs) != len(req_keys); {len(reqs)} vs {len(req_keys)}"
-        )
     candidates: list[CandidatePose] = []
     for req_i in reqs:
         half_side = max(0.0, float(req_i.altitude_hint_m) - req_i.ground_z_m - _ORTHO_MARGIN_M)
