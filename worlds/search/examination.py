@@ -112,32 +112,22 @@ def _dispatch(
     max_workers: int,
     stop_id: str,
 ) -> dict[int, dict]:
-    """Run every job, concurrently when there are several and the config
-    allows; the results keyed by observation index. Each observation has an
-    independent Examiner transcript."""
-    results_by_obs_idx: dict[int, dict] = {}
-    if len(jobs) > 1 and max_workers > 1:
-        worker_count = min(max_workers, len(jobs))
-        log.info(
-            "examiner fanout stop=%s observations=%d workers=%d",
-            stop_id,
-            len(jobs),
-            worker_count,
-        )
-        with ThreadPoolExecutor(
-            max_workers=worker_count,
-            thread_name_prefix="runtime-examiner",
-        ) as pool:
-            future_to_idx = {
-                pool.submit(run, job): int(job["obs_idx"])
-                for job in jobs
-            }
-            for fut in as_completed(future_to_idx):
-                results_by_obs_idx[future_to_idx[fut]] = fut.result()
-    else:
-        for job in jobs:
-            results_by_obs_idx[int(job["obs_idx"])] = run(job)
-    return results_by_obs_idx
+    """Run every job, up to ``max_workers`` at once; the results keyed by
+    observation index. Each observation has an independent Examiner
+    transcript."""
+    worker_count = max(1, min(max_workers, len(jobs)))
+    log.info(
+        "examiner fanout stop=%s observations=%d workers=%d",
+        stop_id,
+        len(jobs),
+        worker_count,
+    )
+    with ThreadPoolExecutor(
+        max_workers=worker_count,
+        thread_name_prefix="runtime-examiner",
+    ) as pool:
+        future_to_idx = {pool.submit(run, job): int(job["obs_idx"]) for job in jobs}
+        return {future_to_idx[fut]: fut.result() for fut in as_completed(future_to_idx)}
 
 
 def _fold_verdicts(state: Any, memory: Any, results_by_obs_idx: dict[int, dict]) -> list[dict]:
