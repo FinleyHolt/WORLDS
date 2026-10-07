@@ -423,14 +423,15 @@ def _check(args) -> int:
     if (out_dir / RUN_LOCK_NAME).is_file():
         # Opened for writing as the run opens it: NFS takes a flock only on
         # a file open for writing.
-        with (out_dir / RUN_LOCK_NAME).open("a+") as lock:
-            try:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # closing lifts it
-            except BlockingIOError:
-                lock.seek(0)
-                held = f"another worlds-bench run holds {out_dir} ({lock.read().strip() or 'unknown'})"
-            except OSError as exc:
-                held = f"{out_dir} cannot be locked ({exc})"
+        try:
+            with (out_dir / RUN_LOCK_NAME).open("a+") as lock:
+                try:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # closing lifts it
+                except BlockingIOError:
+                    lock.seek(0)
+                    held = f"another worlds-bench run holds {out_dir} ({lock.read().strip() or 'unknown'})"
+        except OSError as exc:
+            held = f"{out_dir} cannot be locked ({exc})"
     manifest = out_dir / MANIFEST_NAME
     if held:
         rows.append(("resume", False, held))

@@ -338,29 +338,36 @@ def test_check_probes_the_lock_opened_for_writing_as_the_run_does(bench, monkeyp
     assert not [ln for ln in capsys.readouterr().out.splitlines() if " resume " in ln]
 
 
-@pytest.mark.parametrize("under", ["read_only_dir", "file", "read_only_root"])
+@pytest.mark.parametrize("under", ["read_only_dir", "file", "read_only_root", "read_only_lock"])
 def test_an_out_dir_the_run_cannot_write_fails_check_and_is_refused_in_one_line(
         bench, monkeypatch, capsys, tmp_path, under):
-    """Below a read-only directory or a file, or itself read-only: the
-    nearest existing ancestor is named by ``--check``, and the run refuses
-    in one line before it flies."""
+    """Below a read-only directory or a file, itself read-only, or holding a
+    lock file this user cannot write: ``--check`` fails the row naming the
+    path in one line, and the run refuses in one line before it flies."""
     monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
     parent = tmp_path / under
     if under == "file":
         parent.write_text("")
     else:
         parent.mkdir()
+    out = parent / "sub" / "run" if under in ("read_only_dir", "file") else parent
+    target = parent
+    if under == "read_only_lock":
+        cli._hold_run_root(parent).close()
+        target = parent / cli.RUN_LOCK_NAME
+        target.chmod(0o444)
+    elif under != "file":
         parent.chmod(0o555)
-    out = parent if under == "read_only_root" else parent / "sub" / "run"
+    row_name = " resume " if under == "read_only_lock" else " out-dir "
     try:
         bench.main("--check", "--out-dir", str(out))
-        (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " out-dir " in ln]
+        (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if row_name in ln]
         assert row.startswith("FAIL") and str(parent) in row, row
         assert bench.main("--out-dir", str(out)) == 1
         (line,) = capsys.readouterr().out.strip().splitlines()
         assert line.startswith(f"refusing to fly: --out-dir {out}: "), line
     finally:
-        parent.chmod(0o755)
+        target.chmod(0o755)
     assert bench.flown == []
 
 
