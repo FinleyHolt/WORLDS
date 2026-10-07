@@ -56,6 +56,14 @@ log = logging.getLogger(__name__)
 # At or below this many messages a transcript is returned untokenized.
 _CHEAP_GATE_MSG_COUNT = 4
 
+# The leading messages kept verbatim (the system prompt).
+_HEAD_COUNT = 1
+
+# The summary's token cap, and the room left in the served window beside
+# the summary prompt and the summary.
+_SUMMARY_MAX_TOKENS = 2048
+_SAFETY_MARGIN_TOKENS = 1024
+
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
@@ -531,14 +539,12 @@ def _trim_middle_for_summarizer(
     middle: list[dict],
     *,
     model: str,
-    summary_max_tokens: int,
     max_model_len: int,
-    safety_margin: int,
 ) -> tuple[list[dict], int]:
     """Drop the oldest middle messages until the summarizer prompt plus
-    ``summary_max_tokens`` fits ``max_model_len - safety_margin``. Returns
-    (kept_middle, dropped_count)."""
-    cap = max_model_len - summary_max_tokens - safety_margin
+    :data:`_SUMMARY_MAX_TOKENS` fits ``max_model_len -
+    _SAFETY_MARGIN_TOKENS``. Returns (kept_middle, dropped_count)."""
+    cap = max_model_len - _SUMMARY_MAX_TOKENS - _SAFETY_MARGIN_TOKENS
     if cap <= 0:
         return middle, 0
     kept = list(middle)
@@ -563,10 +569,8 @@ def _call_summarizer(
     model: str,
     vllm_url: str,
     api_key: str,
-    summary_max_tokens: int,
     timeout: float,
     transport_subagent_id: str | None,
-    safety_margin: int,
     cancel_event: threading.Event | None,
 ) -> str:
     """One summary call over ``middle`` with thinking off (module
@@ -575,9 +579,7 @@ def _call_summarizer(
     kept_middle, dropped = _trim_middle_for_summarizer(
         middle,
         model=model,
-        summary_max_tokens=summary_max_tokens,
         max_model_len=served_window(),
-        safety_margin=safety_margin,
     )
     user_text = _render_compact_user(kept_middle)
     if dropped > 0:
@@ -596,7 +598,7 @@ def _call_summarizer(
         "messages": summarizer_messages,
         **thinking_sampling_kwargs(temperature=1.0, reasoning_effort="none"),
         "chat_template_kwargs": {"enable_thinking": False},
-        "max_tokens": summary_max_tokens,
+        "max_tokens": _SUMMARY_MAX_TOKENS,
         "transport_kind": "compactor",
     }
     if transport_subagent_id is not None:
@@ -666,10 +668,7 @@ def compact_transcript(
     vllm_url: str,
     api_key: str,
     tools: list[dict] | None = None,
-    head_count: int = 1,
     tail_count: int = 6,
-    summary_max_tokens: int = 2048,
-    safety_margin_tokens: int = 1024,
     site: str = "unknown",
     transport_subagent_id: str | None = None,
     cancel_event: threading.Event | None = None,
@@ -694,18 +693,18 @@ def compact_transcript(
         return messages
 
     # 4. Split.
-    if len(messages) <= head_count + tail_count:
+    if len(messages) <= _HEAD_COUNT + tail_count:
         raise CompactionInfeasible(
-            f"messages length {len(messages)} <= head_count + tail_count "
-            f"({head_count + tail_count}); nothing to compact (input_tokens="
+            f"messages length {len(messages)} <= head + tail_count "
+            f"({_HEAD_COUNT + tail_count}); nothing to compact (input_tokens="
             f"{input_tokens}, target={target_input_tokens})"
         )
-    head = list(messages[:head_count])
+    head = list(messages[:_HEAD_COUNT])
     raw_tail = list(messages[-tail_count:])
-    middle = list(messages[head_count : len(messages) - tail_count])
+    middle = list(messages[_HEAD_COUNT : len(messages) - tail_count])
     if not middle:
         raise CompactionInfeasible(
-            f"empty middle slice (head_count={head_count}, "
+            f"empty middle slice (head={_HEAD_COUNT}, "
             f"tail_count={tail_count}, len={len(messages)})"
         )
 
@@ -714,7 +713,7 @@ def compact_transcript(
     def _ladder(t0: float) -> list[dict]:
         out, output_tokens, dropped = _compact_deterministic(
             head=head,
-            body=list(messages[head_count:]),
+            body=list(messages[_HEAD_COUNT:]),
             tail_count=tail_count,
             input_tokens=input_tokens,
             target_input_tokens=target_input_tokens,
@@ -736,10 +735,8 @@ def compact_transcript(
         model=model,
         vllm_url=vllm_url,
         api_key=api_key,
-        summary_max_tokens=summary_max_tokens,
         timeout=reasoner_timeout_s(),
         transport_subagent_id=transport_subagent_id,
-        safety_margin=safety_margin_tokens,
         cancel_event=cancel_event,
     )
     latency = time.time() - t0

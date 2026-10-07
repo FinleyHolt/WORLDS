@@ -1,7 +1,7 @@
 """The compaction summarizer's budget must buy content, not reasoning.
 
 A thinking model handed a long transcript can spend the whole
-``summary_max_tokens`` inside its reasoning channel and return
+summary token cap inside its reasoning channel and return
 ``content=""``, which raises ``CompactionInfeasible`` and breaks every
 reasoner holding that transcript. Two template families turn thinking off two
 different ways and a serve reads only its own, so the call carries both. It
@@ -33,8 +33,8 @@ def test_the_summarizer_call_turns_thinking_off_for_both_families(monkeypatch):
     monkeypatch.setattr(C, "served_window", lambda: 262_144)
     out = C._call_summarizer(
         middle=[{"role": "user", "content": "x"}], model="m", vllm_url="http://x/v1",
-        api_key="EMPTY", summary_max_tokens=2048, timeout=60.0,
-        transport_subagent_id=None, safety_margin=1024,
+        api_key="EMPTY", timeout=60.0,
+        transport_subagent_id=None,
         cancel_event=None,
     )
     assert out == "a summary"
@@ -51,7 +51,7 @@ def test_the_summary_prompt_fits_the_served_window(monkeypatch):
     """The window is the one endpoint discovery measured, not a constant."""
     windows: list[int] = []
 
-    def _trim(middle, *, model, summary_max_tokens, max_model_len, safety_margin):
+    def _trim(middle, *, model, max_model_len):
         windows.append(max_model_len)
         return middle, 0
 
@@ -60,7 +60,7 @@ def test_the_summary_prompt_fits_the_served_window(monkeypatch):
     monkeypatch.setattr(C, "served_window", lambda: 32768)
     C._call_summarizer(
         middle=[{"role": "user", "content": "x"}], model="m", vllm_url="http://x/v1",
-        api_key="EMPTY", summary_max_tokens=2048, timeout=60.0,
-        transport_subagent_id=None, safety_margin=1024, cancel_event=None,
+        api_key="EMPTY", timeout=60.0,
+        transport_subagent_id=None, cancel_event=None,
     )
     assert windows == [32768]
