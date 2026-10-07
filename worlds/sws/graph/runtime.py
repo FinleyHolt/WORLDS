@@ -137,11 +137,14 @@ DEDUP_RADIUS_M = 3.0
 IOU_THRESHOLD = 0.3
 
 
-def upsert_detected(graph: ObjectGraph, node: MapObject) -> str:
+def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) -> str:
     """Upsert one geolocated detection that carries no tracked footprint:
     one whose mask covers none of the tile's cells (a live frame reaching
     past the tile's edge). It still enters the Structured World State, at
-    the cell its world position names. Returns the id it resolved to.
+    the cell its world position names. Returns the id it resolved to, and
+    adds it to ``frame_nodes``, the nodes this frame has landed on so far:
+    a match already among them is not merged again, so one frame is one
+    view of a node however many masks it splits the object into.
 
     Matches it against the runtime nodes of its class
     (:func:`~worlds.sws.graph.runtime_match.match_detection`), folds a
@@ -160,9 +163,12 @@ def upsert_detected(graph: ObjectGraph, node: MapObject) -> str:
         graph, node, dedup_radius_m=DEDUP_RADIUS_M, iou_threshold=IOU_THRESHOLD, cache=cache,
     )
     if matched is not None:
-        _merge_observation(graph.nodes[matched], node)
+        if matched not in frame_nodes:
+            _merge_observation(graph.nodes[matched], node)
+            frame_nodes.add(matched)
         return matched
     fid = _next_detected_id(graph)
+    frame_nodes.add(fid)
     node.id = fid
     _add_to_graph(graph, fid, node)
     cache.add(

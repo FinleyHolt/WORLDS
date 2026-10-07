@@ -31,7 +31,7 @@ def test_a_car_on_a_lot_is_its_own_row():
         provenance="detected", confidence=0.9, observation_count=1, semantic_attributes={"sam_label": {"white car": 1}},
         cells=np.asarray([[r, c] for r in range(19, 22) for c in range(19, 23)], dtype=np.int32),
     )
-    fid = upsert_detected(graph, car)
+    fid = upsert_detected(graph, car, set())
     assert fid.startswith("detected_")
     node = graph.nodes[fid]
     assert node.provenance == "detected" and not hasattr(node, "matched_prebake_id")

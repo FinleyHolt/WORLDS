@@ -245,6 +245,7 @@ def upsert_detections(
             upsert_ids[src_i] = fid
         _evict_stale_track_voxels(s, current_frame=step)
 
+    frame_nodes = set(upsert_ids.values())
     for i, det in enumerate(detections):
         ev = evidence_by_idx[i]
         if i in upsert_ids:
@@ -254,7 +255,7 @@ def upsert_detections(
             # cells (a live frame reaching past the tile's edge): it still
             # enters the graph, at the cell its world position names.
             node = _detection_to_mapobject(det, bounds_min, cell_size_m)
-            upserted_id = upsert_detected(s.runtime_graph, node)
+            upserted_id = upsert_detected(s.runtime_graph, node, frame_nodes)
         # Per-frame track id -> detected_<N> map: ``fold_stop`` reads it to
         # find each detection's runtime node.
         s._track_to_detected[detection_id(det)] = upserted_id
