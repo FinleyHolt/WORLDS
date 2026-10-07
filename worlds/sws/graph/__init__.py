@@ -1,5 +1,6 @@
 """Feature graph: spatial relationship model, I/O, and construction."""
 
+from worlds.sws.graph.builder import build_object_graph
 from worlds.sws.graph.io import (
     load_graph,
     save_graph,
@@ -26,16 +27,3 @@ __all__ = [
     "upsert_prior_percept",
     "upsert_tracked_detected_batch",
 ]
-
-
-def build_object_graph(
-    features: dict,
-    *,
-    cell_size_m: float,
-    grid_shape: tuple[int, int],
-) -> ObjectGraph:
-    """Build a spatial relationship graph from features.json data (lazy
-    import keeps scipy out of package load)."""
-    from worlds.sws.graph.builder import build_object_graph as _build
-
-    return _build(features, cell_size_m=cell_size_m, grid_shape=grid_shape)
