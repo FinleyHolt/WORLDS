@@ -1,19 +1,13 @@
 """Ask: a Reasoner commits its tour plan (§III-C "Question–viewpoint proposal", Algorithm 1 line 3).
 
-Once Ground ends, the Reasoner is handed the Ask packet: the anchor
-names its receipt must cover, the feature ids it grounded, and the
-observations rubric. It replies with one JSON object against
-``packets.SUBMIT_TOUR_PLAN_SCHEMA``: its resolved and unresolved bindings,
-the question forest (yes/no questions about specific graph objects) and
-the observations that would answer them. :func:`run_ask` validates the
-plan (``question_tree``) against the set Ground grounded and drops every
-binding candidate outside it; a plan that keeps no question, no
-observation or some binding's every candidate because it named ungrounded
-objects is re-asked with those ids named, at most ``MAX_ASK_GROUNDING_REPAIR`` times,
-and then the Reasoner is dropped. The grammar enforces the plan's shape,
-not its references, so this repair is the only way to close that gap. The
-accepted plan's bindings become the receipt the rest of the pipeline reads
-(:func:`_receipt`).
+The Reasoner replies to the Ask packet with one JSON object against
+``packets.SUBMIT_TOUR_PLAN_SCHEMA``: resolved and unresolved bindings, the
+question forest (yes/no questions about specific graph objects) and the
+observations that would answer them. The grammar enforces the plan's shape,
+not its references, so :func:`run_ask` validates it against Ground's
+grounded set; a plan left with no question, no observation, or a binding
+with no candidate is re-asked with the ungrounded ids named, at most
+:data:`MAX_ASK_GROUNDING_REPAIR` times, and then the Reasoner is dropped.
 """
 
 from __future__ import annotations
@@ -39,27 +33,14 @@ log = logging.getLogger(__name__)
 
 #: Consecutive transient LLM errors before the Reasoner is dropped (as Ground's).
 MAX_ASK_TRANSIENT: int = 12
-#: Re-asks of a plan that grounds no question or no observation: a plan
-#: that grounds nothing is a hard failure, so two informative repairs are
-#: the budget before the Reasoner is dropped.
+#: Re-asks of a plan that lost a question, observation or binding to grounding.
 MAX_ASK_GROUNDING_REPAIR: int = 2
 
 
 def expected_anchor_names(plan: dict) -> list[str]:
-    """Names the tour-plan receipt is expected to cover.
-
-    ``target_noun`` first, then every ``anchors[*].name_or_concept``,
-    then every ``sam_concepts[*].class`` whose ``role == "anchor"``.
-    De-duplicated and stripped; the Ask packet quotes them back to
-    the reasoner under "Names to cover", naming the three sources.
-
-    SAM-segmented concepts that the operator named for spatial
-    grounding are first-class anchors regardless of whether they
-    prebake as named OSM features. The reasoner must address them in
-    the receipt (binding to a feature it grounded, or marking
-    unresolved). A runtime detection is just as valid a spatial anchor
-    as a named OSM feature; the operator chose to use it, so we treat
-    it as load-bearing.
+    """Names the receipt must cover ("Names to cover" in the Ask packet):
+    ``target_noun``, every ``anchors[*].name_or_concept``, then every
+    ``sam_concepts[*].class`` with ``role == "anchor"``, de-duplicated.
     """
     out: list[str] = []
     target_noun = str((plan or {}).get("target_noun") or "").strip()
@@ -140,24 +121,11 @@ def _validate(
     )
 
 
-# ---------------------------------------------------------------------------
-# The receipt: the plan's bindings, as the rest of the pipeline reads them
-# ---------------------------------------------------------------------------
-
-
 def clean_candidate_list(candidates: list[dict] | None) -> list[dict]:
-    """Return a validated copy of ``candidates`` preserving order.
-
-    The list is the reasoner agent's ranking: index 0 is its best,
-    later entries are progressively weaker alternatives. Order is
-    load-bearing and is preserved verbatim. Filters out entries with a
-    missing / non-string ``feature_id``, coerces ``reason`` to string
-    (empty if missing), and carries ``co_equal_with_prev`` as a bool
-    (default ``False``) marking a candidate the agent judged
-    indistinguishable from the one before it on the resolved
-    predicates. Returns ``[]`` when no candidate survives; caller must
-    treat that as an unresolved binding.
-    """
+    """A validated copy of ``candidates`` in the Reasoner's rank order
+    (index 0 its best), keeping entries with a string ``feature_id``.
+    ``co_equal_with_prev`` marks a candidate judged indistinguishable from
+    the one before it."""
     if not isinstance(candidates, list):
         return []
     cleaned: list[dict] = []
@@ -204,13 +172,10 @@ def _drop_ungrounded_candidates(payload: dict, grounded_fids: set[str]) -> tuple
 
 
 def _receipt(payload: dict) -> dict:
-    """The plan's bindings as one ``bindings`` list, the shape the rest of
-    the pipeline reads (the Judge's ladder and the stop packets): each
-    resolved binding with its cleaned candidates in the Reasoner's order
-    (index 0 its best), then each unresolved one, which carries no
-    ``candidates``. A resolved binding that lost every candidate in the
-    cleaning is demoted to unresolved, so no "resolved" binding names no
-    fid."""
+    """The plan's bindings as one ``bindings`` list (the receipt the Judge's
+    ladder and the stop packets read): resolved ones with their cleaned
+    candidates, then unresolved ones. A resolved binding left with no
+    candidate is demoted to unresolved."""
     bindings: list[dict] = []
     for b in payload.get("resolved_bindings") or []:
         if not isinstance(b, dict):
@@ -249,7 +214,8 @@ def run_ask(
     """Ask for the tour plan and validate it until it is accepted.
 
     Raises :class:`ReasonerDropped` when no question or no observation
-    survives once the grounding repairs are spent, or after :data:`MAX_ASK_TRANSIENT` transient errors in a row.
+    survives the grounding repairs, or after :data:`MAX_ASK_TRANSIENT`
+    transient errors in a row.
     """
     reasoner.append_user(
         build_tour_plan_packet(
@@ -309,8 +275,7 @@ def run_ask(
             )
         break
 
-    # A leaf no observation cites stays in the forest (a partly-used tree
-    # still helps); it is only logged.
+    # A leaf no observation cites stays in the forest; it is only logged.
     referenced_leaves = {
         qid for obs in checked.observations for qid in obs.get("question_ids") or []
     }

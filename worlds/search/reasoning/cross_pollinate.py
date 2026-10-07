@@ -1,44 +1,21 @@
-"""Cross-pollination sweep for leaf Question nodes.
+"""Cross-pollination sweep for leaf Question nodes (LLM-free, every arm).
 
-At each stop the sweep walks every active leaf-Question across every
-alive reasoner and checks it against the graph and the stop's segmented
-objects, then folds those records into the per-stop reasoner-agent
-decision packet for cross-stop reuse. It runs in every arm, the
-no-Examiner arm included.
+At each stop the sweep checks every active leaf Question of every alive
+Reasoner against the graph and the stop's segmented objects; the stop
+packet renders each record under its leaf. Two rules:
 
-The sweep is LLM-free. Two matching rules:
+  - ``attribute_axis == "spatial_relation"``: the relation parsed from the
+    leaf's text is scored against the candidate-to-referent bearing on the
+    compass Find and Inspect report (``compass_bearing_deg``). Only the four
+    cardinal relations carry a bearing; others score 0.5.
+  - every other axis: set membership of the leaf's ``expected_sam_classes``
+    in the labels segmented over the referent at this stop
+    (:func:`classes_covering_objects`): 1.0 on a hit, 0.0 on a miss, and no
+    record when nothing covers the referent. Checked only on the referent
+    and the candidates whose observations ask the leaf.
 
-  - ``attribute_axis == "spatial_relation"``: geometric eval of the
-    candidate's world position against the referent's. Parses a relation
-    token from the leaf's ``text`` (``south of``, ``north of``, ``east
-    of``, ``west of``, ``near``, ``adjacent to``, ``next to``, ``across
-    from``, ``on the corner of``, ``between``) and scores the bearing on
-    the compass Find and Inspect report
-    (:func:`worlds.sws.spatial.compass_bearing_deg`).
-
-  - All other axes (``class``, ``colour``, ``material``,
-    ``street_membership``, ``height``, ``shape``, ``other``):
-    SAM-class set-membership against the leaf's
-    ``expected_sam_classes``. The bridge is
-    :func:`classes_covering_objects`: the labels of the objects segmented
-    at this stop whose footprints cover the referent's. A non-empty
-    intersection scores match=1.0; an empty intersection with covering
-    detections scores match=0.0; when nothing segmented at this stop
-    covers the referent the sweep abstains. The check reads the
-    referent alone, so its record is the referent's and that of the
-    candidates whose observations ask the leaf, never another
-    candidate's.
-
-The Reasoner chooses the SAM concepts (at Interpret) AND the leaves (at
-Ask), so the
-expected_sam_classes is an exact-match key into SAM's own output
-namespace.
-
-Records flow into
-:attr:`worlds.search.loop_state._State.cross_pollinate_records`; each
-carries the candidate, the leaf's ``question_id`` and the check's score,
-visibility and one-line summary, which the stop packet renders under the
-leaf.
+The Reasoner chooses both the SAM concepts and the leaves, so
+``expected_sam_classes`` is an exact-match key into SAM's label namespace.
 """
 
 from __future__ import annotations
@@ -52,10 +29,6 @@ import numpy as np
 from worlds.sws.graph.mask_cache import get_mask_cache
 from worlds.sws.spatial import compass_bearing_deg
 
-# ---------------------------------------------------------------------------
-# Tunable thresholds
-# ---------------------------------------------------------------------------
-
 SPATIAL_BEARING_TOL_DEG = 45.0
 SPATIAL_DIST_FLOOR_M = 5.0
 SPATIAL_DIST_CEIL_M = 120.0
@@ -68,11 +41,6 @@ _SPATIAL_RE = re.compile(
 )
 
 
-# ---------------------------------------------------------------------------
-# Public surface
-# ---------------------------------------------------------------------------
-
-
 def cross_pollinate_evidence(
     *,
     active_leaf_questions: list[dict],
@@ -83,18 +51,10 @@ def cross_pollinate_evidence(
 ) -> list[dict]:
     """Walk every (candidate, leaf-question) pair and emit sweep records.
 
-    ``active_leaf_questions`` is the union of every alive reasoner's
-    authored leaf nodes. Each leaf dict carries ``id`` (the
-    reasoner-prefixed question id), ``text``, ``referent_fid``,
-    ``attribute_axis``, and ``expected_sam_classes``.
-    ``asked_by`` maps a leaf's id to the candidates whose observations
-    ask it; a non-spatial leaf is checked only on its referent and on
-    those.
-
-    ``world_xy_of`` places a graph object in the world frame, ``None`` when
-    it does not ground. ``classes_covering`` maps an object's fid to the
-    labels of the objects segmented at this stop that cover it
-    (:func:`classes_covering_objects`).
+    A leaf carries ``id``, ``text``, ``referent_fid``, ``attribute_axis``
+    and ``expected_sam_classes``. ``asked_by`` maps a leaf id to the
+    candidates whose observations ask it. ``world_xy_of`` places an object
+    in the world frame (``None`` when it does not ground).
     """
     out: list[dict] = []
     for cand_fid in candidate_fids:
@@ -128,10 +88,8 @@ def cross_pollinate_evidence(
                 record = _evaluate_spatial(cand_fid, cand_xy, qid, q_text, ref_fid, ref_xy)
                 if record is None:
                     continue
-                # A spatial leaf may ALSO name expected_sam_classes ("south of
-                # the red cars on Willmore Road"): the geometric score is
-                # combined with a class-existence check at the referent, and
-                # halved when no expected class covers it.
+                # A spatial leaf's score is halved when it names expected
+                # classes and none covers the referent.
                 if expected_classes and not intersect:
                     record["match_score"] = float(record["match_score"]) * 0.5
                     record["evidence_summary"] = (
@@ -146,11 +104,6 @@ def cross_pollinate_evidence(
                     )[:200]
                 out.append(record)
                 continue
-            # Every other axis: SAM class set-membership against the classes
-            # covering the referent. With no expected class there is nothing
-            # to check (the Examiner grades it visually); with nothing
-            # segmented over the referent at this stop the sweep abstains
-            # (the cross-stop archive may still carry an earlier frame's).
             if not expected_classes or not covering:
                 continue
             hit = "sam_class_hit" if intersect else "sam_class_miss"
@@ -168,14 +121,9 @@ def cross_pollinate_evidence(
 def classes_covering_objects(
     graph: Any, labels_by_detection: dict[str, str]
 ) -> dict[str, set[str]]:
-    """``{fid: {label, ...}}``: the labels of this stop's segmented objects
-    whose footprints overlap each graph object's, a detection's own label
-    included.
-
-    ``labels_by_detection`` maps each detection segmented at the stop to the
-    SAM label it was segmented under. Footprints are the graph's mask
-    cache, the cells the footprint relations are built from.
-    """
+    """``{fid: {label, ...}}``: the SAM labels of this stop's detections
+    whose mask-cache footprints overlap each graph object's (a detection's
+    own label included)."""
     cache = get_mask_cache(graph)
     out: dict[str, set[str]] = {}
     if cache is None:
@@ -191,11 +139,6 @@ def classes_covering_objects(
         for idx in np.flatnonzero(cache.iou_against_cells(flat) > 0.0):
             out.setdefault(cache.fids[int(idx)], set()).add(label)
     return out
-
-
-# ---------------------------------------------------------------------------
-# Matching rules
-# ---------------------------------------------------------------------------
 
 
 def _evaluate_spatial(
@@ -248,11 +191,6 @@ def _evaluate_spatial(
     )
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _make_record(
     candidate_fid: str,
     question_id: str,
@@ -275,11 +213,8 @@ def _make_record(
     }
 
 
-#: The bearing of the referent from the candidate for each cardinal relation
-#: (the relation says where the candidate sits, so the referent lies the
-#: opposite way: a candidate "south of" its referent sees it due north). The
-#: other relations (near, adjacent to, next to, between, across from, on the
-#: corner of) name no bearing.
+#: Bearing of the referent from the candidate per cardinal relation: a
+#: candidate "south of" its referent sees it due north.
 _REFERENT_BEARING = {"south of": 0.0, "north of": 180.0, "east of": 270.0, "west of": 90.0}
 
 

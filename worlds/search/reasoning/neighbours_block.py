@@ -20,11 +20,9 @@ def node_label(node) -> str:
 
 
 def _detection_label(node) -> str:
-    """A detection's label and colour votes, from the node fields the
-    Reasoner's stop packet reads (``stop_round.detections_in_view``):
-    `` label='car' colour=red 75%, white 25% over 4 views``
-    (``colour_reading``); empty for a map feature, whose class is its own
-    label."""
+    """A detection's label and colour votes, e.g.
+    `` label='car' colour=red 75%, white 25% over 4 views``; empty for a
+    map feature, whose class is its own label."""
     if node.provenance == "prebaked":
         return ""
     label = node_label(node)
@@ -44,11 +42,7 @@ def build_runtime_neighbours_block(
     world_xy_resolver: Callable[[str], tuple[float, float] | None],
 ) -> str:
     """Render every runtime-graph node within ``radius_m`` of each
-    candidate (fid, world_xy) pair.
-
-    Each entry of ``candidates`` is a ``(fid, world_xy)`` tuple: every
-    candidate a Reasoner ranks, then every object the Examiner named,
-    paired with their resolved world coordinates.
+    ``(fid, world_xy)`` candidate.
 
     ``world_xy_resolver`` places a node in the world frame (a node carries
     only its grid ``centroid``), ``None`` when it does not ground.

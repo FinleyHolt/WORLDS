@@ -1,25 +1,9 @@
 """The races that launch L Reasoners and keep the first M (§III-C, Algorithm 1 lines 1 and 4).
 
-The compiler launches L Reasoners in parallel, differing only in sampling
-seed, and retains the first M whose plans are valid; independent sampling
-diversifies the hypotheses, and the race bounds the compile's wall clock.
-
-``wait_first_m_under_deadline`` fans out N workers and keeps the first M
-(short-m@k, arXiv 2505.17813: of k samples run in parallel, keep the first
-m to finish): it returns as soon as ``m`` workers have produced a valid
-result (per the caller's ``is_valid`` predicate) or the hard deadline
-fires. The remaining slots get their per-slot ``cancel_event`` set, so the
-call's cancel watch (``worlds.llm.http``) aborts their in-flight request,
-and are recorded via the caller's ``on_cancel`` callback.
-With ``keep_m=None`` it is the same race with no quorum: every worker, or
-the deadline (Interpret).
-
-Each worker runs on its own daemon thread (``_start_on_daemon_thread``),
-so a cancelled straggler never keeps the orchestrator alive past its main
-flow and the interpreter's exit join never waits on one. A worker's
-exception leaves the race (each caller's worker keeps every failure that is
-one Reasoner's, so what escapes is the episode's), and every slot's cancel
-event is set first.
+L Reasoners differ only in sampling seed; keeping the first M valid ones
+(short-m@k, arXiv 2505.17813) diversifies the hypotheses and bounds the
+compile's wall clock. Each worker runs on its own daemon thread, so a
+cancelled straggler never holds up interpreter exit.
 """
 
 from __future__ import annotations
@@ -36,12 +20,8 @@ log = logging.getLogger(__name__)
 def _start_on_daemon_thread(name: str, fn: Callable[..., Any], *args: Any) -> Future:
     """Run ``fn(*args)`` on a fresh daemon thread; the Future carries its outcome.
 
-    The race abandons a wedged worker once it is cancelled (a remote
-    stream may keep flowing server-side, but the local thread is forfeit).
-    A ``ThreadPoolExecutor`` worker is non-daemon and joined at interpreter
-    exit, so it would block runner exit; a daemon thread outside any
-    executor is not. Every worker starts at launch, so ``Future.cancel``
-    reaches only a worker whose thread has not yet entered ``fn``.
+    A ``ThreadPoolExecutor`` worker is joined at interpreter exit, so a
+    wedged one would block runner exit; a bare daemon thread does not.
     """
     fut: Future = Future()
 
@@ -92,10 +72,8 @@ def _cancel_pending(
     ``on_cancel(item, reason)``; returns their indices in launch order."""
     cancelled: list[int] = []
     for fut, idx in list(fut_to_idx.items()):
-        # Setting the event before ``fut.cancel()`` matters: ``fut.cancel()``
-        # only aborts not-yet-started futures, so the call's cancel watch
-        # (``worlds.llm.http``) is the actual teardown mechanism for an
-        # in-flight request.
+        # ``fut.cancel()`` reaches only an unstarted worker; the event is
+        # what aborts an in-flight request (``worlds.llm.http``).
         cancel_events[idx].set()
         fut.cancel()
         cancelled.append(idx)
@@ -114,9 +92,8 @@ def _summary(
     reason: str,
     keep_m: int | None = None,
 ) -> dict[str, Any]:
-    """The race's summary: what it launched, how long each valid finisher
-    took (ms from the start), the slots in the order the race took their
-    results, which slots it harvested and cancelled, and why it ended."""
+    """The race's summary: launches, valid finishers' times (ms), finish
+    order, harvested and cancelled slots, and why it ended."""
     summary: dict[str, Any] = {"label": label, "n_launch": n, "deadline_s": float(deadline_s)}
     if keep_m is not None:
         summary["keep_m"] = keep_m
@@ -154,28 +131,17 @@ def wait_first_m_under_deadline(
 ) -> tuple[dict[int, Any], dict[str, Any]]:
     """Short-m@k race: return as soon as ``keep_m`` valid workers finish.
 
-    Submits ``run_one(item, cancel_event)`` for every entry. As soon as
-    ``keep_m`` results pass the caller's ``is_valid`` predicate, every
-    still-pending slot has its ``cancel_event`` set (the call's cancel
-    watch in ``worlds.llm.http`` shuts its socket down, aborting the request
-    server-side and freeing the KV slot) and is recorded via
-    ``on_cancel(item, "first_m")``. If the hard deadline fires before
-    the quorum is reached, pending slots get ``on_cancel(item,
-    "deadline_reached")`` instead. If every worker returns but fewer
-    than ``keep_m`` were valid (always, with ``keep_m=None``),
-    ``reason="all_done"`` and no slots are cancelled. A worker's exception
-    sets every slot's cancel event and leaves the race.
+    Runs ``run_one(item, cancel_event)`` for every item. Once ``keep_m``
+    results pass ``is_valid``, every pending slot's ``cancel_event`` is set
+    (``worlds.llm.http`` then aborts its request) and it is recorded via
+    ``on_cancel(item, "first_m")``; at the deadline, via
+    ``on_cancel(item, "deadline_reached")``. Fewer than ``keep_m`` valid
+    (always, with ``keep_m=None``) ends with ``"all_done"``. Exactly the
+    first ``keep_m`` valid finishers are kept: a ``wait`` batch is taken in
+    finish order (lowest index on a tie), and a valid finisher past the
+    quorum is culled. A worker's exception cancels every slot and leaves.
 
-    Exactly the first ``keep_m`` valid finishers are kept. Workers that
-    finish together reach the orchestrator in one ``wait`` batch, so the
-    batch is taken in finish order (lowest index on a tie) and a valid
-    finisher past the quorum is culled like a pending slot.
-
-    With fewer than ``keep_m`` items, every valid one is kept.
-
-    Returns ``(results_by_index, summary)`` where ``summary["reason"]``
-    is in ``{"first_m", "deadline_reached", "all_done"}``; the summary
-    carries ``keep_m`` when there is a quorum. ``items`` is never empty.
+    Returns ``(results_by_index, summary)``.
     """
     n = len(items)
     quorum = n + 1 if keep_m is None else keep_m
@@ -245,7 +211,5 @@ def wait_first_m_under_deadline(
             keep_m=keep_m,
         )
     except BaseException:
-        # Leaving on an exception: no straggler may keep calling the
-        # serve for an episode that has already ended.
         _abandon(cancel_events)
         raise

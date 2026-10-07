@@ -1,28 +1,12 @@
-"""Per-turn artefacts of the pre-flight compile.
+"""Per-turn artefacts of the pre-flight compile, written atomically under
+``<workdir>/compile/turn_<step_idx:04d>/``:
 
-Every ``WorldsCompiler.compile()`` call writes its on-disk state under
-``<workdir>/compile/turn_<step_idx:04d>/``; the per-turn artefact tree
-the runtime tour build reads. These are the live compile-workdir IPC
-writers: ``tour.json`` plus ``finalized/*.json``. Writes are atomic and
-write-only at runtime.
+  finalized/r{i}.json   one Reasoner's dict after Ground and Ask
+  race.json             the Interpret and Ground-and-Ask race summaries
+  tour.json             the synthesized tour (``tour_synth.write_tour_json``)
 
-The on-disk layout the runtime reads:
-
-  finalize compile/turn_NNNN/finalized/r{i}.json
-              per-reasoner finalized dict (parse_tree, receipt, error,
-              tour_plan_receipt, tour_plan_observations, questions)
-
-  race     compile/turn_NNNN/race.json
-              the Interpret and Ground-and-Ask race summaries
-
-  tour     compile/turn_NNNN/tour.json
-              the per-turn synthesized waypoint plan (schema owned by
-              ``tour_synth.write_tour_json``)
-
-``tour.json`` is read back by ``worlds.search.feature_tour``, and it and
-``finalized/*.json`` by ``SearchLoop.restore_from_workdir``. Live agents
-(``Reasoner``, the Examiner bundle) are never
-serialized.
+``worlds.search.feature_tour`` reads ``tour.json``; ``SearchLoop.restore_from_workdir``
+reads it and ``finalized/*.json``. Live agents are never serialized.
 """
 
 from __future__ import annotations
@@ -40,11 +24,9 @@ log = logging.getLogger(__name__)
 
 
 def write_json_atomic(path: Path, payload: Any) -> None:
-    """Write ``payload`` at ``path`` whole or not at all: sorted, indented
-    JSON (stable across runs) in a temporary file beside it, flushed to
-    disk, then renamed into place. Every search artefact is written so; a
-    failure raises, as does a non-finite number (``ValueError``), which
-    JSON cannot carry."""
+    """Write ``payload`` at ``path`` whole or not at all (temp file, fsync,
+    rename) as sorted, indented JSON. A non-finite number raises
+    ``ValueError``."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp.", dir=str(path.parent))
@@ -72,19 +54,8 @@ def _json_default(obj: Any) -> Any:
     return str(obj)
 
 
-# ---------------------------------------------------------------------------
-# CompileWorkdir
-# ---------------------------------------------------------------------------
-
-
 class CompileWorkdir:
-    """Read / write the per-turn compile-workdir artefact tree.
-
-    A single instance is constructed per ``WorldsCompiler.compile()`` call
-    with the workdir and the current ``step_idx`` of that compile turn.
-    All writes are atomic (tmp + ``os.replace``); the artefacts are read
-    back later by ``worlds.search.feature_tour``.
-    """
+    """Writer of one compile turn's artefact tree."""
 
     def __init__(self, workdir: Path, turn_id: int) -> None:
         self._workdir = Path(workdir)
@@ -99,11 +70,9 @@ class CompileWorkdir:
         return self.turn_root() / "finalized" / f"r{reasoner_id}.json"
 
     def write_one_finalized(self, h: dict) -> None:
-        """Write a single reasoner's finalized dict, once the Ground-and-Ask
-        race has ended."""
+        """Write one Reasoner's finalized dict; underscore-prefixed keys
+        (the live Reasoner, its plan) stay in memory."""
         rid = int(h["reasoner_id"])
-        # Underscore-prefixed keys (the live Reasoner, its Interpret plan)
-        # are in-memory only.
         payload = {k: v for k, v in h.items() if not k.startswith("_")}
         json_path = self._finalized_path(rid)
         write_json_atomic(json_path, payload)
@@ -114,9 +83,7 @@ class CompileWorkdir:
         )
 
     def write_races(self, races: dict) -> None:
-        """Write the turn's races (``race.py`` summaries by stage): the
-        Reasoners each kept and cancelled, the order they finished in, and
-        why it ended."""
+        """Write the turn's ``race.py`` summaries by stage."""
         write_json_atomic(self.turn_root() / "race.json", races)
 
     # ---- tour ----
@@ -125,11 +92,7 @@ class CompileWorkdir:
         return self.turn_root() / "tour.json"
 
     def write_tour(self, stops: list[Any], header: dict) -> None:
-        """Write the per-turn synthesized tour.
-
-        Delegates to ``tour_synth.write_tour_json`` so the schema lives in
-        one place. An empty ``stops`` list writes the header alone.
-        """
+        """Write the turn's tour; empty ``stops`` writes the header alone."""
         from worlds.search.reasoning.tour_synth import write_tour_json
 
         path = self._tour_path()

@@ -1,15 +1,10 @@
 """Interpret: a Reasoner reads the instruction (§III-C "Interpretation", Algorithm 1 line 2).
 
-Each launched Reasoner reads the operator's instruction against a short
-summary of the tile and any evidence from earlier turns, and commits one
-structured plan (``packets.INTERPRET_PLAN_SCHEMA``): what is sought, the
-anchors that locate it, the features that distinguish it, and the short
-segmentation concepts perception should look for at every stop (whose
-union over the Reasoners the compiler freezes for the episode, line 4).
-:func:`run_interpret` builds the Reasoner, whose conversation then carries
-on through Ground and Ask (``compiler.run_ground_and_ask``). The
-compiler renders the packet's two inputs once per compile and hands them to
-every Reasoner: :func:`build_tile_summary` and :func:`render_evidence_brief`.
+Each Reasoner reads the instruction against a tile summary and any earlier
+evidence and commits one plan (``packets.INTERPRET_PLAN_SCHEMA``): what is
+sought, its anchors, its distinguishing features, and the segmentation
+concepts perception looks for at every stop. The Reasoner's conversation
+then carries on through Ground and Ask (``compiler.run_ground_and_ask``).
 """
 
 from __future__ import annotations
@@ -46,16 +41,10 @@ def run_interpret(
     cancel_event: threading.Event | None = None,
     examiner_enabled: bool,
 ) -> InterpretOutput:
-    """Run Interpret as one thinking + structured-output call.
+    """Run Interpret as one thinking + json_schema call.
 
-    The reasoner reasons inside ``<think>...</think>`` over the operator
-    instruction + tile summary + any prior-turn evidence, then commits
-    an ``INTERPRET_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
-    xgrammar enforces the schema on the post-``</think>`` span.
-
-    Returns the plan dict and the live reasoner. ``reasoner.step_structured``
-    raises on empty / non-JSON content; the compiler catches that and
-    counts the reasoner as a failed parse.
+    ``reasoner.step_structured`` raises on empty or non-JSON content; the
+    compiler counts that Reasoner as a failed parse.
     """
     reasoner = Reasoner(
         vllm_url=vllm_url,
@@ -87,12 +76,9 @@ def build_tile_summary(
     graph: ObjectGraph,
     cell_size_m: float,
 ) -> str:
-    """Render a compact tile-structure summary for the Interpret packet.
-
-    Two lines: grid shape + per-category named/total counts. The reasoner
-    uses the category line to decide whether a ``category`` filter on
-    ``search_features`` is worth a call. The placeholder ``Building [<fid>]`` the bake gives an
-    unnamed building is not a name.
+    """Two lines for the Interpret packet: grid shape, and named/total
+    counts per category. The bake's placeholder ``Building [<fid>]`` does
+    not count as a name.
     """
     lines = [f"Tile: {grid_shape[0]}x{grid_shape[1]} cells, {cell_size_m}m each"]
     cat_counts: dict[str, int] = {}

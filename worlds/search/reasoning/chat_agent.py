@@ -1,27 +1,11 @@
 """The chat turn every Reasoner and the Examiner take (§III-C, Algorithm 1 lines 2–3 and 9–10).
 
-A Reasoner (``reasoner_agent.Reasoner``) and the Examiner
-(``examiner_agent.ExaminerAgent``) are each one persistent message history
-driven by an orchestrator, and both reply through the same two step modes:
-
-  - ``step_tools(tools)``: one tool-using turn. The reply is a ``"tool_call"``
-    event (the orchestrator dispatches the calls, appends each result with
-    ``append_tool_result`` and steps again) or a ``"text"`` event.
-  - ``step_structured(schema)``: one structured reply against a strict JSON
-    schema (Interpret's plan, Ask's tour plan, the Examiner's verdict).
-
-:class:`ChatAgent` is that turn, written once. Every call samples under
-``thinking_sampling_kwargs``, compacts the history to the agent's budget
-(``compactor.budget_for(role)``) and is tagged with the agent's ``role`` on
-the flight log. A compaction is stored, so a history past its budget is
-summarised once and its summary read on every later call until the history
-outgrows the budget again (:meth:`ChatAgent._compacted`). A tool call joins
-the history only after its arguments are
-normalised to a JSON object (:func:`normalize_tool_call_arguments`): the
-serve's chat template renders ``arguments|items``, so one malformed call left
-in the history would have every later request refused with a 400. A call the
-serve's tool parser missed or mangled is recovered from the reply text
-(:func:`recover_tool_calls_from_text`).
+A Reasoner and the Examiner are each one persistent message history driven
+by an orchestrator, replying through two step modes: ``step_tools`` (one
+tool-using turn) and ``step_structured`` (one reply against a strict JSON
+schema). Every call samples under ``thinking_sampling_kwargs``, is compacted
+to the role's budget (``compactor.budget_for``), and is tagged with the
+agent's ``role`` on the flight log.
 """
 
 from __future__ import annotations
@@ -44,18 +28,12 @@ log = logging.getLogger(__name__)
 
 
 def normalize_tool_call_arguments(tc: dict) -> dict:
-    """Return a copy of ``tc`` whose ``function.arguments`` parses as a JSON
-    mapping.
+    """A copy of ``tc`` whose ``function.arguments`` is a JSON object
+    (``"{}"`` when it was not).
 
-    A chat template that renders ``tool_call.arguments|items`` needs a
-    mapping: the serve ``json.loads``-es a non-empty arguments string into
-    a dict before templating, then raises if the JSON is malformed and
-    400s when the decoded value is not a mapping.
-    ``tool_choice="auto"`` engages no grammar, so the model can
-    emit envelopes whose ``arguments`` body is malformed JSON, valid
-    JSON of the wrong shape, or a JSON-decoded scalar. Normalising at
-    the point of history append keeps every subsequent dispatch's
-    chat-template render safe.
+    The chat template renders ``arguments|items``, so one malformed call
+    left in the history would have every later request refused with a 400;
+    ``tool_choice="auto"`` engages no grammar to prevent one.
     """
     fn = dict(tc.get("function") or {})
     raw = fn.get("arguments")
@@ -76,20 +54,13 @@ def normalize_tool_call_arguments(tc: dict) -> dict:
 def recover_tool_calls_from_text(
     text: str, tools: list[dict], registered_names: set[str]
 ) -> list[dict]:
-    """Recover qwen3_coder XML tool-call envelopes from ``text``.
+    """Recover qwen3_coder XML tool-call envelopes from ``text`` with the
+    vendored parser (``worlds/llm/vendor/README.md``), keeping only names in
+    ``registered_names``.
 
-    Uses the upstream qwen3_coder parser, vendored from vLLM /
-    Qwen3-Coder-30B-A3B's Apache-2.0 ``qwen3coder_tool_parser.py`` and
-    trimmed to non-streaming (``worlds/llm/vendor/README.md``). A serve's
-    reasoning parser captures everything before ``</think>`` into
-    ``reasoning_content``; the server-side tool parser only sees
-    post-``</think>``. When the model emits a tool_call envelope inside
-    ``<think>``, the call surfaces as ``content=""``, ``tool_calls=[]``.
-    We re-parse the full reasoning + content here.
-
-    Only envelopes whose function name is in ``registered_names`` are
-    returned; the dispatcher must not invoke a tool the agent was
-    not offered.
+    The serve's tool parser sees only the text after ``</think>``, so an
+    envelope written inside ``<think>`` would otherwise surface as an empty
+    turn.
     """
     if not text:
         return []
@@ -115,10 +86,8 @@ class ChatAgent:
     """One agent's message history and its two step modes.
 
     A subclass is a dataclass carrying the fields below and names its
-    ``role`` (``"reasoner"`` or ``"examiner"``): the flight log's
-    ``transport_kind``, the compaction budget, the compaction and cancel
-    sites (``<role>.step_tools``, ``<role>.step_structured``) and the error
-    text of a structured reply that does not parse all derive from it.
+    ``role`` (``"reasoner"`` or ``"examiner"``), from which the log tag,
+    compaction budget and call sites derive.
     """
 
     role: ClassVar[str]
@@ -136,31 +105,17 @@ class ChatAgent:
     #: messages it returned for them (``_compacted``).
     _compaction: tuple[list[dict], list[dict]] | None = None
 
-    # ------------------------------------------------------------------
-    # Message-history helpers
-    # ------------------------------------------------------------------
-
     def append_user(self, content: str) -> None:
         """Append a user-role turn (a stage packet, the Examiner's bundle)."""
         self.messages.append({"role": "user", "content": content})
 
     def append_repair(self, message: str) -> None:
-        """Append a ``[Repair]`` turn for a known LLM-protocol miss.
-
-        A repair message addresses a protocol violation by the model
-        (prose-emitted call, duplicate call, malformed envelope). The
-        orchestrator counts repair rounds separately so repair traffic
-        does not consume the agent's tool-turn budget.
-        """
+        """Append a ``[Repair]`` turn for a protocol miss by the model."""
         body = f"[Repair] {message.strip()}"
         self.append_user(body)
 
     def append_tool_result(self, tool_call_id: str, name: str, result: Any) -> None:
-        """Append a tool-result message after dispatching a tool call.
-
-        ``render_tool_answer`` returns a pre-serialised JSON string; non-string
-        results (test fixtures, custom dispatchers) are JSON-encoded here.
-        """
+        """Append a tool-result message; a non-string result is JSON-encoded."""
         if isinstance(result, str):
             content = result
         else:
@@ -177,17 +132,9 @@ class ChatAgent:
             }
         )
 
-    # ------------------------------------------------------------------
-    # Step modes
-    # ------------------------------------------------------------------
-
     def step_structured(self, schema: dict, *, schema_name: str = "structured_output") -> dict:
-        """One-shot structured-output reply against ``schema``.
-
-        Appends the reply to the message history as the assistant turn
-        (verbatim string content) and returns the parsed object. Raises
-        ``ValueError`` on empty or non-JSON content.
-        """
+        """One reply against ``schema``, appended to the history and parsed.
+        Raises ``ValueError`` on empty or non-JSON content."""
         resp = self._post(
             {
                 "response_format": {
@@ -214,13 +161,8 @@ class ChatAgent:
             raise ValueError(
                 f"{self.role} structured step produced non-JSON: {e}; text={text[:500]!r}"
             ) from e
-        # Round-trip the reasoning channel back to the model on the next
-        # request (interleaved thinking): prior thinking is preserved on
-        # the assistant turn so the chat template renders it as
-        # `<think>...</think>` in the next prompt. Empty string (rather
-        # than absent key) keeps the field shape stable across turns and
-        # across models that require it. The field name is the
-        # chat-completions extension key the serve reads.
+        # Interleaved thinking: the chat template renders prior reasoning
+        # back as <think>...</think>; "" keeps the field shape stable.
         self.messages.append(
             {
                 "role": "assistant",
@@ -231,26 +173,15 @@ class ChatAgent:
         return parsed
 
     def step_tools(self, tools: list[dict]) -> dict:
-        """One tool-using turn. Returns a dict describing the model's reply.
-
-        Returned shape:
-            {"kind": "tool_call", "tool_calls": [...]}
-            {"kind": "text", "content": "<assistant text>"}
-
-        On ``"tool_call"`` the orchestrator dispatches each tool, appends
-        the tool-result message, and calls ``step_tools`` again; on
-        ``"text"`` it decides what the turn means for its stage.
-        """
+        """One tool-using turn: ``{"kind": "tool_call", "tool_calls": [...]}``
+        or ``{"kind": "text", "content": ...}``. A call the serve's tool
+        parser missed or mangled is recovered from the reply text."""
         resp = self._post(
             {"tools": tools, "tool_choice": "auto"},
             site=f"{self.role}.step_tools",
             tools=tools,
         )
         msg = resp.choices[0].message
-        # The ``reasoning_content`` field is preserved on every assistant
-        # turn so the next request body carries prior thinking back to
-        # the chat template (interleaved thinking). Empty string when the
-        # model returned none; keeps the field shape stable across turns.
         reasoning_text = msg.reasoning or ""
         assistant_msg: dict[str, Any] = {
             "role": "assistant",
@@ -280,13 +211,8 @@ class ChatAgent:
                 assistant_msg["tool_calls"] = server_calls
                 self.messages.append(assistant_msg)
                 return {"kind": "tool_call", "tool_calls": server_calls}
-            # The serve's tool parser sometimes returns malformed function
-            # names that are fragments of the XML envelope itself
-            # (e.g. ``query_runtime_graph</parameter<detection_id``).
-            # Treat any unregistered name as a parser failure and fall
-            # through to the vendored re-parse, which sees the full
-            # structured stream and pairs function/parameter tags
-            # reliably.
+            # An unregistered name is a fragment of a mis-parsed XML
+            # envelope; fall through to the vendored re-parse.
             log.info(
                 "%s server returned %d tool_call(s) with unregistered "
                 "names, dropping and re-parsing transcript (names=%s)",
@@ -295,13 +221,6 @@ class ChatAgent:
                 [tc["function"]["name"][:80] for tc in server_calls],
             )
         text = msg.content or ""
-        # The serve's reasoning parser strips everything before </think>
-        # into ``message.reasoning_content``; the tool parser only sees
-        # post-</think>. When the model emitted a
-        # <tool_call>...</tool_call> envelope inside <think>, or when
-        # the server-side tool parser dropped a malformed envelope,
-        # recover it here so the call still fires instead of surfacing
-        # as an empty turn.
         recovered = recover_tool_calls_from_text(
             reasoning_text, tools, registered
         ) + recover_tool_calls_from_text(text, tools, registered)
@@ -321,17 +240,10 @@ class ChatAgent:
         self.messages.append(assistant_msg)
         return {"kind": "text", "content": text}
 
-    # ------------------------------------------------------------------
-    # The request
-    # ------------------------------------------------------------------
-
     def _post(self, mode: dict[str, Any], *, site: str, tools: list[dict] | None = None):
-        """Send the history with ``mode`` (the response format, or the tools
-        and tool choice) under the shared sampling envelope, after compacting
-        it to the role's budget. Refuses the call when the cancel event is
-        already set."""
-        # Sampling lives in `worlds.llm.sampling.thinking_sampling_kwargs`
-        # so every agent's structured and tool turns stay in lock-step.
+        """Send the compacted history with ``mode`` (response format, or
+        tools) under the shared sampling envelope; refused when the cancel
+        event is already set."""
         kwargs: dict[str, Any] = {
             "timeout": self.timeout,
             "model": self.model,
@@ -359,12 +271,10 @@ class ChatAgent:
     ) -> list[dict]:
         """The history as the next request carries it, within the role's budget.
 
-        A compaction's messages (its summary and the turns it kept) stand in
-        for the turns it covered on every later call, with the turns appended
-        since riding after them; only when that outgrows the budget is it
-        compacted again, the earlier summary with it. A history that no
-        longer begins with the covered turns (a round undone, a call revoked)
-        is compacted afresh.
+        A stored compaction stands in for the turns it covered, with later
+        turns appended, until that outgrows the budget again. A history that
+        no longer begins with the covered turns (a revoked call) is
+        compacted afresh.
         """
         history = self.messages
         if self._compaction is not None:

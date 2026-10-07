@@ -1,20 +1,12 @@
 """Ground: a Reasoner resolves its reading in the graph (§III-C "Map grounding", Algorithm 1 line 2).
 
-After Interpret, each Reasoner is handed the Ground packet and resolves its
-anchors to graph objects and enumerates candidate targets with Find and
-Inspect (``search_features`` / ``get_feature_context``, read-only, over the
-one Structured World State). :func:`run_ground` is that tool loop: it runs
-until the Reasoner calls ``done_querying``, an explicit no-argument call
-rather than an empty turn, so the model running out of ``<think>`` budget is
-not mistaken for deliberate completion. Its misses are repaired
-(``repair_turns``): an empty turn, a call written as prose, text where a
-call was due, a call already made. ``GROUND_NUDGE_AT_TURN`` tool turns in,
-the Reasoner is reminded once that the sentinel exists;
-``MAX_GROUND_TOOL_TURNS`` is only a safety cap against a wedged Reasoner,
-set high enough that a normal flow never hits it; every turn counts against
-it, a repaired one included. Every id a Find or Inspect answer surfaced
-(:func:`~worlds.search.reasoning.tool_dispatch.grounded_by`) is the grounded
-set Ask's plan is held to.
+The Reasoner resolves its anchors and enumerates candidate targets with Find
+and Inspect (``search_features`` / ``get_feature_context``, read-only over
+the Structured World State) until it calls ``done_querying``: an explicit
+call, so a turn that ran out of ``<think>`` budget is not mistaken for
+completion. Misses are repaired (``repair_turns``). Every id a Find or
+Inspect answer surfaced (``tool_dispatch.grounded_by``) is the grounded set
+Ask's plan is held to.
 """
 
 from __future__ import annotations
@@ -41,16 +33,16 @@ from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool
 
 log = logging.getLogger(__name__)
 
+#: Safety cap against a wedged Reasoner; every turn counts, a repaired one included.
 MAX_GROUND_TOOL_TURNS: int = 60
+#: Tool turns in, the Reasoner is reminded once that ``done_querying`` exists.
 GROUND_NUDGE_AT_TURN: int = 12
 #: Consecutive empty turns before the Reasoner is dropped (``ground_no_progress``).
 MAX_EMPTY_RESPONSES: int = 3
 #: Consecutive transient LLM errors before the Reasoner is dropped.
 MAX_GROUND_TRANSIENT: int = 12
 
-# The mid-mission follow-on operator turn, appended before the TOOLS packet
-# when the compiler forwards ``delta_intel``; ``{delta_intel}`` is the only
-# interpolated field.
+# The mid-mission follow-on operator turn, appended before the TOOLS packet.
 _FOLLOW_ON_INTEL_TEMPLATE = (
     "FOLLOW-ON OPERATOR INTEL (new report, mid-mission):\n"
     "{delta_intel}\n\n"
@@ -72,10 +64,8 @@ def _repair_text_turn(
     grounded: set[str],
     empty_count: int,
 ) -> int:
-    """Repair a turn with no tool call and return the new count of
-    consecutive empty turns: an empty turn (almost always the ``<think>``
-    budget spent; the third in a row drops the Reasoner), a call written
-    as prose, or other text where a call was due."""
+    """Repair a turn with no tool call (empty, a call written as prose, or
+    other text) and return the new count of consecutive empty turns."""
     if not text:
         empty_count += 1
         reasoner.append_repair(ground_empty_repair(sorted(grounded)))
@@ -102,10 +92,10 @@ def run_ground(
     """Run Ground's tool loop to ``done_querying`` (or the safety cap) and
     return the grounded set: every id a Find or Inspect answer surfaced.
 
-    ``delta_intel`` (a follow-on operator report) is appended, before the
-    Ground packet, to the live Reasoner's prior-turn conversation. Raises
-    :class:`ReasonerDropped` after :data:`MAX_EMPTY_RESPONSES` empty turns
-    in a row or :data:`MAX_GROUND_TRANSIENT` transient errors in a row.
+    ``delta_intel`` (a follow-on operator report) is appended before the
+    Ground packet. Raises :class:`ReasonerDropped` after
+    :data:`MAX_EMPTY_RESPONSES` empty turns or :data:`MAX_GROUND_TRANSIENT`
+    transient errors in a row.
     """
     grounded: set[str] = set()
     ground_dispatch = DispatchHistory()
@@ -190,8 +180,6 @@ def run_ground(
                 int((time.monotonic() - ground_t0) * 1000),
             )
             return grounded
-        # Fires once per Reasoner, so the model commits ``done_querying``
-        # rather than leaving the hard cap to force the transition.
         if not nudged and ground_tool_turns >= GROUND_NUDGE_AT_TURN:
             reasoner.append_repair(ground_nudge_repair(ground_tool_turns, sorted(grounded)))
             nudged = True
