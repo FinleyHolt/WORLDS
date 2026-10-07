@@ -27,7 +27,7 @@ def _sighting(track_id: str, r0: int) -> dict:
     mask = np.zeros((H, W), dtype=bool)
     mask[r0 : r0 + 2, 5:7] = True
     return {"track_id": track_id, "base_node": base, "cells": np.argwhere(mask), "confidence": 0.9,
-            "voxel_set": _voxels(mask), "voxel_z_range": (0.0, 0.5)}
+            "voxel_set": _voxels(mask)}
 
 
 def test_each_repeat_lands_on_its_own_node_in_input_order():

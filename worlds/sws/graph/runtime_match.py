@@ -15,11 +15,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from worlds.sws.graph.voxels import (
-    voxel_z_range as _voxel_set_z_range,
-    voxels_to_keys,
-    z_ranges_compatible,
-)
+from worlds.sws.graph.voxels import voxels_to_keys
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 
@@ -65,9 +61,6 @@ def match_detection(graph: ObjectGraph, node: MapObject) -> str | None:
 # the candidate: a wide mask spanning several small nodes).
 FRAC_IN_PREBAKE_MIN = 0.5  # inside rule (inter / |sam_voxels|)
 FRAC_OF_PREBAKE_MIN_COVERS = 0.5  # covers rule (inter / |candidate_voxels|)
-Z_GAP_MAX_M = (
-    2.0  # absorbs depth noise at bases and SAM mask-edge wobble
-)
 
 
 def _rules_match(frac_in_pb: float, frac_of_pb: float) -> bool:
@@ -77,8 +70,8 @@ def _rules_match(frac_in_pb: float, frac_of_pb: float) -> bool:
     return inside_rule or covers_rule
 
 
-def _voxel_keys(graph: ObjectGraph, fid: str, node: MapObject) -> tuple[int, tuple[float, float], np.ndarray] | None:
-    """A node's voxel count, z range and sorted unique voxel keys, or ``None``
+def _voxel_keys(graph: ObjectGraph, fid: str, node: MapObject) -> tuple[int, np.ndarray] | None:
+    """A node's voxel count and sorted unique voxel keys, or ``None``
     without voxels. Cached on the graph per voxel array (updates replace the
     array, never mutate it).
     """
@@ -89,7 +82,7 @@ def _voxel_keys(graph: ObjectGraph, fid: str, node: MapObject) -> tuple[int, tup
     hit = by_fid.get(fid)
     if hit is not None and hit[0] is voxels:
         return hit[1]
-    entry = (int(voxels.shape[0]), _voxel_set_z_range(voxels), np.unique(voxels_to_keys(voxels)))
+    entry = (int(voxels.shape[0]), np.unique(voxels_to_keys(voxels)))
     by_fid[fid] = (voxels, entry)
     return entry
 
@@ -100,11 +93,10 @@ def _find_track_3d(
     *,
     class_name: str,
     voxel_set: np.ndarray,
-    voxel_z_range: tuple[float, float],
 ) -> str | None:
     """The detected node for ``track_id``: exact track id, else, among
-    same-class nodes passing the z gap gate, the one :func:`_rules_match`
-    fires on that shares the most voxels; ``None`` when neither finds one.
+    same-class nodes, the one :func:`_rules_match` fires on that shares the
+    most voxels; ``None`` when neither finds one.
     """
     for fid, node in graph.nodes.items():
         if node.provenance == "detected" and node.track_id == track_id:
@@ -119,9 +111,7 @@ def _find_track_3d(
         cand = _voxel_keys(graph, fid, node)
         if cand is None:
             continue
-        n_cand, cand_z, cand_keys = cand
-        if not z_ranges_compatible(voxel_z_range, cand_z, gap_max_m=Z_GAP_MAX_M):
-            continue
+        n_cand, cand_keys = cand
         inter = int(np.intersect1d(sam_keys, cand_keys, assume_unique=True).size)
         if _rules_match(inter / n_sam, inter / n_cand) and inter > best_inter:
             best_inter = inter
@@ -137,5 +127,4 @@ def find_existing_track(graph: ObjectGraph, replace: dict) -> str | None:
         replace["track_id"],
         class_name=replace["base_node"].class_name,
         voxel_set=replace["voxel_set"],
-        voxel_z_range=replace["voxel_z_range"],
     )

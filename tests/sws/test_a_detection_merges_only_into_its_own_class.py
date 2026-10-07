@@ -52,7 +52,6 @@ def _replace(track_id: str, class_name: str, label: str, r0: int, c0: int, side:
         "cells": np.argwhere(_square(r0, c0, side)),
         "confidence": 0.9,
         "voxel_set": _voxels(r0, c0, side),
-        "voxel_z_range": (0.0, 0.5),
     }
 
 

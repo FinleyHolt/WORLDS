@@ -153,8 +153,7 @@ class _State:
     # retries; the episode goes on and the row counts them.
     stop_rounds_lost_to_transport: int = 0
     # Per world-tracker track, the voxels it projected to over every frame it
-    # was seen in: ``{"voxels": (N, 3) int32, "z_min_m", "z_max_m",
-    # "last_frame"}``, evicted after ``ACCUMULATOR_MAX_AGE_FRAMES`` unseen.
+    # was seen in: ``{"voxels": (N, 3) int32, "last_frame"}``, evicted after ``ACCUMULATOR_MAX_AGE_FRAMES`` unseen.
     # The 3D matcher reads the union, so coverage grows as views accrue.
     _track_voxel_sets: dict[str, dict] = field(default_factory=dict)
     # Track id -> the ``detected_<N>`` node it upserted into.

@@ -277,8 +277,8 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
 
     ``replaces`` holds one record per detection: ``track_id``, ``base_node``
     (class, tags, label and attribute reads), ``cells`` (its unique tile
-    ``(row, col)`` rows in row-major order), ``confidence``,
-    ``voxel_set`` and ``voxel_z_range``. The steps:
+    ``(row, col)`` rows in row-major order), ``confidence`` and
+    ``voxel_set``. The steps:
 
     1. match every record against the graph as it stood
        (:func:`~worlds.sws.graph.runtime_match.find_existing_track`: the

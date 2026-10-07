@@ -602,9 +602,7 @@ class SamDetectClient:
         if projected.tile_cells is not None:
             metadata["tile_cells"] = projected.tile_cells
         # For the 3D track matcher (``sws.graph.runtime_match``).
-        voxels, z_range = voxelize_world_cloud(projected.world_xyz_cloud, obs.tile)
-        metadata["voxel_set"] = voxels
-        metadata["voxel_z_range"] = z_range
+        metadata["voxel_set"] = voxelize_world_cloud(projected.world_xyz_cloud, obs.tile)
         return DetectedObject(
             world_xy=projected.world_xy,
             label=label,

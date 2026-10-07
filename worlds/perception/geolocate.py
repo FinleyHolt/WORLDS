@@ -49,15 +49,11 @@ class TileFrame:
 MIN_VALID_DEPTH_PIXELS = 16
 
 
-def voxelize_world_cloud(
-    world_xyz_cloud: np.ndarray,
-    tile: TileFrame,
-) -> tuple[np.ndarray, tuple[float, float]]:
+def voxelize_world_cloud(world_xyz_cloud: np.ndarray, tile: TileFrame) -> np.ndarray:
     """Voxelize a world ``(x, y, z)`` cloud onto the tile-aligned 0.5 m
     lattice (``VOXEL_LENGTH_M``; z_idx 0 is world z in [0, 0.5)).
 
-    Returns ``(voxels, (z_min_m, z_max_m))``: unique ``(N, 3) int32``
-    ``(z_idx, row, col)`` rows, and the z range in world metres.
+    Returns the unique ``(N, 3) int32`` ``(z_idx, row, col)`` rows.
     """
     xs = world_xyz_cloud[:, 0]
     ys = world_xyz_cloud[:, 1]
@@ -66,8 +62,7 @@ def voxelize_world_cloud(
     col_idx = np.floor((xs - tile.x_min) / VOXEL_LENGTH_M).astype(np.int32)
     row_idx = np.floor((ys - tile.y_min) / VOXEL_LENGTH_M).astype(np.int32)
     voxels = np.stack([z_idx, row_idx, col_idx], axis=1)
-    voxels = np.unique(voxels, axis=0)
-    return voxels, (float(zs.min()), float(zs.max()))
+    return np.unique(voxels, axis=0)
 
 
 def _corner_frame(view_corners_xy: tuple) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:

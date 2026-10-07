@@ -628,7 +628,7 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
         pm = project_mask_to_world_ortho(region, depth=depth, altitude_m=altitude_m,
                                          view_corners_xy=corners, tile=tile)
         metadata = {"tile_cells": pm.tile_cells}
-        metadata["voxel_set"], metadata["voxel_z_range"] = voxelize_world_cloud(pm.world_xyz_cloud, tile)
+        metadata["voxel_set"] = voxelize_world_cloud(pm.world_xyz_cloud, tile)
         detections.append(DetectedObject(
             world_xy=pm.world_xy, label=label, confidence=float(conf),
             class_hint=resolve_class_hint(label), metadata=metadata, mask=region, source_tier="sam3_1_image"))
