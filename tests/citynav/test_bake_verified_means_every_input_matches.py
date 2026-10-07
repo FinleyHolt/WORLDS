@@ -78,7 +78,16 @@ def test_a_differing_input_is_a_named_mismatch(run_root, change, named):
     root, split, rasters = run_root
     change(split, rasters)
     line = bake_line(root)
-    assert line.startswith("bake: *** MISMATCH ***") and f"the {named} here differ" in line
+    verb = "differs" if named == "split" else "differ"
+    assert line.startswith("bake: *** MISMATCH ***") and f"the {named} here {verb} from" in line
+
+
+def test_both_differing_inputs_are_named_in_one_sentence(run_root):
+    root, split, rasters = run_root
+    split.write_text("[{}]")
+    (rasters / "birmingham_block_1.png").write_bytes(b"png2")
+    write_sha256sums(rasters)
+    assert "the split and ortho rasters here differ from the run's" in bake_line(root)
 
 
 def test_a_missing_input_is_unknown_and_an_unstamped_one_unverified(run_root):

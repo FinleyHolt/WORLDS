@@ -111,7 +111,8 @@ def bake_line(root: Path) -> str:
     if differ:
         return (
             f"bake: *** MISMATCH *** bake {stamped[:12]} matches, but the "
-            f"{', '.join(differ)} here differ from the run's. The SR below was scored "
+            f"{' and '.join(differ)} here {'differs' if differ == ['split'] else 'differ'} "
+            "from the run's. The SR below was scored "
             f"against other inputs; it is not comparable to a number scored against these."
         )
     papers = paths.UPSTREAM_SPLIT_SHA256.get(str(manifest.get("split") or ""))
