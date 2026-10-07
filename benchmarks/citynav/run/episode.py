@@ -321,8 +321,5 @@ def policy_entry(policy: str) -> Callable[..., dict]:
     :data:`benchmarks.citynav.run.config.POLICIES` names it: called with the
     loaded episode (``cfg``, ``episode``, ``assets``, ``graph``,
     ``start_alt_m``, ``ground_z_m``), it returns the episode's row."""
-    entry = POLICIES[policy]
-    if entry is None:
-        raise ValueError(f"policy {policy!r} is this runner's own; it has no entry to resolve")
-    module, _, name = entry.partition(":")
+    module, _, name = POLICIES[policy].partition(":")
     return getattr(importlib.import_module(module), name)
