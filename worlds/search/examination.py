@@ -31,6 +31,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
+from worlds.search.stop_round import leaf_index
+
 log = logging.getLogger(__name__)
 
 
@@ -67,21 +69,10 @@ def examine_stop(
     calls are aborted and nothing is folded or returned.
     """
     with lock:
-        s = state
-        if s._examiner_memory is None:
-            from worlds.search.reasoning.examiner_agent import (
-                ExaminerMemory,
-            )
-
-            s._examiner_memory = ExaminerMemory()
-        memory = s._examiner_memory
-
-    # Build a global leaf index across all reasoner forests so
-    # observation.question_ids can be resolved to leaf text /
-    # referent / axis. Ids are reasoner-prefixed so there are
-    # no collisions across reasoners.
-    with lock:
-        leaf_index = _leaf_index(state.reasoner_questions)
+        memory = state._examiner_memory
+        # One leaf index across every Reasoner's forest, so an
+        # observation's question_ids resolve to leaf text / referent / axis.
+        leaves = leaf_index(q for qs in state.reasoner_questions.values() for q in qs)
 
     jobs: list[dict] = []
     for obs_idx, obs in enumerate(observations):
@@ -90,7 +81,7 @@ def examine_stop(
             lock,
             obs_idx=obs_idx,
             obs=obs,
-            leaf_index=leaf_index,
+            leaves=leaves,
             memory=memory,
             world_xy=world_xy,
             marked_views=marked_views,
@@ -180,28 +171,13 @@ def _fold_verdicts(state: Any, memory: Any, results_by_obs_idx: dict[int, dict])
     return verdicts
 
 
-def _leaf_index(reasoner_questions: dict | None) -> dict[str, dict]:
-    """Every Reasoner's leaf questions by id."""
-    leaf_index: dict[str, dict] = {}
-    for nodes in (reasoner_questions or {}).values():
-        for node in nodes or []:
-            if not isinstance(node, dict):
-                continue
-            if node.get("kind") != "leaf":
-                continue
-            nid = (node.get("id") or "").strip()
-            if nid:
-                leaf_index[nid] = node
-    return leaf_index
-
-
 def _examiner_job(
     state: Any,
     lock: Any,
     *,
     obs_idx: int,
     obs: Any,
-    leaf_index: dict[str, dict],
+    leaves: dict[str, dict],
     memory: Any,
     world_xy: Callable[[str], tuple[float, float] | None],
     marked_views: Callable[..., list[tuple[str, bytes]]],
@@ -222,9 +198,9 @@ def _examiner_job(
     question_ids = [
         qid
         for qid in (obs.get("question_ids") or [])
-        if isinstance(qid, str) and qid in leaf_index
+        if isinstance(qid, str) and qid in leaves
     ]
-    resolved_leaves = [leaf_index[qid] for qid in question_ids]
+    resolved_leaves = [leaves[qid] for qid in question_ids]
     # One predicate per distinct question: Reasoners asking the same
     # thing of the same object ask it once.
     questions = list(dict.fromkeys(
@@ -267,6 +243,7 @@ def _examiner_job(
                 target_fid=target_fid,
                 frame_idx=int(frame_idx),
             )
+        ctx = tool_ctx()
 
     bundle = ExaminerBundle(
         operator_intel=operator_intel,
@@ -281,9 +258,6 @@ def _examiner_job(
         stop_id=stop_id,
         crops=crops,
     )
-
-    with lock:
-        ctx = tool_ctx()
 
     return {
         "obs_idx": int(obs_idx),
@@ -396,11 +370,7 @@ def sweep_stop(
             rid: list(s.reasoner_observations.get(rid) or []) for rid in alive_rids
         }
         questions_by_rid = {
-            rid: [
-                dict(n)
-                for n in (s.reasoner_questions.get(rid) or [])
-                if isinstance(n, dict)
-            ]
+            rid: [dict(n) for n in s.reasoner_questions.get(rid) or []]
             for rid in alive_rids
         }
         # The labels this stop's segmented objects were segmented under.
@@ -458,23 +428,15 @@ def _active_leaves(
     candidate_fids_set: set[str] = set()
     asked_by: dict[str, set[str]] = {}
     for rid in alive_rids:
-        leaf_index = {
-            n["id"]: n
-            for n in questions_by_rid.get(rid, [])
-            if isinstance(n, dict)
-            and n.get("kind") == "leaf"
-            and isinstance(n.get("id"), str)
-        }
+        leaves = leaf_index(questions_by_rid.get(rid, []))
         for obs in obs_by_rid.get(rid, []):
-            if not isinstance(obs, dict):
-                continue
             fid = obs.get("target_fid")
             if isinstance(fid, str) and fid:
                 candidate_fids_set.add(fid)
             for qid in obs.get("question_ids") or []:
                 if not isinstance(qid, str):
                     continue
-                leaf = leaf_index.get(qid)
+                leaf = leaves.get(qid)
                 if leaf is None:
                     continue
                 if isinstance(fid, str) and fid:

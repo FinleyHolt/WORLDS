@@ -190,13 +190,11 @@ def _observation_evidence_fids(observations_with_verdicts: list[dict]) -> set[st
     return out
 
 
-def _leaf_ids(questions: list) -> set[str]:
-    """The ids of a Reasoner's leaf questions."""
-    return {
-        str(n.get("id"))
-        for n in questions
-        if isinstance(n, dict) and n.get("kind") == "leaf" and n.get("id")
-    }
+def leaf_index(questions) -> dict[str, dict]:
+    """Leaf questions by id. Every id is Reasoner-prefixed
+    (``question_tree._namespaced``), so the forests of several Reasoners
+    share one index."""
+    return {n["id"]: n for n in questions if n.get("kind") == "leaf"}
 
 
 def _sweep_by_fid(
@@ -229,20 +227,14 @@ def _resolve_leaves(
 ) -> list[dict]:
     """Each observation with its question ids resolved into the Reasoner's
     leaf payloads, so the packet shows the Reasoner what it asked about."""
-    leaf_index: dict[str, dict] = {
-        str(n["id"]): n
-        for n in questions
-        if isinstance(n, dict)
-        and n.get("kind") == "leaf"
-        and isinstance(n.get("id"), str)
-    }
+    leaves = leaf_index(questions)
     resolved: list[dict] = []
     for entry in observations_with_verdicts:
         obs_dict = dict(entry.get("observation") or {})
         obs_dict["resolved_leaves"] = [
-            leaf_index[qid]
+            leaves[qid]
             for qid in obs_dict.get("question_ids") or []
-            if isinstance(qid, str) and qid in leaf_index
+            if isinstance(qid, str) and qid in leaves
         ]
         resolved.append(
             {"observation": obs_dict, "verdict": entry.get("verdict") or {}}
@@ -307,12 +299,10 @@ def reasoner_round(
     # every prior one produced, grouped under each leaf in its Question
     # forest, whatever a later stop's prep has appended since.
     questions_for_rid = list(state.reasoner_questions.get(rid) or [])
-    valid_leaf_ids_for_rid = _leaf_ids(questions_for_rid)
+    valid_leaf_ids_for_rid = set(leaf_index(questions_for_rid))
     candidate_fids: list[str] = []
     with lock:
         for obs in state.reasoner_observations.get(rid) or []:
-            if not isinstance(obs, dict):
-                continue
             fid = obs.get("target_fid")
             if isinstance(fid, str) and fid and fid not in candidate_fids:
                 candidate_fids.append(fid)

@@ -625,7 +625,7 @@ def _first_groundable_leaf_referent(
     questions = state.reasoner_questions
     for rid in ordered_rids:
         for node in questions.get(int(rid)) or []:
-            if not isinstance(node, dict) or node.get("kind") != "leaf":
+            if node.get("kind") != "leaf":
                 continue
             fid = str(node.get("referent_fid") or "").strip()
             if fid and world_xy(fid) is not None:
