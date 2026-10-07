@@ -206,10 +206,10 @@ class _State:
     # single-frame voxel set, so asymmetric coverage improves with time
     # as the drone observes from multiple angles.
     _track_voxel_sets: dict[str, dict] = field(default_factory=dict)
-    # Per-frame raw detection id -> ``detected_<N>`` map populated by the
+    # Per-frame track id -> ``detected_<N>`` map populated by the
     # upsert in ``perception_fold.upsert_detections``; ``fold_stop`` reads it
     # to key each stop's masks by the runtime node they landed on.
-    _raw_to_detected: dict[str, str] = field(default_factory=dict)
+    _track_to_detected: dict[str, str] = field(default_factory=dict)
     # Per-episode examiner memory. Carries predicate confirmations,
     # refutations, and consecutive-pass counters across tour stops so
     # the examiner at stop N+k can credit predicates already confirmed

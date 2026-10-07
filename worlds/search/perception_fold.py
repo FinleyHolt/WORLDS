@@ -70,7 +70,7 @@ def fold_stop(
     # Keep the frame + per-detection mask regions for the Examiner's
     # marked view. The mapping keys on the runtime-graph ``detected_<N>``
     # id so the Examiner can look up an observation's mask by target_fid.
-    # ``_raw_to_detected`` is populated by ``upsert_detections`` above;
+    # ``_track_to_detected`` is populated by ``upsert_detections`` above;
     # read it AFTER the upsert call.
     record = StopPerception(frame=frame_rgb, corners=view_corners, masks={})
     if frame_rgb is not None and view_corners is not None:
@@ -82,7 +82,7 @@ def fold_stop(
             cell_size_m=cell_size_m,
         )
     if frame_rgb is not None:
-        record.masks.update(_masks_by_runtime_node(detections, state._raw_to_detected))
+        record.masks.update(_masks_by_runtime_node(detections, state._track_to_detected))
     state.perception_by_step[int(step_idx)] = record
     log.info(
         "perception update: step=%d detections=%d masks=%d at pose=(%.1f, %.1f)",
@@ -95,7 +95,7 @@ def fold_stop(
 
 
 def _masks_by_runtime_node(
-    detections: list, raw_to_detected: dict[str, str]
+    detections: list, track_to_detected: dict[str, str]
 ) -> dict[str, dict[str, Any]]:
     """Each detection's pixel mask keyed by the runtime node it landed on,
     with the SAM label it was segmented under."""
@@ -104,8 +104,7 @@ def _masks_by_runtime_node(
         mask_region = det.mask
         if mask_region is None:
             continue
-        raw_id = detection_id(det)
-        detected_id = raw_to_detected.get(raw_id)
+        detected_id = track_to_detected.get(detection_id(det))
         if detected_id is None:
             continue
         masks[detected_id] = {
@@ -223,7 +222,7 @@ def upsert_detections(
     tracker.update(detections)
     # Reset per-frame track-id -> detected_<N> map, the by-product
     # ``fold_stop`` keys the stop's masks by.
-    s._raw_to_detected = {}
+    s._track_to_detected = {}
     # The track id goes straight to the world-state upsert;
     # ``_find_track_3d`` falls back to voxel coverage when no node
     # carries it yet.
@@ -258,12 +257,10 @@ def upsert_detections(
             # enters the graph, at the cell its world position names.
             node = _detection_to_mapobject(det, bounds_min, cell_size_m)
             upserted_id = upsert_detected(s.runtime_graph, node)
-        # Per-frame raw_sam_id -> detected_<N> map: ``fold_stop`` reads it
-        # to translate a raw SAM-id-bearing detection back to its
-        # runtime-graph node.
-        raw_id = detection_id(det)
-        if raw_id and isinstance(upserted_id, str):
-            s._raw_to_detected[raw_id] = upserted_id
+        # Per-frame track id -> detected_<N> map: ``fold_stop`` reads it to
+        # find each detection's runtime node.
+        if isinstance(upserted_id, str):
+            s._track_to_detected[detection_id(det)] = upserted_id
         s.evidence_log.append(ev)
 
 
