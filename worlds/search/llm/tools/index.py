@@ -249,7 +249,7 @@ def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
 
 # Relative weights. Exact-name match dominates; then phrase/prefix; then
 # IDF-weighted token coverage in the name; then token coverage across the
-# rest of the searchable text (tags, description, aliases). cell_count
+# rest of the searchable text (tag values). cell_count
 # contributes only a small log-scaled tiebreaker so large unnamed features
 # never drown a small named one.
 _W_EXACT = 10.0
