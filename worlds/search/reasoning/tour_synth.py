@@ -451,7 +451,7 @@ def dedup_and_aggregate_collective(
         start_xy,
         req_keys,
         solver_deterministic_time=float(cfg.viewpoint_collective_solver_deterministic_time),
-    )[0]
+    )
 
     stops: list[TourStop] = []
     for cand in ordered_cands:

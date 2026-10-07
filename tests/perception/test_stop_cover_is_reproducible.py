@@ -3,8 +3,7 @@
 CP-SAT under a wall-clock limit returns whatever incumbent it holds when the
 clock runs out, so a cover not proven optimal in time depends on machine
 speed and load. The solve is bounded in deterministic time on one worker,
-and its status (OPTIMAL or FEASIBLE) rides in the summary the planner
-returns and logs.
+and the planner logs its status (OPTIMAL or FEASIBLE).
 """
 
 from __future__ import annotations
@@ -30,14 +29,14 @@ def _requests(seed: int, n: int) -> list[ViewpointRequest]:
     ]
 
 
-def test_two_solves_pick_the_same_ordered_cover_and_record_the_status():
+def test_two_solves_pick_the_same_ordered_cover_and_log_the_status(caplog):
     reqs = _requests(3, 12)
-    first, first_summary = plan_collective_tour(reqs, (0.0, 0.0))
-    second, second_summary = plan_collective_tour(reqs, (0.0, 0.0))
+    with caplog.at_level("INFO", logger="worlds.perception.viewpoint.planner"):
+        first = plan_collective_tour(reqs, (0.0, 0.0))
+        second = plan_collective_tour(reqs, (0.0, 0.0))
     assert [c.pose_xy for c in first] == [c.pose_xy for c in second]
-    assert first_summary == second_summary
-    assert first_summary["solver"] == "cp_sat"
-    assert first_summary["solver_status"] == "OPTIMAL"
+    assert [r.getMessage().split(" reqs=")[0] for r in caplog.records] == [
+        "plan_collective_tour: solver=cp_sat status=OPTIMAL"] * 2
 
 
 def test_the_solve_has_no_wall_clock_limit(monkeypatch):

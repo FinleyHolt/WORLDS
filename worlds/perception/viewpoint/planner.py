@@ -14,11 +14,11 @@ operate at (5-15 reqs, ~60-180 candidates).
 The solve is bounded in CP-SAT's deterministic time on one worker, never
 by the wall clock, so the cover is a function of its input: a solve that
 stops short of an optimality proof returns the same FEASIBLE cover on any
-machine. ``summary["solver_status"]`` (OPTIMAL or FEASIBLE) is logged.
+machine. The solve's status (OPTIMAL or FEASIBLE) is logged.
 
 Fallback: greedy weighted set-cover with insertion-cost tie-break, when
 CP-SAT returns INFEASIBLE or no solution within its deterministic-time
-budget; the summary then names ``greedy``. A CP-SAT crash or a missing
+budget; the log line then names ``greedy``. A CP-SAT crash or a missing
 ``ortools`` raises. Approximation factor is ``ln(n_reqs)`` for the cover;
 the tie-break uses the marginal tour-length increase to keep the path tight.
 
@@ -48,13 +48,10 @@ def plan_collective_tour(
     req_keys: Sequence[str] | None = None,
     *,
     solver_deterministic_time: float = 5.0,
-) -> tuple[list[CandidatePose], dict[str, Any]]:
+) -> list[CandidatePose]:
     """Pick the ordered set of poses with minimum tour length whose
-    union covers every req's target.
-
-    Returns ``(ordered_candidates, summary_dict)``. The summary names
-    the solver used, its status, the pool size and the selected count.
-    Every req is coverable: the pool holds a pose over each req's own
+    union covers every req's target, in tour order; the solver used, its
+    status, the pool size and the selected count are logged. Every req is coverable: the pool holds a pose over each req's own
     target (:func:`pick_viewpoint_set`).
 
     ``req_keys`` defaults to stringified indices ``["0", "1", ...]``
@@ -66,7 +63,7 @@ def plan_collective_tour(
     clock.
     """
     if not reqs:
-        return [], {"solver": "noop", "n_reqs": 0, "n_candidates_pool": 0, "n_selected": 0}
+        return []
 
     if req_keys is None:
         keys: list[str] = [str(i) for i in range(len(reqs))]
@@ -79,36 +76,26 @@ def plan_collective_tour(
             )
 
     pool = pick_viewpoint_set(reqs, keys)
-    summary: dict[str, Any] = {
-        "solver": "cp_sat",
-        "n_reqs": len(reqs),
-        "n_candidates_pool": len(pool),
-        "n_selected": 0,
-    }
-
+    solver, status = "cp_sat", None
     selected: list[CandidatePose] = []
     result = _solve_cp_sat(pool, keys, start_xy, deterministic_time=solver_deterministic_time)
     if result is not None:
-        selected = result["selected"]
-        summary["solver_status"] = result["status"]
-        summary["solver_objective_mm"] = result["objective"]
+        selected, status = result["selected"], result["status"]
 
     if not selected:
         log.info("plan_collective_tour: CP-SAT returned no solution; falling back to greedy")
         selected = _solve_greedy(pool, keys, start_xy)
-        summary["solver_status"] = "greedy"
-        summary["solver"] = "greedy"
+        solver = status = "greedy"
 
-    summary["n_selected"] = len(selected)
     log.info(
         "plan_collective_tour: solver=%s status=%s reqs=%d pool=%d selected=%d",
-        summary["solver"],
-        summary.get("solver_status"),
+        solver,
+        status,
         len(reqs),
         len(pool),
         len(selected),
     )
-    return selected, summary
+    return selected
 
 
 def _solve_cp_sat(

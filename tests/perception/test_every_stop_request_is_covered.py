@@ -35,9 +35,8 @@ def test_every_request_is_covered(seed):
     keys = [str(i) for i in range(len(reqs))]
     pool = pick_viewpoint_set(reqs, keys)
     assert all(key in cand.coverage for key, cand in zip(keys, pool))
-    selected, summary = plan_collective_tour(reqs, (0.0, 0.0))
+    selected = plan_collective_tour(reqs, (0.0, 0.0))
     assert set().union(*(c.coverage for c in selected)) == set(keys)
-    assert summary["n_selected"] == len(selected)
     # The greedy fallback's cover, as CP-SAT returning no solution takes it.
     greedy = _solve_greedy(pool, keys, (0.0, 0.0))
     assert set().union(*(c.coverage for c in greedy)) == set(keys)
