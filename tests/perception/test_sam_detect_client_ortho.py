@@ -112,7 +112,6 @@ def test_detect_returns_one_car_in_frame_coordinates(client) -> None:
     det = dets[0]
 
     # The mask is a region in FRAME coordinates, boxed on the car.
-    assert det.mask is not None
     assert det.mask.frame_shape == (FRAME_PX, FRAME_PX)
     assert det.mask.bbox == CAR_BBOX
     assert det.pixel_bbox == CAR_BBOX

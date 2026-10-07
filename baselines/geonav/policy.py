@@ -260,10 +260,7 @@ def run_episode(h: BaselineHarness) -> BaselineResult:
         ppm_frame = obs.rgb.shape[1] / (2.0 * half)
         painted = 0
         for det in h.detect(obs, [target_name] + surroundings):
-            bb = det.pixel_bbox
-            if bb is None:
-                continue
-            r0, c0, r1, c1 = bb
+            r0, c0, r1, c1 = det.pixel_bbox
             w_m, h_m = (c1 - c0) / ppm_frame, (r1 - r0) / ppm_frame
             if not (w_m < MAX_BOX_SIZE_M and h_m < MAX_BOX_SIZE_M and w_m * h_m < MAX_BOX_AREA_M2):
                 continue

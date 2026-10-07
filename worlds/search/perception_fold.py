@@ -102,14 +102,11 @@ def _masks_by_runtime_node(
     with the SAM label it was segmented under."""
     masks: dict[str, dict[str, Any]] = {}
     for det in detections:
-        mask_region = det.mask
-        if mask_region is None:
-            continue
         detected_id = track_to_detected.get(detection_id(det))
         if detected_id is None:
             continue
         masks[detected_id] = {
-            "mask": mask_region,
+            "mask": det.mask,
             "label": det.label,
         }
     return masks

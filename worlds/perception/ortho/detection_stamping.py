@@ -45,8 +45,6 @@ def project_and_stamp_ortho_detections(
     """
     tracked: dict[int, TileProjectedMask] = {}
     for i, det in enumerate(detections):
-        if det.mask is None:
-            continue
         region = det.mask
         tp = _footprint(det, tile)
         # The colour: the mixture string (``viz/color.py``). It replaces

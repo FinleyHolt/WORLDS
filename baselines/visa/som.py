@@ -39,13 +39,12 @@ def mark_frame(rgb: np.ndarray, detections: list) -> tuple[np.ndarray, list[dict
     """Draw one numbered disc per detection; return the frame and ``M_som``.
 
     Ids run 1..N by confidence, descending, so mark 1 is the strongest
-    candidate on every frame. A detection without a mask has no place in the
-    frame and is skipped.
+    candidate on every frame.
     """
     frame = np.array(rgb, dtype=np.uint8, copy=True)
     h, w = frame.shape[:2]
     radius = max(10, w // 80)
-    ordered = sorted((d for d in detections if d.mask is not None), key=lambda d: -float(d.confidence))
+    ordered = sorted(detections, key=lambda d: -float(d.confidence))
     marks: list[dict] = []
     for d in ordered:
         rr, cc = d.mask.rows_cols()

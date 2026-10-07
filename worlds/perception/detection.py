@@ -22,6 +22,11 @@ class DetectedObject:
     world_xy: tuple[float, float]  # Centroid in world frame (metres)
     label: str  # Free-form class-less label ("car", "building", ...)
     confidence: float  # [0, 1]
+    # The segmentation mask, as a crop plus where it sits in the frame
+    # (see ``worlds.util.mask_region``), so a detection costs its object's
+    # pixels, not the frame's. The downstream geolocator projects it onto
+    # the tile grid and the runtime upsert consumes the resulting ground mask.
+    mask: MaskRegion
     class_hint: str = "pois"  # The graph category it files under (class_hint.py)
     source_tier: str = "sam3_1_image"  # the perception tier that produced it
     metadata: dict = field(default_factory=dict)  # provenance, bbox, track_id, ...
@@ -30,14 +35,7 @@ class DetectedObject:
     # which the graph folds into a node's semantic_attributes as
     # {key: {value: 1}} counters.
 
-    # Optional segmentation mask, as a crop plus where it sits in the frame
-    # (see ``worlds.util.mask_region``), so a detection costs its object's
-    # pixels, not the frame's. When present, the downstream geolocator
-    # projects it onto the tile grid and the runtime upsert consumes the
-    # resulting ground mask.
-    mask: MaskRegion | None = None
-
     @property
-    def pixel_bbox(self) -> tuple[int, int, int, int] | None:
+    def pixel_bbox(self) -> tuple[int, int, int, int]:
         """Inclusive ``(row_min, col_min, row_max, col_max)`` in frame pixels."""
-        return None if self.mask is None else self.mask.bbox
+        return self.mask.bbox

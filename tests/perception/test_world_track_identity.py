@@ -3,14 +3,17 @@ apart across classes: ``_find_track_3d``'s exact-id match keys on it.
 """
 from __future__ import annotations
 
+import numpy as np
+
 from worlds.perception.detection import DetectedObject
+from worlds.util.mask_region import MaskRegion
 from worlds.perception.world_tracker import WorldTracker, WorldTrackerConfig
 
 
 def _det(xy):
     return DetectedObject(
         world_xy=(float(xy[0]), float(xy[1])), label="parking",
-        confidence=0.9, source_tier="sam")
+        confidence=0.9, source_tier="sam", mask=MaskRegion.from_full(np.ones((4, 4), bool)))
 
 
 def test_two_far_apart_detections_get_two_track_ids():
