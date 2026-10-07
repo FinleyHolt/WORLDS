@@ -86,7 +86,7 @@ def test_a_turn_is_answered_in_the_models_order_and_grounds_what_it_read(ctx):
         _call("c2", "get_feature_context", feature_id=ash),
         _call("c3", "search_features", category="roads"),
     ]
-    events, n_dup = dispatch_tool_calls(agent, turn, ctx, grounded=grounded)
+    dispatch_tool_calls(agent, turn, ctx, grounded=grounded)
 
     assert [(cid, name) for cid, name, _ in agent.results()] == [
         ("c1", "search_features"), ("c2", "get_feature_context"), ("c3", "search_features")]
@@ -94,9 +94,7 @@ def test_a_turn_is_answered_in_the_models_order_and_grounds_what_it_read(ctx):
     assert oak in houses and set(houses) <= {f for f in ctx.graph.nodes if f.startswith("buildings_")}
     assert json.loads(agent.results()[1][2])["id"] == ash
     assert _ids(agent.results()[2][2]) == ["roads_0"]
-    assert (n_dup, agent.repairs()) == (0, [])
-    assert [(e["tool"], e["duplicate"]) for e in events] == [
-        ("search_features", False), ("get_feature_context", False), ("search_features", False)]
+    assert agent.repairs() == []
 
     # Grounded: every id Find returned and the one Inspect read, nothing else.
     assert sorted(grounded) == sorted({*houses, ash, "roads_0"})
@@ -181,13 +179,13 @@ def test_a_call_repeated_within_the_turn_runs_once_and_answers_each_id(ctx):
     agent, grounded = _Agent(), set()
     turn = [_call("c1", "search_features", query="oak"), _call("c2", "search_features", query="oak"),
             _call("c3", "search_features", query="elm")]
-    events, n_dup = dispatch_tool_calls(agent, turn, ctx, extra_dispatch={"search_features": find},
-                                        grounded=grounded, dispatch_history=DispatchHistory())
+    dispatch_tool_calls(agent, turn, ctx, extra_dispatch={"search_features": find},
+                        grounded=grounded, dispatch_history=DispatchHistory())
     assert sorted(a["query"] for a in runs) == ["elm", "oak"]
     (_, _, first), (_, _, second), _ = agent.results()
     assert [cid for cid, _, _ in agent.results()] == ["c1", "c2", "c3"] and first == second
-    # A repeat inside one turn is no cross-turn duplicate: no repair, none counted.
-    assert (n_dup, agent.repairs()) == (0, []) and not any(e["duplicate"] for e in events)
+    # A repeat inside one turn is no cross-turn duplicate: no repair.
+    assert agent.repairs() == []
     assert sorted(grounded) == ["buildings_0"]
 
 
@@ -207,15 +205,13 @@ def test_a_call_made_on_an_earlier_turn_is_answered_from_the_cache_with_one_repa
     again = _Agent()
     turn = [_call("c2", "search_features", query="oak"), _call("c3", "search_features", query="elm"),
             _call("c4", "search_features", query="oak")]
-    events, n_dup = dispatch_tool_calls(again, turn, ctx, extra_dispatch={"search_features": find},
-                                        dispatch_history=dispatch)
+    dispatch_tool_calls(again, turn, ctx, extra_dispatch={"search_features": find},
+                        dispatch_history=dispatch)
     assert runs == ["oak", "elm"], "the repeat ran again"
     results = again.results()
     assert [cid for cid, _, _ in results] == ["c2", "c3", "c4"]
     assert results[0][2] == results[2][2] == json.dumps(answered)
-    assert [e["duplicate"] for e in events] == [True, False, True]
     # One repair for the turn, however many repeats it held, quoting the answer it had.
-    assert n_dup == 1
     (repair,) = again.repairs()
     assert "You re-issued tool call(s) you already executed this stage" in repair
     assert repair.count('search_features({"query": "oak"})') == 2
@@ -249,11 +245,10 @@ def test_terminals_are_never_coalesced_and_run_in_order_on_the_callers_thread(ct
     turn = [_call("c1", "record_evidence", n=1), _call("c2", "search_features", category="roads"),
             _call("c3", "record_evidence", n=1), _call("c4", "record_evidence", n=2)]
     for _ in range(2):  # the same terminals on a later turn are no duplicates either
-        events, n_dup = dispatch_tool_calls(agent, turn, ctx, extra_dispatch={"record_evidence": record_evidence},
-                                            dispatch_history=dispatch,
-                                            terminal_tool_names=frozenset({"record_evidence"}))
+        dispatch_tool_calls(agent, turn, ctx, extra_dispatch={"record_evidence": record_evidence},
+                            dispatch_history=dispatch,
+                            terminal_tool_names=frozenset({"record_evidence"}))
     assert fired == [(1, True), (1, True), (2, True)] * 2
-    assert [e["duplicate"] for e in events] == [False, True, False, False]
     # The stop round's terms: the repair for the repeated Find names its two answers.
     (repair,) = agent.repairs()
     assert "already executed at this stop" in repair and "record_evidence" in repair

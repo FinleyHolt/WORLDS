@@ -341,7 +341,7 @@ def dispatch_tool_calls(
     grounded: set[str] | None = None,
     dispatch_history: DispatchHistory | None = None,
     terminal_tool_names: frozenset[str] = frozenset(),
-) -> tuple[list[dict], int]:
+) -> None:
     """Dispatch one turn's tool calls and append their results in order.
 
     Read-only tools (Find and Inspect) fan out across threads; terminal
@@ -358,8 +358,6 @@ def dispatch_tool_calls(
     short-circuits to the cached payload and contributes one entry to the
     one ``[Repair]`` turn appended after the results, however many times
     it appears in this batch.
-
-    Returns ``(events, n_duplicates)``; ``events`` follows input order.
     """
     batch = _plan_batch(
         tool_calls,
@@ -368,7 +366,6 @@ def dispatch_tool_calls(
     )
     results_by_key = _run_batch(batch.unique_tasks, ctx, extra_dispatch or {})
 
-    events: list[dict] = []
     remembered_keys: set[str] = set()
     for call in batch.calls:
         name, args = call.name, call.args
@@ -392,14 +389,6 @@ def dispatch_tool_calls(
         if grounded is not None:
             grounded.update(grounded_by(name, args, result))
         agent.append_tool_result(call.tc.get("id") or "", name, result)
-        events.append(
-            {
-                "tool": name,
-                "args": args,
-                "result_kind": type(result).__name__,
-                "duplicate": is_duplicate,
-            }
-        )
 
     if batch.duplicates:
         commit_repair(
@@ -409,4 +398,3 @@ def dispatch_tool_calls(
                 batch.dup_details, terminal_tool_names=terminal_tool_names
             ),
         )
-    return events, batch.duplicates
