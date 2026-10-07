@@ -219,6 +219,7 @@ def _persistent_infra_line(persistent: dict[str, Counter], cap: int) -> str:
     errors: Counter = Counter()
     for hist in persistent.values():
         errors.update(hist)
+    del errors[_POOL_BREAK_ERROR]  # the cap does not count a broken pool's attempts
     return (f"{len(persistent)} episode(s) left as persistent infra after {cap} or more infra "
             f"attempts each ({_rows.histogram_text(dict(errors.most_common()))}); "
             f"--max-infra-attempts above {cap} flies them again")
@@ -895,10 +896,11 @@ def _run_pool(
             raise PoolGaveUp(
                 f"the worker pool broke {breaks} times in a row with no episode finishing; "
                 f"{len(queue) + len(alone)} episode(s) left to fly. "
-                + ("" if finished else "No episode finished on any pool: the workers may die "
-                   "starting up (see the worker log above). ")
-                + "Give the workers more memory, then resume into the same --out-dir: a resume "
-                "flies every episode a break took"
+                + ("Give the workers more memory, then resume into the same --out-dir: a resume "
+                   "flies every episode a break took" if finished else
+                   "No episode finished on any pool: the workers may die starting up (see the "
+                   "worker log above); fix what the worker log names (a tokenizer, a module, "
+                   "memory), then resume into the same --out-dir")
             )
 
 
@@ -924,13 +926,14 @@ def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], t
         # Nothing landed at all: every attempt was the infrastructure's.
         print(f"\nERROR: every attempt of the {total} pending landed infra ({infra_hist}):\n"
               "       none got a fair run.")
+        resume = "same --out-dir" + (f" with --max-infra-attempts above {cap}" if persistent else "")
         if set(infra_errors) == {WorkerDied.__name__}:
             print("       Every worker died under its episode. Give the workers more memory,\n"
-                  "       then resume into the same --out-dir.")
+                  f"       then resume into the {resume}.")
         else:
             print("       The endpoints or the host failed under the run, not the method;\n"
                   "       `worlds-bench --check` probes both endpoints. Resume into the\n"
-                  "       same --out-dir once they answer.")
+                  f"       {resume} once they answer.")
         return 1
     if total and len(landed) == crashed:
         # Every landed episode crashed: exit non-zero, since a summary of

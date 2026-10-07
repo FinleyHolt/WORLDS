@@ -88,7 +88,10 @@ def test_an_episode_infra_at_every_attempt_is_left_out_and_reported(bench, capsy
     outage = lambda eid: "SamServerOutage" if eid == lost else "ok"  # noqa: E731
     assert bench.main(outcome=outage) == 0
     assert bench.main(outcome=outage) == 1  # only the lost one pending, infra again
+    capsys.readouterr()
     assert bench.main(outcome=outage) == 1
+    # The attempt that brings it to the cap names the flag a resume needs.
+    assert "same --out-dir with --max-infra-attempts above 3" in capsys.readouterr().out
     bench.flown.clear()
     capsys.readouterr()
     assert bench.main(outcome=outage) == 0
@@ -472,6 +475,11 @@ def test_a_config_that_is_no_yaml_mapping_ends_the_run_in_one_line(bench, capsys
     assert out.startswith(f"refusing to fly: {config}") and "Traceback" not in out, out
     assert len(out.strip().splitlines()) == 1, out
     assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
+
+
+def test_the_persistent_infra_line_counts_only_the_attempts_the_cap_counts():
+    persistent = {"e": cli.Counter({"WorkerDied": 3, "BrokenProcessPool": 3})}
+    assert "(WorkerDied=3)" in cli._persistent_infra_line(persistent, 3)
 
 
 def test_the_flight_twins_config_is_refused_by_the_run_and_check(bench, capsys):

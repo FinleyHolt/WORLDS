@@ -95,8 +95,9 @@ def test_run_report_scores_the_run_the_writer_produced(tmp_path, capsys):
                                          "1 only ever infrastructure casualties"):
         run_report.main([str(tmp_path)])
     # A resume re-flies such an episode only below the run's infra cap, so
-    # the advice names the flag that raises it.
-    with pytest.raises(SystemExit, match="--max-infra-attempts"):
+    # the advice names the flag that raises it, in words true of any root.
+    with pytest.raises(SystemExit, match="a resume skips an episode whose counted infra attempts "
+                                         "reached --max-infra-attempts; raise it to fly that one again"):
         run_report.main([str(tmp_path)])
     # ... and reads its two scored episodes when told the run is partial.
     assert run_report.main([str(tmp_path), "--allow-partial"]) == 0

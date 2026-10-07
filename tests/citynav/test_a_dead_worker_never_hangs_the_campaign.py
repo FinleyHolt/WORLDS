@@ -92,6 +92,8 @@ def test_workers_that_die_starting_up_stop_the_run_charging_no_episode(tmp_path)
         )
     assert lost and {error for _, error in lost} == {"BrokenProcessPool"}
     assert "alone" not in str(stopped.value)
+    assert str(stopped.value).endswith("fix what the worker log names (a tokenizer, a module, "
+                                       "memory), then resume into the same --out-dir")
 
 
 def test_an_error_escaping_one_task_loses_that_episode_only(tmp_path):
