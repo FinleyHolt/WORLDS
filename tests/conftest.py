@@ -368,7 +368,6 @@ def engine(tmp_path, chat_serve):
     from tests.wire import MODEL_ID, write_compile
     from worlds.perception.geolocate import TileFrame
     from worlds.search import SearchLoop, SearchLoopConfig
-    from worlds.sws import GridDomain, WorldState
     from worlds.sws.graph import attach_mask_cache, build_object_graph, load_graph, save_graph
     from worlds.sws.graph.model import ObjectGraph
 
@@ -385,9 +384,9 @@ def engine(tmp_path, chat_serve):
         else:
             graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=cell_size_m)
         attach_mask_cache(graph, tuple(grid_shape), features=features)
-        world = WorldState(grid_domain=GridDomain(height=grid_shape[0], width=grid_shape[1],
-                                                  cell_size_m=cell_size_m))
-        loop = SearchLoop(cfg or SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=tuple(origin),
+        tile = TileFrame(x_min=float(origin[0]), y_min=float(origin[1]),
+                         cell_size_m=cell_size_m, grid_shape=tuple(grid_shape))
+        loop = SearchLoop(cfg or SearchLoopConfig(), tile, ortho_ground_z_m=0.0,
                           tile_name=f"t::engine::{uuid.uuid4().hex}", base_features=features or {},
                           compiler=compiler or SimpleNamespace(vllm_url=chat_serve.url, api_key="",
                                                                model=MODEL_ID, sensor_description=""))
@@ -395,8 +394,7 @@ def engine(tmp_path, chat_serve):
         if reasoners:
             compiled = write_compile(tmp_path / "compiled", instruction, list(reasoners))
             loop.restore_from_workdir(compiled, instruction=instruction)
-        make.tile = TileFrame(x_min=float(origin[0]), y_min=float(origin[1]),
-                              cell_size_m=cell_size_m, grid_shape=tuple(grid_shape))
+        make.tile = tile
         return loop
 
     make.serve = chat_serve

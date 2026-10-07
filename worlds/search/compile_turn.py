@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from worlds.perception.geolocate import TileFrame
 from worlds.search.protocol import CompilerInput, RobotPose
 
 log = logging.getLogger(__name__)
@@ -33,10 +34,9 @@ log = logging.getLogger(__name__)
 def compiler_input(
     state: Any,
     *,
-    world_state: Any,
+    tile: TileFrame,
     base_features: dict,
     tile_name: str,
-    tile_origin_xy: tuple[float, float],
     ortho_ground_z_m: float,
     instruction: str,
     pose_xy: tuple[float, float],
@@ -45,8 +45,8 @@ def compiler_input(
     step_idx: int,
 ) -> CompilerInput:
     """Build the per-turn CompilerInput. Shared by the fresh-compile
-    and follow-on (delta) paths so both see the same live graph,
-    world-state, and pose."""
+    and follow-on (delta) paths so both see the same live graph, tile,
+    and pose."""
     s = state
     mission = {"instruction": instruction}
     robot_pose = RobotPose(
@@ -57,17 +57,14 @@ def compiler_input(
     )
     return CompilerInput(
         mission=mission,
-        grid_shape=(
-            int(world_state.grid_domain.height),
-            int(world_state.grid_domain.width),
-        ),
+        grid_shape=(int(tile.grid_shape[0]), int(tile.grid_shape[1])),
         features=base_features,
         tile_name=tile_name,
         graph=s.runtime_graph,
         evidence_log=list(s.evidence_log),
         robot_pose=robot_pose,
-        tile_origin_xy=tile_origin_xy,
-        cell_size_m=float(world_state.grid_domain.cell_size_m),
+        tile_origin_xy=(float(tile.x_min), float(tile.y_min)),
+        cell_size_m=float(tile.cell_size_m),
         step_idx=int(step_idx),
         start_altitude_m=float(altitude_m),
         ortho_ground_z_m=ortho_ground_z_m,

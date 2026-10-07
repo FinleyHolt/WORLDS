@@ -52,6 +52,7 @@ from worlds.search.loop_state import (
     StopPrep,
     _State,
 )
+from worlds.perception.geolocate import TileFrame
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.sws.spatial import cell_centre_xy
 from worlds.search.protocol import RobotPose
@@ -66,9 +67,8 @@ class SearchLoop:
     def __init__(
         self,
         cfg: SearchLoopConfig,
-        world_state,  # WorldState
+        tile: TileFrame,
         *,
-        tile_origin_xy: tuple[float, float],
         tile_name: str,
         base_features: dict,
         compiler: WorldsCompiler,
@@ -76,11 +76,9 @@ class SearchLoop:
         ortho_ground_z_m: float,
     ):
         self._cfg = cfg
-        self._world_state = world_state
-        self._tile_origin_xy = (
-            float(tile_origin_xy[0]),
-            float(tile_origin_xy[1]),
-        )
+        # The block's grid in the world: its origin, cell size and shape.
+        self._tile = tile
+        self._tile_origin_xy = (float(tile.x_min), float(tile.y_min))
         self._tile_name = tile_name
         self._base_features = base_features
         self._compiler = compiler
@@ -176,7 +174,7 @@ class SearchLoop:
     def _cell_size_m(self) -> float:
         """Tile-grid cell size in metres, the one the commit, the sweep and
         the Examiner's anchor context place a grid centroid by."""
-        return float(self._world_state.grid_domain.cell_size_m)
+        return float(self._tile.cell_size_m)
 
     def _grid_centroid_to_world_xy(
         self, centroid: object
@@ -271,10 +269,9 @@ class SearchLoop:
             return None
         ci = compile_turn.compiler_input(
             self.state,
-            world_state=self._world_state,
+            tile=self._tile,
             base_features=self._base_features,
             tile_name=self._tile_name,
-            tile_origin_xy=self._tile_origin_xy,
             ortho_ground_z_m=self._ortho_ground_z_m,
             instruction=instruction,
             pose_xy=pose_xy,

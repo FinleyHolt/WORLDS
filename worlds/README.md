@@ -183,7 +183,7 @@ identifiers older than the paper's names.
 
 | Paper term | Code name | File |
 | --- | --- | --- |
-| Structured World State (SWS), G = (O, E) | `ObjectGraph`, `MapObject`, `SpatialEdge`; `WorldState` | `worlds/sws/graph/model.py` |
+| Structured World State (SWS), G = (O, E) | `ObjectGraph`, `MapObject`, `SpatialEdge` | `worlds/sws/graph/model.py` |
 | prior / runtime node | `provenance` `prebaked` / `detected` (a runtime node is `detected_<N>`); prior, prior-confirmed, runtime read off it | `worlds/sws/graph/provenance.py` |
 | the class an OSM prior row becomes | `category_of`, `CATEGORIES` | `worlds/sws/osm_prior.py` |
 | Find / Inspect | `search_features` / `get_feature_context`, over a `ToolContext`; `tool_answer` / `render_tool_answer` | `worlds/search/llm/tools/find.py`, `inspect_feature.py`, `context.py`, `dispatch.py` |

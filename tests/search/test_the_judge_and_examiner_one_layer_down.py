@@ -32,7 +32,7 @@ from worlds.search.llm import compactor
 from worlds.search.llm.tools import ToolContext
 from worlds.search.reasoning import judge
 from worlds.search.reasoning.judge import JudgeBlocks
-from worlds.sws import GridDomain, WorldState
+from worlds.perception.geolocate import TileFrame
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 QUESTION = "is the roof red?"
@@ -187,8 +187,7 @@ def _building(fid: str, col: int) -> MapObject:
 def _loop() -> SearchLoop:
     graph = ObjectGraph(nodes={"buildings_1": _building("buildings_1", 10),
                                "buildings_2": _building("buildings_2", 20)}, edges={}, cell_size_m=2.0)
-    world = WorldState(grid_domain=GridDomain(height=50, width=50, cell_size_m=2.0))
-    loop = SearchLoop(SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=(0.0, 0.0), tile_name="t",
+    loop = SearchLoop(SearchLoopConfig(), TileFrame(0.0, 0.0, 2.0, (50, 50)), ortho_ground_z_m=0.0, tile_name="t",
                       base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
     loop.start(graph=graph)
     belief = lambda fid, rank: SimpleNamespace(target_fid=fid, rank=rank, prose_belief="p",  # noqa: E731

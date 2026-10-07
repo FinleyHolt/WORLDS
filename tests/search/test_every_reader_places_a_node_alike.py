@@ -18,7 +18,7 @@ from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools.inspect_feature import get_feature_context
 from worlds.search.reasoning.tour_synth import _target_xy
-from worlds.sws import GridDomain, WorldState
+from worlds.perception.geolocate import TileFrame
 from worlds.sws.graph.model import ObjectGraph
 from worlds.sws.spatial import cell_centre_xy
 
@@ -31,8 +31,7 @@ def test_a_fractional_centroid_is_placed_alike_by_every_reader():
     graph = ObjectGraph(nodes={car.id: car}, edges={}, cell_size_m=CELL)
     want = cell_centre_xy(45.75, 20.5, ORIGIN, CELL)
 
-    world = WorldState(grid_domain=GridDomain(height=100, width=100, cell_size_m=CELL))
-    loop = SearchLoop(SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=ORIGIN, tile_name="t::alike",
+    loop = SearchLoop(SearchLoopConfig(), TileFrame(*ORIGIN, CELL, (100, 100)), ortho_ground_z_m=0.0, tile_name="t::alike",
                       base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
     loop.start(graph=graph)
     assert loop.world_xy_for_node("detected_3") == pytest.approx(want)

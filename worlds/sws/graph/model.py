@@ -5,8 +5,6 @@ Core types:
                 node its observation counters and attribute votes
   SpatialEdge : a directed spatial relationship (contains, overlaps, adjacent)
   ObjectGraph : dict-backed spatial graph, nodes keyed by id
-  GridDomain  : raster grid X = {1..H} × {1..W} in the object-tuple formalism
-  WorldState  : the grid the search loop places the graph's cells on
 """
 
 from __future__ import annotations
@@ -16,24 +14,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from worlds.sws.spatial import compass_bearing_deg, compass_direction
-
-
-@dataclass
-class GridDomain:
-    """Raster grid X = {1..H} × {1..W} with cell resolution.
-
-    Always 0-indexed in numpy arrays. H = row count (row 0 is the south
-    edge; a larger row is further north), W = column count (west→east).
-    cell_size_m is metric resolution.
-    """
-
-    height: int
-    width: int
-    cell_size_m: float
-
-    @property
-    def shape(self) -> tuple[int, int]:
-        return (self.height, self.width)
 
 
 @dataclass
@@ -226,10 +206,3 @@ class ObjectGraph:
         if top_k is not None and top_k > 0:
             out = out[:top_k]
         return out
-
-
-@dataclass
-class WorldState:
-    """The grid the search loop places the graph's cells on."""
-
-    grid_domain: GridDomain
