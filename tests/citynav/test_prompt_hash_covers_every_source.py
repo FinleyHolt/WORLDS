@@ -31,7 +31,7 @@ from benchmarks.citynav import run_manifest as rm
 #: method's entry points that compile, examine, round and judge, and the
 #: transport and message builders a baseline posts through.
 MODEL_INPUT_CALLS = frozenset({
-    "WorldsCompiler", "SearchLoop", "update_compile", "update_compile_delta",
+    "WorldsCompiler", "SearchLoop", "update_compile",
     "update_perception", "advance_at_stop_prep", "advance_at_stop_reasoner_for_rid",
     "judge_tour_end", "chat_completions_raw", "build_vision_user_content",
 })

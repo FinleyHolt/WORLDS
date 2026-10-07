@@ -81,7 +81,8 @@ class StubEngine:
     def should_compile(self, text):
         return text != "go"
 
-    def update_compile_delta(self, **kw):
+    def update_compile(self, *, delta, **kw):
+        assert delta
         self.calls.append(f"delta:{kw['instruction']}@{kw['pose_xy']}")
         turn = self.workdir / "compile" / f"turn_{kw['step_idx']:04d}"
         turn.mkdir(parents=True)

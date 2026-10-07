@@ -722,7 +722,7 @@ phrase per conjunct, with proper-noun spellings preserved.
 # the tour-end judge reason over that ranking and its per-candidate
 # justifications once perception evidence accumulates. Downstream
 # consumers receive a single combined ``bindings`` list via
-# ``ask.combine_split_bindings``.
+# ``ask._receipt``.
 _RECEIPT_BINDINGS_PROPERTIES: dict = {
     "resolved_bindings": {
         "type": "array",

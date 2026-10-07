@@ -6,7 +6,7 @@ the model, its construction, its I/O, and what perception writes into the
 graph during a tour: match, merge, insert, relation update (`runtime.py`).
 
 Open first:
-- `model.py`: `ObjectGraph` / `MapObject` / `SpatialEdge` / `WorldState`.
+- `model.py`: `ObjectGraph` / `MapObject` / `SpatialEdge`.
 - `provenance.py`: the `PRIOR` / `PRIOR_CONFIRMED` / `RUNTIME` node states.
   A detection is never folded into a prior node; it is its own node beside
   the map object it sits on.

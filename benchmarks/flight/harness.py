@@ -428,16 +428,10 @@ class FlightHarness:
         seq = 0 if first else int(sl.state.compile_seq)
         t0 = time.perf_counter()
         try:
-            if first:
-                sl.update_compile(
-                    step_idx=0, pose_xy=m.state.pose_xy, altitude_m=m.state.altitude_m,
-                    heading_deg=m.state.heading_deg, instruction=text,
-                )
-            else:
-                sl.update_compile_delta(
-                    step_idx=seq, pose_xy=m.state.pose_xy, altitude_m=m.state.altitude_m,
-                    heading_deg=m.state.heading_deg, instruction=text,
-                )
+            sl.update_compile(
+                step_idx=seq, pose_xy=m.state.pose_xy, altitude_m=m.state.altitude_m,
+                heading_deg=m.state.heading_deg, instruction=text, delta=not first,
+            )
         except CompileInfraError as exc:
             self._say("compile", f"turn {seq} failed on infrastructure: {exc}")
             raise

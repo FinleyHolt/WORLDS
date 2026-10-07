@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from worlds.perception.geolocate import TileFrame
 from worlds.search.protocol import CompilerInput, RobotPose
 
 log = logging.getLogger(__name__)
@@ -33,10 +34,9 @@ log = logging.getLogger(__name__)
 def compiler_input(
     state: Any,
     *,
-    world_state: Any,
+    tile: TileFrame,
     base_features: dict,
     tile_name: str,
-    tile_origin_xy: tuple[float, float],
     ortho_ground_z_m: float,
     instruction: str,
     pose_xy: tuple[float, float],
@@ -45,8 +45,8 @@ def compiler_input(
     step_idx: int,
 ) -> CompilerInput:
     """Build the per-turn CompilerInput. Shared by the fresh-compile
-    and follow-on (delta) paths so both see the same live graph,
-    world-state, and pose."""
+    and follow-on (delta) paths so both see the same live graph, tile,
+    and pose."""
     s = state
     mission = {"instruction": instruction}
     robot_pose = RobotPose(
@@ -57,17 +57,14 @@ def compiler_input(
     )
     return CompilerInput(
         mission=mission,
-        grid_shape=(
-            int(world_state.grid_domain.height),
-            int(world_state.grid_domain.width),
-        ),
+        grid_shape=(int(tile.grid_shape[0]), int(tile.grid_shape[1])),
         features=base_features,
         tile_name=tile_name,
         graph=s.runtime_graph,
         evidence_log=list(s.evidence_log),
         robot_pose=robot_pose,
-        tile_origin_xy=tile_origin_xy,
-        cell_size_m=float(world_state.grid_domain.cell_size_m),
+        tile_origin_xy=(float(tile.x_min), float(tile.y_min)),
+        cell_size_m=float(tile.cell_size_m),
         step_idx=int(step_idx),
         start_altitude_m=float(altitude_m),
         ortho_ground_z_m=ortho_ground_z_m,
@@ -104,6 +101,26 @@ def record_target(state: Any, receipt: dict | None) -> None:
         state.last_target_noun = str(receipt["target_noun"])
 
 
+def arm(state: Any, lineup: dict[int, tuple[Any, dict]], *, alive_rids: set[int]) -> None:
+    """Replace the state's Reasoners with ``lineup``, each id's live
+    Reasoner and finalized record: its conversation, a fresh stop history,
+    a copy of its record, and its observations and question forest. The
+    ids in ``alive_rids`` are alive. Caller holds the lock."""
+    s = state
+    s.reasoners = {rid: reasoner for rid, (reasoner, _) in lineup.items()}
+    s.reasoner_stop_history = {rid: [] for rid in lineup}
+    s.reasoner_finalized = {rid: dict(rec) for rid, (_, rec) in lineup.items()}
+    s.reasoner_alive_rids = set(lineup) & alive_rids
+    s.reasoner_observations = {
+        rid: [dict(o) for o in rec.get("tour_plan_observations") or [] if isinstance(o, dict)]
+        for rid, (_, rec) in lineup.items()
+    }
+    s.reasoner_questions = {
+        rid: [dict(q) for q in rec.get("questions") or [] if isinstance(q, dict)]
+        for rid, (_, rec) in lineup.items()
+    }
+
+
 def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
     """Fold one compile's result into the state. Caller holds the lock.
 
@@ -126,37 +143,18 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
 
     # Every compile commit replaces the lineup: each Reasoner's
     # conversation, plans, question forest and stop history.
-    s.reasoners = {}
-    s.reasoner_stop_history = {}
-    s.reasoner_finalized = {}
-    s.reasoner_alive_rids = set()
-    s.reasoner_observations = {}
-    s.reasoner_questions = {}
     s.stop_round_seq = 0
-    alive_rids_raw = set(int(rid) for rid in (ensemble.get("alive_rids") or []))
-    for rec in reasoners_payload:
-        if not isinstance(rec, dict):
-            continue
-        rid = rec.get("reasoner_id")
-        if rid is None:
-            continue
-        rid = int(rid)
-        reasoner = rec.get("_persistent_reasoner")
-        if reasoner is None:
-            continue
-        s.reasoners[rid] = reasoner
-        s.reasoner_stop_history[rid] = []
-        s.reasoner_finalized[rid] = dict(rec)
-        if rid in alive_rids_raw:
-            s.reasoner_alive_rids.add(rid)
-        obs_list = rec.get("tour_plan_observations") or []
-        s.reasoner_observations[rid] = [
-            dict(o) for o in obs_list if isinstance(o, dict)
-        ]
-        questions_list = rec.get("questions") or []
-        s.reasoner_questions[rid] = [
-            dict(n) for n in questions_list if isinstance(n, dict)
-        ]
+    arm(
+        s,
+        {
+            int(rec["reasoner_id"]): (rec["_persistent_reasoner"], rec)
+            for rec in reasoners_payload
+            if isinstance(rec, dict)
+            and rec.get("reasoner_id") is not None
+            and rec.get("_persistent_reasoner") is not None
+        },
+        alive_rids={int(rid) for rid in (ensemble.get("alive_rids") or [])},
+    )
     if s.reasoners:
         log.info(
             "Persistent reasoners armed: %s",

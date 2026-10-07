@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from worlds.search.reasoning.compiler import _is_alive_finalized
-from worlds.search.reasoning.concept_union import extract_reasoner_concepts
+from worlds.search.reasoning.concept_union import concept_union
 
 log = logging.getLogger(__name__)
 
@@ -98,11 +98,11 @@ def restore_from_workdir(
     return summary
 
 
-def _record_concepts(rec: dict) -> list[tuple[str, str]]:
-    """The role-tagged SAM concepts a finalized record's parse tree
-    carries, read as a fresh compile reads them."""
+def _record_concepts(rec: dict) -> list[str]:
+    """The SAM concepts a finalized record's parse tree carries, read as a
+    fresh compile reads them."""
     tree = rec.get("parse_tree")
-    return extract_reasoner_concepts(tree) if isinstance(tree, dict) else []
+    return concept_union([tree]) if isinstance(tree, dict) else []
 
 
 def _turn_records(compile_root: Path, idx: int) -> list[dict]:
@@ -166,23 +166,18 @@ def _refuse_other_words(compile_root: Path, turn: int, instruction: str) -> None
 
 
 def _concept_union(records: list[dict], compile_root: Path, turn: int) -> list[str]:
-    """The turn's concept union, rebuilt by the builder a fresh compile
-    uses: the segmenter's concepts."""
-    from worlds.search.reasoning.concept_union import ConceptUnionBuilder
-
-    proposals: dict = {}
-    for rec in records:
-        rid = rec.get("reasoner_id")
-        specs = _record_concepts(rec)
-        if rid is not None and specs:
-            proposals[str(rid)] = specs
-    if not proposals:
+    """The turn's concept union, rebuilt as a fresh compile builds it: the
+    segmenter's concepts."""
+    union = concept_union([
+        rec["parse_tree"]
+        for rec in records
+        if rec.get("reasoner_id") is not None and isinstance(rec.get("parse_tree"), dict)
+    ])
+    if not union:
         raise FileNotFoundError(
             f"turn {turn} under {compile_root} names no restorable sam_concepts"
         )
-
-    result = ConceptUnionBuilder().build(proposals)
-    return [str(c) for c in result.union if str(c).strip()]
+    return union
 
 
 def _arm_restored(
@@ -197,30 +192,18 @@ def _arm_restored(
 ) -> None:
     """Arm the restored Reasoners on the state, as a compile would have.
     Caller holds the lock."""
-    from worlds.search.compile_turn import record_target
+    from worlds.search.compile_turn import arm, record_target
     from worlds.search.reasoning.reasoner_agent import Reasoner
 
     s = state
     s.last_intel_text = instruction
     s.compile_seq = max(int(s.compile_seq), int(turn) + 1)
-    s.reasoner_finalized = restored
-    s.reasoner_alive_rids = set(restored)
-    s.reasoner_observations = {
-        rid: [dict(o) for o in (d.get("tour_plan_observations") or [])
-              if isinstance(o, dict)]
-        for rid, d in restored.items()
-    }
-    s.reasoner_questions = {
-        rid: [dict(q) for q in (d.get("questions") or []) if isinstance(q, dict)]
-        for rid, d in restored.items()
-    }
 
     # The per-stop packet is thin and never re-pushes the operator
     # instruction: it lives on the round-0 transcript, which is not on
     # disk. A bare rebuilt reasoner would be cue-blind, so each is
     # seeded with the instruction and the concept union.
-    s.reasoners = {}
-    s.reasoner_stop_history = {}
+    lineup: dict[int, tuple[Any, dict]] = {}
     for rid, d in restored.items():
         seed = d.get("seed")
         reasoner = Reasoner(
@@ -242,8 +225,8 @@ def _arm_restored(
             "--- The concept union the segmenter is prompted with ---\n"
             f"sam_concepts: {', '.join(sam_concepts)}"
         )
-        s.reasoners[rid] = reasoner
-        s.reasoner_stop_history[rid] = []
+        lineup[rid] = (reasoner, d)
+    arm(s, lineup, alive_rids=set(restored))
 
     # The target noun, read off the receipt a fresh compile reads it from:
     # the best Reasoner's, the lowest id (``compiler._best_record``). The

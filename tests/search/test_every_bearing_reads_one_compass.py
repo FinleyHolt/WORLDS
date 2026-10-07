@@ -33,7 +33,7 @@ from worlds.search.reasoning.neighbours_block import build_runtime_neighbours_bl
 from worlds.search.reasoning.cross_pollinate import cross_pollinate_evidence
 from worlds.search.reasoning.packets import _render_detections_in_view_block
 from worlds.search.stop_round import detections_in_view
-from worlds.sws import GridDomain, WorldState
+from worlds.perception.geolocate import TileFrame
 from worlds.sws.graph import (
     attach_mask_cache,
     build_object_graph,
@@ -81,8 +81,7 @@ def world(tmp_path_factory):
         cells=np.asarray(_block(30, 32, 21, 23), dtype=np.int32),
     )
     det = upsert_detected(graph, car, set())
-    ws = WorldState(grid_domain=GridDomain(height=GRID[0], width=GRID[1], cell_size_m=CELL_M))
-    loop = SearchLoop(SearchLoopConfig(), ws, ortho_ground_z_m=0.0, tile_origin_xy=ORIGIN, tile_name="t",
+    loop = SearchLoop(SearchLoopConfig(), TileFrame(*ORIGIN, CELL_M, GRID), ortho_ground_z_m=0.0, tile_name="t",
                       base_features=FEATURES, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
     loop.start(graph=graph)
     return SimpleNamespace(graph=graph, columns=built.__dict__["_edge_columns"], loop=loop, det=det)

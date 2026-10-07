@@ -6,7 +6,7 @@ spatial relations. This package builds that graph from the OSM prior, merges
 live detections into it as their own nodes, and tags every node's provenance.
 
 Open first:
-- `graph/model.py`: `ObjectGraph` / `MapObject` / `SpatialEdge` / `WorldState`.
+- `graph/model.py`: `ObjectGraph` / `MapObject` / `SpatialEdge`.
 - `graph/runtime.py`: what perception writes into the graph: match, merge,
   insert, relation update.
 - `graph/provenance.py`: prior / prior-confirmed / runtime tags.

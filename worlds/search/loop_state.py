@@ -24,7 +24,6 @@ env var.
 
 from __future__ import annotations
 
-import dataclasses
 import os
 from dataclasses import dataclass, field
 from typing import Any
@@ -38,20 +37,15 @@ def _parse_bool(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true")
 
 
-def _env_override(envvar: str, default, parser):
-    """Return ``parser(os.environ[envvar])`` if the env var is set,
-    else ``default``.
-
-    The one override primitive for ``SearchLoopConfig``. Use the right
-    ``parser`` for the field type (``int`` / ``float`` / ``_parse_bool``).
-    """
-    raw = os.environ.get(envvar)
-    if raw is None:
-        return default
-    try:
-        return parser(raw)
-    except ValueError as exc:
-        raise ValueError(f"{envvar}={raw!r}: {exc}") from None
+#: Each ``SearchLoopConfig`` knob's ``SEARCH_*`` variable and the parser for
+#: its field type.
+_ENV_KNOBS = {
+    "judge_max_extensions": ("SEARCH_JUDGE_MAX_EXTENSIONS", int),
+    "agent_max_tool_turns_per_stop": ("SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP", int),
+    "runtime_examiner_max_concurrent": ("SEARCH_EXAMINER_MAX_CONCURRENT", int),
+    "examiner_enabled": ("SEARCH_EXAMINER", _parse_bool),
+    "examiner_timeout_s": ("SEARCH_EXAMINER_TIMEOUT_S", float),
+}
 
 
 @dataclass
@@ -91,35 +85,16 @@ class SearchLoopConfig:
     def from_env(cls) -> "SearchLoopConfig":
         """Build a config from the ``SEARCH_*`` variables; an unset one
         leaves the field's default."""
-        base = cls()
-        return dataclasses.replace(
-            base,
-            judge_max_extensions=_env_override(
-                "SEARCH_JUDGE_MAX_EXTENSIONS",
-                base.judge_max_extensions,
-                int,
-            ),
-            agent_max_tool_turns_per_stop=_env_override(
-                "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
-                base.agent_max_tool_turns_per_stop,
-                int,
-            ),
-            runtime_examiner_max_concurrent=_env_override(
-                "SEARCH_EXAMINER_MAX_CONCURRENT",
-                base.runtime_examiner_max_concurrent,
-                int,
-            ),
-            examiner_enabled=_env_override(
-                "SEARCH_EXAMINER",
-                base.examiner_enabled,
-                _parse_bool,
-            ),
-            examiner_timeout_s=_env_override(
-                "SEARCH_EXAMINER_TIMEOUT_S",
-                base.examiner_timeout_s,
-                float,
-            ),
-        )
+        overrides = {}
+        for name, (envvar, parser) in _ENV_KNOBS.items():
+            raw = os.environ.get(envvar)
+            if raw is None:
+                continue
+            try:
+                overrides[name] = parser(raw)
+            except ValueError as exc:
+                raise ValueError(f"{envvar}={raw!r}: {exc}") from None
+        return cls(**overrides)
 
 
 @dataclass(frozen=True)
@@ -213,7 +188,7 @@ class _State:
     # Per-episode examiner memory. Carries predicate confirmations,
     # refutations, and consecutive-pass counters across tour stops so
     # the examiner at stop N+k can credit predicates already confirmed
-    # at stop N. Populated by ``SearchLoop.verify_arrival``;
+    # at stop N. Populated by ``examination.examine_stop``;
     # reset on ``SearchLoop.start``.
     _examiner_memory: Any = None
     # Append-only serializable view of runtime examiner verdicts.

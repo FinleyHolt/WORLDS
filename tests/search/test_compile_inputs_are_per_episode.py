@@ -19,7 +19,7 @@ import worlds.search.reasoning.compiler as compiler_mod
 from tests.conftest import run_tool
 from worlds.search.protocol import CompilerInput, RobotPose
 from worlds.search.reasoning.compiler import WorldsCompiler
-from worlds.search.reasoning.reasoner_loop import InterpretOutput
+from worlds.search.reasoning.interpret import InterpretOutput
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 _TILE = "citynav::birmingham_block_1"

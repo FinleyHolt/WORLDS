@@ -20,12 +20,11 @@ import pytest
 
 import worlds.search.reasoning.compiler as compiler_mod
 import worlds.search.reasoning.errors as errors_mod
-import worlds.search.reasoning.reasoner_loop as loop_mod
 from worlds.llm import http as llm_http
 from worlds.search.protocol import CompilerInput, RobotPose
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.reasoning.errors import CompileInfraError, is_infra_fault
-from worlds.search.reasoning.reasoner_loop import InterpretOutput
+from worlds.search.reasoning.interpret import InterpretOutput
 from worlds.sws.graph.model import ObjectGraph
 
 _PLAN = {"target_noun": "car", "sam_concepts": ["car"], "anchors": []}
@@ -102,12 +101,11 @@ def test_a_reasoner_dropped_on_the_transport_carries_its_fault(monkeypatch, clos
             _post(closed_port_url)
 
     monkeypatch.setattr(errors_mod.time, "sleep", lambda s: None)  # Ground's back-off
-    out = loop_mod.run_ground_and_ask(
+    record, fault = compiler_mod.run_ground_and_ask(
         InterpretOutput(plan=dict(_PLAN), reasoner=_Unreachable(), instruction="the red car"),
         ctx=None, reasoner_id=0, examiner_enabled=True,
     )
-    fault = out["infra_fault"]
-    assert out["dropped"] and is_infra_fault(fault)
+    assert record["dropped"] and is_infra_fault(fault)
     assert isinstance(fault.__cause__, httpx.ConnectError)
 
 

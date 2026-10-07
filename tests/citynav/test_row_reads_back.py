@@ -18,6 +18,7 @@ from benchmarks.citynav.run import record
 from tests.citynav.synthetic_run import NO_USAGE, finish_run
 from benchmarks.citynav.scoring import score_goal_prediction_citynav_native
 from worlds.search import commit_decision
+from worlds.search.reasoning.workdir import write_json_atomic
 
 
 def _rec(episode_id: str, *, final_xy, target_xy, steps: int = 42) -> dict:
@@ -47,7 +48,7 @@ def _land(root, episode_id, *, final_xy, target_xy, fallback=None, usage=None, w
                 "world_xy_resolved": list(final_xy)}
     if fallback is not None:
         decision["fallback"] = fallback
-    commit_decision.write_commit_decision(
+    write_json_atomic(
         commit_decision.commit_decision_path(workdir),
         {"decision": commit_decision.stamp_commit_path(decision)},
     )

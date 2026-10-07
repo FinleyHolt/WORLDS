@@ -6,7 +6,7 @@ assembles them for one CityNav episode, before the pre-flight compile:
 
 - G, the Structured World State (§III-B): the block's baked prior graph
   with the mask cache a runtime upsert extends (:func:`load_block_graph`),
-  wrapped in the ``WorldState`` the search loop reads;
+  placed in the world by the block's ``TileFrame`` (:func:`tile_frame`);
 - ξ: upstream's start pose, the split row's ``trajectory[0]``, its z held
   to the flight envelope (:func:`start_altitude`), held on the harness's
   :class:`EpisodeState` (the replay flies it from upstream's start
@@ -42,7 +42,6 @@ from worlds.perception.sam.detect_client import SamDetectClient
 from worlds.perception.sensor_spec import resolve_sensor
 from worlds.search import SearchLoop, SearchLoopConfig, SearchSnapshot, WorldsCompiler
 from worlds.search.reasoning.errors import BlockAssetError
-from worlds.sws import GridDomain, WorldState
 from worlds.sws.graph import attach_mask_cache, load_graph
 from worlds.sws.graph.mask_cache import load_mask_cache
 from worlds.sws.graph.model import ObjectGraph
@@ -243,23 +242,16 @@ def start_engine(
     )
     state.record_visit()
 
-    grid_h, grid_w = assets.grid_shape
-    world_state = WorldState(
-        grid_domain=GridDomain(
-            height=grid_h, width=grid_w, cell_size_m=float(assets.cell_size_m)
-        ),
-    )
-
     perception = make_perception(cfg)
     concepts = perception.concept_provider
 
     def grow(union: list[str]) -> None:
         concepts.set_concepts([*concepts.concepts_for(), *union])
 
+    frame = tile_frame(assets)
     search_loop = SearchLoop(
         SearchLoopConfig.from_env(),
-        world_state,
-        tile_origin_xy=(assets.bounds.x_min, assets.bounds.y_min),
+        frame,
         tile_name=f"citynav::{assets.map_name}",
         base_features=assets.base_features,
         compiler=compiler,
@@ -269,4 +261,4 @@ def start_engine(
     search_loop.start(graph=graph)
 
     return Engine(state=state, search_loop=search_loop, perception=perception,
-                  tile_frame=tile_frame(assets))
+                  tile_frame=frame)

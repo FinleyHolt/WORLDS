@@ -130,7 +130,11 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
 SUBSTRATE_TREES = ("worlds/llm", "worlds/perception", "worlds/util", "worlds/sws")
 #: The search modules the seam reads a tour stop and writes a commit
 #: through.
-SEAM_METHOD_SOURCES = ("worlds/search/feature_tour.py", "worlds/search/commit_decision.py")
+SEAM_METHOD_SOURCES = (
+    "worlds/search/feature_tour.py",
+    "worlds/search/commit_decision.py",
+    "worlds/search/reasoning/workdir.py",
+)
 
 #: The harness modules whose code decides what reaches a model, beside the
 #: trees that build the served text itself: which split row's description is

@@ -13,7 +13,7 @@ objects is re-asked with those ids named, at most ``MAX_ASK_GROUNDING_REPAIR`` t
 and then the Reasoner is dropped. The grammar enforces the plan's shape,
 not its references, so this repair is the only way to close that gap. The
 accepted plan's bindings become the receipt the rest of the pipeline reads
-(:func:`combine_split_bindings`).
+(:func:`_receipt`).
 """
 
 from __future__ import annotations
@@ -184,85 +184,6 @@ def clean_candidate_list(candidates: list[dict] | None) -> list[dict]:
     return cleaned
 
 
-def combine_split_bindings(receipt: dict | None) -> dict:
-    """Collapse ``{resolved_bindings, unresolved_bindings}`` into a single
-    ``{bindings, unresolved}`` list downstream consumers read.
-
-    The reasoner emits the schema's two non-nullable arrays; the rest of
-    the pipeline (tour synthesizer, runtime per-stop examiner) reads a
-    single combined ``bindings`` list. Each
-    resolved entry carries its ``candidates`` list verbatim, in the
-    reasoner agent's order (index 0 = its best); unresolved entries
-    carry no ``candidates`` key.
-
-    Returns the input dict augmented in place with ``bindings`` and
-    ``unresolved`` keys. Idempotent: if ``bindings`` already exists,
-    returns the receipt unchanged.
-    """
-    if not isinstance(receipt, dict):
-        return {"bindings": [], "unresolved": []}
-    if "bindings" in receipt and isinstance(receipt["bindings"], list):
-        # Already in flattened shape (e.g. read from a checkpointed run).
-        return receipt
-    bindings: list[dict] = []
-    for b in receipt.get("resolved_bindings") or []:
-        if not isinstance(b, dict):
-            continue
-        candidates = clean_candidate_list(b.get("candidates"))
-        # If the resolved binding lost every candidate during
-        # cleaning, demote to unresolved so downstream consumers
-        # don't see a "resolved" binding with no fids.
-        if not candidates:
-            bindings.append(
-                {
-                    "name": b.get("name"),
-                    "status": "unresolved",
-                    "reason": (
-                        (b.get("reason") or "")
-                        + " [resolver emitted no valid candidates]"
-                    ).strip(),
-                }
-            )
-            continue
-        bindings.append(
-            {
-                "name": b.get("name"),
-                "status": "resolved",
-                "candidates": candidates,
-                "reason": b.get("reason"),
-            }
-        )
-    unresolved_names: list[str] = []
-    for b in receipt.get("unresolved_bindings") or []:
-        if not isinstance(b, dict):
-            continue
-        name = b.get("name")
-        bindings.append(
-            {
-                "name": name,
-                "status": "unresolved",
-                "reason": b.get("reason"),
-            }
-        )
-        if isinstance(name, str) and name.strip():
-            unresolved_names.append(name.strip())
-    # Pick up any resolved entries that were demoted to unresolved by
-    # the empty-candidates branch above; their names belong in the
-    # unresolved list too.
-    for b in bindings:
-        if (
-            isinstance(b, dict)
-            and b.get("status") == "unresolved"
-            and isinstance(b.get("name"), str)
-            and b["name"].strip()
-            and b["name"].strip() not in unresolved_names
-        ):
-            unresolved_names.append(b["name"].strip())
-    receipt["bindings"] = bindings
-    receipt["unresolved"] = unresolved_names
-    return receipt
-
-
 def _drop_ungrounded_candidates(payload: dict, grounded_fids: set[str]) -> tuple[list[str], bool]:
     """Strip every binding candidate whose ``feature_id`` is not in
     ``grounded_fids`` from ``payload`` in place. Returns the dropped ids
@@ -287,14 +208,37 @@ def _drop_ungrounded_candidates(payload: dict, grounded_fids: set[str]) -> tuple
 
 
 def _receipt(payload: dict) -> dict:
-    """The plan's bindings as one ``bindings`` list (the shape the tour
-    synthesizer and the stop packets read)."""
-    return combine_split_bindings(
-        {
-            "resolved_bindings": payload.get("resolved_bindings") or [],
-            "unresolved_bindings": payload.get("unresolved_bindings") or [],
-        }
-    )
+    """The plan's bindings as one ``bindings`` list, the shape the rest of
+    the pipeline reads (the Judge's ladder and the stop packets): each
+    resolved binding with its cleaned candidates in the Reasoner's order
+    (index 0 its best), then each unresolved one, which carries no
+    ``candidates``. A resolved binding that lost every candidate in the
+    cleaning is demoted to unresolved, so no "resolved" binding names no
+    fid."""
+    bindings: list[dict] = []
+    for b in payload.get("resolved_bindings") or []:
+        if not isinstance(b, dict):
+            continue
+        candidates = clean_candidate_list(b.get("candidates"))
+        if candidates:
+            bindings.append({
+                "name": b.get("name"),
+                "status": "resolved",
+                "candidates": candidates,
+                "reason": b.get("reason"),
+            })
+        else:
+            bindings.append({
+                "name": b.get("name"),
+                "status": "unresolved",
+                "reason": (
+                    (b.get("reason") or "") + " [resolver emitted no valid candidates]"
+                ).strip(),
+            })
+    for b in payload.get("unresolved_bindings") or []:
+        if isinstance(b, dict):
+            bindings.append({"name": b.get("name"), "status": "unresolved", "reason": b.get("reason")})
+    return {"bindings": bindings}
 
 
 def run_ask(
@@ -387,7 +331,7 @@ def run_ask(
     log.info(
         "%s ask: tour plan committed (%d bindings)",
         rid_tag,
-        len((receipt or {}).get("bindings") or []),
+        len(receipt["bindings"]),
     )
     return AskResult(
         receipt=receipt,

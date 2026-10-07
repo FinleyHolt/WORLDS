@@ -1,8 +1,8 @@
 """The two races the compile runs its Reasoners under keep their whole contract.
 
-``wait_all_under_deadline`` waits for every worker or the hard deadline;
-``wait_first_m_under_deadline`` returns once ``keep_m`` valid workers have
-finished. Either way a straggler's cancel event is set (the transport's
+``wait_first_m_under_deadline`` with ``keep_m=None`` waits for every worker or
+the hard deadline; with a ``keep_m`` it returns once that many valid workers
+have finished. Either way a straggler's cancel event is set (the transport's
 cancel watch aborts its request on it), the caller's ``on_cancel`` records it
 with the reason the race ended, the harvested and cancelled indices
 partition the launch, an invalid result never counts toward the quorum, and
@@ -59,10 +59,10 @@ def test_wait_all_harvests_every_finisher_and_counts_only_the_valid():
     events: dict = {}
     cancelled: dict = {}
     t0 = time.monotonic()
-    results, summary = race.wait_all_under_deadline(
+    results, summary = race.wait_first_m_under_deadline(
         label="t", items=[0, 1, 2, 3],
         run_one=_worker({0: ("ok", 0.05), 1: ("invalid", 0.0), 2: ("invalid", 0.0), 3: ("ok", 0.1)}, events),
-        deadline_s=30.0, **_callbacks(cancelled),
+        deadline_s=30.0, **_callbacks(cancelled), keep_m=None,
     )
     wall_ms = (time.monotonic() - t0) * 1000.0
     assert summary["reason"] == "all_done" and summary["n_launch"] == 4
@@ -77,9 +77,9 @@ def test_wait_all_cancels_a_straggler_at_the_deadline():
     events: dict = {}
     cancelled: dict = {}
     t0 = time.monotonic()
-    results, summary = race.wait_all_under_deadline(
+    results, summary = race.wait_first_m_under_deadline(
         label="t", items=[0, 1], run_one=_worker({0: ("ok", 0.0), 1: ("block",)}, events),
-        deadline_s=DEADLINE_S, **_callbacks(cancelled),
+        deadline_s=DEADLINE_S, **_callbacks(cancelled), keep_m=None,
     )
     assert time.monotonic() - t0 < BLOCK_S  # the deadline, not the straggler, ended it
     assert events[1].is_set() and not events[0].is_set()
@@ -162,9 +162,9 @@ def test_a_straggler_cancelled_after_the_race_returns_is_on_its_own_thread():
     """The race returns at the deadline without joining the straggler; its
     thread ends on its own once the event it waits on is set."""
     events: dict = {}
-    race.wait_all_under_deadline(
+    race.wait_first_m_under_deadline(
         label="straggler", items=[0], run_one=_worker({0: ("block",)}, events),
-        deadline_s=0.05, **_callbacks({}),
+        deadline_s=0.05, **_callbacks({}), keep_m=None,
     )
     assert events[0].is_set()
     for t in threading.enumerate():
@@ -189,10 +189,7 @@ def test_a_valid_duration_is_milliseconds_from_the_start_to_one_decimal(monkeypa
     monkeypatch.setattr(race.time, "monotonic", clock)
     kw = dict(label="t", items=[0], run_one=lambda i, ev: {"idx": i, "valid": True},
               deadline_s=30.0, **_callbacks({}))
-    if wait == "all":
-        _, summary = race.wait_all_under_deadline(**kw)
-    else:
-        _, summary = race.wait_first_m_under_deadline(**kw, keep_m=1)
+    _, summary = race.wait_first_m_under_deadline(**kw, keep_m=None if wait == "all" else 1)
     assert summary["valid_durations_ms"] == [12.3]
 
 
@@ -217,9 +214,6 @@ def test_a_worker_error_cancels_every_slot_first(wait):
               is_valid=lambda r: True, deadline_s=30.0)
     t0 = time.monotonic()
     with pytest.raises(KeyError):
-        if wait == "all":
-            race.wait_all_under_deadline(**kw)
-        else:
-            race.wait_first_m_under_deadline(**kw, keep_m=2)
+        race.wait_first_m_under_deadline(**kw, keep_m=None if wait == "all" else 2)
     assert time.monotonic() - t0 < BLOCK_S
     assert events[1].is_set() and events[2].is_set()

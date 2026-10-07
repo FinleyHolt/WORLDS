@@ -41,7 +41,7 @@ def _abort(kind: str, monkeypatch, workdir) -> dict:
     the tour synthesis resolves no stop."""
     import worlds.search.reasoning.compiler as compiler_mod
     from worlds.search.protocol import CompilerInput, RobotPose
-    from worlds.search.reasoning.reasoner_loop import InterpretOutput
+    from worlds.search.reasoning.interpret import InterpretOutput
     from worlds.sws.graph.model import ObjectGraph
 
     def own_output_fails(*_a, **_kw):

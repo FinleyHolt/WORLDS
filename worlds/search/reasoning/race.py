@@ -11,8 +11,8 @@ result (per the caller's ``is_valid`` predicate) or the hard deadline
 fires. The remaining slots get their per-slot ``cancel_event`` set, so the
 call's cancel watch (``worlds.llm.http``) aborts their in-flight request,
 and are recorded via the caller's ``on_cancel`` callback.
-``wait_all_under_deadline`` is the same race with no quorum: every worker,
-or the deadline (Interpret).
+With ``keep_m=None`` it is the same race with no quorum: every worker, or
+the deadline (Interpret).
 
 Each worker runs on its own daemon thread (``_start_on_daemon_thread``),
 so a cancelled straggler never keeps the orchestrator alive past its main
@@ -140,12 +140,6 @@ def _timed(
             finished_at[idx] = time.monotonic()
 
     return run
-
-
-def wait_all_under_deadline(**kw: Any) -> tuple[dict[int, Any], dict[str, Any]]:
-    """:func:`wait_first_m_under_deadline` with no quorum: every worker
-    runs to completion or to the hard deadline (Interpret's race)."""
-    return wait_first_m_under_deadline(**kw, keep_m=None)
 
 
 def wait_first_m_under_deadline(

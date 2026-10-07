@@ -4,7 +4,7 @@ One :class:`Reasoner` per launched Reasoner: one message history under the
 Reasoner system prompt (plus the run's sensor rig), carried from Interpret
 through Ground and Ask and on through every stop round of the episode.
 Stage transitions are driven entirely by the orchestrator
-(``reasoner_loop``): it appends a stage packet at each transition (see
+(``compiler.run_ground_and_ask``): it appends a stage packet at each transition (see
 ``packets.py``) and, when a reply misses the wire protocol, a deterministic
 ``[Repair]`` turn (see ``repair_turns.py``). The Reasoner replies through the
 two step modes it shares with the Examiner (``chat_agent.ChatAgent``):

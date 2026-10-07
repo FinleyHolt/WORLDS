@@ -429,6 +429,8 @@ def _two_opt_path(time_matrix: np.ndarray, n: int) -> list[int]:
     path: list[int] = []
     cur = 0  # start node
     for _ in range(n):
+        # Every distance is finite, so the first unvisited stop always
+        # beats ``inf``.
         best_j = -1
         best_cost = math.inf
         for j in range(n):
@@ -438,11 +440,6 @@ def _two_opt_path(time_matrix: np.ndarray, n: int) -> list[int]:
             if cost < best_cost:
                 best_cost = cost
                 best_j = j
-        if best_j < 0:
-            for j in range(n):
-                if not visited[j]:
-                    best_j = j
-                    break
         visited[best_j] = True
         path.append(best_j + 1)
         cur = best_j + 1

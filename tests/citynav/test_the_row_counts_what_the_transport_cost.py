@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-import worlds.search.reasoning.reasoner_loop as reasoner_loop
+import worlds.search.reasoning.stop_round as reasoner_round
 import worlds.search.reasoning.stop_round as stop_round
 from benchmarks.citynav.run import episode
 from worlds.search import SearchLoop
@@ -75,10 +75,10 @@ class _Unmoved(_Unreachable):
 
 def test_only_a_round_the_transport_ended_says_it_was_lost(monkeypatch):
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
-    lost = reasoner_loop.advance_reasoner_one_round(
+    lost = reasoner_round.advance_reasoner_one_round(
         reasoner=_Unreachable(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
-    kept = reasoner_loop.advance_reasoner_one_round(
+    kept = reasoner_round.advance_reasoner_one_round(
         reasoner=_Unmoved(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
     assert (type(lost), lost.lost_to_transport) == (stop_round.CarryOnReply, True)
@@ -109,7 +109,7 @@ def test_a_ridden_out_transport_failure_spends_no_tool_turn(monkeypatch):
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
     monkeypatch.setattr(stop_round, "dispatch_tool_calls", lambda *a, **k: None)
     reasoner = _Flaky(drops=5, lookups=5)
-    reply = reasoner_loop.advance_reasoner_one_round(
+    reply = reasoner_round.advance_reasoner_one_round(
         reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
     assert reply == stop_round.CarryOnReply(note="ranked")
@@ -122,7 +122,7 @@ def test_a_reply_the_model_got_wrong_still_spends_its_turn(monkeypatch):
     transport'."""
     monkeypatch.setattr(stop_round.time, "sleep", lambda _s: None)
     reasoner = _Flaky(drops=100, lookups=0, fault=ValueError("tool arguments are not JSON"))
-    reply = reasoner_loop.advance_reasoner_one_round(
+    reply = reasoner_round.advance_reasoner_one_round(
         reasoner=reasoner, user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True,
     )
     assert (reply.note, reply.lost_to_transport) == ("max_tool_turns_capped", False)

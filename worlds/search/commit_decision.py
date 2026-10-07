@@ -26,8 +26,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from worlds.search.reasoning.workdir import write_json_atomic
-
 #: The Judge answering for itself. Every other value is a fallback tier's own
 #: ``fallback`` string, so a commit_path names the mechanism, not a rank.
 COMMIT_PATH_JUDGE = "judge"
@@ -60,8 +58,3 @@ def stamp_commit_path(decision: dict[str, Any]) -> dict[str, Any]:
     decision["commit_path"] = str(decision.get("fallback") or "").strip() or COMMIT_PATH_JUDGE
     decision.setdefault("world_xy_resolved", None)
     return decision
-
-
-def write_commit_decision(path: Path, payload: dict[str, Any]) -> None:
-    """Atomic: a reader never sees a half-written decision."""
-    write_json_atomic(path, payload)

@@ -4,7 +4,7 @@ The compile is the slow half of a mission and the field has the least time
 and the worst link to spend on it. Every compile turn already writes
 ``compile/turn_<NNNN>/finalized/r*.json`` beside ``tour.json``;
 ``SearchLoop.restore_from_workdir`` reads those records back, rebuilds the
-concept union as a fresh compile does (``extract_reasoner_concepts``,
+concept union as a fresh compile does (``concept_union``,
 placeholders dropped), re-arms exactly the Reasoners a fresh compile keeps (a
 plan that reaches a grounded question, ``compiler._is_alive_finalized``;
 never a culled, dropped or broken one) and marks the instruction compiled.
@@ -25,7 +25,7 @@ from worlds.search import SearchLoop, SearchLoopConfig
 from worlds.search.feature_tour import FeatureTour
 from worlds.search.reasoning.compiler import _finalize_reasoner
 from worlds.search.reasoning.workdir import CompileWorkdir
-from worlds.sws import GridDomain, WorldState
+from worlds.perception.geolocate import TileFrame
 from worlds.sws.graph.model import ObjectGraph
 
 INSTRUCTION = "Find my red SUV."
@@ -53,9 +53,8 @@ def _write_turn(workdir: Path, turn: int, plans: dict[int, dict], *, words: str 
 def loop():
     """A started loop whose segmenter's concept setter records what it is handed."""
     graph = ObjectGraph(nodes={}, edges={}, cell_size_m=2.0)
-    world = WorldState(grid_domain=GridDomain(height=10, width=10, cell_size_m=2.0))
     pushed: list[list[str]] = []
-    loop = SearchLoop(SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=(0.0, 0.0), tile_name="t",
+    loop = SearchLoop(SearchLoopConfig(), TileFrame(0.0, 0.0, 2.0, (10, 10)), ortho_ground_z_m=0.0, tile_name="t",
                       base_features={}, sam_concept_setter=pushed.append,
                       compiler=SimpleNamespace(vllm_url="u", api_key="", model="m", sensor_description=""))
     loop.start(graph=graph)
@@ -101,8 +100,7 @@ def test_a_workdir_no_record_of_which_names_a_concept_is_refused(tmp_path, loop)
 
 
 def test_the_method_refuses_before_start() -> None:
-    world = WorldState(grid_domain=GridDomain(height=10, width=10, cell_size_m=2.0))
-    unstarted = SearchLoop(SearchLoopConfig(), world, ortho_ground_z_m=0.0, tile_origin_xy=(0.0, 0.0), tile_name="t",
+    unstarted = SearchLoop(SearchLoopConfig(), TileFrame(0.0, 0.0, 2.0, (10, 10)), ortho_ground_z_m=0.0, tile_name="t",
                            base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m", sensor_description=""))
     with pytest.raises(RuntimeError, match="start must be called"):
         unstarted.restore_from_workdir("/nonexistent", instruction="x")
