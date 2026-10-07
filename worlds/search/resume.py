@@ -42,11 +42,13 @@ def restore_from_workdir(
     *,
     instruction: str,
     endpoint: Any,
+    examiner_enabled: bool,
     sam_concept_setter: Callable[[list[str]], None] | None,
 ) -> dict:
     """Read the highest restorable compile turn of ``src_workdir`` back
-    into ``state``; see
-    ``SearchLoop.restore_from_workdir``. Returns the restore's summary."""
+    into ``state``, its Reasoners serving the ``examiner_enabled`` arm's
+    text; see ``SearchLoop.restore_from_workdir``. Returns the restore's
+    summary."""
     src = Path(src_workdir).resolve()
     if not src.is_dir():
         raise FileNotFoundError(f"resume workdir not found: {src}")
@@ -74,6 +76,7 @@ def restore_from_workdir(
             turn=turn,
             sam_concepts=sam_concepts,
             endpoint=endpoint,
+            examiner_enabled=examiner_enabled,
         )
 
     if sam_concept_setter is not None and sam_concepts:
@@ -190,6 +193,7 @@ def _arm_restored(
     turn: int,
     sam_concepts: list[str],
     endpoint: Any,
+    examiner_enabled: bool,
 ) -> None:
     """Arm the restored Reasoners on the state, as a compile would have.
     Caller holds the lock."""
@@ -225,8 +229,8 @@ def _arm_restored(
             api_key=endpoint.api_key,
             seed=int(seed) if isinstance(seed, int) else None,
             reasoner_index=int(rid),
-            sensor_description=getattr(endpoint, "sensor_description", ""),
-            examiner_enabled=getattr(endpoint, "examiner_enabled", True),
+            sensor_description=endpoint.sensor_description,
+            examiner_enabled=examiner_enabled,
         )
         reasoner.append_user(
             "RESUMED MISSION CONTEXT -- you already completed the "

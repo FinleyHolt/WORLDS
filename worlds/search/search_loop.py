@@ -475,6 +475,7 @@ class SearchLoop:
             src_workdir,
             instruction=instruction,
             endpoint=self._compiler,
+            examiner_enabled=self._cfg.examiner_enabled,
             sam_concept_setter=self._sam_concept_setter,
         )
 

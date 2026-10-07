@@ -97,3 +97,11 @@ def test_the_judge_block_says_no_examiner_ran():
     assert "this arm runs no runtime examiner" in off
     on = build_judge_user_message(JudgeBlocks(examiner_enabled=True, **kw), allow_extension=False, extensions_so_far=0, max_extensions=0)
     assert "no runtime examiner verdicts archived this tour" in on
+
+
+@pytest.mark.parametrize("examiner_enabled", [True, False])
+def test_resumed_reasoners_serve_the_loops_arm(engine, examiner_enabled):
+    loop = engine([map_object("buildings_1", (40, 20))],
+                  reasoners=[reasoner_record(0, target_noun="building", observations=[ASKED], questions=[LEAF])],
+                  cfg=SearchLoopConfig(examiner_enabled=examiner_enabled))
+    assert loop.state.reasoners[0].examiner_enabled is examiner_enabled

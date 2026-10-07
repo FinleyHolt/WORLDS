@@ -55,7 +55,7 @@ def loop():
     pushed: list[list[str]] = []
     loop = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
                       base_features={}, sam_concept_setter=pushed.append,
-                      compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
+                      compiler=SimpleNamespace(vllm_url="u", api_key="", model="m", sensor_description=""))
     loop.start(graph=graph)
     loop.pushed = pushed
     return loop
@@ -101,7 +101,7 @@ def test_a_workdir_no_record_of_which_names_a_concept_is_refused(tmp_path, loop)
 def test_the_method_refuses_before_start() -> None:
     world = WorldState(grid_domain=GridDomain(height=10, width=10, cell_size_m=2.0))
     unstarted = SearchLoop(SearchLoopConfig(), world, tile_origin_xy=(0.0, 0.0), tile_name="t",
-                           base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m"))
+                           base_features={}, compiler=SimpleNamespace(vllm_url="u", api_key="", model="m", sensor_description=""))
     with pytest.raises(RuntimeError, match="start must be called"):
         unstarted.restore_from_workdir("/nonexistent", instruction="x")
 

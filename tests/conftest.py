@@ -383,7 +383,7 @@ def engine(tmp_path, chat_serve):
         loop = SearchLoop(cfg or SearchLoopConfig(), world, tile_origin_xy=tuple(origin),
                           tile_name=f"t::engine::{uuid.uuid4().hex}", base_features=features or {},
                           compiler=compiler or SimpleNamespace(vllm_url=chat_serve.url, api_key="",
-                                                               model=MODEL_ID))
+                                                               model=MODEL_ID, sensor_description=""))
         loop.start(graph=graph)
         if reasoners:
             compiled = write_compile(tmp_path / "compiled", instruction, list(reasoners))
