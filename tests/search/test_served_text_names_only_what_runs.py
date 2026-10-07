@@ -407,3 +407,12 @@ def test_every_unresolved_reason_the_packets_describe_names_what_was_tried():
     assert "its reason naming what you searched and what each search returned" in tools
     assert "'segmentation class; observed at the stops'" not in ask
     assert "searched <class> by name and by category; no map feature; observed at the stops" in ask
+
+
+def test_the_binding_reason_rule_cites_no_feature_id_in_its_own_example():
+    """Ask tells the model to cite no feature id in a binding's reason; its
+    example obeys the rule it illustrates."""
+    rule = packets._RECEIPT_PREAMBLE.split("``resolved_bindings[i].reason``", 1)[1]
+    rule = rule.split("  - ", 1)[0]
+    assert "Do NOT cite feature ids" in rule
+    assert not re.search(r"\b[a-z]+_\d+\b", rule), rule

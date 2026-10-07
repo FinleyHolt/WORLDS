@@ -583,9 +583,9 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
     cannot distinguish from the one immediately before it, else
     ``false``. Never ``true`` on the first candidate.
   - ``resolved_bindings[i].reason`` names the RESOLVED constraint
-    the binding satisfied (e.g. "corner of roads_10 and
-    roads_3"). Do NOT cite feature ids in this reason — the ids
-    live on the candidate entries.
+    the binding satisfied (e.g. "corner of the two named roads").
+    Do NOT cite feature ids in this reason — the ids live on the
+    candidate entries.
   - ``unresolved_bindings[i].name`` is the verbatim name from that
     list.
     ``unresolved_bindings[i].reason`` MUST document what you tried
