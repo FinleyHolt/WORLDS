@@ -42,16 +42,16 @@ def _lot():
 
 def test_best_view_replaces_only_from_a_larger_view():
     lot = _lot()
-    assert apply_best_view_color(lot, {"color": "red 0.9", "color_conf": "0.9"}, 100)
+    apply_best_view_color(lot, {"color": "red 0.9", "color_conf": "0.9"}, 100)
     assert lot.semantic_attributes["color"] == {"red 0.9": 1}
-    assert not apply_best_view_color(lot, {"color": "blue 0.9"}, 100)  # not strictly larger
-    assert apply_best_view_color(lot, {"color": "blue 0.9"}, 101)
+    apply_best_view_color(lot, {"color": "blue 0.9"}, 100)  # not strictly larger
+    assert lot.semantic_attributes["color"] == {"red 0.9": 1} and lot.best_view_px == 100
+    apply_best_view_color(lot, {"color": "blue 0.9"}, 101)
     assert lot.semantic_attributes["color"] == {"blue 0.9": 1}
     assert "color_conf" not in lot.semantic_attributes  # absent keys clear
     graph = ObjectGraph(nodes={"parking_0": lot}, edges={}, cell_size_m=2.0)
-    assert upsert_prior_percept(graph, "parking_0", {"color": "red 0.8"}, px=50)
+    upsert_prior_percept(graph, "parking_0", {"color": "red 0.8"}, px=50)
     assert lot.observation_count == 1
-    assert not upsert_prior_percept(graph, "nope", {"color": "red"}, px=1)
     assert build_confirmed_set(graph) == {"parking_0"}
 
 
@@ -61,10 +61,9 @@ def test_sweep_reads_the_lot_red_off_the_frame():
     attach_mask_cache(graph, (20, 20))
     frame = np.full((200, 200, 3), 40, dtype=np.uint8)
     frame[50:100, 50:100] = (220, 30, 30)  # the lot's cells 5..9 at 0.2 m/px
-    n = read_prior_percepts(
+    read_prior_percepts(
         graph, frame=frame, corners=VIEW, bounds_min=(0.0, 0.0), cell_size_m=2.0
     )
-    assert n == 1
     assert lot.observation_count == 1 and lot.best_view_px > 0
     (colour,) = lot.semantic_attributes["color"].keys()
     assert "red" in colour

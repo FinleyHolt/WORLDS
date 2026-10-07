@@ -55,16 +55,16 @@ from worlds.sws.graph.runtime_match import find_existing_track, match_detection
 _BEST_VIEW_COLOR_KEYS = ("color", "color_conf")
 
 
-def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> bool:
+def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> None:
     """Replace the node's colour buckets with ``color_attrs`` iff this frame's
     in-view mask pixel count ``px`` strictly exceeds the stored
     ``best_view_px``: the colour is read from the one frame in which the
     object subtended the most pixels, not frozen at first sight and not a
     vote that far, small views dominate. All colour keys move together; a
-    key absent from ``color_attrs`` is cleared. Returns True on replace.
+    key absent from ``color_attrs`` is cleared.
     """
     if px <= node.best_view_px:
-        return False
+        return
     node.best_view_px = px
     for key in _BEST_VIEW_COLOR_KEYS:
         val = color_attrs.get(key)
@@ -73,25 +73,20 @@ def apply_best_view_color(node: MapObject, color_attrs: dict, px: int) -> bool:
             node.semantic_attributes[key] = {val_s: 1}
         else:
             node.semantic_attributes.pop(key, None)
-    return True
 
 
-def upsert_prior_percept(graph: ObjectGraph, fid: str, color_attrs: dict, *, px: int) -> bool:
+def upsert_prior_percept(graph: ObjectGraph, fid: str, color_attrs: dict, *, px: int) -> None:
     """Fold a PERCEIVED colour read onto a prebake node from the pixels.
 
     ``color_attrs`` is the colour read over the prior's projected footprint,
     the same extractor a SAM detection gets, under the best-view rule
     (:func:`apply_best_view_color`). Every sighting bumps
     ``observation_count``, so the prior reads as looked-at
-    (``prior_confirmed``). The node's geometry is never touched. A missing
-    fid or a non-prebake node is a no-op that returns False.
+    (``prior_confirmed``). The node's geometry is never touched.
     """
-    node = graph.nodes.get(str(fid))
-    if node is None or node.provenance != "prebaked":
-        return False
+    node = graph.nodes[fid]
     apply_best_view_color(node, color_attrs, px)
     node.observation_count += 1
-    return True
 
 
 # ---------------------------------------------------------------------------

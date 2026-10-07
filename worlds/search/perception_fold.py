@@ -136,12 +136,11 @@ def read_prior_percepts(
     corners: Any,
     bounds_min: tuple[float, float],
     cell_size_m: float,
-) -> int:
+) -> None:
     """Read each prior in the stop's ``frame`` (its view square
     ``corners``) for its colour, off the pixels under its
     projected footprint, the same extractor a detection gets, and
-    fold it onto the prior (:func:`upsert_prior_percept`). Returns the
-    number of priors touched.
+    fold it onto the prior (:func:`upsert_prior_percept`).
 
     A prior's footprint is its mask-cache cells rasterised through
     :func:`worlds.perception.geolocate.footprint_region`; a prior with
@@ -159,8 +158,7 @@ def read_prior_percepts(
     nodes = graph.nodes
     cache = get_mask_cache(graph)
     if cache is None or not nodes:
-        return 0
-    touched = 0
+        return
     rgb = np.asarray(frame)
     h, w = rgb.shape[:2]
     xs = [float(c[0]) for c in corners]
@@ -190,9 +188,7 @@ def read_prior_percepts(
             "color": mix.get("color"),
             "color_conf": f"{float(mix.get('color_conf') or 0.0):.3f}",
         }
-        if upsert_prior_percept(graph, fid, attrs, px=int(region.area)):
-            touched += 1
-    return touched
+        upsert_prior_percept(graph, fid, attrs, px=int(region.area))
 
 
 def upsert_detections(
