@@ -494,12 +494,13 @@ def map_object(fid: str, rc: tuple[int, int], *, cls: str = "buildings", half=2,
                provenance: str = "prebaked", **fields):
     """A graph object centred on grid cell ``rc``, its footprint the box
     ``half`` cells to each side (``(rows, cols)`` for an oblong one;
-    ``MapObject``'s other fields as given)."""
+    ``MapObject``'s other fields as given). A detection carries its tier
+    tag, as the fold stamps it."""
     from worlds.sws.graph.model import MapObject
 
     r, c = int(rc[0]), int(rc[1])
     hr, hc = (half, half) if isinstance(half, int) else (int(half[0]), int(half[1]))
-    fields.setdefault("tags", {})
+    fields.setdefault("tags", {"source_tier": "sam3_1_image"} if provenance == "detected" else {})
     fields.setdefault("name", None)
     return MapObject(id=fid, class_name=cls, centroid=(r, c),
                      bbox=(r - hr, c - hc, r + hr, c + hc),

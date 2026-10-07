@@ -84,11 +84,11 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
             continue
         if fid in index:
             continue
-        tags = dict(node.tags) if node.tags else {}
+        tags = dict(node.tags)
         feat: dict[str, Any] = {
             "name": node.name,
             "tags": tags,
-            "source_tier": tags.get("source_tier", "runtime_detection"),
+            "source_tier": tags["source_tier"],
         }
         for key, counts in node.semantic_attributes.items():
             ranked = sorted(counts.items(), key=lambda kv: -kv[1])

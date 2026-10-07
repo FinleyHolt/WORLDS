@@ -75,7 +75,7 @@ def world(tmp_path_factory):
     graph = load_graph(stem)
     attach_mask_cache(graph, GRID, features=FEATURES)
     car = MapObject(
-        id="sam_pending_1", class_name="pois", name="car", tags={"label": "car"},
+        id="sam_pending_1", class_name="pois", name="car", tags={"label": "car", "source_tier": "sam3_1_image"},
         centroid=(30, 22), bbox=(30, 21, 31, 22), cell_count=4, orientation=None,
         provenance="detected", confidence=0.9, cells=np.asarray(_block(30, 32, 21, 23), dtype=np.int32),
     )

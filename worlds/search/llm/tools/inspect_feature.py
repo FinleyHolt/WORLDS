@@ -225,13 +225,8 @@ def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
     position, size and orientation, and for a map feature the drone has
     looked at, its colour read off its footprint."""
     tags = node.tags
-    source_tier = tags.get("source_tier")
-    if source_tier is None:
-        source_tier = (
-            "osm_prebake"
-            if node.provenance == "prebaked"
-            else "runtime_detection"
-        )
+    # Every detection carries its tier as a tag; a map feature carries none.
+    source_tier = tags.get("source_tier", "osm_prebake")
     out = {
         "id": node.id,
         "name": node.name,

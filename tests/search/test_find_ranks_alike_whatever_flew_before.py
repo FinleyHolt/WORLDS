@@ -45,7 +45,7 @@ def _ctx(tile: str, n_brick_detections: int = 0, prior: list[dict] = _PRIOR) -> 
     }
     for k in range(n_brick_detections):
         fid = f"detected_{k}"
-        nodes[fid] = _node(fid, "wall", None, {"material": "brick"}, 40 + k, "detected")
+        nodes[fid] = _node(fid, "wall", None, {"material": "brick", "source_tier": "sam3_1_image"}, 40 + k, "detected")
     graph = ObjectGraph(nodes=nodes, edges={}, cell_size_m=2.0)
     return ToolContext(grid_shape=(200, 200), features=features, tile_name=tile,
                        graph=graph, cell_size_m=2.0)
