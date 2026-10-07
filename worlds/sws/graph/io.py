@@ -80,33 +80,20 @@ def _dict_to_node(nd: dict) -> MapObject:
 # ---------------------------------------------------------------------------
 
 
-def save_graph_binary_from_columns(
-    *,
-    path_stem: str,
-    fids: list[str],
-    nodes: dict[str, MapObject],
-    src: np.ndarray,
-    dst: np.ndarray,
-    relation: np.ndarray,
-    cent_dir: np.ndarray,
-    cent_dist_m: np.ndarray,
-    overlap_frac: np.ndarray,
-    cell_size_m: float,
-) -> None:
-    """Fast-path writer: persist already-vectorised edge columns directly.
+def save_graph(graph: ObjectGraph, path_stem: str) -> None:
+    """Write the graph to ``{stem}_graph.npz`` + ``{stem}_nodes.json``.
 
-    Sorts every column by ``src`` and writes each node's CSR offsets
-    (``edge_start``, ``edge_count``) beside them, which the loader reads as
-    written.
+    ``build_object_graph`` leaves its vectorised edge columns on
+    ``graph._edge_columns``; they are written directly, without
+    materialising ``SpatialEdge`` objects first, sorted by ``src`` with
+    each node's CSR offsets (``edge_start``, ``edge_count``) beside them,
+    which the loader reads as written.
     """
-    src = src.astype(np.int32, copy=False)
+    columns = graph.__dict__["_edge_columns"]
+    fids = columns["fids"]
+    src = columns["src"].astype(np.int32, copy=False)
     order = np.argsort(src, kind="stable")
     src = src[order]
-    dst = dst.astype(np.int32, copy=False)[order]
-    relation = relation.astype(np.int8, copy=False)[order]
-    cent_dir = cent_dir.astype(np.int8, copy=False)[order]
-    cent_dist_m = cent_dist_m.astype(np.float32, copy=False)[order]
-    overlap_frac = overlap_frac.astype(np.float32, copy=False)[order]
 
     n_nodes = len(fids)
     edge_count = np.bincount(src, minlength=n_nodes).astype(np.int64)
@@ -118,17 +105,17 @@ def save_graph_binary_from_columns(
         f"{path_stem}_graph.npz",
         fids=np.array(fids, dtype=object),
         src=src,
-        dst=dst,
-        relation=relation,
-        cent_dir=cent_dir,
-        cent_dist_m=cent_dist_m,
-        overlap_frac=overlap_frac,
+        dst=columns["dst"].astype(np.int32, copy=False)[order],
+        relation=columns["relation"].astype(np.int8, copy=False)[order],
+        cent_dir=columns["cent_dir"].astype(np.int8, copy=False)[order],
+        cent_dist_m=columns["cent_dist_m"].astype(np.float32, copy=False)[order],
+        overlap_frac=columns["overlap_frac"].astype(np.float32, copy=False)[order],
         edge_start=edge_start,
         edge_count=edge_count,
-        cell_size_m=np.float32(cell_size_m),
+        cell_size_m=np.float32(float(graph.cell_size_m)),
         schema_version=np.int32(GRAPH_SCHEMA_VERSION),
     )
-    nodes_doc = {fid: _node_to_dict(node) for fid, node in nodes.items()}
+    nodes_doc = {fid: _node_to_dict(node) for fid, node in graph.nodes.items()}
     with open(f"{path_stem}_nodes.json", "w") as f:
         _json.dump(nodes_doc, f, separators=(",", ":"))
 
@@ -266,15 +253,18 @@ class LazyEdgeDict(dict):
             yield fid, self[fid]
 
 
-def load_graph_binary(path_stem: str) -> ObjectGraph:
+def load_graph(path_stem: str) -> ObjectGraph:
     """Read ``{stem}_graph.npz`` + ``{stem}_nodes.json`` into an ObjectGraph.
 
     The archive's edge columns come sorted by source with their CSR offsets
-    (:func:`save_graph_binary_from_columns`); :class:`LazyEdgeDict` builds a
-    node's ``SpatialEdge`` list from them when a tool asks for it, so a
-    tool call pays for the nodes it touches.
+    (:func:`save_graph`); :class:`LazyEdgeDict` builds a node's
+    ``SpatialEdge`` list from them when a tool asks for it, so a tool call
+    pays for the nodes it touches.
     """
     npz_path = f"{path_stem}_graph.npz"
+    nodes_path = f"{path_stem}_nodes.json"
+    if not (os.path.exists(npz_path) and os.path.exists(nodes_path)):
+        raise FileNotFoundError(f"No graph sidecar at {npz_path} + {nodes_path}")
     data = np.load(npz_path, allow_pickle=True)
     # The bake is the one producer, and a graph at any other schema version
     # is refused rather than read across versions.
@@ -284,7 +274,7 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
             f"{npz_path} is schema v{file_schema}, expected v{GRAPH_SCHEMA_VERSION}. "
             "Re-bake it: python -m benchmarks.citynav.bake_osm_tiles --force"
         )
-    with open(f"{path_stem}_nodes.json") as f:
+    with open(nodes_path) as f:
         nodes_doc = _json.load(f)
 
     fids = [str(x) for x in data["fids"]]
@@ -300,47 +290,3 @@ def load_graph_binary(path_stem: str) -> ObjectGraph:
         edge_count=data["edge_count"],
     )
     return ObjectGraph(nodes=nodes, edges=edges, cell_size_m=float(data["cell_size_m"]))
-
-
-# ---------------------------------------------------------------------------
-# Public I/O entry points
-# ---------------------------------------------------------------------------
-
-
-def save_graph(graph: ObjectGraph, path_stem: str) -> None:
-    """Write the graph to disk in the binary format.
-
-    ``build_object_graph`` leaves its vectorised edge columns on
-    ``graph._edge_columns``; they are written directly, without
-    materialising ``SpatialEdge`` objects first.
-    """
-    columns = graph.__dict__["_edge_columns"]
-    save_graph_binary_from_columns(
-        path_stem=path_stem,
-        fids=columns["fids"],
-        nodes=graph.nodes,
-        src=columns["src"],
-        dst=columns["dst"],
-        relation=columns["relation"],
-        cent_dir=columns["cent_dir"],
-        cent_dist_m=columns["cent_dist_m"],
-        overlap_frac=columns["overlap_frac"],
-        cell_size_m=float(graph.cell_size_m),
-    )
-
-
-def load_graph(path_stem: str) -> ObjectGraph:
-    """Load the graph from the binary format."""
-    npz_path = f"{path_stem}_graph.npz"
-    nodes_path = f"{path_stem}_nodes.json"
-
-    if os.path.exists(npz_path) and os.path.exists(nodes_path):
-        graph = load_graph_binary(path_stem)
-        return graph
-
-    # An npz without a companion nodes.json is not a loadable graph here
-    # (node metadata surfaces from the per-tile features.json, which
-    # ``benchmarks/citynav/bake_osm_tiles.py`` handles). This path simply signals absence.
-    raise FileNotFoundError(
-        f"No graph sidecar at {npz_path} + {nodes_path}"
-    )
