@@ -287,20 +287,13 @@ def finalize_stops(*, search_loop, landed: LandedRound, workdir: str | None) -> 
     for prep in landed.preps:
         sid = prep.stop_id
         replies_by_rid: dict[int, Any] = {}
-        packets_by_rid: dict[int, str] = {}
         for rid in landed.alive_rids:
-            cell = landed.replies.get((sid, rid))
-            if cell is None:
-                continue
-            reply, packet = cell
-            if packet is not None:
-                packets_by_rid[rid] = packet
+            reply, _packet = landed.replies.get((sid, rid)) or (None, None)
             if reply is not None:
                 replies_by_rid[rid] = reply
         search_loop.advance_at_stop_finalize(
             prep_record=prep,
             alive_rids=landed.alive_rids,
             replies_by_rid=replies_by_rid,
-            packets_by_rid=packets_by_rid,
             workdir=workdir,
         )

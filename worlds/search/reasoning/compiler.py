@@ -1179,17 +1179,8 @@ class WorldsCompiler:
             turn.workdir.write_tour(
                 tour_stops,
                 header={
-                    "turn": int(turn.workdir.turn_id),
                     "operator_text": turn.instruction,
-                    "altitude_m": float(tour_altitude_m),
-                    "tile_bounds": list(tile_bounds),
-                    "start_xy": list(start_xy_for_tour),
                     "per_reasoner_plans": per_reasoner_plans,
-                    "fallback_mode": (
-                        "no_plans"
-                        if not plans
-                        else ("empty_after_synthesis" if not tour_stops else None)
-                    ),
                 },
             )
             if not tour_stops:

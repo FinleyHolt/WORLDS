@@ -3,8 +3,8 @@
 CP-SAT under a wall-clock limit returns whatever incumbent it holds when the
 clock runs out, so a cover not proven optimal in time depends on machine
 speed and load. The solve is bounded in deterministic time on one worker,
-and its status (OPTIMAL or FEASIBLE) rides in the summary every stop's
-``pose_picker_diag`` carries into ``tour.json``.
+and its status (OPTIMAL or FEASIBLE) rides in the summary the planner
+returns and logs.
 """
 
 from __future__ import annotations

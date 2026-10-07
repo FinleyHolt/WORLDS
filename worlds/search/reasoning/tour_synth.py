@@ -14,8 +14,7 @@ Every pose is a nadir, north-up view over a leaf's object
 altitude-driven view square sized from the ground datum, reading no voxel
 grid and no per-object height prior. A nadir view has no facade or side to
 choose, so a leaf carries no view request; its grounded ``referent_fid``
-alone places it. The picker's diag lands on each ``TourStop`` as
-``pose_picker_diag`` and persists into ``tour.json``.
+alone places it.
 
 The runtime executor (the compliant-parallel sweep) visits each stop's
 pose and captures one nadir orthographic frame there; the stop's
@@ -172,10 +171,6 @@ class TourStop:
     stop_id: str
     pose: tuple[float, float, float, float]
     observations: list[Observation] = field(default_factory=list)
-    # The picker's diag (source / target_xy / altitude, or the collective
-    # cover's summary) so a post-mortem can read tour.json and see why
-    # this pose won. ``None`` when no picker fired.
-    pose_picker_diag: dict | None = None
 
 
 def _snap_to_lattice(
@@ -463,7 +458,7 @@ def dedup_and_aggregate_collective(
     reqs = [e["vp_req"] for e in eligible]
     entry_by_key = {e["entry"]["req_key"]: e["entry"] for e in eligible}
 
-    ordered_cands, summary = plan_collective_tour(
+    ordered_cands, _summary = plan_collective_tour(
         reqs,
         start_xy,
         req_keys,
@@ -472,19 +467,13 @@ def dedup_and_aggregate_collective(
     )
 
     stops: list[TourStop] = []
-    for cand_idx, cand in enumerate(ordered_cands):
+    for cand in ordered_cands:
         leaves_at_stop: list[dict] = []
-        per_leaf_diag: dict[str, dict[str, Any]] = {}
         for k in sorted(cand.coverage):
             entry = entry_by_key.get(k)
             if entry is None:
                 continue
             leaves_at_stop.append(dict(entry))
-            per_leaf_diag[k] = {
-                "source": cand.diag.get("source"),
-                "score": float(cand.score),
-                "covered_by_pose_idx": cand_idx,
-            }
         if not leaves_at_stop:
             continue
         leaves_at_stop.sort(
@@ -506,20 +495,7 @@ def dedup_and_aggregate_collective(
             yaw_step_deg=cfg.agent_yaw_step_deg,
             alt_step_m=cfg.agent_altitude_step_m,
         )
-        diag = {
-            "schema": "collective_leaf_v1",
-            "collective_summary": dict(summary),
-            "pose_idx": cand_idx,
-            "per_leaf": per_leaf_diag,
-        }
-        stops.append(
-            TourStop(
-                stop_id="",
-                pose=snapped_pose,
-                observations=observations,
-                pose_picker_diag=diag,
-            )
-        )
+        stops.append(TourStop(stop_id="", pose=snapped_pose, observations=observations))
 
     stops.sort(
         key=lambda s: (
@@ -793,8 +769,6 @@ def _stop_to_dict(stop: TourStop) -> dict:
         },
         "observations": [_observation_to_dict(o) for o in stop.observations],
     }
-    if stop.pose_picker_diag is not None:
-        out["pose_picker_diag"] = dict(stop.pose_picker_diag)
     return out
 
 

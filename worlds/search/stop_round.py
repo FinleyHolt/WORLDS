@@ -380,7 +380,6 @@ def finalize_stop(
     prep: StopPrep,
     alive_rids: list[int],
     replies_by_rid: dict[int, Any],
-    packets_by_rid: dict[int, str],
     workdir: Path | str | None,
 ) -> None:
     """Fold the per-rid replies into the state, release the stop's
@@ -409,7 +408,7 @@ def finalize_stop(
 
     # Persist per-stop artefacts under
     # ``compile/turn_<turn>/stop_<stop_seq>/`` and per-reasoner
-    # evidence under ``flight/turns/turn_<turn>/h<rid>/evidence.json``.
+    # evidence under ``flight/turns/turn_<turn>/r<rid>/evidence.json``.
     # The ``flight/turns/.../evidence.json`` mirror records how each
     # reasoner's ranking evolved, stop by stop.
     if workdir is not None:
@@ -418,7 +417,6 @@ def finalize_stop(
             Path(workdir) / "compile" / turn_dir / f"stop_{stop_seq_idx:03d}",
             prep=prep,
             replies_by_rid=replies_by_rid,
-            packets_by_rid=packets_by_rid,
         )
         # Evidence mirror. Overwrites per stop; this file's
         # contents at tour end are each reasoner's current best
@@ -446,11 +444,9 @@ def _write_stop_round(
     *,
     prep: StopPrep,
     replies_by_rid: dict[int, Any],
-    packets_by_rid: dict[int, str],
 ) -> None:
-    """``stop_round.json`` (the stop, its observations with their verdicts,
-    every reply) and ``agent_replies/r<i>.json`` (each reply with the packet
-    it answered)."""
+    """``stop_round.json``: the stop, its observations with their verdicts,
+    every reply."""
     payload = {
         "stop_id": prep.stop_id,
         "step_idx": int(prep.step_idx),
@@ -464,16 +460,6 @@ def _write_stop_round(
         },
     }
     _atomic_write_json(stop_dir / "stop_round.json", payload)
-    for rid, reply in replies_by_rid.items():
-        _atomic_write_json(
-            stop_dir / "agent_replies" / f"r{rid}.json",
-            {
-                "rid": int(rid),
-                "stop_id": prep.stop_id,
-                "reply": _stop_reply_to_dict(reply),
-                "packet": packets_by_rid.get(rid, ""),
-            },
-        )
 
 
 def _write_evidence_mirror(
@@ -510,7 +496,6 @@ def _write_evidence_mirror(
                 "rationale": rationale,
                 "leader": leader_dict,
                 "alternatives": alt_dicts,
-                "candidates": cand_dicts,
             },
         )
 

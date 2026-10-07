@@ -360,16 +360,13 @@ class FlightHarness:
         )
         alive = sl.alive_reasoner_ids()
         replies: dict[int, Any] = {}
-        packets: dict[int, str] = {}
         for rid in alive:
-            reply, packet = sl.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
-            if packet is not None:
-                packets[rid] = packet
+            reply, _packet = sl.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
             if reply is not None:
                 replies[rid] = reply
         sl.advance_at_stop_finalize(
             prep_record=prep, alive_rids=alive, replies_by_rid=replies,
-            packets_by_rid=packets, workdir=str(m.workdir),
+            workdir=str(m.workdir),
         )
         self._say_stop(vp.fid, detections, prep.observations_with_verdicts)
 

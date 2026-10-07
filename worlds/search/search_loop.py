@@ -766,7 +766,6 @@ class SearchLoop:
         prep_record: "StopPrep",
         alive_rids: list[int],
         replies_by_rid: dict[int, Any],
-        packets_by_rid: dict[int, str],
         workdir: Path | str | None = None,
     ) -> None:
         """Fold the per-rid replies into ``_State``, release the stop's
@@ -782,7 +781,6 @@ class SearchLoop:
             prep=prep_record,
             alive_rids=alive_rids,
             replies_by_rid=replies_by_rid,
-            packets_by_rid=packets_by_rid,
             workdir=workdir,
         )
 
