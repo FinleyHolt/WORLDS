@@ -57,7 +57,7 @@ def test_a_run_verifies_when_every_input_matches(run_root, monkeypatch):
                         hashlib.sha256(split.read_bytes()).hexdigest())
     line = bake_line(root)
     assert line.startswith("bake: verified ")
-    assert line.endswith("split and 1 ortho rasters match")
+    assert line.endswith("split and 1 ortho rasters' SHA256SUMS entries match")
 
 
 def test_a_verified_run_on_a_split_that_is_not_the_papers_says_so(run_root):
@@ -66,7 +66,7 @@ def test_a_verified_run_on_a_split_that_is_not_the_papers_says_so(run_root):
     root, *_ = run_root
     line = bake_line(root)
     assert line.startswith("bake: verified ")
-    assert line.endswith("split and 1 ortho rasters match; the split is NOT the paper's")
+    assert line.endswith("split and 1 ortho rasters' SHA256SUMS entries match; the split is NOT the paper's")
 
 
 @pytest.mark.parametrize("change, named", [

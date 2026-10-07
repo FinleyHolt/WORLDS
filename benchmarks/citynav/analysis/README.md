@@ -147,8 +147,9 @@ writes a commit through). Outside a git checkout every file on disk counts,
 and `prompts.sources_listed_by` says so. A test holds that every harness module handing the method or the
 transport a model's input is hashed.
 
-`run_report` checks the bake and the inputs against this checkout and prints
-`bake: verified` only when every one matches, else names the mismatch or
+`run_report` checks the bake and the inputs against this checkout (the ortho
+rasters by their `SHA256SUMS` entries) and prints `bake: verified` only when
+every one matches, else names the mismatch or
 what it could not check; a verified run whose split is not the one the
 paper drew from says so on the same line. A number read from a run that
 does not verify, or from another split, is not comparable to the paper's.

@@ -268,8 +268,8 @@ def _wtask(item: tuple) -> tuple[dict | None, str | None]:
 
 def _check(config_path: str, split: str) -> int:
     """Probe every leg a run needs and report each one, with the fix for a
-    broken one: the config, the data (the split, the bake and the rasters
-    with their checksums, and the run's own block checks over every block
+    broken one: the config, the data (the split, the bake, the rasters and
+    their SHA256SUMS entries, and the run's own block checks over every block
     the split flies over), the split's hash, every SAM replica and the
     reasoning endpoint (the discovery a run does). Exits non-zero when any
     fails."""
