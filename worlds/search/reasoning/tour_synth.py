@@ -47,37 +47,21 @@ _HAMILTON_DP_CEILING = 20
 _TIE_SLACK_M = 1e-6
 
 
+# CityNav-compliant agent action space (vlnce/actions.py in the official
+# CityNav repo): ``_snap_to_lattice`` quantises every resolved pose onto
+# this grid, MOVE_FORWARD 5 m, TURN 30 degrees, GO_UP/DOWN 2 m.
+_FORWARD_STEP_M = 5.0
+_YAW_STEP_DEG = 30.0
+_ALT_STEP_M = 2.0
+
+
 @dataclass
 class TourSynthesizerConfig:
-    """Knobs that govern per-leaf pose resolution, the stop cover, and
-    the shortest-path walk over the resulting tour stops.
-    """
+    """What the tour's poses are placed at."""
 
     # The altitude every pose is placed at: the episode's start altitude
     # (``compiler._phase_tour_synthesis``).
     altitude_m: float
-
-    # CityNav-compliant agent action space (defaults from
-    # vlnce/actions.py in the official CityNav repo). ``_snap_to_lattice``
-    # quantises every resolved pose onto this grid: MOVE_FORWARD 5 m,
-    # TURN ±30°, GO_UP/DOWN ±2 m.
-    agent_forward_step_m: float = 5.0
-    agent_yaw_step_deg: float = 30.0
-    agent_altitude_step_m: float = 2.0
-
-    # ── Collective-coverage planner (perception.viewpoint.planner) ───────
-    # The synthesizer picks the shortest tour whose chosen poses jointly
-    # cover every dedup'd observation's target. One pose may serve
-    # multiple observations when its FOV / view square happens to
-    # include them; fewer stops directly reduce step count.
-    # CP-SAT primary, greedy weighted set-cover fallback. CP-SAT is exact at this
-    # scale (5-15 reqs x 1 candidate / req = small ILP). Greedy covers when
-    # CP-SAT finds no solution within its budget. The budget is CP-SAT
-    # deterministic time, so the cover never depends on the clock.
-    viewpoint_collective_solver_deterministic_time: float = 5.0
-    # The picker's view-square safety margin: a target this close to the
-    # square's edge does not count as covered.
-    viewpoint_collective_ortho_margin_m: float = 5.0
 
 
 @dataclass
@@ -169,13 +153,7 @@ class TourStop:
     observations: list[Observation] = field(default_factory=list)
 
 
-def _snap_to_lattice(
-    pose: tuple[float, float, float, float],
-    *,
-    forward_step_m: float = 5.0,
-    yaw_step_deg: float = 30.0,
-    alt_step_m: float = 2.0,
-) -> tuple[float, float, float, float]:
+def _snap_to_lattice(pose: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
     """Snap a continuous pose onto the CityNav agent's discrete lattice.
 
     The agent action space is ``MOVE_FORWARD 5 m``, ``TURN ±30°``,
@@ -185,12 +163,10 @@ def _snap_to_lattice(
     they shouldn't. Heading is wrapped into ``[0, 360)``.
     """
     x, y, alt_m, heading_deg = pose
-    x_snap = round(float(x) / float(forward_step_m)) * float(forward_step_m)
-    y_snap = round(float(y) / float(forward_step_m)) * float(forward_step_m)
-    alt_snap = round(float(alt_m) / float(alt_step_m)) * float(alt_step_m)
-    heading_snap = (
-        round(float(heading_deg) / float(yaw_step_deg)) * float(yaw_step_deg)
-    ) % 360.0
+    x_snap = round(float(x) / _FORWARD_STEP_M) * _FORWARD_STEP_M
+    y_snap = round(float(y) / _FORWARD_STEP_M) * _FORWARD_STEP_M
+    alt_snap = round(float(alt_m) / _ALT_STEP_M) * _ALT_STEP_M
+    heading_snap = (round(float(heading_deg) / _YAW_STEP_DEG) * _YAW_STEP_DEG) % 360.0
     return (x_snap, y_snap, alt_snap, heading_snap)
 
 
@@ -328,17 +304,10 @@ def _build_viewpoint_request_for_leaf(
         )
         return None
 
-    picker_knobs: dict[str, Any] = {
-        "collective_ortho_margin_m": float(cfg.viewpoint_collective_ortho_margin_m),
-        "ortho_ground_z_m": (
-            float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0
-        ),
-    }
-
     return ViewpointRequest(
         target_xy=target_xy,
         altitude_hint_m=float(cfg.altitude_m),
-        picker_knobs=picker_knobs,
+        ground_z_m=float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0,
     )
 
 
@@ -445,12 +414,7 @@ def dedup_and_aggregate_collective(
     reqs = [e["vp_req"] for e in eligible]
     entry_by_key = {e["entry"]["req_key"]: e["entry"] for e in eligible}
 
-    ordered_cands = plan_collective_tour(
-        reqs,
-        start_xy,
-        req_keys,
-        solver_deterministic_time=float(cfg.viewpoint_collective_solver_deterministic_time),
-    )
+    ordered_cands = plan_collective_tour(reqs, start_xy, req_keys)
 
     stops: list[TourStop] = []
     for cand in ordered_cands:
@@ -476,10 +440,7 @@ def dedup_and_aggregate_collective(
                 float(cand.pose_xy[1]),
                 float(cand.altitude_m),
                 float(cand.yaw_deg),
-            ),
-            forward_step_m=cfg.agent_forward_step_m,
-            yaw_step_deg=cfg.agent_yaw_step_deg,
-            alt_step_m=cfg.agent_altitude_step_m,
+            )
         )
         stops.append(TourStop(stop_id="", pose=snapped_pose, observations=observations))
 

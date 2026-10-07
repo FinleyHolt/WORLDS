@@ -24,10 +24,9 @@ from worlds.perception.viewpoint.base import CandidatePose, ViewpointRequest
 log = logging.getLogger(__name__)
 
 
-# Default safety margin on the view-square half-side, in metres, so a
-# target at the square's very edge does not count as covered. Overridable
-# via ``req.picker_knobs["collective_ortho_margin_m"]``.
-_DEFAULT_ORTHO_MARGIN_M = 5.0
+# Safety margin on the view-square half-side, in metres, so a target at the
+# square's very edge does not count as covered.
+_ORTHO_MARGIN_M = 5.0
 
 
 def pick_viewpoint_set(
@@ -38,14 +37,11 @@ def pick_viewpoint_set(
     every req whose target xy lands in this candidate's view square.
 
     The view square is altitude-driven (upstream's
-    ``side = 2 * (alt - GROUND_LEVEL[map])``); ``ground_z`` is the
-    per-block upstream ground datum the caller supplies as
-    ``picker_knobs["ortho_ground_z_m"]`` (defaults to 0). It is the
-    same scalar the crop itself uses, so the picker reads no
-    per-object height prior (nothing CityNav does not grant the
-    agent). A safety margin of
-    ``picker_knobs["collective_ortho_margin_m"]`` (default 5 m)
-    shrinks the half-side.
+    ``side = 2 * (alt - GROUND_LEVEL[map])``); ``req.ground_z_m`` is the
+    per-block upstream ground datum. It is the same scalar the crop
+    itself uses, so the picker reads no per-object height prior
+    (nothing CityNav does not grant the agent). A safety margin of
+    ``_ORTHO_MARGIN_M`` shrinks the half-side.
     """
     if len(reqs) != len(req_keys):
         raise ValueError(
@@ -53,13 +49,7 @@ def pick_viewpoint_set(
         )
     candidates: list[CandidatePose] = []
     for req_i in reqs:
-        ground_z = float(req_i.picker_knobs.get("ortho_ground_z_m", 0.0) or 0.0)
-        margin_m = float(
-            req_i.picker_knobs.get(
-                "collective_ortho_margin_m", _DEFAULT_ORTHO_MARGIN_M
-            )
-        )
-        half_side = max(0.0, float(req_i.altitude_hint_m) - ground_z - margin_m)
+        half_side = max(0.0, float(req_i.altitude_hint_m) - req_i.ground_z_m - _ORTHO_MARGIN_M)
         tx_i, ty_i = float(req_i.target_xy[0]), float(req_i.target_xy[1])
         coverage: set[str] = set()
         for j, req_j in enumerate(reqs):

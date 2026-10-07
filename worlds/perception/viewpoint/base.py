@@ -6,8 +6,7 @@ returns, and the collective planner (``planner.py``) consumes.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Mapping
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -24,13 +23,13 @@ class ViewpointRequest:
             over it.
         altitude_hint_m: the per-episode in-band altitude the runtime
             will be flying at, output verbatim.
-        picker_knobs: ``collective_ortho_margin_m`` and
-            ``ortho_ground_z_m``, which size the view square.
+        ground_z_m: the block's ground datum, which with the altitude
+            sizes the view square.
     """
 
     target_xy: tuple[float, float]
     altitude_hint_m: float
-    picker_knobs: Mapping[str, Any] = field(default_factory=dict)
+    ground_z_m: float
 
 
 @dataclass(frozen=True)

@@ -41,13 +41,17 @@ log = logging.getLogger(__name__)
 # ~2^31, so int32 overflow is not a concern.
 _SCALE_M_TO_MM = 1000
 
+# CP-SAT's budget in its deterministic-time units (a work count, about a
+# second each on a typical core), so the cover never depends on the clock.
+# CP-SAT is exact at this scale (5-15 reqs, one candidate each); the greedy
+# cover answers when it finds no solution within the budget.
+_CP_SAT_DETERMINISTIC_TIME = 5.0
+
 
 def plan_collective_tour(
     reqs: Sequence[ViewpointRequest],
     start_xy: tuple[float, float],
     req_keys: Sequence[str] | None = None,
-    *,
-    solver_deterministic_time: float = 5.0,
 ) -> list[CandidatePose]:
     """Pick the ordered set of poses with minimum tour length whose
     union covers every req's target, in tour order; the solver used, its
@@ -56,10 +60,6 @@ def plan_collective_tour(
     (:func:`pick_viewpoint_set`).
 
     ``req_keys`` defaults to stringified indices ``["0", "1", ...]``.
-
-    ``solver_deterministic_time`` bounds CP-SAT in its deterministic-time units (a work count, about a
-    second each on a typical core), so the result never depends on the
-    clock.
     """
     if not reqs:
         return []
@@ -77,7 +77,7 @@ def plan_collective_tour(
     pool = pick_viewpoint_set(reqs, keys)
     solver, status = "cp_sat", None
     selected: list[CandidatePose] = []
-    result = _solve_cp_sat(pool, keys, start_xy, deterministic_time=solver_deterministic_time)
+    result = _solve_cp_sat(pool, keys, start_xy)
     if result is not None:
         selected, status = result["selected"], result["status"]
 
@@ -101,8 +101,6 @@ def _solve_cp_sat(
     pool: list[CandidatePose],
     req_keys: list[str],
     start_xy: tuple[float, float],
-    *,
-    deterministic_time: float,
 ) -> dict[str, Any] | None:
     """CP-SAT primal solve. Returns ``None`` on INFEASIBLE / UNKNOWN.
 
@@ -174,7 +172,7 @@ def _solve_cp_sat(
     solver = cp_model.CpSolver()
     # A deterministic-time budget, not a wall-clock one: the incumbent at
     # the limit is the same on every machine and under any load.
-    solver.parameters.max_deterministic_time = float(deterministic_time)
+    solver.parameters.max_deterministic_time = _CP_SAT_DETERMINISTIC_TIME
     # Single-threaded: CP-SAT's internal worker threads segfault when Solve() is
     # called from a Python worker thread (the reasoner pool), and one worker
     # under a deterministic budget is reproducible.
