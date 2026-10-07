@@ -170,7 +170,7 @@ def marked_views(
     :class:`StopPerception` that carries a frame) and labelled with its
     legend: a map candidate's own footprint first, then the masks on or
     beside it. When nothing marks the candidate the examiner takes the
-    text path inside ``score_one_candidate_vlm``.
+    text path inside ``score_one_candidate``.
     """
     from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 

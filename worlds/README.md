@@ -161,7 +161,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Set-cover stop selection (CP-SAT + greedy) | `worlds/perception/viewpoint/planner.py::plan_collective_tour` |
 | Open-path TSP stop ordering | `worlds/search/reasoning/tour_synth.py::shortest_hamiltonian_path` |
 | Viewpoint resolution (contract κ) | `worlds/perception/viewpoint/orthographic.py` (`pick_viewpoint_set`) |
-| Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate_vlm`, one grading loop `_grade`, on `chat_agent.py`), invoked once per observation at a stop by `worlds/search/examination.py::examine_stop` |
+| Examiner | `worlds/search/reasoning/examiner_agent.py` (`score_one_candidate`, one grading loop `_grade`, on `chat_agent.py`), invoked once per observation at a stop by `worlds/search/examination.py::examine_stop` |
 | The Examiner's marked view (Set-of-Marks) | `worlds/perception/examiner_view.py::render_marked_view`; the marks each view carries, `worlds/search/examiner_marks.py` |
 | Cross-pollinate (LLM-free evidence reuse) | `worlds/search/reasoning/cross_pollinate.py`, run at each stop by `worlds/search/examination.py::sweep_stop` |
 | The Reasoners update evidence and rankings at each stop | `worlds/search/stop_round.py` (`reasoner_round`, `finalize_stop`) |
@@ -200,7 +200,7 @@ identifiers older than the paper's names.
 | tour synthesis: set cover, open path | `plan_collective_tour`; `shortest_hamiltonian_path` | `worlds/perception/viewpoint/planner.py`, `tour_synth.py` |
 | a pass; an extension's stops | `run_pass_sweep`'s passes, a `StopRound` each; `extend_tour` → `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/pass_sweep.py`, `benchmarks/citynav/run/stop_round.py`, `benchmarks/citynav/run/adjudicate.py`, `worlds/search/feature_tour.py` |
 | update G from perception | `fold_stop` (a stop's detections, its prior percepts, its `StopPerception`) | `worlds/search/perception_fold.py` |
-| Examiner | `ExaminerAgent`, `score_one_candidate_vlm` | `worlds/search/reasoning/examiner_agent.py` |
+| Examiner | `ExaminerAgent`, `score_one_candidate` | `worlds/search/reasoning/examiner_agent.py` |
 | the Examiner at a stop; its views | `examine_stop` (one call per observation); `marked_views` | `worlds/search/examination.py`, `worlds/search/examiner_marks.py` |
 | the graph's deterministic checks | the sweep: `sweep_stop` → `cross_pollinate_evidence` | `worlds/search/examination.py`, `worlds/search/reasoning/cross_pollinate.py` |
 | the Reasoners update evidence and rankings | the stop round: `advance_reasoner_one_round`, `record_evidence` | `worlds/search/reasoning/stop_round.py` |
@@ -257,7 +257,7 @@ The pipeline in source order (this is also the reading order):
    (`run/stop_round.py`, a `StopRound` of its own per pass, so a thread that
    outlives its round's deadline can only find that round, closed) run the
    Examiner on each stop's own frame (`SearchLoop.advance_at_stop_prep`
-   → `examination.py::examine_stop` → `score_one_candidate_vlm`), the graph's
+   → `examination.py::examine_stop` → `score_one_candidate`), the graph's
    deterministic checks of every spatial and class question
    (`examination.py::sweep_stop` → `cross_pollinate.py`, in every arm: a bearing
    and distance between graph centroids on the compass Find reports, and the

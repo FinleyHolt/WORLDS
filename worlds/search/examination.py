@@ -66,8 +66,6 @@ def examine_stop(
     ``cancel_event``, the stop's round: when the round closes first, the
     calls are aborted and nothing is folded or returned.
     """
-    from worlds.search.reasoning.examiner_agent import score_one_candidate_vlm
-
     with lock:
         s = state
         if s._examiner_memory is None:
@@ -107,7 +105,6 @@ def examine_stop(
     def _run(job: dict) -> dict:
         return _run_examiner_job(
             job,
-            score=score_one_candidate_vlm,
             endpoint=endpoint,
             timeout_s=float(cfg.examiner_timeout_s),
             cancel_event=cancel_event,
@@ -303,7 +300,6 @@ def _examiner_job(
 def _run_examiner_job(
     job: dict,
     *,
-    score: Callable[..., Any],
     endpoint: Any,
     timeout_s: float,
     cancel_event: threading.Event,
@@ -315,17 +311,12 @@ def _run_examiner_job(
     archive keeps. A call the stop's round cancels answers UNKNOWN to every
     question, and the caller discards it."""
     from worlds.llm.http import CallCancelled
-    from worlds.search.reasoning.examiner_agent import ExaminerVerdict
+    from worlds.search.reasoning.examiner_agent import ExaminerVerdict, score_one_candidate
 
     bundle = job["bundle"]
     questions = list(job["questions"])
     try:
-        # Single dispatch through the VL examiner. It
-        # auto-falls-back to the text-only path internally when
-        # ``bundle.crops`` is empty (prebake fids or
-        # staleness-gated frames). One prompt surface, one
-        # schema, one tune.
-        verdict = score(
+        verdict = score_one_candidate(
             bundle=bundle,
             ctx=job["ctx"],
             model=endpoint.model,

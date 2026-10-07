@@ -710,6 +710,15 @@ def score_one_candidate(
     ``<think>...</think>`` over the tool-loop evidence and emits the
     schema-conformant JSON after ``</think>``.
 
+    With ``bundle.crops``, the call runs under the VL system prompt and its
+    first user message is multi-part: the prefix-stable text block
+    (operator intel, memory cache view, anchor context, predicates) plus
+    one JPEG content part per crop. Tool-result turns are text-only;
+    images do not re-ride through every iteration, which keeps APC prefix
+    stability and KV growth bounded after turn 1. When nothing marks the
+    candidate (``marked_views`` returns ``[]``), it grades on the
+    text-only prompt.
+
     Returns :class:`ExaminerVerdict`. A reply that does not parse, a
     transcript no compaction fits under the Examiner's budget, or a
     request the serve refuses (a 4xx other than a timeout or rate limit)
@@ -729,19 +738,27 @@ def score_one_candidate(
     agent = ExaminerAgent(
         vllm_url=vllm_url,
         model=model,
-        system_prompt=_EXAMINER_SYSTEM_PROMPT,
+        system_prompt=_VL_EXAMINER_SYSTEM_PROMPT if bundle.crops else _EXAMINER_SYSTEM_PROMPT,
         api_key=api_key,
         timeout=timeout,
         reasoner_index=None,
         cancel_event=cancel_event,
     )
-    agent.append_user(_render_bundle_user_message(bundle))
+    text_body = _render_bundle_user_message(bundle)
+    if bundle.crops:
+        from worlds.llm.vlm import build_vision_user_content
+
+        text_body += "\n\n" + _render_vl_crop_prefix(bundle.crops)
+        agent.messages.append({"role": "user", "content": build_vision_user_content(
+            text_body, [jpeg for _label, jpeg in bundle.crops])})
+    else:
+        agent.append_user(text_body)
     return _grade(
         agent,
         bundle,
         examiner_ctx,
         cancel_event=cancel_event,
-        tag=f"examiner.{bundle.candidate_fid}",
+        tag=f"{'examiner_vl' if bundle.crops else 'examiner'}.{bundle.candidate_fid}",
     )
 
 
@@ -758,89 +775,10 @@ def _render_vl_crop_prefix(crops: list[tuple[str, bytes]]) -> str:
     ("crop 1 shows the gray roof but crop 2 does not"). Order matches
     the image content parts appended after the text block.
     """
-
-    if not crops:
-        return ""
     lines = ["CROPS (one image per labelled entry, in order):"]
     for i, (label, _jpeg) in enumerate(crops, start=1):
         lines.append(f"  - crop {i}: {label}")
     return "\n".join(lines)
-
-
-def score_one_candidate_vlm(
-    *,
-    bundle: ExaminerBundle,
-    ctx: ToolContext,
-    model: str,
-    vllm_url: str,
-    api_key: str,
-    timeout: float,
-    cancel_event: threading.Event | None = None,
-) -> ExaminerVerdict:
-    """VL-augmented examiner call.
-
-    Same contract as :func:`score_one_candidate` (returns a
-    :class:`ExaminerVerdict`). The first user message is multi-part:
-    the prefix-stable text block (operator intel, memory cache view,
-    anchor context, predicates) plus one JPEG content part per entry in
-    ``bundle.crops``.
-
-    Tool-result turns are text-only; images do not re-ride through
-    every iteration, which keeps APC prefix stability and KV growth
-    bounded after turn 1.
-
-    When ``bundle.crops`` is empty (no runtime detections backing the
-    observation, or all crops dropped at the staleness / mask-size
-    gate), falls back to :func:`score_one_candidate` so the caller does
-    not have to branch on emptiness.
-    """
-
-    if not bundle.crops:
-        return score_one_candidate(
-            bundle=bundle,
-            ctx=ctx,
-            model=model,
-            vllm_url=vllm_url,
-            api_key=api_key,
-            timeout=timeout,
-            cancel_event=cancel_event,
-        )
-
-    if cancel_event is not None and cancel_event.is_set():
-        return _defensive_verdict(bundle, "cancelled before send")
-
-    # A context of the Examiner's own, its index read off the graph as it
-    # stands when the grading starts.
-    examiner_ctx = dataclasses.replace(ctx)
-
-    agent = ExaminerAgent(
-        vllm_url=vllm_url,
-        model=model,
-        system_prompt=_VL_EXAMINER_SYSTEM_PROMPT,
-        api_key=api_key,
-        timeout=timeout,
-        reasoner_index=None,
-        cancel_event=cancel_event,
-    )
-
-    text_body = (
-        _render_bundle_user_message(bundle)
-        + "\n\n"
-        + _render_vl_crop_prefix(bundle.crops)
-    )
-    from worlds.llm.vlm import build_vision_user_content
-
-    vision_content = build_vision_user_content(
-        text_body, [jpeg for _label, jpeg in bundle.crops]
-    )
-    agent.messages.append({"role": "user", "content": vision_content})
-    return _grade(
-        agent,
-        bundle,
-        examiner_ctx,
-        cancel_event=cancel_event,
-        tag=f"examiner_vl.{bundle.candidate_fid}",
-    )
 
 
 __all__ = [
@@ -850,5 +788,4 @@ __all__ = [
     "ExaminerMemory",
     "ExaminerVerdict",
     "score_one_candidate",
-    "score_one_candidate_vlm",
 ]

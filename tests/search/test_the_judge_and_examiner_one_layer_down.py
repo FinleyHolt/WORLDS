@@ -2,7 +2,7 @@
 
 One layer below their call sites (``SearchLoop.judge_tour_end`` and
 ``advance_at_stop_prep``): ``judge.run_judge`` and
-``examiner_agent.score_one_candidate_vlm`` run their own repair turns, schema
+``examiner_agent.score_one_candidate`` run their own repair turns, schema
 choice, parsing and fallbacks over a scripted ``chat_completions_raw``, so
 what is pinned is what each does with what the serve answers.
 
@@ -263,7 +263,7 @@ def _verdict(**over) -> _RawResponse:
 def _examine(monkeypatch, answers):
     transport = _Transport(answers)
     monkeypatch.setattr(chat_agent, "chat_completions_raw", transport)
-    verdict = ex.score_one_candidate_vlm(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="u", api_key="EMPTY", timeout=60.0)
+    verdict = ex.score_one_candidate(bundle=_bundle(), ctx=_ctx(), model="m", vllm_url="u", api_key="EMPTY", timeout=60.0)
     return verdict, transport
 
 

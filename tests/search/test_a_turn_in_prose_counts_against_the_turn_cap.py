@@ -57,7 +57,7 @@ def test_an_examiner_that_answers_in_prose_commits_at_the_cap(monkeypatch):
     bodies = _prose_only(monkeypatch, ex.MAX_EXAMINER_TOOL_TURNS, verdict)
     bundle = ex.ExaminerBundle(operator_intel="the red roof", candidate_fid="buildings_1",
                                required_predicates=[QUESTION])
-    out = ex.score_one_candidate_vlm(bundle=bundle, ctx=_ctx(), model="m", vllm_url="u", api_key="EMPTY", timeout=60.0)
+    out = ex.score_one_candidate(bundle=bundle, ctx=_ctx(), model="m", vllm_url="u", api_key="EMPTY", timeout=60.0)
     assert len(bodies) == ex.MAX_EXAMINER_TOOL_TURNS + 1
     assert out.predicates_passed == [QUESTION] and out.n_tool_turns == 0
 

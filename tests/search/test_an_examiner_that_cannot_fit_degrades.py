@@ -48,7 +48,7 @@ def test_a_prompt_no_compaction_fits_is_the_fallback_verdict(monkeypatch, crops)
     monkeypatch.setattr("worlds.llm.vlm.build_vision_user_content", lambda text, jpegs: text)
     bundle = _bundle()
     bundle.crops = crops
-    verdict = ex.score_one_candidate_vlm(bundle=bundle, ctx=_ctx(), model="m", vllm_url="", api_key="EMPTY", timeout=60.0,
+    verdict = ex.score_one_candidate(bundle=bundle, ctx=_ctx(), model="m", vllm_url="", api_key="EMPTY", timeout=60.0,
                                          cancel_event=threading.Event())
     assert raised == ["examiner.step_tools", "examiner.step_structured"]
     assert verdict.predicates_unknown == ["is a red car parked here?"] and verdict.confidence == 0.0
