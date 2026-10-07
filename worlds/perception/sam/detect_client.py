@@ -1,16 +1,11 @@
 """SAM 3.1 image adapter: the client of a segmentation server's ``/segment``.
 
-Per-frame POST of one image and the episode's concept list to a SAM 3.1
-server's ``/segment`` endpoint, which segments every concept on that image
-in one forward. The client receives bbox + bit-packed mask
-(:mod:`worlds.util.mask_codec`), projects to world coords, and extracts
-visual attrs locally so the wire payload stays small. Stable object
-identity across an episode comes from the world-space tracker, not from
-a SAM session.
-
-``SAM_SERVER_URL`` names the endpoint; a comma-separated value spreads the
-stateless ``/segment`` calls across replicas. Default is
-``http://127.0.0.1:8772``.
+Each SAHI tile of a frame is POSTed with the episode's concept list; the
+server segments every concept in one forward and returns bbox-cropped,
+bit-packed masks (:mod:`worlds.util.mask_codec`), which the client splits,
+projects to world coordinates and colours locally. Cross-frame identity is
+the world-space tracker's. ``SAM_SERVER_URL`` names the endpoint, or a
+comma-separated list of replicas.
 """
 
 from __future__ import annotations
@@ -44,46 +39,28 @@ log = logging.getLogger(__name__)
 
 DEFAULT_SAM_SERVER_URL = "http://127.0.0.1:8772"
 
-# SAM 3.1's vision encoder ingests at this resolution after the server's
-# RandomResize+pad transform. Sending a 4K frame over the wire wastes
-# bandwidth (one PNG-encoded 3840×2160 frame is ~4-8 MB) when the
-# encoder collapses it to 1008×1008 anyway. We aspect-preserve resize
-# + letterbox-pad on the client so the wire payload is ~200-400 KB and
-# the server sees identical pixels.
+# SAM 3.1's encoder input size; the client letterboxes to it so the server
+# sees identical pixels for a fraction of the wire bytes.
 _SAM_INPUT_SIZE = 1008
 
 
 class SamServerOutage(RuntimeError):
-    """The SAM ``/segment`` server was UNREACHABLE for a whole detect call.
-
-    A raised ``SamServerOutage`` means the segment server gave NO valid
-    response at all — a transport fault, a 5xx, or a terminal ``None`` after
-    the client exhausted its replica × retry budget
-    (``_post_segment_avoid_stale_pool`` returns ``None``). It is DISTINCT from
-    a valid ``200`` carrying zero detections (a genuinely empty frame), which
-    stays an empty list and is never an outage. The shared classifier
-    (``worlds.search.reasoning.errors.is_infra_fault``) names this type as
-    infrastructure, so the episode RE-QUEUES instead of silently scoring a
-    false SR=0.
+    """Every tile of a detect call got no usable ``/segment`` response after
+    retries (a 200 with zero detections is an empty frame, not an outage).
+    ``errors.is_infra_fault`` classes it as infrastructure: the episode is
+    re-queued, not scored.
     """
 
 
 class SamRequestRefused(RuntimeError):
-    """The segmenter refused the request this client built: a 4xx other
-    than the serve's weather (408, 429). The same request to any replica is
-    refused the same way, so it is the method's failure, raised at once, and
-    the episode lands ``crashed`` (scored); counted as tiles that failed it
-    read as a whole-frame :class:`SamServerOutage`, infra re-queued forever.
-    """
+    """The segmenter refused the request this client built (a 4xx other than
+    408 or 429): the method's own failure, raised at once, so the episode
+    lands ``crashed`` (scored)."""
 
 
 def sam_endpoints() -> list[str]:
-    """``SAM_SERVER_URL`` as a list of replica base URLs, the default replica
-    when it is unset; a set but blank value raises ``ValueError``.
-
-    A comma-separated value spreads the stateless ``/segment`` calls across
-    replicas.
-    """
+    """``SAM_SERVER_URL`` as a list of replica base URLs (the default when
+    unset); a set but blank value raises ``ValueError``."""
     raw = os.environ.get("SAM_SERVER_URL", DEFAULT_SAM_SERVER_URL)
     eps = [u.strip().rstrip("/") for u in raw.split(",") if u.strip()]
     if not eps:
@@ -104,19 +81,11 @@ _PROBE_AFTER = 40
 
 
 def _pick_url() -> str:
-    """The replica with the least expected wait for the stateless ``/segment``.
-
-    Expected wait is the replica's recent round trip times one more than the
-    calls this process already has queued on it; a replica never tried, or
-    passed over ``_PROBE_AFTER`` times, scores zero so every one is measured and
-    a stale estimate cannot retire a replica for good. Ties rotate, so an even
-    plane still spreads a stop's tiles across its replicas.
-
-    Round-robin is what a mixed plane cannot afford: a SAHI stop fires its
-    tiles concurrently and waits for the slowest, so one replica queueing
-    16 s behind another run's tiles (a card shared with a busy reasoner)
-    puts 16 s on nearly every stop while the replicas answering in 0.2 s sit
-    under-used (measured with 22 replicas over 8 cards).
+    """The replica with the least expected wait: its recent round trip times
+    one more than this process's calls queued on it. A replica never tried,
+    or passed over ``_PROBE_AFTER`` times, scores zero so it is measured
+    again; ties rotate. (Round-robin would put a slow replica's queue on
+    every SAHI stop, which waits for its slowest tile.)
     """
     eps = sam_endpoints()
     n = len(eps)
@@ -140,39 +109,20 @@ def _pick_url() -> str:
 
 
 def _release_url(url: str, seconds: float) -> None:
-    """Book a finished call: the replica loses one in-flight and its round-trip
-    estimate moves toward what this call took. A failed call books the time it
-    burned, which is the penalty a bad replica earns."""
+    """Book a finished (or failed) call's time into the replica's round-trip
+    estimate and drop its in-flight count."""
     with _pick_lock:
         _busy[url] = max(0, _busy.get(url, 0) - 1)
         _lat[url] = seconds if url not in _lat else 0.7 * _lat[url] + 0.3 * seconds
 
 
 def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
-    """Stateless POST per call that bypasses the urllib3 connection pool.
-
-    Three layers of pool-avoidance:
-
-    1. ``with requests.Session()`` per call — empty pool at start, closed
-       at end, so no idle socket ever lives across two calls in this
-       process.
-    2. ``HTTPAdapter(pool_connections=1, pool_maxsize=1)`` — a different
-       module (e.g. a global ``Session`` someone else mounted) cannot
-       inject a pooled socket; the per-call session owns its own
-       single-slot pool.
-    3. ``Connection: close`` — the server closes its half too, so even
-       a tunnel/load-balancer hop that wants to cache a socket sees a
-       proper FIN and doesn't try to reuse it next round.
-
-    On top of that, ``Retry`` is configured to retry POST (``urllib3``'s
-    default ``allowed_methods`` excludes POST, which is what causes the
-    3-retry loop above to fail identically across attempts). A 4xx other
-    than 408 or 429 (``TRANSIENT_CLIENT_STATUSES``, the serve's weather)
-    raises :class:`SamRequestRefused` at once (the request the client built,
-    refused); transport errors, 5xx, 408 and 429 fail over to a fresh
-    replica via ``picker()``.
-
-    Returns the parsed JSON payload, or ``None`` on terminal failure.
+    """POST ``/segment`` with no pooled socket ever reused: a fresh
+    single-slot ``requests.Session`` per call and ``Connection: close``.
+    urllib3 retries POST on connect/read errors and 502/503/504; each of 3
+    attempts picks a replica via ``picker()``. A 4xx other than 408 or 429
+    raises :class:`SamRequestRefused`. Returns the JSON payload, or ``None``
+    after the last attempt fails.
     """
     import requests
     from requests.adapters import HTTPAdapter
@@ -224,27 +174,13 @@ def _post_segment_avoid_stale_pool(*, picker, json_body) -> dict | None:
     return None
 
 
-# Perception color enrichment. We request BARE-NOUN SAM concepts (one clean "car"
-# layer, not "white car"/"gray car" sub-layers) and derive color HERE, over the mask
-# pixels, as a structured attribute. This labels what the object LOOKS like (like the
-# SAM class) -- it is NOT cue-language processing; the agent matches the instruction's
-# color word to this percept by reasoning. We expose BOTH a coarse palette name AND
-# the median RGB so the agent can settle fuzzy cases (silver vs gray) the name can't.
-# Perceived-RGB anchors for nearest-name, calibrated on the CityNav upstream
-# birmingham/cambridge nadir-ortho rasters: the 5 well-sampled car colors
-# (white, black, gray, red, blue) are the median perceived (SAM-mask interior)
-# RGB, n>=15/color over the LLM-labeled GT set. MEASURED +10.8pp color-family /
-# +10.4pp white<->black lightness over ideal sRGB anchors (2-fold CV, held-out
-# maps); the ideal anchors are far too bright/saturated for dark, low-contrast
-# aerial frames (so "white"/"red" never fire). Under-sampled colors keep the
-# ideal sRGB anchor, except "silver", which has no anchor: its ideal
-# (190,192,198) sits ABOVE the recalibrated white on this dark imagery, so
-# ~2/3 of true white cars would snap to "silver" (measured on 30 episodes /
-# 1844 vehicle detections: 325 "silver" labels, ALL 325 relabel to "white"
-# without the anchor), a word CityNav cues essentially never use, while the
-# 8-unit white/silver margin crushes achromatic color_conf. A genuine silver
-# car labeled "white" still matches a "silver" cue at 0.8 via the achromatic
-# family, so leaving the anchor out drops nothing.
+# Nearest-name colour anchors for a detection's perceived colour (the
+# segmenter is asked for bare nouns; colour is read here, off the pixels).
+# White, black, gray, red and blue are the median perceived (mask-interior)
+# RGB of labelled cars on the CityNav rasters; the ideal sRGB anchors are too
+# bright for these dark frames. The rest keep their ideal sRGB value. Silver
+# has no anchor: its ideal value sits above the calibrated white here and
+# would capture most white cars.
 _COLOR_PALETTE: dict[str, tuple[int, int, int]] = {
     "white": (175, 183, 191), "black": (77, 86, 98), "gray": (121, 132, 145),
     "red": (135, 78, 88), "blue": (75, 101, 136), "green": (45, 130, 70),
@@ -253,27 +189,16 @@ _COLOR_PALETTE: dict[str, tuple[int, int, int]] = {
 }
 
 
-# Sample the INTERIOR (center) pixels for color, not the whole mask. A small
-# nadir car mask is ~¼–½ boundary pixels that straddle the road/asphalt; those
-# mixed pixels drain chroma and darken the median (colorfulness ∝ channel
-# std-dev). Keeping the inner pixels by distance-from-edge moves the median onto
-# the body (roof). MEASURED on GT cars (perceived-vs-cue color family, n≈39–50
-# over 3 match radii): +14–17pp accuracy vs the full mask, driven by the
-# achromatic majority. Pixel selection is the measured lever (Hsieh 2015;
-# Stavrothanasopoulos 2022).
+# Colour is read over the mask's interior: a small car mask's boundary pixels
+# straddle the road and drag the median darker and greyer.
 _COLOR_INTERIOR_PCTL = 50
 _COLOR_INTERIOR_MIN_PX = 12
 
 
 def _interior_mask(region) -> "np.ndarray":
-    """Inner pixels of ``mask`` (distance-from-edge >= the ``_COLOR_INTERIOR_PCTL``
-    percentile), to drop the road-contaminated boundary ring. Falls back to the
-    full mask when erosion would leave too few pixels (a tiny detection).
-
-    Returns the selection LOCAL to the region's crop, so the caller indexes
-    ``region.window(rgb)[inner]`` — row-major over the same pixels a
-    whole-frame ``rgb[inner]`` walked, in the same order, with no frame-sized
-    selection ever built."""
+    """The crop-local selection of the region's inner pixels (distance from
+    edge at or above the ``_COLOR_INTERIOR_PCTL`` percentile); the full mask
+    when that would leave too few pixels."""
     from scipy import ndimage
 
     m_box = region.crop
@@ -288,13 +213,9 @@ def _interior_mask(region) -> "np.ndarray":
     return inner_box if int(inner_box.sum()) >= _COLOR_INTERIOR_MIN_PX else m_box
 
 
-# Per-color reliability PRIOR for the per-detection color CONFIDENCE. SEED values
-# only: chromatic car colors read UNRELIABLY off dark, low-contrast nadir masks
-# (measured ~57-80% mislabel on chromatic sole-cues red/blue), achromatic reliably
-# (~16-19% mislabel for white/gray/black/silver). They are seeds, not a table fit
-# on data; a fit would use train_seen, never eval episodes, which would leak.
-# Achromatic family enumerated locally to avoid importing the worlds.search
-# palette (no cross-package layering).
+# Per-colour reliability prior on the colour confidence (seed values, not
+# fitted): chromatic colours read unreliably off dark nadir masks,
+# achromatic ones reliably.
 _COLOR_RELIABILITY_PRIOR_DEFAULT = 0.35  # chromatic seed
 _COLOR_ACHROMATIC = frozenset({"white", "black", "gray", "silver"})
 
@@ -304,15 +225,8 @@ def _color_reliability_prior(name: str) -> float:
 
 
 def _dominant_color(rgb: np.ndarray, region: MaskRegion):
-    """Median color over the masked pixels -> (name, conf), or None.
-
-    Sampled over the mask's INTERIOR (``_interior_mask``) so the road-contaminated
-    boundary ring does not darken/desaturate the median. Returns None on a
-    shape-mismatched or empty input, the degenerate cases a frame can
-    hand it; anything else that fails is a bug and raises, rather than reading
-    as "no colour" on every frame. Median (not mean) is robust to
-    windshield/shadow outliers. Nearest-palette naming is a perception labeling
-    step (not parsing the operator's language)."""
+    """Nearest-palette ``(name, conf)`` of the median colour over the mask's
+    interior, or None on a shape-mismatched or empty input."""
     if not isinstance(region, MaskRegion):
         raise TypeError(
             f"_dominant_color takes a MaskRegion, got {type(region).__name__}"
@@ -332,11 +246,8 @@ def _dominant_color(rgb: np.ndarray, region: MaskRegion):
         for cname, anchor in _COLOR_PALETTE.items()
     )
     name = dists[0][1]
-    # RGB-MARGIN confidence: how cleanly the median snaps to ONE palette anchor vs
-    # the runner-up. dists are SQUARED euclidean; sqrt -> actual RGB distance.
-    # margin in [0,1]: ~0 when the color sits between two anchors (an ambiguous
-    # label, i.e. exactly the chromatic mislabel case), ~1 when it snaps cleanly.
-    # x the per-color reliability prior. Parameter-free (no temperature).
+    # Confidence: the margin in [0, 1] between the nearest and runner-up
+    # anchor distances, times the colour's reliability prior.
     d1 = float(np.sqrt(max(0.0, dists[0][0])))
     d2 = float(np.sqrt(max(0.0, dists[1][0]))) if len(dists) > 1 else d1
     margin = (d2 - d1) / (d2 + d1) if (d1 + d2) > 0.0 else 0.0
@@ -350,52 +261,28 @@ def _set_color_attr(attrs: dict, rgb, region) -> None:
     col = _dominant_color(rgb, region)
     if col is not None:
         attrs["color"] = col[0]
-        # Stringified float (det.attributes is dict[str,str]). The graph folds
-        # it into semantic_attributes as {value:count} like every attr; Find
-        # ranks a queried colour by it (index._color_rank).
         attrs["color_conf"] = f"{col[1]:.3f}"
 
 
-# Per-instance mask split. SAM 3.x emits ONE mask per DETR query with NO
-# instance separation / NO NMS / NO connected-component split (paper §3
-# arXiv 2511.16719; HF post_process applies none). For tiny, dense objects a
-# single 'instance' mask can therefore span multiple DISJOINT objects (two
-# distant cars under one mask) or carry stray speckle. We split each returned
-# mask into connected components so each real instance gets its own world_xy +
-# perceived color. The noise floor is RELATIVE to the class's typical
-# single-instance size (self-calibrating across altitude/GSD and class), so it
-# needs no per-class physical prior; at this benchmark's GSD ~0.25 m/px,
-# ``_INSTANCE_SPLIT_AREA_FRAC = 0.10`` of the median car mask ≈ a ~1 m² floor.
+# Per-instance mask split. SAM 3 emits one mask per query with no instance
+# separation (arXiv:2511.16719 §3), so a mask can span disjoint objects or
+# carry speckle; each mask is split into connected components. The speckle
+# floor is a fraction of the class's median clean-mask area in the frame.
 _INSTANCE_SPLIT_AREA_FRAC = 0.10
 _INSTANCE_SPLIT_MIN_REF_SAMPLES = 5
-# A non-largest component is REDUNDANT (a worse partial of a neighbor that has
-# its own, better-cropped detection) when more than this fraction of its pixels
-# is already covered by ANOTHER same-class detection. Dropped so the split does
-# not mint a duplicate instance of an already-detected car.
+# A non-largest component more than this fraction covered by another
+# same-class detection's primary is dropped as a redundant partial.
 _INSTANCE_SPLIT_REDUNDANT_FRAC = 0.5
 
 
 def _connected_components(region: MaskRegion) -> "list[MaskRegion]":
-    """8-connected components of a region, as regions over the same frame.
-
-    Returns ``[region]`` UNCHANGED when single-component (the common case), and
-    that identity is load-bearing: ``_split_and_pack`` keys ``comp is region``
-    off it to know the mask was not split.
-
-    Labelling runs on the crop, which is the whole point of the region: every
-    set pixel is inside the box, so 8-connectivity between any two of them is
-    unchanged, and ``ndimage.label`` numbers components in raster order, which
-    the crop preserves. Component k is the same component, in the same list
-    position — and that position is load-bearing too, since
-    ``max(comps, key=area)`` returns the FIRST maximum.
-    """
+    """8-connected components of a region in raster order, each re-boxed to
+    its own extent; ``[region]`` itself when there is one."""
     from scipy import ndimage
 
     labels, n = ndimage.label(region.crop, structure=np.ones((3, 3), dtype=bool))
     if n <= 1:
         return [region]
-    # Each component re-boxes to its own extent, so a stray speckle far from
-    # the body does not drag the whole parent box along behind it.
     return [region.with_crop(labels == i).tightened() for i in range(1, n + 1)]
 
 
@@ -408,30 +295,14 @@ def split_into_instances(
 ) -> "list[MaskRegion]":
     """Split a SAM concept mask into per-instance connected-component masks.
 
-    The common single-component case returns ``[mask]`` unchanged (a clean
-    detection is NEVER split or filtered). For a multi-component mask the
-    LARGEST component is always kept as the primary instance; each other
-    component is then either kept or dropped:
-
-    - **drop speckle** — area below the noise floor ``max(min_area_px,
-      _INSTANCE_SPLIT_AREA_FRAC * ref_area_px)`` px, where ``ref_area_px`` is the median area of clean
-      single-component same-class masks in the frame (None when too few clean
-      samples → absolute ``min_area_px`` floor only);
-    - **drop redundant** — when ``coverage_count`` (per-pixel count of OTHER
-      same-class detections' KEPT PRIMARIES, i.e. the sum of every detection's
-      largest component) is given and more than ``_INSTANCE_SPLIT_REDUNDANT_FRAC`` of the
-      component's pixels have ``coverage_count >= 1``: another detection's
-      primary already owns this region, so the component is a worse partial of a
-      neighbor that has its own, better-cropped id. Keying off PRIMARIES (not
-      raw mask overlap) is what makes a small car that is NOT the largest in any
-      mask — covered only by *merged* masks, never claimed as a primary — survive
-      (coverage 0) instead of being silently erased by a symmetric double-merge;
-    - **keep** otherwise — a unique component nothing else detected (a missed
-      car, even if the mask is only a rough sliver: a candidate near the car
-      beats none).
-
-    Never returns empty (the largest component is always kept), and never
-    re-merges near components."""
+    A single-component mask is returned unchanged. Otherwise the largest
+    component (the primary) is always kept, and each other one is dropped as
+    speckle (area below ``max(min_area_px, _INSTANCE_SPLIT_AREA_FRAC *
+    ref_area_px)``) or as redundant (over ``_INSTANCE_SPLIT_REDUNDANT_FRAC``
+    of it under ``coverage_count``, the per-pixel count of same-class
+    primaries), else kept. Keying redundancy off primaries, not raw overlap,
+    keeps a small object that is only ever covered by merged masks.
+    """
     comps = _connected_components(region)
     if len(comps) <= 1:
         return comps
@@ -444,41 +315,23 @@ def split_into_instances(
     for c in order[1:]:
         if c.area < floor:
             continue  # speckle
-        # This component is never covered by its OWN detection's primary
-        # (disjoint components), so cov>=1 means ANOTHER detection's primary
-        # owns it (redundant). A genuinely-unique car has cov 0 here and is kept.
-        # Read through the component's own window: the same pixels in the same
-        # order a frame-sized ``cov[c]`` walked.
+        # Components are disjoint, so any coverage is another detection's primary.
         if cov is not None and float((c.window(cov)[c.crop] >= 1).mean()) > _INSTANCE_SPLIT_REDUNDANT_FRAC:
             continue  # redundant sliver of an already-detected neighbor
         kept.append(c)
     return kept
 
 
-# zlib effort for the PNG that carries a frame to SAM. Level 1 costs 79 ms on
-# a 1008x1008 native tile against 259 ms at PIL's default 6, for 0.4% more
-# bytes (birmingham_block_1's upstream raster), and a SAHI stop encodes 9
-# tiles.
-#
-# Level, not format. Every PNG level is LOSSLESS, so SAM sees identical pixels
-# and detections cannot move. JPEG is faster still but lossy: SAM is
-# bit-deterministic on a PNG (734/734 detections at 0.00 px on a re-run),
-# and JPEG q95 moves 12% of detections and 7.4% of cars on the same tiles.
+# zlib level of the lossless wire PNG: level 1 encodes a 1008 tile in 79 ms
+# against 259 ms at level 6, for 0.4% more bytes. JPEG is not used: SAM is
+# bit-deterministic on a PNG, and JPEG q95 moves 12% of detections.
 _PNG_WIRE_LEVEL = 1
 
 
 def _png_wire_bytes(canvas: np.ndarray) -> bytes:
-    """Encode a letterboxed frame for the ``/segment`` wire.
-
-    cv2 rather than PIL: at the same level cv2 encodes a 1008 tile faster and
-    smaller. The SUB row filter cuts the encode by about a third for a few
-    percent more bytes; every PNG filter is lossless.
-
-    ``[:, :, ::-1]`` is load-bearing, not tidying. cv2 writes its input as BGR,
-    and the server decodes with PIL as RGB, so encoding the RGB canvas
-    unreversed would hand SAM channel-swapped pixels — a change that decodes
-    cleanly, looks like a valid image, and moves every detection.
-    ``test_wire_png_is_lossless`` decodes through PIL for exactly that reason.
+    """Encode a letterboxed RGB frame as a PNG for the ``/segment`` wire (cv2,
+    SUB filter). cv2 writes BGR and the server decodes RGB, hence the channel
+    reversal (``test_wire_png_is_lossless`` decodes through PIL).
     """
     import cv2
 
@@ -498,14 +351,9 @@ def _png_wire_bytes(canvas: np.ndarray) -> bytes:
 
 
 def _letterbox_to_sam(rgb: np.ndarray) -> tuple[np.ndarray, float, int, int]:
-    """Aspect-preserving resize + center-pad to ``_SAM_INPUT_SIZE``.
-
-    Returns ``(canvas, scale, pad_top, pad_left)`` where ``canvas`` is
-    the 1008×1008 ``uint8`` letterboxed image, ``scale`` is the linear
-    factor mapping original pixel coords to letterboxed-frame pixel
-    coords (i.e. ``new = scale*orig + pad``), and ``pad_top`` /
-    ``pad_left`` are the black-bar offsets in the letterboxed frame.
-    Use the inverse to map detection coords back to the original frame.
+    """Aspect-preserving resize + center-pad to ``_SAM_INPUT_SIZE``; returns
+    ``(canvas, scale, pad_top, pad_left)`` with ``new = scale*orig + pad``.
+    A frame already at the input size passes through 1:1.
     """
     h, w = rgb.shape[:2]
     if h <= 0 or w <= 0:
@@ -516,20 +364,13 @@ def _letterbox_to_sam(rgb: np.ndarray) -> tuple[np.ndarray, float, int, int]:
             0,
         )
     if h == w == _SAM_INPUT_SIZE:
-        # Native tile already exactly the model input -> feed 1:1, no
-        # resample / pad / canvas copy (identity letterbox). The SAHI
-        # native-tiling path relies on this to hand SAM real native-resolution
-        # pixels instead of an interpolated downscale.
         return np.ascontiguousarray(rgb, dtype=np.uint8), 1.0, 0, 0
     scale = float(_SAM_INPUT_SIZE) / float(max(h, w))
     new_h = max(1, int(round(h * scale)))
     new_w = max(1, int(round(w * scale)))
     resized = np.asarray(
         Image.fromarray(rgb.astype(np.uint8)).resize(
-            # LANCZOS both directions: Pillow scales the filter support to the
-            # factor, so this is the anti-aliased shrink (the >1008 sensor
-            # frames made the downscale branch real, not just the identity's
-            # neighbour).
+            # LANCZOS both ways: Pillow scales its support, so a shrink is anti-aliased.
             (new_w, new_h), resample=Image.Resampling.LANCZOS
         )
     )
@@ -547,35 +388,20 @@ _DECODE_WORKERS = 4
 
 @dataclass
 class SamDetectClient:
-    """Adapter onto the SAM 3.1 image server (stateless ``/segment``).
-
-    One call surface: ``detect()`` — single frame, POSTs ``/segment`` per
-    SAHI tile.
-    Cross-frame object identity comes from the world-space tracker, not
-    a SAM session.
-
-    Every call ships the full unified concept list per the
-    SAM-batched-concept rule: the encoder runs once and every concept
-    decoder runs in the same forward.
-    """
+    """Client of the SAM 3.1 image server: :meth:`detect` POSTs ``/segment``
+    once per SAHI tile with the full concept union (one encoder forward
+    serves every concept)."""
 
     concept_provider: ReasonerUnionConceptProvider
     score_threshold: float = 0.3
     min_area_px: int = 16
     max_per_step: int = 64
-    # Native-resolution SAHI tiling: detect() tiles obs.rgb into fixed
-    # _SAM_INPUT_SIZE (1008) tiles fed to SAM 1:1 (no resample), remaps to
-    # full-frame, and cross-tile IoU-NMS dedups -- recovering dense-lot car
-    # recall that full-frame SAM loses to sub-pixel cars.
-    # Pair with a native-resolution render (rgb_upscale_px=2016) so the tiles
-    # carry real 0.1 m/px detail rather than an upscaled 1008 frame. A frame
-    # that fits the encoder input is one tile.
+    # SAHI: 1008 px tiles fed to SAM 1:1, merged by cross-tile IoU-NMS; with
+    # rgb_upscale_px 2016 a frame is 3x3 tiles at the ortho's native detail.
     sahi_overlap: float = 0.2
     sahi_nms_iou: float = 0.5
-    # SAHI tiles whose ``/segment`` gave no usable response after retries,
-    # over this client's life (one episode: the runner builds a client per
-    # episode and stamps the count on the row as ``sam_tiles_failed``). A
-    # frame with some failed tiles is partial-blind, not empty.
+    # Tiles with no usable response over this client's life (one episode;
+    # the row's ``sam_tiles_failed``).
     sahi_tiles_failed: int = field(default=0, init=False)
     _failed_lock: threading.Lock = field(
         default_factory=threading.Lock, init=False, repr=False, compare=False
@@ -585,11 +411,9 @@ class SamDetectClient:
     def _tile_bounds(
         H: int, W: int, overlap: float
     ) -> "list[tuple[int, int, int, int]]":
-        """Fixed native-size tiling: every tile is EXACTLY ``_SAM_INPUT_SIZE`` so
-        it is fed to SAM 1:1 (no resample, no data discarded). The tile COUNT is
-        DERIVED from the frame size + overlap, not a prescribed grid -- a larger
-        (native-res) render simply yields more tiles, each still native. A 2016
-        render gives a 3x3 grid (starts {0, 504, 1008})."""
+        """``(r0, r1, c0, c1)`` tiles of exactly ``_SAM_INPUT_SIZE``, their count
+        derived from the frame size and overlap (2016 px gives starts {0, 504,
+        1008})."""
         t = _SAM_INPUT_SIZE
 
         def starts(size: int) -> "list[int]":
@@ -608,14 +432,9 @@ class SamDetectClient:
         items: "list[tuple[np.ndarray | None, tuple[int, int, int, int], int, str, float]]",
         iou_thr: float,
     ) -> "list[tuple[np.ndarray, tuple[int, int, int, int], str, float]]":
-        """Greedy IoU-NMS over bbox-cropped masks (highest score wins),
-        bbox-prefiltered so it stays ~linear when masks are spatially disjoint.
-        Items carry ``(crop, bbox_rcrc, area, label, score)`` with the bbox in
-        full-frame coordinates; pixel work runs on the bbox-intersection window
-        only, so nothing materializes at frame size. A ``None`` crop is an
-        empty mask carried for the tile-det count — dropped here. This is the
-        cross-tile seam dedup; the world-space tracker dedups again downstream
-        by ``track_id``, so seam duplicates collapse twice."""
+        """Greedy cross-tile IoU-NMS (highest score wins) over
+        ``(crop, bbox_rcrc, area, label, score)`` items, full-frame bboxes,
+        pixel work on bbox intersections only. ``None`` crops are dropped."""
         order = sorted(range(len(items)), key=lambda i: -items[i][4])
         kept: list[tuple] = []  # (crop, (r0,c0,r1,c1), area, label, score)
         for i in order:
@@ -648,17 +467,9 @@ class SamDetectClient:
         return [(crop, bb, lab, sc) for (crop, bb, _a, lab, sc) in kept]
 
     def detect(self, obs: Observation) -> list[DetectedObject]:
-        """Stateless image-mode detection via ``POST /segment`` of the
-        provider's concepts over ``obs``; ``obs.ortho_view_corners_xy``
-        places the masks in the world. No session_id, no masklet tracking:
-        cross-frame identity is the world-space tracker's.
-
-        Native-resolution slicing-aided detection: tile ``obs.rgb`` into fixed
-        ``_SAM_INPUT_SIZE`` tiles, ``/segment`` each at 1:1 (``_letterbox_to_sam``
-        is identity at 1008 -- no resample), carry each mask as its bbox crop in
-        full-frame coordinates (never materialized at frame size), cross-tile
-        IoU-NMS dedup, then decode / split / project / colour the kept masks.
-        Recovers dense-lot car recall full-frame SAM loses to sub-pixel cars."""
+        """Detect the provider's concepts in ``obs``: segment each SAHI tile,
+        merge by cross-tile NMS, then split, project and colour the kept
+        masks. Raises :class:`SamServerOutage` when every tile failed."""
         concepts = list(self.concept_provider.concepts_for())
         if not concepts:
             return []
@@ -669,11 +480,8 @@ class SamDetectClient:
         n_failed = 0
         bounds = self._tile_bounds(H, W, self.sahi_overlap)
 
-        # One thread per tile: each is a blocking HTTP call, and how much SAM
-        # work runs at once is the servers' own admission control. ex.map
-        # preserves bounds order, so tiledets insertion order (bounds order,
-        # then per-tile wire order) is the serial loop's -- NMS stable-sort
-        # tie-breaking depends on it.
+        # One thread per tile; ex.map keeps bounds order, which NMS
+        # tie-breaking depends on.
         with ThreadPoolExecutor(
             max_workers=len(bounds), thread_name_prefix="sahi-tile"
         ) as ex:
@@ -687,14 +495,7 @@ class SamDetectClient:
             with self._failed_lock:
                 self.sahi_tiles_failed += n_failed
         if bounds and n_failed == len(bounds):
-            # TOTAL outage: EVERY tile failed to get a usable response (each
-            # returned ``None`` after retries). That is a whole-frame SAM
-            # outage, not a partial-blind frame with real detections elsewhere,
-            # and not a clean empty frame (a 200-with-zero-detections tile does
-            # NOT count toward ``n_failed``). Escalate so the episode re-queues
-            # instead of scoring a false SR=0. A PARTIAL failure
-            # (0 < n_failed < len(bounds)) still surfaces loudly below and keeps
-            # the real detections from the tiles that DID answer.
+            # A partial failure only warns below and keeps the other tiles.
             raise SamServerOutage(
                 f"SAM SAHI outage: all {len(bounds)} tiles failed "
                 "(/segment returned no usable response after retries) — "
@@ -724,10 +525,9 @@ class SamDetectClient:
     def _segment_tile(
         self, rgb: np.ndarray, concepts: list[str], bound: tuple[int, int, int, int]
     ) -> list[tuple] | None:
-        """Fetch + decode one tile. Returns that tile's tiledets in wire
-        order, or None on poster failure. Self-contained: reads only
-        shared-immutable state (rgb, concepts, self thresholds), so tiles
-        run concurrently; the caller collects them in bounds order."""
+        """One tile's tiledets in wire order, or None when ``/segment`` gave no
+        usable response. Reads only shared-immutable state, so tiles run
+        concurrently."""
         r0, r1, c0, c1 = bound
         sub = rgb[r0:r1, c0:c1]
         ch, cw = int(sub.shape[0]), int(sub.shape[1])
@@ -744,19 +544,14 @@ class SamDetectClient:
             picker=_pick_url, json_body=json_body
         )
         if payload is None:
-            # A genuine tile failure (the poster exhausted its replica x retry
-            # budget), NOT "no detections". Skipping it silently would blind
-            # ~1/len(bounds) of the frame -- dense-lot cars vanish with no
-            # signal, and a partial frame looks complete to the reasoner.
-            # The caller counts it and surfaces it loudly.
+            # A failure, not "no detections": the caller counts it.
             return None
         wire_H, wire_W = payload.get(
             "image_shape_hw", [_SAM_INPUT_SIZE, _SAM_INPUT_SIZE]
         )
         new_h = max(1, int(round(ch * scale)))
         new_w = max(1, int(round(cw * scale)))
-        # Native tile: identity letterbox -> the unpacked tile-local mask is
-        # already at full tile resolution, so skip the inverse NEAREST resize.
+        # A native tile needs no inverse resize.
         native = (
             scale == 1.0
             and pad_top == 0
@@ -799,19 +594,13 @@ class SamDetectClient:
     def _decode_to_detections(
         self, kept: list[tuple[MaskRegion, str, float]], *, obs: Observation
     ) -> list[DetectedObject]:
-        """Turn the merged SAHI masks, each ``(region, label, score)``, into
-        ``DetectedObject``s projected through obs.depth.
-
-        Pass 1 (:meth:`_decode_pass`) labels every mask's components once and
-        reads the per-class statistics the split needs; pass 2
-        (:meth:`_split_and_pack`) splits each mask into its instances and
-        packs them; :meth:`_emit_under_cap` replays the packs in order under
-        ``max_per_step``.
+        """Turn the merged ``(region, label, score)`` masks into
+        ``DetectedObject``s: :meth:`_decode_pass` gathers per-class split
+        statistics, :meth:`_split_and_pack` splits and packs each mask, and
+        :meth:`_emit_under_cap` replays the packs in order under ``max_per_step``.
         """
         n_workers = max(1, min(_DECODE_WORKERS, len(kept) or 1))
         class_ref, coverage_by_label = self._decode_pass(kept, n_workers=n_workers)
-        # Every detection is packed, past the cap too; the ordered replay
-        # applies the cap.
         split_and_pack = functools.partial(
             self._split_and_pack,
             obs=obs,
@@ -827,12 +616,10 @@ class SamDetectClient:
     def _decode_pass(
         self, kept: list[tuple[MaskRegion, str, float]], *, n_workers: int
     ) -> tuple[dict[str, float], dict[str, np.ndarray]]:
-        """PASS 1: label every mask's components once and collect, per class,
-        (a) the typical clean single-component instance area (sets the split
-        noise floor) and (b) a per-pixel coverage count (sets the redundancy
-        check). Returns ``(class_ref, coverage_by_label)``. The labelling runs
-        concurrently; the accumulator writes happen here, on the main thread,
-        in mask order (ex.map preserves it)."""
+        """Per class: the median clean single-component area (``class_ref``,
+        the speckle floor) and the per-pixel count of primaries
+        (``coverage_by_label``, the redundancy check). Labelling runs
+        concurrently; accumulation runs here in mask order."""
         class_ref_areas: dict[str, list[int]] = {}
         coverage_by_label: dict[str, np.ndarray] = {}
         with ThreadPoolExecutor(
@@ -841,21 +628,11 @@ class SamDetectClient:
             pass1 = list(ex.map(lambda item: _connected_components(item[0]), kept))
         for (region, label, _score), comps in zip(kept, pass1):
             primary = comps[0] if len(comps) == 1 else max(comps, key=lambda c: c.area)
-            # Per-class PRIMARY coverage = sum of each mask's LARGEST component
-            # (the instance pass 2 keeps). split_into_instances' redundancy check
-            # keys off this, so a small car covered only by *merged* masks (never
-            # a primary) is not silently dropped. One label pass = both this and
-            # the single-component ref-area check below.
             cov = coverage_by_label.get(label)
             if cov is None:
                 cov = np.zeros(region.frame_shape, dtype=np.int16)
                 coverage_by_label[label] = cov
-            # Through the primary's own window: a frame-sized ``cov += primary``
-            # would touch every pixel of the frame for every detection.
             primary.window(cov)[primary.crop] += 1
-            # Reference area = clean single-component same-class masks only, so
-            # the merged/speckled masks we are filtering never bias the typical
-            # single-instance size.
             if len(comps) == 1:
                 class_ref_areas.setdefault(label, []).append(region.area)
         class_ref: dict[str, float] = {
@@ -866,16 +643,8 @@ class SamDetectClient:
         return class_ref, coverage_by_label
 
     def _pack(self, region, score, label, *, obs: Observation):
-        """Project + color + pack one region into a DetectedObject, or None
-        if it fails depth-projection.
-
-        No frame-sized array is built anywhere on this path: the region
-        travels from the wire, through the split, into the projection and
-        the colour read, and out on the DetectedObject."""
-        # Real depth or no detection: the projector drops the mask when
-        # fewer than ``PERCEPTION_MIN_VALID_DEPTH_PIXELS`` pixels have
-        # finite, positive depth. The ortho path inverts the yaw-rotated
-        # view-square affine over ``obs.ortho_view_corners_xy``.
+        """Project, colour and pack one region into a DetectedObject, or None
+        when too few of its pixels have valid depth."""
         projected = project_mask_to_world_ortho(
             region,
             depth=obs.depth,
@@ -887,13 +656,10 @@ class SamDetectClient:
             return None
         attrs: dict[str, str] = {}
         _set_color_attr(attrs, obs.rgb, region)
-        # The world tracker stamps ``track_id`` by world position.
         metadata: dict[str, object] = {}
         if projected.tile_cells is not None:
             metadata["tile_cells"] = projected.tile_cells
-        # The 3D track matcher (``sws.graph.runtime_match``) intersects a
-        # detection's voxels with runtime nodes' on a shared lattice, so the
-        # detection carries its own voxel set and z range.
+        # For the 3D track matcher (``sws.graph.runtime_match``).
         voxels, z_range = voxelize_world_cloud(projected.world_xyz_cloud, obs.tile)
         metadata["voxel_set"] = voxels
         metadata["voxel_z_range"] = z_range
@@ -916,14 +682,9 @@ class SamDetectClient:
         class_ref: dict[str, float],
         coverage_by_label: dict[str, np.ndarray],
     ):
-        """PASS 2, per det: split the mask into per-instance connected
-        components (single-component = unchanged) and pack one
-        DetectedObject per kept component. Pure given the completed pass-1
-        accumulators (read-only here). Returns (packs, fallback): the
-        non-None packed components in comp order, and the merged-mask
-        fallback pack, computed only when every component failed
-        projection, so the split never loses a detection the pre-split
-        path would have kept."""
+        """Split one mask and pack each kept component. Returns ``(packs,
+        fallback)``: the packed components, and the whole mask packed when
+        none of them projected (else None)."""
         region, label, score = item
         components = split_into_instances(
             region,
@@ -944,9 +705,8 @@ class SamDetectClient:
         return packs, fallback
 
     def _emit_under_cap(self, pass2: list, *, n_decoded: int) -> list[DetectedObject]:
-        """Ordered replay of the serial append/cap/fallback semantics: the
-        cap truncates at the same global position, so the contents and order
-        -- and the counters -- are byte-identical to a serial loop."""
+        """Emit the packs in mask order (a mask with no packs emits its
+        fallback), stopping at ``max_per_step``."""
         out: list[DetectedObject] = []
         hit_cap = False
         n_union_fallback = 0
@@ -966,13 +726,9 @@ class SamDetectClient:
                     if len(out) >= self.max_per_step:
                         hit_cap = True
                 else:
-                    n_lost += 1  # no valid depth anywhere — same as pre-split
+                    n_lost += 1  # no valid depth anywhere
             if hit_cap:
                 break
-        # ``hit_cap`` gets its own trigger, not a ride on the fallback counters:
-        # printed only beside a fallback or a lost detection, a run could
-        # truncate every stop at max_per_step and say nothing. A cap that
-        # binds is the loudest thing this function knows.
         if n_union_fallback or n_lost or hit_cap:
             log.warning(
                 "split: %d masks -> %d dets; union_fallback=%d lost(no-depth)=%d "

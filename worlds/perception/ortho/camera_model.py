@@ -1,20 +1,10 @@
 """The hole-free top-down ortho the nadir observation crops.
 
-Built from a block's co-registered 0.1 m/px RGB PNG + height GeoTIFF
-(``bake_ortho_from_rasters``) and published as a memory-mapped cache beside
-the rasters (``load_ortho_or_rasters``), so every process on a node maps one
-copy. The cache records the rasters and code it was built from and is rebuilt
-when either changes.
-
-The ortho is the single hole-free 2D source of truth: interior holes (cells
-enclosed by coverage — photogrammetry gaps under canopy) are filled by
-``ortho_fill.fill_ortho_holes``, while boundary no-data (the block's exterior
-frame, water, scan edges) keeps ``alpha=0`` so no fill projects to a frame
-edge. Runtime nadir perception crops directly over this ortho
-(``observation.crop_ortho_observation``).
-
-World frame convention (matches ``perception/observation.py``):
-    x = east, y = north, z = up (meters).
+Built from a block's co-registered 0.1 m/px RGB PNG + height GeoTIFF with
+interior holes filled (``bake_ortho_from_rasters``), and published as a
+memory-mapped cache beside the rasters (``load_ortho_or_rasters``) so every
+process on a node maps one copy; the cache is rebuilt when the rasters or
+this code change. World frame: x = east, y = north, z = up (metres).
 """
 
 from __future__ import annotations
@@ -35,9 +25,7 @@ from PIL import Image as _pil_image
 
 log = logging.getLogger(__name__)
 
-# The rasters opened here are our own baked orthos, not untrusted uploads;
-# a whole-AOI map (~460 MP for a city at 0.3 m/px) exceeds PIL's
-# decompression-bomb ceiling (~178 MP), so lift it deliberately.
+# Our own rasters can exceed PIL's decompression-bomb ceiling (~178 MP).
 _pil_image.MAX_IMAGE_PIXELS = None
 
 
@@ -47,12 +35,7 @@ M_PER_PX: float = 0.10
 
 
 def _mmap_dir(rgbd_dir, map_name: str) -> Path:
-    """Where the MAPPABLE copy of a raster bake lives.
-
-    Beside the rasters it was built from, so whatever process needs it finds
-    it with no second path to configure, and pointing at different rasters
-    invalidates it by construction.
-    """
+    """Where the mappable copy of a raster bake lives: beside its rasters."""
     return Path(rgbd_dir) / "ortho" / f"{map_name}_m{M_PER_PX:g}.mmap"
 
 
@@ -79,20 +62,13 @@ def _source_stamp(rgbd_dir, map_name: str) -> dict:
     return {"rasters": rasters, "code_sha256": _bake_code_sha256()}
 
 
-# The three arrays that carry the pixels. Everything else in the bake dict is
-# a scalar and rides in ``meta.json`` beside them.
+# The pixel arrays; the bake's scalars ride in ``meta.json``.
 _MMAP_ARRAYS = ("rgb", "height", "alpha")
 
 
 def _read_ortho_mmap(d: Path, stamp: dict) -> dict | None:
-    """The bake, memory-mapped. ``None`` when the cache is absent, partial,
-    or built from other rasters or code than ``stamp`` names.
-
-    ``mmap_mode="r"`` is the point twice over. The arrays never enter this
-    process's heap, so N bench workers on one node share ONE page-cache copy
-    of a ~130 MB map instead of holding N of them; and the load is a few
-    ``mmap`` calls instead of a decode.
-    """
+    """The bake, memory-mapped (workers share one page-cache copy). ``None``
+    when the cache is absent, partial, or not built from ``stamp``."""
     meta_path = d / "meta.json"
     if not meta_path.is_file():
         return None
@@ -114,23 +90,9 @@ def _read_ortho_mmap(d: Path, stamp: dict) -> dict | None:
 
 
 def _write_ortho_mmap(d: Path, bake: dict, stamp: dict) -> None:
-    """Publish ``bake``, built from what ``stamp`` names, so the next
-    process maps it instead of building it.
-
-    Written to a sibling temp dir and RENAMED. The readers are other bench
-    workers starting at the same moment, and a half-written ``rgb.npy`` sitting
-    at its final path is a torn ortho every one of them would map and trust.
-    Rename is atomic: a reader sees the whole cache or no cache.
-
-    A REBUILD HAS TO WIN. ``os.replace`` refuses a non-empty directory, so
-    renaming onto a cache that already exists fails and leaves the stale one
-    serving -- an ortho outliving the rasters it was built from, which is the
-    one way this cache could be wrong rather than merely slow. The old cache is
-    moved aside first. A reader arriving in the gap between the two renames
-    sees no cache and builds, which is correct and only costs it the build.
-
-    Best-effort. A read-only or full filesystem costs the build again, never
-    the run.
+    """Publish ``bake`` atomically: written to a sibling temp dir and renamed,
+    after moving any stale cache aside (``os.replace`` refuses a non-empty
+    target). Best-effort: a write failure only costs the next process a build.
     """
     tmp = d.with_name(f"{d.name}.tmp{os.getpid()}")
     old = d.with_name(f"{d.name}.old{os.getpid()}")
@@ -152,12 +114,8 @@ def _write_ortho_mmap(d: Path, bake: dict, stamp: dict) -> None:
 
 @contextlib.contextmanager
 def _build_lock(d: Path):
-    """Hold an exclusive lock on ``<d>.lock`` across processes, so of the
-    workers that find no cache at once the first builds and publishes it and
-    the rest wait, then map it. A directory that cannot hold the lock file
-    (read-only, or a filesystem without ``flock``) builds unlocked: each
-    process pays the build, and the atomic publish keeps every reader whole.
-    """
+    """Hold an exclusive cross-process lock on ``<d>.lock`` so one worker
+    builds and the rest wait; without a lock file each process builds."""
     fd = None
     try:
         d.parent.mkdir(parents=True, exist_ok=True)
@@ -172,20 +130,14 @@ def _build_lock(d: Path):
             os.close(fd)
 
 
-# A flight crops one map, so two entries cover it. Entry size scales with the
-# map: rgb u8 + height f32 + alpha u8 runs ~130 MB for a SensatUrban block.
+# About 130 MB per SensatUrban block.
 _ORTHO_CACHE_MAX_ENTRIES = 2
 
 
 def bake_ortho_from_rasters(rgbd_dir, map_name: str) -> dict:
-    """Build the canonical ortho dict from a co-registered 0.1 m/px RGB PNG +
-    height GeoTIFF (``<map>.png`` + ``<map>.tif`` under ``rgbd_dir``).
-
-    Output contract ``{rgb, height, alpha, x_min, y_min, px_per_m}`` in the
-    world frame (x=east, y=north; row 0 = y_max). The GeoTIFF affine supplies
-    the world extent, so it co-registers with ``GROUND_LEVEL``/view-square
-    geometry exactly as the vendored cropclient did.
-    """
+    """Build ``{rgb, height, alpha, x_min, y_min, px_per_m}`` (row 0 = y_max)
+    from ``<map>.png`` + ``<map>.tif`` under ``rgbd_dir``; the GeoTIFF affine
+    supplies the world extent."""
     import rasterio
     from PIL import Image
 
@@ -229,23 +181,16 @@ def load_ortho_or_rasters(
     *,
     rgbd_dir,
 ) -> dict:
-    """Return the canonical filled ortho dict for ``map_name``: the mapped
-    cache beside the rasters if one was published from these rasters by this
-    code (:func:`_source_stamp`), else built + filled from the 0.1 m/px
-    rasters and published. This is the ONE 2D source-of-truth loader the
-    observation crops from. Cached (the last
-    ``_ORTHO_CACHE_MAX_ENTRIES`` blocks loaded) so repeated crops of a block
-    are cheap.
+    """The filled ortho dict for ``map_name``: the mapped cache when it
+    matches :func:`_source_stamp`, else built and published. The last
+    ``_ORTHO_CACHE_MAX_ENTRIES`` blocks stay cached in-process.
     """
     key = (str(map_name), str(rgbd_dir))
     cached = _ORTHO_RASTER_CACHE.get(key)
     if cached is not None:
         return cached
-    # The miss path is serialised across threads here (two builds in one
-    # process would share the PID-keyed tmp dir _write_ortho_mmap writes) and,
-    # around a build, across processes (_build_lock). Of the callers that find
-    # no cache, the first builds and publishes it and the rest map it: one
-    # page-cache copy the node shares, and one build, not one per worker.
+    # Serialised across threads (the tmp dir is PID-keyed) and, around a
+    # build, across processes (_build_lock).
     with _ORTHO_RASTER_BUILD_LOCK:
         cached = _ORTHO_RASTER_CACHE.get(key)
         if cached is not None:

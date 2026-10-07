@@ -1,22 +1,10 @@
 """Pixel -> world (x, y) projection for the ortho observation.
 
-The crop is orthographic, so pixel -> world inverts the yaw-rotated
-view-square affine over ``Observation.ortho_view_corners_xy``. Every
-entry point takes a :class:`worlds.util.mask_region.MaskRegion`, so the
-scan costs what the object costs rather than what the sensor's
-resolution costs:
-
-- ``project_mask_to_world_ortho`` returns world geometry (centroid, the
-  xyz cloud, the tile cells it covers) for a detection, from
-  the mask pixels with valid depth. Used by the SAM 3.1 detect client to
-  stamp world geometry onto a ``DetectedObject``. A detection whose mask
-  has fewer than ``min_valid_depth_pixels`` valid samples is dropped
-  entirely, since synthesising its world coordinates from a flat-ground
-  fallback would be unreliable.
-- ``frame_px_of_world`` / ``footprint_region`` run the affine the other
-  way, for a map feature's footprint on the frame.
-
-Every one of them reads the affine from :func:`frame_px_to_world`.
+The crop is orthographic, so pixel -> world inverts the view-square affine
+over ``Observation.ortho_view_corners_xy`` (:func:`frame_px_to_world`).
+``project_mask_to_world_ortho`` gives a detection's world geometry from its
+mask pixels with valid depth; ``frame_px_of_world`` / ``footprint_region``
+run the affine the other way, for a map feature's footprint on the frame.
 """
 
 from __future__ import annotations
@@ -33,22 +21,13 @@ from worlds.util.mask_region import MaskRegion
 
 @dataclass
 class ProjectedMask:
-    """Per-mask projection result.
+    """Per-mask projection result."""
 
-    ``world_xy`` is the mean (east, north) of the projected mask pixels.
-    ``tile_cells`` is the projected mask rasterised onto the tile grid as
-    an ``(N, 2) int32`` array of (row, col) positions, ``None`` when none
-    of the mask's points falls on the tile; it is the detection's footprint
-    in the graph.
-    """
-
-    world_xy: tuple[float, float]
-    # Per-valid-mask-pixel world (x, y, z), shape ``(n_valid, 3)``,
-    # float32. The 3D voxel matcher consumes this directly: it floor-divides
-    # by the voxel length and unique-rounds to a sparse voxel set.
+    world_xy: tuple[float, float]  # mean (east, north) of the projected pixels
+    # Per-valid-pixel world (x, y, z), ``(n_valid, 3)`` float32, for voxelising.
     world_xyz_cloud: np.ndarray
-    # Tile-grid (row, col) cells the mask rasterises into, ``(N, 2)
-    # int32``. ``None`` when none of the mask's points falls on the tile.
+    # The detection's graph footprint: ``(N, 2) int32`` tile (row, col)
+    # cells, ``None`` when no point falls on the tile.
     tile_cells: np.ndarray | None
 
 
@@ -68,8 +47,7 @@ class TileFrame:
 
 
 def _default_min_valid_depth_pixels() -> int:
-    """Env-tunable threshold (default 16). Read once per call so it
-    follows ``PERCEPTION_MIN_VALID_DEPTH_PIXELS`` set in the env."""
+    """``PERCEPTION_MIN_VALID_DEPTH_PIXELS``, default 16, read per call."""
     return int(os.environ.get("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "16"))
 
 
@@ -77,19 +55,11 @@ def voxelize_world_cloud(
     world_xyz_cloud: np.ndarray,
     tile: TileFrame,
 ) -> tuple[np.ndarray, tuple[float, float]]:
-    """Voxelize a per-pixel world ``(x, y, z)`` cloud onto the tile's
-    fine grid.
+    """Voxelize a world ``(x, y, z)`` cloud onto the tile-aligned 0.5 m
+    lattice (``VOXEL_LENGTH_M``; z_idx 0 is world z in [0, 0.5)).
 
-    Returns ``(voxels, (z_min_m, z_max_m))`` where ``voxels`` is
-    ``(N, 3) int32`` rows of ``(z_idx, row, col)`` on a tile-aligned
-    lattice with cell edge ``VOXEL_LENGTH_M`` (0.5 m, the graph's voxel
-    lattice, ``sws/graph/voxels.py``). The world z is mapped via
-    ``floor(z / VOXEL_LENGTH_M)`` so z_idx 0 == world z ∈ [0, 0.5);
-    tile-grid row/col are tile-aligned, so voxel sets from different
-    frames can be intersected directly.
-
-    The returned z-range is in world meters (not voxel indices) so the
-    matcher's z gap gate operates in a uniform unit.
+    Returns ``(voxels, (z_min_m, z_max_m))``: unique ``(N, 3) int32``
+    ``(z_idx, row, col)`` rows, and the z range in world metres.
     """
     xs = world_xyz_cloud[:, 0]
     ys = world_xyz_cloud[:, 1]
@@ -118,11 +88,10 @@ def frame_px_to_world(
     frame_shape: tuple[int, int],
     view_corners_xy: tuple,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Frame ``(row, col)`` pixels to world ``(x, y)`` metres over the
-    view-square ground corners: ``world = FL + u*(FR-FL) + v*(BL-FL)`` with
-    ``u = col/(w-1)``, ``v = row/(h-1)``. Exact, the square being a
-    parallelogram (the inverse of upstream ``cropclient.crop_image``'s warp);
-    no depth is involved, the ground plane being the projection surface."""
+    """Frame ``(row, col)`` pixels to world ``(x, y)`` metres:
+    ``world = FL + u*(FR-FL) + v*(BL-FL)`` with ``u = col/(w-1)``,
+    ``v = row/(h-1)``; exact for the parallelogram view square (the inverse
+    of upstream ``cropclient.crop_image``'s warp)."""
     (x0, y0), (ux, uy), (vx, vy) = _corner_frame(view_corners_xy)
     h, w = frame_shape
     u = np.asarray(cols, dtype=np.float64) / max(w - 1, 1)
@@ -156,13 +125,9 @@ def footprint_region(
     view_corners_xy: tuple,
     frame_shape: tuple[int, int],
 ) -> "MaskRegion | None":
-    """A map feature's ``(row, col)`` tile cells as a frame-pixel mask.
-
-    Each cell centre is carried into the frame through
-    :func:`frame_px_of_world` and drawn as a square of the cell's size in
-    pixels, all squares in one fill call, on a buffer the size of the
-    footprint's pixel box. ``None`` when no cell lands in the frame or the
-    view corners are degenerate.
+    """A map feature's ``(row, col)`` tile cells as a frame-pixel mask, each
+    cell drawn as a square of its size around its projected centre. ``None``
+    when no cell lands in the frame or the view corners are degenerate.
     """
     import cv2
 
@@ -233,26 +198,11 @@ def project_mask_to_world_ortho(
 ) -> ProjectedMask | None:
     """A mask's world geometry over the view square.
 
-    The ortho observation is an orthographic, yaw-rotated square warp (a
-    ground-plane projection). Each mask pixel's world (x, y) is an exact affine
-    over the four view-square ground corners ``[FL, FR, BR, BL]``
-    (== image ``[TL, TR, BR, BL]``): the inverse of upstream
-    ``cropclient.crop_image``'s warp. The warp is a purely planar 2-D
-    affine (the square is a parallelogram, no z-perspective skew), so
-    the bilinear map below is exact to floating-point precision; its corner
-    and yaw conventions are upstream's
-    (``tests/perception/test_ortho_observation_geometry.py``).
-
-    World z comes from depth: the crop stores ``depth = altitude − height``,
-    so ``world_z = altitude_m − depth`` recovers the raster height. Depth
-    need not share the RGB's resolution: both warp the same view square, so
-    each mask pixel's normalised ``(u, v)`` is sampled in the depth grid by
-    nearest-neighbour.
-
-    Returns a ``ProjectedMask`` (``world_xy``, ``world_xyz_cloud`` and
-    ``tile_cells``), or ``None`` when fewer than
-    ``max(min_valid_depth_pixels, 1)`` mask pixels have finite, positive
-    depth.
+    World (x, y) is :func:`frame_px_to_world`; ``world_z = altitude_m -
+    depth`` (the crop stores ``depth = altitude - height``). Depth may have
+    another resolution than the RGB: each pixel's normalised ``(u, v)`` is
+    sampled in it by nearest-neighbour. ``None`` when fewer than
+    ``max(min_valid_depth_pixels, 1)`` mask pixels have finite, positive depth.
     """
     depth2d = np.asarray(depth, dtype=np.float32)
     threshold = (
@@ -266,11 +216,7 @@ def project_mask_to_world_ortho(
     u = cc.astype(np.float64) / max(w - 1, 1)
     v = rr.astype(np.float64) / max(h - 1, 1)
 
-    # Depth need not share the RGB's resolution. Both warp the *same* view
-    # square, so a mask pixel's normalised (u, v) addresses the same world
-    # point in either grid. Sample depth at that
-    # normalised location by nearest-neighbour (depth must not blend
-    # across building/ground discontinuities).
+    # Nearest-neighbour: depth must not blend across building/ground edges.
     hd, wd = depth2d.shape
     dr = np.clip(np.rint(v * (hd - 1)).astype(np.int64), 0, hd - 1)
     dc = np.clip(np.rint(u * (wd - 1)).astype(np.int64), 0, wd - 1)

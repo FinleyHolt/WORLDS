@@ -1,33 +1,16 @@
 """A camera frame as the observation the projector reads.
 
-The bench observes by cropping the ortho over the view square at a pose. A
-flight observes with a camera: the recorder's latest frame, posed by the
-receiver. This module builds the same :class:`Observation` from that frame,
-with the geometry the frame's own pose and sensor imply, so the segmenter,
-the projector, the graph fold, and the Examiner read it exactly as they
-read an ortho crop.
+Builds the same :class:`Observation` the bench's ortho crop gives from a
+flight's camera frame, so every reader treats them alike.
 
-The ground footprint is the sensor's field of view at the fix's height
-above the tile floor: ``2·h·tan(hfov/2)`` across track by ``2·h·tan(vfov/2)``
-along track, yaw-rotated, corners ``[FL, FR, BR, BL]`` in the convention
-:func:`worlds.perception.observation.frame_corners_xy` fixes (image
-top row is the vehicle's front, image left column its left). A 90 degree
-square sensor reproduces the bench's view square exactly, which
-``tests/perception/test_live_observation_corners.py`` pins.
-
-The frame is turned by the heading before anything reads it, so the model
-sees every frame the way the bench renders its crops:
-north at the top, the way a map is read. The pixels are rotated about the
-frame's centre and the canvas grown to hold them; the projection corners
-become the footprint's north-aligned bounding box (the frame's ground
-sample is the same along both axes, so the grown canvas maps to that box
-by one affine), and the canvas the rotation left empty carries zero depth,
-which the projector drops, so nothing is placed from it.
-
-The ground is flat at the tile floor under a level airframe: the projector
-inverts a planar affine, so depth is ``altitude - GROUND_LEVEL`` everywhere
-and a rooftop's pixels land where its ground would, and the airframe's tilt
-is not folded into the corners.
+The ground footprint is ``2·h·tan(hfov/2)`` across by ``2·h·tan(vfov/2)``
+along track at height ``h`` above the tile floor, corners ``[FL, FR, BR, BL]``
+(:func:`~worlds.perception.observation.frame_corners_xy`); a 90 degree square
+sensor reproduces the bench's view square. The frame is turned north-up
+first, the corners become the footprint's north-aligned bounding box, and
+the canvas the rotation left empty carries zero depth (dropped by the
+projector). The ground is taken as flat at the tile floor under a level
+airframe: depth is ``altitude - ground`` everywhere and tilt is ignored.
 """
 
 from __future__ import annotations
@@ -56,22 +39,13 @@ def live_observation(
 ) -> Observation:
     """Wrap one nadir camera frame as the observation at its pose.
 
-    ``altitude_m`` and ``ground_z_m`` are in the tile's datum (the DSM's),
-    the frame every other geometry function reads; their difference is the
-    height the footprint is sized from. ``frame_rgb`` is ``(h, w, 3)`` uint8
-    RGB at the camera's native size. ``upscale_px`` resamples a frame whose
-    long side falls short of it by the smallest whole factor that reaches
-    it, the regime the ortho crop is read in (``rgb_upscale_px``): the
-    segmenter tiles the larger frame at its native input size, so a car of
-    thirty pixels becomes one of sixty and is found. The frame is turned
-    north-up by the heading first (see the module docstring); the
-    observation then carries the north-aligned corners.
-
-    ``corners_xy`` is the frame's own ground corners ``[FL, FR, BR, BL]``
-    when the caller posed it through a chain this function does not hold
-    (a boresight, a per-frame registration, a turn already made): they are
-    taken as given, the frame is not turned again, and the sensor only
-    names the camera.
+    ``altitude_m`` and ``ground_z_m`` are in the tile's (DSM) datum.
+    ``frame_rgb`` is ``(h, w, 3)`` uint8 RGB. ``upscale_px`` resamples a
+    frame whose long side is shorter by the smallest whole factor reaching
+    it, as the ortho crop is (``rgb_upscale_px``), so small objects reach
+    the segmenter's tile size. ``corners_xy`` (``[FL, FR, BR, BL]``) are
+    taken as given when the caller posed the frame itself; it is then not
+    turned.
     """
     rgb = np.ascontiguousarray(frame_rgb, dtype=np.uint8)
     if rgb.ndim != 3 or rgb.shape[2] != 3:
@@ -126,11 +100,9 @@ def live_observation(
 def _turn_north_up(
     rgb: np.ndarray, height_m: float, yaw_deg: float, *, m_per_px: tuple[float, float]
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The frame turned so north is up, and the depth that is zero where the
-    turn left the canvas empty. The frame's top is the vehicle's front at
-    ``yaw_deg`` clockwise from north, so the picture turns clockwise by that
-    angle; the canvas grows to hold the whole frame, which is the footprint's
-    north-aligned bounding box at the frame's own ground sample."""
+    """The frame turned clockwise by ``yaw_deg`` (its top is the vehicle's
+    front) so north is up, on a grown canvas, and a depth that is zero where
+    the canvas is empty."""
     from PIL import Image
 
     across, along = m_per_px

@@ -1,9 +1,4 @@
-"""Viewpoint picker subpackage.
-
-``planner`` places one nadir pose over each requested target, a
-coverage pool over a batch (``pick_viewpoint_set``), and solves the
-collective tour over that pool.
-"""
+"""Viewpoint picker: ``planner`` places nadir poses over requested targets."""
 
 from __future__ import annotations
 

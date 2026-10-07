@@ -1,10 +1,5 @@
-"""Stamp each ortho detection's footprint and colour.
-
-The single paint pass every ortho perception site runs after ``detect``:
-per detection, the footprint the graph upsert folds (the tile cells its mask
-pixels with valid depth cover, ``metadata["tile_cells"]``)
-and the deterministic colour mixture. The benchmark sweep's Phase A and the
-flight harness's stop both call this, one body.
+"""Stamp each ortho detection's colour and collect its footprint, after
+``detect``; the CityNav sweep and the flight harness's stop both call it.
 """
 
 from __future__ import annotations
@@ -23,17 +18,12 @@ def project_and_stamp_ortho_detections(
     rgb: np.ndarray,
 ) -> dict[int, np.ndarray]:
     """Return ``{detection_index: tile_cells}`` for the detections whose
-    mask covers a tile cell.
-
-    Mutates those detections in place: their ``color*`` attributes are
-    stamped per the gate below. ``rgb`` is the crop the masks were
-    segmented on.
+    mask covers a tile cell (``metadata["tile_cells"]``), stamping their
+    ``color*`` attributes from ``rgb``, the crop the masks were segmented on.
     """
     tracked: dict[int, np.ndarray] = {}
     for i, det in enumerate(detections):
         cells = det.metadata.get("tile_cells")
-        # The colour: the mixture string (``viz/color.py``). It replaces
-        # the segmenter's nearest-palette word.
         if cells is not None:
             mix = color_from_mask(np.asarray(rgb), det.mask)
             if mix:

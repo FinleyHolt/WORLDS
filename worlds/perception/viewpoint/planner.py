@@ -1,32 +1,12 @@
 """The viewpoint picker and the collective-coverage tour planner.
 
-The picker places an orthographic nadir pose over each target. Upstream
-CityNav's view square is altitude-driven (side = 2*(z - ground_level)) and
-yaw-rotated; pitch is always nadir, so a pick is "fly directly over the
-target's centroid at the in-band altitude the runtime already sampled".
-
-Given a batch of ``ViewpointRequest`` objects, pick a minimum-cost
-ordered subset of poses such that every req's target is covered by at
-least one chosen pose. Solves the set-cover-with-TSP problem in one
-shot: the objective is the Hamiltonian-path length from ``start_xy``
-through the chosen subset, the constraint is "every req must be
-covered."
-
-Primary solver: OR-tools CP-SAT with ``add_circuit`` for the tour
-structure and linear coverage constraints. Optimal at the scale it
-runs at (5-15 reqs, one candidate each).
-
-The solve is bounded in CP-SAT's deterministic time on one worker, never
-by the wall clock, so the cover is a function of its input: a solve that
-stops short of an optimality proof returns the same FEASIBLE cover on any
-machine. The solve's status (OPTIMAL or FEASIBLE) is logged.
-
-Fallback: greedy weighted set-cover with insertion-cost tie-break, when
-CP-SAT returns INFEASIBLE or no solution within its deterministic-time
-budget; the log line then names ``greedy``. A CP-SAT crash or a missing
-``ortools`` raises. Approximation factor is ``ln(n_reqs)`` for the cover;
-the tie-break uses the marginal tour-length increase to keep the path tight.
-
+Each target gets a nadir pose over its centroid at the sampled altitude
+(upstream CityNav's view square, side ``2*(z - ground_level)``). The tour is
+the ordered subset of poses covering every target with minimum open-path
+length from ``start_xy``: set cover plus TSP in one CP-SAT model
+(``add_circuit``), bounded in deterministic time on one worker so the
+result does not depend on the machine. When CP-SAT finds no solution, a
+greedy set cover with insertion-cost tie-break answers.
 """
 
 from __future__ import annotations
@@ -41,18 +21,9 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ViewpointRequest:
-    """One grounded leaf's input to ``pick_viewpoint_set`` (built by
-    ``tour_synth._build_viewpoint_request_for_leaf``): where the target is,
-    the altitude to view it from, and the block's ground datum.
-
-    Fields:
-        target_xy: world (x, y) centroid of the target; the pose sits
-            over it.
-        altitude_hint_m: the per-episode in-band altitude the runtime
-            will be flying at, output verbatim.
-        ground_z_m: the block's ground datum, which with the altitude
-            sizes the view square.
-    """
+    """One grounded leaf's target (world (x, y) centroid), the altitude to
+    view it from, and the block's ground datum (built by
+    ``tour_synth._build_viewpoint_request_for_leaf``)."""
 
     target_xy: tuple[float, float]
     altitude_hint_m: float
@@ -61,17 +32,7 @@ class ViewpointRequest:
 
 @dataclass(frozen=True)
 class CandidatePose:
-    """One candidate pose plus the set of observations it covers.
-
-    ``pick_viewpoint_set`` yields a list of these for a batch of requests. The
-    planner consumes the pool and picks a minimum cover whose total
-    Hamiltonian path length from the start pose is minimum.
-
-    ``coverage`` is the set of ``req_key`` strings (one per
-    ``ViewpointRequest`` the caller numbered in the request batch).
-    The caller owns key minting; the picker only reads / unions /
-    intersects them.
-    """
+    """One candidate pose and the caller's ``req_key`` strings it covers."""
 
     pose_xy: tuple[float, float]
     altitude_m: float
@@ -88,15 +49,9 @@ def pick_viewpoint_set(
     reqs: Sequence[ViewpointRequest],
     req_keys: Sequence[str],
 ) -> list[CandidatePose]:
-    """One candidate per req at its target centroid; coverage is
-    every req whose target xy lands in this candidate's view square.
-
-    The view square is altitude-driven (upstream's
-    ``side = 2 * (alt - GROUND_LEVEL[map])``); ``req.ground_z_m`` is the
-    per-block upstream ground datum. It is the same scalar the crop
-    itself uses, so the picker reads no per-object height prior
-    (nothing CityNav does not grant the agent). A safety margin of
-    ``_ORTHO_MARGIN_M`` shrinks the half-side.
+    """One candidate per req at its target centroid, covering every req whose
+    target lies in its view square (half-side ``alt - ground_z_m``, less
+    ``_ORTHO_MARGIN_M``). No per-object height prior is read.
     """
     candidates: list[CandidatePose] = []
     for req_i in reqs:
@@ -124,15 +79,10 @@ def pick_viewpoint_set(
     return candidates
 
 
-# CP-SAT works on integer objectives; we scale Euclidean distances to
-# 1 mm resolution (multiply by 1000). The tour length is well below
-# ~2^31, so int32 overflow is not a concern.
+# CP-SAT needs integer costs: distances in millimetres.
 _SCALE_M_TO_MM = 1000
 
-# CP-SAT's budget in its deterministic-time units (a work count, about a
-# second each on a typical core), so the cover never depends on the clock.
-# CP-SAT is exact at this scale (5-15 reqs, one candidate each); the greedy
-# cover answers when it finds no solution within the budget.
+# CP-SAT's budget in deterministic-time units (about a second each).
 _CP_SAT_DETERMINISTIC_TIME = 5.0
 
 
@@ -141,13 +91,8 @@ def plan_collective_tour(
     start_xy: tuple[float, float],
     req_keys: Sequence[str] | None = None,
 ) -> list[CandidatePose]:
-    """Pick the ordered set of poses with minimum tour length whose
-    union covers every req's target, in tour order; the solver used, its
-    status, the pool size and the selected count are logged. Every req is
-    coverable: the pool holds a pose over each req's own target
-    (:func:`pick_viewpoint_set`).
-
-    ``req_keys`` defaults to stringified indices ``["0", "1", ...]``.
+    """The poses, in tour order, of minimum open-path length whose union
+    covers every req's target. ``req_keys`` defaults to ``["0", "1", ...]``.
     """
     if not reqs:
         return []
@@ -190,16 +135,12 @@ def _solve_cp_sat(
     req_keys: list[str],
     start_xy: tuple[float, float],
 ) -> dict[str, Any] | None:
-    """CP-SAT primal solve. Returns ``None`` on INFEASIBLE / UNKNOWN.
+    """CP-SAT solve; ``None`` on INFEASIBLE / UNKNOWN.
 
-    Model:
-      - Boolean ``x[c]`` for each candidate: "is selected".
-      - For each req r: ``sum(x[c] for c in candidates_covering(r)) >= 1``.
-      - ``add_circuit`` over nodes ``[0..n_pool]`` (0 = start) with
-        self-loop ``x[c] = False`` semantics on each candidate node.
-      - Objective: ``start -> selected... -> back-to-start`` tour
-        length (the closing edge cost is 0 so this is effectively an
-        OPEN path from start through the selected subset).
+    Boolean ``x[c]`` per candidate, ``>= 1`` covering candidate per req, and
+    ``add_circuit`` over nodes ``[0..n_pool]`` (0 = start; a skipped
+    candidate takes its self-loop). Closing arcs cost 0, so the objective is
+    the open path from start through the selection.
     """
     from ortools.sat.python import cp_model
 
@@ -237,9 +178,6 @@ def _solve_cp_sat(
 
     model.AddCircuit(arcs)
 
-    # Objective: open-path length from start through selected candidates.
-    # The closing arc (cand -> start) is in the model so add_circuit can
-    # close the loop, but we give it 0 cost so it doesn't contribute.
     obj_terms = []
     sx, sy = float(start_xy[0]), float(start_xy[1])
     for c in range(n_cands):
@@ -254,12 +192,9 @@ def _solve_cp_sat(
             int(round(math.hypot(pj[0] - pi[0], pj[1] - pi[1]) * _SCALE_M_TO_MM)),
         )
         obj_terms.append(d_mm * v)
-    # Closing arcs cost 0 (open-path equivalence).
     model.Minimize(sum(obj_terms))
 
     solver = cp_model.CpSolver()
-    # A deterministic-time budget, not a wall-clock one: the incumbent at
-    # the limit is the same on every machine and under any load.
     solver.parameters.max_deterministic_time = _CP_SAT_DETERMINISTIC_TIME
     # Single-threaded: CP-SAT's internal worker threads segfault when Solve() is
     # called from a Python worker thread (the reasoner pool), and one worker
@@ -315,13 +250,8 @@ def _solve_greedy(
     req_keys: list[str],
     start_xy: tuple[float, float],
 ) -> list[CandidatePose]:
-    """Weighted greedy set-cover with insertion-cost tie-break.
-
-    At each step, pick the candidate that maximises
-    ``|coverage ∩ uncovered|``, tie-breaking on the lowest
-    marginal-insertion cost to the current ordered tour. ``ln(m)``
-    approximation factor on the cover, heuristic on the tour length.
-    """
+    """Greedy set cover: each step takes the candidate covering the most
+    uncovered reqs, ties to the cheapest insertion into the tour."""
     selected: list[CandidatePose] = []
     uncovered: set[str] = set(req_keys)
     while uncovered:
@@ -354,12 +284,8 @@ def _best_insertion(
     new_pose: tuple[float, float],
     start_xy: tuple[float, float],
 ) -> tuple[float, int]:
-    """Return the minimum marginal tour-length increase and the best
-    insertion position for placing ``new_pose`` somewhere on the
-    ordered path ``start -> selected[0] -> selected[1] -> ...``.
-
-    For an empty ``selected``, this is just the distance from start.
-    """
+    """The minimum added length, and its position in ``selected``, of
+    inserting ``new_pose`` into the path ``start -> selected[0] -> ...``."""
     nx, ny = float(new_pose[0]), float(new_pose[1])
     sx, sy = float(start_xy[0]), float(start_xy[1])
     if not selected:
