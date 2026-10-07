@@ -265,10 +265,8 @@ The pipeline in source order (this is also the reading order):
    and every Reasoner's round at that stop (`advance_at_stop_reasoner_for_rid`
    → `worlds/search/stop_round.py::reasoner_round`).
    For each observation the stop carries (one object and its questions), one
-   Examiner call answers every question over that stop's marked views
-   (`examiner_marks.py::marked_views`: one per frame the stop's sensor
-   rendered that holds marks, at most two, a frame being what the code calls
-   a wedge; an ortho crop or a camera frame is one). The
+   Examiner call answers every question over that stop's marked view
+   (`examiner_marks.py::marked_views`, drawn on the stop's one frame). The
    candidate's own footprint is drawn whenever it falls in the frame (a map
    candidate's map footprint, or a detection's mask from an earlier stop
    when this stop did not segment it again), then the masks on or beside
@@ -292,8 +290,7 @@ The pipeline in source order (this is also the reading order):
 
 The Judge commits any graph object with a world position. `judge_tour_end`
 (`worlds/search/adjudication.py`) runs the tiers below in order and stamps the one that answered on
-`flight/commit_decision.json` as `commit_path`; the row carries it and
-`run_report` histograms it beside SR.
+`flight/commit_decision.json` as `commit_path`; the row carries it.
 
 | Tier | Runs when | Picks | `commit_path` |
 | --- | --- | --- | --- |

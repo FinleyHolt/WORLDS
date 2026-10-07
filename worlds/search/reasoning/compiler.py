@@ -1014,7 +1014,7 @@ class WorldsCompiler:
         the first ``keep_m`` valid plans (:func:`_is_alive_finalized`).
 
         Worker shape: ``run_one(h) -> finalized_dict`` with ``reasoner_id``
-        and ``dropped`` / ``valid`` fields. Workers still running when the
+        and ``dropped`` / ``error`` fields. Workers still running when the
         race ends get their HTTP stream torn down via ``cancel_event``.
         Returns the records in ``parseable`` order.
         """

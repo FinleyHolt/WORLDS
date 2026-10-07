@@ -6,8 +6,7 @@ views, and the per-episode memory of previous verdicts, it returns a
 :class:`ExaminerVerdict` with predicate-pass / fail / unknown lists and
 a target-yes confidence in ``[0, 1]``.
 
-Two pieces make this richer than the prior single-shot structured
-call:
+Beside the marked view, the Examiner has:
 
   1. **Tool surface.** The examiner issues queries against the same
      one world-state graph the Reasoners used at Ground (``search_features``,

@@ -575,12 +575,12 @@ class SearchLoop:
             cancel_event=cancel_event,
         ) if self._cfg.examiner_enabled else []
 
-        # Step 2: cross-pollination sweep. Walk every active atomic
-        # question pair across every alive reasoner against the runtime
-        # graph's attribute_votes and geometry. Records flow into
-        # ``_State.cross_pollinate_records`` for the next stop's decision
-        # packet renderer and into the judge's atomic evidence
-        # table.
+        # Step 2: cross-pollination sweep. Check every alive reasoner's
+        # leaves against the runtime graph: a spatial leaf by the bearing
+        # between the candidate's and the referent's centroids, any other by
+        # the labels of the segmented objects covering the referent. Records
+        # flow into ``_State.cross_pollinate_records``, which the stop
+        # packets render under each leaf.
         self._run_cross_pollination_sweep(
             stop_id=stop_id, frame_idx=int(frame_idx), cancel_event=cancel_event
         )

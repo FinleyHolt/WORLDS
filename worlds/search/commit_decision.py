@@ -17,8 +17,7 @@ carries:
 * ``fallback``: the deterministic tier that answered; absent when the
   Judge answered for itself.
 * ``commit_path``: ``fallback`` verbatim, else ``judge``. The row's
-  ``commit_path`` is this value, and ``run_report`` histograms it beside
-  SR.
+  ``commit_path`` is this value.
 * ``rationale``: the Judge's own words, when given.
 
 A flown mission's decision also carries ``ended_by`` and ``flights_flown``,
@@ -34,7 +33,7 @@ from typing import Any
 from worlds.search.reasoning.workdir import write_json_atomic
 
 #: The Judge answering for itself. Every other value is a fallback tier's own
-#: ``fallback`` string, so the histogram names the mechanism, not a rank.
+#: ``fallback`` string, so a commit_path names the mechanism, not a rank.
 COMMIT_PATH_JUDGE = "judge"
 #: No commit reached disk: the episode ended with no target. An honest zero.
 COMMIT_PATH_NONE = "none"
