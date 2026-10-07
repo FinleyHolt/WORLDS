@@ -13,7 +13,7 @@ from __future__ import annotations
 import numpy as np
 
 from tests.wire import map_object, perceive_stop
-from worlds.search.llm.tools import search_features
+from worlds.search.llm.tools import get_feature_context, search_features
 
 RED = (200, 30, 30)
 
@@ -43,3 +43,17 @@ def test_a_map_object_a_frame_shows_is_tagged_seen_and_counted(engine):
 
     perceive_stop(loop, 2, [], center_xy=(100.0, 100.0), half_m=25.0, tile=engine.tile, rgb=red)
     assert _rows(loop, 2)["buildings_0"]["observation_count"] == 2
+
+
+def test_a_looked_at_map_objects_colour_is_served_and_ranks_find(engine):
+    # buildings_1 is the larger, so a colour-only query ranks it first until
+    # buildings_0's colour is read; Inspect then serves that reading.
+    loop = engine([map_object("buildings_0", (50, 50), half=4), map_object("buildings_1", (10, 10), half=6)])
+    red = np.full((100, 100, 3), RED, np.uint8)
+    perceive_stop(loop, 1, [], center_xy=(100.0, 100.0), half_m=25.0, tile=engine.tile, rgb=red)
+    prep = loop.advance_at_stop_prep(stop_id="stop_002", pose_xy=(100.0, 100.0), alt_m=120.0,
+                                     heading_deg=0.0, observations=[], step_idx=2, frame_idx=2)
+    rows = search_features(prep.ctx, query="red", category="buildings")
+    assert [r["id"] for r in rows] == ["buildings_0", "buildings_1"]
+    assert get_feature_context(prep.ctx, "buildings_0")["color"].startswith("red ")
+    assert "color" not in get_feature_context(prep.ctx, "buildings_1")

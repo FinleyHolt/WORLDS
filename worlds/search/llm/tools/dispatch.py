@@ -73,6 +73,7 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
         "centroid",
         "orientation",
         "orientation_confidence",
+        "color",
         "long_axis_bearing",
         "long_axis_direction",
         "across_bearings",

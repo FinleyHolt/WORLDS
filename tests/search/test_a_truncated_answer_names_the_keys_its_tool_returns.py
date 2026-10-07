@@ -6,7 +6,8 @@ The hint lists every key a Find row or an Inspect answer carries, on any
 path (a text search, a relation, a radius, several anchors, the fuzzy
 retry; every opt-in of Inspect), and nothing a row never carries. The block
 is baked by the bake's own builder, written and read back, with one runtime
-detection on it and the drone overhead.
+detection on it, a map feature the drone has read the colour of, and the
+drone overhead.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from worlds.search.llm.tools import dispatch as dispatch_mod
 from worlds.search.protocol import RobotPose
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
 from worlds.sws.graph.mask_cache import attach_mask_cache
+from worlds.sws.graph.runtime import upsert_prior_percept
 
 GRID = (60, 60)
 
@@ -86,8 +88,10 @@ def test_find_names_every_key_a_row_carries_and_no_other(ctx, monkeypatch):
 
 
 def test_inspect_names_every_key_its_answer_carries_and_no_other(ctx, monkeypatch):
+    upsert_prior_percept(ctx.graph, "roads_0", {"color": "gray 0.90", "color_conf": "0.900"}, px=100)
     args = {"feature_id": "roads_0", "within_m": 40, "related_to": ["Oak House"],
             "include_across_neighbors": True, "frame_facing": "north"}
     carried = _keys(json.loads(run_tool(ctx, "get_feature_context", args)))
-    assert {"world_xy", "cells_extent_m", "provenance_state", "from_drone", "across_neighbors"} <= carried
+    assert {"world_xy", "cells_extent_m", "provenance_state", "from_drone", "across_neighbors",
+            "color"} <= carried
     assert _hinted(ctx, monkeypatch, "get_feature_context", args) == carried

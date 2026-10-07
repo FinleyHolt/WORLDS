@@ -193,7 +193,8 @@ def _rank_by_relevance(
 ) -> None:
     """Sort ``rows`` in place, best first.
 
-    Rows whose perceived colour carries a queried colour word come first
+    Rows whose perceived colour (a detection's, or a map feature's read
+    off its footprint) carries a queried colour word come first
     (``_color_rank``). Then field-weighted token coverage with IDF
     (``_score_candidate``): the deterministic ranker surfaces the right
     feature at the top even when a smaller named match competes with a large
@@ -217,10 +218,19 @@ def _rank_by_relevance(
         tier = str(cand.get("source_tier") or "").lower()
         return 1 if tier.endswith("_prebake") else 0
 
+    def colour(cand: dict, feat: dict | None) -> dict | None:
+        # A map feature's colour is read off its footprint in flight and
+        # lives on its graph node, never on its baked row.
+        node = ctx.graph.nodes.get(cand.get("id"))
+        attrs = node.semantic_attributes if node is not None else {}
+        if "color" not in attrs:
+            return feat
+        return {k: list(attrs.get(k) or {}) for k in ("color", "color_conf")}
+
     def sort_key(cand: dict) -> tuple[float, float, int, float]:
         feat = feature(cand)
         s = _score_candidate(q_tokens, q_norm, cand, feat, idf)
-        return (_color_rank(colors, feat), round(s, 2), is_prebake(cand), s)
+        return (_color_rank(colors, colour(cand, feat)), round(s, 2), is_prebake(cand), s)
 
     rows.sort(key=sort_key, reverse=True)
 

@@ -6,7 +6,8 @@ relations, and observation context, which the Reasoners use to compare
 candidates. The result holds, in this order:
 
 - identity: id, name, class, tags, source and provenance state, grid
-  centroid and world position, size and orientation;
+  centroid and world position, size and orientation, and a looked-at map
+  feature's colour;
 - relations: the graph's footprint relations to other objects, bucketed by
   ``contains`` / ``overlaps`` / ``adjacent``, each bucket capped;
 - extent: the mask's long and short extent, and for an oriented object its
@@ -24,6 +25,7 @@ import logging
 import math
 from typing import Any, Sequence
 
+from worlds.perception.viz.color import colour_reading
 from worlds.search.llm.tools.context import ToolContext
 from worlds.sws.graph.mask_cache import get_mask_cache
 from worlds.sws.graph.model import ObjectGraph, SpatialEdge
@@ -220,7 +222,8 @@ def _gfc_distance_key(entry: dict[str, Any]) -> float:
 def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
     """The object itself: id, name, class, tags, where it came from
     (``source_tier``) and its provenance state, its grid centroid and world
-    position, size and orientation."""
+    position, size and orientation, and for a map feature the drone has
+    looked at, its colour read off its footprint."""
     tags = node.tags or {}
     source_tier = tags.get("source_tier")
     if source_tier is None:
@@ -229,7 +232,7 @@ def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
             if node.provenance == "prebaked"
             else "runtime_detection"
         )
-    return {
+    out = {
         "id": node.id,
         "name": node.name,
         "category": node.class_name,
@@ -244,6 +247,10 @@ def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
         "orientation": node.orientation,
         "orientation_confidence": node.orientation_confidence,
     }
+    colour = colour_reading(node.semantic_attributes.get("color"))
+    if node.provenance == "prebaked" and colour:
+        out["color"] = colour
+    return out
 
 
 def _from_drone(ctx: ToolContext, world_xy: list[float] | None) -> dict[str, Any] | None:
