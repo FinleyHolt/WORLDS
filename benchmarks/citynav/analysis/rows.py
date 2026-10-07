@@ -486,8 +486,11 @@ def load_scored(root: Path, only: set[str] | frozenset[str] | None = None, *,
     selected = len(selected_ids) if selected_ids is not None else None
     shortfall = _shortfall(root, picked, scored, stats, only, selected_ids, unselected)
     if shortfall and not allow_partial:
+        infra_only = (selected_ids or frozenset()) - set(picked) & stats.infra_episodes
+        cap = (" (an episode the run left as persistent infrastructure flies again only "
+               "with --max-infra-attempts raised above its attempts)") if infra_only else ""
         raise SystemExit(
-            f"{shortfall}. Resume the run into the same root to finish it, or pass "
+            f"{shortfall}. Resume the run into the same root to finish it{cap}, or pass "
             "--allow-partial to read it as it stands."
         )
     return Scored(
