@@ -42,10 +42,9 @@ def _env_override(envvar: str, default, parser):
     """Return ``parser(os.environ[envvar])`` if the env var is set,
     else ``default``.
 
-    This is the single override primitive for ``SearchLoopConfig``:
-    dataclass defaults are the source of truth, env vars are pure
-    overrides. Use the right ``parser`` for the field type
-    (``int`` / ``float`` / ``_parse_bool`` / ``str``).
+    The one override primitive for ``SearchLoopConfig``. Use the right
+    ``parser`` for the field type (``int`` / ``float`` / ``_parse_bool`` /
+    ``str``).
     """
     raw = os.environ.get(envvar)
     if raw is None:
@@ -55,11 +54,13 @@ def _env_override(envvar: str, default, parser):
 
 @dataclass
 class SearchLoopConfig:
-    """Tuning knobs, each overridable via a ``SEARCH_*`` env var."""
+    """Tuning knobs. Each field's value comes from its ``SEARCH_*``
+    variable, which loading the run config sets; the defaults serve a loop
+    built without one (tests)."""
 
     # Examiner toggles for the Phase-C verify path (examiner_agent).
     examiner_enabled: bool = True
-    examiner_timeout_s: float = 120.0
+    examiner_timeout_s: float = 1800.0
     # End-of-tour judge: cap on the number of
     # ``request_second_pass`` returns tolerated before the next call
     # uses the forced-commit tool surface (``submit_final_target``
@@ -79,19 +80,8 @@ class SearchLoopConfig:
 
     @classmethod
     def from_env(cls) -> "SearchLoopConfig":
-        """Build a config from ``SEARCH_*`` env overrides.
-
-        The dataclass field defaults above are the single source of
-        truth for tuning knobs. ``from_env`` applies the matching env
-        var only when it is set; unset env vars leave the dataclass
-        default in place. This prevents the "double-default" failure
-        mode where a stale literal in this method silently overrides
-        a bumped field default (e.g. raising a deadline at the field
-        site but forgetting to update a duplicate string here).
-
-        Every knob goes through ``_env_override``; unset env vars
-        leave the dataclass default in place.
-        """
+        """Build a config from the ``SEARCH_*`` variables; an unset one
+        leaves the field's default."""
         base = cls()
         return dataclasses.replace(
             base,
