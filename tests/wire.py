@@ -524,7 +524,7 @@ def reasoner_record(
     target_habitat: str = "",
 ) -> dict:
     """One Reasoner's ``finalized/r<rid>.json`` as the compiler writes it
-    (``compiler._finalized_from_ground_and_ask``): its parse tree's SAM
+    (``compiler.run_ground_and_ask`` over ``_finalize_reasoner``): its parse tree's SAM
     concepts, the receipt's target noun, the tour plan's receipt bindings
     (``{"name", "status", "reason", "candidates": [{"feature_id", "reason"}]}``),
     observations (``{"target_fid", "question_ids"}``) and question forest

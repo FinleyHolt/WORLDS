@@ -195,7 +195,7 @@ identifiers older than the paper's names.
 | the concept union, frozen for the episode | `concept_union`; `ReasonerUnionConceptProvider` | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py` |
 | Ground | `run_ground`, the tool loop until `done_querying`, capped at `MAX_GROUND_TOOL_TURNS`; packet `build_tools_packet` | `worlds/search/reasoning/ground.py`, `tool_dispatch.py`, `packets.py` |
 | Ask | `run_ask`, the tour-plan commit (one JSON object: bindings, the question forest, observations; its `tour_plan_receipt`), held to `QUESTION_TREE_RULES` and `clean_observations`; packet `build_tour_plan_packet`, schema `SUBMIT_TOUR_PLAN_SCHEMA` | `worlds/search/reasoning/ask.py`, `question_tree.py`, `packets.py`, `tour_synth.py` |
-| the Ground-and-Ask race | `_phase_ground_and_ask` → `_race_ground_and_ask` under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |
+| the Ground-and-Ask race | `_phase_ground_and_ask` (`race.wait_first_m_under_deadline`) under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |
 | a valid plan | not `tour_synth.is_reasoner_plan_broken` (`_phase_broken_filter`) | `worlds/search/reasoning/tour_synth.py`, `compiler.py` |
 | tour synthesis: set cover, open path | `plan_collective_tour`; `shortest_hamiltonian_path` | `worlds/perception/viewpoint/planner.py`, `tour_synth.py` |
 | a pass; an extension's stops | `run_pass_sweep`'s passes, a `StopRound` each; `extend_tour` → `apply_judge_extension`, `judge_max_extensions` | `benchmarks/citynav/run/pass_sweep.py`, `benchmarks/citynav/run/stop_round.py`, `benchmarks/citynav/run/adjudicate.py`, `worlds/search/feature_tour.py` |
@@ -222,9 +222,10 @@ The pipeline in source order (this is also the reading order):
    any block they fly over is incomplete (`run/block.py::block_asset_problems`
    names each missing or unreadable piece), discovers the endpoints, writes
    `run_manifest.json`, and fans episodes over `--workers`.
-2. `benchmarks/citynav/run/episode.py::run_episode`: mints
-   the attempt directory, points `SEARCH_COMPILE_WORKDIR` at it, and lands the
-   row (`record.write_attempt`).
+2. `benchmarks/citynav/run/episode.py::run_episode`: points
+   `SEARCH_COMPILE_WORKDIR` and the compiler at the attempt directory
+   `cli._attempt` minted (`record.mint_workdir`), flies, and lands the row
+   (`record.write_attempt`).
 3. `benchmarks/citynav/run/episode.py::_run_episode` → `_fly_episode`, which
    reads in the order of the paper's Algorithm 1, one module per phase (steps
    4 to 8 below): it loads the block and starts the engine
@@ -337,7 +338,7 @@ changes, each commented with what the arm is; `run/config.py::resolve_config`
 merges an override onto its base key by key (nested blocks included, bases
 chaining) and refuses a key the base does not declare, so a file's own keys
 are its whole difference from the control. `run/config.py::load_config` is
-YAML-authoritative: it fails loudly on a missing key (`_missing_keys`) and
+YAML-authoritative: it fails loudly on a missing key (`_key_problem`) and
 on an unknown one. The
 observation (the ortho crop, north-up), the perception (SAM 3.1, SAHI-tiled),
 the tour planner and the discrete six-action executor are fixed. Numeric
@@ -387,7 +388,7 @@ directory beneath it.
 | `<attempt>/compile/turn_<NNNN>/race.json` | the same | the turn's Interpret and Ground-and-Ask races: the Reasoners each kept and cancelled, the order they finished in, and why it ended |
 | `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json` |
 | `<attempt>/compile/turn_<NNNN>/stop_<NNN>/stop_round.json` | `worlds/search/stop_round.py` | one per stop: its observations with their verdicts and every Reasoner's reply; `flight/turns/turn_<NNNN>/r<i>/evidence.json` keeps each Reasoner's ranking as it stands |
-| `<attempt>/flight/commit_decision.json` | `worlds/search/commit_decision.py` | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
+| `<attempt>/flight/commit_decision.json` | `worlds/search/adjudication.py` (path and stamp from `commit_decision.py`) | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
 | `<attempt>/flight/llm/transcript.jsonl` | `worlds/llm/http.py` | every LLM call's exact I/O |
 | `<attempt>/run/compliant_trajectory.json` | `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory` | the replay |
 
