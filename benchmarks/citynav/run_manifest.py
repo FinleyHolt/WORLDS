@@ -61,6 +61,8 @@ ARM_ENV_FLAGS = (
     "SEARCH_GROUND_AND_ASK_DEADLINE_S",
     "SEARCH_JUDGE_MAX_EXTENSIONS",
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
+    # How many Examiner calls race a stop round's deadline at once.
+    "SEARCH_EXAMINER_MAX_CONCURRENT",
     "WORLDS_TOUR_SOLVER",
 )
 # Set keys under these prefixes join the stamp the same way: a compaction

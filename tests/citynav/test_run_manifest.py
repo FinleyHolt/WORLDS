@@ -122,6 +122,7 @@ def _identity_kw(tmp_path) -> dict:
     ("SEARCH_EXAMINER", "1", "0"),
     ("SEARCH_SAMPLING_REASONING_EFFORT", "0.99", "0.9"),
     ("SEARCH_JUDGE_MAX_EXTENSIONS", "2", "0"),
+    ("SEARCH_EXAMINER_MAX_CONCURRENT", "3", "1"),
 ])
 def test_a_resume_under_a_changed_arm_is_refused(tmp_path, monkeypatch, name, first, then):
     """A shell setting wins over the config it overrides, so the config's

@@ -348,8 +348,7 @@ yaml keys to env names at load; shell / `.env` overrides win
 (`os.environ.setdefault`). The rows below are the variables that change what
 a run does. The manifest stamps each one set as an arm flag
 (`run_manifest.ARM_ENV_FLAGS`, and every `SEARCH_COMPACT_*` and
-`PERCEPTION_*`), except `SEARCH_EXAMINER_MAX_CONCURRENT`, which only the
-config's sha records:
+`PERCEPTION_*`):
 
 | YAML key | Env var | What it does |
 | --- | --- | --- |
