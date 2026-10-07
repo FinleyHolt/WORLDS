@@ -216,3 +216,32 @@ def test_check_runs_the_runs_own_block_checks_over_the_split(bench, tmp_path, mo
     assert lines[0].startswith("FAIL") and "birmingham_block_11: raster birmingham_block_11.png" in lines[0]
     assert any("birmingham_block_11: raster birmingham_block_11.tif" in ln for ln in lines)
     assert "scripts/bake_data.sh (step 1" in "\n".join(lines)
+
+
+def test_check_fails_on_a_raster_dir_it_cannot_write(tmp_path, monkeypatch, capsys):
+    """Every worker would build its own ortho beside rasters it cannot
+    write the shared one into."""
+    tiles, rasters = tmp_path / "tiles", tmp_path / "rgbd"
+    tiles.mkdir()
+    rasters.mkdir()
+    (tiles / "b_graph.npz").write_bytes(b"")
+    (rasters / "b.png").write_bytes(b"")
+    monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
+    monkeypatch.setenv("SEARCH_CITYNAV_RGBD_DIR", str(rasters))
+    for name, stub in (("assert_available", lambda split: None), ("_selected", lambda *a: []),
+                       ("ortho_raster_sums", lambda *a: {}), ("_block_problems", lambda flown: [])):
+        monkeypatch.setattr(cli, name, stub)
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    monkeypatch.setattr(cli, "discover_and_install", lambda: None)
+
+    def data_line() -> str:
+        cli._check("configs/citynav.yaml", "test_unseen")
+        return next(ln for ln in capsys.readouterr().out.splitlines() if " data " in ln)
+
+    assert data_line().strip().startswith("OK")
+    rasters.chmod(0o555)
+    try:
+        line = data_line()
+    finally:
+        rasters.chmod(0o755)
+    assert line.strip().startswith("FAIL") and "not writable" in line

@@ -269,11 +269,11 @@ def _wtask(item: tuple) -> tuple[dict | None, str | None]:
 
 def _check(config_path: str, split: str) -> int:
     """Probe every leg a run needs and report each one, with the fix for a
-    broken one: the config, the data (the split, the bake, the rasters and
-    their SHA256SUMS entries, and the run's own block checks over every block
-    the split flies over), the split's hash, every SAM replica and the
-    reasoning endpoint (the discovery a run does). Exits non-zero when any
-    fails."""
+    broken one: the config, the data (the split, the bake, the rasters, that
+    their directory is writable, their SHA256SUMS entries, and the run's own
+    block checks over every block the split flies over), the split's hash,
+    every SAM replica and the reasoning endpoint (the discovery a run does).
+    Exits non-zero when any fails."""
     import httpx
 
     from benchmarks.citynav.paths import rgbd_dir, tiles_dir
@@ -311,6 +311,10 @@ def _check(config_path: str, split: str) -> int:
             )
         if not any(rgbd_dir().glob("*.png")):
             raise FileNotFoundError(f"no rasters under {rgbd_dir()}; run {rasterize}")
+        if not os.access(rgbd_dir(), os.W_OK):
+            raise PermissionError(
+                f"{rgbd_dir()} is not writable: every worker would build its own ortho"
+            )
         # The manifest names the rasters by the checksums step 1 writes
         # beside them, and a run is refused without them.
         flown = _selected(split, 0, 0, 0)
