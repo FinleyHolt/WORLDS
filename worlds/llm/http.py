@@ -374,8 +374,9 @@ def reasoner_timeout_s() -> float:
     serve's queue under a full run feeds the queue: the retry that follows a
     timed-out attempt re-sends the call and resamples it while the serve
     still works on the first. A call that times out on all three of its
-    attempts still ends inside the stage deadlines (the races' 14,400 s, the
-    stop round's 10,800 s). Anything set must be a positive number; a
+    attempts takes 3 x the timeout plus backoff, which at the default
+    1800 s ends inside the stage deadlines (the races' 14,400 s, the stop
+    round's 10,800 s). Anything set must be a positive number; a
     malformed or zero value raises, because httpx reads 0 as "time out
     immediately", never "no limit".
     """
