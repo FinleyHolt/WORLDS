@@ -143,3 +143,17 @@ def test_one_tokenizer_at_two_paths_pairs_and_two_tokenizers_do_not(tmp_path, ca
          ARM)
     with pytest.raises(SystemExit, match="model"):
         ab_report.main([str(tmp_path / "a"), str(tmp_path / "c")])
+
+
+def test_an_effort_or_policy_change_is_listed_once(tmp_path, capsys):
+    """The effort's identity is its arm env flag and the policy's its config
+    key; the method stamp only records them."""
+    effort = {"reasoning_effort": "0.6"}
+    _arm(tmp_path / "a", manifest(), CONTROL)
+    _arm(tmp_path / "b", manifest(method=effort, search_env_flags={"SEARCH_SAMPLING_REASONING_EFFORT": "0.6"}),
+         ARM)
+    _arm(tmp_path / "c", manifest({**CONTROL_CONFIG, "policy": "visa"}, method={"policy": "visa"}), ARM)
+    assert ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")]) == 0
+    assert capsys.readouterr().out.count("'0.6'") == 1
+    assert ab_report.main([str(tmp_path / "a"), str(tmp_path / "c")]) == 0
+    assert capsys.readouterr().out.count("'visa'") == 1

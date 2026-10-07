@@ -30,8 +30,8 @@ different questions; ``--allow-mismatch <class>`` overrides one class and the
 report says so. Each arm is read through ``rows.load_scored``, so a run that
 scores fewer episodes than it selected is refused unless ``--allow-partial``,
 and the pairing must cover every episode the inner selection scores. What an arm comparison varies by design is printed, never
-refused: the config keys that differ (the arm itself), the arm env flags, the
-method stamp, and the code commit when the two arms ran at different commits.
+refused: the config keys that differ (the arm itself), the arm env flags, and
+the code commit when the two arms ran at different commits.
 ``--json`` prints the comparison and the paired statistics as JSON.
 
 Usage:
@@ -275,13 +275,14 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
         if m.get("git_dirty"):
             out.listed.append(f"code: {side} ran from a dirty tree")
     out.listed += [f"config {line}" for line in config_key_diff(manifest_a, manifest_b)]
-    for section, label in (("search_env_flags", "arm env"), ("method", "method")):
-        fa, fb = _flatten(manifest_a.get(section) or {}), _flatten(manifest_b.get(section) or {})
-        out.listed += [
-            f"{label} {k}: {fa.get(k)!r} -> {fb.get(k)!r}"
-            for k in sorted(set(fa) | set(fb))
-            if fa.get(k) != fb.get(k)
-        ]
+    # The config carries the policy and the arm env the effort; the method
+    # stamp only records them.
+    fa, fb = _flatten(manifest_a.get("search_env_flags") or {}), _flatten(manifest_b.get("search_env_flags") or {})
+    out.listed += [
+        f"arm env {k}: {fa.get(k)!r} -> {fb.get(k)!r}"
+        for k in sorted(set(fa) | set(fb))
+        if fa.get(k) != fb.get(k)
+    ]
     pa, pb = manifest_value(manifest_a, ("prompts", "prompt_sha256")), manifest_value(manifest_b, ("prompts", "prompt_sha256"))
     if pa != pb:
         out.listed.append(f"prompts sha256: A={str(pa)[:12]} B={str(pb)[:12]}")
