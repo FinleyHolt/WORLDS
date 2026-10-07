@@ -135,23 +135,24 @@ def assert_available(split: str) -> None:
 #: commit it was baked. Not content, so :func:`bake_sha256` skips it.
 PROVENANCE_SIDECAR = "bake_provenance.json"
 
+#: The per-block files the bake writes, the content :func:`bake_sha256` hashes.
+BAKE_OUTPUT_SUFFIXES = ("_features.json", "_graph.npz", "_nodes.json", "_mask_cache.npz", "_meta.json")
+
 
 def bake_sha256(bake_dir: Path) -> str | None:
-    """Content identity of a tile bake: one hash over every file's name and
-    bytes but :data:`PROVENANCE_SIDECAR`; ``None`` when the directory does
-    not exist. Two bakes of one name score differently, so a run stamps this
-    rather than trust the name. Sound because the runner never writes into
-    the bake.
+    """Content identity of a tile bake: one hash over the name and bytes of
+    every per-block file the bake writes (:data:`BAKE_OUTPUT_SUFFIXES`), so
+    neither :data:`PROVENANCE_SIDECAR` nor any other file in the directory
+    counts; ``None`` when the directory does not exist. Two bakes of one name
+    score differently, so a run stamps this rather than trust the name. Sound
+    because the runner never writes into the bake.
     """
     root = Path(bake_dir)
     if not root.is_dir():
         return None
     h = hashlib.sha256()
-    for f in sorted(p for p in root.rglob("*") if p.is_file()):
-        rel = f.relative_to(root).as_posix()
-        if rel == PROVENANCE_SIDECAR:
-            continue
-        h.update(rel.encode())
+    for f in sorted(p for p in root.rglob("*") if p.is_file() and p.name.endswith(BAKE_OUTPUT_SUFFIXES)):
+        h.update(f.relative_to(root).as_posix().encode())
         h.update(b"\0")
         h.update(hashlib.sha256(f.read_bytes()).digest())
     return h.hexdigest()

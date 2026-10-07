@@ -14,9 +14,10 @@ and writes, into a sibling tile dir, what the runner reads per block:
 
 Node ids are ``<category>_<i>`` (the row's index within its category list),
 so the graph, the feature index and the mask-cache hints key the same way.
-Everything above is a function of the source prior, so two bakes of one
-prior hash equal (``benchmarks.citynav.paths.bake_sha256``); when and where
-a block was baked lands in ``bake_provenance.json``, which the hash skips.
+Everything above is a function of the source prior, and the bake's
+identity (``benchmarks.citynav.paths.bake_sha256``) hashes exactly these
+files, so two bakes of one prior hash equal; when and where a block was
+baked lands in ``bake_provenance.json``, which the hash skips.
 
 Run inside the ``worlds`` env::
 

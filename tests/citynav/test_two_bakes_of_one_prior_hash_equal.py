@@ -6,7 +6,8 @@ at which commit, are provenance: they live in ``bake_provenance.json``,
 which the hash skips, and every other file is written the same way from
 the same prior. Two bakes here differ in all three stamps and in the wall
 clock. Vacuity floor: their provenance sidecars really differ, and the
-content they hash is the same blocks.
+content they hash is the same blocks. A file the bake does not write, such
+as one an older bake left in the directory, is not part of the identity.
 """
 
 from __future__ import annotations
@@ -58,3 +59,14 @@ def test_two_bakes_at_different_times_hash_equal(tmp_path, monkeypatch):
     assert not any(key in meta for key in ("source_dir", "baked_at_utc", "bake_git_sha"))
     assert sorted(p.name for p in a.iterdir()) == sorted(p.name for p in b.iterdir())
     assert len(list(a.iterdir())) == 6
+
+
+def test_a_file_the_bake_does_not_write_leaves_the_hash_unchanged(tmp_path):
+    _prior(tmp_path / "src")
+    out = tmp_path / "out"
+    assert bake_osm_tiles.main(["--src", str(tmp_path / "src"), "--out", str(out)]) == 0
+    before = paths.bake_sha256(out)
+    (out / "bake.json").write_text("{}")
+    assert paths.bake_sha256(out) == before
+    (out / f"{BLOCK}_meta.json").write_text("{}")
+    assert paths.bake_sha256(out) != before
