@@ -389,9 +389,8 @@ def finalize_stop(
     )
 
     # Carry-on replies leave the prior candidate list in place; the
-    # tour is immutable mid-flight so there is no observation /
-    # plan mutation here. The candidate list overwrite IS the
-    # commit; the end-of-tour judge reads it.
+    # tour is immutable mid-flight, so the candidate list overwrite IS
+    # the commit; the end-of-tour judge reads it.
     with lock:
         s = state
         for rid, reply in replies_by_rid.items():

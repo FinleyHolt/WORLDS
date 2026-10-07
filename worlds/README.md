@@ -60,7 +60,7 @@ means.
 - The commit is a graph object. Below the Judge's answer sit, in order, a
   re-judge constrained to groundable candidates, rank-0 consensus, a ground
   walk, and the pre-flight binding and leaf (§4). Every row stamps
-  `commit_path`. There is no nearest-to-pose binding and no candidate cap.
+  `commit_path`.
 - The prior is OSM tags, verbatim, and nothing else: `tiles/citynav_2m_osmv3`.
   No CityRefer object, name, description or type reaches a bake, a tool or a
   prompt, and `tests/citynav/test_prior_is_osm_only.py` keeps it there; the

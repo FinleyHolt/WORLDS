@@ -167,8 +167,8 @@ def marked_views(
     The view is drawn on the frame of the stop's perception ``record`` (a
     :class:`StopPerception` that carries a frame) and labelled with its
     legend: a map candidate's own footprint first, then the masks on or
-    beside it. When nothing marks the candidate there is no view, and the
-    examiner falls back to the text path inside ``score_one_candidate_vlm``.
+    beside it. When nothing marks the candidate the examiner takes the
+    text path inside ``score_one_candidate_vlm``.
     """
     from worlds.perception.examiner_view import MAX_MARKS, Mark, render_marked_view
 
