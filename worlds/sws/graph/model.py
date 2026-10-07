@@ -234,8 +234,7 @@ class ObjectGraph:
             }
             if n.name:
                 entry["name"] = n.name
-            if n.class_name:
-                entry["category"] = n.class_name
+            entry["category"] = n.class_name
             out.append(entry)
 
         out.sort(key=lambda e: e["distance_m"])

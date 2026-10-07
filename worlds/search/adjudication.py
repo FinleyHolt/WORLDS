@@ -209,11 +209,7 @@ def judge_tour_end(
 def _read_pass_inputs(state: Any) -> _PassInputs:
     """Everything one pass reads from the state. Caller holds the lock."""
     s = state
-    runtime_examiner_verdicts = [
-        dict(v)
-        for v in s._examiner_verdict_archive
-        if isinstance(v, dict)
-    ]
+    runtime_examiner_verdicts = [dict(v) for v in s._examiner_verdict_archive]
     sweep_records = list(s.cross_pollinate_records)
     runtime_graph = s.runtime_graph
     last_intel_text = s.last_intel_text or ""

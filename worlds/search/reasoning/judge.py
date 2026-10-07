@@ -340,24 +340,12 @@ def build_judge_user_message(
     elif not blocks.runtime_examiner_verdicts:
         parts.append("  (no runtime examiner verdicts archived this tour)")
     for v in blocks.runtime_examiner_verdicts:
-        if not isinstance(v, dict):
-            continue
-        cand = str(
-            v.get("candidate_fid") or v.get("target_fid") or v.get("memory_key") or "?"
-        )
-        stop = str(v.get("stop_id") or "?")
-        conf = v.get("confidence")
-        try:
-            conf_text = f"{float(conf):.2f}"
-        except (TypeError, ValueError):
-            conf_text = "?"
-        n_tool = int(v.get("n_tool_turns") or 0)
-        n_crops = int(v.get("n_crops") or 0)
         parts.append(
-            f"  candidate {cand} @ {stop}: confidence={conf_text} "
-            f"tool_turns={n_tool} crops={n_crops}"
+            f"  candidate {v['candidate_fid']} @ {v['stop_id']}: "
+            f"confidence={v['confidence']:.2f} "
+            f"tool_turns={v['n_tool_turns']} crops={v['n_crops']}"
         )
-        qids = [str(q) for q in (v.get("question_ids") or []) if str(q)]
+        qids = [str(q) for q in v["question_ids"] if str(q)]
         if qids:
             parts.append(f"    question_ids: {qids}")
         questions = [str(q) for q in (v.get("questions") or []) if str(q)]
