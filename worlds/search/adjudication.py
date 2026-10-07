@@ -48,8 +48,8 @@ from worlds.search.commit_decision import (
     commit_decision_path,
     is_commit,
     stamp_commit_path,
-    write_commit_decision,
 )
+from worlds.search.reasoning.workdir import write_json_atomic
 from worlds.search.stop_round import candidate_belief_to_dict, receipt_bindings
 
 log = logging.getLogger(__name__)
@@ -766,6 +766,6 @@ def write_judge_decision(
         "candidate_world_xy": candidate_world_xy,
         "decision": decision,
     }
-    write_commit_decision(audit_dir / f"extension_{extension_idx:02d}.json", payload)
+    write_json_atomic(audit_dir / f"extension_{extension_idx:02d}.json", payload)
     if is_commit(decision):
-        write_commit_decision(commit_decision_path(wd_path), payload)
+        write_json_atomic(commit_decision_path(wd_path), payload)

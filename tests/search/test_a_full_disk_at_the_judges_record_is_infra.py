@@ -22,7 +22,7 @@ def test_a_full_disk_at_the_judges_record_raises_as_infra(tmp_path, monkeypatch)
     def full(path, payload):
         raise OSError(errno.ENOSPC, "No space left on device", str(path))
 
-    monkeypatch.setattr(adjudication, "write_commit_decision", full)
+    monkeypatch.setattr(adjudication, "write_json_atomic", full)
     blocks = SimpleNamespace(operator_intel="the red car", reasoners_reading={}, neighbours_block="",
                              alive_reasoner_candidates={0: [{"target_fid": "car_4"}]},
                              runtime_examiner_verdicts=[])

@@ -47,8 +47,8 @@ from worlds.search.commit_decision import (
     COMMIT_TERMINAL,
     commit_decision_path,
     stamp_commit_path,
-    write_commit_decision,
 )
+from worlds.search.reasoning.workdir import write_json_atomic
 
 #: Each paper's sampling temperature. GeoNav's released code sets none; 1.0
 #: here, the OpenAI chat-completions default. ViSA states 0.6.
@@ -617,7 +617,7 @@ def run_baseline_episode(
 
     # The commit, in the shape record.read_commit reads: the tier rides as
     # ``fallback`` so commit_path names the mechanism.
-    write_commit_decision(
+    write_json_atomic(
         commit_decision_path(workdir),
         {
             "decision": stamp_commit_path({
