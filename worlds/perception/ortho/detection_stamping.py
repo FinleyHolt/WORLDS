@@ -21,7 +21,7 @@ from worlds.perception.viz.color import color_from_mask
 def _footprint(det: DetectedObject, tile: TileFrame) -> TileProjectedMask | None:
     """The detection's ``tile_cells`` as a grid mask; ``None`` when it covers
     no cell of the tile."""
-    cells = (det.metadata or {}).get("tile_cells")
+    cells = det.metadata.get("tile_cells")
     if cells is None or not len(cells):
         return None
     cells = np.asarray(cells, dtype=np.int64).reshape(-1, 2)

@@ -104,7 +104,7 @@ class WorldTracker:
 
         # --- gather detections ---------------------------------------
         dets: list[tuple[int, np.ndarray, str]] = [
-            (i, np.asarray(d.world_xy, dtype=np.float64).reshape(2), str(d.label or ""))
+            (i, np.asarray(d.world_xy, dtype=np.float64).reshape(2), d.label)
             for i, d in enumerate(detections)
         ]
 

@@ -101,7 +101,7 @@ def _masks_by_runtime_node(
     with the SAM label it was segmented under."""
     masks: dict[str, dict[str, Any]] = {}
     for det in detections:
-        mask_region = getattr(det, "mask", None)
+        mask_region = det.mask
         if mask_region is None:
             continue
         raw_id = detection_id(det)
@@ -110,7 +110,7 @@ def _masks_by_runtime_node(
             continue
         masks[detected_id] = {
             "mask": mask_region,
-            "label": str(getattr(det, "label", "") or ""),
+            "label": det.label,
         }
     return masks
 
@@ -287,8 +287,8 @@ def _tracked_batch(
         track_id = tracked_by_idx[i]
         det = detections[i]
         base = _detection_to_mapobject(det, bounds_min, cell_size_m)
-        voxel_set_now = (det.metadata or {}).get("voxel_set")
-        voxel_z_range_now = (det.metadata or {}).get("voxel_z_range")
+        voxel_set_now = det.metadata.get("voxel_set")
+        voxel_z_range_now = det.metadata.get("voxel_z_range")
         voxel_set_acc, voxel_z_range_acc = _accumulate_track_voxels(
             state, track_id, voxel_set_now, voxel_z_range_now, frame_idx=step
         )
@@ -296,7 +296,7 @@ def _tracked_batch(
             {
                 "track_id": track_id,
                 "base_node": base,
-                "grid_mask": getattr(tp, "grid_mask", None),
+                "grid_mask": tp.grid_mask,
                 "confidence": float(det.confidence),
                 "voxel_set": voxel_set_acc,
                 "voxel_z_range": voxel_z_range_acc,
@@ -381,7 +381,7 @@ def detection_id(det) -> str:
 def _detection_to_mapobject(det, bounds_min, cell_size_m):
     from worlds.sws.graph.model import MapObject
 
-    meta = det.metadata or {}
+    meta = det.metadata
     # Prefer the perception adapter's rasterised tile cells when present;
     # they are the ground truth for mask-IoU re-identification. Falls
     # back to a 1x1 cell at the projected centroid when the adapter did
@@ -416,7 +416,7 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m):
         cell_count = 1
     fid_placeholder = "detected_pending"
     semantic_attributes: dict[str, dict[str, int]] = {
-        key: {value: 1} for key, value in (det.attributes or {}).items()
+        key: {value: 1} for key, value in det.attributes.items()
     }
     return MapObject(
         id=fid_placeholder,
