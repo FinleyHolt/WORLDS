@@ -33,6 +33,16 @@ PRIOR_DIR = REPO_ROOT / "tiles" / "citynav_2m_osmv3"
 TINY_BLOCKS = ("birmingham_block_11", "birmingham_block_13")
 
 
+def run_tool(ctx, name: str, args: dict) -> str:
+    """One Find or Inspect call as the reader's next, rendered as the model
+    reads it (``tool_answer``, then ``render_tool_answer``)."""
+    from worlds.search.llm.tools.dispatch import render_tool_answer, tool_answer
+
+    ctx.dispatch_state["call"] += 1
+    return render_tool_answer(ctx, name, args, tool_answer(ctx, name, args),
+                              call_no=ctx.dispatch_state["call"])
+
+
 @pytest.fixture(autouse=True)
 def _the_environment_is_restored():
     """Whatever a test sets in ``os.environ`` is undone after it.

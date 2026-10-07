@@ -68,7 +68,7 @@ class ToolContext:
         default_factory=lambda: {"call": 0, "seen": {}}, init=False, repr=False
     )
     # One reader's call count and the rows its answers have returned, which
-    # ``dispatch_tool`` tags ``_seen_in_call`` on a later answer. A reader's
+    # ``render_tool_answer`` tags ``_seen_in_call`` on a later answer. A reader's
     # own: :meth:`for_another_reader` starts it empty.
 
     def __post_init__(self) -> None:

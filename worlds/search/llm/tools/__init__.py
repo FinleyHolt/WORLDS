@@ -25,7 +25,8 @@ The modules, in reading order:
 - ``find``: Find;
 - ``inspect_feature``: Inspect;
 - ``schemas``: the two tools' schemas as the model is served them;
-- ``dispatch``: one tool call by name, and the JSON string the model reads.
+- ``dispatch``: one tool call by name, and the JSON string the model reads
+  (``tool_answer``, then ``render_tool_answer``).
 
 Both tools report bearings and directions on the graph's one compass,
 ``worlds.sws.spatial`` (a larger row is further north).
@@ -38,7 +39,6 @@ sources.
 from __future__ import annotations
 
 from worlds.search.llm.tools.context import ToolContext, get_graph_summary
-from worlds.search.llm.tools.dispatch import dispatch_tool
 from worlds.search.llm.tools.find import search_features
 from worlds.search.llm.tools.index import unmatched_query_tokens
 from worlds.search.llm.tools.inspect_feature import axis_ends_rc, get_feature_context
@@ -48,7 +48,6 @@ __all__ = [
     "OPENAI_GRAPH_TOOLS",
     "ToolContext",
     "axis_ends_rc",
-    "dispatch_tool",
     "get_feature_context",
     "get_graph_summary",
     "search_features",

@@ -608,7 +608,7 @@ class WorldsCompiler:
         # graph state from one pose, and nothing the memo holds reaches a
         # later compile or a later episode this worker flies.
         # The counters dict is shared with every ``ToolContext`` built below
-        # so ``dispatch_tool`` increments land here.
+        # so ``tool_answer``'s increments land here.
         self._last_ground_and_ask_race = None
         self._last_interpret_race = None
         env_seed_base = os.environ.get("SEARCH_SEED_BASE")

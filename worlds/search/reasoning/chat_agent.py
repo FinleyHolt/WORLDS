@@ -158,7 +158,7 @@ class ChatAgent:
     def append_tool_result(self, tool_call_id: str, name: str, result: Any) -> None:
         """Append a tool-result message after dispatching a tool call.
 
-        ``dispatch_tool`` returns a pre-serialised JSON string; non-string
+        ``render_tool_answer`` returns a pre-serialised JSON string; non-string
         results (test fixtures, custom dispatchers) are JSON-encoded here.
         """
         if isinstance(result, str):

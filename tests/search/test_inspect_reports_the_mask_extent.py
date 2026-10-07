@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 
-from worlds.search.llm.tools import ToolContext, dispatch_tool
+from tests.conftest import run_tool
+from worlds.search.llm.tools import ToolContext
 from worlds.sws.graph.mask_cache import attach_mask_cache
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
@@ -22,5 +23,5 @@ def test_inspect_carries_the_extent_of_the_cached_mask():
     graph = ObjectGraph(nodes={"buildings_0": node}, edges={}, cell_size_m=2.0)
     attach_mask_cache(graph, (50, 50))
     ctx = ToolContext(grid_shape=(50, 50), features={}, graph=graph, cell_size_m=2.0, tile_name="t::mask-extent")
-    answer = json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_0"}))
+    answer = json.loads(run_tool(ctx, "get_feature_context", {"feature_id": "buildings_0"}))
     assert answer["cells_extent_m"] == [22.0, 10.0]

@@ -149,7 +149,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Updates from perception: a stop's detections into the graph | `worlds/search/perception_fold.py::fold_stop` |
 | Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_ground_and_ask`: Ground, then Ask), one module per stage (`interpret.py`, `ground.py`, `ask.py`); the conversation is `reasoner_agent.py`, on the chat turn it shares with the Examiner (`chat_agent.py`) |
 | The Reasoner's packets (one per stage, headed "Stage 1 of 3: INTERPRET", "Stage 2 of 3: GROUND", "Stage 3 of 3: ASK"; the stop packet) | `worlds/search/reasoning/packets.py` |
-| Find / Inspect (read-only tools) | `worlds/search/llm/tools/` (its `__init__` lists the modules): `find.py::search_features` / `inspect_feature.py::get_feature_context`; `schemas.py` serves them, `dispatch.py::dispatch_tool` runs a call |
+| Find / Inspect (read-only tools) | `worlds/search/llm/tools/` (its `__init__` lists the modules): `find.py::search_features` / `inspect_feature.py::get_feature_context`; `schemas.py` serves them, `reasoning/tool_dispatch.py::dispatch_tool_calls` runs a turn's calls (`dispatch.py::tool_answer`, then `render_tool_answer`) |
 | Find's filters: name and tag text, class, provenance, size; spatial relation to anchors | `worlds/search/llm/tools/index.py` (text index, IDF ranking), `fuzzy.py` (fallback), `find.py`; `anchors.py` (relation, radius and direction from each anchor) |
 | The eight compass directions every reader reports (a larger row is further north, on every bake) | `worlds/sws/spatial.py` (`COMPASS_8`, `compass_bearing_deg`); the graph file codes a direction by its index there (`worlds/sws/graph/io.py::GRAPH_SCHEMA_VERSION`, 4: a bake at any other version is refused, so re-bake it) |
 | A tool turn's dispatch (Find/Inspect calls, repeats, the grounded set) | `worlds/search/reasoning/tool_dispatch.py` (`dispatch_tool_calls`, `grounded_by`) |
@@ -186,7 +186,7 @@ identifiers older than the paper's names.
 | Structured World State (SWS), G = (O, E) | `ObjectGraph`, `MapObject`, `SpatialEdge`; `WorldState` | `worlds/sws/graph/model.py` |
 | prior / runtime node | `provenance` `prebaked` / `detected` (a runtime node is `detected_<N>`); prior, prior-confirmed, runtime read off it | `worlds/sws/graph/provenance.py` |
 | the class an OSM prior row becomes | `category_of`, `CATEGORIES` | `worlds/sws/osm_prior.py` |
-| Find / Inspect | `search_features` / `get_feature_context`, over a `ToolContext`; `dispatch_tool` | `worlds/search/llm/tools/find.py`, `inspect_feature.py`, `context.py`, `dispatch.py` |
+| Find / Inspect | `search_features` / `get_feature_context`, over a `ToolContext`; `tool_answer` / `render_tool_answer` | `worlds/search/llm/tools/find.py`, `inspect_feature.py`, `context.py`, `dispatch.py` |
 | anchors, the reference objects an instruction names | `anchor_feature_id`; `_normalize_anchor_ids`, `_intersect_per_anchor` | `worlds/search/llm/tools/anchors.py` |
 | Reasoner | `Reasoner` (one persistent conversation per Reasoner) | `worlds/search/reasoning/reasoner_agent.py` |
 | L, the Reasoners launched | `ensemble.launch_l` / `SEARCH_LAUNCH_L`; `WorldsCompiler.launch_l` | `configs/citynav.yaml`, `worlds/search/reasoning/compiler.py` |

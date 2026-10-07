@@ -14,7 +14,8 @@ import pytest
 
 from benchmarks.citynav.run import episode as rc
 from benchmarks.citynav.paths import tile_stem
-from worlds.search.llm.tools import ToolContext, axis_ends_rc, dispatch_tool, unmatched_query_tokens
+from tests.conftest import run_tool
+from worlds.search.llm.tools import ToolContext, axis_ends_rc, unmatched_query_tokens
 from worlds.sws.graph import load_graph
 
 
@@ -48,27 +49,27 @@ def block_13(on_tiny_bake) -> ToolContext:
 
 
 def test_an_empty_search_names_the_words_no_feature_carries(block_13):
-    (note,) = json.loads(dispatch_tool(block_13, "search_features", {"query": "zebra aqueduct"}))
+    (note,) = json.loads(run_tool(block_13, "search_features", {"query": "zebra aqueduct"}))
     assert note["tokens_matching_nothing"] == ["zebra", "aqueduct"]
     assert note["query"] == "zebra aqueduct" and "drop those words" in note["hint"]
     # Vacuity floor: a word a feature carries finds it, and no note rides along.
-    (row,) = json.loads(dispatch_tool(block_13, "search_features", {"query": "Timet"}))
+    (row,) = json.loads(run_tool(block_13, "search_features", {"query": "Timet"}))
     assert (row["id"], row["name"]) == ("buildings_1", "Timet") and "note" not in row
 
 
 @pytest.mark.parametrize("anchors", ["way/999999999", ["roads_1", "way/999999999"]], ids=["alone", "beside_one"])
 def test_a_search_anchored_on_an_unknown_id_names_it(block_13, anchors):
-    (row,) = json.loads(dispatch_tool(block_13, "search_features",
+    (row,) = json.loads(run_tool(block_13, "search_features",
                                       {"anchor_feature_id": anchors, "radius_m": 5.0}))
     assert row == {"error": "unknown anchor id(s): way/999999999; anchor_feature_id takes an id "
                             "a search_features or get_feature_context result returned"}
     # Vacuity floor: the known anchor alone searches its 5 m.
-    rows = json.loads(dispatch_tool(block_13, "search_features", {"anchor_feature_id": "roads_1", "radius_m": 5.0}))
+    rows = json.loads(run_tool(block_13, "search_features", {"anchor_feature_id": "roads_1", "radius_m": 5.0}))
     assert all(r["distance_m"] <= 5.0 for r in rows)
 
 
 def test_a_long_features_context_names_its_two_ends_in_world_metres(block_13):
-    road = json.loads(dispatch_tool(block_13, "get_feature_context", {"feature_id": "roads_1"}))
+    road = json.loads(run_tool(block_13, "get_feature_context", {"feature_id": "roads_1"}))
     # The road runs from its south end (row 1, column 24) to its north end
     # (row 27, column 20): a north-south axis leaning west, 177 degrees.
     assert (road["long_axis_bearing"], road["long_axis_direction"]) == (177.1, "south-north")
@@ -78,7 +79,7 @@ def test_a_long_features_context_names_its_two_ends_in_world_metres(block_13):
 @pytest.mark.parametrize("filters", [{"category": "water"}, {"anchor_feature_id": "roads_1", "radius_m": 1.0}],
                          ids=["category", "radius"])
 def test_a_search_whose_words_match_but_a_filter_empties_it_names_the_filters(block_13, filters):
-    (note,) = json.loads(dispatch_tool(block_13, "search_features", {"query": "Timet", **filters}))
+    (note,) = json.loads(run_tool(block_13, "search_features", {"query": "Timet", **filters}))
     assert note["note"] == "features carry every word of the query, but none passes the other filters"
     assert "tokens_matching_nothing" not in note and "drop those words" not in note["hint"]
     assert note["query"] == "Timet"

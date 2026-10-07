@@ -16,7 +16,7 @@ import json
 import pytest
 
 import worlds.search.reasoning.compiler as compiler_mod
-from worlds.search.llm.tools import dispatch_tool
+from tests.conftest import run_tool
 from worlds.search.protocol import CompilerInput, RobotPose
 from worlds.search.reasoning.compiler import WorldsCompiler
 from worlds.search.reasoning.reasoner_loop import InterpretOutput
@@ -56,8 +56,8 @@ def _compile_inputs(monkeypatch, compiler: WorldsCompiler, pose_xy) -> list[dict
 
     def ground_and_ask(interpreted, *, ctx, **_kw):
         seen.append({
-            "inspect": json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_0"})),
-            "find": json.loads(dispatch_tool(ctx, "search_features", {"category": "buildings"})),
+            "inspect": json.loads(run_tool(ctx, "get_feature_context", {"feature_id": "buildings_0"})),
+            "find": json.loads(run_tool(ctx, "search_features", {"category": "buildings"})),
         })
         raise ValueError("stub reasoner ends here on its own output")
 

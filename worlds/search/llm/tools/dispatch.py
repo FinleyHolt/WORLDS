@@ -1,8 +1,8 @@
 """A tool call by name, and the JSON string the model reads back.
 
-``dispatch_tool`` runs Find or Inspect for one tool call, in two steps a
-tool turn's dispatcher can split: :func:`tool_answer`, the raw answer,
-which the calls of one turn compute together, and
+A tool turn's dispatcher (``reasoning/tool_dispatch.py::dispatch_tool_calls``)
+runs Find or Inspect for each call in two steps: :func:`tool_answer`, the
+raw answer, which the calls of one turn compute together, and
 :func:`render_tool_answer`, which the turn applies in the model's call
 order. Its numbers are rounded (``_SERVED_DECIMALS``); its keys come in a
 fixed order per tool (``_TOOL_KEY_ORDER``); a row an earlier call of the
@@ -150,15 +150,6 @@ _TOOL_SCHEMA_HINTS: dict[str, str] = {
 }
 
 
-def dispatch_tool(ctx: ToolContext, name: str, args: dict) -> str:
-    """Execute a graph tool by name as the reader's next call. Returns a
-    compact JSON string: :func:`render_tool_answer` of :func:`tool_answer`."""
-    ctx.dispatch_state["call"] += 1
-    return render_tool_answer(
-        ctx, name, args, tool_answer(ctx, name, args), call_no=ctx.dispatch_state["call"]
-    )
-
-
 def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
     """The tool's raw answer, before any tag. Reads the graph and the pass's
     memo only, so the calls of one turn may run it together.
@@ -214,7 +205,7 @@ def render_tool_answer(
     try:
         serialised = _json.dumps(result, default=str, separators=separators)
     except (TypeError, ValueError) as e:
-        _log.error("dispatch_tool: serialise of %r failed: %s", name, e)
+        _log.error("render_tool_answer: serialise of %r failed: %s", name, e)
         err = {
             "truncated": True,
             "tool": name,
@@ -224,7 +215,7 @@ def render_tool_answer(
         return _json.dumps(err, separators=separators)
     if len(serialised) > _DISPATCH_MAX_CHARS:
         _log.error(
-            "dispatch_tool: %s returned %d chars (limit %d); replacing with truncation summary",
+            "render_tool_answer: %s returned %d chars (limit %d); replacing with truncation summary",
             name,
             len(serialised),
             _DISPATCH_MAX_CHARS,

@@ -18,7 +18,8 @@ import uuid
 import pytest
 
 from tests.wire import map_object
-from worlds.search.llm.tools import ToolContext, dispatch_tool
+from tests.conftest import run_tool
+from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools.dispatch import tool_answer
 from worlds.search.protocol import RobotPose
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
@@ -94,10 +95,10 @@ def test_every_served_number_carries_its_precision_and_no_more(ctx):
     noisy = {k for answer in raw for k, x in _floats(answer) if _decimals(x) > DECIMALS.get(k, 1)}
     assert {"distance_m", "overlap_fraction", "score"} <= noisy
     for (name, args), before in zip(CALLS, raw):
-        served = json.loads(dispatch_tool(ctx, name, args))
+        served = json.loads(run_tool(ctx, name, args))
         over = [(k, x) for k, x in _floats(served) if _decimals(x) > DECIMALS.get(k, 1)]
         assert over == [], (name, args)
         if isinstance(served, list):  # the render keeps the tool's ranking
             assert [r.get("id") for r in served] == [r.get("id") for r in before]
-    rows = {r["name"]: r for r in json.loads(dispatch_tool(ctx, *CALLS[0]))}
+    rows = {r["name"]: r for r in json.loads(run_tool(ctx, *CALLS[0]))}
     assert (rows["Oak Street"]["distance_m"], rows["Ash Shed"]["overlap_fraction"]) == (19.7, 0.268)

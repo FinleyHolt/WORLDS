@@ -18,7 +18,8 @@ import uuid
 import pytest
 
 from tests.wire import map_object
-from worlds.search.llm.tools import ToolContext, dispatch_tool
+from tests.conftest import run_tool
+from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools import dispatch as dispatch_mod
 from worlds.search.protocol import RobotPose
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
@@ -64,7 +65,7 @@ def _keys(answer) -> set[str]:
 def _hinted(ctx, monkeypatch, name: str, args: dict) -> set[str]:
     """The keys the truncation summary of ``name`` names for its rows."""
     monkeypatch.setattr(dispatch_mod, "_DISPATCH_MAX_CHARS", 10)
-    summary = json.loads(dispatch_tool(ctx, name, args))
+    summary = json.loads(run_tool(ctx, name, args))
     monkeypatch.undo()
     assert summary["truncated"] is True
     return set(re.search(r"\{([^}]*)\}", summary["schema_hint"]).group(1).split(", "))
@@ -79,7 +80,7 @@ def test_find_names_every_key_a_row_carries_and_no_other(ctx, monkeypatch):
         {"anchor_feature_id": ["parking_0", "roads_0"], "direction": "north"},
         {"query": "Oak Hause"},
     ]
-    carried = set().union(*(_keys(json.loads(dispatch_tool(ctx, "search_features", c))) for c in calls))
+    carried = set().union(*(_keys(json.loads(run_tool(ctx, "search_features", c))) for c in calls))
     assert {"score", "overlap_fraction", "observation_count", "distance_m_by_anchor"} <= carried
     assert _hinted(ctx, monkeypatch, "search_features", calls[0]) == carried
 
@@ -87,6 +88,6 @@ def test_find_names_every_key_a_row_carries_and_no_other(ctx, monkeypatch):
 def test_inspect_names_every_key_its_answer_carries_and_no_other(ctx, monkeypatch):
     args = {"feature_id": "roads_0", "within_m": 40, "related_to": ["Oak House"],
             "include_across_neighbors": True, "frame_facing": "north"}
-    carried = _keys(json.loads(dispatch_tool(ctx, "get_feature_context", args)))
+    carried = _keys(json.loads(run_tool(ctx, "get_feature_context", args)))
     assert {"world_xy", "cells_extent_m", "provenance_state", "from_drone", "across_neighbors"} <= carried
     assert _hinted(ctx, monkeypatch, "get_feature_context", args) == carried

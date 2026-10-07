@@ -28,7 +28,8 @@ import re
 
 import pytest
 
-from worlds.search.llm.tools import ToolContext, dispatch_tool
+from tests.conftest import run_tool
+from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools.inspect_feature import _MIN_AXIS_CONF
 from worlds.search.llm.tools.schemas import TOOL_SCHEMAS
 from worlds.sws.graph import build_object_graph, load_graph, save_graph
@@ -63,7 +64,7 @@ def ctx(tmp_path_factory) -> ToolContext:
 
 
 def _inspect(ctx, **args) -> dict:
-    return json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": WAREHOUSE, **args}))
+    return json.loads(run_tool(ctx, "get_feature_context", {"feature_id": WAREHOUSE, **args}))
 
 
 def _ids(rows: list[dict]) -> list[str]:
@@ -77,7 +78,7 @@ def test_the_default_answer_is_the_object_its_relations_and_its_axis(ctx):
     assert (out["long_axis_direction"], out["across_directions"]) == ("east-west", ["south", "north"])
     assert out["ends_xy"] == [[41.0, 77.0], [119.0, 77.0]]
     assert "proximity" not in out and "related" not in out and "frame_meta" not in out
-    assert "error" in json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_99"}))
+    assert "error" in json.loads(run_tool(ctx, "get_feature_context", {"feature_id": "buildings_99"}))
 
 
 def test_an_object_with_no_axis_reports_none_and_buckets_nothing_across_it(ctx):
@@ -85,13 +86,13 @@ def test_an_object_with_no_axis_reports_none_and_buckets_nothing_across_it(ctx):
     it no long axis, no sides and no ends, and nothing across it, as its own
     frame is underdetermined; an object as oriented as an intrinsic frame
     needs (``oriented_frame``'s bar) keeps its axis."""
-    house = json.loads(dispatch_tool(ctx, "get_feature_context", {
+    house = json.loads(run_tool(ctx, "get_feature_context", {
         "feature_id": NEAR_OAK, "include_across_neighbors": True, "frame_facing": "the moon"}))
     assert house["orientation_confidence"] < 0.35
     axis_keys = {"long_axis_bearing", "long_axis_direction", "across_bearings", "across_directions", "ends_xy"}
     assert axis_keys.isdisjoint(house) and "across_neighbors" not in house
     assert house["frame_meta"]["frame_of_reference"] == "underdetermined"
-    shed = json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": SHED}))
+    shed = json.loads(run_tool(ctx, "get_feature_context", {"feature_id": SHED}))
     assert shed["orientation_confidence"] >= 0.35 and axis_keys <= set(shed)
 
 
@@ -106,9 +107,9 @@ def test_find_and_inspect_serve_the_one_orientation_bar_the_code_holds(ctx):
     served = find["input_schema"]["properties"]["min_orientation_confidence"]["description"]
     assert re.findall(r"\d\.\d+", served) == [bar]
     assert re.findall(r"\d\.\d+", inspect["description"]) == [bar]
-    kept = {r["id"] for r in json.loads(dispatch_tool(ctx, "search_features", {"min_orientation_confidence": _MIN_AXIS_CONF}))}
+    kept = {r["id"] for r in json.loads(run_tool(ctx, "search_features", {"min_orientation_confidence": _MIN_AXIS_CONF}))}
     with_axis = {fid for fid in ctx.graph.nodes
-                 if "long_axis_bearing" in json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": fid}))}
+                 if "long_axis_bearing" in json.loads(run_tool(ctx, "get_feature_context", {"feature_id": fid}))}
     assert kept == with_axis and set(ctx.graph.nodes) - kept
 
 
