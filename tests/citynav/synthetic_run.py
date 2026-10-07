@@ -184,12 +184,12 @@ def flown_episode(
     import os
     from types import SimpleNamespace
 
-    from benchmarks.citynav.analysis.replay import ReplayState
+    from benchmarks.citynav.run.episode_setup import EpisodeState
     from benchmarks.citynav.run.replay import synthesize_compliant_trajectory
 
     workdir = workdir_of(root, eid, row_kw.get("stamp", "20260101_000000"))
     alts = stop_alts or [alt] * len(stops)
-    state = ReplayState()
+    state = EpisodeState(pose_xy=(0.0, 0.0), altitude_m=0.0, graph=None)
     state.belief_snapshot = SimpleNamespace(confirmed_target_xy=commit)
     prior = os.environ.get("SEARCH_COMPILE_WORKDIR")
     os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
