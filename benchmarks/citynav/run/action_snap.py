@@ -1,22 +1,11 @@
-"""CityNav six-action snap for the benchmark step loop.
+"""CityNav's six actions, and the snap of a continuous hop onto them.
 
 CityNav (Lee et al., arxiv 2406.14240v3, Sec. 3.1 / 4.2) scores
-trajectories on a fixed discrete action set: ``move_forward 5 m``,
-``turn_left 30 deg``, ``turn_right 30 deg``, ``ascend 2 m``,
-``descend 2 m``, ``stop``. The compiler emits continuous viewpoints;
-this module decomposes each continuous hop into the closest
-CityNav-action sequence so the trajectory log is submittable. The
-replay (``replay._Replay``) flies it.
-
-The decomposition is greedy and deterministic: rotate toward bearing,
-advance forward to the target XY (turning again in cruise only once the
-target sits on the next 30-degree heading), then step altitude to the
-target height. Altitude is the last phase so the drone never descends until
-it is over the target XY (the standard aerial waypoint pattern).
-The achieved pose may differ from the requested end pose when the
-discrete action set cannot reach it exactly or the sequence hits
-``MAX_ACTIONS``; in that case the next hop re-plans from the achieved
-pose.
+trajectories on ``move_forward 5 m``, ``turn_left``/``turn_right 30 deg``,
+``ascend``/``descend 2 m`` and ``stop``. The snap is greedy and
+deterministic: rotate toward the bearing, advance to the target xy, then
+step altitude, so the drone never descends before it is over the target.
+The replay (``replay._Replay``) re-snaps from the pose each hop reached.
 """
 
 from __future__ import annotations
@@ -111,9 +100,8 @@ def apply_action(pose: Pose, action: CityNavAction) -> Pose:
 ALIGN_TOL_DEG: float = 15.0
 #: Bearing error a leg in cruise tolerates: it turns only once the target
 #: sits on the next 30-degree heading, as upstream's executor turns only past
-#: 30 degrees (``gsamllavanav/teacher/algorithm/lookahead.py``). Turning at
-#: half the step instead leaves no dead band, and the drone alternates turn
-#: and forward down the whole leg.
+#: 30 degrees (``gsamllavanav/teacher/algorithm/lookahead.py``); a dead band
+#: keeps the drone from alternating turn and forward down the leg.
 CRUISE_TOL_DEG: float = 29.0
 #: Distance to the target inside which a leg aligns at :data:`ALIGN_TOL_DEG`
 #: again, so it ends within :data:`ARRIVAL_BOUND_M` of the target.
@@ -130,11 +118,9 @@ def snap_to_actions(
     start: Pose,
     end: Pose,
 ) -> tuple[list[CityNavAction], Pose]:
-    """Greedy decomposition of one compiler hop into CityNav actions.
-
-    Returns ``(actions, achieved_pose)``. ``achieved_pose`` may differ
-    from ``end`` when the discrete action set cannot exactly reach it.
-    """
+    """Greedy decomposition of one hop into CityNav actions:
+    ``(actions, achieved_pose)``, the pose short of ``end`` when the action
+    set cannot reach it exactly or ``MAX_ACTIONS`` is hit."""
     actions: list[CityNavAction] = []
     pose = start
     moved = False  # a forward step taken: the leg is in cruise
@@ -149,9 +135,8 @@ def snap_to_actions(
 
     target_xy = (end.x, end.y)
     # Set when the leg has come as close as the action set reaches: a target
-    # within one forward step at a bearing the 30-degree turn cannot align
-    # would otherwise be paced over until the runaway guard (measured: 1.2%
-    # of random legs, every exact diagonal, 1,024 actions each).
+    # within one forward step at a bearing no 30-degree heading aligns with
+    # would otherwise be paced over until the runaway guard.
     xy_stuck = False
     while len(actions) < MAX_ACTIONS:
         dx = target_xy[0] - pose.x

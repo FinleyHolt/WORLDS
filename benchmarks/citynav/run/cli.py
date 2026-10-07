@@ -1,10 +1,7 @@
 """CityNav benchmark CLI -- the ``worlds-bench`` entry point (``cli:main``).
 
 Runs a policy (the config's ``policy:``, WORLDS by default) over a CityNav
-split and writes the run's ledger. Reuses the per-episode engine in
-:mod:`benchmarks.citynav.run.episode`; this module is the split loop, the
-workdir, and the row.
-
+split, flying each episode through :mod:`benchmarks.citynav.run.episode`.
 Outputs under ``--out-dir``, the run root:
 
     episodes.jsonl                       one row per ATTEMPT, appended under a
@@ -14,24 +11,12 @@ Outputs under ``--out-dir``, the run root:
         flight/commit_decision.json      the commit, and which tier made it
         run/compliant_trajectory.json    the replay
 
-``benchmarks.citynav.analysis.run_report`` reads that tree; nothing hand-parses
-it. An episode already carrying a non-infra row is skipped, so re-running the
-same command continues coverage rather than restarting. An episode whose
-attempts landed infra ``--max-infra-attempts`` times (default 3) is skipped
-too, and reported as persistent infra with its errors rather than re-flown
-forever.
-
-``--workers K`` fans episodes across K worker processes (each builds its own
-compiler; an episode is orchestration plus HTTP calls with no in-process model,
-so the workers do not contend for a GPU), at most K in flight
-(:func:`_run_pool`). A worker that dies (a cgroup OOM's SIGKILL) breaks the
-pool: the episodes in flight then land infra and each flies again alone, so
-an episode whose worker dies while it flies alone lands infra ``WorkerDied``,
-charged to it; nothing hangs, and after four breaks in a row with no episode
-finishing the run stops. ``--sample-seed``
-shuffles the split BEFORE ``--sample-offset``/``--limit``, so a given (seed,
-offset, limit) names the same episodes on every site and two sites carve
-disjoint slices of one subset. ``--workers 1`` flies the episodes in this process, one at a time.
+``benchmarks.citynav.analysis.run_report`` reads that tree. Re-running the
+same command into the same root resumes: an episode with a non-infra row is
+skipped, and so is one whose infra attempts reached ``--max-infra-attempts``
+(reported as persistent infra). ``--workers K`` fans episodes across K
+spawned processes (:func:`_run_pool`); ``--workers 1`` flies them in this
+process. The selection is ``episodes.select_shard``.
 """
 
 from __future__ import annotations
@@ -144,12 +129,7 @@ def _hold_run_root(out_dir: Path):
 
 
 def _selected(split: str, seed: int, offset: int, limit: int) -> list[tuple[int, dict]]:
-    """The ``(row index, row)`` pairs this shard flies.
-
-    The pairs, not the ids: ``_attempt`` needs the row it flies and the index
-    that disambiguates its episode_id. The SELECTION is
-    ``episodes.select_shard``, so a ``(seed, offset, limit)`` shard names the
-    identical episodes on every host and an interrupted run resumes in place.
+    """The ``(row index, row)`` pairs this shard flies (``episodes.select_shard``).
     Raises ``ValueError`` on a selected row whose start pose carries no
     heading: the drone starts facing it.
     """
@@ -225,29 +205,14 @@ def _persistent_infra_line(persistent: dict[str, Counter], cap: int) -> str:
 
 
 def _done_ids(out_dir: Path) -> set[str]:
-    """Episodes this run root already answered, so a resume into the same root
-    continues coverage.
-
-    The predicate is ``analysis.rows.done_qualify``: an episode is done once it
-    has a row whose status is not ``infra`` (the attempt never got a fair run:
-    the next pass re-attempts it), so a resume re-queues exactly the episodes
-    the readers drop.
-    Excluded rows stay as an audit trail.
-    """
-    # The readers' own read of the ledger: a cut line is skipped (its episode
-    # flies again) exactly as they skip it.
+    """Episodes this run root already answered (``analysis.rows.done_qualify``)."""
     return {eid for eid in map(_rows.done_qualify, _ledger_rows(out_dir)) if eid is not None}
 
 
 def _attempt(compiler, cfg, out_dir: Path, orig_idx: int,
              row: dict, idx: int, total: int) -> tuple[dict | None, str | None]:
-    """Fly one episode into its own attempt directory and land its row:
-    ``(landed row, None)``, or ``(None, infra error)`` for an attempt that
-    never got a fair run.
-
-    The flight and the landing are ``episode.run_episode``'s; what is
-    here is this loop's own accounting for an attempt that produced nothing.
-    """
+    """Fly one episode into a fresh attempt directory: ``(landed row, None)``,
+    or ``(None, infra error)`` after landing the infra row."""
     episode_id = parse_episode(row, row_index=orig_idx).episode_id
     workdir = record.mint_workdir(out_dir, episode_id)
     rec, infra = run_episode(
@@ -255,10 +220,7 @@ def _attempt(compiler, cfg, out_dir: Path, orig_idx: int,
         orig_idx=orig_idx, idx=idx, total=total, workdir=workdir,
     )
     if rec is None:
-        # No record: an infra abort (CUDA/CuPy contention, a serve that died
-        # under the episode). Excluded from SR and re-queued; never a scored zero. What its calls
-        # spent rides on the row, and leaves the transport's per-attempt
-        # record, as a scored row's does.
+        # What its calls spent rides on the row, as a scored row's does.
         record.infra_row(episode_id, workdir=workdir, out_root=out_dir, error=str(infra),
                          llm_usage=episode_usage(str(workdir), clear=True))
         return None, str(infra)
@@ -314,20 +276,10 @@ def _wtask(item: tuple) -> tuple[dict | None, str | None]:
 
 
 def _check(args) -> int:
-    """Probe every leg a run needs and report each one, with the fix for a
-    broken one: the config, the data (the split, the bake, the rasters, that
-    their ortho cache directory is writable, their SHA256SUMS entries, and the run's own
-    block checks over every block the split flies over), the split's hash,
-    the selection (the run's own test that it is the slice asked for),
-    every SAM replica and the reasoning endpoint (the discovery a run does).
-    When ``args.out_dir`` holds a run's manifest, a resume row compares this
-    argv's identity to it, as the run does, naming each drifted key; it
-    fails when another run holds the root or the root's lock file cannot be
-    locked. A fresh root has no lock file, so its filesystem's flock support
-    shows only when the run takes the lock. An out-dir row fails when the
-    nearest existing part of ``args.out_dir`` is not a directory this user
-    can write.
-    Exits non-zero when any fails."""
+    """Probe every leg a run needs (config, data, split hash, selection, SAM
+    replicas, reasoning endpoint, out-dir, and a resume's identity against
+    the root's manifest) and print one row each, with the fix for a broken
+    one. Returns 1 when any fails."""
     import httpx
 
     from benchmarks.citynav.paths import rgbd_dir, tiles_dir
@@ -666,10 +618,8 @@ def _n_crashed(landed: list[dict]) -> int:
 
 
 def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> tuple[list[dict], list[str]]:
-    """Fly every pending episode, serially or over ``--workers`` processes.
-    Returns each landed row's status and SR (:func:`_outcome`) and the error
-    of each episode left with no scored row (infra; a resume flies it
-    again)."""
+    """Fly every pending episode; return each landed row's :func:`_outcome`
+    and the error of each attempt that landed infra."""
     total = len(indexed)
     landed: list[dict] = []
     infra_errors: list[str] = []
@@ -794,22 +744,15 @@ def _run_pool(
     """Run ``task`` over ``queue`` on ``workers`` spawned processes, at most
     ``workers`` in flight, until the queue is empty.
 
-    ``on_result(item, result)`` takes each answer. ``on_lost(item, exc)``
-    takes each item whose task raised instead. An exception escaping one
-    task loses that item only. A worker that dies (SIGKILLed by a cgroup
-    OOM) breaks the pool. On a one-worker pool, the death is the begun
+    ``on_result(item, result)`` takes each answer; ``on_lost(item, exc)``
+    takes each item whose task raised. A worker that dies (a cgroup OOM's
+    SIGKILL) breaks the pool. On a one-worker pool the death is the begun
     item's own: it is lost with :class:`WorkerDied` and not flown again. On
     a wider one, each item in flight is lost with ``BrokenProcessPool`` and
-    flies again alone, on a one-worker pool, before the rest of the queue
-    goes on. Past :data:`_MAX_POOL_BREAKS` breaks in a row with no item
-    finishing (answered, lost to its own task, or charged) it raises
-    :class:`PoolGaveUp`.
-
-    spawn, not fork: a CUDA context cannot survive fork(), and a worker that
-    inherits one dies on "cudaErrorInitializationError" at its first device
-    call. Every worker builds its own compiler in its initializer anyway, so
-    there is no inherited state worth keeping; spawn only costs a re-import
-    per worker at startup.
+    flies again alone before the rest of the queue goes on. Past
+    :data:`_MAX_POOL_BREAKS` breaks in a row with no item finishing it raises
+    :class:`PoolGaveUp`. Spawn, not fork: a CUDA context does not survive
+    fork().
     """
     ctx = mp.get_context("spawn")
     breaks = finished = 0
@@ -915,9 +858,7 @@ def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], t
           f"{f' ({crashed} crashed, scored as failures)' if crashed else ''}"
           f"{f' (+{excluded} infra-excluded: {infra_hist})' if excluded else ''}  ({wall_s:.0f}s)")
     print(f"  ledger: {out_dir / _episodes.EPISODES_JSONL}")
-    # The ledger is the number. Quoting an SR from this loop's own in-memory
-    # tally would be a second definition of a question the canonical reader
-    # already answers, and the two would drift.
+    # The SR is the reader's, never this loop's own tally.
     print(f"  read it: python -m benchmarks.citynav.analysis.run_report {out_dir}")
     if persistent:
         print("  " + _persistent_infra_line(persistent, cap))
@@ -935,10 +876,8 @@ def _summary(args, out_dir: Path, landed: list[dict], infra_errors: list[str], t
                   f"       {resume} once they answer.")
         return 1
     if total and len(landed) == crashed:
-        # Every landed episode crashed: exit non-zero, since a summary of
-        # scored zeros would read as a finished run. The usual cause is data
-        # the harness can open but cannot use: tiles baked by a different
-        # pipeline, or a partial bake.
+        # Every landed episode crashed: a summary of scored zeros would read
+        # as a finished run.
         print(f"\nERROR: all {total} episode(s) failed; none flew to a scored end.\n"
               "       Check the traceback above (a crashed row carries its own).\n"
               "       If it names a missing key in a\n"

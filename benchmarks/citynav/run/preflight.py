@@ -1,23 +1,12 @@
 """Pre-flight: the compile that grounds the instruction before takeoff.
 
-Algorithm 1, lines 1-5: L Reasoners, in parallel, *Interpret* q, *Ground*
-it with Find and Inspect, and *Ask* (attach predicate questions to graph
-objects); the concept union is frozen and the first M valid plans retained;
-the tour T is the shared geometric coverage of their observations, ordered.
-Paper §III-C, "Agentic Workflow": if no plan is valid, the episode aborts
-before flight.
-
-The compile itself is the method's (``SearchLoop.update_compile`` →
-``WorldsCompiler.compile``; ``worlds/README.md`` §4). This is the harness's
-side of it (:func:`preflight_compile`): run it blocking, so the drone never
-takes off into an uncompiled state; freeze the segmenter's concept union to
-what it produced; read back the tour the synthesizer wrote
-(``compile/turn_NNNN/tour.json``); and gate on that tour having a stop. A
-compile the infrastructure failed re-queues the episode; one that leaves no
-stop is the abort, scored as a failure
-(:func:`benchmarks.citynav.run.finish.preflight_abort_rec`); the log says
-which. A compile that kept a Reasoner names how many the transport lost,
-and the row counts them.
+Algorithm 1, lines 1-5 (§III-C, "Agentic Workflow"). The compile itself is
+the method's (``SearchLoop.update_compile`` → ``WorldsCompiler.compile``;
+``worlds/README.md`` §4). This is the harness's side: run it blocking,
+freeze the segmenter's concept union, read back the tour the synthesizer
+wrote (``compile/turn_NNNN/tour.json``), and gate on that tour having a
+stop; with none the episode aborts before flight
+(:func:`benchmarks.citynav.run.finish.preflight_abort_rec`).
 """
 
 from __future__ import annotations
@@ -46,17 +35,9 @@ def preflight_compile(
     episode: CityNavEpisode,
     freeze_concepts: Callable[[], None],
 ) -> tuple[FeatureTour, int]:
-    """Algorithm 1, lines 1-5, from the start pose: the blocking compile,
-    the concept freeze, and the tour it wrote.
-
-    Returns the tour and how many Reasoners the transport lost in the
-    compile (``ensemble.lost_to_transport_rids``). A tour with no stop is
-    logged with why: the compile's own ``error_kind``
-    (``interpret_all_failed``, ``no_resolvable_observation``), or
-    ``no_plans`` for a compile that returned none; the caller then aborts
-    before takeoff. A ``CompileInfraError`` propagates:
-    the episode never got a fair run, ``is_infra_fault`` reads it as
-    infrastructure, and the attempt is re-queued, never scored.
+    """Algorithm 1, lines 1-5, from the start pose. Returns the tour and how
+    many Reasoners the transport lost in the compile; a tour with no stop is
+    logged with why. A ``CompileInfraError`` propagates (infra).
     """
     log.info("Pre-flight: running blocking initial compile before takeoff")
     t0 = time.perf_counter()
@@ -87,19 +68,11 @@ def preflight_compile(
         "Pre-flight: initial compile done in %.1fs",
         time.perf_counter() - t0,
     )
-    # Lock the segmenter's concept catalogue to whatever the pre-flight
-    # compile produced. The SearchLoop has already pushed the turn-0 union
-    # into the provider via ``sam_concept_setter`` inside
-    # ``update_compile``; freezing here makes any later in-flight compile
-    # turn (new operator intel) a no-op for it. Frozen even when the
-    # compile returned nothing, so a crashed pre-flight cannot be patched
-    # later by a stray turn.
+    # The compile already pushed its union; freezing makes a later compile
+    # turn a no-op for the segmenter. Frozen even when the compile returned
+    # nothing.
     freeze_concepts()
 
-    # The tour-has-a-stop gate. The synthesizer wrote tour.json under
-    # ``compile/turn_NNNN/``, and the sweep flies the same file. No stop
-    # survives when every alive Reasoner produced no pose-resolvable
-    # observation, or every Reasoner was broken.
     raw = result if result is not None else {}
     lost = len((raw.get("ensemble") or {}).get("lost_to_transport_rids") or [])
     feature_tour = FeatureTour.from_tour_json(os.environ["SEARCH_COMPILE_WORKDIR"])

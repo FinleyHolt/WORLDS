@@ -1,28 +1,13 @@
 """Adjudication: the Judge after each pass, and the extension it may ask for.
 
-Algorithm 1, lines 11-15: after a pass, the *Judge selects a target or
-requests another pass*; the loop breaks when a target is committed or no
-extension is permitted; otherwise *T gets appended centroid stops and one
-extension is counted*; after the loop, the target is validated and a
-fallback applied if needed. Paper §III-C, "Adjudication (Judge)": the Judge
-reads the Reasoners' latest records, all Examiner verdicts and the graph
-context around the objects the Examiner named, and may commit any graph
-object with a world position; when the evidence is insufficient it requests
-further observations, and up to two such extensions add stops over the
-requested objects while the Reasoners keep their context.
-
-The Judge itself, its extension counter (``judge_max_extensions``) and its
-fallback ladder are the search loop's (``SearchLoop.judge_tour_end``;
-``worlds/README.md`` §4, "The commit"). This module is the sweep's side:
-reading the Judge's terminal (:func:`judge_pass`), appending the stops it
-asked for (:func:`extend_tour`), and, when the sweep ended with no commit,
-asking it once more with its extensions spent after the replay
-(:func:`judge_after_replay`), so that commit leaves the scored pose
-unchanged (§IV-A, "Trajectory scoring": a later fallback selection leaves
-the scored pose unchanged). A transport fault in that last call cannot have
-cost the episode its scored pose, so it is recorded
-(:data:`COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT`) and the episode is scored;
-re-queued as infra, a resume would re-roll exactly those episodes.
+Algorithm 1, lines 11-15 (§III-C, "Adjudication (Judge)"). The Judge, its
+extension counter and its fallback ladder are the search loop's
+(``SearchLoop.judge_tour_end``; ``worlds/README.md`` §4, "The commit"). This
+module is the sweep's side: reading the Judge's terminal
+(:func:`judge_pass`), appending the stops it asked for
+(:func:`extend_tour`), and, when the sweep ended with no commit, asking once
+more after the replay (:func:`judge_after_replay`), so that commit leaves
+the scored pose unchanged (§IV-A, "Trajectory scoring").
 """
 
 from __future__ import annotations
@@ -56,13 +41,9 @@ def judge_pass(
     workdir: str,
     pass_idx: int,
 ) -> dict | None:
-    """Algorithm 1, lines 11-13: the Judge at the end of a pass.
-
-    Returns the Judge's decision when it requests another pass. Returns
-    ``None`` when the sweep ends here: on a commit (its target is then on
-    ``state.belief_snapshot``, where the replay reads it), and on no
-    decision or a terminal the sweep does not know, both of which fall
-    through to :func:`judge_after_replay`.
+    """Algorithm 1, lines 11-13: the Judge at the end of a pass. Returns its
+    decision when it requests another pass, else ``None`` (a commit, on
+    ``state.belief_snapshot``; or nothing, left to :func:`judge_after_replay`).
     """
     phase_d_t0 = time.perf_counter()
     decision = search_loop.judge_tour_end(
@@ -85,9 +66,6 @@ def judge_pass(
         state.belief_snapshot = search_loop.snapshot()
         snap_force = state.belief_snapshot
         if snap_force is not None and snap_force.confirmed_target_xy is not None:
-            # The Judge only produces the commit: confirmed_target_xy on
-            # state.belief_snapshot, which the replay flies the commit leg
-            # to, at cruise altitude.
             log.info(
                 "judge pass=%d commit (%s): fid=%s "
                 "centroid=%s (%.1fs)",
@@ -128,14 +106,7 @@ def extend_tour(
 ) -> int:
     """Algorithm 1, line 14: append a stop over each object the Judge asked
     to see again (``apply_judge_extension``). Returns the tour cursor of the
-    first appended stop, where the next pass starts.
-
-    ``judge_tour_end`` returns a request only over objects the graph places,
-    and answers one that places none with its forced pass, so every request
-    adds a stop. Infra exceptions from the extension
-    (CUDA OOM, a server outage, a transient transport fault) propagate by
-    design, so the episode is re-queued by the bench's infra-fault handler.
-    """
+    first appended stop, where the next pass starts."""
     pre_ext_len = len(feature_tour.viewpoints)
     apply_judge_extension(
         search_loop=search_loop,
@@ -156,15 +127,11 @@ def extend_tour(
 
 
 def judge_after_replay(*, search_loop, state: EpisodeState) -> str | None:
-    """Algorithm 1, line 15, when the sweep ended without a committed target
-    (nothing the ladder could ground): the Judge is asked once more with
-    its extensions spent. It runs after the replay, so its commit lands on
-    the row but leaves the scored pose unchanged.
-
-    Returns ``None``, or the ``commit_path`` the row records when the
-    transport lost that call (:data:`COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT`):
-    the pose is already scored, so the episode is, with nothing committed.
-    Any other exception raises (a defect lands ``crashed``)."""
+    """Algorithm 1, line 15, when the sweep committed nothing: the Judge once
+    more, its extensions spent. Returns ``None``, or
+    :data:`COMMIT_PATH_JUDGE_LOST_TO_TRANSPORT` when the transport lost the
+    call: the pose is already scored, so the episode scores with nothing
+    committed rather than re-queueing."""
     if state.belief_snapshot is not None and state.belief_snapshot.confirmed_target_xy is not None:
         return None
     search_loop.spend_judge_extensions()

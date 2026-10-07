@@ -1,29 +1,12 @@
 """Phase A of a pass: fly to every stop and perceive it (Algorithm 1, line 8).
 
-Algorithm 1, line 8: at each stop of the tour T, *acquire observation;
-update G from perception*. Paper §III-B, "Updates from perception": the
-segmenter is prompted with the Reasoners' frozen concept union, its masks are
-projected into the map frame, and the detections enter the Structured World
-State there (:mod:`worlds.sws.graph.runtime`). §IV-A: the observation is the
+§III-B, "Updates from perception", and §IV-A: the observation is the
 north-up orthographic crop of the 0.1 m/px raster over a square whose side
 is twice the height above the local surface, rendered at the requested
-waypoint, not at the pose the executor reaches; the scored trajectory is
-the replay's (:mod:`benchmarks.citynav.run.replay`).
-
-The phase runs four steps, each over the pass's stops in tour order:
-
-  place    (A1) each stop's pose: its altitude clamped to the flight
-           envelope, an unresolved altitude or heading held from the stop
-           before;
-  render   (A2) the stop's ortho crop;
-  segment  (A3) one ``/segment`` call per frame;
-  fold     (A4) the masks projected onto the grid and folded into G
-           through ``SearchLoop.update_perception``, in order, since each
-           fold reads the graph the last one wrote.
-
-Each stop keeps the pose its frame was rendered from, so the Examiner's prep
-(:mod:`benchmarks.citynav.run.stop_round`) and the replay read that pose, a
-Judge's appended stop (which names none) included.
+waypoint, not at the pose the executor reaches. Four steps, each over the
+pass's stops in tour order: place (A1), render (A2), segment (A3), fold
+(A4). Each stop keeps the pose its frame was rendered from, which the
+Examiner's prep and the replay read.
 """
 
 from __future__ import annotations
@@ -128,12 +111,9 @@ def place_stops(
     first_cursor: int,
     first_step: int,
 ) -> list[StopFrame]:
-    """A1: each stop's frame pose, one nadir frame per stop. An unresolved
-    altitude holds the pose's (the start altitude, or the stop before), and
-    every altitude is clamped to [ground + 1 m, ``altitude_cap_m``]; an
-    unresolved heading holds too. The stop is rewritten with that pose, and
-    the harness state moves to it. Nothing is rendered or recorded here:
-    the replay rebuilds the trajectory after the sweep."""
+    """A1: each stop's frame pose. An unresolved altitude or heading holds
+    the previous pose's; every altitude is clamped (:func:`clamp_altitude`).
+    The stop is rewritten with that pose, and the harness state moves to it."""
     ground_z = float(GROUND_LEVEL.get(episode.map_name, 0.0))
     frames: list[StopFrame] = []
     stops = list(enumerate(feature_tour.viewpoints[first_cursor:], start=first_cursor))
@@ -143,8 +123,6 @@ def place_stops(
         if vp.altitude_m is not None:
             new_alt = float(vp.altitude_m)
         else:
-            # Keep an unresolved stop at the held altitude (the start
-            # altitude, or the stop before).
             new_alt = float(state.altitude_m)
         new_alt = clamp_altitude(new_alt, ground_z, cfg)
         new_heading = (
@@ -179,10 +157,8 @@ def render_stops(
     clock: StopClock,
     pass_idx: int,
 ) -> list[Any]:
-    """A2: each frame's ortho crop, local cv2 over a shared mmap of the
-    block's filled ortho (no render server). Every frame renders north-up
-    (yaw 0); the frame's own heading stays on the pose, so the replay is
-    unaffected. A raster that cannot be read is a ``BlockAssetError``."""
+    """A2: each frame's north-up ortho crop; the frame's heading stays on
+    the pose. A raster that cannot be read is a ``BlockAssetError``."""
     t_render_start = time.perf_counter()
     observations: list[Any] = []
     for frame in frames:
@@ -217,12 +193,9 @@ def segment_stops(
     clock: StopClock,
     pass_idx: int,
 ) -> list[list]:
-    """A3: one ``/segment`` call per frame, in sequence. The client fans
-    the frame's SAHI tiles out across replicas inside that call, so a frame
-    already saturates the perception plane; batching frames on top would
-    only add encoder VRAM pressure. The frames are disjoint (different
-    stops, often far apart), so ``detect()`` is a stateless ``/segment``
-    with no session; identity across frames is the world-space tracker's."""
+    """A3: one stateless ``/segment`` call per frame, in sequence (the client
+    fans a frame's SAHI tiles across replicas). Identity across frames is
+    the world-space tracker's."""
     t_detect_start = time.perf_counter()
     detections_per_frame: list[list] = []
     for obs, frame in zip(observations, frames):
@@ -248,9 +221,9 @@ def fold_stops(
     search_loop,
     clock: StopClock,
 ) -> None:
-    """A4: each frame's masks projected onto the grid and folded into G, the stop's perception recorded on the
-    search loop. Sequential: each fold mutates the runtime graph and the
-    loop's state the next one reads."""
+    """A4: each frame's masks projected onto the grid and folded into G
+    (``SearchLoop.update_perception``), in order: each fold reads the graph
+    the last one wrote."""
     for frame, obs, detections in zip(frames, observations, detections_per_frame):
         state.pose_xy = frame.pose_xy
         state.altitude_m = frame.altitude_m

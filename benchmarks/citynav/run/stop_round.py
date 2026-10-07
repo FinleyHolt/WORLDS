@@ -1,42 +1,23 @@
 """Phases B and C of a pass: the stop round (Algorithm 1, lines 9-10).
 
-Algorithm 1, line 9: the *Examiner grades each observed object*; line 10:
-the *Reasoners update evidence and rankings*. Paper §III-C, "Execution and
-verification": grading is assigned to a single Examiner rather than to the
-Reasoners, so every hypothesis is judged against the same observation by the
-same standard; for each observed object the Examiner answers all questions
-about it in one round, on one view in which the object's footprint and the
-detected masks are drawn; each Reasoner then updates its leading
-candidate, alternatives and evidence, treating the verdicts as weighted
-evidence rather than as decisions.
-
-A pass runs one round over its stops, pipelined:
+Line 9, the Examiner grades each observed object; line 10, the Reasoners
+update evidence and rankings (§III-C, "Execution and verification"). A pass
+runs one round over its stops, pipelined:
 
   Phase B, one producer thread (:meth:`StopRound.examine_stops`): preps each
-      stop in tour order, the Examiner on the stop's own marked frame and the
-      graph's deterministic checks (``SearchLoop.advance_at_stop_prep``).
-      Prep is serialised by being single-threaded, so the Examiner's memory
-      and the graph's check records stay cumulative with no race.
+      stop in tour order (``SearchLoop.advance_at_stop_prep``); being
+      single-threaded keeps the Examiner's memory cumulative without a race.
   Phase C, one consumer thread per kept Reasoner
-      (:meth:`StopRound.reason_over_stops`): each reads the landed preps BY
-      INDEX, so every Reasoner sees the same sequence of stops, each the
-      moment its prep lands, and its own chain of rounds stays strictly
-      sequential (its persistent transcript).
+      (:meth:`StopRound.reason_over_stops`): each reads the landed preps by
+      index, so every Reasoner sees the same sequence of stops, and its own
+      rounds stay sequential.
 
-The deadline (``stop_round_deadline_s``) closes the round: it sets the
-round's cancel event, which every call the round makes watches, so a call in
-flight is cancelled on the wire and a prep or Reasoner round still running
-writes nothing to the loop's state. The finalize (:func:`finalize_stops`)
-and the Judge read what had landed when it fired; a result in flight then is
-discarded and counted late, and so is every stop the producer never
-started. A worker that raises closes the round the same way, and its
-exception is the episode's.
-
-The executor shuts down without waiting, so a thread can outlive its round.
-Every thread a round starts is handed that round's :class:`StopRound` and
-reads and writes nothing else: a straggler can only ever find its own round,
-closed, never the next pass's
-(``tests/citynav/test_stop_round_deadline_discards_late_results.py``).
+The deadline (``stop_round_deadline_s``) closes the round: its cancel event
+cancels every call in flight, and a prep or Reasoner round still running
+writes nothing. What had landed is finalized (:func:`finalize_stops`); a
+result in flight and a stop never started count as late. A worker that
+raises closes the round the same way. A thread that outlives its round
+reads and writes only that round's :class:`StopRound`.
 """
 
 from __future__ import annotations

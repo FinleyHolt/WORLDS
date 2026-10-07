@@ -1,22 +1,11 @@
 """The replay: the recorded decisions flown as a discrete six-action flight.
 
-Algorithm 1, lines 16-18: *replay all recorded sensing stops under κ; append
-the commitment leg if committed before motion ended; terminate at budget B*,
-and the pose reached is the one scored. Paper §IV-A, "Trajectory scoring":
-a discrete executor replays every sensing stop in its original order, then
-the commitment leg; each leg starts from the pose the executor reached on
-the previous one; movement to observe and movement toward the target both
-spend the action budget, and when it expires the pose actually reached is
-scored. The executor's pose never feeds back to the model: the sweep
-computed over teleported stops and recorded no trajectory.
-
-:func:`synthesize_compliant_trajectory` flies the stops, then the commit
-leg, on the six-action executor (``_Replay``: the snap of
-:mod:`benchmarks.citynav.run.action_snap`, flown one action at a time)
-under ``cfg.max_steps``, and writes ``run/compliant_trajectory.json``. Pure
-kinematics: no perception and no model, so an offline reader re-flies a
-run's recorded decisions under another budget through this same function
-(``benchmarks.citynav.analysis.replay``).
+Algorithm 1, lines 16-18, and §IV-A, "Trajectory scoring": every recorded
+sensing stop in tour order, then the commitment leg, each leg from the pose
+the previous one reached, all under one action budget B; the pose reached
+when it expires is scored. The executor's pose never feeds back to the
+model. Pure kinematics, so ``benchmarks.citynav.analysis.replay`` re-flies a
+run's recorded decisions under another budget through this same code.
 """
 
 from __future__ import annotations
@@ -54,27 +43,13 @@ def synthesize_compliant_trajectory(
     start_pose_xyh: tuple[float, float, float],
     start_alt: float,
 ) -> int:
-    """Fly the recorded tour, then the commit leg, as the scored discrete
-    flight; return the discrete step count.
+    """Fly the recorded tour, then the commit leg
+    (``state.belief_snapshot.confirmed_target_xy``), under ``cfg.max_steps``;
+    write ``run/compliant_trajectory.json`` and return the step count.
 
-    The sweep leaves only the commit
-    (``state.belief_snapshot.confirmed_target_xy``) and the tour it flew, whose stops keep the
-    poses their frames were rendered from. This replays them, from the start
-    pose, as a deterministic six-action flight and leaves the flown track on
-    ``state.visited_xy`` and the final pose on ``state.pose_xy``, which is
-    what is scored.
-
-    The replay flies every stop the Reasoners saw, in tour order, then the
-    commit leg. Each leg is bounded by the full ``cfg.max_steps`` budget and
-    nothing else: when the budget runs out mid-walk or mid-commit, the
-    drone's final pose is wherever it stopped, and that pose is scored. The
-    Reasoner rounds and the Judge read imagery at every stop, so the commit
-    is credited only after the flight that reached those stops; no stop is
-    dropped to pay for the commit leg, and no leg is priced ahead of flying.
-
-    The commit leg flies at the altitude the walk left the drone at: the
-    CityNav SR/NE protocol is 2D, so a descent would change no scored xy
-    and spend budget.
+    The flown track lands on ``state.visited_xy`` and the scored pose on
+    ``state.pose_xy``. No stop is dropped to pay for the commit leg. The
+    commit leg holds the walk's altitude: SR and NE are 2D.
     """
     tour_wps, tour_alts, tour_fids = _tour_legs(feature_tour)
     descent_xy = _commit_xy(state.belief_snapshot)
@@ -116,14 +91,11 @@ def synthesize_compliant_trajectory(
             # Whether the commit leg arrived within ``ARRIVAL_BOUND_M`` of the
             # commit; False with no commit to fly to.
             "commit_reached": bool(commit_reached),
-            # The actions the walk over the stops spent, before
-            # the commit leg; and ``[x, y, altitude_m]`` where
-            # each leg the replay started ended.
+            # Actions spent before the commit leg; ``[x, y, altitude_m]``
+            # where each leg ended.
             "walk_steps": int(walk_steps),
             "leg_end_poses": flight.leg_end_poses,
-            # The pose the flight started from: xy, altitude, and heading
-            # (upstream's start yaw, in degrees clockwise from north). A
-            # re-fly starts there too.
+            # Heading in degrees clockwise from north (upstream's start yaw).
             "start_xy": [float(start_pose_xyh[0]), float(start_pose_xyh[1])],
             "start_alt_m": float(start_alt),
             "start_heading_deg": float(start_pose_xyh[2]),
@@ -156,12 +128,9 @@ def _commit_xy(snap) -> tuple[float, float] | None:
 
 
 class _Replay:
-    """The discrete flight: the drone's pose, the harness state it moves
-    (reset to the start pose, the trajectory opening there), the actions
-    spent, and where each leg ended. Each action is one of the CityNav six
-    (``move_forward 5 m``, ``turn_left``/``turn_right 30 deg``,
-    ``ascend``/``descend 2 m``; ``stop`` is free and never queued), with the
-    contract's pose deltas (``action_snap.apply_action``)."""
+    """The discrete flight over CityNav's six actions
+    (``action_snap.apply_action``): the pose, the harness state it moves,
+    the actions spent, and where each leg ended."""
 
     def __init__(
         self,
@@ -186,8 +155,6 @@ class _Replay:
         # and SPL read the whole path from there.
         state.record_visit()
         self.steps = 0
-        # ``[x, y, altitude_m]`` where each leg the replay started ended:
-        # the stops in tour order, then the commit leg.
         self.leg_end_poses: list[list[float]] = []
 
     def fly_stops(self, tour_wps: list[tuple[float, float]], tour_alts: list[float]) -> int:
@@ -225,12 +192,10 @@ class _Replay:
 
     def drive_to(self, target_xy: tuple[float, float], *, altitude_m: float) -> bool:
         """Fly to one point, re-snapping from the pose actually reached, until
-        the drone is within ``ARRIVAL_TOL_M`` of it, the snap yields no
-        action, or the budget is spent. A stop already under the drone still
-        snaps once, so its altitude leg is flown and paid for: a tour can
-        revisit one xy at two altitudes. Returns True on arrival, within
-        ``ARRIVAL_BOUND_M``: the lattice's closest point to a target no
-        heading aligns with is as arrived as the leg can get."""
+        the drone is within ``ARRIVAL_TOL_M``, the snap yields no action, or
+        the budget is spent. A stop already under the drone still snaps once,
+        so its altitude change is paid for. Returns True within
+        ``ARRIVAL_BOUND_M``, the action lattice's reach."""
         state = self.state
         while self.steps < self.max_frames:
             target = Pose(float(target_xy[0]), float(target_xy[1]), float(altitude_m), self.pose.heading_deg)
@@ -280,10 +245,8 @@ def _log_budget_cut(
 
 
 def _write_trajectory(record: dict) -> None:
-    """``run/compliant_trajectory.json`` under the attempt's directory
-    (``SEARCH_COMPILE_WORKDIR``), atomically; nothing without one, which is
-    how an offline re-fly runs. The readers of the flight refuse a root
-    without it, so a failed write raises."""
+    """``run/compliant_trajectory.json`` under ``SEARCH_COMPILE_WORKDIR``,
+    atomically; nothing without one (an offline re-fly)."""
     workdir_env = os.environ.get("SEARCH_COMPILE_WORKDIR")
     if workdir_env:
         write_json_atomic(Path(workdir_env) / "run" / "compliant_trajectory.json", record)

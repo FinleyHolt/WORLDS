@@ -1,9 +1,7 @@
 """One CityNav episode, in the order of the paper's Algorithm 1.
 
-:mod:`benchmarks.citynav.run.cli` is the split loop; it flies each episode
-through :func:`run_episode` here, which lands its row. ``_fly_episode``
-reads as Algorithm 1 does, each phase a named function in a module named
-for it:
+``_fly_episode`` reads as Algorithm 1 does, each phase a function in a
+module named for it:
 
   setup       Algorithm 1's inputs: the block's prior graph G (§III-B),
               the start pose ξ, the perception client and the search loop
@@ -32,19 +30,8 @@ for it:
   finish      line 18: the reached pose scored and the row built
               (:mod:`~benchmarks.citynav.run.finish`).
 
-The public names are the seam the other harnesses build on, and they stay
-importable from here (``__all__``): a baseline (``baselines/seam.py``) flies
-its episode through :class:`EpisodeState`, :func:`make_perception`,
-:func:`tile_frame` and :func:`finish_episode`; a flight
-(``benchmarks/flight/harness.py``) loads its block and builds its compiler
-and segmenter through :func:`load_block_assets`, :func:`build_compiler` and
-:func:`make_perception`; the CLI checks every block before a run through
-:func:`block_asset_problems` and flies each episode through
-:func:`run_episode`.
-
-Prereqs: CityNav data fetched + baked (scripts/fetch_upstream.sh +
-scripts/bake_data.sh), an OpenAI-compatible vision LLM endpoint, and a
-SAM 3.1 segmentation server at ``SAM_SERVER_URL``.
+``__all__`` is the seam the baselines (``baselines/seam.py``), the flight
+harness (``benchmarks/flight/harness.py``) and the CLI import from here.
 """
 
 from __future__ import annotations
@@ -86,9 +73,6 @@ from worlds.search.reasoning.errors import is_cuda_oom, is_infra_fault, is_trans
 
 log = logging.getLogger(__name__)
 
-#: The seam the other harnesses build on (module docstring): a baseline
-#: (``baselines/seam.py``), a flight (``benchmarks/flight/harness.py``) and
-#: the CLI import these names from here.
 __all__ = [
     "EpisodeState",
     "block_asset_problems",
@@ -116,19 +100,10 @@ def run_episode(
     row; return ``(landed row, None)`` or ``(None, infra)``.
 
     Both workdir handles are set: the process-global ``SEARCH_COMPILE_WORKDIR``
-    that the wire log and the search loop resolve their artifacts from, and the
-    compiler's own sink, which captured a directory when it was built. Setting
-    one and not the other writes this episode's artifacts into the previous
-    episode's directory.
-
-    ``_run_episode`` lands the method's own failures as scored rows
-    (``crashed``, the row carrying its traceback), so an exception reaching
-    here never got a fair run: an infrastructure fault (CUDA/CuPy contention,
-    a serve that died under the episode). It is logged with its traceback,
-    the CUDA/CuPy-OOM or infra token is emitted when it applies, and no row
-    is landed; ``infra`` names why: ``cuda_oom``, or the exception's class.
-    The runner records it as ``infra`` and re-queues the episode; never a
-    scored zero.
+    that the wire log and the search loop read, and the compiler's own sink.
+    An exception reaching here is an infrastructure fault
+    (``record.infra_row``): it is logged, no row is landed, and ``infra``
+    names it (``cuda_oom``, or the exception's class).
     """
     (workdir / "flight").mkdir(parents=True, exist_ok=True)
     os.environ["SEARCH_COMPILE_WORKDIR"] = str(workdir)
@@ -141,16 +116,9 @@ def run_episode(
         traceback.print_exc(limit=30)
         _eid = parse_episode(row, row_index=orig_idx).episode_id
         if is_cuda_oom(e):
-            # Deterministic, greppable token for the bench accounting
-            # layer: this episode died on a CUDA/CuPy contention OOM before
-            # committing a prediction, so it is an infra abort to re-queue
-            # and exclude from SR, not a genuine zero.
             log.error("CITYNAV_EPISODE_OOM_ABORT episode_id=%s", _eid)
             return None, "cuda_oom"
         if is_transient_infra(e):
-            # Transient shared-server / network fault: the reasoner or the
-            # segmenter unreachable, a 5xx, a reset, a timeout under
-            # contention. The algorithm never got a fair run.
             log.error(
                 "CITYNAV_EPISODE_INFRA_ABORT episode_id=%s type=%s",
                 _eid,
@@ -179,15 +147,9 @@ def _run_episode(
     cfg: RunConfig,
     row_index: int,
 ) -> dict:
-    """Fly one episode and return its row.
-
-    An infrastructure failure (``is_infra_fault``) propagates: it is not the
-    method's doing, and the caller re-queues the episode. The CLI parses
-    every selected row, and refuses one whose start pose carries no heading,
-    before any episode flies. Any other exception is the method failing on
-    this episode, and it lands as a scored failure (:func:`crashed_rec`)
-    rather than leaving the denominator.
-    """
+    """Fly one episode and return its row. An infrastructure fault
+    (``is_infra_fault``) propagates; any other exception lands as a scored
+    failure (:func:`crashed_rec`)."""
     episode = parse_episode(row, row_index=row_index)
     flown: list[tuple[float, float]] = []
     t0 = time.monotonic()
@@ -201,8 +163,7 @@ def _run_episode(
             episode.episode_id, type(exc).__name__,
         )
         rec = crashed_rec(cfg=cfg, episode=episode, exc=exc, flown=flown)
-    # The episode's worker seconds, setup to row, whatever the arm or the
-    # ending: Table III's worker hours sum them.
+    # Worker seconds, setup to row: Table III's worker hours sum them.
     rec["metrics"]["wall_s"] = round(time.monotonic() - t0, 2)
     return rec
 
@@ -220,10 +181,8 @@ def _fly_episode(
     assets, graph = load_block_graph(episode.map_name)
     start_alt_m, ground_z_m = start_altitude(cfg, episode)
     if cfg.policy != "worlds":
-        # The seam: a baseline takes the loaded episode from here and hands
-        # back the same row the scoring epilogue below would. Its entry is
-        # resolved by name (``POLICIES``): the baselines build on this
-        # module, so it never imports them.
+        # A baseline takes the loaded episode from here and returns its row;
+        # resolved by name, since the baselines import this module.
         return policy_entry(cfg.policy)(
             cfg=cfg,
             episode=episode,
@@ -242,11 +201,9 @@ def _fly_episode(
         ground_z_m=ground_z_m,
     )
     state, search_loop = engine.state, engine.search_loop
-    # The replay starts from the spawn pose, facing upstream's start heading:
-    # CityNav's six-action contract (Lee et al. 2406.14240v3) is flown after
-    # the sweep, and the turn to the first stop costs actions as the
-    # benchmark charges them. The compile and the sweep before it work
-    # north-up, as every frame a model reads is.
+    # The replay starts facing upstream's start heading, so the turn to the
+    # first stop costs actions as CityNav (Lee et al. 2406.14240v3) charges
+    # them; the compile and the sweep work north-up.
     start_pose_xyh = (
         float(state.pose_xy[0]),
         float(state.pose_xy[1]),
@@ -281,9 +238,7 @@ def _fly_episode(
         search_loop=search_loop,
         feature_tour=feature_tour,
     )
-    # The replay, lines 16-18: the recorded stops and the commit leg as a
-    # deterministic discrete-action flight (no perception, no model), from
-    # which the scorer derives CityNav-compliant NE, SR, OSR and SPL.
+    # The replay, lines 16-18: no perception, no model.
     steps_taken = synthesize_compliant_trajectory(
         cfg=cfg,
         state=state,
@@ -317,9 +272,7 @@ def _fly_episode(
 
 
 def policy_entry(policy: str) -> Callable[..., dict]:
-    """The callable that flies an episode under ``policy`` (a baseline), as
-    :data:`benchmarks.citynav.run.config.POLICIES` names it: called with the
-    loaded episode (``cfg``, ``episode``, ``assets``, ``graph``,
-    ``start_alt_m``, ``ground_z_m``), it returns the episode's row."""
+    """The baseline entry :data:`~benchmarks.citynav.run.config.POLICIES`
+    names for ``policy``; it takes the loaded episode and returns its row."""
     module, _, name = POLICIES[policy].partition(":")
     return getattr(importlib.import_module(module), name)
