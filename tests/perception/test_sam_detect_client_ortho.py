@@ -131,6 +131,7 @@ def test_detect_returns_one_car_in_frame_coordinates(client) -> None:
     assert det.metadata["tile_cells"].shape[1] == 2
     assert det.metadata["voxel_set"].shape[1] == 3
     assert det.attributes["color"] == "red"
+    assert set(det.attributes) == {"color", "color_conf"}  # the keys a reader reads
 
 
 def test_paint_pass_projects_and_stamps(client) -> None:

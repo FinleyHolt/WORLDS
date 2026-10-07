@@ -65,7 +65,7 @@ class MapObject:
     observation_count: int = 0
     confidence: float = 1.0  # aggregated detection confidence [0,1]
     # Attributes observed on the node, {attribute_key: {value: count}}: the
-    # colour read (``color``, ``color_rgb``, ``color_conf``), kept from the
+    # colour read (``color``, ``color_conf``), kept from the
     # best view (``best_view_px``). A prebaked node carries one once a
     # percept lands on it.
     semantic_attributes: dict[str, dict[str, int]] = field(default_factory=dict)

@@ -366,7 +366,7 @@ def _color_reliability_prior(name: str) -> float:
 
 
 def _dominant_color(rgb: "np.ndarray | None", region):
-    """Median color over the masked pixels -> (name, [r, g, b], conf), or None.
+    """Median color over the masked pixels -> (name, conf), or None.
 
     Sampled over the mask's INTERIOR (``_interior_mask``) so the road-contaminated
     boundary ring does not darken/desaturate the median. Returns None on a
@@ -405,20 +405,19 @@ def _dominant_color(rgb: "np.ndarray | None", region):
     d2 = float(np.sqrt(max(0.0, dists[1][0]))) if len(dists) > 1 else d1
     margin = (d2 - d1) / (d2 + d1) if (d1 + d2) > 0.0 else 0.0
     conf = round(max(0.0, min(1.0, margin * _color_reliability_prior(name))), 3)
-    return name, [int(med[0]), int(med[1]), int(med[2])], conf
+    return name, conf
 
 
 def _set_color_attr(attrs: dict, rgb, region) -> None:
-    """Populate ``attrs['color']`` (coarse name) + ``attrs['color_rgb']`` (median RGB)
+    """Populate ``attrs['color']`` (coarse name) and ``attrs['color_conf']``
     from the region's pixels, if derivable. No-op on a degenerate input."""
     col = _dominant_color(rgb, region)
     if col is not None:
         attrs["color"] = col[0]
-        attrs["color_rgb"] = f"{col[1][0]},{col[1][1]},{col[1][2]}"
-        # Stringified float (det.attributes is dict[str,str]; mirrors color_rgb). The
-        # graph folds it into semantic_attributes as {value:count} like every attr;
-        # the model reads it back off the surface row.
-        attrs["color_conf"] = f"{col[2]:.3f}"
+        # Stringified float (det.attributes is dict[str,str]). The graph folds
+        # it into semantic_attributes as {value:count} like every attr; the
+        # model reads it back off the surface row.
+        attrs["color_conf"] = f"{col[1]:.3f}"
 
 
 # Per-instance mask split. SAM 3.x emits ONE mask per DETR query with NO

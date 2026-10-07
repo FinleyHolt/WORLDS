@@ -26,7 +26,7 @@ class DetectedObject:
     source_tier: str = "sam3_1_image"  # the perception tier that produced it
     metadata: dict = field(default_factory=dict)  # provenance, bbox, track_id, ...
     attributes: dict[str, str] = field(default_factory=dict)
-    # The detection's colour read (``color``, ``color_rgb``, ``color_conf``),
+    # The detection's colour read (``color``, ``color_conf``),
     # which the graph folds into a node's semantic_attributes as
     # {key: {value: 1}} counters.
 
