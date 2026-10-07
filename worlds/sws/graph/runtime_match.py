@@ -18,8 +18,8 @@ world-space tracker stamped with a stable ``track_id`` and which carries
 its voxel set) is matched by :func:`_find_track_3d`: the exact track id,
 then 3D voxel coverage of a runtime node of its class. A geolocated
 detection that covers none of the tile's cells (a live frame reaching past
-the tile's edge) is matched by :func:`match_detection`: mask IoU within
-the class, else the nearest same-class centroid inside the dedup radius.
+the tile's edge) is matched by :func:`match_detection`: the nearest
+same-class centroid within 3 m.
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ from worlds.sws.graph.voxels import (
     voxels_to_keys,
     z_ranges_compatible,
 )
-from worlds.sws.graph.mask_cache import MaskCache, cells_from_source
 from worlds.sws.graph.model import MapObject, ObjectGraph
 
 
@@ -47,70 +46,29 @@ def same_class(node: MapObject, class_name: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _cells_for_detected_node(node: MapObject, H: int, W: int) -> np.ndarray:
-    """Sorted flat cell ids for ``node.cells``, or its bbox fallback.
-
-    Detected nodes that arrive with the perception adapter's
-    ``tile_cells`` populated give a tight footprint; nodes carrying only
-    a bbox give the filled rectangle (conservative). A cell list whose
-    entries all fall outside the grid falls through to the bbox.
-    """
-    cells = node.cells
-    if cells is not None:
-        cells_arr = np.asarray(cells, dtype=np.int64).reshape(-1, 2)
-        if cells_arr.size:
-            rs = cells_arr[:, 0]
-            cs = cells_arr[:, 1]
-            valid = (rs >= 0) & (rs < H) & (cs >= 0) & (cs < W)
-            if np.any(valid):
-                return np.unique((rs[valid] * W + cs[valid]).astype(np.int32))
-    return cells_from_source(None, node.bbox, (H, W))
+#: An untracked detection merges into a same-class detected node whose
+#: centroid lies strictly within this radius.
+DEDUP_RADIUS_M = 3.0
 
 
-def match_detection(
-    graph: ObjectGraph,
-    node: MapObject,
-    *,
-    dedup_radius_m: float,
-    iou_threshold: float,
-    cache: MaskCache,
-) -> str | None:
+def match_detection(graph: ObjectGraph, node: MapObject) -> str | None:
     """The runtime node of ``node``'s class an untracked detection
-    re-observes, or ``None``.
-
-    Mask IoU first, for a detection that carries a footprint: it is the
-    cross-frame re-identification signal, since a partial mask can drift its
-    centroid past ``dedup_radius_m`` while its cells still overlap the
-    earlier observation's, and the class rule keeps a car whose mask
-    overlaps a building from matching it; of the nodes at ``iou_threshold``
-    or more, the last at the highest IoU. Otherwise the nearest same-class
-    centroid strictly within ``dedup_radius_m`` (the earliest node on a
-    tie).
-    """
+    re-observes, or ``None``: the nearest same-class centroid strictly
+    within :data:`DEDUP_RADIUS_M` (the earliest node on a tie)."""
     candidates = [
         fid for fid, n in graph.nodes.items()
         if n.provenance == "detected" and same_class(n, node.class_name)
     ]
     if not candidates:
         return None
-    if node.cells is not None or node.cell_count > 1:
-        iou = cache.iou_against_cells(_cells_for_detected_node(node, cache.H, cache.W))
-        best_fid: str | None = None
-        best_iou = float(iou_threshold)
-        for fid in candidates:
-            idx = cache._fid_to_idx.get(fid)
-            if idx is not None and float(iou[idx]) >= best_iou:
-                best_iou, best_fid = float(iou[idx]), fid
-        if best_fid is not None:
-            return best_fid
     cents = np.asarray([graph.nodes[fid].centroid for fid in candidates], dtype=np.float64)
     d = np.hypot(cents[:, 0] - float(node.centroid[0]), cents[:, 1] - float(node.centroid[1]))
     nearest = int(np.argmin(d))
-    return candidates[nearest] if d[nearest] < float(dedup_radius_m) / float(graph.cell_size_m) else None
+    return candidates[nearest] if d[nearest] < DEDUP_RADIUS_M / float(graph.cell_size_m) else None
 
 
 # ---------------------------------------------------------------------------
-# Tracked detections: by track id, then by footprint
+# Tracked detections: by track id, then by 3D voxel coverage
 # ---------------------------------------------------------------------------
 
 

@@ -130,13 +130,6 @@ def _add_to_graph(graph: ObjectGraph, fid: str, node: MapObject) -> None:
 # ---------------------------------------------------------------------------
 
 
-#: An untracked detection merges into a same-class detected node whose
-#: centroid lies within this radius, or whose footprint it overlaps at
-#: this IoU or more.
-DEDUP_RADIUS_M = 3.0
-IOU_THRESHOLD = 0.3
-
-
 def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) -> str:
     """Upsert one geolocated detection that carries no tracked footprint:
     one whose mask covers none of the tile's cells (a live frame reaching
@@ -149,7 +142,7 @@ def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) 
     Matches it against the runtime nodes of its class
     (:func:`~worlds.sws.graph.runtime_match.match_detection`), folds a
     match into its node (merge) or enters it as a new node (insert), whose
-    footprint (``node.cells``, else the bbox) joins the mask cache and whose
+    one-cell footprint joins the mask cache and whose
     relations are built in ``graph.edges`` (relation update). Prior nodes
     are never mutated.
     """
@@ -159,9 +152,7 @@ def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) 
     # is stale.
     graph.invalidate_proximity_index()
     cache = _mask_cache(graph)
-    matched = match_detection(
-        graph, node, dedup_radius_m=DEDUP_RADIUS_M, iou_threshold=IOU_THRESHOLD, cache=cache,
-    )
+    matched = match_detection(graph, node)
     if matched is not None:
         if matched not in frame_nodes:
             _merge_observation(graph.nodes[matched], node)
@@ -173,7 +164,7 @@ def upsert_detected(graph: ObjectGraph, node: MapObject, frame_nodes: set[str]) 
     _add_to_graph(graph, fid, node)
     cache.add(
         fid,
-        cells_from_source(node.cells, node.bbox, cache.grid_shape),
+        cells_from_source(None, node.bbox, cache.grid_shape),
         centroid=(float(node.centroid[0]), float(node.centroid[1])),
         cell_count=int(node.cell_count),
     )
@@ -282,12 +273,11 @@ def _view(sightings: list[dict], cache: MaskCache) -> _View:
 
 
 def _set_geometry(node: MapObject, view: _View, voxels: np.ndarray) -> None:
-    """The node takes the view's footprint, its cells and its lead's track
-    id (a node the voxel matcher found under a new track id takes that id,
-    so the next frame's exact-id match lands on it), and ``voxels``."""
+    """The node takes the view's footprint and its lead's track id (a node
+    the voxel matcher found under a new track id takes that id, so the next
+    frame's exact-id match lands on it), and ``voxels``."""
     footprint = view.footprint
     node.track_id = view.lead["track_id"]
-    node.cells = np.argwhere(view.mask).astype(np.int32)
     node.centroid = footprint.centroid
     node.bbox = footprint.bbox
     node.cell_count = footprint.cell_count

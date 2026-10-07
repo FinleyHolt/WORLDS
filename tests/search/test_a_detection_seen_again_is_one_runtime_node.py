@@ -72,20 +72,6 @@ def test_a_small_object_the_tracker_follows_across_a_shift_is_one_node(engine):
     assert node.observation_count == 2
 
 
-def test_a_sighting_the_fold_could_not_project_merges_by_place(engine):
-    """A frame the fold had no ground projection for: each detection is
-    matched by place, and the merge adds its colour vote to the node's."""
-    loop = _a_lot(engine)
-    kw = dict(center_xy=(100.0, 100.0), half_m=50.0, tile=engine.tile, project=False)
-    perceive_stop(loop, 0, [("car", _box(46, 51, 48, 53), 0.9)], **kw)
-    perceive_stop(loop, 1, [("car", _box(46, 51, 48, 53), 0.5)], **kw)
-
-    (node,) = _detected(loop).values()
-    assert node.observation_count == 2 and node.confidence == 0.7
-    (votes,) = node.semantic_attributes["color"].values()
-    assert votes == 2
-
-
 class _RecordingCompiler:
     """A compiler that records the input each compile is handed and keeps
     no Reasoner."""

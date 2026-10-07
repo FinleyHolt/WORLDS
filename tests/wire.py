@@ -613,18 +613,17 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
 
 
 def perceive_stop(loop, step_idx: int, masks, *, center_xy, half_m, tile, frame_px: int = 100,
-                  rgb=None, project: bool = True, **kw) -> None:
+                  rgb=None, **kw) -> None:
     """Fold one stop's frame into ``loop`` as the sweep's fold does
     (``perceive.fold_stops``): the frame over the view square around
-    ``center_xy``, its detections (:func:`segment_stop`), their grid masks
-    (none with ``project=False``, a frame the fold could not project), and
+    ``center_xy``, its detections (:func:`segment_stop`), their grid masks, and
     the frame with its corners kept for the stop's grading."""
     corners = view_square(center_xy, half_m)
     detections, projected, rgb = segment_stop(masks, corners=corners, tile=tile,
                                               frame_px=frame_px, rgb=rgb, **kw)
     loop.update_perception(
         step_idx=step_idx, pose_xy=tuple(center_xy),
-        detections=detections, projected_masks=projected if project else {},
+        detections=detections, projected_masks=projected,
         frame_rgb=np.asarray(rgb), view_corners=corners,
     )
 

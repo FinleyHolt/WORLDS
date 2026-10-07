@@ -112,7 +112,7 @@ def test_cells_for_node_matches_the_rasterised_mask(baked):
         got = cells_for_node(node, grid, cells_hint=hint)
         np.testing.assert_array_equal(got, want, err_msg=f"{stem}/{fid} via hint")
 
-        # The other route in: node.cells, as the runtime stamps it.
+        # The other route in: node.cells, as the bake builder sets it.
         node.cells = np.asarray(hint, dtype=np.int64) if hint else None
         want2 = _rasterised(node, grid)
         np.testing.assert_array_equal(

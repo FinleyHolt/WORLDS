@@ -4,7 +4,8 @@ Algorithm 1 line 8, "acquire observation; update G from perception", and
 §III-B, Updates from perception: the segmenter's masks, already projected
 into the map frame, enter the runtime graph. A detection seen again across
 stops is merged into the runtime node it re-identifies (by its world
-tracker id, else by footprint); an unmatched one becomes a new
+tracker id, else by 3D voxel coverage; one on none of the tile's cells
+by place); an unmatched one becomes a new
 ``detected_<N>`` node; no detection is ever merged into a prior. Every
 detection also lands one :class:`EvidenceItem` on the evidence log a
 follow-on compile reads.
@@ -374,34 +375,12 @@ def detection_id(det) -> str:
 
 
 def _detection_to_mapobject(det, bounds_min, cell_size_m):
+    """A detection as a runtime node at the cell its world position names;
+    a tracked one's footprint replaces that geometry as it lands."""
     from worlds.sws.graph.model import MapObject
-
-    meta = det.metadata
-    # Prefer the perception adapter's rasterised tile cells when present;
-    # they are the ground truth for mask-IoU re-identification. Falls
-    # back to a 1x1 cell at the projected centroid for a detection on none
-    # of the tile's cells.
-    raw_cells = meta.get("tile_cells")
-    cells = None if raw_cells is None else np.asarray(raw_cells, dtype=np.int32).reshape(-1, 2)
 
     col = int((det.world_xy[0] - bounds_min[0]) / cell_size_m)
     row = int((det.world_xy[1] - bounds_min[1]) / cell_size_m)
-    if cells is not None:
-        centroid = (
-            int(round(float(cells[:, 0].mean()))),
-            int(round(float(cells[:, 1].mean()))),
-        )
-        bbox = (
-            int(cells[:, 0].min()),
-            int(cells[:, 1].min()),
-            int(cells[:, 0].max()),
-            int(cells[:, 1].max()),
-        )
-        cell_count = int(cells.shape[0])
-    else:
-        centroid = (row, col)
-        bbox = (row, col, row, col)
-        cell_count = 1
     fid_placeholder = "detected_pending"
     semantic_attributes: dict[str, dict[str, int]] = {
         key: {value: 1} for key, value in det.attributes.items()
@@ -414,16 +393,15 @@ def _detection_to_mapobject(det, bounds_min, cell_size_m):
             "label": det.label,
             "source_tier": det.source_tier,
         },
-        centroid=centroid,
-        bbox=bbox,
-        cell_count=cell_count,
+        centroid=(row, col),
+        bbox=(row, col, row, col),
+        cell_count=1,
         orientation=None,
         orientation_confidence=0.0,
         provenance="detected",
         observation_count=1,
         confidence=float(det.confidence),
         semantic_attributes=semantic_attributes,
-        cells=cells,
     )
 
 

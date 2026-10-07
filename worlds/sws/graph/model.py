@@ -81,12 +81,10 @@ class MapObject:
     # array, never mutates it.
     voxels: np.ndarray | None = None
     # Optional rasterised tile-grid cells, shape ``(N, 2) int32`` (row, col).
-    # Detected nodes carry the projected mask cells the perception adapter
-    # stamped on ``DetectedObject.metadata["tile_cells"]``; the runtime
-    # upsert feeds them to MaskCache so mask-IoU re-identification works on
-    # real mask geometry. A prebake node carries its cells as the builder
-    # made it; one loaded from a bake leaves this ``None`` (its cells come
-    # from ``features.json`` via ``cells_hint`` when the cache is built).
+    # A prebake node carries its cells as the builder made it; one loaded
+    # from a bake leaves this ``None`` (its cells come from ``features.json``
+    # via ``cells_hint`` when the cache is built). A runtime node's footprint
+    # lives in the mask cache.
     cells: np.ndarray | None = None
 
 

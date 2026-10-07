@@ -46,9 +46,8 @@ class ProjectedMask:
     ``world_xy`` is the mean (east, north) of the projected mask pixels.
     ``tile_cells`` is the projected mask rasterised onto the tile grid as
     an ``(N, 2) int32`` array of (row, col) positions, ``None`` when none
-    of the mask's points falls on the tile. The downstream mask-IoU re-identification reads ``tile_cells``. AABB
-    envelopes are not carried because thin diagonal features have
-    AABBs that swallow unrelated detections.
+    of the mask's points falls on the tile; the fold projects it to the
+    detection's grid mask, its footprint in the graph.
     """
 
     world_xy: tuple[float, float]
