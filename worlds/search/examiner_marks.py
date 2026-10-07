@@ -16,7 +16,8 @@ This module chooses what is drawn on the stop's frame:
 * one view holding those marks, drawn on the frame of the stop being
   graded (:func:`marked_views`).
 
-A candidate nothing marks gets no view, and the Examiner answers from text.
+A candidate nothing marks, or whose own mark is too small to draw, gets no
+view, and the Examiner answers from text.
 The drawing itself is ``worlds/perception/examiner_view.py``. Every function
 here runs with the loop's lock held by the caller.
 """
@@ -169,8 +170,9 @@ def marked_views(
     The view is drawn on the frame of the stop's perception ``record`` (a
     :class:`StopPerception` that carries a frame) and labelled with its
     legend: a map candidate's own footprint first, then the masks on or
-    beside it. When nothing marks the candidate the examiner takes the
-    text path inside ``score_one_candidate``.
+    beside it. When nothing marks the candidate, or its own mark is too
+    small to draw, the examiner takes the text path inside
+    ``score_one_candidate``.
     """
     from worlds.perception.examiner_view import Mark, render_marked_view
 
@@ -202,6 +204,10 @@ def marked_views(
     if rendered is None:
         return []
     jpeg, legend = rendered
+    # Mark 1 is the candidate whenever it has a mark; one too small to draw
+    # would hand numeral 1 to a neighbour, so the text path takes it.
+    if marks[0].fid == target_fid and not legend[0].startswith(f"mark 1 = {target_fid}:"):
+        return []
     label = (
         f"marked view of candidate {target_fid}; each numbered badge "
         "sits beside an outlined mask, legend:\n      " + "\n      ".join(legend)

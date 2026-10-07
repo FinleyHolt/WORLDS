@@ -246,3 +246,22 @@ def test_a_valid_mark_past_the_first_max_marks_still_shows_when_flecks_lead(monk
         record, target_fid="parking_1", runtime_graph=SimpleNamespace(nodes={}),
         tile_origin_xy=(0.0, 0.0), cell_size_m=1.0, world_xy=lambda fid: None)
     assert len(views) == 1 and "mark 1 = detected_99" in views[0][0]
+
+
+def test_a_candidate_whose_own_mask_is_a_fleck_is_examined_from_text(monkeypatch):
+    """Mark 1 is the candidate whenever the candidate has a mark: when its own
+    mask at this stop is too small to draw, the view would lead with a
+    neighbour, so the Examiner takes the text path instead."""
+    from worlds.search import examiner_marks
+
+    shape = (200, 200)
+    own = ("detected_5", {"mask": _region(shape, 50, 50, 53, 53)})
+    beside = ("detected_7", {"mask": _region(shape, 60, 60, 90, 90)})
+    monkeypatch.setattr(examiner_marks, "footprint_mark", lambda *a, **k: None)
+    monkeypatch.setattr(examiner_marks, "marks_for_target", lambda *a, **k: [own, beside])
+    monkeypatch.setattr(examiner_marks, "mark_caption", lambda fid, **k: fid)
+    record = SimpleNamespace(frame=np.zeros((*shape, 3), dtype=np.uint8), corners=None, masks={})
+    views = examiner_marks.marked_views(
+        record, target_fid="detected_5", runtime_graph=SimpleNamespace(nodes={}),
+        tile_origin_xy=(0.0, 0.0), cell_size_m=1.0, world_xy=lambda fid: None)
+    assert views == []

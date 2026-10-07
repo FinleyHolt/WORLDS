@@ -270,7 +270,8 @@ The pipeline in source order (this is also the reading order):
    candidate's own footprint is drawn whenever it falls in the frame (a map
    candidate's map footprint, or a detection's mask from an earlier stop
    when this stop did not segment it again), then the masks on or beside
-   it; the call answers from text only when nothing marks the object.
+   it; the call answers from text when nothing marks the object or its own
+   mark is too small to draw.
    Phase D (`run/adjudicate.py::judge_pass`) calls the Judge
    (`SearchLoop.judge_tour_end` → `adjudication.py` → `judge.py`), which
    commits, or appends stops over the objects it names (`extend_tour` →
