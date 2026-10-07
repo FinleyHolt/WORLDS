@@ -2,7 +2,7 @@
 
 For one CityNav episode, before the pre-flight compile:
 
-- G, the Structured World State (§III-B): the block's baked prior graph
+- G, the Structured World State (§III-B): the block's prior graph
   (:func:`load_block_graph`), placed by its ``TileFrame`` (:func:`tile_frame`);
 - ξ: upstream's start pose, the split row's ``trajectory[0]``, its z held
   to the flight envelope (:func:`start_altitude`);
@@ -32,8 +32,7 @@ from worlds.perception.sam.detect_client import SamDetectClient
 from worlds.perception.sensor_spec import resolve_sensor
 from worlds.search import SearchLoop, SearchLoopConfig, SearchSnapshot, WorldsCompiler
 from worlds.search.reasoning.errors import BlockAssetError
-from worlds.sws.graph import attach_mask_cache, load_graph
-from worlds.sws.graph.mask_cache import load_mask_cache
+from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.model import ObjectGraph
 
 log = logging.getLogger(__name__)
@@ -60,26 +59,17 @@ class EpisodeState:
 
 
 def load_block_graph(map_name: str) -> tuple[BlockAssets, ObjectGraph]:
-    """The block's baked assets and its SWS graph G, with the mask cache
-    a runtime upsert extends attached. A block file that is missing or cut
-    short raises ``BlockAssetError`` (infra)."""
-    graph_stem = tile_stem(map_name)
-    log.info("tile_stem=%s map_name=%s", graph_stem, map_name)
+    """The block's baked assets and its SWS graph G, built from the baked
+    features with the mask cache a runtime upsert extends attached. A block
+    file that is missing or cut short raises ``BlockAssetError`` (infra)."""
+    log.info("tile_stem=%s map_name=%s", tile_stem(map_name), map_name)
     try:
         assets = load_block_assets(map_name)
-        graph = load_graph(graph_stem)
-        # The mask cache gives runtime upserts the bake's edge semantics. The
-        # bake's ``_mask_cache.npz`` sidecar first; one that no longer
-        # matches the graph is rebuilt from the features.
-        loaded_cache = load_mask_cache(
-            graph_stem,
-            graph,
-            expected_grid_shape=tuple(assets.grid_shape),
-        )
-        if loaded_cache is None:
-            attach_mask_cache(graph, assets.grid_shape, features=assets.base_features)
     except BLOCK_ASSET_FAULTS as exc:
         raise BlockAssetError(f"{map_name}: {exc}") from exc
+    graph = build_object_graph(
+        assets.base_features, cell_size_m=assets.cell_size_m, grid_shape=assets.grid_shape
+    )
     return assets, graph
 
 

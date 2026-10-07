@@ -308,13 +308,13 @@ def _check(args) -> int:
 
     # Data: the splits assert_available covers, then the two baked artifacts it
     # deliberately does not (a skipped bake is the failure that surfaces late).
-    bake = f"python -m benchmarks.citynav.bake_osm_tiles --force --out {tiles_dir()}"
+    bake = f"python -m benchmarks.citynav.bake_osm_tiles --out {tiles_dir()}"
     rasterize = "scripts/bake_data.sh (step 1, needs the rasterize env)"
     try:
         assert_available(split)
-        if not any(tiles_dir().glob("*_graph.npz")):
+        if not any(tiles_dir().glob("*_features.json")):
             raise FileNotFoundError(
-                f"no *_graph.npz under {tiles_dir()}; bake it: {bake}, or point "
+                f"no *_features.json under {tiles_dir()}; bake it: {bake}, or point "
                 "SEARCH_CITYNAV_TILES at your bake"
             )
         if not any(rgbd_dir().glob("*.png")):
@@ -331,8 +331,8 @@ def _check(args) -> int:
         # beside them, and a run is refused without them.
         flown = list(enumerate(load_split(split_path(split))))
         ortho_raster_sums(rgbd_dir(), {parse_episode(r, row_index=i).map_name for i, r in flown})
-        # The run refuses a block it would fail to load (a graph of another
-        # schema, a missing raster): the same check, over the whole split.
+        # The run refuses a block it would fail to load (an unbaked or
+        # missing block, a missing raster): the same check, over the whole split.
         problems = _block_problems(flown)
         if problems:
             n_raster = sum(": raster " in problem for problem in problems)

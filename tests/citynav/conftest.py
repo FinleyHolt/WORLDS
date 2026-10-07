@@ -43,7 +43,7 @@ from worlds.llm.http import _account_usage, chat_completions_raw
 from tests.conftest import blank_observation, write_sha256sums
 from tests.wire import ScriptedServe, SegmentServe
 from worlds.search import SearchLoop
-from worlds.sws.graph import load_graph
+from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.model import MapObject
 
 TARGET = (0.0, 60.0)
@@ -96,7 +96,7 @@ def flown_run(tmp_path, monkeypatch, stub_block, replay_cfg, citynav_row):
     # ortho rasters the manifest stamps and run_report verifies.
     bake = tmp_path / "bake_under_test"
     bake.mkdir()
-    (bake / "birmingham_block_1_graph.npz").write_bytes(b"graph")
+    (bake / "birmingham_block_1_features.json").write_bytes(b"features")
     split = tmp_path / "citynav_test_unseen.json"
     split.write_text("[]")
     rasters = tmp_path / "rgbd"
@@ -265,7 +265,10 @@ def _world_xy(tiles: Path, fid: str) -> tuple[float, float]:
     """Where the runtime grounds ``fid``: its grid centroid's cell centre
     (``SearchLoop._grid_centroid_to_world_xy``) over the block's bounds."""
     meta = json.loads((tiles / f"{BLOCK}_meta.json").read_text())
-    row, col = load_graph(str(tiles / BLOCK)).nodes[fid].centroid
+    features = json.loads((tiles / f"{BLOCK}_features.json").read_text())
+    row, col = build_object_graph(
+        features, cell_size_m=meta["cell_size_m"], grid_shape=tuple(meta["grid_shape"])
+    ).nodes[fid].centroid
     b = meta["bounds"]
     return (b["x_min"] + (int(col) + 0.5) * 2.0, b["y_min"] + (int(row) + 0.5) * 2.0)
 

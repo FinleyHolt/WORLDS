@@ -34,14 +34,11 @@ from worlds.search.reasoning.packets import _render_detections_in_view_block
 from worlds.search.stop_round import detections_in_view
 from worlds.perception.geolocate import TileFrame
 from worlds.sws.graph import (
-    attach_mask_cache,
     build_object_graph,
-    load_graph,
-    save_graph,
     upsert_detected,
 )
 from worlds.sws.graph.model import MapObject
-from worlds.sws.spatial import COMPASS_8, oriented_frame, project_in_frame
+from worlds.sws.spatial import oriented_frame, project_in_frame
 
 GRID = (60, 60)
 CELL_M = 2.0
@@ -65,14 +62,10 @@ FEATURES = {
 
 
 @pytest.fixture(scope="module")
-def world(tmp_path_factory):
-    """The bake (built, written, read back), its runtime detection D just
-    north of B, the loop that places nodes in the world, and its columns."""
-    built = build_object_graph(FEATURES, cell_size_m=CELL_M, grid_shape=GRID)
-    stem = str(tmp_path_factory.mktemp("compass") / "block")
-    save_graph(built, stem)
-    graph = load_graph(stem)
-    attach_mask_cache(graph, GRID, features=FEATURES)
+def world():
+    """The prior graph, its runtime detection D just north of B, and the
+    loop that places nodes in the world."""
+    graph = build_object_graph(FEATURES, cell_size_m=CELL_M, grid_shape=GRID)
     car = MapObject(
         id="sam_pending_1", class_name="pois", name="car", tags={"label": "car", "source_tier": "sam3_1_image"},
         centroid=(30, 22), bbox=(30, 21, 31, 22), cell_count=4, orientation=None,
@@ -82,7 +75,7 @@ def world(tmp_path_factory):
     loop = SearchLoop(SearchLoopConfig(), TileFrame(*ORIGIN, CELL_M, GRID), ortho_ground_z_m=0.0, tile_name="t",
                       base_features=FEATURES, compiler=SimpleNamespace(vllm_url="", api_key="", model=""))
     loop.start(graph=graph)
-    return SimpleNamespace(graph=graph, columns=built.__dict__["_edge_columns"], loop=loop, det=det)
+    return SimpleNamespace(graph=graph, loop=loop, det=det)
 
 
 def _ctx(world, pose=None) -> ToolContext:
@@ -96,10 +89,6 @@ def _edge(graph, src: str, dst: str):
 
 
 def test_the_baked_and_the_runtime_edges(world):
-    cols, fids = world.columns, list(world.columns["fids"])
-    a, b = fids.index(A), fids.index(B)
-    (row,) = [k for k in range(len(cols["src"])) if (cols["src"][k], cols["dst"][k]) == (a, b)]
-    assert COMPASS_8[cols["cent_dir"][row]] == "north"
     ab, ba = _edge(world.graph, A, B), _edge(world.graph, B, A)
     assert (ab.relation, ab.centroid_direction) == ("adjacent", "north")
     assert ba.centroid_direction == "south"

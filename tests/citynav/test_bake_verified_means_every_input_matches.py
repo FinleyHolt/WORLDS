@@ -30,7 +30,7 @@ def run_root(tmp_path, monkeypatch):
     """A run root whose manifest the real writer stamped against local inputs."""
     bake = tmp_path / "bake_under_test"
     bake.mkdir()
-    (bake / "birmingham_block_1_graph.npz").write_bytes(b"graph")
+    (bake / "birmingham_block_1_features.json").write_bytes(b"features")
     split = tmp_path / "citynav_test_unseen.json"
     split.write_text("[]")
     rasters = tmp_path / "rgbd"

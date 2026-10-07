@@ -23,9 +23,10 @@ import pytest
 from worlds.sws.graph.mask_cache import (
     MaskCache,
     _cells_from_features,
-    build_mask_cache,
+    attach_mask_cache,
     cells_for_node,
 )
+from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.model import MapObject, ObjectGraph
 from benchmarks.citynav.paths import REPO_ROOT
 
@@ -35,7 +36,7 @@ _TILE_DIR = REPO_ROOT / "tiles" / "citynav_2m_osmv3_v1"
 def _tile_stems() -> list[str]:
     if not _TILE_DIR.is_dir():
         return []
-    return sorted(p.name[: -len("_nodes.json")] for p in _TILE_DIR.glob("*_nodes.json"))
+    return sorted(p.name[: -len("_features.json")] for p in _TILE_DIR.glob("*_features.json"))
 
 
 #: The ``tiny_bake`` fixture's blocks, and the full bake's when it is on disk.
@@ -88,14 +89,19 @@ def _rasterised(node: MapObject, grid, cells_hint=None) -> np.ndarray:
 
 
 def _load(tiles, stem: str):
-    """Each baked node, with its cells as the cache reads them: from the
-    block's grouped features.json, by fid."""
-    nodes = json.loads((tiles / f"{stem}_nodes.json").read_text())
-    cells = _cells_from_features(json.loads((tiles / f"{stem}_features.json").read_text()))
-    for fid, raw in nodes.items():
-        raw["cells"] = cells[fid]
-    H, W = json.loads((tiles / f"{stem}_meta.json").read_text())["grid_shape"]
-    return nodes, (int(H), int(W))
+    """Each prior node the block's graph builds, with its cells as the cache
+    reads them: from the block's grouped features.json, by fid."""
+    meta = json.loads((tiles / f"{stem}_meta.json").read_text())
+    features = json.loads((tiles / f"{stem}_features.json").read_text())
+    grid = tuple(int(v) for v in meta["grid_shape"])
+    graph = build_object_graph(features, cell_size_m=meta["cell_size_m"], grid_shape=grid)
+    cells = _cells_from_features(features)
+    nodes = {
+        fid: {"category": n.class_name, "centroid": n.centroid, "bbox": n.bbox,
+              "cell_count": n.cell_count, "cells": cells[fid]}
+        for fid, n in graph.nodes.items()
+    }
+    return nodes, grid
 
 
 @pytest.mark.parametrize("baked", _BAKED, indirect=True, ids=_ids)
@@ -127,7 +133,7 @@ def test_built_cache_matches_the_rasterising_build(baked):
         cell_size_m=2.0,
     )
 
-    got = build_mask_cache(graph, grid, features=features)
+    got = attach_mask_cache(graph, grid, features=features)
 
     want = MaskCache(grid, cell_size_m=2.0, initial_capacity=max(64, len(graph_nodes)))
     for i, (fid, node) in enumerate(graph.nodes.items()):

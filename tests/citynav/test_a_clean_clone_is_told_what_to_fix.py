@@ -137,7 +137,7 @@ def test_check_fails_on_rasters_without_their_checksums(fetched_root, tmp_path, 
     tiles, rgbd = tmp_path / "tiles", tmp_path / "rgbd"
     tiles.mkdir()
     rgbd.mkdir()
-    (tiles / "birmingham_block_1_graph.npz").write_bytes(b"graph")
+    (tiles / "birmingham_block_1_features.json").write_bytes(b"features")
     (rgbd / "birmingham_block_1.png").write_bytes(b"png")
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
     monkeypatch.setenv("SEARCH_CITYNAV_RGBD_DIR", str(rgbd))
@@ -156,25 +156,14 @@ def test_check_fails_on_rasters_without_their_checksums(fetched_root, tmp_path, 
     assert data_line().startswith("OK")
 
 
-def _restamp_schema(npz, version: int) -> None:
-    """Rewrite a baked graph as another schema's bake would have written it."""
-    import numpy as np
-
-    with np.load(npz, allow_pickle=True) as data:
-        arrays = {key: data[key] for key in data.files}
-    arrays["schema_version"] = np.int32(version)
-    np.savez(npz, **arrays)
-
-
 def test_check_runs_the_runs_own_block_checks_over_the_split(bench, tmp_path, monkeypatch, capsys):
     """``--check`` fails on what makes the run refuse: a block the split
-    flies over whose graph is another schema's, or whose raster is missing,
-    each named with its recipe."""
+    flies over that is the unbaked prior, or whose raster is missing, each
+    named with its recipe."""
     import json
     import shutil
 
     from tests.conftest import write_sha256sums
-    from worlds.sws.graph.io import GRAPH_SCHEMA_VERSION
 
     monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
     monkeypatch.setattr(cli, "discover_and_install", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
@@ -197,11 +186,14 @@ def test_check_runs_the_runs_own_block_checks_over_the_split(bench, tmp_path, mo
     tiles = tmp_path / "tiles"
     shutil.copytree(baked, tiles)
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
-    _restamp_schema(tiles / "birmingham_block_13_graph.npz", GRAPH_SCHEMA_VERSION - 1)
+    meta_path = tiles / "birmingham_block_13_meta.json"
+    meta = json.loads(meta_path.read_text())
+    del meta["bake"]
+    meta_path.write_text(json.dumps(meta))
     lines = data_lines()
-    assert lines[0].startswith("FAIL") and "birmingham_block_13: graph" in lines[0]
-    assert f"schema v{GRAPH_SCHEMA_VERSION - 1}" in lines[0]
-    assert f"python -m benchmarks.citynav.bake_osm_tiles --force --out {tiles}" in "\n".join(lines)
+    assert lines[0].startswith("FAIL") and "birmingham_block_13: meta/features" in lines[0]
+    assert "is the unbaked prior" in lines[0]
+    assert f"python -m benchmarks.citynav.bake_osm_tiles --out {tiles}" in "\n".join(lines)
 
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(baked))
     split = bench.out.parent / "citynav" / "data" / "citynav" / "citynav_test_unseen.json"
@@ -224,7 +216,7 @@ def test_check_fails_on_a_raster_dir_it_cannot_write(tmp_path, monkeypatch, caps
     tiles, rasters = tmp_path / "tiles", tmp_path / "rgbd"
     tiles.mkdir()
     rasters.mkdir()
-    (tiles / "b_graph.npz").write_bytes(b"")
+    (tiles / "b_features.json").write_bytes(b"")
     (rasters / "b.png").write_bytes(b"")
     monkeypatch.setenv("SEARCH_CITYNAV_TILES", str(tiles))
     monkeypatch.setenv("SEARCH_CITYNAV_RGBD_DIR", str(rasters))

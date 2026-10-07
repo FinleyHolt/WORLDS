@@ -32,7 +32,7 @@ from tests.conftest import run_tool
 from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools.inspect_feature import _MIN_AXIS_CONF
 from worlds.search.llm.tools.schemas import TOOL_SCHEMAS
-from worlds.sws.graph import build_object_graph, load_graph, save_graph
+from worlds.sws.graph import build_object_graph
 
 GRID = (80, 80)
 
@@ -57,9 +57,7 @@ WAREHOUSE, SHED, KIOSK, NEAR_OAK, FAR_OAK = (f"buildings_{i}" for i in range(5))
 
 @pytest.fixture(scope="module")
 def ctx(tmp_path_factory) -> ToolContext:
-    stem = str(tmp_path_factory.mktemp("inspect") / "block")
-    save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
-    return ToolContext(features=FEATURES, graph=load_graph(stem), cell_size_m=2.0,
+    return ToolContext(features=FEATURES, graph=build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), cell_size_m=2.0,
                        tile_name="t::inspect-around")
 
 

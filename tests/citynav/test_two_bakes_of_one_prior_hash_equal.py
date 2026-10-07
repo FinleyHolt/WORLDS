@@ -58,7 +58,7 @@ def test_two_bakes_at_different_times_hash_equal(tmp_path, monkeypatch):
     meta = (a / f"{BLOCK}_meta.json").read_text()
     assert not any(key in meta for key in ("source_dir", "baked_at_utc", "bake_git_sha"))
     assert sorted(p.name for p in a.iterdir()) == sorted(p.name for p in b.iterdir())
-    assert len(list(a.iterdir())) == 6
+    assert len(list(a.iterdir())) == 3
 
 
 def test_a_file_the_bake_does_not_write_leaves_the_hash_unchanged(tmp_path):

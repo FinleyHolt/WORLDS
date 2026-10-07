@@ -72,8 +72,8 @@ def upsert_prior_percept(graph: ObjectGraph, fid: str, color_attrs: dict, *, px:
 
 
 def _mask_cache(graph: ObjectGraph) -> MaskCache:
-    """The graph's mask cache, which episode setup attaches to every block
-    (``attach_mask_cache``, or the bake's sidecar)."""
+    """The graph's mask cache, which ``build_object_graph`` attaches to
+    every block's graph (``attach_mask_cache``)."""
     cache = get_mask_cache(graph)
     if cache is None:
         raise RuntimeError("the graph has no mask cache attached (attach_mask_cache)")

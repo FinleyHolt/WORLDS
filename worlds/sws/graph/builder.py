@@ -13,11 +13,12 @@ import numpy as np
 from worlds.sws.spatial import compute_orientation as _compute_orientation
 
 from worlds.sws.graph.edge_ops import sparse_edges_for_rows
-from worlds.sws.graph.mask_cache import build_mask_cache
+from worlds.sws.graph.mask_cache import attach_mask_cache
 from worlds.sws.graph.model import (
     ObjectGraph,
     MapObject,
 )
+from worlds.sws.graph.runtime_edges import apply_edge_columns
 
 # Keys in the ``features`` dict that carry non-feature metadata (not a
 # list of OSM features). Every reader of a features dict skips them.
@@ -179,11 +180,10 @@ def build_object_graph(
     cell_size_m: float,
     grid_shape: tuple[int, int],
 ) -> ObjectGraph:
-    """Build a spatial relationship graph from features.json data.
-
-    Emits ``contains`` / ``overlaps`` / ``adjacent`` edges as columns stashed
-    on the graph for ``save_graph`` (no ``SpatialEdge`` per edge); proximity
-    is answered at query time by ``ObjectGraph.proximity``.
+    """The spatial relationship graph of a features.json dict, with its
+    ``contains`` / ``overlaps`` / ``adjacent`` edges and the mask cache a
+    runtime upsert extends attached; proximity is answered at query time
+    by ``ObjectGraph.proximity``.
     """
     nodes: dict[str, MapObject] = {}
     for class_name, feats in features.items():
@@ -199,6 +199,10 @@ def build_object_graph(
             if node is not None:
                 if class_name == "buildings" and not node.name:
                     node.name = f"Building [{fid}]"
+                # ``_extract_tags`` withholds the OSM ``source=`` tag; the
+                # prior's own provenance channel rides the same key.
+                if "source" in feat:
+                    node.tags["source"] = str(feat["source"])
                 nodes[fid] = node
 
     graph = ObjectGraph(
@@ -210,8 +214,8 @@ def build_object_graph(
     # (src < dst), which fixes the centroid direction of pairs whose
     # centroids coincide; the lexsort then puts every forward edge
     # (src < dst) first in (i, j) order, then every reverse edge in the same
-    # pair order, the order the dense bake emitted.
-    cache = build_mask_cache(graph, grid_shape, features=features)
+    # pair order.
+    cache = attach_mask_cache(graph, grid_shape, features=features)
     columns = sparse_edges_for_rows(
         index=cache._cell_index,
         rows=np.arange(len(cache.fids))[::-1],
@@ -221,7 +225,6 @@ def build_object_graph(
     )
     s, d = columns["src"].astype(np.int64), columns["dst"].astype(np.int64)
     order = np.lexsort((np.maximum(s, d), np.minimum(s, d), s > d))
-    columns = {k: v[order] for k, v in columns.items()}
-    logging.info("Graph complete: %d nodes, %d edges (columnar)", len(nodes), int(order.size))
-    graph.__dict__["_edge_columns"] = {"fids": list(nodes), **columns}
+    apply_edge_columns(graph, cache, {k: v[order] for k, v in columns.items()})
+    logging.info("Graph complete: %d nodes, %d edges", len(nodes), int(order.size))
     return graph

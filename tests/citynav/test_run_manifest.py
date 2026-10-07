@@ -251,11 +251,11 @@ def test_a_resume_over_a_rebaked_tile_set_is_refused(tmp_path, monkeypatch):
     write_sha256sums(rgbd)
     bake = tmp_path / "bake"
     bake.mkdir()
-    (bake / "birmingham_block_1_graph.npz").write_bytes(b"graph-v1")
+    (bake / "birmingham_block_1_features.json").write_bytes(b"features-v1")
     monkeypatch.setattr(paths, "tiles_dir", lambda: bake)
     kw = _identity_kw(tmp_path)
     rm.build_manifest(**kw)
-    (bake / "birmingham_block_1_graph.npz").write_bytes(b"graph-v2")
+    (bake / "birmingham_block_1_features.json").write_bytes(b"features-v2")
     with pytest.raises(rm.ManifestIdentityError, match="bake_sha256"):
         rm.build_manifest(**kw)
 

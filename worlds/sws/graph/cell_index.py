@@ -4,8 +4,8 @@ Object footprints are stored as sorted flat cell ids (``r * W + c``), one
 array per row, with a coarse bucket index over the grid so a query returns
 only the rows that can touch a given footprint. Storage is O(occupied cells).
 
-``DILATION_STRUCT`` is what "adjacent" means for the bake and the runtime
-alike (:func:`dilate_cells`); the mask-cache sidecar's guard hashes it.
+``DILATION_STRUCT`` is what "adjacent" means for the prior and the runtime
+alike (:func:`dilate_cells`).
 """
 
 from __future__ import annotations

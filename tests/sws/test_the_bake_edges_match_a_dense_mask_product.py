@@ -1,15 +1,16 @@
-"""The bake's edge columns are the dense mask product's, byte for byte.
+"""The prior graph's edges are the dense mask product's, in order.
 
 ``build_object_graph`` emits its edges through the runtime's sparse cell
 walk. The oracle here scores every pair (i < j) of three real CityNav blocks
 from full ``(N, H*W)`` mask stacks and their one-cell dilations, and emits
-them through the same rule table: all six columns must match in dtype,
-order and bytes.
+them through the same rule table: every node's edge list must match, edge
+for edge and in order.
 """
 
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -20,10 +21,11 @@ from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.cell_index import DILATION_STRUCT
 from worlds.sws.graph.edge_ops import emit_edge_columns
 from worlds.sws.graph.mask_cache import _cells_from_features
+from worlds.sws.graph.model import ObjectGraph
+from worlds.sws.graph.runtime_edges import apply_edge_columns
 from worlds.sws.osm_prior import split_by_category
 
 TILES = REPO_ROOT / "tiles" / "citynav_2m_osmv3"
-COLUMNS = ("src", "dst", "relation", "cent_dir", "cent_dist_m", "overlap_frac")
 
 
 def _dense_columns(graph, features, H, W, cell_size_m):
@@ -64,10 +66,8 @@ def test_the_bake_edges_match_a_dense_mask_product(block):
     cell = float(meta["cell_size_m"])
     features = split_by_category(json.loads((TILES / f"{block}_features.json").read_text())["prior"])
     graph = build_object_graph(features, cell_size_m=cell, grid_shape=(H, W))
-    got = graph.__dict__["_edge_columns"]
-    want = _dense_columns(graph, features, H, W, cell)
-    assert got["fids"] == list(graph.nodes)
-    assert want["src"].size > 0
-    for k in COLUMNS:
-        assert got[k].dtype == want[k].dtype, k
-        assert got[k].tobytes() == want[k].tobytes(), k
+    columns = _dense_columns(graph, features, H, W, cell)
+    assert columns["src"].size > 0
+    want = ObjectGraph(nodes=graph.nodes, edges={fid: [] for fid in graph.nodes}, cell_size_m=cell)
+    apply_edge_columns(want, SimpleNamespace(fids=list(graph.nodes)), columns)
+    assert graph.edges == want.edges

@@ -1,11 +1,11 @@
 """Find and Inspect answer every filter combination as pinned.
 
-Over the tiny bake's two blocks, with runtime detections and a looked-at
-prior folded into the graph, every combination of Find's filters (text,
-category, provenance, orientation, size; anchors by id, list and quoted
-list, each relation, direction and radius) and of Inspect's options
-(relations, within, related_to, across, frame_facing, with and without a
-drone pose) is answered through ``tool_answer``, as a Reasoner's call is.
+Over the tiny bake's two blocks as an episode loads them, with runtime
+detections and a looked-at prior folded into the graph, every combination
+of Find's filters (text, category, provenance, orientation, size; anchors
+by id, list and quoted list, each relation, direction and radius) and of
+Inspect's options (relations, within, related_to, across, frame_facing,
+with and without a drone pose) is answered through ``tool_answer``, as a Reasoner's call is.
 Each group's answers, serialised in their key order, hash to the digest
 pinned here, so a restructuring of the tools that moves one byte of one
 answer fails. Vacuity floor: the grid's answers are not all alike, and
@@ -20,12 +20,10 @@ import json
 
 import pytest
 
-from benchmarks.citynav.paths import tile_stem
 from benchmarks.citynav.run import episode as rc
 from worlds.search.llm.tools import ToolContext
 from worlds.search.llm.tools.dispatch import tool_answer
 from worlds.search.protocol import RobotPose
-from worlds.sws.graph import load_graph
 from worlds.sws.graph.model import MapObject, SpatialEdge
 
 #: Per block, the objects the anchored and related calls name.
@@ -37,18 +35,17 @@ _PICKS = {
 _PINNED = {
     "birmingham_block_11/find_unanchored": "99c943cbef6378bd72d2a47356d2592fb1513f8920290fdad8948b44e0220dc5",
     "birmingham_block_11/find_anchored": "13b6ebc8beadbbb0fad03abe73b3268e8a79b7f2ee301e409f80ff9b95d4254c",
-    "birmingham_block_11/inspect": "a413b95478504882a08fc4e711989c581dc4f742f396580786929da5dffeaf31",
+    "birmingham_block_11/inspect": "a89db2d8e97b7aaef04a4383897c4036fde2de24974c234e98d3aa06444834b4",
     "birmingham_block_13/find_unanchored": "58e0daf64ef9e1f23040675d0f1219b314db5b3c518432db4b95047dc1c85651",
     "birmingham_block_13/find_anchored": "e6fadebfdf9f85236fbf0acc4996f5a6da2d02965d1eab80d3cac7d9ff62c5c0",
-    "birmingham_block_13/inspect": "5868cc888e17cd78bcad1c04a8188cef61bc4179cc67cfafd67c482557f6f10e",
+    "birmingham_block_13/inspect": "329b4020aa34725d9b42fbebbb961a12814fcf734098e6b325fc42b4e2ddf012",
 }
 
 
 def _ctx(block: str, pose: RobotPose | None) -> ToolContext:
     """The block's context with two cars and a named kiosk segmented beside
     the first pick, one car touching it, and the second pick looked at."""
-    assets = rc.load_block_assets(block)
-    graph = load_graph(tile_stem(block))
+    assets, graph = rc.load_block_graph(block)
     first, second, _ = _PICKS[block]
     r, c = graph.nodes[first].centroid
     for k, (cls, name, colour, dr) in enumerate([
