@@ -21,10 +21,10 @@ much:
 | `acceptance_fraction_5m`, `passed` | 0.84, true | 0.835, true |
 | `baked_at_utc`, `bake_git_sha` | 2026-08-17, `552b2491` | 2026-08-17, `552b2491` |
 
-`fetched_at_utc` is null, so the date the extracts were taken from
-OpenStreetMap is not recorded. The extracts, the georeference files and
-their reports, and the tile builder are not part of this release
-(`bake_git_sha` names a commit outside this repository).
+The extracts are OpenStreetMap exports (`fetched_at_utc`, the export date,
+is null). They, the georeference files and their reports, and the rows here
+come from the tile builder in a separate repository, at commit `552b2491`
+(`bake_git_sha`); this release ships the rows.
 
 ## The runtime bake
 

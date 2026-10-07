@@ -16,11 +16,6 @@ Measured on one real CityNav step (38 detections, 2016x2016 frame): a
 full-frame PNG per mask costs 215 KiB, the bare bit-packed crop 67 KiB, and
 this record 10 KiB — 21x smaller than the PNG for about 1 ms of encode per
 frame, which is noise beside SAM inference.
-
-``mask_zpacked_b64`` is deliberately not named ``mask_packed_b64``: the payload
-is deflated, so a reader expecting raw ``packbits`` bytes must fail on the
-missing key rather than silently unpack compressed data into a plausible-looking
-wrong mask.
 """
 
 from __future__ import annotations

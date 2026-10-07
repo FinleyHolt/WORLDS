@@ -339,10 +339,9 @@ are its whole difference from the control. `run/config.py::load_config` is
 YAML-authoritative: it fails loudly on a missing key (`_missing_keys`) and
 on an unknown one. The
 observation (the ortho crop, north-up), the perception (SAM 3.1, SAHI-tiled),
-the tour planner and the discrete six-action executor are the tree's only
-ones, so no config key selects them; `WORLDS_TOUR_SOLVER` picks the planner's
-solver and is stamped as an arm flag. For any specific numeric value, read
-the yaml; it is not restated here.
+the tour planner and the discrete six-action executor are fixed;
+`WORLDS_TOUR_SOLVER` picks the planner's solver and is stamped as an arm
+flag. Numeric values are in the yaml.
 
 Several consumers read env vars directly, so `_export_yaml_env` translates
 yaml keys to env names at load; shell / `.env` overrides win
