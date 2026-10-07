@@ -93,7 +93,7 @@ def judge_pass(
                 "centroid=%s (%.1fs)",
                 pass_idx,
                 terminal,
-                getattr(snap_force, "locked_detection_id", "?"),
+                snap_force.locked_detection_id,
                 snap_force.confirmed_target_xy,
                 phase_d_s,
             )

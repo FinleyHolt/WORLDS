@@ -217,8 +217,8 @@ def _read_pass_inputs(state: Any) -> _PassInputs:
     ]
     sweep_records = list(s.cross_pollinate_records or [])
     runtime_graph = s.runtime_graph
-    last_intel_text = getattr(s, "last_intel_text", "") or ""
-    last_noun = getattr(s, "last_target_noun", "") or ""
+    last_intel_text = s.last_intel_text or ""
+    last_noun = s.last_target_noun or ""
     preflight_alive_rids = set(s.reasoner_alive_rids or set())
     preflight_finalized = dict(s.reasoner_finalized or {})
     alive_rids = sorted(s.reasoner_alive_rids or set())
@@ -436,7 +436,7 @@ def _commit_reasoned_constrained_choice(
     catastrophic case where no alive reasoner carries any groundable
     target (the same case the no-runtime-evidence branch handles).
     """
-    examiner_verdicts = getattr(blocks, "runtime_examiner_verdicts", [])
+    examiner_verdicts = blocks.runtime_examiner_verdicts
     chosen = _reasoned_constrained_tier(
         blocks, endpoint, reasoner_candidates_snapshot, examiner_verdicts, world_xy, reason
     )
@@ -686,7 +686,7 @@ def _forced_preflight_choice(
     referent.
     """
     ordered = sorted(int(rid) for rid in preflight_alive_rids)
-    target_noun = getattr(state, "last_target_noun", "") or ""
+    target_noun = state.last_target_noun or ""
     for rid in ordered:
         fin = preflight_finalized.get(int(rid))
         bindings = receipt_bindings(fin)
@@ -714,7 +714,7 @@ def _first_groundable_leaf_referent(
     every alive reasoner is guaranteed to carry, so it is the never-None
     backstop for the commit floor.
     """
-    questions = getattr(state, "reasoner_questions", None) or {}
+    questions = state.reasoner_questions
     for rid in ordered_rids:
         for node in questions.get(int(rid)) or []:
             if not isinstance(node, dict) or node.get("kind") != "leaf":
@@ -921,7 +921,7 @@ def write_judge_decision(
             for rid, cands in blocks.alive_reasoner_candidates.items()
         },
         "runtime_examiner_verdicts": list(
-            getattr(blocks, "runtime_examiner_verdicts", [])
+            blocks.runtime_examiner_verdicts
         ),
         "candidate_world_xy": candidate_world_xy,
         "decision": decision,
