@@ -853,10 +853,10 @@ def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dic
 
 
 def _own_target_noun(finalized: Any, fallback: str) -> str:
-    """The target noun of this Reasoner's own Interpret plan, else
-    ``fallback``."""
-    plan = (finalized or {}).get("_interpret_plan") or {}
-    return str(plan.get("target_noun") or "") or fallback
+    """The target noun of this Reasoner's own Interpret plan, as its
+    persisted receipt carries it, else ``fallback``."""
+    receipt = (finalized or {}).get("receipt") or {}
+    return str(receipt.get("target_noun") or "") or fallback
 
 
 def _target_binding(bindings: list[dict], target_noun: str) -> dict | None:
