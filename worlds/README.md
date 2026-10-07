@@ -37,7 +37,7 @@ seam). Every import points down: nothing under `worlds/` imports
 its policy table holds instead of importing it
 (`tests/test_the_layers_import_downward.py`). The gate is
 `ruff check .` and `pytest`, over the one `tests/` tree. Every `pytest` bakes
-two shipped blocks on the CPU and flies one episode end to end on them
+two shipped blocks and flies one episode end to end on them
 against loopback stand-ins for the two endpoints
 (`tests/citynav/test_one_episode_flies_end_to_end.py`). With the full bake
 at `tiles/citynav_2m_osmv3_v1`, the bake checks run over every block and a

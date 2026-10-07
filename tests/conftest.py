@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import sys
 import threading
 import uuid
 from pathlib import Path
@@ -193,9 +192,6 @@ def finish_in_order():
     return make
 
 
-_ABSENT = object()
-
-
 def write_sha256sums(rgbd: Path) -> None:
     """``SHA256SUMS`` over the rasters in ``rgbd``, as ``scripts/bake_data.sh``
     step 1 writes it (``sha256sum *.png *.tif``)."""
@@ -229,8 +225,7 @@ def _write_ortho(rgbd: Path, block: str, bounds: tuple[float, float, float, floa
 @pytest.fixture(scope="session")
 def tiny_bake(tmp_path_factory):
     """A bake of ``TINY_BLOCKS`` from the shipped prior through the repo's own
-    bake entry point (``python -m benchmarks.citynav.bake_osm_tiles``, its CPU
-    path), and a synthetic ortho raster set beside it: a ``<map>.png`` +
+    bake entry point (``python -m benchmarks.citynav.bake_osm_tiles``), and a synthetic ortho raster set beside it: a ``<map>.png`` +
     GeoTIFF over each baked block's extent and over the two blocks the
     view-square pins in ``tests/perception/test_ortho_observation_geometry.py``
     crop, and
@@ -244,20 +239,8 @@ def tiny_bake(tmp_path_factory):
     root = tmp_path_factory.mktemp("tiny_bake")
     tiles, rgbd = root / "citynav_2m_osmv3_v1", root / "rgbd_upstream"
     rgbd.mkdir()
-    # The CPU path, whatever the host has: an absent cupy is the numpy matmul.
-    # Only the one key is swapped, so every module the bake imports stays.
-    hidden = sys.modules.get("cupy", _ABSENT)
-    sys.modules["cupy"] = None
-    try:
-        for block in TINY_BLOCKS:
-            assert bake_osm_tiles.main(
-                ["--src", str(PRIOR_DIR), "--out", str(tiles), "--filter", block]
-            ) == 0
-    finally:
-        if hidden is _ABSENT:
-            del sys.modules["cupy"]
-        else:
-            sys.modules["cupy"] = hidden
+    for block in TINY_BLOCKS:
+        assert bake_osm_tiles.main(["--src", str(PRIOR_DIR), "--out", str(tiles), "--filter", block]) == 0
     for block in TINY_BLOCKS:
         b = json.loads((tiles / f"{block}_meta.json").read_text())["bounds"]
         _write_ortho(rgbd, block, (b["x_min"], b["y_min"], b["x_max"], b["y_max"]))
