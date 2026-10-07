@@ -271,7 +271,7 @@ def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
     timeout."""
     import httpx
 
-    from worlds.llm.http import post_chat_completion, reasoner_timeout_s
+    from worlds.llm.http import TRANSIENT_CLIENT_STATUSES, post_chat_completion, reasoner_timeout_s
     from worlds.llm.sampling import thinking_sampling_kwargs
 
     url = f"{base_url}/chat/completions"
@@ -280,6 +280,13 @@ def _probe_message(base_url: str, model_id: str, effort: str) -> dict:
     try:
         reply = post_chat_completion(base_url, os.environ.get("LLM_API_KEY") or None, body,
                                      timeout=reasoner_timeout_s())
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status >= 500 or status in TRANSIENT_CLIENT_STATUSES:
+            raise EndpointDiscoveryError(f"endpoint unreachable: POST {url} failed ({exc})") from exc
+        raise EndpointDiscoveryError(
+            f"POST {url} refused the probe at reasoning_effort={effort} "
+            f"(HTTP {status}: {exc.response.text[:200]})") from exc
     except httpx.HTTPError as exc:
         raise EndpointDiscoveryError(f"endpoint unreachable: POST {url} failed ({exc})") from exc
     except ValueError as exc:
@@ -329,8 +336,9 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
     if not _reasoning(message):
         raise EndpointDiscoveryError(
             f"POST {url} (model {model_id!r}) answered a strict json_schema "
-            f"request at reasoning_effort={_PROBE_REASONING_EFFORT} with an "
-            f"empty message.reasoning_content: this serve applies the schema's "
+            f"request at reasoning_effort={_PROBE_REASONING_EFFORT} with no "
+            f"reasoning (message.reasoning_content, message.reasoning, or a "
+            f"leading think block in the content): this serve applies the schema's "
             f"grammar from the first token, so Interpret, Ask, the Examiner's "
             f"verdict and the Judge would answer without reasoning. Serve with "
             f"a reasoning parser that lets the model think first (SGLang 0.5.18: "

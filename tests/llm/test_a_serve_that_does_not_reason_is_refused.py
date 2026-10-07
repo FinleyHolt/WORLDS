@@ -174,3 +174,25 @@ def test_a_think_block_at_effort_none_is_reasoning(serve):
                                           "content": '<think>legs</think>{"answer": 30}'}
     with pytest.raises(EndpointDiscoveryError, match="ignores the per-request reasoning_effort"):
         endpoint_spec.discover_and_install()
+
+
+@pytest.mark.parametrize("refused_at", ["0.99", "none"])
+def test_a_probe_the_serve_refuses_names_the_effort_and_the_status(serve, refused_at):
+    def reply(body: dict):
+        return 400 if body["reasoning_effort"] == refused_at else serve.probe(body)
+
+    serve.script["probe"] = reply
+    with pytest.raises(EndpointDiscoveryError) as refused:
+        endpoint_spec.discover_and_install()
+    message = str(refused.value)
+    assert f"refused the probe at reasoning_effort={refused_at} (HTTP 400: " in message
+    assert "scripted 400" in message and "unreachable" not in message
+
+
+def test_the_no_reasoning_refusal_names_every_place_reasoning_may_arrive(serve):
+    serve.script["probe"] = lambda body: {"role": "assistant", "content": '{"answer": 30}'}
+    with pytest.raises(EndpointDiscoveryError) as refused:
+        endpoint_spec.discover_and_install()
+    message = str(refused.value)
+    assert all(place in message for place in (
+        "message.reasoning_content", "message.reasoning,", "leading think block"))
