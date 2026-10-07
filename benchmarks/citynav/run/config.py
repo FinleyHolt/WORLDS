@@ -365,3 +365,14 @@ def load_config(path: str | Path | None) -> RunConfig:
     except ValueError as exc:
         raise RuntimeError(f"{p}: {exc}") from None
     return cfg
+
+
+def compacting_roles(cfg: RunConfig) -> tuple[str, ...]:
+    """The roles whose transcripts compact under ``cfg``, as the loop reads
+    the Examiner switch: none for a baseline, the Reasoner under WORLDS, and
+    the Examiner too when it runs."""
+    if cfg.policy != "worlds":
+        return ()
+    from worlds.search.loop_state import SearchLoopConfig
+
+    return ("reasoner", "examiner") if SearchLoopConfig.from_env().examiner_enabled else ("reasoner",)

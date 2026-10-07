@@ -49,7 +49,7 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import load_split, parse_episode
 from benchmarks.citynav.paths import rgbd_dir, split_path
 from benchmarks.citynav.run import record
-from benchmarks.citynav.run.config import load_config
+from benchmarks.citynav.run.config import compacting_roles, load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
 from benchmarks.citynav.run.episode_setup import (
     clamp_altitude,
@@ -185,7 +185,7 @@ class FlightHarness:
         self.out_root.mkdir(parents=True, exist_ok=True)
         self.cfg = load_config(str(self.config_path))
         self.spec = discover_and_install()
-        refuse_budgets_past(self.spec)
+        refuse_budgets_past(self.spec, compacting_roles(self.cfg))
         self.compiler = build_compiler(self.cfg)
         self.split = split
         self.catalog = load_catalog(split)

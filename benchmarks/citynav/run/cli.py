@@ -64,7 +64,7 @@ from benchmarks.citynav.paths import (
     split_path,
 )
 from benchmarks.citynav.run import record
-from benchmarks.citynav.run.config import load_config
+from benchmarks.citynav.run.config import compacting_roles, load_config
 from benchmarks.citynav.run.episode import block_asset_problems, build_compiler
 from benchmarks.citynav.run.episode_runner import run_episode
 from benchmarks.citynav.run.episode_setup import sensor_description
@@ -392,7 +392,7 @@ def _check(args) -> int:
     # run will ask -- which model is actually served, at which window.
     try:
         spec = discover_and_install()
-        refuse_budgets_past(spec)
+        refuse_budgets_past(spec, compacting_roles(cfg) if cfg is not None else ())
         rows.append(("llm", True,
                      f"{spec.base_url} -> {spec.model_id} "
                      f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})"))
@@ -561,7 +561,7 @@ def _run(args, out_dir: Path) -> int:
     # An unreachable serve or an unloadable tokenizer aborts here with the
     # endpoint named, before any episode flies.
     spec = discover_and_install()
-    refuse_budgets_past(spec)
+    refuse_budgets_past(spec, compacting_roles(cfg))
     print(f"  serving {spec.model_id} at {spec.base_url} "
           f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})")
 

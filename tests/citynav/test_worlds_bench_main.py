@@ -205,6 +205,23 @@ def test_a_compaction_budget_past_the_served_input_budget_is_refused(bench, monk
     assert bench.flown == []
 
 
+@pytest.mark.parametrize("config, flag, refused", [
+    ("configs/citynav.yaml", "SEARCH_COMPACT_EXAMINER_BUDGET", True),
+    ("configs/abl/no_examiner.yaml", "SEARCH_COMPACT_EXAMINER_BUDGET", False),
+    ("configs/abl/no_examiner.yaml", "SEARCH_COMPACT_REASONER_BUDGET", True),
+    ("configs/baseline_visa.yaml", "SEARCH_COMPACT_REASONER_BUDGET", False),
+    ("configs/baseline_geonav.yaml", "SEARCH_COMPACT_EXAMINER_BUDGET", False),
+])
+def test_only_a_role_that_runs_has_its_compaction_budget_checked(bench, monkeypatch, capsys, config, flag, refused):
+    """A baseline never compacts and the no-Examiner arm runs no Examiner, so
+    a budget past the serve's input budget refuses only the roles the arm
+    runs: the Reasoner's under WORLDS, the Examiner's when it is enabled."""
+    monkeypatch.setenv(flag, "99999999")
+    assert (bench.main("--config", config) == 1) is refused
+    out = capsys.readouterr().out
+    assert (f"{flag}=99999999" in out) is refused, out
+
+
 def test_a_resume_under_another_identity_ends_with_its_message_and_exit_1(bench, capsys):
     assert bench.main() == 0
     bench.flown.clear()
