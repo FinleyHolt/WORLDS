@@ -128,7 +128,8 @@ def test_a_serve_that_ignores_the_per_request_effort_is_refused(serve, field):
 
 @pytest.mark.parametrize("content", [
     "There are 30 legs.", '{"answer": "thirty"}', '{"answer": 30.5}', '{"answer": true}',
-    '{"legs": 30}', "[30]", "",
+    '{"legs": 30}', "[30]", "", 'Sure! {"answer": 30} hope that helps',
+    '<think>count</think>Sure! {"answer": 30}', '<think>count {"answer": 30}',
 ])
 def test_a_serve_that_does_not_hold_the_answer_to_the_schema_is_refused(serve, content):
     serve.script["probe"] = lambda body: {"role": "assistant", "content": content,
@@ -211,3 +212,14 @@ def test_the_no_reasoning_refusal_names_every_place_reasoning_may_arrive(serve):
     message = str(refused.value)
     assert all(place in message for place in (
         "message.reasoning_content", "message.reasoning,", "leading think block"))
+
+
+def test_prose_after_the_object_is_accepted(serve):
+    def reply(body: dict) -> dict:
+        if body["reasoning_effort"] == "none":
+            return {"role": "assistant", "content": '{"answer": 30} done'}
+        return {"role": "assistant", "content": '<think>3 * 8 + 6</think>\n {"answer": 30}\nThirty.'}
+
+    serve.script["probe"] = reply
+    endpoint_spec.discover_and_install()
+    assert endpoint_spec.spec_installed()

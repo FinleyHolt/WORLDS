@@ -320,8 +320,8 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
     Interpret, Ask, the Examiner's verdict and the Judge without thinking.
     ``usage.reasoning_tokens`` cannot tell the two apart: SGLang counts every
     token up to the first end-of-message, whatever the block held. The
-    content, read as those calls read theirs, must be the schema's object
-    with an integer ``answer``.
+    content, past any leading think block, must open with the schema's
+    object, with an integer ``answer``.
 
     Then sends the same request at effort ``none``, where the model does not
     think: a reply that still carries reasoning comes from a serve that does
@@ -334,7 +334,7 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
     answers 4xx: a rung the serve refuses would fail every call of the arm.
     Only acceptance is checked there; the sweep's low rungs do not think.
     """
-    from worlds.llm.structured_json import parse_structured_json
+    from worlds.llm.structured_json import after_think, parse_structured_json
 
     url = f"{base_url}/chat/completions"
     message = _probe_message(base_url, model_id, _PROBE_REASONING_EFFORT)
@@ -351,7 +351,8 @@ def probe_reasoning(base_url: str, model_id: str) -> None:
         )
     content = str(message.get("content") or "")
     try:
-        answer = parse_structured_json(content).get("answer")
+        body = after_think(content)
+        answer = parse_structured_json(body).get("answer") if body.startswith("{") else None
     except ValueError:
         answer = None
     if not isinstance(answer, int) or isinstance(answer, bool):

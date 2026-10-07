@@ -26,15 +26,20 @@ def leading_think(text: str) -> str:
     return body[body.find(">") + 1:close.start()].strip() if close else ""
 
 
+def after_think(text: str) -> str:
+    """``text`` past its leading think block, left-stripped; all of it when
+    it opens with none (or never closes it)."""
+    body = text.lstrip()
+    close = _THINK_CLOSE.search(body) if body.startswith("<think") else None
+    return body[close.end():].lstrip() if close else body
+
+
 def parse_structured_json(text: str) -> dict:
     """The first JSON object in ``text`` after any leading think block.
 
     Raises ``json.JSONDecodeError`` when no JSON object follows.
     """
-    body = text.lstrip()
-    if body.startswith("<think"):
-        close = _THINK_CLOSE.search(body)
-        body = body[close.end():] if close else body
+    body = after_think(text)
     start = body.find("{")
     if start < 0:
         raise json.JSONDecodeError("no JSON object in structured step content", body, 0)
