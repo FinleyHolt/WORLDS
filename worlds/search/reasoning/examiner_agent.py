@@ -47,11 +47,7 @@ from typing import Any
 
 import httpx
 
-from worlds.llm.http import (
-    TRANSIENT_CLIENT_STATUSES,
-    CallCancelled,
-    reasoner_timeout_s,
-)
+from worlds.llm.http import TRANSIENT_CLIENT_STATUSES, CallCancelled
 from worlds.search.llm.compactor import CompactionInfeasible
 from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.chat_agent import ChatAgent
@@ -302,7 +298,8 @@ class ExaminerAgent(ChatAgent):
     model: str
     system_prompt: str
     api_key: str = "EMPTY"
-    timeout: float = field(default_factory=reasoner_timeout_s)
+    #: The caller's: the config's ``examiner_timeout_s``.
+    timeout: float = field(kw_only=True)
     seed: int | None = None
     reasoner_index: int | None = None
     messages: list[dict] = field(default_factory=list)

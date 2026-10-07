@@ -1,5 +1,6 @@
-"""The Reasoner and Examiner agents wait as long as SEARCH_REASONER_TIMEOUT_S
-says, 1800 s by default: long enough that a serve congested under a full run
+"""A Reasoner waits as long as SEARCH_REASONER_TIMEOUT_S says, 1800 s by
+default (the Examiner as long as its caller says, the config's
+``examiner_timeout_s``): long enough that a serve congested under a full run
 answers a call rather than having it re-sent and resampled while it still
 works on the first, and short enough that a call timing out on every attempt
 ends inside each stage deadline a config declares."""
@@ -19,10 +20,15 @@ def test_the_agents_take_the_env_timeout(monkeypatch):
     assert Reasoner(vllm_url="u", model="m", examiner_enabled=True).timeout == REASONER_TIMEOUT_DEFAULT_S
     monkeypatch.setenv("SEARCH_REASONER_TIMEOUT_S", "3600")
     assert Reasoner(vllm_url="u", model="m", examiner_enabled=True).timeout == 3600.0
-    assert ExaminerAgent(vllm_url="u", model="m", system_prompt="").timeout == 3600.0
     monkeypatch.setenv("SEARCH_REASONER_TIMEOUT_S", "0")
     with pytest.raises(ValueError):
         Reasoner(vllm_url="u", model="m", examiner_enabled=True)
+
+
+def test_the_examiner_waits_as_long_as_its_caller_says():
+    with pytest.raises(TypeError, match="timeout"):
+        ExaminerAgent(vllm_url="u", model="m", system_prompt="")
+    assert ExaminerAgent(vllm_url="u", model="m", system_prompt="", timeout=900.0).timeout == 900.0
 
 
 def test_a_call_timing_out_on_every_attempt_ends_inside_every_stage_deadline():

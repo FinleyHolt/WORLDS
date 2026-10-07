@@ -86,7 +86,8 @@ def _templatable(body: dict) -> bool:
 
 @pytest.mark.parametrize("make", [
     lambda: Reasoner(vllm_url="http://serve.invalid/v1", model="m", examiner_enabled=True),
-    lambda: ExaminerAgent(vllm_url="http://serve.invalid/v1", model="m", system_prompt="s"),
+    lambda: ExaminerAgent(vllm_url="http://serve.invalid/v1", model="m", system_prompt="s",
+                          timeout=1800.0),
 ], ids=["reasoner", "examiner"])
 def test_each_agent_keeps_only_object_arguments(monkeypatch, make):
     transport = _Transport([_malformed_turn(), _reply("done")])
