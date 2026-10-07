@@ -62,9 +62,9 @@ def test_the_manifest_names_its_run_and_pins_what_it_measured(tmp_path, monkeypa
     }
     # Vacuity floor: the prompt-source list is a derived scan, and an emptied
     # one would pass every assertion above.
-    assert len(rm.prompt_sources()) >= 3
+    assert len(rm.prompt_sources("worlds")) >= 3
     assert all(
-        (rm.Path(benchmarks._REPO_ROOT) / rel).is_file() for rel in rm.prompt_sources()
+        (rm.Path(benchmarks._REPO_ROOT) / rel).is_file() for rel in rm.prompt_sources("worlds")
     ), "a prompt source the hash names is not on disk — the freeze claim is empty"
     # The environment is an allowlist, so no credential reaches the record.
     monkeypatch.setenv("LLM_API_KEY", "sk-not-a-real-key")

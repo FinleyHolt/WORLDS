@@ -345,11 +345,12 @@ def _read_record_evidence(
     )
 
 
-def _last_call_id(tool_calls: list[dict], name: str) -> str:
-    """The id of the turn's last call to ``name``: the one whose arguments
-    the terminal's capture holds, since terminals run in the model's order."""
+def _last_record_evidence_id(tool_calls: list[dict]) -> str:
+    """The id of the turn's last ``record_evidence`` call: the one whose
+    arguments the terminal's capture holds, since terminals run in the
+    model's order."""
     for tc in reversed(tool_calls):
-        if (tc.get("function") or {}).get("name") == name:
+        if (tc.get("function") or {}).get("name") == "record_evidence":
             return str(tc.get("id") or "")
     return ""
 
@@ -460,7 +461,7 @@ def advance_reasoner_one_round(
             reply = _read_record_evidence(
                 reasoner,
                 captured.get("args") or {},
-                call_id=_last_call_id(result["tool_calls"], "record_evidence"),
+                call_id=_last_record_evidence_id(result["tool_calls"]),
                 grounded_fids=grounded_fids,
                 listed_fids=listed_fids,
                 valid_leaf_ids=valid_leaf_ids,

@@ -544,14 +544,15 @@ def _held_karp_path(time_matrix: np.ndarray, n: int) -> list[int]:
     return order
 
 
-def _two_opt_path(time_matrix: np.ndarray, n: int, *, max_iters: int) -> list[int]:
+def _two_opt_path(time_matrix: np.ndarray, n: int) -> list[int]:
     """Nearest-neighbour seed followed by deterministic 2-opt.
 
     Falls back to natural order when the time matrix is fully zero
     (Euclidean degenerate case). Accepts an improving swap only when
     it strictly reduces the total path length; ties break on the
-    lower swap-start index for determinism.
+    lower swap-start index for determinism. At most ``4 * n`` passes.
     """
+    max_iters = 4 * n
     visited = [False] * n
     path: list[int] = []
     cur = 0  # start node
@@ -626,7 +627,7 @@ def shortest_hamiltonian_path(
             "tour: %d stops exceeds Held-Karp ceiling; 2-opt fallback",
             n,
         )
-        order = _two_opt_path(time_matrix, n, max_iters=4 * n)
+        order = _two_opt_path(time_matrix, n)
 
     return [stops[idx - 1] for idx in order]
 

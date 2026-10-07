@@ -174,14 +174,16 @@ SCORING_SOURCES = (
 )
 
 
-def _git_checkout(root: Path) -> bool:
-    """Whether ``root`` is the top of a git checkout."""
+def _git_checkout() -> bool:
+    """Whether the repo root is the top of a git checkout."""
+    from benchmarks.citynav.paths import REPO_ROOT
+
     try:
-        top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+        top = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "--show-toplevel"],
                              capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return False
-    return top.returncode == 0 and Path(top.stdout.strip()).resolve() == Path(root).resolve()
+    return top.returncode == 0 and Path(top.stdout.strip()).resolve() == Path(REPO_ROOT).resolve()
 
 
 def _tracked(trees: Sequence[str]) -> list[str]:
@@ -189,7 +191,7 @@ def _tracked(trees: Sequence[str]) -> list[str]:
     git checkout, every file on disk but bytecode (:func:`prompt_sources_listed_by`)."""
     from benchmarks.citynav.paths import REPO_ROOT
 
-    if _git_checkout(REPO_ROOT):
+    if _git_checkout():
         listed = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", *trees],
                                 capture_output=True, timeout=30, check=True)
         return sorted(f for f in listed.stdout.decode("utf-8").split("\0") if f)
@@ -204,14 +206,12 @@ def prompt_sources_listed_by() -> str:
     """How :func:`prompt_sources` listed the trees' files, as the manifest
     records it: git's tracked files, or, outside a git checkout, every file
     on disk, where an untracked file moves the hash too."""
-    from benchmarks.citynav.paths import REPO_ROOT
-
-    if _git_checkout(REPO_ROOT):
+    if _git_checkout():
         return "git ls-files"
     return "every file on disk: not a git checkout"
 
 
-def prompt_sources(policy: str = "worlds") -> tuple[str, ...]:
+def prompt_sources(policy: str) -> tuple[str, ...]:
     """The source files whose bodies can reach the model under ``policy``.
 
     Hashed as SOURCE, because the packets are assembled by code rather than
@@ -276,7 +276,7 @@ def _reasoning_effort() -> str:
     return effort
 
 
-def prompt_sha256(sensor_description: str = "", policy: str = "worlds") -> str:
+def prompt_sha256(sensor_description: str, policy: str) -> str:
     """One hash over every source file that can shape a prompt this run
     (:func:`prompt_sources`), and the sensor string patched into them: the
     prompts are assembled by code, so their freeze is a stamped hash."""
