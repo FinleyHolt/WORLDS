@@ -134,17 +134,7 @@ def apply_judge_extension(
 
     from worlds.sws.spatial import cell_centre_xy
 
-    rg = getattr(search_loop, "runtime_graph", None)
-    if rg is None:
-        state_obj = getattr(search_loop, "state", None)
-        rg = getattr(state_obj, "runtime_graph", None)
-    nodes = getattr(rg, "nodes", None)
-    if not isinstance(nodes, dict):
-        log.warning(
-            "judge extension: runtime graph has no .nodes dict; no stops added"
-        )
-        return None
-
+    nodes = search_loop.runtime_graph.nodes
     added_xy: tuple[float, float] | None = None
     for vp in viewpoints:
         if not isinstance(vp, dict):
@@ -157,15 +147,7 @@ def apply_judge_extension(
         if node is None:
             log.info("judge extension: %s not in runtime graph, skipping", fid)
             continue
-        centroid = getattr(node, "centroid", None)
-        if not isinstance(centroid, (list, tuple)) or len(centroid) != 2:
-            log.info("judge extension: %s has no centroid, skipping", fid)
-            continue
-        try:
-            gr = float(centroid[0])
-            gc = float(centroid[1])
-        except (TypeError, ValueError):
-            continue
+        gr, gc = node.centroid
         x, y = (float(v) for v in cell_centre_xy(gr, gc, bounds_tuple[:2], float(cell_size_m)))
         asked: dict[str, dict] = {}
         for stop in feature_tour.viewpoints:
