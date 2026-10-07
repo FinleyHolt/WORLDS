@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -71,8 +70,7 @@ class TourSynthesizerConfig:
     # cover every dedup'd observation's target. One pose may serve
     # multiple observations when its FOV / view square happens to
     # include them; fewer stops directly reduce step count.
-    # CP-SAT primary, greedy weighted set-cover fallback
-    # (``WORLDS_TOUR_SOLVER`` picks greedy alone). CP-SAT is exact at this
+    # CP-SAT primary, greedy weighted set-cover fallback. CP-SAT is exact at this
     # scale (5-15 reqs x 1 candidate / req = small ILP). Greedy covers when
     # CP-SAT finds no solution within its budget. The budget is CP-SAT
     # deterministic time, so the cover never depends on the clock.
@@ -452,7 +450,6 @@ def dedup_and_aggregate_collective(
         reqs,
         start_xy,
         req_keys,
-        solver=os.environ.get("WORLDS_TOUR_SOLVER") or "cp_sat",
         solver_deterministic_time=float(cfg.viewpoint_collective_solver_deterministic_time),
     )[0]
 

@@ -47,7 +47,6 @@ def plan_collective_tour(
     start_xy: tuple[float, float],
     req_keys: Sequence[str] | None = None,
     *,
-    solver: str = "cp_sat",
     solver_deterministic_time: float = 5.0,
 ) -> tuple[list[CandidatePose], dict[str, Any]]:
     """Pick the ordered set of poses with minimum tour length whose
@@ -62,10 +61,7 @@ def plan_collective_tour(
     so the caller can use them as stable identifiers for the planner's
     output diag.
 
-    ``solver`` is ``"cp_sat"`` (CP-SAT primary, greedy fallback) or
-    ``"greedy"`` (skip CP-SAT, use greedy only); ``WORLDS_TOUR_SOLVER``
-    picks it in ``tour_synth``. ``solver_deterministic_time``
-    bounds CP-SAT in its deterministic-time units (a work count, about a
+    ``solver_deterministic_time`` bounds CP-SAT in its deterministic-time units (a work count, about a
     second each on a typical core), so the result never depends on the
     clock.
     """
@@ -84,35 +80,21 @@ def plan_collective_tour(
 
     pool = pick_viewpoint_set(reqs, keys)
     summary: dict[str, Any] = {
-        "solver": solver,
+        "solver": "cp_sat",
         "n_reqs": len(reqs),
         "n_candidates_pool": len(pool),
         "n_selected": 0,
     }
 
     selected: list[CandidatePose] = []
-    cp_sat_status = "skipped"
-    if solver == "cp_sat":
-        result = _solve_cp_sat(
-            pool,
-            keys,
-            start_xy,
-            deterministic_time=solver_deterministic_time,
-        )
-        if result is not None:
-            selected = result["selected"]
-            cp_sat_status = result["status"]
-            summary["solver_status"] = cp_sat_status
-            summary["solver_objective_mm"] = result["objective"]
+    result = _solve_cp_sat(pool, keys, start_xy, deterministic_time=solver_deterministic_time)
+    if result is not None:
+        selected = result["selected"]
+        summary["solver_status"] = result["status"]
+        summary["solver_objective_mm"] = result["objective"]
 
     if not selected:
-        # Greedy fallback (CP-SAT skipped, or no solution within its budget)
-        if solver == "cp_sat":
-            log.info(
-                "plan_collective_tour: CP-SAT did not return a solution "
-                "(status=%s); falling back to greedy",
-                cp_sat_status,
-            )
+        log.info("plan_collective_tour: CP-SAT returned no solution; falling back to greedy")
         selected = _solve_greedy(pool, keys, start_xy)
         summary["solver_status"] = "greedy"
         summary["solver"] = "greedy"

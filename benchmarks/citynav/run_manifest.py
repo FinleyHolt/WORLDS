@@ -63,7 +63,6 @@ ARM_ENV_FLAGS = (
     "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP",
     # How many Examiner calls race a stop round's deadline at once.
     "SEARCH_EXAMINER_MAX_CONCURRENT",
-    "WORLDS_TOUR_SOLVER",
 )
 # Set keys under these prefixes join the stamp the same way: a compaction
 # budget changes what the reasoner sees, and a perception threshold what the

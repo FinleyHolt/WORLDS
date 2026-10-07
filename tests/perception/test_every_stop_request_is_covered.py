@@ -13,7 +13,7 @@ import pytest
 
 from worlds.perception.viewpoint import ViewpointRequest
 from worlds.perception.viewpoint.orthographic import pick_viewpoint_set
-from worlds.perception.viewpoint.planner import plan_collective_tour
+from worlds.perception.viewpoint.planner import _solve_greedy, plan_collective_tour
 
 
 def _requests(seed: int, n: int) -> list[ViewpointRequest]:
@@ -29,13 +29,15 @@ def _requests(seed: int, n: int) -> list[ViewpointRequest]:
     ]
 
 
-@pytest.mark.parametrize("solver", ["cp_sat", "greedy"])
 @pytest.mark.parametrize("seed", range(5))
-def test_every_request_is_covered(seed, solver):
+def test_every_request_is_covered(seed):
     reqs = _requests(seed, 1 + seed * 3)
     keys = [str(i) for i in range(len(reqs))]
     pool = pick_viewpoint_set(reqs, keys)
     assert all(key in cand.coverage for key, cand in zip(keys, pool))
-    selected, summary = plan_collective_tour(reqs, (0.0, 0.0), solver=solver)
+    selected, summary = plan_collective_tour(reqs, (0.0, 0.0))
     assert set().union(*(c.coverage for c in selected)) == set(keys)
     assert summary["n_selected"] == len(selected)
+    # The greedy fallback's cover, as CP-SAT returning no solution takes it.
+    greedy = _solve_greedy(pool, keys, (0.0, 0.0))
+    assert set().union(*(c.coverage for c in greedy)) == set(keys)
