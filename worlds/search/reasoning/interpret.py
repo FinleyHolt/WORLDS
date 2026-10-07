@@ -117,7 +117,7 @@ def build_tile_summary(
 EVIDENCE_BRIEF_ITEMS = 8
 
 
-def render_evidence_brief(evidence_log: list | None) -> str:
+def render_evidence_brief(evidence_log: list) -> str:
     """The last :data:`EVIDENCE_BRIEF_ITEMS` detections on the log, one line
     each, for a fresh compile's Interpret packet."""
     if not evidence_log:
@@ -129,10 +129,10 @@ def render_evidence_brief(evidence_log: list | None) -> str:
         age = max(0.0, now - float(ev.reference_time))
         age_label = f"{int(age)}s ago" if age < 120 else f"{int(age // 60)}m ago"
         body = (
-            f"detection {ev.raw.get('label', '?')!r} "
-            f"confidence={ev.raw.get('confidence', '?')}"
+            f"detection {ev.raw['label']!r} "
+            f"confidence={ev.raw['confidence']}"
         )
         if len(body) > 240:
             body = body[:237] + "..."
-        out.append(f"- [{ev.kind}:{ev.metadata.get('source', '?')} {age_label}] {body}")
+        out.append(f"- [{ev.kind}:{ev.metadata['source']} {age_label}] {body}")
     return "\n".join(out)
