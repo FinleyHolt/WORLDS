@@ -57,7 +57,7 @@ def _abort(kind: str, monkeypatch) -> dict:
     compiler = compiler_mod.WorldsCompiler(model="m", vllm_url="http://127.0.0.1:9/v1",
                                            api_key="x", launch_l=3)
     return compiler.compile(CompilerInput(
-        mission={"instruction": "the red car"}, grid_shape=(10, 10), features={},
+        mission={"instruction": "the red car"}, grid_shape=(10, 10), start_altitude_m=120.0, features={},
         tile_name="citynav::birmingham_block_1",
         graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0),
         robot_pose=RobotPose(x=5.0, y=5.0, z=120.0, yaw_deg=0.0),
@@ -84,7 +84,7 @@ def test_the_abort_names_why_the_compile_left_no_tour(kind, tmp_path, monkeypatc
         search_loop=loop, state=state, episode=episode, freeze_concepts=lambda: None)
     assert not tour.viewpoints and reason == kind and lost == 0
     (line,) = [r.getMessage() for r in caplog.records if "no tour stops" in r.getMessage()]
-    assert f"reason={kind}" in line
+    assert f"reason={kind}" in line and "launch_l=3" in line
 
 
 def test_the_compile_summary_names_only_what_the_result_carries():
