@@ -287,8 +287,6 @@ class _Turn:
     n: int
     seed_base: int
     workdir: CompileWorkdir
-    tool_result_cache: dict
-    tool_cache_counters: dict
     #: The Reasoners the transport lost, by id, at Interpret or at Ground
     #: and Ask: the fault that took each.
     lost: dict[int, BaseException] = field(default_factory=dict)
@@ -456,11 +454,6 @@ class WorldsCompiler:
 
         best = _best_record(finalized, alive_rids)
 
-        log.info(
-            "tool cache: %d hits / %d misses",
-            int(turn.tool_cache_counters.get("hits", 0)),
-            int(turn.tool_cache_counters.get("misses", 0)),
-        )
         result = {
             "reasoners": finalized,
             "ensemble": {
@@ -507,8 +500,6 @@ class WorldsCompiler:
             n=self.launch_l,
             seed_base=seed_base,
             workdir=CompileWorkdir(self.workdir, int(inp.step_idx)),
-            tool_result_cache={},
-            tool_cache_counters={"hits": 0, "misses": 0},
         )
         log.info(
             "Generating %d reasoners on instruction %r (model=%s); "
@@ -522,8 +513,7 @@ class WorldsCompiler:
         return turn
 
     def _tool_context(self, turn: _Turn) -> ToolContext:
-        """One Reasoner's tool context over the one shared world-state graph,
-        sharing the turn's tool-result memo and its counters."""
+        """One Reasoner's tool context over the one shared world-state graph."""
         inp = turn.inp
         return ToolContext(
             features=inp.features,
@@ -532,8 +522,6 @@ class WorldsCompiler:
             robot_pose=inp.robot_pose,
             tile_origin_xy=inp.tile_origin_xy,
             cell_size_m=float(inp.cell_size_m),
-            tool_result_cache=turn.tool_result_cache,
-            tool_cache_counters=turn.tool_cache_counters,
         )
 
     # ------------------------------------------------------------------

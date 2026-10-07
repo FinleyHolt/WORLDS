@@ -37,11 +37,6 @@ class ToolContext:
     robot_pose: object | None = None  # RobotPose; Inspect's ``from_drone``
     tile_origin_xy: tuple[float, float] = (0.0, 0.0)
     cell_size_m: float  # the tile's metres per cell
-    # One compile pass's raw answers by (tile, tool, canonical args), shared
-    # by its Reasoners; ``None`` disables it.
-    tool_result_cache: dict | None = field(default=None, repr=False)
-    # ``{"hits", "misses"}`` of that cache, for the compile log.
-    tool_cache_counters: dict | None = field(default=None, repr=False)
     # This reader's call count and the rows its answers returned
     # (``_seen_in_call``); :meth:`for_another_reader` starts it empty.
     dispatch_state: dict = field(

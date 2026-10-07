@@ -434,8 +434,6 @@ class SearchLoop:
             tile_origin_xy=self._tile_origin_xy,
             cell_size_m=cell_size_m,
             robot_pose=pose,
-            tool_result_cache=None,
-            tool_cache_counters=None,
         )
 
     def advance_at_stop_reasoner_for_rid(

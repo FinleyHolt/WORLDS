@@ -48,8 +48,7 @@ def _race(tmp_path, monkeypatch, *, slow: int):
     monkeypatch.setattr(compiler, "_tool_context", lambda turn: None)
     workdir = CompileWorkdir(tmp_path, 0)
     plan = {"target_noun": "car", "sam_concepts": [{"class": "car", "role": "target"}]}
-    turn = C._Turn(inp=None, instruction="car", n=2, seed_base=0, workdir=workdir, tool_result_cache={},
-                   tool_cache_counters={})
+    turn = C._Turn(inp=None, instruction="car", n=2, seed_base=0, workdir=workdir)
     interpreted = C._Interpreted(
         outputs={i: SimpleNamespace(plan=plan) for i in (0, 1)},
         reasoners=[{"reasoner_id": i, "seed": i, "parse_tree": {"target_noun": "car"}} for i in (0, 1)],
