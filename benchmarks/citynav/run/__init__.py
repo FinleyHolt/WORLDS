@@ -17,8 +17,7 @@ Algorithm 1 and holds the seam's public names; each phase is a module:
   ``adjudicate.py``     lines 11-15: the Judge, its extensions, the
                         post-replay fallback
   ``replay.py``         lines 16-18: the discrete six-action replay, cut at
-                        the budget, over ``flight_model.py`` and
-                        ``action_snap.py``
+                        the budget, over ``action_snap.py``
   ``finish.py``         line 18: the reached pose scored, every row built
 
 Importing the runner gives the root logger the runner's line format

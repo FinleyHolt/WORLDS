@@ -5,8 +5,8 @@ trajectories on a fixed discrete action set: ``move_forward 5 m``,
 ``turn_left 30 deg``, ``turn_right 30 deg``, ``ascend 2 m``,
 ``descend 2 m``, ``stop``. The compiler emits continuous viewpoints;
 this module decomposes each continuous hop into the closest
-CityNav-action sequence so the trajectory log is submittable. Consumed
-by the CityNav runner and ``flight_model.DiscreteFlightSimulator``.
+CityNav-action sequence so the trajectory log is submittable. The
+replay (``replay._Replay``) flies it.
 
 The decomposition is greedy and deterministic: rotate toward bearing,
 advance forward to the target XY (turning again in cruise only once the

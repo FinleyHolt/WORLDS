@@ -1,8 +1,8 @@
-"""The CityNav six-action contract and the discrete executor the replay flies.
+"""The CityNav six-action contract and the snap the replay flies.
 
 The action deltas are the benchmark's contract, so they are pinned by value: a
-drifted forward step changes what every budget buys. ``DiscreteFlightSimulator``
-applies one pending action per step from the snap to the point last set.
+drifted forward step changes what every budget buys. The replay applies the
+snap's actions one per step (``apply_action``) from the pose it reached.
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ from benchmarks.citynav.run.action_snap import (
     FORWARD_STEP_M,
     CityNavAction,
     Pose,
+    apply_action,
     snap_to_actions,
 )
-from benchmarks.citynav.run.flight_model import DiscreteFlightSimulator
 
 
 def test_action_snap_contract_constants():
@@ -29,17 +29,17 @@ def test_action_snap_contract_constants():
     assert bench_snap.ALTITUDE_STEP_M == 2.0
 
 
-def _fly(sim: DiscreteFlightSimulator) -> list[Pose]:
+def _fly(pose: Pose, xy: tuple[float, float], altitude_m: float) -> list[Pose]:
+    """Every pose the snap from ``pose`` to ``xy`` at ``altitude_m`` flies through."""
     poses = []
-    while sim.has_pending_target():
-        poses.append(sim.step())
+    for action in snap_to_actions(pose, Pose(xy[0], xy[1], altitude_m, pose.heading_deg))[0]:
+        pose = apply_action(pose, action)
+        poses.append(pose)
     return poses
 
 
 def test_an_aligned_leg_flies_one_forward_step_per_action():
-    sim = DiscreteFlightSimulator(Pose(0.0, 0.0, 50.0, 0.0))
-    sim.set_next_target((0.0, 30.0), altitude_m=50.0)
-    poses = _fly(sim)
+    poses = _fly(Pose(0.0, 0.0, 50.0, 0.0), (0.0, 30.0), 50.0)
     assert [p.y for p in poses] == pytest.approx([5.0, 10.0, 15.0, 20.0, 25.0, 30.0])
     assert poses[-1].altitude_m == pytest.approx(50.0)
 
@@ -51,22 +51,16 @@ def test_a_leg_to_the_east_turns_three_times_before_its_first_step():
 
 
 def test_an_altitude_leg_descends_in_two_metre_steps():
-    sim = DiscreteFlightSimulator(Pose(0.0, 0.0, 50.0, 0.0))
-    sim.set_next_target((0.0, 0.0), altitude_m=44.0)
-    assert [p.altitude_m for p in _fly(sim)] == pytest.approx([48.0, 46.0, 44.0])
+    assert [p.altitude_m for p in _fly(Pose(0.0, 0.0, 50.0, 0.0), (0.0, 0.0), 44.0)] == pytest.approx([48.0, 46.0, 44.0])
 
 
 def test_a_point_under_the_drone_queues_nothing():
-    sim = DiscreteFlightSimulator(Pose(0.0, 0.0, 50.0, 0.0))
-    sim.set_next_target((0.0, 0.0), altitude_m=50.0)
-    assert not sim.has_pending_target()
+    assert _fly(Pose(0.0, 0.0, 50.0, 0.0), (0.0, 0.0), 50.0) == []
 
 
 def test_the_executor_is_deterministic():
     def collect():
-        sim = DiscreteFlightSimulator(Pose(5.0, 10.0, 52.0, 30.0))
-        sim.set_next_target((40.0, 60.0), altitude_m=52.0)
-        return _fly(sim)
+        return _fly(Pose(5.0, 10.0, 52.0, 30.0), (40.0, 60.0), 52.0)
 
     assert collect() == collect()
 

@@ -169,7 +169,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Fallback when the Judge names no valid object | `worlds/search/adjudication.py` (§4, "The commit") |
 | SAM 3.1 detection (SAHI-tiled client) | `worlds/perception/sam/detect_client.py` |
 | Ortho nadir crop | `worlds/perception/ortho/`, `worlds/perception/observation.py`, `geolocate.py` |
-| 6-action contract + discrete executor | `benchmarks/citynav/run/action_snap.py` + `benchmarks/citynav/run/flight_model.py` |
+| 6-action contract + discrete executor | `benchmarks/citynav/run/action_snap.py` + `benchmarks/citynav/run/replay.py` |
 | Metrics (NE / SR / OSR; Anderson SPL under `spl_pos`) | `benchmarks/citynav/scoring.py` |
 
 ---
@@ -209,7 +209,7 @@ identifiers older than the paper's names.
 | the per-episode loop; its state | `SearchLoop`; `_State`, `SearchLoopConfig`, `StopPrep`, `StopPerception` | `worlds/search/search_loop.py`, `worlds/search/loop_state.py` |
 | arming the Reasoners for the stops; from a recorded compile | `arm_reasoners`; `restore_from_workdir` | `worlds/search/compile_turn.py`; `worlds/search/resume.py` |
 | context compaction | `compact.reasoner_budget`, `compact.examiner_budget`, `budget_for` | `worlds/search/llm/compactor.py` |
-| contract κ; budget B | `crop_observation`, `snap_to_actions`, `DiscreteFlightSimulator`; `max_steps` | `worlds/perception/observation.py`, `benchmarks/citynav/run/` |
+| contract κ; budget B | `crop_observation`, `snap_to_actions`, `replay._Replay`; `max_steps` | `worlds/perception/observation.py`, `benchmarks/citynav/run/` |
 | scoring the reached pose | `synthesize_compliant_trajectory` (the replay), `finish_episode`, `score_goal_prediction_citynav_native` | `benchmarks/citynav/run/replay.py`, `run/finish.py`, `benchmarks/citynav/scoring.py` |
 
 ---
@@ -411,7 +411,7 @@ stay byte-identical for every method the tree evaluates:
 | Episode loop, selection, resume, rows | `benchmarks/citynav/run/cli.py` → `episode._run_episode` |
 | Observation: the hole-free ortho over upstream's view square | `worlds/perception/observation.py::crop_observation` |
 | Prior: the OSM tags-only bake | `tiles/citynav_2m_osmv3_v1` (`benchmarks/citynav/paths.py::tiles_dir`) |
-| Flight: the six-action replay, every stop the reasoner saw and then the commit leg | `benchmarks/citynav/run/flight_model.py`, `replay.synthesize_compliant_trajectory` |
+| Flight: the six-action replay, every stop the reasoner saw and then the commit leg | `benchmarks/citynav/run/replay.py` (`synthesize_compliant_trajectory`) |
 | Budget | `max_steps` in `configs/citynav.yaml`; `benchmarks/citynav/analysis/replay_at_budget.py` re-flies a run's recorded decisions under another |
 | Scoring: the 20 m ring on the drone's final replay pose | `benchmarks/citynav/scoring.py::score_goal_prediction_citynav_native` |
 | Readers and pairing | `benchmarks/citynav/analysis/{run_report,ab_report}.py` |

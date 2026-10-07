@@ -308,7 +308,7 @@ def test_the_rasters_are_named_by_their_checksums(tmp_path, monkeypatch):
 
 
 def test_a_resume_under_a_changed_replay_or_scorer_is_refused(tmp_path, monkeypatch):
-    """The replay, its flight model and action snap, the rows and the scorer
+    """The replay and its action snap, the rows and the scorer
     decide the score without reaching a model, so the prompt hash cannot see
     them: an arrival tolerance that only a default holds moves the score."""
     import shutil
@@ -316,8 +316,7 @@ def test_a_resume_under_a_changed_replay_or_scorer_is_refused(tmp_path, monkeypa
     from benchmarks.citynav import paths
 
     copy = tmp_path / "repo"
-    for rel in ("benchmarks/citynav/run/replay.py", "benchmarks/citynav/run/flight_model.py",
-                "benchmarks/citynav/run/action_snap.py", "benchmarks/citynav/run/finish.py",
+    for rel in ("benchmarks/citynav/run/replay.py", "benchmarks/citynav/run/action_snap.py", "benchmarks/citynav/run/finish.py",
                 "benchmarks/citynav/scoring.py"):
         (copy / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(paths.REPO_ROOT / rel, copy / rel)

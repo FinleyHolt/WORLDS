@@ -108,8 +108,8 @@ listed:
 - the prompt hash, `prompts.prompt_sha256`, over every source that can build
   a served text (below) and the sensor description;
 - `scoring_sha256`, over the modules that turn a commit into a score
-  (`run_manifest.SCORING_SOURCES`: the replay, its flight model and action
-  snap, the rows and the scorer);
+  (`run_manifest.SCORING_SOURCES`: the replay, its action snap,
+  the rows and the scorer);
 - the arm's environment flags, `search_env_flags` (every set
   `run_manifest.ARM_ENV_FLAGS`), and the method stamp
   (`method`: the policy and the reasoning effort);

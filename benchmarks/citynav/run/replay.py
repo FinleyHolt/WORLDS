@@ -11,7 +11,8 @@ scored. The executor's pose never feeds back to the model: the sweep
 computed over teleported stops and recorded no trajectory.
 
 :func:`synthesize_compliant_trajectory` flies the stops, then the commit
-leg, on the six-action executor (:mod:`benchmarks.citynav.run.flight_model`)
+leg, on the six-action executor (``_Replay``: the snap of
+:mod:`benchmarks.citynav.run.action_snap`, flown one action at a time)
 under ``cfg.max_steps``, and writes ``run/compliant_trajectory.json``. Pure
 kinematics: no perception and no model, so an offline reader re-flies a
 run's recorded decisions under another budget through this same function
@@ -26,8 +27,13 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from benchmarks.citynav.run.action_snap import ARRIVAL_BOUND_M, ARRIVAL_TOL_M, Pose
-from benchmarks.citynav.run.flight_model import DiscreteFlightSimulator
+from benchmarks.citynav.run.action_snap import (
+    ARRIVAL_BOUND_M,
+    ARRIVAL_TOL_M,
+    Pose,
+    apply_action,
+    snap_to_actions,
+)
 from worlds.search.reasoning.workdir import write_json_atomic
 
 if TYPE_CHECKING:
@@ -150,9 +156,12 @@ def _commit_xy(snap) -> tuple[float, float] | None:
 
 
 class _Replay:
-    """The discrete flight: the six-action simulator, the harness state it
-    moves (reset to the start pose, the trajectory opening there), the
-    actions spent, and where each leg ended."""
+    """The discrete flight: the drone's pose, the harness state it moves
+    (reset to the start pose, the trajectory opening there), the actions
+    spent, and where each leg ended. Each action is one of the CityNav six
+    (``move_forward 5 m``, ``turn_left``/``turn_right 30 deg``,
+    ``ascend``/``descend 2 m``; ``stop`` is free and never queued), with the
+    contract's pose deltas (``action_snap.apply_action``)."""
 
     def __init__(
         self,
@@ -163,10 +172,10 @@ class _Replay:
         start_alt: float,
     ) -> None:
         self.max_frames = int(cfg.max_steps)
-        self.sim = DiscreteFlightSimulator(Pose(
+        self.pose = Pose(
             float(start_pose_xyh[0]), float(start_pose_xyh[1]), float(start_alt),
             float(start_pose_xyh[2]) % 360.0,
-        ))
+        )
         self.state = state
         state.visited_xy = []
         state.pose_xy = (float(start_pose_xyh[0]), float(start_pose_xyh[1]))
@@ -207,17 +216,6 @@ class _Replay:
             self.leg_end()
         return commit_reached
 
-    def drain(self) -> None:
-        """Fly out the queued actions until the budget is spent."""
-        state = self.state
-        while self.steps < self.max_frames and self.sim.has_pending_target():
-            pose = self.sim.step()
-            state.pose_xy = (float(pose.x), float(pose.y))
-            state.heading_deg = float(pose.heading_deg)
-            state.altitude_m = float(pose.altitude_m)
-            state.record_visit()
-            self.steps += 1
-
     def short_of(self, target_xy: tuple[float, float]) -> float:
         """The drone's distance from ``target_xy``."""
         return math.hypot(
@@ -228,19 +226,26 @@ class _Replay:
     def drive_to(self, target_xy: tuple[float, float], *, altitude_m: float) -> bool:
         """Fly to one point, re-snapping from the pose actually reached, until
         the drone is within ``ARRIVAL_TOL_M`` of it, the snap yields no
-        progress, or the budget is spent. A stop already under the drone still
+        action, or the budget is spent. A stop already under the drone still
         snaps once, so its altitude leg is flown and paid for: a tour can
         revisit one xy at two altitudes. Returns True on arrival, within
         ``ARRIVAL_BOUND_M``: the lattice's closest point to a target no
         heading aligns with is as arrived as the leg can get."""
+        state = self.state
         while self.steps < self.max_frames:
-            self.sim.set_next_target(target_xy, altitude_m=altitude_m)
-            if not self.sim.has_pending_target():
+            target = Pose(float(target_xy[0]), float(target_xy[1]), float(altitude_m), self.pose.heading_deg)
+            actions = snap_to_actions(self.pose, target)[0]
+            if not actions:
                 break  # the snap yields no actions: already there, at altitude
-            before = self.steps
-            self.drain()
-            if self.steps == before or self.short_of(target_xy) <= ARRIVAL_TOL_M:
-                break  # no progress from here, or arrived
+            for action in actions[: self.max_frames - self.steps]:
+                self.pose = pose = apply_action(self.pose, action)
+                state.pose_xy = (float(pose.x), float(pose.y))
+                state.heading_deg = float(pose.heading_deg)
+                state.altitude_m = float(pose.altitude_m)
+                state.record_visit()
+                self.steps += 1
+            if self.short_of(target_xy) <= ARRIVAL_TOL_M:
+                break  # arrived
         return self.short_of(target_xy) <= ARRIVAL_BOUND_M
 
     def leg_end(self) -> None:
