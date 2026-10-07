@@ -176,7 +176,6 @@ def read_prior_percepts(
         fid
         for fid, node in nodes.items()
         if node.provenance == "prebaked"
-        and node.bbox is not None
         and grid_boxes_meet(tuple(node.bbox), (r0, c0, r1, c1), 0)
     ][:MAX_PRIORS_READ]
     for fid in in_view:

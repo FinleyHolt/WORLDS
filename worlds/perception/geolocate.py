@@ -54,9 +54,8 @@ class ProjectedMask:
     world_xy: tuple[float, float]
     # Per-valid-mask-pixel world (x, y, z), shape ``(n_valid, 3)``,
     # float32. The 3D voxel matcher consumes this directly: it floor-divides
-    # by the voxel length and unique-rounds to a sparse voxel set. None
-    # when the caller did not request 3D output.
-    world_xyz_cloud: np.ndarray | None = None
+    # by the voxel length and unique-rounds to a sparse voxel set.
+    world_xyz_cloud: np.ndarray
     # Tile-grid (row, col) cells the mask rasterises into, ``(N, 2)
     # int32``. ``None`` when none of the mask's points falls on the tile.
     tile_cells: np.ndarray | None = None
@@ -244,7 +243,6 @@ def project_mask_to_world_ortho(
     view_corners_xy: tuple,
     tile: TileFrame,
     min_valid_depth_pixels: int | None = None,
-    return_xyz_cloud: bool = False,
 ) -> ProjectedMask | None:
     """A mask's world geometry over the view square.
 
@@ -264,12 +262,11 @@ def project_mask_to_world_ortho(
     each mask pixel's normalised ``(u, v)`` is sampled in the depth grid by
     nearest-neighbour.
 
-    Returns a ``ProjectedMask`` (``world_xy``, ``tile_cells`` and, on
-    request, ``world_xyz_cloud``), or ``None`` when fewer than
+    Returns a ``ProjectedMask`` (``world_xy``, ``world_xyz_cloud`` and
+    ``tile_cells``), or ``None`` when fewer than
     ``min_valid_depth_pixels`` mask pixels have finite, positive depth.
     """
-    depth_arr = np.asarray(depth, dtype=np.float32)
-    depth2d = depth_arr if depth_arr.ndim == 2 else depth_arr[:, :, 0]
+    depth2d = np.asarray(depth, dtype=np.float32)
     threshold = (
         int(min_valid_depth_pixels)
         if min_valid_depth_pixels is not None
@@ -300,12 +297,8 @@ def project_mask_to_world_ortho(
     ys = ys[finite]
     zs = altitude_m - d[finite]
     world_xy = (float(xs.mean()), float(ys.mean()))
-    xyz_cloud: np.ndarray | None = None
-    if return_xyz_cloud:
-        xyz_cloud = np.stack([xs, ys, zs], axis=1).astype(np.float32, copy=False)
-    tile_cells = _tile_cells(xs, ys, tile)
     return ProjectedMask(
         world_xy=world_xy,
-        world_xyz_cloud=xyz_cloud,
-        tile_cells=tile_cells,
+        world_xyz_cloud=np.stack([xs, ys, zs], axis=1).astype(np.float32, copy=False),
+        tile_cells=_tile_cells(xs, ys, tile),
     )

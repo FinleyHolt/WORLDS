@@ -365,22 +365,20 @@ def _color_reliability_prior(name: str) -> float:
     return 0.82 if name in _COLOR_ACHROMATIC else _COLOR_RELIABILITY_PRIOR_DEFAULT
 
 
-def _dominant_color(rgb: "np.ndarray | None", region):
+def _dominant_color(rgb: np.ndarray, region: MaskRegion):
     """Median color over the masked pixels -> (name, conf), or None.
 
     Sampled over the mask's INTERIOR (``_interior_mask``) so the road-contaminated
     boundary ring does not darken/desaturate the median. Returns None on a
-    missing, shape-mismatched or empty input, the degenerate cases a frame can
+    shape-mismatched or empty input, the degenerate cases a frame can
     hand it; anything else that fails is a bug and raises, rather than reading
     as "no colour" on every frame. Median (not mean) is robust to
     windshield/shadow outliers. Nearest-palette naming is a perception labeling
     step (not parsing the operator's language)."""
-    if region is not None and not isinstance(region, MaskRegion):
+    if not isinstance(region, MaskRegion):
         raise TypeError(
             f"_dominant_color takes a MaskRegion, got {type(region).__name__}"
         )
-    if rgb is None or region is None:
-        return None
     rgb = np.asarray(rgb)
     if rgb.ndim != 3 or rgb.shape[2] < 3 or tuple(rgb.shape[:2]) != tuple(region.frame_shape):
         return None
@@ -1018,7 +1016,6 @@ class SamDetectClient:
             depth=obs.depth,
             altitude_m=obs.altitude_m,
             view_corners_xy=obs.ortho_view_corners_xy,
-            return_xyz_cloud=True,
             tile=obs.tile,
         )
         if projected is None:
@@ -1034,13 +1031,10 @@ class SamDetectClient:
         # The 3D track matcher (``sws.graph.runtime_match``) intersects a
         # detection's voxels with runtime nodes' on a shared lattice, so the
         # detection carries its own voxel set and z range.
-        if projected.world_xyz_cloud is not None:
-            voxels, z_range = voxelize_world_cloud(
-                projected.world_xyz_cloud, obs.tile
-            )
-            if voxels.shape[0] > 0:
-                metadata["voxel_set"] = voxels
-                metadata["voxel_z_range"] = z_range
+        voxels, z_range = voxelize_world_cloud(projected.world_xyz_cloud, obs.tile)
+        if voxels.shape[0] > 0:
+            metadata["voxel_set"] = voxels
+            metadata["voxel_z_range"] = z_range
         return DetectedObject(
             world_xy=projected.world_xy,
             label=label,

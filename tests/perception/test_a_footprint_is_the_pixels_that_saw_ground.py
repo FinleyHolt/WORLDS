@@ -32,7 +32,8 @@ def test_the_stamped_footprint_is_the_cells_the_valid_pixels_cover():
     det = DetectedObject(world_xy=pm.world_xy, label="car", confidence=0.9,
                          metadata={"tile_cells": pm.tile_cells}, mask=region)
 
-    tracked = project_and_stamp_ortho_detections([det], rgb=None, tile=TILE)
+    tracked = project_and_stamp_ortho_detections(
+        [det], rgb=np.zeros((FRAME, FRAME, 3), np.uint8), tile=TILE)
 
     footprint = {tuple(int(v) for v in rc) for rc in np.argwhere(tracked[0].grid_mask)}
     assert footprint == {tuple(int(v) for v in rc) for rc in pm.tile_cells}

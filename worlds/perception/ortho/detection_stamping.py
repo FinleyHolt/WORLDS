@@ -33,7 +33,7 @@ def _footprint(det: DetectedObject, tile: TileFrame) -> TileProjectedMask | None
 def project_and_stamp_ortho_detections(
     detections: Sequence[DetectedObject],
     *,
-    rgb: np.ndarray | None,
+    rgb: np.ndarray,
     tile: TileFrame,
 ) -> dict[int, TileProjectedMask]:
     """Return ``{detection_index: TileProjectedMask}`` for the detections
@@ -41,7 +41,7 @@ def project_and_stamp_ortho_detections(
 
     Mutates those detections in place: their ``color*`` attributes are
     stamped per the gate below. ``rgb`` is the crop the masks were
-    segmented on; ``None`` disables color stamping.
+    segmented on.
     """
     tracked: dict[int, TileProjectedMask] = {}
     for i, det in enumerate(detections):
@@ -51,11 +51,10 @@ def project_and_stamp_ortho_detections(
         tp = _footprint(det, tile)
         # The colour: the mixture string (``viz/color.py``). It replaces
         # the segmenter's nearest-palette word.
-        if tp is not None and rgb is not None:
+        if tp is not None:
             mix = color_from_mask(np.asarray(rgb), region)
             if mix:
                 det.attributes["color"] = mix["color"]
                 det.attributes["color_conf"] = f"{mix['color_conf']:.3f}"
-        if tp is not None:
             tracked[i] = tp
     return tracked
