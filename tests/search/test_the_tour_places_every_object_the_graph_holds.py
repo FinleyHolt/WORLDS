@@ -15,7 +15,6 @@ import numpy as np
 from worlds.search.reasoning.tour_synth import (
     Observation,
     ReasonerPlan,
-    TourSynthesizerConfig,
     synthesize_tour,
 )
 from worlds.sws.graph.model import MapObject, ObjectGraph
@@ -51,7 +50,7 @@ def _tour(targets: list[str]):
                    for i, fid in enumerate(targets)],
     )
     return synthesize_tour(plans=[plan], runtime_graph=_graph(), start_xy=(100.0, 200.0), bounds=_BOUNDS,
-                           cell_size_m=_CELL_M, cfg=TourSynthesizerConfig(altitude_m=60.0))
+                           cell_size_m=_CELL_M, altitude_m=60.0)
 
 
 def test_a_prior_and_a_detection_each_get_a_stop_over_their_centroid():

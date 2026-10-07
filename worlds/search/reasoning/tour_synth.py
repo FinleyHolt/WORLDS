@@ -56,15 +56,6 @@ _ALT_STEP_M = 2.0
 
 
 @dataclass
-class TourSynthesizerConfig:
-    """What the tour's poses are placed at."""
-
-    # The altitude every pose is placed at: the episode's start altitude
-    # (``compiler._phase_tour_synthesis``).
-    altitude_m: float
-
-
-@dataclass
 class Observation:
     """One (target, leaf-question-ids) pair the reasoner wants to resolve at a pose.
 
@@ -277,7 +268,7 @@ def _per_leaf_entries(
 def _build_viewpoint_request_for_leaf(
     entry: dict,
     ctx: _ResolverContext,
-    cfg: TourSynthesizerConfig,
+    altitude_m: float,
 ) -> Any | None:
     """A ``ViewpointRequest`` over one leaf entry's object: its owning
     observation's target, else its referent."""
@@ -306,7 +297,7 @@ def _build_viewpoint_request_for_leaf(
 
     return ViewpointRequest(
         target_xy=target_xy,
-        altitude_hint_m=float(cfg.altitude_m),
+        altitude_hint_m=float(altitude_m),
         ground_z_m=float(ctx.ortho_ground_z_m) if ctx.ortho_ground_z_m is not None else 0.0,
     )
 
@@ -378,7 +369,7 @@ def _leaves_to_synthetic_observations(
 def dedup_and_aggregate_collective(
     plans: list[ReasonerPlan],
     ctx: _ResolverContext,
-    cfg: TourSynthesizerConfig,
+    altitude_m: float,
     *,
     start_xy: tuple[float, float],
 ) -> list[TourStop]:
@@ -402,7 +393,7 @@ def dedup_and_aggregate_collective(
 
     eligible: list[dict] = []
     for entry in leaf_entries:
-        vp_req = _build_viewpoint_request_for_leaf(entry, ctx, cfg)
+        vp_req = _build_viewpoint_request_for_leaf(entry, ctx, altitude_m)
         if vp_req is None:
             continue
         eligible.append({"entry": entry, "vp_req": vp_req})
@@ -650,7 +641,7 @@ def synthesize_tour(
     start_xy: tuple[float, float],
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
-    cfg: TourSynthesizerConfig,
+    altitude_m: float,
     ortho_ground_z_m: float | None = None,
 ) -> list[TourStop]:
     """Two-stage tour build: dedup then exhaustive shortest path.
@@ -673,7 +664,7 @@ def synthesize_tour(
         cell_size_m=cell_size_m,
         ortho_ground_z_m=ortho_ground_z_m,
     )
-    aggregate = dedup_and_aggregate_collective(plans, ctx, cfg, start_xy=start_xy)
+    aggregate = dedup_and_aggregate_collective(plans, ctx, altitude_m, start_xy=start_xy)
     if not aggregate:
         broken = sum(1 for p in plans if is_reasoner_plan_broken(p))
         total = len(plans)
@@ -742,7 +733,6 @@ __all__ = [
     "ReasonerPlan",
     "Observation",
     "TourStop",
-    "TourSynthesizerConfig",
     "dedup_and_aggregate_collective",
     "reasoner_plan_to_dict",
     "shortest_hamiltonian_path",

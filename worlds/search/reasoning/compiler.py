@@ -72,7 +72,6 @@ from worlds.search.reasoning.reasoner_loop import (
 )
 from worlds.search.reasoning.receipt_to_plan import plans_from_tour_plans
 from worlds.search.reasoning.tour_synth import (
-    TourSynthesizerConfig,
     is_reasoner_plan_broken,
     reasoner_plan_to_dict,
     synthesize_tour,
@@ -1098,8 +1097,6 @@ class WorldsCompiler:
         """
         try:
             tile_bounds = _tile_bounds(turn)
-            tour_altitude_m = float(turn.inp.start_altitude_m)
-            tour_cfg = TourSynthesizerConfig(altitude_m=float(tour_altitude_m))
             start_xy_for_tour = (float(turn.inp.robot_pose.x), float(turn.inp.robot_pose.y))
 
             # ``alive_rids`` (from the broken filter) is the canonical set
@@ -1131,7 +1128,7 @@ class WorldsCompiler:
                 start_xy=start_xy_for_tour,
                 bounds=tile_bounds,
                 cell_size_m=float(turn.cell_size_m),
-                cfg=tour_cfg,
+                altitude_m=float(turn.inp.start_altitude_m),
                 ortho_ground_z_m=turn.inp.ortho_ground_z_m,
             )
             per_reasoner_plans = [

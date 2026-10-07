@@ -16,7 +16,6 @@ import numpy as np
 from worlds.search.reasoning.tour_synth import (
     Observation,
     ReasonerPlan,
-    TourSynthesizerConfig,
     synthesize_tour,
 )
 from worlds.sws.graph.model import MapObject, ObjectGraph
@@ -54,7 +53,7 @@ def test_each_grounded_leaf_gets_a_stop_over_its_object():
     )
     stops = synthesize_tour(
         plans=[plan], runtime_graph=graph, start_xy=(0.0, 0.0), bounds=_BOUNDS,
-        cell_size_m=_CELL_M, cfg=TourSynthesizerConfig(altitude_m=60.0),
+        cell_size_m=_CELL_M, altitude_m=60.0,
     )
     covered = sorted(qid for stop in stops for o in stop.observations for qid in o.question_ids)
     assert covered == ["r0::q0", "r0::q1"] and len(stops) == 2
