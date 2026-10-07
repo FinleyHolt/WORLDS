@@ -391,7 +391,8 @@ def build_judge_user_message(
         remaining = max_extensions - extensions_so_far
         parts.append(
             f"  Extensions used: {extensions_so_far}/{max_extensions}. "
-            f"{remaining} request_second_pass remain. Use them only when "
+            f"{remaining} request_second_pass "
+            f"{'remains. Use it' if remaining == 1 else 'remain. Use them'} only when "
             f"one or two more observations would genuinely change your "
             f"read."
         )

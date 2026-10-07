@@ -73,7 +73,7 @@ def test_the_request_reaches_the_next_stop_and_the_count_reaches_the_judge(engin
     committed = loop.judge_tour_end(operator_intel="the building with the red roof")
     assert committed["terminal"] == "submit_final_target"
     _, judged_again = serve.user_texts("judge")
-    assert "Extensions used: 1/2. 1 request_second_pass remain." in judged_again
+    assert "Extensions used: 1/2. 1 request_second_pass remains. Use it only when" in judged_again
 
     # The commit closed the request: a stop flown after it reads none.
     grade_stop(loop, TourViewpoint(fid="stop_002", xy=(41.0, 21.0), observations=(asked,)), step_idx=2)

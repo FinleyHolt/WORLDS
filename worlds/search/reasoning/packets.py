@@ -1318,8 +1318,8 @@ Core decomposition rules:
     should SPLIT that candidate set. A leaf every candidate passes
     is wasted budget; a leaf exactly one passes is gold. Identify
     the atom the operator likely used to discriminate (the
-    superlative, the cardinal direction, the colour the
-    bag-of-attributes-could-not-collapse) and put it at the top of
+    superlative, the cardinal direction, a colour no other attribute
+    separates) and put it at the top of
     the easy-to-hard order.
   - **Enumerate, do not pre-commit.** The operator clue almost
     never names one feature_id directly; it names a class plus
