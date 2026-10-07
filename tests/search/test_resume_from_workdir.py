@@ -200,3 +200,31 @@ def test_a_resumed_flight_flies_the_restored_turns_tour(tmp_path: Path):
         (tdir / "tour.json").write_text(json.dumps({"stops": stops}))
     assert [vp.fid for vp in FeatureTour.from_tour_json(tmp_path, turn=0).viewpoints] == ["stop_000"]
     assert FeatureTour.from_tour_json(tmp_path, turn=1).viewpoints == []
+
+
+def test_a_resumed_flight_harness_flies_the_restored_turns_tour(tmp_path: Path, loop, monkeypatch):
+    """At the seam: ``FlightHarness.resume`` restores the latest turn naming
+    a concept, here turn 1 with no stop, and flies that turn's tour, never
+    turn 0's stop."""
+    from benchmarks.flight.harness import FlightHarness
+
+    src = tmp_path / "preflight"
+    _write_turn(src, 0, {0: _plan([("red SUV", "target")])})
+    (src / "compile" / "turn_0000" / "tour.json").write_text(json.dumps({"stops": [
+        {"stop_id": "stop_000", "observations": [],
+         "pose": {"x": 1.0, "y": 2.0, "alt_m": 90.0, "heading_deg": 0.0}}]}))
+    _write_turn(src, 1, {0: _plan([("red SUV", "target")])})
+
+    h = FlightHarness.__new__(FlightHarness)
+    h.mission, h.on_transcript = None, None
+    h.cfg = SimpleNamespace(altitude_cap_m=120.0)
+    workdir = tmp_path / "mission"
+    workdir.mkdir()
+
+    def open_mission(**_kw):
+        h.mission = SimpleNamespace(search_loop=loop, feature_tour=None, workdir=workdir, frame_counter=0,
+                                    state=SimpleNamespace(pose_xy=(0.0, 0.0)), cruise_z=90.0, ground_z=0.0)
+
+    monkeypatch.setattr(h, "_open_mission", open_mission)
+    tour = h.resume(src, instruction=INSTRUCTION)
+    assert [s.stop_id for s in tour.stops] == []
