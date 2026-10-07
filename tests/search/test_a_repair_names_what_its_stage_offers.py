@@ -43,6 +43,7 @@ def test_asks_grounded_set_repair_names_no_tool_and_the_reasoners_own_ids():
         question_drops=[{"id": "q1", "reason": "leaf_referent_fid_not_grounded",
                          "referent_fid": "buildings_9"}],
         observation_drops=[{"reason": "target_fid_not_grounded", "target_fid": "buildings_9"}],
+        candidate_drops=[],
         grounded_fids={"buildings_1", "roads_0"},
     )
     message = render_repair_message(policy=ASK_GROUNDING_POLICY, findings=findings)
@@ -55,7 +56,7 @@ def test_asks_repair_lists_only_real_fids_and_names_every_missing_field():
     missing = {"id": "q_roof", "reason": "leaf_missing_referent_fid"}
     for drops in ([ungrounded, missing], [missing, ungrounded]):
         findings = ask_grounding_findings(question_drops=drops, observation_drops=[],
-                                          grounded_fids={"buildings_1"})
+                                          candidate_drops=[], grounded_fids={"buildings_1"})
         message = render_repair_message(policy=ASK_GROUNDING_POLICY, findings=findings)
         assert "q_roof" in message and "``referent_fid``" in message and "buildings_9" in message
         assert "Offending fids: buildings_9, q_roof" not in message

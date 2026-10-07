@@ -6,9 +6,10 @@ observations rubric. It replies with one JSON object against
 ``packets.SUBMIT_TOUR_PLAN_SCHEMA``: its resolved and unresolved bindings,
 the question forest (yes/no questions about specific graph objects) and
 the observations that would answer them. :func:`run_ask` validates the
-plan (``question_tree``) against the set Ground grounded; a plan that keeps
-no question or no observation because it named ungrounded objects is
-re-asked with those ids named, at most ``MAX_ASK_GROUNDING_REPAIR`` times,
+plan (``question_tree``) against the set Ground grounded and drops every
+binding candidate outside it; a plan that keeps no question, no
+observation or some binding's every candidate because it named ungrounded
+objects is re-asked with those ids named, at most ``MAX_ASK_GROUNDING_REPAIR`` times,
 and then the Reasoner is dropped. The grammar enforces the plan's shape,
 not its references, so this repair is the only way to close that gap. The
 accepted plan's bindings become the receipt the rest of the pipeline reads
@@ -262,6 +263,29 @@ def combine_split_bindings(receipt: dict | None) -> dict:
     return receipt
 
 
+def _drop_ungrounded_candidates(payload: dict, grounded_fids: set[str]) -> tuple[list[str], bool]:
+    """Strip every binding candidate whose ``feature_id`` is not in
+    ``grounded_fids`` from ``payload`` in place. Returns the dropped ids
+    and whether a binding lost every candidate it named."""
+    dropped: list[str] = []
+    emptied = False
+    for b in payload.get("resolved_bindings") or []:
+        if not isinstance(b, dict) or not isinstance(b.get("candidates"), list):
+            continue
+        kept, lost = [], []
+        for c in b["candidates"]:
+            fid = c.get("feature_id") if isinstance(c, dict) else None
+            if isinstance(fid, str) and fid.strip() and fid.strip() not in grounded_fids:
+                lost.append(fid.strip())
+            else:
+                kept.append(c)
+        if lost:
+            b["candidates"] = kept
+            dropped.extend(lost)
+            emptied = emptied or not clean_candidate_list(kept)
+    return dropped, emptied
+
+
 def _receipt(payload: dict) -> dict:
     """The plan's bindings as one ``bindings`` list (the shape the tour
     synthesizer and the stop packets read)."""
@@ -317,16 +341,18 @@ def run_ask(
             continue
 
         grounded_fids = set(grounded)
+        candidate_drops, binding_emptied = _drop_ungrounded_candidates(payload, grounded_fids)
         checked = _validate(
             payload, grounded_fids=grounded_fids, rid_tag=rid_tag
         )
         findings = ask_grounding_findings(
             question_drops=checked.question_drops,
             observation_drops=checked.observation_drops,
+            candidate_drops=candidate_drops,
             grounded_fids=grounded_fids,
         )
         tour_empty = not checked.valid_leaf_ids or not checked.observations
-        if findings and tour_empty and grounding_repairs < MAX_ASK_GROUNDING_REPAIR:
+        if findings and (tour_empty or binding_emptied) and grounding_repairs < MAX_ASK_GROUNDING_REPAIR:
             grounding_repairs += 1
             commit_repair(reasoner=reasoner, policy=ASK_GROUNDING_POLICY, findings=findings)
             continue

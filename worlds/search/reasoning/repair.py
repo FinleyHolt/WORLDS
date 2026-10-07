@@ -64,6 +64,7 @@ class RepairPolicy:
 # Map RepairFinding.kind onto template names when policy.template ==
 # "by-finding": the kinds the Ask and stop-round sites find.
 _FINDING_KIND_TO_TEMPLATE: Mapping[str, str] = {
+    "candidate_fid_not_grounded": "ask-grounded-set-mismatch",
     "leaf_referent_fid_not_grounded": "ask-grounded-set-mismatch",
     "target_fid_not_grounded": "ask-grounded-set-mismatch",
     "leader_target_fid_not_grounded": "grounded-set-mismatch",
@@ -128,7 +129,7 @@ def _grounded_and_offending(findings: Sequence[RepairFinding]) -> tuple[str, str
         for fid in _as_str_list(f.context.get("grounded")):
             if fid and fid not in grounded:
                 grounded.append(fid)
-        if f.offender_value:
+        if f.offender_value and f.offender_value not in offending:
             offending.append(f.offender_value)
     return _fid_list(grounded), (", ".join(offending) if offending else "(none captured)")
 

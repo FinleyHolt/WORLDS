@@ -296,11 +296,15 @@ def ask_grounding_findings(
     *,
     question_drops: list[dict],
     observation_drops: list[dict],
+    candidate_drops: list[str],
     grounded_fids: set[str],
 ) -> list[RepairFinding]:
     """Build :class:`RepairFinding` list from Ask validator drops.
 
-    Covers four predicate classes:
+    Covers five predicate classes:
+
+      - ``candidate_fid_not_grounded``: a binding candidate's
+        ``feature_id`` was not in the grounded set.
 
       - ``leaf_referent_fid_not_grounded``: leaf's ``referent_fid`` was
         a string but not in the grounded set.
@@ -313,6 +317,15 @@ def ask_grounding_findings(
     """
     findings: list[RepairFinding] = []
     grounded_list = sorted(grounded_fids)
+    for fid in candidate_drops:
+        findings.append(
+            RepairFinding(
+                kind="candidate_fid_not_grounded",
+                offender_value=fid,
+                explanation=f"binding candidate feature_id={fid!r} is not in the grounded set",
+                context={"grounded": grounded_list},
+            )
+        )
     for d in question_drops:
         reason = d.get("reason")
         leaf_id = str(d.get("id") or "")
