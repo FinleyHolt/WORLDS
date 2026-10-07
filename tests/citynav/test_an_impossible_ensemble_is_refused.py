@@ -93,6 +93,24 @@ def test_a_valid_arm_flag_loads(name, value):
     run_config.load_config(str(CONTROL))
 
 
+@pytest.mark.parametrize("name, one, other", [
+    ("SEARCH_EXAMINER", "TRUE", "1"), ("SEARCH_EXAMINER", " false", "0"),
+    ("SEARCH_EXAMINER_TIMEOUT_S", "1800", "1800.0"), ("SEARCH_JUDGE_MAX_EXTENSIONS", "02", "2"),
+    ("SEARCH_LAUNCH_L", "05", "5"), ("SEARCH_SEED_BASE", "+7", "7"),
+])
+def test_one_value_spelled_two_ways_stamps_one_arm(name, one, other):
+    """Load writes each flag back in one spelling, so the stamp, a resume's
+    comparison and every reader see one value."""
+    from benchmarks.citynav.run_manifest import arm_env_stamp
+
+    stamps = []
+    for spelling in (one, other):
+        os.environ[name] = spelling
+        run_config.load_config(str(CONTROL))
+        stamps.append(arm_env_stamp()[name])
+    assert stamps[0] == stamps[1]
+
+
 @pytest.mark.parametrize("flag", ["--sample-offset", "--limit"])
 def test_a_negative_selection_argument_is_refused(flag):
     with pytest.raises(SystemExit):

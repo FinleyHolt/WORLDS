@@ -148,16 +148,20 @@ def _at_least(floor: int):
     return parse
 
 
-def _switch(raw: str) -> str:
+def _switch(raw: str) -> bool:
     if raw.strip().lower() not in ("0", "1", "true", "false"):
         raise ValueError("must be one of 0, 1, true, false")
-    return raw
+    return raw.strip().lower() in ("1", "true")
 
 
 #: How each arm flag must parse, checked at load so no value flies under a
-#: stamp that differs from what runs. L, M and the Examiner concurrency are
-#: checked by their own readers (``ensemble_sizes``, ``SearchLoopConfig``).
+#: stamp that differs from what runs, and written back as it parsed so one
+#: value has one spelling. The ranges of L, M and the Examiner concurrency
+#: are checked by their own readers (``ensemble_sizes``, ``SearchLoopConfig``).
 _ARM_FLAG_PARSERS = {
+    "SEARCH_LAUNCH_L": int,
+    "SEARCH_KEEP_M": int,
+    "SEARCH_EXAMINER_MAX_CONCURRENT": int,
     "SEARCH_SEED_BASE": int,
     "SEARCH_REASONER_TIMEOUT_S": _positive,
     "SEARCH_EXAMINER_TIMEOUT_S": _positive,
@@ -352,7 +356,7 @@ def load_config(path: str | Path | None) -> RunConfig:
         raw = os.environ.get(name)
         if raw is not None:
             try:
-                parse(raw)
+                os.environ[name] = _fmt_env(parse(raw))
             except ValueError as exc:
                 raise RuntimeError(f"{p}: {name}={raw!r}: {exc}") from None
     try:
