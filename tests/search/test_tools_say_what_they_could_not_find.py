@@ -71,7 +71,7 @@ def test_a_long_features_context_names_its_two_ends_in_world_metres(block_13):
     road = json.loads(dispatch_tool(block_13, "get_feature_context", {"feature_id": "roads_1"}))
     # The road runs from its south end (row 1, column 24) to its north end
     # (row 27, column 20): a north-south axis leaning west, 177 degrees.
-    assert (road["long_axis_bearing"], road["long_axis_direction"]) == (177.1, "south")
+    assert (road["long_axis_bearing"], road["long_axis_direction"]) == (177.1, "south-north")
     assert road["ends_xy"] == [[1241.0, 1255.0], [1253.0, 1203.0]]
 
 

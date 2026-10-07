@@ -136,7 +136,7 @@ def test_inspects_relations_related_and_axis(world):
     assert out["related"][B]["direction"] == "north"
     assert (out["related"][S]["relation"], out["related"][S]["direction"]) == (None, "south")
     road = get_feature_context(_ctx(world), ROAD)
-    assert road["orientation"] == 45.0 and road["long_axis_direction"] == "northeast"
+    assert road["orientation"] == 45.0 and road["long_axis_direction"] == "northeast-southwest"
 
 
 def test_inspects_frames(world):

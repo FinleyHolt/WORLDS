@@ -298,7 +298,8 @@ def _mask_extent(graph: ObjectGraph, node: Any) -> list[float] | None:
 
 
 def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
-    """An oriented object's long axis: its bearing and direction, the two
+    """An oriented object's long axis: its bearing and the axis named by
+    its two directions (``east-west``), the two
     bearings and directions across it (perpendicular to the axis, the way
     its long sides face: north and south of an east-west road), and the
     two ends of the axis in world metres. Empty for an object that is not
@@ -317,7 +318,7 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
         "long_axis_bearing": round(long_bearing, 1),
         "across_bearings": [round(across_a, 1), round(across_b, 1)],
-        "long_axis_direction": compass_direction(long_bearing),
+        "long_axis_direction": f"{compass_direction(long_bearing)}-{compass_direction(long_bearing + 180.0)}",
         "across_directions": [compass_direction(across_a), compass_direction(across_b)],
     }
     # The two ends of a long feature, in world metres (a road's terminus

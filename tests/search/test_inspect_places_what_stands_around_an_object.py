@@ -74,7 +74,7 @@ def test_the_default_answer_is_the_object_its_relations_and_its_axis(ctx):
     out = _inspect(ctx)
     assert (out["name"], out["world_xy"]) == ("Long Shed Works", [81.0, 81.0])
     assert [(r["neighbor"], r["direction"]) for r in out["relations"]["adjacent"]] == [("parking_0", "north")]
-    assert (out["long_axis_direction"], out["across_directions"]) == ("east", ["south", "north"])
+    assert (out["long_axis_direction"], out["across_directions"]) == ("east-west", ["south", "north"])
     assert out["ends_xy"] == [[41.0, 77.0], [119.0, 77.0]]
     assert "proximity" not in out and "related" not in out and "frame_meta" not in out
     assert "error" in json.loads(dispatch_tool(ctx, "get_feature_context", {"feature_id": "buildings_99"}))
