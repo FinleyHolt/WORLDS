@@ -414,7 +414,7 @@ def _with_answer_shape(messages: list[dict], schema: dict) -> list[dict]:
     """The messages plus, on the last user turn, the JSON shape to answer in."""
     keys = ", ".join(schema.get("required") or [])
     shape = (
-        f"\n\nAfter your reasoning, answer with ONE JSON object and nothing after it, "
+        f"\n\nAfter your reasoning, answer with ONE JSON object, "
         f"with exactly these keys: {keys}. Schema: {json.dumps(schema, separators=(',', ':'))}"
     )
     out = [dict(m) for m in messages]

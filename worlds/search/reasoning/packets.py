@@ -1361,9 +1361,9 @@ Core decomposition rules:
   - Unresolved-target authoring discipline. When the receipt's
     target binding is unresolved (no prebake feature_id committed
     to the target name), no leaf may carry an empty referent_fid
-    for that target. The runtime graph rejects leaves whose
-    referent is blank, so an empty-referent leaf becomes a silent
-    drop and the broken filter discards the reasoner. Two valid
+    for that target. A leaf with a blank ``referent_fid`` is
+    dropped, and a plan left with no grounded leaf drops this
+    reasoner. Two valid
     alternatives: (a) author a spatial-relation leaf whose
     referent_fid is a GROUNDED anchor in the same receipt and
     whose text names the unresolved target as the thing being
