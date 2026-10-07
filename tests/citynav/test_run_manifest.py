@@ -265,6 +265,46 @@ def test_the_answer_key_is_no_input_of_the_run(tmp_path, monkeypatch):
     assert len(m["resumes"]) == 1 and set(m["inputs"]) == {"split_sha256", "ortho_rasters"}
 
 
+def test_a_resume_over_a_rebaked_tile_set_is_refused(tmp_path, monkeypatch):
+    from benchmarks.citynav import paths
+
+    _split, rgbd = _inputs(tmp_path, monkeypatch)
+    write_sha256sums(rgbd)
+    bake = tmp_path / "bake"
+    bake.mkdir()
+    (bake / "birmingham_block_1_graph.npz").write_bytes(b"graph-v1")
+    monkeypatch.setattr(paths, "tiles_dir", lambda: bake)
+    kw = _identity_kw(tmp_path)
+    rm.build_manifest(**kw)
+    (bake / "birmingham_block_1_graph.npz").write_bytes(b"graph-v2")
+    with pytest.raises(rm.ManifestIdentityError, match="bake_sha256"):
+        rm.build_manifest(**kw)
+
+
+def test_a_resume_after_a_prompt_edit_is_refused(tmp_path, monkeypatch):
+    kw = _identity_kw(tmp_path)
+    rm.build_manifest(**kw)
+    monkeypatch.setattr(rm, "prompt_sha256", lambda *a, **k: "0" * 64)
+    with pytest.raises(rm.ManifestIdentityError, match="prompt_sha256"):
+        rm.build_manifest(**kw)
+
+
+@pytest.mark.parametrize("change", [
+    dict(split="val_seen"), dict(sample_seed=99), dict(sample_offset=5), dict(limit=7),
+    dict(episode_ids=["birmingham_block_1::2#0"]),
+], ids=["split", "seed", "offset", "limit", "episode_ids"])
+def test_a_resume_under_another_selection_is_refused(tmp_path, monkeypatch, change):
+    from benchmarks.citynav import paths
+
+    split = tmp_path / "split.json"
+    split.write_text("[]")
+    monkeypatch.setattr(paths, "split_path", lambda name: split)
+    kw = _identity_kw(tmp_path)
+    rm.build_manifest(**kw)
+    with pytest.raises(rm.ManifestIdentityError):
+        rm.build_manifest(**{**kw, **change})
+
+
 def test_the_rasters_are_named_by_their_checksums(tmp_path, monkeypatch):
     """``scripts/bake_data.sh`` step 1 writes ``SHA256SUMS`` beside the
     rasters; the manifest records those sums and refuses rasters without

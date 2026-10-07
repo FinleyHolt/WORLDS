@@ -100,6 +100,16 @@ def test_one_episode_flies_through_the_real_pipeline(wire, capsys):
     assert "SR = 1/1 (100.0%)" in out and row["commit_path"] == "judge"
 
 
+def test_every_request_goes_out_under_the_operators_model_id(wire, monkeypatch):
+    """The manifest records ``LLM_MODEL`` as the wire id, so every chat
+    request the run sends carries that id."""
+    monkeypatch.setenv("LLM_MODEL", "inkling-small-alias")
+    assert wire.run() == 0
+    assert {body.get("model") for _role, body in wire.serve.requests} == {"inkling-small-alias"}
+    manifest = json.loads((wire.out / "run_manifest.json").read_text())
+    assert manifest["endpoints"]["wire_model_id"] == "inkling-small-alias"
+
+
 def _judge_message(serve) -> str:
     (body,) = serve.bodies("judge")[-1:]
     return body["messages"][-1]["content"]
