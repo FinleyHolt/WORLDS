@@ -4,7 +4,7 @@ The compile is the slow half of a mission and the field has the least time
 and the worst link to spend on it. Every compile turn already writes
 ``compile/turn_<NNNN>/finalized/r*.json`` beside ``tour.json``;
 ``SearchLoop.restore_from_workdir`` reads those records back, rebuilds the
-concept union as a fresh compile does (``extract_reasoner_concepts``,
+concept union as a fresh compile does (``concept_union``,
 placeholders dropped), re-arms exactly the Reasoners a fresh compile keeps (a
 plan that reaches a grounded question, ``compiler._is_alive_finalized``;
 never a culled, dropped or broken one) and marks the instruction compiled.

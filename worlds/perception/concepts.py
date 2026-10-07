@@ -3,7 +3,7 @@
 :class:`ReasonerUnionConceptProvider` returns a ``list[str]`` of short noun
 phrases for SAM 3.1's concept-prompt segmenter: the case- and
 whitespace-normalised union of every active Reasoner's ``sam_concepts``
-(``ConceptUnionBuilder``), which the runner pushes in through
+(``concept_union``), which the runner pushes in through
 :meth:`ReasonerUnionConceptProvider.set_concepts` after a compile. Every
 per-frame ``detect`` call is served that list verbatim; a CityNav episode
 freezes it after its pre-flight compile.

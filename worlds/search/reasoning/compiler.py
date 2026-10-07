@@ -51,11 +51,7 @@ from worlds.llm.http import CallCancelled
 from worlds.search.llm.tools import ToolContext
 from worlds.search.loop_state import SearchLoopConfig
 from worlds.search.protocol import CompilerInput
-from worlds.search.reasoning.concept_union import (
-    ConceptUnionBuilder,
-    ConceptUnionResult,
-    extract_reasoner_concepts,
-)
+from worlds.search.reasoning.concept_union import concept_union
 from worlds.search.reasoning.ask import expected_anchor_names, run_ask
 from worlds.search.reasoning.errors import (
     CompileInfraError,
@@ -90,7 +86,7 @@ log = logging.getLogger(__name__)
 
 def _interpret_to_parse_tree_stub(interpret_plan: dict) -> dict:
     """Adapt an Interpret plan into the parse_tree-shaped dict a compile's
-    records carry: the concept union (``extract_reasoner_concepts``), the
+    records carry: the concept union (``concept_union``), the
     finalized record ``worlds.search.resume`` restores a compile from, and
     the run log read ``target_noun`` and ``sam_concepts`` off it.
     """
@@ -509,13 +505,13 @@ class WorldsCompiler:
             )
 
         # Line 4: the concept union, frozen for the episode.
-        union_result = self._phase_concept_union(parseable=parseable)
+        sam_concepts_union = self._phase_concept_union(parseable=parseable)
 
         # Lines 2–4: Ground and Ask, the first M valid plans kept.
         finalized = self._phase_ground_and_ask(
             turn,
             interpreted,
-            sam_concept_union=list(union_result.union),
+            sam_concept_union=list(sam_concepts_union),
             delta_intel=delta_intel,
         )
 
@@ -546,7 +542,7 @@ class WorldsCompiler:
                 "lost_to_transport_rids": sorted(turn.lost),
             },
             "receipt": best.get("receipt"),
-            "sam_concepts_union": list(union_result.union),
+            "sam_concepts_union": list(sam_concepts_union),
         }
 
         # Line 5: the shared tour.
@@ -760,7 +756,7 @@ class WorldsCompiler:
         self,
         *,
         parseable: list[dict],
-    ) -> ConceptUnionResult:
+    ) -> list[str]:
         """Run the cross-reasoner concept unionizer.
 
         No SAM image-mode call runs before takeoff: CityNav protocol
@@ -768,25 +764,14 @@ class WorldsCompiler:
         from a privileged top-down peek. The concept-union string-dedup
         step feeds the SAM concept union forwarded to the runtime.
         """
-        per_reasoner_specs: dict[int, list[tuple[str, str]]] = {
-            h["reasoner_id"]: extract_reasoner_concepts(h["parse_tree"])
-            for h in parseable
-        }
-        proposals: dict[str, list[tuple[str, str]]] = {
-            f"r{rid}": list(specs)
-            for rid, specs in per_reasoner_specs.items()
-            if specs
-        }
-        raw_count = sum(len(v) for v in proposals.values())
-
-        union_result = ConceptUnionBuilder().build(proposals)
-
+        trees = [h["parse_tree"] for h in parseable]
+        union = concept_union(trees)
         log.info(
             "Concept union: %d raw -> %d canonical",
-            raw_count,
-            len(union_result.union),
+            sum(len(concept_union([t])) for t in trees),
+            len(union),
         )
-        return union_result
+        return union
 
     # ------------------------------------------------------------------
     # Ground and Ask, keeping the first M (Algorithm 1 lines 2–4)

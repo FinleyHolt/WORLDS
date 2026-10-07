@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from worlds.search.reasoning.compiler import _is_alive_finalized
-from worlds.search.reasoning.concept_union import extract_reasoner_concepts
+from worlds.search.reasoning.concept_union import concept_union
 
 log = logging.getLogger(__name__)
 
@@ -98,11 +98,11 @@ def restore_from_workdir(
     return summary
 
 
-def _record_concepts(rec: dict) -> list[tuple[str, str]]:
-    """The role-tagged SAM concepts a finalized record's parse tree
-    carries, read as a fresh compile reads them."""
+def _record_concepts(rec: dict) -> list[str]:
+    """The SAM concepts a finalized record's parse tree carries, read as a
+    fresh compile reads them."""
     tree = rec.get("parse_tree")
-    return extract_reasoner_concepts(tree) if isinstance(tree, dict) else []
+    return concept_union([tree]) if isinstance(tree, dict) else []
 
 
 def _turn_records(compile_root: Path, idx: int) -> list[dict]:
@@ -166,23 +166,18 @@ def _refuse_other_words(compile_root: Path, turn: int, instruction: str) -> None
 
 
 def _concept_union(records: list[dict], compile_root: Path, turn: int) -> list[str]:
-    """The turn's concept union, rebuilt by the builder a fresh compile
-    uses: the segmenter's concepts."""
-    from worlds.search.reasoning.concept_union import ConceptUnionBuilder
-
-    proposals: dict = {}
-    for rec in records:
-        rid = rec.get("reasoner_id")
-        specs = _record_concepts(rec)
-        if rid is not None and specs:
-            proposals[str(rid)] = specs
-    if not proposals:
+    """The turn's concept union, rebuilt as a fresh compile builds it: the
+    segmenter's concepts."""
+    union = concept_union([
+        rec["parse_tree"]
+        for rec in records
+        if rec.get("reasoner_id") is not None and isinstance(rec.get("parse_tree"), dict)
+    ])
+    if not union:
         raise FileNotFoundError(
             f"turn {turn} under {compile_root} names no restorable sam_concepts"
         )
-
-    result = ConceptUnionBuilder().build(proposals)
-    return [str(c) for c in result.union if str(c).strip()]
+    return union
 
 
 def _arm_restored(

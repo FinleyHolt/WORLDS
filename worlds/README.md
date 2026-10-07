@@ -192,7 +192,7 @@ identifiers older than the paper's names.
 | L, the Reasoners launched | `ensemble.launch_l` / `SEARCH_LAUNCH_L`; `WorldsCompiler.launch_l` | `configs/citynav.yaml`, `worlds/search/reasoning/compiler.py` |
 | M, the first valid plans retained | `ensemble.keep_m` / `SEARCH_KEEP_M`; `race.wait_first_m_under_deadline` | `compiler.py`, `worlds/search/reasoning/race.py` |
 | Interpret | `run_interpret` → `InterpretOutput`; packet `build_intel_packet`, schema `INTERPRET_PLAN_SCHEMA`; the race (`_phase_interpret`) under `interpret_deadline_s` | `worlds/search/reasoning/interpret.py`, `packets.py`, `compiler.py` |
-| the concept union, frozen for the episode | `ConceptUnionBuilder`; `ReasonerUnionConceptProvider` | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py` |
+| the concept union, frozen for the episode | `concept_union`; `ReasonerUnionConceptProvider` | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py` |
 | Ground | `run_ground`, the tool loop until `done_querying`, capped at `MAX_GROUND_TOOL_TURNS`; packet `build_tools_packet` | `worlds/search/reasoning/ground.py`, `tool_dispatch.py`, `packets.py` |
 | Ask | `run_ask`, the tour-plan commit (one JSON object: bindings, the question forest, observations; its `tour_plan_receipt`), held to `QUESTION_TREE_RULES` and `clean_observations`; packet `build_tour_plan_packet`, schema `SUBMIT_TOUR_PLAN_SCHEMA` | `worlds/search/reasoning/ask.py`, `question_tree.py`, `packets.py`, `tour_synth.py` |
 | the Ground-and-Ask race | `_phase_ground_and_ask` → `_race_ground_and_ask` under `ensemble.ground_and_ask_deadline_s` / `SEARCH_GROUND_AND_ASK_DEADLINE_S` | `compiler.py` |

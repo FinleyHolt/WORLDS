@@ -1,11 +1,9 @@
 """The concept union, frozen for the episode (§III-C "Interpretation", Algorithm 1 line 4).
 
 Each Reasoner's Interpret plan proposes short segmentation concepts (text
-prompts for the open-vocabulary segmenter, each tagged as the target or an
-anchor). Their union over the Reasoners is what perception segments at
-every stop, so it searches for exactly the objects the hypotheses refer to.
-:func:`extract_reasoner_concepts` reads one plan's concepts;
-:class:`ConceptUnionBuilder` unions every Reasoner's into one canonical set.
+prompts for the open-vocabulary segmenter). Their union over the Reasoners
+is what perception segments at every stop, so it searches for exactly the
+objects the hypotheses refer to.
 
 The collapse is a deterministic case-fold + whitespace normalisation
 (case and whitespace variants of the same phrase fold to one canonical
@@ -18,105 +16,27 @@ the runtime.
 
 from __future__ import annotations
 
-import logging
-from dataclasses import dataclass, field
-
-log = logging.getLogger(__name__)
-
-
-@dataclass
-class ConceptUnionResult:
-    """Output of one ConceptUnionBuilder.build() call.
-
-    ``union`` is the canonical class-string set fed to SAM 3.1 this
-    turn (SAM does not consume roles).
-    """
-
-    union: list[str] = field(default_factory=list)
-
-
-def _normalize_concept(raw: str) -> str:
-    """Case-fold and collapse whitespace; empty input returns ``""``."""
-    return " ".join((raw or "").strip().lower().split())
-
-
-class ConceptUnionBuilder:
-    """Deterministic canonicalizer for per-thread SAM concept proposals.
-
-    Accepts either flat string proposals or role-tagged
-    ``(class, role)`` tuples. The ``union`` returned to SAM is always
-    flat class strings (SAM does not consume roles).
-    """
-
-    def build(
-        self,
-        proposals: dict[str, list],
-    ) -> ConceptUnionResult:
-        """Canonicalize per-thread concepts into a single union.
-
-        Empty thread proposals are silently dropped. Empty (or
-        whitespace-only) class strings are also dropped.
-        """
-        union: list[str] = []
-        seen: set[str] = set()
-        for raws in proposals.values():
-            for raw in raws or []:
-                raw_class = raw[0] if isinstance(raw, tuple) and len(raw) == 2 else raw
-                if not isinstance(raw_class, str):
-                    continue
-                normalized = _normalize_concept(raw_class)
-                if not normalized:
-                    continue
-                if normalized not in seen:
-                    seen.add(normalized)
-                    union.append(normalized)
-        return ConceptUnionResult(union=union)
-
-
 _NULL_CONCEPT_TOKENS = frozenset({"none", "null", "n/a", "na"})
 
 
-def _is_null_token(s: str) -> bool:
-    return s.strip().lower() in _NULL_CONCEPT_TOKENS
+def concept_union(parse_trees: list[dict]) -> list[str]:
+    """The canonical union of the plans' ``sam_concepts``, in first-seen
+    order.
 
-
-def extract_reasoner_concepts(plan: dict) -> list[tuple[str, str]]:
-    """Role-tagged SAM concept specs for one reasoner.
-
-    Reads ``sam_concepts`` from the Interpret plan. Each entry is
-    ``{"class": <phrase>, "role": "target"|"anchor"}``.
-    Returns a list of ``(class_phrase, role)`` tuples. The class phrase is
-    case-folded + whitespace-collapsed before being fed to SAM.
-
-    Also accepts a bare ``list[str]`` shape (each string treated as
-    ``role="target"``) so plans and on-disk workdir artefacts that carry
-    only class phrases still load. Empty strings and placeholder
-    tokens ``"none"`` / ``"null"`` / ``"n/a"`` are dropped. Entries
-    are deduplicated by ``(class, role)``; first-occurrence order is
-    preserved.
+    Each entry is ``{"class": <phrase>, "role": ...}`` or a bare phrase
+    (plans and on-disk workdir artefacts that carry only class phrases
+    still load); the role is not read, since SAM does not consume it. Each
+    phrase is case-folded and whitespace-collapsed; empty strings and the
+    placeholder tokens ``"none"`` / ``"null"`` / ``"n/a"`` / ``"na"`` are
+    dropped.
     """
-    out: list[tuple[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-    for entry in plan.get("sam_concepts") or []:
-        if isinstance(entry, dict):
-            raw_class = entry.get("class")
-            raw_role = entry.get("role") or "target"
-        elif isinstance(entry, str):
-            raw_class = entry
-            raw_role = "target"
-        else:
-            continue
-        if not isinstance(raw_class, str) or _is_null_token(raw_class):
-            continue
-        s = _normalize_concept(raw_class)
-        if not s:
-            continue
-        role = str(raw_role).strip().lower()
-        if role not in ("target", "anchor"):
-            role = "target"
-        key = (s, role)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(key)
-    return out
+    union: list[str] = []
+    for tree in parse_trees:
+        for entry in tree.get("sam_concepts") or []:
+            raw = entry.get("class") if isinstance(entry, dict) else entry
+            if not isinstance(raw, str) or raw.strip().lower() in _NULL_CONCEPT_TOKENS:
+                continue
+            concept = " ".join(raw.strip().lower().split())
+            if concept and concept not in union:
+                union.append(concept)
+    return union

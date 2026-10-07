@@ -21,7 +21,7 @@ The on-disk layout the runtime reads:
 
 ``tour.json`` is read back by ``worlds.search.feature_tour``, and it and
 ``finalized/*.json`` by ``SearchLoop.restore_from_workdir``. Live agents
-(``Reasoner``, ``ConceptUnionBuilder``, the Examiner bundle) are never
+(``Reasoner``, the Examiner bundle) are never
 serialized.
 """
 
