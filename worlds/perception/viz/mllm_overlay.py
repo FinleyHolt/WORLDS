@@ -15,13 +15,7 @@ from typing import Sequence
 
 import numpy as np
 
-try:
-    import cv2
-except ImportError as exc:
-    raise ImportError(
-        "perception.mllm_overlay requires opencv-python. "
-        "Install via `micromamba install -n worlds -y opencv` or pip."
-    ) from exc
+import cv2
 
 __all__ = [
     "render_look_overlay",

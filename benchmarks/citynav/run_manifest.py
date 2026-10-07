@@ -321,10 +321,7 @@ def packages_section() -> dict:
     on about half the pixels of an ortho crop."""
     versions = {"python": platform.python_version()}
     for name, module in _PACKAGE_MODULES.items():
-        try:
-            versions[name] = str(importlib.import_module(module).__version__)
-        except ImportError:
-            versions[name] = None
+        versions[name] = str(importlib.import_module(module).__version__)
     return versions
 
 

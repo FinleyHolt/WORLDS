@@ -31,18 +31,14 @@ import threading
 from pathlib import Path
 
 import numpy as np
+from PIL import Image as _pil_image
 
 log = logging.getLogger(__name__)
 
 # The rasters opened here are our own baked orthos, not untrusted uploads;
 # a whole-AOI map (~460 MP for a city at 0.3 m/px) exceeds PIL's
 # decompression-bomb ceiling (~178 MP), so lift it deliberately.
-try:
-    from PIL import Image as _pil_image
-
-    _pil_image.MAX_IMAGE_PIXELS = None
-except ImportError:  # pragma: no cover - PIL is a hard dep in practice
-    pass
+_pil_image.MAX_IMAGE_PIXELS = None
 
 
 #: The upstream rasters' resolution, which the ortho keeps; it names the
