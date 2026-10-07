@@ -445,6 +445,11 @@ def _run(args, out_dir: Path) -> int:
     selected = _selected(
         args.split, args.sample_seed, args.sample_offset, args.limit
     )
+    if not selected or len(selected) < args.limit:
+        size = len(load_split(split_path(args.split)))
+        print(f"refusing to fly: --sample-offset {args.sample_offset} --limit {args.limit} "
+              f"selects {len(selected)} of the {args.split} split's {size} episodes")
+        return 1
     done = _done_ids(out_dir)
     cap = max(1, int(args.max_infra_attempts))
     selected_ids = [parse_episode(row, row_index=i).episode_id for i, row in selected]

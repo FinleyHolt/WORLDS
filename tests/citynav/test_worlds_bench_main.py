@@ -200,3 +200,14 @@ def test_a_resume_under_another_identity_ends_with_its_message_and_exit_1(bench,
     assert "refusing to fly: run_manifest identity drift" in out
     assert "selection.limit: manifest=3 now=4" in out
     assert bench.flown == []
+
+
+@pytest.mark.parametrize("offset", ["10", "4"])
+def test_a_selection_short_of_its_limit_is_refused_naming_the_split_size(bench, capsys, offset):
+    """Past the split's end the selection holds fewer episodes than
+    ``--limit`` (none at all at offset 10 of six rows); a run that flew them
+    would exit 0 looking like the slice asked for."""
+    assert bench.main("--sample-offset", offset) == 1
+    out = capsys.readouterr().out
+    assert "refusing to fly" in out and "6 episodes" in out
+    assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
