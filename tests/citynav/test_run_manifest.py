@@ -427,3 +427,17 @@ def test_the_manifest_records_each_fact_once(discovered_run):
     assert set(m["prompts"]) == {"prompt_sha256", "sources_listed_by"}
     assert m["env"]["SEARCH_COMPACT_TOKENIZER_NAME"] and m["env"]["SAM_SERVER_URL"]
     assert not set(m["env"]) & set(m["search_env_flags"])
+
+
+def test_the_manifest_is_written_through_a_temporary_file_of_its_own(tmp_path):
+    """Two shards entering one root together never share a temporary name:
+    a stale ``run_manifest.json.tmp`` left in the way is no obstacle."""
+    (tmp_path / (rm.MANIFEST_NAME + ".tmp")).mkdir()
+    rm.emit_or_verify(tmp_path, {"schema": rm.SCHEMA, "a": 1}, log=lambda _: None)
+    assert json.loads((tmp_path / rm.MANIFEST_NAME).read_text()) == {"schema": rm.SCHEMA, "a": 1}
+
+
+def test_a_manifest_holding_a_non_finite_number_is_refused(tmp_path):
+    with pytest.raises(ValueError):
+        rm.emit_or_verify(tmp_path, {"schema": rm.SCHEMA, "a": float("nan")}, log=lambda _: None)
+    assert not (tmp_path / rm.MANIFEST_NAME).exists()

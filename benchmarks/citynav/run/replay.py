@@ -26,9 +26,9 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from benchmarks.citynav.episodes import write_json_atomic
 from benchmarks.citynav.run.action_snap import ARRIVAL_BOUND_M, ARRIVAL_TOL_M, Pose
 from benchmarks.citynav.run.flight_model import DiscreteFlightSimulator
+from worlds.search.reasoning.workdir import write_json_atomic
 
 if TYPE_CHECKING:
     from benchmarks.citynav.dataset import CityNavEpisode

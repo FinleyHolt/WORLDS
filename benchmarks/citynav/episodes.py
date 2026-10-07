@@ -72,19 +72,6 @@ def append_row(root: Path, row: dict) -> None:
             fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
-def write_json_atomic(path: Path, payload: dict) -> None:
-    """``payload`` as JSON at ``path``, whole or not at all: written to a
-    temporary file beside it, flushed to disk, then renamed into place. A
-    failure raises."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with tmp.open("w") as fh:
-        json.dump(payload, fh, indent=2, allow_nan=False, default=str)
-        fh.flush()
-        os.fsync(fh.fileno())
-    tmp.replace(path)
-
-
 def select_shard(indexed: list, *, seed: int, offset: int, limit: int) -> list:
     """The episode subset one shard flies, from ``list(enumerate(split_rows))``.
 

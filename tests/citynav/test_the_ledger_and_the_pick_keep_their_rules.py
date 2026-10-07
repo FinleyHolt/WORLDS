@@ -1,9 +1,8 @@
 """The ledger's writer and the pick's reader keep each rule they state.
 
 ``benchmarks.citynav.episodes`` writes: rows made strict JSON (a non-finite
-float is absent, at any depth), a JSON file whole into a directory it
-creates, the shard a ``(seed, offset, limit)`` names, and every row on a
-line of its own, whatever cut line a killed writer left.
+float is absent, at any depth), the shard a ``(seed, offset, limit)``
+names, and every row on a line of its own, whatever cut line a killed writer left.
 ``benchmarks.citynav.analysis.rows`` reads: an episode's id off the row,
 the attempt's start stamp off its workdir (an unstamped attempt sorts
 first), the FIRST complete attempt by start time whatever order the ledger
@@ -26,13 +25,6 @@ from benchmarks.citynav.analysis import rows
 def test_a_row_is_made_strict_json_at_every_depth():
     row = {"a": math.inf, "b": [math.nan, 1.5, (2.0, -math.inf)], "c": {"d": {"e": -math.inf}}, "f": "x"}
     assert episodes.strict(row) == {"a": None, "b": [None, 1.5, [2.0, None]], "c": {"d": {"e": None}}, "f": "x"}
-
-
-def test_a_json_file_lands_whole_into_a_directory_it_makes(tmp_path):
-    path = tmp_path / "run" / "citynav_20260101_000000_ep" / "run" / "compliant_trajectory.json"
-    episodes.write_json_atomic(path, {"episode_id": "ep", "n_steps": 3})
-    assert json.loads(path.read_text()) == {"episode_id": "ep", "n_steps": 3}
-    assert not list(path.parent.glob("*.tmp"))
 
 
 @pytest.mark.parametrize("offset, limit, want", [
