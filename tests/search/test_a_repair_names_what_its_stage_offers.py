@@ -14,7 +14,11 @@ from types import SimpleNamespace
 
 from worlds.search.reasoning import packets
 from worlds.search.reasoning.repair import RepairFinding, RepairPolicy, render_repair_message
-from worlds.search.reasoning.repair_turns import ASK_GROUNDING_POLICY, ask_grounding_findings
+from worlds.search.reasoning.repair_turns import (
+    ASK_GROUNDING_POLICY,
+    ask_grounding_findings,
+    leader_invalid_findings,
+)
 from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
 
 
@@ -55,6 +59,17 @@ def test_asks_repair_lists_only_real_fids_and_names_every_missing_field():
         message = render_repair_message(policy=ASK_GROUNDING_POLICY, findings=findings)
         assert "q_roof" in message and "``referent_fid``" in message and "buildings_9" in message
         assert "Offending fids: buildings_9, q_roof" not in message
+        # Either order gets the grounded-set framing, with the missing field listed.
+        assert "Offending fids: buildings_9\n" in message and "Stage 2" in message, message
+        assert "missing a required field" not in message
+
+
+def test_a_rejected_leaders_repair_carries_only_what_it_names():
+    drops = [{"role": "leader", "reason": "target_fid_not_grounded", "target_fid": "buildings_9"},
+             {"role": "alternative", "reason": "target_fid_not_grounded", "target_fid": "roads_7"}]
+    (finding,) = leader_invalid_findings(drops=drops, grounded=["buildings_1"])
+    assert finding.offender_value == "buildings_9"
+    assert finding.context == {"grounded": ["buildings_1"]}
 
 
 def _duplicate_repair(terminal: str) -> str:

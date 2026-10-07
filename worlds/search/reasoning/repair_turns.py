@@ -432,8 +432,8 @@ def leader_invalid_findings(
 ) -> list[RepairFinding]:
     """A ``record_evidence`` whose leader the parser rejected, by the
     leader's drop (the first): an empty ``target_fid`` or ``prose_belief``
-    is a missing field; a fid outside the grounded set is named with every
-    drop."""
+    is a missing field; otherwise the leader's fid is named as outside the
+    grounded set."""
     leader = next((d for d in drops if d.get("role") == "leader"), {})
     reason = leader.get("reason")
     if reason in ("empty_target_fid", "empty_prose"):
@@ -457,10 +457,7 @@ def leader_invalid_findings(
                 "leader's target_fid must be in the "
                 "grounded set"
             ),
-            context={
-                "grounded": list(grounded),
-                "drops": list(drops),
-            },
+            context={"grounded": list(grounded)},
         )
     ]
 

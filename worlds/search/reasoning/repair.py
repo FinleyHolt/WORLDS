@@ -86,16 +86,19 @@ def render_repair_message(
 ) -> str:
     """Render the [Repair] body for one repair turn.
 
-    When ``policy.template == "by-finding"`` the first finding's kind
-    selects the renderer (and remaining findings are passed in for the
-    renderer to quote). All renderers see the full findings list.
+    When ``policy.template == "by-finding"`` the findings' kinds select
+    the renderer: Ask's grounded-set one when any finding maps to it (it
+    lists the missing fields too), else the first finding's. All renderers
+    see the full findings list.
     """
     template_name = policy.template
     if template_name == "by-finding":
         if not findings:
             raise ValueError("by-finding template requires at least one finding")
-        first_kind = findings[0].kind
-        template_name = _FINDING_KIND_TO_TEMPLATE.get(first_kind, "protocol-shape")
+        names = [_FINDING_KIND_TO_TEMPLATE.get(f.kind, "protocol-shape") for f in findings]
+        template_name = (
+            "ask-grounded-set-mismatch" if "ask-grounded-set-mismatch" in names else names[0]
+        )
     renderer = _REPAIR_TEMPLATES.get(template_name)
     if renderer is None:
         raise KeyError(f"unknown repair template: {template_name!r}")
