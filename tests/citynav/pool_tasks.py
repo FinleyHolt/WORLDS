@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import os
 import signal
+import threading
 import time
 from pathlib import Path
 
@@ -131,3 +132,38 @@ def killed_once_attempt(item: tuple) -> tuple[dict, None]:
         time.sleep(5.0)  # the break ends it
     time.sleep(0.5)
     return {"status": "ok", "SR": 1}, None
+
+
+#: The items :func:`four_killers` and :func:`four_killed_once` kill.
+KILLERS = frozenset({2, 5, 8, 11})
+
+
+def four_killers(task: tuple[int, str]) -> tuple[int, None]:
+    """Each item in :data:`KILLERS` kills its worker every time it runs."""
+    item, marks = task
+    if item in KILLERS:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return _finish(item, marks, 0.2)
+
+
+def four_killed_once(task: tuple[int, str]) -> tuple[int, None]:
+    """Each item in :data:`KILLERS` kills its worker the first time it runs;
+    flown again, it lands."""
+    item, marks = task
+    first = Path(marks) / f"killed_{item}"
+    if item in KILLERS and not first.exists():
+        first.write_text("")
+        os.kill(os.getpid(), signal.SIGKILL)
+    return _finish(item, marks, 0.2)
+
+
+def dies_idle_after_landing(task: tuple[int, str]) -> tuple[int, None]:
+    """Item 0 lands, then its worker dies idle (once) while item 1 still
+    flies on the other worker; item 1 lands after a few seconds."""
+    item, marks = task
+    first = Path(marks) / "killed_0"
+    if item == 0 and not first.exists():
+        first.write_text("")
+        threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGKILL)).start()
+        return item, None
+    return _finish(item, marks, 3.0 if item == 1 else 0.2)

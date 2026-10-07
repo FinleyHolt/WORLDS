@@ -27,8 +27,8 @@ so the workers do not contend for a GPU), at most K in flight
 (:func:`_run_pool`). A worker that dies (a cgroup OOM's SIGKILL) breaks the
 pool: the episodes in flight then land infra and each flies again alone, so
 an episode whose worker dies while it flies alone lands infra ``WorkerDied``,
-charged to it; nothing hangs, and past three breaks charged to no episode the
-run stops. ``--sample-seed``
+charged to it; nothing hangs, and after four breaks in a row with no episode
+finishing the run stops. ``--sample-seed``
 shuffles the split BEFORE ``--sample-offset``/``--limit``, so a given (seed,
 offset, limit) names the same episodes on every site and two sites carve
 disjoint slices of one subset. ``--workers 1`` flies the episodes in this process, one at a time.
@@ -595,8 +595,9 @@ def _land_lost(out_dir: Path, orig_idx: int, row: dict, error: str) -> None:
     record.infra_row(episode_id, workdir=None, out_root=out_dir, error=error)
 
 
-#: Uncharged pool breaks one run rides out; at the next it stops. Workers
-#: that die starting up would otherwise break pool after pool.
+#: Pool breaks in a row, with no episode finishing between them, one run
+#: rides out; at the next it stops. Workers that die starting up would
+#: otherwise break pool after pool.
 _MAX_POOL_BREAKS = 3
 #: ``prctl``'s option asking for a signal when the parent dies.
 _PR_SET_PDEATHSIG = 1
@@ -630,8 +631,8 @@ class WorkerDied(RuntimeError):
 
 
 class PoolGaveUp(RuntimeError):
-    """The worker pool broke, charging no item, more than
-    :data:`_MAX_POOL_BREAKS` times."""
+    """The worker pool broke more than :data:`_MAX_POOL_BREAKS` times in a
+    row with no item finishing."""
 
 
 def _run_pool(
@@ -654,10 +655,9 @@ def _run_pool(
     item's own: it is lost with :class:`WorkerDied` and not flown again. On
     a wider one, each item in flight is lost with ``BrokenProcessPool`` and
     flies again alone, on a one-worker pool, before the rest of the queue
-    goes on. Past :data:`_MAX_POOL_BREAKS` breaks that charge no item it
-    raises :class:`PoolGaveUp`.
-    ``multiprocessing.Pool`` hung forever on a dead worker's task, and
-    terminated every sibling on one escaped exception.
+    goes on. Past :data:`_MAX_POOL_BREAKS` breaks in a row with no item
+    finishing (answered, lost to its own task, or charged) it raises
+    :class:`PoolGaveUp`.
 
     spawn, not fork: a CUDA context cannot survive fork(), and a worker that
     inherits one dies on "cudaErrorInitializationError" at its first device
@@ -683,13 +683,14 @@ def _run_pool(
         lost_to_break: list[tuple[object, BaseException]] = []
 
         def collect(fut: Future) -> None:
-            nonlocal finished, settled
+            nonlocal finished, settled, breaks
             item = in_flight.pop(fut)
             exc = fut.exception()
             if isinstance(exc, BrokenProcessPool):
                 lost_to_break.append((item, exc))
                 return
             settled += 1
+            breaks = 0
             if exc is None:
                 finished += 1
                 on_result(item, fut.result())
@@ -728,6 +729,7 @@ def _run_pool(
         if width == 1 and lost_to_break and started.value > settled:
             item, _exc = lost_to_break[0]
             on_lost(item, WorkerDied("its worker died while it flew alone"))
+            breaks = 0
             print(f"  !! a worker died under an episode flying alone: landed infra WorkerDied, "
                   f"charged; {len(queue) + len(alone)} left to fly", flush=True)
             continue
@@ -742,7 +744,7 @@ def _run_pool(
               f"{len(queue) + len(alone)} left to fly", flush=True)
         if breaks > _MAX_POOL_BREAKS:
             raise PoolGaveUp(
-                f"the worker pool broke {breaks} times charging no episode; "
+                f"the worker pool broke {breaks} times in a row with no episode finishing; "
                 f"{len(queue) + len(alone)} episode(s) left to fly. "
                 + ("" if finished else "No episode finished on any pool: the workers may die "
                    "starting up (see the worker log above). ")

@@ -7,7 +7,7 @@ pool terminate every in-flight episode. The campaign runs over a
 pool, which surfaces at once; the episodes in flight then are landed infra
 by the parent, uncharged, and each flies again alone, where a death is the
 one episode's own and is charged to it. Past ``cli._MAX_POOL_BREAKS``
-breaks charged to no episode the run stops. An exception
+breaks in a row with no episode finishing the run stops. An exception
 escaping one task (a row landing that failed past its retries) loses that
 episode only. Vacuity floor: the kill and the raise really happened, every
 item is answered exactly once, and the siblings landed.
@@ -83,3 +83,28 @@ def test_an_error_escaping_one_task_loses_that_episode_only(tmp_path):
     assert lost == [(0, "OSError")]
     assert sorted(results) == [1, 2, 3]
     assert sorted(p.name for p in tmp_path.glob("done_*")) == ["done_1", "done_2", "done_3"]
+
+
+@pytest.mark.parametrize("task", [pool_tasks.four_killers, pool_tasks.four_killed_once])
+def test_four_breaks_with_episodes_finishing_between_them_never_stop_the_run(tmp_path, task):
+    """Four worker killers in one run, each charged ``WorkerDied`` or flown
+    again to a landing: episodes finish between the breaks, so the run
+    flies on to the end."""
+    results, lost, _ = _run(task, range(14), tmp_path, workers=3)
+    charged = sorted(item for item, error in lost if error == "WorkerDied")
+    if task is pool_tasks.four_killers:
+        assert charged == sorted(pool_tasks.KILLERS)
+        assert sorted(results) == sorted(set(range(14)) - pool_tasks.KILLERS)
+    else:
+        assert charged == []
+        assert sorted(results) == list(range(14))
+
+
+def test_a_worker_dying_idle_charges_no_episode_and_its_sibling_flies_again(tmp_path):
+    """A worker dies after its episode landed, while the other worker still
+    flies: the death is not the sibling's, which lands ``BrokenProcessPool``
+    and flies again."""
+    results, lost, _ = _run(pool_tasks.dies_idle_after_landing, range(2), tmp_path, workers=2)
+    assert (tmp_path / "killed_0").exists()
+    assert lost == [(1, "BrokenProcessPool")]
+    assert sorted(results) == [0, 1]

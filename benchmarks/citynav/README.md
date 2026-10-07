@@ -99,8 +99,8 @@ infra with its errors, by the run and by `run_report`, until the cap is
 raised. The cap counts every infra row but `BrokenProcessPool`, which a
 worker's death lands on every episode in flight in its pool, whichever of
 them killed it. Each of those flies again alone, and a worker that dies
-under an episode flying alone lands `WorkerDied`, which the cap counts; at
-the fourth break charged to no episode the run stops. Each attempt gets its own directory and
+under an episode flying alone lands `WorkerDied`, which the cap counts; after
+four breaks in a row with no episode finishing the run stops. Each attempt gets its own directory and
 earlier ones stay on disk. A run holds its root for its lifetime
 (`.worlds-bench.lock`), and a second run into the same root is refused.
 Before any episode flies, the run compares itself with the root's
