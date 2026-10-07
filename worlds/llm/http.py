@@ -583,14 +583,15 @@ def post_chat_completion(
 # one place every reasoner, Examiner, Judge, and compaction call passes
 # through. ``requests`` counts the answers that reported usage;
 # ``cached_tokens`` sums the prompt tokens the serve read from its prefix cache
-# (``usage.prompt_tokens_details.cached_tokens``, 0 where it reports none);
+# (``usage.prompt_tokens_details.cached_tokens``), and is absent from an
+# episode whose serve sent no ``prompt_tokens_details``, which reads n/a;
 # ``cancelled`` and ``timed_out`` count the requests that reported none;
 # ``transport_retries`` counts the attempts retried on the serve's weather and
 # ``transport_failures`` the calls that raised it after their retries.
 _USAGE_LOCK = threading.Lock()
 _USAGE: dict[str, dict[str, int]] = {}
 _NO_USAGE = {
-    "requests": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0,
+    "requests": 0, "prompt_tokens": 0, "completion_tokens": 0,
     "cancelled": 0, "timed_out": 0, "transport_retries": 0, "transport_failures": 0,
 }
 
@@ -602,13 +603,13 @@ def _account_usage(body: object, workdir: str) -> None:
     if not isinstance(u, dict) or not u:
         return
     details = u.get("prompt_tokens_details")
-    cached = details.get("cached_tokens") if isinstance(details, dict) else 0
     with _USAGE_LOCK:
         d = _USAGE.setdefault(workdir, dict(_NO_USAGE))
         d["requests"] += 1
         d["prompt_tokens"] += int(u.get("prompt_tokens") or 0)
-        d["cached_tokens"] += int(cached or 0)
         d["completion_tokens"] += int(u.get("completion_tokens") or 0)
+        if isinstance(details, dict):
+            d["cached_tokens"] = d.get("cached_tokens", 0) + int(details.get("cached_tokens") or 0)
 
 
 def _count(workdir: str, outcome: str) -> None:
