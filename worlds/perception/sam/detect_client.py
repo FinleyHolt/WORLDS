@@ -677,8 +677,6 @@ class SamDetectClient:
         No session_id, no masklet tracking: cross-frame identity is the
         world-space tracker's.
         """
-        if obs.rgb is None:
-            return []
         concepts_list = self.concept_provider.concepts_for()
         if not concepts_list:
             return []
@@ -761,7 +759,6 @@ class SamDetectClient:
         decode / split / projection / color pass.
         Recovers dense-lot car recall full-frame SAM loses to sub-pixel cars."""
         rgb = obs.rgb
-        assert rgb is not None
         H, W = int(rgb.shape[0]), int(rgb.shape[1])
         # (crop, bbox_rcrc, area, label, score); crop None = empty mask
         tiledets: list[tuple] = []
@@ -1021,7 +1018,7 @@ class SamDetectClient:
             depth=obs.depth,
             altitude_m=obs.altitude_m,
             view_corners_xy=obs.ortho_view_corners_xy,
-            return_xyz_cloud=obs.tile is not None,
+            return_xyz_cloud=True,
             tile=obs.tile,
         )
         if projected is None:
@@ -1037,7 +1034,7 @@ class SamDetectClient:
         # The 3D track matcher (``sws.graph.runtime_match``) intersects a
         # detection's voxels with runtime nodes' on a shared lattice, so the
         # detection carries its own voxel set and z range.
-        if projected.world_xyz_cloud is not None and obs.tile is not None:
+        if projected.world_xyz_cloud is not None:
             voxels, z_range = voxelize_world_cloud(
                 projected.world_xyz_cloud, obs.tile
             )

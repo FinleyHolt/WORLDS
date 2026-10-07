@@ -32,16 +32,13 @@ class Observation:
     # The model-input crop the reasoner, SAM, and the examiner all consume:
     # the native-resolution ortho crop resampled to the model-input size
     # (rgb_upscale_px). Marks/labels are drawn on this single frame.
-    rgb: np.ndarray | None = None  # (h, w, 3) uint8 when the block has photoreal data
-    depth: np.ndarray | None = (
-        None  # (h, w) float32 meters (altitude − height on the ortho crop)
-    )
-    # The block's tile georef, which every harness sets before ``detect``:
-    # the segmenter client projects each mask onto the tile's (row, col)
+    rgb: np.ndarray  # (h, w, 3) uint8
+    depth: np.ndarray  # (h, w) float32 meters (altitude − height on the ortho crop)
+    # The block's tile georef: the segmenter client projects each mask onto the tile's (row, col)
     # cells (``geolocate.project_mask_to_world_ortho``) and voxelises it,
     # stamping ``metadata["tile_cells"]`` and the voxel set on each
     # ``DetectedObject`` for the graph upsert.
-    tile: "object | None" = None  # perception.geolocate.TileFrame
+    tile: object  # perception.geolocate.TileFrame
 
 
 def view_square_corners_xy(
@@ -185,9 +182,7 @@ def crop_ortho_observation(
     }
 
 
-def resample_to_model_input(
-    rgb: np.ndarray | None, rgb_upscale_px: int | None
-) -> np.ndarray | None:
+def resample_to_model_input(rgb: np.ndarray, rgb_upscale_px: int | None) -> np.ndarray:
     """Deterministically resample an RGB crop to ``rgb_upscale_px`` square.
 
     Model-input preprocessing: normalizes the native-resolution crop to the
@@ -199,7 +194,7 @@ def resample_to_model_input(
     anti-aliases shrinks far better than Lanczos). No-op when the target is
     ``None``, non-positive, or already the crop's size.
     """
-    if rgb is None or rgb_upscale_px is None:
+    if rgb_upscale_px is None:
         return rgb
     target = int(rgb_upscale_px)
     if target <= 0 or (rgb.shape[0] == target and rgb.shape[1] == target):
@@ -217,6 +212,7 @@ def crop_observation(
     rgbd_dir: Path | str,
     map_name: str,
     rgb_upscale_px: int | None,
+    tile: object,
 ) -> Observation:
     """The nadir observation at a pose, north-up.
 
@@ -252,5 +248,6 @@ def crop_observation(
         altitude_m=altitude_m,
         rgb=resample_to_model_input(oc["rgb"], rgb_upscale_px),
         depth=oc["depth"],
+        tile=tile,
         ortho_view_corners_xy=tuple(oc["view_corners_xy"]),
     )

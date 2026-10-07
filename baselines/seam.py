@@ -162,15 +162,14 @@ class BaselineHarness:
     def observe(self, pose_xy: tuple[float, float], altitude_m: float) -> Observation:
         """The headline arm's frame at this pose: upstream's view square,
         the 0.1 m/px ortho resampled to ``rgb_upscale_px``, north-up."""
-        obs = crop_observation(
+        return crop_observation(
             (float(pose_xy[0]), float(pose_xy[1])),
             altitude_m=float(altitude_m),
             rgbd_dir=rgbd_dir(),
             map_name=self.episode.map_name,
             rgb_upscale_px=self.cfg.rgb_upscale_px,
+            tile=self.tile_frame,
         )
-        obs.tile = self.tile_frame
-        return obs
 
     def view_half_m(self, altitude_m: float) -> float:
         """Half the view-square side: ``altitude - ground``."""

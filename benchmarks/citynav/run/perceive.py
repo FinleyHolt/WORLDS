@@ -194,13 +194,12 @@ def render_stops(
                 rgbd_dir=rgbd_dir(),
                 map_name=episode.map_name,
                 rgb_upscale_px=cfg.rgb_upscale_px,
+                tile=tile_frame,
             )
         except BLOCK_ASSET_FAULTS as exc:
             raise BlockAssetError(f"{episode.map_name}: ortho: {exc}") from exc
         observations.append(obs)
         clock.spent(frame.cursor, "render", t0)
-    for obs in observations:
-        obs.tile = tile_frame
     log.info(
         "phase_a round=%d: ortho render n=%d wall=%.2fs",
         pass_idx,

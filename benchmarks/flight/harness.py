@@ -470,7 +470,7 @@ class FlightHarness:
                 m.state.pose_xy,
                 altitude_m=m.state.altitude_m,
                 rgbd_dir=rgbd_dir(), map_name=m.map_name,
-                rgb_upscale_px=cfg.rgb_upscale_px,
+                rgb_upscale_px=cfg.rgb_upscale_px, tile=m.tile_frame,
             )
         else:
             obs = live_observation(
@@ -480,7 +480,6 @@ class FlightHarness:
                 corners_xy=frame_corners_xy,
                 upscale_px=cfg.rgb_upscale_px,
             )
-        obs.tile = m.tile_frame
         return obs
 
     def _detect(self, obs) -> list:

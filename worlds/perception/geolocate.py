@@ -45,9 +45,8 @@ class ProjectedMask:
 
     ``world_xy`` is the mean (east, north) of the projected mask pixels.
     ``tile_cells`` is the projected mask rasterised onto the tile grid as
-    an ``(N, 2) int32`` array of (row, col) positions; populated when the
-    caller passes a ``tile`` (TileFrame) and ``None`` otherwise. The
-    downstream mask-IoU re-identification reads ``tile_cells``. AABB
+    an ``(N, 2) int32`` array of (row, col) positions, ``None`` when none
+    of the mask's points falls on the tile. The downstream mask-IoU re-identification reads ``tile_cells``. AABB
     envelopes are not carried because thin diagonal features have
     AABBs that swallow unrelated detections.
     """
@@ -59,8 +58,7 @@ class ProjectedMask:
     # when the caller did not request 3D output.
     world_xyz_cloud: np.ndarray | None = None
     # Tile-grid (row, col) cells the mask rasterises into, ``(N, 2)
-    # int32``. ``None`` when no ``tile`` was given, or none of the mask's
-    # points falls on the tile.
+    # int32``. ``None`` when none of the mask's points falls on the tile.
     tile_cells: np.ndarray | None = None
 
 
@@ -241,12 +239,12 @@ def _tile_cells(xs: np.ndarray, ys: np.ndarray, tile: TileFrame) -> np.ndarray |
 def project_mask_to_world_ortho(
     region: MaskRegion,
     *,
-    depth: np.ndarray | None,
+    depth: np.ndarray,
     altitude_m: float,
     view_corners_xy: tuple,
+    tile: TileFrame,
     min_valid_depth_pixels: int | None = None,
     return_xyz_cloud: bool = False,
-    tile: TileFrame | None = None,
 ) -> ProjectedMask | None:
     """A mask's world geometry over the view square.
 
@@ -266,12 +264,10 @@ def project_mask_to_world_ortho(
     each mask pixel's normalised ``(u, v)`` is sampled in the depth grid by
     nearest-neighbour.
 
-    Returns a ``ProjectedMask`` (``world_xy``, optional ``world_xyz_cloud``
-    / ``tile_cells``), or ``None`` when ``depth`` is absent or fewer than
+    Returns a ``ProjectedMask`` (``world_xy``, ``tile_cells`` and, on
+    request, ``world_xyz_cloud``), or ``None`` when fewer than
     ``min_valid_depth_pixels`` mask pixels have finite, positive depth.
     """
-    if depth is None:
-        return None
     depth_arr = np.asarray(depth, dtype=np.float32)
     depth2d = depth_arr if depth_arr.ndim == 2 else depth_arr[:, :, 0]
     threshold = (
@@ -307,7 +303,7 @@ def project_mask_to_world_ortho(
     xyz_cloud: np.ndarray | None = None
     if return_xyz_cloud:
         xyz_cloud = np.stack([xs, ys, zs], axis=1).astype(np.float32, copy=False)
-    tile_cells = _tile_cells(xs, ys, tile) if tile is not None else None
+    tile_cells = _tile_cells(xs, ys, tile)
     return ProjectedMask(
         world_xy=world_xy,
         world_xyz_cloud=xyz_cloud,
