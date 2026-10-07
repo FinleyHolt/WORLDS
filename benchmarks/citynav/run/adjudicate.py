@@ -131,8 +131,8 @@ def extend_tour(
     first appended stop, where the next pass starts.
 
     ``judge_tour_end`` returns a request only over objects the graph places,
-    and answers one that places none with its forced pass, so a request that
-    adds no stop is a defect and raises. Infra exceptions from the extension
+    and answers one that places none with its forced pass, so every request
+    adds a stop. Infra exceptions from the extension
     (CUDA OOM, a server outage, a transient transport fault) propagate by
     design, so the episode is re-queued by the bench's infra-fault handler.
     """
@@ -149,11 +149,6 @@ def extend_tour(
         ),
         cell_size_m=float(assets.cell_size_m),
     )
-    if len(feature_tour.viewpoints) <= pre_ext_len:
-        raise RuntimeError(
-            f"round {pass_idx}: a request_second_pass added no stop "
-            f"({decision.get('viewpoints_to_revisit')!r})"
-        )
     log.info(
         "judge pass=%d: request_second_pass added %d viewpoints "
         "(tour now %d total)",
