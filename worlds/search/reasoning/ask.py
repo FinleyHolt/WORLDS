@@ -280,7 +280,7 @@ def run_ask(
     expected_anchors: list[str],
     sam_concept_union: list[str] | None,
     rid_tag: str,
-    examiner_enabled: bool = True,
+    examiner_enabled: bool,
 ) -> AskResult:
     """Ask for the tour plan and validate it until it is accepted.
 

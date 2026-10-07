@@ -84,7 +84,7 @@ def test_the_packet_lists_observations_without_verdicts():
     assert "The observations at this stop (no examiner in this arm)" in off
     assert "is the roof red?" in off
     assert "predicates_" not in off and "Examiner results" not in off
-    on = build_stop_decision_packet(**kw)
+    on = build_stop_decision_packet(examiner_enabled=True, **kw)
     assert "Examiner verdicts on every object observed at this stop" in on
     assert "Examiner results on this stop's observations" in on
     assert "predicates_passed: []" in on
@@ -95,5 +95,5 @@ def test_the_judge_block_says_no_examiner_ran():
     off = build_judge_user_message(JudgeBlocks(examiner_enabled=False, **kw), allow_extension=False,
                                    extensions_so_far=0, max_extensions=0)
     assert "this arm runs no runtime examiner" in off
-    on = build_judge_user_message(JudgeBlocks(**kw), allow_extension=False, extensions_so_far=0, max_extensions=0)
+    on = build_judge_user_message(JudgeBlocks(examiner_enabled=True, **kw), allow_extension=False, extensions_so_far=0, max_extensions=0)
     assert "no runtime examiner verdicts archived this tour" in on

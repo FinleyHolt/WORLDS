@@ -68,7 +68,7 @@ def _overflowing_reasoner() -> Reasoner:
     """Four long lookups, then three short ones: the history is over budget,
     and what a compaction keeps (the last three exchanges) is well under it."""
     reasoner = Reasoner(vllm_url="http://serve/v1", model="m",
-                        messages=[{"role": "system", "content": "you reason"}])
+                        messages=[{"role": "system", "content": "you reason"}], examiner_enabled=True)
     reasoner.append_user("find the red car")
     for i, size in enumerate([1_500] * 4 + [150] * 3):
         reasoner.messages.append({"role": "assistant", "content": "", "tool_calls": [{

@@ -72,7 +72,7 @@ def test_the_judge_is_served_no_table_of_contested_verdicts():
         operator_intel="the garage with the red roof", reasoners_reading={0: "garage", 1: "garage"},
         alive_reasoner_candidates={0: ranked(0, "strongly_supports"),
                                    1: ranked(1, "strongly_contradicts")},
-        neighbours_block="  (none)")
+        neighbours_block="  (none)", examiner_enabled=True)
     message = judge.build_judge_user_message(blocks, allow_extension=True,
                                              extensions_so_far=0, max_extensions=2)
     assert "r0::q1: strongly_supports :: r0 saw it" in message
@@ -94,7 +94,7 @@ def test_the_stop_packet_takes_only_the_blocks_the_loop_fills():
                     "referent_fid": "buildings_1"}],
         candidate_fids=["buildings_1"],
         sweep_by_fid={"buildings_1": [{"question_id": "r0::q1", "match_score": 1.0,
-                                       "visibility": 0.7, "evidence_summary": "outcome=match"}]},
+                                       "visibility": 0.7, "evidence_summary": "outcome=match"}]}, examiner_enabled=True,
     )
     assert "sweep qid=r0::q1" in packet and "outcome=match" in packet
     assert not _not_run_in(packet)
@@ -109,19 +109,19 @@ def _judge_served() -> str:
         operator_intel="the red car", reasoners_reading={0: "car; beside Timet"},
         alive_reasoner_candidates={0: [{"target_fid": "buildings_1", "rank": 0,
                                         "prose_belief": "named", "source": "preflight_resolution"}]},
-        neighbours_block="  (none)")
+        neighbours_block="  (none)", examiner_enabled=True)
     return _flat(judge._JUDGE_SYSTEM_PROMPT + judge.build_judge_user_message(
         blocks, allow_extension=True, extensions_so_far=0, max_extensions=2))
 
 
 def test_ground_says_the_compile_keeps_the_first_plans_to_finish():
-    tools = _flat(packets.build_tools_packet())
+    tools = _flat(packets.build_tools_packet(examiner_enabled=True))
     assert "the compile keeps the first plans to finish and cancels the rest" in tools
 
 
 def test_ask_names_the_concept_union_as_what_it_is():
     ask = _flat(packets.build_tour_plan_packet(
-        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"])
+        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"], examiner_enabled=True)
         + json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA))
     assert "the concept union (every Reasoner's Stage-1 ``sam_concepts``, pooled)" in ask
 
@@ -143,13 +143,13 @@ def test_the_judge_reads_only_what_it_is_given():
 
 
 def test_interpret_names_what_the_stops_and_the_judge_are_for():
-    intel = _flat(packets.build_intel_packet("find the red car", "grid 10x10"))
+    intel = _flat(packets.build_intel_packet("find the red car", "grid 10x10", examiner_enabled=True))
     assert "Forcing one guess here does at parse time what the stops and the Judge are for." in intel
 
 
 def _tour_plan_served() -> str:
     return json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA) + packets.build_tour_plan_packet(
-        expected_anchors=["the red car"], grounded_feature_ids=["buildings_0"], sam_concept_union=["car"],
+        expected_anchors=["the red car"], grounded_feature_ids=["buildings_0"], sam_concept_union=["car"], examiner_enabled=True,
     )
 
 
@@ -184,7 +184,7 @@ def _blocks() -> judge.JudgeBlocks:
     d = dict(c, question_verdicts=[{"question_id": "r1::q1", "verdict": "weakly_contradicts",
                                     "evidence": "not seen"}])
     return judge.JudgeBlocks(operator_intel="the red roof", reasoners_reading={},
-                             neighbours_block="", alive_reasoner_candidates={1: [c], 2: [d]})
+                             neighbours_block="", alive_reasoner_candidates={1: [c], 2: [d]}, examiner_enabled=True)
 
 
 def test_the_constrained_rejudge_is_told_its_target_is_closed(monkeypatch, _prompts_fit):
@@ -219,7 +219,7 @@ def test_inspects_description_names_what_it_returns():
 def _stop(rows=None, request=None) -> str:
     return packets.build_stop_decision_packet(
         stop_id="stop_001", pose_xy=(0.0, 0.0), alt_m=90.0, step_idx=3,
-        observations_with_verdicts=[], detections_in_view=rows, prior_extension_request=request)
+        observations_with_verdicts=[], detections_in_view=rows, prior_extension_request=request, examiner_enabled=True)
 
 
 def test_a_detection_rows_ground_reads_as_its_own_clause():
@@ -249,7 +249,7 @@ def test_ask_names_where_each_name_to_cover_comes_from():
     names = expected_anchor_names(plan)
     assert names == ["red car", "Holford Drive", "parking garage"]
     ask = _flat(packets.build_tour_plan_packet(
-        expected_anchors=names, grounded_feature_ids=["buildings_1"], sam_concept_union=["red car"]))
+        expected_anchors=names, grounded_feature_ids=["buildings_1"], sam_concept_union=["red car"], examiner_enabled=True))
     assert ("Names to cover: target_noun, your Stage-1 anchors, and your role=anchor "
             "sam_concepts.") in ask
     assert ("A segmentation class with no map feature at preflight goes in "
@@ -265,7 +265,7 @@ def test_the_summarizer_keeps_what_the_packets_it_summarizes_carry():
 
 def test_ask_says_the_sweep_scores_a_cardinal_direction():
     ask = _flat(packets.build_tour_plan_packet(
-        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"]))
+        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"], examiner_enabled=True))
     assert "cardinal direction" in ask and "graph positions" in ask
 
 
@@ -273,7 +273,7 @@ def test_ask_says_the_sweep_checks_the_referent_and_the_examiner_reads_the_text(
     """The Examiner is shown the observation's target and the leaf's text,
     never the leaf's ``referent_fid``; the sweep reads the referent."""
     ask = _flat(packets.build_tour_plan_packet(
-        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"]))
+        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"], examiner_enabled=True))
     assert "the sweep checks it" in ask
     assert ("The Examiner reads the leaf's text over the observation's target, "
             "so name the object in the text.") in ask
@@ -318,7 +318,7 @@ def test_ask_says_the_tour_covers_every_leaf_along_the_shortest_open_path():
     """The cover's CP-SAT model minimises the open path's length with every
     request covered; it does not minimise the stop count."""
     ask = _flat(packets.build_tour_plan_packet(
-        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"])
+        expected_anchors=["car"], grounded_feature_ids=["buildings_1"], sam_concept_union=["car"], examiner_enabled=True)
         + json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA))
     assert "covers all your leaves along the shortest open path from the start" in ask
     assert "covers them all along the shortest open path from the start" in ask
@@ -352,6 +352,6 @@ def test_the_examiner_is_told_it_sees_one_marked_view():
 
 def test_the_examples_use_parts_the_rig_reads_reliably():
     """The rig calls wall colour unreliable, so no example names a wall."""
-    served = (packets.build_intel_packet("find the red car", "grid 10x10")
+    served = (packets.build_intel_packet("find the red car", "grid 10x10", examiner_enabled=True)
               + json.dumps(packets.INTERPRET_PLAN_SCHEMA) + _tour_plan_served())
     assert not re.search(r"\bwalls?\b", served)

@@ -133,7 +133,7 @@ class Reasoner(ChatAgent):
     sensor_description: str = ""
     cancel_event: threading.Event | None = None
     #: Whether the arm runs an Examiner; the system prompt promises one only then.
-    examiner_enabled: bool = True
+    examiner_enabled: bool = field(kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.messages:

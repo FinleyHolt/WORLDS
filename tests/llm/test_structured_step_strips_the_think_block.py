@@ -66,7 +66,7 @@ def _agents():
     from worlds.search.reasoning.examiner_agent import ExaminerAgent
     from worlds.search.reasoning.reasoner_agent import Reasoner
 
-    reasoner = Reasoner(vllm_url="http://serve.invalid/v1", model="m")
+    reasoner = Reasoner(vllm_url="http://serve.invalid/v1", model="m", examiner_enabled=True)
     examiner = ExaminerAgent(vllm_url="http://serve.invalid/v1", model="m", system_prompt="s")
     for agent in (reasoner, examiner):
         agent.append_user("plan")

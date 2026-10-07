@@ -27,14 +27,14 @@ def test_packet_renders_the_rows():
         detections_in_view=[
             {"fid": "detected_3", "label": "white car", "colour": "white x4", "confidence": 0.91,
              "world_xy": (30.0, 40.0), "distance_m": 28.3, "bearing_deg": 45, "ground": "6 m north of parking_0"},
-        ],
+        ], examiner_enabled=True,
     )
     assert "Objects segmented at this stop" in packet
     assert "detected_3 label='white car' colour=white x4 conf=0.91" in packet
     assert "ground: 6 m north of parking_0" in packet
     assert "runtime row is a candidate like any map feature" in packet
     empty = build_stop_decision_packet(
-        stop_id="s", pose_xy=(0.0, 0.0), alt_m=1.0, step_idx=0, observations_with_verdicts=[]
+        stop_id="s", pose_xy=(0.0, 0.0), alt_m=1.0, step_idx=0, observations_with_verdicts=[], examiner_enabled=True
     )
     assert "(none)" in empty
 

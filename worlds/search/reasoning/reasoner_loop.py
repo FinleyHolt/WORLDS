@@ -60,7 +60,7 @@ def run_ground_and_ask(
     cancel_event: threading.Event | None = None,
     sam_concept_union: list[str] | None = None,
     delta_intel: str | None = None,
-    examiner_enabled: bool = True,
+    examiner_enabled: bool,
 ) -> dict:
     """Run Ground and then Ask on the Reasoner Interpret built.
 

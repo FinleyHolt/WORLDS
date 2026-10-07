@@ -254,7 +254,7 @@ def build_intel_packet(
     tile_summary: str,
     *,
     evidence_brief: str = "",
-    examiner_enabled: bool = True,
+    examiner_enabled: bool,
 ) -> str:
     """Interpret user message handed to the reasoner.
 
@@ -521,7 +521,7 @@ this stage stays open and burns wall-clock for this reasoner.
 """
 
 
-def build_tools_packet(*, examiner_enabled: bool = True) -> str:
+def build_tools_packet(*, examiner_enabled: bool) -> str:
     """Ground user message handed to the reasoner after the cross-reasoner
     concept union (string-dedup only; no pre-flight SAM pass runs).
 
@@ -1513,7 +1513,7 @@ def build_tour_plan_packet(
     expected_anchors: list[str],
     grounded_feature_ids: list[str],
     sam_concept_union: list[str] | None = None,
-    examiner_enabled: bool = True,
+    examiner_enabled: bool,
 ) -> str:
     """Ask: the reasoner commits the full tour plan as one
     ``SUBMIT_TOUR_PLAN_SCHEMA`` JSON object.
@@ -1761,7 +1761,7 @@ def _format_xy(xy: tuple[float, float] | list[float] | None) -> str:
 def _render_observation_verdict_block(
     obs_with_verdict: dict,
     *,
-    with_verdict: bool = True,
+    with_verdict: bool,
 ) -> str:
     """Render one observation + examiner verdict block for the stop packet.
 
@@ -1931,7 +1931,7 @@ def build_stop_decision_packet(
     sweep_by_fid: dict[str, list[dict]] | None = None,
     prior_extension_request: dict | None = None,
     detections_in_view: list[dict] | None = None,
-    examiner_enabled: bool = True,
+    examiner_enabled: bool,
 ) -> str:
     """Render the user message handed to a reasoner on tour-stop arrival.
 

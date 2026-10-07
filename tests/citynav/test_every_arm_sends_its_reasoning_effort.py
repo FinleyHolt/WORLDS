@@ -45,7 +45,7 @@ def test_a_reasoner_request_carries_the_configs_effort_or_the_override(monkeypat
         return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")])
 
     monkeypatch.setattr(chat_agent, "chat_completions_raw", _post)
-    reasoner = reasoner_agent.Reasoner(vllm_url="http://serve.invalid/v1", model="inkling-small")
+    reasoner = reasoner_agent.Reasoner(vllm_url="http://serve.invalid/v1", model="inkling-small", examiner_enabled=True)
     reasoner.append_user("which building?")
     assert reasoner.step_structured({"type": "object"}) == {"ok": True}
     (body,) = bodies

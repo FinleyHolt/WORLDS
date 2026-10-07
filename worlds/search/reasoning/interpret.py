@@ -44,7 +44,7 @@ def run_interpret(
     evidence_brief: str = "",
     sensor_description: str = "",
     cancel_event: threading.Event | None = None,
-    examiner_enabled: bool = True,
+    examiner_enabled: bool,
 ) -> InterpretOutput:
     """Run Interpret as one thinking + structured-output call.
 

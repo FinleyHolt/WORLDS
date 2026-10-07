@@ -16,13 +16,13 @@ from worlds.search.reasoning.reasoner_agent import Reasoner
 
 def test_the_agents_take_the_env_timeout(monkeypatch):
     monkeypatch.delenv("SEARCH_REASONER_TIMEOUT_S", raising=False)
-    assert Reasoner(vllm_url="u", model="m").timeout == REASONER_TIMEOUT_DEFAULT_S
+    assert Reasoner(vllm_url="u", model="m", examiner_enabled=True).timeout == REASONER_TIMEOUT_DEFAULT_S
     monkeypatch.setenv("SEARCH_REASONER_TIMEOUT_S", "3600")
-    assert Reasoner(vllm_url="u", model="m").timeout == 3600.0
+    assert Reasoner(vllm_url="u", model="m", examiner_enabled=True).timeout == 3600.0
     assert ExaminerAgent(vllm_url="u", model="m", system_prompt="").timeout == 3600.0
     monkeypatch.setenv("SEARCH_REASONER_TIMEOUT_S", "0")
     with pytest.raises(ValueError):
-        Reasoner(vllm_url="u", model="m")
+        Reasoner(vllm_url="u", model="m", examiner_enabled=True)
 
 
 def test_a_call_timing_out_on_every_attempt_ends_inside_every_stage_deadline():

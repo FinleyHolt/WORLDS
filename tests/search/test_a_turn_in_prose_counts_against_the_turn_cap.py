@@ -66,7 +66,7 @@ def test_a_reasoner_that_grounds_in_prose_moves_on_at_the_cap(monkeypatch):
     from worlds.search.reasoning.reasoner_agent import Reasoner
 
     bodies = _prose_only(monkeypatch, ground.MAX_GROUND_TOOL_TURNS)
-    grounded = ground.run_ground(Reasoner(vllm_url="u", model="m"), ctx=_ctx(), rid_tag="r0",
-                                n_anchors=1)
+    grounded = ground.run_ground(Reasoner(vllm_url="u", model="m", examiner_enabled=True), ctx=_ctx(), rid_tag="r0",
+                                n_anchors=1, examiner_enabled=True)
     assert len(bodies) == ground.MAX_GROUND_TOOL_TURNS
     assert grounded == set()

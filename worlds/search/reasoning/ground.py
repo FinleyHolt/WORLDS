@@ -114,7 +114,7 @@ def run_ground(
     rid_tag: str,
     n_anchors: int,
     delta_intel: str | None = None,
-    examiner_enabled: bool = True,
+    examiner_enabled: bool,
 ) -> set[str]:
     """Run Ground's tool loop to ``done_querying`` (or the safety cap) and
     return the grounded set: every id a Find or Inspect answer surfaced.

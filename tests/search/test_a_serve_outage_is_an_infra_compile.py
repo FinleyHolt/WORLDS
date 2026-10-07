@@ -102,7 +102,7 @@ def test_a_reasoner_dropped_on_the_transport_carries_its_fault(monkeypatch, clos
     monkeypatch.setattr(errors_mod.time, "sleep", lambda s: None)  # Ground's back-off
     out = loop_mod.run_ground_and_ask(
         InterpretOutput(plan=dict(_PLAN), reasoner=_Unreachable(), instruction="the red car"),
-        ctx=None, reasoner_id=0,
+        ctx=None, reasoner_id=0, examiner_enabled=True,
     )
     fault = out["infra_fault"]
     assert out["dropped"] and is_infra_fault(fault)

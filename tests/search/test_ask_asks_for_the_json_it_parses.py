@@ -19,7 +19,7 @@ def _ask() -> str:
     """The Ask packet, its line breaks read as spaces."""
     return " ".join(packets.build_tour_plan_packet(
         expected_anchors=["the red car"], grounded_feature_ids=["buildings_0"],
-        sam_concept_union=["car"]).split())
+        sam_concept_union=["car"], examiner_enabled=True).split())
 
 
 def test_the_ask_packet_asks_for_json_not_bullets():
@@ -31,7 +31,7 @@ def test_the_ask_packet_asks_for_json_not_bullets():
 
 def test_every_root_is_an_empty_string_and_every_flag_is_required():
     served = _ask() + json.dumps(packets.SUBMIT_TOUR_PLAN_SCHEMA) + " ".join(
-        packets.build_tools_packet().split())
+        packets.build_tools_packet(examiner_enabled=True).split())
     assert "{{" not in served
     assert not re.search(r"co_equal_with_prev``?\s*\(bool,\s*optional", served)
     assert "[{feature_id, reason, co_equal_with_prev}]" in served
@@ -65,5 +65,5 @@ def test_the_node_shapes_the_packet_shows_are_the_schemas_fields():
 def test_an_unresolved_binding_is_named_as_the_schema_names_it():
     """The schema has no ``status`` field: a binding is unresolved by being
     an ``unresolved_bindings`` entry."""
-    tools = " ".join(packets.build_tools_packet().split())
+    tools = " ".join(packets.build_tools_packet(examiner_enabled=True).split())
     assert "Declaring an ``unresolved_bindings`` entry is the last resort." in tools

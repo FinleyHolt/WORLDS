@@ -264,7 +264,7 @@ class JudgeBlocks:
     runtime_examiner_verdicts: list[dict[str, Any]] = field(default_factory=list)
     #: False in the no-examiner arm: the verdict block says so, rather
     #: than reading as an examiner that archived nothing.
-    examiner_enabled: bool = True
+    examiner_enabled: bool = field(kw_only=True)
 
 
 def build_judge_user_message(

@@ -17,14 +17,14 @@ from worlds.search.reasoning.reasoner_agent import _REASONER_SYSTEM_PROMPT
 def _served() -> dict[str, str]:
     return {
         "system": _REASONER_SYSTEM_PROMPT,
-        "interpret": packets.build_intel_packet("find the red car", "grid 10x10"),
-        "ground": packets.build_tools_packet(),
+        "interpret": packets.build_intel_packet("find the red car", "grid 10x10", examiner_enabled=True),
+        "ground": packets.build_tools_packet(examiner_enabled=True),
         "ask": packets.build_tour_plan_packet(
             expected_anchors=["the red car"], grounded_feature_ids=["buildings_0"],
-            sam_concept_union=["car"]),
+            sam_concept_union=["car"], examiner_enabled=True),
         "stop": packets.build_stop_decision_packet(
             stop_id="stop_000", pose_xy=(0.0, 0.0), alt_m=90.0,
-            step_idx=0, observations_with_verdicts=[]),
+            step_idx=0, observations_with_verdicts=[], examiner_enabled=True),
         "schemas": json.dumps([packets.INTERPRET_PLAN_SCHEMA, packets.SUBMIT_TOUR_PLAN_SCHEMA,
                                packets.RECORD_EVIDENCE_TOOL, packets.DONE_QUERYING_TOOL]),
     }

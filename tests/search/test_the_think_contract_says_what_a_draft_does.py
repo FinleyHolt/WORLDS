@@ -19,8 +19,8 @@ DRAFT = ("maybe <tool_call><function=search_features><parameter=query>Timet"
 
 def _turn(chat_serve, message: dict) -> dict:
     chat_serve.script["ground"] = lambda body: message
-    reasoner = Reasoner(vllm_url=chat_serve.url, model=MODEL_ID)
-    reasoner.append_user(build_tools_packet())
+    reasoner = Reasoner(vllm_url=chat_serve.url, model=MODEL_ID, examiner_enabled=True)
+    reasoner.append_user(build_tools_packet(examiner_enabled=True))
     return reasoner.step_tools(OPENAI_GRAPH_TOOLS + [DONE_QUERYING_TOOL])
 
 
@@ -38,5 +38,5 @@ def test_a_call_after_the_thinking_fires_alone(chat_serve):
 
 
 def test_the_contract_commits_after_the_thinking():
-    packet = " ".join(build_tools_packet().split())
+    packet = " ".join(build_tools_packet(examiner_enabled=True).split())
     assert "commit by emitting the call on the tool-call channel after </think>" in packet

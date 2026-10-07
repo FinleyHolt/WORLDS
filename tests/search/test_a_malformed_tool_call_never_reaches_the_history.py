@@ -85,7 +85,7 @@ def _templatable(body: dict) -> bool:
 
 
 @pytest.mark.parametrize("make", [
-    lambda: Reasoner(vllm_url="http://serve.invalid/v1", model="m"),
+    lambda: Reasoner(vllm_url="http://serve.invalid/v1", model="m", examiner_enabled=True),
     lambda: ExaminerAgent(vllm_url="http://serve.invalid/v1", model="m", system_prompt="s"),
 ], ids=["reasoner", "examiner"])
 def test_each_agent_keeps_only_object_arguments(monkeypatch, make):
@@ -133,7 +133,7 @@ def test_a_structured_reply_that_is_not_an_object_is_refused(monkeypatch):
     """A structured step holds the reply to a JSON object, as the Judge's
     history-free call does: an array is no plan."""
     monkeypatch.setattr(chat_agent, "chat_completions_raw", _Transport([_reply("[1, 2]")]))
-    reasoner = Reasoner(vllm_url="u", model="m")
+    reasoner = Reasoner(vllm_url="u", model="m", examiner_enabled=True)
     reasoner.append_user("plan")
     with pytest.raises(ValueError, match="no JSON object"):
         reasoner.step_structured({"type": "object"}, schema_name="stage1_plan")

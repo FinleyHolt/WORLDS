@@ -26,5 +26,5 @@ class _Overfull:
 
 def test_a_round_no_compaction_fits_carries_on():
     reply = reasoner_loop.advance_reasoner_one_round(
-        reasoner=_Overfull(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6)
+        reasoner=_Overfull(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True)
     assert reply == reasoner_loop.CarryOnReply(note="compaction_infeasible")

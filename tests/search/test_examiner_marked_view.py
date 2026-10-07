@@ -225,6 +225,6 @@ def test_stop_packet_shows_the_named_mark():
         {
             "observation": {"target_fid": "parking_0", "intel_target": "the white car", "question_ids": [], "resolved_leaves": []},
             "verdict": {"predicates_passed": [], "predicates_failed": [], "predicates_unknown": [], "confidence": 0.8, "reasoning": "", "satisfying_fid": "detected_3"},
-        }
+        }, with_verdict=True
     )
     assert "satisfying_fid=detected_3" in block

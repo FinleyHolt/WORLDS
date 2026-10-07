@@ -360,7 +360,7 @@ def advance_reasoner_one_round(
     valid_leaf_ids: set[str] | None = None,
     max_tool_turns: int,
     rid_tag: str,
-    examiner_enabled: bool = True,
+    examiner_enabled: bool,
 ) -> AgentReply:
     """One round of a persistent reasoner conversation.
 
