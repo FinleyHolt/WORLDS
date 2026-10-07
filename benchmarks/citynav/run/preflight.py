@@ -49,13 +49,12 @@ def preflight_compile(
             heading_deg=state.heading_deg,
             instruction=episode.description,
         )
-    except CompileInfraError as exc:
+    except CompileInfraError:
         log.error(
             "pre-flight compile FAILED on INFRASTRUCTURE "
-            "(reason=%s); the reasoners were valid -- this is NOT a "
+            "(serve unreachable); the reasoners were valid -- this is NOT a "
             "model/grounding miss. Aborting before takeoff. "
             "instruction=%r",
-            exc.cause_tag,
             episode.description,
         )
         raise

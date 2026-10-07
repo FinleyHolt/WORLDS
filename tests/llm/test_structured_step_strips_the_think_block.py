@@ -78,7 +78,7 @@ def _agents():
 def test_both_structured_steps_read_the_object_past_a_leaked_think_block(reply, agent):
     reply.text = "<think>\nAnchor: Mill Road.\n</thinking>" + _JSON + "\n\nThat is my plan."
     a = _agents()[agent]
-    assert a.step_structured({"type": "object"}) == _OBJ
+    assert a.step_structured({"type": "object"}, schema_name="stage1_plan") == _OBJ
     assert a.messages[-1]["role"] == "assistant"
 
 
@@ -87,4 +87,4 @@ def test_both_structured_steps_read_the_object_past_a_leaked_think_block(reply, 
 def test_both_structured_steps_raise_on_an_answer_with_no_object(reply, agent, text):
     reply.text = text
     with pytest.raises(ValueError):
-        _agents()[agent].step_structured({"type": "object"})
+        _agents()[agent].step_structured({"type": "object"}, schema_name="stage1_plan")

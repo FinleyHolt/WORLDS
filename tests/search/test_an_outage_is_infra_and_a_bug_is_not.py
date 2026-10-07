@@ -66,7 +66,7 @@ def test_a_status_is_infra_only_when_it_is_the_serves_weather(code, infra):
 def test_an_outage_type_and_a_compile_infra_error_are_infra():
     outage = type("SamServerOutage", (RuntimeError,), {})("no replica answered")
     assert is_infra_fault(outage)
-    assert is_infra_fault(CompileInfraError("serve down", cause_tag="serve_unreachable"))
+    assert is_infra_fault(CompileInfraError("serve down"))
     assert not is_infra_fault(RuntimeError("bad plan"))
     assert not is_infra_fault(TimeoutError("a builtin timeout is not a transport"))
 
@@ -109,11 +109,6 @@ def test_a_cause_chain_that_loops_is_walked_once():
     assert is_infra_fault(a) is False
     b.__cause__ = httpx.ConnectError("Connection refused")
     assert is_infra_fault(a) is True
-
-
-def test_a_compile_infra_error_says_what_failed_and_why():
-    exc = CompileInfraError("every reasoner lost the serve", cause_tag="serve_unreachable")
-    assert str(exc) == "every reasoner lost the serve" and exc.cause_tag == "serve_unreachable"
 
 
 @pytest.mark.parametrize("exc", [

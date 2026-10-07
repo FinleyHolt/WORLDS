@@ -45,7 +45,7 @@ def _compiled(self, **_kw):
 
 
 def _raise_infra(self, **_kw):
-    raise CompileInfraError("every reasoner failed on transport", cause_tag="serve_unreachable")
+    raise CompileInfraError("every reasoner failed on transport")
 
 
 @pytest.fixture

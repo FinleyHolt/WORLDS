@@ -47,6 +47,6 @@ def test_a_reasoner_request_carries_the_configs_effort_or_the_override(monkeypat
     monkeypatch.setattr(chat_agent, "chat_completions_raw", _post)
     reasoner = reasoner_agent.Reasoner(vllm_url="http://serve.invalid/v1", model="inkling-small", examiner_enabled=True)
     reasoner.append_user("which building?")
-    assert reasoner.step_structured({"type": "object"}) == {"ok": True}
+    assert reasoner.step_structured({"type": "object"}, schema_name="stage1_plan") == {"ok": True}
     (body,) = bodies
     assert body["reasoning_effort"] == sent

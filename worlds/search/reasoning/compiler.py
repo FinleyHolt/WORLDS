@@ -238,15 +238,14 @@ def _raise_if_the_serve_cost_the_compile(
     lost: dict[int, BaseException], n_launched: int, stage: str
 ) -> None:
     """Called when no Reasoner survived ``stage``: raise
-    ``CompileInfraError(serve_unreachable)`` when the transport lost any of
+    ``CompileInfraError`` when the transport lost any of
     them; otherwise the empty compile stays a scored outcome."""
     if not lost:
         return
     first = lost[min(lost)]
     raise CompileInfraError(
         f"no Reasoner survived {stage}; {len(lost)} of {n_launched} lost the serve: "
-        f"{type(first).__name__}: {first}",
-        cause_tag="serve_unreachable",
+        f"{type(first).__name__}: {first}"
     ) from first
 
 

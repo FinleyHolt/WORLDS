@@ -132,7 +132,7 @@ class ChatAgent:
             }
         )
 
-    def step_structured(self, schema: dict, *, schema_name: str = "structured_output") -> dict:
+    def step_structured(self, schema: dict, *, schema_name: str) -> dict:
         """One reply against ``schema``, appended to the history and parsed.
         Raises ``ValueError`` on empty or non-JSON content."""
         resp = self._post(

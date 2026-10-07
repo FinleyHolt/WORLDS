@@ -102,17 +102,8 @@ def is_host_fault(exc: BaseException) -> bool:
 
 
 class CompileInfraError(RuntimeError):
-    """Pre-flight compile hit an infrastructure fault, not a model miss;
-    ``cause_tag`` is a short reason such as ``serve_unreachable``."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        cause_tag: str,
-    ) -> None:
-        super().__init__(message)
-        self.cause_tag = cause_tag
+    """Pre-flight compile lost every Reasoner to the serve: an
+    infrastructure fault, not a model miss."""
 
 
 class BlockAssetError(RuntimeError):
