@@ -2,9 +2,8 @@
 
 A 4xx (other than 408 and 429) is the request the client built, refused
 (``worlds/perception/sam/detect_client.py::SamRequestRefused``): the method's
-fault, scored as a failure. Read as tiles that failed, it once raised
-``SamServerOutage``, an infra row re-queued on every resume and never
-scored. Vacuity floor: the row names the refusal, and the resume flew
+fault, scored as a failure, never an infra row a resume re-queues.
+Vacuity floor: the row names the refusal, and the resume flew
 nothing.
 """
 

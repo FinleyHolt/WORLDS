@@ -1,12 +1,10 @@
 """Ask asks for the JSON object its schema parses, and says what the schema says.
 
-Ask's reply is one strict-schema JSON object, yet its packet asked for "one
-bullet per node" with ``label=value`` lines and a ``target_pose=<(x,y)>``,
-described a root as ``parent_id=null`` where the schema wants ``""``, called
-``co_equal_with_prev`` optional where strict mode requires it, served a
-literal ``[{{feature_id, reason}}]``, and placed a grid centroid "in pixel
-(row, col) coordinates" beside a ``tile_origin_xy`` no packet serves. Each
-of those is pinned away here; the shapes the packet now shows parse as JSON.
+Ask's reply is one strict-schema JSON object. The packet shows each node as
+the schema's JSON fields, a root's ``parent_id`` as ``""``,
+``co_equal_with_prev`` as required (strict mode requires it), an
+observation as a ``target_fid`` with no pose, and coordinates only as the
+tools return them.
 """
 
 from __future__ import annotations

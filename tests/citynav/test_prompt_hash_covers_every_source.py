@@ -1,9 +1,7 @@
 """The manifest's prompt hash covers every source file that can shape a prompt.
 
-Prompts are assembled by code, so the hash is over source files, and a
-hand-kept list missed some that reach the model (the compiler's tile
-summary, the concept union, a baseline's mark renderer and scene graph).
-The rule is the simplest one that cannot miss: every file git tracks under
+Prompts are assembled by code, so the hash is over source files, listed by
+a rule that cannot miss one: every file git tracks under
 ``worlds/`` for the engine (its data files included), every one under
 ``baselines/<policy>/`` plus the seam and the method trees it serves through
 for a baseline, and for both the harness modules that decide the model's
@@ -12,8 +10,9 @@ counts, and the manifest says which rule listed them. Nothing under
 ``worlds/`` imports the harness (``tests/test_the_layers_import_downward.py``),
 so every served text is built inside the hashed trees; and every harness
 module that hands the method or the transport a model's input is one of the
-hashed harness modules. Vacuity floor: the files the list missed are named,
-the scan finds the runner, the flight harness and the seam, and an edit to a
+hashed harness modules. Vacuity floor: files that build served text (the
+compiler's tile summary, the concept union, a baseline's mark renderer and
+scene graph) are named, the scan finds the runner, the flight harness and the seam, and an edit to a
 hashed file moves the hash.
 """
 

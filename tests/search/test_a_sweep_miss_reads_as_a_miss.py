@@ -2,9 +2,8 @@
 
 The graph's checks score a leaf on a candidate from 0.0 (a miss: the
 expected class is not segmented on the referent, or the bearing is far off)
-to 1.0 (a match). The stop packet prints that score under the leaf; a 0.0
-that printed as 0.50 told the Reasoner a refuted claim was undecided. Only a
-record that carries no score at all reads as 0.50.
+to 1.0 (a match). The stop packet prints that score under the leaf, a 0.0
+as 0.00; only a record that carries no score at all reads as 0.50.
 """
 
 from __future__ import annotations

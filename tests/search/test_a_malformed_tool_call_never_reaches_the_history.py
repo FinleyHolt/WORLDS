@@ -7,8 +7,7 @@ and one such call kept in the history gets every later request of that
 conversation refused. The Reasoner and the Examiner take their turns through
 one chat loop, which stores every call's arguments as a JSON object: a
 malformed body or a non-object becomes ``{}``, and a well-formed object is
-kept, re-serialised. The Examiner, which once appended the serve's arguments
-verbatim, is held to it through a whole scoring call: the request after the
+kept, re-serialised. The Examiner is held to it through a whole scoring call: the request after the
 malformed call carries only arguments that parse to a mapping.
 """
 

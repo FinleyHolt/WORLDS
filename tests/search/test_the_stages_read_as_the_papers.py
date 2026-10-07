@@ -1,13 +1,9 @@
 """A Reasoner is told one story of its stages, in the paper's terms.
 
 The paper's Reasoner runs Interpret, Ground and Ask, then answers a packet
-at every stop. The system prompt said "Two stages: INTEL, then TOOLS + TOUR
-PLAN" while the packets said "Stage 1 of 3: INTEL" and "Stage 2 of 3:
-TOOLS", told the model to commit "against ``submit_tour_plan``" (no such
-tool or schema is offered: Ask's reply is a response-format JSON object),
-and never mentioned the stop round's ``record_evidence``. Every served text
-now numbers the same three stages, names them as the paper does, and the
-system prompt names the stop round's two answers.
+at every stop. Every served text numbers the same three stages and names
+them as the paper does (Ask's reply is a response-format JSON object, not a
+tool call), and the system prompt names the stop round's two answers.
 """
 
 from __future__ import annotations

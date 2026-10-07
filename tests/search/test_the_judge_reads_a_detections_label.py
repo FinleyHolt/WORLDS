@@ -1,10 +1,9 @@
 """The Judge reads a detection's label and colour, as the Reasoners do.
 
 A detection's graph class is the OSM class its label maps to (a car, a
-person and a vehicle are all ``pois``), so the Judge's neighbours block read
-every detection as ``detected_0 class=pois`` while the Reasoner's stop
-packet showed ``label='car'``. The neighbours block now carries the label
-and the colour votes from the same node fields the stop packet reads.
+person and a vehicle are all ``pois``), so the Judge's neighbours block
+carries the label and the colour votes from the same node fields the
+Reasoner's stop packet reads, not the class alone.
 Vacuity floor: a map feature's row is unchanged.
 """
 

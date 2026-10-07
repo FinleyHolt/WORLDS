@@ -7,9 +7,8 @@ is counted on the row (``metrics.sam_tiles_failed``,
 ``metrics.stop_rounds_lost_to_transport``) where a reader can see what a
 flaky serve cost. A lost round is the one the round's reply says was lost
 (``CarryOnReply.lost_to_transport``), whatever its free-text note reads.
-A transport failure the round rides out spends none of its tool turns: two
-hiccups once left every Reasoner capped with no evidence at the stop while
-nothing on the row said why. Vacuity floor: one round really is lost and
+A transport failure the round rides out spends none of its tool turns, so
+every Reasoner still records its evidence at the stop. Vacuity floor: one round really is lost and
 three tiles really failed, and the row is the episode's scored one.
 """
 

@@ -1,9 +1,6 @@
 """A Reasoner's stop round offers only the tools whose output something reads.
 
-``submit_high_level_scores`` recorded per-leaf ordinal scores that no
-reader ever consumed, while the stop packet told the model they would be
-composed up its question tree at tour end. The round offers the read-only
-graph tools and ``record_evidence``, whose last commit the Judge reads, and
+The round offers the read-only graph tools and ``record_evidence``, whose last commit the Judge reads, and
 the packet names no other call.
 """
 

@@ -6,10 +6,10 @@ Two things are pinned, and they are different claims:
   (block, altitude, yaw) triple are upstream CityNav's own, to floating-point
   precision. The expected values in :data:`UPSTREAM_CORNERS` were captured from
   upstream's ``gsamllavanav.observation.cropclient`` + ``space.view_area_corners``
-  (the ``third_party/citynav`` submodule) before that path was retired, with the
-  upstream pose convention ``Pose4D(x, y, alt, radians(90 - yaw_deg))``. Because
-  the corners are unchanged, so are ``geolocate``'s pixel->world affine, the tile
-  cells it rasterises, and every scored quantity derived from them.
+  (the ``third_party/citynav`` submodule), with the upstream pose convention
+  ``Pose4D(x, y, alt, radians(90 - yaw_deg))``. Matching corners mean matching
+  ``geolocate`` pixel->world affines, the tile cells it rasterises, and every
+  scored quantity derived from them.
 * **Resolution.** The pixels are NOT upstream's. The crop is resampled from the
   0.1 m/px ortho at its own native span (``10 * side_m``, capped at the ortho
   loader's ``max_px``) instead of upstream's 224 warp, then normalised to the

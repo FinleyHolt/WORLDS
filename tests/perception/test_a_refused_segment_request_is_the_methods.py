@@ -2,11 +2,8 @@
 
 A 4xx (other than the serve's weather, 408 and 429) is the request the
 client built, refused: the same request to any replica is refused the same
-way. It once failed each tile quietly, so a frame whose every tile was
-refused raised ``SamServerOutage``, which is infra, and the episode was
-re-queued on every resume and never scored. It now raises
-``SamRequestRefused``, which the runner lands ``crashed``: a scored zero
-carrying its traceback, flown once
+way. It raises ``SamRequestRefused``, which the runner lands ``crashed``:
+a scored zero carrying its traceback, flown once
 (``tests/citynav/test_a_refused_segment_request_lands_crashed.py``). A 408 or
 429 moves the call to another replica like a 5xx.
 """

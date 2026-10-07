@@ -1,14 +1,10 @@
 """A ``[Repair]`` turn points only at what its stage offers.
 
-Ask's grounded-set repair told the model to find an id "with
-``search_features``" though Ask offers no tool and holds the plan to the ids
-the Reasoner's own Ground calls returned; the stop round's duplicate-call
-repair told it to "call ``done_querying`` and commit the tour plan", which
-the stop round does not offer; an empty Find answered a colour-only query
-("white") with a "did you mean" list calling the word a typo and pointing at
-a ``submit_resolution_receipt`` that does not exist; and the JSON repair's
-example named a ``transforms`` key no schema has. Vacuity floor: Ground's
-duplicate-call repair still points at ``done_querying``.
+Ask offers no tool, so its grounded-set repair names the ids the Reasoner's
+own Ground calls returned; the stop round's duplicate-call repair names the
+stop round's answers; an empty Find answers a colour-only query ("white")
+with an empty list; and the JSON repair's example names a key a schema has.
+Vacuity floor: Ground's duplicate-call repair points at ``done_querying``.
 """
 
 from __future__ import annotations

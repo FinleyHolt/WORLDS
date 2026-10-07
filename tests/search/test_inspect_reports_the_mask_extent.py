@@ -1,8 +1,7 @@
 """Inspect reports a node's long x short mask extent, ``cells_extent_m``.
 
-The prompts promise the field. A bare ``except Exception: pass`` around it
-hid the extent's ``ndarray.ptp`` call, which NumPy 2 removed, so the field
-never reached the model. Vacuity floor: the node's mask spans 11 x 5 cells
+The prompts promise the field, and it is computed under NumPy 2 (which has
+no ``ndarray.ptp``). Vacuity floor: the node's mask spans 11 x 5 cells
 of 2 m.
 """
 

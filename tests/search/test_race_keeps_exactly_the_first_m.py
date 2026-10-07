@@ -1,8 +1,8 @@
 """The keep-first-M race keeps exactly M valid Reasoners, the first to finish.
 
-Workers that finish together reach the orchestrator in one ``wait`` batch;
-counting the quorum per batch kept every valid finisher in it, so the
-control (launch 5, keep 3) could retain 4 or 5. The batch is forced here by
+Workers that finish together reach the orchestrator in one ``wait`` batch,
+and the quorum is counted per finisher, so the control (launch 5, keep 3)
+keeps 3. The batch is forced here by
 waiting for every worker before the race looks, and the workers finish in
 reverse launch order (each waits for the one before it to end), so the three
 kept are the last three launched.
@@ -42,9 +42,8 @@ def test_a_batch_past_the_quorum_keeps_only_the_first_m(monkeypatch, finish_in_o
 def test_workers_are_daemon_threads_outside_the_executor_registry(monkeypatch):
     """A wedged Reasoner never holds the runner open at exit, on any CPython.
 
-    Python 3.14's ``ThreadPoolExecutor`` carries no ``_initializer``; the race
-    raised AttributeError there when it reached into the executor's private
-    worker spawn. The workers are plain daemon threads, so the interpreter's
+    The workers are plain daemon threads, not ``ThreadPoolExecutor`` workers
+    (whose private spawn differs across CPython releases), so the interpreter's
     exit join (``concurrent.futures.thread._threads_queues``) never sees them.
     """
     import concurrent.futures.thread as cf_thread

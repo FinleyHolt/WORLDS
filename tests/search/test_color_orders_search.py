@@ -20,7 +20,7 @@ def test_colour_words_leave_the_text_filter():
 def test_a_car_of_another_colour_still_passes_the_filter():
     text, _ = _split_color_words("white car")
     assert _matches(text, "car gray 0.91 0.812")
-    assert not _matches("white car", "car gray 0.91 0.812")  # the retired cut
+    assert not _matches("white car", "car gray 0.91 0.812")
 
 
 def test_the_queried_colour_ranks_by_color_conf_and_never_below_zero():

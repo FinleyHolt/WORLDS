@@ -347,9 +347,8 @@ def _set_version(monkeypatch, module: str, version: str) -> None:
 
 
 @pytest.mark.parametrize("change, named", [
-    # The reviewer's variants: every request sent under another id (mA), a
-    # served window the Judge's bound and the compaction cap read (mB), another
-    # segmenter (mC), a perception threshold (mE).
+    # Every request sent under another id, a served window the Judge's bound
+    # and the compaction cap read, another segmenter, a perception threshold.
     (lambda mp, run: mp.setenv("LLM_MODEL", "inkling-small:other-adapter"), "wire_model_id"),
     (lambda mp, run: mp.setattr("tests.wire.MAX_MODEL_LEN", 65_536), "max_model_len"),
     (lambda mp, run: setattr(run.sam, "model_id", "facebook/sam3"), "sam_model_id"),
@@ -359,7 +358,7 @@ def _set_version(monkeypatch, module: str, version: str) -> None:
     # warpAffine differs from 5's on half the pixels of an ortho crop.
     (lambda mp, run: _set_version(mp, "ortools", "0.0.0"), "packages.ortools"),
     (lambda mp, run: _set_version(mp, "cv2", "0.0.0"), "packages.opencv"),
-], ids=["mA_wire_model", "mB_window", "mC_sam_model", "mE_perception_env", "ortools", "opencv"])
+], ids=["wire_model", "window", "sam_model", "perception_env", "ortools", "opencv"])
 def test_a_resume_under_a_changed_behaviour_input_is_refused(discovered_run, monkeypatch, change, named):
     first = discovered_run()
     change(monkeypatch, discovered_run)

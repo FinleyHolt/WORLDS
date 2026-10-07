@@ -1,15 +1,9 @@
 """Every field a schema makes the model fill has a reader.
 
 A field the model must write and nothing reads costs tokens and teaches the
-model that its words go nowhere, and its description ends up promising a
-reader that does not exist. These were each written by the model and read
-by no one: a binding's ``evidence_kind`` (only stored), a leaf's
-``objects_to_mask`` (the Examiner's view is drawn from the stop's geometry,
-not from it), a verdict's ``contributing_atomic_ids`` /
-``contributing_sweep_ids`` (read by nothing, and gone from the verdict
-record), the Judge's ``runner_up_fid`` (only recorded), and an Interpret
-anchor's ``label``, ``kind`` and ``role`` (Ask reads ``name_or_concept``
-alone). Vacuity floor: the fields that are read are still asked for.
+model that its words go nowhere. An Interpret anchor carries
+``name_or_concept`` alone, the one field Ask reads. Vacuity floor: the
+fields that are read are asked for.
 """
 
 from __future__ import annotations

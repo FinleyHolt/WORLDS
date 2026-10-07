@@ -201,8 +201,7 @@ def test_a_locate_answer_without_two_finite_numbers_stops_where_it_is():
 def test_the_locate_reshape_may_answer_no_position():
     """The reshape is held to ``LOCATE_SCHEMA``; a ``selected_pos`` that
     may be null lets a reply that names no position be restated as null,
-    where two numbers as its only shape would restate it as ``[0, 0]``, the
-    block's corner."""
+    never as ``[0, 0]``, the block's corner."""
     from baselines.geonav.policy import LOCATE_SCHEMA
     from baselines.seam import RESHAPE_PROMPT
 

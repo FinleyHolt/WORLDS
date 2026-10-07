@@ -1,11 +1,9 @@
 """An episode's compile sees what it would see flown alone in its worker.
 
 One compiler serves every episode a worker flies, so anything it keeps
-between compiles reaches the next episode on the block: Inspect's answer
-carries the object's place ``from_drone``, which a memo keyed by tool and
-arguments served at the previous episode's pose, and the Interpret packet
-carried the previous episode's bindings when its instruction recurred. Here
-episode B runs once alone and once after episode A on the same block, same
+between compiles would reach the next episode on the block: Inspect's
+answer carries the object's place ``from_drone`` at this episode's pose,
+and the Interpret packet carries this episode's bindings. Here episode B runs once alone and once after episode A on the same block, same
 instruction, from another pose; every model input B's compile builds must
 match. Vacuity floor: B's Inspect answer carries a ``from_drone``, and A's
 differs from it.

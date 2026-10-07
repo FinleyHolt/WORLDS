@@ -2,9 +2,8 @@
 
 Upstream CityNav logs the start pose as the trajectory's first entry before
 any action (``gsamllavanav/evaluate.py::run_episodes_batch``) and takes OSR
-as the minimum distance over that trajectory (``eval_goal_predictor``). A
-replay that began logging at the first action dropped the start: an episode
-that starts inside the ring and flies out read OSR 0. SPL (Anderson et al.,
+as the minimum distance over that trajectory (``eval_goal_predictor``), so
+an episode that starts inside the ring and flies out reads OSR 1. SPL (Anderson et al.,
 which upstream does not ship) is ``SR * L / max(L, P)`` with ``L`` the
 start-to-target distance and ``P`` the planar path flown, so a drone that
 never moves scores its SR, never a missing value.

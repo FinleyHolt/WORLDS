@@ -202,8 +202,8 @@ def test_policy_falls_back_to_the_pending_candidate_when_the_budget_ends_the_wal
 
 
 def test_the_mark_cap_keeps_the_described_object_before_landmark_masks():
-    """Half the marks were roofs from the landmark nouns; the described
-    object's class ranks first, its surroundings next, the rest last."""
+    """The described object's class ranks first, its surroundings next, the
+    rest last, so the landmark nouns' roofs do not crowd it out."""
     from baselines.visa.policy import _terms, mark_tier
 
     target = _terms(["car", "black car"])
