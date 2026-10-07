@@ -602,7 +602,7 @@ class WorldsCompiler:
             # ``n`` is the launch count L (fresh-context reasoners spawned
             # for Interpret). Interpret, then Ground and Ask, each run their
             # own race over those workers, with their own deadline.
-            n=max(1, int(self.launch_l)),
+            n=self.launch_l,
             seed_base=seed_base,
             workdir=CompileWorkdir(self.workdir, int(inp.step_idx)),
             tool_result_cache={},
