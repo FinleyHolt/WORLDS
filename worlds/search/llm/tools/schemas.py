@@ -274,7 +274,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
 
 
 def _anthropic_to_openai(schema: dict) -> dict:
-    """Convert Anthropic tool schema to OpenAI function-calling format."""
+    """One ``TOOL_SCHEMAS`` entry in the chat endpoint's function-calling
+    shape."""
     return {
         "type": "function",
         "function": {
@@ -285,5 +286,4 @@ def _anthropic_to_openai(schema: dict) -> dict:
     }
 
 
-# OpenAI function-calling format for graph tools
 OPENAI_GRAPH_TOOLS: list[dict] = [_anthropic_to_openai(s) for s in TOOL_SCHEMAS]

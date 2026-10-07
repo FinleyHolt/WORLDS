@@ -35,8 +35,7 @@ _VALID_RELATIONS = {
 }
 
 
-# Hierarchy: contains > overlaps > adjacent.
-# Querying a weaker tier includes all stronger tiers.
+# contains > overlaps > adjacent: a weaker relation includes the stronger.
 _RELATION_INCLUDES: dict[str, set[str]] = {
     "adjacent": {"adjacent", "overlaps", "contains"},
     "overlaps": {"overlaps", "contains"},
@@ -52,17 +51,9 @@ _DEFAULT_RADIUS_M = 200.0
 def _normalize_anchor_ids(
     ctx: ToolContext, raw: str | list[str] | None
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Resolve ``anchor_feature_id`` to an ordered, deduped tuple of in-graph
-    ids, and the ids the graph does not hold.
-
-    Accepts ``None`` / empty (both empty), a single string, or a list of
-    strings; both tuples preserve input order.
-
-    Quirk handling: a model's tool-call serialisation under a ``oneOf`` schema
-    sometimes encodes the list as a JSON-quoted string
-    (``'["a","b"]'`` instead of ``["a","b"]``). When the raw value is a
-    string that JSON-decodes to a list of strings, accept that shape too.
-    """
+    """``anchor_feature_id`` as ``(in-graph ids, unknown ids)``, deduped in
+    input order. Takes ``None``, one id, a list, or a list JSON-encoded as a
+    string (which a model sometimes emits under the ``oneOf`` schema)."""
     if raw is None:
         return (), ()
     if isinstance(raw, str):
@@ -114,7 +105,6 @@ def _spatial_candidates(
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
 
-    # Forward edges
     for edge in ctx.graph.edges.get(anchor_id, []):
         if edge.relation in match_relations and edge.target_id not in seen:
             seen.add(edge.target_id)
@@ -122,7 +112,6 @@ def _spatial_candidates(
                 _edge_row(ctx, edge.target_id, edge, anchor_centroid, edge_from_anchor=True)
             )
 
-    # Reverse edges
     for other_id, edge_list in ctx.graph.edges.items():
         if other_id == anchor_id or other_id in seen:
             continue
@@ -134,7 +123,6 @@ def _spatial_candidates(
                 )
                 break
 
-    # Surface tags on overlap/contains results
     if relation in ("overlaps", "contains"):
         for entry in results:
             neighbor = ctx.graph.nodes.get(entry["id"])
@@ -182,25 +170,12 @@ def _edge_row(
 def _proximity_candidates(
     ctx: ToolContext, anchor_id: str, radius_m: float
 ) -> list[dict[str, Any]]:
-    """Find graph nodes whose centroid is within ``radius_m`` of ``anchor_id``.
-
-    Edge storage holds no ``relation=null`` proximity edges; this
-    function drives every search-proximity request through
-    :meth:`ObjectGraph.proximity`, which lazily builds a centroid
-    KD-tree on first call and reuses it until the next mutation.
-
-    The returned shape is preserved for ``search_features``: each entry
-    carries id / category / distance_m / cardinal_direction plus opportunistic
-    name / cell_count / relation fields. Canonical relations
-    (``contains`` / ``overlaps`` / ``adjacent``) are looked up from the
-    edge dict by anchor → neighbour and folded in when present.
-    """
+    """The objects whose centroid lies within ``radius_m`` of ``anchor_id``
+    (:meth:`ObjectGraph.proximity`), each with the canonical relation the
+    anchor holds to it, or ``None``."""
     graph = ctx.graph
     anchor_centroid = _anchor_centroid(ctx, anchor_id)
 
-    # Look up canonical relations from this anchor so a proximity row still
-    # names the relation (contains / overlaps / adjacent) the anchor holds
-    # to that neighbour.
     rel_by_target: dict[str, Any] = {}
     for edge in graph.edges.get(anchor_id, []):
         if edge.relation is not None:
@@ -222,7 +197,6 @@ def _proximity_candidates(
             entry["name"] = neighbor.name
         if hit.get("direction"):
             entry["cardinal_direction"] = hit["direction"]
-        # Surface a canonical relation if one exists from anchor → neighbour.
         cedge = rel_by_target.get(nfid)
         if cedge is not None:
             entry["relation"] = cedge.relation
@@ -364,11 +338,8 @@ def _every_candidate_multi(
 def _merge_candidate_entries(
     primary: dict[str, Any], extra: dict[str, Any]
 ) -> dict[str, Any]:
-    """Merge a candidate dict from a secondary anchor into the primary entry.
-
-    Only adds keys missing on the primary so the primary anchor's scalar
-    ``distance_m`` / ``cardinal_direction`` / ``relation`` stay authoritative.
-    """
+    """``primary`` with the keys it lacks (or holds as ``None``) taken from
+    ``extra``, so the first anchor's scalars stand."""
     merged = dict(primary)
     for k, v in extra.items():
         if k not in merged or merged[k] is None:
@@ -382,15 +353,8 @@ def _stamp_anchor_relation(
     cand_centroid: tuple[float, float] | None,
     cell_size_m: float,
 ) -> None:
-    """Ensure ``entry`` carries ``distance_m`` + ``bearing_deg`` +
-    ``cardinal_direction`` for an anchored search hit.
-
-    The candidate paths inside ``search_features`` already stamp
-    ``distance_m`` and (sometimes) ``cardinal_direction`` from edge /
-    proximity metadata; this helper fills the bearing and the direction
-    consistently across all three paths so the reasoner always reads the
-    same primitive shape.
-    """
+    """Give ``entry`` the anchor's ``bearing_deg``, and its ``distance_m`` and
+    ``cardinal_direction`` where the row lacks them."""
     if anchor_centroid is None or cand_centroid is None:
         return
     if entry.get("distance_m") is None:
@@ -407,11 +371,8 @@ def _stamp_multi_anchor_relations(
     cand_centroid: tuple[float, float],
     cell_size_m: float,
 ) -> None:
-    """Fill ``*_by_anchor`` dicts on ``entry`` for the multi-anchor case.
-
-    Only called when ``len(anchor_centroids) > 1``. Singular case uses
-    ``_stamp_anchor_relation`` against the lone anchor.
-    """
+    """Give ``entry`` its distance, bearing and direction from each anchor
+    (``*_by_anchor``) when there is more than one."""
     if len(anchor_centroids) <= 1:
         return
     dist_by: dict[str, float] = {}

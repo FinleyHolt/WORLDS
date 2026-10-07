@@ -14,8 +14,7 @@ Examiner.
 The modules, in reading order:
 
 - ``context``: ``ToolContext``, what a call reads (the tile's prior
-  features, the one graph, the drone's pose), and the tile line the
-  Interpret packet opens with;
+  features, the one graph, the drone's pose);
 - ``index``: the text index Find matches against (each object's searchable
   text, query words, colour ordering, the IDF-weighted relevance score);
 - ``fuzzy``: Find's fallback when no row passes every filter and no
