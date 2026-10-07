@@ -68,24 +68,22 @@ class CompilerInput:
     # altitude, so the picker emits poses at the in-band altitude the
     # drone is already flying at.
     start_altitude_m: float
-    features: dict | None = None  # the tile's prior features (the OSM
-    # bake), keyed by open-vocab class name (e.g. "roads", "buildings",
-    # "pois"); every Reasoner's tool context indexes them beside the
-    # graph's detections.
-    tile_name: str | None = None  # Stable key for cross-call graph caching
-    graph: object | None = None  # The world-state ObjectGraph: the prebake
-    # seed (OSM) plus every in-flight detection upserted by the
-    # caller via ``upsert_detected``. One graph; nodes carry ``provenance``
-    # so prior, runtime, and confirmed features are distinguishable without
-    # a second instance. Skips O(n^2) build when supplied.
+    features: dict  # the tile's prior features (the OSM bake), keyed by
+    # open-vocab class name (e.g. "roads", "buildings", "pois"); every
+    # Reasoner's tool context indexes them beside the graph's detections.
+    tile_name: str  # Stable key for cross-call graph caching
+    graph: object  # The world-state ObjectGraph: the prebake seed (OSM)
+    # plus every in-flight detection upserted by the caller via
+    # ``upsert_detected``. One graph; nodes carry ``provenance`` so prior,
+    # runtime, and confirmed features are distinguishable without a second
+    # instance.
+    robot_pose: RobotPose  # the drone's pose at compile time
+    tile_origin_xy: tuple[float, float]  # (x_min, y_min) of the tile in the
+    # same world frame as ``robot_pose``; needed to convert the drone's
+    # world coords to grid (row, col).
+    cell_size_m: float  # grid cell size in metres; per-tile value from the
+    # tile's ``_meta.json`` (also stored on ``ObjectGraph.cell_size_m``).
     evidence_log: list[EvidenceItem] = field(default_factory=list)
-    robot_pose: RobotPose | None = None  # the drone's pose at compile time
-    tile_origin_xy: tuple[float, float] | None = None  # (x_min, y_min) of the
-    # tile in the same world frame as ``robot_pose``; needed to convert the
-    # drone's world coords to grid (row, col). Defaults to (0.0, 0.0).
-    cell_size_m: float | None = None  # grid cell size in metres; per-tile
-    # value from the tile's ``_meta.json`` (also stored on
-    # ``ObjectGraph.cell_size_m``).
     step_idx: int = 0
     # Flight-step index of this compile turn. The compiler's checkpoint
     # store partitions on-disk artefacts under

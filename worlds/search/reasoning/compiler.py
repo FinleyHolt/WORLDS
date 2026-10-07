@@ -339,37 +339,14 @@ class _Interpreted:
 
 def _tile_bounds(turn: _Turn) -> tuple[float, float, float, float]:
     """The tile's ``(x0, y0, x1, y1)`` in world metres."""
-    grid_h, grid_w = (
-        (int(turn.grid_shape[0]), int(turn.grid_shape[1])) if turn.grid_shape else (0, 0)
-    )
-    tile_x0, tile_y0 = (
-        (float(turn.tile_origin_xy[0]), float(turn.tile_origin_xy[1]))
-        if turn.tile_origin_xy
-        else (0.0, 0.0)
-    )
+    grid_h, grid_w = int(turn.grid_shape[0]), int(turn.grid_shape[1])
+    tile_x0, tile_y0 = float(turn.tile_origin_xy[0]), float(turn.tile_origin_xy[1])
     return (
         tile_x0,
         tile_y0,
         tile_x0 + grid_w * float(turn.cell_size_m),
         tile_y0 + grid_h * float(turn.cell_size_m),
     )
-
-
-def _tour_start_xy(
-    inp: CompilerInput, tile_bounds: tuple[float, float, float, float]
-) -> tuple[float, float]:
-    """Where the tour starts: the robot's pose, else the tile's centre."""
-    start_xy: tuple[float, float] = (
-        float(tile_bounds[0] + 0.5 * (tile_bounds[2] - tile_bounds[0])),
-        float(tile_bounds[1] + 0.5 * (tile_bounds[3] - tile_bounds[1])),
-    )
-    robot_pose = getattr(inp, "robot_pose", None)
-    if robot_pose is not None:
-        try:
-            start_xy = (float(robot_pose.x), float(robot_pose.y))
-        except AttributeError:
-            pass
-    return start_xy
 
 
 def _best_record(finalized: list[dict], alive_rids: list[int]) -> dict:
@@ -620,7 +597,7 @@ class WorldsCompiler:
             inp=inp,
             instruction=instruction,
             grid_shape=grid_shape,
-            tile_origin_xy=inp.tile_origin_xy or (0.0, 0.0),
+            tile_origin_xy=inp.tile_origin_xy,
             cell_size_m=float(inp.cell_size_m),
             # ``n`` is the launch count L (fresh-context reasoners spawned
             # for Interpret). Interpret, then Ground and Ask, each run their
@@ -648,7 +625,7 @@ class WorldsCompiler:
         inp = turn.inp
         return ToolContext(
             grid_shape=turn.grid_shape,
-            features=inp.features or {},
+            features=inp.features,
             tile_name=inp.tile_name,
             graph=inp.graph,
             robot_pose=inp.robot_pose,
@@ -688,7 +665,7 @@ class WorldsCompiler:
         else:
             tile_summary = build_tile_summary(
                 grid_shape=turn.grid_shape,
-                inp_features=turn.inp.features or {},
+                inp_features=turn.inp.features,
                 tile_name=turn.inp.tile_name,
                 graph=turn.inp.graph,
                 cell_size_m=turn.cell_size_m,
@@ -1123,7 +1100,7 @@ class WorldsCompiler:
             tile_bounds = _tile_bounds(turn)
             tour_altitude_m = float(turn.inp.start_altitude_m)
             tour_cfg = TourSynthesizerConfig(altitude_m=float(tour_altitude_m))
-            start_xy_for_tour = _tour_start_xy(turn.inp, tile_bounds)
+            start_xy_for_tour = (float(turn.inp.robot_pose.x), float(turn.inp.robot_pose.y))
 
             # ``alive_rids`` (from the broken filter) is the canonical set
             # of reasoners that contribute to the tour, in HID order, each
@@ -1155,7 +1132,7 @@ class WorldsCompiler:
                 bounds=tile_bounds,
                 cell_size_m=float(turn.cell_size_m),
                 cfg=tour_cfg,
-                ortho_ground_z_m=getattr(turn.inp, "ortho_ground_z_m", None),
+                ortho_ground_z_m=turn.inp.ortho_ground_z_m,
             )
             per_reasoner_plans = [
                 reasoner_plan_to_dict(plan, target_noun=target_noun)
