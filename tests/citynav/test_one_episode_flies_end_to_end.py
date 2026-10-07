@@ -105,7 +105,9 @@ def test_every_request_goes_out_under_the_operators_model_id(wire, monkeypatch):
     request the run sends carries that id."""
     monkeypatch.setenv("LLM_MODEL", "inkling-small-alias")
     assert wire.run() == 0
-    assert {body.get("model") for _role, body in wire.serve.requests} == {"inkling-small-alias"}
+    # A Reasoner the race cancels mid-send reaches the serve with no body.
+    sent = [body for _role, body in wire.serve.requests if body]
+    assert sent and {body.get("model") for body in sent} == {"inkling-small-alias"}
     manifest = json.loads((wire.out / "run_manifest.json").read_text())
     assert manifest["endpoints"]["wire_model_id"] == "inkling-small-alias"
 
