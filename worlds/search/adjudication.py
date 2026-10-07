@@ -30,9 +30,8 @@ tier answered, is recorded by :func:`write_judge_decision` with its
 ``commit_path`` stamped (``judge``, or ``<reason>:<tier>``).
 
 ``SearchLoop.judge_tour_end`` is the entry point; it hands this module the
-loop's state and lock, its config, the serve's endpoint, and two readings of
-the map frame: ``world_xy`` (where a graph object grounds, taking the lock
-itself) and ``place`` (where a grid centroid stands).
+loop's state and lock, its config, the serve's endpoint, and ``world_xy``
+(where a graph object grounds, taking the lock itself).
 """
 
 from __future__ import annotations
@@ -82,7 +81,6 @@ def judge_tour_end(
     cfg: Any,
     endpoint: Any,
     world_xy: WorldXY,
-    place: Callable[[object], "tuple[float, float] | None"],
     operator_intel: str,
     workdir: Path | str,
 ) -> dict[str, Any] | None:
@@ -180,7 +178,7 @@ def judge_tour_end(
     if terminal == "submit_final_target":
         _accept_commit(state, lock, decision, fid, xy, seen.extensions_so_far)
     else:
-        _accept_extension(state, lock, decision, place, seen.extensions_so_far, max_extensions)
+        _accept_extension(state, lock, decision, seen.extensions_so_far, max_extensions)
 
     stamp_commit_path(decision)
     write_judge_decision(
@@ -201,7 +199,6 @@ def judge_tour_end(
             cfg=cfg,
             endpoint=endpoint,
             world_xy=world_xy,
-            place=place,
             operator_intel=operator_intel,
             workdir=workdir,
         )
@@ -344,7 +341,6 @@ def _accept_extension(
     state: Any,
     lock: Any,
     decision: dict,
-    place: Callable[[object], "tuple[float, float] | None"],
     extensions_so_far: int,
     max_extensions: int,
 ) -> None:
@@ -362,8 +358,7 @@ def _accept_extension(
             vp
             for vp in decision.get("viewpoints_to_revisit") or []
             if isinstance(vp, dict)
-            and (fid := str(vp.get("target_fid") or "").strip()) in nodes
-            and place(nodes[fid].centroid) is not None
+            and str(vp.get("target_fid") or "").strip() in nodes
         ]
     decision["viewpoints_to_revisit"] = placed
     with lock:
