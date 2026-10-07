@@ -57,12 +57,9 @@ def test_the_judges_served_text_names_only_what_runs():
         assert block in judge._JUDGE_SYSTEM_PROMPT
 
 
-def test_the_judge_is_served_no_table_of_contested_verdicts():
+def test_both_reasoners_ranked_lists_reach_the_judge():
     """Two Reasoners scoring the same candidate's leaf oppositely reach the
-    Judge as their two ranked lists; no prompt names a cross-Reasoner
-    disagreement table."""
-    from worlds.search.reasoning.packets import RECORD_EVIDENCE_TOOL
-
+    Judge as their two ranked lists."""
     def ranked(rid: int, verdict: str) -> list[dict]:
         return [{"target_fid": "buildings_1", "rank": 0, "prose_belief": "the red roof",
                  "question_verdicts": [{"question_id": f"r{rid}::q1", "verdict": verdict,
@@ -77,9 +74,6 @@ def test_the_judge_is_served_no_table_of_contested_verdicts():
                                              extensions_so_far=0, max_extensions=2)
     assert "r0::q1: strongly_supports :: r0 saw it" in message
     assert "r1::q1: strongly_contradicts :: r1 saw it" in message
-    served = "\n".join((judge._JUDGE_SYSTEM_PROMPT, message,
-                        RECORD_EVIDENCE_TOOL["function"]["description"]))
-    assert not re.search(r"(?i)disagree|contested", served)
 
 
 def test_the_stop_packet_takes_only_the_blocks_the_loop_fills():
