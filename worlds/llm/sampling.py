@@ -44,11 +44,13 @@ def thinking_sampling_kwargs(
     string. Unset raises: a request without the field rides the serve's own
     default (Inkling's template: 0.9), an effort no arm asked for and no
     manifest records, and this layer holds no default of its own for the
-    same reason. Inkling's template takes a named rung (``high``) or a raw
-    float spelled as a string (``0.99``), and the wire type is a STRING
-    either way: a serve that takes the field refuses a
-    JSON float for it (``invalid type: floating point 0.99, expected a
-    string``), so the value is never parsed into a number here.
+    same reason. The wire type is a STRING: SGLang 0.5.18 converts it
+    before the chat template sees it
+    (``serving_chat._parse_inkling_reasoning_effort``: ``"0.99"`` to 0.99,
+    ``"none"`` to 0.0, over the range [0, 0.99]), and a serve that takes
+    the field refuses a JSON float for it (``invalid type: floating point
+    0.99, expected a string``), so the value is never parsed into a number
+    here.
 
     ``reasoning_effort`` is one call's own rung over the arm's, in the same
     top-level field: a call that only reshapes an answer into a schema
