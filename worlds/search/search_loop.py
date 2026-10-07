@@ -445,7 +445,6 @@ class SearchLoop:
         src_workdir: "Path | str",
         *,
         instruction: str,
-        turn: int | None = None,
     ) -> dict:
         """Rebuild engine state from a prior run's compile, so a flight can
         resume without paying for the compile again
@@ -459,8 +458,7 @@ class SearchLoop:
         returns False for it. ``start`` must have been called first, so the
         runtime graph and the ``sam_concept_setter`` are wired.
 
-        ``turn`` defaults to the highest turn carrying a restorable record.
-        A record is restorable when it names at least one SAM concept; a
+        It restores the highest turn carrying a restorable record. A record is restorable when it names at least one SAM concept; a
         turn whose records name none is skipped rather than selected and
         then failing.
 
@@ -476,7 +474,6 @@ class SearchLoop:
             self._lock,
             src_workdir,
             instruction=instruction,
-            turn=turn,
             endpoint=self._compiler,
             sam_concept_setter=self._sam_concept_setter,
         )

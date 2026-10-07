@@ -260,7 +260,7 @@ class FlightHarness:
         self._compile(kw["instruction"], first=True)
         return self.remaining()
 
-    def resume(self, src_workdir: str | Path, *, turn: int | None = None, **kw) -> Tour:
+    def resume(self, src_workdir: str | Path, **kw) -> Tour:
         """Open a mission and restore a prior compile instead of paying for one.
 
         The compile is the slow half of a mission and the field has the least
@@ -276,11 +276,9 @@ class FlightHarness:
         src = Path(src_workdir)
         self._open_mission(**kw)
         m = self._open()
-        summary = m.search_loop.restore_from_workdir(
-            src, instruction=kw["instruction"], turn=turn)
-        # The tour is always the latest non-empty turn's tour.json, the turn
-        # restore_from_workdir restores by default; an explicit ``turn``
-        # selects the restored concept union only, never the tour.
+        summary = m.search_loop.restore_from_workdir(src, instruction=kw["instruction"])
+        # The tour is the latest non-empty turn's tour.json, the turn
+        # restore_from_workdir restores.
         m.feature_tour = FeatureTour.from_tour_json(src)
         self._say("resume", f"turn {summary['turn']} from {src.name}: "
                             f"{len(summary['sam_concepts'])} concept(s), "

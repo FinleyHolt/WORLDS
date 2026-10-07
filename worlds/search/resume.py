@@ -41,20 +41,18 @@ def restore_from_workdir(
     src_workdir: Path | str,
     *,
     instruction: str,
-    turn: int | None,
     endpoint: Any,
     sam_concept_setter: Callable[[list[str]], None] | None,
 ) -> dict:
-    """Read compile turn ``turn`` (default: the highest restorable one) of
-    ``src_workdir`` back into ``state``; see
+    """Read the highest restorable compile turn of ``src_workdir`` back
+    into ``state``; see
     ``SearchLoop.restore_from_workdir``. Returns the restore's summary."""
     src = Path(src_workdir).resolve()
     if not src.is_dir():
         raise FileNotFoundError(f"resume workdir not found: {src}")
     compile_root = src / "compile"
 
-    if turn is None:
-        turn = _latest_restorable_turn(compile_root)
+    turn = _latest_restorable_turn(compile_root)
     _refuse_other_words(compile_root, turn, instruction)
 
     records = _turn_records(compile_root, turn)
