@@ -96,8 +96,8 @@ def is_baked(block: str, out: Path) -> bool:
         return False
 
 
-def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
-    """Bake one block's sidecars into ``out``. Returns the content stamp."""
+def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> None:
+    """Bake one block's sidecars into ``out``."""
     src_feat = src / f"{block}_features.json"
     src_meta = src / f"{block}_meta.json"
     meta = json.loads(src_meta.read_text())
@@ -148,7 +148,6 @@ def bake_block(block: str, src: Path, out: Path, *, set_sha: str) -> dict:
         time.monotonic() - t0,
         ", ".join(f"{k}={v}" for k, v in sorted(stamp["categories"].items())),
     )
-    return stamp
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -184,10 +183,7 @@ def main(argv: list[str] | None = None) -> int:
 
     set_sha = features_set_sha256(src)
     log.info("baking %d blocks from %s into %s (features set %s)", len(blocks), src, out, set_sha[:12])
-    bake_path, provenance_path = out / "bake.json", out / PROVENANCE_SIDECAR
-    stamps: dict[str, dict] = (
-        json.loads(bake_path.read_text())["blocks"] if bake_path.is_file() else {}
-    )
+    provenance_path = out / PROVENANCE_SIDECAR
     provenance: dict[str, dict] = (
         json.loads(provenance_path.read_text())["blocks"] if provenance_path.is_file() else {}
     )
@@ -195,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     t_start = time.monotonic()
     for i, block in enumerate(blocks, 1):
         log.info("[%d/%d] %s", i, len(blocks), block)
-        stamps[block] = bake_block(block, src, out, set_sha=set_sha)
+        bake_block(block, src, out, set_sha=set_sha)
         provenance[block] = {
             "source_dir": str(src),
             "baked_at_utc": datetime.fromtimestamp(time.time(), timezone.utc).isoformat(
@@ -203,9 +199,6 @@ def main(argv: list[str] | None = None) -> int:
             ),
             "bake_git_sha": git_sha,
         }
-    bake_path.write_text(
-        json.dumps({"features_set_sha256": set_sha, "blocks": stamps}, indent=1, sort_keys=True)
-    )
     provenance_path.write_text(json.dumps({"blocks": provenance}, indent=1, sort_keys=True))
     log.info("done: %d blocks in %.1fs", len(blocks), time.monotonic() - t_start)
     return 0
