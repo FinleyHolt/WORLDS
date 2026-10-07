@@ -20,9 +20,11 @@ from tests.citynav import pool_tasks
 
 def test_a_pool_breaks_rows_never_make_an_episode_persistent_infra(bench, capsys):
     broken = bench.selected[0]
-    bench.out.mkdir(parents=True)
-    for _ in range(3):
+    assert bench.main(outcome=lambda eid: "BrokenProcessPool") == 1
+    for _ in range(2):
         record.infra_row(broken, workdir=None, out_root=bench.out, error="BrokenProcessPool")
+    bench.flown.clear()
+    capsys.readouterr()
     assert bench.main() == 0
     out = capsys.readouterr().out
     assert "persistent_infra=0" in out and "left as persistent infra" not in out

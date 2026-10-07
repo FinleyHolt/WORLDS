@@ -32,6 +32,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from benchmarks import repo_provenance
+from benchmarks.citynav.episodes import EPISODES_JSONL
 from worlds.search.reasoning.workdir import write_json_atomic
 
 SCHEMA = "worlds.run_manifest/v1"
@@ -607,12 +608,27 @@ def load_manifest(path: str | Path) -> dict:
     return data
 
 
+def unknown_identity(out_root: Path) -> str | None:
+    """The refusal for a root that holds episodes (a ledger or an attempt
+    directory) but no manifest: the rows there were flown under an identity
+    nothing records. ``None`` for any other root."""
+    root = Path(out_root)
+    if (root / MANIFEST_NAME).exists() or not (
+            (root / EPISODES_JSONL).exists() or any(root.glob("citynav_*"))):
+        return None
+    return (f"{root} holds episodes but no {MANIFEST_NAME}; its identity is unknown, "
+            "give the run a new --out-dir")
+
+
 def emit_or_verify(out_root: Path, manifest: dict, log=print) -> None:
     """First entry writes the manifest; re-entry verifies identity and appends
-    a ``resumes`` entry. Raises on drift -- the caller refuses the run, as
-    it does a manifest holding a non-finite number, which the writer refuses
-    (``ValueError``)."""
+    a ``resumes`` entry. Raises on drift and on a root holding episodes but
+    no manifest -- the caller refuses the run, as it does a manifest holding
+    a non-finite number, which the writer refuses (``ValueError``)."""
     path = Path(out_root) / MANIFEST_NAME
+    unknown = unknown_identity(out_root)
+    if unknown:
+        raise ManifestIdentityError(unknown)
     if not path.exists():
         write_json_atomic(path, manifest)
         log(f"run_manifest: wrote {path}")

@@ -107,7 +107,7 @@ Before any episode flies, the run compares itself with the root's
 `run_manifest.json` and refuses, naming each value that differs, if any of
 its identity keys differ
 ([the list](analysis/README.md#provenance)); a new identity takes a new
-`--out-dir`. A different git commit or host is recorded in the
+`--out-dir`. A root that holds episodes but no manifest is refused too. A different git commit or host is recorded in the
 manifest's `resumes`, not refused, and every row names the commit that ran
 it (`git_commit`).
 

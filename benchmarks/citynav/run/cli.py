@@ -76,6 +76,7 @@ from benchmarks.citynav.run_manifest import (
     identity_drift,
     inputs_section,
     load_manifest,
+    unknown_identity,
     ortho_raster_sums,
 )
 from worlds.llm.endpoint_spec import EndpointDiscoveryError, discover_and_install, install_spec
@@ -433,8 +434,9 @@ def _check(args) -> int:
         except OSError as exc:
             held = f"{out_dir} cannot be locked ({exc})"
     manifest = out_dir / MANIFEST_NAME
-    if held:
-        rows.append(("resume", False, held))
+    unknown = unknown_identity(out_dir)
+    if held or unknown:
+        rows.append(("resume", False, held or unknown))
     elif manifest.is_file():
         try:
             if cfg is None or any(name in ("selection", "llm") and not ok for name, ok, _ in rows):

@@ -233,6 +233,29 @@ def test_a_resume_under_another_identity_ends_with_its_message_and_exit_1(bench,
     assert bench.flown == []
 
 
+@pytest.mark.parametrize("left", ["ledger", "attempt_dirs"])
+def test_a_root_holding_episodes_but_no_manifest_is_refused_by_the_run_and_check(
+        bench, monkeypatch, capsys, left):
+    """A lost manifest, or a ledger copied in by hand: the rows already there
+    were flown under an identity nothing records, so a resume would stamp
+    its own identity over them."""
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    assert bench.main() == 0
+    (bench.out / "run_manifest.json").unlink()
+    if left == "attempt_dirs":
+        (bench.out / "episodes.jsonl").unlink()
+    bench.flown.clear()
+    capsys.readouterr()
+    unknown = (f"{bench.out} holds episodes but no run_manifest.json; its identity is unknown, "
+               "give the run a new --out-dir")
+    bench.main("--check")
+    (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " resume " in ln]
+    assert row.startswith("FAIL") and row.endswith(unknown), row
+    assert bench.main() == 1
+    assert capsys.readouterr().out.strip().splitlines()[-1] == f"refusing to fly: {unknown}"
+    assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
+
+
 @pytest.mark.parametrize("offset", ["10", "4"])
 def test_a_selection_short_of_its_limit_is_refused_naming_the_split_size(bench, capsys, offset):
     """Past the split's end the selection holds fewer episodes than
