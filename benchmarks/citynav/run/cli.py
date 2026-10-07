@@ -556,7 +556,11 @@ def _run(args, out_dir: Path) -> int:
     """The run, once its root is held: load the config, select, check the
     blocks, discover, stamp the manifest, fly, sum up."""
     # First: loading the config exports the knobs every call reads.
-    cfg = load_config(args.config)
+    try:
+        cfg = load_config(args.config)
+    except (RuntimeError, FileNotFoundError) as exc:
+        print(f"refusing to fly: {exc}")
+        return 1
     try:
         selected = _selected(args.split, args.sample_seed, args.sample_offset, args.limit)
     except ValueError as exc:

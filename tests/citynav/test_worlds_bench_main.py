@@ -434,3 +434,18 @@ def test_a_run_whose_every_attempt_lost_its_worker_is_told_to_give_workers_memor
     assert bench.main(outcome=lambda eid: "WorkerDied") == 1
     out = capsys.readouterr().out
     assert "more memory" in out and "endpoints" not in out
+
+
+@pytest.mark.parametrize("flag, config", [
+    (("SEARCH_EXAMINER", "maybe"), None),
+    (("SEARCH_REASONER_TIMEOUT_S", "0"), None),
+    (None, "configs/nope.yaml"),
+])
+def test_a_config_the_loader_refuses_ends_the_run_in_one_line(bench, monkeypatch, capsys, flag, config):
+    if flag:
+        monkeypatch.setenv(*flag)
+    assert bench.main(*(["--config", config] if config else [])) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("refusing to fly: ") and "Traceback" not in out, out
+    assert (flag[0] if flag else "nope.yaml") in out
+    assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
