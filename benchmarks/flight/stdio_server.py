@@ -39,8 +39,9 @@ import sys
 
 import numpy as np
 
-from benchmarks.flight.harness import FlightHarness
+from benchmarks.flight.harness import FlightHarness, unloadable_block_line
 from benchmarks.citynav.paths import REPO_ROOT, load_env, require_checkout
+from worlds.search.reasoning.errors import BlockAssetError
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +122,8 @@ def serve(harness: FlightHarness, inp, out) -> int:
                 return 0
             else:
                 emit({"event": "error", "detail": f"unknown cmd {cmd!r}"})
+        except BlockAssetError as exc:
+            emit({"event": "fatal", "cmd": cmd, "detail": unloadable_block_line(exc)})
         except Exception as exc:  # the station hears every failure by name
             log.exception("%s failed", cmd)
             emit({"event": "fatal", "cmd": cmd, "detail": f"{type(exc).__name__}: {exc}"})

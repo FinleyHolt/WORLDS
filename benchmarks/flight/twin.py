@@ -15,7 +15,7 @@ into its flight. ``--frames DIR``
 observes with a recorded sortie's posed frames instead of the ortho (the
 ``geo.txt`` the sortie's geotagger writes beside the JPEGs):
 the frame nearest each stop, at the frame's own pose. Rows land under
-``--out-root``; read them with ``benchmarks.citynav.analysis.run_report``.
+``--out-root``, and the twin's last line says how to read them.
 
 ``--frames`` poses each frame through the bake's georef with ``pyproj``,
 which ``environment.lock.yml`` does not carry (it is the ``flight`` extra in
@@ -38,8 +38,10 @@ from pathlib import Path
 
 import numpy as np
 
-from benchmarks.flight.harness import FlightHarness, Tour, bearing_deg
+from benchmarks.flight.harness import FlightHarness, Tour, bearing_deg, unloadable_block_line
+from benchmarks.citynav.episodes import EPISODES_JSONL
 from benchmarks.citynav.paths import REPO_ROOT, load_env, require_checkout, tile_stem
+from worlds.search.reasoning.errors import BlockAssetError
 
 log = logging.getLogger(__name__)
 
@@ -178,6 +180,15 @@ def _entries(harness: FlightHarness, args) -> list[dict]:
     return list(harness.catalog)
 
 
+def _read_it(args, out_root: Path) -> str:
+    """How to read what was flown: ``run_report``, with ``--allow-partial``
+    for one row of the set; an ad-hoc mission has no target to score."""
+    if args.instruction:
+        return f"ad-hoc mission: no target, unscored; its row is in {out_root / EPISODES_JSONL}"
+    partial = " --allow-partial" if args.mission else ""
+    return f"read it: python -m benchmarks.citynav.analysis.run_report {out_root}{partial}"
+
+
 def main(argv: list[str] | None = None) -> int:
     require_checkout()
     load_env()
@@ -205,12 +216,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     harness = FlightHarness(args.config, out_root, split=args.set)
     frames = FrameStore(Path(args.frames), args.map) if args.frames else None
-    rows = []
     for entry in _entries(harness, args):
         taskings = [(args.tasking_at, args.tasking)] if args.tasking else []
-        row = fly_one(harness, entry, taskings=taskings, frames=frames, speed_mps=args.speed,
-                      hold_s=args.hold, resume_from=args.resume_from)
-        rows.append(row)
+        try:
+            row = fly_one(harness, entry, taskings=taskings, frames=frames, speed_mps=args.speed,
+                          hold_s=args.hold, resume_from=args.resume_from)
+        except BlockAssetError as exc:
+            print(unloadable_block_line(exc), file=sys.stderr)
+            return 1
         met = row.get("metrics") or {}
         print(
             f"{row.get('episode_id')}: commit={row.get('commit_fid')} via {row.get('commit_path')} "
@@ -218,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
             f"NE={met.get('NE')} SR={met.get('SR')} ended_by={met.get('ended_by')}",
             file=sys.stderr,
         )
-    print(f"read it: python -m benchmarks.citynav.analysis.run_report {out_root}", file=sys.stderr)
+    print(_read_it(args, out_root), file=sys.stderr)
     return 0
 
 

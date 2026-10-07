@@ -1,0 +1,65 @@
+"""The twin's last line says how to read what it flew, and a block it
+cannot load ends in one line naming where bakes are read and what bakes the
+Roble twin.
+
+``run_report`` refuses a root that scores fewer episodes than its manifest
+selects unless told ``--allow-partial``, so a sortie of one catalog row is
+read with it; an ad-hoc ``--instruction`` has no target, so it is not
+scored and the line names its row. The stdio server says the same line in
+its ``fatal`` event.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+from types import SimpleNamespace
+
+from benchmarks.flight import stdio_server, twin
+from worlds.search.reasoning.errors import BlockAssetError
+
+
+def _args(**kw):
+    return SimpleNamespace(**{"instruction": None, "mission": None, **kw})
+
+
+def test_the_read_it_line_fits_what_was_flown(tmp_path):
+    whole = twin._read_it(_args(), tmp_path)
+    assert whole.endswith(f"run_report {tmp_path}")
+    assert twin._read_it(_args(mission="stanford_paper:0"), tmp_path).endswith(f"run_report {tmp_path} --allow-partial")
+    adhoc = twin._read_it(_args(instruction="find the van"), tmp_path)
+    assert "run_report" not in adhoc and "unscored" in adhoc and str(tmp_path / "episodes.jsonl") in adhoc
+
+
+class _NoBlock:
+    split = "stanford_paper"
+    catalog = [{"instruction": "go", "map": "roble_block_0", "start_xy": [0.0, 0.0], "episode_id": "e"}]
+    config_path, out_root, spec, mission, on_transcript = "c", "o", SimpleNamespace(model_id="m"), None, None
+
+    def __init__(self, *a, **kw):
+        pass
+
+    def start(self, **kw):
+        raise BlockAssetError("roble_block_0: Missing tiles/x/roble_block_0_meta.json.")
+
+
+def _one_line(text: str) -> None:
+    assert "\n" not in text.strip()
+    for word in ("roble_block_0", "SEARCH_CITYNAV_TILES", "scripts/bake_stanford.sh"):
+        assert word in text, word
+
+
+def test_the_twin_names_a_block_it_cannot_load_in_one_line(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(twin, "require_checkout", lambda: None)
+    monkeypatch.setattr(twin, "load_env", lambda: None)
+    monkeypatch.setattr(twin, "FlightHarness", _NoBlock)
+    assert twin.main(["--out-root", str(tmp_path)]) == 1
+    _one_line(capsys.readouterr().err)
+
+
+def test_the_station_hears_a_block_it_cannot_load_in_one_line():
+    out = io.StringIO()
+    stdio_server.serve(_NoBlock(), io.StringIO(json.dumps({"cmd": "start", "instruction": "go", "map": "roble_block_0",
+                                                           "start_xy": [0, 0]}) + "\n"), out)
+    (fatal,) = [e for e in map(json.loads, out.getvalue().splitlines()) if e["event"] == "fatal"]
+    _one_line(fatal["detail"])

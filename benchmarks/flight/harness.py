@@ -39,7 +39,7 @@ import numpy as np
 
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import load_split, parse_episode
-from benchmarks.citynav.paths import rgbd_dir, split_path
+from benchmarks.citynav.paths import rgbd_dir, split_path, tiles_dir
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import compacting_roles, load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
@@ -63,7 +63,7 @@ from worlds.perception.sam.detect_client import SamServerOutage
 from worlds.perception.sensor_spec import resolve_sensor
 from worlds.search import SearchLoop
 from worlds.search.feature_tour import FeatureTour, apply_judge_extension
-from worlds.search.reasoning.errors import CompileInfraError
+from worlds.search.reasoning.errors import BlockAssetError, CompileInfraError
 
 log = logging.getLogger(__name__)
 
@@ -156,6 +156,13 @@ class _Mission:
     t_start: float = field(default_factory=time.monotonic)
     log_handler: logging.Handler | None = None
     commit: tuple[str, str, tuple[float, float], str] | None = None
+
+
+def unloadable_block_line(exc: BlockAssetError) -> str:
+    """One line for a block that cannot load: the block and its fault, where
+    bakes are read from, and what bakes the Roble twin."""
+    return (f"{exc} (bakes are read from $SEARCH_CITYNAV_TILES={tiles_dir()}; "
+            "the Roble twin is baked by scripts/bake_stanford.sh)")
 
 
 def bearing_deg(a: tuple[float, float], b: tuple[float, float]) -> float:
