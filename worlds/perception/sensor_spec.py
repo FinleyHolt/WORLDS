@@ -47,7 +47,7 @@ _NADIR_1008_INTRINSICS = CameraIntrinsics(hfov_deg=90.0, vfov_deg=90.0)
 _NADIR_1008_90_DESCRIPTION = (
     "RGB, a square view (90° HFOV × 90° VFOV). The view is "
     "always straight down: an altitude-driven orthographic nadir crop, "
-    "north-up.\n\n"
+    "north-up. Bearings are degrees clockwise from north.\n\n"
     "OBSERVABILITY (use this to judge whether absent attributes are "
     "evidence-against vs simply not-surfaceable):\n"
     "  Reliable: roof colour, roof shape, roof material; ground-level "
@@ -70,7 +70,7 @@ _ARCHER_IMX290_NADIR_DESCRIPTION = (
     "RGB, 1024x768 (90 deg HFOV x 73.7 deg VFOV), a nadir camera on a "
     "quadrotor at about 70 m above ground: each frame covers a ground "
     "rectangle about 140 m across track by 105 m along track, at about "
-    "14 cm per pixel.\n\n"
+    "14 cm per pixel. Bearings are degrees clockwise from north.\n\n"
     "OBSERVABILITY (use this to judge whether absent attributes are "
     "evidence-against vs simply not-surfaceable):\n"
     "  Reliable: roof colour, roof shape, roof material; ground-level "
