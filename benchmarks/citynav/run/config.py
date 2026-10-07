@@ -180,15 +180,14 @@ def _export_yaml_env(data: dict) -> None:
     vars directly, so the YAML values must land in the environment
     before the compiler / loop are built. ``setdefault`` preserves the
     shell-overrides-win contract. A key set to ``null`` is not exported.
+    Runs after ``_missing_keys``, so both blocks are dicts.
     """
     blocks: tuple[tuple[dict, dict[str, str]], ...] = (
-        (data.get("ensemble") or {}, _ENSEMBLE_YAML_TO_ENV),
-        (data.get("compact") or {}, _COMPACT_YAML_TO_ENV),
+        (data["ensemble"], _ENSEMBLE_YAML_TO_ENV),
+        (data["compact"], _COMPACT_YAML_TO_ENV),
         (data, _SCALAR_YAML_TO_ENV),
     )
     for src, mapping in blocks:
-        if not isinstance(src, dict):
-            continue
         for key, env_name in mapping.items():
             val = src.get(key)
             if val is not None:
