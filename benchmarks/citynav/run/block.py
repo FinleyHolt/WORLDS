@@ -76,8 +76,7 @@ def _assert_descriptions_wall(features: object, source_path: str) -> None:
                         f"ground-truth label leak (the agent's per-episode "
                         f"instruction is one item of this list; the ranker "
                         f"would recover GT position by string-match). "
-                        f"Re-bake with bake_osm_tiles.py; do NOT rely on "
-                        f"the runtime denylist alone."
+                        f"Re-bake with bake_osm_tiles.py."
                     )
                 _walk(val, f"{path}/{key}")
         elif isinstance(obj, list):

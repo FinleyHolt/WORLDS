@@ -100,16 +100,10 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
 # in a detection's ``tags``, so no query word matches a row's provenance. A
 # detection's colour read (``color``, ``color_conf``) is kept out too: a
 # queried colour ranks by it (``_color_rank``), and a digit in a query never
-# matches a confidence.
-# ``descriptions`` is hard-walled out too: CityRefer ships ~4-6 NL
-# descriptions per object; the per-episode operator instruction is one item
-# of that list, so a ranker that matched on them would return the target at
-# rank 0. The bake (benchmarks/citynav/bake_osm_tiles.py) writes OSM rows,
-# which carry no ``descriptions`` at all; this entry keeps a regression there
-# out of search ranking. A row's geometry (``cells``,
+# matches a confidence. A row's geometry (``cells``,
 # ``centroid_row``/``centroid_col``) is numeric, which the blob never reads.
 _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
-    {"descriptions", "source", "source_tier", "osm_id", "color", "color_conf"}
+    {"source", "source_tier", "osm_id", "color", "color_conf"}
 )
 
 
