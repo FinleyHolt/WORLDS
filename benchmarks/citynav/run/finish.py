@@ -102,7 +102,7 @@ def preflight_abort_rec(
     *,
     cfg: RunConfig,
     episode: CityNavEpisode,
-    reasoners_lost_to_transport: int = 0,
+    reasoners_lost_to_transport: int,
 ) -> dict:
     """The row of an episode that aborted before takeoff: a scored failure
     at the start pose, on every success key (an episode that starts within
@@ -112,7 +112,7 @@ def preflight_abort_rec(
     start = (float(episode.start_xy[0]), float(episode.start_xy[1]))
     rec = score_row(cfg=cfg, episode=episode, track=[start], pred_xy=start, steps_taken=0)
     rec["metrics"].update(dict.fromkeys((*_SUCCESS_KEYS, "OSR"), 0), spl_pos=0.0,
-                          reasoners_lost_to_transport=int(reasoners_lost_to_transport))
+                          reasoners_lost_to_transport=reasoners_lost_to_transport)
     return rec
 
 
@@ -144,7 +144,7 @@ def crashed_rec(
 
 def stamp_engine_costs(
     rec: dict, *, late_stop_results: int, perception, search_loop,
-    reasoners_lost_to_transport: int = 0,
+    reasoners_lost_to_transport: int,
 ) -> dict:
     """The engine's own costs on its row, beside the shared scores.
 
@@ -157,7 +157,7 @@ def stamp_engine_costs(
     ranking.
     """
     rec["metrics"]["late_stop_results"] = late_stop_results
-    rec["metrics"]["reasoners_lost_to_transport"] = int(reasoners_lost_to_transport)
+    rec["metrics"]["reasoners_lost_to_transport"] = reasoners_lost_to_transport
     rec["metrics"]["sam_tiles_failed"] = int(perception.sahi_tiles_failed)
     rec["metrics"]["stop_rounds_lost_to_transport"] = int(
         search_loop.state.stop_rounds_lost_to_transport
