@@ -261,8 +261,8 @@ def project_mask_to_world_ortho(
 
     Returns a ``ProjectedMask`` (``world_xy``, ``world_xyz_cloud`` and
     ``tile_cells``), or ``None`` when fewer than
-    ``min_valid_depth_pixels`` mask pixels (and none at all) have finite,
-    positive depth.
+    ``max(min_valid_depth_pixels, 1)`` mask pixels have finite, positive
+    depth.
     """
     depth2d = np.asarray(depth, dtype=np.float32)
     threshold = (
