@@ -421,10 +421,7 @@ def _write_stop_round(
 
 def _stop_reply_to_dict(reply: Any) -> dict:
     """Serialise one :class:`AgentReply` for persistence."""
-    from worlds.search.reasoning.stop_round import (
-        CarryOnReply,
-        RecordEvidenceReply,
-    )
+    from worlds.search.reasoning.stop_round import RecordEvidenceReply
 
     if isinstance(reply, RecordEvidenceReply):
         return {
@@ -432,9 +429,7 @@ def _stop_reply_to_dict(reply: Any) -> dict:
             "rationale": reply.rationale,
             "candidates": [candidate_belief_to_dict(c) for c in reply.candidates],
         }
-    if isinstance(reply, CarryOnReply):
-        return {"kind": "carry_on", "note": reply.note}
-    return {"kind": "unknown", "repr": repr(reply)}
+    return {"kind": "carry_on", "note": reply.note}
 
 
 def candidate_belief_to_dict(c: Any) -> dict:

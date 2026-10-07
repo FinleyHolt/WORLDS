@@ -350,13 +350,6 @@ def _letterbox_to_sam(rgb: np.ndarray) -> tuple[np.ndarray, float, int, int]:
     A frame already at the input size passes through 1:1.
     """
     h, w = rgb.shape[:2]
-    if h <= 0 or w <= 0:
-        return (
-            np.zeros((_SAM_INPUT_SIZE, _SAM_INPUT_SIZE, 3), dtype=np.uint8),
-            1.0,
-            0,
-            0,
-        )
     if h == w == _SAM_INPUT_SIZE:
         return np.ascontiguousarray(rgb, dtype=np.uint8), 1.0, 0, 0
     scale = float(_SAM_INPUT_SIZE) / float(max(h, w))
