@@ -307,7 +307,7 @@ def validate_question_tree(
     each authored id to its ``{rid_tag}::{id}`` form, which the surviving
     nodes carry.
     """
-    forest = _Forest(raw=coerce_array_arg(raw), grounded_fids=grounded_fids)
+    forest = _Forest(raw=raw, grounded_fids=grounded_fids)
     if not forest.raw:
         return [], forest.drops, {}
     for rule in QUESTION_TREE_RULES:
@@ -384,7 +384,6 @@ def clean_observations(
     """
     clean: list[dict] = []
     drops: list[dict] = []
-    raw = coerce_array_arg(raw)
     if not raw:
         return clean, drops
     for idx, entry in enumerate(raw):

@@ -12,8 +12,6 @@ grounded object or a pose.
 
 from __future__ import annotations
 
-import json
-
 from worlds.search.reasoning.question_tree import (
     clean_observations,
     validate_question_tree,
@@ -44,7 +42,7 @@ def _forest() -> list:
 
 
 def test_each_rule_drops_what_breaks_it_and_keeps_the_rest():
-    clean, drops, remap = validate_question_tree(json.dumps(_forest()), grounded_fids=G, rid_tag="r3")
+    clean, drops, remap = validate_question_tree(_forest(), grounded_fids=G, rid_tag="r3")
     assert [d["reason"] for d in drops] == [
         "non_dict_entry", "duplicate_id", "invalid_kind",
         "parent_id_unresolved",
@@ -141,7 +139,7 @@ def test_an_observation_names_its_object_and_the_leaves_it_answers():
         "a stop over the lot",
         {"target_fid": "buildings_1", "target_pose": [12.5, 3.0], "question_ids": ["q1"], "priority": -3},
     ]
-    obs, drops = clean_observations(json.dumps(observations), grounded_fids=G, valid_leaf_ids=leaves,
+    obs, drops = clean_observations(observations, grounded_fids=G, valid_leaf_ids=leaves,
                                     id_remap=remap, rid_tag="r3")
     assert obs == [
         {"target_fid": "buildings_1", "question_ids": ["r3::q1", "r3::q2"],
