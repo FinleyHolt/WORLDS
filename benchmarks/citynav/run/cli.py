@@ -55,7 +55,9 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.dataset import load_split, parse_episode
 from benchmarks.citynav.paths import (
+    LOCAL_SPLITS,
     REPO_ROOT,
+    SPLIT_FILES,
     assert_available,
     load_env,
     require_checkout,
@@ -380,7 +382,8 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="worlds-bench", description="Run the WORLDS CityNav benchmark."
     )
-    p.add_argument("--split", default="test_unseen", help="CityNav split (default: test_unseen).")
+    p.add_argument("--split", default="test_unseen", choices=[*SPLIT_FILES, *LOCAL_SPLITS],
+                   help="CityNav split (default: test_unseen).")
     p.add_argument("--config", default=str(_DEFAULT_CONFIG),
                    help="Run config YAML (default: configs/citynav.yaml, the control).")
     p.add_argument("--limit", type=int, default=0,

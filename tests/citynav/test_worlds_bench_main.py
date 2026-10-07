@@ -211,3 +211,9 @@ def test_a_selection_short_of_its_limit_is_refused_naming_the_split_size(bench, 
     out = capsys.readouterr().out
     assert "refusing to fly" in out and "6 episodes" in out
     assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
+
+
+def test_an_unknown_split_is_a_usage_error(bench, capsys):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["--check", "--split", "val_seen"])
+    assert exited.value.code == 2 and "test_unseen" in capsys.readouterr().err
