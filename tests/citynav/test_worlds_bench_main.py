@@ -316,6 +316,54 @@ def test_an_out_dir_that_is_a_file_fails_check_and_is_refused_in_one_line(bench,
     assert bench.flown == []
 
 
+def test_check_probes_the_lock_opened_for_writing_as_the_run_does(bench, monkeypatch, capsys):
+    """NFS emulates ``flock`` as a whole-file write lock, which a file opened
+    read-only cannot take: ``--check`` opens the lock as the run does, so a
+    root the run can lock passes it."""
+    import fcntl
+    import os
+
+    real = fcntl.flock
+
+    def nfs_flock(fd, op):
+        if fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDONLY:
+            raise OSError(9, "Bad file descriptor")
+        return real(fd, op)
+
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    monkeypatch.setattr(cli.fcntl, "flock", nfs_flock)
+    bench.out.mkdir(parents=True)
+    cli._hold_run_root(bench.out).close()
+    bench.main("--check")
+    assert not [ln for ln in capsys.readouterr().out.splitlines() if " resume " in ln]
+
+
+@pytest.mark.parametrize("under", ["read_only_dir", "file", "read_only_root"])
+def test_an_out_dir_the_run_cannot_write_fails_check_and_is_refused_in_one_line(
+        bench, monkeypatch, capsys, tmp_path, under):
+    """Below a read-only directory or a file, or itself read-only: the
+    nearest existing ancestor is named by ``--check``, and the run refuses
+    in one line before it flies."""
+    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
+    parent = tmp_path / under
+    if under == "file":
+        parent.write_text("")
+    else:
+        parent.mkdir()
+        parent.chmod(0o555)
+    out = parent if under == "read_only_root" else parent / "sub" / "run"
+    try:
+        bench.main("--check", "--out-dir", str(out))
+        (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " out-dir " in ln]
+        assert row.startswith("FAIL") and str(parent) in row, row
+        assert bench.main("--out-dir", str(out)) == 1
+        (line,) = capsys.readouterr().out.strip().splitlines()
+        assert line.startswith(f"refusing to fly: --out-dir {out}: "), line
+    finally:
+        parent.chmod(0o755)
+    assert bench.flown == []
+
+
 def test_a_run_whose_every_attempt_lost_its_worker_is_told_to_give_workers_memory(bench, capsys):
     assert bench.main(outcome=lambda eid: "WorkerDied") == 1
     out = capsys.readouterr().out

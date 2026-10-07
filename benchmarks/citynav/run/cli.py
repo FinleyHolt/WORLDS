@@ -117,7 +117,11 @@ def _hold_run_root(out_dir: Path):
     crashes into successes. The lock is ``flock``'d, so it lifts with the
     process that held it, however it ended.
     """
-    lock = (out_dir / RUN_LOCK_NAME).open("a+")
+    try:
+        lock = (out_dir / RUN_LOCK_NAME).open("a+")
+    except OSError as exc:
+        print(f"refusing to fly: --out-dir {out_dir}: {exc}")
+        return None
     try:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -291,8 +295,11 @@ def _check(args) -> int:
     every SAM replica and the reasoning endpoint (the discovery a run does).
     When ``args.out_dir`` holds a run's manifest, a resume row compares this
     argv's identity to it, as the run does, naming each drifted key; it
-    fails when another run holds the root, and an out-dir row fails when
-    ``args.out_dir`` is not a directory.
+    fails when another run holds the root or the root's lock file cannot be
+    locked. A fresh root has no lock file, so its filesystem's flock support
+    shows only when the run takes the lock. An out-dir row fails when the
+    nearest existing part of ``args.out_dir`` is not a directory this user
+    can write.
     Exits non-zero when any fails."""
     import httpx
 
@@ -405,14 +412,22 @@ def _check(args) -> int:
         rows.append(("llm", False, f"{type(exc).__name__}: {exc}{hint}"))
 
     out_dir = Path(args.out_dir).expanduser().resolve()
-    if out_dir.exists() and not out_dir.is_dir():
-        rows.append(("out-dir", False, f"{out_dir} exists and is not a directory"))
+    # The run creates the root and writes in it: the nearest part of the
+    # path that exists must be a directory this user can write.
+    nearest = next(p for p in (out_dir, *out_dir.parents) if p.exists())
+    if not nearest.is_dir():
+        rows.append(("out-dir", False, f"{nearest} exists and is not a directory"))
+    elif not os.access(nearest, os.W_OK | os.X_OK):
+        rows.append(("out-dir", False, f"{nearest} is not writable by this user"))
     held = None
     if (out_dir / RUN_LOCK_NAME).is_file():
-        with (out_dir / RUN_LOCK_NAME).open() as lock:
+        # Opened for writing as the run opens it: NFS takes a flock only on
+        # a file open for writing.
+        with (out_dir / RUN_LOCK_NAME).open("a+") as lock:
             try:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # closing lifts it
             except BlockingIOError:
+                lock.seek(0)
                 held = f"another worlds-bench run holds {out_dir} ({lock.read().strip() or 'unknown'})"
             except OSError as exc:
                 held = f"{out_dir} cannot be locked ({exc})"
@@ -506,7 +521,11 @@ def main(argv: list[str] | None = None) -> int:
     if out_dir.exists() and not out_dir.is_dir():
         print(f"refusing to fly: --out-dir {out_dir} exists and is not a directory")
         return 1
-    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"refusing to fly: --out-dir {out_dir}: {exc}")
+        return 1
     lock = _hold_run_root(out_dir)
     if lock is None:
         return 1
