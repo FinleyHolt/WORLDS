@@ -11,17 +11,25 @@ next leg is the new tour's first stop.
     python -m benchmarks.flight.twin --instruction "..." --map roble_block_0 --start 1204,395
 
 ``--tasking TEXT`` revises a mission's instruction ``--tasking-at`` seconds
-into its flight. ``--frames DIR``
-observes with a recorded sortie's posed frames instead of the ortho (the
-``geo.txt`` the sortie's geotagger writes beside the JPEGs):
-the frame nearest each stop, at the frame's own pose. Rows land under
-``--out-root``, and the twin's last line says how to read them.
+into its flight; ``--followups FILE`` (``{episode_id: text}``) gives each
+mission its own revision. ``--set`` takes a split name or a missions file's
+path. Rows land under ``--out-root``, and the twin's last line says how to
+read them.
 
-``--frames`` poses each frame through the bake's georef with ``pyproj``,
-which ``environment.lock.yml`` does not carry (it is the ``flight`` extra in
-``pyproject.toml``). Install it into the env first, one line::
+``--recording sensors.mcap`` observes with a recorded sortie's frames
+instead of the ortho (:mod:`benchmarks.flight.recording`): at each stop, the
+frame taken nearest it, at the frame's own pose, through the same
+:meth:`~benchmarks.flight.harness.FlightHarness.at_stop` a station calls; each
+frame served is a row of the mission's ``frames.jsonl``. A stop no frame was
+taken within ``--max-offset`` metres of ends the mission there
+(``ended_by: unimaged``), and the Judge answers on what the stops before it
+saw. Replaying the paper's sortie with the code in this tree::
 
-    pip install 'pyproj>=3.6'
+    python -m benchmarks.flight.twin --set ASFLOWN/paper_flights.json \\
+        --followups ASFLOWN/paper_flights.followups.json \\
+        --recording ASFLOWN/recording/sensors.mcap --out-root output/flight/asflown
+
+``--recording`` needs the ``flight`` extra: ``pip install -e '.[flight]'``.
 """
 
 from __future__ import annotations
@@ -36,14 +44,17 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
-
 from benchmarks.flight.harness import FlightHarness, Tour, bearing_deg, unloadable_block_line
+from benchmarks.flight.recording import Recording
 from benchmarks.citynav.episodes import EPISODES_JSONL
-from benchmarks.citynav.paths import REPO_ROOT, load_env, require_checkout, tile_stem
+from benchmarks.citynav.paths import REPO_ROOT, load_env, require_checkout
 from worlds.search.reasoning.errors import BlockAssetError
 
 log = logging.getLogger(__name__)
+
+#: How far a stop may lie from the nearest recorded frame's pose and still be
+#: observed with it: the bench's success ring.
+MAX_OFFSET_M = 20.0
 
 
 @dataclass
@@ -83,41 +94,13 @@ class KinematicVehicle:
         return True
 
 
-class FrameStore:
-    """A recorded sortie's posed frames, the nearest one served per stop."""
-
-    def __init__(self, frames_dir: Path, map_name: str) -> None:
-        from pyproj import Transformer
-
-        meta = json.loads(Path(f"{tile_stem(map_name)}_meta.json").read_text())
-        geo = meta["georef"]
-        to_utm = Transformer.from_crs("EPSG:4326", f"EPSG:{int(geo['crs_utm_epsg'])}", always_xy=True)
-        self.dir = Path(frames_dir)
-        self.rows: list[tuple[str, float, float, float, float]] = []
-        for line in (self.dir / "geo.txt").read_text().splitlines()[1:]:
-            parts = line.split()
-            if len(parts) < 5:
-                continue
-            name, lon, lat, alt, yaw = parts[0], float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4])
-            e, n = to_utm.transform(lon, lat)
-            self.rows.append((name, e - float(geo["origin_e"]), n - float(geo["origin_n"]), alt, yaw))
-        if not self.rows:
-            raise ValueError(f"no posed frame in {self.dir / 'geo.txt'}")
-
-    def nearest(self, xy: tuple[float, float]) -> tuple[np.ndarray, dict[str, float], float]:
-        from PIL import Image
-
-        name, x, y, z, yaw = min(self.rows, key=lambda r: math.hypot(r[1] - xy[0], r[2] - xy[1]))
-        rgb = np.asarray(Image.open(self.dir / name).convert("RGB"))
-        return rgb, {"x": x, "y": y, "z": z, "heading_deg": yaw}, math.hypot(x - xy[0], y - xy[1])
-
-
 def fly_one(
     harness: FlightHarness,
     entry: dict,
     *,
     taskings: list[tuple[float, str]],
-    frames: FrameStore | None = None,
+    frames: Recording | None = None,
+    max_offset_m: float = MAX_OFFSET_M,
     speed_mps: float = 5.0,
     hold_s: float = 3.0,
     resume_from: str | None = None,
@@ -155,8 +138,13 @@ def fly_one(
         frame = None
         pose = veh.pose()
         if frames is not None:
-            frame, pose, off = frames.nearest(veh.xy)
-            log.info("stop %s: recorded frame %.1f m from the stop", stop.stop_id, off)
+            frame, pose, seen = frames.nearest(veh.xy)
+            if seen["offset_m"] > max_offset_m:
+                log.warning("stop %s: the nearest recorded frame is %.1f m off; ending unimaged",
+                            stop.stop_id, seen["offset_m"])
+                return harness.end("unimaged", veh.pose())
+            with (harness.mission.workdir / "frames.jsonl").open("a") as fh:
+                fh.write(json.dumps({"at": stop.stop_id, **seen}) + "\n")
         decision = harness.at_stop(stop.stop_id, pose, frame)
         if decision.kind in ("next", "tour"):
             tour = decision.tour
@@ -196,15 +184,18 @@ def main(argv: list[str] | None = None) -> int:
     # The repo's, wherever the twin starts.
     ap.add_argument("--config", default=str(REPO_ROOT / "configs" / "stanford.yaml"))
     ap.add_argument("--out-root", default=None, help="default output/flight/<stamp>_<set>")
-    ap.add_argument("--set", default="stanford_paper", help="the mission set (a split name)")
+    ap.add_argument("--set", default="stanford_paper", help="the mission set: a split name or a missions file")
     ap.add_argument("--mission", default=None, help="one row of the set: SET:INDEX")
     ap.add_argument("--instruction", default=None)
     ap.add_argument("--map", default="roble_block_0")
     ap.add_argument("--start", default="786,792", help="launch xy, tile-local metres")
     ap.add_argument("--tasking", default=None, help="a revised instruction, spoken at --tasking-at")
     ap.add_argument("--tasking-at", type=float, default=30.0, help="seconds into the flight")
-    ap.add_argument("--frames", default=None,
-                    help="posed frames dir (geo.txt) to observe with; needs pyproj (pip install 'pyproj>=3.6')")
+    ap.add_argument("--followups", default=None, help="JSON {episode_id: revised instruction}")
+    ap.add_argument("--recording", default=None,
+                    help="a sortie's sensors.mcap to observe with; needs the flight extra")
+    ap.add_argument("--max-offset", type=float, default=MAX_OFFSET_M,
+                    help="metres from a stop to the nearest recorded frame, past which the stop is unimaged")
     ap.add_argument("--resume-from", default=None,
                     help="a prior run's workdir: restore its compile instead of making one")
     ap.add_argument("--speed", type=float, default=5.0, help="cruise, m/s")
@@ -212,14 +203,17 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-5s %(name)s: %(message)s")
     out_root = Path(args.out_root) if args.out_root else (
-        REPO_ROOT / "output" / "flight" / f"{time.strftime('%Y%m%d_%H%M%S')}_{args.set}"
+        REPO_ROOT / "output" / "flight" / f"{time.strftime('%Y%m%d_%H%M%S')}_{Path(args.set).stem}"
     )
     harness = FlightHarness(args.config, out_root, split=args.set)
-    frames = FrameStore(Path(args.frames), args.map) if args.frames else None
-    for entry in _entries(harness, args):
-        taskings = [(args.tasking_at, args.tasking)] if args.tasking else []
+    followups = json.loads(Path(args.followups).read_text()) if args.followups else {}
+    entries = _entries(harness, args)
+    frames = Recording(args.recording, entries[0]["map"]) if args.recording else None
+    for entry in entries:
+        text = followups.get(entry.get("episode_id")) or args.tasking
         try:
-            row = fly_one(harness, entry, taskings=taskings, frames=frames, speed_mps=args.speed,
+            row = fly_one(harness, entry, taskings=[(args.tasking_at, text)] if text else [], frames=frames,
+                          max_offset_m=args.max_offset, speed_mps=args.speed,
                           hold_s=args.hold, resume_from=args.resume_from)
         except BlockAssetError as exc:
             print(unloadable_block_line(exc), file=sys.stderr)

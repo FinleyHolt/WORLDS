@@ -39,7 +39,7 @@ import numpy as np
 
 from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.dataset import load_split, parse_episode
-from benchmarks.citynav.paths import rgbd_dir, split_path, tiles_dir
+from benchmarks.citynav.paths import LOCAL_SPLITS, rgbd_dir, split_path, tiles_dir
 from benchmarks.citynav.run import record
 from benchmarks.citynav.run.config import compacting_roles, load_config
 from benchmarks.citynav.run.episode import EpisodeState, build_compiler
@@ -169,6 +169,8 @@ class FlightHarness:
         refuse_budgets_past(self.spec, compacting_roles(self.cfg))
         self.compiler = build_compiler(self.cfg)
         self.split = split
+        if split.endswith(".json"):  # a missions file named by its path reads as a local split
+            LOCAL_SPLITS.setdefault(split, Path(split).resolve())
         self.catalog = load_catalog(split)
         build_manifest(
             out_root=self.out_root, config_path=self.config_path, split=split,
