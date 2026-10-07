@@ -41,7 +41,6 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 
 from benchmarks.citynav.analysis import rows as _rows
@@ -173,26 +172,22 @@ def render(rows: list[dict], *, with_frontier: bool = False) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     load_env()
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument("roots", nargs="+", type=Path, help="run roots, one per arm")
-    _rows.add_episodes_of(ap)
-    ap.add_argument("--frontier", action="store_true",
-                    help="add the best-SR-within-a-token-budget line per policy (Fig. 3d)")
-    _rows.add_allow_partial(ap)
-    _rows.add_json(ap)
-    args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
-    rows = table(args.roots, only, allow_partial=args.allow_partial)
-    if args.json:
-        _rows.print_json({"arms": rows, "frontier": frontier(rows)} if args.frontier else rows)
-        return 0
-    if only is not None:
-        print(_rows.restriction_line(only, args.episodes_of))
-    render(rows, with_frontier=args.frontier)
-    return 0
 
+    def read(args, only):
+        rows = table(args.roots, only, allow_partial=args.allow_partial)
+        return {"arms": rows, "frontier": frontier(rows)} if args.frontier else rows
+
+    def show(out, args, line):
+        if line is not None:
+            print(line)
+        render(out["arms"] if args.frontier else out, with_frontier=args.frontier)
+
+    return _rows.reader_main(
+        argv, __doc__, read, show, roots_help="run roots, one per arm",
+        add_args=lambda ap: ap.add_argument(
+            "--frontier", action="store_true",
+            help="add the best-SR-within-a-token-budget line per policy (Fig. 3d)"),
+    )
 
 if __name__ == "__main__":
     raise SystemExit(main())

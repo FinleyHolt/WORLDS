@@ -28,7 +28,6 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 import math
 import statistics
 from pathlib import Path
@@ -124,26 +123,19 @@ def render(s: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     load_env()
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument("roots", nargs="+", type=Path)
-    _rows.add_episodes_of(ap)
-    _rows.add_allow_partial(ap)
-    _rows.add_json(ap)
-    args = ap.parse_args(argv)
-    only = _rows.episodes_of(args.episodes_of, allow_partial=args.allow_partial)
-    summaries = [summary(root, read(root, only, allow_partial=args.allow_partial))
-                 for root in args.roots]
-    if args.json:
-        _rows.print_json(summaries)
-        return 0
-    if only is not None:
-        print(_rows.restriction_line(only, args.episodes_of))
-    for s in summaries:
-        render(s)
-    return 0
 
+    def show(summaries, args, line):
+        if line is not None:
+            print(line)
+        for s in summaries:
+            render(s)
+
+    return _rows.reader_main(
+        argv, __doc__,
+        lambda args, only: [summary(root, read(root, only, allow_partial=args.allow_partial))
+                            for root in args.roots],
+        show,
+    )
 
 if __name__ == "__main__":
     raise SystemExit(main())
