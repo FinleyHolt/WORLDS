@@ -1,38 +1,25 @@
 """One row per run root: the arms of a sweep side by side (Table III, Fig. 3a, 3b, 3d).
 
-``run_report`` speaks for one root; a study reads several at once. This defines
-no metric of its own. The read is ``rows.load_scored``; SR and OSR are the
-rows' own bits; SPL, the no-commitment and crash counts, and the cost
-statistics are ``run_report``'s (``spl``, ``outcome_counts``, ``cost``), so a
-column here and the line ``run_report`` prints for the same root are one
-number.
-
-Per arm:
+No metric of its own: every column is ``run_report``'s number for the same
+root. Per arm:
 
   arm        the root's name
   policy     ``method.policy`` from the run manifest (worlds, geonav, visa)
-  K          the Reasoners launched / retained, L / M (``SEARCH_LAUNCH_L`` /
-             ``SEARCH_KEEP_M`` from the manifest's arm flags), for a
-             ``worlds`` arm only: a baseline launches no Reasoners, whatever
-             flags its config inherits
+  K          L / M, the Reasoners launched / retained (``worlds`` arms only)
   effort     ``method.reasoning_effort`` from the manifest
-  n, selected  the episodes the arm scores, and the selection they must be
-             (the manifest's, or ``--episodes-of``'s); a run that scores fewer
-             is refused unless ``--allow-partial``
+  n, selected  the episodes the arm scores, and the selection
   SR OSR SPL Table I's metrics over the arm's scored episodes
-  no-commit  episodes that committed nothing (Fig. 3a's 45/16/14/4 and 1)
-  crashed    episodes the runner landed as scored failures
+  no-commit  episodes that committed nothing (Fig. 3a)
+  crashed    scored failures
   input k, generated k   per-episode MEAN tokens over every scored episode
              (Table III), in thousands
   generated M  the arm's total generated tokens, in millions (Fig. 3d's text)
   requests   the per-episode MEDIAN model requests (Table III)
   worker h   the SUM of the arm's episode wall clocks (Table III)
 
-``--episodes-of <root>`` restricts every arm to that root's scored episodes, so
-the full run reads as Table III's control row on the shared 1,000.
 ``--frontier`` adds Fig. 3d's line: per policy, the rungs ordered by generated
 tokens per episode, each with the best SR any rung reaches at or below that
-spend. ``--json`` prints the rows (and the frontier) as JSON.
+spend.
 
 Usage:
     python -m benchmarks.citynav.analysis.arm_table <root> [<root> ...] [--episodes-of <root>]
@@ -73,9 +60,8 @@ COLUMNS = (
 
 
 def arm_row(root: Path, only: set[str] | None = None, *, allow_partial: bool = False) -> dict:
-    """One arm's row. An arm with no scored episode is reported with its
-    counts and empty metrics, never skipped: in a sweep, a dead arm is the
-    finding, and dropping its row would leave a table that looks complete."""
+    """One arm's row; an arm with no scored episode is reported with empty
+    metrics, never skipped."""
     read = _rows.load_scored(root, only, allow_partial=allow_partial)
     scored = read.metrics
     manifest = read.manifest

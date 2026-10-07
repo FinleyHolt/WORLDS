@@ -1,20 +1,10 @@
 #!/usr/bin/env python3
 """Paired A/B report: the delta, its bootstrap CI, McNemar, and the 2x2 counts.
 
-The paper's Examiner contrast is read here. ``run_report`` prints each arm's
-SR; this pairs the two arms episode by episode, so the delta carries an
-interval, the discordant pairs carry a test, and the four cells of the paired
-2x2 table are printed by arm name (``only A (<name>) succeeds``), so neither
-arm reads as the treatment.
-
-Two entry points:
-  * ``ab_stats(pairs)``: the library core. ``pairs`` is a list of
-    ``(bit_a, bit_b)`` in {0, 1} over the shared episodes. Returns both rates,
-    the delta ``B - A``, a seeded percentile bootstrap CI on it, McNemar
-    (exact binomial p over the discordant pairs), and the four cells.
-  * the CLI: pair two run roots by episode id and print the verdict.
-
-What two arms must share, read off each root's ``run_manifest.json``:
+The paper's Examiner contrast is read here: two run roots paired episode by
+episode, the delta ``B - A`` with a seeded percentile bootstrap CI, McNemar's
+exact p, and the four cells by arm name. ``ab_stats(pairs)`` is the library
+core. What two arms must share, read off each root's ``run_manifest.json``:
 
   selection  split, seed, offset, limit, and the hash of the selected ids.
              Identical, or one window nested in the other under the same split
@@ -25,15 +15,10 @@ What two arms must share, read off each root's ``run_manifest.json``:
              loaded.
   inputs     the sha256 of the episode split.
 
-A mismatch in any of the four refuses, because the two numbers would answer
-different questions; ``--allow-mismatch <class>`` overrides one class and the
-report says so. Each arm is read through ``rows.load_scored``, so a run that
-scores fewer episodes than it selected is refused unless ``--allow-partial``,
-and the pairing must cover every episode the inner selection scores. What an arm comparison varies by design is printed, never
-refused: the config keys that differ (the arm itself), the arm env flags (a
-config key the run exports to one is listed once, as its flag), the prompt
-hash, and the code commit when the two arms ran at different commits.
-``--json`` prints the comparison and the paired statistics as JSON.
+A mismatch in any of the four refuses; ``--allow-mismatch <class>``
+overrides one class and the report says so. What an arm varies by design is
+printed, never refused: differing config keys, arm env flags, the prompt
+hash, and the code commit.
 
 Usage:
   python -m benchmarks.citynav.analysis.ab_report <run_a> <run_b>
@@ -80,20 +65,11 @@ def _bootstrap_ci(diffs: list[float]) -> tuple[float, float]:
 
 
 def _mcnemar(pairs: list[tuple[int, int]]) -> dict:
-    """McNemar's test over the discordant pairs.
-
-    b = A succeeds and B fails, c = A fails and B succeeds. Under the
-    null each discordant pair is a fair coin, so b ~ Binomial(b + c, 1/2), and
-    the two-sided exact p is 2 * P(X <= min(b, c)), capped at 1. That is the
-    p reported, at every b + c (``method: exact_binomial``): the sum is done in
-    integers, so it is exact and cheap at any size a run produces, and it holds
-    at the small counts where the chi-square approximation does not.
-
-    The continuity-corrected chi-square rides beside it for reference:
-    ``chi2_cc = max(0, |b - c| - 1)^2 / (b + c)``, with its chi2(1) tail
-    ``erfc(sqrt(chi2_cc / 2))``. At a tie ``|b - c| - 1`` is negative, and the
-    max keeps the statistic at 0 rather than squaring the correction into
-    evidence against the null.
+    """McNemar's test over the discordant pairs (b = only A succeeds, c =
+    only B succeeds): the exact two-sided p, ``2 * P(X <= min(b, c))`` for
+    ``X ~ Binomial(b + c, 1/2)`` capped at 1, computed in integers. The
+    continuity-corrected chi-square ``max(0, |b - c| - 1)^2 / (b + c)`` and
+    its chi2(1) tail ride beside it for reference.
     """
     b = sum(1 for a, bb in pairs if a == 1 and bb == 0)  # only A succeeds
     c = sum(1 for a, bb in pairs if a == 0 and bb == 1)  # only B succeeds
@@ -260,9 +236,8 @@ def compare(manifest_a: dict, manifest_b: dict) -> Comparison:
             out.shared[cls] = " ".join(_short(manifest_value(manifest_a, kp)) for kp in keys)
 
     # A strictly nested window under one split and seed names a subset of the
-    # outer run's episodes, so the pairing covers the inner run's episodes and
-    # means one thing. The same window under a different selection hash is a
-    # different split file, and stays a mismatch.
+    # outer run's episodes; the same window under a different selection hash
+    # is a different split file.
     if "selection" in out.mismatched:
         same_draw = all(
             manifest_value(manifest_a, kp) is not None and manifest_value(manifest_a, kp) == manifest_value(manifest_b, kp)
