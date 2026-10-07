@@ -124,8 +124,6 @@ def color_from_mask_bounded(rgb, region) -> "dict | None":
     whether it subtends a car's worth of pixels or a block's."""
     import cv2
 
-    if rgb is None or region is None:
-        return None
     area = int(region.area)
     if area <= MAX_COLOR_PIXELS:
         return color_from_mask(rgb, region)
@@ -149,7 +147,7 @@ def color_from_mask(rgb_crop, region) -> "dict | None":
 
     ``region`` is a ``MaskRegion``: the crop and where it sits, so the read
     never touches the frame."""
-    if region is not None and not isinstance(region, MaskRegion):
+    if not isinstance(region, MaskRegion):
         raise TypeError(
             f"color_from_mask takes a MaskRegion, got {type(region).__name__}"
         )
