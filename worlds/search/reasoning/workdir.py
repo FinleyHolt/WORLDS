@@ -39,16 +39,19 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 
-def _atomic_write_json_sorted(path: Path, payload: Any) -> None:
-    """Write ``payload`` as sorted, indented JSON via tmp + ``os.replace``.
-
-    Uses ``sort_keys=True`` so artefact diffs are stable across runs.
-    """
+def write_json_atomic(path: Path, payload: Any) -> None:
+    """Write ``payload`` at ``path`` whole or not at all: sorted, indented
+    JSON (stable across runs) in a temporary file beside it, flushed to
+    disk, then renamed into place. Every search artefact is written so; a
+    failure raises."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp.", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, default=_json_default, indent=2, sort_keys=True)
+            fh.flush()
+            os.fsync(fh.fileno())
         os.replace(tmp, path)
     except Exception:
         try:
@@ -118,7 +121,7 @@ class CompileWorkdir:
         # are in-memory only.
         payload = {k: v for k, v in h.items() if not k.startswith("_")}
         json_path = self._finalized_path(rid)
-        _atomic_write_json_sorted(json_path, payload)
+        write_json_atomic(json_path, payload)
         log.info(
             "[checkpoint] turn=%04d phase=finalize wrote=%s",
             self._turn_id,
@@ -131,7 +134,7 @@ class CompileWorkdir:
         why it ended."""
         if not self.is_active:
             return
-        _atomic_write_json_sorted(self.turn_root() / "race.json", races)
+        write_json_atomic(self.turn_root() / "race.json", races)
 
     # ---- tour ----
 

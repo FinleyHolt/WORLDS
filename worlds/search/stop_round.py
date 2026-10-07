@@ -25,7 +25,6 @@ Reasoner's ranking as it stands).
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import threading
@@ -35,6 +34,7 @@ from typing import Any
 
 from worlds.perception.viz.color import colour_reading
 from worlds.search.loop_state import StopPrep
+from worlds.search.reasoning.workdir import write_json_atomic
 from worlds.sws.spatial import COMPASS_8, compass_bearing_deg
 
 log = logging.getLogger(__name__)
@@ -459,7 +459,7 @@ def _write_stop_round(
             for rid, reply in replies_by_rid.items()
         },
     }
-    _atomic_write_json(stop_dir / "stop_round.json", payload)
+    write_json_atomic(stop_dir / "stop_round.json", payload)
 
 
 def _write_evidence_mirror(
@@ -486,7 +486,7 @@ def _write_evidence_mirror(
         cand_dicts = [candidate_belief_to_dict(c) for c in cands]
         leader_dict = cand_dicts[0] if cand_dicts else None
         alt_dicts = cand_dicts[1:] if len(cand_dicts) > 1 else []
-        _atomic_write_json(
+        write_json_atomic(
             flight_turn_dir / f"r{rid}" / "evidence.json",
             {
                 "rid": int(rid),
@@ -498,17 +498,6 @@ def _write_evidence_mirror(
                 "alternatives": alt_dicts,
             },
         )
-
-
-def _atomic_write_json(path: Path, payload: dict) -> None:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        with tmp.open("w") as fh:
-            json.dump(payload, fh, indent=2)
-        tmp.replace(path)
-    except OSError as e:
-        log.warning("stop artefact write failed at %s: %s", path, e)
 
 
 def _stop_reply_to_dict(reply: Any) -> dict:

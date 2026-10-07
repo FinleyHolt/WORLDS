@@ -24,7 +24,6 @@ what the Examiner grades.
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import os
@@ -788,11 +787,9 @@ def write_tour_json(stops: list[TourStop], path: Path, header: dict) -> None:
     """Atomically write the per-turn tour artefact: ``header`` (the
     turn, its instruction, altitude, start and per-Reasoner plans) and
     the stops."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {**header, "stops": [_stop_to_dict(s) for s in stops]}
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True))
-    tmp.replace(path)
+    from worlds.search.reasoning.workdir import write_json_atomic
+
+    write_json_atomic(path, {**header, "stops": [_stop_to_dict(s) for s in stops]})
 
 
 __all__ = [

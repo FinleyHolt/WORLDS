@@ -28,9 +28,10 @@ them absent.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
+
+from worlds.search.reasoning.workdir import write_json_atomic
 
 #: The Judge answering for itself. Every other value is a fallback tier's own
 #: ``fallback`` string, so the histogram names the mechanism, not a rank.
@@ -68,8 +69,4 @@ def stamp_commit_path(decision: dict[str, Any]) -> dict[str, Any]:
 
 def write_commit_decision(path: Path, payload: dict[str, Any]) -> None:
     """Atomic: a reader never sees a half-written decision."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    with tmp.open("w") as fh:
-        json.dump(payload, fh, indent=2)
-    tmp.replace(path)
+    write_json_atomic(path, payload)
