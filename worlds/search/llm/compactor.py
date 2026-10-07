@@ -227,14 +227,11 @@ def estimate_input_tokens(
     bundles do not accept the ``tools`` kwarg; we fall back to omitting
     it in that case.
 
-    Returns ``None`` when the tokenizer cannot be loaded (offline run,
-    unknown model alias) or when the chat template still raises after
-    the args fix-up. Callers treat ``None`` as "cannot estimate, skip
-    compaction".
+    Returns ``None`` when the chat template still raises after the args
+    fix-up. Callers treat ``None`` as "cannot estimate, skip compaction".
+    A tokenizer that cannot load raises (:func:`load_tokenizer`).
     """
     tok = load_tokenizer(model)
-    if tok is None:
-        return None
     prepared = _messages_for_tokenization(messages)
     try:
         text = tok.apply_chat_template(

@@ -279,7 +279,9 @@ def _winit(config_path: str, out_dir_str: str, spec) -> None:
     # The serve the run discovered, so a worker reads the same window and
     # model card as the manifest records rather than probing on its own.
     install_spec(spec)
-    # Loaded once as the worker starts, so the first compile pays no load.
+    # Loaded once as the worker starts, so the first compile pays no load. A
+    # load that fails raises here: the pool breaks and its episodes re-fly
+    # as infrastructure casualties.
     load_tokenizer(spec.model_id)
     cfg = load_config(config_path)
     _W["cfg"] = cfg

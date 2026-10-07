@@ -95,7 +95,8 @@ class EndpointSpec:
     model_id: str
     max_model_len: int
     #: The tokenizer's Hugging Face repo or local directory, and the sha256 of
-    #: the ``tokenizer.json`` it loaded: its identity wherever a host keeps it.
+    #: the ``tokenizer.json`` and chat template it loaded: its identity
+    #: wherever a host keeps it.
     tokenizer_name: str
     tokenizer_sha256: str | None = None
     #: The model every SAM replica's ``/health`` names ("" when none names one).
@@ -190,19 +191,28 @@ def _sam_model(sam_url: str) -> str:
     return next(iter(model_ids.values()), "")
 
 
-def _require_tokenizer(model_id: str) -> tuple[str, str | None]:
-    """Load the tokenizer for ``model_id``: its name and the sha256 of the
-    ``tokenizer.json`` it loaded. A tokenizer that cannot load aborts here,
-    naming the repo, instead of leaving compaction unable to size a prompt."""
-    from worlds.llm.tokenizer import _hf_tokenizer_name, load_tokenizer, tokenizer_json_sha256
+def _require_tokenizer(model_id: str) -> tuple[str, str]:
+    """Load the tokenizer for ``model_id`` and render its chat template once:
+    its name and its identity (:func:`~worlds.llm.tokenizer.tokenizer_sha256`).
+    A tokenizer that cannot load, or whose chat template cannot render, aborts
+    here, naming the repo, instead of leaving compaction unable to size a
+    prompt."""
+    from worlds.llm.tokenizer import _hf_tokenizer_name, load_tokenizer, tokenizer_sha256
 
     tokenizer_name = _hf_tokenizer_name(model_id)
-    if load_tokenizer(model_id) is None:
+    try:
+        tok = load_tokenizer(model_id)
+    except RuntimeError as exc:
+        raise EndpointDiscoveryError(str(exc)) from exc
+    try:
+        tok.apply_chat_template([{"role": "user", "content": "x"}], add_generation_prompt=True, tokenize=False)
+    except Exception as exc:  # noqa: BLE001 - any render failure refuses the tokenizer
         raise EndpointDiscoveryError(
-            f"tokenizer {tokenizer_name!r} for served model {model_id!r} failed to load. "
-            f"Set SEARCH_COMPACT_TOKENIZER_NAME to the HF repo or local directory that carries it."
-        )
-    return tokenizer_name, tokenizer_json_sha256(model_id)
+            f"tokenizer {tokenizer_name!r} for served model {model_id!r} cannot render its chat "
+            f"template ({type(exc).__name__}: {exc}). Point SEARCH_COMPACT_TOKENIZER_NAME at a "
+            f"directory that carries the model's chat template."
+        ) from exc
+    return tokenizer_name, tokenizer_sha256(model_id)
 
 
 def discover(

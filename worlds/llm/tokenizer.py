@@ -9,7 +9,7 @@ aborts naming the repo when it cannot (``endpoint_spec._require_tokenizer``).
 from __future__ import annotations
 
 import hashlib
-import logging
+import json
 import os
 import threading
 from pathlib import Path
@@ -17,14 +17,11 @@ from typing import Any
 
 from worlds.llm.model_card import INKLING_ALIAS, INKLING_TOKENIZER
 
-log = logging.getLogger(__name__)
-
 # transformers prints a "PyTorch was not found" advisory on import; only its
 # tokenizers are used, so every process (and every worker it spawns) skips it.
 os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
 
 _TOKENIZER_CACHE: dict[str, Any] = {}
-_TOKENIZER_LOAD_FAILURES: set[str] = set()
 # A compile's L Reasoners reach their first load at once; transformers' lazy
 # import is not thread-safe, so one thread imports and loads while the rest
 # wait for the cached tokenizer.
@@ -43,11 +40,10 @@ def _hf_tokenizer_name(model: str) -> str:
 
 
 def load_tokenizer(model: str):
-    """Return a cached HuggingFace tokenizer, or ``None`` if its repo cannot
-    be loaded (cached; the first failure logs a WARNING, and the caller skips
-    compaction). ``transformers`` is imported here, on first use, so a
-    process that never sizes a prompt (``worlds-bench --help``, the readers)
-    never imports it.
+    """Return the cached HuggingFace tokenizer for ``model``; raises
+    ``RuntimeError`` naming the repo when it cannot be loaded. ``transformers``
+    is imported here, on first use, so a process that never sizes a prompt
+    (``worlds-bench --help``, the readers) never imports it.
     """
     with _LOAD_LOCK:
         from transformers import AutoTokenizer
@@ -56,28 +52,28 @@ def load_tokenizer(model: str):
         cached = _TOKENIZER_CACHE.get(hf_name)
         if cached is not None:
             return cached
-        if hf_name in _TOKENIZER_LOAD_FAILURES:
-            return None
         try:
             tok = AutoTokenizer.from_pretrained(hf_name)
         except Exception as exc:
-            _TOKENIZER_LOAD_FAILURES.add(hf_name)
-            log.warning(
-                "tokenizer load failed for %r: %s; compaction skipped "
-                "(identity passthrough). Set SEARCH_COMPACT_TOKENIZER_NAME to override.",
-                hf_name, exc,
-            )
-            return None
+            raise RuntimeError(
+                f"tokenizer {hf_name!r} for served model {model!r} failed to load: {exc}. "
+                f"Set SEARCH_COMPACT_TOKENIZER_NAME to the HF repo or local directory that carries it."
+            ) from exc
         _TOKENIZER_CACHE[hf_name] = tok
         return tok
 
 
-def tokenizer_json_sha256(model: str) -> str | None:
-    """sha256 of the ``tokenizer.json`` :func:`load_tokenizer` loads for
-    ``model``, found as ``from_pretrained`` finds it (a local directory, or
-    the Hugging Face cache); ``None`` when the tokenizer has no such file."""
+def tokenizer_sha256(model: str) -> str:
+    """sha256 of what sizes a prompt for ``model``: the ``tokenizer.json``
+    :func:`load_tokenizer` loads, found as ``from_pretrained`` finds it (a
+    local directory, or the Hugging Face cache), when it has one, and its
+    chat template."""
     from transformers.utils import cached_file
 
+    digest = hashlib.sha256()
     path = cached_file(_hf_tokenizer_name(model), "tokenizer.json",
                        _raise_exceptions_for_missing_entries=False)
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path else None
+    if path:
+        digest.update(Path(path).read_bytes())
+    digest.update(json.dumps(load_tokenizer(model).chat_template, sort_keys=True).encode())
+    return digest.hexdigest()

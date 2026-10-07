@@ -411,14 +411,15 @@ def test_every_resume_records_what_it_ran_under(discovered_run, monkeypatch):
 def test_the_tokenizer_is_identified_by_its_content_not_its_path(discovered_run, monkeypatch, tmp_path):
     """The tokenizer a host loads sizes every prompt the compaction trims. Its
     path is the host's (``SEARCH_COMPACT_TOKENIZER_NAME``); the
-    ``tokenizer.json`` it loaded is the run's."""
+    ``tokenizer.json`` and chat template it loaded are the run's."""
     import os
     import shutil
 
     first = discovered_run()
     loaded = os.environ["SEARCH_COMPACT_TOKENIZER_NAME"]
+    template = json.loads((Path(loaded) / "tokenizer_config.json").read_text())["chat_template"]
     assert first["endpoints"]["tokenizer_sha256"] == hashlib.sha256(
-        (Path(loaded) / "tokenizer.json").read_bytes()).hexdigest()
+        (Path(loaded) / "tokenizer.json").read_bytes() + json.dumps(template).encode()).hexdigest()
     assert "SEARCH_COMPACT_TOKENIZER_NAME" not in first["search_env_flags"]
     same = tmp_path / "elsewhere" / "tokenizer"
     shutil.copytree(loaded, same)

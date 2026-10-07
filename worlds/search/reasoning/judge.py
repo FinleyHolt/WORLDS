@@ -427,9 +427,6 @@ def _bound_blocks_for_budget(
     fallback ladder. Trimming the oldest runtime examiner verdicts and
     capping the neighbours block keeps the Judge's own answer alive. The
     candidate lists are never trimmed, so the ladder still sees full data.
-    Best-effort: when the tokenizer cannot load (offline run), this is
-    identity passthrough and the 400->ladder path still protects
-    correctness.
     """
     from worlds.llm.endpoint_spec import spec
     from worlds.search.llm.compactor import estimate_input_tokens

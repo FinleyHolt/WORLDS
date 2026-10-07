@@ -8,7 +8,7 @@ Open first:
   /v1/models` names the served model and its window (`max_model_len`), every
   SAM replica the segmenter posts to (`SAM_SERVER_URL`, else its default)
   must answer `GET /health` naming one model, the tokenizer must
-  load, and one strict `json_schema` request must come back with its
+  load and render its chat template, and one strict `json_schema` request must come back with its
   reasoning and the schema's object, with none at reasoning effort
   `none`, and be accepted at the arm's own effort; anything amiss aborts the run naming the URL. Each GET is tried three times, and the probe rides the
   transport's retries.
@@ -34,7 +34,8 @@ Open first:
 - `tokenizer.py`: the served model's HF tokenizer: Inkling's repo for its
   alias, else the served id, unless `SEARCH_COMPACT_TOKENIZER_NAME` names
   one. Compaction sizes prompts with it, so discovery aborts when it cannot
-  load.
+  load or render its chat template, and a worker whose load fails refuses
+  to start.
 
 Also here: `structured_json.py` (reads the JSON object a structured step asked
 for out of content that opens with a think block), `vlm.py` (image content
@@ -78,7 +79,8 @@ Any OpenAI-compatible server with these fields; the paper's runs used SGLang
   `inkling-small`, otherwise the served id itself. When that names no
   loadable tokenizer (a local alias, an offline host), set
   `SEARCH_COMPACT_TOKENIZER_NAME` to the repo or local directory that
-  carries it. The run manifest names the tokenizer by the sha256 of the
-  `tokenizer.json` it loaded, so where a host keeps it does not matter.
+  carries it and its chat template. The run manifest names the tokenizer by
+  the sha256 of the `tokenizer.json` and chat template it loaded, so where a
+  host keeps it does not matter.
 
 Paper anchor: every agent role in the paper is a call through this layer.
