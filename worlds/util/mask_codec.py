@@ -9,13 +9,9 @@ bit-packed one bit per pixel, then deflated::
       "mask_zpacked_b64": "<b64 of zlib(packbits(crop.ravel()))>",
     }
 
-Bbox coordinates are absolute in the source image's pixel space, so a decoder
-can place the crop back on a full frame without any other context.
-
-Measured on one real CityNav step (38 detections, 2016x2016 frame): a
-full-frame PNG per mask costs 215 KiB, the bare bit-packed crop 67 KiB, and
-this record 10 KiB — 21x smaller than the PNG for about 1 ms of encode per
-frame, which is noise beside SAM inference.
+Bbox coordinates are absolute in the source image's pixel space. On one
+CityNav step (38 detections, 2016x2016) this record is 10 KiB against 215 KiB
+for a full-frame PNG per mask.
 """
 
 from __future__ import annotations
@@ -27,17 +23,12 @@ import numpy as np
 
 from worlds.util.mask_region import mask_extent
 
-# Deflate level. 6 buys ~21x over the raw packed crop for ~1 ms per frame;
-# 9 buys a further 3% for 4x the CPU.
+# 9 would buy a further 3% for 4x the CPU.
 _DEFLATE_LEVEL = 6
 
 
 def encode_mask_record(mask) -> dict | None:
-    """Encode a full-frame boolean mask as a bbox-cropped, packed, deflated
-    record. Returns ``None`` for an empty mask — a detection with no pixels
-    carries no mask, and callers drop it rather than recording a zero-area
-    record.
-    """
+    """Encode a full-frame boolean mask as a record; ``None`` for an empty mask."""
     arr = np.asarray(mask, dtype=bool)
     extent = mask_extent(arr)
     if extent is None:
@@ -66,11 +57,8 @@ def decode_mask_crop(record: dict) -> np.ndarray:
 
 
 def decode_mask_full(record: dict, shape: tuple[int, int]) -> np.ndarray:
-    """Decode a record onto a full ``shape`` canvas at its recorded bbox.
-
-    The crop is clipped to the canvas, so a record from a differently-sized
-    frame places what it can rather than raising.
-    """
+    """Decode a record onto a full ``shape`` canvas at its recorded bbox,
+    clipped to the canvas."""
     crop = decode_mask_crop(record)
     r0, c0, r1, c1 = (int(v) for v in record["pixel_bbox_rcrc"])
     full = np.zeros(shape, dtype=bool)

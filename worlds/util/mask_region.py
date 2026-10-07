@@ -1,25 +1,9 @@
-"""A detection mask as what it is: a crop, and where it sits in the frame.
+"""A detection mask as a crop plus where it sits in the frame.
 
-The SAM wire carries a bbox crop. Pasted onto a full frame-sized canvas, the
-crop's location is carried nowhere, so every downstream stage (projection,
-colour, component labelling, the area count) would rediscover it by scanning
-the whole frame, per detection, at a cost that scales with the SENSOR's
-resolution rather than with the object.
-
-Passing ``(crop, bbox)`` as two arguments avoids that cost and introduces a
-worse hazard: nothing checks that the box actually bounds the mask. A stale or
-mismatched box does not raise. It silently narrows a scan, so the detection
-keeps a plausible ``world_xy`` a few metres off with every count still
-matching — the failure this codebase has repeatedly paid for.
-
-``MaskRegion`` makes that state unrepresentable. The crop and its box are
-constructed together and validated against each other, so a function taking a
-region cannot be handed a box belonging to a different mask.
-
-``frame_shape`` is carried because it is genuinely needed and not derivable
-from a crop: the ortho projectors normalise pixel coordinates by the FRAME
-extent, so a region that forgot its frame would project to the wrong world
-position while looking entirely well-formed.
+Working on the crop keeps every stage's cost proportional to the object, not
+the sensor. The crop and its box are validated together at construction, so a
+stale box cannot silently narrow a scan. ``frame_shape`` rides along because
+the ortho projectors normalise pixel coordinates by the frame extent.
 """
 
 from __future__ import annotations
@@ -48,14 +32,9 @@ def mask_extent(mask: np.ndarray) -> tuple[int, int, int, int] | None:
 class MaskRegion:
     """A boolean mask crop plus its inclusive ``(r0, c0, r1, c1)`` in-frame box.
 
-    Invariants, enforced at construction:
-
-    * ``crop.shape == (r1 - r0 + 1, c1 - c0 + 1)``
-    * the box lies inside ``frame_shape``
-
-    The crop is NOT required to be tight against its box — a component carved
-    out of a larger mask keeps its parent's box unless it is re-tightened —
-    but the box always bounds the crop, which is what every consumer relies on.
+    Invariants, enforced at construction: ``crop.shape == (r1 - r0 + 1,
+    c1 - c0 + 1)`` and the box lies inside ``frame_shape``. The crop need not
+    be tight against its box (see :meth:`tightened`).
     """
 
     crop: np.ndarray
@@ -78,11 +57,7 @@ class MaskRegion:
 
     @classmethod
     def from_full(cls, mask: np.ndarray) -> "MaskRegion | None":
-        """Crop a frame-sized mask down to its own extent.
-
-        ``None`` when nothing is set — an empty mask is not a region, and
-        callers drop it rather than carry a degenerate one.
-        """
+        """Crop a frame-sized mask down to its own extent; ``None`` when empty."""
         m = np.asarray(mask, dtype=bool)
         H, W = int(m.shape[0]), int(m.shape[1])
         bbox = mask_extent(m)
@@ -92,10 +67,7 @@ class MaskRegion:
         return cls(m[r0 : r1 + 1, c0 : c1 + 1], (r0, c0, r1, c1), (H, W))
 
     def with_crop(self, crop: np.ndarray) -> "MaskRegion":
-        """A region over the same box carrying a different selection.
-
-        For per-component masks, which live in the parent's box.
-        """
+        """A region over the same box carrying a different selection."""
         return MaskRegion(crop, self.bbox, self.frame_shape)
 
     def tightened(self) -> "MaskRegion | None":
@@ -118,28 +90,20 @@ class MaskRegion:
         return int(self.crop.sum())
 
     def window(self, arr: np.ndarray) -> np.ndarray:
-        """The view of a frame-sized array under this region's box.
-
-        Read or write through it: ``region.window(coverage)[region.crop] += 1``
-        touches only the region, where a frame-sized boolean index would walk
-        every pixel.
-        """
+        """The view of a frame-sized array under this region's box, e.g.
+        ``region.window(coverage)[region.crop] += 1``."""
         r0, c0, r1, c1 = self.bbox
         return arr[r0 : r1 + 1, c0 : c1 + 1]
 
     def rows_cols(self) -> tuple[np.ndarray, np.ndarray]:
-        """Absolute ``(rows, cols)`` of the set pixels, row-major.
-
-        The same sequence ``np.where`` over the frame-sized mask returns, so
-        aggregates taken over it are unchanged.
-        """
+        """Absolute ``(rows, cols)`` of the set pixels, in the row-major order
+        ``np.where`` over the full mask returns."""
         rr, cc = np.where(self.crop)
         r0, c0, _r1, _c1 = self.bbox
         return rr + r0, cc + c0
 
     def to_full(self) -> np.ndarray:
-        """A frame-sized boolean array. The boundary conversion — inside the
-        pipeline, work through ``window``/``rows_cols`` instead."""
+        """A frame-sized boolean array."""
         full = np.zeros(self.frame_shape, dtype=bool)
         self.window(full)[...] = self.crop
         return full
