@@ -201,13 +201,11 @@ def _map_object(**kw) -> MapObject:
 
 
 def _rasterised(node, grid, cells_hint=None) -> np.ndarray:
-    """The rasterise-then-scan route: paint the node's cells (``cells_hint``,
-    else ``node.cells``) into an (H, W) mask, or its clipped bbox when it has
-    none, and scan the mask back."""
+    """The rasterise-then-scan route: paint ``cells_hint`` into an (H, W)
+    mask, or the node's clipped bbox when it has none, and scan the mask back."""
     H, W = grid
     mask = np.zeros((H, W), dtype=bool)
-    src = cells_hint if cells_hint is not None else node.cells
-    cells = np.asarray(src if src is not None else [], dtype=np.int64).reshape(-1, 2)
+    cells = np.asarray(cells_hint if cells_hint is not None else [], dtype=np.int64).reshape(-1, 2)
     if cells.size:
         ok = (cells[:, 0] >= 0) & (cells[:, 0] < H) & (cells[:, 1] >= 0) & (cells[:, 1] < W)
         mask[cells[ok, 0], cells[ok, 1]] = True
@@ -240,8 +238,6 @@ def test_cells_for_node_matches_rasterised_mask():
         )
         node = _map_object(bbox=bbox)
         _assert_cells_agree(node, grid, cells_hint=raw or None)
-        node.cells = np.asarray(raw, dtype=np.int64).reshape(-1, 2) if raw else None
-        _assert_cells_agree(node, grid)
 
 
 def test_cells_for_node_deduplicates_and_clips():

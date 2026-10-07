@@ -7,7 +7,6 @@ and confirms nothing.
 """
 from __future__ import annotations
 
-import numpy as np
 
 from worlds.sws.graph import MapObject, ObjectGraph, attach_mask_cache, upsert_detected
 from worlds.sws.graph.provenance import PRIOR, RUNTIME, build_confirmed_set, classify_node, iter_unified_nodes
@@ -29,7 +28,6 @@ def test_a_car_on_a_lot_is_its_own_row():
         id="sam_pending_1", class_name="pois", name="white car", tags={"label": "white car"},
         centroid=(20, 20), bbox=(19, 19, 21, 22), cell_count=12, orientation=None,
         provenance="detected", confidence=0.9, observation_count=1, semantic_attributes={"sam_label": {"white car": 1}},
-        cells=np.asarray([[r, c] for r in range(19, 22) for c in range(19, 23)], dtype=np.int32),
     )
     fid = upsert_detected(graph, car, set())
     assert fid.startswith("detected_")

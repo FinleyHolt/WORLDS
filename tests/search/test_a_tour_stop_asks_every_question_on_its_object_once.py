@@ -13,7 +13,6 @@ observation.
 
 from __future__ import annotations
 
-import numpy as np
 
 from worlds.search.feature_tour import FeatureTour
 from worlds.search.reasoning.tour_synth import (
@@ -26,9 +25,8 @@ from worlds.sws.graph.model import MapObject, ObjectGraph
 
 
 def _node(fid: str, r: int, c: int) -> MapObject:
-    cells = np.asarray([[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]], dtype=np.int32)
     return MapObject(id=fid, class_name="buildings", name=None, tags={}, centroid=(r, c),
-                     bbox=(r, c, r + 1, c + 1), cell_count=4, orientation=None, cells=cells)
+                     bbox=(r, c, r + 1, c + 1), cell_count=4, orientation=None)
 
 
 def _leaf(qid: str, ref: str) -> dict:

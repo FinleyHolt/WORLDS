@@ -29,7 +29,7 @@ def _node(fid: str, cls: str, cells: list[list[int]], provenance: str = "prebake
         id=fid, class_name=cls, name=None, tags={"source": "osm"},
         centroid=(int(arr[:, 0].mean()), int(arr[:, 1].mean())),
         bbox=(int(arr[:, 0].min()), int(arr[:, 1].min()), int(arr[:, 0].max()), int(arr[:, 1].max())),
-        cell_count=len(cells), orientation=None, orientation_confidence=0.0, provenance=provenance, cells=arr,
+        cell_count=len(cells), orientation=None, orientation_confidence=0.0, provenance=provenance,
     )
 
 

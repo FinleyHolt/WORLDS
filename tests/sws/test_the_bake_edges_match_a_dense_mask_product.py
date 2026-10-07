@@ -19,18 +19,20 @@ from benchmarks.citynav.paths import REPO_ROOT
 from worlds.sws.graph import build_object_graph
 from worlds.sws.graph.cell_index import DILATION_STRUCT
 from worlds.sws.graph.edge_ops import emit_edge_columns
+from worlds.sws.graph.mask_cache import _cells_from_features
 from worlds.sws.osm_prior import split_by_category
 
 TILES = REPO_ROOT / "tiles" / "citynav_2m_osmv3"
 COLUMNS = ("src", "dst", "relation", "cent_dir", "cent_dist_m", "overlap_frac")
 
 
-def _dense_columns(graph, H, W, cell_size_m):
+def _dense_columns(graph, features, H, W, cell_size_m):
     fids = list(graph.nodes)
     n = len(fids)
+    by_fid = _cells_from_features(features)
     M = np.zeros((n, H, W), dtype=np.int64)
     for i, fid in enumerate(fids):
-        cells = graph.nodes[fid].cells
+        cells = np.asarray(by_fid[fid])
         ok = (cells[:, 0] >= 0) & (cells[:, 0] < H) & (cells[:, 1] >= 0) & (cells[:, 1] < W)
         M[i, cells[ok, 0], cells[ok, 1]] = 1
     Md = np.stack([binary_dilation(m, structure=DILATION_STRUCT) for m in M]).astype(np.int64)
@@ -63,7 +65,7 @@ def test_the_bake_edges_match_a_dense_mask_product(block):
     features = split_by_category(json.loads((TILES / f"{block}_features.json").read_text())["prior"])
     graph = build_object_graph(features, cell_size_m=cell, grid_shape=(H, W))
     got = graph.__dict__["_edge_columns"]
-    want = _dense_columns(graph, H, W, cell)
+    want = _dense_columns(graph, features, H, W, cell)
     assert got["fids"] == list(graph.nodes)
     assert want["src"].size > 0
     for k in COLUMNS:

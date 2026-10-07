@@ -63,4 +63,4 @@ def test_a_baked_node_holds_the_prior_fields_alone(stem):
         "bbox", "category", "cell_count", "centroid", "id", "name", "orientation",
         "orientation_confidence", "tags")}
     node = load_graph(stem).nodes["buildings_0"]
-    assert node.provenance == "prebaked" and node.cells is None and node.track_id is None
+    assert node.provenance == "prebaked" and node.track_id is None

@@ -266,10 +266,8 @@ def cells_for_node(
     *,
     cells_hint: list[list[int]] | None = None,
 ) -> np.ndarray:
-    """Sorted flat cell ids for a node: ``cells_hint``, else ``node.cells``,
-    else its filled bbox."""
-    cells_src = cells_hint if cells_hint is not None else node.cells
-    return cells_from_source(cells_src, node.bbox, grid_shape)
+    """Sorted flat cell ids for a node: ``cells_hint``, else its filled bbox."""
+    return cells_from_source(cells_hint, node.bbox, grid_shape)
 
 
 def build_mask_cache(

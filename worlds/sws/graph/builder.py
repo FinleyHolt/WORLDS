@@ -170,7 +170,6 @@ def _build_node(
         cell_count=len(cells),
         orientation=angle,
         orientation_confidence=confidence,
-        cells=arr.astype(np.int32, copy=False),
     )
 
 

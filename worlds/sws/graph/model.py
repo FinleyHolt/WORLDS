@@ -47,10 +47,6 @@ class MapObject:
     # the union over every frame that observed it (runtime nodes only). An
     # update replaces the array, never mutates it.
     voxels: np.ndarray | None = None
-    # ``(N, 2) int32`` (row, col) grid cells as the builder made them; None
-    # when loaded from a bake (cells then come from ``features.json``) and on
-    # runtime nodes, whose footprint lives in the mask cache.
-    cells: np.ndarray | None = None
 
 
 @dataclass(slots=True)

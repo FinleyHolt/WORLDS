@@ -11,7 +11,6 @@ and each needs its own.
 from __future__ import annotations
 
 
-import numpy as np
 
 from worlds.search.reasoning.tour_synth import (
     Observation,
@@ -25,10 +24,9 @@ _BOUNDS = (0.0, 0.0, 400.0, 400.0)
 
 
 def _node(fid: str, r: int, c: int) -> MapObject:
-    cells = np.asarray([[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]], dtype=np.int32)
     return MapObject(
         id=fid, class_name="buildings", name=None, tags={}, centroid=(r, c),
-        bbox=(r, c, r + 1, c + 1), cell_count=4, orientation=None, cells=cells,
+        bbox=(r, c, r + 1, c + 1), cell_count=4, orientation=None,
     )
 
 

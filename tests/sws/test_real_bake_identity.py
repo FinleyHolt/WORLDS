@@ -71,13 +71,11 @@ def _node(fid: str, raw: dict) -> MapObject:
 
 
 def _rasterised(node: MapObject, grid, cells_hint=None) -> np.ndarray:
-    """The rasterise-then-scan route: paint the node's cells (``cells_hint``,
-    else ``node.cells``) into an (H, W) mask, or its clipped bbox when it has
-    none, and scan the mask back."""
+    """The rasterise-then-scan route: paint ``cells_hint`` into an (H, W)
+    mask, or the node's clipped bbox when it has none, and scan the mask back."""
     H, W = grid
     mask = np.zeros((H, W), dtype=bool)
-    src = cells_hint if cells_hint is not None else node.cells
-    cells = np.asarray(src if src is not None else [], dtype=np.int64).reshape(-1, 2)
+    cells = np.asarray(cells_hint if cells_hint is not None else [], dtype=np.int64).reshape(-1, 2)
     if cells.size:
         ok = (cells[:, 0] >= 0) & (cells[:, 0] < H) & (cells[:, 1] >= 0) & (cells[:, 1] < W)
         mask[cells[ok, 0], cells[ok, 1]] = True
@@ -110,14 +108,7 @@ def test_cells_for_node_matches_the_rasterised_mask(baked):
 
         want = _rasterised(node, grid, cells_hint=hint)
         got = cells_for_node(node, grid, cells_hint=hint)
-        np.testing.assert_array_equal(got, want, err_msg=f"{stem}/{fid} via hint")
-
-        # The other route in: node.cells, as the bake builder sets it.
-        node.cells = np.asarray(hint, dtype=np.int64) if hint else None
-        want2 = _rasterised(node, grid)
-        np.testing.assert_array_equal(
-            cells_for_node(node, grid), want2, err_msg=f"{stem}/{fid} via node.cells"
-        )
+        np.testing.assert_array_equal(got, want, err_msg=f"{stem}/{fid}")
 
         # The prebake matcher divides by this; a drift here moves SR.
         assert got.size == int(raw["cell_count"]), f"{stem}/{fid} cell_count"
