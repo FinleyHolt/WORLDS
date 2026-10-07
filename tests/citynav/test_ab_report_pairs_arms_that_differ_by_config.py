@@ -32,12 +32,13 @@ ARM = {f"e{i}": sr for i, sr in enumerate([1, 1, 1, 0, 0, 0, 0, 1, 0, 0])}
 
 def test_the_documented_examiner_pairing_exits_zero_and_names_the_config_key(tmp_path, capsys):
     _arm(tmp_path / "control", manifest(), CONTROL)
-    _arm(tmp_path / "no_examiner", manifest(NO_EXAMINER, config_sha256="e" * 64), ARM)
+    _arm(tmp_path / "no_examiner", manifest(NO_EXAMINER, config_sha256="e" * 64,
+                                            search_env_flags={"SEARCH_EXAMINER": "0"}), ARM)
 
     assert ab_report.main([str(tmp_path / "control"), str(tmp_path / "no_examiner")]) == 0
     out = capsys.readouterr().out
     assert "selection: identical" in out and "bake: identical" in out and "model: identical" in out
-    assert "config examiner_enabled: True -> False" in out
+    assert "arm env SEARCH_EXAMINER: None -> '0'" in out
     assert "code commit" not in out  # one commit: nothing to list
     assert "n=10" in out
     assert ("only A (control) succeeds=4  only B (no_examiner) succeeds=1  both succeed=3  "
@@ -157,3 +158,21 @@ def test_an_effort_or_policy_change_is_listed_once(tmp_path, capsys):
     assert capsys.readouterr().out.count("'0.6'") == 1
     assert ab_report.main([str(tmp_path / "a"), str(tmp_path / "c")]) == 0
     assert capsys.readouterr().out.count("'visa'") == 1
+
+
+def test_a_config_knob_the_run_exports_to_its_arm_env_is_listed_once(tmp_path, capsys):
+    """The arm env carries an exported knob as the run resolved it, a shell
+    override included, so its config key is not listed beside it."""
+    control = manifest(search_env_flags={"SEARCH_EXAMINER": "1", "SEARCH_LAUNCH_L": "5",
+                                         "SEARCH_KEEP_M": "3"})
+    arm_config = {**NO_EXAMINER, "ensemble": {**CONTROL_CONFIG["ensemble"], "launch_l": 1, "keep_m": 1}}
+    arm = manifest(arm_config, config_sha256="e" * 64,
+                   search_env_flags={"SEARCH_EXAMINER": "0", "SEARCH_LAUNCH_L": "1", "SEARCH_KEEP_M": "1"})
+    _arm(tmp_path / "a", control, CONTROL)
+    _arm(tmp_path / "b", arm, ARM)
+    assert ab_report.main([str(tmp_path / "a"), str(tmp_path / "b")]) == 0
+    listed = [line for line in capsys.readouterr().out.splitlines()
+              if "examiner" in line.lower() or "launch_l" in line.lower() or "keep_m" in line.lower()]
+    assert [line.strip().removeprefix("- ") for line in listed] == [
+        "arm env SEARCH_EXAMINER: '1' -> '0'", "arm env SEARCH_KEEP_M: '3' -> '1'",
+        "arm env SEARCH_LAUNCH_L: '5' -> '1'"]

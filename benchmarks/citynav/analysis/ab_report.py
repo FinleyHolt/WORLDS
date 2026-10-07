@@ -30,8 +30,9 @@ different questions; ``--allow-mismatch <class>`` overrides one class and the
 report says so. Each arm is read through ``rows.load_scored``, so a run that
 scores fewer episodes than it selected is refused unless ``--allow-partial``,
 and the pairing must cover every episode the inner selection scores. What an arm comparison varies by design is printed, never
-refused: the config keys that differ (the arm itself), the arm env flags, and
-the code commit when the two arms ran at different commits.
+refused: the config keys that differ (the arm itself), the arm env flags (a
+config key the run exports to one is listed once, as its flag), the prompt
+hash, and the code commit when the two arms ran at different commits.
 ``--json`` prints the comparison and the paired statistics as JSON.
 
 Usage:
@@ -55,6 +56,11 @@ from benchmarks.citynav.run_manifest import (
     manifest_value,
 )
 from benchmarks.citynav.paths import load_env
+from benchmarks.citynav.run.config import (
+    _COMPACT_YAML_TO_ENV,
+    _ENSEMBLE_YAML_TO_ENV,
+    _SCALAR_YAML_TO_ENV,
+)
 
 
 #: The bootstrap's resamples, and its seed: a re-run reproduces the interval.
@@ -198,14 +204,23 @@ def _flatten(d, prefix: str = "") -> dict[str, object]:
     return out
 
 
+#: The config keys a run exports to its arm env: the arm env lists them as
+#: the run resolved them, a shell override included.
+_EXPORTED_KEYS = frozenset(
+    [*(f"ensemble.{k}" for k in _ENSEMBLE_YAML_TO_ENV), *(f"compact.{k}" for k in _COMPACT_YAML_TO_ENV),
+     *_SCALAR_YAML_TO_ENV]
+)
+
+
 def config_key_diff(manifest_a: dict, manifest_b: dict) -> list[str]:
-    """``key: A -> B`` for every key the two runs' resolved configs disagree on."""
+    """``key: A -> B`` for every key the two runs' resolved configs disagree
+    on, except the keys the arm env carries."""
     ca = _flatten(manifest_a.get("config_resolved") or {})
     cb = _flatten(manifest_b.get("config_resolved") or {})
     absent = "<absent>"
     return [
         f"{k}: {ca.get(k, absent)!r} -> {cb.get(k, absent)!r}"
-        for k in sorted(set(ca) | set(cb))
+        for k in sorted((set(ca) | set(cb)) - _EXPORTED_KEYS)
         if ca.get(k, absent) != cb.get(k, absent)
     ]
 

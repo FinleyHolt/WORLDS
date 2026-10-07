@@ -161,5 +161,6 @@ model, and the inputs (the split's sha256);
 `--allow-mismatch selection|bake|model|inputs` overrides one class by name.
 The pairing must cover every episode of the inner selection. The 2x2 cells name the arm
 that succeeds (`only A (full) succeeds`), so no arm reads as the treatment.
-The resolved config keys, arm flags, and code commit two arms differ in are
-printed beside the result, never refused.
+The resolved config keys, arm flags, prompt hash, and code commit two arms
+differ in are printed beside the result, never refused; a config key the run
+exports to an arm flag is listed once, as the flag.
