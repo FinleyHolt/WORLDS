@@ -1159,11 +1159,8 @@ class WorldsCompiler:
 def _mark_no_resolvable_observation(result: dict, plans: list, *, n_finalized: int) -> None:
     """Mirror an empty tour onto the result as ``error_kind``.
 
-    Deliberately not ``error``: that key gates ``compile_turn.arm_reasoners``'s
-    ``last_intel_text`` update, so setting it on the empty-tour path would
-    force the next frame to re-compile the same instruction against the
-    same world state and produce the same empty result. The compile did run
-    to completion; the empty tour is the result.
+    Sets ``error_kind``; ``error`` gates ``compile_turn.arm_reasoners``'s
+    ``last_intel_text`` update, and an empty tour is a completed compile.
     """
     if not plans:
         detail = f"{n_finalized} finalized; plans_from_tour_plans yielded none"

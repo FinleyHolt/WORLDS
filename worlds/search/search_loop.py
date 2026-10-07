@@ -461,10 +461,9 @@ class SearchLoop:
         is restorable when it names at least one SAM concept; a turn whose
         records name none is skipped rather than selected and then failing.
 
-        The in-flight lock is deliberately NOT restored. Carrying a prior
-        run's ``locked_detection_id`` / ``confirmed_target_xy`` forward
-        would start every resumed flight post-commit, which is the one
-        thing a resumed preflight must not do.
+        A resumed flight starts with no lock or commit
+        (``locked_detection_id`` / ``confirmed_target_xy``), as a preflight
+        does.
         """
         if self._state is None:
             raise RuntimeError("SearchLoop.start must be called before restore.")
