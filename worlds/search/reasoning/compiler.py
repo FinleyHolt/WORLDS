@@ -1004,8 +1004,7 @@ class WorldsCompiler:
             deadline_s=self.ground_and_ask_deadline_s,
             keep_m=int(self.keep_m),
         )
-        # Preserve original parseable order so downstream HID-indexed lookups
-        # (timing arrays, the broken filter) don't shift.
+        # Keep parseable order, so the broken filter reads results by index.
         ordered = [results_by_idx[i] for i in range(len(parseable))]
         # Race summary keyed by parseable index; rewrite under reasoner_id
         # so downstream consumers don't need to know about the indirection.
@@ -1094,7 +1093,7 @@ class WorldsCompiler:
             start_xy_for_tour = (float(turn.inp.robot_pose.x), float(turn.inp.robot_pose.y))
 
             # ``alive_rids`` (from the broken filter) is the canonical set
-            # of reasoners that contribute to the tour, in HID order, each
+            # of reasoners that contribute to the tour, in reasoner-id order, each
             # carrying its Interpret plan inline (the finalized record does
             # not).
             alive_rid_set = set(alive_rids)
