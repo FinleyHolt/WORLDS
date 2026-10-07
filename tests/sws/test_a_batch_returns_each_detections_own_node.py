@@ -1,8 +1,7 @@
 """A tracked batch returns, for each detection, the node it landed on.
 
-``upsert_tracked_detected_batch`` answers in input order. A repeat sighting
-whose projected mask is empty still re-observes the node it matched, and
-the repeats after it keep their own nodes.
+``upsert_tracked_detected_batch`` answers in input order, whatever order
+the frame lists its detections in.
 """
 
 from __future__ import annotations
@@ -20,21 +19,20 @@ def _voxels(mask: np.ndarray) -> np.ndarray:
     return np.stack([np.zeros_like(rows), rows, cols], axis=1).astype(np.int32)
 
 
-def _sighting(track_id: str, r0: int | None) -> dict:
+def _sighting(track_id: str, r0: int) -> dict:
     base = MapObject(
         id="pending", class_name="pois", name="car", tags={}, centroid=(0, 0), bbox=(0, 0, 0, 0),
         cell_count=1, orientation=None, provenance="detected",
     )
     mask = np.zeros((H, W), dtype=bool)
-    if r0 is not None:
-        mask[r0 : r0 + 2, 5:7] = True
+    mask[r0 : r0 + 2, 5:7] = True
     return {"track_id": track_id, "base_node": base, "grid_mask": mask, "confidence": 0.9,
             "voxel_set": _voxels(mask), "voxel_z_range": (0.0, 0.5)}
 
 
-def test_a_repeat_with_an_empty_mask_keeps_every_later_repeats_node():
+def test_each_repeat_lands_on_its_own_node_in_input_order():
     graph = ObjectGraph(nodes={}, edges={}, cell_size_m=2.0)
     attach_mask_cache(graph, (H, W))
     first = upsert_tracked_detected_batch(graph, [_sighting("wt_0", 5), _sighting("wt_1", 20)])
-    again = upsert_tracked_detected_batch(graph, [_sighting("wt_0", None), _sighting("wt_1", 21)])
-    assert again == first
+    again = upsert_tracked_detected_batch(graph, [_sighting("wt_1", 21), _sighting("wt_0", 6)])
+    assert again == first[::-1] and len(set(first)) == 2

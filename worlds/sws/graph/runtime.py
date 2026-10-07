@@ -240,13 +240,12 @@ class _Footprint:
     bbox: tuple[int, int, int, int]
 
 
-def _footprint(grid_mask: np.ndarray, cache: MaskCache) -> _Footprint | None:
-    """The detection's footprint off its projected ``grid_mask``; ``None``
-    when the mask is empty. ``np.where`` already yields the cells in the
-    cache's row-major flat-id order, so they are reused as they come."""
+def _footprint(grid_mask: np.ndarray, cache: MaskCache) -> _Footprint:
+    """The detection's footprint off its projected ``grid_mask``, which
+    holds at least one cell (the tile cells its mask covers). ``np.where``
+    already yields the cells in the cache's row-major flat-id order, so they
+    are reused as they come."""
     hm_rows, hm_cols = np.where(np.asarray(grid_mask, dtype=bool))
-    if hm_rows.size == 0:
-        return None
     return _Footprint(
         cells=(hm_rows * cache.W + hm_cols).astype(np.int32),
         cell_count=int(hm_rows.size),
@@ -278,7 +277,7 @@ class _View:
 
     lead: dict
     mask: np.ndarray
-    footprint: _Footprint | None
+    footprint: _Footprint
     voxel_sets: list[np.ndarray]
     confidence: float
 
@@ -427,12 +426,7 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
             continue
         fid = find_existing_track(graph, r)
         if fid is None:
-            view = _view([r], cache)
-            if view.footprint is None:
-                # An empty projection; nothing to upsert.
-                landed[i] = ""
-                continue
-            fid = _insert_tracked_node(graph, cache, view)
+            fid = _insert_tracked_node(graph, cache, _view([r], cache))
             seen[fid] = [r]
         else:
             seen[fid].append(r)
@@ -443,19 +437,11 @@ def upsert_tracked_detected_batch(graph: ObjectGraph, replaces: list[dict]) -> l
             emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[fid]]))
         landed[i] = fid
 
-    replaced: list[str] = []
     for fid in re_observed:
         view = _view(seen[fid], cache)
-        node = graph.nodes[fid]
-        if view.footprint is None:
-            # An empty projection re-observes its node and changes nothing
-            # but the track id.
-            node.track_id = view.lead["track_id"]
-            continue
-        _next_view(node, view)
+        _next_view(graph.nodes[fid], view)
         _replace_cache_row(cache, fid, view.footprint)
-        replaced.append(fid)
-    purge_edges(graph, replaced)
-    if replaced:
-        emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[f] for f in replaced], dtype=np.int32))
+    purge_edges(graph, re_observed)
+    if re_observed:
+        emit_edges_for_rows(graph, cache, np.array([cache._fid_to_idx[f] for f in re_observed], dtype=np.int32))
     return landed
