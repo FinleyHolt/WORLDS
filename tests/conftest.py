@@ -14,6 +14,7 @@ import math
 import os
 import sys
 import threading
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -49,6 +50,16 @@ def _the_environment_is_restored():
     yield
     os.environ.clear()
     os.environ.update(saved)
+
+
+@pytest.fixture(autouse=True)
+def _the_segmenter_palette_is_restored(monkeypatch):
+    """A flown episode selects the segmenter's colour palette for the process
+    (``detect_client.set_color_palette``); each test starts on the palette
+    the one before it started on."""
+    from worlds.perception.sam import detect_client
+
+    monkeypatch.setattr(detect_client, "_ACTIVE_PALETTE_NAME", detect_client._ACTIVE_PALETTE_NAME)
 
 
 @pytest.fixture
@@ -380,7 +391,7 @@ def engine(tmp_path, chat_serve):
         world = WorldState(grid_domain=GridDomain(height=grid_shape[0], width=grid_shape[1],
                                                   cell_size_m=cell_size_m))
         loop = SearchLoop(cfg or SearchLoopConfig(), world, tile_origin_xy=tuple(origin),
-                          tile_name="t::engine", base_features=features or {},
+                          tile_name=f"t::engine::{uuid.uuid4().hex}", base_features=features or {},
                           compiler=compiler or SimpleNamespace(vllm_url=chat_serve.url, api_key="",
                                                                model=MODEL_ID))
         loop.start(graph=graph)
