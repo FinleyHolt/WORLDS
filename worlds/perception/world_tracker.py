@@ -9,7 +9,7 @@ associates on the world plane with a Mapped Mahalanobis Distance cost; here:
 * tracks are never deleted: unseen ones go dormant with capped covariance
   inflation, so the gate widens and a revisit re-binds the old id; only
   never-confirmed tracks are pruned;
-* a track is confirmed after ``n_init`` consecutive hits (from ByteTrack);
+* a track is confirmed after ``_N_INIT`` consecutive hits (from ByteTrack);
 * association is gated on exact ``label`` equality.
 """
 
@@ -31,17 +31,13 @@ _CHI2_2DOF_P99 = 9.21
 _BIG = 1.0e9  # finite sentinel for gated-out assignment-matrix cells
 
 
-@dataclass
-class WorldTrackerConfig:
-    """All knobs in metres² / dimensionless. Tune ``r_pos_var`` to the
-    actual world-projection 1σ position error (depth-error dominated)."""
-
-    q_pos_var: float = 0.2**2  # per-frame position random-walk variance
-    r_pos_var: float = 1.0**2  # measurement (world-projection) variance
-    p0_pos_var: float = 1.0**2  # initial track covariance
-    p_max_pos_var: float = 20.0**2  # cap on dormant-track covariance
-    gate_chi2: float = _CHI2_2DOF_P99
-    n_init: int = 3  # consecutive hits before a track is "confirmed"
+# Variances in metres². ``_R_POS_VAR`` is the world-projection 1σ position
+# error (depth-error dominated).
+_Q_POS_VAR = 0.2**2  # per-frame position random-walk variance
+_R_POS_VAR = 1.0**2  # measurement (world-projection) variance
+_P0_POS_VAR = 1.0**2  # initial track covariance
+_P_MAX_POS_VAR = 20.0**2  # cap on dormant-track covariance
+_N_INIT = 3  # consecutive hits before a track is "confirmed"
 
 
 @dataclass
@@ -59,7 +55,6 @@ class _Track:
 class WorldTracker:
     """UCMCTrack-core, constant-position, persistent-ID world tracker."""
 
-    cfg: WorldTrackerConfig = field(default_factory=WorldTrackerConfig)
     _tracks: list[_Track] = field(default_factory=list, init=False)
     _next_id: int = field(default=0, init=False)
 
@@ -67,13 +62,11 @@ class WorldTracker:
         """Predict → Mahalanobis-assign → KF-update → lifecycle, then
         stamp a stable ``metadata['track_id']`` ('wt_<int>') in place on
         every detection: each binds to a track or spawns one."""
-        cfg = self.cfg
-
         # --- predict (constant position; covariance inflates, capped) --
-        q = np.array([[cfg.q_pos_var, 0.0], [0.0, cfg.q_pos_var]])
+        q = np.array([[_Q_POS_VAR, 0.0], [0.0, _Q_POS_VAR]])
         for t in self._tracks:
             t.p = t.p + q
-            np.fill_diagonal(t.p, np.minimum(np.diag(t.p), cfg.p_max_pos_var))
+            np.fill_diagonal(t.p, np.minimum(np.diag(t.p), _P_MAX_POS_VAR))
 
         # --- gather detections ---------------------------------------
         dets: list[tuple[int, np.ndarray, str]] = [
@@ -96,7 +89,7 @@ class WorldTracker:
                 self._kf_update(trk, z)
                 trk.hits += 1
                 trk.misses = 0
-                if not trk.confirmed and trk.hits >= cfg.n_init:
+                if not trk.confirmed and trk.hits >= _N_INIT:
                     trk.confirmed = True
                 matched_track_idx.add(r)
                 detections[det_i].metadata["track_id"] = f"wt_{trk.track_id}"
@@ -111,8 +104,7 @@ class WorldTracker:
                 track_id=self._next_id,
                 label=label,
                 x=z.copy(),
-                p=np.array([[cfg.p0_pos_var, 0.0], [0.0, cfg.p0_pos_var]]),
-                confirmed=cfg.n_init <= 1,
+                p=np.array([[_P0_POS_VAR, 0.0], [0.0, _P0_POS_VAR]]),
             )
             self._next_id += 1
             self._tracks.append(trk)
@@ -126,8 +118,8 @@ class WorldTracker:
                 survivors.append(trk)
                 continue
             trk.misses += 1
-            # Never-confirmed tracks are pruned after n_init consecutive misses.
-            if trk.confirmed or trk.misses < cfg.n_init:
+            # Never-confirmed tracks are pruned after _N_INIT consecutive misses.
+            if trk.confirmed or trk.misses < _N_INIT:
                 survivors.append(trk)
         self._tracks = survivors
 
@@ -137,12 +129,11 @@ class WorldTracker:
     ) -> tuple[np.ndarray, np.ndarray]:
         """Mapped Mahalanobis Distance ``εᵀS⁻¹ε + ln|S|`` (UCMCTrack),
         χ²-gated, with a hard class gate. Vectorised over T×D."""
-        cfg = self.cfg
         tx = np.stack([t.x for t in self._tracks])  # (T,2)
         tp = np.stack([t.p for t in self._tracks])  # (T,2,2)
         dz = np.stack([z for _, z, _ in dets])  # (D,2)
 
-        r = np.array([[cfg.r_pos_var, 0.0], [0.0, cfg.r_pos_var]])
+        r = np.array([[_R_POS_VAR, 0.0], [0.0, _R_POS_VAR]])
         s = tp + r  # (T,2,2) innovation covariance
         a, b = s[:, 0, 0], s[:, 0, 1]
         c_, d_ = s[:, 1, 0], s[:, 1, 1]
@@ -162,7 +153,7 @@ class WorldTracker:
         logdet = np.log(det_s)[:, None]  # (T,1)
         cost = maha + logdet
 
-        gated = maha > cfg.gate_chi2
+        gated = maha > _CHI2_2DOF_P99
         # Class gate: a detection binds only to a track of the same label.
         tl = np.array([t.label for t in self._tracks], dtype=object)
         dl = np.array([lab for _, _, lab in dets], dtype=object)
@@ -173,8 +164,7 @@ class WorldTracker:
 
     def _kf_update(self, trk: _Track, z: np.ndarray) -> None:
         """Linear KF correction, H = I (we observe position directly)."""
-        cfg = self.cfg
-        r = np.array([[cfg.r_pos_var, 0.0], [0.0, cfg.r_pos_var]])
+        r = np.array([[_R_POS_VAR, 0.0], [0.0, _R_POS_VAR]])
         s = trk.p + r
         det_s = s[0, 0] * s[1, 1] - s[0, 1] * s[1, 0]
         det_s = det_s if abs(det_s) > 1e-12 else math.copysign(1e-12, det_s)
@@ -184,4 +174,4 @@ class WorldTracker:
         trk.p = (np.eye(2) - k) @ trk.p
 
 
-__all__ = ["WorldTracker", "WorldTrackerConfig"]
+__all__ = ["WorldTracker"]

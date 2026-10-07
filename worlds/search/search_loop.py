@@ -86,12 +86,9 @@ class SearchLoop:
         self._ortho_ground_z_m = ortho_ground_z_m
         # World-space tracker (UCMCTrack core): a stable cross-frame
         # ``track_id`` per detection, so repeat sightings collapse.
-        from worlds.perception.world_tracker import (
-            WorldTracker,
-            WorldTrackerConfig,
-        )
+        from worlds.perception.world_tracker import WorldTracker
 
-        self._world_tracker = WorldTracker(WorldTrackerConfig())
+        self._world_tracker = WorldTracker()
         self._state: _State | None = None
         # A stop round runs the Examiner and each Reasoner on its own thread
         # (``benchmarks/citynav/run/stop_round.py``), so every public reader

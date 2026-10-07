@@ -612,7 +612,7 @@ def segment_stop(masks, *, corners, tile, frame_px: int = 100, altitude_m: float
         metadata["voxel_set"], metadata["voxel_z_range"] = voxelize_world_cloud(pm.world_xyz_cloud, tile)
         detections.append(DetectedObject(
             world_xy=pm.world_xy, label=label, confidence=float(conf),
-            class_hint=resolve_class_hint(label), metadata=metadata, mask=region))
+            class_hint=resolve_class_hint(label), metadata=metadata, mask=region, source_tier="sam3_1_image"))
     projected = project_and_stamp_ortho_detections(detections, rgb=rgb)
     return detections, projected, rgb
 

@@ -62,7 +62,7 @@ def test_mark_frame_numbers_every_masked_detection():
         m = np.zeros((400, 400), dtype=bool)
         m[r - 12 : r + 12, c - 20 : c + 20] = True
         dets.append(DetectedObject(world_xy=xy, label="car", confidence=conf, attributes={"color": "red" if i else ""},
-                                   mask=MaskRegion.from_full(m)))
+                                   mask=MaskRegion.from_full(m), class_hint="pois", source_tier="sam3_1_image"))
     marked, marks = mark_frame(frame, dets)
     assert [m["id"] for m in marks] == [1, 2]
     assert marks[0]["world_xy"] == [30.0, 40.0]  # confidence-ordered: the 0.9 one is mark 1
@@ -112,7 +112,7 @@ class _StubHarness:
         m = np.zeros((200, 200), dtype=bool)
         m[90:110, 90:110] = True
         return [DetectedObject(world_xy=(obs.pose_xy[0] + 1.0, obs.pose_xy[1] + 2.0), label="car",
-                               confidence=0.8, attributes={"color": "red"}, mask=MaskRegion.from_full(m))]
+                               confidence=0.8, attributes={"color": "red"}, mask=MaskRegion.from_full(m), class_hint="pois", source_tier="sam3_1_image")]
 
     def jpeg(self, rgb):
         return b"jpeg"
@@ -246,7 +246,7 @@ class _TwoMarks(_StubHarness):
             m = np.zeros((200, 200), dtype=bool)
             m[r - 8 : r + 8, c - 8 : c + 8] = True
             out.append(DetectedObject(world_xy=(obs.pose_xy[0] + dxy[0], obs.pose_xy[1] + dxy[1]), label="car",
-                                      confidence=conf, attributes={}, mask=MaskRegion.from_full(m)))
+                                      confidence=conf, attributes={}, mask=MaskRegion.from_full(m), class_hint="pois", source_tier="sam3_1_image"))
         return out
 
     def llm_json(self, messages, schema, name, **kw):

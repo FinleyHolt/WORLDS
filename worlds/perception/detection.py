@@ -19,8 +19,8 @@ class DetectedObject:
     confidence: float  # [0, 1]
     # The segmentation mask as a crop plus its in-frame box.
     mask: MaskRegion
-    class_hint: str = "pois"  # The graph category it files under (class_hint.py)
-    source_tier: str = "sam3_1_image"  # the perception tier that produced it
+    class_hint: str  # The graph category it files under (class_hint.py)
+    source_tier: str  # the perception tier that produced it
     metadata: dict = field(default_factory=dict)  # provenance, bbox, track_id, ...
     attributes: dict[str, str] = field(default_factory=dict)
     # The colour read (``color``, ``color_conf``), folded into a node's
