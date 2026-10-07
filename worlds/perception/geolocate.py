@@ -6,8 +6,8 @@ entry point takes a :class:`worlds.util.mask_region.MaskRegion`, so the
 scan costs what the object costs rather than what the sensor's
 resolution costs:
 
-- ``project_mask_to_world_ortho`` returns world geometry (centroid,
-  optional xy/xyz clouds, the tile cells it covers) for a detection, from
+- ``project_mask_to_world_ortho`` returns world geometry (centroid, the
+  xyz cloud, the tile cells it covers) for a detection, from
   the mask pixels with valid depth. Used by the SAM 3.1 detect client to
   stamp world geometry onto a ``DetectedObject``. A detection whose mask
   has fewer than ``min_valid_depth_pixels`` valid samples is dropped

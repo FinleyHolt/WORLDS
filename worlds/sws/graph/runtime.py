@@ -284,11 +284,9 @@ def _insert_detected_node(graph: ObjectGraph, node: MapObject) -> str:
 def _insert_detected_nodes(graph: ObjectGraph, cache: MaskCache, fresh: list[MapObject]) -> None:
     """The batch's new nodes into the mask cache, then their relations.
 
-    Footprints are cell lists, ``node.cells`` else the bbox, by the rule the
-    rasterising version used (the ``(K, H, W)`` bool buffer it built cost
-    ~800 MB of zero-init for one 'vegetation' concept at city scale). The
-    rows go into the cache in one vectorised block (capacity grows once),
-    and since they are then in the cache's cell index, the relation update
+    Footprints are cell lists, ``node.cells`` else the bbox. The rows go
+    into the cache in one vectorised block (capacity grows once), and
+    since they are then in the cache's cell index, the relation update
     queries each one's grid neighbourhood rather than scoring it against
     every existing row. A merge into a new node later in its batch moves
     none of what its row is built from (footprint, centroid, cell count).

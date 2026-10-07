@@ -169,8 +169,8 @@ def crop_ortho_observation(
             borderMode=cv2.BORDER_CONSTANT, borderValue=0,
         )
     depth = (float(altitude_m) - height).astype(np.float32)
-    # No-data (out-of-raster / boundary): 0.0 sentinel — the ortho projection
-    # gate drops depth <= 0, and 0.0 encodes cleanly to the wedge depth PNG.
+    # No-data (out-of-raster / boundary): 0.0, which the ortho projection's
+    # depth gate (d > 0) drops.
     depth[validity == 0] = 0.0
     corners_xy = [(float(x), float(y)) for (x, y) in corners_world]
     return {

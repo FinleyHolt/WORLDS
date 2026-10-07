@@ -11,11 +11,9 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class ViewpointRequest:
-    """One observation's worth of input to ``pick_viewpoint_set``.
-
-    Built by the caller (``tour_synth._build_viewpoint_request_for_leaf``) from one
-    observation plus the resolver context. The request carries only where
-    the target is and the altitude to view it from.
+    """One grounded leaf's input to ``pick_viewpoint_set`` (built by
+    ``tour_synth._build_viewpoint_request_for_leaf``): where the target is,
+    the altitude to view it from, and the block's ground datum.
 
     Fields:
         target_xy: world (x, y) centroid of the target; the pose sits

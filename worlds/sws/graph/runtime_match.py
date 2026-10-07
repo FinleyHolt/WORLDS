@@ -283,7 +283,7 @@ def match_detection(
     """The runtime node an untracked detection re-observes, or ``None``.
 
     Mask IoU first, for a detection that carries a footprint: it is the
-    cross-frame re-identification signal, since a partial or oblique mask
+    cross-frame re-identification signal, since a partial mask
     can drift its centroid past ``dedup_radius_m`` while its cells still
     overlap the earlier observation's, and the class buckets keep a car
     whose mask overlaps a building from matching it. Otherwise the nearest
@@ -324,8 +324,7 @@ Z_GAP_MAX_M = (
     2.0  # SAM and candidate z ranges must overlap or be within this many meters
 )
 # 2.0 m absorbs depth-noise jitter at building bases and SAM mask boundary
-# wobble, which push voxels a metre or two outside an object's z range (a
-# low-altitude oblique view of a facade, say).
+# wobble, which push voxels a metre or two outside an object's z range.
 
 
 def _rules_match(frac_in_pb: float, frac_of_pb: float) -> bool:

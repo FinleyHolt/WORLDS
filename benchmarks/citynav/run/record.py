@@ -146,8 +146,10 @@ def infra_row(
 ) -> dict:
     """The attempt that never got a fair run: excluded from SR, re-queued.
 
-    A CUDA/CuPy contention OOM, a serve or segmenter outage, a pre-flight
-    compile that failed on the infrastructure; ``error`` names which. It
+    What ``errors.is_infra_fault`` names (a CUDA/CuPy OOM, a host fault, a
+    block that cannot load, a shared server's transient fault, a pre-flight
+    compile the infrastructure failed), or a worker lost under the attempt;
+    ``error`` names which. It
     carries no metrics, so no reader can score it, and ``status: infra`` is
     the one predicate both the driver and the readers ask. An episode the
     method raised on is never here: it lands scored, as ``crashed``.

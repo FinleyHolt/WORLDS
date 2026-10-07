@@ -29,9 +29,10 @@ completion order picks whichever replicate ran fastest.
 ``status`` is the one verdict on a row, stamped by the producer:
 ``ok`` (scored, complete), ``crashed`` (the episode raised outside the infrastructure: a
 scored failure, in the denominator, counted apart), ``infra`` (never a
-fair run: a CUDA OOM, a transport fault to a shared server, a segmenter
-outage, a pre-flight compile that failed on the infrastructure; no
-metrics, dropped at read time).
+fair run: what ``errors.is_infra_fault`` names, i.e. a CUDA OOM, a host
+fault, a block that cannot load, a shared server's transient fault, a
+pre-flight compile the infrastructure failed; or a worker lost under the
+attempt; no metrics, dropped at read time).
 
 Fallbacks for an episode with no complete attempt, in order: the LAST
 attempt carrying metrics (a crashed episode still reports, and a re-claimed

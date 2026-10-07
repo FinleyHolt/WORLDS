@@ -3,8 +3,8 @@
 Upstream CityNav's view square is altitude-driven (side = 2*(z -
 ground_level)) and yaw-rotated; pitch is always nadir. The picker's job
 collapses to "fly directly over the target's centroid at the in-band
-altitude the runtime already sampled". A request carries only the target
-and the altitude.
+altitude the runtime already sampled". A request is its target, altitude
+and ground datum.
 
 Pure stdlib + Python primitives: the pick is plain arithmetic over the
 target centroid.
