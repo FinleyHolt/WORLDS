@@ -273,25 +273,6 @@ def test_a_parallel_call_assistant_never_costs_the_live_tail():
         _compact(msgs, target=int(_fake_estimate(msgs, model="m") * 0.1), tail_count=6)
 
 
-def test_an_unmeasurable_prompt_raises_rather_than_returning():
-    """A prompt that stops being measurable mid-ladder is exactly the
-    unmeasured overflow the budget exists to prevent."""
-    calls = {"n": 0}
-
-    def _dies(messages, *, model, tools=None):
-        calls["n"] += 1
-        return None if calls["n"] > 2 else _fake_estimate(messages, model=model)
-
-    msgs = _transcript(n_exchanges=8, rows=20)
-
-    import pytest as _pytest
-
-    with _pytest.MonkeyPatch.context() as mp:
-        mp.setattr(C, "estimate_input_tokens", _dies)
-        with pytest.raises(C.CompactionInfeasible):
-            _compact(msgs, target=300, tail_count=4)
-
-
 def test_oldest_pairs_drop_whole_and_the_note_says_so():
     msgs = _transcript(n_exchanges=8, rows=6)
     before = _fake_estimate(msgs, model="m")

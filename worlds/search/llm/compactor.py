@@ -216,43 +216,25 @@ def estimate_input_tokens(
     *,
     model: str,
     tools: list[dict] | None = None,
-) -> int | None:
+) -> int:
     """Estimate the chat-templated input-token count the serve will see.
 
-    Uses ``tokenizer.apply_chat_template(... add_generation_prompt=True,
-    tokenize=True)`` so the count matches the production token sequence.
-    Tool-call ``arguments`` are pre-parsed to dicts (see
-    ``_messages_for_tokenization``) because a chat template may expect
-    a mapping there, not a JSON string. Some tokenizer.json
-    bundles do not accept the ``tools`` kwarg; we fall back to omitting
-    it in that case.
-
-    Returns ``None`` when the chat template still raises after the args
-    fix-up. Callers treat ``None`` as "cannot estimate, skip compaction".
-    A tokenizer that cannot load raises (:func:`load_tokenizer`).
+    Uses ``tokenizer.apply_chat_template(... add_generation_prompt=True)``
+    so the count matches the production token sequence. Tool-call
+    ``arguments`` are pre-parsed to dicts (see
+    ``_messages_for_tokenization``) because a chat template may expect a
+    mapping there, not a JSON string. A tokenizer that cannot load
+    (:func:`load_tokenizer`) or a template that cannot render the
+    transcript raises; discovery renders a transcript of every turn kind
+    first, so neither happens mid-run.
     """
     tok = load_tokenizer(model)
-    prepared = _messages_for_tokenization(messages)
-    try:
-        text = tok.apply_chat_template(
-            prepared,
-            tools=tools,
-            add_generation_prompt=True,
-            tokenize=False,
-        )
-    except (TypeError, ValueError):
-        try:
-            text = tok.apply_chat_template(
-                prepared,
-                add_generation_prompt=True,
-                tokenize=False,
-            )
-        except (TypeError, ValueError) as exc:
-            log.warning(
-                "compactor chat-template render failed: %s; skipping compaction",
-                exc,
-            )
-            return None
+    text = tok.apply_chat_template(
+        _messages_for_tokenization(messages),
+        tools=tools,
+        add_generation_prompt=True,
+        tokenize=False,
+    )
     if not isinstance(text, str):
         # The chat-template render can return a list of strings when
         # multiple inputs are queued; we always pass one conversation,
@@ -616,12 +598,6 @@ def _compact_deterministic(
     def _fits(candidate: list[dict]) -> int | None:
         """Token count of ``candidate`` when it is under budget, else None."""
         est = estimate_input_tokens(candidate, model=model, tools=tools)
-        if est is None:
-            raise CompactionInfeasible(
-                f"the prompt stopped being measurable mid-ladder (site={site}, "
-                f"input_tokens={input_tokens}): returning an unmeasured prompt "
-                "against a served window is the overflow this exists to avoid"
-            )
         return est if est <= target_input_tokens else None
 
     # 1. Fold repeated identical tool results.
@@ -708,7 +684,7 @@ def _trim_middle_for_summarizer(
             {"role": "user", "content": user_text},
         ]
         est = estimate_input_tokens(sm, model=model)
-        if est is None or est <= cap:
+        if est <= cap:
             return kept, dropped
         kept = kept[1:]
         dropped += 1
@@ -892,10 +868,6 @@ def compact_transcript(
 
     # 2. Token estimate.
     input_tokens = estimate_input_tokens(messages, model=model, tools=tools)
-    if input_tokens is None:
-        # Tokenizer unavailable (offline run, unknown model alias): the
-        # messages pass through uncompacted.
-        return messages
 
     # 3. Budget check.
     if input_tokens <= target_input_tokens:
@@ -983,12 +955,7 @@ def compact_transcript(
 
     # 8. Re-estimate.
     output_tokens = estimate_input_tokens(out, model=model, tools=tools)
-    if output_tokens is None:
-        # Tokenizer dropped between calls (extremely unlikely). Trust the
-        # summary call and skip the re-estimate; the post-call invariant
-        # sweep will still catch tool-protocol violations.
-        output_tokens = -1
-    elif output_tokens > target_input_tokens:
+    if output_tokens > target_input_tokens:
         raise CompactionInfeasible(
             f"after summary, output_tokens={output_tokens} still exceeds "
             f"target={target_input_tokens} (site={site}, "
@@ -1003,8 +970,6 @@ def compact_transcript(
         [{"role": "user", "content": summary_msg["content"]}],
         model=model,
     )
-    if summary_only_tokens is None:
-        summary_only_tokens = -1
 
     log.info("%s", CompactionEvent(
         site=site,

@@ -433,7 +433,7 @@ def _bound_blocks_for_budget(
 
     cap = spec().input_budget
 
-    def _tokens(b: JudgeBlocks) -> int | None:
+    def _tokens(b: JudgeBlocks) -> int:
         messages = [
             {"role": "system", "content": for_arm(_JUDGE_SYSTEM_PROMPT, b.examiner_enabled)},
             {
@@ -450,7 +450,7 @@ def _bound_blocks_for_budget(
         return estimate_input_tokens(messages, model=model)
 
     est = _tokens(blocks)
-    if est is None or est <= cap:
+    if est <= cap:
         return blocks
 
     examiner = list(blocks.runtime_examiner_verdicts)
@@ -464,7 +464,7 @@ def _bound_blocks_for_budget(
             examiner_enabled=blocks.examiner_enabled,
         )
         est = _tokens(trial)
-        if est is None or est <= cap:
+        if est <= cap:
             log.info(
                 "judge prompt bounded to ~%s tok (cap %d): kept "
                 "%d/%d examiner verdicts, neighbours=%d chars",

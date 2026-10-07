@@ -63,3 +63,21 @@ def test_the_compactor_never_sizes_a_prompt_without_a_tokenizer(tmp_path, monkey
     monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(tmp_path / "missing"))
     with pytest.raises(RuntimeError, match="tokenizer"):
         estimate_input_tokens([{"role": "user", "content": "x"}], model="inkling-small")
+
+
+#: A chat template that renders a lone user turn and refuses a tool turn.
+_NO_TOOL_TURN = ("{% for m in messages %}{% if m['role'] == 'tool' %}{{ raise_exception('no tool role') }}"
+                 "{% endif %}{{ m['content'] }}{% endfor %}")
+
+
+def test_discovery_refuses_a_template_that_cannot_render_a_tool_turn(tiny_tokenizer, tmp_path, monkeypatch):
+    monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(_copy(tiny_tokenizer, tmp_path, "notool", _NO_TOOL_TURN)))
+    with pytest.raises(EndpointDiscoveryError, match="chat template"):
+        endpoint_spec._require_tokenizer("inkling-small")
+
+
+def test_the_compactor_raises_on_a_prompt_its_template_cannot_render(tiny_tokenizer, tmp_path, monkeypatch):
+    template = "{% for m in messages %}{{ m['content'] + 1 }}{% endfor %}"
+    monkeypatch.setenv("SEARCH_COMPACT_TOKENIZER_NAME", str(_copy(tiny_tokenizer, tmp_path, "typeerr", template)))
+    with pytest.raises(TypeError):
+        estimate_input_tokens([{"role": "user", "content": "x"}], model="inkling-small")

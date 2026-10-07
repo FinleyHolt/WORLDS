@@ -191,11 +191,30 @@ def _sam_model(sam_url: str) -> str:
     return next(iter(model_ids.values()), "")
 
 
+#: The turns and tool a Reasoner's transcript carries, in the shape the
+#: compactor sizes them (tool-call arguments parsed to a mapping): discovery
+#: renders it once, so a template that cannot render any of them is refused
+#: before a run starts.
+_TEMPLATE_PROBE = {
+    "messages": [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "u"},
+        {"role": "assistant", "content": "", "reasoning_content": "r", "tool_calls": [
+            {"id": "c0", "type": "function", "function": {"name": "find", "arguments": {"query": "q"}}}]},
+        {"role": "tool", "tool_call_id": "c0", "content": "t"},
+    ],
+    "tools": [{"type": "function", "function": {
+        "name": "find", "description": "d",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}}}}],
+}
+
+
 def _require_tokenizer(model_id: str) -> tuple[str, str]:
-    """Load the tokenizer for ``model_id`` and render its chat template once:
-    its name and its identity (:func:`~worlds.llm.tokenizer.tokenizer_sha256`).
-    A tokenizer that cannot load, or whose chat template cannot render, aborts
-    here, naming the repo, instead of leaving compaction unable to size a
+    """Load the tokenizer for ``model_id`` and render its chat template once
+    over :data:`_TEMPLATE_PROBE`: its name and its identity
+    (:func:`~worlds.llm.tokenizer.tokenizer_sha256`). A tokenizer that cannot
+    load, or whose chat template cannot render that transcript, aborts here,
+    naming the repo, instead of leaving compaction unable to size a
     prompt."""
     from worlds.llm.tokenizer import _hf_tokenizer_name, load_tokenizer, tokenizer_sha256
 
@@ -205,7 +224,8 @@ def _require_tokenizer(model_id: str) -> tuple[str, str]:
     except RuntimeError as exc:
         raise EndpointDiscoveryError(str(exc)) from exc
     try:
-        tok.apply_chat_template([{"role": "user", "content": "x"}], add_generation_prompt=True, tokenize=False)
+        tok.apply_chat_template(_TEMPLATE_PROBE["messages"], tools=_TEMPLATE_PROBE["tools"],
+                                add_generation_prompt=True, tokenize=False)
     except Exception as exc:  # noqa: BLE001 - any render failure refuses the tokenizer
         raise EndpointDiscoveryError(
             f"tokenizer {tokenizer_name!r} for served model {model_id!r} cannot render its chat "
