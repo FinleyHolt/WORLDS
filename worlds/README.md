@@ -154,7 +154,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | The eight compass directions every reader reports (a larger row is further north, on every bake) | `worlds/sws/spatial.py` (`COMPASS_8`, `compass_bearing_deg`); the graph file codes a direction by its index there (`worlds/sws/graph/io.py::GRAPH_SCHEMA_VERSION`, 4: a bake at any other version is refused, so re-bake it) |
 | A tool turn's dispatch (Find/Inspect calls, repeats, the grounded set) | `worlds/search/reasoning/tool_dispatch.py` (`dispatch_tool_calls`, `grounded_by`) |
 | Ask: observations (an object and its questions) → tour plans | the question forest's rule table and the observations cleaner in `worlds/search/reasoning/question_tree.py` (`QUESTION_TREE_RULES`); `tour_synth.py::plans_from_tour_plans` |
-| A [Repair] turn for a reply that misses the wire protocol | `worlds/search/reasoning/repair_turns.py` (each site's findings and policy), rendered by `repair.py` |
+| A [Repair] turn for a reply that misses the wire protocol | `worlds/search/reasoning/repair_turns.py` (each site's message builder) |
 | Launch L, keep the first M valid plans | `worlds/search/reasoning/race.py::wait_first_m_under_deadline`, raced by `compiler.py::WorldsCompiler._phase_ground_and_ask`; validity is `tour_synth.py::is_reasoner_plan_broken` |
 | Cross-reasoner concept union, frozen for the episode | `worlds/search/reasoning/concept_union.py`, `worlds/perception/concepts.py::ReasonerUnionConceptProvider` |
 | Tour synthesis | `worlds/search/reasoning/tour_synth.py` |

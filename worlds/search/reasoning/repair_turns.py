@@ -6,11 +6,11 @@ prose, text where a tool call was due, a call it already made, a tour plan
 whose questions or observations name objects it never grounded, or a
 ``record_evidence`` with no leader, no rationale or an ungrounded leader. The
 orchestrator answers each with one deterministic ``[Repair]`` user turn
-naming what to fix, rendered by ``repair.render_repair_message`` from the
-findings built here. Every text the model reads in such a turn is in this
-module or in ``repair.py``'s templates.
+naming what to fix: each site builds the message here and appends it with
+``append_repair``. Every text the model reads in such a turn is in this
+module (the Judge's JSON repair is in ``judge.py``).
 
-The sites, each a :class:`~worlds.search.reasoning.repair.RepairPolicy`:
+The sites:
 
   - Ground: an empty turn, a prose call, a text turn, a duplicate call,
     and the nudge toward ``done_querying`` after ``GROUND_NUDGE_AT_TURN``
@@ -21,40 +21,37 @@ The sites, each a :class:`~worlds.search.reasoning.repair.RepairPolicy`:
     history before the repair), an empty turn, and a duplicate call.
   - The Examiner's grading: an empty turn and a text turn.
 
-A policy's ``template`` picks the renderer; the loop that spends each
-budget names it (``MAX_GROUND_TOOL_TURNS``, ``MAX_ASK_GROUNDING_REPAIR``,
-``MAX_ROUND_EMPTY``, ``MAX_EXAMINER_TOOL_TURNS``).
+The loop that spends each budget names it (``MAX_GROUND_TOOL_TURNS``,
+``MAX_ASK_GROUNDING_REPAIR``, ``MAX_ROUND_EMPTY``,
+``MAX_EXAMINER_TOOL_TURNS``).
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Protocol
+from typing import Sequence
 
-from worlds.search.reasoning.repair import (
-    RepairFinding,
-    RepairPolicy,
-    render_repair_message,
-)
+#: The most fids one repair message lists.
+_FID_LIST_CAP = 40
 
 
-class RepairTarget(Protocol):
-    """An agent a ``[Repair]`` turn is appended to."""
+def _fid_list(fids: Sequence[str]) -> str:
+    """A fid list for a repair message, capped so a whole block's ids
+    never ride one prompt."""
+    if not fids:
+        return "(empty)"
+    shown = ", ".join(fids[:_FID_LIST_CAP])
+    return shown if len(fids) <= _FID_LIST_CAP else f"{shown} (and {len(fids) - _FID_LIST_CAP} more)"
 
-    def append_repair(self, message: str) -> None:
-        """Append a ``[Repair]`` correction turn to the transcript."""
-        ...
 
-
-def commit_repair(
-    *,
-    reasoner: RepairTarget,
-    policy: RepairPolicy,
-    findings: list[RepairFinding],
-) -> None:
-    """Render ``findings`` under ``policy`` and append the turn."""
-    reasoner.append_repair(render_repair_message(policy=policy, findings=findings))
+def _grounded_text(fids: Sequence[str], *, lookup: bool = False) -> str:
+    """The grounded fids, each once in order, then "or any id a lookup
+    returns" when the site offers lookups."""
+    grounded = list(dict.fromkeys(f for f in fids if f))
+    if lookup:
+        return f"{_fid_list(grounded)}, or any id a lookup returns" if grounded else "any id a lookup returns"
+    return _fid_list(grounded)
 
 
 def _shown_ids(grounded: list[str]) -> str:
@@ -64,20 +61,48 @@ def _shown_ids(grounded: list[str]) -> str:
     return f"{shown}{suffix}"
 
 
+def _empty_turn(suggested: str, grounded_hint: str = "") -> str:
+    """A turn with no text and no tool call: almost always the model burning
+    its ``<think>`` budget."""
+    body = (
+        "Your last turn returned no committed output (no text and no "
+        "tool_call). Most likely you spent the output budget inside "
+        "<think> and ran out before emitting anything on the visible "
+        "channel.\n\n"
+        f"Cut the thinking short on this next turn. Commit now: "
+        f"{suggested}."
+    )
+    if grounded_hint:
+        body += f"\n\n{grounded_hint}"
+    return body
+
+
+def _missing_field(lines: list[str], grounded: str, suggested_action: str = "") -> str:
+    """A reply missing a required field: each miss on its line, the ids it
+    may cite, and the fallback when it cannot fill the field."""
+    suffix = "\n\nGrounded fids you can reference: " + grounded if grounded else ""
+    if suggested_action:
+        suffix += (
+            "\n\nIf you cannot fill the missing field cleanly, "
+            f"{suggested_action} instead so the prior state stays in "
+            "place."
+        )
+    body = "\n".join(f"  - {line}" for line in lines)
+    return (
+        "Your last reply is missing a required field. Fix the field(s) "
+        "named below and re-emit the payload:\n"
+        f"{body}{suffix}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Ground: the tool loop until ``done_querying``
 # ---------------------------------------------------------------------------
 
 # The tool loop owns the turn budget (``MAX_GROUND_TOOL_TURNS``); each
 # miss gets one repair turn and the next iteration carries it forward.
-GROUND_DUP_DISPATCH_POLICY = RepairPolicy(template="protocol-shape")
-GROUND_NUDGE_POLICY = RepairPolicy(template="protocol-shape")
-GROUND_EMPTY_POLICY = RepairPolicy(template="empty-turn")
-GROUND_PROSE_POLICY = RepairPolicy(template="protocol-shape")
-GROUND_INVALID_TOOL_POLICY = RepairPolicy(template="protocol-shape")
 
-# The duplicate-dispatch explanation, rendered verbatim into the
-# ``protocol-shape`` template; each duplicate's ``format_dup_event`` line
+# The duplicate-dispatch repair; each duplicate's ``format_dup_event`` line
 # follows it. ``{where}`` and ``{act}`` name the site's own terms: Ground's
 # ``done_querying``, or the stop round's ``record_evidence`` and carry-on.
 _DUP_DISPATCH_EXPLANATION_HEAD = (
@@ -133,25 +158,19 @@ def format_dup_event(
     return "\n".join(body)
 
 
-def duplicate_dispatch_findings(
+def duplicate_dispatch_repair(
     dup_details: list[str], *, terminal_tool_names: frozenset[str] = frozenset()
-) -> list[RepairFinding]:
-    """The duplicate-dispatch finding: the offending calls and the cached
+) -> str:
+    """The duplicate-dispatch repair: the offending calls and the cached
     results quoted inline, so the model sees the answer it already has (a
     generic "vary the call" drew byte-identical re-issues). A turn whose
-    terminal is ``record_evidence`` is the stop round's, and the finding
+    terminal is ``record_evidence`` is the stop round's, and the repair
     names that round's two answers; any other is Ground's."""
-    body = "\n".join(dup_details) if dup_details else ""
     terms = _DUP_STOP if "record_evidence" in terminal_tool_names else _DUP_GROUND
-    return [
-        RepairFinding(
-            kind="duplicate_dispatch",
-            explanation=_DUP_DISPATCH_EXPLANATION_HEAD.format(**terms) + body,
-        )
-    ]
+    return _DUP_DISPATCH_EXPLANATION_HEAD.format(**terms) + "\n".join(dup_details)
 
 
-def ground_nudge_findings(n_turns: int, grounded: list[str]) -> list[RepairFinding]:
+def ground_nudge_repair(n_turns: int, grounded: list[str]) -> str:
     """The once-per-Reasoner reminder that ``done_querying`` exists, after
     ``n_turns`` tool turns without it."""
     grounded_line = ""
@@ -160,45 +179,32 @@ def ground_nudge_findings(n_turns: int, grounded: list[str]) -> list[RepairFindi
             f"\n\nFeature ids you have already grounded: "
             f"{_shown_ids(grounded)}."
         )
-    return [
-        RepairFinding(
-            kind="ground_nudge",
-            explanation=(
-                f"You have taken {n_turns} tool turns "
-                "this stage. If you have grounded every "
-                "Stage-1 anchor (or established that an anchor "
-                "is not in the tile), call ``done_querying`` "
-                "now and the orchestrator will move you to "
-                "the receipt commit. Each additional query "
-                "costs latency for this reasoner without "
-                "buying more grounding." + grounded_line
-            ),
-        )
-    ]
+    return (
+        f"You have taken {n_turns} tool turns "
+        "this stage. If you have grounded every "
+        "Stage-1 anchor (or established that an anchor "
+        "is not in the tile), call ``done_querying`` "
+        "now and the orchestrator will move you to "
+        "the receipt commit. Each additional query "
+        "costs latency for this reasoner without "
+        "buying more grounding." + grounded_line
+    )
 
 
-def ground_empty_findings(grounded: list[str]) -> list[RepairFinding]:
-    """A turn with no text and no tool call: almost always the model burning
-    its ``<think>`` budget."""
+def ground_empty_repair(grounded: list[str]) -> str:
+    """Ground's empty turn, naming the ids already grounded."""
     grounded_hint = ""
     if grounded:
         grounded_hint = (
             f"Feature ids you have already grounded this run: "
             f"{_shown_ids(grounded)}."
         )
-    return [
-        RepairFinding(
-            kind="empty_turn",
-            context={
-                "suggested_next_action": (
-                    "emit a real tool_call (search_features, "
-                    "get_feature_context) or ``done_querying`` "
-                    "if you have grounded everything you can"
-                ),
-                "grounded_hint": grounded_hint,
-            },
-        )
-    ]
+    return _empty_turn(
+        "emit a real tool_call (search_features, "
+        "get_feature_context) or ``done_querying`` "
+        "if you have grounded everything you can",
+        grounded_hint,
+    )
 
 
 # Prose-style call detection: a function-name token followed by an
@@ -245,142 +251,90 @@ def prose_call_hits(text: str, registered_tools: list[dict]) -> list[tuple[str, 
     return out
 
 
-def ground_prose_findings(hits: list[tuple[str, str]]) -> list[RepairFinding]:
+def ground_prose_repair(hits: list[tuple[str, str]]) -> str:
     """Tool calls described in prose (:func:`prose_call_hits`) that never
-    reached the tool-call channel."""
-    return [
-        RepairFinding(
-            kind="prose_call_hit",
-            offender_id=name,
-            offender_value=snippet,
-            explanation=(
-                "Your post-</think> output described tool calls "
-                "in prose without emitting them on the tool_call "
-                "channel. The calls did not happen; the "
-                "dispatcher only sees real tool_call envelopes "
-                "(the OpenAI function-calling shape the chat "
-                "completion API uses), not prose like 'I should "
-                "call X(...)'. Re-emit each call now through "
-                "the tool_call channel, with concrete arguments. "
-                "If you no longer need the call, emit "
-                "``done_querying`` instead."
-            ),
-        )
-        for name, snippet in hits
-    ]
+    reached the tool-call channel, each quoted back."""
+    offenders = "\n".join(f"  - {name}: {snippet!r}" for name, snippet in hits)
+    return (
+        "Your post-</think> output described tool calls "
+        "in prose without emitting them on the tool_call "
+        "channel. The calls did not happen; the "
+        "dispatcher only sees real tool_call envelopes "
+        "(the OpenAI function-calling shape the chat "
+        "completion API uses), not prose like 'I should "
+        "call X(...)'. Re-emit each call now through "
+        "the tool_call channel, with concrete arguments. "
+        "If you no longer need the call, emit "
+        f"``done_querying`` instead.\n\nOffenders:\n{offenders}"
+    )
 
 
 #: A text turn that names no tool: Ground expects a call.
-GROUND_TEXT_TURN_FINDINGS = [
-    RepairFinding(
-        kind="invalid_tool_name",
-        explanation=(
-            "Stage 2 expects a tool call. Emit a world-state "
-            "query (search_features, get_feature_context) or "
-            "``done_querying`` if you are finished."
-        ),
-    )
-]
+GROUND_TEXT_TURN_REPAIR = (
+    "Stage 2 expects a tool call. Emit a world-state "
+    "query (search_features, get_feature_context) or "
+    "``done_querying`` if you are finished."
+)
 
 
 # ---------------------------------------------------------------------------
 # Ask: the tour-plan commit
 # ---------------------------------------------------------------------------
 
-# A tour plan that grounds nothing is repaired at most
-# ``ask.MAX_ASK_GROUNDING_REPAIR`` times before the Reasoner is dropped.
-ASK_GROUNDING_POLICY = RepairPolicy(template="by-finding")
 
-
-def ask_grounding_findings(
+def ask_grounding_repair(
     *,
     question_drops: list[dict],
     observation_drops: list[dict],
     candidate_drops: list[str],
     grounded_fids: set[str],
-) -> list[RepairFinding]:
-    """Build :class:`RepairFinding` list from Ask validator drops.
-
-    Covers five predicate classes:
-
-      - ``candidate_fid_not_grounded``: a binding candidate's
-        ``feature_id`` was not in the grounded set.
-
-      - ``leaf_referent_fid_not_grounded``: leaf's ``referent_fid`` was
-        a string but not in the grounded set.
-      - ``target_fid_not_grounded``: observation's ``target_fid`` was a
-        string but not in the grounded set.
-      - ``leaf_missing_referent_fid``: leaf carried no
-        ``referent_fid`` at all.
-      - ``observation_target_unset``: observation submitted with no
-        ``target_fid`` (the synthesizer cannot place such a stop).
+) -> str:
+    """The repair for Ask's validator drops, or ``""`` when nothing it
+    names was dropped. A plan citing an ungrounded id (a binding
+    candidate's ``feature_id``, a leaf's ``referent_fid``, an observation's
+    ``target_fid``) is held to the ids this Reasoner's own Stage 2 calls
+    returned, Ask offering no tool to find another, with any missing field
+    listed too; a plan only missing fields (a leaf with no
+    ``referent_fid``, an observation with no ``target_fid``) is told which.
     """
-    findings: list[RepairFinding] = []
     grounded_list = sorted(grounded_fids)
-    for fid in candidate_drops:
-        findings.append(
-            RepairFinding(
-                kind="candidate_fid_not_grounded",
-                offender_value=fid,
-                explanation=f"binding candidate feature_id={fid!r} is not in the grounded set",
-                context={"grounded": grounded_list},
-            )
-        )
+    offending: list[str] = list(candidate_drops)
+    missing: list[str] = []
     for d in question_drops:
         reason = d.get("reason")
         leaf_id = str(d.get("id") or "")
-        if reason == "leaf_referent_fid_not_grounded":
-            ref = d.get("referent_fid")
-            if isinstance(ref, str) and ref:
-                findings.append(
-                    RepairFinding(
-                        kind="leaf_referent_fid_not_grounded",
-                        offender_id=leaf_id,
-                        offender_value=ref,
-                        explanation=(
-                            f"leaf {leaf_id!r} referent_fid={ref!r} is not "
-                            "in the grounded set"
-                        ),
-                        context={"grounded": grounded_list},
-                    )
-                )
+        ref = d.get("referent_fid")
+        if reason == "leaf_referent_fid_not_grounded" and isinstance(ref, str) and ref:
+            offending.append(ref)
         elif reason == "leaf_missing_referent_fid":
-            findings.append(
-                RepairFinding(
-                    kind="leaf_missing_referent_fid",
-                    offender_id=leaf_id,
-                    offender_value="",
-                    explanation=(f"leaf {leaf_id!r} is missing a ``referent_fid``"),
-                    context={"grounded": grounded_list},
-                )
-            )
+            missing.append(f"leaf {leaf_id!r} is missing a ``referent_fid``")
     for d in observation_drops:
         reason = d.get("reason")
-        if reason == "target_fid_not_grounded":
-            tgt = d.get("target_fid")
-            if isinstance(tgt, str) and tgt:
-                findings.append(
-                    RepairFinding(
-                        kind="target_fid_not_grounded",
-                        offender_id="",
-                        offender_value=tgt,
-                        explanation=(
-                            f"observation target_fid={tgt!r} is not in the grounded set"
-                        ),
-                        context={"grounded": grounded_list},
-                    )
-                )
+        tgt = d.get("target_fid")
+        if reason == "target_fid_not_grounded" and isinstance(tgt, str) and tgt:
+            offending.append(tgt)
         elif reason == "no_target_fid":
-            findings.append(
-                RepairFinding(
-                    kind="observation_target_unset",
-                    offender_id="",
-                    offender_value="",
-                    explanation="observation has no ``target_fid``",
-                    context={"grounded": grounded_list},
-                )
-            )
-    return findings
+            missing.append("observation has no ``target_fid``")
+    grounded_text = _grounded_text(grounded_list)
+    if not offending:
+        return _missing_field(missing, grounded_text if grounded_list else "") if missing else ""
+    missing_text = "".join(f"\n  - {m}" for m in missing)
+    return (
+        "Your tour plan cites feature ids your Stage 2 calls did not "
+        "return. Every ``feature_id``, ``referent_fid`` and "
+        "``target_fid`` must be one of the ids below.\n\n"
+        f"Grounded fids: {grounded_text}\n"
+        f"Offending fids: {', '.join(dict.fromkeys(offending))}\n\n"
+        "Drop the items that cite an id outside that list, or cite a "
+        "listed id instead."
+        + (
+            " A binding left with no listed candidate moves to "
+            "``unresolved_bindings`` with what you tried."
+            if candidate_drops else ""
+        )
+        + (f" Also fill each missing field:{missing_text}\n" if missing else " ")
+        + "Re-emit the full JSON object now."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -388,137 +342,71 @@ def ask_grounding_findings(
 # ---------------------------------------------------------------------------
 
 # Per-stop record_evidence demotion. The stop round's tool-turn budget
-# (``max_tool_turns``) owns the retries; each demotion is one repair.
-STOP_RECORD_EVIDENCE_POLICY = RepairPolicy(template="by-finding")
-# An empty stop-round turn is repaired; ``stop_round.MAX_ROUND_EMPTY``
-# empty turns in a row end the round.
-STOP_EMPTY_POLICY = RepairPolicy(template="empty-turn")
+# (``max_tool_turns``) owns the retries; each demotion is one repair. An
+# empty stop-round turn is repaired; ``stop_round.MAX_ROUND_EMPTY`` empty
+# turns in a row end the round.
 
 
-class _Revocable(RepairTarget, Protocol):
-    def revoke_last_tool_call(self, tool_call_id: str) -> bool:
-        """Drop a dispatched call and its result from the history."""
-        ...
-
-
-def commit_record_evidence_repair(
-    *,
-    reasoner: _Revocable,
-    revoked_id: str,
-    findings: list[RepairFinding],
-) -> None:
-    """Revoke the demoted record_evidence pair, append the [Repair] turn.
-    Symmetric across the ``missing_leader_or_rationale`` and
-    ``leader_invalid`` branches.
-    """
-    if revoked_id:
-        reasoner.revoke_last_tool_call(revoked_id)
-    reasoner.append_repair(
-        render_repair_message(policy=STOP_RECORD_EVIDENCE_POLICY, findings=findings)
-    )
-
-
-def missing_leader_or_rationale_findings(
-    *, has_rationale: bool, has_leader: bool, grounded: list[str]
-) -> list[RepairFinding]:
+def missing_leader_or_rationale_repair(
+    *, has_rationale: bool, has_leader: bool, grounded: Sequence[str]
+) -> str:
     """A ``record_evidence`` with no rationale or no leader object."""
     missing = [name for name, has in (("``rationale``", has_rationale),
                                       ("``leader`` object", has_leader)) if not has]
-    return [
-        RepairFinding(
-            kind="missing_leader_or_rationale",
-            offender_id="record_evidence",
-            explanation="record_evidence has no " + " and no ".join(missing),
-            context={
-                "grounded": list(grounded),
-                "lookup": True,
-                "suggested_action_if_any": (
-                    "carry on with a short visible-channel "
-                    "acknowledgement"
-                ),
-            },
-        )
-    ]
+    return _missing_field(
+        ["record_evidence has no " + " and no ".join(missing)],
+        _grounded_text(grounded, lookup=True),
+        "carry on with a short visible-channel acknowledgement",
+    )
 
 
-def leader_invalid_findings(
-    *, drops: list[dict], grounded: list[str]
-) -> list[RepairFinding]:
+def leader_invalid_repair(*, drops: list[dict], grounded: Sequence[str]) -> str:
     """A ``record_evidence`` whose leader the parser rejected, by the
     leader's drop (the first): an empty ``target_fid`` or ``prose_belief``
     is a missing field; otherwise the leader's fid is named as outside the
     grounded set."""
     leader = next((d for d in drops if d.get("role") == "leader"), {})
     reason = leader.get("reason")
+    grounded_text = _grounded_text(grounded, lookup=True)
     if reason in ("empty_target_fid", "empty_prose"):
         field_name = "target_fid" if reason == "empty_target_fid" else "prose_belief"
-        return [
-            RepairFinding(
-                kind="leader_missing_field",
-                offender_id="record_evidence_leader",
-                explanation=f"record_evidence leader has an empty ``{field_name}``",
-                context={"grounded": list(grounded), "lookup": True},
-            )
-        ]
-    rejected_leader_fid = leader.get("target_fid")
-    return [
-        RepairFinding(
-            kind="leader_target_fid_not_grounded",
-            offender_id="record_evidence_leader",
-            offender_value=rejected_leader_fid if isinstance(rejected_leader_fid, str) else "",
-            explanation=(
-                "record_evidence leader rejected; the "
-                "leader's target_fid must be in the "
-                "grounded set"
-            ),
-            context={"grounded": list(grounded), "lookup": True},
+        return _missing_field(
+            [f"record_evidence leader has an empty ``{field_name}``"], grounded_text
         )
-    ]
+    fid = leader.get("target_fid")
+    return (
+        "Your call referenced feature ids the world does not carry. The "
+        "grounded set is every feature id the runtime graph can place: "
+        "the map's features and every in-flight detection.\n\n"
+        f"Grounded fids: {grounded_text}\n"
+        f"Offending fids: {fid if isinstance(fid, str) and fid else '(none captured)'}\n\n"
+        "Every referenced ``feature_id`` must be one of those. Drop the "
+        "items that reference an id outside it, or find the id you meant "
+        "with ``search_features``. Re-emit the full payload now."
+    )
 
 
 #: A stop-round turn with no text and no tool call.
-STOP_EMPTY_FINDINGS = [
-    RepairFinding(
-        kind="empty_turn",
-        explanation=("no content and no tool_call on the visible channel"),
-        context={
-            "suggested_next_action": (
-                "fire ``record_evidence`` with your current best "
-                "ranked candidates, call a graph tool, or commit "
-                "a short visible-channel acknowledgement as carry "
-                "on"
-            ),
-        },
-    )
-]
+STOP_EMPTY_REPAIR = _empty_turn(
+    "fire ``record_evidence`` with your current best "
+    "ranked candidates, call a graph tool, or commit "
+    "a short visible-channel acknowledgement as carry "
+    "on"
+)
 
 
 # ---------------------------------------------------------------------------
 # The Examiner: graph tools until ``done_grading``
 # ---------------------------------------------------------------------------
 
-EXAMINER_EMPTY_POLICY = RepairPolicy(template="empty-turn")
-EXAMINER_TEXT_TURN_POLICY = RepairPolicy(template="protocol-shape")
-EXAMINER_EMPTY_FINDINGS = [
-    RepairFinding(
-        kind="empty_turn",
-        context={
-            "suggested_next_action": (
-                "emit a real tool call (search_features / "
-                "get_feature_context) or "
-                "``done_grading`` if you have enough "
-                "evidence to commit the verdict"
-            ),
-        },
-    )
-]
-EXAMINER_TEXT_TURN_FINDINGS = [
-    RepairFinding(
-        kind="invalid_tool_name",
-        explanation=(
-            "Examiner expects a tool call. Emit a "
-            "world-state query or ``done_grading`` when you "
-            "have enough evidence."
-        ),
-    )
-]
+EXAMINER_EMPTY_REPAIR = _empty_turn(
+    "emit a real tool call (search_features / "
+    "get_feature_context) or "
+    "``done_grading`` if you have enough "
+    "evidence to commit the verdict"
+)
+EXAMINER_TEXT_TURN_REPAIR = (
+    "Examiner expects a tool call. Emit a "
+    "world-state query or ``done_grading`` when you "
+    "have enough evidence."
+)

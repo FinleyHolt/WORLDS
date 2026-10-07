@@ -14,7 +14,7 @@ not its meaning, so two deterministic validators run on every commit:
     object (or a pose) and the surviving leaves it would answer.
 
 Their drop records are what Ask's grounding repair quotes back to the
-Reasoner (``repair_turns.ask_grounding_findings``), and a Reasoner whose
+Reasoner (``repair_turns.ask_grounding_repair``), and a Reasoner whose
 forest keeps no leaf, or whose observations keep none, is dropped.
 """
 

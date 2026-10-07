@@ -53,13 +53,7 @@ from worlds.search.llm.tools import OPENAI_GRAPH_TOOLS, ToolContext
 from worlds.search.reasoning.chat_agent import ChatAgent
 from worlds.search.reasoning.packets import DONE_GRADING_TOOL
 from worlds.search.reasoning.tool_dispatch import dispatch_tool_calls
-from worlds.search.reasoning.repair import render_repair_message
-from worlds.search.reasoning.repair_turns import (
-    EXAMINER_EMPTY_FINDINGS,
-    EXAMINER_EMPTY_POLICY,
-    EXAMINER_TEXT_TURN_FINDINGS,
-    EXAMINER_TEXT_TURN_POLICY,
-)
+from worlds.search.reasoning.repair_turns import EXAMINER_EMPTY_REPAIR, EXAMINER_TEXT_TURN_REPAIR
 
 log = logging.getLogger(__name__)
 
@@ -624,16 +618,12 @@ def _grade(
 
             if not (result.get("content") or "").strip():
                 empty_response_count += 1
-                agent.append_repair(
-                    render_repair_message(policy=EXAMINER_EMPTY_POLICY, findings=EXAMINER_EMPTY_FINDINGS)
-                )
+                agent.append_repair(EXAMINER_EMPTY_REPAIR)
                 if empty_response_count >= MAX_EXAMINER_EMPTY_RESPONSES:
                     break
                 continue
 
-            agent.append_repair(
-                render_repair_message(policy=EXAMINER_TEXT_TURN_POLICY, findings=EXAMINER_TEXT_TURN_FINDINGS)
-            )
+            agent.append_repair(EXAMINER_TEXT_TURN_REPAIR)
 
         # Verdict commit: one thinking + structured-output call against
         # the agent's persistent history. xgrammar engages on the

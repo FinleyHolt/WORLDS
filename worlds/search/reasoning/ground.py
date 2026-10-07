@@ -31,15 +31,10 @@ from worlds.search.reasoning.errors import (
 from worlds.search.reasoning.packets import DONE_QUERYING_TOOL, build_tools_packet
 from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.search.reasoning.repair_turns import (
-    GROUND_EMPTY_POLICY,
-    GROUND_INVALID_TOOL_POLICY,
-    GROUND_NUDGE_POLICY,
-    GROUND_PROSE_POLICY,
-    GROUND_TEXT_TURN_FINDINGS,
-    commit_repair,
-    ground_empty_findings,
-    ground_nudge_findings,
-    ground_prose_findings,
+    GROUND_TEXT_TURN_REPAIR,
+    ground_empty_repair,
+    ground_nudge_repair,
+    ground_prose_repair,
     prose_call_hits,
 )
 from worlds.search.reasoning.tool_dispatch import DispatchHistory, dispatch_tool_calls
@@ -83,27 +78,15 @@ def _repair_text_turn(
     as prose, or other text where a call was due."""
     if not text:
         empty_count += 1
-        commit_repair(
-            reasoner=reasoner,
-            policy=GROUND_EMPTY_POLICY,
-            findings=ground_empty_findings(sorted(grounded)),
-        )
+        reasoner.append_repair(ground_empty_repair(sorted(grounded)))
         if empty_count >= MAX_EMPTY_RESPONSES:
             raise ReasonerDropped("ground_no_progress")
         return empty_count
     prose_hits = prose_call_hits(text, tools)
     if prose_hits:
-        commit_repair(
-            reasoner=reasoner,
-            policy=GROUND_PROSE_POLICY,
-            findings=ground_prose_findings(prose_hits),
-        )
+        reasoner.append_repair(ground_prose_repair(prose_hits))
         return 0
-    commit_repair(
-        reasoner=reasoner,
-        policy=GROUND_INVALID_TOOL_POLICY,
-        findings=GROUND_TEXT_TURN_FINDINGS,
-    )
+    reasoner.append_repair(GROUND_TEXT_TURN_REPAIR)
     return 0
 
 
@@ -210,11 +193,5 @@ def run_ground(
         # Fires once per Reasoner, so the model commits ``done_querying``
         # rather than leaving the hard cap to force the transition.
         if not nudged and ground_tool_turns >= GROUND_NUDGE_AT_TURN:
-            commit_repair(
-                reasoner=reasoner,
-                policy=GROUND_NUDGE_POLICY,
-                findings=ground_nudge_findings(
-                    ground_tool_turns, sorted(grounded)
-                ),
-            )
+            reasoner.append_repair(ground_nudge_repair(ground_tool_turns, sorted(grounded)))
             nudged = True
