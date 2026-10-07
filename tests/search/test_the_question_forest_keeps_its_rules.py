@@ -12,8 +12,6 @@ grounded object or a pose.
 
 from __future__ import annotations
 
-import json
-
 from worlds.search.reasoning.question_tree import (
     clean_observations,
     validate_question_tree,
@@ -44,7 +42,7 @@ def _forest() -> list:
 
 
 def test_each_rule_drops_what_breaks_it_and_keeps_the_rest():
-    clean, drops, remap = validate_question_tree(json.dumps(_forest()), grounded_fids=G, rid_tag="r3")
+    clean, drops, remap = validate_question_tree(_forest(), grounded_fids=G, rid_tag="r3")
     assert [d["reason"] for d in drops] == [
         "non_dict_entry", "duplicate_id", "invalid_kind",
         "parent_id_unresolved",
@@ -141,7 +139,7 @@ def test_an_observation_names_its_object_and_the_leaves_it_answers():
         "a stop over the lot",
         {"target_fid": "buildings_1", "target_pose": [12.5, 3.0], "question_ids": ["q1"], "priority": -3},
     ]
-    obs, drops = clean_observations(json.dumps(observations), grounded_fids=G, valid_leaf_ids=leaves,
+    obs, drops = clean_observations(observations, grounded_fids=G, valid_leaf_ids=leaves,
                                     id_remap=remap, rid_tag="r3")
     assert obs == [
         {"target_fid": "buildings_1", "question_ids": ["r3::q1", "r3::q2"],
@@ -152,3 +150,15 @@ def test_an_observation_names_its_object_and_the_leaves_it_answers():
     assert [(d["index"], d["reason"]) for d in drops] == [
         (2, "no_target_fid"), (3, "empty_question_ids"), (4, "non_dict_entry")]
     assert [d["entry"] for d in drops] == observations[2:5]
+
+
+def test_expected_sam_classes_that_is_not_a_list_reads_as_none():
+    """A leaf whose ``expected_sam_classes`` is a number or a bare string
+    keeps no expected class; the forest is validated, not the episode
+    crashed or the string split into letters."""
+    forest = [{"id": "q1", "kind": "leaf", "text": "red?", "referent_fid": "buildings_1",
+               "expected_sam_classes": 5},
+              {"id": "q2", "kind": "leaf", "text": "red?", "referent_fid": "buildings_2",
+               "expected_sam_classes": "car"}]
+    clean, drops, _ = validate_question_tree(forest, grounded_fids=G, rid_tag="r0")
+    assert drops == [] and [n["expected_sam_classes"] for n in clean] == [[], []]

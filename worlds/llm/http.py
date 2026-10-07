@@ -347,7 +347,7 @@ def chat_completions_raw(
     base_url: str,
     api_key: str | None,
     *,
-    timeout: float = 14400.0,
+    timeout: float,
     max_retries: int = _MAX_RETRIES,
     backoff_s: float = _BACKOFF_BASE_S,
     **kwargs,

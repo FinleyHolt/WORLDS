@@ -35,7 +35,7 @@ Open first (paper §III-C, Algorithm 1):
   ladder (`worlds/README.md` §4).
 
 Supporting modules: `tool_dispatch.py` dispatches one tool turn's Find and
-Inspect calls (repeats answered from a cache, the grounded set kept);
+Inspect calls (a repeat replays its stored answer, the grounded set kept);
 `repair_turns.py` builds every [Repair] turn a Reasoner is
 sent for a reply that misses the wire protocol.
 `concept_union.py` unions the Reasoners' SAM concepts; `cross_pollinate.py`

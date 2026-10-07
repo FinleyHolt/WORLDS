@@ -84,8 +84,6 @@ class DispatchHistory:
     """Per-stage, per-Reasoner record of dispatched calls by :func:`call_key`.
 
     A repeat replays the stored result and draws a ``[Repair]`` turn.
-    ``ToolContext.tool_result_cache`` cannot serve here: it does not tell
-    the caller a hit was a duplicate.
     """
 
     seen: dict[str, str] = field(default_factory=dict)

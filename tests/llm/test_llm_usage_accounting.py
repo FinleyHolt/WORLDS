@@ -44,7 +44,7 @@ def test_the_cached_prompt_tokens_sum_what_the_wire_reports(monkeypatch, tmp_pat
                         lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
     monkeypatch.setenv("SEARCH_COMPILE_WORKDIR", str(tmp_path))
     for _ in range(4):
-        llm_http.chat_completions_raw("http://serve.invalid/v1", None, model="m",
+        llm_http.chat_completions_raw("http://serve.invalid/v1", None, timeout=60.0, model="m",
                                       messages=[{"role": "user", "content": "a"}])
     usage = llm_http.episode_usage(str(tmp_path), clear=True)
     assert (usage["requests"], usage["prompt_tokens"], usage["cached_tokens"]) == (4, 18600, 17152)

@@ -38,3 +38,15 @@ def test_the_stamped_footprint_is_the_cells_the_valid_pixels_cover():
     footprint = {tuple(int(v) for v in rc) for rc in tracked[0]}
     assert footprint == {tuple(int(v) for v in rc) for rc in pm.tile_cells}
     assert max(c for _r, c in footprint) * TILE.cell_size_m < 52.0  # nothing east of the raster's edge
+
+
+def test_a_point_on_a_cell_boundary_falls_in_the_cell_it_starts():
+    """World to cell is floor, as the off-tile fold rounds: a point on a
+    boundary belongs to the cell east (north) of it, odd boundary or even."""
+    from worlds.perception.geolocate import _tile_cells
+
+    xs = np.array([2.0, 4.0, 6.0, 3.0])
+    cells = _tile_cells(xs, np.full(4, 1.0), TILE)
+    assert sorted(int(c) for _r, c in cells) == [1, 2, 3]
+    cells = _tile_cells(np.full(2, 1.0), np.array([2.0, 6.0]), TILE)
+    assert sorted(int(r) for r, _c in cells) == [1, 3]

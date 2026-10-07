@@ -365,8 +365,6 @@ a run does. The manifest stamps each one set as an arm flag
 | `judge_max_extensions` | `SEARCH_JUDGE_MAX_EXTENSIONS` | the Judge's second passes before it must commit |
 | `reasoning_effort` | `SEARCH_SAMPLING_REASONING_EFFORT` | the effort every Reasoner, Examiner and Judge call sends (below) |
 | | `SEARCH_REASONER_TIMEOUT_S` | how long one Reasoner, Judge, compaction-summary or startup-probe call waits for its answer (1800 s) |
-| | `SEARCH_SEED_BASE` | the base each Reasoner's sampling seed is counted from; unset, the clock picks it per compile |
-| | `PERCEPTION_MIN_VALID_DEPTH_PIXELS` | the valid depth samples a detection's mask needs before it is projected into the world (16) |
 
 `reasoning_effort` (0.99 in every paper config) is exported as
 `SEARCH_SAMPLING_REASONING_EFFORT`, which a shell setting overrides (the
@@ -387,7 +385,7 @@ directory beneath it.
 | `<attempt>/compile/turn_<NNNN>/finalized/r<i>.json` | `worlds/search/reasoning/workdir.py` | one per Reasoner: its parse tree, receipt, question forest, and tour-plan observations |
 | `<attempt>/compile/turn_<NNNN>/race.json` | the same | the turn's Interpret and Ground-and-Ask races: the Reasoners each kept and cancelled, the order they finished in, and why it ended |
 | `<attempt>/compile/turn_<NNNN>/tour.json` | `tour_synth.write_tour_json` | the tour, read back by `worlds/search/feature_tour.py::FeatureTour.from_tour_json` |
-| `<attempt>/compile/turn_<NNNN>/stop_<NNN>/stop_round.json` | `worlds/search/stop_round.py` | one per stop: its observations with their verdicts and every Reasoner's reply; `flight/turns/turn_<NNNN>/r<i>/evidence.json` keeps each Reasoner's ranking as it stands |
+| `<attempt>/compile/turn_<NNNN>/stop_<NNN>/stop_round.json` | `worlds/search/stop_round.py` | one per stop: its observations with their verdicts and every Reasoner's reply |
 | `<attempt>/flight/commit_decision.json` | `worlds/search/adjudication.py` (path and stamp from `commit_decision.py`) | the commit and its `commit_path`; `flight/judge/extension_<NN>.json` keeps every pass through the Judge |
 | `<attempt>/flight/llm/transcript.jsonl` | `worlds/llm/http.py` | every LLM call's exact I/O |
 | `<attempt>/run/compliant_trajectory.json` | `benchmarks/citynav/run/replay.py::synthesize_compliant_trajectory` | the replay |

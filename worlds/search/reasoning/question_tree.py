@@ -183,9 +183,10 @@ def _check_leaf(forest: _Forest, nid: str, node: dict) -> None:
     )
     if axis == "none" or axis not in _QUESTION_ATTRIBUTE_AXES:
         axis = "other"
+    expected_raw = node.get("expected_sam_classes")
     expected = [
-        str(c).strip()
-        for c in (node.get("expected_sam_classes") or [])
+        c.strip()
+        for c in (expected_raw if isinstance(expected_raw, list) else [])
         if isinstance(c, str) and c.strip()
     ]
     node["referent_fid"] = ref
@@ -306,7 +307,7 @@ def validate_question_tree(
     each authored id to its ``{rid_tag}::{id}`` form, which the surviving
     nodes carry.
     """
-    forest = _Forest(raw=coerce_array_arg(raw), grounded_fids=grounded_fids)
+    forest = _Forest(raw=raw, grounded_fids=grounded_fids)
     if not forest.raw:
         return [], forest.drops, {}
     for rule in QUESTION_TREE_RULES:
@@ -383,7 +384,6 @@ def clean_observations(
     """
     clean: list[dict] = []
     drops: list[dict] = []
-    raw = coerce_array_arg(raw)
     if not raw:
         return clean, drops
     for idx, entry in enumerate(raw):

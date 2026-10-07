@@ -287,8 +287,6 @@ class _Turn:
     n: int
     seed_base: int
     workdir: CompileWorkdir
-    tool_result_cache: dict
-    tool_cache_counters: dict
     #: The Reasoners the transport lost, by id, at Interpret or at Ground
     #: and Ask: the fault that took each.
     lost: dict[int, BaseException] = field(default_factory=dict)
@@ -396,10 +394,12 @@ class WorldsCompiler:
         reuse_reasoners: dict[int, Any] | None = None,
         reuse_plans: dict[int, dict] | None = None,
         delta_intel: str | None = None,
+        sam_concept_union: list[str] | None = None,
     ) -> dict:
         """Run one compile turn. ``reuse_reasoners`` and ``delta_intel`` make it
         a follow-on turn: the live Reasoners skip Interpret and continue into
-        Ground and Ask with the new intel (:meth:`_reuse_reasoners`).
+        Ground and Ask with the new intel (:meth:`_reuse_reasoners`), under
+        the episode's ``sam_concept_union``.
         """
         if self.workdir is None:
             raise RuntimeError(
@@ -429,7 +429,10 @@ class WorldsCompiler:
             )
 
         # Line 4: the concept union, frozen for the episode.
-        sam_concepts_union = self._phase_concept_union(parseable=parseable)
+        if sam_concept_union is not None:
+            sam_concepts_union = list(sam_concept_union)
+        else:
+            sam_concepts_union = self._phase_concept_union(parseable=parseable)
 
         # Lines 2–4: Ground and Ask, the first M valid plans kept.
         finalized = self._phase_ground_and_ask(
@@ -451,11 +454,6 @@ class WorldsCompiler:
 
         best = _best_record(finalized, alive_rids)
 
-        log.info(
-            "tool cache: %d hits / %d misses",
-            int(turn.tool_cache_counters.get("hits", 0)),
-            int(turn.tool_cache_counters.get("misses", 0)),
-        )
         result = {
             "reasoners": finalized,
             "ensemble": {
@@ -486,24 +484,16 @@ class WorldsCompiler:
         instruction: str,
     ) -> _Turn:
         """Read the turn's inputs and reset what the last turn left: the race
-        summaries, the seed base, the tool-result memo."""
-        # The Find/Inspect memo lives for this one pass (one graph state);
-        # every ``ToolContext`` of the turn shares it and its counters.
+        summaries and the seed base."""
         self._last_ground_and_ask_race = None
         self._last_interpret_race = None
-        env_seed_base = os.environ.get("SEARCH_SEED_BASE")
-        if env_seed_base is not None:
-            seed_base = int(env_seed_base) & 0xFFFFFFFF
-        else:
-            seed_base = time.time_ns() & 0xFFFFFFFF
+        seed_base = time.time_ns() & 0xFFFFFFFF
         turn = _Turn(
             inp=inp,
             instruction=instruction,
             n=self.launch_l,
             seed_base=seed_base,
             workdir=CompileWorkdir(self.workdir, int(inp.step_idx)),
-            tool_result_cache={},
-            tool_cache_counters={"hits": 0, "misses": 0},
         )
         log.info(
             "Generating %d reasoners on instruction %r (model=%s); "
@@ -517,8 +507,7 @@ class WorldsCompiler:
         return turn
 
     def _tool_context(self, turn: _Turn) -> ToolContext:
-        """One Reasoner's tool context over the one shared world-state graph,
-        sharing the turn's tool-result memo and its counters."""
+        """One Reasoner's tool context over the one shared world-state graph."""
         inp = turn.inp
         return ToolContext(
             features=inp.features,
@@ -527,8 +516,6 @@ class WorldsCompiler:
             robot_pose=inp.robot_pose,
             tile_origin_xy=inp.tile_origin_xy,
             cell_size_m=float(inp.cell_size_m),
-            tool_result_cache=turn.tool_result_cache,
-            tool_cache_counters=turn.tool_cache_counters,
         )
 
     # ------------------------------------------------------------------

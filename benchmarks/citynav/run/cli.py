@@ -15,8 +15,8 @@ Outputs under ``--out-dir``, the run root:
 same command into the same root resumes: an episode with a non-infra row is
 skipped, and so is one whose infra attempts reached ``--max-infra-attempts``
 (reported as persistent infra). ``--workers K`` fans episodes across K
-spawned processes (:func:`_run_pool`); ``--workers 1`` flies them in this
-process. The selection is ``episodes.select_shard``.
+spawned processes (:func:`_run_pool`). The selection is
+``episodes.select_shard``.
 """
 
 from __future__ import annotations
@@ -476,7 +476,7 @@ def _parser() -> argparse.ArgumentParser:
                    help="Drop the first N of the shuffled selection before --limit. "
                         "With a shared seed, (offset, limit) carves a disjoint slice.")
     p.add_argument("--workers", type=_positive_count, default=1,
-                   help="Parallel worker processes (default 1 = serial).")
+                   help="Worker processes flying episodes in parallel (default 1).")
     p.add_argument("--out-dir", default="output/citynav",
                    help="Run root: episodes.jsonl plus one directory per attempt "
                         "(default: output/citynav).")
@@ -575,11 +575,10 @@ def _run(args, out_dir: Path) -> int:
     print(f"  serving {spec.model_id} at {spec.base_url} "
           f"(window {spec.max_model_len}, tokenizer {spec.tokenizer_name})")
 
-    if args.workers > 1:
-        # Before the manifest reads the environment and the pool spawns
-        # workers into it.
-        for name, value in WORKER_THREAD_ENV.items():
-            os.environ.setdefault(name, value)
+    # Before the manifest reads the environment and the pool spawns
+    # workers into it.
+    for name, value in WORKER_THREAD_ENV.items():
+        os.environ.setdefault(name, value)
     # The manifest is the run's evidence, and a drifted resume is two runs
     # wearing one id -- so a failure to write it stops the run rather than
     # letting episodes fly unrecorded.
@@ -624,25 +623,6 @@ def _fly_pending(args, out_dir: Path, indexed: list[tuple[int, dict]], spec) -> 
     landed: list[dict] = []
     infra_errors: list[str] = []
     t0 = time.monotonic()
-    if args.workers <= 1:
-        cfg = load_config(args.config)
-        compiler = build_compiler(cfg)
-        for i, (orig_idx, row) in enumerate(indexed):
-            try:
-                rec, infra = _attempt(compiler, cfg, out_dir, orig_idx, row, i, total)
-            except Exception as exc:  # noqa: BLE001 - the harness lost the attempt, not the method
-                # The method's own exceptions land scored inside the episode;
-                # what reaches here is the landing (a row write past its
-                # retries): the attempt is infra, and the run flies on.
-                log.exception("episode row %d: its attempt was lost landing", orig_idx)
-                infra = type(exc).__qualname__
-                _land_lost(out_dir, orig_idx, row, infra)
-                rec = None
-            if rec is not None:
-                landed.append(_outcome(rec))
-            else:
-                infra_errors.append(str(infra))
-        return landed, infra_errors
     n_done = 0
 
     def progress() -> None:

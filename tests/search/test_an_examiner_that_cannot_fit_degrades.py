@@ -27,7 +27,7 @@ def _bundle() -> ex.ExaminerBundle:
 
 
 def _ctx() -> SimpleNamespace:
-    return SimpleNamespace(tool_cache_counters=None)
+    return SimpleNamespace()
 
 
 @pytest.fixture(autouse=True)

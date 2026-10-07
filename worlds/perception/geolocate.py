@@ -9,7 +9,6 @@ run the affine the other way, for a map feature's footprint on the frame.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -46,9 +45,8 @@ class TileFrame:
 # ---------------------------------------------------------------------------
 
 
-def _default_min_valid_depth_pixels() -> int:
-    """``PERCEPTION_MIN_VALID_DEPTH_PIXELS``, default 16, read per call."""
-    return int(os.environ.get("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "16"))
+#: The valid depth samples a mask needs before it is projected into the world.
+MIN_VALID_DEPTH_PIXELS = 16
 
 
 def voxelize_world_cloud(
@@ -178,8 +176,8 @@ def _tile_cells(xs: np.ndarray, ys: np.ndarray, tile: TileFrame) -> np.ndarray |
     ``(row, col)`` rows in row-major order; ``None`` when none is inside the
     tile."""
     H, W = tile.grid_shape
-    col_idx = np.rint((xs - tile.x_min) / tile.cell_size_m - 0.5).astype(np.int64)
-    row_idx = np.rint((ys - tile.y_min) / tile.cell_size_m - 0.5).astype(np.int64)
+    col_idx = np.floor((xs - tile.x_min) / tile.cell_size_m).astype(np.int64)
+    row_idx = np.floor((ys - tile.y_min) / tile.cell_size_m).astype(np.int64)
     in_bounds = (row_idx >= 0) & (row_idx < H) & (col_idx >= 0) & (col_idx < W)
     if not np.any(in_bounds):
         return None
@@ -194,7 +192,6 @@ def project_mask_to_world_ortho(
     altitude_m: float,
     view_corners_xy: tuple,
     tile: TileFrame,
-    min_valid_depth_pixels: int | None = None,
 ) -> ProjectedMask | None:
     """A mask's world geometry over the view square.
 
@@ -202,14 +199,9 @@ def project_mask_to_world_ortho(
     depth`` (the crop stores ``depth = altitude - height``). Depth may have
     another resolution than the RGB: each pixel's normalised ``(u, v)`` is
     sampled in it by nearest-neighbour. ``None`` when fewer than
-    ``max(min_valid_depth_pixels, 1)`` mask pixels have finite, positive depth.
+    :data:`MIN_VALID_DEPTH_PIXELS` mask pixels have finite, positive depth.
     """
     depth2d = np.asarray(depth, dtype=np.float32)
-    threshold = (
-        int(min_valid_depth_pixels)
-        if min_valid_depth_pixels is not None
-        else _default_min_valid_depth_pixels()
-    )
     rr, cc = region.rows_cols()
     xs, ys = frame_px_to_world(rr, cc, region.frame_shape, view_corners_xy)
     h, w = region.frame_shape
@@ -223,7 +215,7 @@ def project_mask_to_world_ortho(
     d = depth2d[dr, dc]
     finite = np.isfinite(d) & (d > 0.0)
     n_valid = int(finite.sum())
-    if n_valid < max(threshold, 1):
+    if n_valid < MIN_VALID_DEPTH_PIXELS:
         return None
     xs = xs[finite]
     ys = ys[finite]

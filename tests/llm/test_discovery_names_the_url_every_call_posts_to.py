@@ -71,7 +71,7 @@ def test_with_or_without_v1_the_chat_call_reaches_the_serve(serve, suffix, monke
     assert spec.base_url == serve + "/v1"
     assert spec.model_id == "inkling-small"
     resp = llm_http.chat_completions_raw(
-        spec.base_url, None, max_retries=0, model=spec.model_id,
+        spec.base_url, None, timeout=60.0, max_retries=0, model=spec.model_id,
         messages=[{"role": "user", "content": "hi"}],
     )
     assert resp.choices[0].message.content == "ok"

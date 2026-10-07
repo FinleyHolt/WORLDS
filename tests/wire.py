@@ -644,8 +644,7 @@ def grade_stop(loop, viewpoint, *, step_idx: int, workdir, operator_intel: str =
         reply, _packet = loop.advance_at_stop_reasoner_for_rid(rid=rid, prep_record=prep)
         if reply is not None:
             replies[rid] = reply
-    loop.advance_at_stop_finalize(prep_record=prep, alive_rids=alive, replies_by_rid=replies,
-                                  workdir=workdir)
+    loop.advance_at_stop_finalize(prep_record=prep, replies_by_rid=replies, workdir=workdir)
     return prep, replies
 
 

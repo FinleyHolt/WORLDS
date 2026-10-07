@@ -1,11 +1,8 @@
 """A compile every Reasoner lost to the serve is the infrastructure's, not a zero.
 
-Each Reasoner's transport failure is caught per Reasoner, so an outage once
-became ``interpret_all_failed``: an empty tour and a scored pre-flight abort.
 When no Reasoner survives the compile and at least one was lost to the
 transport (after the transport's own retries), the compile raises
-``CompileInfraError(serve_unreachable)`` and the runner re-queues the
-episode: four Reasoners lost to the serve and a fifth failing on its own
+``CompileInfraError`` and the runner re-queues the episode: four Reasoners lost to the serve and a fifth failing on its own
 output is an outage, not a scored ``no_plans`` zero. Only a compile whose
 every Reasoner failed on its own output stays a scored outcome, and one that
 keeps a Reasoner names on its result how many the serve cost it.
@@ -44,7 +41,8 @@ def closed_port_url(monkeypatch):
 
 
 def _post(url: str) -> None:
-    llm_http.chat_completions_raw(url, None, model="m", messages=[{"role": "user", "content": "a"}])
+    llm_http.chat_completions_raw(url, None, timeout=60.0, model="m",
+                                  messages=[{"role": "user", "content": "a"}])
 
 
 def _input() -> CompilerInput:

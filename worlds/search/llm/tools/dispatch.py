@@ -10,14 +10,11 @@ same reader returned is tagged ``_seen_in_call``, the number of that
 reader's call that first returned it (``ToolContext.dispatch_state``); the
 JSON is compact; and past ``_DISPATCH_MAX_CHARS`` the answer is replaced by a
 summary naming the tool, the size, the result's shape and how to narrow the
-call. The Reasoners of one compile pass share a cache of raw answers:
-the pass reads one graph state from one pose, so a repeat call is answered
-from it, then tagged and capped for its caller as a live call is.
+call.
 """
 
 from __future__ import annotations
 
-import copy
 import json as _json
 import logging
 from typing import Any
@@ -32,11 +29,6 @@ _log = logging.getLogger(__name__)
 # The cap on one serialised answer; past it the model reads a truncation
 # summary with a tool-specific hint (``_TOOL_TRUNCATION_HINTS``).
 _DISPATCH_MAX_CHARS = 16384
-
-
-# Tools whose raw answer is stable for one compile pass: the pass reads one
-# graph state from one pose, so a repeat call returns the same answer.
-_CACHEABLE_TOOLS: frozenset[str] = frozenset({"search_features", "get_feature_context"})
 
 
 _TOOL_TRUNCATION_HINTS: dict[str, str] = {
@@ -143,33 +135,8 @@ _TOOL_SCHEMA_HINTS: dict[str, str] = {
 
 def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
     """The tool's raw answer, before any tag; a pure read of the graph, so
-    a turn's calls may run it together. With ``ctx.tool_result_cache`` set,
-    a repeat call of a cacheable tool reuses the pass's raw answer."""
-    cache = ctx.tool_result_cache
-    counters = ctx.tool_cache_counters
-    cache_key: tuple[str, str, str] | None = None
-    if cache is not None and name in _CACHEABLE_TOOLS:
-        try:
-            args_key = _json.dumps(
-                args or {}, sort_keys=True, separators=(",", ":"), default=str
-            )
-        except (TypeError, ValueError):
-            args_key = None
-        if args_key is not None:
-            cache_key = (ctx.tile_name, name, args_key)
-
-    hit = cache.get(cache_key) if cache_key is not None else None
-    if hit is not None:
-        if counters is not None:
-            counters["hits"] = int(counters.get("hits", 0)) + 1
-        return copy.deepcopy(hit)
-    if cache_key is not None and counters is not None:
-        counters["misses"] = int(counters.get("misses", 0)) + 1
-    result = _dispatch_tool_inner(ctx, name, args)
-    if cache_key is not None:
-        # The raw answer, before the render's tags mutate it in place.
-        cache[cache_key] = copy.deepcopy(result)
-    return result
+    a turn's calls may run it together."""
+    return _dispatch_tool_inner(ctx, name, args)
 
 
 def render_tool_answer(

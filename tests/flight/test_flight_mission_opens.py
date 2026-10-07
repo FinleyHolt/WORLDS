@@ -11,10 +11,15 @@ mission's id.
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 
+import pytest
+
+from benchmarks.flight import harness
 from benchmarks.flight.harness import FlightHarness
 from worlds.search import SearchLoop
+from worlds.search.reasoning.errors import BlockAssetError
 
 
 def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch, stub_block):
@@ -42,3 +47,41 @@ def test_start_opens_a_mission_and_end_lands_its_row(tmp_path, monkeypatch, stub
     assert tour.stops == [] and isinstance(h.mission.search_loop, SearchLoop)
     row = h.end("abort")
     assert row["episode_id"] == "m::1#0" and h.mission is None
+
+
+def _bare_harness(tmp_path) -> FlightHarness:
+    h = FlightHarness.__new__(FlightHarness)
+    h.cfg = SimpleNamespace(altitude_m=125.0, altitude_cap_m=200.0, sensor=None,
+                            success_radius_m=20.0, sam={})
+    h.out_root = tmp_path
+    h.compiler = SimpleNamespace(workdir=None)
+    h.mission = None
+    h.on_transcript = None
+    return h
+
+
+def test_a_start_that_fails_leaves_no_workdir_and_no_log_handler(tmp_path, monkeypatch, stub_block):
+    """A block that cannot load mints nothing; a start that fails after the
+    workdir exists takes its log handler with it, so the next mission's log
+    lands only in the next mission's workdir."""
+    h = _bare_harness(tmp_path)
+    handlers = list(logging.getLogger().handlers)
+
+    def missing(map_name):
+        raise BlockAssetError(f"{map_name}: no bake")
+
+    monkeypatch.setattr(harness, "load_block_graph", missing)
+    with pytest.raises(BlockAssetError):
+        h.start(instruction="find the car", map_name="roble_block_0", start_xy=(0.0, 0.0))
+    assert list(tmp_path.iterdir()) == [] and logging.getLogger().handlers == handlers
+
+    monkeypatch.undo()
+    stub_block()
+
+    def broken(**_kw):
+        raise RuntimeError("engine")
+
+    monkeypatch.setattr(harness, "start_engine", broken)
+    with pytest.raises(RuntimeError, match="engine"):
+        h.start(instruction="find the car", map_name="birmingham_block_1", start_xy=(10.0, 20.0))
+    assert h.mission is None and logging.getLogger().handlers == handlers

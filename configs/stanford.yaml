@@ -3,11 +3,13 @@
 # Roble twin (tiles/roble_v1, the OSM-only bake of the Roble Field district;
 # rasters under $CITYNAV_ROOT/data/rgbd_upstream).
 #
-# The METHOD and the perception plane are the control's. What differs is the
-# vehicle and the site: a flight executor flies to each stop and observes
-# there, so the control's replay-only key (max_steps) is inert here. Every frame reads north-up, as CityNav's: the twin's crop renders
-# north-up and a camera frame is turned by the heading before anything reads
-# it (worlds/perception/frame_observation.py).
+# The METHOD and the perception plane are the control's, the Examiner's
+# concurrency aside. What differs is the vehicle and the site: a flight
+# executor flies to each stop and observes there, so the control's
+# replay-only key (max_steps) is inert here. Every frame reads north-up, as
+# CityNav's: the twin's crop renders north-up and a camera frame is turned by
+# the heading before anything reads it
+# (worlds/perception/frame_observation.py).
 #
 # Altitude is z in the DSM datum. The pad is the Via Ortega Garage roof
 # (786, 792) beside Roble Field; the field flights the paper reports flew at
@@ -25,7 +27,5 @@ altitude_m: 104.85
 altitude_cap_m: 108.8
 # The PX4 quadrotor's IMX290 nadir camera (a prompt input; sizes a live frame).
 sensor: archer_imx290_nadir
-# One second pass at most: the flight day is legs, not laps.
-judge_max_extensions: 1
 # The serve runs this flight alone: more Examiner calls at once.
 runtime_examiner_max_concurrent: 6

@@ -130,9 +130,10 @@ def infra_row(
     """Land the row of an attempt that never got a fair run.
 
     The infra-versus-scored rule, stated once here: an attempt is ``infra``
-    when what it raised is ``errors.is_infra_fault`` (a host fault, a block that cannot load, a shared server's transient fault, a
-    pre-flight compile the infrastructure failed) or its worker was lost;
-    ``error`` names which. The row carries no metrics: the readers drop it
+    when what it raised is ``errors.is_infra_fault`` (a host fault, a block
+    that cannot load, a shared server's transient fault, a pre-flight
+    compile the infrastructure failed) or its worker was lost; ``error``
+    names which. The row carries no metrics: the readers drop it
     from SR and a resume re-queues its episode. Anything else the method
     raises lands scored, as ``crashed``. ``llm_usage`` is what the attempt's
     calls spent, when its runner knows.

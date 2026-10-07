@@ -248,11 +248,14 @@ class SearchLoop:
         reuse = compile_turn.delta_reuse(self.state) if delta else None
         if reuse is not None:
             reasoners_by_rid, plans_by_rid = reuse
+            with self._lock:
+                union = list(self.state.sam_concepts)
             result = self._compiler.compile(
                 ci,
                 reuse_reasoners=reasoners_by_rid,
                 reuse_plans=plans_by_rid,
                 delta_intel=instruction,
+                sam_concept_union=union,
             )
         else:
             if delta:
@@ -262,8 +265,9 @@ class SearchLoop:
                 )
             result = self._compiler.compile(ci)
         with self._lock:
+            self.state.sam_concepts = list(result.get("sam_concepts_union") or [])
             if self._sam_concept_setter is not None:
-                self._sam_concept_setter(result.get("sam_concepts_union") or [])
+                self._sam_concept_setter(self.state.sam_concepts)
             compile_turn.arm_reasoners(self.state, result, instruction=instruction)
         return result
 
@@ -430,8 +434,6 @@ class SearchLoop:
             tile_origin_xy=self._tile_origin_xy,
             cell_size_m=cell_size_m,
             robot_pose=pose,
-            tool_result_cache=None,
-            tool_cache_counters=None,
         )
 
     def advance_at_stop_reasoner_for_rid(
@@ -463,7 +465,6 @@ class SearchLoop:
         self,
         *,
         prep_record: "StopPrep",
-        alive_rids: list[int],
         replies_by_rid: dict[int, Any],
         workdir: Path | str,
     ) -> None:
@@ -474,7 +475,6 @@ class SearchLoop:
             self.state,
             self._lock,
             prep=prep_record,
-            alive_rids=alive_rids,
             replies_by_rid=replies_by_rid,
             workdir=workdir,
         )

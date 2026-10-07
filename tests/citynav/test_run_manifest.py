@@ -341,8 +341,7 @@ def discovered_run(tmp_path, monkeypatch, served):
     from worlds.llm import endpoint_spec
 
     chat, sam = ScriptedServe(), SegmentServe()
-    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE", "LLM_API_KEY",
-                 "PERCEPTION_MIN_VALID_DEPTH_PIXELS"):
+    for name in ("LLM_MODEL", "LLM_BASE_URL", "SEARCH_ENDPOINT_SPEC_OVERRIDE", "LLM_API_KEY"):
         monkeypatch.setenv(name, "")  # restored at teardown, whatever discovery exports
         monkeypatch.delenv(name)
     monkeypatch.setenv("SEARCH_REASONER_URL", chat.url)
@@ -370,17 +369,15 @@ def _set_version(monkeypatch, module: str, version: str) -> None:
 
 @pytest.mark.parametrize("change, named", [
     # Every request sent under another id, a served window the Judge's bound
-    # and the compaction cap read, another segmenter, a perception threshold.
+    # and the compaction cap read, another segmenter.
     (lambda mp, run: mp.setenv("LLM_MODEL", "inkling-small:other-adapter"), "wire_model_id"),
     (lambda mp, run: mp.setattr("tests.wire.MAX_MODEL_LEN", 65_536), "max_model_len"),
     (lambda mp, run: setattr(run.sam, "model_id", "facebook/sam3"), "sam_model_id"),
-    (lambda mp, run: mp.setenv("PERCEPTION_MIN_VALID_DEPTH_PIXELS", "100000000"),
-     "PERCEPTION_MIN_VALID_DEPTH_PIXELS"),
     # CP-SAT's covers differ between ortools releases, and OpenCV 4's
     # warpAffine differs from 5's on half the pixels of an ortho crop.
     (lambda mp, run: _set_version(mp, "ortools", "0.0.0"), "packages.ortools"),
     (lambda mp, run: _set_version(mp, "cv2", "0.0.0"), "packages.opencv"),
-], ids=["wire_model", "window", "sam_model", "perception_env", "ortools", "opencv"])
+], ids=["wire_model", "window", "sam_model", "ortools", "opencv"])
 def test_a_resume_under_a_changed_behaviour_input_is_refused(discovered_run, monkeypatch, change, named):
     first = discovered_run()
     change(monkeypatch, discovered_run)

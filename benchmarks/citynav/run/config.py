@@ -155,7 +155,6 @@ _ARM_FLAG_PARSERS = {
     "SEARCH_LAUNCH_L": _integer(),
     "SEARCH_KEEP_M": _integer(),
     "SEARCH_EXAMINER_MAX_CONCURRENT": _integer(),
-    "SEARCH_SEED_BASE": _integer(),
     "SEARCH_REASONER_TIMEOUT_S": _positive,
     "SEARCH_EXAMINER_TIMEOUT_S": _positive,
     "SEARCH_INTERPRET_DEADLINE_S": _positive,
@@ -165,7 +164,6 @@ _ARM_FLAG_PARSERS = {
     "SEARCH_EXAMINER": _switch,
     "SEARCH_COMPACT_REASONER_BUDGET": _integer(1),
     "SEARCH_COMPACT_EXAMINER_BUDGET": _integer(1),
-    "PERCEPTION_MIN_VALID_DEPTH_PIXELS": _integer(1),
     "SEARCH_SAMPLING_REASONING_EFFORT": _effort,
 }
 

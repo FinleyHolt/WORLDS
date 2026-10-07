@@ -2,8 +2,9 @@
 
 This module holds the one copy of the infra-versus-scored rule. An attempt
 that never got a fair run (the serve unreachable, a segmenter outage, the
-host out of memory or disk, a block whose bake or raster cannot load) is re-queued and left out of the denominator; every other exception is
-the method's own failure and scores zero. :func:`is_infra_fault` is the one
+host out of memory or disk, a block whose bake or raster cannot load) is
+re-queued and left out of the denominator; every other exception is the
+method's own failure and scores zero. :func:`is_infra_fault` is the one
 classifier the compiler and the runner share.
 
 Each predicate walks the explicit cause chain (``raise X from Y``), never

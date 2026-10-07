@@ -34,6 +34,7 @@ RESPONSE = {
 def _call(**kwargs):
     return llm_http.chat_completions_raw(
         kwargs.pop("base_url", "http://reasoner.invalid/v1"), None,
+        timeout=kwargs.pop("timeout", 60.0),
         model="m", messages=[{"role": "user", "content": "a"}], **kwargs,
     )
 
