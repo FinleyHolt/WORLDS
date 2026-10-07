@@ -143,11 +143,7 @@ exactly the lock's solve.
 
 `environment.lock.yml` pins every package for linux-64, the pip-installed
 ones included; `environment.yml` states the same packages as ranges, for a
-fresh solve. Both are for Linux x86-64 (cupy has no macOS build). The env
-takes about 3.8 GB on disk from a 1.4 GB download; 1.6 GB of the 3.8 is cupy
-and its CUDA 13 libraries, which only the bake's graph-edge step uses: on an
-NVIDIA GPU with a driver of the R580 branch or newer when one is present,
-else in numpy, with identical edges.
+fresh solve. Both are for Linux x86-64.
 
 The benchmark flies its episodes on the CPU, as a client of two HTTP
 endpoints that you provide (next section); this repository ships no model
@@ -227,8 +223,7 @@ SensatUrban access is granted by request form, so submit that first.
 [`tiles/citynav_2m_osmv3/`](tiles/README.md): 8,450 OSM objects over 34
 blocks. The bake rasterizes the point clouds into the 0.1 m/px orthophoto
 (step 1, in the `rasterize` env) and builds the Structured World State graph
-per block from the prior (step 2, on a GPU when cupy finds one, else in
-numpy):
+per block from the prior (step 2):
 
 ```bash
 micromamba create -y -f scripts/rasterize.lock.yml

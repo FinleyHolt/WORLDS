@@ -60,11 +60,6 @@ Repository = "https://github.com/FinleyHolt/WORLDS"
 [project.optional-dependencies]
 # The twin over a recorded sortie: its frames are posed in WGS84 through the bake's georef.
 flight = ["pyproj>=3.6"]
-# GPU acceleration for the world-state mask ops on the box that BAKES. Bench
-# workers are CPU-only: the mask ops import cupy lazily, and a bench host runs
-# episodes with no GPU visible. The CUDA 13 build, as environment.lock.yml
-# pins it (cupy 14.1.1), so it needs a driver of the R580 branch or newer.
-gpu = ["cupy-cuda13x>=14.1"]
 
 [dependency-groups]
 # The gate's tools at the versions the release was checked with:
