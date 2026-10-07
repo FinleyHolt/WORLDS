@@ -115,14 +115,13 @@ class CompactionInvariantError(RuntimeError):
     synthetic summary message."""
 
 
-def _log_fired(site: str, input_tokens: int, output_tokens: int, summary_tokens: int,
+def _log_fired(site: str, input_tokens: int, output_tokens: int,
                middle_msgs: int, tail_msgs: int, latency_s: float) -> None:
     """Log one compaction."""
     log.info(
         "%s",
         f"[compactor] fired site={site} "
         f"input_tokens={input_tokens} output_tokens={output_tokens} "
-        f"summary_tokens={summary_tokens} "
         f"middle_msgs={middle_msgs} tail_msgs={tail_msgs} "
         f"latency_s={latency_s:.2f}",
     )
@@ -545,8 +544,6 @@ def _trim_middle_for_summarizer(
     :data:`_SUMMARY_MAX_TOKENS` fits ``max_model_len -
     _SAFETY_MARGIN_TOKENS``. Returns (kept_middle, dropped_count)."""
     cap = max_model_len - _SUMMARY_MAX_TOKENS - _SAFETY_MARGIN_TOKENS
-    if cap <= 0:
-        return middle, 0
     kept = list(middle)
     dropped = 0
     while kept:
@@ -702,11 +699,6 @@ def compact_transcript(
     head = list(messages[:_HEAD_COUNT])
     raw_tail = list(messages[-tail_count:])
     middle = list(messages[_HEAD_COUNT : len(messages) - tail_count])
-    if not middle:
-        raise CompactionInfeasible(
-            f"empty middle slice (head={_HEAD_COUNT}, "
-            f"tail_count={tail_count}, len={len(messages)})"
-        )
 
     # 5. The ladder works from the untrimmed tail: the middle survives, so a
     #    tail result whose call sits in the middle is not an orphan.
@@ -722,7 +714,7 @@ def compact_transcript(
             site=site,
         )
         _validate_invariants(out)
-        _log_fired(site, input_tokens, output_tokens, 0, dropped, len(raw_tail), time.time() - t0)
+        _log_fired(site, input_tokens, output_tokens, dropped, len(raw_tail), time.time() - t0)
         return out
 
     # 5b. Tail trim to closed boundary.
@@ -764,12 +756,7 @@ def compact_transcript(
     # 9. Invariant validation.
     _validate_invariants(out)
 
-    summary_only_tokens = estimate_input_tokens(
-        [{"role": "user", "content": summary_msg["content"]}],
-        model=model,
-    )
-
-    _log_fired(site, input_tokens, output_tokens, summary_only_tokens, len(middle), len(tail), latency)
+    _log_fired(site, input_tokens, output_tokens, len(middle), len(tail), latency)
     return out
 
 
