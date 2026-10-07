@@ -14,7 +14,7 @@ method each, in the order Algorithm 1 states them:
   3. Ground/Ask race with keep-first-M
      (:meth:`~WorldsCompiler._phase_ground_and_ask`, lines 2–4): each
      Reasoner grounds its reading with Find/Inspect and commits a tour plan
-     (``reasoner_loop.run_ground_and_ask``); the first M valid plans are
+     (:func:`run_ground_and_ask`); the first M valid plans are
      kept and the rest cancelled on the wire (``race.py``).
   4. Broken-plan filter (:meth:`~WorldsCompiler._phase_broken_filter`,
      line 4): a plan whose observations reach no grounded question is
@@ -56,19 +56,22 @@ from worlds.search.reasoning.concept_union import (
     ConceptUnionResult,
     extract_reasoner_concepts,
 )
+from worlds.search.reasoning.ask import expected_anchor_names, run_ask
 from worlds.search.reasoning.errors import (
     CompileInfraError,
+    ReasonerDropped,
     drops_a_reasoner,
     is_transient_infra,
     summarise_exc,
 )
-from worlds.search.reasoning.interpret import build_tile_summary, render_evidence_brief
-from worlds.search.reasoning.race import wait_first_m_under_deadline
-from worlds.search.reasoning.reasoner_loop import (
+from worlds.search.reasoning.ground import run_ground
+from worlds.search.reasoning.interpret import (
     InterpretOutput,
-    run_ground_and_ask,
+    build_tile_summary,
+    render_evidence_brief,
     run_interpret,
 )
+from worlds.search.reasoning.race import wait_first_m_under_deadline
 from worlds.search.reasoning.tour_synth import (
     is_reasoner_plan_broken,
     plans_from_tour_plans,
@@ -159,50 +162,93 @@ def _cancelled_record(h: dict, *, reason: str) -> dict:
     }
 
 
-def _finalized_from_ground_and_ask(h: dict, interpreted: InterpretOutput, out: dict) -> dict:
-    """The finalized record of a Reasoner whose Ground and Ask returned:
-    its tour plan (receipt, observations, question forest), or the drop."""
-    rid = h["reasoner_id"]
-    finalized = _finalize_reasoner(
-        rid,
-        interpreted.plan,
-        seed=h.get("seed"),
-    )
-    finalized["tour_plan_receipt"] = out.get("tour_plan_receipt")
-    # The tour plan carries the per-reasoner observation
-    # flat list. The tour synthesizer reads these via
-    # ``plans_from_tour_plans``; the broken filter drops any
-    # reasoner whose observations reach no grounded leaf.
-    tour_observations = out.get("tour_plan_observations")
-    if isinstance(tour_observations, list):
-        finalized["tour_plan_observations"] = tour_observations
-    # Per-reasoner Question forest from the tour plan (leaves
-    # + compositions; ids prefixed with the reasoner tag). The
-    # Examiner grades its leaves at the stops, and the Reasoner
-    # reads it back in every stop packet.
-    tour_questions = out.get("questions")
-    if isinstance(tour_questions, list):
-        finalized["questions"] = list(tour_questions)
-    # Stash the live Reasoner so the engine can drive per-stop
-    # rounds against the same conversation post-compile. The
-    # underscore prefix tells the workdir writer to drop it
-    # from ``finalized/r*.json``; the reasoner is a live object,
-    # not JSON-serialisable. The engine reads this in
-    # ``SearchLoop.update_compile`` after ``compile()`` returns.
-    persistent_reasoner = out.get("reasoner")
-    if persistent_reasoner is not None:
-        finalized["_persistent_reasoner"] = persistent_reasoner
-        # Stash the Interpret plan beside the live reasoner so a
-        # follow-on (delta) turn can reconstruct an InterpretOutput
-        # wrapping the same reasoner without re-running Interpret.
-        # Underscore-prefixed so the workdir writer drops it.
+def run_ground_and_ask(
+    interpreted: InterpretOutput,
+    *,
+    ctx: ToolContext,
+    reasoner_id: int,
+    seed: int | None = None,
+    cancel_event: threading.Event | None = None,
+    sam_concept_union: list[str] | None = None,
+    delta_intel: str | None = None,
+    examiner_enabled: bool,
+) -> tuple[dict, BaseException | None]:
+    """Run Ground (``ground.run_ground``, Algorithm 1 line 2) and then Ask
+    (``ask.run_ask``, line 3) on the Reasoner Interpret built, and return
+    its finalized record with the transport fault that dropped it (``None``
+    when none did).
+
+    ``ctx`` is the per-reasoner tool context over the one world-state
+    graph (prebake seed plus any in-flight detections the SAM pass
+    upserted), so ``search_features`` / ``get_feature_context`` return
+    the provenance-tagged surface the reasoner queries.
+
+    When ``delta_intel`` is set this is a follow-on operator turn: the
+    reasoner is the live persistent agent from a prior compile and already
+    carries that turn's full transcript, so the new intel is appended as
+    a continuation before the Ground tools packet. The reasoner is free to
+    re-query the (now evidence-enriched) graph, resolve what it can,
+    answer earlier questions, raise new ones, and re-commit a tour plan
+    that reflects both turns. Single-turn calls leave ``delta_intel`` None.
+
+    The record carries the accepted plan's receipt, its observations and
+    question forest (the Examiner grades the leaves at the stops, and the
+    Reasoner reads the forest back in every stop packet), and the live
+    Reasoner with its Interpret plan under underscore keys the workdir
+    writer drops (the search loop arms the stops from them, and a follow-on
+    turn rebuilds an ``InterpretOutput`` from them without re-running
+    Interpret). A stage that drops the Reasoner leaves ``dropped`` /
+    ``dropped_reason`` and no observations, which the broken filter drops;
+    the fault returned beside it is the drop itself when the transport
+    caused it, so the compiler can tell an outage from a Reasoner that
+    failed on its own output.
+    """
+    reasoner = interpreted.reasoner
+    # Refresh the reasoner's per-slot cancel hook for this Ground and Ask race.
+    # The Interpret race owned an earlier event that is now done with;
+    # the persistent reasoner instance carries forward across stages, so
+    # we rebind it to the fresh slot event the Ground and Ask race issued.
+    reasoner.cancel_event = cancel_event
+    rid_tag = f"r{reasoner_id}"
+    expected_anchors = expected_anchor_names(interpreted.plan)
+    dropped: ReasonerDropped | None = None
+    try:
+        grounded = run_ground(
+            reasoner,
+            ctx=ctx,
+            rid_tag=rid_tag,
+            n_anchors=len(expected_anchors),
+            delta_intel=delta_intel,
+            examiner_enabled=examiner_enabled,
+        )
+        plan = run_ask(
+            reasoner,
+            grounded=grounded,
+            expected_anchors=expected_anchors,
+            sam_concept_union=sam_concept_union,
+            rid_tag=rid_tag,
+            examiner_enabled=examiner_enabled,
+        )
+        receipt, observations, questions = plan.receipt, plan.observations, plan.questions
+    except ReasonerDropped as drop:
+        log.warning("%s dropped: %s", rid_tag, drop.reason)
+        dropped = drop
+        receipt, observations, questions = None, [], []
+    finalized = _finalize_reasoner(reasoner_id, interpreted.plan, seed=seed)
+    finalized["tour_plan_receipt"] = receipt
+    finalized["tour_plan_observations"] = observations
+    finalized["questions"] = list(questions)
+    if reasoner is not None:
+        finalized["_persistent_reasoner"] = reasoner
         finalized["_interpret_plan"] = dict(interpreted.plan)
-    if out.get("dropped"):
-        finalized["dropped"] = True
-        finalized["dropped_reason"] = out.get("dropped_reason")
-        if not finalized.get("error"):
-            finalized["error"] = f"dropped: {out.get('dropped_reason')}"
-    return finalized
+    if dropped is None:
+        return finalized, None
+    finalized["dropped"] = True
+    finalized["dropped_reason"] = dropped.reason
+    finalized["error"] = f"dropped: {dropped.reason}"
+    # The drop is raised ``from`` the last transport error when the
+    # transport caused it.
+    return finalized, dropped if is_transient_infra(dropped) else None
 
 
 def _is_alive_finalized(result: dict) -> bool:
@@ -783,10 +829,11 @@ class WorldsCompiler:
         def _run_one(h: dict, cancel_event: threading.Event) -> dict:
             rid = h["reasoner_id"]
             try:
-                out = run_ground_and_ask(
+                record, fault = run_ground_and_ask(
                     interpreted.outputs[rid],
                     ctx=ctxs_by_rid[rid],
                     reasoner_id=rid,
+                    seed=h.get("seed"),
                     cancel_event=cancel_event,
                     sam_concept_union=sam_concept_union,
                     delta_intel=delta_intel,
@@ -816,9 +863,9 @@ class WorldsCompiler:
                 if is_transient_infra(e):
                     turn.lost[rid] = e
                 return _unfinished_record(h, rid=rid, error=f"ground_and_ask: {e}")
-            if out.get("infra_fault") is not None:
-                turn.lost[rid] = out["infra_fault"]
-            return _finalized_from_ground_and_ask(h, interpreted.outputs[rid], out)
+            if fault is not None:
+                turn.lost[rid] = fault
+            return record
 
         results_by_idx, race_summary = wait_first_m_under_deadline(
             label="ground_and_ask",

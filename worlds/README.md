@@ -147,7 +147,7 @@ and cropped from the hole-free 0.1 m/px ortho.
 | Footprint relations: contains / overlaps / adjacent | `worlds/sws/graph/edge_ops.py`, one rule table for the bake and the runtime upsert |
 | OSM-prior seeding + runtime detection merge | `worlds/sws/osm_prior.py` (each OSM row's class); the upserts in `worlds/sws/graph/runtime.py` (merge, insert), over `runtime_match.py` (match by track id, then 3D coverage of a runtime node of its class; a detection on none of the tile's cells, by the nearest same-class centroid within 3 m; never a prior node) and `runtime_edges.py` (the relation update); bake `benchmarks/citynav/bake_osm_tiles.py` |
 | Updates from perception: a stop's detections into the graph | `worlds/search/perception_fold.py::fold_stop` |
-| Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/reasoner_loop.py` (`run_ground_and_ask`: Ground, then Ask), one module per stage (`interpret.py`, `ground.py`, `ask.py`); the conversation is `reasoner_agent.py`, on the chat turn it shares with the Examiner (`chat_agent.py`) |
+| Reasoner, Interpret-Ground-Ask loop | `worlds/search/reasoning/compiler.py` (`run_ground_and_ask`: Ground, then Ask), one module per stage (`interpret.py`, `ground.py`, `ask.py`); the conversation is `reasoner_agent.py`, on the chat turn it shares with the Examiner (`chat_agent.py`) |
 | The Reasoner's packets (one per stage, headed "Stage 1 of 3: INTERPRET", "Stage 2 of 3: GROUND", "Stage 3 of 3: ASK"; the stop packet) | `worlds/search/reasoning/packets.py` |
 | Find / Inspect (read-only tools) | `worlds/search/llm/tools/` (its `__init__` lists the modules): `find.py::search_features` / `inspect_feature.py::get_feature_context`; `schemas.py` serves them, `reasoning/tool_dispatch.py::dispatch_tool_calls` runs a turn's calls (`dispatch.py::tool_answer`, then `render_tool_answer`) |
 | Find's filters: name and tag text, class, provenance, size; spatial relation to anchors | `worlds/search/llm/tools/index.py` (text index, IDF ranking), `fuzzy.py` (fallback), `find.py`; `anchors.py` (relation, radius and direction from each anchor) |
@@ -246,7 +246,7 @@ The pipeline in source order (this is also the reading order):
    plan aborts before takeoff and scores SR, OSR and SPL of zero. The loop
    then arms every kept Reasoner's conversation, observations and question
    forest for the stops (`worlds/search/compile_turn.py::arm_reasoners`).
-5. `interpret.py::run_interpret`, then `reasoner_loop.py::run_ground_and_ask`
+5. `interpret.py::run_interpret`, then `compiler.py::run_ground_and_ask`
    (`ground.py::run_ground`, `ask.py::run_ask`): the Interpret-Ground-Ask loop
    each Reasoner runs (prompts in `packets.py`, repairs in `repair_turns.py`).
 6. `tour_synth.py` + `perception/viewpoint/planner.py`: question forest →

@@ -10,7 +10,7 @@ rather than the error escaping the round and crashing the episode.
 from __future__ import annotations
 
 from worlds.search.llm.compactor import CompactionInfeasible
-from worlds.search.reasoning import reasoner_loop
+from worlds.search.reasoning import stop_round as reasoner_round
 
 
 class _Overfull:
@@ -25,6 +25,6 @@ class _Overfull:
 
 
 def test_a_round_no_compaction_fits_carries_on():
-    reply = reasoner_loop.advance_reasoner_one_round(
+    reply = reasoner_round.advance_reasoner_one_round(
         reasoner=_Overfull(), user_message="packet", ctx=None, rid_tag="r0", max_tool_turns=6, examiner_enabled=True)
-    assert reply == reasoner_loop.CarryOnReply(note="compaction_infeasible")
+    assert reply == reasoner_round.CarryOnReply(note="compaction_infeasible")

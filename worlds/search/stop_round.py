@@ -269,7 +269,7 @@ def reasoner_round(
         build_stop_decision_packet,
     )
     from worlds.llm.http import CallCancelled
-    from worlds.search.reasoning.reasoner_loop import (
+    from worlds.search.reasoning.stop_round import (
         CarryOnReply,
         advance_reasoner_one_round,
     )
@@ -381,7 +381,7 @@ def finalize_stop(
     stop, in tour order, after every Reasoner's round for the stop has
     finished, so ``stop_round_seq`` advances once per stop in tour order.
     """
-    from worlds.search.reasoning.reasoner_loop import (
+    from worlds.search.reasoning.stop_round import (
         RecordEvidenceReply,
     )
 
@@ -461,7 +461,7 @@ def _write_evidence_mirror(
 ) -> None:
     """``r<i>/evidence.json``: each alive Reasoner's ranking as it stands
     after this stop, its leader and alternatives."""
-    from worlds.search.reasoning.reasoner_loop import (
+    from worlds.search.reasoning.stop_round import (
         RecordEvidenceReply,
     )
 
@@ -491,7 +491,7 @@ def _write_evidence_mirror(
 
 def _stop_reply_to_dict(reply: Any) -> dict:
     """Serialise one :class:`AgentReply` for persistence."""
-    from worlds.search.reasoning.reasoner_loop import (
+    from worlds.search.reasoning.stop_round import (
         CarryOnReply,
         RecordEvidenceReply,
     )

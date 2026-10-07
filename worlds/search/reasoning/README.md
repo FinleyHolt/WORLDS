@@ -8,9 +8,8 @@ Open first (paper §III-C, Algorithm 1):
 - `compiler.py`: `WorldsCompiler.compile`, the pre-flight orchestrator (lines
   1–5), one method per stage: the Interpret race, the concept union, the
   Ground/Ask race keeping the first M, the broken-plan filter, tour synthesis.
-- `reasoner_loop.py`: one Reasoner through its stages, and the names the
-  compiler and the search loop import. One module per stage:
-  `interpret.py` (Interpret, line 2), `ground.py` (Ground's Find/Inspect loop
+- One module per stage of a Reasoner (`compiler.py::run_ground_and_ask` runs
+  Ground, then Ask): `interpret.py` (Interpret, line 2), `ground.py` (Ground's Find/Inspect loop
   to `done_querying`, line 2), `ask.py` (Ask's tour-plan commit and its
   receipt, line 3), `worlds/search/reasoning/stop_round.py` (a Reasoner's round at a
   stop, line 10).

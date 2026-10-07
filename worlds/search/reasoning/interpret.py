@@ -7,7 +7,7 @@ anchors that locate it, the features that distinguish it, and the short
 segmentation concepts perception should look for at every stop (whose
 union over the Reasoners the compiler freezes for the episode, line 4).
 :func:`run_interpret` builds the Reasoner, whose conversation then carries
-on through Ground and Ask (``reasoner_loop.run_ground_and_ask``). The
+on through Ground and Ask (``compiler.run_ground_and_ask``). The
 compiler renders the packet's two inputs once per compile and hands them to
 every Reasoner: :func:`build_tile_summary` and :func:`render_evidence_brief`.
 """
