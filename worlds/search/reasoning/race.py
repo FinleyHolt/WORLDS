@@ -166,14 +166,9 @@ def wait_all_under_deadline(
     race.
 
     Returns ``(results_by_index, summary)`` where ``summary["reason"]``
-    is in ``{"all_done", "deadline_reached"}``. Empty ``items`` returns
-    an empty mapping and ``reason="empty"``.
+    is in ``{"all_done", "deadline_reached"}``. ``items`` is never empty.
     """
     n = len(items)
-    if n == 0:
-        return {}, _summary(
-            label, 0, deadline_s, durations=[], finish_order=[], cancelled_idx=[], reason="empty"
-        )
 
     race_t0 = time.monotonic()
     hard_deadline_at = race_t0 + float(deadline_s)
@@ -276,14 +271,10 @@ def wait_first_m_under_deadline(
     With fewer than ``keep_m`` items, every valid one is kept.
 
     Returns ``(results_by_index, summary)`` where ``summary["reason"]``
-    is in ``{"first_m", "deadline_reached", "all_done", "empty"}``.
+    is in ``{"first_m", "deadline_reached", "all_done"}``. ``items`` is
+    never empty.
     """
     n = len(items)
-    if n == 0:
-        return {}, _summary(
-            label, 0, deadline_s, durations=[], finish_order=[], cancelled_idx=[],
-            reason="empty", keep_m=keep_m,
-        )
 
     race_t0 = time.monotonic()
     hard_deadline_at = race_t0 + float(deadline_s)

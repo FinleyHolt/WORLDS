@@ -55,20 +55,6 @@ def _worker(plan: dict, events: dict, finish_in=None):
     return run_one
 
 
-@pytest.mark.parametrize("wait", ["all", "first_m"])
-def test_no_items_is_an_empty_race(wait):
-    kw = dict(label="t", items=[], run_one=None, on_cancel=None,
-              is_valid=None, deadline_s=7.0)
-    if wait == "all":
-        results, summary = race.wait_all_under_deadline(**kw)
-    else:
-        results, summary = race.wait_first_m_under_deadline(**kw, keep_m=3)
-        assert summary["keep_m"] == 3
-    assert results == {}
-    assert (summary["n_launch"], summary["reason"], summary["deadline_s"]) == (0, "empty", 7.0)
-    assert summary["harvested_indices"] == summary["cancelled_indices"] == summary["valid_durations_ms"] == []
-
-
 def test_wait_all_harvests_every_finisher_and_counts_only_the_valid():
     events: dict = {}
     cancelled: dict = {}
