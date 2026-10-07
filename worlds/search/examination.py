@@ -353,7 +353,7 @@ def _run_examiner_job(
         "confidence": float(verdict.confidence),
         "satisfying_fid": verdict.satisfying_fid,
         "reasoning": verdict.reasoning,
-        "n_tool_turns": int(verdict.n_tool_turns or 0),
+        "n_tool_turns": verdict.n_tool_turns,
         "n_crops": int(len(bundle.crops)),
     }
     return {

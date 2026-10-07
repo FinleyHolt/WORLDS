@@ -111,7 +111,7 @@ def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
     if not plan.observations:
         return True
     leaves_by_id: dict[str, dict] = {}
-    for node in plan.questions or []:
+    for node in plan.questions:
         if not isinstance(node, dict):
             continue
         if node.get("kind") != "leaf":
@@ -120,7 +120,7 @@ def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
         if isinstance(nid, str) and nid:
             leaves_by_id[nid] = node
     for obs in plan.observations:
-        for qid in obs.question_ids or []:
+        for qid in obs.question_ids:
             if not isinstance(qid, str):
                 continue
             leaf = leaves_by_id.get(qid)
@@ -214,7 +214,7 @@ def _per_leaf_entries(
         if is_reasoner_plan_broken(plan):
             continue
         leaves_by_id: dict[str, dict] = {}
-        for node in plan.questions or []:
+        for node in plan.questions:
             if not isinstance(node, dict):
                 continue
             if node.get("kind") != "leaf":
@@ -250,7 +250,7 @@ def _per_leaf_entries(
                         "question_text": str(leaf.get("text") or ""),
                         "attribute_axis": str(leaf.get("attribute_axis") or "other"),
                         "priority": float(obs.priority),
-                        "intel_target": str(obs.intel_target or ""),
+                        "intel_target": obs.intel_target,
                         "obs_target_fid": obs.target_fid,
                     }
                 )

@@ -90,7 +90,7 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
             "tags": tags,
             "source_tier": tags.get("source_tier", "runtime_detection"),
         }
-        for key, counts in (node.semantic_attributes or {}).items():
+        for key, counts in node.semantic_attributes.items():
             ranked = sorted(counts.items(), key=lambda kv: -kv[1])
             feat[key] = [v for v, _ in ranked]
         index[fid] = {"category": node.class_name, "feature": feat}

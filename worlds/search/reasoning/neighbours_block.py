@@ -79,10 +79,10 @@ def build_runtime_neighbours_block(
             # World y is north, as a larger row is: the graph's compass.
             bearing = compass_bearing_deg(dy, dx)
             per_cand.append(
-                f"    {nid} class={node.class_name or 'unknown'}{_detection_label(node)} "
+                f"    {nid} class={node.class_name}{_detection_label(node)} "
                 f"world_xy=({xy[0]:.1f}, {xy[1]:.1f}) "
                 f"bearing={bearing:.0f}deg dist={distance:.0f}m "
-                f"conf={float(node.confidence or 0.0):.2f}"
+                f"conf={node.confidence:.2f}"
             )
         if per_cand:
             lines.append(f"  Neighbours of {fid} within {radius_m:.0f} m:")

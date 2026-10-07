@@ -81,7 +81,7 @@ def delta_reuse(state: Any) -> tuple[dict[int, Any], dict[int, dict]] | None:
     s = state
     reasoners_by_rid = {
         int(rid): reasoner
-        for rid, reasoner in (s.reasoners or {}).items()
+        for rid, reasoner in s.reasoners.items()
         if reasoner is not None
     }
     if not reasoners_by_rid:

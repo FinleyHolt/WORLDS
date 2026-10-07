@@ -316,7 +316,7 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     are always emitted for an oriented node, so the reasoner can name a side
     of it without deriving bearings.
     """
-    if node.orientation is None or float(node.orientation_confidence or 0.0) < _MIN_AXIS_CONF:
+    if node.orientation is None or node.orientation_confidence < _MIN_AXIS_CONF:
         return {}
     cell = float(ctx.cell_size_m) if ctx.cell_size_m else 0.0
     long_bearing = float(node.orientation) % 180.0
@@ -635,7 +635,7 @@ def _frame_fold(
             self_rc,
             facing_rc,
             node.orientation,
-            node.orientation_confidence or 0.0,
+            node.orientation_confidence,
             cand_centroid,
             min_axis_conf=_MIN_AXIS_CONF,
         )

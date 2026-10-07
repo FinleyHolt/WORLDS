@@ -197,7 +197,7 @@ def _finalized_from_ground_and_ask(h: dict, interpreted: InterpretOutput, out: d
         # follow-on (delta) turn can reconstruct an InterpretOutput
         # wrapping the same reasoner without re-running Interpret.
         # Underscore-prefixed so the workdir writer drops it.
-        finalized["_interpret_plan"] = dict(interpreted.plan or {})
+        finalized["_interpret_plan"] = dict(interpreted.plan)
     if out.get("dropped"):
         finalized["dropped"] = True
         finalized["dropped_reason"] = out.get("dropped_reason")
@@ -647,7 +647,7 @@ class WorldsCompiler:
     ) -> _Interpreted:
         """Launch L Reasoners through Interpret, or, on a follow-on turn,
         re-arm the live ones without an Interpret call."""
-        evidence_log = list(turn.inp.evidence_log or [])
+        evidence_log = list(turn.inp.evidence_log)
         evidence_brief = render_evidence_brief(evidence_log)
         if evidence_log:
             log.info(

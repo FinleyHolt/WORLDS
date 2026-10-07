@@ -214,7 +214,7 @@ class ObjectGraph:
             if n is None:
                 continue
             if cat_filter is not None:
-                cls = (n.class_name or "").strip().lower()
+                cls = n.class_name.strip().lower()
                 if cls not in cat_filter:
                     continue
             try:
