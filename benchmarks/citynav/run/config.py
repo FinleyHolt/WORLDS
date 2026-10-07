@@ -129,6 +129,43 @@ def _fmt_env(value) -> str:
     return str(value)
 
 
+def _positive(raw: str) -> float:
+    value = float(raw)
+    if not value > 0:  # zero, negative, or NaN
+        raise ValueError("must be a positive number")
+    return value
+
+
+def _at_least(floor: int):
+    def parse(raw: str) -> int:
+        value = int(raw)
+        if value < floor:
+            raise ValueError(f"must be an integer >= {floor}")
+        return value
+    return parse
+
+
+def _switch(raw: str) -> str:
+    if raw.strip().lower() not in ("0", "1", "true", "false"):
+        raise ValueError("must be one of 0, 1, true, false")
+    return raw
+
+
+#: How each arm flag must parse, checked at load so no value flies under a
+#: stamp that differs from what runs. L, M and the Examiner concurrency are
+#: checked by their own readers (``ensemble_sizes``, ``SearchLoopConfig``).
+_ARM_FLAG_PARSERS = {
+    "SEARCH_SEED_BASE": int,
+    "SEARCH_REASONER_TIMEOUT_S": _positive,
+    "SEARCH_EXAMINER_TIMEOUT_S": _positive,
+    "SEARCH_INTERPRET_DEADLINE_S": _positive,
+    "SEARCH_GROUND_AND_ASK_DEADLINE_S": _positive,
+    "SEARCH_JUDGE_MAX_EXTENSIONS": _at_least(0),
+    "SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP": _at_least(1),
+    "SEARCH_EXAMINER": _switch,
+}
+
+
 def _export_yaml_env(data: dict) -> None:
     """Export YAML-set knobs to the env vars their consumers read.
 
@@ -302,6 +339,13 @@ def load_config(path: str | Path | None) -> RunConfig:
     from worlds.search.loop_state import SearchLoopConfig
     from worlds.search.reasoning.compiler import ensemble_sizes
 
+    for name, parse in _ARM_FLAG_PARSERS.items():
+        raw = os.environ.get(name)
+        if raw is not None:
+            try:
+                parse(raw)
+            except ValueError as exc:
+                raise RuntimeError(f"{p}: {name}={raw!r}: {exc}") from None
     try:
         ensemble_sizes()
         SearchLoopConfig.from_env()

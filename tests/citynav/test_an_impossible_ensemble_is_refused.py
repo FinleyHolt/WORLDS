@@ -1,6 +1,10 @@
-"""A config whose effective L, M or Examiner concurrency no run can fly as
-stamped is refused at load: M in [1, L] and at least one Examiner call in
-flight, a shell override included. Vacuity floor: the shipped config loads.
+"""A config whose effective arm knobs no run can fly as stamped is refused at
+load, a shell override included, the variable named: M in [1, L], at least
+one Examiner call in flight, an integer seed, positive deadlines and
+timeouts, a non-negative extension cap, at least one tool turn, an Examiner
+switch of 0/1/true/false; and ``worlds-bench`` refuses a negative
+``--sample-offset`` or ``--limit``. Vacuity floor: the shipped config loads,
+and so do valid overrides.
 """
 
 from __future__ import annotations
@@ -12,9 +16,11 @@ import yaml
 
 from benchmarks.citynav.paths import REPO_ROOT
 from benchmarks.citynav.run import config as run_config
+from benchmarks.citynav.run.cli import _parser
+from benchmarks.citynav.run_manifest import ARM_ENV_FLAGS
 
 CONTROL = REPO_ROOT / "configs" / "citynav.yaml"
-KNOBS = ("SEARCH_LAUNCH_L", "SEARCH_KEEP_M", "SEARCH_EXAMINER_MAX_CONCURRENT")
+KNOBS = ARM_ENV_FLAGS
 
 
 @pytest.fixture(autouse=True)
@@ -47,3 +53,31 @@ def test_a_shell_override_no_run_can_fly_is_refused(name, value):
     os.environ[name] = value
     with pytest.raises(RuntimeError, match=name):
         run_config.load_config(str(CONTROL))
+
+
+@pytest.mark.parametrize("name, value", [
+    ("SEARCH_SEED_BASE", "abc"), ("SEARCH_INTERPRET_DEADLINE_S", "0"),
+    ("SEARCH_INTERPRET_DEADLINE_S", "abc"), ("SEARCH_GROUND_AND_ASK_DEADLINE_S", "-5"),
+    ("SEARCH_EXAMINER_TIMEOUT_S", "0"), ("SEARCH_REASONER_TIMEOUT_S", "nan"),
+    ("SEARCH_JUDGE_MAX_EXTENSIONS", "-1"), ("SEARCH_AGENT_MAX_TOOL_TURNS_PER_STOP", "0"),
+    ("SEARCH_EXAMINER", "maybe"), ("SEARCH_EXAMINER_MAX_CONCURRENT", "x"),
+])
+def test_an_arm_flag_no_run_can_fly_is_refused_by_name(name, value):
+    os.environ[name] = value
+    with pytest.raises(RuntimeError, match=f"{name}={value!r}"):
+        run_config.load_config(str(CONTROL))
+
+
+@pytest.mark.parametrize("name, value", [("SEARCH_SEED_BASE", "7"), ("SEARCH_EXAMINER", "true"),
+                                         ("SEARCH_JUDGE_MAX_EXTENSIONS", "0"),
+                                         ("SEARCH_INTERPRET_DEADLINE_S", "60.5")])
+def test_a_valid_arm_flag_loads(name, value):
+    os.environ[name] = value
+    run_config.load_config(str(CONTROL))
+
+
+@pytest.mark.parametrize("flag", ["--sample-offset", "--limit"])
+def test_a_negative_selection_argument_is_refused(flag):
+    with pytest.raises(SystemExit):
+        _parser().parse_args([flag, "-1"])
+    assert getattr(_parser().parse_args([flag, "0"]), flag[2:].replace("-", "_")) == 0

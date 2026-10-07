@@ -49,7 +49,10 @@ def _env_override(envvar: str, default, parser):
     raw = os.environ.get(envvar)
     if raw is None:
         return default
-    return parser(raw)
+    try:
+        return parser(raw)
+    except ValueError as exc:
+        raise ValueError(f"{envvar}={raw!r}: {exc}") from None
 
 
 @dataclass

@@ -407,6 +407,13 @@ def _check(config_path: str, split: str, args=None) -> int:
     return 0
 
 
+def _count(raw: str) -> int:
+    value = int(raw)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"{raw} is negative")
+    return value
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="worlds-bench", description="Run the WORLDS CityNav benchmark."
@@ -415,13 +422,13 @@ def _parser() -> argparse.ArgumentParser:
                    help="CityNav split (default: test_unseen).")
     p.add_argument("--config", default=str(_DEFAULT_CONFIG),
                    help="Run config YAML (default: configs/citynav.yaml, the control).")
-    p.add_argument("--limit", type=int, default=0,
+    p.add_argument("--limit", type=_count, default=0,
                    help="Fly at most N episodes of the shuffled selection (0 = all).")
     p.add_argument("--sample-seed", type=int, default=1234,
                    help="Seed the shuffle applied before --sample-offset/--limit "
                         "(default 1234). A given (seed, offset, limit) names the "
                         "same episodes on every site.")
-    p.add_argument("--sample-offset", type=int, default=0,
+    p.add_argument("--sample-offset", type=_count, default=0,
                    help="Drop the first N of the shuffled selection before --limit. "
                         "With a shared seed, (offset, limit) carves a disjoint slice.")
     p.add_argument("--workers", type=int, default=1,
