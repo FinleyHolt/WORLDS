@@ -54,24 +54,13 @@ class SearchLoopConfig:
     variable, which loading the run config sets; the defaults serve a loop
     built without one (tests)."""
 
-    # Examiner toggles for the Phase-C verify path (examiner_agent).
     examiner_enabled: bool = True
     examiner_timeout_s: float = 1800.0
-    # End-of-tour judge: cap on the number of
-    # ``request_second_pass`` returns tolerated before the next call
-    # uses the forced-commit tool surface (``submit_final_target``
-    # only). Each ``request_second_pass`` extends the tour with the
-    # judge's free-form viewpoints; once this cap is reached
-    # the next judge_tour_end call must commit a target.
+    # Second passes the Judge may request before its next call may only commit.
     judge_max_extensions: int = 2
-    # Tool-turn ceiling per reasoner-agent stop round. Each call to
-    # ``advance_reasoner_one_round`` iterates ``step_tools`` at most this
-    # many times before short-circuiting to ``CarryOnReply``. Sized for
-    # 2-3 graph lookups + one terminal commit.
+    # Tool turns per Reasoner stop round before it carries on unchanged.
     agent_max_tool_turns_per_stop: int = 6
-    # Runtime examiner fan-out per tour stop. Each observation has an
-    # independent examiner transcript; run them concurrently and fold
-    # results back into memory in observation order.
+    # Examiner calls in flight per stop, one per observation.
     runtime_examiner_max_concurrent: int = 3
 
     def __post_init__(self) -> None:
@@ -99,19 +88,12 @@ class SearchLoopConfig:
 
 @dataclass(frozen=True)
 class StopPrep:
-    """Immutable per-stop prep output produced once by
-    :meth:`SearchLoop.advance_at_stop_prep` and consumed by every
-    per-reasoner :meth:`SearchLoop.advance_at_stop_reasoner_for_rid`
-    round plus the one :meth:`SearchLoop.advance_at_stop_finalize`.
+    """A stop's shared inputs, made once by ``advance_at_stop_prep`` and read
+    by each of its concurrent Reasoner rounds and its finalize.
 
-    Frozen so the producer/consumer split cannot accidentally mutate a
-    stop's shared inputs. ``observations_with_verdicts`` is a list whose
-    elements are only ever read downstream (never appended/mutated), so
-    the list identity is safe to share across the concurrent per-rid
-    consumer threads. ``ctx`` is the stop's ``ToolContext``, which each round copies.
-    ``sweep_records_seen`` is how many cross-pollination records existed
-    when this stop's prep finished: a Reasoner round on this stop reads
-    those and none a later stop's prep appends while the round runs.
+    ``ctx`` is the stop's ``ToolContext``, which each round copies.
+    ``sweep_records_seen`` is how many sweep records existed when the prep
+    finished; a round reads those and none a later stop's prep appends.
     """
 
     stop_id: str
@@ -155,118 +137,61 @@ class _State:
 
     runtime_graph: object  # ObjectGraph
     # One item per detection upserted; a fresh compile's Interpret reads it
-    # as the evidence brief (empty before takeoff).
+    # as the evidence brief.
     evidence_log: list[EvidenceItem] = field(default_factory=list)
-    # The target the compile's receipt names; the pre-flight candidates
-    # read it.
+    # The target noun the compile's receipt names.
     last_target_noun: str | None = None
-    # Last instruction string seen by ``update_compile``: the compile
-    # fires again only when the instruction changes (``should_compile``).
+    # The last instruction compiled (``SearchLoop.should_compile``).
     last_intel_text: str | None = None
     locked_detection_id: str | None = None
     confirmed_target_xy: tuple[float, float] | None = None
-    # Monotonic counter; bumped in ``update_compile`` after a compile
-    # call returns at least one alive reasoner. Collapsed turns (no
-    # alive rids) do not bump it.
+    # Compile turns that kept at least one Reasoner.
     compile_seq: int = 0
-    # Reasoner stop rounds whose retries the serve's weather outlasted: the
-    # round ends with no ranking and the episode goes on. The row counts them.
+    # Reasoner stop rounds that ended with no ranking after the transport's
+    # retries; the episode goes on and the row counts them.
     stop_rounds_lost_to_transport: int = 0
-    # Per-track 3D voxel accumulator: the voxels each world-tracker track
-    # has projected to over the frames it was seen in. Each entry: ``{"voxels": (N, 3) int32, "z_min_m": float, "z_max_m": float,
-    # "last_frame": int}``. Grows by frame-union (np.unique) for as long as
-    # the track is alive; entries not seen for ACCUMULATOR_MAX_AGE_FRAMES
-    # frames are evicted. The runtime track matcher (`_find_track_3d`)
-    # consumes the accumulated voxel set, not the
-    # single-frame voxel set, so asymmetric coverage improves with time
-    # as the drone observes from multiple angles.
+    # Per world-tracker track, the voxels it projected to over every frame it
+    # was seen in: ``{"voxels": (N, 3) int32, "z_min_m", "z_max_m",
+    # "last_frame"}``, evicted after ``ACCUMULATOR_MAX_AGE_FRAMES`` unseen.
+    # The 3D matcher reads the union, so coverage grows as views accrue.
     _track_voxel_sets: dict[str, dict] = field(default_factory=dict)
-    # Per-frame track id -> ``detected_<N>`` map populated by the
-    # upsert in ``perception_fold.upsert_detections``; ``fold_stop`` reads it
-    # to key each stop's masks by the runtime node they landed on.
+    # Track id -> the ``detected_<N>`` node it upserted into.
     _track_to_detected: dict[str, str] = field(default_factory=dict)
-    # Per-episode examiner memory. Carries predicate confirmations,
-    # refutations, and consecutive-pass counters across tour stops so
-    # the examiner at stop N+k can credit predicates already confirmed
-    # at stop N. Populated by ``examination.examine_stop``;
-    # reset on ``SearchLoop.start``.
+    # ``ExaminerMemory``: predicate confirmations and refutations carried
+    # across stops.
     _examiner_memory: Any = None
-    # Append-only serializable view of runtime examiner verdicts.
-    # The per-stop rounds already hand these records to the reasoners;
-    # tour-end judgment reads the same evidence from here.
+    # Every Examiner verdict, in order; the Judge reads it.
     _examiner_verdict_archive: list[dict] = field(default_factory=list)
-    # ----------------------------------------------------------------
-    # Persistent reasoner state (per-stop conversations).
-    # ----------------------------------------------------------------
-    # The ``Reasoner`` instance that ran Ground and Ask, per reasoner. Captured
-    # at the end of ``update_compile`` from the compiler's finalized
-    # dict (``_persistent_reasoner`` key) so per-stop rounds resume the
-    # SAME conversation that ran Ground and Ask (APC discount on the shared
-    # prefix). Keyed by reasoner_id.
+    # Per Reasoner id, the ``Reasoner`` that ran Ground and Ask; its stop
+    # rounds continue the same conversation (shared prefix cache).
     reasoners: dict[int, Any] = field(default_factory=dict)
-    # Per-reasoner stop history. One entry per stop the reasoner has
-    # already seen. Used as a defensive idempotency check so the same
-    # reasoner never sees the same stop_id twice in one episode.
+    # Per Reasoner id, the stop ids it has seen; a stop is never served twice.
     reasoner_stop_history: dict[int, list[str]] = field(default_factory=dict)
-    # The finalized reasoner dicts the compiler produced this turn.
-    # Keyed by reasoner_id; the value is the raw finalized dict so
-    # the tour-end judge's degenerate fallback can read pre-flight
-    # bindings via ``adjudication._forced_preflight_choice``.
+    # Per Reasoner id, the compiler's finalized record (receipt, plan).
     reasoner_finalized: dict[int, dict] = field(default_factory=dict)
-    # The kept Reasoners: the first M whose plans passed the broken
-    # filter. The stop rounds, the sweep and the Judge read this set;
-    # a rejected Reasoner is never entered here.
+    # The kept Reasoners: the first M whose plans passed the broken filter.
     reasoner_alive_rids: set[int] = field(default_factory=set)
-    # Per-reasoner observation list authored at Ask. Initialised
-    # from each finalized's ``tour_plan_observations`` at compile
-    # commit; read-only thereafter. The tour is immutable mid-flight:
-    # the tour-end judge may request second-pass viewpoints, which the
-    # executor appends through
-    # :func:`worlds.search.feature_tour.apply_judge_extension` without
-    # mutating this dict.
+    # Per Reasoner id, the observations its Ask authored; fixed for the flight.
     reasoner_observations: dict[int, list[dict]] = field(default_factory=dict)
-    # Per-reasoner CURRENT ranked candidate list. Overwritten per stop
-    # by every ``record_evidence`` reply; carry-on leaves the prior list
-    # in place. Read by the tour-end judge. Each value is a list
-    # of :class:`reasoning.stop_round.CandidateBelief`.
+    # Per Reasoner id, its latest ranking (``CandidateBelief`` list); a
+    # carry-on reply leaves it in place.
     reasoner_candidates: dict[int, list[Any]] = field(default_factory=dict)
-    # Number of ``request_second_pass`` returns the tour-end judge
-    # has emitted this episode. Bumped by
-    # :meth:`SearchLoop.judge_tour_end`. Once this reaches
-    # ``cfg.judge_max_extensions`` the next judge call uses
-    # the forced-commit tool surface (``submit_final_target`` only).
+    # Second passes the Judge has requested this episode.
     judge_extension_count: int = 0
-    # Most recent ``request_second_pass`` payload (``viewpoints_to_revisit``,
-    # ``reason``, ``round``). Set inside :meth:`SearchLoop.judge_tour_end`
-    # when the judge requests an extension; consumed by the next round's
-    # per-stop reasoner packets so reasoners see the judge's feedback
-    # alongside the new stops. Cleared back to ``None`` on
-    # ``submit_final_target`` / ``already_committed``.
+    # The pending second-pass request (``round``, ``reason``,
+    # ``viewpoints_to_revisit``) the next pass's stop packets show; ``None``
+    # once the Judge commits.
     judge_last_extension: dict | None = None
-    # Monotonic counter for stop-round artefacts under
-    # ``compile/turn_<NNNN>/stop_<NNN>/verdict.json``. Bumped once per
-    # stop by ``advance_at_stop_finalize``. Reset at compile-commit so each
-    # new compile turn restarts the numbering.
+    # Stops finalized this compile turn; numbers ``stop_<NNN>/`` records.
     stop_round_seq: int = 0
-    # Each stop's perception keyed by the ``step_idx`` ``update_perception``
-    # recorded it under. A pass perceives every stop before any is graded,
-    # so the Examiner's marked view and the stop packet's detections look up
-    # the stop they serve by its ``frame_idx``; a stop with no record gets
-    # no view. A record lives until its stop is finalized, so a pass holds
-    # one frame per stop it has perceived and not yet finalized (~12 MB per
-    # 2,016-pixel frame).
+    # Each stop's perception by ``step_idx``, held until the stop is
+    # finalized (~12 MB per 2,016-pixel frame); a pass perceives every stop
+    # before grading any.
     perception_by_step: dict[int, StopPerception] = field(default_factory=dict)
-    # Per-reasoner Question forest authored at Ask and frozen
-    # for the runtime. Keyed by ``reasoner_index -> list[Question]``.
-    # Ids are reasoner-prefixed (``r{i}::``) so the runtime addresses
-    # every node globally. The sweep and the per-stop decision packet
-    # resolve leaves through this index.
+    # Per Reasoner id, its question forest from Ask; ids are prefixed
+    # ``r{i}::`` so they are unique across Reasoners.
     reasoner_questions: dict[int, list[dict]] = field(default_factory=dict)
-    # The graph's deterministic checks, appended at each stop's prep by
-    # ``cross_pollinate.cross_pollinate_evidence``. Each record carries
-    # (stop_id, frame_idx, candidate_fid, question_id, question_text,
-    # parent_id, attribute_axis, referent_fid, match_score, visibility,
-    # evidence_summary, evidence_mask_fids, source="sweep"). Grows
-    # monotonically; each stop's Reasoner packet renders the rows under the
-    # leaf questions they check.
+    # The graph's deterministic checks of each leaf, appended at every stop's
+    # prep (``cross_pollinate.cross_pollinate_evidence``); the stop packets
+    # render them under the leaves they check.
     cross_pollinate_records: list[dict] = field(default_factory=list)

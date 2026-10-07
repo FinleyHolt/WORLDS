@@ -9,7 +9,7 @@ endpoint, and the readings of the map frame it needs (where a graph object
 stands in the world):
 
   lines 1-5    ``update_compile`` (``delta=True`` on a follow-on turn) runs the compile
-               (``reasoning/compiler.py``) and arm the kept Reasoners for
+               (``reasoning/compiler.py``) and arms the kept Reasoners for
                the stops (``compile_turn.py``); ``restore_from_workdir``
                arms them from a recorded compile instead (``resume.py``).
   line 8       ``update_perception`` folds a stop's detections into the
@@ -76,20 +76,16 @@ class SearchLoop:
         ortho_ground_z_m: float,
     ):
         self._cfg = cfg
-        # The block's grid in the world: its origin, cell size and shape.
         self._tile = tile
         self._tile_origin_xy = (float(tile.x_min), float(tile.y_min))
         self._tile_name = tile_name
         self._base_features = base_features
         self._compiler = compiler
         self._sam_concept_setter = sam_concept_setter
-        # Per-block upstream ground datum for the viewpoint picker's
-        # view-square sizing.
+        # Upstream ground datum (m) the viewpoint picker sizes view squares by.
         self._ortho_ground_z_m = ortho_ground_z_m
-        # World-space tracker (UCMCTrack-core, constant-position). Assigns
-        # a stable cross-frame ``track_id`` to per-frame detections so
-        # ``_find_track_3d``'s primary exact-id match collapses
-        # duplicates. One instance per episode (SearchLoop is per-episode).
+        # World-space tracker (UCMCTrack core): a stable cross-frame
+        # ``track_id`` per detection, so repeat sightings collapse.
         from worlds.perception.world_tracker import (
             WorldTracker,
             WorldTrackerConfig,
@@ -97,14 +93,12 @@ class SearchLoop:
 
         self._world_tracker = WorldTracker(WorldTrackerConfig())
         self._state: _State | None = None
-        # The lock over ``_State``: a stop round runs the Examiner's grading
-        # and every Reasoner's round on threads of their own
-        # (``benchmarks/citynav/run/stop_round.py``), so every public mutator
-        # and reader of the state takes it. ``RLock`` because some locked
-        # methods call other locked methods.
+        # A stop round runs the Examiner and each Reasoner on its own thread
+        # (``benchmarks/citynav/run/stop_round.py``), so every public reader
+        # and mutator of ``_State`` takes this lock; reentrant because locked
+        # methods call each other.
         self._lock = threading.RLock()
-        # One non-reentrant lock per Reasoner: rounds against the SAME
-        # Reasoner serialise (its transcript is one conversation), different
+        # Rounds of one Reasoner serialise (one transcript); different
         # Reasoners run concurrently.
         self._reasoner_locks: dict[int, threading.Lock] = {}
 
@@ -113,10 +107,8 @@ class SearchLoop:
     # ------------------------------------------------------------------ #
 
     def start(self, *, graph) -> None:
-        """Begin an episode: a fresh mutable ``_State`` over ``graph``, the
-        block's Structured World State (its prior, into which the episode's
-        detections are upserted), with empty examiner memory. Must be
-        called before any ``update_*`` / ``snapshot``."""
+        """Begin an episode over ``graph``, the block's Structured World State
+        that detections are upserted into. Call before anything else."""
         from worlds.search.reasoning.examiner_agent import ExaminerMemory
 
         self._state = _State(runtime_graph=graph)
@@ -124,8 +116,7 @@ class SearchLoop:
 
     @property
     def state(self) -> _State:
-        """The mutable per-episode ``_State``; raises if :meth:`start`
-        has not run yet."""
+        """The per-episode ``_State``; raises before :meth:`start`."""
         if self._state is None:
             raise RuntimeError("SearchLoop.start must be called before update.")
         return self._state
@@ -136,8 +127,7 @@ class SearchLoop:
         return self.state.runtime_graph
 
     def snapshot(self) -> SearchSnapshot:
-        """Return a read-only :class:`SearchSnapshot` of the commit, taken
-        under the state lock."""
+        """The commit so far, read under the lock."""
         with self._lock:
             s = self.state
             return SearchSnapshot(
@@ -146,21 +136,18 @@ class SearchLoop:
             )
 
     def alive_reasoner_ids(self) -> list[int]:
-        """The ids of the Reasoners still alive, ascending, read under the lock."""
+        """The alive Reasoners' ids, ascending."""
         with self._lock:
             return sorted(self.state.reasoner_alive_rids)
 
     @property
     def judge_max_extensions(self) -> int:
-        """How many ``request_second_pass`` returns the Judge may make before
-        it must commit (``SearchLoopConfig.judge_max_extensions``)."""
+        """How many second passes the Judge may request before it must commit."""
         return int(self._cfg.judge_max_extensions)
 
     def spend_judge_extensions(self) -> None:
-        """Count every Judge extension as used, so the next
-        :meth:`judge_tour_end` offers only the forced-commit surface
-        (``submit_final_target``). The runner calls it before the post-sweep
-        forced choice; a flight calls it when a mission ends with no commit."""
+        """Mark every Judge extension used, so the next :meth:`judge_tour_end`
+        may only commit."""
         with self._lock:
             self.state.judge_extension_count = max(
                 self.state.judge_extension_count, self.judge_max_extensions
@@ -172,18 +159,14 @@ class SearchLoop:
 
     @property
     def _cell_size_m(self) -> float:
-        """Tile-grid cell size in metres, the one the commit, the sweep and
-        the Examiner's anchor context place a grid centroid by."""
+        """Tile-grid cell size in metres."""
         return float(self._tile.cell_size_m)
 
     def _grid_centroid_to_world_xy(
         self, centroid: object
     ) -> tuple[float, float] | None:
-        """Convert a ``(row, col)`` grid centroid, fractional or not, to
-        world XY in metres (``sws.spatial.cell_centre_xy``) on this block's
-        origin and cell size. Returns ``None`` when ``centroid`` is not a
-        2-tuple of numbers.
-        """
+        """World XY (m) of a ``(row, col)`` grid centroid, fractional or not;
+        ``None`` when ``centroid`` is not a pair of numbers."""
         if not isinstance(centroid, (list, tuple)) or len(centroid) != 2:
             return None
         try:
@@ -193,21 +176,16 @@ class SearchLoop:
         return cell_centre_xy(row, col, self._tile_origin_xy, self._cell_size_m)
 
     def _world_xy_for_node_locked(self, target_fid: str) -> tuple[float, float] | None:
-        """Resolve a fid to a world XY via its centroid in the graph, a
-        prior and a detection alike; ``None`` when the graph does not hold
-        the fid. Caller MUST hold ``self._lock``."""
+        """World XY of a graph node's centroid, or ``None`` when the graph
+        does not hold ``target_fid``. Caller holds the lock."""
         node = self.state.runtime_graph.nodes.get(target_fid)
         if node is None:
             return None
         return self._grid_centroid_to_world_xy(node.centroid)
 
     def _legal_target_fids_locked(self) -> set[str]:
-        """Every fid the runtime graph grounds. Caller MUST hold ``self._lock``.
-
-        A detected object is a legal target: a car instruction is answered
-        by a detected car, and the OSM prior never carries one. The
-        harness checks only that a target CAN ground.
-        """
+        """Every fid the runtime graph grounds, detections included (the OSM
+        prior never carries a car). Caller holds the lock."""
         nodes = self.state.runtime_graph.nodes
         return {
             fid
@@ -216,7 +194,7 @@ class SearchLoop:
         }
 
     def world_xy_for_node(self, target_fid: str) -> tuple[float, float] | None:
-        """Thread-safe public wrapper for :meth:`_world_xy_for_node_locked`."""
+        """:meth:`_world_xy_for_node_locked` under the lock."""
         with self._lock:
             return self._world_xy_for_node_locked(target_fid)
 
@@ -226,14 +204,8 @@ class SearchLoop:
     # ------------------------------------------------------------------ #
 
     def should_compile(self, instruction: str) -> bool:
-        """Return True iff the compile pipeline should fire for ``instruction``.
-
-        The compile is driven by the operator's instruction: it fires once
-        on pre-flight (when the engine has never compiled, so
-        ``last_intel_text is None``) and again only when a new intel
-        report changes ``instruction``. Between compiles the runtime
-        examiner + per-stop reasoner own commit decisions.
-        """
+        """True when ``instruction`` has not been compiled yet: pre-flight,
+        or a new intel report."""
         with self._lock:
             last = self.state.last_intel_text
         return last is None or last != instruction
@@ -248,22 +220,14 @@ class SearchLoop:
         instruction: str,
         delta: bool = False,
     ) -> dict | None:
-        """Run the compile and arm the Reasoners for the stops.
+        """Run the compile, push the concept union to the segmenter and arm
+        the Reasoners for the stops (:func:`compile_turn.arm_reasoners`).
 
-        Returns the compiler's result (``WorldsCompiler.compile``), or
-        ``None`` when the gating predicate skips the call. A compile that
-        raises raises out of here: a :class:`CompileInfraError` is the
-        infrastructure's, any other exception the method's.
-
-        Records ``last_target_noun`` from the receipt, pushes the concept
-        union to the segmenter, and arms each Reasoner's persistent
-        conversation, observations and question forest.
-
-        Gating: the compile is operator-NL-driven. It fires iff
-        ``should_compile(instruction)`` is True (pre-flight or new intel).
-        ``delta=True`` is a follow-on operator turn (the flight harness's
-        new intel report), which bypasses the gate. The compile itself runs
-        outside the lock; its result is folded into the state under it.
+        Returns the compiler's result, or ``None`` when :meth:`should_compile`
+        declines. ``delta=True`` is the flight harness's follow-on intel turn
+        and bypasses that gate. A :class:`CompileInfraError` is the
+        infrastructure's; any other exception is the method's. The compile
+        runs outside the lock.
         """
         if not delta and not self.should_compile(instruction):
             return None
@@ -279,11 +243,8 @@ class SearchLoop:
             heading_deg=heading_deg,
             step_idx=step_idx,
         )
-        # A delta turn reuses the live persistent Reasoners and feeds them
-        # the new intel: each continues its prior-turn conversation,
-        # re-queries the now-enriched graph and re-commits a plan, and the
-        # tour is re-synthesized whole from the merged observations. With
-        # no Reasoners armed it falls back to a fresh compile.
+        # A delta turn continues the live Reasoners' conversations with the
+        # new intel; with none armed it is a fresh compile.
         reuse = compile_turn.delta_reuse(self.state) if delta else None
         if reuse is not None:
             reasoners_by_rid, plans_by_rid = reuse
@@ -301,7 +262,6 @@ class SearchLoop:
                 )
             result = self._compiler.compile(ci)
         with self._lock:
-            # Push concept union into a SAM concept setter when supplied.
             if self._sam_concept_setter is not None:
                 self._sam_concept_setter(result.get("sam_concepts_union") or [])
             compile_turn.arm_reasoners(self.state, result, instruction=instruction)
@@ -313,26 +273,9 @@ class SearchLoop:
         *,
         instruction: str,
     ) -> dict:
-        """Rebuild engine state from a prior run's compile, so a flight can
-        resume without paying for the compile again
-        (:func:`resume.restore_from_workdir`).
-
-        The compile is the expensive half of a mission and it is already on
-        disk: every turn writes ``compile/turn_<NNNN>/finalized/r*.json``
-        beside ``tour.json``. This reads those records back, rebuilds the
-        concept union through the SAME builder a fresh compile uses, and
-        marks the instruction as already compiled so ``should_compile``
-        returns False for it. ``start`` must have been called first, so the
-        runtime graph and the ``sam_concept_setter`` are wired.
-
-        It restores the highest turn carrying a restorable record. A record
-        is restorable when it names at least one SAM concept; a turn whose
-        records name none is skipped rather than selected and then failing.
-
-        A resumed flight starts with no lock or commit
-        (``locked_detection_id`` / ``confirmed_target_xy``), as a preflight
-        does.
-        """
+        """Arm the Reasoners from a prior run's recorded compile instead of
+        compiling again (:func:`resume.restore_from_workdir`). Call after
+        :meth:`start`."""
         if self._state is None:
             raise RuntimeError("SearchLoop.start must be called before restore.")
         return resume.restore_from_workdir(
@@ -360,13 +303,8 @@ class SearchLoop:
         frame_rgb: np.ndarray,
         view_corners: tuple,
     ) -> None:
-        """Fold one stop's detections into the graph and record the stop's
-        perception for its grading (:func:`perception_fold.fold_stop`).
-
-        ``frame_rgb`` is the stop's RGB frame, kept with ``view_corners``
-        (its view square) and each detection's mask as the stop's
-        :class:`StopPerception` until the stop is finalized.
-        """
+        """Fold one stop's detections into the graph and keep its frame,
+        view square and masks for its grading (:func:`perception_fold.fold_stop`)."""
         with self._lock:
             perception_fold.fold_stop(
                 self.state,
@@ -400,36 +338,20 @@ class SearchLoop:
         frame_idx: int,
         cancel_event: threading.Event | None = None,
     ) -> "StopPrep":
-        """Shared per-stop prep: examiner + cross-pollination + verdict
-        pairing + tool context.
+        """A stop's shared prep: the Examiner's verdicts, the sweep, and the
+        tool context every Reasoner's round reads.
 
-        Called exactly ONCE per stop, in tour order, by the
-        compliant-parallel dispatch. All ``_State`` mutation here,
-        the Examiner's ``ExaminerMemory`` updates + anchor-observation
-        drain, and the sweep's ``_State.cross_pollinate_records``
-        append, therefore fires
-        once per stop in deterministic tour order, never racing across
-        concurrent stop threads. The returned record is immutable; the
-        per-reasoner rounds read it without any further shared
-        per-stop work.
-
-        ``cancel_event`` is the stop round's, the caller's to set when the
-        round closes (the sweep's deadline): every Examiner call watches it,
-        and once it is set the prep writes nothing to this state. ``None`` is
-        a round that never closes.
+        Called once per stop, in tour order, so its state writes never race.
+        ``cancel_event`` is set by the caller when the round closes (the
+        sweep's deadline); after that the prep writes nothing. ``None`` is a
+        round that never closes.
         """
         cancel_event = cancel_event or threading.Event()
         # The drone hovers over the stop: Inspect measures from_drone from it.
         pose = RobotPose(x=float(pose_xy[0]), y=float(pose_xy[1]), z=float(alt_m),
                          yaw_deg=float(heading_deg))
-        # Step 1: examiner per observation (predicate verdicts). The
-        # no-examiner arm (``configs/abl/no_examiner.yaml``) skips the
-        # call: every observation pairs with an empty verdict, and the
-        # stop's evidence is the segmented objects, the sweep and the
-        # graph tools.
-        # One Examiner call per observation (:func:`examination.examine_stop`),
-        # its tools reading the graph from ``pose``; when the round closes
-        # first the calls are aborted and nothing is folded or returned.
+        # One Examiner call per observation; the no-Examiner arm
+        # (``configs/abl/no_examiner.yaml``) pairs each with an empty verdict.
         verdicts = examination.examine_stop(
             self.state,
             self._lock,
@@ -446,13 +368,7 @@ class SearchLoop:
             cancel_event=cancel_event,
         ) if self._cfg.examiner_enabled else []
 
-        # Step 2: cross-pollination sweep. Check every alive reasoner's
-        # leaves against the runtime graph: a spatial leaf by the bearing
-        # between the candidate's and the referent's centroids, any other by
-        # the labels of the segmented objects covering the referent. Records
-        # flow into ``_State.cross_pollinate_records``, which the stop
-        # packets render under each leaf (:func:`examination.sweep_stop`);
-        # nothing is appended once the round closes.
+        # The graph's deterministic checks of every alive Reasoner's leaves.
         examination.sweep_stop(
             self.state,
             self._lock,
@@ -461,8 +377,6 @@ class SearchLoop:
             world_xy=self.world_xy_for_node,
         )
 
-        # Step 3: pair every observation with its verdict, an empty one for
-        # an observation that asked nothing, so the packet lists them all.
         observations_with_verdicts = stop_round.pair_with_verdicts(observations, verdicts)
 
         with self._lock:
@@ -487,10 +401,9 @@ class SearchLoop:
         target_fid: str,
         frame_idx: int,
     ) -> list[tuple[str, bytes]]:
-        """The Examiner's marked view of ``target_fid`` on the frame of the
-        stop ``frame_idx`` names (:func:`examiner_marks.marked_views`), or
-        ``[]`` when that stop has no perception record. Caller must already
-        hold ``self._lock``."""
+        """The Examiner's marked views of ``target_fid`` at stop ``frame_idx``
+        (:func:`examiner_marks.marked_views`); ``[]`` when the stop has no
+        perception record. Caller holds the lock."""
         record = self.state.perception_by_step.get(int(frame_idx))
         if record is None:
             return []
@@ -504,12 +417,8 @@ class SearchLoop:
         )
 
     def _tool_ctx(self, pose: RobotPose):
-        """A :class:`ToolContext` over the graph as it stands, for the
-        Examiner's grading and the Reasoners' rounds at a stop: the graph
-        (a shared mutable reference), the tile metadata for spatial
-        filters, and the drone's ``pose`` over the stop, which Inspect's
-        ``from_drone`` is measured from.
-        """
+        """The tool context at a stop: the live graph, the tile, and the
+        drone's ``pose``, which Inspect's ``from_drone`` is measured from."""
         from worlds.search.llm.tools import ToolContext
 
         s = self.state
@@ -532,22 +441,11 @@ class SearchLoop:
         prep_record: "StopPrep",
         cancel_event: threading.Event | None = None,
     ) -> tuple[Any | None, str | None]:
-        """One persistent-reasoner round for ``rid`` against the
-        immutable ``prep_record`` from :meth:`advance_at_stop_prep`
-        (:func:`stop_round.reasoner_round`).
+        """Reasoner ``rid``'s round at the stop ``prep_record`` describes
+        (:func:`stop_round.reasoner_round`), returning ``(reply, packet)``.
 
-        Returns ``(reply, packet)``; ``(None, None)`` means the round
-        was skipped (idempotency guard already saw this stop for this
-        rid, or the reasoner has no reasoner) or its stop round closed
-        before it finished. The per-reasoner lock serialises rounds
-        against the SAME rid; distinct rids carry independent
-        ``Reasoner`` transcripts and run concurrently.
-
-        ``cancel_event`` is the stop round's, the caller's to set when the
-        round closes (the sweep's deadline), and every call of this round
-        watches it. When it is set first, the round is undone: its stop
-        and transcript turns are taken back. ``None`` is a round that never
-        closes.
+        ``cancel_event`` is set by the caller when the round closes; a round
+        it interrupts is undone. ``None`` is a round that never closes.
         """
         return stop_round.reasoner_round(
             self.state,
@@ -569,13 +467,9 @@ class SearchLoop:
         replies_by_rid: dict[int, Any],
         workdir: Path | str,
     ) -> None:
-        """Fold the per-rid replies into ``_State``, release the stop's
-        perception, and persist the per-stop artefacts
-        (:func:`stop_round.finalize_stop`). Called exactly ONCE per stop, in
-        tour order, after every per-rid reasoner round for the stop has
-        finished. ``stop_round_seq`` therefore advances once per stop in
-        deterministic tour order, matching the serial path.
-        """
+        """Fold the stop's replies into the state and write its records
+        (:func:`stop_round.finalize_stop`). Called once per stop, in tour
+        order, after all of its Reasoner rounds."""
         stop_round.finalize_stop(
             self.state,
             self._lock,
@@ -596,45 +490,16 @@ class SearchLoop:
         operator_intel: str = "",
         workdir: Path | str,
     ) -> dict[str, Any] | None:
-        """Cross-reasoner end-of-tour judge.
+        """One pass through the Judge and the ladder below it
+        (:mod:`worlds.search.adjudication`). Returns one of:
 
-        Runs one LLM call that sees every alive reasoner's last
-        ``record_evidence`` payload, the cross-pollination records and
-        runtime examiner verdicts, and the runtime ObjectGraph's
-        neighbours block. Returns one of:
-
-          * ``{"terminal": "submit_final_target", "target_fid": str,
-              "rationale": str, ...}``; the engine has set
-              ``confirmed_target_xy`` + ``locked_detection_id`` by the
-              time this returns; the replay's commit leg flies to it.
-          * ``{"terminal": "request_second_pass",
-              "viewpoints_to_revisit": [...], "reason": str, ...}``;
-              the runner is expected to project the requested viewpoints
-              via :func:`worlds.search.feature_tour.apply_judge_extension` and append
-              them to the tour. The list keeps only the objects the graph
-              places; a request that places none is never returned, the
-              forced pass answers it at once. The engine bumps
-              ``_State.judge_extension_count`` so the next call
-              counts down toward the forced-commit pass.
-          * ``{"terminal": "already_committed"}`` when
-              ``confirmed_target_xy`` is already set (idempotent
-              re-entry).
-
-        Up to ``cfg.judge_max_extensions`` (default 2)
-        ``request_second_pass`` returns are tolerated; the next call
-        switches the tool surface to ``submit_final_target`` only and
-        the model must commit.
-
-        Below the Judge sits the fallback ladder
-        (:mod:`worlds.search.adjudication`), whose floor always grounds a
-        pre-flight potential target: it falls back through the agents'
-        binding candidates to the lowest-rid reasoner's first grounded
-        question-tree leaf referent, and grounding is prebake-aware. So
-        ``None`` returns only in a catastrophic state where no alive
-        reasoner carries any groundable target at all.
-
-        Safe to call multiple times; once ``confirmed_target_xy`` is
-        set the call returns immediately with ``"already_committed"``.
+          * ``{"terminal": "submit_final_target", "target_fid", ...}``, with
+            the commit already locked onto the state;
+          * ``{"terminal": "request_second_pass", "viewpoints_to_revisit",
+            ...}``, listing only objects the graph places, for the runner to
+            append (:func:`feature_tour.apply_judge_extension`);
+          * ``{"terminal": "already_committed"}`` once a commit exists;
+          * ``None`` only when no alive Reasoner carries a target that grounds.
         """
         return adjudication.judge_tour_end(
             self.state,
