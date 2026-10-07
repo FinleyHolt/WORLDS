@@ -251,8 +251,7 @@ def project_mask_to_world_ortho(
     """A mask's world geometry over the view square.
 
     The ortho observation is an orthographic, yaw-rotated square warp (a
-    ground-plane projection, so there is no ``SensorSpec`` and no
-    depth unprojection). Each mask pixel's world (x, y) is an exact affine
+    ground-plane projection). Each mask pixel's world (x, y) is an exact affine
     over the four view-square ground corners ``[FL, FR, BR, BL]``
     (== image ``[TL, TR, BR, BL]``): the inverse of upstream
     ``cropclient.crop_image``'s warp. The warp is a purely planar 2-D
