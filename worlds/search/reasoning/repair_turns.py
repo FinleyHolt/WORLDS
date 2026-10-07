@@ -1,29 +1,11 @@
 """The ``[Repair]`` turns a Reasoner is served (§III-C, Algorithm 1 lines 2–3 and 10).
 
-A Reasoner's reply can miss the wire protocol its stage asks for: an empty
-turn (the output budget spent inside ``<think>``), a tool call written as
-prose, text where a tool call was due, a call it already made, a tour plan
-whose questions or observations name objects it never grounded, or a
-``record_evidence`` with no leader, no rationale or an ungrounded leader. The
-orchestrator answers each with one deterministic ``[Repair]`` user turn
-naming what to fix: each site builds the message here and appends it with
-``append_repair``. Every text the model reads in such a turn is in this
-module (the Judge's JSON repair is in ``judge.py``).
-
-The sites:
-
-  - Ground: an empty turn, a prose call, a text turn, a duplicate call,
-    and the nudge toward ``done_querying`` after ``GROUND_NUDGE_AT_TURN``
-    tool turns.
-  - Ask: a tour plan that grounds no question or no observation,
-    re-asked with the offending ids named.
-  - The stop round: a demoted ``record_evidence`` (revoked from the
-    history before the repair), an empty turn, and a duplicate call.
-  - The Examiner's grading: an empty turn and a text turn.
-
-The loop that spends each budget names it (``MAX_GROUND_TOOL_TURNS``,
-``MAX_ASK_GROUNDING_REPAIR``, ``MAX_ROUND_EMPTY``,
-``MAX_EXAMINER_TOOL_TURNS``).
+When a reply misses its stage's wire protocol (an empty turn, a call
+written as prose, text where a call was due, a repeated call, a tour plan
+citing ungrounded ids, a malformed ``record_evidence``), the orchestrator
+appends one deterministic ``[Repair]`` user turn naming what to fix. Every
+such text is built here, grouped by site; the loop that spends each budget
+names it.
 """
 
 from __future__ import annotations
@@ -37,8 +19,7 @@ _FID_LIST_CAP = 40
 
 
 def _fid_list(fids: Sequence[str]) -> str:
-    """A fid list for a repair message, capped so a whole block's ids
-    never ride one prompt."""
+    """A fid list capped at :data:`_FID_LIST_CAP`."""
     if not fids:
         return "(empty)"
     shown = ", ".join(fids[:_FID_LIST_CAP])
@@ -62,8 +43,7 @@ def _shown_ids(grounded: list[str]) -> str:
 
 
 def _empty_turn(suggested: str, grounded_hint: str = "") -> str:
-    """A turn with no text and no tool call: almost always the model burning
-    its ``<think>`` budget."""
+    """A turn with no text and no tool call (the ``<think>`` budget spent)."""
     body = (
         "Your last turn returned no committed output (no text and no "
         "tool_call). Most likely you spent the output budget inside "
@@ -99,12 +79,8 @@ def _missing_field(lines: list[str], grounded: str, suggested_action: str = "") 
 # Ground: the tool loop until ``done_querying``
 # ---------------------------------------------------------------------------
 
-# The tool loop owns the turn budget (``MAX_GROUND_TOOL_TURNS``); each
-# miss gets one repair turn and the next iteration carries it forward.
-
-# The duplicate-dispatch repair; each duplicate's ``format_dup_event`` line
-# follows it. ``{where}`` and ``{act}`` name the site's own terms: Ground's
-# ``done_querying``, or the stop round's ``record_evidence`` and carry-on.
+# The duplicate-dispatch repair, followed by one ``format_dup_event`` line
+# per duplicate; ``{where}`` and ``{act}`` are Ground's or the stop round's.
 _DUP_DISPATCH_EXPLANATION_HEAD = (
     "You re-issued tool call(s) you already executed {where} "
     "with identical arguments. The cached result is shown below; "
@@ -136,13 +112,7 @@ def format_dup_event(
     args: dict,
     cached_result: str | None,
 ) -> str:
-    """Render one duplicate-dispatch event for the [Repair] message.
-
-    The model failed to recognise it had already executed this exact
-    call. Quoting the args and a preview of the cached result inline
-    forces the model to see the answer it already has, instead of
-    re-issuing the same query.
-    """
+    """One duplicate call: its args and a preview of its cached result."""
     try:
         args_blob = json.dumps(args, sort_keys=True, default=str)
     except (TypeError, ValueError):
@@ -161,11 +131,9 @@ def format_dup_event(
 def duplicate_dispatch_repair(
     dup_details: list[str], *, terminal_tool_names: frozenset[str] = frozenset()
 ) -> str:
-    """The duplicate-dispatch repair: the offending calls and the cached
-    results quoted inline, so the model sees the answer it already has (a
-    generic "vary the call" drew byte-identical re-issues). A turn whose
-    terminal is ``record_evidence`` is the stop round's, and the repair
-    names that round's two answers; any other is Ground's."""
+    """The duplicate-dispatch repair, quoting each cached result so the
+    model sees the answer it already has. A turn whose terminal is
+    ``record_evidence`` is the stop round's; any other is Ground's."""
     terms = _DUP_STOP if "record_evidence" in terminal_tool_names else _DUP_GROUND
     return _DUP_DISPATCH_EXPLANATION_HEAD.format(**terms) + "\n".join(dup_details)
 
@@ -207,24 +175,13 @@ def ground_empty_repair(grounded: list[str]) -> str:
     )
 
 
-# Prose-style call detection: a function-name token followed by an
-# opening paren in the assistant's post-</think> content, when the model
-# was supposed to emit a real tool call instead. Tool names are
-# extracted from the live tool list at the call site so this stays
-# open-vocabulary; the regex just enforces the ``name(`` shape.
+# A ``name(`` token in visible text; matched against the offered tool names.
 _PROSE_CALL_NAME_RE = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(")
 
 
 def prose_call_hits(text: str, registered_tools: list[dict]) -> list[tuple[str, str]]:
-    """Every offered tool ``text`` names as ``name(``, with a quoted snippet.
-
-    Each tuple is ``(name, snippet)`` where ``snippet`` is a short window
-    of the prose around the offending ``name(...)`` substring (including
-    a few characters before and the parenthesised tail, capped). The
-    snippet is what the [Repair] message quotes back to the model so the
-    model knows exactly which sentence it wrote that did not commit the
-    call.
-    """
+    """Every offered tool ``text`` names as ``name(``, as ``(name, snippet)``
+    with a short window of the prose around it for the repair to quote."""
     if not text:
         return []
     registered = {
@@ -289,13 +246,9 @@ def ask_grounding_repair(
     candidate_drops: list[str],
     grounded_fids: set[str],
 ) -> str:
-    """The repair for Ask's validator drops, or ``""`` when nothing it
-    names was dropped. A plan citing an ungrounded id (a binding
-    candidate's ``feature_id``, a leaf's ``referent_fid``, an observation's
-    ``target_fid``) is held to the ids this Reasoner's own Stage 2 calls
-    returned, Ask offering no tool to find another, with any missing field
-    listed too; a plan only missing fields (a leaf with no
-    ``referent_fid``, an observation with no ``target_fid``) is told which.
+    """The repair for Ask's validator drops, or ``""`` when none applies:
+    ungrounded ids are named against this Reasoner's grounded set (Ask
+    offers no tool to find another), and missing fields are listed.
     """
     grounded_list = sorted(grounded_fids)
     offending: list[str] = list(candidate_drops)
@@ -341,12 +294,6 @@ def ask_grounding_repair(
 # The stop round: ``record_evidence``
 # ---------------------------------------------------------------------------
 
-# Per-stop record_evidence demotion. The stop round's tool-turn budget
-# (``max_tool_turns``) owns the retries; each demotion is one repair. An
-# empty stop-round turn is repaired; ``stop_round.MAX_ROUND_EMPTY`` empty
-# turns in a row end the round.
-
-
 def missing_leader_or_rationale_repair(
     *, has_rationale: bool, has_leader: bool, grounded: Sequence[str]
 ) -> str:
@@ -361,10 +308,8 @@ def missing_leader_or_rationale_repair(
 
 
 def leader_invalid_repair(*, drops: list[dict], grounded: Sequence[str]) -> str:
-    """A ``record_evidence`` whose leader the parser rejected, by the
-    leader's drop (the first): an empty ``target_fid`` or ``prose_belief``
-    is a missing field; otherwise the leader's fid is named as outside the
-    grounded set."""
+    """A ``record_evidence`` whose leader the parser rejected: an empty
+    field is named as missing, else the leader's fid as ungrounded."""
     leader = next((d for d in drops if d.get("role") == "leader"), {})
     reason = leader.get("reason")
     grounded_text = _grounded_text(grounded, lookup=True)

@@ -1,29 +1,18 @@
 """The packets a Reasoner is served at each stage (§III-C, Algorithm 1 lines 2–3 and 10).
 
-The reasoner is one persistent LLM context per reasoner. It does not
-hold a system prompt with all of the rules up front; instead the
-orchestrator appends a stage prompt packet at each stage transition. Each
-packet is one user message that tells the reasoner what's expected of it
-next, with the information it needs to do that work.
+Rather than one system prompt holding every rule, the orchestrator appends
+one user-turn packet at each stage transition, saying what is expected next
+and carrying what the stage needs:
 
-Three packets, one per stage of the paper's Interpret, Ground, Ask, each
-headed with its stage ("Stage 1 of 3: INTERPRET", "Stage 2 of 3: GROUND",
-"Stage 3 of 3: ASK"):
-  - Interpret: the operator instruction + a tile summary + a request for
-    a rough plan + the visual concepts SAM should segment.
-  - Ground: the tool loop over Find and Inspect, until ``done_querying``.
-  - Ask: the resolved/unresolved bindings and the question forest and
-    observations rubric, answered by one JSON object against
-    ``SUBMIT_TOUR_PLAN_SCHEMA`` (the ``stage2_tour_plan`` response
-    format).
+  - Interpret (:func:`build_intel_packet`): the instruction, a tile summary,
+    and a request for a plan and the concepts SAM should segment.
+  - Ground (:func:`build_tools_packet`): the Find/Inspect tool loop, until
+    ``done_querying``.
+  - Ask (:func:`build_tour_plan_packet`): bindings, question forest and
+    observations, as one ``SUBMIT_TOUR_PLAN_SCHEMA`` object.
+  - each stop (:func:`build_stop_decision_packet`): the Reasoner's stop round.
 
-At every stop of the sweep, the stop packet
-(:func:`build_stop_decision_packet`) opens the Reasoner's stop round. The
-schemas and tools the replies are held to live here too.
-
-The packet builders return plain strings. The reasoner's
-``Reasoner`` appends them to its message history as a user-role
-turn before calling the LLM.
+The schemas and tools the replies are held to live here too.
 """
 
 from __future__ import annotations
@@ -52,12 +41,7 @@ def for_arm(served: Any, examiner_enabled: bool) -> Any:
 # ---------------------------------------------------------------------------
 # Think/emit contract; appended to every tool-using packet
 # ---------------------------------------------------------------------------
-#
-# A tool-call envelope emitted inside <think> is invisible to the serve's
-# tool parser (the reasoning parser strips the whole <think> region into
-# reasoning_content first); ``ChatAgent.step_tools`` recovers it when the
-# turn emits no call after </think>. The contract tells the model where a
-# call is committed. enable_thinking stays True.
+# It tells the model where a call is committed: after </think>.
 THINK_EMIT_CONTRACT = """\
 What counts as a real tool call.
 Inside <think> you may reason in any form — prose, sketches of arguments,
@@ -257,19 +241,8 @@ def build_intel_packet(
     evidence_brief: str = "",
     examiner_enabled: bool,
 ) -> str:
-    """Interpret user message handed to the reasoner.
-
-    ``instruction`` is the operator's natural-language goal.
-    ``tile_summary`` is a compact rendering of the tile's structure
-    (grid size + category list with named-feature counts).
-    ``evidence_brief``, when non-empty, is the prior-turn intel
-    summary. The same string is shown to every reasoner in a turn, so
-    the shared head stays byte-identical for the serve's prefix cache.
-
-    Interpret is one thinking + structured-output call: the model
-    reasons inside ``<think>...</think>`` and commits a
-    ``INTERPRET_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
-    """
+    """The Interpret packet. Every Reasoner of a turn gets the same string,
+    so the serve's prefix cache shares it."""
     parts = [_INTEL_PREAMBLE]
     parts.append("\n--- Tile context ---\n" + tile_summary.rstrip())
     if evidence_brief.strip():
@@ -523,13 +496,7 @@ this stage stays open and burns wall-clock for this reasoner.
 
 
 def build_tools_packet(*, examiner_enabled: bool) -> str:
-    """Ground user message handed to the reasoner after the cross-reasoner
-    concept union (string-dedup only; no pre-flight SAM pass runs).
-
-    The reasoner's Interpret plan is still in its own assistant history; we
-    do not recap it here. The world-state surface is queried on demand
-    through the tools, so nothing is templated into the packet.
-    """
+    """The Ground packet; the Interpret plan is already in the history."""
     return for_arm(_TOOLS_PREAMBLE + "\n" + THINK_EMIT_CONTRACT, examiner_enabled)
 
 
@@ -611,19 +578,9 @@ def build_receipt_packet(
     expected_anchors: list[str],
     grounded_feature_ids: list[str],
 ) -> str:
-    """Ask user message: ask the reasoner for the receipt portion of
-    the tour-plan JSON commit.
-
-    The reasoner reasons inside ``<think>...</think>`` then emits one
-    ``SUBMIT_TOUR_PLAN_SCHEMA``-shaped JSON object after ``</think>``.
-    xgrammar enforces the schema on the post-``</think>`` span.
-
-    ``expected_anchors`` are the names to cover from the Interpret plan
-    (``ask.expected_anchor_names``: target_noun, anchors[*].name_or_concept,
-    the role=anchor sam_concepts classes). ``grounded_feature_ids``
-    are the ids that surfaced via the Ground tool loop. Both are
-    quoted back to the reasoner so the receipt is a labeling task rather
-    than a recall task.
+    """The receipt half of the Ask packet. The names to cover
+    (``ask.expected_anchor_names``) and the grounded ids are quoted back, so
+    the receipt is a labelling task rather than a recall task.
     """
     if expected_anchors:
         anchors_block = "\n".join(f"  - {n!r}" for n in expected_anchors)
@@ -640,7 +597,7 @@ def build_receipt_packet(
 
 
 # ---------------------------------------------------------------------------
-# Done-querying sentinel tool; tool-loop -> tour-plan transition signal
+# Ground's terminal tool
 # ---------------------------------------------------------------------------
 
 DONE_QUERYING_TOOL: dict = {
@@ -663,7 +620,7 @@ DONE_QUERYING_TOOL: dict = {
 
 
 # ---------------------------------------------------------------------------
-# Runtime examiner; done-grading sentinel (reused by examiner_agent.py)
+# The Examiner's terminal tool
 # ---------------------------------------------------------------------------
 
 DONE_GRADING_TOOL: dict = {
@@ -686,9 +643,6 @@ DONE_GRADING_TOOL: dict = {
 }
 
 
-# The Interpret tail asks the reasoner to reason inside ``<think>`` and
-# commit INTERPRET_PLAN_SCHEMA-shaped JSON after ``</think>``. xgrammar
-# engages on the post-``</think>`` span so the JSON output is strict.
 _INTERPRET_TAIL = """\
 
 Reason inside ``<think>...</think>`` (concise drafts, ~5 words per
@@ -709,20 +663,11 @@ phrase per conjunct, with proper-noun spellings preserved.
 # Tour-plan receipt bindings: the receipt half of the tour-plan schema
 # ---------------------------------------------------------------------------
 #
-# The receipt is split into TWO non-nullable arrays (``resolved_bindings``
-# and ``unresolved_bindings``) rather than one bindings array with a
-# nullable payload. xgrammar's JSON-Schema decoder under-constrains
-# nullable union types (JSONSchemaBench arxiv 2501.10868), so a single
-# bindings array with a ``[object, null]`` payload lets the model drop the
-# binding to null even when the prose names it. Splitting the branches
-# makes the resolved-side payload a required object with a non-empty
-# ``candidates`` array, closing the failure channel at the schema level.
-# Each resolved binding carries an ORDERED LIST of candidate feature_ids
-# (index 0 = the reasoner agent's best); the runtime per-stop examiner and
-# the tour-end judge reason over that ranking and its per-candidate
-# justifications once perception evidence accumulates. Downstream
-# consumers receive a single combined ``bindings`` list via
-# ``ask._receipt``.
+# Two non-nullable arrays rather than one array with a nullable payload:
+# grammar decoders under-constrain nullable unions (JSONSchemaBench, arXiv
+# 2501.10868), letting the model null a binding its prose names. A resolved
+# binding ranks its candidates (index 0 the best); ``ask._receipt`` merges
+# both arrays into one ``bindings`` list.
 _RECEIPT_BINDINGS_PROPERTIES: dict = {
     "resolved_bindings": {
         "type": "array",
@@ -844,30 +789,18 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
 
 
 # ---------------------------------------------------------------------------
-# The tour plan Ask commits: receipt + waypoints with per-waypoint priorities.
-#
-# The tour synthesizer (``reasoning.tour_synth``) consumes the
-# observations array. Each observation is one (target, questions) goal
-# with a per-observation priority in [0, 1]. The broken filter keeps the
-# plan or drops it whole; the synthesizer places a nadir view over each
-# grounded leaf's object and covers them all along the shortest open
-# path from the start. Every stop is visited; the synthesizer orders
-# them by a shortest straight-line path. ``obs.priority`` ranks importance for
-# cross-reasoner dedup, not visit order. The receipt block stays on the
-# same tool so a single structured call covers everything downstream
-# needs.
+# The tour plan Ask commits: receipt, question forest and observations, in
+# one structured call. ``tour_synth`` consumes the observations; an
+# observation's priority orders the observations at a stop, not the visits.
 # ---------------------------------------------------------------------------
 
 
 _QUESTION_NODE_SCHEMA: dict = {
     "type": "object",
     "additionalProperties": False,
-    # Every field required; sentinels stand in for "not applicable".
-    # xgrammar handles single-typed, non-nullable fields cleanly; union
-    # types (``["string", "null"]`` plus enums-with-null) caused the
-    # decoder to drop 6 of 7 nodes when a reasoner authored a deeper
-    # tree. Kind-specific invariants live in the Python validator
-    # (``question_tree.validate_question_tree``).
+    # Every field required and single-typed, with sentinels for "not
+    # applicable": nullable unions made the decoder drop nodes of deeper
+    # trees. Kind-specific rules live in ``question_tree``.
     "required": [
         "id",
         "parent_id",
@@ -1042,9 +975,6 @@ _OBSERVATION_SCHEMA: dict = {
 }
 
 
-# The tour plan Ask commits as one structured-output reply
-# (``response_format``): the receipt bindings, the question forest and the
-# observations.
 SUBMIT_TOUR_PLAN_SCHEMA: dict = {
     "type": "object",
     "additionalProperties": False,
@@ -1456,20 +1386,9 @@ def build_tour_plan_packet(
     sam_concept_union: list[str] | None = None,
     examiner_enabled: bool,
 ) -> str:
-    """Ask: the reasoner commits the full tour plan as one
-    ``SUBMIT_TOUR_PLAN_SCHEMA`` JSON object.
-
-    Composes the receipt portion (resolved + unresolved bindings) with
-    the observations + questions rubric. The
-    reasoner reasons inside ``<think>...</think>`` and emits the schema-
-    conformant JSON after ``</think>``.
-
-    ``sam_concept_union`` is the canonical concept union of SAM
-    class strings the segmenter is prompted with at every stop. The
-    rubric renders this list verbatim so the reasoner can populate a
-    leaf's ``expected_sam_classes`` from the same closed set the
-    runtime will output. Any class string the
-    reasoner writes outside this set will silently never match in the
+    """The Ask packet: the receipt half and the observations and questions
+    rubric. ``sam_concept_union`` is listed verbatim, since a leaf's
+    ``expected_sam_classes`` outside it never match in the
     cross-pollination sweep.
     """
     union_block: str
@@ -1579,16 +1498,9 @@ def _render_question_tree_block(
     candidate_fids: list[str],
     sweep_by_fid: dict[str, list[dict]] | None = None,
 ) -> str:
-    """Render the QUESTIONS section of the stop decision packet.
-
-    Walks the reasoner's Question forest depth-first. For each node
-    and each candidate fid, lists the sweep records (the graph's
-    deterministic checks) that hang off the subtree rooted at the node;
-    the reasoner reads them when it ranks candidates.
-
-    ``sweep_by_fid`` maps candidate_fid → list of sweep records, each
-    carrying a ``question_id`` (the leaf the sweep evaluated).
-    """
+    """The stop packet's question forest, depth-first, with each
+    candidate's sweep records (``sweep_by_fid``) under the subtree they
+    evaluate."""
     if not questions:
         return "  (no questions authored this round.)"
 
@@ -1671,29 +1583,13 @@ def _render_observation_verdict_block(
     *,
     with_verdict: bool,
 ) -> str:
-    """Render one observation + examiner verdict block for the stop packet.
+    """One observation and its Examiner verdict for the stop packet;
+    ``with_verdict=False`` (the no-Examiner arm) stops after the leaves.
 
-    ``with_verdict=False`` (the no-examiner arm) stops after the leaves:
-    no verdict lines, so the reasoner reads an observation, never an
-    examiner that answered nothing.
-
-    Input shape:
-        {
-            "observation": Observation-like dict (target_fid, intel_target,
-                priority, question_ids, resolved_leaves),
-            "verdict": {
-                "predicates_passed": list[str],
-                "predicates_failed": list[str],
-                "predicates_unknown": list[str],
-                "confidence": float | None,
-                "reasoning": str,
-            },
-        }
-
-    ``resolved_leaves`` (when present) is a list of leaf-Question
-    dicts the caller resolved from ``question_ids`` against the
-    reasoner's tree. Rendering falls back to ``question_ids`` alone
-    when no resolution is supplied.
+    Input: ``{"observation": {target_fid, intel_target, priority,
+    question_ids, resolved_leaves?}, "verdict": {predicates_passed,
+    predicates_failed, predicates_unknown, confidence, reasoning}}``.
+    Without ``resolved_leaves`` the leaves render as their ids.
     """
     obs = obs_with_verdict.get("observation") or {}
     verdict = obs_with_verdict.get("verdict") or {}
@@ -1754,12 +1650,8 @@ def _render_observation_verdict_block(
 def _render_prior_extension_request_block(
     request: dict | None,
 ) -> str:
-    """Render the judge's prior ``request_second_pass`` payload, if any.
-
-    Returns the empty string when no extension is in flight so round-0
-    packets carry no extension block and keep their prefix-cache
-    hits. Each viewpoint dict carries ``target_fid`` and ``rationale``.
-    """
+    """The Judge's prior ``request_second_pass`` payload, or ``""`` on the
+    first pass."""
     if not request:
         return ""
     vps = request.get("viewpoints_to_revisit") or []
@@ -1824,31 +1716,12 @@ def build_stop_decision_packet(
     detections_in_view: list[dict] | None = None,
     examiner_enabled: bool,
 ) -> str:
-    """Render the user message handed to a reasoner on tour-stop arrival.
+    """The stop packet, invariant header first for the prefix cache: the
+    STOP DECISION rubric, the stop pose, the Judge's extension request (on
+    a second pass), the detections in view, each observation with its
+    Examiner verdict, and the question forest with its sweep evidence.
 
-    Sections in order (cache-prefix friendly: invariant header first,
-    per-call payload after):
-
-      1. STOP DECISION header + decision rubric.
-      2. Stop pose block (stop_id, pose, alt, step_idx).
-      3. (optional) Judge extension request block when the cross-
-         reasoner judge emitted ``request_second_pass`` on the
-         prior round. Omitted entirely on the first pass so round-0
-         packets carry no extension block and the prefix cache hits.
-      3b. (block "0." in the header) The objects segmented at this stop: one runtime row each,
-         with label, colour votes, position, and the ground it sits
-         on. Every one is a legal candidate.
-      4. One block per observation with the examiner's per-leaf
-         verdicts (passed / failed / unknown), confidence, and
-         one-line reasoning. In the no-examiner arm
-         (``examiner_enabled=False``) the block lists the observation
-         and its leaves and no verdict lines, under a header that says
-         no examiner ran.
-      5. The reasoner's Question forest with the sweep evidence under
-         each node.
-
-    Section 1's wording stays abstract to avoid teaching to the test;
-    no episode-specific vocabulary.
+    The rubric stays abstract: no episode-specific vocabulary.
     """
     parts: list[str] = [
         _STOP_DECISION_HEADER if examiner_enabled else _STOP_DECISION_HEADER_NO_EXAMINER

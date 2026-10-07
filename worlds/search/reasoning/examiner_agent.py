@@ -1,40 +1,12 @@
 """The Examiner: one grading call per observed object at a stop (§III-C, Algorithm 1 line 9).
 
-The examiner fires once per tour-stop arrival. Given the candidate
-under inspection, the operator's required predicates, the stop's marked
-views, and the per-episode memory of previous verdicts, it returns a
-:class:`ExaminerVerdict` with predicate-pass / fail / unknown lists and
-a target-yes confidence in ``[0, 1]``.
-
-Beside the marked view, the Examiner has:
-
-  1. **Tool surface.** The examiner issues queries against the same
-     one world-state graph the Reasoners used at Ground (``search_features``,
-     ``get_feature_context``; runtime detections are part of that
-     provenance-tagged surface), from a tool context of its own; the
-     examiner rarely fires more than 1-3 tool turns.
-  2. **Cross-stop memory.** :class:`ExaminerMemory` carries predicate
-     confirmations / refutations from prior stops along the same tour.
-     A later stop sees "predicate P was confirmed against fid X" and
-     can use that to support an adjacency claim without re-issuing the
-     same tool calls.
-
-The bundle's user message is prefix-stable: shared blocks (operator
-intel, memory cache view) sit at the top; the per-call tail (candidate
-fid, anchor context, predicates) lands at the bottom, for the serve's
-prefix cache.
-
-Each call runs on an :class:`ExaminerAgent`: a fresh message history
-under the examiner's system prompt, taking the chat turn it shares with
-the Reasoners (``chat_agent.ChatAgent``) through one grading loop
-(:func:`_grade`, the same for the text and the marked-view call): a tool
-loop, then one structured verdict.
-
-The examiner never commits a target. Each verdict folds into
-:class:`ExaminerMemory`'s per-candidate predicate cache, which the next
-stop's Examiner reads, and into the verdict archive the end-of-tour
-judge (``SearchLoop.judge_tour_end``) reads alongside every alive
-reasoner's last ``record_evidence`` to pick the operator's target.
+Given a candidate, the operator's predicates, the stop's marked views and
+the episode's earlier verdicts (:class:`ExaminerMemory`), the Examiner
+returns an :class:`ExaminerVerdict`: predicate pass / fail / unknown lists
+and a target confidence in ``[0, 1]``. It may query the same world-state
+graph the Reasoners use (Find/Inspect) before committing. It never commits
+a target: each verdict folds into the memory the next stop reads and into
+the archive the Judge reads.
 """
 
 from __future__ import annotations
@@ -257,9 +229,7 @@ _EXAMINER_VERDICT_SCHEMA: dict[str, Any] = {
 }
 
 
-# Cap on the Examiner's turns before it is forced to commit, a repaired
-# turn included (a fence against a loop). Typical stops finish in 1-3
-# turns; 16 leaves plenty of headroom.
+# Turns before the Examiner is forced to commit, a repaired turn included.
 MAX_EXAMINER_TOOL_TURNS: int = 16
 MAX_EXAMINER_EMPTY_RESPONSES: int = 3
 
@@ -268,20 +238,8 @@ MAX_EXAMINER_EMPTY_RESPONSES: int = 3
 
 @dataclass
 class ExaminerAgent(ChatAgent):
-    """The Examiner's LLM call: a fresh message history per candidate,
-    driven through the two step modes it shares with the Reasoner
-    (``chat_agent.ChatAgent``), which the scoring loop owns.
-
-      - ``step_tools(tools)``: one tool-using turn against the graph tool
-        surface plus the terminal ``done_grading``; the loop dispatches
-        the results and calls ``step_tools`` again until ``done_grading``
-        fires.
-      - ``step_structured(schema)``: one structured reply against the
-        verdict schema, after the tool loop ends.
-
-    ``transport_kind="examiner"`` is set on every request so the flight
-    log attributes Examiner calls apart from the Reasoner's.
-    """
+    """The Examiner's conversation: a fresh history per candidate, driven
+    by :func:`_grade`."""
 
     role = "examiner"
 
@@ -320,24 +278,13 @@ class _CandidateEvidence:
 
 @dataclass
 class ExaminerMemory:
-    """Per-episode examiner memory carried across tour stops.
-
-    The memory grows as stops complete; the examiner reads a summary
-    view at the start of each call and writes its verdict back at the
-    end.
-    """
+    """Per-episode Examiner memory: read at each call, written with its verdict."""
 
     by_fid: dict[str, _CandidateEvidence] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def update_from_verdict(self, verdict: "ExaminerVerdict") -> None:
-        """Fold a verdict into the cross-stop cache.
-
-        Accumulates predicate confirmations / refutations / unknowns
-        per candidate so the next stop's examiner prompt + the
-        end-of-tour judge both see the running history. No commit
-        side-effect fires here; the judge is the only commit path.
-        """
+        """Fold a verdict's predicate outcomes into the candidate's evidence."""
         with self._lock:
             ev = self.by_fid.setdefault(
                 verdict.candidate_fid, _CandidateEvidence(fid=verdict.candidate_fid)
@@ -358,12 +305,8 @@ class ExaminerMemory:
             ev.last_confidence = float(verdict.confidence)
 
     def cache_view(self, candidate_fid: str | None = None) -> str:
-        """Render a compact memory snapshot for the examiner's prompt.
-
-        When ``candidate_fid`` is provided, this candidate's evidence
-        leads the block. Other candidates' evidence trails, ordered by
-        most-recent confidence.
-        """
+        """The memory as a prompt block: ``candidate_fid``'s evidence first,
+        then the others by most recent confidence."""
         with self._lock:
             if not self.by_fid:
                 return "  (no prior stops on this tour)"
@@ -393,13 +336,7 @@ class ExaminerMemory:
 
 @dataclass
 class ExaminerBundle:
-    """Per-stop examiner input.
-
-    Shared-prefix blocks (operator intel, memory cache view) sit at the
-    top of the rendered user message; the per-call tail (candidate fid,
-    anchor context, predicates) at the bottom for the serve's prefix
-    cache.
-    """
+    """One Examiner call's input."""
 
     operator_intel: str
     candidate_fid: str
@@ -408,11 +345,7 @@ class ExaminerBundle:
     cache_view: str = ""
     frame_idx: int = 0
     stop_id: str = ""
-    # Optional pixel-grounded crops the VL examiner reads. List of
-    # ``(label, jpeg_bytes)`` pairs in the order they should appear in
-    # the user message. ``label`` is rendered into the text prefix so
-    # the model can reference each crop ("crop 1: marked view of
-    # candidate detected_4; ..."). Text-mode examiner ignores this field.
+    # ``(label, jpeg_bytes)`` marked views, in message order.
     crops: list[tuple[str, bytes]] = field(default_factory=list)
 
 
@@ -431,10 +364,8 @@ class ExaminerVerdict:
 
 
 def _render_bundle_user_message(bundle: ExaminerBundle) -> str:
-    """Compose the prefix-stable user message.
-
-    Shared blocks first (cache-friendly), then candidate tail.
-    """
+    """The user message: shared blocks (operator intel, memory) first for
+    the serve's prefix cache, then the per-candidate tail."""
     head_blocks: list[str] = []
     head_blocks.append(f"OPERATOR INTEL:\n{bundle.operator_intel or '(none)'}".rstrip())
     head_blocks.append(
@@ -465,14 +396,7 @@ def _render_bundle_user_message(bundle: ExaminerBundle) -> str:
 def _build_verdict_commit_packet(
     *, candidate_fid: str, required_predicates: list[str]
 ) -> str:
-    """Render the verdict-commit user message handed to the agent after
-    ``done_grading`` fires.
-
-    The agent reasons inside ``<think>...</think>`` over the tool-loop
-    evidence and commits a ``_EXAMINER_VERDICT_SCHEMA``-shaped JSON
-    object after ``</think>``. xgrammar enforces the schema on the
-    post-``</think>`` span.
-    """
+    """The user turn that asks for the verdict once the tool loop ends."""
     if required_predicates:
         req_block = "\n".join(f"  - {p}" for p in required_predicates)
     else:
@@ -527,10 +451,8 @@ def _defensive_verdict(
 # ---------------------------------------------------------------------------
 
 def _refused(exc: httpx.HTTPStatusError) -> bool:
-    """The serve refused the request the Examiner built (an oversize prompt,
-    a malformed body): the call's own failure, answered by a fallback
-    verdict. Any other status error (a 5xx, or the serve's weather in
-    ``TRANSIENT_CLIENT_STATUSES``) is the serve being down and raises."""
+    """The serve refused the request (a 4xx outside
+    ``TRANSIENT_CLIENT_STATUSES``): the call's own failure."""
     status = exc.response.status_code
     return status < 500 and status not in TRANSIENT_CLIENT_STATUSES
 
@@ -625,9 +547,6 @@ def _grade(
 
             agent.append_repair(EXAMINER_TEXT_TURN_REPAIR)
 
-        # Verdict commit: one thinking + structured-output call against
-        # the agent's persistent history. xgrammar engages on the
-        # post-``</think>`` JSON span.
         try:
             agent.append_user(
                 _build_verdict_commit_packet(
@@ -679,40 +598,18 @@ def score_one_candidate(
     timeout: float,
     cancel_event: threading.Event | None = None,
 ) -> ExaminerVerdict:
-    """Run a tool-using examiner call against the candidate.
+    """Grade one candidate (:func:`_grade`) and return its verdict.
 
-    Runs on :class:`ExaminerAgent`. Tool surface: ``search_features``,
-    ``get_feature_context`` over the one provenance-tagged world-state
-    graph. Terminal: ``done_grading``. After the tool loop the agent
-    commits one
-    thinking + structured-output call against
-    :data:`_EXAMINER_VERDICT_SCHEMA`: the model reasons inside
-    ``<think>...</think>`` over the tool-loop evidence and emits the
-    schema-conformant JSON after ``</think>``.
-
-    With ``bundle.crops``, the call runs under the VL system prompt and its
-    first user message is multi-part: the prefix-stable text block
-    (operator intel, memory cache view, anchor context, predicates) plus
-    one JPEG content part per crop. Tool-result turns are text-only;
-    images do not re-ride through every iteration, which keeps APC prefix
-    stability and KV growth bounded after turn 1. When nothing marks the
-    candidate (``marked_views`` returns ``[]``), it grades on the
-    text-only prompt.
-
-    Returns :class:`ExaminerVerdict`. A reply that does not parse, a
-    transcript no compaction fits under the Examiner's budget, or a
-    request the serve refuses (a 4xx other than a timeout or rate limit)
-    is the defensive "all unknown, confidence 0.0" fallback, which the
-    Judge reads as no evidence either way; a
-    cancelled call is the same fallback, discarded by the closed round. A
-    transport failure that outlasts the client's retries raises: the
-    serve is down and the episode is infrastructure's, not the method's.
+    With ``bundle.crops`` the call runs under the VL system prompt and its
+    first user message carries one JPEG part per crop; later turns are
+    text-only. Without crops it grades on the text prompt. Failures map as
+    in :func:`_grade`: the defensive verdict is "all unknown, confidence
+    0.0", which the Judge reads as no evidence either way.
     """
     if cancel_event is not None and cancel_event.is_set():
         return _defensive_verdict(bundle, "cancelled before send")
 
-    # A context of the Examiner's own, its index read off the graph as it
-    # stands when the grading starts.
+    # A tool context of the Examiner's own, indexed as the graph stands now.
     examiner_ctx = dataclasses.replace(ctx)
 
     agent = ExaminerAgent(
@@ -749,12 +646,7 @@ def _clean_fid(value: object) -> str | None:
 
 
 def _render_vl_crop_prefix(crops: list[tuple[str, bytes]]) -> str:
-    """Build the text prefix that labels each VL crop in order.
-
-    The labels let the model reference crops by ordinal in its reasoning
-    ("crop 1 shows the gray roof but crop 2 does not"). Order matches
-    the image content parts appended after the text block.
-    """
+    """The text prefix labelling each crop by ordinal, in image order."""
     lines = ["CROPS (one image per labelled entry, in order):"]
     for i, (label, _jpeg) in enumerate(crops, start=1):
         lines.append(f"  - crop {i}: {label}")

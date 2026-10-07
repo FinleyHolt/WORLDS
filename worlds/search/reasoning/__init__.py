@@ -1,11 +1,9 @@
-"""Structured world-state reasoning engine for agentic robotic search.
+"""Structured world-state reasoning for agentic robotic search.
 
-L Reasoners launched in parallel each run the Interpret-Ground-Ask loop over
-the current tile (the first M whose plans reach a grounded question are kept), deterministic validators police every structured interface
-they commit, and the multimodal Examiner (``examiner_agent.py``) inspects
-the imagery behind each candidate and returns a per-(object, predicate)
-Pass/Fail/Unknown verdict. A deterministic broken filter keeps the plans
-whose observations reach a grounded question, tour synthesis turns the kept
-plans into one sensing tour, a Judge commits the final target, and a
-Compactor shortens a transcript that outgrows its call's budget.
+L Reasoners run Interpret-Ground-Ask over the tile and the first M whose
+plans reach a grounded question are kept; deterministic validators police
+every structured output; tour synthesis turns the kept plans into one
+sensing tour; the multimodal Examiner (``examiner_agent.py``) returns a
+Pass/Fail/Unknown verdict per (object, predicate); the Judge commits the
+target; a Compactor shortens a transcript that outgrows its call's budget.
 """

@@ -1,21 +1,11 @@
 """A Reasoner's persistent conversation (§III-C, Algorithm 1 lines 2–3 and 10).
 
-One :class:`Reasoner` per launched Reasoner: one message history under the
-Reasoner system prompt (plus the run's sensor rig), carried from Interpret
-through Ground and Ask and on through every stop round of the episode.
-Stage transitions are driven entirely by the orchestrator
-(``compiler.run_ground_and_ask``): it appends a stage packet at each transition (see
-``packets.py``) and, when a reply misses the wire protocol, a deterministic
-``[Repair]`` turn (see ``repair_turns.py``). The Reasoner replies through the
-two step modes it shares with the Examiner (``chat_agent.ChatAgent``):
-
-  - ``step_structured(schema)``: one structured-output reply, Interpret's
-    plan and Ask's tour plan.
-  - ``step_tools(tools)``: one tool-using turn, Ground's Find/Inspect loop
-    and the stop round's ``record_evidence``.
-
-The Reasoner only knows its own context; stage advancement and validation
-live in the orchestrator, not in this class.
+One message history per Reasoner, carried from Interpret through Ground and
+Ask and on through every stop round. The orchestrator
+(``compiler.run_ground_and_ask``) appends each stage packet (``packets.py``)
+and any ``[Repair]`` turn (``repair_turns.py``); the Reasoner replies with
+``step_structured`` (Interpret's plan, Ask's tour plan) or ``step_tools``
+(Ground's Find/Inspect loop, the stop round's ``record_evidence``).
 """
 
 from __future__ import annotations
@@ -92,12 +82,8 @@ says which).
 
 
 def _format_sensor_system_message(description: str) -> str:
-    """Return the per-run sensor-rig block appended to the constant reasoner
-    system prompt. A chat template may reject requests with more than
-    one ``role=system`` message ("System message must be at the
-    beginning"), so this block is fused into the single system
-    message at ``Reasoner`` construction time rather than appended as
-    a second turn."""
+    """The run's sensor-rig block, fused into the one system message
+    because a chat template may reject a second ``role=system`` turn."""
     return (
         "Sensor rig (active for this run):\n"
         f"{description.strip()}\n\n"
@@ -137,22 +123,14 @@ class Reasoner(ChatAgent):
             self.messages.append({"role": "system", "content": content})
 
     def revoke_last_tool_call(self, tool_call_id: str) -> bool:
-        """Drop the tool-result for ``tool_call_id`` and the assistant turn
-        that emitted it.
+        """Drop the tool result for ``tool_call_id`` and its call, when the
+        orchestrator demotes a dispatched terminal (its ack read
+        ``acknowledged: true``, so leaving it would mislead the model).
 
-        Used when the orchestrator demotes a dispatched terminal (e.g. a
-        ``record_evidence`` with no rationale or no leader). Leaving the
-        demoted assistant + tool pair in history keeps re-tokenising a
-        call the framework already rejected and offers the model no
-        error signal (the dispatch ack reads ``acknowledged: true``); a
-        clean revoke is what the next ``step_tools`` should see.
-
-        If the assistant turn carried sibling tool_calls whose results
-        are still in history, rewrite it to keep those siblings instead
-        of dropping the whole turn. A ``[Repair]`` turn the revoked call
-        answered, left ending the history, goes with it: the caller's next
-        repair replaces it rather than piling up behind it. Returns True
-        when a pair was revoked, False when nothing matched.
+        Sibling tool calls in the same assistant turn are kept. A
+        ``[Repair]`` turn the revoked call answered, left ending the
+        history, goes too, so the next repair replaces it. Returns whether
+        a pair was revoked.
         """
         if not tool_call_id:
             return False

@@ -1,24 +1,12 @@
 """Tour synthesis: the kept plans into one fixed visit list (§III-C "Tour synthesis", Algorithm 1 lines 4–5).
 
-Each reasoner's Ask commits a tour plan with per-observation priorities
-(``ask.py``), read as one ``ReasonerPlan`` each by
-:func:`plans_from_tour_plans`; :func:`is_reasoner_plan_broken` drops any
-reasoner whose observations reach no question-tree leaf with a
-non-empty ``referent_fid``; :func:`synthesize_tour` covers every
-surviving leaf's object along the shortest open path via
-:func:`dedup_and_aggregate_collective` and orders the resulting stops with
-:func:`shortest_hamiltonian_path` under straight-line distance.
-Every stop is visited.
-
-Every pose is a nadir, north-up view over a leaf's object
-(``perception.viewpoint``): the drone over the target centroid, with the
-altitude-driven view square sized from the ground datum. A leaf's grounded
-``referent_fid`` alone places it.
-
-The runtime executor (the compliant-parallel sweep) visits each stop's
-pose and captures one nadir orthographic frame there; the stop's
-``observations`` (an object and the ids of the questions asked of it) are
-what the Examiner grades.
+Each kept Reasoner's Ask plan is read as one :class:`ReasonerPlan`
+(:func:`plans_from_tour_plans`). :func:`synthesize_tour` covers the object
+of every observed leaf with nadir, north-up views
+(:func:`dedup_and_aggregate_collective`, ``perception.viewpoint``), then
+orders the stops along the shortest open path from the start
+(:func:`shortest_hamiltonian_path`). Every stop is visited; its
+``observations`` are what the Examiner grades there.
 """
 
 from __future__ import annotations
@@ -36,19 +24,16 @@ from worlds.sws.spatial import cell_centre_xy
 
 log = logging.getLogger(__name__)
 
-# Stop-count ceiling for the exact Hamiltonian-path planner (Held-Karp);
-# a longer tour is ordered by 2-opt.
+# Most stops Held-Karp orders exactly; a longer tour is ordered by 2-opt.
 _HAMILTON_DP_CEILING = 20
-# Two path lengths this close are one length to the Held-Karp walk's
-# pruning bound; the walk still accepts only the exact least length. Far
-# above the rounding of a summed path (~1e-11 m at 10 km), far below any
-# leg a pose lattice of 5 m can tell apart.
+# Pruning slack of the Held-Karp walk, which still accepts only the exact
+# least length: far above float rounding of a summed path, far below a 5 m
+# lattice step.
 _TIE_SLACK_M = 1e-6
 
 
-# CityNav-compliant agent action space (vlnce/actions.py in the official
-# CityNav repo): ``_snap_to_lattice`` quantises every resolved pose onto
-# this grid, MOVE_FORWARD 5 m, TURN 30 degrees, GO_UP/DOWN 2 m.
+# CityNav's action space (vlnce/actions.py upstream): MOVE_FORWARD 5 m,
+# TURN 30 degrees, GO_UP/DOWN 2 m.
 _FORWARD_STEP_M = 5.0
 _YAW_STEP_DEG = 30.0
 _ALT_STEP_M = 2.0
@@ -56,43 +41,19 @@ _ALT_STEP_M = 2.0
 
 @dataclass
 class Observation:
-    """One (target, leaf-question-ids) pair the reasoner wants to resolve at a pose.
+    """What the Examiner looks at (a graph feature or detection) and the
+    ids of the leaf questions it grades about it; ``priority`` in [0, 1],
+    ``intel_target`` an operator-facing label."""
 
-    Every waypoint carries a list of observations. Each observation
-    names what the examiner should *look at* (a graph feature or a
-    runtime detection) and the ids of the leaf questions the examiner
-    should grade about it. A single pose can carry multiple
-    observations when its view covers multiple targets.
-
-    ``question_ids`` references leaf Question nodes that live on the
-    contributing reasoner's Question forest. The runtime resolves
-    the leaf payload at examiner time.
-    """
-
-    # The thing to observe: a feature_id from the runtime graph
-    # (roads_<N>, buildings_<N>, detected_<N>, ...).
     target_fid: str
-    # Ids of leaf Question nodes the examiner should grade at this
-    # observation. Resolved against the contributing reasoner's
-    # Question forest at runtime.
     question_ids: list[str] = field(default_factory=list)
-    # Reasoner's prior on importance of this observation, in [0, 1].
-    # Aggregated across reasoners by the synthesizer.
     priority: float = 0.5
-    # Operator-facing label ("Building", "Willmore Road", "light blue
-    # car"); not load-bearing for verification.
     intel_target: str = ""
 
 
 @dataclass
 class ReasonerPlan:
-    """Per-reasoner tour plan.
-
-    The reasoner emits a Question forest (``questions``) and a flat
-    ``observations`` list whose entries reference leaf ids on the
-    forest. The planner covers every leaf's object with nadir views;
-    one stop can serve several observations.
-    """
+    """One Reasoner's question forest and the observations citing its leaves."""
 
     rid: int
     observations: list[Observation] = field(default_factory=list)
@@ -100,12 +61,9 @@ class ReasonerPlan:
 
 
 def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
-    """One ``ReasonerPlan`` per Reasoner's finalized record: its question
-    forest (``questions``) and its ``tour_plan_observations``, already
-    cleaned by ``question_tree.clean_observations`` (a grounded
-    ``target_fid``, the surviving ``question_ids``, a clamped ``priority``,
-    the ``intel_target``). A Reasoner with no observations gets an empty
-    plan and contributes nothing to the tour."""
+    """One ``ReasonerPlan`` per finalized record, from its ``questions`` and
+    its ``tour_plan_observations`` (already cleaned by
+    ``question_tree.clean_observations``)."""
     return [
         ReasonerPlan(
             rid=int(rec["reasoner_id"]),
@@ -117,20 +75,15 @@ def plans_from_tour_plans(*, finalized: list[dict]) -> list[ReasonerPlan]:
 
 
 def is_reasoner_plan_broken(plan: "ReasonerPlan") -> bool:
-    """Deterministic broken-reasoner predicate: the plan has no
-    observations. Ask's validators (``question_tree.validate_question_tree``
-    then ``clean_observations``) keep only observations whose
-    ``question_ids`` name a leaf with a grounded ``referent_fid``, so every
-    kept observation reaches one. Broken reasoners contribute no stops.
-    """
+    """A plan is broken when it has no observations (Ask's validators keep
+    only observations that reach a grounded leaf)."""
     return not plan.observations
 
 
 @dataclass
 class TourStop:
-    """One stop on the synthesized tour: a pose and the observations the
-    Examiner grades there (an object and the ids of the questions asked of
-    it)."""
+    """One stop: a pose ``(x, y, alt_m, heading_deg)`` and the observations
+    the Examiner grades there."""
 
     stop_id: str
     pose: tuple[float, float, float, float]
@@ -138,14 +91,8 @@ class TourStop:
 
 
 def _snap_to_lattice(pose: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
-    """Snap a continuous pose onto the CityNav agent's discrete lattice.
-
-    The agent action space is ``MOVE_FORWARD 5 m``, ``TURN ±30°``,
-    ``GO_UP / GO_DOWN ±2 m``. Snap to absolute world multiples of
-    those steps so two stops with nearby continuous poses land on the
-    same lattice node when they should and on different nodes when
-    they shouldn't. Heading is wrapped into ``[0, 360)``.
-    """
+    """Snap a pose to world multiples of the CityNav action steps, heading
+    wrapped into ``[0, 360)``."""
     x, y, alt_m, heading_deg = pose
     x_snap = round(float(x) / _FORWARD_STEP_M) * _FORWARD_STEP_M
     y_snap = round(float(y) / _FORWARD_STEP_M) * _FORWARD_STEP_M
@@ -160,9 +107,8 @@ def _target_xy(
     bounds: tuple[float, float, float, float],
     cell_size_m: float,
 ) -> tuple[float, float] | None:
-    """A graph object's world (x, y): its centroid cell's centre, for a
-    prior and a runtime detection alike; ``None`` when the graph does not
-    hold ``target_fid``."""
+    """A graph object's world (x, y), its centroid cell's centre; ``None``
+    when the graph does not hold ``target_fid``."""
     node = graph.nodes.get(target_fid)
     if node is None:
         return None
@@ -175,15 +121,9 @@ def _target_xy(
 def _per_leaf_entries(
     plans: list["ReasonerPlan"],
 ) -> list[dict]:
-    """Walk every plan and emit one entry per leaf an observation lists
-    (each a grounded leaf, as Ask's validators keep them), so the cover
-    places a view over its object. Each entry carries what the picker and
-    the examiner read: the leaf's id, owning reasoner + observation
-    indices, ``referent_fid``, plus the owning observation's priority,
-    intel_target and target_fid. Returns entries in a stable iteration
-    order (by reasoner index, then observation index, then leaf id) so
-    cross-process planner runs land identical req-key sequences.
-    """
+    """One entry per leaf an observation lists, with the observation's
+    priority, label and target, sorted by (reasoner, observation, leaf) so
+    the planner sees the same key sequence in every process."""
     entries: list[dict] = []
     for plan in plans:
         leaves_by_id = {node["id"]: node for node in plan.questions if node.get("kind") == "leaf"}
@@ -213,10 +153,9 @@ def _build_viewpoint_request_for_leaf(
     altitude_m: float,
     ortho_ground_z_m: float,
 ) -> Any | None:
-    """A ``ViewpointRequest`` over one leaf entry's object: its owning
-    observation's target. ``ortho_ground_z_m`` is the block's upstream
-    ground datum (``GROUND_LEVEL[map]``), which sizes the altitude-driven
-    view square (``side = 2 * (alt - ground)``)."""
+    """A ``ViewpointRequest`` over the leaf's observation target.
+    ``ortho_ground_z_m`` is the block's ground datum (``GROUND_LEVEL[map]``),
+    which sizes the view square (``side = 2 * (alt - ground)``)."""
     from worlds.perception.viewpoint import ViewpointRequest
 
     target_fid = entry["obs_target_fid"]
@@ -239,15 +178,8 @@ def _build_viewpoint_request_for_leaf(
 def _leaves_to_synthetic_observations(
     leaves_at_stop: list[dict],
 ) -> list[Observation]:
-    """Roll leaves grouped at one stop up to examiner observations.
-
-    The synthetic observations preserve the reasoner's candidate intent
-    for examiner scoring and judge rendering, each leaf under its owning
-    observation's target_fid.
-    Each target at the stop becomes one Observation whose
-    ``question_ids`` is the union of the leaves' ids on that target and
-    whose ``priority`` is the max across the contributing leaves.
-    """
+    """One Observation per target at a stop: the union of its leaves' ids,
+    the max of their priorities."""
     by_target: dict[str, Observation] = {}
     for leaf in leaves_at_stop:
         target = leaf["obs_target_fid"]
@@ -269,21 +201,10 @@ def dedup_and_aggregate_collective(
     ortho_ground_z_m: float,
     start_xy: tuple[float, float],
 ) -> list[TourStop]:
-    """Leaf-grained collective-coverage tour planner.
-
-    Step 1: walk every alive plan's grounded leaves (each leaf an
-    observation lists, with a non-empty ``referent_fid``) and build one
-    ``ViewpointRequest`` per leaf keyed by
-    ``r{i}__obs{j}__leaf__{leaf_id}``.
-
-    Step 2: call ``plan_collective_tour`` to pick the minimum-cost
-    ordered cover: one nadir pose serves every leaf whose object falls
-    inside its view square.
-
-    Step 3: materialise one ``TourStop`` per selected
-    ``CandidatePose`` whose observations ask the leaves its coverage set
-    names, rolled up by object. Every leaf is covered: each request's own
-    candidate, over its object, covers it.
+    """The stops covering every observed leaf: one ``ViewpointRequest`` per
+    leaf, ``plan_collective_tour`` picks the minimum-length cover (a nadir
+    pose serves every leaf whose object falls in its view square), and each
+    chosen pose becomes a lattice-snapped ``TourStop``.
     """
     eligible: list[tuple[dict, Any]] = []
     for entry in _per_leaf_entries(plans):
@@ -316,22 +237,14 @@ def dedup_and_aggregate_collective(
     return stops
 
 
-# ---------------------------------------------------------------------------
-# Stop ordering -- Hamiltonian path under straight-line distance
-# ---------------------------------------------------------------------------
+# Stop ordering: shortest open path under straight-line distance.
 def _build_time_matrix(
     *,
     stops: list[TourStop],
     start_xy: tuple[float, float],
 ) -> np.ndarray:
-    """Build the ``(n+1) x (n+1)`` straight-line distance matrix over
-    ``(start, *stops)``.
-
-    The drone flies GCS-supplied waypoints directly via the flight
-    controller in straight lines, so the honest pairwise ordering cost
-    is Euclidean distance between stop XYs. Index 0 is the start;
-    index ``i+1`` is ``stops[i]``.
-    """
+    """The ``(n+1) x (n+1)`` straight-line distance matrix (m) over
+    ``(start, *stops)``."""
     n = len(stops)
     poses = [(float(start_xy[0]), float(start_xy[1]))] + [
         (float(s.pose[0]), float(s.pose[1])) for s in stops
@@ -417,20 +330,13 @@ def _held_karp_path(time_matrix: np.ndarray, n: int) -> list[int]:
 
 
 def _two_opt_path(time_matrix: np.ndarray, n: int) -> list[int]:
-    """Nearest-neighbour seed followed by deterministic 2-opt.
-
-    Falls back to natural order when the time matrix is fully zero
-    (Euclidean degenerate case). Accepts an improving swap only when
-    it strictly reduces the total path length; ties break on the
-    lower swap-start index for determinism. At most ``4 * n`` passes.
-    """
+    """Nearest-neighbour seed, then deterministic first-improvement 2-opt
+    for at most ``4 * n`` passes."""
     max_iters = 4 * n
     visited = [False] * n
     path: list[int] = []
     cur = 0  # start node
     for _ in range(n):
-        # Every distance is finite, so the first unvisited stop always
-        # beats ``inf``.
         best_j = -1
         best_cost = math.inf
         for j in range(n):
@@ -475,15 +381,9 @@ def shortest_hamiltonian_path(
     *,
     start_xy: tuple[float, float],
 ) -> list[TourStop]:
-    """Order ``stops`` so the open path from ``start_xy`` to the last
-    stop has minimum total straight-line distance. Every stop is
-    visited.
-
-    Up to ``_HAMILTON_DP_CEILING`` stops the order is exact
-    (:func:`_held_karp_path`: the lexicographically first among equal
-    lengths); above it, a nearest-neighbour seed improved by deterministic
-    2-opt.
-    """
+    """Order ``stops`` along the shortest open path from ``start_xy``:
+    exact up to ``_HAMILTON_DP_CEILING`` stops (:func:`_held_karp_path`),
+    2-opt above it."""
     if not stops:
         return []
     n = len(stops)
@@ -501,9 +401,6 @@ def shortest_hamiltonian_path(
     return [stops[idx - 1] for idx in order]
 
 
-# ---------------------------------------------------------------------------
-# Top-level entry: synthesize_tour
-# ---------------------------------------------------------------------------
 def synthesize_tour(
     *,
     plans: list[ReasonerPlan],
@@ -514,19 +411,9 @@ def synthesize_tour(
     altitude_m: float,
     ortho_ground_z_m: float,
 ) -> list[TourStop]:
-    """Two-stage tour build: dedup then exhaustive shortest path.
-
-    Step 1 (cover): :func:`dedup_and_aggregate_collective` covers every
-    grounded leaf's object with nadir views along the shortest open path. Broken reasoners
-    (no observations or no grounded leaf referent) contribute no stops.
-
-    Step 2 (path): :func:`shortest_hamiltonian_path` orders the
-    deduplicated stops by minimising total straight-line distance.
-    Every stop is visited; Held-Karp orders up to 20 stops exactly and
-    deterministic 2-opt orders a longer tour.
-
-    Returns ``[]`` only when no plan emits a pose-resolvable
-    observation.
+    """Cover (:func:`dedup_and_aggregate_collective`), then order
+    (:func:`shortest_hamiltonian_path`) and number the stops. Returns ``[]``
+    only when no plan has an observation whose target the graph places.
     """
     aggregate = dedup_and_aggregate_collective(
         plans,
@@ -549,8 +436,6 @@ def synthesize_tour(
         )
         return []
     ordered = shortest_hamiltonian_path(aggregate, start_xy=start_xy)
-    # Renumber stop_ids in final walk order so the runtime sees the
-    # executable sequence directly.
     for idx, stop in enumerate(ordered):
         stop.stop_id = f"stop_{idx:03d}"
     return ordered
@@ -593,9 +478,7 @@ def reasoner_plan_to_dict(plan: ReasonerPlan, target_noun: str | None = None) ->
 
 
 def write_tour_json(stops: list[TourStop], path: Path, header: dict) -> None:
-    """Atomically write the per-turn tour artefact: ``header`` (the
-    instruction, ``operator_text``, and the per-Reasoner plans) and the
-    stops."""
+    """Atomically write the turn's tour artefact: ``header`` and the stops."""
     from worlds.search.reasoning.workdir import write_json_atomic
 
     write_json_atomic(path, {**header, "stops": [_stop_to_dict(s) for s in stops]})

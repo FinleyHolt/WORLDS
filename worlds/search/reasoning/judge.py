@@ -1,21 +1,10 @@
-"""End-of-tour cross-reasoner judge.
+"""The end-of-tour Judge (Algorithm 1 line 11).
 
-The runtime visits every original tour stop. At a stop an alive
-Reasoner may commit a ``record_evidence`` payload that overwrites its
-current ranked candidate list. The judge runs at tour exhaustion: it
-sees every alive Reasoner's latest ranked list (its pre-flight ranking
-when it recorded none), the runtime examiner verdicts, and the
-Structured World State neighbours block. One LLM call picks the
-operator's target, or asks for another pass over the objects it names
-(up to ``max_extensions`` returns).
-
-Single-pass call: thinking enabled, response_format JSON schema
-strict. The serve's reasoning parser routes the ``<think>...</think>``
-span into ``message.reasoning_content``; the grammar engages on the
-post-``</think>`` JSON span. Sampling uses
-``thinking_sampling_kwargs(temperature=1.0)``. The system prompt
-carries a Chain-of-Draft rail (concise short-draft thinking) so the
-model commits the JSON quickly.
+At tour end the Judge reads every alive Reasoner's latest ranked list (its
+pre-flight ranking when it recorded none), the Examiner verdicts and the
+neighbours block, and in one thinking + strict json_schema call commits the
+target or asks for another pass over the objects it names (up to
+``max_extensions``). Its system prompt carries the Chain-of-Draft rail.
 """
 
 from __future__ import annotations
@@ -37,11 +26,9 @@ from worlds.search.reasoning.packets import for_arm
 log = logging.getLogger(__name__)
 
 
-# The objects a second pass flies over again. A stop is a north-up nadir view
-# centred on its object, so a request names the object and nothing about the
-# view. ``minItems: 0`` lets the extension-allowed schema carry an empty list
-# beside a commit; a request that names no object the graph places is
-# answered by the forced pass (``SearchLoop.judge_tour_end``).
+# The objects a second pass flies over again, one nadir stop centred on
+# each. A request naming no object the graph places is answered by the
+# forced pass (``SearchLoop.judge_tour_end``).
 _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
     "type": "array",
     "minItems": 0,
@@ -75,12 +62,8 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
     },
 }
 
-# When extensions are still allowed the schema lets the call choose
-# between the two terminals via a top-level discriminator field.
-# ``rationale`` is required for both branches so the pass record
-# always carries the reasoning prose. ``target_fid`` is required (with
-# minLength 1): on the second_pass branch it names the candidate the
-# Judge currently favours, beside the objects it asks to see again.
+# Extensions still allowed: ``terminal`` picks commit or second pass; on a
+# second pass ``target_fid`` names the candidate the Judge favours.
 _DECISION_SCHEMA_BOTH: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -121,8 +104,7 @@ _DECISION_SCHEMA_BOTH: dict[str, Any] = {
     },
 }
 
-# Forced-commit pass: only submit_final_target is allowed. The schema
-# locks the terminal so request_second_pass cannot fire here.
+# Forced-commit pass: only submit_final_target.
 _DECISION_SCHEMA_FORCED: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -139,21 +121,9 @@ _DECISION_SCHEMA_FORCED: dict[str, Any] = {
 
 
 def build_forced_commit_schema(groundable_fids: list[str]) -> dict[str, Any]:
-    """Forced-commit schema whose ``target_fid`` is a closed enum.
-
-    Used by the reasoned cross-reasoner commit fallback: the
-    judge must pick one of the fids the runtime graph can
-    actually ground, so neither the VALID-set gate nor an
-    ungroundable-fid hallucination can recur on this pass. xgrammar
-    strict-mode enforces a top-level string ``enum`` natively on the
-    post-``</think>`` JSON span (the same mechanism already in force
-    for the ``terminal`` enum in this module); no grammar change or
-    extra dependency is involved.
-
-    When ``groundable_fids`` is empty the closed enum would be
-    unsatisfiable, so the plain ``_DECISION_SCHEMA_FORCED`` shape is
-    returned unchanged; the caller deterministic-fallbacks on the
-    result anyway.
+    """Forced-commit schema whose ``target_fid`` is the closed enum
+    ``groundable_fids``, for the constrained re-judge. An empty list would
+    be unsatisfiable, so it returns the plain forced schema.
     """
     fids = sorted({f for f in groundable_fids if isinstance(f, str) and f})
     if not fids:
@@ -250,7 +220,7 @@ span.
 
 @dataclass
 class JudgeBlocks:
-    """Container for the prompt blocks the judge reads."""
+    """The prompt blocks the Judge reads."""
 
     operator_intel: str
     #: Each alive Reasoner's reading of the instruction, by rid: its
@@ -259,8 +229,7 @@ class JudgeBlocks:
     alive_reasoner_candidates: dict[int, list[dict[str, Any]]]
     neighbours_block: str
     runtime_examiner_verdicts: list[dict[str, Any]] = field(default_factory=list)
-    #: False in the no-examiner arm: the verdict block says so, rather
-    #: than reading as an examiner that archived nothing.
+    #: False in the no-Examiner arm, which the verdict block then states.
     examiner_enabled: bool = field(kw_only=True)
 
 
@@ -272,16 +241,9 @@ def build_judge_user_message(
     max_extensions: int,
     commit_one_of: list[str] | None = None,
 ) -> str:
-    """Render the judge's single user-turn prompt body.
-
-    ``commit_one_of`` is the closed set the constrained re-judge's
-    ``target_fid`` is held to (``run_judge``'s ``forced_target_enum``);
-    the policy block lists it in place of the extension count.
-
-    Block order: OPERATOR INTEL, REASONERS' READING, ALIVE
-    HYPOTHESES' RANKED CANDIDATE LISTS, RUNTIME EXAMINER VERDICTS,
-    RUNTIME NEIGHBOURS, EXTENSION POLICY, close.
-    """
+    """Render the Judge's user turn. ``commit_one_of`` (the constrained
+    re-judge's closed set) replaces the extension count in the policy
+    block."""
     parts: list[str] = []
     parts.append("OPERATOR INTEL (verbatim):")
     parts.append(f"  {blocks.operator_intel.strip() or '(empty)'}")
@@ -414,16 +376,10 @@ def _bound_blocks_for_budget(
     max_extensions: int,
     commit_one_of: list[str] | None = None,
 ) -> JudgeBlocks:
-    """Trim the bulkiest judge blocks so the rendered prompt fits the
-    input budget every call is held to (``EndpointSpec.input_budget``: the
-    served window less the client's output reserve and a margin).
-
-    A heavy episode at high N can render a judge prompt past the served
-    window, which the serve rejects with a hard 400 the repair loop cannot
-    clear (identical input every attempt), sending the pass down the
-    fallback ladder. Trimming the oldest runtime examiner verdicts and
-    capping the neighbours block keeps the Judge's own answer alive. The
-    candidate lists are never trimmed, so the ladder still sees full data.
+    """Trim the oldest Examiner verdicts and the neighbours block until the
+    prompt fits ``EndpointSpec.input_budget``; an oversize prompt would 400
+    on every repair and fall to the ladder. The candidate lists, which the
+    ladder reads, are never trimmed.
     """
     from worlds.llm.endpoint_spec import spec
     from worlds.search.llm.compactor import estimate_input_tokens
@@ -472,10 +428,8 @@ def _bound_blocks_for_budget(
                 len(neighbours),
             )
             return trial
-        # Trim both bulky blocks each pass (either can dominate): drop ~a third
-        # of the oldest verdicts, and halve an oversized neighbours block, so a
-        # very large prompt converges in a few re-estimates regardless of which
-        # block is heaviest.
+        # Each pass drops ~a third of the oldest verdicts and halves an
+        # oversize neighbours block, so either dominating block converges.
         trimmed = False
         if len(examiner) > 1:
             examiner = examiner[max(1, len(examiner) // 3) :]
@@ -505,12 +459,6 @@ def _bound_blocks_for_budget(
 # ---------------------------------------------------------------------------
 # The Judge's structured call
 # ---------------------------------------------------------------------------
-#
-# One call to the serve with ``response_format`` set to a strict JSON schema.
-# The serve's reasoning parser routes the ``<think>...</think>`` span into
-# ``message.reasoning_content`` so the strict-mode grammar engages only on
-# the post-``</think>`` JSON span. The model reasons freely
-# inside ``<think>``, then commits the schema-conformant JSON.
 
 
 def _json_repair(parser_error: str) -> str:
@@ -547,32 +495,13 @@ def _structured_call_with_repair(
     schema: dict,
     timeout: float,
 ) -> dict:
-    """The Judge's thinking-mode structured-output call against ``schema``
-    (``judge_decision``), with an informed repair retry on non-JSON output.
+    """The Judge's thinking + strict json_schema call against ``schema``.
 
-    ``messages`` is the entire conversation the call sees. Sampling uses
-    ``thinking_sampling_kwargs(temperature=1.0)``: the model reasons inside
-    ``<think>`` and commits the schema-conformant JSON after ``</think>``;
-    the Judge's system prompt carries the Chain-of-Draft instruction that
-    keeps the thinking steps short.
-
-    xgrammar enforces the schema during generation, but two failure
-    modes can leak through:
-
-      - Unescaped internal quote inside a string value ends the value
-        early (e.g. reasoning="...the \"corner\" location" emitted
-        without backslashes; the second `"` closes the string).
-      - Token-boundary mismatch where the decoder outpaces the
-        grammar and emits a malformed key (`reason":` with no
-        opening quote).
-
-    An empty or non-JSON answer (a ``ValueError``) gets a repair turn: the
-    parser's complaint, as a ``[Repair]`` user turn after the original
-    messages, asking for a corrected JSON object -- an informed retry, where
-    a blind re-run on the same messages tends to reproduce the same failure.
-    Returns the parsed object on success. Raises the last ``ValueError``
-    after ``_REPAIR_ATTEMPTS``; any other exception (a transport error
-    included) raises immediately.
+    The grammar can still leak an unescaped inner quote or a malformed key,
+    so an empty or non-JSON answer gets a ``[Repair]`` turn quoting the
+    parser's complaint (a blind re-run tends to repeat the failure). Raises
+    the last ``ValueError`` after ``_REPAIR_ATTEMPTS``; any other exception
+    raises immediately.
     """
     attempt_messages = list(messages)
     for attempt in range(1, _REPAIR_ATTEMPTS + 1):
@@ -617,24 +546,14 @@ def run_judge(
     max_extensions: int,
     forced_target_enum: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    """One thinking-mode structured-output call.
+    """One Judge call: a dict with ``terminal`` and its payload, or ``None``
+    when the model gives no valid answer (unparseable through the repairs,
+    a 4xx refusal, or a terminal the schema did not offer), whereupon the
+    caller's fallback ladder answers. Anything else raises, so a transport
+    outage lands ``infra`` and a bug lands ``crashed``.
 
-    Returns a dict with a ``terminal`` key and the terminal-specific
-    payload, or ``None`` when the model gives no valid answer (it stayed
-    unparseable through the repair turns, the serve refused the request
-    with a 4xx, or it named a terminal the schema did not offer); the
-    caller's fallback ladder answers then. Everything else raises. A
-    transport failure that outlasts the client's retries is the
-    infrastructure's (the serve is down). A configuration or programming
-    error (no reasoning effort configured, no endpoint spec installed, a
-    bug) is the method's: the episode lands crashed rather than reading
-    as a Judge that merely had no answer.
-
-    When ``forced_target_enum`` is set the call is a constrained
-    forced commit: the schema locks ``terminal`` to
-    ``submit_final_target`` and ``target_fid`` to that closed enum so
-    the reasoned cross-reasoner fallback can only name a fid the
-    runtime graph can ground.
+    ``forced_target_enum`` makes it the constrained re-judge: ``terminal``
+    locked to ``submit_final_target`` and ``target_fid`` to that enum.
     """
     if forced_target_enum is not None:
         schema = build_forced_commit_schema(forced_target_enum)
@@ -648,9 +567,6 @@ def run_judge(
         schema["properties"]["target_fid"].get("enum") if forced_target_enum is not None else None
     )
     try:
-        # Keep the rendered prompt under the deployed context window so a
-        # heavy episode does not 400 and fall to the ladder. The candidate
-        # lists (which the ladder reads) are never trimmed.
         blocks = _bound_blocks_for_budget(
             blocks,
             model=model,

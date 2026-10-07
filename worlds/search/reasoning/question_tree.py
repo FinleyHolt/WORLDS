@@ -1,21 +1,18 @@
 """The validators Ask's tour plan passes through (§III-C "Question–viewpoint proposal", Algorithm 1 line 3).
 
-At Ask each Reasoner states the properties that separate its candidates as
-yes/no questions about specific graph objects, and the observations that
-would answer them. The structured-output grammar pins the plan's shape but
-not its meaning, so two deterministic validators run on every commit:
+The grammar pins the plan's shape but not its meaning, so two deterministic
+validators run on every commit:
 
-  - :func:`validate_question_tree`, the question forest: leaves (one
-    question about one grounded object) under compositions (AND, OR,
-    WEIGHTED_AND over their children). It applies :data:`QUESTION_TREE_RULES`
-    in order, each a stated rule that drops the nodes breaking it with the
-    reason recorded, then prefixes every id with the Reasoner's tag.
-  - :func:`clean_observations`, the observations: each names a grounded
-    object (or a pose) and the surviving leaves it would answer.
+  - :func:`validate_question_tree`: leaves (one yes/no question about one
+    grounded object) under compositions (AND, OR, WEIGHTED_AND). It applies
+    :data:`QUESTION_TREE_RULES` in order, each dropping the nodes that break
+    it with the reason recorded, then prefixes every id with the Reasoner's
+    tag.
+  - :func:`clean_observations`: each observation names a grounded object
+    and the surviving leaves it would answer.
 
-Their drop records are what Ask's grounding repair quotes back to the
-Reasoner (``repair_turns.ask_grounding_repair``), and a Reasoner whose
-forest keeps no leaf, or whose observations keep none, is dropped.
+Ask's grounding repair quotes the drop records back to the Reasoner
+(``repair_turns.ask_grounding_repair``).
 """
 
 from __future__ import annotations
@@ -42,26 +39,9 @@ _QUESTION_COMPOSITION_RULES = {"AND", "OR", "WEIGHTED_AND"}
 
 
 def coerce_array_arg(raw: Any) -> list:
-    """Defensively coerce an LLM-emitted ``observations`` / ``questions``
-    array argument back to a Python list.
-
-    xgrammar's strict-json-schema decoder occasionally accepts a JSON
-    array encoded as a JSON STRING (the model emits
-    ``"observations": "[{...}, {...}]"`` instead of
-    ``"observations": [{...}, {...}]``). The wrapper helps recover from
-    that drift before the per-entry validator runs; without it, the
-    cleaner iterates the string character-by-character and reports
-    every char as a non-dict entry.
-
-    Accepted inputs:
-      - ``list``: returned as-is.
-      - ``str``: attempt ``json.loads``; if the result is a list,
-        return it; if the result is a single dict, wrap in a one-list;
-        otherwise fall through to empty.
-      - ``dict``: wrap in a single-element list (treats the single
-        emitted object as a one-element array).
-      - anything else: empty list.
-    """
+    """Coerce an LLM-emitted array argument to a list: a list as is, a
+    JSON string decoded (the decoder occasionally accepts an array encoded
+    as a string), a lone dict wrapped, anything else ``[]``."""
     if isinstance(raw, list):
         return raw
     if isinstance(raw, str):
@@ -80,11 +60,6 @@ def coerce_array_arg(raw: Any) -> list:
     if isinstance(raw, dict):
         return [raw]
     return []
-
-
-# ---------------------------------------------------------------------------
-# The question forest
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -190,8 +165,8 @@ def _rule_acyclic(forest: _Forest) -> None:
 
 
 def _check_leaf(forest: _Forest, nid: str, node: dict) -> None:
-    """A leaf: a grounded referent, an axis from the closed set, the
-    non-empty expected SAM classes, and no composition fields."""
+    """A leaf: a grounded referent, an axis from the closed set (else
+    ``other``), its expected SAM classes, and no composition fields."""
     ref_raw = node.get("referent_fid")
     ref = ref_raw.strip() if isinstance(ref_raw, str) else ""
     if not ref:
@@ -216,9 +191,6 @@ def _check_leaf(forest: _Forest, nid: str, node: dict) -> None:
     node["referent_fid"] = ref
     node["attribute_axis"] = axis
     node["expected_sam_classes"] = expected
-    # Leaves carry sentinels for the composition-only fields;
-    # downstream consumers treat None and the sentinel forms
-    # equivalently.
     node["composition_rule"] = None
     node["children_weights"] = None
 
@@ -252,9 +224,6 @@ def _check_composition(forest: _Forest, nid: str, node: dict) -> None:
         return
     node["composition_rule"] = rule
     node["children_weights"] = weights
-    # Compositions carry sentinels for the leaf-only fields;
-    # downstream consumers treat None and the sentinel forms
-    # equivalently.
     node["referent_fid"] = None
     node["attribute_axis"] = None
     node["expected_sam_classes"] = []
@@ -267,11 +236,8 @@ _CHECK_BY_KIND: dict[str, Callable[[_Forest, str, dict], None]] = {
 
 
 def _rule_fields_fit_the_kind(forest: _Forest) -> None:
-    """A leaf asks about one grounded object (its referent_fid, the object
-    a stop will look at) on an axis from the closed set; a composition
-    combines its children by AND, OR or WEIGHTED_AND, the last with child
-    weights. Each kind's fields are normalised and the other kind's are
-    cleared."""
+    """Each kind's fields are normalised and the other kind's cleared
+    (:func:`_check_leaf`, :func:`_check_composition`)."""
     for nid in list(forest.nodes):
         node = forest.nodes[nid]
         _CHECK_BY_KIND[node["kind"]](forest, nid, node)
@@ -296,9 +262,8 @@ def _rule_orphans_are_roots(forest: _Forest) -> None:
             node["parent_id"] = None
 
 
-#: The question forest's rules, in the order they run; each sees only the
-#: nodes the rules before it kept, and its docstring says what it holds the
-#: forest to.
+#: The question forest's rules, in order; each sees only the nodes the
+#: rules before it kept.
 QUESTION_TREE_RULES: tuple[Callable[[_Forest], None], ...] = (
     _rule_well_formed,
     _rule_parents_resolve,
@@ -334,16 +299,12 @@ def validate_question_tree(
     grounded_fids: set[str],
     rid_tag: str,
 ) -> tuple[list[dict], list[dict], dict[str, str]]:
-    """Post-validate the reasoner's ``questions`` forest under
+    """Validate the Reasoner's ``questions`` forest under
     :data:`QUESTION_TREE_RULES`.
 
-    Returns ``(clean_questions, drop_records, id_remap)``. ``id_remap``
-    maps each node's reasoner-authored id to the orchestrator-prefixed
-    form (``{rid_tag}::{id}``) used downstream; ``clean_questions``
-    carries the surviving nodes with ``id``, ``parent_id`` and the
-    child-weight keys rewritten through it. A node a rule rejects lands
-    in the drops and the rest of the forest continues; the caller drops
-    the whole reasoner when no leaf survives.
+    Returns ``(clean_questions, drop_records, id_remap)``; ``id_remap`` maps
+    each authored id to its ``{rid_tag}::{id}`` form, which the surviving
+    nodes carry.
     """
     forest = _Forest(raw=coerce_array_arg(raw), grounded_fids=grounded_fids)
     if not forest.raw:
@@ -359,11 +320,6 @@ def validate_question_tree(
             [d.get("reason") for d in forest.drops],
         )
     return clean, forest.drops, id_remap
-
-
-# ---------------------------------------------------------------------------
-# The observations
-# ---------------------------------------------------------------------------
 
 
 def _target_fid(entry: dict) -> str | None:
@@ -421,15 +377,9 @@ def clean_observations(
     id_remap: dict[str, str],
     rid_tag: str,
 ) -> tuple[list[dict], list[dict]]:
-    """Post-validate the reasoner's ``observations`` array.
-
-    An observation names its object (``target_fid``, which must be
-    grounded) and the leaves it would answer: its ``question_ids`` are
-    rewritten through ``id_remap`` (reasoner-local ids ->
-    reasoner-prefixed ids) and kept when they name a leaf the forest
-    kept. An observation with no object, an ungrounded object, or no
-    surviving question drops. Returns ``(clean_observations,
-    drop_records)``.
+    """Validate the Reasoner's ``observations``: each keeps a grounded
+    ``target_fid`` and the ``question_ids`` (through ``id_remap``) that name
+    surviving leaves, or drops. Returns ``(clean_observations, drop_records)``.
     """
     clean: list[dict] = []
     drops: list[dict] = []
