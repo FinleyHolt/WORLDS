@@ -192,30 +192,18 @@ def _arm_restored(
 ) -> None:
     """Arm the restored Reasoners on the state, as a compile would have.
     Caller holds the lock."""
-    from worlds.search.compile_turn import record_target
+    from worlds.search.compile_turn import arm, record_target
     from worlds.search.reasoning.reasoner_agent import Reasoner
 
     s = state
     s.last_intel_text = instruction
     s.compile_seq = max(int(s.compile_seq), int(turn) + 1)
-    s.reasoner_finalized = restored
-    s.reasoner_alive_rids = set(restored)
-    s.reasoner_observations = {
-        rid: [dict(o) for o in (d.get("tour_plan_observations") or [])
-              if isinstance(o, dict)]
-        for rid, d in restored.items()
-    }
-    s.reasoner_questions = {
-        rid: [dict(q) for q in (d.get("questions") or []) if isinstance(q, dict)]
-        for rid, d in restored.items()
-    }
 
     # The per-stop packet is thin and never re-pushes the operator
     # instruction: it lives on the round-0 transcript, which is not on
     # disk. A bare rebuilt reasoner would be cue-blind, so each is
     # seeded with the instruction and the concept union.
-    s.reasoners = {}
-    s.reasoner_stop_history = {}
+    lineup: dict[int, tuple[Any, dict]] = {}
     for rid, d in restored.items():
         seed = d.get("seed")
         reasoner = Reasoner(
@@ -237,8 +225,8 @@ def _arm_restored(
             "--- The concept union the segmenter is prompted with ---\n"
             f"sam_concepts: {', '.join(sam_concepts)}"
         )
-        s.reasoners[rid] = reasoner
-        s.reasoner_stop_history[rid] = []
+        lineup[rid] = (reasoner, d)
+    arm(s, lineup, alive_rids=set(restored))
 
     # The target noun, read off the receipt a fresh compile reads it from:
     # the best Reasoner's, the lowest id (``compiler._best_record``). The
