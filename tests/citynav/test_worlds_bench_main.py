@@ -472,3 +472,16 @@ def test_a_config_that_is_no_yaml_mapping_ends_the_run_in_one_line(bench, capsys
     assert out.startswith(f"refusing to fly: {config}") and "Traceback" not in out, out
     assert len(out.strip().splitlines()) == 1, out
     assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
+
+
+def test_the_flight_twins_config_is_refused_by_the_run_and_check(bench, capsys):
+    """``configs/stanford.yaml`` is the flight harness's config (its own
+    sensor); worlds-bench flies CityNav, under the control's sensor."""
+    assert bench.main("--config", "configs/stanford.yaml") == 1
+    out = capsys.readouterr().out
+    assert out.startswith("refusing to fly: ") and "archer_imx290_nadir" in out, out
+    assert len(out.strip().splitlines()) == 1, out
+    assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
+    bench.main("--check", "--config", "configs/stanford.yaml")
+    (row,) = [ln.strip() for ln in capsys.readouterr().out.splitlines() if " config " in ln]
+    assert row.startswith("FAIL") and "archer_imx290_nadir" in row, row

@@ -275,6 +275,21 @@ def _outcome(rec: dict | None) -> dict | None:
 _W: dict = {}
 
 
+#: The sensor every CityNav arm flies (``configs/citynav.yaml``); a config
+#: under another is the flight harness's (``benchmarks.flight``).
+CITYNAV_SENSOR = "nadir_1008_90"
+
+
+def _citynav_config(config_path: str):
+    """:func:`load_config`, refusing a config whose sensor is not CityNav's."""
+    cfg = load_config(config_path)
+    if cfg.sensor != CITYNAV_SENSOR:
+        raise RuntimeError(
+            f"{config_path} flies sensor {cfg.sensor}, a flight-harness config "
+            f"(benchmarks.flight); worlds-bench flies CityNav under {CITYNAV_SENSOR}")
+    return cfg
+
+
 def _winit(config_path: str, out_dir_str: str, spec) -> None:
     # The serve the run discovered, so a worker reads the same window and
     # model card as the manifest records rather than probing on its own.
@@ -334,7 +349,7 @@ def _check(args) -> int:
     # Config first: loading it exports the YAML knobs the rest read from env.
     cfg = None
     try:
-        cfg = load_config(config_path)
+        cfg = _citynav_config(config_path)
         rows.append(("config", True, config_path))
     except Exception as exc:  # noqa: BLE001
         rows.append(("config", False, f"{type(exc).__name__}: {exc}"))
@@ -564,7 +579,7 @@ def _run(args, out_dir: Path) -> int:
     blocks, discover, stamp the manifest, fly, sum up."""
     # First: loading the config exports the knobs every call reads.
     try:
-        cfg = load_config(args.config)
+        cfg = _citynav_config(args.config)
     except (RuntimeError, FileNotFoundError) as exc:
         print(f"refusing to fly: {exc}")
         return 1
