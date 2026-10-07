@@ -103,17 +103,10 @@ _FUZZY_MAX = 5
 def _fuzzy_search_features(
     ctx: "ToolContext", query: str, categories: tuple[str, ...] | None = None
 ) -> list[dict[str, Any]]:
-    """Fuzzy search tile features by name/tags. Returns scored matches,
-    of the classes in ``categories`` when it is given (Find's resolution
-    of the requested label).
-
-    Uses a per-tile cache (``_FuzzyTileCache``) of pre-normalised feature
-    strings + a trigram inverted index. The trigram index restricts the
-    scoring loop to features sharing at least one 3-gram with the query
-    (or any of the query's OSM synonym values), turning an O(N) scan
-    into O(small candidate set) for typical queries. Queries shorter
-    than 3 chars after normalisation fall back to the full scan.
-    """
+    """The best fuzzy matches for ``query`` (module docstring), of the
+    classes in ``categories`` when given. Prior features are scored only
+    when they share a trigram with the query or its OSM synonyms; a query
+    with no trigram scans them all."""
     if not query or not query.strip():
         return []
 
@@ -155,10 +148,8 @@ def _fuzzy_search_features(
             entry["cell_count"] = cell_count
         candidates.append(entry)
 
-    # Runtime detections carry no prior feature row, so the trigram cache
-    # cannot reach them; they are few, and change every turn, so they are
-    # scanned. A detection's text is its class; its colour read ranks,
-    # never matches.
+    # Detections, which no tile cache holds, are scanned; their text is
+    # their class.
     for fid, node in ctx.graph.nodes.copy().items():
         cls = node.class_name
         if node.provenance != "detected" or (categories is not None and cls not in categories):
@@ -196,18 +187,11 @@ def _fuzzy_best(
 
 @dataclass
 class _FuzzyTileCache:
-    """Per-tile cache of the prior's prepared rows + a trigram inverted index.
-
-    Built lazily on the first fuzzy fallback for a given ``tile_name`` and
-    reused across turns and episodes. Each row is ``(fid, category, name,
-    searchable text, cell_count, feature)``, the name and the text as
-    :func:`_fuzzy_prepare` prepares them. Memory cost is ~9k rows ×
-    (4 short strings + 2 token sets + ~40 trigrams) per tile; negligible.
-
-    The trigram index lets us prune the candidate set from O(N_features)
-    to features that share at least one 3-gram with the (possibly
-    synonym-expanded) query, before the per-candidate scoring loop runs.
-    """
+    """A tile's prior features prepared for scoring, and a trigram index
+    over them, built on the tile's first fuzzy fallback and kept for the
+    process. Each row is ``(fid, category, name, searchable text,
+    cell_count, feature)``, name and text as :func:`_fuzzy_prepare` makes
+    them."""
 
     rows: list[tuple[str, str, tuple[str, set[str], str], tuple[str, set[str], str], int, dict]]
     tri_to_idx: dict[str, list[int]]
@@ -236,7 +220,6 @@ def _build_fuzzy_tile_cache(features: dict) -> _FuzzyTileCache:
             if not isinstance(feat, dict):
                 continue
             name_prep = _fuzzy_prepare(feat.get("name") or "")
-            # Already lowercase from _extract_searchable_text.
             text_prep = _fuzzy_prepare(_extract_searchable_text(feat))
             idx = len(rows)
             rows.append((f"{cat}_{i}", cat, name_prep, text_prep,
@@ -258,15 +241,9 @@ def _trigrams(text: str) -> set[str]:
 
 
 def _fuzzy_prepare_query(query: str) -> tuple:
-    """Pre-normalise a query once for re-use across many candidate scorings.
-
-    Returns ``(q_norm, qt, qt_long, syn_targets)``:
-      - ``q_norm``: normalised query string
-      - ``qt``: expanded token set (with singularised variants)
-      - ``qt_long``: tokens with len>=3 used for the edit-distance phase
-      - ``syn_targets``: pre-resolved OSM synonym values to test on the
-        candidate raw lowercase string, paired with the originating ``uq``
-    """
+    """A query prepared once for every candidate: ``(q_norm, tokens with
+    singulars, the tokens of 3+ characters for edit distance, (token, OSM
+    synonyms) pairs)``."""
     q_norm = _fuzzy_normalize(query)
     qt = _fuzzy_expand_tokens(query)
     qt_long = {t for t in qt if len(t) >= 3}
@@ -285,16 +262,12 @@ def _fuzzy_score(
     cand_tokens: set[str],
     cand_lower: str,
 ) -> float:
-    """How well a prepared query matches one prepared candidate, in [0, 1].
+    """How well a prepared query matches a prepared candidate, in [0, 1].
 
-    The candidate comes as :func:`_fuzzy_prepare` prepares it: normalised
-    (``cand_norm``), as its token set with the singular forms added
-    (``cand_tokens``), and lower-cased as written (``cand_lower``, which the
-    synonym test reads); a prior feature's from the per-tile cache. The
-    same normalised string scores 1.0; one containing the other 0.4 to 1.0,
-    0.7 and up for a whole-word match; otherwise the share of query words
-    matched exactly, within an edit distance or through an OSM synonym,
-    weighted down by how close the edit-distance matches are.
+    The same normalised string scores 1.0; one containing the other 0.4 to
+    1.0, 0.7 and up for a whole-word match; otherwise the share of query
+    words matched exactly, within an edit distance or through an OSM
+    synonym, weighted down by how close the edit-distance matches are.
     """
     q_norm, qt, qt_long, syn_targets = q_data
     if not q_norm or not cand_norm:

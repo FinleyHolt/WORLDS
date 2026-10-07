@@ -52,26 +52,17 @@ def examine_stop(
     step_idx: int,
     cancel_event: threading.Event,
 ) -> list[dict]:
-    """One Examiner call per observation at this stop; the verdicts.
-
-    ``observations`` is the list of ``Observation`` dicts (in tour.json
-    shape) the executor wants answered at this pose. Each observation =
-    ``(target_fid, questions[], priority, ...)``. The examiner
-    answers each observation separately so memory can track per-target
-    predicate state, and a multi-target waypoint (e.g. a pose covering
-    buildings A + B) produces one verdict per target.
+    """One Examiner call per observation at this stop (one object and
+    the questions asked of it), returning the verdict records in
+    observation order, folded into the Examiner's memory and the Judge's
+    archive.
 
     ``world_xy``, ``marked_views`` and ``tool_ctx`` are the loop's, called
-    with ``lock`` held; ``endpoint`` carries the serve's URL, key and model.
-    Returns a list of per-observation verdict dicts, folded into the
-    examiner memory and the verdict archive. Every call watches
-    ``cancel_event``, the stop's round: when the round closes first, the
+    with ``lock`` held. When ``cancel_event`` closes the round first, the
     calls are aborted and nothing is folded or returned.
     """
     with lock:
         memory = state._examiner_memory
-        # One leaf index across every Reasoner's forest, so an
-        # observation's question_ids resolve to leaf text / referent / axis.
         leaves = leaf_index(q for qs in state.reasoner_questions.values() for q in qs)
 
     jobs: list[dict] = []
@@ -110,8 +101,6 @@ def examine_stop(
 
     with lock:
         if cancel_event.is_set():
-            # The round closed while the Examiner was out: its verdicts
-            # go with it.
             return []
         return _fold_verdicts(state, memory, results_by_obs_idx)
 
@@ -158,13 +147,8 @@ def _fold_verdicts(state: Any, memory: Any, results_by_obs_idx: dict[int, dict])
     for obs_idx in sorted(results_by_obs_idx):
         result = results_by_obs_idx[obs_idx]
         verdict_record = dict(result["record"])
-        # Fold the verdict into the per-candidate cache so the
-        # next stop's examiner prompt can read the cross-stop
-        # predicate history. The serializable archive is what
-        # tour-end judgment reads. Parallel examiner calls
-        # use the same stop-start memory snapshot; updates are
-        # applied here in observation order for deterministic
-        # archive/memory state.
+        # Every call read the stop-start memory; folding in observation
+        # order keeps memory and archive deterministic.
         memory.update_from_verdict(result["verdict"])
         state._examiner_verdict_archive.append(dict(verdict_record))
         verdicts.append(verdict_record)
@@ -224,8 +208,6 @@ def _examiner_job(
         return None
     key = str(target_fid)
 
-    # Anchor context from the graph: the object's class, its name
-    # when it has one, and where it stands in the world frame.
     anchor_summary = ""
     crops: list[tuple[str, bytes]] = []
     with lock:
@@ -249,9 +231,6 @@ def _examiner_job(
         operator_intel=operator_intel,
         candidate_fid=key,
         candidate_anchor_summary=anchor_summary,
-        # Observation questions ARE the predicates the examiner
-        # must answer. All questions in an observation are
-        # treated as required (the reasoner opted to ask them).
         required_predicates=list(questions),
         cache_view=cache_view,
         frame_idx=int(frame_idx),
@@ -346,16 +325,11 @@ def sweep_stop(
     cancel_event: threading.Event,
     world_xy: Callable[[str], tuple[float, float] | None],
 ) -> int:
-    """Walk every alive reasoner's atomic question pairs against the
-    runtime graph and append sweep records to
-    ``_State.cross_pollinate_records``, unless the stop's round
-    (``cancel_event``) closed first.
-
-    Returns the number of records appended. The sweep is LLM-free;
-    matching rules live in :mod:`worlds.search.reasoning.cross_pollinate`.
-    A record re-deriving a finding the archive already holds for the
-    same candidate and question (the same geometry at a later stop)
-    is not appended again. ``world_xy`` takes ``lock`` itself.
+    """Append the graph's checks of every alive Reasoner's observed leaves
+    to ``cross_pollinate_records`` (:mod:`reasoning.cross_pollinate`),
+    unless ``cancel_event`` closed the round first; returns how many. A
+    record repeating one already held (same candidate, question and
+    finding) is not appended. ``world_xy`` takes ``lock`` itself.
     """
     from worlds.search.reasoning.cross_pollinate import (
         classes_covering_objects,
@@ -387,9 +361,8 @@ def sweep_stop(
         return 0
 
     with lock:
-        # Which labels cover each graph object at this stop: the
-        # reasoner's authored ``expected_sam_classes`` intersects
-        # against this map by exact set-membership.
+        # The labels covering each graph object at this stop, which a
+        # leaf's ``expected_sam_classes`` is matched against.
         classes_covering = classes_covering_objects(runtime_graph, labels_by_detection)
 
     records = cross_pollinate_evidence(

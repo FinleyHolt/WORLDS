@@ -26,10 +26,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-#: The Judge answering for itself. Every other value is a fallback tier's own
-#: ``fallback`` string, so a commit_path names the mechanism, not a rank.
+#: The Judge answering for itself; any other commit path is a fallback tier's.
 COMMIT_PATH_JUDGE = "judge"
-#: No commit reached disk: the episode ended with no target. An honest zero.
+#: No commit reached disk: the episode ended with no target, a scored zero.
 COMMIT_PATH_NONE = "none"
 #: The method raised before the episode was scored: whatever reached disk,
 #: no commit is credited, and the row is a scored zero.

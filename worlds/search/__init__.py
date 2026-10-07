@@ -2,8 +2,7 @@
 
 Open first: ``reasoning/compiler.py`` (``WorldsCompiler.compile``; pre-flight
 grounding) and ``search_loop.py`` (``SearchLoop``; the tour-sweep + Judge, its
-docstring naming the module that holds each stage). This is the reasoning stack
-the paper's Interpret-Ground-Ask loop lives in.
+docstring naming the module that holds each stage).
 """
 
 from worlds.search.search_loop import SearchLoop, SearchLoopConfig, SearchSnapshot

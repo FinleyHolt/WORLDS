@@ -29,12 +29,8 @@ from worlds.search.llm.tools.inspect_feature import get_feature_context
 _log = logging.getLogger(__name__)
 
 
-# The cap on one serialised answer. Past it the answer is a truncation
-# summary carrying a tool-specific hint (``_TOOL_TRUNCATION_HINTS``), so the
-# model can re-call with the right levers, and an oversize result is a
-# logged summary instead of a 400 from the serve (the failure mode on dense
-# tiles like ``birmingham_block_3::0#326``, where ``get_feature_context``
-# returned 2.1 MB).
+# The cap on one serialised answer; past it the model reads a truncation
+# summary with a tool-specific hint (``_TOOL_TRUNCATION_HINTS``).
 _DISPATCH_MAX_CHARS = 16384
 
 
@@ -58,11 +54,9 @@ _TOOL_TRUNCATION_HINTS: dict[str, str] = {
 }
 
 
-# Per-tool key order for the reorder pass: every key an answer can carry,
-# in the order it is served; any other tool's answer keeps its own order.
-# The pseudo-key ``_search_feature`` applies to *items* inside
-# ``search_features``' list result. The truncation summary's schema hint
-# names these keys.
+# Per tool, every key an answer can carry, in served order;
+# ``_search_feature`` orders the rows of ``search_features``' list. The
+# truncation summary's schema hint names these keys.
 _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
     "get_feature_context": (
         "id",
@@ -118,11 +112,9 @@ _TOOL_KEY_ORDER: dict[str, tuple[str, ...]] = {
 }
 
 
-# The decimals a served number carries, by its key (a list's numbers carry
-# its key's); every other float, metres and degrees, carries
-# ``_DEFAULT_DECIMALS``. The render applies them, so the tools rank and sort
-# at full precision and the model never reads the float32 noise of a baked
-# edge (``18.399999618530273`` for 18.4 m).
+# The decimals a served number carries, by its key; every other float
+# (metres, degrees) carries ``_DEFAULT_DECIMALS``. Applied at render, so the
+# tools rank at full precision.
 _SERVED_DECIMALS: dict[str, int] = {
     "overlap_fraction": 3,
     "orientation_confidence": 3,
@@ -139,8 +131,7 @@ def _keys_hint(order: tuple[str, ...]) -> str:
     return "{" + ", ".join(k for k in order if not k.startswith("_")) + "}"
 
 
-# The result's shape, which a truncation summary names: the keys an answer
-# can carry.
+# The result's shape, which a truncation summary names.
 _TOOL_SCHEMA_HINTS: dict[str, str] = {
     "get_feature_context": _keys_hint(_TOOL_KEY_ORDER["get_feature_context"]),
     "search_features": (
@@ -151,13 +142,9 @@ _TOOL_SCHEMA_HINTS: dict[str, str] = {
 
 
 def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
-    """The tool's raw answer, before any tag. Reads the graph and the pass's
-    memo only, so the calls of one turn may run it together.
-
-    When ``ctx.tool_result_cache`` is set and ``name`` is in
-    ``_CACHEABLE_TOOLS``, a hit reuses the pass's raw answer, so cached
-    and live calls render byte-identically.
-    """
+    """The tool's raw answer, before any tag; a pure read of the graph, so
+    a turn's calls may run it together. With ``ctx.tool_result_cache`` set,
+    a repeat call of a cacheable tool reuses the pass's raw answer."""
     cache = ctx.tool_result_cache
     counters = ctx.tool_cache_counters
     cache_key: tuple[str, str, str] | None = None
@@ -188,16 +175,12 @@ def tool_answer(ctx: ToolContext, name: str, args: dict) -> Any:
 def render_tool_answer(
     ctx: ToolContext, name: str, args: dict, result: Any, *, call_no: int
 ) -> str:
-    """The JSON string the model reads for one call's raw answer, the
-    reader's ``call_no``-th tool call.
-
-    Rounds its numbers (``_SERVED_DECIMALS``), tags rows an earlier call of
-    the reader returned with ``_seen_in_call``, records the rows it returns
-    as returned by ``call_no``, reorders the keys (``_TOOL_KEY_ORDER``) and
-    serialises compactly; past the 16 KB cap the answer is a truncation summary that names the tool, the actual
-    serialised size, a schema hint, and a tool-specific recall hint. It
-    changes the reader's state, so a turn's calls render one at a time,
-    in the model's order.
+    """The JSON string the model reads for the reader's ``call_no``-th
+    call: numbers rounded, rows an earlier call returned tagged
+    ``_seen_in_call``, keys reordered, compact; past
+    ``_DISPATCH_MAX_CHARS``, a truncation summary. It records this call's
+    rows on the reader's state, so a turn's calls render one at a time, in
+    the model's order.
     """
     result = _format_tool_result(name, result, ctx, call_no)
 
@@ -297,12 +280,8 @@ def _rounded(value: Any, key: str | None = None) -> Any:
 
 
 def _tag_seen(result: Any, seen: dict[str, int]) -> None:
-    """Annotate dicts whose ``id`` is in ``seen`` with ``_seen_in_call``,
-    the number of the reader's call that first returned it.
-
-    Tags only rows (dicts carrying an ``id`` key): Find's rows and Inspect's
-    answer, which is the row of the object it read.
-    """
+    """Tag every row (a dict with an ``id``) that ``seen`` holds with
+    ``_seen_in_call``, the reader's call that first returned it."""
     if isinstance(result, dict):
         fid = result.get("id")
         if isinstance(fid, str) and fid in seen:
@@ -315,10 +294,8 @@ def _tag_seen(result: Any, seen: dict[str, int]) -> None:
 
 
 def _collect_ids(result: Any, out: list[str]) -> None:
-    """Walk a tool result and collect the ids of the rows it returns (every
-    ``id``; a ``neighbor`` names an object, it returns no row of it). Feeds
-    the seen-in-call registry.
-    """
+    """Append the id of every row ``result`` returns (an ``id`` key; a
+    ``neighbor`` names an object without returning its row)."""
     if isinstance(result, dict):
         for k, v in result.items():
             if k == "id" and isinstance(v, str):
@@ -331,11 +308,8 @@ def _collect_ids(result: Any, out: list[str]) -> None:
 
 
 def _reorder_dict(d: dict[str, Any], order: tuple[str, ...]) -> dict[str, Any]:
-    """Reorder a dict per ``order``; unknown keys keep insertion order at end.
-
-    Preserves Python's dict insertion-order contract so the JSON serializer
-    emits keys in the chosen order.
-    """
+    """``d`` with the keys in ``order`` first, the rest after in their
+    own order."""
     out: dict[str, Any] = {}
     seen_keys: set[str] = set()
     for k in order:

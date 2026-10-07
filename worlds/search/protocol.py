@@ -1,18 +1,5 @@
-"""CompilerInput: the runtime -> compiler contract.
-
-The compiler takes operator natural language plus a world-state
-snapshot and produces an ordered tour over candidate observation
-points. A deterministic broken filter drops reasoners whose
-``tour_plan_observations`` reach no grounded question-tree leaves;
-alive reasoners contribute observations to the tour synth.
-
-CompilerInput fields:
-  mission          natural-language query, under ``mission['instruction']``
-  grid_shape       (H, W) of the tile
-  start_altitude_m the altitude the tour's views are placed at
-  evidence_log     accumulated evidence items from prior turns
-
-Two contract-carried value objects live here alongside CompilerInput:
+"""CompilerInput: what the loop hands the compiler, and the two value
+objects it carries:
 
 * ``RobotPose``: the drone's world-frame state at compile time, carried
   on ``CompilerInput.robot_pose``: the tour starts from it, and Inspect
@@ -59,37 +46,24 @@ class EvidenceItem:
 
 @dataclass
 class CompilerInput:
-    """Everything an approach needs to produce a tour over observation
-    points."""
+    """Everything a compile reads."""
 
-    mission: dict  # Carries Q under mission["instruction"]
+    mission: dict  # the instruction, under mission["instruction"]
     grid_shape: tuple[int, int]  # (H, W) of the tile
-    # The altitude every tour pose is placed at: the runner's current
-    # altitude, so the picker emits poses at the in-band altitude the
-    # drone is already flying at.
+    # The drone's current altitude (m), at which every tour pose is placed.
     start_altitude_m: float
-    features: dict  # the tile's prior features (the OSM bake), keyed by
-    # open-vocab class name (e.g. "roads", "buildings", "pois"); every
-    # Reasoner's tool context indexes them beside the graph's detections.
-    tile_name: str  # Stable key for cross-call graph caching
-    graph: object  # The world-state ObjectGraph: the prebake seed (OSM)
-    # plus every in-flight detection upserted by the caller via
-    # ``upsert_detected``. One graph; nodes carry ``provenance`` so prior,
-    # runtime, and confirmed features are distinguishable without a second
-    # instance.
+    # The tile's prior features (the OSM bake), keyed by class name.
+    features: dict
+    tile_name: str  # keys the per-tile caches
+    # The one ObjectGraph: the prior plus every in-flight detection.
+    graph: object
     robot_pose: RobotPose  # the drone's pose at compile time
-    tile_origin_xy: tuple[float, float]  # (x_min, y_min) of the tile in the
-    # same world frame as ``robot_pose``; needed to convert the drone's
-    # world coords to grid (row, col).
-    cell_size_m: float  # grid cell size in metres; per-tile value from the
-    # tile's ``_meta.json`` (also stored on ``ObjectGraph.cell_size_m``).
+    # (x_min, y_min) of the tile in ``robot_pose``'s world frame.
+    tile_origin_xy: tuple[float, float]
+    cell_size_m: float  # metres per grid cell
+    # Upstream ground datum (m, ``GROUND_LEVEL[map]``); the viewpoint picker
+    # sizes the view square as ``2 * (alt - ground)``.
     ortho_ground_z_m: float
-    # Per-block upstream ground datum (``GROUND_LEVEL[map]``) for the
-    # viewpoint picker. The picker sizes the altitude-driven view square
-    # as ``2 * (alt - ground)`` from this scalar, so it reads no
-    # per-object height prior.
     evidence_log: list[EvidenceItem] = field(default_factory=list)
+    # Names the turn's records directory, ``compile/turn_<step_idx:04d>/``.
     step_idx: int = 0
-    # Flight-step index of this compile turn. The compiler's checkpoint
-    # store partitions on-disk artefacts under
-    # ``<workdir>/compile/turn_<step_idx:04d>/``.

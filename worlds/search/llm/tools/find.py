@@ -60,23 +60,9 @@ def search_features(
     radius_m: float | None = None,
     provenance_filter: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Composable feature search; all filters optional, AND composition.
-
-    Results span the one world-state surface (map prior + in-flight
-    detections); every row carries ``provenance_state``
-    (``prior`` / ``prior_confirmed`` / ``runtime``).
-    ``provenance_filter`` restricts to one of those states.
-
-    ``anchor_feature_id`` accepts a single id or a list of ids. With a list,
-    the spatial filter ANDs across every anchor: candidates must satisfy
-    ``relation`` / ``direction`` / ``radius_m`` against EVERY anchor.
-
-    Colour is ORDERING-only, never a filter. A colour word in ``query``
-    (``_COLOR_WORDS``) is lifted out of the text filter, so no row is
-    dropped for its colour; rows whose perceived colour carries the word
-    sort first, by ``color_conf`` (``worlds/perception/viz/color.py``),
-    and the rest follow in relevance order.
-    """
+    """Find (module docstring). A colour word in ``query`` orders rows and
+    never drops one: rows whose perceived colour carries it sort first, by
+    ``color_conf``."""
     if all(
         v is None
         for v in (
@@ -104,12 +90,8 @@ def search_features(
         _anchored_candidates(ctx, anchors, relation, radius_m, direction)
         if anchors else _all_candidates(ctx)
     )
-    # Category filter, open-vocab: the user's requested label may differ
-    # from the tile's actual class name (plural/singular/case/partial), so a
-    # row matches the resolved tuple, not the raw label. Colour words are
-    # out of the text filter: they order, never drop.
+    # The requested category resolves to the tile's own class names.
     resolved_categories = _resolve_category_label(ctx, category) if category else None
-    # Every filter, then the ranking, then the cut.
     results = _tag_provenance(ctx, [
         cand
         for cand in candidates
@@ -175,20 +157,10 @@ class _ShapeFilter:
 def _rank_by_relevance(
     ctx: ToolContext, rows: list[dict[str, Any]], query: str, colors: frozenset[str]
 ) -> None:
-    """Sort ``rows`` in place, best first.
-
-    Rows whose perceived colour (a detection's, or a map feature's read
-    off its footprint) carries a queried colour word come first
-    (``_color_rank``). Then field-weighted token coverage with IDF
-    (``_score_candidate``): the deterministic ranker surfaces the right
-    feature at the top even when a smaller named match competes with a large
-    unrelated feature sharing a common token; cell_count is a small
-    tiebreaker only. Within a relevance bucket (rounded to 0.01), prebake
-    features (``buildings_*``, ``roads_*``; ``source_tier`` ending in
-    ``_prebake``) rank ABOVE runtime SAM detections. The bucketing is small
-    enough that a genuine higher-relevance SAM hit still wins; this only
-    resolves indistinguishable ties in favor of the geometric ground truth.
-    """
+    """Sort ``rows`` in place, best first: a perceived colour carrying a
+    queried colour word (``_color_rank``), then IDF-weighted token coverage
+    (``_score_candidate``) rounded to 0.01, then a ``*_prebake`` source tier ahead of
+    the rest, then the unrounded score."""
     q_norm = " ".join(str(query).lower().split())
     q_tokens = _tokenize(q_norm)
     idf = _tile_idf(ctx)
@@ -203,9 +175,8 @@ def _rank_by_relevance(
         return 1 if tier.endswith("_prebake") else 0
 
     def colour(cand: dict, feat: dict | None) -> dict | None:
-        # A map feature's colour is read off its footprint in flight and
-        # lives on its graph node, never on its baked row.
-        # A detection's index row already lists its colours most observed first.
+        # A map feature's colour is read in flight onto its graph node; a
+        # detection's index row already carries its colours.
         node = ctx.graph.nodes.get(cand.get("id"))
         if node is None or node.provenance != "prebaked" or "color" not in node.semantic_attributes:
             return feat
@@ -281,13 +252,8 @@ def _no_feature_carries(ctx: ToolContext, query: str, text_query: str) -> dict[s
 
 
 def _all_candidates(ctx: ToolContext) -> list[dict[str, Any]]:
-    """Every object of the one world-state surface as a Find row.
-
-    Iterates :func:`iter_unified_nodes`: every node is tagged
-    ``provenance_state`` (``prior`` / ``prior_confirmed`` / ``runtime``).
-    A detection is its own ``runtime`` row beside the map feature it
-    sits on.
-    """
+    """Every graph object as a Find row with its ``provenance_state``; a
+    detection is its own row beside the map feature it sits on."""
     candidates: list[dict[str, Any]] = []
     for fid, node, state, evidence in iter_unified_nodes(ctx.graph):
         entry: dict[str, Any] = {
@@ -315,21 +281,10 @@ def _all_candidates(ctx: ToolContext) -> list[dict[str, Any]]:
 
 
 def _resolve_category_label(ctx: ToolContext, requested: str) -> tuple[str, ...]:
-    """Match a user-supplied category label to the tile's actual classes.
-
-    Order:
-      1. Exact case-sensitive match against graph class names.
-      2. Case-insensitive exact match.
-      3. Singular/plural normalized match (see ``_normalize_category_label``).
-      4. Substring match (either direction) on normalized names.
-    Returns the tuple of class names on the tile that resolved. Empty when
-    nothing matches; callers return empty results in that case.
-
-    Resolves class names against the one world-state graph
-    (``ctx.graph``), spanning prior and detected nodes alike.
-
-    Open-vocab by construction: we never hardcode a list of valid labels.
-    """
+    """The graph's class names a requested category resolves to, by the
+    first rule that matches: exact, case-insensitive, singular/plural
+    (``_normalize_category_label``), then substring either way. Empty when
+    none does."""
     classes_present = {node.class_name for node in ctx.graph.nodes.values()}
     if not classes_present:
         return ()
@@ -353,10 +308,7 @@ def _resolve_category_label(ctx: ToolContext, requested: str) -> tuple[str, ...]
                     matched.append(cls)
                     break
             if not matched:
-                # Substring fallback; pick every class that either
-                # contains or is contained in the requested label
-                # (normalized). Lets "road" match "roadway" / "roads";
-                # lets "residential_building" match "building".
+                # "road" matches "roadway"; "residential_building" "building".
                 for cls_lower, cls in lower_map.items():
                     cls_norm = _normalize_category_label(cls_lower)
                     if norm_req in cls_norm or cls_norm in norm_req:
@@ -379,11 +331,8 @@ def _orientation_matches(
     orient_max: float | None,
     min_confidence: float | None,
 ) -> bool:
-    """Check if a feature's orientation passes the filter.
-
-    When orient_min > orient_max, wraps around the 0/180 boundary
-    (e.g. min=160, max=20 matches north-south features near 0/180).
-    """
+    """Whether an orientation (degrees) passes the filter; with
+    ``orient_min > orient_max`` the range wraps through 0/180."""
     if min_confidence is not None and confidence < min_confidence:
         return False
     if orient_min is None and orient_max is None:

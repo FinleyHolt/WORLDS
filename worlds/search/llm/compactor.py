@@ -1,80 +1,39 @@
 """Context compaction for the Reasoner's and the Examiner's calls.
 
-When the assembled prompt for an LLM call site (the Reasoner's or the
-Examiner's) would exceed the call site's token budget,
-``compact_transcript`` returns a shortened message list whose
-token count fits the budget: one LLM-summary call against the same reasoning
-endpoint over the middle of the transcript, assembling ``[head, summary,
-tail]``.
+When a call's chat-templated prompt exceeds its role's token budget
+(:func:`budget_for`), :func:`compact_transcript` splits it into head (the
+system message), middle and live tail, summarizes the middle in one call to
+the same serve, and returns ``[head, summary, tail]``. Below budget it
+returns the input list itself, so the shared prefix stays cache-identical
+across parallel Reasoners.
 
-A summarizer that answers with nothing does not end the call: a deterministic
-ladder compacts that one transcript instead, reaching the same transcript
-shape without calling the model at all. It sheds re-derivable text
-cheapest-first and re-estimates after each step:
+A summarizer that answers with nothing falls back to a deterministic ladder
+(:func:`_compact_deterministic`), which sheds text cheapest-first and
+re-estimates after each step:
 
-      1. Fold every superseded byte-identical tool result to a one-line
-         pointer at the copy that survives, which carries all it said.
-      2. Truncate older ``search_features`` / ``get_feature_context`` results
-         to their first rows, each keeping a one-line census of what it
-         dropped. The rows are ranked, so the front of the list is the part
-         the reasoner acted on.
-      3. Drop the oldest unpinned messages (a stage packet, a reply, or a
-         tool call with its results), oldest first, leaving a synthetic
-         ``[Compaction summary]`` user message that counts what the first
-         three steps did. The operator instruction (or an earlier
-         summary carrying it) is pinned beside the head, and a drop that would
-         take a live-tail message with it is refused rather than made.
-      4. Raise ``CompactionInfeasible``: the head, the instruction and the
-         live tail exceed the budget on their own, and no step above may
-         touch them.
+  1. fold every superseded byte-identical tool result to a pointer at the
+     later copy;
+  2. cut older ``search_features`` / ``get_feature_context`` results to their
+     first ranked rows, with a census of what went;
+  3. drop the oldest unpinned messages behind one ``[Compaction summary]``
+     note; the operator instruction stays pinned and no live-tail message
+     is dropped;
+  4. raise :class:`CompactionInfeasible` when the head, instruction and live
+     tail alone exceed the budget.
 
-    Steps 1 and 2 rewrite content bytes in place -- message count, order and
-    roles are invariant -- so only step 3 can move the tool protocol, and it
-    drops through ``_trim_tail_to_closed_boundary``. The stubs and census
-    lines are deterministic bytes, so a second fire over the same transcript
-    writes the same prompt.
+Steps 1-2 rewrite content in place, so only step 3 can touch the tool
+protocol, and it drops through :func:`_trim_tail_to_closed_boundary`. Every
+stub is deterministic bytes.
 
-The run log says when the ladder fired. Only the ladder's own step 4 is
-fatal, because that one is a real infeasibility rather than a serve returning
-an empty string -- an empty summary broke every reasoner holding the
-transcript.
+The summary call turns thinking off two ways, since a serve reads only its
+own template's switch: ``reasoning_effort="none"`` (Inkling's template) and
+``chat_template_kwargs.enable_thinking=False``. With ``enable_thinking``
+alone, one Inkling-Small summary in three spent ``max_tokens`` thinking and
+returned empty content.
 
-The summarizer call samples from the served model's card envelope at
-``temperature=1.0`` through the one sampling helper the reasoning calls use
-(``worlds.llm.sampling.thinking_sampling_kwargs``), and turns thinking off
-because compression is not a reasoning task: with thinking on, the model can
-spend the entire ``max_tokens`` budget inside its reasoning channel and return
-``content=""``. Two template families say this two ways and a serve reads
-only its own, so the call carries both -- ``reasoning_effort="none"``, the
-rung Inkling's template reads, and ``chat_template_kwargs.enable_thinking=
-False`` for a template that reads that instead. Against Inkling-Small on a
-900-turn transcript, ``enable_thinking`` alone left one call in three
-finishing on ``length`` with an empty content; with the rung, three of three
-returned a summary in 0.5 s. Both ride flat at the top
-level of the request body, the one shape every serve reads. No determinism is
-imposed; runs vary turn-to-turn the same way the rest of the pipeline does.
-
-Below-budget calls return the input list unchanged (identity, same
-``id()``), preserving byte-identical APC across the N parallel
-reasoner fanouts. Above-budget calls split ``messages`` into head
-(system) + middle + tail, drop tool-protocol orphans from the tail,
-issue one summary call against the middle, and assemble
-``[head, synthetic_summary_user_msg, *trimmed_tail]``. The post-call
-sweep validates ``tool_call_id`` closure; ``CompactionInvariantError``
-is raised if it fails. ``CompactionInfeasible`` is raised if no
-strategy can bring the prompt under budget; better to fail loudly
-than POST a request that will 400.
-
-Environment overrides (read at call time):
-
-  ``SEARCH_COMPACT_TOKENIZER_NAME``      HF tokenizer name (default: the served
-                                         alias's model card,
-                                         ``worlds.llm.tokenizer``)
-
-Per-role budget env vars (``budget_for``):
-
-  ``SEARCH_COMPACT_REASONER_BUDGET``     the Reasoner's transcript
-  ``SEARCH_COMPACT_EXAMINER_BUDGET``     the Examiner's
+``SEARCH_COMPACT_REASONER_BUDGET`` / ``SEARCH_COMPACT_EXAMINER_BUDGET`` set
+the budgets; ``SEARCH_COMPACT_TOKENIZER_NAME`` overrides the tokenizer
+(``worlds.llm.tokenizer``).
 """
 
 from __future__ import annotations
@@ -94,9 +53,7 @@ from worlds.llm.tokenizer import load_tokenizer
 log = logging.getLogger(__name__)
 
 
-# Default minimum messages required before compaction is even attempted.
-# Below this, identity passthrough is unconditional. Avoids tokenizer load
-# on the small first-call paths.
+# At or below this many messages a transcript is returned untokenized.
 _CHEAP_GATE_MSG_COUNT = 4
 
 
@@ -164,18 +121,10 @@ def _log_fired(site: str, input_tokens: int, output_tokens: int, summary_tokens:
 
 
 def _messages_for_tokenization(messages: list[dict]) -> list[dict]:
-    """Return a copy of ``messages`` with tool_calls.function.arguments
-    parsed to a dict.
-
-    The OpenAI wire sends ``arguments`` as a JSON string; a chat
-    template whose ``tool_call.arguments | items`` filter expects a dict
-    raises ``TypeError: Can only get item pairs from a mapping`` on raw
-    strings. The serve's own templating parses the string before
-    rendering; the local HF tokenizer does not. We mirror that fix-up
-    here for token estimation only; the original messages list is
-    unchanged and still flows out to the serve with arguments as
-    strings.
-    """
+    """A copy of ``messages`` with tool-call ``arguments`` parsed from JSON
+    strings to dicts, as the serve does before templating; a template's
+    ``arguments | items`` filter fails on a string. For token estimation
+    only."""
     out: list[dict] = []
     for m in messages:
         tcs = m.get("tool_calls")
@@ -206,17 +155,9 @@ def estimate_input_tokens(
     model: str,
     tools: list[dict] | None = None,
 ) -> int:
-    """Estimate the chat-templated input-token count the serve will see.
-
-    Uses ``tokenizer.apply_chat_template(... add_generation_prompt=True)``
-    so the count matches the production token sequence. Tool-call
-    ``arguments`` are pre-parsed to dicts (see
-    ``_messages_for_tokenization``) because a chat template may expect a
-    mapping there, not a JSON string. A tokenizer that cannot load
-    (:func:`load_tokenizer`) or a template that cannot render the
-    transcript raises; discovery renders a transcript of every turn kind
-    first, so neither happens mid-run.
-    """
+    """The chat-templated input-token count the serve will see, generation
+    prompt included. Raises when the tokenizer cannot load or the template
+    cannot render; endpoint discovery renders every turn kind first."""
     tok = load_tokenizer(model)
     text = tok.apply_chat_template(
         _messages_for_tokenization(messages),
@@ -225,9 +166,6 @@ def estimate_input_tokens(
         tokenize=False,
     )
     if not isinstance(text, str):
-        # The chat-template render can return a list of strings when
-        # multiple inputs are queued; we always pass one conversation,
-        # so join back to a single string.
         text = "".join(text)
     ids = tok.encode(text, add_special_tokens=False)
     return len(ids)
@@ -239,23 +177,14 @@ def estimate_input_tokens(
 
 
 def _strip_thinking(text: str) -> str:
-    """Drop any `<think>...</think>` block from ``text``.
-
-    The serve's reasoning parser already extracts thinking into
-    ``message.reasoning``, so production responses arrive with
-    ``content`` already stripped. This guard catches replay fixtures and
-    a serve whose reasoning parser is not enabled.
-    """
+    """Drop any ``<think>...</think>`` block, for a serve with no reasoning
+    parser."""
     return _THINK_BLOCK_RE.sub("", text).strip()
 
 
 def _msg_content_to_str(msg: dict) -> str:
-    """Return a string representation of ``msg["content"]``.
-
-    OpenAI multimodal messages carry list-of-parts content; tool results
-    can be dicts; assistant messages can have ``content=None`` when
-    ``tool_calls`` is populated.
-    """
+    """``msg["content"]`` as a string: ``""`` for ``None``, JSON for parts
+    or dicts."""
     c = msg.get("content")
     if c is None:
         return ""
@@ -265,20 +194,10 @@ def _msg_content_to_str(msg: dict) -> str:
 
 
 def _trim_tail_to_closed_boundary(raw_tail: list[dict]) -> list[dict]:
-    """Drop tool-protocol orphans from the leading/middle of ``raw_tail``.
-
-    Two passes:
-
-    1. Drop any ``role:"assistant"`` turn whose ``tool_calls[*].id`` set is
-       not a subset of the tool-result ids present in ``raw_tail``. The
-       LLM cannot see assistant turns whose results are gone; those
-       turns must be summarized away with the middle.
-    2. Drop any ``role:"tool"`` whose ``tool_call_id`` is not produced by
-       a kept assistant turn earlier in the result.
-
-    Other roles (system, user) pass through unconditionally. Returns a
-    new list; never mutates input.
-    """
+    """``raw_tail`` without tool-protocol orphans: first every assistant
+    turn whose tool calls are not all answered within it, then every tool
+    result whose call is not in a kept earlier assistant turn. Returns a new
+    list."""
     tail_tool_ids: set[str] = set()
     for m in raw_tail:
         if m.get("role") != "tool":
@@ -309,19 +228,14 @@ def _trim_tail_to_closed_boundary(raw_tail: list[dict]) -> list[dict]:
         elif m.get("role") == "tool":
             if m.get("tool_call_id") in seen_assistant_ids:
                 out.append(m)
-            # else: orphan tool message, drop
         else:
             out.append(m)
     return out
 
 
 def _render_compact_user(middle: list[dict]) -> str:
-    """Flatten ``middle`` to a plain-text excerpt for the summarizer.
-
-    Verbatim string content per message; tool-call args printed
-    raw (already JSON strings from the OpenAI wire contract). No
-    re-serialization of message dicts.
-    """
+    """``middle`` as the plain-text excerpt the summarizer reads, contents
+    and tool-call arguments verbatim."""
     lines: list[str] = ["=== Excerpt to summarize ==="]
     for msg in middle:
         role = msg.get("role", "?")
@@ -348,12 +262,9 @@ def _render_compact_user(middle: list[dict]) -> str:
 
 
 def _validate_invariants(messages: list[dict]) -> None:
-    """Sweep ``messages`` for tool-protocol violations.
-
-    Every ``role:"tool"`` must reference a ``tool_call_id`` produced by an
-    earlier assistant message. No two consecutive synthetic
-    ``[Compaction summary]`` user messages.
-    """
+    """Raise :class:`CompactionInvariantError` on a tool result whose call
+    is not in an earlier assistant message, or on two consecutive
+    ``[Compaction summary]`` messages."""
     seen_ids: set[str] = set()
     last_was_compact_summary = False
     for msg in messages:
@@ -383,7 +294,6 @@ def _validate_invariants(messages: list[dict]) -> None:
                 )
             last_was_compact_summary = is_compact
             continue
-        # system or other -- pass through
         last_was_compact_summary = False
 
 
@@ -392,14 +302,10 @@ def _validate_invariants(messages: list[dict]) -> None:
 # ---------------------------------------------------------------------------
 
 
-#: Rows kept when an older tool result is truncated. The tools return ranked
-#: rows, so the front of the list is what the reasoner acted on; five is one
-#: screen of candidates, enough to keep a binding readable and small enough
-#: that a dense-scene dump loses most of its bytes.
+#: Rows kept when an older tool result is truncated (rows are ranked).
 _KEEP_ROWS = 5
 
-#: The tools whose results are row lists and therefore truncatable. Both read
-#: the world-state graph, so a call again re-reads what a truncation drops.
+#: The tools whose results are row lists; calling one again re-reads the rows.
 _ROW_TOOLS = frozenset({"search_features", "get_feature_context"})
 
 
@@ -439,14 +345,11 @@ def _fold_repeated_tool_results(body: list[dict], reach: int) -> tuple[list[dict
 def _cut_row_lists(
     node: object, keep: int, census: list[tuple[str, int, int]], path: str = ""
 ) -> object:
-    """Return ``node`` with every list longer than ``keep`` cut to its front.
+    """``node`` with every list longer than ``keep`` cut to its front.
 
-    Walks dicts to any depth because the bulk of a tool result sits one level
-    down: ``get_feature_context`` returns ``relations`` as a dict of buckets
-    (``tools/inspect_feature.py::_relations``), not as a list, and a top-level-only
-    cut reaches none of it. List ITEMS are never walked -- a row keeps every
-    field it has, or the truncation would change what a kept row says.
-    Appends ``(path, kept, total)`` per cut so the caller can say what went.
+    Walks dicts to any depth (``get_feature_context``'s relations are a dict
+    of lists) but never into list items, so a kept row is whole. Appends
+    ``(path, kept, total)`` to ``census`` per cut.
     """
     if isinstance(node, list):
         if len(node) > keep:
@@ -462,20 +365,10 @@ def _cut_row_lists(
 
 
 def _truncate_rows(content: str, keep: int) -> str | None:
-    """Cut every row list in ``content`` to its first ``keep`` rows.
-
-    ``search_features`` serialises a list of rows; ``get_feature_context`` a
-    dict whose relation buckets are lists one level down. Returns the
-    rewritten JSON plus a one-line census, or ``None`` when the result carries
-    nothing to cut, is not the tool's JSON at all, or when the rewrite would
-    be LONGER than what it replaces.
-
-    The length guard is not defensive tidying: tool results arrive already
-    serialised compact (``tools/dispatch.py`` dumps with ``separators=(",", ":")``), so
-    re-serialising recovers no bytes and the census line is pure addition. A
-    result whose dropped rows are small -- short ints, escaped unicode --
-    grows under truncation, and a ladder that commits a growing rewrite walks
-    the whole transcript making the prompt bigger before it starts dropping.
+    """``content`` with every row list cut to its first ``keep`` rows plus a
+    one-line census, or ``None`` when there is nothing to cut, it is not
+    JSON, or the rewrite is not shorter (results arrive compact-serialised,
+    so a cut of small rows can grow it).
     """
     try:
         data = json.loads(content)
@@ -569,19 +462,13 @@ def _compact_deterministic(
     """
     reach = max(0, len(body) - tail_count)
 
-    # The operator instruction is PINNED. ``head_count=1`` at every call site
-    # leaves the head as the system message alone, so the leading user turn --
-    # the mission, or an earlier compaction's summary that carries it -- is
-    # the first thing an oldest-first drop would take, and the summarize arm
-    # keeps it as prose inside the summary. Dropping it here would make the
-    # two modes answer different questions.
+    # Pin the leading user turns: the operator instruction, or an earlier
+    # summary that carries it (the summarizer keeps it too).
     pinned = 0
     while pinned < len(body) and body[pinned].get("role") == "user":
         pinned += 1
 
-    # The live tail by identity. Steps 1 and 2 replace message dicts only
-    # below ``reach``, so these objects survive them; step 3 must not take one
-    # as collateral when it drops the assistant turn they answer.
+    # The live tail by identity; steps 1-2 replace dicts only below ``reach``.
     live_tail_ids = {id(m) for m in body[reach:]}
 
     def _fits(candidate: list[dict]) -> int | None:
@@ -610,13 +497,8 @@ def _compact_deterministic(
         if est is not None:
             return out, est, 0
 
-    # 3. Drop the oldest unpinned messages (a stage packet, a reply, or a
-    #    tool call with its results), oldest first. Dropping a tool call
-    #    orphans its results; the boundary trimmer sweeps them with it. A
-    #    drop that would take a live-tail message with it -- an assistant
-    #    whose parallel tool calls are answered across the boundary -- is
-    #    refused instead: past that point there is nothing left to shed but
-    #    the live view.
+    # 3. Drop the oldest unpinned message, and the results it orphans; stop
+    #    before a drop that would take a live-tail message with it.
     dropped = 0
     while len(body) - pinned > tail_count:
         candidate = body[:pinned] + _trim_tail_to_closed_boundary(body[pinned + 1 :])
@@ -653,14 +535,9 @@ def _trim_middle_for_summarizer(
     max_model_len: int,
     safety_margin: int,
 ) -> tuple[list[dict], int]:
-    """Drop oldest middle messages until the summarizer call fits.
-
-    The summarizer prompt is ``[system, user(rendered_middle)]``; its
-    chat-templated input plus ``summary_max_tokens`` must not exceed
-    ``max_model_len - safety_margin``. Renders the middle, tokenizes,
-    drops oldest messages one at a time when over budget, and re-renders.
-    Returns (kept_middle, dropped_count).
-    """
+    """Drop the oldest middle messages until the summarizer prompt plus
+    ``summary_max_tokens`` fits ``max_model_len - safety_margin``. Returns
+    (kept_middle, dropped_count)."""
     cap = max_model_len - summary_max_tokens - safety_margin
     if cap <= 0:
         return middle, 0
@@ -692,17 +569,9 @@ def _call_summarizer(
     safety_margin: int,
     cancel_event: threading.Event | None,
 ) -> str:
-    """Issue one chat-completions call to summarize ``middle``.
-
-    Samples from the served model's card envelope with reasoning off (see
-    the module docstring); the response is plain text,
-    ``<think>...</think>`` blocks are stripped defensively. If
-    ``middle`` is so large that the summarizer call would itself exceed
-    the served window endpoint discovery measured, oldest middle messages
-    are dropped until
-    it fits; a ``[Truncated N earliest messages]`` line is prepended to
-    the user text so the model knows the excerpt is not exhaustive.
-    """
+    """One summary call over ``middle`` with thinking off (module
+    docstring). A middle too large for the served window loses its oldest
+    messages first, and the excerpt says so."""
     kept_middle, dropped = _trim_middle_for_summarizer(
         middle,
         model=model,
@@ -745,10 +614,6 @@ def _call_summarizer(
 # ---------------------------------------------------------------------------
 
 
-# Per-role default budgets and matching env-var overrides. A call site
-# passes its role to ``budget_for`` and gets an int: the Reasoner's
-# transcript compacts at "reasoner", the Examiner's at "examiner".
-
 _DEFAULT_BUDGETS: dict[str, int] = {
     "reasoner": 38000,
     "examiner": 38000,
@@ -786,14 +651,8 @@ def refuse_budgets_past(found, roles) -> None:
 
 
 def served_window() -> int:
-    """The window the serve answers in, as endpoint discovery measured it.
-
-    The summary call is itself a chat completion against that serve, so its
-    prompt is trimmed to fit the real window: a prompt past it is refused
-    with a hard 400 the retry loop cannot clear (the input is identical
-    every attempt), and the reasoner loses its round. Raises when no spec is
-    installed, as every reader of the spec does.
-    """
+    """The serve's context window, as endpoint discovery measured it; the
+    summary prompt is trimmed to fit it. Raises when no spec is installed."""
     from worlds.llm.endpoint_spec import spec
 
     return int(spec().max_model_len)
@@ -815,26 +674,13 @@ def compact_transcript(
     transport_subagent_id: str | None = None,
     cancel_event: threading.Event | None = None,
 ) -> list[dict]:
-    """Return a possibly-compacted view of ``messages`` whose
-    chat-templated input-token count is <= ``target_input_tokens``.
+    """``messages`` compacted to at most ``target_input_tokens`` (module
+    docstring); below budget, ``messages`` itself.
 
-    Below budget: returns ``messages`` unchanged (identity, same
-    ``id()``). Above budget: issues one LLM-summary call against
-    ``vllm_url`` and returns
-    ``[*head, synthetic_summary_user_msg, *trimmed_tail]``; when the
-    summarizer answers with nothing, the ladder in ``_compact_deterministic``
-    compacts the transcript instead, with no further LLM call.
-
-    ``site`` identifies the call site for log lines (e.g.
-    ``"reasoner.step_tools"``). ``transport_subagent_id`` is plumbed
-    into the summarizer's flight log so its calls group per reasoner.
-    ``cancel_event`` is the caller's: setting it aborts the summary call.
-    The summary prompt fits the window endpoint discovery measured.
-
-    Raises ``CompactionInfeasible`` if the summary itself does not fit
-    or if the middle slice is empty (transcript too small to compact
-    further). Raises ``CompactionInvariantError`` if the post-call
-    sweep finds a tool-protocol violation.
+    ``site`` names the call site in log lines; ``transport_subagent_id``
+    groups the summary call in the flight log; setting ``cancel_event``
+    aborts it. Raises :class:`CompactionInfeasible` when nothing fits and
+    :class:`CompactionInvariantError` on a tool-protocol violation.
     """
     # 1. Cheap gate.
     if len(messages) <= _CHEAP_GATE_MSG_COUNT:
@@ -863,11 +709,8 @@ def compact_transcript(
             f"tail_count={tail_count}, len={len(messages)})"
         )
 
-    # 5. The deterministic ladder: same split, same invariants, no LLM call.
-    #    It keeps the live tail's bytes, so it works from the untrimmed
-    #    ``raw_tail`` -- the middle survives, so a tool result whose assistant
-    #    turn sits in the middle is not an orphan. It runs when the
-    #    summarizer answers with nothing.
+    # 5. The ladder works from the untrimmed tail: the middle survives, so a
+    #    tail result whose call sits in the middle is not an orphan.
     def _ladder(t0: float) -> list[dict]:
         out, output_tokens, dropped = _compact_deterministic(
             head=head,
@@ -901,12 +744,6 @@ def compact_transcript(
     )
     latency = time.time() - t0
     if not summary_text.strip():
-        # A summarizer that answers with nothing must not take the reasoner
-        # with it. The ladder sheds the same tokens with no model call, and it
-        # raises on its own when the head, the instruction and the live tail
-        # do not fit -- which is a real infeasibility rather than a serve
-        # returning an empty string. Loud: a serve doing this on every call is
-        # a serve to fix, and the run log has to say so.
         log.warning("summarizer returned empty content (site=%s) in %.1f s; "
                     "the deterministic ladder compacts this one", site, latency)
         return _ladder(time.time())
@@ -930,7 +767,6 @@ def compact_transcript(
     # 9. Invariant validation.
     _validate_invariants(out)
 
-    # Token count of the summary string alone, for logging.
     summary_only_tokens = estimate_input_tokens(
         [{"role": "user", "content": summary_msg["content"]}],
         model=model,

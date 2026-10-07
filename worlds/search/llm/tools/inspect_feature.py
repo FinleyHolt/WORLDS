@@ -52,13 +52,10 @@ _GFC_RELATED_TO_RADIUS_CAP_M = 500.0
 _GFC_WITHIN_TOP_K_DEFAULT = 20
 _GFC_ACROSS_RADIUS_M = 100.0
 _GFC_ACROSS_PER_SIDE_CAP = 25
-# Frame-fold neighbour pull: bounded so the projected list cannot blow
-# the tool size cap on its own.
 _GFC_FRAME_RADIUS_M = 150.0
 _GFC_FRAME_MAX = 40
-# The orientation confidence an object is oriented at: below it, it has no
-# long axis and no intrinsic frame (passed as ``oriented_frame``'s
-# ``min_axis_conf``). The served tool descriptions state it from here.
+# Below this orientation confidence an object has no long axis and no
+# intrinsic frame. The served tool descriptions state it from here.
 _MIN_AXIS_CONF = 0.35
 
 
@@ -75,14 +72,8 @@ def get_feature_context(
     include_across_neighbors: bool | None = None,
     frame_facing: str | None = None,
 ) -> dict[str, Any]:
-    """Get a feature's metadata and spatial relations.
-
-    Default returns only canonical relations (contains / overlaps / adjacent).
-    Proximity edges are opt-in via ``within_m`` and capped by ``within_top_k``.
-    Targeted neighbour lookup is via ``related_to`` (id or name). Bucketing
-    the neighbours across the long axis is opt-in via
-    ``include_across_neighbors``.
-    """
+    """Inspect one object; every neighbour section past the canonical
+    relations is opt-in (module docstring)."""
     graph = ctx.graph
     node = graph.nodes.get(feature_id)
     if node is None:
@@ -145,11 +136,8 @@ def _relations(
     nodes = graph.nodes
     buckets: dict[str, list[dict[str, Any]]] = {r: [] for r in _CANONICAL_RELATIONS}
     edge_to_target: dict[str, SpatialEdge] = {}
-    # The bake / runtime emit only canonical-relation edges.
-    # Centroid-distance proximity flows through ``graph.proximity()``
-    # (the within_m and across sections). Any leftover
-    # ``relation is None`` entry on an in-flight graph is silently ignored
-    # here so the canonical bucketing stays clean.
+    # Proximity comes from ``graph.proximity()``; an edge with no canonical
+    # relation is not bucketed.
     for edge in graph.edges.get(feature_id, []):
         edge_to_target[edge.target_id] = edge
         neighbor = nodes.get(edge.target_id)
@@ -230,8 +218,6 @@ def _identity(ctx: ToolContext, node: Any) -> dict[str, Any]:
         "tags": tags,
         "source_tier": source_tier,
         "provenance_state": classify_node(node, ctx._prebake_confirmed),
-        # Grid-cell centroid is retained in the payload; the reasoner
-        # uses ``world_xy`` when placing tour-plan poses.
         "centroid": list(node.centroid),
         "world_xy": _world_xy(ctx, node),
         "cell_count": node.cell_count,
@@ -262,14 +248,8 @@ def _from_drone(ctx: ToolContext, world_xy: list[float]) -> dict[str, Any] | Non
 
 
 def _world_xy(ctx: ToolContext, node: Any) -> list[float]:
-    """The object's grid centroid as world ``(x_m, y_m)``.
-
-    The reasoner's tour-plan poses target the feature in the frame they will
-    fly in. Without ``world_xy`` the reasoner writes grid integers into the
-    pose field thinking they are world metres (e.g. grid centroid (124, 89)
-    ends up as pose=(x=124, y=89) when the world coordinate is
-    (388.7, 262.6)).
-    """
+    """The object's grid centroid as world ``(x_m, y_m)``, the frame the
+    Reasoner's poses are written in."""
     row, col = float(node.centroid[0]), float(node.centroid[1])
     x, y = cell_centre_xy(row, col, ctx.tile_origin_xy, float(ctx.cell_size_m))
     return [round(float(x), 2), round(float(y), 2)]
@@ -294,12 +274,7 @@ def _long_axis(ctx: ToolContext, node: Any) -> dict[str, Any]:
     its two directions (``east-west``), the two
     bearings and directions across it (perpendicular to the axis, the way
     its long sides face: north and south of an east-west road), and the
-    two ends of the axis in world metres. Empty for an object that is not
-    oriented, its orientation confidence below ``_MIN_AXIS_CONF``.
-
-    Long-axis derivations are cheap and small (4 scalars + 2 strings); they
-    are always emitted for an oriented node, so the reasoner can name a side
-    of it without deriving bearings.
+    two ends of the axis in world metres. Empty below ``_MIN_AXIS_CONF``.
     """
     if node.orientation is None or node.orientation_confidence < _MIN_AXIS_CONF:
         return {}
@@ -354,11 +329,7 @@ def _within(
     within_categories: list[str] | None,
 ) -> list[dict[str, Any]]:
     """The neighbours whose centroids lie within ``within_m``, nearest first,
-    at most ``within_top_k`` of them, optionally of ``within_categories``.
-
-    Proximity comes from the graph's lazy KD-tree query, not from
-    relation=null edges, which the bake does not emit.
-    """
+    at most ``within_top_k`` of them, optionally of ``within_categories``."""
     try:
         within_m_f = float(within_m)
     except (TypeError, ValueError):
@@ -479,7 +450,8 @@ def _gfc_resolve_related_query(
     cell_size_m: float,
     radius_m: float,
 ) -> str | None:
-    """Resolve a related_to query to a feature_id. Returns None on miss."""
+    """A ``related_to`` query's fid: the id itself, else the largest object
+    of that name within ``radius_m`` (nearest on a tie); ``None`` on a miss."""
     qkey = query.strip()
     if not qkey:
         return None
@@ -523,12 +495,9 @@ def _across_neighbours(
     """The neighbours across an oriented object's long axis, on each side,
     keyed by that side's direction, nearest first and capped per side.
 
-    Pulls from the canonical buckets first, then proximity hits within
-    ``_GFC_ACROSS_RADIUS_M`` from the graph's lazy KD-tree (relation=null
-    edges are not stored); a neighbour in both is listed once, as its
-    relation lists it. Proximity neighbours reach here only when the
-    caller opted in to the across neighbours; they are NOT exposed by
-    default.
+    Pulls from the canonical buckets, then proximity hits within
+    ``_GFC_ACROSS_RADIUS_M``; a neighbour in both is listed as its relation
+    lists it.
     """
     side_neighbours: dict[str, list[dict[str, Any]]] = {
         across_a_dir: [],

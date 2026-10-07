@@ -26,8 +26,8 @@ if TYPE_CHECKING:
 
 
 def singularize(word: str) -> str:
-    """Simple English plural suffix stripping: the one rule Find's category
-    matching and the fuzzy fallback's token matching share."""
+    """Strip an English plural suffix; Find's category match and the fuzzy
+    fallback share this one rule."""
     if word.endswith("ies") and len(word) > 4:
         return word[:-3] + "y"
     if word.endswith(("ches", "shes", "ses", "xes")):
@@ -38,17 +38,9 @@ def singularize(word: str) -> str:
 
 
 def _build_feature_index(features: dict) -> dict[str, dict]:
-    """Build a stable ID -> feature dict from the features mapping.
-
-    Iterates the per-class lists the caller supplied; no closed
-    vocabulary. Non-list entries (``bbox``, ``georef``, ``_tile_name``,
-    ``nlcd_zones``) are skipped.
-
-    Keying mirrors the graph builder's id scheme, ``{category}_{i}``, so
-    ``ctx._feature_index.get(graph_node_id)`` always resolves. Every
-    prior feature is tagged ``source_tier="osm_prebake"`` so
-    search_features results expose source provenance to the LLM.
-    """
+    """The prior's rows by graph id (``{category}_{i}``, the builder's
+    scheme), each tagged ``source_tier="osm_prebake"``; non-list entries
+    are skipped."""
     index: dict[str, dict] = {}
     if not features:
         return index
@@ -67,16 +59,10 @@ def _build_feature_index(features: dict) -> dict[str, dict]:
 
 
 def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> None:
-    """Add runtime-detected graph nodes into the feature index in-place.
-
-    A detected node lives only in ``graph.nodes``; it never enters the OSM
-    features dict. Without this, Find's text filter and ranking cannot
-    reach them, nor can the readers of ``ctx._feature_index`` in
-    ``worlds/search/reasoning/`` (a binding's evidence kind, the name
-    lookup). Each detected node gets a feature-shaped row: its name, tags
-    and source tier, and its ``semantic_attributes`` flattened onto the
-    row, each attribute's values most observed first.
-    """
+    """Add each detected node to ``index`` as a feature-shaped row: its
+    name, tags and source tier, and each ``semantic_attributes`` key's
+    values, most observed first. Find's text filter and the readers of
+    ``ctx._feature_index`` reach detections through it."""
     # A snapshot, one C-level copy: the walk never sees the dict change size.
     for fid, node in graph.nodes.copy().items():
         if node.provenance != "detected":
@@ -95,13 +81,8 @@ def _augment_index_with_detected(index: dict[str, dict], graph: ObjectGraph) -> 
         index[fid] = {"category": node.class_name, "feature": feat}
 
 
-# Text search reads names and tag values only. A row's provenance
-# (``source``, every ``source_*`` tag, ``osm_id``) is kept out, at the top
-# level and in a nested ``tags``, so no query word matches a row's provenance. A
-# detection's colour read (``color``, ``color_conf``) is kept out too: a
-# queried colour ranks by it (``_color_rank``), and a digit in a query never
-# matches a confidence. A row's geometry (``cells``,
-# ``centroid_row``/``centroid_col``) is numeric, which the blob never reads.
+# Keys text search never reads: provenance (``source``, ``osm_id``, and every
+# ``source_*`` key) and the colour read, which only ranks (``_color_rank``).
 _SEARCHABLE_TEXT_DENYLIST: frozenset[str] = frozenset(
     {"source", "osm_id", "color", "color_conf"}
 )
@@ -112,13 +93,9 @@ def _searchable_key(key: str) -> bool:
 
 
 def _extract_searchable_text(feat: dict) -> str:
-    """Concatenate string-valued fields into a searchable blob.
-
-    Walks top-level strings, lists of strings, and dict-of-strings (so
-    nested ``tags={"object_type": "Building"}`` becomes searchable). Keys
-    in ``_SEARCHABLE_TEXT_DENYLIST`` and every ``source_*`` key are skipped
-    at the top level and in a nested dict; see the denylist comment for why.
-    """
+    """Every string field of a row, lower-cased and joined: top-level
+    strings, lists of strings and a dict's string values (``tags``),
+    skipping the denylisted keys at both levels."""
     parts: list[str] = []
     for key, val in feat.items():
         if not _searchable_key(key):
@@ -135,19 +112,14 @@ def _extract_searchable_text(feat: dict) -> str:
 
 
 def _matches(query: str, text: str) -> bool:
-    """Check if all query tokens appear in the searchable text."""
+    """Whether every query token appears in ``text``."""
     tokens = query.lower().split()
     return all(tok in text for tok in tokens)
 
 
 def unmatched_query_tokens(query: str, texts: "Iterable[str]") -> list[str]:
-    """Query tokens that appear in NO searchable text.
-
-    A search that returns nothing says which of its words the world has
-    never heard of, so the caller drops those instead of the whole
-    query: "reddish brown lot" fails on "reddish" while "lot" is in every
-    parking row's tags.
-    """
+    """The query tokens no text carries, so an empty search can say which
+    words to drop."""
     tokens = [t for t in query.lower().split() if t]
     if not tokens:
         return []
@@ -170,12 +142,9 @@ _COLOR_WORDS: frozenset[str] = frozenset(W2C_NAMES) | frozenset(
 
 
 def _split_color_words(query: str) -> tuple[str, frozenset[str]]:
-    """``(query without its colour words, the colour words it carried)``.
-
-    Colour is ORDERING-only: the first half is what the text filter sees,
-    the second is what the ranker orders by. A query that is only colour
-    words yields an empty filter, so every candidate passes.
-    """
+    """``(query without its colour words, the colour words it carried)``:
+    the text filter's words and the ranker's. A query of colour words alone
+    filters nothing."""
     words = query.lower().split()
     colors = frozenset(w for w in words if w in _COLOR_WORDS)
     return " ".join(w for w in words if w not in _COLOR_WORDS), colors
@@ -212,22 +181,15 @@ def _tokenize(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
 
 
-# Per-tile IDF over the tile's prior features, cached by ``tile_name`` for
-# the worker's life. Used by _score_candidate to weight matches on rare
-# query tokens more heavily than common ones. The prior is the same for
-# every episode on a tile, so the weights are too: an episode's runtime
-# detections never reach a later episode's ranking.
+# Per-tile IDF over the prior alone, cached for the process, so one
+# episode's detections never move another's ranking.
 _TILE_IDF_CACHE: dict[str, dict[str, float]] = {}
 
 
 def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
-    """Return {token -> idf} over every prior feature's searchable text.
-
-    idf(t) = log((N + 1) / (df(t) + 1)) + 1. A token that appears in one
-    feature on a tile of N=500 gets idf ~ log(501/2)+1 ≈ 6.5; a generic
-    token that appears in 300 of them gets idf ~ log(501/301)+1 ≈ 1.5. A
-    token no prior feature carries weighs 1.0 at the lookup.
-    """
+    """``{token: idf}`` over the tile's prior features' searchable text,
+    ``idf(t) = log((N + 1) / (df(t) + 1)) + 1``; a token no prior feature
+    carries weighs 1.0 at the lookup."""
     cached = _TILE_IDF_CACHE.get(ctx.tile_name)
     if cached is not None:
         return cached
@@ -247,11 +209,9 @@ def _tile_idf(ctx: "ToolContext") -> dict[str, float]:
     return idf
 
 
-# Relative weights. Exact-name match dominates; then phrase; then
-# IDF-weighted token coverage in the name; then token coverage across the
-# rest of the searchable text (tag values). cell_count
-# contributes only a small log-scaled tiebreaker so large unnamed features
-# never drown a small named one.
+# Relevance weights: exact name, then phrase in the name, then IDF-weighted
+# token coverage of the name and of the rest of the row; a log cell count
+# only breaks ties.
 _W_EXACT = 10.0
 _W_PHRASE = 5.0
 _W_NAME_TOK = 4.0

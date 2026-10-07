@@ -1,10 +1,8 @@
 """Feature tour: the cursor over the synthesizer's ordered tour stops.
 
-The disambiguating signal between candidate targets is obtained by
-physically visiting each one. The tour is read from the synthesizer's
-``compile/turn_NNNN/tour.json``; an executor (the CityNav runner's
-compliant-parallel sweep, a flight's harness) drives the cursor, capturing
-one nadir frame per stop. :func:`apply_judge_extension` appends the stops a
+The tour is read from the synthesizer's ``compile/turn_NNNN/tour.json``; an
+executor (the CityNav runner's pass sweep, a flight's harness) drives the
+cursor, capturing one nadir frame per stop. :func:`apply_judge_extension` appends the stops a
 Judge's ``request_second_pass`` names, so both executors extend a pass the
 same way.
 """
@@ -29,27 +27,19 @@ class TourViewpoint:
 
     fid: str
     xy: tuple[float, float]
-    # Per-stop geometric altitude (m AGL) baked by the tour synth.
-    # ``None`` (a Judge's appended stop) holds the altitude the vehicle is
-    # at when the stop is rendered; the sweep writes the rendered pose back,
-    # so the Examiner's prep and the replay read the pose the frame came from.
+    # Altitude (m AGL) the tour synth picked; ``None`` (a Judge's appended
+    # stop) holds the vehicle's altitude when the stop is flown.
     altitude_m: float | None = None
     # Per-stop drone heading (deg) the synth picked. ``None`` holds the
     # vehicle's heading, as the altitude does.
     heading_deg: float | None = None
-    # What the stop asks, in tour.json's observation shape: each names the
-    # object to look at and the ids of the leaf questions the Examiner
-    # grades about it there.
+    # tour.json's observations: an object and the leaf question ids asked of it.
     observations: tuple[dict, ...] = ()
 
 
 @dataclass
 class FeatureTour:
-    """Mutable cursor over an ordered ``TourViewpoint`` list.
-
-    ``cursor`` indexes the current viewpoint; the compliant-parallel
-    sweep drives it directly.
-    """
+    """Mutable cursor over an ordered ``TourViewpoint`` list."""
 
     viewpoints: list[TourViewpoint] = field(default_factory=list)
     cursor: int = 0
@@ -65,13 +55,8 @@ class FeatureTour:
 
     @classmethod
     def from_tour_json(cls, workdir: Path | str, turn: int | None = None) -> "FeatureTour":
-        """Build the cursor from the synthesizer's ``tour.json``.
-
-        Reads ``<workdir>/compile/turn_NNNN/tour.json`` (that ``turn``'s,
-        else the latest turn's with stops) and seeds the cursor with the
-        synthesized stops, each keyed by its ``stop_id``. Returns an empty
-        tour if no such artefact holds a stop.
-        """
+        """The stops of ``<workdir>/compile/turn_NNNN/tour.json``, that
+        ``turn``'s or else the latest one with stops; empty when none has."""
         compile_dir = Path(workdir) / "compile"
         turn_dirs = (
             sorted(compile_dir.glob("turn_*"), reverse=True)
@@ -106,25 +91,14 @@ def apply_judge_extension(
     bounds_tuple: tuple[float, float, float, float],
     cell_size_m: float,
 ) -> None:
-    """Append judge ``request_second_pass`` revisit stops to the tour.
+    """Append a stop over each object a Judge's ``request_second_pass``
+    names (``viewpoints_to_revisit``), at its centroid, with no altitude or
+    heading so it holds the flown pose.
 
-    The cross-reasoner judge emits ``viewpoints_to_revisit``, a list of
-    dicts each naming a ``target_fid`` the runtime graph places
-    (``adjudication._accept_extension`` keeps only those). Each named
-    feature is resolved to its world centroid on the search loop's
-    runtime graph (the same ``cell_centre_xy`` projection the preflight
-    tour uses) and appended to ``feature_tour.viewpoints`` as a fresh
-    ``TourViewpoint`` that names no altitude or heading, so the stop
-    inherits the held pose at flight time.
-
-    An appended stop is examined like any other: it carries every question
-    the tour asked about its object and the next ``stop_<NNN>`` id, so the
-    per-Reasoner idempotency guard never takes a second pass over an
-    object for the first. Over an object the tour asked nothing about, the
-    stop carries one observation of the Judge's: its question id
-    ``judge::<fid>`` and, as ``judge_asked``, the Judge's stated reason for
-    the look (the viewpoint's ``rationale``), which the Examiner grades
-    with the operator's instruction (``examination._examiner_job``).
+    The stop carries every observation the tour made of its object; over an
+    object the tour asked nothing about, one observation of the Judge's:
+    question id ``judge::<fid>`` and, as ``judge_asked``, the Judge's
+    ``rationale``, which the Examiner grades (``examination._examiner_job``).
     """
     from worlds.sws.spatial import cell_centre_xy
 

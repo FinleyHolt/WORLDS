@@ -228,10 +228,7 @@ def _read_pass_inputs(state: Any) -> _PassInputs:
                 candidate_belief_to_dict(c) for c in cands
             ]
         else:
-            # No runtime record_evidence: fall back to the
-            # reasoner agent's justified preflight ranking so
-            # the judge still reasons over an agent
-            # ranking rather than nothing for this reasoner.
+            # No ranking at any stop: read its pre-flight ranking.
             reasoner_candidates_snapshot[int(rid)] = (
                 _preflight_candidates_to_dicts(
                     preflight_finalized.get(int(rid)),
@@ -305,9 +302,6 @@ def _ground_the_answer(
         return fid, None, "empty_target_fid"
     xy = world_xy(fid)
     if xy is None:
-        # The Judge's fid is not in the graph: route to the reasoned
-        # constrained commit over the groundable enum so descent still
-        # gets a justified target.
         log.warning(
             "judge: submit_final_target fid=%s is valid but "
             "ungroundable; routing to reasoned constrained commit",
@@ -414,31 +408,13 @@ def _commit_ladder(
     workdir: Path | str,
     reason: str,
 ) -> dict[str, Any] | None:
-    """The ladder below the Judge, tier by tier, stamped ``<reason>:<tier>``.
+    """The ladder below the Judge (the module docstring lists its tiers),
+    committing the first tier that grounds and stamping ``<reason>:<tier>``.
 
-    Reached when the Judge gives no valid answer (``judge_unanswered``),
-    names an empty fid (``empty_target_fid``) or names one that does not
-    ground (``judge_target_fid_ungroundable``), and, with no Judge call, when
-    the pass has no runtime evidence (``empty_archive_and_no_candidates``),
-    where only tier 4 can answer. The tiers, in order:
-
-      1. ``reasoned_constrained``: one :func:`run_judge` call over the
-         SAME blocks with ``target_fid`` locked to the candidates that
-         ground (:func:`_grounded_candidates`), so the model reasons over
-         the agents' rankings and cannot re-emit an ungroundable fid.
-         Skipped when nothing grounds.
-      2. ``rank0_consensus``: :func:`judge.rank0_consensus`, if it
-         grounds.
-      3. ``rank0_then_groundwalk``: the first of
-         :func:`_grounded_candidates`.
-      4. ``preflight_binding`` / ``preflight_leaf``:
-         :func:`_forced_preflight_choice`.
-
-    Returns a ``submit_final_target``-shaped decision with
-    ``confirmed_target_xy`` set, recorded as this Judge pass
-    (:func:`write_judge_decision`), or ``None`` only in the
-    catastrophic case where no alive reasoner carries any groundable
-    target.
+    ``reason`` is ``judge_unanswered``, ``empty_target_fid``,
+    ``judge_target_fid_ungroundable``, or ``empty_archive_and_no_candidates``
+    (no Judge call; only tier 4 can answer). Returns the recorded
+    ``submit_final_target`` decision, or ``None`` when no tier grounds.
     """
     from worlds.search.reasoning.judge import rank0_consensus, run_judge
 
@@ -573,25 +549,13 @@ def _forced_preflight_choice(
     preflight_finalized: dict[int, dict],
     world_xy: WorldXY,
 ) -> tuple[str, str] | None:
-    """Pick a fid from pre-flight commitments alone, and name the tier.
+    """The ladder's floor, ``(fid, tier)`` from pre-flight commitments alone.
 
-    The deterministic fallback when the runtime archive has no
-    committable target. Returns ``(fid, tier)``, or ``None`` only
-    when no alive reasoner carries any groundable target
-    at all (a catastrophic compile state, not the no-SAM-detection
-    case).
-
-    ``preflight_binding`` walks alive reasoner ids ascending and
-    returns the first binding candidate (the agents' ranked best
-    first) whose fid grounds, walking the target binding first (the
-    one the Judge reads the Reasoner's pre-flight ranking from,
-    :func:`_target_binding`) and the anchors' bindings after it.
-    ``preflight_leaf`` is the guarantee:
-    every alive reasoner is alive because its question forest carries
-    at least one grounded leaf ``referent_fid`` (a potential target the
-    broken filter kept it for), so when no binding candidate grounds
-    we commit the lowest-rid reasoner's first groundable leaf
-    referent.
+    ``preflight_binding``: by ascending rid, the first binding candidate
+    that grounds, the target binding (:func:`_target_binding`) before the
+    anchors'. ``preflight_leaf``: else the first grounded leaf referent,
+    which the broken filter guarantees every alive Reasoner carries.
+    ``None`` only when neither grounds for any alive Reasoner.
     """
     ordered = sorted(int(rid) for rid in preflight_alive_rids)
     target_noun = state.last_target_noun or ""
@@ -615,13 +579,8 @@ def _forced_preflight_choice(
 def _first_groundable_leaf_referent(
     state: Any, ordered_rids: list[int], world_xy: WorldXY
 ) -> str | None:
-    """Lowest-rid alive reasoner's first groundable leaf referent.
-
-    Walks each alive reasoner's question forest in id order and
-    returns the first leaf ``referent_fid`` ``world_xy`` can ground. This is the pre-flight potential target
-    every alive reasoner is guaranteed to carry, so it is the never-None
-    backstop for the commit floor.
-    """
+    """The first leaf ``referent_fid`` that grounds, walking the Reasoners
+    in ``ordered_rids`` order."""
     questions = state.reasoner_questions
     for rid in ordered_rids:
         for node in questions.get(int(rid)) or []:
@@ -634,7 +593,7 @@ def _first_groundable_leaf_referent(
 
 
 def runtime_examiner_candidate_fids(records: list[dict]) -> list[str]:
-    """Candidate fids named by the runtime examiner archive."""
+    """The fids the Examiner's verdicts name, each once, in order."""
     out: list[str] = []
     seen: set[str] = set()
     for rec in records or []:
@@ -655,18 +614,9 @@ def runtime_examiner_candidate_fids(records: list[dict]) -> list[str]:
 
 
 def _preflight_candidates_to_dicts(finalized: Any, target_noun: str) -> list[dict]:
-    """Project a reasoner's preflight receipt target binding into the
-    judge candidate-dict shape.
-
-    Used as the fallback for an alive reasoner that committed no
-    runtime ``record_evidence`` (carry_on only). The reasoner agent
-    still produced a justified ranking at resolution time; surfacing it
-    lets the judge reason over that agent ranking instead of
-    seeing nothing for the reasoner. ``rank`` mirrors the receipt
-    list order (index 0 = the agent's best); ``prose_belief`` carries
-    the per-candidate resolution ``reason``; ``source`` marks the
-    block as preflight so the judge prompt labels it.
-    """
+    """A Reasoner's pre-flight ranking, its target binding's candidates in
+    receipt order, as Judge candidate dicts (``source`` marks them
+    pre-flight; ``prose_belief`` is each candidate's resolution reason)."""
     chosen = _target_binding(receipt_bindings(finalized), target_noun)
     if chosen is None:
         return []
