@@ -121,12 +121,6 @@ IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
     ("prompts", "prompt_sha256"),
     ("search_env_flags",),
     ("method", "replay_walk"),
-    ("method", "target_universe"),
-    ("method", "examiner_view"),
-    ("method", "stop_packet"),
-    ("method", "prior_match"),
-    ("method", "prior_percept"),
-    ("method", "relations"),
     ("method", "policy"),
     ("method", "reasoning_effort"),
 )
@@ -484,28 +478,12 @@ def inputs_section(split: str, *, blocks: set[str] | None = None, strict: bool =
 def _method_section(cfg=None) -> dict:
     """What the run measures with: each entry names one choice of the method
     or the replay, so a number carrying a different value here answers a
-    different question and the ledger refuses to pair the two."""
+    different question, and a resume under a different value is refused."""
     return {
         # The replay flies every stop the Reasoners saw, in tour order, then
         # the commit leg; the budget cuts wherever it cuts, and the pose it
         # cuts at is the pose scored.
         "replay_walk": "every_stop",
-        # Which fids the Judge may commit and a Reasoner may rank: every fid
-        # the runtime graph grounds, detections included.
-        "target_universe": "runtime_grounded",
-        # What the examiner sees: one marked view per stop, every mask on
-        # the candidate's ground outlined and badged, a legend in the text,
-        # and a verdict that may name the mark that IS the target.
-        "examiner_view": "marked",
-        # The stop packet lists every object segmented at the stop.
-        "stop_packet": "detections_listed",
-        # No detection is matched to or folded into a map feature.
-        "prior_match": "none",
-        # A map feature's colour is read off its projected footprint.
-        "prior_percept": "projected_footprint",
-        # How the Find/Inspect tools answer a relation: the block's edges
-        # were built offline into the tile sidecars and the tools read them.
-        "relations": "baked",
         # The method behind the row. A baseline's number answers the
         # baseline's question, so two policies never pair as one arm.
         "policy": _policy_of(cfg),

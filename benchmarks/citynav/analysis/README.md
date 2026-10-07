@@ -112,7 +112,7 @@ listed:
   snap, the rows and the scorer);
 - the arm's environment flags, `search_env_flags` (`run_manifest.ARM_ENV_FLAGS`,
   and every set `SEARCH_COMPACT_*` and `PERCEPTION_*`), and the method stamp
-  (the policy, the reasoning effort, the replay walk);
+  (`method`: the policy, the reasoning effort and the replay walk);
 - the Python and package versions loaded, the host's environment
   (`run_manifest.AUDITED_ENV`: the data, bake and tokenizer paths and the
   endpoint URLs), and every resume with the commit, host, endpoints,
