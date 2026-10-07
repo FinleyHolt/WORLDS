@@ -44,6 +44,7 @@ def run_interpret(
     evidence_brief: str = "",
     sensor_description: str = "",
     cancel_event: threading.Event | None = None,
+    examiner_enabled: bool = True,
 ) -> InterpretOutput:
     """Run Interpret as one thinking + structured-output call.
 
@@ -64,12 +65,14 @@ def run_interpret(
         reasoner_index=reasoner_index,
         sensor_description=sensor_description,
         cancel_event=cancel_event,
+        examiner_enabled=examiner_enabled,
     )
 
     packet = build_intel_packet(
         instruction,
         tile_summary,
         evidence_brief=evidence_brief,
+        examiner_enabled=examiner_enabled,
     )
     reasoner.append_user(packet)
 

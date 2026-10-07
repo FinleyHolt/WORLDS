@@ -133,6 +133,43 @@ def test_the_no_examiner_arm_never_calls_the_examiner_and_the_judge_still_commit
     assert "detected_" in neighbours and " class=" in neighbours
 
 
+# What the no-Examiner arm may say about an Examiner: that none runs, and the
+# scripted Reasoner's own evidence sentence (the stub's words, not served text).
+_NO_EXAMINER_STATEMENTS = re.compile(
+    r"no examiner runs in this arm|\(no examiner in this arm\)"
+    r"|RUNTIME EXAMINER VERDICTS \(tour-stop candidate checks\):\n  \(this arm runs no runtime examiner"
+    r"|the Examiner passed it at this stop")
+
+
+def _strings(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _strings(value)
+
+
+def test_the_no_examiner_arm_serves_no_text_that_promises_an_examiner(wire):
+    assert wire.run("--config", str(REPO_ROOT / "configs" / "abl" / "no_examiner.yaml")) == 0
+    served = {role: "\n".join(_strings(wire.serve.bodies(role)))
+              for role in set(wire.serve.roles()) - {"probe", "compact"}}
+    assert {"interpret", "ground", "ask", "stop_round", "judge"} <= set(served)
+    promises = {role: sorted(set(re.findall(r".{0,40}examiner.{0,40}", _NO_EXAMINER_STATEMENTS.sub("", text), re.I)))
+                for role, text in served.items()}
+    assert {role: found for role, found in promises.items() if found} == {}
+    assert not any("⟦" in text or "⟧" in text for text in served.values())
+
+
+def test_the_control_serves_its_examiner_text_whole(wire):
+    assert wire.run() == 0
+    served = "\n".join(_strings([wire.serve.bodies(role) for role in set(wire.serve.roles())]))
+    assert "the per-stop examiner grades them against live" in served
+    assert "⟦" not in served and "⟧" not in served
+
+
 def _garbage(body: dict) -> dict:
     return {"role": "assistant", "content": "I would pick the building, probably.", "reasoning_content": ""}
 

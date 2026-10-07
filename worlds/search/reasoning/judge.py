@@ -29,6 +29,7 @@ import httpx
 
 from worlds.llm.http import TRANSIENT_CLIENT_STATUSES
 from worlds.search.reasoning.neighbours_block import NEIGHBOUR_RADIUS_M
+from worlds.search.reasoning.packets import for_arm
 
 log = logging.getLogger(__name__)
 
@@ -65,9 +66,9 @@ _VIEWPOINTS_TO_REVISIT: dict[str, Any] = {
             "rationale": {
                 "type": "string",
                 "description": (
-                    "1 sentence on what this viewpoint would resolve. "
+                    "1 sentence on what this viewpoint would resolve.⟦ "
                     "Over an object no Reasoner asked about, the "
-                    "Examiner grades this sentence at the appended stop."
+                    "Examiner grades this sentence at the appended stop.|⟧"
                 ),
             },
         },
@@ -171,8 +172,8 @@ every candidate the Reasoners proposed. For each alive reasoner you
 see its latest record_evidence (a ranked candidate list with
 per-question ordinal verdicts and evidence sentences; a later one
 overwrites an earlier one), or its preflight ranking when it recorded
-none. You also have the runtime examiner verdicts from
-the drone's tour-stop checks and the Structured World State neighbours
+none. You also have ⟦the runtime examiner verdicts from
+the drone's tour-stop checks and |⟧the Structured World State neighbours
 block (every SAM-detected or prebake feature within {NEIGHBOUR_RADIUS_M:g} m of each
 candidate).
 
@@ -192,13 +193,13 @@ Precedence (read in this order):
     Higher-rank entries name the candidates the reasoner considered and
     DEMOTED — read those rationales too; the reasoner may have demoted
     the actual target.
-  RUNTIME EXAMINER VERDICTS: per-candidate checks fired at tour
+⟦  RUNTIME EXAMINER VERDICTS: per-candidate checks fired at tour
     stops. These are direct evidence from the objects the drone
     inspected, including predicate pass/fail/unknown lists, confidence,
     crop/tool counts, and reasoning. Use them to arbitrate between
     same-class candidates, especially when a reasoner demoted a
     candidate whose examiner predicates passed.
-  RUNTIME NEIGHBOURS: graph nodes within {NEIGHBOUR_RADIUS_M:g} m of each candidate.
+|⟧  RUNTIME NEIGHBOURS: graph nodes within {NEIGHBOUR_RADIUS_M:g} m of each candidate.
     Use this to evaluate operator-intel clauses the reasoners did not
     author as questions ("south of the red cars on Willmore Road" —
     the reasoner's leaf list rarely includes the cars, but the SAM
@@ -447,7 +448,7 @@ def _bound_blocks_for_budget(
 
     def _tokens(b: JudgeBlocks) -> int | None:
         messages = [
-            {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
+            {"role": "system", "content": for_arm(_JUDGE_SYSTEM_PROMPT, b.examiner_enabled)},
             {
                 "role": "user",
                 "content": build_judge_user_message(
@@ -582,7 +583,7 @@ def run_judge(
             commit_one_of=commit_one_of,
         )
         messages = [
-            {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
+            {"role": "system", "content": for_arm(_JUDGE_SYSTEM_PROMPT, blocks.examiner_enabled)},
             {"role": "user", "content": user_message},
         ]
         parsed = format_to_schema_with_repair(
@@ -590,7 +591,7 @@ def run_judge(
             api_key=api_key,
             model=model,
             messages=messages,
-            schema=schema,
+            schema=for_arm(schema, blocks.examiner_enabled),
             schema_name="judge_decision",
             timeout=600.0,
             site="judge",

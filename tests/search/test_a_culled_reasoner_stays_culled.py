@@ -30,7 +30,8 @@ def _race(tmp_path, monkeypatch, *, slow: int):
     slow worker's Ground and Ask returns."""
     finished = threading.Event()
 
-    def ground_and_ask(interpreted, *, ctx, reasoner_id, cancel_event, sam_concept_union, delta_intel):
+    def ground_and_ask(interpreted, *, ctx, reasoner_id, cancel_event, sam_concept_union, delta_intel,
+                       examiner_enabled):
         if reasoner_id == slow:
             time.sleep(0.3)  # its last call returned; the cull lands before it ends
         try:

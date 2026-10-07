@@ -49,6 +49,7 @@ from typing import Any
 from worlds.llm.endpoint_spec import DEFAULT_REASONER_URL
 from worlds.llm.http import CallCancelled
 from worlds.search.llm.tools import ToolContext
+from worlds.search.loop_state import SearchLoopConfig
 from worlds.search.protocol import CompilerInput
 from worlds.search.reasoning.concept_union import (
     ConceptUnionBuilder,
@@ -455,6 +456,9 @@ class WorldsCompiler:
             except (TypeError, ValueError):
                 raise ValueError(f"SEARCH_KEEP_M={keep_m_raw!r} is not an integer") from None
         self.sensor_description = sensor_description or ""
+        # The arm's Examiner switch (``SEARCH_EXAMINER``): the stage packets
+        # promise an Examiner only in an arm that runs one.
+        self.examiner_enabled = SearchLoopConfig.from_env().examiner_enabled
         # The attempt directory the runner points each episode at.
         self.workdir: Path | None = None
         self._last_ground_and_ask_race: dict | None = None
@@ -777,6 +781,7 @@ class WorldsCompiler:
                     evidence_brief=evidence_brief,
                     sensor_description=self.sensor_description,
                     cancel_event=cancel_event,
+                    examiner_enabled=self.examiner_enabled,
                 )
             except Exception as e:
                 if not drops_a_reasoner(e):
@@ -957,6 +962,7 @@ class WorldsCompiler:
                     cancel_event=cancel_event,
                     sam_concept_union=list(sam_concept_union or []),
                     delta_intel=delta_intel,
+                    examiner_enabled=self.examiner_enabled,
                 )
             except CallCancelled:
                 # Short-m@k cull: the race reached ``keep_m`` valid tour

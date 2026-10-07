@@ -228,6 +228,7 @@ def _arm_restored(
             seed=int(seed) if isinstance(seed, int) else None,
             reasoner_index=int(rid),
             sensor_description=getattr(endpoint, "sensor_description", ""),
+            examiner_enabled=getattr(endpoint, "examiner_enabled", True),
         )
         reasoner.append_user(
             "RESUMED MISSION CONTEXT -- you already completed the "

@@ -114,6 +114,7 @@ def run_ground(
     rid_tag: str,
     n_anchors: int,
     delta_intel: str | None = None,
+    examiner_enabled: bool = True,
 ) -> set[str]:
     """Run Ground's tool loop to ``done_querying`` (or the safety cap) and
     return the grounded set: every id a Find or Inspect answer surfaced.
@@ -133,7 +134,7 @@ def run_ground(
             _FOLLOW_ON_INTEL_TEMPLATE.format(delta_intel=delta_intel.strip())
         )
 
-    reasoner.append_user(build_tools_packet())
+    reasoner.append_user(build_tools_packet(examiner_enabled=examiner_enabled))
 
     # The sentinel's callback sets the flag the loop reads after the batch.
     done_signal: list[bool] = [False]

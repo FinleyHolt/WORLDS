@@ -28,6 +28,26 @@ turn before calling the LLM.
 
 from __future__ import annotations
 
+import re
+from typing import Any
+
+# Served text the no-Examiner arm reads differently is written
+# ``⟦with an Examiner|without one⟧``; :func:`for_arm` serves an arm its branch.
+_ARM_BRANCH = re.compile(r"⟦([^|⟦⟧]*)\|([^⟦⟧]*)⟧")
+
+
+def for_arm(served: Any, examiner_enabled: bool) -> Any:
+    """``served`` (a string, or a schema of nested dicts and lists) as the
+    arm reads it: each ``⟦with|without⟧`` keeps its first branch when an
+    Examiner runs and its second when none does."""
+    if isinstance(served, str):
+        return _ARM_BRANCH.sub(lambda m: m.group(1 if examiner_enabled else 2), served)
+    if isinstance(served, dict):
+        return {key: for_arm(value, examiner_enabled) for key, value in served.items()}
+    if isinstance(served, list):
+        return [for_arm(value, examiner_enabled) for value in served]
+    return served
+
 
 # ---------------------------------------------------------------------------
 # Think/emit contract; appended to every tool-using packet
@@ -82,7 +102,7 @@ Read the instruction in this order before you answer:
 You are one of N reasoners being run on the same instruction. Your
 job is one *plausible* reading of the operator's words; you do not
 have to be right, you have to be coherent. Sibling reasoners cover
-alternative readings; the per-stop examiner grades them against live
+alternative readings; ⟦the per-stop examiner grades|each stop checks⟧ them against live
 perception and the end-of-tour judge picks the right one.
 
 Within your reading, embrace remaining ambiguity rather than guessing.
@@ -185,7 +205,7 @@ Reply with a JSON object holding these fields:
     brand / function / ownership labels, temporal predicates)
     belong in ``discriminators``, not in ``sam_concepts``: the
     segmenter cannot see them, and your Stage-3 questions carry
-    them to the examiner.
+    them to the ⟦examiner|stops⟧.
 
     Form of the class string.
       - Bare singular head-noun phrase, no leading article.
@@ -234,6 +254,7 @@ def build_intel_packet(
     tile_summary: str,
     *,
     evidence_brief: str = "",
+    examiner_enabled: bool = True,
 ) -> str:
     """Interpret user message handed to the reasoner.
 
@@ -259,7 +280,7 @@ def build_intel_packet(
         "\n--- Operator instruction (current turn) ---\n" + instruction.strip()
     )
     parts.append(_INTERPRET_TAIL)
-    return "\n".join(parts)
+    return for_arm("\n".join(parts), examiner_enabled)
 
 
 # ---------------------------------------------------------------------------
@@ -425,7 +446,7 @@ match found."
 A predicate naming a sub-feature you genuinely cannot ground at
 preflight (evidence the map does not carry) becomes an
 ``unresolved_bindings`` entry, and the property it names becomes a
-leaf question about a grounded object, which the Examiner answers at
+leaf question about a grounded object, which ⟦the Examiner answers|is checked⟧ at
 a stop.
 
 WHAT THE RECEIPT WILL LOOK LIKE.
@@ -441,12 +462,12 @@ unresolved). Each binding is either:
     always use the list form. OR
   - unresolved if no search returned a matching feature and you
     cannot make further progress on that anchor. The tour synthesizer
-    schedules no stop for an anchor that did not ground; the runtime
-    per-stop examiner never sees it.
+    schedules no stop for an anchor that did not ground⟦; the runtime
+    per-stop examiner never sees it|⟧.
 
 **Prefer a map footprint when the TARGET itself is a map feature.** A
 ``prior`` or ``prior_confirmed`` node carries a stable, precise
-footprint the tour synthesizer and per-stop examiner act on. When the
+footprint the tour ⟦synthesizer and per-stop examiner act|synthesizer acts⟧ on. When the
 operator's target IS a mapped place or structure (a building, a parking
 lot, a field, a road) and a map feature exists at the described
 location, bind the TARGET to it (a ``prior_confirmed`` node is still a
@@ -468,7 +489,7 @@ the object's detection once the drone observes it.
 When the TARGET binding is ``unresolved`` (you cannot pick a single
 SAM mask as THE target), just mark it unresolved with a short
 narrative reason. Your job in this receipt is the anchors; the
-runtime per-stop examiner picks the target against live perception
+⟦runtime per-stop examiner picks|stop rounds pick⟧ the target against live perception
 evidence once the drone reaches each candidate stop.
 
 Listing an anchor as "unresolved" is the supported exit when the tile
@@ -492,7 +513,7 @@ this stage stays open and burns wall-clock for this reasoner.
 """
 
 
-def build_tools_packet() -> str:
+def build_tools_packet(*, examiner_enabled: bool = True) -> str:
     """Ground user message handed to the reasoner after the cross-reasoner
     concept union (string-dedup only; no pre-flight SAM pass runs).
 
@@ -500,7 +521,7 @@ def build_tools_packet() -> str:
     do not recap it here. The world-state surface is queried on demand
     through the tools, so nothing is templated into the packet.
     """
-    return _TOOLS_PREAMBLE + "\n" + THINK_EMIT_CONTRACT
+    return for_arm(_TOOLS_PREAMBLE + "\n" + THINK_EMIT_CONTRACT, examiner_enabled)
 
 
 # ---------------------------------------------------------------------------
@@ -537,8 +558,8 @@ Rules for the receipt portion (resolved_bindings, unresolved_bindings):
     verifiable via the anchor's geometry — direction relative to the
     anchor is a valid resolved signal for ranking. Predicates the
     prebake graph cannot settle at preflight (runtime-only-evidence
-    attributes, per-frame perception) become leaf questions the
-    Examiner answers at the stops; do not rank on them. When two
+    attributes, per-frame perception) become leaf questions ⟦the
+    Examiner answers|checked⟧ at the stops; do not rank on them. When two
     candidates remain truly indistinguishable under the predicates you
     CAN check, still emit a strict order and set
     ``co_equal_with_prev: true`` on the later entry.
@@ -739,8 +760,8 @@ _RECEIPT_BINDINGS_PROPERTIES: dict = {
                         "predicates. Rank only on the resolved "
                         "predicates; do NOT order the list on "
                         "predicates only perception can settle "
-                        "— those become leaf questions the "
-                        "Examiner answers at the stops. When "
+                        "— those become leaf questions ⟦the "
+                        "Examiner answers|checked⟧ at the stops. When "
                         "two candidates are "
                         "indistinguishable on the resolved "
                         "predicates, still emit a strict order "
@@ -908,7 +929,7 @@ _QUESTION_NODE_SCHEMA: dict = {
             "enum": ["leaf", "composition"],
             "description": (
                 "``leaf`` grounds against one referent_fid and one "
-                "fact; the examiner and the sweep grade leaves "
+                "fact; ⟦the examiner and the sweep grade|the sweep grades⟧ leaves "
                 "directly. ``composition`` joins its children by the "
                 "node's ``composition_rule``: nothing grades it "
                 "directly, and you read its children's evidence "
@@ -969,9 +990,9 @@ _QUESTION_NODE_SCHEMA: dict = {
                 "classes segmented on the referent (``referent_fid``) "
                 "in that stop's marked view: a shared class is a "
                 "match, none a miss, and a referent with nothing "
-                "segmented on it is left to the Examiner. Use an "
+                "segmented on it is left to ⟦the Examiner|no answer⟧. Use an "
                 "empty list when no segmented class answers the "
-                "question; the Examiner still grades the leaf."
+                "question⟦; the Examiner still grades the leaf|⟧."
             ),
         },
         "composition_rule": {
@@ -1025,9 +1046,9 @@ _OBSERVATION_SCHEMA: dict = {
             "items": {"type": "string", "minLength": 1},
             "description": (
                 "Ids of leaf questions (kind=leaf in the reasoner's "
-                "``questions`` forest) the examiner should grade at "
+                "``questions`` forest) ⟦the examiner should grade|to check⟧ at "
                 "this stop. Each id must reference a leaf the same "
-                "reasoner authored. The examiner grades leaves only, "
+                "reasoner authored. ⟦The examiner grades|A stop checks⟧ leaves only, "
                 "never a composition node."
             ),
         },
@@ -1090,8 +1111,8 @@ SUBMIT_TOUR_PLAN_SCHEMA: dict = {
             "minItems": 1,
             "maxItems": 40,
             "description": (
-                "Flat list of observations the examiner should "
-                "answer. Each observation names ONE target "
+                "Flat list of observations ⟦the examiner should "
+                "answer|to make⟧. Each observation names ONE target "
                 "(its ``target_fid``) and the ids of the leaf "
                 "questions to grade about it. The planner places a "
                 "nadir view over each observation's target and covers them "
@@ -1113,7 +1134,7 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
         "description": (
             "Feature_id of the candidate: any id the runtime graph "
             "can place, a grounded binding, an object listed at this "
-            "stop, or a runtime detected_<N> the examiner surfaced."
+            "stop, or a runtime detected_<N> ⟦the examiner|perception⟧ surfaced."
         ),
     },
     "prose_belief": {
@@ -1121,8 +1142,8 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
         "minLength": 1,
         "description": (
             "1-2 sentences naming why this candidate sits where "
-            "it does, citing the specific Examiner verdicts and "
-            "sweep records that drove the judgment."
+            "it does, citing the specific ⟦Examiner verdicts and "
+            "sweep records|sweep records⟧ that drove the judgment."
         ),
     },
     "question_verdicts": {
@@ -1170,7 +1191,7 @@ _RECORD_EVIDENCE_CANDIDATE_FIELDS: dict = {
                     "minLength": 1,
                     "description": (
                         "1-2 sentences citing the specific "
-                        "Examiner verdicts / sweep records that drove "
+                        "⟦Examiner verdicts / sweep records|sweep records⟧ that drove "
                         "the verdict. Load-bearing field — the "
                         "judge reads the prose, not the "
                         "ordinal alone."
@@ -1307,11 +1328,11 @@ Core decomposition rules:
     for the target binding (every corner-building near a named
     intersection; every building of the operator's class near a
     named road), bind ALL of them as ``candidates`` on the target
-    role and let the runtime examiner disambiguate at flight time.
+    role and let the ⟦runtime examiner|stops⟧ disambiguate at flight time.
     Narrowing to one candidate at Stage 3 forfeits the runtime
     tour's diagnostic power: if the wrong fid sits as the binding's
-    sole candidate, the tour observes only it, the examiner scores
-    only it, and the judge at tour-end has no alternative to
+    sole candidate, the tour observes only it⟦, the examiner scores
+    only it,|⟧ and the judge at tour-end has no alternative to
     pick. The cost of carrying an extra candidate is one extra
     tour stop (tens of seconds); the cost of narrowing wrong is the
     episode. When you DO narrow to one candidate, its ``reason``
@@ -1319,8 +1340,8 @@ Core decomposition rules:
     on the other three corners excluded because their footprints do
     not match the operator's wedge-shape description").
   - Per-candidate symmetry. When one anchor name binds to N
-    candidates, author the SAME leaves against EACH candidate. The
-    examiner grades them independently, and at each stop you
+    candidates, author the SAME leaves against EACH candidate. ⟦The
+    examiner grades them independently, and at|At⟧ each stop you
     compare the candidates leaf by leaf. Skipping a candidate biases
     the judgment toward the candidate you tested. Question ids are
     candidate-local: do not reuse a leaf whose ``referent_fid``
@@ -1351,8 +1372,8 @@ The forest carries one node per atom plus parents. Every node has
 or ``composition``), and ``text``. Structural rules:
 
   - Every leaf is referenced by at least one observation's
-    ``question_ids``. The examiner grades leaves only; the sweep
-    matches leaves only; compositions exist for the reasoner
+    ``question_ids``. ⟦The examiner grades leaves only; the sweep
+    matches|The sweep matches⟧ leaves only; compositions exist for the reasoner
     agent to reason over.
   - Every node has exactly one parent. To attach the same atom
     under two parents, duplicate the leaf with a fresh id under
@@ -1446,7 +1467,7 @@ Observation field semantics:
   - ``referent_fid`` on a leaf is the object the leaf is about
     (the target's own fid for facts about it, or the anchor's fid
     for facts about the anchor in a relation); the sweep checks it.
-    The Examiner reads the leaf's text over the observation's
+    ⟦The Examiner reads|At each stop you read⟧ the leaf's text over the observation's
     target, so name the object in the text. The runtime graph must
     carry the fid; absent fids cause the leaf to be dropped at
     validation.
@@ -1456,12 +1477,12 @@ Observation field semantics:
     against the classes segmented on the referent at the stop; see
     the decomposition rules above for how to use it. Use an empty
     list when no segmented class answers the question (a visual
-    gestalt); the Examiner still grades the leaf from the marked
+    gestalt)⟦; the Examiner still grades the leaf from the marked
     view.
   - The Examiner answers every leaf about one object in one call
     at the stop, over that stop's marked view: PASS, FAIL or
     UNKNOWN per leaf, with a confidence. You read those verdicts at
-    each stop when ranking candidates.
+    each stop when ranking candidates|⟧.
   - For ``attribute_axis=spatial_relation`` leaves the sweep scores
     the cardinal direction (north, south, east or west of) between
     the candidate's and the referent's graph positions against the
@@ -1482,6 +1503,7 @@ def build_tour_plan_packet(
     expected_anchors: list[str],
     grounded_feature_ids: list[str],
     sam_concept_union: list[str] | None = None,
+    examiner_enabled: bool = True,
 ) -> str:
     """Ask: the reasoner commits the full tour plan as one
     ``SUBMIT_TOUR_PLAN_SCHEMA`` JSON object.
@@ -1522,14 +1544,15 @@ def build_tour_plan_packet(
             "\nSAM CONCEPT UNION: (none provided this turn; leave "
             "``expected_sam_classes`` empty for every leaf).\n"
         )
-    return (
+    return for_arm(
         build_receipt_packet(
             expected_anchors=expected_anchors,
             grounded_feature_ids=grounded_feature_ids,
         )
         + "\n"
         + _TOUR_PLAN_RUBRIC
-        + union_block
+        + union_block,
+        examiner_enabled,
     )
 
 

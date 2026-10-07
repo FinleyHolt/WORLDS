@@ -25,7 +25,7 @@ from worlds.search.reasoning.errors import (
     ReasonerDropped,
     back_off_or_drop,
 )
-from worlds.search.reasoning.packets import SUBMIT_TOUR_PLAN_SCHEMA, build_tour_plan_packet
+from worlds.search.reasoning.packets import SUBMIT_TOUR_PLAN_SCHEMA, build_tour_plan_packet, for_arm
 from worlds.search.reasoning.question_tree import (
     clean_observations,
     coerce_array_arg,
@@ -280,6 +280,7 @@ def run_ask(
     expected_anchors: list[str],
     sam_concept_union: list[str] | None,
     rid_tag: str,
+    examiner_enabled: bool = True,
 ) -> AskResult:
     """Ask for the tour plan and validate it until it is accepted.
 
@@ -291,14 +292,16 @@ def run_ask(
             expected_anchors=list(expected_anchors),
             grounded_feature_ids=sorted(grounded),
             sam_concept_union=list(sam_concept_union or []),
+            examiner_enabled=examiner_enabled,
         )
     )
+    schema = for_arm(SUBMIT_TOUR_PLAN_SCHEMA, examiner_enabled)
     transient_failures = 0
     grounding_repairs = 0
     while True:
         try:
             payload = reasoner.step_structured(
-                SUBMIT_TOUR_PLAN_SCHEMA,
+                schema,
                 schema_name="stage2_tour_plan",
             )
         except RETRIABLE_LLM_ERRORS as exc:

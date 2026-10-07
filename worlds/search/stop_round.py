@@ -359,6 +359,7 @@ def reasoner_round(
                     getattr(cfg, "agent_max_tool_turns_per_stop", 6)
                 ),
                 rid_tag=f"r{rid}",
+                examiner_enabled=bool(cfg.examiner_enabled),
             )
         except CallCancelled as exc:
             # The stop's round closed; the round is undone below.

@@ -36,7 +36,7 @@ from worlds.search.reasoning.errors import (
     is_transient_infra,
     summarise_exc,
 )
-from worlds.search.reasoning.packets import RECORD_EVIDENCE_TOOL
+from worlds.search.reasoning.packets import RECORD_EVIDENCE_TOOL, for_arm
 from worlds.search.reasoning.reasoner_agent import Reasoner
 from worlds.search.reasoning.repair_turns import (
     STOP_EMPTY_FINDINGS,
@@ -360,6 +360,7 @@ def advance_reasoner_one_round(
     valid_leaf_ids: set[str] | None = None,
     max_tool_turns: int = 8,
     rid_tag: str = "r?",
+    examiner_enabled: bool = True,
 ) -> AgentReply:
     """One round of a persistent reasoner conversation.
 
@@ -397,7 +398,7 @@ def advance_reasoner_one_round(
 
     captured, extra_dispatch = _capture_terminal_factory()
     tools: list[dict] = list(OPENAI_GRAPH_TOOLS)
-    tools.append(RECORD_EVIDENCE_TOOL)
+    tools.append(for_arm(RECORD_EVIDENCE_TOOL, examiner_enabled))
 
     transient_failures = 0
     empty_turns = 0

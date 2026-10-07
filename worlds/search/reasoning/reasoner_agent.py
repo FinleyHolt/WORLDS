@@ -30,6 +30,7 @@ from worlds.llm.http import chat_completions_raw, reasoner_timeout_s
 from worlds.llm.sampling import thinking_sampling_kwargs
 from worlds.llm.structured_json import parse_structured_json
 from worlds.search.reasoning.chat_agent import ChatAgent
+from worlds.search.reasoning.packets import for_arm
 from worlds.search.reasoning.repair import (
     RepairFinding,
     RepairPolicy,
@@ -87,7 +88,7 @@ Feature binding:
     location.
   - Bind the target to a ``prior`` or ``prior_confirmed`` node when
     one exists at the described location — those carry stable footprint
-    geometry the tour and examiner act on. A ``runtime`` detection is
+    geometry the tour ⟦and examiner act|acts⟧ on. A ``runtime`` detection is
     its own row beside the map feature it sits on: when the operator's
     target is a discrete object (a car, a person, a piece of equipment)
     bind to the detection, and when it is a place or structure bind to
@@ -131,10 +132,12 @@ class Reasoner(ChatAgent):
     messages: list[dict] = field(default_factory=list)
     sensor_description: str = ""
     cancel_event: threading.Event | None = None
+    #: Whether the arm runs an Examiner; the system prompt promises one only then.
+    examiner_enabled: bool = True
 
     def __post_init__(self) -> None:
         if not self.messages:
-            content = _REASONER_SYSTEM_PROMPT
+            content = for_arm(_REASONER_SYSTEM_PROMPT, self.examiner_enabled)
             if self.sensor_description.strip():
                 content = (
                     content

@@ -60,6 +60,7 @@ def run_ground_and_ask(
     cancel_event: threading.Event | None = None,
     sam_concept_union: list[str] | None = None,
     delta_intel: str | None = None,
+    examiner_enabled: bool = True,
 ) -> dict:
     """Run Ground and then Ask on the Reasoner Interpret built.
 
@@ -99,6 +100,7 @@ def run_ground_and_ask(
             rid_tag=rid_tag,
             n_anchors=len(expected_anchors),
             delta_intel=delta_intel,
+            examiner_enabled=examiner_enabled,
         )
         plan = run_ask(
             reasoner,
@@ -106,6 +108,7 @@ def run_ground_and_ask(
             expected_anchors=expected_anchors,
             sam_concept_union=sam_concept_union,
             rid_tag=rid_tag,
+            examiner_enabled=examiner_enabled,
         )
     except ReasonerDropped as drop:
         log.warning("%s dropped: %s", rid_tag, drop.reason)
