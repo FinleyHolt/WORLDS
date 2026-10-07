@@ -117,9 +117,8 @@ def _extract_searchable_text(feat: dict) -> str:
     """Concatenate string-valued fields into a searchable blob.
 
     Walks top-level strings, lists of strings, and dict-of-strings (so
-    nested ``tags={"object_type": "Building"}`` becomes searchable). Also
-    recurses one level into list-of-dicts. Keys in
-    ``_SEARCHABLE_TEXT_DENYLIST`` are skipped at the top level and in a
+    nested ``tags={"object_type": "Building"}`` becomes searchable). Keys
+    in ``_SEARCHABLE_TEXT_DENYLIST`` are skipped at the top level and in a
     nested dict; see the denylist comment for why each is there.
     """
     parts: list[str] = []
@@ -129,13 +128,7 @@ def _extract_searchable_text(feat: dict) -> str:
         if isinstance(val, str):
             parts.append(val.lower())
         elif isinstance(val, list):
-            for item in val:
-                if isinstance(item, str):
-                    parts.append(item.lower())
-                elif isinstance(item, dict):
-                    for v in item.values():
-                        if isinstance(v, str):
-                            parts.append(v.lower())
+            parts.extend(item.lower() for item in val if isinstance(item, str))
         elif isinstance(val, dict):
             for k, v in val.items():
                 if isinstance(v, str) and k not in _SEARCHABLE_TEXT_DENYLIST:
