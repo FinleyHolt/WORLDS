@@ -289,13 +289,6 @@ def test_a_selected_row_without_a_start_heading_is_refused_before_any_episode_fl
     assert bench.flown == [] and not (bench.out / "run_manifest.json").exists()
 
 
-def test_check_names_the_stanford_bake_for_a_missing_roble_block(bench, monkeypatch, capsys):
-    monkeypatch.setattr("worlds.perception.sam.detect_client.sam_endpoints", lambda: [])
-    bench.main("--check", "--split", "stanford_paper")
-    out = capsys.readouterr().out
-    assert "re-bake: scripts/bake_stanford.sh" in out and "bake_osm_tiles --force" not in out, out
-
-
 @pytest.mark.parametrize("offset", ["10", "4"])
 def test_a_selection_short_of_its_limit_is_refused_naming_the_split_size(bench, capsys, offset):
     """Past the split's end the selection holds fewer episodes than
@@ -324,9 +317,12 @@ def test_a_worker_or_attempt_count_below_one_is_a_usage_error(flag, value):
     assert getattr(cli._parser().parse_args([flag, "1"]), flag[2:].replace("-", "_")) == 1
 
 
-def test_an_unknown_split_is_a_usage_error(bench, capsys):
+@pytest.mark.parametrize("split", ["val_seen", "stanford_paper"])
+def test_an_unknown_split_is_a_usage_error(bench, capsys, split):
+    """Only the CityNav splits fly here; the Stanford missions fly under
+    benchmarks.flight."""
     with pytest.raises(SystemExit) as exited:
-        cli.main(["--check", "--split", "val_seen"])
+        cli.main(["--check", "--split", split])
     assert exited.value.code == 2 and "test_unseen" in capsys.readouterr().err
 
 

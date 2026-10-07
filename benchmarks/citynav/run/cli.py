@@ -55,7 +55,6 @@ from benchmarks.citynav import episodes as _episodes
 from benchmarks.citynav.analysis import rows as _rows
 from benchmarks.citynav.dataset import load_split, parse_episode
 from benchmarks.citynav.paths import (
-    LOCAL_SPLITS,
     REPO_ROOT,
     SPLIT_FILES,
     assert_available,
@@ -367,12 +366,9 @@ def _check(args) -> int:
         # schema, a missing raster): the same check, over the whole split.
         problems = _block_problems(flown)
         if problems:
-            # The Roble twin (the stanford_paper split) has its own bake.
-            baked = [problem for problem in problems if ": raster " not in problem]
-            roble = [problem.startswith("roble_") for problem in baked]
-            recipes = ([f"re-bake: {bake}"] if not all(roble) else []) + (
-                ["re-bake: scripts/bake_stanford.sh"] if any(roble) else []) + (
-                [f"rasters: {rasterize}"] if len(baked) < len(problems) else [])
+            n_raster = sum(": raster " in problem for problem in problems)
+            recipes = ([f"re-bake: {bake}"] if n_raster < len(problems) else []) + (
+                [f"rasters: {rasterize}"] if n_raster else [])
             raise FileNotFoundError("\n".join([*problems, *recipes]))
         rows.append(("data", True, str(tiles_dir())))
     except Exception as exc:  # noqa: BLE001
@@ -389,8 +385,7 @@ def _check(args) -> int:
                      f"paper's {inputs['split_upstream_sha256'][:12]}: a (seed, offset, limit) "
                      "selects other episodes"))
     else:
-        pinned = "the paper's" if inputs["split_matches_upstream"] else "no pinned upstream hash"
-        rows.append(("split", True, f"{inputs['split_file']} ({pinned})"))
+        rows.append(("split", True, f"{inputs['split_file']} (the paper's)"))
 
     # Selection: the slice the run would fly, refused as the run refuses it.
     try:
@@ -493,7 +488,7 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="worlds-bench", description="Run the WORLDS CityNav benchmark."
     )
-    p.add_argument("--split", default="test_unseen", choices=[*SPLIT_FILES, *LOCAL_SPLITS],
+    p.add_argument("--split", default="test_unseen", choices=list(SPLIT_FILES),
                    help="CityNav split (default: test_unseen).")
     p.add_argument("--config", default=str(_DEFAULT_CONFIG),
                    help="Run config YAML (default: configs/citynav.yaml, the control).")
