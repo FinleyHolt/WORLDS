@@ -21,29 +21,6 @@ import zlib
 
 import numpy as np
 
-from worlds.util.mask_region import mask_extent
-
-# 9 would buy a further 3% for 4x the CPU.
-_DEFLATE_LEVEL = 6
-
-
-def encode_mask_record(mask) -> dict | None:
-    """Encode a full-frame boolean mask as a record; ``None`` for an empty mask."""
-    arr = np.asarray(mask, dtype=bool)
-    extent = mask_extent(arr)
-    if extent is None:
-        return None
-    r0, c0, r1, c1 = extent
-    crop = arr[r0 : r1 + 1, c0 : c1 + 1]
-    packed = np.packbits(crop.ravel()).tobytes()
-    return {
-        "pixel_bbox_rcrc": [r0, c0, r1, c1],
-        "mask_shape": [int(crop.shape[0]), int(crop.shape[1])],
-        "mask_zpacked_b64": base64.b64encode(
-            zlib.compress(packed, _DEFLATE_LEVEL)
-        ).decode("ascii"),
-    }
-
 
 def decode_mask_crop(record: dict) -> np.ndarray:
     """Decode a record back to its ``(rows, cols)`` bool crop."""
@@ -69,4 +46,4 @@ def decode_mask_full(record: dict, shape: tuple[int, int]) -> np.ndarray:
     return full
 
 
-__all__ = ["decode_mask_crop", "decode_mask_full", "encode_mask_record"]
+__all__ = ["decode_mask_crop", "decode_mask_full"]

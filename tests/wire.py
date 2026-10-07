@@ -45,9 +45,28 @@ import uuid
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import zlib
+
 import numpy as np
 
-from worlds.util.mask_codec import encode_mask_record
+from worlds.util.mask_region import mask_extent
+
+def encode_mask_record(mask) -> dict | None:
+    """A full-frame boolean mask as the SAM server's wire record
+    (:mod:`worlds.util.mask_codec`); ``None`` for an empty mask."""
+    arr = np.asarray(mask, dtype=bool)
+    extent = mask_extent(arr)
+    if extent is None:
+        return None
+    r0, c0, r1, c1 = extent
+    crop = arr[r0 : r1 + 1, c0 : c1 + 1]
+    packed = np.packbits(crop.ravel()).tobytes()
+    return {
+        "pixel_bbox_rcrc": [r0, c0, r1, c1],
+        "mask_shape": [int(crop.shape[0]), int(crop.shape[1])],
+        "mask_zpacked_b64": base64.b64encode(zlib.compress(packed, 6)).decode("ascii"),
+    }
+
 
 #: The served model and window discovery reads.
 MODEL_ID = "inkling-small"

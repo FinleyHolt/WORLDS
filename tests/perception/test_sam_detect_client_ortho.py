@@ -26,7 +26,7 @@ from worlds.perception.sam import detect_client as dc
 from worlds.perception.ortho.detection_stamping import (
     project_and_stamp_ortho_detections,
 )
-from worlds.util.mask_codec import encode_mask_record
+from tests.wire import encode_mask_record
 
 FRAME_PX = 2016
 POSE_XY = (200.0, 600.0)
