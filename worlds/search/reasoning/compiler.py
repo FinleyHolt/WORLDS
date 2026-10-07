@@ -296,7 +296,6 @@ def _empty_result(
             "alive_rids": [],
             "broken_rids": [],
         },
-        "alive_rids": [],
         "receipt": None,
         "error": error,
         "error_kind": error_kind,
@@ -587,7 +586,6 @@ class WorldsCompiler:
                 # The Reasoners the transport lost; the row counts them.
                 "lost_to_transport_rids": sorted(turn.lost),
             },
-            "alive_rids": list(alive_rids),
             "receipt": best.get("receipt"),
             "sam_concepts_union": list(union_result.union),
         }

@@ -97,7 +97,7 @@ class _RecordingCompiler:
 
     def compile(self, compiler_input, **_kw) -> dict:
         self.inputs.append(compiler_input)
-        return {"alive_rids": [], "reasoners": [], "ensemble": {}}
+        return {"reasoners": [], "ensemble": {}}
 
 
 def test_every_sighting_is_evidence_a_follow_on_compile_reads(engine):

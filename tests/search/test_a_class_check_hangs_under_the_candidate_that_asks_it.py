@@ -43,7 +43,7 @@ def test_a_class_record_hangs_under_its_referent_and_the_candidate_that_asks_it(
         map_object("detected_1", (60, 20), cls="car", provenance="detected"),
         map_object("parking_0", (55, 50), cls="parking"))}, edges={}, cell_size_m=2.0)
     state = _State(runtime_graph=graph)
-    compile_turn.arm_reasoners(state, {"alive_rids": [0], "ensemble": {"alive_rids": [0]}, "reasoners": [
+    compile_turn.arm_reasoners(state, {"ensemble": {"alive_rids": [0]}, "reasoners": [
         {"reasoner_id": 0, "_persistent_reasoner": object(), "tour_plan_observations": OBSERVATIONS,
          "questions": LEAVES}]}, instruction="the red car west of the lot")
     covering = {"detected_0": {"red car"}, "detected_1": {"blue car"}, "parking_0": {"car"}}

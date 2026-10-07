@@ -30,7 +30,7 @@ def _reasoner(rid: int, target: str) -> dict:
 
 
 def _compile(kept: list[int], reasoners: list[dict]) -> dict:
-    return {"alive_rids": kept, "ensemble": {"alive_rids": kept}, "reasoners": reasoners}
+    return {"ensemble": {"alive_rids": kept}, "reasoners": reasoners}
 
 
 def test_a_rejected_reasoners_objects_and_leaves_are_not_swept():

@@ -118,7 +118,7 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
     ensemble = result.get("ensemble") or {}
     reasoners_payload = result.get("reasoners") or []
 
-    if (result.get("alive_rids") or []) and not result.get("error"):
+    if (ensemble.get("alive_rids") or []) and not result.get("error"):
         s.compile_seq += 1
         s.last_intel_text = instruction
 
