@@ -65,8 +65,8 @@ CityNav `test_unseen`, scored on the drone's final pose against the target's
 WORLDS runs under an OSM-only prior and a high-resolution orthographic
 observation, which differ from the published baselines' native protocols. The
 lower block holds the model, prior, observation backend, perception model,
-executor, budget, and episode IDs fixed and varies only the policy; both
-adapted baselines are in [`baselines/`](baselines/README.md).
+executor, budget, and episode IDs fixed; both adapted baselines are in
+[`baselines/`](baselines/README.md).
 
 <p align="center">
   <picture>
