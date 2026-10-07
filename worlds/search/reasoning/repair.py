@@ -166,6 +166,7 @@ def _render_ask_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
         for f in findings
         if _FINDING_KIND_TO_TEMPLATE.get(f.kind) == "missing-required-field" and f.explanation
     )
+    emptied = any(f.kind == "candidate_fid_not_grounded" for f in findings)
     return (
         "Your tour plan cites feature ids your Stage 2 calls did not "
         "return. Every ``feature_id``, ``referent_fid`` and "
@@ -174,6 +175,11 @@ def _render_ask_grounded_set_mismatch(findings: Sequence[RepairFinding]) -> str:
         f"Offending fids: {offending_text}\n\n"
         "Drop the items that cite an id outside that list, or cite a "
         "listed id instead."
+        + (
+            " A binding left with no listed candidate moves to "
+            "``unresolved_bindings`` with what you tried."
+            if emptied else ""
+        )
         + (f" Also fill each missing field:{missing}\n" if missing else " ")
         + "Re-emit the full JSON object now."
     )

@@ -1,7 +1,7 @@
 """Ask keeps a binding candidate only when its ``feature_id`` is one the
 Reasoner grounded in Stage 2: an invented id never reaches the receipt,
 and a binding left with no candidate is repaired, the repair naming each
-dropped id once."""
+dropped id once and where such a binding goes."""
 
 from __future__ import annotations
 
@@ -66,6 +66,7 @@ def test_a_binding_left_with_no_grounded_candidate_is_repaired_naming_each_id_on
     result = _ask(reasoner)
     (repair,) = reasoner.repairs
     assert "Offending fids: none\n" in repair, repair
+    assert "A binding left with no listed candidate moves to ``unresolved_bindings``" in repair
     assert _candidate_fids(result) == ["buildings_0"]
 
 
