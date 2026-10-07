@@ -35,9 +35,7 @@ from worlds.util.mask_region import MaskRegion
 
 log = logging.getLogger(__name__)
 
-#: Voxel unions per track persist until the track is unseen for this many
-#: frames; then they are evicted so the accumulator does not grow
-#: unbounded over a long episode.
+#: Frames a track may go unseen before its voxel union is evicted.
 ACCUMULATOR_MAX_AGE_FRAMES = 50
 
 
@@ -69,11 +67,7 @@ def fold_stop(
         cell_size_m=cell_size_m,
     )
 
-    # Keep the frame + per-detection mask regions for the Examiner's
-    # marked view. The mapping keys on the runtime-graph ``detected_<N>``
-    # id so the Examiner can look up an observation's mask by target_fid.
-    # ``_track_to_detected`` is populated by ``upsert_detections`` above;
-    # read it AFTER the upsert call.
+    # Masks keyed by runtime node, which the upsert above just recorded.
     record = StopPerception(
         frame=frame_rgb,
         corners=view_corners,
@@ -143,17 +137,11 @@ def read_prior_percepts(
     bounds_min: tuple[float, float],
     cell_size_m: float,
 ) -> None:
-    """Read each prior in the stop's ``frame`` (its view square
-    ``corners``) for its colour, off the pixels under its
-    projected footprint, the same extractor a detection gets, and
-    fold it onto the prior (:func:`upsert_prior_percept`).
-
-    A prior's footprint is its mask-cache cells rasterised through
-    :func:`worlds.perception.geolocate.footprint_region`; a prior with
-    fewer set pixels than a fleck is skipped, and a large one is read
-    downscaled so the read costs the same at any size. The map's own polygon is the
-    region, so no detection is needed for a map feature to carry a
-    colour, and nothing is ever matched.
+    """Fold onto each prior in the stop's frame the colour of the pixels
+    under its projected map footprint (the extractor a detection gets),
+    so a map feature carries a percept with no detection or matching.
+    Footprints smaller than a fleck are skipped, and large ones read
+    downscaled.
     """
     from worlds.perception.examiner_view import MIN_VALID_MASK_PIXELS
     from worlds.perception.geolocate import footprint_region
@@ -213,18 +201,10 @@ def upsert_detections(
     from worlds.sws.graph import upsert_detected, upsert_tracked_detected_batch
 
     s = state
-    # World-space tracker: assign a STABLE cross-frame ``track_id``
-    # ('wt_<n>') in place on each detection BEFORE the upsert, so
-    # ``_find_track_3d``'s primary exact-id match re-identifies the
-    # object directly, before its voxel-coverage fallback. Runs on
-    # whatever detections arrive; it is situation-agnostic.
+    # Stamp each detection's stable ``track_id`` before the upsert, which
+    # matches on it first and on voxel coverage when no node carries it.
     tracker.update(detections)
-    # Reset per-frame track-id -> detected_<N> map, the by-product
-    # ``fold_stop`` keys the stop's masks by.
     s._track_to_detected = {}
-    # The track id goes straight to the world-state upsert;
-    # ``_find_track_3d`` falls back to voxel coverage when no node
-    # carries it yet.
     tracked_by_idx = {i: detection_id(det) for i, det in enumerate(detections)}
     evidence_by_idx: dict[int, EvidenceItem] = {
         i: _detection_to_evidence(det, now) for i, det in enumerate(detections)
@@ -257,8 +237,6 @@ def upsert_detections(
             # enters the graph, at the cell its world position names.
             node = _detection_to_mapobject(det, bounds_min, cell_size_m)
             upserted_id = upsert_detected(s.runtime_graph, node, frame_nodes)
-        # Per-frame track id -> detected_<N> map: ``fold_stop`` reads it to
-        # find each detection's runtime node.
         s._track_to_detected[detection_id(det)] = upserted_id
         s.evidence_log.append(ev)
 
@@ -308,16 +286,8 @@ def _accumulate_track_voxels(
     *,
     frame_idx: int,
 ) -> tuple[np.ndarray, tuple[float, float]]:
-    """Union the current frame's voxel set with this track's running
-    accumulator. Returns ``(accumulated_voxels, accumulated_z_range)``.
-
-    First sighting of a track installs the current frame as the
-    accumulator. Subsequent frames union via ``np.unique`` so the
-    voxel set monotonically grows as the drone observes the masklet
-    from more angles. The matcher consumes this accumulated set, so
-    asymmetric coverage against a candidate prebake improves with
-    each frame.
-    """
+    """This track's voxel set and z range, unioned over every frame it has
+    been seen in, now including this one."""
     prior = state._track_voxel_sets.get(track_id)
     if prior is None:
         voxels = np.asarray(voxel_set_now, dtype=np.int32).reshape(-1, 3)
@@ -344,12 +314,10 @@ def _accumulate_track_voxels(
 
 
 def _evict_stale_track_voxels(state: Any, *, current_frame: int) -> None:
-    """Drop accumulator entries not refreshed in
-    ``ACCUMULATOR_MAX_AGE_FRAMES`` frames. The upsert adds the
-    accumulated voxel set to the matched node's ``voxels`` every
-    frame, so eviction loses no data; only stops a stale track
-    id from holding a hot voxel cloud against the next reincarnation
-    of that id by SAM."""
+    """Drop the voxel unions of tracks unseen for
+    ``ACCUMULATOR_MAX_AGE_FRAMES`` frames. Their voxels already sit on the
+    matched nodes; eviction keeps a reused SAM track id from matching a
+    stale cloud."""
     cutoff = current_frame - ACCUMULATOR_MAX_AGE_FRAMES
     stale = [
         tid

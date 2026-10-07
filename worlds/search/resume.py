@@ -60,8 +60,7 @@ def restore_from_workdir(
     records = _turn_records(compile_root, turn)
     sam_concepts = _concept_union(records, compile_root, turn)
 
-    # Restore the reasoners a fresh compile keeps, not only their concepts:
-    # the Judge grounds a commit on a kept reasoner's binding candidates.
+    # The Reasoners a fresh compile keeps; the Judge's floor reads their bindings.
     restored: dict[int, dict] = {
         int(rec["reasoner_id"]): dict(rec)
         for rec in records
@@ -138,17 +137,9 @@ def _latest_restorable_turn(compile_root: Path) -> int:
 
 
 def _refuse_other_words(compile_root: Path, turn: int, instruction: str) -> None:
-    """Raise when turn ``turn`` was compiled for a different instruction.
-
-    The compile on disk was made FOR an instruction, and tour.json
-    records it. Restoring a compile that belongs to DIFFERENT words is
-    the one failure this must not have: the union, the target spec and
-    the reasoners would all be the old intent, and last_intel_text is
-    then set to the NEW words, so should_compile declines to recompile
-    and the mission flies the old plan under the new instruction with
-    nothing raising. A wording changed between preflight and flight is
-    exactly when a resume is reached for, so it is checked here.
-    """
+    """Raise when turn ``turn``'s ``tour.json`` records a different
+    instruction: restoring it would fly the old plan under the new words,
+    with ``should_compile`` declining to recompile."""
     tour_path = compile_root / f"turn_{turn:04d}" / "tour.json"
     if tour_path.is_file():
         try:
@@ -199,10 +190,8 @@ def _arm_restored(
     s.last_intel_text = instruction
     s.compile_seq = max(int(s.compile_seq), int(turn) + 1)
 
-    # The per-stop packet is thin and never re-pushes the operator
-    # instruction: it lives on the round-0 transcript, which is not on
-    # disk. A bare rebuilt reasoner would be cue-blind, so each is
-    # seeded with the instruction and the concept union.
+    # The round-0 transcript is not on disk and stop packets never repeat
+    # the instruction, so each Reasoner is seeded with it (module docstring).
     lineup: dict[int, tuple[Any, dict]] = {}
     for rid, d in restored.items():
         seed = d.get("seed")
@@ -228,8 +217,6 @@ def _arm_restored(
         lineup[rid] = (reasoner, d)
     arm(s, lineup, alive_rids=set(restored))
 
-    # The target noun, read off the receipt a fresh compile reads it from:
-    # the best Reasoner's, the lowest id (``compiler._best_record``). The
-    # pre-flight candidates key on it.
+    # The target noun from the lowest id's receipt (``compiler._best_record``).
     if restored:
         record_target(s, restored[min(restored)].get("receipt"))

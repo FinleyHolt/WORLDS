@@ -42,15 +42,12 @@ log = logging.getLogger(__name__)
 
 
 def pair_with_verdicts(observations: list[dict], verdicts: list[dict]) -> list[dict]:
-    """Pair observations with their verdicts in input order.
+    """Pair each observation with its Examiner verdict, in order.
 
-    The Examiner answers an observation only when it asks a question it can
-    resolve (``examination._examiner_job``), and returns the verdicts in
-    observation order, each naming the target and the question ids it
-    graded. A verdict is paired with the observation it names; an
-    observation that produced no verdict (it asked nothing, or nothing the
-    question forests hold) is paired with an empty one, so the packet still
-    lists it and its neighbour's verdict never slides onto it.
+    The Examiner returns verdicts in observation order, each naming its
+    target and question ids, and skips an observation with nothing to
+    grade; such an observation gets an empty verdict, so the packet lists
+    it and a neighbour's verdict never slides onto it.
     """
     pending = list(verdicts)
     observations_with_verdicts: list[dict] = []
@@ -283,7 +280,6 @@ def reasoner_round(
         reasoner = state.reasoners.get(rid)
         history_list = state.reasoner_stop_history.setdefault(rid, [])
         if stop_id in history_list:
-            # Idempotency guard: same stop, same reasoner; skip.
             return (None, None)
         history_list.append(stop_id)
         bound = _binding_fids(state.reasoner_finalized.get(rid) or {})
@@ -293,11 +289,8 @@ def reasoner_round(
     if reasoner is None:
         return (None, None)
 
-    # Build the question-tree / sweep rollups for this reasoner's view
-    # of the stop. The block walks the sweep archive as it stood when
-    # this stop's prep finished, so the reasoner sees what this stop and
-    # every prior one produced, grouped under each leaf in its Question
-    # forest, whatever a later stop's prep has appended since.
+    # The sweep records as they stood when this stop's prep finished,
+    # grouped under this Reasoner's leaves.
     questions_for_rid = list(state.reasoner_questions.get(rid) or [])
     valid_leaf_ids_for_rid = set(leaf_index(questions_for_rid))
     candidate_fids: list[str] = []
@@ -376,18 +369,16 @@ def finalize_stop(
     replies_by_rid: dict[int, Any],
     workdir: Path | str,
 ) -> None:
-    """Fold the per-rid replies into the state, release the stop's
-    perception, and persist the per-stop artefacts. Called exactly once per
-    stop, in tour order, after every Reasoner's round for the stop has
-    finished, so ``stop_round_seq`` advances once per stop in tour order.
+    """Fold the replies into the rankings the Judge reads, release the
+    stop's perception and write its records. Called once per stop, in tour
+    order, after all its rounds, so ``stop_round_seq`` numbers stops in tour
+    order.
     """
     from worlds.search.reasoning.stop_round import (
         RecordEvidenceReply,
     )
 
-    # Carry-on replies leave the prior candidate list in place; the
-    # tour is immutable mid-flight, so the candidate list overwrite IS
-    # the commit; the end-of-tour judge reads it.
+    # A carry-on reply leaves the Reasoner's ranking in place.
     with lock:
         s = state
         for rid, reply in replies_by_rid.items():
@@ -399,11 +390,7 @@ def finalize_stop(
         stop_seq_idx = int(s.stop_round_seq - 1)
         compile_turn = int(s.compile_seq)
 
-    # Persist per-stop artefacts under
-    # ``compile/turn_<turn>/stop_<stop_seq>/`` and per-reasoner
-    # evidence under ``flight/turns/turn_<turn>/r<rid>/evidence.json``.
-    # Each stop overwrites ``evidence.json``, which keeps each Reasoner's
-    # ranking as it stands after the latest stop.
+    # Each stop overwrites ``evidence.json`` (module docstring).
     turn_dir = f"turn_{max(0, compile_turn - 1):04d}"
     _write_stop_round(
         Path(workdir) / "compile" / turn_dir / f"stop_{stop_seq_idx:03d}",
@@ -508,10 +495,7 @@ def _stop_reply_to_dict(reply: Any) -> dict:
 
 
 def candidate_belief_to_dict(c: Any) -> dict:
-    """Serialise a CandidateBelief for persistence and the judge's
-    prompt block. Single source of truth so the shape
-    matches every consumer.
-    """
+    """A ``CandidateBelief`` as the records and the Judge's prompt read it."""
     return {
         "target_fid": c.target_fid,
         "rank": int(c.rank),

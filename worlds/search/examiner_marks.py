@@ -46,14 +46,12 @@ def marks_for_target(
     *,
     runtime_nodes: dict,
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Current-frame masks on or beside ``target_fid``, its own first.
+    """Current-frame masks on or beside ``target_fid``, its own first,
+    then nearest its centroid.
 
-    A mask counts when its node's grid box, grown by :data:`MARK_MARGIN_CELLS`,
-    meets the candidate's: a lot's view carries the cars parked in it and a car's
-    view carries the lot and the road beside it. Runtime masks are
-    keyed by detected node id, so a candidate that is itself a
-    detection leads with its own mask. Nearest to the candidate's
-    centroid first, so a long feature's view keeps what sits by it.
+    A mask counts when its node's grid box, grown by
+    :data:`MARK_MARGIN_CELLS`, meets the candidate's: a lot's view carries
+    the cars parked in it and a car's view the lot and the road beside it.
     """
     if not target_fid:
         return []
@@ -164,15 +162,10 @@ def marked_views(
     cell_size_m: float,
     world_xy: Callable[[str], tuple[float, float] | None],
 ) -> list[tuple[str, bytes]]:
-    """Return the marked view backing the observation as a one-item list,
-    or ``[]``.
-
-    The view is drawn on the frame of the stop's perception ``record`` (a
-    :class:`StopPerception` that carries a frame) and labelled with its
-    legend: a map candidate's own footprint first, then the masks on or
-    beside it. When nothing marks the candidate, or its own mark is too
-    small to draw, the examiner takes the text path inside
-    ``score_one_candidate``.
+    """The marked view of ``target_fid`` on the frame of the stop's
+    perception ``record``, with its legend, as a one-item list; ``[]`` when
+    nothing marks the candidate or its own mark is too small to draw, and
+    the Examiner answers from text.
     """
     from worlds.perception.examiner_view import Mark, render_marked_view
 

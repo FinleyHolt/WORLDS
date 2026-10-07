@@ -44,9 +44,8 @@ def compiler_input(
     heading_deg: float,
     step_idx: int,
 ) -> CompilerInput:
-    """Build the per-turn CompilerInput. Shared by the fresh-compile
-    and follow-on (delta) paths so both see the same live graph, tile,
-    and pose."""
+    """The turn's ``CompilerInput``: the live graph and evidence log, the
+    tile and the pose, for a fresh or a follow-on compile alike."""
     s = state
     mission = {"instruction": instruction}
     robot_pose = RobotPose(
@@ -124,12 +123,9 @@ def arm(state: Any, lineup: dict[int, tuple[Any, dict]], *, alive_rids: set[int]
 def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
     """Fold one compile's result into the state. Caller holds the lock.
 
-    A turn that kept at least one Reasoner, without error, counts as a
-    compile of ``instruction``. The receipt's target noun is recorded for
-    the pre-flight candidates. Every Reasoner
-    the compile returns with a persistent conversation is armed for the
-    stops: its finalized record, its observations and question forest, and
-    a fresh stop history; the ones the race kept are alive.
+    A turn that kept a Reasoner, without error, counts as a compile of
+    ``instruction``. Every Reasoner returned with a persistent conversation
+    is armed (:func:`arm`); the ones the race kept are alive.
     """
     s = state
     ensemble = result.get("ensemble") or {}
@@ -141,8 +137,6 @@ def arm_reasoners(state: Any, result: dict, *, instruction: str) -> None:
 
     record_target(s, result.get("receipt"))
 
-    # Every compile commit replaces the lineup: each Reasoner's
-    # conversation, plans, question forest and stop history.
     s.stop_round_seq = 0
     arm(
         s,
