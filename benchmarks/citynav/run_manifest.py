@@ -492,7 +492,7 @@ def _method_section(cfg=None) -> dict:
         # Which fids the Judge may commit and a Reasoner may rank: every fid
         # the runtime graph grounds, detections included.
         "target_universe": "runtime_grounded",
-        # What the examiner sees: one marked view per wedge, every mask on
+        # What the examiner sees: one marked view per stop, every mask on
         # the candidate's ground outlined and badged, a legend in the text,
         # and a verdict that may name the mark that IS the target.
         "examiner_view": "marked",
