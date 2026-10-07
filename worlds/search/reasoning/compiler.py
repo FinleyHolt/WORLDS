@@ -280,7 +280,7 @@ def _empty_result(
     """Return a minimal result dict when no reasoner produced a tour.
 
     ``error_kind`` is the stable tag (e.g. ``"no_instruction"``,
-    ``"all_reasoners_broken"``) the pre-flight gate reads as the abort's
+    ``"interpret_all_failed"``) the pre-flight gate reads as the abort's
     reason; ``launch_l`` is how many Reasoners the compile launched.
     ``reason`` is a short tail (e.g. ``"5/5 reasoners broken"``) for the
     warn log.
@@ -374,16 +374,16 @@ def _tour_start_xy(
     return start_xy
 
 
-def _best_record(finalized: list[dict], alive_rids: list[int]) -> dict | None:
+def _best_record(finalized: list[dict], alive_rids: list[int]) -> dict:
     """The best Reasoner's record: the lowest alive reasoner_id (a
     deterministic tie-break), else the first record (no plan is alive, and
-    the runtime's pre-flight gate aborts before takeoff), else ``None``."""
+    the runtime's pre-flight gate aborts before takeoff). Ground and Ask
+    returns one record per parseable Reasoner, so ``finalized`` is never
+    empty here."""
     if alive_rids:
         best_rid_int = min(alive_rids)
         return next(h for h in finalized if int(h["reasoner_id"]) == best_rid_int)
-    if finalized:
-        return finalized[0]
-    return None
+    return finalized[0]
 
 
 # ---------------------------------------------------------------------------
@@ -534,14 +534,6 @@ class WorldsCompiler:
             )
 
         best = _best_record(finalized, alive_rids)
-        if best is None:
-            errs = [h.get("error") for h in finalized if h.get("error")]
-            return _empty_result(
-                f"all {turn.n} reasoners broken (no grounded tour-plan observations): {errs[:3]}",
-                error_kind="all_reasoners_broken",
-                launch_l=turn.n,
-                reason=f"{turn.n}/{turn.n} reasoners broken at Ground and Ask",
-            )
 
         log.info(
             "tool cache: %d hits / %d misses",

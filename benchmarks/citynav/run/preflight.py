@@ -60,7 +60,7 @@ def preflight_compile(
     the concept freeze, and the tour it wrote.
 
     Returns the tour and, when it has no stop, why: the compile's own
-    ``error_kind`` (``interpret_all_failed``, ``all_reasoners_broken``,
+    ``error_kind`` (``interpret_all_failed``,
     ``no_resolvable_observation``), or ``no_plans`` for a compile that
     returned none; the caller then aborts before takeoff. A ``CompileInfraError`` propagates:
     the episode never got a fair run, ``is_infra_fault`` reads it as
