@@ -55,7 +55,7 @@ def ctx(tmp_path) -> ToolContext:
         "detected_1", (24, 24), cls="car", half=1, provenance="detected", name="car",
         observation_count=2, confidence=0.8)
     graph.invalidate_proximity_index()
-    return ToolContext(grid_shape=GRID, features=FEATURES, graph=graph, cell_size_m=2.0,
+    return ToolContext(features=FEATURES, graph=graph, cell_size_m=2.0,
                        tile_name=f"t::{uuid.uuid4().hex}", robot_pose=RobotPose(x=50.0, y=50.0, z=120.0, yaw_deg=0.0))
 
 

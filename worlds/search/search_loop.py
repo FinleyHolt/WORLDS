@@ -662,16 +662,13 @@ class SearchLoop:
         Examiner's grading and the Reasoners' rounds at a stop: the graph
         (a shared mutable reference), the tile metadata for spatial
         filters, and the drone's ``pose`` over the stop, which Inspect's
-        ``from_drone`` is measured from. ``grid_shape`` is unused by the
-        tool surface (``search_features`` / ``get_feature_context`` read
-        graph-only), so (0, 0) stands in.
+        ``from_drone`` is measured from.
         """
         from worlds.search.llm.tools import ToolContext
 
         s = self.state
         cell_size_m = self._cell_size_m
         return ToolContext(
-            grid_shape=(0, 0),
             features=self._base_features,
             graph=s.runtime_graph,
             tile_name=self._tile_name,

@@ -37,6 +37,6 @@ def test_a_fractional_centroid_is_placed_alike_by_every_reader():
     loop.start(graph=graph)
     assert loop.world_xy_for_node("detected_3") == pytest.approx(want)
     assert _target_xy(graph, "detected_3", (*ORIGIN, 1200.0, 2200.0), CELL) == pytest.approx(want)
-    ctx = ToolContext(grid_shape=(100, 100), features={}, graph=graph, cell_size_m=CELL,
+    ctx = ToolContext(features={}, graph=graph, cell_size_m=CELL,
                       tile_origin_xy=ORIGIN, tile_name="t::alike")
     assert get_feature_context(ctx, "detected_3")["world_xy"] == pytest.approx(list(want), abs=0.01)

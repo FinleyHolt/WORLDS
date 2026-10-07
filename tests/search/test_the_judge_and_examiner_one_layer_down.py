@@ -244,7 +244,7 @@ def _bundle() -> ex.ExaminerBundle:
 
 
 def _ctx() -> ToolContext:
-    return ToolContext(grid_shape=(10, 10), cell_size_m=2.0, tile_name="t::one-layer-down",
+    return ToolContext(cell_size_m=2.0, tile_name="t::one-layer-down",
                        graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
 
 

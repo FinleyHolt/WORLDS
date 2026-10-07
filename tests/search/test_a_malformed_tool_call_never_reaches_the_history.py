@@ -115,7 +115,7 @@ def test_the_examiner_sends_no_malformed_call_after_one_is_made(monkeypatch):
     done = _reply(tool_calls=[_call(9, "done_grading", "{}")])
     transport = _Transport([_malformed_turn(), done, _reply(json.dumps(verdict))])
     monkeypatch.setattr(chat_agent, "chat_completions_raw", transport)
-    ctx = ToolContext(grid_shape=(10, 10), cell_size_m=2.0, tile_name="t::malformed-call",
+    ctx = ToolContext(cell_size_m=2.0, tile_name="t::malformed-call",
                       graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
     bundle = ex.ExaminerBundle(operator_intel="the red roof", candidate_fid="buildings_1",
                                required_predicates=["red?"])

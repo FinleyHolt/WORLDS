@@ -623,7 +623,6 @@ class WorldsCompiler:
         sharing the turn's tool-result memo and its counters."""
         inp = turn.inp
         return ToolContext(
-            grid_shape=turn.grid_shape,
             features=inp.features,
             tile_name=inp.tile_name,
             graph=inp.graph,

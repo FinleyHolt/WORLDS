@@ -57,7 +57,7 @@ def ctx(tmp_path) -> ToolContext:
     save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
     graph = load_graph(stem)
     # A tile name of its own: the token weights are this tile's alone.
-    return ToolContext(grid_shape=GRID, features=FEATURES, graph=graph,
+    return ToolContext(features=FEATURES, graph=graph,
                        cell_size_m=2.0, tile_name=f"t::{uuid.uuid4().hex}")
 
 
@@ -195,7 +195,7 @@ def test_the_provenance_filter_keeps_its_rows_before_the_cut():
     nodes += [map_object(f"buildings_{i}", (26 + i % 5, 26 + i // 5), half=0) for i in range(25)]
     nodes.append(map_object("detected_1", (40, 40), cls="car", half=1, provenance="detected"))
     graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=2.0)
-    ctx = ToolContext(grid_shape=GRID, features={}, graph=graph, tile_name="t::provenance-cut", cell_size_m=2.0)
+    ctx = ToolContext(features={}, graph=graph, tile_name="t::provenance-cut", cell_size_m=2.0)
     rows = search_features(ctx, anchor_feature_id="leisure_0", radius_m=100.0, provenance_filter="runtime")
     assert [(r["id"], r["provenance_state"]) for r in rows] == [("detected_1", "runtime")]
     assert len(search_features(ctx, anchor_feature_id="leisure_0", radius_m=100.0)) == 20
@@ -239,7 +239,7 @@ def test_a_colour_query_ranks_a_detection_by_its_most_observed_colour():
                        "color": {"red 0.70 / gray 0.30": 1}, "color_conf": {"0.500": 1}}),
     ]
     graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=2.0)
-    ctx = ToolContext(grid_shape=GRID, features={}, graph=graph, tile_name="t::detection-colour",
+    ctx = ToolContext(features={}, graph=graph, tile_name="t::detection-colour",
                       cell_size_m=2.0)
     assert _ids(search_features(ctx, query="red car")) == ["detected_0", "detected_1"]
 
@@ -261,7 +261,7 @@ def test_text_search_reads_names_and_tag_values_not_row_metadata(tmp_path):
         "detected_0", (40, 40), cls="pois", half=1, provenance="detected", name="car",
         tags={"source_tier": "sam3_1_image", "label": "car"},
         semantic_attributes={"color": {"red": 1}, "color_conf": {"0.734": 1}})
-    ctx = ToolContext(grid_shape=GRID, features=features, graph=graph, cell_size_m=2.0,
+    ctx = ToolContext(features=features, graph=graph, cell_size_m=2.0,
                       tile_name=f"t::{uuid.uuid4().hex}")
     assert _ids(search_features(ctx, query="elm house")) == ["buildings_0"]
     assert _ids(search_features(ctx, query="car")) == ["detected_0"]

@@ -29,7 +29,7 @@ def _reply(content: str) -> _RawResponse:
 
 
 def _ctx() -> ToolContext:
-    return ToolContext(grid_shape=(10, 10), cell_size_m=2.0, tile_name="t::prose-turn-cap",
+    return ToolContext(cell_size_m=2.0, tile_name="t::prose-turn-cap",
                        graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))
 
 

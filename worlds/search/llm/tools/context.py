@@ -28,10 +28,9 @@ class ToolContext:
     ``graph`` is the one world-state graph every tool reads (the caller
     always supplies it); the feature index comes from the prior
     ``features`` plus the graph's detected nodes, with no closed vocabulary
-    assumed. ``grid_shape`` is the ``(H, W)`` frame.
+    assumed.
     """
 
-    grid_shape: tuple[int, int]  # (H, W)
     features: dict = field(default_factory=dict)  # the prior's rows by
     # category, as the bake wrote them (cells, centroid, name, OSM tags).
     # Open-vocab: any category key is allowed. The text index, the IDF

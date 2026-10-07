@@ -41,7 +41,7 @@ FEATURES = {
 def ctx(tmp_path) -> ToolContext:
     stem = str(tmp_path / "block")
     save_graph(build_object_graph(FEATURES, cell_size_m=2.0, grid_shape=GRID), stem)
-    return ToolContext(grid_shape=GRID, features=FEATURES, graph=load_graph(stem),
+    return ToolContext(features=FEATURES, graph=load_graph(stem),
                        cell_size_m=2.0, tile_name=f"t::{uuid.uuid4().hex}")
 
 

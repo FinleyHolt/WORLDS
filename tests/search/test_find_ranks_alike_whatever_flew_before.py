@@ -47,7 +47,7 @@ def _ctx(tile: str, n_brick_detections: int = 0, prior: list[dict] = _PRIOR) -> 
         fid = f"detected_{k}"
         nodes[fid] = _node(fid, "wall", None, {"material": "brick", "source_tier": "sam3_1_image"}, 40 + k, "detected")
     graph = ObjectGraph(nodes=nodes, edges={}, cell_size_m=2.0)
-    return ToolContext(grid_shape=(200, 200), features=features, tile_name=tile,
+    return ToolContext(features=features, tile_name=tile,
                        graph=graph, cell_size_m=2.0)
 
 
@@ -79,5 +79,5 @@ def test_a_tool_context_names_its_tile():
     """The per-tile caches are keyed by the tile's name, so a context
     without one is refused rather than keyed by its object id."""
     with pytest.raises(ValueError, match="tile's name"):
-        ToolContext(grid_shape=(10, 10), features={}, cell_size_m=2.0,
+        ToolContext(features={}, cell_size_m=2.0,
                     graph=ObjectGraph(nodes={}, edges={}, cell_size_m=2.0))

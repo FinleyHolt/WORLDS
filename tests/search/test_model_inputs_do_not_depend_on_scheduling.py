@@ -36,7 +36,7 @@ def test_equidistant_candidates_list_in_fid_order():
     nodes += [map_object("roads_1", (50, 40), cls="roads"), map_object("parking_22", (50, 60), cls="parking")]
     graph = ObjectGraph(nodes={n.id: n for n in nodes}, edges={}, cell_size_m=2.0)
     attach_mask_cache(graph, (100, 100))
-    ctx = ToolContext(grid_shape=(100, 100), features={}, graph=graph, cell_size_m=2.0, tile_name="t::equidistant")
+    ctx = ToolContext(features={}, graph=graph, cell_size_m=2.0, tile_name="t::equidistant")
     rows = search_features(ctx, anchor_feature_id=["roads_1", "parking_22"], radius_m=50.0)
     assert [r["id"] for r in rows] == sorted(TIED)[:20]
 

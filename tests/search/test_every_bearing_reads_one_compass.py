@@ -88,7 +88,7 @@ def world(tmp_path_factory):
 
 
 def _ctx(world, pose=None) -> ToolContext:
-    return ToolContext(grid_shape=GRID, features=FEATURES, graph=world.graph, tile_name="t::one-compass",
+    return ToolContext(features=FEATURES, graph=world.graph, tile_name="t::one-compass",
                        cell_size_m=CELL_M, tile_origin_xy=ORIGIN, robot_pose=pose)
 
 
