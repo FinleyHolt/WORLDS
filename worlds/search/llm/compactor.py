@@ -565,18 +565,19 @@ def _is_compaction_note(msg: dict) -> bool:
 
 def _with_note(body: list[dict], pinned: int, note: dict) -> list[dict]:
     """``body`` with the ladder's ``note`` after its ``pinned`` lead. A lead
-    that ends in an earlier compaction's summary takes the note into that
+    that holds an earlier compaction's summary takes the note into that
     message, so the transcript carries one summary."""
-    if pinned and _is_compaction_note(body[pinned - 1]):
-        earlier = body[pinned - 1]
-        merged = {
-            **earlier,
-            "content": _msg_content_to_str(earlier)
-            + "\n"
-            + note["content"].removeprefix("[Compaction summary]\n"),
-        }
-        return body[: pinned - 1] + [merged] + body[pinned:]
-    return body[:pinned] + [note] + body[pinned:]
+    idx = next((i for i in range(pinned) if _is_compaction_note(body[i])), None)
+    if idx is None:
+        return body[:pinned] + [note] + body[pinned:]
+    earlier = body[idx]
+    merged = {
+        **earlier,
+        "content": _msg_content_to_str(earlier)
+        + "\n"
+        + note["content"].removeprefix("[Compaction summary]\n"),
+    }
+    return body[:idx] + [merged] + body[idx + 1:]
 
 
 def _compact_deterministic(

@@ -376,3 +376,20 @@ def test_an_empty_summary_falls_through_to_the_ladder(monkeypatch):
     assert _fake_estimate(out, model="m") <= budget
     assert not any("a real summary" in str(m.get("content") or "") for m in out)
     _tool_ids_all_closed(out)
+
+
+def test_a_summary_followed_by_a_stop_packet_takes_the_ladders_note():
+    """A stored summary's kept tail opens with the stop packet, so the
+    summary is not the last pinned message; the ladder's note still merges
+    into it, and the transcript carries one summary."""
+    head = [{"role": "system", "content": "s"}]
+    body = [{"role": "user", "content": "[Compaction summary]\nsummary #1"},
+            {"role": "user", "content": "STOP PACKET"}]
+    for i in range(6):
+        body += _exchange(i, "search_features", str(i) * 800)
+    out, _, _ = C._compact_deterministic(
+        head=head, body=body, tail_count=2, input_tokens=_fake_estimate(head + body, model="m"),
+        target_input_tokens=3000, model="m", tools=None, site="t")
+    notes = [m for m in out if m["role"] == "user" and str(m["content"]).startswith("[Compaction summary]")]
+    assert len(notes) == 1 and notes[0]["content"].startswith("[Compaction summary]\nsummary #1\n")
+    assert {"role": "user", "content": "STOP PACKET"} in out
